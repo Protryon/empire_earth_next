@@ -494,7 +494,7 @@ fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
     let find = h.finds[0];
     assert_eq!(
         (find.x, find.size, find.rings, find.target, find.class),
-        (12, 2, 5, 1, Some(UnitClassHandle::fixture(40)))
+        (12, 2, 5, crate::ids::UnitHandle::from_raw(1), Some(UnitClassHandle::fixture(40)))
     );
     assert_eq!(find.flags, [true, false, false, false], "a computer's search takes corners");
     // not placed: nothing
@@ -529,7 +529,10 @@ fn the_queued_goals_are_handed_on() {
     assert_eq!(h.reads, 3);
     assert_eq!(h.lines, [(9, [5, 6])]);
     let moved = h.finds.last().unwrap();
-    assert_eq!((moved.unit, moved.rings, moved.flags), (9, 2, [true, true, true, false]));
+    assert_eq!(
+        (moved.unit, moved.rings, moved.flags),
+        (crate::ids::UnitHandle::from_raw(9), 2, [true, true, true, false])
+    );
     assert_eq!(h.moved, [(tagged(80), [7., 0., 0.])]);
     assert_eq!((moved.x, moved.y, moved.point), (3, 0, [4., 3., 0.]));
     assert_eq!(h.handed, [(9, tagged(80))]);

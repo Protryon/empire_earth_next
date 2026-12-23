@@ -1183,7 +1183,7 @@ pub(crate) fn restore_map(world: &crate::World) -> u64 {
 
 fn restored_unit(world: &crate::World, id: u32) -> u64 {
     if let Some(view) = crate::world::WorldView::from_world(world) {
-        return super::uu_cases::world_unit_in_view(world, view.header(), id);
+        return crate::ids::UnitHandle::opt_u64(super::uu_cases::world_unit_in_view(world, view.header(), id));
     }
     let saved = crate::ids::SavedUnitId::new(id);
     if let Some(player) = saved.player().and_then(|slot| world.player(slot)) {
@@ -1700,8 +1700,8 @@ pub(crate) fn attack_target_in(world: &mut crate::World, id: u32) -> GhostReques
     #[cfg(not(test))]
     let live = super::uu_cases::world_unit_in(world, id);
     #[cfg(test)]
-    let live = super::ffi::UnitLookup::Live.resolve_in(world, id) as u64;
-    saved_goal_target(world, id, live, false)
+    let live = crate::ids::UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(world, id) as u64);
+    saved_goal_target(world, id, crate::ids::UnitHandle::opt_u64(live), false)
 }
 
 /// Install just the selected gather link. A ghost constructor can reenter
@@ -1756,7 +1756,7 @@ impl super::goal_obj::GoalMutation for RestoreTarget {
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let (id, complex) = self.target.request();
         let live = super::uu_cases::world_unit_in(world, id);
-        match saved_goal_target(world, id, live, complex) {
+        match saved_goal_target(world, id, crate::ids::UnitHandle::opt_u64(live), complex) {
             GhostRequest::Ready(ghost) => TargetRestore::Installed(self.install(world, ghost)),
             GhostRequest::Create(init) => TargetRestore::Create(init),
         }

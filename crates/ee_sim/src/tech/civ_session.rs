@@ -440,7 +440,7 @@ impl<'a> CivilizationEdit<'a> {
                 StatStep::Write(stat) => {
                     stat.write(world, player.into(), unit);
                     if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
-                        crate::units::uu_body::mark_generated(world, PlayerHandle::opt_u64(player));
+                        crate::units::uu_body::mark_generated(world, player);
                         return Some(Resume::Area(world.player_by_handle(player)?.objects.mSelectedGroup?));
                     }
                 }

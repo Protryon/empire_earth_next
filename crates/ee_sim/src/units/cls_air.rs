@@ -330,7 +330,7 @@ impl RunwayStart {
         use super::uu::PlacementReader;
         let cruise = super::rec::ClassRef::Handle(class).resolve(world).map_or(0., |c| c.fields.mCruiseAltitude);
         let mut view = super::uu_cases::View(world);
-        let at = view.transform(unit);
+        let at = view.transform(crate::ids::UnitHandle::from_u64(unit));
         let position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: at.m[2][3] };
         if !landing {
             return Self { speeds: (0., 0.), cruise, position, base: [0.; 2], navy_yard: false };
@@ -341,7 +341,7 @@ impl RunwayStart {
             .filter(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
             .and_then(|u| u.complex.mHomeBase);
         let handle = world.units().handle_of_opt(base);
-        let at = view.transform(handle);
+        let at = view.transform(crate::ids::UnitHandle::from_u64(handle));
         let navy_yard = super::rec::unit_and_class_in(world, handle)
             .and_then(|(_, c)| c)
             .is_some_and(|c| c.fields.mUnitType == TYPE_NAVY_YARD);
@@ -464,7 +464,9 @@ impl WaypointState {
         let (world, unit) = (source.world, source.handle);
         use super::uu::PlacementReader;
         let z = match check {
-            AltitudeCheck::Animal => super::uu_cases::View(world).transform(unit).m[2][3],
+            AltitudeCheck::Animal => {
+                super::uu_cases::View(world).transform(crate::ids::UnitHandle::from_u64(unit)).m[2][3]
+            }
             _ => super::unit_geom::position_of_in(world, unit)[2],
         };
         let Some(u) = source.unit() else { return Self::default() };
@@ -691,7 +693,7 @@ pub(super) fn landing_condition(
         TRIGGER_FLIGHT_TIME_ALARM => {
             use super::uu::PlacementReader;
             let tile = super::rec::tile_handle_in(world, plane.and_then(|u| u.rts.mTile));
-            let z = super::uu_cases::View(world).transform(source.handle).m[2][3];
+            let z = super::uu_cases::View(world).transform(crate::ids::UnitHandle::from_u64(source.handle)).m[2][3];
             z != super::rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height())
                 && plane.is_none_or(|u| u.complex.mFlightTime == 0)
         }

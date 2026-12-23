@@ -772,7 +772,7 @@ mod tests {
         });
         assert!(owner.inspect(|w| remains.placement(w)).is_none());
         let (request, transform) = owner.inspect(|w| ordinary.placement(w)).unwrap();
-        assert_eq!((request.target, transform.m[2][3]), (UnitHandle::opt_u64(ids.shot_handle), 17.));
+        assert_eq!((request.target, transform.m[2][3]), (ids.shot_handle, 17.));
         owner.update(|w| w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = true);
         assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 17.);
     }

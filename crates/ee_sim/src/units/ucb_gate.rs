@@ -213,7 +213,11 @@ fn build_gate<H: GateConstruction + ?Sized>(
         }
         let piece = replace(
             h,
-            crate::units::uu_body::Replacement { unit: wall, player: i64::from(id), class: plan.class },
+            crate::units::uu_body::Replacement {
+                unit: crate::ids::UnitHandle::from_u64(wall),
+                player: i64::from(id),
+                class: plan.class,
+            },
             sim_world,
         );
         h.rotate(piece, order.direction, part, sim_world);
@@ -274,7 +278,11 @@ fn gate_replaced<H: GateHost + ?Sized>(
         taken.push(old);
         let piece = replace_child(
             h,
-            crate::units::uu_body::Replacement { unit: old, player: i64::from(id), class: new_class },
+            crate::units::uu_body::Replacement {
+                unit: crate::ids::UnitHandle::from_u64(old),
+                player: i64::from(id),
+                class: new_class,
+            },
             sim_world,
         );
         h.rotate(piece, direction, part, sim_world);
@@ -516,7 +524,11 @@ pub mod game {
             let Some((GatePlan { player, class }, gate)) = build_gate(
                 &mut host,
                 self,
-                |_, request, sim_world| crate::units::uu_body::game::replace_for_owner(owner, request, sim_world),
+                |_, request, sim_world| {
+                    crate::ids::UnitHandle::opt_u64(crate::units::uu_body::game::replace_for_owner(
+                        owner, request, sim_world,
+                    ))
+                },
                 sim_world,
             ) else {
                 return;
@@ -546,7 +558,7 @@ pub mod game {
             if let Some(complex) = space {
                 crate::units::uu_body::space_energy_wall(
                     &mut crate::units::uu_body::game::Game::for_owner(owner),
-                    complex,
+                    crate::ids::UnitHandle::from_u64(complex),
                     true,
                     sim_world,
                 );
@@ -621,7 +633,13 @@ pub mod game {
         }
         fn player_walls(&mut self, kind: i32, player: u64, sim_world: &crate::World) -> Vec<u64> {
             let mut out = Vec::new();
-            uu_ffi::units_of_player(self.0, kind, uu_ffi::PlayerSource::WallOwner(player), &mut out, sim_world);
+            uu_ffi::units_of_player(
+                self.0,
+                kind,
+                uu_ffi::PlayerSource::WallOwner(crate::ids::PlayerHandle::from_u64(player)),
+                &mut out,
+                sim_world,
+            );
             out
         }
         fn created(&mut self, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {

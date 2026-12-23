@@ -227,9 +227,9 @@ pub struct ResolvedCast {
 /// installed map alone can also be a staged load, before header publication.
 pub(crate) fn cast_unit(world: &crate::World, id: u32) -> u64 {
     if crate::units::rec::standalone_orders(world) {
-        crate::units::uu_cases::scenario_unit_in(world, id)
+        crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::scenario_unit_in(world, id))
     } else {
-        crate::units::uu_cases::world_unit_in(world, id)
+        crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in(world, id))
     }
 }
 

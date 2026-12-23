@@ -127,8 +127,8 @@ pub trait WorldHost: QueryHost {
         {
             crate::units::uu_body::find_new_target_near_old(
                 &mut crate::units::uu_body::game::Game::for_owner(self.action_session()),
-                UnitHandle::opt_u64(unit),
-                UnitHandle::opt_u64(target),
+                unit,
+                target,
                 sim_world,
             );
         }

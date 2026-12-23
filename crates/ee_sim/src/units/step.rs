@@ -156,7 +156,7 @@ impl<'w> UnitStep<'w> {
             StepUnit::Retained(key) => return Self::retained(world, key),
             StepUnit::Handle(handle) => handle,
             StepUnit::ComplexOf(handle) => super::rec::complex_of(world, handle),
-            StepUnit::Saved(id) => UnitHandle::from_u64(super::uu_cases::saved_order_unit(world, id)),
+            StepUnit::Saved(id) => super::uu_cases::saved_order_unit(world, id),
             StepUnit::SavedComplex(id) => {
                 use super::unit_queries::{SavedComplex, UnitAddress};
                 UnitHandle::from_u64(SavedComplex(id).handle(world))

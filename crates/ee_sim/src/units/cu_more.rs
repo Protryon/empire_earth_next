@@ -368,12 +368,12 @@ pub mod game {
             let mut ops = crate::units::uu_cases::OwnedOps(self.world_owner());
             ops.read(
                 |r| {
-                    if r.has_complex(UnitHandle::opt_u64(target)) {
-                        if let Some(top) = r.top_point(UnitHandle::opt_u64(target)) {
+                    if r.has_complex(target) {
+                        if let Some(top) = r.top_point(target) {
                             return TargetPoint::ModelTop(top);
                         }
                     }
-                    TargetPoint::Position(r.position(UnitHandle::opt_u64(target)))
+                    TargetPoint::Position(r.position(target))
                 },
                 sim_world,
             )

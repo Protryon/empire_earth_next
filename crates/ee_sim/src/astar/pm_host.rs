@@ -188,7 +188,7 @@ pub(super) fn obstacles(
 ) -> (Vec<TilePoint>, Vec<TilePoint>) {
     #[cfg(not(test))]
     let tiles = |unit: UnitHandle, margin, domains| {
-        crate::units::uu_ffi::unit_tiles_matching(world, unit.raw_u64(), margin, domains)
+        crate::units::uu_ffi::unit_tiles_matching(world, Some(unit), margin, domains)
             .into_iter()
             .map(|[x, y]| (i64::from(x), i64::from(y)))
             .collect()
@@ -442,7 +442,7 @@ fn complex_unit(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHa
 /// Region pruning must follow the current owner bucket, not an older
 /// generation still retained by the path it is about to cancel.
 pub(super) fn saved_unit(world: &crate::World, id: u32) -> Option<UnitHandle> {
-    complex_unit(world, UnitHandle::from_u64(crate::units::uu_cases::saved_order_unit(world, id)))
+    complex_unit(world, crate::units::uu_cases::saved_order_unit(world, id))
 }
 
 impl TileRequest {

@@ -245,7 +245,7 @@ fn speaker(
     } else {
         crate::units::uu_cases::world_unit_in_view(world, view?, id)
     };
-    if unit == 0 {
+    if unit.is_none() {
         return None;
     }
     Some(

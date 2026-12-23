@@ -2255,7 +2255,12 @@ pub(crate) mod game {
             class
         }
         fn update_unit_tile(&mut self, unit: u64, matrix: &[[f32; 4]; 4], sim_world: &mut crate::World) {
-            crate::units::uu_body::game::update_tile(self.placement_owner(), unit, matrix, sim_world);
+            crate::units::uu_body::game::update_tile(
+                self.placement_owner(),
+                crate::ids::UnitHandle::from_u64(unit),
+                matrix,
+                sim_world,
+            );
         }
     }
     impl TickHost for SessionGame<'_> {

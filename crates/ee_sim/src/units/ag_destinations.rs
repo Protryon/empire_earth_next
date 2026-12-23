@@ -100,8 +100,8 @@ pub(super) fn keep_berths(world: &crate::World, slots: &mut [Slot]) {
             continue;
         }
         let mut view = super::uu_cases::View(world);
-        if super::uu::can_stand_at(&mut view, target, slots[j].unit)
-            && super::uu::can_stand_at(&mut view, origin, slots[i].unit)
+        if super::uu::can_stand_at(&mut view, target, crate::ids::UnitHandle::from_u64(slots[j].unit))
+            && super::uu::can_stand_at(&mut view, origin, crate::ids::UnitHandle::from_u64(slots[i].unit))
         {
             let handle = slots[i].unit;
             slots[i].unit = slots[j].unit;
@@ -133,7 +133,9 @@ pub(super) fn fit_fleet(world: &crate::World, slots: &mut [Slot], click: [f32; 3
     // A single ship may be on an unclassified tile near the border.
     // Grow from the click and let adjust check each mover's own region.
     let target = [click[0].floor() as i32, click[1].floor() as i32];
-    let open = |p: Tile| super::uu::can_stand_at(&mut super::uu_cases::View(world), p, slots[0].unit);
+    let open = |p: Tile| {
+        super::uu::can_stand_at(&mut super::uu_cases::View(world), p, crate::ids::UnitHandle::from_u64(slots[0].unit))
+    };
     let origin = if open(target) {
         target
     } else if let Some(near) = nearest(target, target, 8, open) {
@@ -239,8 +241,8 @@ fn untangle(world: &crate::World, slots: &mut [Slot]) {
                     continue;
                 }
                 let mut view = super::uu_cases::View(world);
-                if super::uu::can_stand_at(&mut view, p, slots[j].unit)
-                    && super::uu::can_stand_at(&mut view, q, slots[i].unit)
+                if super::uu::can_stand_at(&mut view, p, crate::ids::UnitHandle::from_u64(slots[j].unit))
+                    && super::uu::can_stand_at(&mut view, q, crate::ids::UnitHandle::from_u64(slots[i].unit))
                 {
                     let unit = slots[i].unit;
                     slots[i].unit = slots[j].unit;
@@ -296,7 +298,9 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
         // A* can finish beside a blocked tile. Avoid assigning that tile as
         // the final land slot in the first place. The placement query honors
         // passable gates, foundations and the mover's terrain upgrades.
-        let standable = |pt| super::uu::can_stand_at(&mut super::uu_cases::View(world), pt, slot.unit);
+        let standable = |pt| {
+            super::uu::can_stand_at(&mut super::uu_cases::View(world), pt, crate::ids::UnitHandle::from_u64(slot.unit))
+        };
         let grid = search_terrain(world);
         let area = |[x, y]: [i32; 2]| grid.map_or(0, |g| region_id_at_in(world, g, TilePoint { x, y }, region));
         let (x, y) = unit.tile_xy();

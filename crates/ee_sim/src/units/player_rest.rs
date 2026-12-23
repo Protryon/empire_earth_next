@@ -1102,8 +1102,14 @@ mod clearance {
             let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
             let active = self.map().is_some_and(|m| m.as_handle() == map.handle());
             let tile = if active { tile.handle() } else { 0 };
-            crate::units::uu_note::stand_check(&mut crate::units::uu_cases::View(self), [x, y], unit, tile, &*self)
-                .then_some(valid)
+            crate::units::uu_note::stand_check(
+                &mut crate::units::uu_cases::View(self),
+                [x, y],
+                crate::ids::UnitHandle::from_u64(unit),
+                tile,
+                &*self,
+            )
+            .then_some(valid)
         }
         fn footprint(&mut self, building: u64) -> Option<Footprint> {
             let (unit, class) = rec::unit_and_class_in(self, building)?;

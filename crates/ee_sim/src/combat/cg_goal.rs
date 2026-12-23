@@ -162,12 +162,7 @@ pub(crate) mod game {
             }
         }
         fn line_blocked(&mut self, sim_world: &crate::World) -> bool {
-            crate::units::uu_line::line_blocked_for(
-                self.owner,
-                UnitHandle::opt_u64(self.unit),
-                UnitHandle::opt_u64(self.target),
-                sim_world,
-            )
+            crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target, sim_world)
         }
         fn base(&mut self, sim_world: &mut crate::World) -> i32 {
             match self.kind {

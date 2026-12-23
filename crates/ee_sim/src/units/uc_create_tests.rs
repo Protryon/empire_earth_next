@@ -216,7 +216,7 @@ fn remains_rise_to_a_minimum_height() {
     assert!(h.find_placement(&request, &mut transform.m, sim_world));
     spawn_placed_remains(&mut h, request, transform, sim_world);
     assert_eq!(h.placements[0].flags, [false, false, false, false]);
-    assert_eq!(h.placements[0].target, 2);
+    assert_eq!(h.placements[0].target, crate::ids::UnitHandle::from_raw(2));
     assert_eq!(h.spawn_points.len(), 1);
     let (class, creator, m, _) = h.spawn_points[0];
     assert_eq!((class, creator, m[2][3]), (40, 0, 0.3));

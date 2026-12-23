@@ -102,7 +102,7 @@ mod live {
         }
 
         fn member_by_id(&self, id: u32) -> u64 {
-            crate::units::uu_cases::saved_order_unit(self, id)
+            crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::saved_order_unit(self, id))
         }
 
         fn player_unit(&self, player: u64, id: u32) -> u64 {

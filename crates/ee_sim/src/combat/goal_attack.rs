@@ -120,11 +120,7 @@ impl GoalMutation for StartAttack {
                 }
             }
             if !flags.priest && rec::unit_in(w, UnitHandle::opt_u64(complex)).is_some_and(|u| linked_parts(w, u) == 1) {
-                a.target = UnitHandle::from_u64(crate::units::uu_spots::attack_part_in(
-                    w,
-                    UnitHandle::opt_u64(a.attacker),
-                    UnitHandle::opt_u64(complex),
-                ));
+                a.target = crate::units::uu_spots::attack_part_in(w, a.attacker, complex);
             }
         }
         a.retain_target(w);
@@ -264,12 +260,8 @@ impl TargetChange {
                     return None;
                 }
                 let complex = rec::complex_of(w, state.target);
-                let part = crate::units::uu_spots::attack_part_in(
-                    w,
-                    UnitHandle::opt_u64(state.attacker),
-                    UnitHandle::opt_u64(complex),
-                );
-                (UnitHandle::from_u64(part), true)
+                let part = crate::units::uu_spots::attack_part_in(w, state.attacker, complex);
+                (part, true)
             }
             TargetChange::Replace { old, new } => {
                 if old == state.attacker {

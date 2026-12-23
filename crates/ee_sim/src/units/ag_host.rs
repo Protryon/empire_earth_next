@@ -487,7 +487,12 @@ impl AgHost for AgGame<'_> {
         )
     }
     fn can_priest_convert(&mut self, u: u64, target: u64, sim_world: &mut crate::World) -> bool {
-        crate::units::uu_body::game::can_priest_convert(self.owner, u, target, sim_world)
+        crate::units::uu_body::game::can_priest_convert(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(u),
+            crate::ids::UnitHandle::from_u64(target),
+            sim_world,
+        )
     }
     fn dereference(&mut self, u: u64, sim_world: &mut crate::World) {
         GameGroups::for_owner(self.owner).dereference_unit(u, sim_world)

@@ -49,7 +49,7 @@ fn finish_collision(world: &mut crate::World, unit: u64, complex: bool) -> MoveV
     let sight_origin =
         (u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT).then_some((u.rts.mTileX, u.rts.mTileY));
     let draw = u.unit.mHitPoints != 0
-        && !viewer.is_some_and(|v| super::uu_reads::cloaked_enemy_in(world, u, v.raw_u64()))
+        && !viewer.is_some_and(|v| super::uu_reads::cloaked_enemy_in(world, u, Some(v)))
         && ((viewer.is_some() && viewer == owner) || sight_origin.is_none() || !u.complex.mIsFoundation);
     MoveVisibility { draw, sight_origin }
 }

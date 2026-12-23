@@ -525,19 +525,10 @@ fn in_reach(
             let (attempt, pose) = {
                 let world = &mut *sim_world;
                 let attempt = WeaponCycle::select_in(world, unit, cycle);
-                (attempt, AttachPose::read(&line, world, UnitHandle::opt_u64(unit)))
+                (attempt, AttachPose::read(&line, world, unit))
             };
             let (_, tag) = pose.resolve(&mut line);
-            (
-                attempt,
-                uu_body::game::ballistic_from(
-                    &mut line,
-                    UnitHandle::opt_u64(unit),
-                    UnitHandle::opt_u64(target),
-                    tag,
-                    sim_world,
-                ),
-            )
+            (attempt, uu_body::game::ballistic_from(&mut line, unit, target, tag, sim_world))
         };
         #[cfg(test)]
         let (mut attempt, result) = {

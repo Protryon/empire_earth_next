@@ -792,7 +792,7 @@ impl FarmPlot {
         }
         let Some(plot) = Self::at(world, player, kind, center) else { return 0 };
         plot.count_available(explored, |at| {
-            super::uu_ffi::block_takes_at(world, player, kind as i32, at, [plot.size; 2])
+            super::uu_ffi::block_takes_at(world, PlayerHandle::from_u64(player), kind as i32, at, [plot.size; 2])
         })
     }
 
@@ -986,14 +986,14 @@ impl RemainsSite {
     fn placement(self, unit: u64) -> (FindPlacement, GeTransformation) {
         let request = FindPlacement {
             point: position(&self.transform),
-            unit: 0,
+            unit: None,
             class: Some(self.class),
             x: self.tile[0] as u32,
             y: self.tile[1] as u32,
             size: self.size,
             rings: 1,
             flags: [!self.human, false, false, false],
-            target: unit,
+            target: crate::ids::UnitHandle::from_u64(unit),
         };
         (request, self.transform)
     }
@@ -1010,7 +1010,7 @@ fn spawn_placed_remains(
     if t.m[2][3] <= 0.0 || t.m[2][3].is_nan() {
         t.m[2][3] = 0.3;
     }
-    let id = h.unit_player_id(p.target, sim_world) as i32;
+    let id = h.unit_player_id(crate::ids::UnitHandle::opt_u64(p.target), sim_world) as i32;
     h.spawn_at(p.class, None, t.m, id, sim_world);
 }
 
@@ -1436,7 +1436,12 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
             }
             ShotCall::Place(ShotPlacement::Transfer { recipient, projectile }) => {
                 #[cfg(not(test))]
-                crate::units::uu_body::game::transfer_passengers(h.action_owner(), recipient, unit, sim_world);
+                crate::units::uu_body::game::transfer_passengers(
+                    h.action_owner(),
+                    crate::ids::UnitHandle::from_u64(recipient),
+                    crate::ids::UnitHandle::from_u64(unit),
+                    sim_world,
+                );
                 #[cfg(test)]
                 h.transfer_passengers(unit, recipient);
                 ShotStage::Position(Some(projectile))
@@ -1836,7 +1841,14 @@ pub mod game {
             size: i32,
             sim_world: &crate::World,
         ) -> bool {
-            crate::units::uu_ffi::block_takes_in(self.records.owner, player, unit_type, at, [size; 2], sim_world)
+            crate::units::uu_ffi::block_takes_in(
+                self.records.owner,
+                PlayerHandle::from_u64(player),
+                unit_type,
+                at,
+                [size; 2],
+                sim_world,
+            )
         }
     }
     pub(crate) fn replant(
