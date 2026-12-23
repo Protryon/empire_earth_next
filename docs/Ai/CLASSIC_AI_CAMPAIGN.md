@@ -19,8 +19,10 @@ changes of direction before promoting this rule.
 three-minute launch rule brought in 32,831 more fishing
 food across 32 games on known stalls. It also cost
 112 extra boats. On two coasts, 93 boats under that rule
-sank before delivering once. Retest production under fire
-on those maps and keep the independent timer test separate.
+sank before delivering once. [Pausing production](CLASSIC_DOCK_FIRE.md)
+on those maps cost wood and food even though the dock often
+identified the attacker correctly. Keep the independent
+timer test separate.
 
 [Remembering a retreat destination](CLASSIC_RETREAT_ROLLS.md)
 cut citizen deaths from 1,680 to 1,190 over twelve games
