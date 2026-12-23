@@ -325,26 +325,6 @@ impl Playback {
 }
 
 impl Sounds {
-    pub fn load_media(&self, owner: &dyn GameWorld, handle: usize, load: bool, sim_world: &mut crate::World) {
-        self.try_load_media(owner, handle, load, sim_world);
-    }
-
-    /// A generic media link can also name a graphic effect. Resolve sound
-    /// membership once before queuing the request in its owner.
-    pub(super) fn try_load_media(
-        &self,
-        owner: &dyn GameWorld,
-        handle: usize,
-        load: bool,
-        sim_world: &mut crate::World,
-    ) -> bool {
-        if self.record(handle).is_none() {
-            return false;
-        }
-        MediaRequest::sound(handle, load).submit(owner, sim_world);
-        true
-    }
-
     pub fn one_shot(&self, owner: &dyn GameWorld, handle: usize, params: [f32; 3], sim_world: &mut crate::World) {
         if self.record(handle).is_some() {
             MediaRequest::audio(Audio::OneShot { handle, params }).submit(owner, sim_world);

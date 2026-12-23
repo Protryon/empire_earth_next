@@ -341,7 +341,8 @@ pub(crate) fn configure_defeat_guard(
 pub fn set_switches(owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches) {
     use ee_base::plat_core::sim as plat;
     plat::SIM_MODE.set(true);
-    plat::set_sim_seed(s.seed); // a loaded game: the file's seed, as the game loads it
+    // a loaded game: the file's seed, as the game loads it
+    owner.command(|sim_world| sim_world.start_seed = s.seed);
     owner.ui.dialogs_answered.store(s.scenario_dialogs, std::sync::atomic::Ordering::Release);
     // kPlatSimAnyPort (-1): every port the protocol binds 0
     plat::SIM_PORT_OFFSET.set(if s.port_offset >= 0 { s.port_offset } else { -1 });

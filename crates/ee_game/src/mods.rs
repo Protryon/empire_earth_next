@@ -317,7 +317,7 @@ mod tests {
     }
 
     /// The game's search path over folders of the disk, the first in front.
-    fn search_path(folders: &[&std::path::Path]) -> std::sync::Mutex<ee_base::fs::path_obj::FsPath> {
+    fn search_path(folders: &[&std::path::Path]) -> ee_base::fs::path_obj::FsPath {
         let mut path = ee_base::fs::path_obj::FsPath::default();
         for folder in folders {
             let native = format!("{}{}", folder.display(), std::path::MAIN_SEPARATOR);
@@ -328,7 +328,7 @@ mod tests {
             spec.0.directory.assign_bytes(directory);
             path.add_directory(&spec.0, true);
         }
-        std::sync::Mutex::new(path)
+        path
     }
 
     /// A unit whose model a mod replaces is hit where it is drawn: the catalog the simulation reads takes the same file

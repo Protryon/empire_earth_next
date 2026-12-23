@@ -298,7 +298,7 @@ impl World<'_> {
 
     fn complete_building(&self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::cu_body::game::complete_building(self.owner, unit, false, false, sim_world);
+        crate::units::cu_body::game::complete_building(self.owner, unit, false, sim_world);
         #[cfg(test)]
         unreachable!("no live buildings in map tests: {unit:?}");
     }

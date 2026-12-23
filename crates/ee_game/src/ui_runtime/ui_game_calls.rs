@@ -198,7 +198,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         if resume {
             pause_graphics(self.c);
         }
-        self.c.gfx_wait_50a();
+        self.c.gfx_wait_for_queue();
         self.c.gfx_release_scene(world, self.ui.owner);
         if resume {
             self.c.gfx_post_resume();

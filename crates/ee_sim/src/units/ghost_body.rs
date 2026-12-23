@@ -23,8 +23,6 @@ pub struct Placement {
     pub player_id: Option<u32>,
     pub free_camera: bool,
     pub placeable: bool,
-    pub no_media: bool,
-    pub upgrade: Option<u64>,
     pub model: Option<u64>,
 }
 
@@ -58,7 +56,7 @@ pub trait GhostHost {
     fn lock(&self) -> Self::Guard;
     fn changed(&mut self, on: bool);
     fn clear(&mut self, sim_world: &mut crate::World);
-    fn create(&mut self, class: Class, player: u64, no_media: bool, sim_world: &mut crate::World) -> u64;
+    fn create(&mut self, class: Class, player: u64, sim_world: &mut crate::World) -> u64;
     fn wall_piece(&mut self, index: i32) -> (usize, bool);
     fn can_place(&mut self, p: Placement, at: [f32; 3], x: i32, y: i32, sim_world: &crate::World) -> bool;
     fn space_site_open(&self, p: Placement, sim_world: &crate::World) -> bool;

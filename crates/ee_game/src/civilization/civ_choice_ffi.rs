@@ -1,7 +1,7 @@
 //! The civilization choice screen's events use its own model and the game's calls. A posted
 //! civilization load can arrive while another screen is on top.
 
-use crate::civilization::civ_choice::{self, ChoiceCalls, CivChoiceGame, FormHost, EE_SCREENS_PDCS_OPEN};
+use crate::civilization::civ_choice::{self, ChoiceCalls, CivChoiceEvent, CivChoiceGame, FormHost};
 use crate::civilization::civ_whole_ffi::Host;
 use crate::ui_host::game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
@@ -18,26 +18,18 @@ impl CivChoiceGame for Host {
     }
 }
 
-/// One of the choice's events and its result, or `None` for a different screen.
-pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    if !civ_choice::is_civ_choice_event(event) {
-        return None;
-    }
+/// Runs one of the form's events.
+pub(crate) fn dispatch(event: CivChoiceEvent, sim_world: &mut ee_sim::World) {
     crate::iced_ui::with_civ_choice(|state| {
         let mut form = FormHost { game: &mut Ffi, cb: &mut Host::catalog(Ffi, sim_world), form: &mut state.form };
-        civ_choice::dispatch(&mut form, &mut state.loads, event, sim_world)
-    })
+        civ_choice::dispatch(&mut form, &mut state.loads, event, sim_world);
+    });
 }
 
 /// The form pushed (`gUIManager->Push`): the screen on the screen stack, then its open event.
 pub(crate) fn push(sim_world: &mut ee_sim::World) {
     crate::iced_ui::nav_push(FORM_CIV_CHOICE, sim_world);
-    dispatch(EE_SCREENS_PDCS_OPEN, sim_world);
-}
-
-/// One of the form's events from its screen (a button).
-pub(crate) fn event(event: u32, sim_world: &mut ee_sim::World) {
-    dispatch(event, sim_world);
+    dispatch(CivChoiceEvent::Open, sim_world);
 }
 
 /// A click on the civilization list's line `line`: its selection and button-down events.
@@ -74,7 +66,7 @@ impl ChoiceCalls<Host> for Ffi {
     fn pause(&mut self, _: &mut ee_sim::World) {
         game_calls::pause(self);
     }
-    fn post(&mut self, event: u32, _: &mut ee_sim::World) {
+    fn post(&mut self, event: CivChoiceEvent, _: &mut ee_sim::World) {
         game_calls::post_event(self, event);
     }
     fn close(&mut self) {

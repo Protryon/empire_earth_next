@@ -662,25 +662,24 @@ pub(crate) struct GameState {
 /// `click`, EE-SIM's), if the control has one, in the game's state `game`.
 pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> Option<MenuEvent> {
     use super::file_picker::FilePickerKind;
-    let number = match screen {
-        ScreenId::MainMenu => return super::main_menu::control_event(control).map(MenuEvent::from),
-        ScreenId::GameTools => return super::game_tools::control_event(control).map(MenuEvent::from),
-        ScreenId::SinglePlayer => return super::single_player::control_event(control).map(MenuEvent::from),
-        ScreenId::Campaign => return super::campaign::control_event(control).map(MenuEvent::from),
-        ScreenId::ChatLog => return super::chat_log::control_event(control).map(MenuEvent::from),
-        ScreenId::PostGame => return super::post_game::control_event(control).map(MenuEvent::from),
-        ScreenId::DebugSound => return super::debug_sound::control_event(control).map(MenuEvent::from),
-        ScreenId::CustomCampaign => super::custom_campaign::control_event(control),
-        ScreenId::CampaignScenario => super::campaign_scenario::control_event(control),
-        ScreenId::ScenarioIntro => super::scenario_intro::control_event(control),
-        ScreenId::CampaignEditor => super::campaign_editor::control_event(control),
-        ScreenId::LoadSave => FilePickerKind::LoadGame.control_event(control, game),
-        ScreenId::InGameLoad => FilePickerKind::InGameLoad.control_event(control, game),
-        ScreenId::ScenarioPicker => FilePickerKind::Scenario.control_event(control, game),
-        ScreenId::SaveGame => super::save_game::control_event(control, game),
+    match screen {
+        ScreenId::MainMenu => super::main_menu::control_event(control).map(MenuEvent::from),
+        ScreenId::GameTools => super::game_tools::control_event(control).map(MenuEvent::from),
+        ScreenId::SinglePlayer => super::single_player::control_event(control).map(MenuEvent::from),
+        ScreenId::Campaign => super::campaign::control_event(control).map(MenuEvent::from),
+        ScreenId::ChatLog => super::chat_log::control_event(control).map(MenuEvent::from),
+        ScreenId::PostGame => super::post_game::control_event(control).map(MenuEvent::from),
+        ScreenId::DebugSound => super::debug_sound::control_event(control).map(MenuEvent::from),
+        ScreenId::CustomCampaign => super::custom_campaign::control_event(control).map(MenuEvent::from),
+        ScreenId::CampaignScenario => super::campaign_scenario::control_event(control).map(MenuEvent::from),
+        ScreenId::ScenarioIntro => super::scenario_intro::control_event(control).map(MenuEvent::from),
+        ScreenId::CampaignEditor => super::campaign_editor::control_event(control).map(MenuEvent::from),
+        ScreenId::LoadSave => FilePickerKind::LoadGame.control_event(control, game).map(MenuEvent::from),
+        ScreenId::InGameLoad => FilePickerKind::InGameLoad.control_event(control, game).map(MenuEvent::from),
+        ScreenId::ScenarioPicker => FilePickerKind::Scenario.control_event(control, game).map(MenuEvent::from),
+        ScreenId::SaveGame => super::save_game::control_event(control, game).map(MenuEvent::from),
         _ => None,
-    };
-    number.map(MenuEvent::from)
+    }
 }
 
 /// The first toolkit control of a model-backed screen whose event is `event` (the fixture's `clickevent`, EE-SIM's

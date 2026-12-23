@@ -6,7 +6,7 @@
 //!
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
-use ee_sim::ids::{PlayerHandle, PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle};
 use std::sync::Arc;
 
 pub mod build;
@@ -281,7 +281,7 @@ pub struct ClassEntry {
 /// slot in the world.
 pub trait UnitHost {
     /// Place the build tool's wall or gate for the player.
-    fn place_wall(&mut self, player: PlayerId, sim_world: &mut ee_sim::World);
+    fn place_wall(&mut self, player: PlayerId);
     fn place_gate(&mut self, player: PlayerId, sim_world: &mut ee_sim::World);
     fn place_unit(&mut self, player: PlayerId, sim_world: &mut ee_sim::World);
     /// Whether a unit is being moved, and what becomes of it.
@@ -299,10 +299,6 @@ pub trait UnitHost {
     fn move_build(&mut self, tool: BuildTool, at: ee_base::math::types::Ge2DPoint, sim_world: &mut ee_sim::World);
     /// Lift a gate to place it again: the tool set from it, the gate killed, the tool started.
     fn hold_gate(&mut self, unit: SavedUnitId, sim_world: &mut ee_sim::World);
-    /// The player object a cancelled tool was placing for.
-    fn build_player(&mut self, tool: BuildTool, sim_world: &ee_sim::World) -> Option<PlayerHandle>;
-    /// Unload the media of a cancelled tool's class for that player.
-    fn unload_build_media(&mut self, tool: BuildTool, player: Option<PlayerHandle>, sim_world: &mut ee_sim::World);
     /// Restore the colour of the walls the gate tool highlighted.
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World);
     /// Have the load thread make the ghost of the line's class.
@@ -439,14 +435,17 @@ impl UnitTab {
     /// The player the tab places for: 0 with World checked, else the player combo's line + 1.
     pub fn current_player(&self) -> PlayerId {
         let state = self.model.lock();
-        let slot = if state.unit_filters.world { 0 } else { state.player_selector.index() + 1 };
-        PlayerId::from_index(slot).expect("a player slot")
+        if state.unit_filters.world {
+            GAIA
+        } else {
+            state.player_selector.player()
+        }
     }
 
     /// `PlaceWall`: the wall from the build tool's start to its end for the tab's player.
-    pub fn place_wall<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn place_wall<H: UnitHost + ?Sized>(&self, h: &mut H) {
         let player = self.current_player();
-        h.place_wall(player, sim_world);
+        h.place_wall(player);
     }
 
     /// `EndWall`: the ghosts cleared, the placement ended.
@@ -489,22 +488,6 @@ impl UnitTab {
             model.unit_state.gate_held = false;
         }
         h.clear_gate_highlights(sim_world);
-    }
-
-    /// The gate tool's `Cancel` (`gate` the C++ `EESEUIBuildGate`): its player read, `EndGate`, the gate class's
-    /// media unloaded for that player.
-    pub fn cancel_gate<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        let player = h.build_player(BuildTool::Gate, sim_world);
-        self.end_gate(h, sim_world);
-        h.unload_build_media(BuildTool::Gate, player, sim_world);
-    }
-
-    /// The wall tool's `Cancel`: its player read, `EndWall`, the wall
-    /// technology's class media unloaded for that player.
-    pub fn cancel_wall<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        let player = h.build_player(BuildTool::Wall, sim_world);
-        self.end_wall(h, sim_world);
-        h.unload_build_media(BuildTool::Wall, player, sim_world);
     }
 
     /// `ReselectUnitType`: the list's class picked again while placing.
@@ -830,8 +813,6 @@ mod tests {
         CancelBuild(BuildTool),
         MoveBuild(BuildTool),
         HoldGate(u32),
-        BuildPlayer(BuildTool),
-        UnloadMedia(BuildTool),
         GateHighlights,
         PostGhost(usize, usize),
         Preview(Placing),
@@ -877,7 +858,7 @@ mod tests {
     }
 
     impl UnitHost for Rec {
-        fn place_wall(&mut self, player: PlayerId, _: &mut ee_sim::World) {
+        fn place_wall(&mut self, player: PlayerId) {
             self.log.push(Event::PlaceWall(player.index()));
         }
         fn place_gate(&mut self, player: PlayerId, _: &mut ee_sim::World) {
@@ -912,13 +893,6 @@ mod tests {
         }
         fn hold_gate(&mut self, unit: SavedUnitId, _: &mut ee_sim::World) {
             self.log.push(Event::HoldGate(unit.raw()));
-        }
-        fn build_player(&mut self, tool: BuildTool, _: &ee_sim::World) -> Option<PlayerHandle> {
-            self.log.push(Event::BuildPlayer(tool));
-            None
-        }
-        fn unload_build_media(&mut self, tool: BuildTool, _: Option<PlayerHandle>, _: &mut ee_sim::World) {
-            self.log.push(Event::UnloadMedia(tool));
         }
         fn clear_gate_highlights(&mut self, _: &mut ee_sim::World) {
             self.log.push(Event::GateHighlights);
@@ -1205,27 +1179,16 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_cancel_reads_the_player_ends_then_unloads() {
+    fn ending_a_tool_clears_its_ghosts_and_a_gate_restores_the_walls() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
         let u = tab(&mut r);
         r.log.clear();
-        u.cancel_gate(&mut r, sim_world);
-        assert_eq!(
-            r.log,
-            [
-                Event::BuildPlayer(BuildTool::Gate),
-                Event::ClearGhosts,
-                Event::GateHighlights,
-                Event::UnloadMedia(BuildTool::Gate),
-            ]
-        );
+        u.end_gate(&mut r, sim_world);
+        assert_eq!(r.log, [Event::ClearGhosts, Event::GateHighlights]);
         r.log.clear();
-        u.cancel_wall(&mut r, sim_world);
-        assert_eq!(
-            r.log,
-            [Event::BuildPlayer(BuildTool::Wall), Event::ClearGhosts, Event::UnloadMedia(BuildTool::Wall)]
-        );
+        u.end_wall(&mut r, sim_world);
+        assert_eq!(r.log, [Event::ClearGhosts]);
     }
 
     #[test]

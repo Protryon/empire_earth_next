@@ -14,7 +14,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_sim::save_versions::LoadSource;
 use ee_sim::world::restore::Restorable;
 
-use super::persistent::{ObjectKind, Pf, SaveChunk, PF_FAILED, PF_OK};
+use super::persistent::{Pf, SaveChunk, SavedObject, PF_FAILED, PF_OK};
 use super::P;
 
 use ee_base::fs::ResultCode as _;
@@ -78,14 +78,15 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
     let ui = super::records::user_interface();
     let camera = super::camera_io::CameraIoHost::new(sim_world, ui.owner, &ui.owner.camera).location();
     let fields = sim_world.world_record;
+    let weather = fields.mEnvironmentManager.expect("the weather of a game in play");
     vec![
         SaveChunk::Checksum(checksum),
         SaveChunk::Seed(ui.seed()),
-        ObjectKind::Map.borrowed(ui.owner, super::map::map_in(sim_world)),
+        SavedObject::Map(super::map::map_in(sim_world)).borrowed(ui.owner),
         SaveChunk::Camera(camera),
-        ObjectKind::Scenario.borrowed(ui.owner, fields.mScenarioManager as P),
-        ObjectKind::Effects.borrowed(ui.owner, fields.mEffectManager as P),
-        ObjectKind::Environment.borrowed(ui.owner, fields.mEnvironmentManager as P),
+        SavedObject::Scenario(fields.mScenarioManager as P).borrowed(ui.owner),
+        SavedObject::Effects(fields.mEffectManager as P).borrowed(ui.owner),
+        SavedObject::Environment(weather).borrowed(ui.owner),
         SaveChunk::Players(super::persist_parts::PlayerChunk::of_world(ui.owner, sim_world)),
         super::persistent::save_world(ui.owner, &ui.owner.camera, sim_world),
         SaveChunk::Multiplayer(owner.try_physics()),
@@ -189,8 +190,8 @@ fn new_spec() -> ee_base::fs::spec::TempSpec {
 }
 
 /// `EEGameState::SetScenarioManager`: the old manager deleted, the new one stored.
-pub(super) fn set_scenario(owner: &crate::sim_world::WorldCell, manager: P, sim_world: &mut ee_sim::World) {
-    super::app_direct_ops::st_delete_scenario(owner, sim_world.staged_game.fields.mScenarioManager as P, sim_world);
+pub(super) fn set_scenario(manager: P, sim_world: &mut ee_sim::World) {
+    super::app_direct_ops::st_delete_scenario(sim_world.staged_game.fields.mScenarioManager as P, sim_world);
     sim_world.staged_game.fields.mScenarioManager = manager;
 }
 
@@ -865,7 +866,7 @@ fn restore_persistents(
                 let old = sim_world.staged_game.fields.mCalamityHelper;
                 replace_restorable(
                     owner,
-                    (old != 0).then_some(Restorable::Calamities(old)),
+                    old.map(Restorable::Calamities),
                     Restorable::Calamities(helper),
                     |sim_world| super::state::set_calamity_helper(helper, sim_world),
                     sim_world,
@@ -878,7 +879,9 @@ fn restore_persistents(
     if let Some(types) = tile_types {
         super::persist_world::install_tile_types(sim_world, staged.mMap as u64, types);
     }
-    super::weather::restore_geometry(owner, staged.mEnvironmentManager, staged.mEffectManager, sim_world);
+    if let Some(weather) = staged.mEnvironmentManager {
+        super::weather::restore_geometry(owner, weather, staged.mEffectManager, sim_world);
+    }
     Ok(launch)
 }
 
@@ -888,15 +891,14 @@ fn restore_object(
     chunk: &super::persistent::ObjectChunk,
     sim_world: &mut ee_sim::World,
 ) {
-    let object = chunk.object;
-    match chunk.kind {
-        ObjectKind::Map => {
+    match chunk.object {
+        SavedObject::Map(object) => {
             let old = sim_world.staged_game.fields.mMap as P;
             super::app_direct_ops::st_delete_map(owner, old, sim_world);
             sim_world.staged_game.fields.mMap = object;
         }
-        ObjectKind::Scenario => set_scenario(owner, object, sim_world),
-        ObjectKind::Effects => {
+        SavedObject::Scenario(object) => set_scenario(object, sim_world),
+        SavedObject::Effects(object) => {
             let old = sim_world.staged_game.fields.mEffectManager as P;
             replace_restorable(
                 owner,
@@ -911,13 +913,13 @@ fn restore_object(
                 sim_world,
             );
         }
-        ObjectKind::Environment => {
-            let old = sim_world.staged_game.fields.mEnvironmentManager as P;
+        SavedObject::Environment(manager) => {
+            let old = sim_world.staged_game.fields.mEnvironmentManager;
             replace_restorable(
                 owner,
-                (old != 0).then_some(Restorable::Environment(old)),
-                Restorable::Environment(object),
-                |sim_world| super::state::set_environment(owner, object, sim_world),
+                old.map(Restorable::Environment),
+                Restorable::Environment(manager),
+                |sim_world| super::state::set_environment(owner, manager, sim_world),
                 sim_world,
             );
         }
@@ -1123,8 +1125,8 @@ mod tests {
         use std::panic::Location;
         let receiving = crate::sim_world::WorldCell::isolated();
         let running = crate::sim_world::WorldCell::isolated();
-        let old = Restorable::Environment(10);
-        let next = Restorable::Environment(11);
+        let old = Restorable::Environment(ee_sim::ids::EnvironmentHandle::from_raw(10).unwrap());
+        let next = Restorable::Environment(ee_sim::ids::EnvironmentHandle::from_raw(11).unwrap());
         let nested = Restorable::Doppelganger(ee_sim::ids::DoppelgangerId::from_raw(1 << 32).unwrap());
         for cell in [&receiving, &running] {
             cell.update(Location::caller(), |world| world.restorables.push(old));
@@ -1160,11 +1162,11 @@ mod tests {
         let env = &session.environment;
         let live = weather::new_manager(env.clone(), sim_world);
         let before = Arc::strong_count(env);
-        let borrowed = ObjectKind::Environment.borrowed(crate::sim_world::cell(), live);
+        let borrowed = SavedObject::Environment(live).borrowed(crate::sim_world::cell());
         {
             let mut world = ee_sim::World::new();
             let manager = weather::new_manager(env.clone(), &mut world);
-            let owned = ObjectKind::Environment.owned(crate::sim_world::cell(), manager);
+            let owned = SavedObject::Environment(manager).owned(crate::sim_world::cell());
             let chunks = SaveChunks(vec![SaveChunk::Seed(1), borrowed, owned], &mut world);
             let file = persistent::MemFile::new(32, 1);
             assert_eq!(file.handle().delete(), Ok(()));

@@ -117,7 +117,6 @@ fn legacy_foundations_exclude_farms_and_built_units() {
 
 #[test]
 fn commit_in_isolates_record_updates_across_two_independent_worlds() {
-    use crate::units::dop_records::FoundationMedia;
     let make_owner = |unit_type: u32, model_raw: usize, frame: u32| {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(3);
@@ -148,15 +147,13 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     assert_eq!(did_a, did_b);
     let dop_raw = did_a.to_raw();
 
-    // FinishFractions in world A marks only world A's unit as foundation and reports its class kind.
-    let media_a = (&owner_a as &dyn crate::world::game_hooks::GameWorld)
+    // FinishFractions in world A marks only world A's unit as foundation.
+    (&owner_a as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_a, uhandle_a, sim_world));
-    assert_eq!(media_a, Some(FoundationMedia { player: 0, kind: 43 }));
     assert!((&owner_a as &dyn GameWorld).inspect(|w| w.units().get(uid_a).unwrap().complex.mIsFoundation));
     assert!(!(&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
-    let media_b = (&owner_b as &dyn crate::world::game_hooks::GameWorld)
+    (&owner_b as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_b, uhandle_b, sim_world));
-    assert_eq!(media_b, Some(FoundationMedia { player: 0, kind: 77 }));
     assert!((&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
 
     // TakeImage + ModelRepair in world A leaves world B's identically numbered doppelganger untouched.
@@ -223,10 +220,9 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     let Some(Restorable::Doppelganger(repair)) = repairs.advance(&mut world) else {
         panic!("saved image");
     };
-    let (model, restored) = repair.bound.expect("image bound before media");
+    let (model, restored) = repair.bound.expect("image bound");
     assert_eq!(model, None);
     assert!(restored.linked && !restored.complex);
-    assert_eq!(restored.media.unit, unit);
     assert_eq!(world.image(target.to_raw()).player, viewer.raw_u64());
     assert_eq!(world.units().holders(key), Some(count + 1));
     assert_eq!(world.map().unwrap().tile_by_array_index(index as usize).unwrap().doppelgangers(), &[target]);
@@ -237,14 +233,20 @@ fn model_completion_places_the_last_image_and_observes_new_registrations() {
     let mut world = crate::World::new();
     let id = world.register_doppelganger(Default::default());
     let mut repairs = RepairWalk::default();
-    world.restorables.push(Restorable::Environment(7));
-    assert!(matches!(repairs.advance(&mut world), Some(Restorable::Environment(7))));
+    world.restorables.push(Restorable::Environment(crate::ids::EnvironmentHandle::fixture(7)));
+    assert!(matches!(
+        repairs.advance(&mut world),
+        Some(Restorable::Environment(manager)) if manager == crate::ids::EnvironmentHandle::fixture(7)
+    ));
     let model = GraphicObjectHandle::from_raw(77);
     let repair = || ModelRepair { dop: id.to_raw(), model };
     world.doppelganger_mut(id).unwrap().complex.mFrame = 25;
     repairs.model_loaded(repair(), Some(12));
-    world.restorables.push(Restorable::Calamities(9));
-    assert!(matches!(repairs.advance(&mut world), Some(Restorable::Calamities(9))));
+    world.restorables.push(Restorable::Calamities(crate::ids::CalamityHelperHandle::fixture(9)));
+    assert!(matches!(
+        repairs.advance(&mut world),
+        Some(Restorable::Calamities(helper)) if helper == crate::ids::CalamityHelperHandle::fixture(9)
+    ));
     let image = world.doppelganger(id).unwrap();
     assert_eq!((image.complex.mModel.raw(), image.complex.mFrame), (77, 11));
 
@@ -261,7 +263,7 @@ fn failed_model_disposes_before_the_next_registration_is_bound() {
     let mut repairs = RepairWalk::default();
     repairs.model_loaded(ModelRepair { dop, model: GraphicObjectHandle::from_raw(99) }, None);
     let Some(Restorable::Doppelganger(discard)) = session.update(|world| {
-        world.restorables.push(Restorable::Environment(3));
+        world.restorables.push(Restorable::Environment(crate::ids::EnvironmentHandle::fixture(3)));
         repairs.advance(world)
     }) else {
         panic!("missing disposal");
@@ -269,7 +271,7 @@ fn failed_model_disposes_before_the_next_registration_is_bound() {
     assert!(session.update(|sim_world| discard.deliver(session, sim_world)).is_none());
     session.update(|world| {
         assert!(world.doppelganger(doppelganger_id(dop).unwrap()).is_none());
-        world.restorables.unregister(Restorable::Environment(3));
+        world.restorables.unregister(Restorable::Environment(crate::ids::EnvironmentHandle::fixture(3)));
         world.restorables.push(Restorable::Effects(5));
         assert!(matches!(repairs.advance(world), Some(Restorable::Effects(5))));
         assert!(repairs.advance(world).is_none());

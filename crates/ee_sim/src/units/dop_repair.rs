@@ -182,13 +182,10 @@ fn carries(carrier: &Unit, passenger: UnitId, id: u32) -> bool {
         || carrier.pending_load_refs().is_some_and(|refs| refs.cargo.contains(&id))
 }
 
-/// Posting research can wake the media worker. Read the player's wonder
-/// entry after that post returns, even when the unit existed before it.
+/// The research that the save interrupted: its graphics can load.
 fn research_post(world: &crate::World, unit: u64) -> Option<crate::world::preload::PreloadPost> {
     let tech = super::rec::unit_in(world, unit)?.complex.mCurrentResearch;
-    (tech != TECH_NONE).then(|| {
-        crate::world::preload::PreloadPost::read(world, unit, crate::world::preload::MediaPost::LoadTechnology, tech)
-    })
+    (tech != TECH_NONE).then(|| crate::world::preload::PreloadPost::read(world, unit, tech))
 }
 
 fn repair_wonder(world: &crate::World, handle: u64, version: Version) -> Option<super::player_units::wonders::Pending> {

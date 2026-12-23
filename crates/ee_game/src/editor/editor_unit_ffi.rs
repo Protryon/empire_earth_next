@@ -14,7 +14,7 @@ use crate::input::mouse_modes::UnitTools;
 use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::ids::{PlayerHandle, PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
@@ -104,6 +104,10 @@ impl<'a> Host<'a> {
         crate::editor::editor_form_ffi::unit_classes(Some(self.form)).ids.get(line).copied().unwrap_or(-1)
     }
 
+    fn class_id(&self, line: usize) -> Option<ClassId> {
+        u16::try_from(self.unit_type(line)).ok().map(ClassId::new)
+    }
+
     fn choice<'w>(&self, player: PlayerId, line: usize, world: &'w ee_sim::World) -> Choice<'w> {
         use crate::tech_tree::objects::{get, player_tree};
         let player = player_at(world, player.index()) as usize;
@@ -178,7 +182,7 @@ impl<'a> Host<'a> {
 }
 
 impl UnitHost for Host<'_> {
-    fn place_wall(&mut self, player: PlayerId, sim_world: &mut ee_sim::World) {
+    fn place_wall(&mut self, player: PlayerId) {
         let tool = self.tools.wall.snapshot();
         let wall = SewWall {
             start: (tool.start.x, tool.start.y),
@@ -186,7 +190,7 @@ impl UnitHost for Host<'_> {
             player,
             technology: tool.technology,
         };
-        self.placements.wall.payload.place_wall(wall, sim_world);
+        self.placements.wall.payload.place_wall(wall);
     }
 
     fn place_gate(&mut self, player: PlayerId, sim_world: &mut ee_sim::World) {
@@ -238,7 +242,7 @@ impl UnitHost for Host<'_> {
                 BuildTool::Wall => {
                     let wall = &self.tools.wall;
                     wall.set(|wall| wall.technology = technology);
-                    ee_screens_wall_initialize(self.owner, wall, player_id, world);
+                    ee_screens_wall_initialize(wall, player_id);
                 }
                 BuildTool::Gate => {
                     let gate = &self.tools.gate;
@@ -302,29 +306,6 @@ impl UnitHost for Host<'_> {
         });
     }
 
-    fn build_player(&mut self, tool: BuildTool, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        let slot = match tool {
-            BuildTool::Wall => self.tools.wall.snapshot().player,
-            BuildTool::Gate => self.tools.gate.snapshot().player,
-        };
-        PlayerHandle::from_raw(player_at(sim_world, slot as u32 as usize))
-    }
-
-    fn unload_build_media(&mut self, tool: BuildTool, player: Option<PlayerHandle>, sim_world: &mut ee_sim::World) {
-        use crate::tech_tree::objects::{class_type, get, nd, player_tree};
-        let player = PlayerHandle::opt_raw(player);
-        let class = match tool {
-            BuildTool::Wall => {
-                let technology = self.tools.wall.snapshot().technology;
-                let node = get(player_tree(player, sim_world), technology, sim_world).expect("the tree's tech node");
-                nd(node, sim_world).mUnitClass
-            }
-            BuildTool::Gate => class_type(self.tools.gate.snapshot().unit_class, sim_world) as i32,
-        };
-        let unload = ee_sim::units::upgrade_media::Request::Unload;
-        crate::gamecpp::player_class_media(self.owner, player, class, unload, sim_world);
-    }
-
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
@@ -334,10 +315,12 @@ impl UnitHost for Host<'_> {
     }
 
     fn post_ghost(&mut self, line: usize, player: PlayerId, sim_world: &mut ee_sim::World) {
-        traced(sim_world, EE_SCREENS_SEUN_OP_POST_GHOST, [line as i32, player.index() as i32, 0, 0], |world| {
-            let class = self.unit_type(line) as u32;
-            let job = crate::editor::editor_selt::LoadJob::Ghost { class, player: player.index() as u32 };
-            crate::editor::editor_selt_direct::post_editor(job, world);
+        traced(sim_world, EE_SCREENS_SEUN_OP_POST_GHOST, [line as i32, player.index() as i32, 0, 0], |_| {
+            let Some(class) = self.class_id(line) else { return };
+            crate::editor::editor_selt_direct::post_editor(crate::editor::editor_selt::LoadJob::Ghost {
+                class,
+                player,
+            });
         });
     }
 
@@ -611,7 +594,7 @@ pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent, sim_world: &mut ee_si
             u.update_keys(h, sim_world);
             rotation_keys(u.form, sim_world);
         }
-        UnitEvent::PlaceWall => u.place_wall(h, sim_world),
+        UnitEvent::PlaceWall => u.place_wall(h),
         UnitEvent::PlaceGate => u.place_gate(h, sim_world),
         UnitEvent::Reselect => u.reselect_unit_type(h, sim_world),
         UnitEvent::Select => u.select_unit_type(h, sim_world),
@@ -620,8 +603,8 @@ pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent, sim_world: &mut ee_si
         UnitEvent::ShowCargo(show) => u.show_cargo(show),
         UnitEvent::MouseMove([x, y]) => u.mouse_move(h, x, y, sim_world),
         UnitEvent::ShowUnit(target) => u.show_unit_status(h, target, sim_world),
-        UnitEvent::CancelGate => u.cancel_gate(h, sim_world),
-        UnitEvent::CancelWall => u.cancel_wall(h, sim_world),
+        UnitEvent::CancelGate => u.end_gate(h, sim_world),
+        UnitEvent::CancelWall => u.end_wall(h, sim_world),
     }
 }
 

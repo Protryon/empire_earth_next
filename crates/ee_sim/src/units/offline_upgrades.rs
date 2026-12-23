@@ -51,9 +51,6 @@ fn tables(world: &World) -> Result<(Seats, Vec<StatsHandle>), &'static str> {
 
 fn installed(world: &World, handle: StatsHandle) -> Result<(&UnitClassUpgrade, Definition), &'static str> {
     let upgrade = world.upgrade(handle).ok_or("missing installed upgrade")?;
-    if upgrade.loading_media || upgrade.loading_buttons {
-        return Err("unfinished upgrade media load");
-    }
     let base = match upgrade.class_id() {
         Some(id) => Some((id, world.class(id).ok_or("missing upgrade definition")?.fields.mUnitType)),
         None => None,
@@ -289,11 +286,7 @@ pub(super) fn install(world: &mut World, bytes: &[u8]) -> Result<(), &'static st
         upgrade.levels = row.levels;
         upgrade.total_cost = row.total_cost;
         *upgrade.name_mut() = row.name.map_or_else(WideText::null, WideText::from_bytes);
-        upgrade.fields = Fields {
-            mMediaCount: upgrade.fields.mMediaCount,
-            mButtonLoadCount: upgrade.fields.mButtonLoadCount,
-            ..row.stats
-        };
+        upgrade.fields = row.stats;
     }
     Ok(())
 }
@@ -331,8 +324,6 @@ macro_rules! stats_codec {
                 mAreaEffectTemplates: integers(input)?,
                 mGatherTimes: integers(input)?,
                 $($flag: flag(input)?,)+
-                mMediaCount: 0,
-                mButtonLoadCount: 0,
             })
         }
     }

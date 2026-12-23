@@ -8,7 +8,7 @@ use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeVector};
 use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
 use ee_sim::World;
@@ -712,14 +712,11 @@ impl<T: Numbered> EditorHost for T {
         self.ask(EDITOR, 0, &[2, sound]);
     }
 
-    fn apply_civilization(&mut self, player: u32, _: &mut World) {
-        self.ask(EDITOR, 0, &[3, player.into()]);
+    fn apply_civilization(&mut self, player: PlayerId, _: &mut World) {
+        self.ask(EDITOR, 0, &[3, player.raw().into()]);
     }
-    fn reload_technologies(&mut self, player: u32, _: &mut World) {
-        self.ask(EDITOR, 0, &[5, player.into()]);
-    }
-    fn unload_epochs(&mut self, player: u32, _: &mut World) {
-        self.ask(EDITOR, 0, &[6, player.into()]);
+    fn reload_technologies(&mut self, player: PlayerId, _: &mut World) {
+        self.ask(EDITOR, 0, &[5, player.raw().into()]);
     }
 
     fn editor_click(&mut self, message: MessageRef, _: &mut World) {

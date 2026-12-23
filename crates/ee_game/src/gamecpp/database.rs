@@ -3,6 +3,7 @@
 //! The tables are a published snapshot. A reader takes the current one and holds no lock while it uses it; a loader
 //! replaces what it changes. The simulation gets its own reference at the load ([`ee_sim::World::install_data`]).
 
+use crate::preload_media::{SongTable, SoundTable};
 use ee_data::db_tables::{Button, ButtonKey};
 use ee_data::keys::KeyIssuer;
 use ee_data::rules::Overrides;
@@ -13,11 +14,13 @@ use std::sync::{Arc, LazyLock};
 #[derive(Default)]
 struct Database {
     tables: Arc<SimulationData>,
+    terrains: Arc<super::db_media::TerrainTables>,
+    sounds: Arc<SoundTable>,
+    songs: Arc<SongTable>,
     /// The command images `tables` names weakly.
     buttons: Vec<Arc<dyn Button>>,
     button_keys: KeyIssuer<ButtonKey>,
     /// The media the animal types hold, in load order.
-    animal_media: Vec<usize>,
     /// EE-SIM's `--set` values, for the rules documents the loader reads.
     overrides: Overrides,
 }
@@ -34,6 +37,37 @@ pub(crate) fn edit<R>(change: impl FnOnce(&mut SimulationData) -> R) -> R {
     change(Arc::make_mut(&mut DATABASE.write().tables))
 }
 
+/// The terrains, their colours and the cliffs as the last load left them.
+pub(super) fn terrains() -> Arc<super::db_media::TerrainTables> {
+    DATABASE.read().terrains.clone()
+}
+
+/// Changes the published terrain tables. `change` must not read them itself.
+pub(super) fn edit_terrains<R>(change: impl FnOnce(&mut super::db_media::TerrainTables) -> R) -> R {
+    change(Arc::make_mut(&mut DATABASE.write().terrains))
+}
+
+/// The sounds as the last load left them.
+pub(crate) fn sounds() -> Arc<SoundTable> {
+    DATABASE.read().sounds.clone()
+}
+
+/// Replaces the sounds. The old rows unload their samples after the lock is released.
+pub(crate) fn set_sounds(table: SoundTable) {
+    let old = std::mem::replace(&mut DATABASE.write().sounds, Arc::new(table));
+    drop(old);
+}
+
+/// The songs as the last load left them.
+pub(crate) fn songs() -> Arc<SongTable> {
+    DATABASE.read().songs.clone()
+}
+
+pub(crate) fn set_songs(table: SongTable) {
+    let old = std::mem::replace(&mut DATABASE.write().songs, Arc::new(table));
+    drop(old);
+}
+
 /// Replaces the command images. An old one gives its texture back after the lock is released.
 pub(crate) fn set_buttons(images: Vec<Arc<dyn Button>>) {
     let old = {
@@ -44,19 +78,6 @@ pub(crate) fn set_buttons(images: Vec<Arc<dyn Button>>) {
         std::mem::replace(&mut db.buttons, images)
     };
     drop(old);
-}
-
-pub(crate) fn buttons() -> Vec<Arc<dyn Button>> {
-    DATABASE.read().buttons.clone()
-}
-
-/// The media references the loaded animal types hold.
-pub(crate) fn hold_animal_media(media: Vec<usize>) {
-    DATABASE.write().animal_media = media;
-}
-
-pub(crate) fn take_animal_media() -> Vec<usize> {
-    std::mem::take(&mut DATABASE.write().animal_media)
 }
 
 pub(crate) fn overrides() -> Overrides {

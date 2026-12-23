@@ -318,7 +318,6 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let player = setup.player(id).unwrap();
             assert_eq!(player.player_id(), Some(id));
             assert_eq!(player.rts.mSlot, if id == setup.pending().seats.local { 0xfe } else { 0xff });
-            assert!(player.lists.as_deref().unwrap()[ee_sim::units::player_lists::PlayerList::Media].is_empty());
             assert_eq!(player.is_computer(), controller.is_some());
             if let Some(ai) = controller {
                 let cp = player.computer().unwrap();
@@ -773,6 +772,11 @@ fn terrain(file: &mut MemoryBuffer) -> Box<Map> {
     map
 }
 
+/// The weather manager a test numbers so.
+fn weather_key(number: usize) -> ee_sim::ids::EnvironmentHandle {
+    ee_sim::ids::EnvironmentHandle::from_raw(number).expect("0 is no handle")
+}
+
 #[test]
 fn native_terrain_checks_mesh_visibility_and_the_world_suffix() {
     use ee_base::fs::field_io::BufferIo;
@@ -898,18 +902,26 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
     let source = WorldStore::new(source);
     let target = WorldStore::new(target);
     // These oracle saves use the normal cap, with no active weather effects.
-    let mut schedule = source
-        .update(|sim_world| StormSchedule::restore_native(&source, 1, true, 3, &weather, &[], sim_world).unwrap());
+    let mut schedule = source.update(|sim_world| {
+        StormSchedule::restore_native(&source, weather_key(1), true, 3, &weather, &[], sim_world).unwrap()
+    });
     assert_eq!(header.paths.updating_regions, repairs > 0);
     let deadline = header.paths.next_region_time;
     source.update(|world| header.paths.restore_native(world)).unwrap();
     let request = issue(&source, (0, side / 2), (side - 1, side / 2), true);
     assert!(source.update(|w| take_completed(w, request)).is_none(), "expected a pending coast-to-coast search");
-    let pending = schedule.checkpoint_with_routes(&source, 1, &[(9, request)]).unwrap();
+    let pending = schedule.checkpoint_with_routes(&source, weather_key(1), &[(9, request)]).unwrap();
     let (mut restored, requests) = target.update(|sim_world| {
-        StormSchedule::restore_checkpoint_with_requests(&target, 2, schedule.max_storms, &pending, sim_world).unwrap()
+        StormSchedule::restore_checkpoint_with_requests(
+            &target,
+            weather_key(2),
+            schedule.max_storms,
+            &pending,
+            sim_world,
+        )
+        .unwrap()
     });
-    assert_eq!(restored.checkpoint_with_routes(&target, 2, &[(9, requests[&9])]).unwrap(), pending);
+    assert_eq!(restored.checkpoint_with_routes(&target, weather_key(2), &[(9, requests[&9])]).unwrap(), pending);
     for _ in 0..32 {
         for store in [&source, &target] {
             let mut tick = store.update(|sim_world| pm::PathUpdate::begin(store, sim_world).unwrap());
@@ -923,7 +935,9 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
             resume_repairs(&source, &target, repairs, deadline);
             let now = source.inspect(|world| world.saved_physics()).mGameTime as u32;
             let before = source.inspect(|world| world.gameplay_seed());
-            for (store, manager, sweep) in [(&source, 1, &mut schedule), (&target, 2, &mut restored)] {
+            for (store, manager, sweep) in
+                [(&source, weather_key(1), &mut schedule), (&target, weather_key(2), &mut restored)]
+            {
                 let shared = store.shared();
                 assert!(store.update(|sim_world| ee_sim::world::environment::Storms::advance_storms(
                     store,
@@ -1034,11 +1048,14 @@ fn a_gate_requires_a_static_pass_mask_while_the_search_is_pending() {
         .install(&mut world)
         .unwrap();
         world.set_standalone_rate(1, 1.);
-        world.storms.install_manager(1);
+        world.storms.install_manager(weather_key(1));
         let store = WorldStore::new(world);
         let request = issue(&store, (0, 0), (5, 5), permit);
         assert!(store.update(|w| take_completed(w, request)).is_none());
-        assert_eq!(StormSchedule::default().checkpoint_with_requests(&store, 1, &[(8, request)]).is_ok(), permit);
+        assert_eq!(
+            StormSchedule::default().checkpoint_with_requests(&store, weather_key(1), &[(8, request)]).is_ok(),
+            permit
+        );
     }
 }
 

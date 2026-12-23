@@ -607,7 +607,7 @@ pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
     sim_world.world_record.mScenarioManager != 0
 }
 
-// ---- the mixer's conductor, the rasterizers, the output devices
+// ---- the mixer's conductor, the rasterizers
 
 /// The active mixer's conductor's handle (0: none).
 pub fn gv_conductor() -> usize {
@@ -617,34 +617,6 @@ pub fn gv_conductor() -> usize {
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.
 pub fn gv_rasterizer_is_current(index: u32) -> bool {
     index == 0
-}
-
-/// Fixed-size output names shared between enumeration and selection.
-static OUTPUT_NAMES: std::sync::Mutex<[[u8; 128]; 16]> = std::sync::Mutex::new([[0; 128]; 16]);
-
-/// The names of the playback devices, as [`OUTPUT_NAMES`] holds them; their count.
-pub fn tt_output_devices() -> u32 {
-    let devices = ee_audio::sound::engine::output_devices();
-    let mut names = OUTPUT_NAMES.lock().unwrap_or_else(|e| e.into_inner());
-    let count = devices.len().min(names.len());
-    for (slot, name) in names.iter_mut().zip(devices) {
-        let len = name.len().min(slot.len() - 1);
-        slot[..len].copy_from_slice(&name.as_bytes()[..len]);
-        slot[len] = 0;
-    }
-    count as u32
-}
-
-/// `EEShimOutC(out, names[index])`.
-pub fn tt_output_device(index: u32, out: EeScreensShimOut) {
-    let name = OUTPUT_NAMES.lock().unwrap_or_else(|e| e.into_inner())[index as usize];
-    out_c_string(out, &name);
-}
-
-/// `EEShimOutC(out, text)`: up to its NUL.
-fn out_c_string(out: EeScreensShimOut, text: &[u8]) {
-    let length = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    out.0.extend_from_slice(&text[..length]);
 }
 
 /// `first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.
@@ -771,56 +743,6 @@ pub fn hk_target_x() -> f32 {
 
 pub fn hk_target_y() -> f32 {
     crate::ui_host::scratch::geometry::HOT_KEY_TARGET.get().y
-}
-
-// ---- lobby counters used by the start and boot flows
-
-/// The lobby game's counters the start and boot flows share (`EEWonNetGameInfo`'s numbers).
-#[derive(Clone, Copy, Debug, Default)]
-struct NetInfo {
-    humans: u8,
-    /// humans and computers
-    players: u8,
-    /// bit 0 open (Start clears it), bit 1 firewalled
-    flags: u32,
-}
-
-fn lobby_info() -> std::sync::MutexGuard<'static, NetInfo> {
-    static INFO: std::sync::Mutex<NetInfo> = std::sync::Mutex::new(NetInfo { humans: 0, players: 0, flags: 0 });
-    INFO.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-pub fn lobby_info_reset() {
-    *lobby_info() = Default::default();
-}
-
-// The original service never loaded or stored game information in AoC.
-pub fn lobby_info_load() {}
-
-pub fn lobby_info_store() {}
-
-pub fn lobby_info_flags() -> u32 {
-    lobby_info().flags
-}
-
-pub fn lobby_info_set_flags(flags: u32) {
-    lobby_info().flags = flags;
-}
-
-pub fn lobby_info_set_players(players: u8) {
-    lobby_info().players = players;
-}
-
-pub fn lobby_info_set_humans(humans: u8) {
-    lobby_info().humans = humans;
-}
-
-pub fn lobby_info_players() -> u8 {
-    lobby_info().players
-}
-
-pub fn lobby_info_humans() -> u8 {
-    lobby_info().humans
 }
 
 // ---- the campaign form manager (LLE/UI round 11: its members read and written here, in place)

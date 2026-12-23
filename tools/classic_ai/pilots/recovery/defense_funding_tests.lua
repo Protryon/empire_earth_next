@@ -115,4 +115,28 @@ for _, tag in ipairs({"paypurse", "payflow"}) do
     state.v.epoch, state.v.era = 3, ERA.bronze
     run(1)
 end
+if arg[2] == "later" then
+    for _, tag in ipairs({"lastpay", "lastpush"}) do
+        run = begin(tag)
+        run(0)  -- the test starts in Copper
+        state.v.epoch, state.v.era = 3, ERA.bronze
+        state.v.stock.iron = 100
+        state.v.income.iron = 5
+        state.result = "failed"
+        run(0)
+        assert(attempts == 1 and not state.m.um.relief)
+        state.result = "ok"
+        for _ = 1, 8 do run(1) end
+        run(0)
+    end
+    run = begin("lastpay")
+    state.v.epoch, state.v.era = 3, ERA.bronze
+    run(0)  -- gold is needed last
+    state.v.stock.iron = 100
+    run(0)  -- no current iron income
+    state.v.income.iron = 30
+    run(0)  -- buying would leave less than two intervals to catch up
+    state.v.income.iron = 25
+    run(1)
+end
 print("Defense funding limits, threats, worker jobs, prices, queues and failed orders passed")

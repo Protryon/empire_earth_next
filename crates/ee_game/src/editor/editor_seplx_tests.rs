@@ -1,11 +1,13 @@
 use super::*;
 
+const SECOND: PlayerId = PlayerId::new(2).unwrap();
+
 #[derive(Default)]
 struct Rec {
     stems: Vec<Vec<u8>>,
     file: Vec<u8>,
-    writes: Vec<(u32, Vec<u8>)>,
-    applied: Vec<(u32, Vec<u8>)>,
+    writes: Vec<(PlayerId, Vec<u8>)>,
+    applied: Vec<(PlayerId, Vec<u8>)>,
 }
 
 impl CivHost for Rec {
@@ -13,16 +15,16 @@ impl CivHost for Rec {
         self.stems.clone()
     }
 
-    fn apply_file(&mut self, player: u32, _sim_world: &mut ee_sim::World) {
+    fn apply_file(&mut self, player: PlayerId, _sim_world: &mut ee_sim::World) {
         self.applied.push((player, self.file.clone()));
     }
 
-    fn file(&self, player: u32, _sim_world: &ee_sim::World) -> Vec<u8> {
-        assert_eq!(player, 2);
+    fn file(&self, player: PlayerId, _sim_world: &ee_sim::World) -> Vec<u8> {
+        assert_eq!(player, SECOND);
         self.file.clone()
     }
 
-    fn set_file(&mut self, player: u32, file: &[u8], _sim_world: &mut ee_sim::World) {
+    fn set_file(&mut self, player: PlayerId, file: &[u8], _sim_world: &mut ee_sim::World) {
         self.file = file.to_vec();
         self.writes.push((player, self.file.clone()));
     }
@@ -72,14 +74,14 @@ fn civ_select_preserves_missing_files_until_an_explicit_choice() {
 fn civ_apply_sets_clears_or_keeps() {
     let sim_world = &mut ee_sim::World::new();
     let mut r = Rec { file: b"a.civ".to_vec(), ..Rec::default() };
-    assert!(!civ_apply(&mut r, 2, None, sim_world));
-    assert!(!civ_apply(&mut r, 2, Some(b"a.civ"), sim_world));
+    assert!(!civ_apply(&mut r, SECOND, None, sim_world));
+    assert!(!civ_apply(&mut r, SECOND, Some(b"a.civ"), sim_world));
     assert!(r.writes.is_empty());
-    assert!(civ_apply(&mut r, 2, Some(b"b.civ"), sim_world));
-    assert_eq!(r.writes, [(2, b"b.civ".to_vec())]);
-    assert!(civ_apply(&mut r, 2, Some(b""), sim_world));
-    assert_eq!(r.writes.last(), Some(&(2, vec![])));
-    assert_eq!(r.applied, [(2, b"b.civ".to_vec())]);
+    assert!(civ_apply(&mut r, SECOND, Some(b"b.civ"), sim_world));
+    assert_eq!(r.writes, [(SECOND, b"b.civ".to_vec())]);
+    assert!(civ_apply(&mut r, SECOND, Some(b""), sim_world));
+    assert_eq!(r.writes.last(), Some(&(SECOND, vec![])));
+    assert_eq!(r.applied, [(SECOND, b"b.civ".to_vec())]);
 }
 
 #[test]
@@ -89,9 +91,9 @@ fn long_non_utf8_file_stem_survives_catalog_and_apply() {
     let mut r = Rec { stems: vec![name.clone()], ..Rec::default() };
     let catalog = civ_catalog(&mut r, &[]);
     assert_eq!(catalog.entries[1].1, name);
-    assert!(civ_apply(&mut r, 2, Some(&catalog.entries[1].1), sim_world));
-    assert_eq!(r.applied, [(2, name)]);
-    assert!(!civ_apply(&mut r, 2, Some(&catalog.entries[1].1), sim_world));
+    assert!(civ_apply(&mut r, SECOND, Some(&catalog.entries[1].1), sim_world));
+    assert_eq!(r.applied, [(SECOND, name)]);
+    assert!(!civ_apply(&mut r, SECOND, Some(&catalog.entries[1].1), sim_world));
 }
 
 #[test]

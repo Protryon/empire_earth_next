@@ -43,15 +43,6 @@ impl PlayerChange<'_> {
         made.any(|class| class.fields.mTechnology == technology)
     }
 
-    fn load_media(self, node: TechNodeId, world: &mut World) {
-        use crate::units::upgrade_media::{UpgradeRequest, EE_UNITS_UPGRADE_MEDIA_LOAD};
-        let class = crate::tech::tree_objects::needed_unit_media(world, node);
-        let Some(class) = class.filter(|_| !world.tech().fields(node).mIsUnitMediaLoaded) else { return };
-        UpgradeRequest::slot(Some(self.player), class as u32 as usize, EE_UNITS_UPGRADE_MEDIA_LOAD)
-            .submit(self.owner, world);
-        world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = true;
-    }
-
     /// Hides a technology from the player, with those that need it, or shows it again, with those it needs.
     pub fn show_technology(self, id: i32, shown: bool, world: &mut World) -> Result<(), String> {
         let owned = self.technology(id, world)?;
@@ -76,7 +67,6 @@ impl PlayerChange<'_> {
                 for prerequisite in world.researched_prerequisites(owned.tree, node) {
                     tree.walk_in(self.owner).require(id, prerequisite, world);
                 }
-                self.load_media(node, world);
             }
         }
         world.update_tech_interface(owned.tree, false);
@@ -115,7 +105,6 @@ impl PlayerChange<'_> {
         }
         let tree = self.tree(owned, world);
         tree.walk_in(self.owner).make_available(owned.node, world);
-        self.load_media(owned.node, world);
         tree.walk_in(self.owner).research(id, None, world);
         let done = world.tech().fields(owned.node).mIsResearched;
         done.then_some(()).ok_or_else(|| "the game did not research it".into())

@@ -9,12 +9,26 @@ fn model() -> SettingsControls {
     let mut m = SettingsControls::default();
     m.build(vec![
         spec(26, Kind::Other),
-        ControlSpec { checked: true, events: vec![(TRIGGER_CHECKED, 0x50e)], ..spec(27, Kind::Radio) },
-        ControlSpec { events: vec![(TRIGGER_CHECKED, 0x50e)], ..spec(28, Kind::Radio) },
-        ControlSpec { events: vec![(TRIGGER_CHECKED, 0x50e)], ..spec(29, Kind::Radio) },
+        ControlSpec {
+            checked: true,
+            events: vec![(Trigger::Checked, SettingsEvent::MusicQuality)],
+            ..spec(27, Kind::Radio)
+        },
+        ControlSpec { events: vec![(Trigger::Checked, SettingsEvent::MusicQuality)], ..spec(28, Kind::Radio) },
+        ControlSpec { events: vec![(Trigger::Checked, SettingsEvent::MusicQuality)], ..spec(29, Kind::Radio) },
         spec(30, Kind::Other),
-        ControlSpec { events: vec![(TRIGGER_CHECKED, 0x511), (TRIGGER_UNCHECKED, 0x511)], ..spec(86, Kind::Check) },
-        ControlSpec { range: 100, events: vec![(TRIGGER_RANGE, 0x50c)], ..spec(25, Kind::Slider { min: 0, max: 100 }) },
+        ControlSpec {
+            events: vec![
+                (Trigger::Checked, SettingsEvent::DetailChanged),
+                (Trigger::Unchecked, SettingsEvent::DetailChanged),
+            ],
+            ..spec(86, Kind::Check)
+        },
+        ControlSpec {
+            range: 100,
+            events: vec![(Trigger::Range, SettingsEvent::MusicVolume)],
+            ..spec(25, Kind::Slider { min: 0, max: 100 })
+        },
         ControlSpec { range: 10, ..spec(91, Kind::Slider { min: 0, max: 20 }) },
         ControlSpec { lines: vec![b"Off".to_vec()], ..spec(92, Kind::Other) },
         ControlSpec { lines: vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()], ..spec(123, Kind::Combo) },
@@ -23,7 +37,7 @@ fn model() -> SettingsControls {
     m
 }
 
-fn fired(m: &mut SettingsControls) -> Vec<(u32, u32)> {
+fn fired(m: &mut SettingsControls) -> Vec<(SettingsEvent, u32)> {
     m.fired.drain(..).collect()
 }
 
@@ -43,7 +57,7 @@ fn a_radio_unchecks_its_checked_neighbour_and_fires() {
     m.check_radio(29);
     assert!(!m.control(27).checked && m.control(29).checked);
     // 27's unchecked trigger has no event; 29's checked one does
-    assert_eq!(fired(&mut m), [(0x50e, 29)]);
+    assert_eq!(fired(&mut m), [(SettingsEvent::MusicQuality, 29)]);
     // checking it again: nothing
     m.check_radio(29);
     assert!(m.fired.is_empty());
@@ -58,7 +72,10 @@ fn a_check_box_set_fires_either_way() {
     m.set_checked(86, true);
     m.set_checked(86, true);
     m.set_checked(86, false);
-    assert_eq!(fired(&mut m), [(0x511, 86), (0x511, 86), (0x511, 86)]);
+    assert_eq!(
+        fired(&mut m),
+        [(SettingsEvent::DetailChanged, 86), (SettingsEvent::DetailChanged, 86), (SettingsEvent::DetailChanged, 86)]
+    );
     // a person's click fires only on a change
     m.act(86, SettingsAct::Check(false));
     assert!(m.fired.is_empty());
@@ -70,7 +87,7 @@ fn a_slider_clamps_labels_and_fires_on_a_change() {
     m.set_range(25, 140);
     assert_eq!((m.control(25).range, fired(&mut m)), (100, vec![]));
     m.set_range(25, 40);
-    assert_eq!((m.control(25).range, fired(&mut m)), (40, vec![(0x50c, 25)]));
+    assert_eq!((m.control(25).range, fired(&mut m)), (40, vec![(SettingsEvent::MusicVolume, 25)]));
     m.set_slider_label(91, 92, Some(b"Off".to_vec()));
     m.set_range(91, 7);
     assert_eq!(m.control(92).text, b"7");
@@ -84,12 +101,15 @@ fn a_slider_clamps_labels_and_fires_on_a_change() {
 #[test]
 fn combo_and_list_selections_as_the_toolkit() {
     let mut m = model();
-    m.set_trigger(123, Trigger { kind: TRIGGER_SELECTION, event: 0x512 });
+    m.set_trigger(123, Trigger::Selection, SettingsEvent::QualityPicked);
     m.pick(123, 5);
     assert!(m.fired.is_empty());
     m.pick(123, 1);
     m.pick(123, 1);
-    assert_eq!((m.selection(123, false), fired(&mut m)), ((0, 1), vec![(0x512, 123), (0x512, 123)]));
+    assert_eq!(
+        (m.selection(123, false), fired(&mut m)),
+        ((0, 1), vec![(SettingsEvent::QualityPicked, 123), (SettingsEvent::QualityPicked, 123)])
+    );
     // a list's select: past the end the last line, no event; no lines: no selection to report
     m.list_select(8, 3);
     assert_eq!(m.selection(8, true), (LIST_NO_SELECTION, 3));
@@ -113,9 +133,9 @@ fn the_fixture_sees_combos_checks_and_sliders() {
     assert!(view.checks.contains(&(27, true)) && view.checks.contains(&(86, false)));
     assert!(view.ranges.contains(&(25, 100)) && view.ranges.contains(&(91, 10)));
     // a button's click fires its button-up trigger
-    m.set_trigger(18, Trigger { kind: TRIGGER_BUTTON_UP, event: 0x503 });
+    m.set_trigger(18, Trigger::ButtonUp, SettingsEvent::AcceptInMenu);
     m.act(18, SettingsAct::Click);
-    assert_eq!(fired(&mut m), [(0x503, 18)]);
+    assert_eq!(fired(&mut m), [(SettingsEvent::AcceptInMenu, 18)]);
 }
 
 #[test]
@@ -127,15 +147,14 @@ fn row_kinds() {
 
 #[test]
 fn the_form_as_its_rows_and_the_port_make_it() {
-    use crate::menu::settings_form::{EE_SCREENS_GS_MUSIC_QUALITY, EE_SCREENS_GS_MUSIC_VOLUME};
     let db = crate::iced_ui::ui_db::UiDb::repo();
     let mut m = SettingsControls::default();
     m.build(specs(&db, 5, &mut |id| format!("S{id}").into_bytes()));
     // the music quality radios (the first checked), their checked event; a slider's range and start
     assert_eq!((m.control(27).kind, m.control(27).checked, m.control(28).checked), (Kind::Radio, true, false));
-    assert_eq!(m.control(27).triggers.get(&TRIGGER_CHECKED), Some(&EE_SCREENS_GS_MUSIC_QUALITY));
+    assert_eq!(m.control(27).triggers.get(&Trigger::Checked), Some(&SettingsEvent::MusicQuality));
     assert_eq!((m.control(49).kind, m.control(49).range), (Kind::Slider { min: 150, max: 600 }, 200));
-    assert_eq!(m.control(25).triggers.get(&TRIGGER_RANGE), Some(&EE_SCREENS_GS_MUSIC_VOLUME));
+    assert_eq!(m.control(25).triggers.get(&Trigger::Range), Some(&SettingsEvent::MusicVolume));
     // hidden rows, start checks
     assert!(!m.control(12).visible && m.control(13).checked);
     // the port's controls: a combo's lines are its strings, a slider and a check box copy their templates

@@ -725,10 +725,12 @@ fn with_command(
             let a = sea_new(SewKind::PlaceWall { walls: Vec::new() }, sim_world);
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
-                action.place_wall(
-                    SewWall { start: (f(3), f(4)), end: (f(5), f(6)), player: player_slot(l(1)), technology: l(2) },
-                    sim_world,
-                );
+                action.place_wall(SewWall {
+                    start: (f(3), f(4)),
+                    end: (f(5), f(6)),
+                    player: player_slot(l(1)),
+                    technology: l(2),
+                });
             }
             x::deref(a, sim_world);
         }),
@@ -748,7 +750,8 @@ fn with_command(
         "quicksave" => Box::new(|_, sim_world| {
             // quicksave NAME: the toolbar's quick save (written to data\Scenarios)
             let save = hs(target().0, O::QuickSaveNew, 0, w1, sim_world) as usize;
-            let a = sea_new(SewKind::QuickSave { quick_save: save }, sim_world);
+            let kind = SewKind::QuickSave { save: gc::game_actions_cpp_host::GameAction::held(save) };
+            let a = sea_new(kind, sim_world);
             x::post_action(target().0, a, sim_world);
             x::deref(a, sim_world);
             x::deref(save, sim_world);

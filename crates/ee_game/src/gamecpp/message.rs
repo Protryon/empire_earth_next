@@ -327,29 +327,10 @@ fn save_game_message(m: P, owner: &crate::sim_world::WorldCell) {
     chat(text.0, 0);
 }
 
-/// The sender's cheat unit class changed: the old class's data unloaded for every player and the new one preloaded.
+/// The sender's cheat unit class changed.
 fn load_unit_data(m: P, sim_world: &mut ee_sim::World) {
-    let pl = sender(m, sim_world);
     let class = get_i32(m, 1) as u32;
-    if super::records::with_player(pl, |p| p.fields.mHackUnitClass, sim_world) != class {
-        let preload = |load: bool, hack: u32, sim_world: &mut ee_sim::World| {
-            if crate::tech_tree::objects::class_at(i64::from(hack), sim_world) == 0 {
-                return;
-            }
-            let players = super::records::PublishedWorld::from_world(sim_world);
-            for i in 1..players.count {
-                ee_sim::world::preload::PreloadPost {
-                    kind: ee_sim::world::preload::MediaPost::class(load),
-                    player: super::records::player_rts(players.at(i64::from(i)), sim_world).mPlayerID as i32,
-                    value: hack as i32,
-                }
-                .post(sim_world);
-            }
-        };
-        preload(false, super::records::with_player(pl, |p| p.fields.mHackUnitClass, sim_world), sim_world);
-        super::records::with_player_mut(pl, |p| p.fields.mHackUnitClass = class, sim_world);
-        preload(true, class, sim_world);
-    }
+    super::records::with_player_mut(sender(m, sim_world), |p| p.fields.mHackUnitClass = class, sim_world);
 }
 
 /// After a host migration, a player moved to its new slot; one left without a slot announced as dropped and (unless
@@ -556,7 +537,7 @@ pub fn msg_start_loading(
     owner: &crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) {
-    if let Some(seed) = ee_base::plat_core::sim::sim_seed() {
+    if let Some(seed) = sim_world.start_seed {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
         super::mrecord::set_field(m, 2, &seed.to_le_bytes());
     }
@@ -633,9 +614,9 @@ pub(crate) fn execute_save_request(
     if crate::gamecpp::net::global().is_server() && !get_bool(m, 2) && result == 0 {
         md::ui_close_form();
     }
-    md::system_mouse_refresh();
+    // the motion of the save's time is thrown away
+    md::mouse_refresh_and_update();
     md::system_mouse_buffered(true);
-    md::mouse_update();
     md::mouse_set_position(position);
     if result != 0 {
         md::ui_show_load_save_error();

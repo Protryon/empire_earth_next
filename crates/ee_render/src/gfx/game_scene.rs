@@ -1,28 +1,19 @@
 //! What the 3D scene keeps between frames: its environment (the colours, the light fade, the fog and the sun), its
-//! one light, the clocks its animations run on and the textures loaded once for it. The graphics thread reads and
-//! steps all of it while it draws. The loading and UI threads only reset it, when a scene starts or ends. The
-//! session's [`GameMedia`](crate::media::GameMedia) owns it, so a second session's scene shares nothing with it.
-//!
-//! Every lock here is a leaf: the closures only copy or edit fields. Do not call the renderer, the settings' writer
-//! or the simulation from one.
-
-use std::sync::atomic::{AtomicBool, Ordering};
-
-use parking_lot::Mutex;
+//! one light, the clocks its animations run on and the textures loaded once for it. The renderer owns it: the graphics
+//! thread reads and steps it while it draws. The other threads ask for a change with a message to that thread
+//! ([`SceneChange`]), which makes it at the start of its next frame.
 
 use ee_base::math::types::GeVector;
 
 use crate::gfx::capture::SwayClock;
 use crate::gfx::light::Light;
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
+use crate::gfx::raster::EeGfxTexture;
 use crate::gfx::ro_terrain::EeGfxTerrainTextures;
 use crate::gfx::scene::{self, EeGfxSceneFade};
-use crate::renderer::lights::LIGHT_SLOTS;
 use crate::renderer::textures::AnimatedTextureId;
 use crate::renderer::Renderer;
 
-/// The scene's environment. Fade, fog and sunlight are copied together for each lighting pass, before calling the
-/// renderer.
+/// The scene's environment.
 pub struct SceneEnvironment {
     pub env: RenderEnv,
     pub fade: EeGfxSceneFade,
@@ -131,120 +122,83 @@ impl Default for FrameClocks {
     }
 }
 
-/// The light and its slot in the renderer's scene lights ([`LIGHT_SLOTS`]: none).
-struct SceneLight {
-    light: Light,
-    slot: u32,
+/// A change to the scene asked for outside a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SceneChange {
+    /// A new scene starts ([`GameScene::reset`]).
+    Reset,
+    /// The light fades to black (`down`) or back over a number of frames.
+    LightFade { down: bool, frames: u32 },
+    /// The view opens (`out`) or closes to the letterbox's band over a number of frames (at once for 0).
+    Letterbox { out: bool, frames: u32 },
 }
 
-/// One session's 3D scene (see the module's text).
+/// The renderer's 3D scene (see the module's text).
+#[derive(Default)]
 pub struct GameScene {
-    started: AtomicBool,
-    environment: Mutex<SceneEnvironment>,
-    clocks: Mutex<FrameClocks>,
-    light: Mutex<SceneLight>,
-    /// The effects' shared plane models: on the ground facing up (0x4e8df4), then standing facing -y (0x4e8df8, the
-    /// 2D effects' quad).
-    effect_planes: Mutex<[EeGfxModel; 2]>,
+    pub environment: SceneEnvironment,
+    pub clocks: FrameClocks,
+    pub light: Light,
+    /// The light's slot in the renderer's scene lights: none before it is added, or when they were all in use.
+    light_slot: Option<u32>,
     /// The space maps' cliff textures, loaded once and handed to each terrain mesh.
-    cliffs: Mutex<Vec<Option<AnimatedTextureId>>>,
+    cliffs: Vec<Option<AnimatedTextureId>>,
     /// The area effects' textures, from the sky models' creation to their release.
-    area: Mutex<Option<EeGfxTerrainTextures>>,
-}
-
-impl Default for GameScene {
-    fn default() -> Self {
-        Self {
-            started: AtomicBool::new(false),
-            environment: Mutex::default(),
-            clocks: Mutex::default(),
-            light: Mutex::new(SceneLight { light: Light::new(), slot: 0 }),
-            effect_planes: Mutex::default(),
-            cliffs: Mutex::default(),
-            area: Mutex::default(),
-        }
-    }
+    pub area_textures: Option<EeGfxTerrainTextures>,
 }
 
 impl GameScene {
-    /// Whether a scene has started and not ended yet.
-    pub fn started(&self) -> bool {
-        self.started.load(Ordering::Relaxed)
-    }
-
-    pub fn set_started(&self, on: bool) {
-        self.started.store(on, Ordering::Relaxed);
-    }
-
     /// The light, the time-of-day colour, the fade and the letterbox as a new scene has them.
-    pub fn reset(&self) {
-        self.environment(SceneEnvironment::reset);
-        self.light(|light| {
-            light.attenuation0 = 1.0;
-            light.attenuation1 = 0.0;
-            light.attenuation2 = 0.0;
-            light.style = 1;
-        });
-        self.clocks(|clocks| clocks.letterbox_zoom = 1.0);
+    pub fn reset(&mut self) {
+        self.environment.reset();
+        self.light.attenuation0 = 1.0;
+        self.light.attenuation1 = 0.0;
+        self.light.attenuation2 = 0.0;
+        self.light.style = 1;
+        self.clocks.letterbox_zoom = 1.0;
     }
 
-    pub fn environment<R>(&self, edit: impl FnOnce(&mut SceneEnvironment) -> R) -> R {
-        edit(&mut self.environment.lock())
-    }
-
-    pub fn clocks<R>(&self, edit: impl FnOnce(&mut FrameClocks) -> R) -> R {
-        edit(&mut self.clocks.lock())
-    }
-
-    pub fn grid_phase(&self) -> f32 {
-        self.clocks.lock().grid_phase
-    }
-
-    pub fn light<R>(&self, edit: impl FnOnce(&mut Light) -> R) -> R {
-        edit(&mut self.light.lock().light)
-    }
-
-    /// The light added to the renderer's scene lights, its slot kept.
-    pub fn add_light(&self, renderer: &mut Renderer) {
-        let mut held = self.light.lock();
-        held.slot = renderer.scene_lights_mut().add(held.light.scene_light()).unwrap_or(LIGHT_SLOTS as u32);
-    }
-
-    /// The light's changes sent to the slot [`GameScene::add_light`] got.
-    pub fn update_light(&self, renderer: &mut Renderer) {
-        let held = self.light.lock();
-        renderer.scene_lights_mut().update(held.slot, held.light.scene_light());
-    }
-
-    /// The effects' standing or ground plane model (none before they are created).
-    pub fn effect_plane(&self, standing: bool) -> EeGfxModel {
-        self.effect_planes.lock()[usize::from(standing)]
-    }
-
-    /// The plane model replaced; returns the last one.
-    pub fn set_effect_plane(&self, standing: bool, model: EeGfxModel) -> EeGfxModel {
-        std::mem::replace(&mut self.effect_planes.lock()[usize::from(standing)], model)
-    }
-
-    pub fn cliff_textures(&self) -> Vec<Option<AnimatedTextureId>> {
-        self.cliffs.lock().clone()
-    }
-
-    /// The cliff textures, loaded by `load` when the scene has none yet.
-    pub fn load_cliff_textures(&self, load: impl FnOnce() -> Vec<Option<AnimatedTextureId>>) {
-        let mut cliffs = self.cliffs.lock();
-        if cliffs.is_empty() {
-            *cliffs = load();
+    pub fn change(&mut self, change: SceneChange) {
+        match change {
+            SceneChange::Reset => self.reset(),
+            SceneChange::LightFade { down, frames } => scene::start_fade(&mut self.environment.fade, down, frames),
+            SceneChange::Letterbox { out, frames } => {
+                scene::start_letterbox(&mut self.environment.fade, out, frames, self.clocks.letterbox_zoom)
+            }
         }
     }
 
-    pub fn set_area_textures(&self, textures: Option<EeGfxTerrainTextures>) {
-        *self.area.lock() = textures;
+    /// The space maps' cliff textures, loaded by `load` when the scene has none yet.
+    pub fn cliff_textures(
+        &mut self,
+        load: impl FnOnce() -> Vec<Option<AnimatedTextureId>>,
+    ) -> &[Option<AnimatedTextureId>] {
+        if self.cliffs.is_empty() {
+            self.cliffs = load();
+        }
+        &self.cliffs
     }
 
     /// The ring texture of the area effects, which the ground circles and the grid runs use too.
     pub fn area_effect_texture(&self) -> EeGfxTexture {
-        self.area.lock().map_or(EeGfxTexture::NONE, |textures| textures.area_effect)
+        self.area_textures.map_or(EeGfxTexture::NONE, |textures| textures.area_effect)
+    }
+}
+
+impl Renderer {
+    /// The scene's light added to the scene lights, its slot kept.
+    pub fn add_scene_light(&mut self) {
+        let light = self.game_scene().light.scene_light();
+        self.game_scene_mut().light_slot = self.scene_lights_mut().add(light);
+    }
+
+    /// The scene light's changes sent to the slot [`Renderer::add_scene_light`] got.
+    pub fn update_scene_light(&mut self) {
+        let scene = self.game_scene();
+        let (slot, light) = (scene.light_slot, scene.light.scene_light());
+        if let Some(slot) = slot {
+            self.scene_lights_mut().update(slot, light);
+        }
     }
 }
 
@@ -282,30 +236,47 @@ mod tests {
 
     #[test]
     fn a_new_scene_keeps_the_running_clocks_and_opens_the_view() {
-        let first = GameScene::default();
-        let second = GameScene::default();
-        assert_eq!(first.clocks(|c| *c), FrameClocks::default());
-        first.clocks(|c| {
-            c.letterbox_zoom = 0.25;
-            c.grid_phase = 0.5;
-            c.scene_last = Some(40);
-            c.frame = 7;
-        });
-        first.light(|l| l.attenuation1 = 2.0);
-        first.reset();
-        let clocks = first.clocks(|c| *c);
+        let mut scene = GameScene::default();
+        scene.clocks =
+            FrameClocks { letterbox_zoom: 0.25, grid_phase: 0.5, scene_last: Some(40), frame: 7, ..scene.clocks };
+        scene.light.attenuation1 = 2.0;
+        scene.change(SceneChange::Reset);
+        let clocks = scene.clocks;
         assert_eq!((clocks.letterbox_zoom, clocks.grid_phase), (1.0, 0.5));
         assert_eq!((clocks.scene_last, clocks.frame), (Some(40), 7));
-        assert_eq!(first.light(|l| (l.attenuation0, l.attenuation1, l.style)), (1.0, 0.0, 1));
-        assert_eq!(second.clocks(|c| *c), FrameClocks::default());
-        assert_eq!(second.light(|l| l.style), 0);
+        assert_eq!((scene.light.attenuation0, scene.light.attenuation1, scene.light.style), (1.0, 0.0, 1));
+    }
+
+    #[test]
+    fn the_changes_start_the_fades_a_reset_ends() {
+        let mut scene = GameScene::default();
+        scene.change(SceneChange::LightFade { down: true, frames: 4 });
+        scene.change(SceneChange::Letterbox { out: false, frames: 4 });
+        let (mut fade, zoom) = (EeGfxSceneFade::default(), scene.clocks.letterbox_zoom);
+        scene::start_fade(&mut fade, true, 4);
+        scene::start_letterbox(&mut fade, false, 4, zoom);
+        assert_eq!(scene.environment.fade, fade);
+        scene.change(SceneChange::Reset);
+        assert_ne!(scene.environment.fade, fade);
     }
 
     #[test]
     fn cliff_textures_load_once() {
-        let scene = GameScene::default();
-        scene.load_cliff_textures(|| vec![None; 2]);
-        scene.load_cliff_textures(|| panic!("already loaded"));
-        assert_eq!(scene.cliff_textures().len(), 2);
+        let mut scene = GameScene::default();
+        scene.cliff_textures(|| vec![None; 2]);
+        assert_eq!(scene.cliff_textures(|| panic!("already loaded")).len(), 2);
+    }
+
+    #[test]
+    fn the_light_is_updated_in_its_own_slot() {
+        let mut renderer = Renderer::default();
+        renderer.game_scene_mut().light.style = 1;
+        renderer.update_scene_light();
+        assert_eq!(renderer.scene_lights().in_use().count(), 0);
+        renderer.add_scene_light();
+        renderer.game_scene_mut().light.set_direction([0.0, 0.0, -1.0]);
+        renderer.update_scene_light();
+        let lights: Vec<_> = renderer.scene_lights().in_use().copied().collect();
+        assert_eq!(lights, [renderer.game_scene().light.scene_light()]);
     }
 }

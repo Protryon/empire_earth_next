@@ -2315,12 +2315,6 @@ pub(crate) mod game {
                 |world| {
                     let player = crate::units::rec::order_player(world, slot).map(|p| p.key());
                     let placement = PlacementForClass(class).read(world, player);
-                    if !placement.land_building && placement.profile.handle.is_some() && !world.shared.camera.free() {
-                        if let Some(player) = player {
-                            let unit_type = placement.profile.unit_type as i32;
-                            crate::units::player_rest::media_check(world, player, unit_type, true);
-                        }
-                    }
                     match site {
                         PlacementSite::TileCenter(center) if placement.profile.needs_transform() => {
                             *center = crate::terrain::ground::project_in(world, placement.map, *center);

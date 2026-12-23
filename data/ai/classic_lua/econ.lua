@@ -1130,7 +1130,7 @@ local function assign_gatherers(view, memory)
                             if dock == nil then
                                 break
                             end
-                            local fish = R.find_fish(memory, dock)
+                            local fish = R.find_fish(memory, dock, b)
                             if fish == nil then
                                 break
                             end
@@ -1205,7 +1205,7 @@ local function assign_gatherers(view, memory)
     for _, b in ipairs(boats) do
         local dock = R.nearest_dock(b)
         if dock ~= nil then
-            local fish = R.find_fish(memory, dock)
+            local fish = R.find_fish(memory, dock, b)
             if fish ~= nil then
                 R.send_to_gather(memory, b.id, fish)
             elseif b.action == "idle" then

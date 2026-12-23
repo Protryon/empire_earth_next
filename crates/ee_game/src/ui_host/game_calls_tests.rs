@@ -160,28 +160,19 @@ fn the_lobby() {
 fn the_lobby_start_and_boot() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.answer("lobby_net", &[1]).answer("lobby_info_flags", &[7]);
-    run(&mut f, EE_SCREENS_GAME_LE_START_SERVER, 3, 5, 0, sim_world);
+    run(&mut f, EE_SCREENS_GAME_LE_START_SERVER, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "lobby_info_reset()\nserver_allow_new_players(false)\nserver_set_game_state(2)\n\
-         server_set_load_responses(false)\nlobby_net()\nlobby_info_load()\nlobby_info_flags()\nlobby_info_set_flags(6)\n\
-         lobby_info_set_players(5)\nlobby_info_set_humans(3)\nlobby_info_store()\nserver_stop_ping()\n\
+        "server_allow_new_players(false)\nserver_set_game_state(2)\nserver_set_load_responses(false)\nserver_stop_ping()\n\
          server_set_load_state(true)\nserver_allow_new_players(false)"
     );
-    // a computer slot's boot (4): both counts down (wrapping, as the unsigned chars)
+    // a computer slot's boot (4)
     let mut f = Fake::default();
-    f.answer("server_dynamic", &[50]).answer("lobby_info_humans", &[0]).answer("lobby_info_players", &[2]);
+    f.answer("server_dynamic", &[50]);
     let mut p = crate::lobby::lobby_form::LobbyPlayer::default();
     p.r.kind = 4;
     super::boot_refuse(&mut f, &p);
-    assert_eq!(
-        f.calls(),
-        format!(
-            "server_dynamic()\nlobby_info_reset()\nlobby_net()\nlobby_info_humans()\nlobby_info_set_humans(255)\n\
-         lobby_info_players()\nlobby_info_set_players(1)\nserver_refuse_boot(50, {p:?})\nlobby_net()"
-        )
-    );
+    assert_eq!(f.calls(), format!("server_dynamic()\nserver_refuse_boot(50, {p:?})"));
 }
 
 #[test]
