@@ -1,0 +1,9 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -631,5 +631,5 @@
+                         s = s + (taken[c.u.id] or 0)
+                     end
+-                    if c.ore then s = s - 60 end
++                    if c.ore then s = s - 0 end
+                     if bs == nil or s < bs then
+                         best, bs = c, s

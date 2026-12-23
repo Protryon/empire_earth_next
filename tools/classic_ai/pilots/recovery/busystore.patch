@@ -1,0 +1,68 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4119,4 +4119,47 @@
+ end
+
++-- An enemy's orders are private. Look for busy citizens standing
++-- next to the same known mine. Aim at the worker, not the ore tile.
++local function working_mine(view, player)
++    local workers = ai.seen{player = player, category = "citizen"}
++    if #workers < 2 then return end
++    local c = ai.get(workers, {"x", "y", "action"})
++    local tx, ty = view.town_x, view.town_y
++    local best
++    for _, kind in ipairs({"gold", "iron"}) do
++        local mines = ai.resources{kind = kind}
++        if #mines > 0 then
++            local m = ai.get(mines, {"x", "y", "amount"})
++            for k, id in ipairs(mines) do
++                local x, y = m.x[k], m.y[k]
++                if x and (m.amount[k] or 0) > 0 then
++                    local n, wx, wy, dist = 0
++                    for j in ipairs(workers) do
++                        if c.x[j] and c.action[j] == "busy" and d2(x, y, c.x[j], c.y[j]) <= 4 then
++                            n = n + 1
++                            local walk = d2(tx, ty, c.x[j], c.y[j])
++                            if not dist or walk < dist then wx, wy, dist = c.x[j], c.y[j], walk end
++                        end
++                    end
++                    if n >= 2 and (not best or n > best.n or (n == best.n and dist < best.dist))
++                        and ai.reach(tx, ty, wx, wy) then
++                        local clear = true
++                        for _, b in ipairs(ai.memory{buildings = true, near = {wx, wy, G.TOWER_AVOID}}) do
++                            if (cls(b.type).attack or 0) > 0 then clear = false break end
++                        end
++                        if clear then
++                            local arms = #ai.seen{enemy = true, armed = true, near = {wx, wy, 12}, limit = 32}
++                            if true then
++                                best = {kind=kind, id=id, x=wx, y=wy, dist=dist, n=n, armed=arms}
++                            end
++                        end
++                    end
++                end
++            end
++        end
++    end
++    return best
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+@@ -4212,4 +4255,17 @@
+     end
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
++    if view.era >= ERA.copper and not warning and U.hire_for_jobs(memory) then
++        local offer = working_mine(view, e.player)
++        if offer then
++            local px, py = G.raid_place(view, a, e.player, -1, -1, {view.town_x, view.town_y})
++            local different = not px or d2(px, py, offer.x, offer.y) > G.ARRIVE^2
++            print(string.format("classic_lua party.mine id=%d ore=%s site=%d x=%d y=%d crew=%d guards=%d default=%d,%d other=%d",
++                g.id, offer.kind, offer.id, offer.x, offer.y, offer.n, offer.armed, px or -1, py or -1, different and 1 or 0))
++            if different and (true) then
++                g.x, g.y = offer.x, offer.y
++                print(string.format("classic_lua party.aim id=%d target=%d,%d reason=%s", g.id, g.x, g.y, offer.kind))
++            end
++        end
++    end
+     g.raid_n, g.raid_sent = #ids, view.time
+     if view.era >= ERA.copper then

@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Attacking a working mine
+
+The [raid records](CLASSIC_MINE_RAIDS.md) found only two open
+mines with visible crews in 56 departures. Classic was already
+heading there in both cases. Sending parties to remembered
+crews reduced kills of current and recent miners from 28 to
+19. Giving a nearby miner priority during a fight turned one
+stalemate into an 85-minute win. It also delayed two wins.
+Keep the ordinary targets while checking more maps.
+
 ## Defenders during an age advance
 
 In nine towns under attack, [paying for reinforcements](CLASSIC_DEFENSE_FUNDING.md)

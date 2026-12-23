@@ -1,0 +1,68 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4119,4 +4119,57 @@
+ end
+
++-- Only count citizens with a public activity flag. No private goals.
++local function observe_ore(view, player, group)
++    local workers = ai.seen{player = player, category = "citizen"}
++    local c = #workers > 0 and ai.get(workers, {"x", "y", "action"})
++    local busy, staffed, crowded, reachable, unguarded, empty = 0, 0, 0, 0, 0, 0
++    for j in ipairs(workers) do
++        if c.action[j] == "busy" then busy = busy + 1 end
++    end
++    for _, kind in ipairs({"gold", "iron"}) do
++        local mines = ai.resources{kind = kind}
++        if #mines > 0 then
++            local m = ai.get(mines, {"x", "y", "amount"})
++            for k, id in ipairs(mines) do
++                local x, y = m.x[k], m.y[k]
++                if x and (m.amount[k] or 0) > 0 then
++                    local n, wx, wy, dist = 0
++                    for j in ipairs(workers) do
++                        if c.x[j] and c.action[j] == "busy" and d2(x, y, c.x[j], c.y[j]) <= 4 then
++                            n = n + 1
++                            local walk = d2(view.town_x, view.town_y, c.x[j], c.y[j])
++                            if not dist or walk < dist then wx, wy, dist = c.x[j], c.y[j], walk end
++                        end
++                    end
++                    if n > 0 then staffed = staffed + 1 end
++                    if n >= 2 then
++                        crowded = crowded + 1
++                        if ai.reach(view.town_x, view.town_y, wx, wy) then
++                            reachable = reachable + 1
++                            local total, covering = 0, 0
++                            for _, building in ipairs(ai.memory{buildings=true, near={wx, wy, G.TOWER_AVOID}}) do
++                                local t = cls(building.type)
++                                if (t.attack or 0) > 0 then
++                                    total = total + 1
++                                    if d2(wx, wy, building.x, building.y) <= ((t.range or 0) // 100 + 1)^2 then
++                                        covering = covering + 1
++                                    end
++                                end
++                            end
++                            local arms = #ai.seen{enemy=true, armed=true, near={wx, wy, 12}, limit=32}
++                            if total == 0 then unguarded = unguarded + 1 end
++                            if covering == 0 then empty = empty + 1 end
++                            print(string.format("classic_lua ore.seen id=%d site=%d kind=%s crew=%d x=%d y=%d near=%d cover=%d arms=%d",
++                                group, id, kind, n, wx, wy, total, covering, arms))
++                        end
++                    end
++                end
++            end
++        end
++    end
++    print(string.format("classic_lua ore.look id=%d seen=%d busy=%d single=%d pair=%d land=%d open=%d outside=%d",
++        group, #workers, busy, staffed, crowded, reachable, unguarded, empty))
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+@@ -4212,4 +4265,7 @@
+     end
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
++    if view.era >= ERA.copper and not warning and U.hire_for_jobs(memory) then
++        observe_ore(view, e.player, g.id)
++    end
+     g.raid_n, g.raid_sent = #ids, view.time
+     if view.era >= ERA.copper then
