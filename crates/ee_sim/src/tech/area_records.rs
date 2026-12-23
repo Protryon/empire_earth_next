@@ -8,7 +8,11 @@ pub use checkpoint::{AreaCheckpoint, AreaCheckpointError};
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle, UnitHandle};
-use crate::tech::area_effect::{self as ae, EeAreaEffectFields, EeAreaEffectTemplateFields, UnitEffectList};
+use crate::tech::area_effect::{
+    self as ae, AreaModify, EeAreaEffectFields, EeAreaEffectTemplateFields, PlayerRelation, UnitEffectList,
+};
+use crate::tech_consts::EEAreaEffectKind;
+use crate::tech_tree_ids::EETechKind;
 use crate::units::rec;
 use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead, AreaTemplate};
 use std::collections::BTreeMap;
@@ -39,7 +43,7 @@ impl AreaVariant {
 #[derive(Clone, Copy)]
 pub(crate) struct ModifierPass {
     index: usize,
-    kind: i32,
+    what: AreaModify,
     original: i32,
     pub(crate) value: i32,
 }
@@ -62,11 +66,11 @@ impl ModifierGraphic {
 
 impl ModifierPass {
     pub(crate) fn damage(hit: i32) -> Self {
-        Self { index: 0, kind: ae::EE_AREA_EFFECT_MODIFY_DAMAGE, original: hit, value: hit }
+        Self { index: 0, what: AreaModify::Damage, original: hit, value: hit }
     }
 
     pub(crate) fn cloak() -> Self {
-        Self { index: 0, kind: ae::EE_AREA_EFFECT_MODIFY_CLOAK, original: 0, value: 0 }
+        Self { index: 0, what: AreaModify::Cloak, original: 0, value: 0 }
     }
 
     pub(crate) fn advance(&mut self, world: &crate::World, unit: &crate::world::Unit) -> Option<ModifierGraphic> {
@@ -75,7 +79,7 @@ impl ModifierPass {
             self.index += 1;
             let AreaSnapshot { fields: e, template, graphic } = records.snapshot(effect);
             let mut source = ModifierOwner { world, owner: e.mUnit };
-            if let Some(modified) = ae::modify(&mut source, &e, &template, self.kind, self.original) {
+            if let Some(modified) = ae::modify(&mut source, &e, &template, self.what, self.original) {
                 self.value = modified;
                 if let Some(graphic) = graphic {
                     return Some(ModifierGraphic { graphic, unit: unit.key() });
@@ -87,12 +91,9 @@ impl ModifierPass {
 
     pub(crate) fn has_cloak(&self, world: &crate::World, unit: &crate::world::Unit) -> bool {
         self.index != 0
-            || unit
-                .complex
-                .mAffectingAreaEffects
-                .items
-                .iter()
-                .any(|&effect| world.area_effects.affecting_template(effect).0 == ae::EE_AREA_EFFECT_CLOAKING)
+            || unit.complex.mAffectingAreaEffects.items.iter().any(|&effect| {
+                world.area_effects.affecting_template(effect).0 == Some(EEAreaEffectKind::kAreaEffectCloaking)
+            })
     }
 }
 
@@ -271,8 +272,8 @@ impl Releases<'_> {
 /// Reverse the player test only for immunity searches.
 #[derive(Clone, Copy)]
 pub enum Search {
-    Effect(i32),
-    Immunity(i32),
+    Effect(EEAreaEffectKind),
+    Immunity(EEAreaEffectKind),
 }
 
 /// Owned search inputs in manager order. Test continents against the caller's
@@ -320,24 +321,23 @@ struct Relations<'a>(&'a crate::World);
 impl ae::AreaEffectHost for Relations<'_> {
     fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
         debug_assert_eq!(call.op, ae::EeAreaEffectOp::Relation);
-        ae::EeAreaEffectReply { value: relation_in(self.0, call.a, call.b), ..Default::default() }
+        ae::EeAreaEffectReply { relation: relation_in(self.0, call.a, call.b), ..Default::default() }
     }
 }
 
-fn relation_in(world: &crate::World, player: i32, other: i32) -> i32 {
+fn relation_in(world: &crate::World, player: i32, other: i32) -> PlayerRelation {
     let at = |i: i32| super::area_manager::player_at(world, i as usize);
     let p = at(player);
     let q = at(other);
     let a = p.map(|v| v.key());
     let b = q.map(|v| v.key());
-    let mut bits = if a == b { ae::EE_AREA_EFFECT_SAME | ae::EE_AREA_EFFECT_ALLIED } else { 0 };
-    if a != b && world.player_by_handle(a).zip(world.player_by_handle(b)).is_some_and(|(p, q)| p.is_allied_with(q)) {
-        bits |= ae::EE_AREA_EFFECT_ALLIED;
+    let same = a == b;
+    let pair = world.player_by_handle(a).zip(world.player_by_handle(b));
+    PlayerRelation {
+        same,
+        allied: same || pair.is_some_and(|(p, q)| p.is_allied_with(q)),
+        at_war: p.zip(q).is_some_and(|(p, q)| p.enemy(q.id() as usize) != 0),
     }
-    if p.zip(q).is_some_and(|(p, q)| p.enemy(q.id() as usize) != 0) {
-        bits |= ae::EE_AREA_EFFECT_AT_WAR;
-    }
-    bits
 }
 
 /// The containing path region is a property of this map. Read it at the
@@ -391,7 +391,7 @@ impl CoverageCheck {
 }
 
 struct Coverage {
-    relation: i32,
+    relation: PlayerRelation,
     scale: Option<f32>,
     in_set: bool,
     built: bool,
@@ -423,7 +423,7 @@ impl ae::AreaEffectHost for CoverageView<'_> {
                 r.value = self.target.planet.unwrap_or_default();
             }
             TargetTechKind4 => r.ok = self.target.tech_kind4,
-            Relation => r.value = self.target.relation,
+            Relation => r.relation = self.target.relation,
             OwnerScale => {
                 r.ok = self.target.scale.is_some();
                 r.x = self.target.scale.unwrap_or_default();
@@ -514,17 +514,19 @@ impl AreaEffects {
             let AreaSnapshot { fields: e, template: t, .. } = self.snapshot(effect);
             let mut host = Relations(world);
             let affects = match search {
-                Search::Effect(id) => t.mKind == id && ae::affects_player(&mut host, &t, e.mPlayer, player as i32),
-                Search::Immunity(id) => {
+                Search::Effect(kind) => {
+                    t.mKind == Some(kind) && ae::affects_player(&mut host, &t, e.mPlayer, player as i32)
+                }
+                Search::Immunity(kind) => {
                     ae::is_immunity(&e)
-                        && t.mKind == id
+                        && t.mKind == Some(kind)
                         && ae::affects_player_reversed(&mut host, &t, e.mPlayer, player as i32)
                 }
             };
             if !affects
                 || e.mUnit
                     .and_then(|owner| rec::unit_in(world, owner.raw() as u64))
-                    .is_some_and(|u| u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c))
+                    .is_some_and(|u| u.complex.is_in_a_spell())
             {
                 continue;
             }
@@ -548,7 +550,7 @@ impl AreaEffects {
         player: u32,
         at: ee_base::math::types::Ge2DPoint,
     ) -> SpawnCloak {
-        let areas = self.search_in(world, Search::Effect(ae::EE_AREA_EFFECT_CLOAKING), player, None);
+        let areas = self.search_in(world, Search::Effect(EEAreaEffectKind::kAreaEffectCloaking), player, None);
         let checks = areas
             .0
             .into_iter()
@@ -584,13 +586,11 @@ impl AreaEffects {
     fn prepare(template: Option<AreaTemplate>, bonus: impl FnOnce() -> i32) -> Option<AreaEffectHead> {
         let t = template?;
         let fields = t.fields;
-        if !ae::known_kind(fields.mKind) {
-            return None;
-        }
-        let bonus = if fields.mKind == ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS { bonus() } else { 0 };
+        let kind = fields.mKind?;
+        let bonus = if kind == EEAreaEffectKind::kAreaEffectMoraleFromBuildings { bonus() } else { 0 };
         let head = AreaEffectHead {
             count: ae::EeAreaEffectCount { mReferenceCount: 1 },
-            fields: ae::init(fields.mKind, fields.mMaxLevel, bonus),
+            fields: ae::init(kind, fields.mMaxLevel, bonus),
             template: Some(t.into()),
         };
         Some(head)
@@ -613,7 +613,10 @@ impl AreaRecords {
             return Err("missing native area templates");
         }
         if variant.morale.is_none()
-            && variant.template.as_ref().is_some_and(|t| t.fields.mKind == ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS)
+            && variant
+                .template
+                .as_ref()
+                .is_some_and(|t| t.fields.mKind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings))
         {
             return Err("missing native morale variant");
         }
@@ -789,7 +792,7 @@ impl AreaEffects {
     }
     pub(super) fn healing_level(&self, effect: AreaEffectHandle) -> Option<i32> {
         self.effects.read(effect, |record| {
-            (record.fields.mKind == ae::EE_AREA_EFFECT_HEALING)
+            (record.fields.mKind == Some(EEAreaEffectKind::kAreaEffectHealing))
                 .then(|| record.template.as_ref().expect("live healing template").read(|t| t.fields.mLevel))
         })
     }
@@ -830,7 +833,7 @@ impl AreaEffects {
         let class = u.class_in(w);
         let kind = class.map_or(0, |c| c.unit_type());
         let built = u.is_complex() && u.is_built();
-        let repairable = e.mKind == ae::EE_AREA_EFFECT_HEALING && built && {
+        let repairable = e.mKind == Some(EEAreaEffectKind::kAreaEffectHealing) && built && {
             let hp = u.hit_points() as i32;
             hp > 0 && hp < u.stats().map_or(0, |s| s.max_hit_points() as i32)
         };
@@ -841,12 +844,12 @@ impl AreaEffects {
             }
             _ => None,
         };
-        let tech_kind4 = e.mKind == ae::EE_AREA_EFFECT_CLOAKING
+        let tech_kind4 = e.mKind == Some(EEAreaEffectKind::kAreaEffectCloaking)
             && super::area_manager::player_at(w, player as usize)
                 .and_then(|p| p.tech_tree_id())
                 .and_then(|tree| w.tech().tree_get(tree, class.map_or(0, |c| c.technology() as i32)))
                 .and_then(|id| w.tech().node_data(id))
-                .is_some_and(|data| data.fields.mKind == 4);
+                .is_some_and(|data| data.fields.kind() == Some(EETechKind::kTechKindWonder));
         let other = u.player_in(w).map_or(0, |p| p.id() as i32);
         Some(CoverageCheck {
             target: Coverage {
@@ -868,7 +871,10 @@ impl AreaEffects {
     }
 
     /// Match the kind even if the live template has no graphic.
-    pub fn affecting_template(&self, effect: AreaEffectHandle) -> (i32, Option<AreaGraphicHandle>) {
+    pub fn affecting_template(
+        &self,
+        effect: AreaEffectHandle,
+    ) -> (Option<EEAreaEffectKind>, Option<AreaGraphicHandle>) {
         self.with_template(effect, |_, t| (t.fields.mKind, t.links.mGraphicEffect))
     }
 
@@ -922,7 +928,11 @@ impl AreaEffects {
     #[cfg(test)]
     pub(crate) fn fixture_healing(&mut self, level: i32) -> AreaEffectHandle {
         let template = AreaRecords::default().template_from_parts(
-            EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_HEALING, mLevel: level, ..Default::default() },
+            EeAreaEffectTemplateFields {
+                mKind: Some(EEAreaEffectKind::kAreaEffectHealing),
+                mLevel: level,
+                ..Default::default()
+            },
             Default::default(),
         );
         self.construct(Some(template), || unreachable!()).unwrap()
@@ -1099,7 +1109,7 @@ mod tests {
         let effects = [1, 2].map(|index| records.graphic_effects.get(index));
         let media = AreaMediaHandle::from_raw(70);
         let mut data = ae::EeAreaEffectData {
-            mKind: ae::EE_AREA_EFFECT_HEALING,
+            mKind: EEAreaEffectKind::kAreaEffectHealing as i32,
             mRadius: 3.,
             mGraphicEffect: 2,
             mGraphicEffect18: 1,
@@ -1122,7 +1132,7 @@ mod tests {
         assert!(slots[..2].iter().all(Option::is_none));
         let template = slots[2].take().unwrap();
         let (fields, graphics, sound) = records.capture_template(&template);
-        assert_eq!((fields.mID, fields.mKind, fields.mRadius), (4, ae::EE_AREA_EFFECT_HEALING, 3.));
+        assert_eq!((fields.mID, fields.mKind, fields.mRadius), (4, Some(EEAreaEffectKind::kAreaEffectHealing), 3.));
         assert_eq!(template.fields.mRadius, 3.);
         assert_eq!((graphics, sound), ([2, 1], 70));
         let empty = slots[3].take().unwrap();
@@ -1216,7 +1226,7 @@ mod tests {
         let records = AreaRecords::default();
         let template = Some(records.template_from_parts(
             EeAreaEffectTemplateFields {
-                mKind: ae::EE_AREA_EFFECT_CONVERSION_IMMUNITY,
+                mKind: Some(EEAreaEffectKind::kAreaEffectConversionImmunity),
                 mMode: 4,
                 mShape: 1,
                 mUnitSet: 4,
@@ -1257,9 +1267,9 @@ mod tests {
         use ee_base::math::types::Ge2DPoint;
         let mut world = crate::World::new();
         let records = world.shared.areas.clone();
-        let immunity = ae::EE_AREA_EFFECT_CONVERSION_IMMUNITY;
+        let immunity = EEAreaEffectKind::kAreaEffectConversionImmunity;
         let t = Some(records.template_from_parts(
-            EeAreaEffectTemplateFields { mKind: immunity, mMode: 1, ..Default::default() },
+            EeAreaEffectTemplateFields { mKind: Some(immunity), mMode: 1, ..Default::default() },
             Default::default(),
         ));
         let a = world.area_effects.construct(t.clone(), || 0).unwrap();
@@ -1296,7 +1306,11 @@ mod tests {
         let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let records = &world.shared.areas;
         let template = Some(records.template_from_parts(
-            EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_CLOAKING, mMode: 4, ..Default::default() },
+            EeAreaEffectTemplateFields {
+                mKind: Some(EEAreaEffectKind::kAreaEffectCloaking),
+                mMode: 4,
+                ..Default::default()
+            },
             Default::default(),
         ));
         let mut create = || world.area_effects.construct(template.clone(), || 0).unwrap();
@@ -1359,7 +1373,10 @@ mod tests {
             let items = [(); 2].map(|_| {
                 world.units_mut().add_holder(key).unwrap();
                 let template = records.template_from_parts(
-                    EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_HEALING, ..Default::default() },
+                    EeAreaEffectTemplateFields {
+                        mKind: Some(EEAreaEffectKind::kAreaEffectHealing),
+                        ..Default::default()
+                    },
                     Default::default(),
                 );
                 let effect = world.area_effects.construct(Some(template), || 0).unwrap();
@@ -1397,14 +1414,16 @@ mod tests {
                 links,
             )
         };
-        world.area_templates = vec![Some(make(99, Default::default())), None];
+        world.area_templates = vec![Some(make(None, Default::default())), None];
         for i in 0..3 {
             let template = world.area_template(i).cloned();
             assert!(world.area_effects.construct(template, || panic!()).is_none());
         }
         let healing = world
             .area_effects
-            .construct(Some(make(ae::EE_AREA_EFFECT_HEALING, Default::default())), || panic!("no bonus"))
+            .construct(Some(make(Some(EEAreaEffectKind::kAreaEffectHealing), Default::default())), || {
+                panic!("no bonus")
+            })
             .unwrap();
         let mut cursor = Releases { keep: &[], items: &[healing], dying: None };
         assert_eq!(cursor.advance(&mut world.area_effects.effects), Some(None));
@@ -1416,7 +1435,7 @@ mod tests {
         let g = AreaGraphicHandle::from_raw(records.graphic_effects.get(1)).unwrap();
         let sound = AreaMediaHandle::from_raw(8).unwrap();
         let links = EeAreaEffectTemplateLinks { mGraphicEffect: None, mGraphicEffect18: Some(g), mMedia: Some(sound) };
-        world.area_templates[0] = Some(make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, links));
+        world.area_templates[0] = Some(make(Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings), links));
         let template = world.area_template(0).unwrap();
         let weak = std::sync::Arc::downgrade(template);
         let (_, indices, media_id) = records.capture_template(template);
@@ -1439,7 +1458,7 @@ mod tests {
         assert!(cursor.advance(&mut world.area_effects.effects).is_none());
         assert_eq!(before_attachment.fields.mUnit, None);
         assert_eq!(before_attachment.template.mMaxLevel, 4);
-        assert_eq!(before_attachment.template.mKind, ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
+        assert_eq!(before_attachment.template.mKind, Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings));
     }
 
     #[test]
@@ -1490,7 +1509,7 @@ mod tests {
         let make = |kind| {
             session.update(|w| {
                 let template = w.shared.areas.template_from_parts(
-                    EeAreaEffectTemplateFields { mKind: kind, ..Default::default() },
+                    EeAreaEffectTemplateFields { mKind: Some(kind), ..Default::default() },
                     Default::default(),
                 );
                 w.units_mut().add_holder(id).unwrap();
@@ -1498,7 +1517,7 @@ mod tests {
                     template: Some(template.into()),
                     count: EeAreaEffectCount { mReferenceCount: 1 },
                     fields: EeAreaEffectFields {
-                        mKind: kind,
+                        mKind: Some(kind),
                         mUnit: crate::ids::AreaOwnerHandle::from_raw(unit.raw()),
                         mPlayer: 5,
                         ..Default::default()
@@ -1509,8 +1528,8 @@ mod tests {
                 handle
             })
         };
-        let morale = make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
-        let healing = make(ae::EE_AREA_EFFECT_HEALING);
+        let morale = make(EEAreaEffectKind::kAreaEffectMoraleFromBuildings);
+        let healing = make(EEAreaEffectKind::kAreaEffectHealing);
         session.update(|world| {
             let mut owner = Box::new(crate::world::Player::new());
             owner.objects.mFirstUnit = Some(unit);
@@ -1600,25 +1619,26 @@ mod tests {
 
         let make = |world: &mut crate::World, kind, level| {
             let t = world.shared.areas.template_from_parts(
-                EeAreaEffectTemplateFields { mKind: kind, mLevel: level, ..Default::default() },
+                EeAreaEffectTemplateFields { mKind: Some(kind), mLevel: level, ..Default::default() },
                 Default::default(),
             );
             world.area_effects.effects.insert(AreaEffectHead {
                 template: Some(t.clone().into()),
                 count: EeAreaEffectCount { mReferenceCount: 1 },
-                fields: EeAreaEffectFields { mKind: kind, mMax: level, mCount: level, ..Default::default() },
+                fields: EeAreaEffectFields { mKind: Some(kind), mMax: level, mCount: level, ..Default::default() },
             })
         };
-        let first = make(&mut world, ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, 3);
-        let other = make(&mut world, ae::EE_AREA_EFFECT_HEALING, 9);
+        let first = make(&mut world, EEAreaEffectKind::kAreaEffectMoraleFromBuildings, 3);
+        let other = make(&mut world, EEAreaEffectKind::kAreaEffectHealing, 9);
         for (level, replace) in [(2, false), (3, false), (5, true), (-1, true)] {
-            let next = make(&mut world, ae::EE_AREA_EFFECT_MORALE, level);
+            let next = make(&mut world, EEAreaEffectKind::kAreaEffectMorale, level);
             let got = world.area_effects.winners_in(&world, &[first, other, next]);
             assert_eq!(got.items, if replace { [other, next] } else { [first, other] });
         }
         let mut unit = crate::world::Unit::new(true);
         world.units_mut().name(&mut unit);
-        unit.complex.mAffectingAreaEffects.items = vec![first, other, make(&mut world, ae::EE_AREA_EFFECT_MORALE, 5)];
+        unit.complex.mAffectingAreaEffects.items =
+            vec![first, other, make(&mut world, EEAreaEffectKind::kAreaEffectMorale, 5)];
         let mut damage = ModifierPass::damage(100);
         assert!(damage.advance(&world, &unit).is_none());
         assert_eq!(damage.value, 50);
@@ -1636,7 +1656,7 @@ mod tests {
         use crate::world::effects::{EffectPlace, EffectRequest};
         use crate::world::game_hooks::{GameWorld, TestOwner};
         use crate::world::outputs::Output;
-        let replacement = make(&mut world, ae::EE_AREA_EFFECT_MORALE, 2);
+        let replacement = make(&mut world, EEAreaEffectKind::kAreaEffectMorale, 2);
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         owner.update(|sim_world| graphic.show(owner, sim_world));
         let request = EffectRequest {
@@ -1686,7 +1706,11 @@ mod tests {
     fn last_reference_keeps_records_live_during_nested_destruction() {
         let records = AreaRecords::default();
         let template = records.template_from_parts(
-            EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_HEALING, mLevel: 2, ..Default::default() },
+            EeAreaEffectTemplateFields {
+                mKind: Some(EEAreaEffectKind::kAreaEffectHealing),
+                mLevel: 2,
+                ..Default::default()
+            },
             Default::default(),
         );
         let mut world = crate::World::new();
@@ -1729,7 +1753,7 @@ mod tests {
         assert_eq!(ae::radius(&mut source, &template), 4.);
         source.owner = AreaOwnerHandle::from_raw(handle.raw());
         assert_eq!(ae::radius(&mut source, &template), 6.);
-        let mut effect = ae::init(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, 8, 0);
+        let mut effect = ae::init(EEAreaEffectKind::kAreaEffectMoraleFromBuildings, 8, 0);
         effect.mUnit = source.owner;
         let at = Ge2DPoint { x: 10., y: 10. };
         ae::recount(&mut source, &mut effect, &template, at, |area| {
@@ -1748,7 +1772,7 @@ mod tests {
             let areas = owner.0.lock().unwrap().areas();
             let t = areas.template_from_parts(
                 EeAreaEffectTemplateFields {
-                    mKind: ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
+                    mKind: Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings),
                     mRadius: 10.0,
                     mLevel: 1,
                     ..Default::default()
@@ -1773,7 +1797,7 @@ mod tests {
                         count: EeAreaEffectCount { mReferenceCount: 1 },
                         template: Some(t.clone().into()),
                         fields: EeAreaEffectFields {
-                            mKind: ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
+                            mKind: Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings),
                             mUnit: owner_handle,
                             mPlayer: 2,
                             mMax: level,
@@ -1811,7 +1835,9 @@ mod tests {
         // The same class ID has distinct garrison bonuses in these two worlds.
         for (owner, effect, expected) in [(&first, weak_a, 15), (&second, weak_b, 30)] {
             let strength = (owner as &dyn GameWorld).update(|w| {
-                w.area_effects.effects.update(effect, |e| e.fields.mKind = ae::EE_AREA_EFFECT_ECONOMY_FROM_UNITS);
+                w.area_effects
+                    .effects
+                    .update(effect, |e| e.fields.mKind = Some(EEAreaEffectKind::kAreaEffectEconomyFromUnits));
                 w.area_effects.snapshot(effect).strength_in(w)
             });
             assert_eq!(strength, expected);

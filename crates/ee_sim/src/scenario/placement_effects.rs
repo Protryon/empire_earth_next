@@ -283,7 +283,7 @@ impl<'a> CreationView<'a> {
         crate::tech::nodes::PlayerTechnology(tech)
             .read(world, Some(owner))
             .and_then(|n| world.tech().node_data(n))
-            .is_some_and(|d| d.fields.mKind == 6)
+            .is_some_and(|d| d.fields.kind() == Some(crate::tech_tree_ids::EETechKind::kTechKindWall))
     }
 
     /// Resolve the unit and creation sound immediately unless an attribute

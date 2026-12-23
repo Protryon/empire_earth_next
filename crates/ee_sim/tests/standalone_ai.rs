@@ -1,5 +1,6 @@
 //! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
+use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
@@ -2599,8 +2600,13 @@ fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: u64, ins
     world.tech_mut().index_database_node(epoch, 0, node);
     if installed {
         // A global sight spell permits both forms of the order.
-        let fields =
-            EeCalamityClassFields { mClassEnum: 25, mCost: 5, mLifeTime: 1000., mSightBonus: 3., ..Default::default() };
+        let fields = EeCalamityClassFields {
+            mClassEnum: Some(Calamity::kCalamityLineOfSight),
+            mCost: 5,
+            mLifeTime: 1000.,
+            mSightBonus: 3.,
+            ..Default::default()
+        };
         world
             .calamity_classes
             .replace_classes(vec![Some(ClassSnapshot::read(CalamityClassHandle::from_u64(1), &fields))]);
@@ -4521,7 +4527,7 @@ fn installed_cast_charges_once_and_reverses_sight_at_expiry() {
             if commands.last() != Some(&command) {
                 commands.push(command);
             }
-            let casting = world.active_casts.is_active(25);
+            let casting = world.active_casts.is_active(Calamity::kCalamityLineOfSight);
             if casting {
                 active.push(tick);
                 spent = true;

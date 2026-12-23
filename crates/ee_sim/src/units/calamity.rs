@@ -124,7 +124,7 @@ fn put(host: &dyn CalamityHost, goal: GoalId, state: Cast, sim_world: &mut crate
 pub struct CastClass {
     pub index: i64,
     pub calamity: i64,
-    pub target: i64,
+    pub target: Option<crate::tech::calamity_class::TargetKind>,
     pub range: i32,
     pub cost: i32,
     pub volcano_unit: Option<i32>,
@@ -674,6 +674,7 @@ pub fn body(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tech::calamity_class::TargetKind;
     use crate::units::rust_goal::*;
     use std::collections::BTreeMap;
 
@@ -799,7 +800,7 @@ mod tests {
         /// the class handle the technology resolves to (0: none), its mCalamity, GetCalamity()
         class: (u64, i64, i64),
         /// GetTargetKind, GetCost, mRange
-        info: (i64, i32, i32),
+        info: (Option<TargetKind>, i32, i32),
         volcano_unit: Option<i32>,
         made: bool,
         in_set: bool,
@@ -955,11 +956,11 @@ mod tests {
             self.drop_path(unit);
             let Some(class) = self.calamity_class(unit, order.technology) else { return };
             let source = UnitHandle::opt_u64(order.source.object());
-            let attempt = matches!(class.target, 1..=3);
-            if attempt {
+            let attempt = class.target.is_some();
+            if let Some(target) = class.target {
                 self.log.push(format!(
                     "create {} {} {source:x} {:x} {} {} {unit:x}",
-                    class.target,
+                    target as i32,
                     class.calamity,
                     UnitHandle::opt_u64(order.target.object()),
                     order.x,
@@ -1041,7 +1042,7 @@ mod tests {
     fn world() -> World {
         let mut w = World {
             class: (0xc1a5, 4, 40),
-            info: (2, 75, 12),
+            info: (Some(TargetKind::Location), 75, 12),
             volcano_unit: Some(25),
             made: true,
             hp: 100,
@@ -1089,7 +1090,7 @@ mod tests {
         step(goal, SOURCE, &mut w, sim_world);
         assert!(!w.log.iter().any(|l| l.starts_with("power")));
         w.log.clear();
-        w.info.0 = 7;
+        w.info.0 = None;
         step(goal, SOURCE, &mut w, sim_world);
         assert_eq!(w.log[5..], ["saved group 1100"]);
         w.log.clear();
@@ -1178,7 +1179,7 @@ mod tests {
         let tile = GoalId::fixture(0xca57_0003);
         create(tile, Some(SOURCE), None, 13, 10, 0x43d, &mut w, sim_world);
         w.class = (0xc1a5, 4, 40);
-        w.info = (2, 75, 3);
+        w.info = (Some(TargetKind::Location), 75, 3);
         w.height = 0.0;
         // from (10, 10, 0) to the tile's (13.5, 10.5, 2): 12.25 + 0.25 + 4 = 16.5 > 9
         assert!(!evaluate(tile, SOURCE, TRIGGER_UNIT_IN_WEAPON_RANGE, &mut w, sim_world));

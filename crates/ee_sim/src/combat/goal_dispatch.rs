@@ -3,19 +3,20 @@
 use crate::combat::goal_attack as attack;
 #[cfg(test)]
 use crate::combat::goal_attack::attack_of_for;
-use crate::combat::goal_heal::{self as heal, ACTION_TURN_TO_FACE_HEALEE, GOAL_HEAL_UNIT};
+use crate::combat::goal_heal::{self as heal, GOAL_HEAL_UNIT};
 use crate::combat::goal_objects::{
     goal_drop, ground_create, load_ground, read_goal, reserve_ground, save_ground, EeCombatGoalIo, EeCombatGoalTable,
-    GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
+    GoalCapture, GoalHost, TableHost,
 };
+use crate::combat::goals::CombatGoal;
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::{EEUnitActionID, EEUnitGoalKind};
 use crate::units::goal_obj::{GoalMutation, GoalRecord};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 
-/// `kGoalAttackUnit`, `kGoalAttackGround`.
-pub const GOAL_ATTACK_UNIT: u8 = 2;
-pub const GOAL_ATTACK_GROUND: u8 = 3;
-use crate::combat::goals::CombatGoal;
+/// The attack goals' kinds, as a goal holds them.
+pub const GOAL_ATTACK_UNIT: u8 = EEUnitGoalKind::kGoalAttackUnit as u8;
+pub const GOAL_ATTACK_GROUND: u8 = EEUnitGoalKind::kGoalAttackGround as u8;
 
 /// These queries need only the goal and its linked units. Keep the answer
 /// with the generation selected by the caller, including the patient's
@@ -424,7 +425,7 @@ fn heal_body<H: GoalHost>(
             *point = floats(heal::destination(h, goal, unit, bits_of(*point), sim_world));
             0
         }
-        GoalAction::StartAction => ACTION_TURN_TO_FACE_HEALEE,
+        GoalAction::StartAction => EEUnitActionID::kActionTurnToFaceHealee as i64,
         GoalAction::Step => {
             h.step(CombatGoal::Heal, unit, goal, sim_world);
             0
@@ -554,7 +555,7 @@ pub fn body<H: GoalHost>(
             capture.commit(h);
             0
         }
-        GoalAction::StartAction => i64::from(ACTION_CHECK_RANGE),
+        GoalAction::StartAction => EEUnitActionID::kActionCheckRange as i64,
         GoalAction::SetOwner => {
             if !ground {
                 attack::set_attacker(h.session(), goal, unit, sim_world);

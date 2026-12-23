@@ -173,6 +173,8 @@ plain_case!(crate::combat::launch::LaunchKind: Shot, Turret, AttachPoint; else S
 plain_case!(crate::combat::geometry::WeaponPointKind: Bare, Turret, TagPoint, BoxCorner, ModelDefault; else BoxCorner);
 plain_case!(crate::combat::screen::ScreenKind: Melee, NearOldTarget; else Melee);
 plain_case!(crate::combat::goals::TriggerAction: None, AttackImpactUnit; else None);
+plain_case!(crate::combat::decide::DropKind: Goal, Model, Tile, None; else None);
+plain_case!(crate::game_ids::EEDamageForm: kDamageDirect, kDamageSplash, kDamageTrample; else kDamageTrample);
 
 macro_rules! impl_plain {
     ($ty:path { $($field:ident),+ $(,)? }) => {
@@ -531,7 +533,7 @@ pub fn replay(record: &Record) -> Option<Result<bool, String>> {
             return Some(Err(format!("payload of {} bytes, not {}", p.len(), size + 16)));
         }
         let input: EeCombatDropIn = from_bytes(&p[..size]);
-        if input.kind != DROP_KIND_MODEL && input.kind != DROP_KIND_TILE {
+        if input.kind != DropKind::Model && input.kind != DropKind::Tile {
             return None;
         }
         Ok(bytes_of(&drop_point(&input)) == p[size..size + 12])
@@ -704,6 +706,7 @@ mod wire_tests {
         use crate::combat::impact::{ImpactGoal, ImpactKind};
         use crate::combat::launch::LaunchKind;
         use crate::combat::screen::ScreenKind;
+        use crate::game_ids::EEDamageForm;
         round_trip(
             &[
                 (0, ImpactKind::ProjectileGround),
@@ -713,6 +716,12 @@ mod wire_tests {
                 (4, ImpactKind::TorpedoGround),
             ],
             ImpactKind::TorpedoGround,
+        );
+        let forms = [EEDamageForm::kDamageDirect, EEDamageForm::kDamageSplash, EEDamageForm::kDamageTrample];
+        round_trip(&[(0, forms[0]), (1, forms[1]), (2, forms[2])], EEDamageForm::kDamageTrample);
+        round_trip(
+            &[(0, DropKind::Goal), (1, DropKind::Model), (2, DropKind::Tile), (3, DropKind::None)],
+            DropKind::None,
         );
         round_trip(&[(0, ImpactGoal::None), (1, ImpactGoal::Ground), (2, ImpactGoal::Water)], ImpactGoal::None);
         round_trip(&[(0, LaunchKind::Shot), (1, LaunchKind::Turret), (2, LaunchKind::AttachPoint)], LaunchKind::Shot);

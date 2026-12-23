@@ -23,7 +23,11 @@ fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
         class.links.mModel = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(900 + unit_type as usize);
         world.unit_classes_mut().insert(ClassId::new(unit_type as u16), class);
     }
-    let effect = |to| EeScenarioEvEffect { mKind: CONVERT_UNITS, mNewUnitClass: to, ..Default::default() };
+    let effect = |to| EeScenarioEvEffect {
+        mKind: EETechEffectKind::kTechEffectConvertUnits as i32,
+        mNewUnitClass: to,
+        ..Default::default()
+    };
     let event = |effects: &[i32]| EeScenarioEvent { effects: effects.to_vec(), mNumEffects: 1, ..Default::default() };
     let events = vec![event(&[]), event(&[0]), event(&[0, 1])];
     EvTable::from_records(events, vec![effect(SWORD), effect(GUARD)]).install_in(world.tech_mut());

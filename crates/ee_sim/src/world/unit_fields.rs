@@ -281,6 +281,14 @@ pub struct EeUnitsComplexUnitFields {
     pub mAffectingAreaEffects: crate::tech::area_effect::EeAreaEffectList,
 }
 
+impl EeUnitsComplexUnitFields {
+    /// Disabled by a priest's or a hacker's spell: such a unit is left alone.
+    pub fn is_in_a_spell(&self) -> bool {
+        use ee_data::known::calamity::{LOGIC_BOMB, MIND_CONTROL};
+        self.mIsDisabled && matches!(self.mDisabledReason as i32, MIND_CONTROL | LOGIC_BOMB)
+    }
+}
+
 /// An owned copy of a model's orbital (`EEOrbital`: model handle, speed, angle).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsOrbital {

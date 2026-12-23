@@ -105,10 +105,10 @@ pub(super) fn impact_sparks(world: &mut crate::World, obstacle: Obstruction) {
         }
         Obstruction::Terrain(tile) => tile,
     };
-    const GRAPHIC_EFFECT_IMPACT_SPARKS: u32 = 0xf;
     let Some(tile) = world.map().and_then(|m| m.tile(i64::from(x), i64::from(y))) else { return };
     let at = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: tile.height() };
-    let graphic_effect = world.shared.graphic_effects.get(GRAPHIC_EFFECT_IMPACT_SPARKS) as u64;
+    let graphic_effect =
+        world.shared.graphic_effects.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectImpactSparks as u32) as u64;
     world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
 }
 

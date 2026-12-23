@@ -313,7 +313,7 @@ fn the_region_walk_skips_friends_shots_and_buildings() {
     let [friend, shot, building] = [6, 7, 8].map(UnitHandle::from_raw);
     w.units.insert(friend, Unit { player: P1, ..w.unit(OTHER) });
     w.units.insert(shot, Unit { projectile: true, ..w.unit(OTHER) });
-    w.units.insert(building, Unit { category: CATEGORY_BUILDING, ..w.unit(OTHER) });
+    w.units.insert(building, Unit { category: EEUnitCategory::kUnitCategoryBuilding as u32, ..w.unit(OTHER) });
     w.units.insert(UnitHandle::from_raw(9), Unit { targetable: false, ..w.unit(OTHER) });
     w.region = Some(vec![LAUNCHER, UnitHandle::from_raw(9), friend, shot, building, OTHER]);
     w.intersecting = vec![friend, shot, building, OTHER, LAUNCHER];
@@ -325,8 +325,8 @@ fn the_region_walk_skips_friends_shots_and_buildings() {
     // a bomb hits buildings
     let mut w2 = shot_world();
     w2.units.get_mut(&TARGET).unwrap().location = [50.0, 0.0, 0.0];
-    w2.units.get_mut(&SHOT).unwrap().category = CATEGORY_BOMB;
-    w2.units.insert(building, Unit { category: CATEGORY_BUILDING, ..w2.unit(OTHER) });
+    w2.units.get_mut(&SHOT).unwrap().category = EEUnitCategory::kUnitCategoryBomb as u32;
+    w2.units.insert(building, Unit { category: EEUnitCategory::kUnitCategoryBuilding as u32, ..w2.unit(OTHER) });
     w2.region = Some(vec![building]);
     w2.intersecting = vec![building];
     assert_eq!(impact_unit(&mut w2, SHOT, sim_world), building);
@@ -386,7 +386,7 @@ fn reach_by_contact_range_and_ballistics() {
     w.in_range = true;
     assert!(in_reach(&mut w, SHOT, TARGET, sim_world));
     // a ballistic shooter tries its tag points from the current one round
-    w.projectile = CATEGORY_PROJECTILE;
+    w.projectile = EEUnitCategory::kUnitCategoryProjectile as u32;
     w.tag_count = 3;
     w.weapon_tag = 1;
     w.ballistic = vec![true, false, false];
@@ -441,7 +441,7 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let mut gate = crate::world::UnitClass::new();
-    gate.fields.mCategory = CATEGORY_GATE;
+    gate.fields.mCategory = EEUnitCategory::kUnitCategoryGate as u32;
     world.unit_classes_mut().insert(class, gate);
     let [(head, first), (middle, target), (next, _), (tail, _)] = [(); 4].map(|_| {
         let mut u = Box::new(crate::world::Unit::new(true));
@@ -462,7 +462,7 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     assert!(gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), UnitHandle::from_u64(first)));
     world.combat_records.put_unit(EeCombatStoredUnit {
         object: UnitHandle::from_u64(first),
-        command: ACTION_CLOSED,
+        command: EEUnitActionID::kActionClosed as u32,
         ..Default::default()
     });
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), UnitHandle::from_u64(first)));
@@ -475,7 +475,7 @@ fn a_gate_uses_the_attack_goal_target_and_its_first_parts_command() {
     world.units_mut().get_mut(next).unwrap().complex.mNextPart = None;
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), UnitHandle::from_u64(first)));
     world.units_mut().get_mut(next).unwrap().complex.mNextPart = Some(tail);
-    world.class_mut(class).unwrap().fields.mCategory = CATEGORY_BUILDING;
+    world.class_mut(class).unwrap().fields.mCategory = EEUnitCategory::kUnitCategoryBuilding as u32;
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), UnitHandle::from_u64(first)));
     world.goals_mut().remove(goal);
     assert!(!gate_closed(crate::combat::goal_objects::GoalRecord::in_world(&world, goal), UnitHandle::from_u64(first)));

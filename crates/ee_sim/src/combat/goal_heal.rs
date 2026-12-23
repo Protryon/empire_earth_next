@@ -17,6 +17,7 @@
 
 use crate::combat::goal_objects::{set_goal_kind_for, GoalCapture, GoalHost};
 use crate::ids::{GoalId, UnitHandle};
+use crate::unit_ids::EEUnitGoalKind;
 use crate::units::goal_obj::{read_goal, GoalFile, GoalMutation, GoalRecord};
 use crate::units::step::UnitStep;
 use crate::world::goal::GoalKind;
@@ -24,11 +25,10 @@ use std::num::NonZeroU32;
 
 // ---- the host's operations (goal_dispatch.rs's numbering goes on)
 
-/// `kGoalHealUnit`.
-pub const GOAL_HEAL_UNIT: u8 = 15;
-/// `kActionTurnToFaceHealee`: the heal goal's first action.
-pub const ACTION_TURN_TO_FACE_HEALEE: i64 = 16002;
+/// The heal goal's kind, as a goal holds it.
+pub const GOAL_HEAL_UNIT: u8 = EEUnitGoalKind::kGoalHealUnit as u8;
 
+/// No unit, in a save.
 const NO_ID: u32 = 0xffff_ffff;
 
 /// A heal goal's own state (the original's members and the location goal's location).

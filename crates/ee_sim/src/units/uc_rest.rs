@@ -2,6 +2,8 @@
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
+#[cfg(not(test))]
+use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::{AreaHandle, ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
@@ -151,10 +153,10 @@ pub struct VolcanoSite {
 impl VolcanoSite {
     #[cfg(not(test))]
     fn read(world: &crate::World, unit: Option<UnitHandle>) -> Option<Self> {
-        use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
+        use crate::tech::calamity_class::ClassKey;
         let target = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let view = target.view()?;
-        let class = world.calamity_classes.class(ClassKey::Index(kind::VOLCANO as u32))?;
+        let class = world.calamity_classes.class(ClassKey::Index(Calamity::kCalamityVolcano as u32))?;
         Some(Self { radii: class.radii, center: super::unit_geom::position(&view) })
     }
 

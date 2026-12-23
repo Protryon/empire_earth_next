@@ -84,6 +84,6 @@ mod tests {
     #[test]
     fn the_tech_record_is_the_files() {
         assert_eq!(std::mem::size_of::<EeTechTreeRecord>(), 0x10c);
-        assert_eq!((TB_FIRST_NODE_ID, ee_sim::tech::tree_objects::PREHISTORIC_AGE), (1000, 30145));
+        assert_eq!((TB_FIRST_NODE_ID, ee_base::string_ids::IDS_PREHISTORIC_AGE), (1000, 30145));
     }
 }

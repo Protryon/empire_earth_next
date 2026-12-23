@@ -760,7 +760,8 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
 
 #[test]
 fn recompute_area_effects_skips_the_pending_list() {
-    use crate::tech::area_effect::{EeAreaEffectFields, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
+    use crate::tech::area_effect::EeAreaEffectFields;
+    use crate::tech_consts::EEAreaEffectKind;
     use crate::units::player_lists::EeUnitsPlayerLists;
     let mut world = crate::World::new();
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -769,7 +770,10 @@ fn recompute_area_effects_skips_the_pending_list() {
     let effect = world.area_effects.effects.insert(crate::world::heads::AreaEffectHead {
         count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
         template: None,
-        fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, ..Default::default() },
+        fields: EeAreaEffectFields {
+            mKind: Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings),
+            ..Default::default()
+        },
     });
     crate::units::uc_body::UnitEdit::AddGeneratedEffect(effect).apply_in(&mut world, handle).unwrap();
     let mut owner = Box::new(crate::world::Player::new());

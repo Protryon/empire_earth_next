@@ -336,12 +336,11 @@ pub(super) use live::{earthquake, hurricane};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tech_consts::EEAreaEffectKind;
     use crate::{
         app::unit_sets::{DbUnitSet, ReplaceSets},
         ids::{ClassId, PlayerId, UnitId},
-        tech::area_effect::{
-            EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields, EE_AREA_EFFECT_CALAMITY_IMMUNITY,
-        },
+        tech::area_effect::{EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields},
         world::{game_hooks::GameSession, heads::AreaEffectHead, view_tests::FakeWorld, Player, Unit, WorldView},
     };
 
@@ -412,7 +411,11 @@ mod tests {
         let (part, unit) = insert(&mut world, 0, 2);
         let records = &world.shared.areas;
         let template = records.make_template(
-            &EeAreaEffectData { mID: 1, mKind: EE_AREA_EFFECT_CALAMITY_IMMUNITY, ..Default::default() },
+            &EeAreaEffectData {
+                mID: 1,
+                mKind: EEAreaEffectKind::kAreaEffectCalamityImmunity as i32,
+                ..Default::default()
+            },
             None,
         );
         let template = template.unwrap();

@@ -4,6 +4,8 @@
 use crate::tech::civ::*;
 use crate::tech::civ_apply::*;
 use crate::tech::civ_file::*;
+use ee_base::fs::Error;
+use ee_base::string_ids::{IDS_CIV_BONUS_BASE, IDS_CIV_POWER_BASE};
 use ee_data::rules::Rules;
 use std::os::raw::c_char;
 
@@ -15,7 +17,7 @@ fn with_tables_mut<R>(f: impl FnOnce(&mut CivTables) -> R) -> R {
     super::store::with_mut(|store| f(store.civ_mut()))
 }
 
-fn load_database(source: CivDatabase, bytes: &[u8]) -> i32 {
+fn load_database(source: CivDatabase, bytes: &[u8]) -> ee_base::fs::Result<()> {
     super::store::with_mut(|store| source.install(store, bytes))
 }
 
@@ -27,7 +29,7 @@ fn database_install_targets_only_the_supplied_store() {
     made.mFileName[0] = b'a' as _;
     // (a row without a file is one that a mod took out)
     let taken_out = EeTechCivEntry { mNameID: 38, mEraNameID: 98, mIndex: 1, ..Default::default() };
-    assert_eq!(CivDatabase::Premade.install(&mut destination, &bytes_of(&[made, taken_out])), CIV_OK);
+    assert_eq!(CivDatabase::Premade.install(&mut destination, &bytes_of(&[made, taken_out])), Ok(()));
     assert!(before.civilizations.is_empty());
     assert_eq!((destination.civ.eras.as_slice(), destination.civ.civilizations.len()), (&[99][..], 1));
     assert_eq!(destination.civ.civilizations[0].mNameID, 37);
@@ -144,9 +146,9 @@ fn load_standard() {
     rows[5].mUnitTypes[..2].copy_from_slice(&[3, 2]);
     replace_records(&rows);
     let powers: Vec<EeTechCivPower> = (0..23).map(|i| power(0x26 + i, 0.25 + i as f32)).collect();
-    assert_eq!(load_database(CivDatabase::Powers, &bytes_of(&powers)), CIV_OK);
+    assert_eq!(load_database(CivDatabase::Powers, &bytes_of(&powers)), Ok(()));
     let cats = [category(1, 5, 3, &[(0.1, 2.0), (0.2, 3.0)]), category(0, 6, 4, &[]), category(2, 7, 5, &[(0.5, 6.0)])];
-    assert_eq!(load_database(CivDatabase::categories(77, &Rules::default(), &[]), &bytes_of(&cats)), CIV_OK);
+    assert_eq!(load_database(CivDatabase::categories(77, &Rules::default(), &[]), &bytes_of(&cats)), Ok(()));
 }
 
 #[test]
@@ -165,11 +167,11 @@ fn reader_reads_nothing_past_the_end() {
     let mut r = Reader::new(&[1, 0, 0, 0, 9]);
     assert_eq!(r.u32(), Ok(1));
     let mut e = EeTechCivEntry { mIndex: 4, ..Default::default() };
-    assert_eq!(r.record(&mut e), CIV_END_OF_FILE);
+    assert_eq!(r.record(&mut e), Err(Error::EndOfFile));
     assert_eq!(e, EeTechCivEntry::default());
-    assert_eq!(r.u32(), Err(CIV_END_OF_FILE));
+    assert_eq!(r.u32(), Err(Error::EndOfFile));
     let mut one = [7u8];
-    assert_eq!(r.bytes(&mut one), CIV_OK);
+    assert_eq!(r.bytes(&mut one), Ok(()));
     assert_eq!(one, [9]);
 }
 
@@ -226,9 +228,9 @@ fn loaded_levels_preserve_unknown_outputs_and_incremental_prices() {
 #[test]
 fn load_of_a_short_count_is_its_error() {
     let _fixture = CivFixture::empty();
-    assert_eq!(load_database(CivDatabase::categories(0, &Rules::default(), &[]), &[1, 0]), CIV_END_OF_FILE);
+    assert_eq!(load_database(CivDatabase::categories(0, &Rules::default(), &[]), &[1, 0]), Err(Error::EndOfFile));
     assert_eq!(with_tables(CivTables::category_count), 0);
-    assert_eq!(load_database(CivDatabase::Powers, &[]), CIV_END_OF_FILE);
+    assert_eq!(load_database(CivDatabase::Powers, &[]), Err(Error::EndOfFile));
 }
 
 #[test]
@@ -280,7 +282,7 @@ fn premade_civilizations_sort_by_index_and_match_their_checksums() {
             ..Default::default()
         },
     ];
-    assert_eq!(load_database(CivDatabase::Premade, &bytes_of(&civs)), CIV_OK);
+    assert_eq!(load_database(CivDatabase::Premade, &bytes_of(&civs)), Ok(()));
     let snapshot = premade_civilizations();
     with_tables_mut(|t| {
         assert_eq!(t.civilizations.iter().map(|c| c.mIndex).collect::<Vec<_>>(), vec![1, 2, 3]);
@@ -295,7 +297,7 @@ fn premade_civilizations_sort_by_index_and_match_their_checksums() {
         assert_eq!(t.matches_premade(b"Rome", &characters, &upgrades[..1]), (false, 11));
         assert_eq!(t.matches_premade(b"Nowhere", &characters, &upgrades), (false, 0));
     });
-    assert_eq!(load_database(CivDatabase::Premade, &bytes_of::<EeTechCivEntry>(&[])), CIV_OK);
+    assert_eq!(load_database(CivDatabase::Premade, &bytes_of::<EeTechCivEntry>(&[])), Ok(()));
     with_tables(|t| assert!(t.civilizations.is_empty() && t.eras.is_empty()));
     assert_eq!(snapshot, [civs[1], civs[2], civs[0]]);
 }
@@ -317,8 +319,8 @@ fn legacy_ids_and_levels() {
     assert_eq!(to_legacy(0x400 << 16), (false, 0x400 << 6));
     let r = &Rules::default();
     assert_eq!(level_name_id(r, 1), 29717);
-    assert_eq!(level_name_id(r, 22), 22 + IDS_CIV_BONUS_BASE);
-    assert_eq!(level_name_id(r, 0x50), 0x50 + IDS_CIV_POWER_BASE);
+    assert_eq!(level_name_id(r, 22), 22 + IDS_CIV_BONUS_BASE as i32);
+    assert_eq!(level_name_id(r, 0x50), 0x50 + IDS_CIV_POWER_BASE as i32);
     assert!(!is_power_level(r, 21) && !is_power_level(r, 22) && is_power_level(r, 0x26) && is_power_level(r, 0x3d));
     assert_eq!(power_level(r, 0x31), 49);
     assert_eq!(power_level(r, 0x70), 0x70);
@@ -725,7 +727,7 @@ fn a_legacy_file_reads_its_name_and_ids() {
         let f = read_file(t, &Rules::default(), &legacy_file(b"Rome\0junk", &[(1 << 6) | 2, 38]), b"Rome.civ");
         assert_eq!(
             f,
-            CivFile { result: 0, name: Some(b"Rome".to_vec()), upgrades: vec![(1 << 16) | 2, 38], error: None }
+            CivFile { failure: None, name: Some(b"Rome".to_vec()), upgrades: vec![(1 << 16) | 2, 38], error: None }
         );
         let f = read_file(t, &Rules::default(), &legacy_file(b"", &[]), b"x.civ");
         assert_eq!(f.name, Some(Vec::new()));
@@ -733,13 +735,13 @@ fn a_legacy_file_reads_its_name_and_ids() {
         let mut b = legacy_file(b"Ab", &[1, 2]);
         b.truncate(b.len() - 2);
         let f = read_file(t, &Rules::default(), &b, b"x.civ");
-        assert_eq!((f.result, f.upgrades.clone()), (CIV_END_OF_FILE, vec![1]));
+        assert_eq!((f.failure, f.upgrades.clone()), (Some(Error::EndOfFile), vec![1]));
         // a name longer than the file: not set, and the count is read where the name was
         let f = read_file(t, &Rules::default(), &[9, 0, 0, 0, 1, 0, 0, 0], b"x.civ");
-        assert_eq!((f.result, f.name, f.upgrades), (CIV_END_OF_FILE, None, vec![]));
+        assert_eq!((f.failure, f.name, f.upgrades), (Some(Error::EndOfFile), None, vec![]));
         let f = read_file(t, &Rules::default(), &[20, 0, 0, 0, 1, 0, 0, 0, 0x45, 0, 0, 0, 0, 0, 0, 0], b"x.civ");
-        assert_eq!((f.result, f.name, f.upgrades), (0, None, vec![(1 << 16) | 5]));
-        assert_eq!(read_file(t, &Rules::default(), &[], b"x.civ").result, CIV_END_OF_FILE);
+        assert_eq!((f.failure, f.name, f.upgrades), (None, None, vec![(1 << 16) | 5]));
+        assert_eq!(read_file(t, &Rules::default(), &[], b"x.civ").failure, Some(Error::EndOfFile));
     });
 }
 
@@ -751,10 +753,10 @@ fn a_keyed_file_reads_its_keys_until_one_is_not_an_upgrade() {
     with_tables(|t| {
         let text = b"eedata: civilization\nname: Sparta\nupgrades:\n  - vanilla.attack\n  - vanilla.armor\n";
         let f = read_file(t, &Rules::default(), text, b"Sparta.civ");
-        assert_eq!(f, CivFile { result: 0, name: Some(b"Sparta".to_vec()), upgrades: vec![1, 4], error: None });
+        assert_eq!(f, CivFile { failure: None, name: Some(b"Sparta".to_vec()), upgrades: vec![1, 4], error: None });
         let text = b"# mine\nname: Sparta\nupgrades:\n  - vanilla.attack\n  - vanilla.nothing\n  - vanilla.armor\n";
         let f = read_file(t, &Rules::default(), text, b"Sparta.civ");
-        assert_eq!(f.result, CIV_FAILED);
+        assert_eq!(f.failure, Some(Error::Failed));
         assert_eq!(f.upgrades, vec![1]);
         assert_eq!(f.name, Some(b"Sparta".to_vec()));
         assert_eq!(
@@ -763,7 +765,10 @@ fn a_keyed_file_reads_its_keys_until_one_is_not_an_upgrade() {
                 .to_vec()
         );
         let f = read_file(t, &Rules::default(), b"# just a list\n- a\n- b\n", b"L.civ");
-        assert_eq!((f.result, f.name, f.error), (CIV_FAILED, None, Some(b"L.civ: not a civilization".to_vec())));
+        assert_eq!(
+            (f.failure, f.name, f.error),
+            (Some(Error::Failed), None, Some(b"L.civ: not a civilization".to_vec()))
+        );
         assert!(!is_keyed(b"#abc") && is_keyed(b"#abcde") && !is_keyed(b"eedat\0"));
     });
 }
@@ -778,7 +783,7 @@ fn only_the_premade_filename_selects_a_localized_name() {
         mNameID: 44,
         ..Default::default()
     }];
-    with_tables_mut(|t| t.load_premade(&bytes_of(&civs)));
+    with_tables_mut(|t| t.load_premade(&bytes_of(&civs))).unwrap();
     let tables = catalog();
     let mut choice = Civilization { name: b"Ab".to_vec(), upgrades: vec![3, 4] };
     assert_eq!(choice.premade_name(&tables, b"Rome", 2), Some(44));
@@ -798,7 +803,7 @@ fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
         ..Default::default()
     }];
     let tables = world.tech_mut().civ_mut();
-    tables.load_premade(&bytes_of(&civs));
+    tables.load_premade(&bytes_of(&civs)).unwrap();
     let mut category = EeTechCivCategory { mCost: 4, ..Default::default() };
     category.mLevels[6].mBonus = 0.25;
     tables.add_category(&category);

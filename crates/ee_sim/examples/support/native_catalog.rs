@@ -59,9 +59,9 @@ impl Catalog {
                 _ => entry.mLongValue2 as i32,
             }
         };
-        assert_eq!(CivDatabase::Powers.install(world.tech_mut(), &self.powers), 0);
+        assert_eq!(CivDatabase::Powers.install(world.tech_mut(), &self.powers), Ok(()));
         let categories = CivDatabase::categories(cost, &self.data.rules, &[]);
-        assert_eq!(categories.install(world.tech_mut(), &self.categories), 0);
+        assert_eq!(categories.install(world.tech_mut(), &self.categories), Ok(()));
         assert_eq!(world.tech().epoch_count(), self.tech.epochs());
         assert_eq!(world.unit_classes().iter().count(), self.objects.class_count());
         assert_eq!(world.unit_classes().sorted_types().len(), self.objects.class_count());

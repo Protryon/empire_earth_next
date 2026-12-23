@@ -8,6 +8,8 @@ use super::{
 };
 #[cfg(not(test))]
 use super::{calamity_damage, calamity_record::OrderMedia};
+#[cfg(not(test))]
+use crate::game_ids::EECalamityEnum as Calamity;
 use ee_base::math::{types::Ge3DPoint, um::lrintf};
 
 fn launch_point(class: &ClassSnapshot, fields: &mut EeCalamityFields, mut target: Ge3DPoint) -> Option<Ge3DPoint> {
@@ -104,11 +106,10 @@ pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut 
 /// Keep the link visible through death, deselection and final release.
 #[cfg(not(test))]
 pub(super) fn stop(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
-    use super::calamity_update::kind;
     let handle = step.handle;
     match step.class.kind {
-        kind::HURRICANE => OrderMedia::StopSounds { handle },
-        kind::VOLCANO => OrderMedia::StopPrimary { handle },
+        Some(Calamity::kCalamityHurricane) => OrderMedia::StopSounds { handle },
+        Some(Calamity::kCalamityVolcano) => OrderMedia::StopPrimary { handle },
         _ => unreachable!("unexpected disaster unit"),
     }
     .emit(step.owner, sim_world);

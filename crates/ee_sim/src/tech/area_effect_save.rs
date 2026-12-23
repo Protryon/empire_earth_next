@@ -16,9 +16,9 @@ pub(crate) use restore::AreaRestore;
 use crate::tech::calamity_record::{
     read_bool, read_f32, read_long, read_ulong, write_bool, write_f32, write_long, write_ulong, CalamityIo,
 };
+use crate::tech_consts::EEAreaEffectKind;
 
 use crate::ids::AreaEffectHandle;
-use crate::tech::area_effect::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
 use crate::tech::area_records::AreaRecords;
 use crate::world::{PlayerView, WorldView};
 use ee_base::fs::{field_io::FileFieldIo, FileIo, ResultCode};
@@ -128,7 +128,7 @@ pub struct EeAreaEffectSavedOwn {
 
 impl EeAreaEffectSavedOwn {
     pub(super) fn capture(fields: &super::area_effect::EeAreaEffectFields) -> Self {
-        let morale = fields.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
+        let morale = fields.mKind == Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings);
         Self {
             mX: fields.mLocation.x,
             mY: fields.mLocation.y,

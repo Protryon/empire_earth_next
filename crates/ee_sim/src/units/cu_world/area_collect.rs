@@ -2,8 +2,9 @@
 //! No borrowed unit or effect record may survive a graphics callback.
 
 use crate::ids::{AreaEffectHandle, AreaGraphicHandle, UnitHandle};
-use crate::tech::area_effect::{affects_cloak, EE_AREA_EFFECT_HEALING};
+use crate::tech::area_effect::affects_cloak;
 use crate::tech::area_records::AreaEffects;
+use crate::tech_consts::EEAreaEffectKind;
 use crate::world::unit::Units;
 use ee_base::math::types::Ge2DPoint;
 
@@ -161,7 +162,7 @@ impl Scope {
         if t.mRadius <= 0. {
             Self::AllPlayers { players: crate::app::active::player_limit(world) }
         } else {
-            Self::Nearby { healing: t.mKind == EE_AREA_EFFECT_HEALING }
+            Self::Nearby { healing: t.mKind == Some(EEAreaEffectKind::kAreaEffectHealing) }
         }
     }
 
@@ -196,9 +197,7 @@ impl Scope {
 mod tests {
     use super::*;
 
-    use crate::tech::area_effect::{
-        EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectTemplateFields, EE_AREA_EFFECT_CLOAKING,
-    };
+    use crate::tech::area_effect::{EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectTemplateFields};
     use crate::world::heads::AreaEffectHead;
 
     fn make(records: &mut AreaEffects, fields: EeAreaEffectTemplateFields) -> AreaEffectHandle {
@@ -257,7 +256,11 @@ mod tests {
         let (_, source) = units.insert(Box::new(crate::world::Unit::new(true)), false);
         let effect = make(
             &mut records,
-            EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_HEALING, mRadius: 0., ..Default::default() },
+            EeAreaEffectTemplateFields {
+                mKind: Some(EEAreaEffectKind::kAreaEffectHealing),
+                mRadius: 0.,
+                ..Default::default()
+            },
         );
         let scope = Scope::of(&crate::World::new(), &records, effect);
         assert!(matches!(scope, Scope::AllPlayers { .. }));
@@ -282,7 +285,7 @@ mod tests {
         let effect = make(
             &mut world.area_effects,
             EeAreaEffectTemplateFields {
-                mKind: crate::tech::area_effect::EE_AREA_EFFECT_CONVERSION_IMMUNITY,
+                mKind: Some(EEAreaEffectKind::kAreaEffectConversionImmunity),
                 mMode: 4,
                 mUnitSet: 1,
                 ..Default::default()
@@ -338,7 +341,7 @@ mod tests {
         let heal = make(
             &mut world.area_effects,
             EeAreaEffectTemplateFields {
-                mKind: EE_AREA_EFFECT_HEALING,
+                mKind: Some(EEAreaEffectKind::kAreaEffectHealing),
                 mMode: 4,
                 mShape: 1,
                 mUnitSet: 4,
@@ -392,7 +395,11 @@ mod tests {
         let (_, target) = units.insert(Box::new(crate::world::Unit::new(true)), false);
         let heal = make(
             &mut records,
-            EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_HEALING, mRadius: 4., ..Default::default() },
+            EeAreaEffectTemplateFields {
+                mKind: Some(EEAreaEffectKind::kAreaEffectHealing),
+                mRadius: 4.,
+                ..Default::default()
+            },
         );
         let scope = Scope::of(&crate::World::new(), &records, heal);
         assert_eq!(
@@ -414,7 +421,11 @@ mod tests {
         assert!(!units.get_by_handle(target).unwrap().complex.mIsCloakable);
         let cloak = make(
             &mut records,
-            EeAreaEffectTemplateFields { mKind: EE_AREA_EFFECT_CLOAKING, mRadius: 4., ..Default::default() },
+            EeAreaEffectTemplateFields {
+                mKind: Some(EEAreaEffectKind::kAreaEffectCloaking),
+                mRadius: 4.,
+                ..Default::default()
+            },
         );
         assert_eq!(
             Scope::of(&crate::World::new(), &records, cloak).apply(

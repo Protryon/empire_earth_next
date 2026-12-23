@@ -13,6 +13,7 @@ use crate::world::{
     outputs::MediaRequest,
 };
 use ee_base::math::um::lrintf;
+use ee_data::known::calamity::TELEPORT;
 
 pub(super) fn alive(world: &crate::World, caster: Option<UnitHandle>) -> bool {
     rec::unit_in(world, caster).is_some_and(|unit| unit.unit.mHitPoints > 0)
@@ -65,7 +66,7 @@ pub(super) enum Launch {
 
 impl Launch {
     pub(super) fn prepare(world: &mut crate::World, caster: Option<UnitHandle>, class: &ClassSnapshot) -> Option<Self> {
-        let departure = Departure::begin(world, caster, 0x10)?;
+        let departure = Departure::begin(world, caster, TELEPORT)?;
         let graphic = class.effects[0];
         if let Some(change) = departure.airport {
             return Some(Self::Airport { change, caster, graphic });
@@ -76,7 +77,7 @@ impl Launch {
 
     pub(super) fn finish(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         if let Self::Airport { change, caster, graphic } = self {
-            notify_airport(owner, change, 0x10, sim_world);
+            notify_airport(owner, change, TELEPORT, sim_world);
             MediaRequest::effect(visual(caster, graphic)).submit(owner, sim_world);
         }
     }

@@ -803,6 +803,7 @@ pub(super) fn install_tile_types(world: &mut ee_sim::World, map: Option<MapHandl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::game_ids::EECalamityEnum as Calamity;
 
     #[test]
     fn saved_tile_types_reach_the_staged_map_before_stranded_unit_checks() {
@@ -877,7 +878,10 @@ mod tests {
             sim_world.units_mut().insert_unit(unit, false).1
         };
         let (tree, caster) = (dead(41, false), dead(40, true));
-        let fields = ee_sim::tech::calamity_class::EeCalamityClassFields { mClassEnum: 13, ..Default::default() };
+        let fields = ee_sim::tech::calamity_class::EeCalamityClassFields {
+            mClassEnum: Some(Calamity::kCalamityMorale),
+            ..Default::default()
+        };
         let class = crate::gamecpp::calamity_objects::install_test_class(fields, sim_world);
         // A second cast at the same tree does not save it twice.
         for caster in [Some(caster), None] {

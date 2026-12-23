@@ -1,11 +1,17 @@
 //! The text of what a node costs (was EETechTreeNode.cpp's `GetCostString`).
 
+use crate::game_ids::EEResourceType;
+use ee_base::string_ids as ids;
 use ee_base::util::strings::resource_string;
 
 /// The resources of `GetCostString` in its order, with their names' string ids (`IDS_RESOURCE_NAME_*`).
-const COST_RESOURCES: [(i32, u16); 5] = [(2, 30116), (5, 30119), (6, 30120), (4, 30118), (3, 30117)];
-/// `IDS_CARBON`: wood's name while the game uses carbon
-const IDS_CARBON: u16 = 30121;
+const COST_RESOURCES: [(EEResourceType, u32); 5] = [
+    (EEResourceType::kResourceFood, ids::IDS_RESOURCE_NAME_FOOD),
+    (EEResourceType::kResourceGold, ids::IDS_RESOURCE_NAME_GOLD),
+    (EEResourceType::kResourceIron, ids::IDS_RESOURCE_NAME_IRON),
+    (EEResourceType::kResourceStone, ids::IDS_RESOURCE_NAME_STONE),
+    (EEResourceType::kResourceWood, ids::IDS_RESOURCE_NAME_WOOD),
+];
 
 /// `EETechTreeNode::GetCostString`: "Food: n Gold: n Iron: n Stone: n Wood: n " of the resources the node costs (at
 /// 1.0, each shown at `scale`), wood named carbon when `carbon`. A missing string keeps the name before it, as the
@@ -14,16 +20,16 @@ pub fn cost_string(cost: &mut dyn FnMut(i32, f32) -> i32, scale: f32, carbon: bo
     let mut text = String::new();
     let mut name = String::new();
     for (resource, id) in COST_RESOURCES {
-        if cost(resource, 1.0) <= 0 {
+        if cost(resource as i32, 1.0) <= 0 {
             continue;
         }
-        let id = if resource == 3 && carbon { IDS_CARBON } else { id };
-        if let Some(s) = resource_string(id) {
+        let id = if resource == EEResourceType::kResourceWood && carbon { ids::IDS_CARBON } else { id };
+        if let Some(s) = resource_string(id as u16) {
             name = s.to_string();
         }
         text.push_str(&name);
         text.push_str(": ");
-        text.push_str(&cost(resource, scale).to_string());
+        text.push_str(&cost(resource as i32, scale).to_string());
         text.push(' ');
     }
     text

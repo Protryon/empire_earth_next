@@ -1179,8 +1179,8 @@ pub fn immunity_graphic(
 }
 
 pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
-    use crate::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY;
-    graphic_in(world, u, super::cu_records::AffectingGraphic(i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY)))
+    use crate::tech_consts::EEAreaEffectKind;
+    graphic_in(world, u, super::cu_records::AffectingGraphic(EEAreaEffectKind::kAreaEffectCalamityImmunity as i64))
 }
 
 pub(super) fn graphic_in(
@@ -1189,7 +1189,8 @@ pub(super) fn graphic_in(
     query: super::cu_records::AffectingGraphic,
 ) -> Option<usize> {
     matching_graphic(UnitEffectList::Affecting.get(&u.complex).items.iter().copied(), query.0, |effect| {
-        world.area_effects.affecting_template(effect)
+        let (kind, graphic) = world.area_effects.affecting_template(effect);
+        (crate::tech::area_effect::kind_number(kind), graphic)
     })
 }
 

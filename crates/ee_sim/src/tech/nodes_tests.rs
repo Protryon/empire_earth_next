@@ -175,7 +175,12 @@ impl TechHost for World {
     fn active_recording(&self) -> Option<std::sync::Arc<crate::app::capture::Recording>> {
         None
     }
-    fn research_node(&mut self, n: TechNodeId, unit: Option<crate::ids::UnitId>, sim_world: &mut crate::World) -> i32 {
+    fn research_node(
+        &mut self,
+        n: TechNodeId,
+        unit: Option<crate::ids::UnitId>,
+        sim_world: &mut crate::World,
+    ) -> ResearchResult {
         let id = self.node_id(n, sim_world);
         self.log.push(format!("research {id}"));
         if self.epoch_index(n).is_some() {
@@ -190,7 +195,7 @@ impl TechHost for World {
         id: i32,
         unit: Option<crate::ids::UnitId>,
         sim_world: &mut crate::World,
-    ) -> i32 {
+    ) -> ResearchResult {
         epoch_research(self, self.t(), e, id, unit, sim_world)
     }
     fn set_prerequisite(&mut self, n: TechNodeId, id: i32, sim_world: &mut crate::World) {
@@ -742,9 +747,9 @@ fn research_commits_before_events_and_counts_down_the_delay_left_by_the_event() 
     let node = host.find(1000);
     host.update_node(node, |fields| fields.mIsAvailable = true, sim_world);
     host.delay_on_trigger = Some((node, 6));
-    assert_eq!(node_research(&mut host, node, None, sim_world), tree::RESULT_RESEARCHED);
+    assert_eq!(node_research(&mut host, node, None, sim_world), ResearchResult::Researched);
     assert_eq!(host.node_fields(node, sim_world).mResearchDelay, 5);
-    assert_eq!(node_research(&mut host, node, None, sim_world), tree::RESULT_REFUSED);
+    assert_eq!(node_research(&mut host, node, None, sim_world), ResearchResult::Refused);
     assert_eq!(host.node_fields(node, sim_world).mResearchDelay, 4);
     assert_eq!(host.logged("trigger"), ["trigger 1005 1000"]);
 }
@@ -760,7 +765,7 @@ fn epoch_research_resamples_eligibility_after_each_research_callback() {
     w.rec(1001, sim_world).d.mResearchedWithEpoch = true;
     w.rec(1001, sim_world).f.mIsAvailable = true;
     w.grant_on_research = Some(w.find(1003));
-    epoch_research_kind(&mut w, epoch, 7, true, sim_world);
+    epoch_research_kind(&mut w, epoch, EETechKind::kTechKindUpgrade, true, sim_world);
     assert_eq!(w.logged("step "), ["step 1000 0", "step 1001 1", "step 1002 0", "step 1003 1"]);
     assert_eq!(w.logged("research "), ["research 1001", "research 1003"]);
 }
@@ -772,13 +777,13 @@ fn a_research_delay_counts_down_and_kinds_research_with_their_epoch() {
     let n = w.nodes[0][&1000];
     w.rec(1000, sim_world).f.mResearchDelay = 2;
     w.rec(1000, sim_world).f.mIsAvailable = true;
-    assert_eq!(node_research(&mut w, n, None, sim_world), tree::RESULT_REFUSED);
+    assert_eq!(node_research(&mut w, n, None, sim_world), ResearchResult::Refused);
     assert_eq!(w.rec(1000, sim_world).f.mResearchDelay, 1);
     w.rec(1001, sim_world).d.mKind = 7;
     w.rec(1001, sim_world).d.mResearchedWithEpoch = true;
     let e = w.epochs[0];
     w.log.clear();
-    epoch_research_kind(&mut w, e, 7, true, sim_world);
+    epoch_research_kind(&mut w, e, EETechKind::kTechKindUpgrade, true, sim_world);
     assert_eq!(w.log, vec!["begin", "step 1000 0", "step 1001 1", "research 1001", "walk 2 7 1 0 1 0"]);
 }
 
@@ -820,7 +825,8 @@ fn missing_player_cannot_receive_a_scenario_tree_effect() {
     use crate::units::player::PlayerQuery;
     let world = crate::World::new();
     assert_eq!(PlayerTechnology(1001).read(&world, None), None);
-    assert!(!LatestEffect { id: 1000, unit_type: 50, kind: 6 }.read(&world, None));
+    assert!(!LatestEffect { id: 1000, unit_type: 50, kind: Some(EETechEffectKind::kTechEffectUnitModel) }
+        .read(&world, None));
 }
 
 #[test]
@@ -863,14 +869,17 @@ fn the_media_table_files_effects_by_unit_type() {
     assert_eq!(table[&50].technology, tree::TECH_NONE);
     // 1001 comes later and is used (its epoch 0 before the start): 1000's model is not the latest
     let latest = |w: &mut World, id, unit_type| {
-        store::with(|s, _| LatestEffect { id, unit_type, kind: 6 }.in_tree(s, w.tree, &table))
+        store::with(|s, _| {
+            LatestEffect { id, unit_type, kind: Some(EETechEffectKind::kTechEffectUnitModel) }
+                .in_tree(s, w.tree, &table)
+        })
     };
     assert!(!latest(&mut w, 1000, 50));
     assert!(latest(&mut w, 1001, 50));
     w.rec(1001, sim_world).f.mScenEditorObsoleted = true;
     assert!(latest(&mut w, 1000, 50));
     assert!(latest(&mut w, 1000, 51));
-    assert!(later_effects(&table, 1000, 50, 0).is_none());
+    assert!(later_effects(&table, 1000, 50, EETechEffectKind::kTechEffectButton).is_none());
     // Rebuilding appends to existing media lists without clearing unrelated upgrades.
     table.get_mut(&50).unwrap().technology = 999;
     apply_class_effects(&mut table, effects(w.tree));
@@ -1369,7 +1378,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     first_owner.update(|sim_world| bound_first.walk_in(first_owner).make_available(n1_1074, sim_world));
     assert_eq!(
         first_owner.update(|sim_world| bound_first.walk_in(first_owner).research_node_now(n1_1074, sim_world)),
-        tree::RESULT_RESEARCHED
+        ResearchResult::Researched
     );
 
     // Satisfy scenario prerequisite 9999 for 2080 in `first` only; `second` keeps 2080 unavailable.

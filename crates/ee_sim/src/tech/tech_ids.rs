@@ -7,6 +7,7 @@ use super::store;
 use super::tree::{class_cost_factor, class_costs};
 use crate::ids::{TechNodeId, TechTreeId};
 use crate::world::unit_class_fields::ButtonHandle;
+use ee_base::string_ids::{IDS_EPOCH_NAME_FIRST, IDS_RANDOM_EPOCH};
 use ee_data::era::{Era, Eras};
 use ee_data::saved_rows::Rows;
 use std::collections::BTreeMap;
@@ -14,9 +15,6 @@ use std::sync::Arc;
 
 /// The original's epoch count (`kTechEpochAll`).
 pub const EE_TECH_DEFAULT_EPOCH_COUNT: i32 = 15;
-
-const IDS_EPOCH_NAME_FIRST: i32 = 30145;
-const IDS_RANDOM_EPOCH: i32 = 30160;
 
 #[derive(Debug)]
 pub(super) struct EpochCatalog {
@@ -55,8 +53,8 @@ impl EpochCatalog {
         EpochTitles {
             count: self.count,
             titles: self.titles.clone(),
-            first: IDS_EPOCH_NAME_FIRST,
-            random: IDS_RANDOM_EPOCH,
+            first: IDS_EPOCH_NAME_FIRST as i32,
+            random: IDS_RANDOM_EPOCH as i32,
         }
     }
 }
@@ -80,7 +78,7 @@ impl EpochTitles {
 
     /// Localized title IDs followed by the separate random choice.
     pub fn from_ids(titles: Vec<i32>, random: i32) -> Self {
-        Self { count: titles.len() as i32, titles: Arc::new(titles), first: IDS_EPOCH_NAME_FIRST, random }
+        Self { count: titles.len() as i32, titles: Arc::new(titles), first: IDS_EPOCH_NAME_FIRST as i32, random }
     }
 
     pub fn title_id(&self, epoch: i32) -> i32 {
@@ -262,10 +260,10 @@ mod tests {
         assert_eq!(other.tech().epoch_count(), EE_TECH_DEFAULT_EPOCH_COUNT);
         assert_eq!(first.tech().epochs.epoch_of(15), 15);
         assert_eq!(first.tech().epochs.epoch_of(5000), 15);
-        assert_eq!(first.tech().epochs.title_id(16), IDS_RANDOM_EPOCH);
+        assert_eq!(first.tech().epochs.title_id(16), IDS_RANDOM_EPOCH as i32);
         assert_eq!(other.tech().epochs.epoch_of(15), -1);
         assert_eq!(other.tech().epochs.epoch_of(5000), -1);
-        assert_eq!(other.tech().epochs.title_id(15), IDS_RANDOM_EPOCH);
+        assert_eq!(other.tech().epochs.title_id(15), IDS_RANDOM_EPOCH as i32);
     }
 
     #[test]
@@ -326,8 +324,8 @@ mod tests {
         store.epochs.count = 4;
         assert_eq!(displayed.count, 3);
         assert_eq!(displayed.title_id(1), 45001);
-        assert_eq!(displayed.title_id(3), IDS_RANDOM_EPOCH);
-        assert_eq!(store.epoch_title_id(3), IDS_EPOCH_NAME_FIRST + 3);
+        assert_eq!(displayed.title_id(3), IDS_RANDOM_EPOCH as i32);
+        assert_eq!(store.epoch_title_id(3), IDS_EPOCH_NAME_FIRST as i32 + 3);
     }
 
     #[test]

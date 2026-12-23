@@ -5,6 +5,7 @@ use crate::tech::capture_rec::{tag, Bytes};
 use crate::tech::ffi::ee_tech_epoch_cost_scale;
 use crate::tech::store;
 use crate::tech::tree::{node_cost, EeTechCostInput};
+use crate::tech_tree_ids::EETechKind;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 use ee_data::world_constants::EEWorldConstant as W;
 
@@ -44,7 +45,8 @@ impl CostSource {
             technology: d.fields.mID,
             unit_class,
             product: d.fields.mMakesUnit.then_some(d.fields.mUnitClass),
-            wonder_epoch: (d.fields.mKind == 4 && n.fields.mEpoch != 0).then_some(n.fields.mEpoch),
+            wonder_epoch: (d.fields.kind() == Some(EETechKind::kTechKindWonder) && n.fields.mEpoch != 0)
+                .then_some(n.fields.mEpoch),
             owner: crate::ids::PlayerHandle::from_raw(tree.mPlayer.raw()),
             player_index: tree.mPlayerIndex,
             current_epoch: tree.mCurrentEpoch,

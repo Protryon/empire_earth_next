@@ -31,6 +31,7 @@ use ee_base::math::um::um_arccos;
 
 use crate::combat::cg_query::QueryContext;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::unit_ids::{EEUnitActionID, EEUnitCategory};
 
 use crate::combat::geometry::matrix;
 use crate::combat::query_views::QueryReads;
@@ -44,16 +45,7 @@ const TYPE_PILUM: u32 = ee_data::known::unit::PILUM as u32;
 const TYPE_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 const TYPE_METEOR: u32 = ee_data::known::unit::METEOR as u32;
 const TYPE_RES_FISH: u32 = ee_data::known::unit::RES_FISH as u32;
-const CATEGORY_BUILDING: u32 = 2;
-#[cfg(test)]
-const CATEGORY_PROJECTILE: u32 = 9;
-const CATEGORY_BOMB: u32 = 0xb;
-const CATEGORY_BUILDING19: u32 = 0x13;
-const CATEGORY_MINING_BUILDING: u32 = 0x18;
-const CATEGORY_GATE: u32 = 0x19;
-const CATEGORY_FORTRESS: u32 = 0x1d;
-const ACTION_CLOSED: u32 = 15001;
-/// the unit set a hit on which (not the target) makes the launcher fire high
+/// The unit set a hit on which (not the target) makes the launcher fire high
 const SET_FIRE_HIGH: i32 = 0x2a;
 const LARGE_UNIT_SCALE: f32 = 1.5;
 const MIN_CONSTRUCTION_SCALE: f32 = 0.1;
@@ -390,11 +382,16 @@ fn impact(h: &mut impl ImpactWalk, unit: Option<UnitHandle>, shot: Projectile) -
                 {
                     continue;
                 }
-                if (source.category != CATEGORY_BOMB
+                if (source.category != EEUnitCategory::kUnitCategoryBomb as u32
                     && source.unit_type != TYPE_METEOR
                     && matches!(
-                        body.category,
-                        CATEGORY_BUILDING | CATEGORY_BUILDING19 | CATEGORY_MINING_BUILDING | CATEGORY_FORTRESS
+                        EEUnitCategory::from_id(body.category),
+                        Some(
+                            EEUnitCategory::kUnitCategoryBuilding
+                                | EEUnitCategory::kUnitCategoryBuilding19
+                                | EEUnitCategory::kUnitCategoryMiningBuilding
+                                | EEUnitCategory::kUnitCategoryFortress
+                        )
                     ))
                     || body.unit_type == TYPE_RES_FISH
                 {
@@ -613,14 +610,14 @@ pub(super) fn gate_closed(goal: super::goal_objects::GoalRecord<'_>, unit: Optio
 /// name).
 fn gate_closed_in(world: &crate::World, target: Option<UnitHandle>) -> bool {
     let Some(record) = store::unit_of_in(world, target) else { return false };
-    if record.category != CATEGORY_GATE
+    if record.category != EEUnitCategory::kUnitCategoryGate as u32
         || UnitView::from_world_handle(world, target).and_then(|u| side_part_in(world, &u)).unwrap_or(false)
     {
         return false;
     }
     let complex = complex_in(world, target, record.complex);
     let carrier = first_part_in(world, complex);
-    store::unit_of_in(world, carrier).is_none_or(|r| r.command != ACTION_CLOSED)
+    store::unit_of_in(world, carrier).is_none_or(|r| r.command != EEUnitActionID::kActionClosed as u32)
 }
 
 /// A single goal read supplies both the current class range and the positions.

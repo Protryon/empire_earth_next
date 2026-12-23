@@ -611,7 +611,7 @@ impl World {
     fn show(&mut self, unit: Option<UnitHandle>, effect: ShotEvent, sim_world: &mut crate::World) {
         use crate::combat::query_views::QueryReads;
         if matches!(&effect, ShotEvent::Trail { .. })
-            && self.category(unit) == W_CATEGORY_LAND_CITIZEN
+            && self.category(unit) == EEUnitCategory::kUnitCategoryLandCitizen as u32
             && !self.high_tech_tools(sim_world, unit)
         {
             return;
@@ -996,7 +996,7 @@ fn the_effects_follow_the_tag_points_and_a_low_tech_citizen_plays_no_shot() {
     w.log.clear();
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(&w.log[2..], &[Flash, At]);
-    w.set(Field::Category, UNIT, W_CATEGORY_LAND_CITIZEN);
+    w.set(Field::Category, UNIT, EEUnitCategory::kUnitCategoryLandCitizen as u32);
     w.log.clear();
     fire_shot(&mut w, UNIT, sim_world);
     assert_eq!(&w.log[2..], &[Flash]);

@@ -1130,14 +1130,15 @@ impl WorldCell {
                     RenderEffects::create_icon(token, icon, sim_world);
                 }
                 Output::Contagion(event) => {
+                    use ee_sim::tech::contagion_store::ContagionEventKind as Kind;
                     use ee_sim::world::outputs::ContagionEvent;
                     let (op, id, value, x, y) = match event {
                         ContagionEvent::Helper(e) => (e.tag, e.unit, e.result, e.x, e.y),
-                        ContagionEvent::Damage { id, damage } => (7, id as i32, damage, 0., 0.),
-                        ContagionEvent::Infect { id } => (8, id as i32, 0, 0., 0.),
-                        ContagionEvent::Cure { id } => (9, id as i32, 0, 0., 0.),
+                        ContagionEvent::Damage { id, damage } => (Kind::Damage, id as i32, damage, 0., 0.),
+                        ContagionEvent::Infect { id } => (Kind::Infect, id as i32, 0, 0., 0.),
+                        ContagionEvent::Cure { id } => (Kind::Cure, id as i32, 0, 0., 0.),
                     };
-                    self.order_capture.contagion_event(op, id, value, x, y);
+                    self.order_capture.contagion_event(op as i32, id, value, x, y);
                 }
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {

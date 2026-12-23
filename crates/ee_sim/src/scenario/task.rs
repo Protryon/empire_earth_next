@@ -14,7 +14,7 @@ use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::kinds::TaskAction;
 use crate::scenario::transport_orders::LoadPreparation;
-use crate::tech::calamity_class::{EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
+use crate::tech::calamity_class::TargetKind;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 
@@ -180,7 +180,7 @@ fn object_order<H: EffectHost>(
         return Next::Move;
     }
     if let Some(calamity) = calamity(action) {
-        if h.task_calamity_target(calamity, sim_world) != Some(EE_CALAMITY_TARGET_UNIT) {
+        if h.task_calamity_target(calamity, sim_world) != Some(TargetKind::Unit) {
             return Next::Done;
         }
         cast_group(h, p, TaskTarget::Unit(target as u32), sim_world);
@@ -363,7 +363,7 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
                     );
                 }
                 TaskAction::Calamity(index) => {
-                    if h.task_calamity_target(CalamityIndex(index), sim_world) == Some(EE_CALAMITY_TARGET_LOCATION) {
+                    if h.task_calamity_target(CalamityIndex(index), sim_world) == Some(TargetKind::Location) {
                         cast_group(h, p, TaskTarget::Tile(ix, iy), sim_world);
                     }
                 }

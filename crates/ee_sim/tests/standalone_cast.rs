@@ -1,8 +1,10 @@
 //! Exercise production spell payment and effects without a connected output sink.
+use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{CalamityClassHandle, ClassId, PlayerId, UnitHandle, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
+use ee_sim::tech_consts::EEAreaEffectKind;
 use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use ee_sim::world::game_hooks::{GameSession, WorldStore};
@@ -10,20 +12,20 @@ use ee_sim::world::view::PublishedWorld;
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
-const EARTHQUAKE: i32 = 3;
-const HURRICANE: i32 = 4;
-const PLAGUE: i32 = 7;
-const VOLCANO: i32 = 9;
-const FIRE: i32 = 10;
-const MORALE: i32 = 13;
-const TIME_WARP: i32 = 14;
-const TELEPORT: i32 = 15;
-const CONSCRIPTION: i32 = 20;
-const LOGIC_BOMB: i32 = 21;
-const DROP_OBJECT: i32 = 22;
-const CLOAKING: i32 = 23;
-const METEOR_STORM: i32 = 24;
-const LINE_OF_SIGHT: i32 = 25;
+const EARTHQUAKE: Calamity = Calamity::kCalamityEarthquake;
+const HURRICANE: Calamity = Calamity::kCalamityHurricane;
+const PLAGUE: Calamity = Calamity::kCalamityPlague;
+const VOLCANO: Calamity = Calamity::kCalamityVolcano;
+const FIRE: Calamity = Calamity::kCalamityFire;
+const MORALE: Calamity = Calamity::kCalamityMorale;
+const TIME_WARP: Calamity = Calamity::kCalamityTimeWarp;
+const TELEPORT: Calamity = Calamity::kCalamityTeleport;
+const CONSCRIPTION: Calamity = Calamity::kCalamityConscription;
+const LOGIC_BOMB: Calamity = Calamity::kCalamityLogicBomb;
+const DROP_OBJECT: Calamity = Calamity::kCalamityDropObject;
+const CLOAKING: Calamity = Calamity::kCalamityCloaking;
+const METEOR_STORM: Calamity = Calamity::kCalamityMeteorStorm;
+const LINE_OF_SIGHT: Calamity = Calamity::kCalamityLineOfSight;
 const CASTER: u32 = 0x0100_0001;
 const TARGET: u32 = 0x0100_0002;
 const PART: u32 = 0x0100_0003;
@@ -49,13 +51,13 @@ impl Session {
         Self::with_class(stock, living, CONSCRIPTION)
     }
 
-    fn with_class(stock: i32, living: bool, kind: i32) -> Self {
+    fn with_class(stock: i32, living: bool, kind: Calamity) -> Self {
         Self::class_fixture(0, stock, living, kind, true)
     }
 
     /// Two worlds number their records alike, so the second of two leaves out the first serials: a handle of one is then
     /// foreign to the other.
-    fn class_fixture(serial: u32, stock: i32, living: bool, kind: i32, publish: bool) -> Self {
+    fn class_fixture(serial: u32, stock: i32, living: bool, kind: Calamity, publish: bool) -> Self {
         let mut world = World::new();
         world.skip_handles(serial);
         let seat = PlayerId::new(1).unwrap();
@@ -108,7 +110,7 @@ impl Session {
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(parent);
         }
         let mut header = Box::<Header>::default();
-        let mut spell = EeCalamityClassFields { mClassEnum: kind, ..Default::default() };
+        let mut spell = EeCalamityClassFields { mClassEnum: Some(kind), ..Default::default() };
         if matches!(kind, FIRE | PLAGUE) {
             spell.mClassFlags = ee_sim::tech::calamity_class::class_flags(kind);
             spell.mSpreadTime = 1000;
@@ -315,7 +317,7 @@ fn rejected_and_pending_orders_are_local_to_the_issuing_session() {
 }
 
 fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
-    use ee_sim::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_UNIT};
+    use ee_sim::tech::calamity_class::{target_kind, ClassKey, TargetKind};
     use ee_sim::world::heads::CalamityHead;
 
     let db = session.store.shared().environment.calamities.clone();
@@ -326,8 +328,8 @@ fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
     head.fields.mTimeAlive = age;
     head.fields.mBoolPlaceHolder1 = flags[0];
     head.fields.mBoolPlaceHolder2 = flags[1];
-    head.fields.mHasTargetUnit = target_kind(class.kind) == EE_CALAMITY_TARGET_UNIT;
-    if class.kind == TELEPORT {
+    head.fields.mHasTargetUnit = class.kind.map(target_kind) == Some(TargetKind::Unit);
+    if class.kind == Some(TELEPORT) {
         head.fields.mHasTargetLocation = true;
         head.links.mTargetLocation = ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 0.);
     }
@@ -367,7 +369,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
     let db = &shared.environment.calamities;
     let class = ClassSnapshot {
         handle: CalamityClassHandle::from_u64(117),
-        kind: METEOR_STORM,
+        kind: Some(METEOR_STORM),
         unit_class: 0,
         ..Default::default()
     };
@@ -525,8 +527,8 @@ fn sight_teardown_reverses_only_living_casters_and_always_releases_references() 
 #[test]
 fn special_orders_install_goals_on_update_without_a_game_sink() {
     use ee_sim::units::goals::EeUnitsGoalQueue;
-    const ATTACK: i32 = 18;
-    const LOCATION: i32 = 26;
+    const ATTACK: Calamity = Calamity::kCalamitySpecialAttack;
+    const LOCATION: Calamity = Calamity::kCalamitySpecialLocation;
     for (class, target, issued) in [
         (ATTACK, CastTarget::Unit(TARGET), true),
         (ATTACK, CastTarget::Unit(PART), false),
@@ -677,7 +679,7 @@ fn restored_morale_preserves_the_pending_delay_and_the_saved_contribution() {
 }
 
 impl Session {
-    fn with_queued_target(kind: i32) -> Self {
+    fn with_queued_target(kind: Calamity) -> Self {
         use ee_sim::units::goals::EeUnitsGoalQueue;
         let session = Self::with_class(0, true, kind);
         session.store.update(|world| {
@@ -786,13 +788,13 @@ const CLOAK_TEMPLATE: u32 = 0x2e;
 
 impl Session {
     fn with_cloaking() -> Self {
-        use ee_sim::tech::area_effect::{EeAreaEffectTemplateFields, EE_AREA_EFFECT_CLOAKING};
+        use ee_sim::tech::area_effect::EeAreaEffectTemplateFields;
 
         let session = Self::with_class(0, true, CLOAKING);
         let areas = &session.store.shared().areas;
         let template = areas.template_from_parts(
             EeAreaEffectTemplateFields {
-                mKind: EE_AREA_EFFECT_CLOAKING,
+                mKind: Some(EEAreaEffectKind::kAreaEffectCloaking),
                 mRadius: 4.,
                 mShape: 2,
                 mMode: 1,
@@ -807,8 +809,6 @@ impl Session {
     }
 
     fn check_cloaking(&self, active: bool) {
-        use ee_sim::tech::area_effect::EE_AREA_EFFECT_CLOAKING;
-
         self.store.inspect(|world| {
             let db = &world.active_casts;
             assert_eq!(db.active_count(), usize::from(active));
@@ -828,7 +828,7 @@ impl Session {
             assert_eq!(generated.len(), usize::from(active));
             if active {
                 let fields = areas.fields(generated[0]);
-                assert_eq!(fields.mKind, EE_AREA_EFFECT_CLOAKING);
+                assert_eq!(fields.mKind, Some(EEAreaEffectKind::kAreaEffectCloaking));
                 assert!(areas.effects.read(generated[0], |e| e
                     .template
                     .as_ref()
@@ -1284,7 +1284,7 @@ fn time_warp_holds_the_parent_off_map_and_skips_return_if_it_dies() {
 }
 
 impl Session {
-    fn check_contagion(&self, kind: i32, age: Option<f32>, infected: bool) {
+    fn check_contagion(&self, kind: Calamity, age: Option<f32>, infected: bool) {
         self.store.inspect(|world| {
             let db = &world.active_casts;
             let active = age.is_some();
@@ -1376,7 +1376,7 @@ fn contagion_drops_a_dead_victim_before_the_cast_is_retired() {
 }
 
 impl Session {
-    fn disaster(kind: i32) -> Self {
+    fn disaster(kind: Calamity) -> Self {
         let session = Self::with_class(0, true, kind);
         session.cast_disaster();
         session.check_disaster(kind, true, 0);
@@ -1390,7 +1390,7 @@ impl Session {
         assert!(self.store.update(|sim_world| admission.finish(&self.store, sim_world)));
     }
 
-    fn check_disaster(&self, kind: i32, active: bool, draws: usize) {
+    fn check_disaster(&self, kind: Calamity, active: bool, draws: usize) {
         let mut expected = ee_base::random::URandom::new(123);
         for _ in 0..draws {
             expected.generate();

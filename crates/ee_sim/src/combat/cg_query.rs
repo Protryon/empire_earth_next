@@ -12,7 +12,10 @@
 
 #[cfg(test)]
 use crate::combat::damage::EeCombatDamageCall;
+#[cfg(test)]
+use crate::game_ids::EEDamageForm;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 
 /// A query call's context: the call's unit, goal and class, Attacked's goal and its helper's clone,
 /// ApplyHit's unit effect, Attacked's reach tile, FireShot's drop point, Attacked's units near, and
@@ -177,9 +180,6 @@ pub trait Queries {
     );
 }
 
-/// `kGoalAttackUnit`
-const GOAL_ATTACK_UNIT: u8 = 2;
-
 /// What `EECombatFacesPoint` reads of the class, the unit and the C++.
 pub trait Facing {
     /// the class's `mFiringArc`, `mFacingOffset`, `mFiresBroadside`
@@ -227,7 +227,7 @@ pub fn faces_point<F: Facing + ?Sized>(
 /// `EECombatShotTarget(unit)`: the attack goal's target (none without an attack-unit goal).
 pub(crate) fn shot_target_in(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
     let goal = world.units().get_by_handle(unit)?.complex.mGoalState?;
-    if world.goals().get(goal)?.kind != GOAL_ATTACK_UNIT {
+    if world.goals().get(goal)?.kind != EEUnitGoalKind::kGoalAttackUnit as u8 {
         return None;
     }
     super::goal_objects::GoalRecord::in_world(world, goal).attack().target
@@ -261,9 +261,8 @@ fn distance_squared(world: &crate::World, pair: [Option<UnitHandle>; 2]) -> f32 
 /// "CBRW", "CBRT"
 const CBRW: u32 = u32::from_le_bytes(*b"CBRW");
 const CBRT: u32 = u32::from_le_bytes(*b"CBRT");
-/// `kUnitTypeRoboticFarm`, `kUnitCategoryNavalCitizen` (ee/EEUnitClassIDs.h)
+/// `kUnitTypeRoboticFarm` (ee/EEUnitClassIDs.h)
 const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
-const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 
 /// The reach record and the result (`EECombatCapture`'s payload).
 fn reach_words(i: &crate::combat::EeCombatReachIn, out: i32) -> [u32; 7] {
@@ -296,7 +295,7 @@ fn reach_in(
     let (tag, result) = if let Some(distance) = gather_distance {
         input.distance_squared = distance;
         input.flag_a = i32::from(target.mIsTree);
-        input.flag_b = i32::from(unit.mCategory == CATEGORY_NAVAL_CITIZEN);
+        input.flag_b = i32::from(unit.mCategory == EEUnitCategory::kUnitCategoryNavalCitizen as u32);
         (CBRT, crate::combat::gather_reach(&input))
     } else {
         input.distance_squared = distance_squared(world, pair);
@@ -336,7 +335,7 @@ pub(crate) fn near_old_in(
 #[allow(clippy::too_many_arguments)]
 pub fn compute_damage<Q: Queries + ?Sized>(
     q: &mut Q,
-    form: i32,
+    form: EEDamageForm,
     unit: Option<UnitHandle>,
     target: Option<UnitHandle>,
     class: Option<UnitClassHandle>,
@@ -850,7 +849,7 @@ mod tests {
         ) -> bool {
             let class = UnitClassHandle::opt_u64(class);
             let [unit, target] = [unit, target].map(UnitHandle::opt_raw);
-            self.log.push(format!("damage {unit} {target} {class} {} {} {}", call.form, call.ammo, call.weapon));
+            self.log.push(format!("damage {unit} {target} {class} {} {} {}", call.form as i32, call.ammo, call.weapon));
             match self.damage {
                 Some(a) => {
                     call.amount = a;
@@ -932,7 +931,7 @@ mod tests {
         let mut m = Mock::default();
         assert!(!compute_damage(
             &mut m,
-            1,
+            EEDamageForm::kDamageSplash,
             UnitHandle::from_raw(2),
             UnitHandle::from_raw(3),
             Some(UnitClassHandle::fixture(4)),
@@ -946,7 +945,7 @@ mod tests {
         let mut m = Mock { damage: Some(42), ..Default::default() };
         assert!(compute_damage(
             &mut m,
-            1,
+            EEDamageForm::kDamageSplash,
             UnitHandle::from_raw(2),
             UnitHandle::from_raw(3),
             Some(UnitClassHandle::fixture(4)),

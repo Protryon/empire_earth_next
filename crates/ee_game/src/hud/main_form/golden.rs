@@ -14,6 +14,7 @@ use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_sim::game_ids::EESoundID;
+use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::World;
 
 /// The recorded calls. 130 and 141 are retired and never asked.
@@ -840,8 +841,13 @@ impl<T: Trace> FormHost for T {
     fn hold_calamity(&mut self, calamity: i32, _: &mut World) -> bool {
         self.a(Op::CalamityClass, calamity.into()) != 0
     }
-    fn set_calamity(&mut self, technology: i64, _: &mut World) -> i32 {
-        self.a(Op::CalamitySet, technology) as i32
+    fn set_calamity(&mut self, technology: i64, _: &mut World) -> Option<TargetKind> {
+        match self.a(Op::CalamitySet, technology) {
+            1 => Some(TargetKind::Global),
+            2 => Some(TargetKind::Location),
+            3 => Some(TargetKind::Unit),
+            _ => None,
+        }
     }
     fn cast_calamity(&mut self, _: &mut World) {
         self.a(Op::CalamityCast, 0);

@@ -8,6 +8,9 @@ use crate::combat::ceil;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
 use crate::ids::{AreaHandle, MapHandle, UnitClassHandle, UnitHandle};
+#[cfg(not(test))]
+use crate::unit_ids::EEUnitActionID;
+use crate::unit_ids::{EEUnitCategory, EEUnitMovementFlag};
 use ee_data::mod_events::SimEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,14 +59,11 @@ pub enum Obstruction {
     Terrain([i32; 2]),
 }
 
-// the original's constants (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, ee/EEUnitGoal.h)
+// the original's constants
 const W_TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
 const W_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
 const W_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
 const W_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-pub(super) const W_CATEGORY_LAND_CITIZEN: u32 = 6;
-const W_MOVEMENT_LAND_OR_SEA: u32 = 6;
-
 const W_OFF_MAP: i32 = -10000;
 const W_IGNORE_TIME: u32 = 30000;
 const W_PATH_LIMIT: i32 = 0x23;
@@ -554,7 +554,7 @@ impl Approach {
             to = (x as i32, y as i32);
         }
         if class_value(world, unit, false, |_, c| c.unit_class().fields.mMaxVelocity).unwrap_or_default() == 0.
-            || u32::from(source.domains) & W_MOVEMENT_LAND_OR_SEA == 0
+            || u32::from(source.domains) & EEUnitMovementFlag::kMovementLandOrSea as u32 == 0
             || distance_squared_in(world, unit, target) <= range
         {
             return Self::InRange;
@@ -583,7 +583,7 @@ impl Approach {
             to = h.footprint_tile(target);
         }
         if h.class_max_velocity(sim_world, unit) == 0.
-            || h.domains(unit) & W_MOVEMENT_LAND_OR_SEA == 0
+            || h.domains(unit) & EEUnitMovementFlag::kMovementLandOrSea as u32 == 0
             || h.distance_squared(sim_world, target) <= range
         {
             return Self::InRange;
@@ -1075,11 +1075,10 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         }
     }
     fn idle(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        const ACTION_IDLE: i64 = 5000;
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
             unit,
-            ACTION_IDLE,
+            EEUnitActionID::kActionIdle as i64,
             sim_world,
         );
     }
@@ -1168,7 +1167,7 @@ impl ShotEvent {
                 #[cfg(not(test))]
                 Self::Trail { .. }
                     if super::store::unit_of_in(step.world, unit)
-                        .is_some_and(|r| r.category == W_CATEGORY_LAND_CITIZEN)
+                        .is_some_and(|r| r.category == EEUnitCategory::kUnitCategoryLandCitizen as u32)
                         && !unit.is_some_and(|unit| crate::units::host_fwd::high_tech_tools(step.world, unit)) => {}
                 Self::Trail { target, point } => world_views::shot_effect(step.world, class, unit, target, point),
                 Self::Finish(end) => {

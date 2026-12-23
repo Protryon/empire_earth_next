@@ -21,6 +21,7 @@ use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::ManagerKey;
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle};
+use ee_sim::tech::calamity_class::TargetKind;
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
@@ -447,6 +448,14 @@ rets!(u8, u32, i32, u64, i64, usize, isize, f32);
 impl ShimRet for Option<FormKey> {
     fn from_fake(v: i64) -> Self {
         FormKey::from_word(v as usize)
+    }
+}
+
+/// The fake's answer is the kind's number.
+#[cfg(test)]
+impl ShimRet for Option<TargetKind> {
+    fn from_fake(v: i64) -> Self {
+        [TargetKind::Global, TargetKind::Location, TargetKind::Unit].into_iter().find(|&kind| kind as i64 == v)
     }
 }
 
@@ -1165,7 +1174,7 @@ shims! {
     fn mf_has_caster(rec: &FormCallHead) -> bool = uit_direct::mf_has_caster;
     fn mf_calamity_set(rec: &FormCallHead, calamity: i32) = ui14a_direct::mf_calamity_set;
     @sim_world: &ee_sim::World; fn mf_calamity_set_caster(rec: &FormCallHead) = ui14a_direct::mf_calamity_set_caster;
-    @sim_world: &ee_sim::World; fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 = ui14a_direct::mf_calamity_target_kind;
+    @sim_world: &ee_sim::World; fn mf_calamity_target_kind(rec: &FormCallHead) -> Option<TargetKind> = ui14a_direct::mf_calamity_target_kind;
     fn mouse_shift_off() = uit_direct::mouse_shift_off;
     fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = tk_direct::mouse_set_bounds;
     fn server_unpause() = ui14a_direct::server_unpause;

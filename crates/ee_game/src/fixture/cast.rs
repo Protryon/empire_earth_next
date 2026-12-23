@@ -6,7 +6,7 @@
 //! calamity <enum> alive <ms>", and "TEST UI calamity <enum> ended" (or "... timeout" after 90 s).
 
 use crate::gamecpp::records::{read_unit_in, visit_player_units_in, UnitKey};
-use ee_sim::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
+use ee_sim::tech::calamity_class::{kind_number, target_kind, ClassKey, TargetKind};
 use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
 use ee_sim::world::WorldView;
 
@@ -73,7 +73,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
         }
         for row in 0..sim_world.calamity_classes.class_count() {
             let Some(class) = sim_world.calamity_classes.class(ClassKey::Index(row)) else { continue };
-            if i64::from(class.kind as u32) != class_enum {
+            if i64::from(kind_number(class.kind)) != class_enum {
                 continue;
             }
             let Some(caster) =
@@ -86,9 +86,9 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
             x = camera.f(0) as i32 as i64 + offset;
             y = camera.f(1) as i32 as i64;
             let player = world.of(sim_world).in_arena(sim_world).current_player().map_or(0, |p| p.id());
-            let destination = match target_kind(class.kind) {
-                EE_CALAMITY_TARGET_UNIT => target(owner, &world.of(sim_world), x, y, sim_world).map(CastTarget::Unit),
-                EE_CALAMITY_TARGET_LOCATION => Some(CastTarget::Location(x as i32, y as i32)),
+            let destination = match class.kind.map(target_kind) {
+                Some(TargetKind::Unit) => target(owner, &world.of(sim_world), x, y, sim_world).map(CastTarget::Unit),
+                Some(TargetKind::Location) => Some(CastTarget::Location(x as i32, y as i32)),
                 _ => Some(CastTarget::Global),
             };
             let pending = destination.and_then(|target| {
@@ -121,7 +121,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
                 owner.inspect(std::panic::Location::caller(), |world| {
                     world.active_casts.iter().rev().find_map(|cast| {
                         let class = world.calamity_classes.class(ClassKey::Handle(cast.links.mClass))?;
-                        (class.kind == class_enum as i32).then_some(cast.fields.mTimeAlive as i32)
+                        (i64::from(kind_number(class.kind)) == class_enum).then_some(cast.fields.mTimeAlive as i32)
                     })
                 })
             })

@@ -98,7 +98,7 @@ fn f6(x: f32) -> String {
 
 /// `DumpOutOfSynch`: the calamity's state in the out-of-sync dump.
 pub fn calamity_dump(c: CastHandle, file: ee_base::fs::FileHandle, sim_world: &mut ee_sim::World) {
-    let class_enum = class_of(c, sim_world).mClassEnum;
+    let class_enum = cc::kind_number(class_of(c, sim_world).mClassEnum);
     let text = calamity_text(super::records::calamity(c, sim_world), class_enum);
     puts(file, &text, sim_world);
 }
@@ -181,7 +181,7 @@ pub fn calamity_load_classes(
             result = super::db_text::file_read(file, &mut bytes, &mut read) as i32;
             let data = EeCalamityData::from_db_bytes(&bytes);
             // the class of the record's kind (none for kinds 1, 2, 5, 6, 11, 12, unknown ones or a negative id)
-            let supported = data.mID >= 0 && cc::target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE;
+            let supported = data.mID >= 0 && data.kind().is_some();
             rows.push(supported.then(|| load_class(env.graphic_effects(), &data)));
         }
         install_classes(rows, sim_world);
@@ -310,7 +310,7 @@ pub fn calamity_dump_all(world: &ee_sim::World) -> String {
     let classes = &world.calamity_classes;
     for cast in world.active_casts.iter() {
         let class = classes.class(cc::ClassKey::Handle(cast.links.mClass)).expect("active calamity class");
-        text += &calamity_text(cast, class.kind);
+        text += &calamity_text(cast, cc::kind_number(class.kind));
     }
     text
 }
@@ -362,7 +362,7 @@ pub fn ee_gamecpp_calamity_class_default_target(
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     let mut id: i32 = -1;
-    if cc::ee_calamity_class_target_kind(class.mClassEnum) != cc::EE_CALAMITY_TARGET_UNIT {
+    if class.mClassEnum.map(cc::target_kind) != Some(cc::TargetKind::Unit) {
         return id;
     }
     if let Some(u) = pick_unit_at_mouse(session, sim_world) {
@@ -372,7 +372,7 @@ pub fn ee_gamecpp_calamity_class_default_target(
     id
 }
 
-/// `GetMedia`: the class's effects (whether set, duration, size, delay) and sounds for the Rust tables.
+/// `GetMedia`: the class's effects (whether set, duration, size, delay) for the Rust tables.
 fn media(
     table: &ee_sim::world::graphic_effects::GraphicEffects,
     class: &EeCalamityClassFields,
@@ -383,17 +383,11 @@ fn media(
         if e == 0 {
             continue;
         }
-        m.present |= cc::EE_CALAMITY_MEDIA_EFFECT1 << i;
+        m.present[i] = true;
         let fields = table.read(e, |r| r.fields).unwrap_or_default();
         m.duration[i] = fields.mDuration as u32;
         m.size[i] = fields.mSize;
         m.time1[i] = fields.mTime1 as u32;
-    }
-    if class.mSound != 0 {
-        m.present |= cc::EE_CALAMITY_MEDIA_SOUND;
-    }
-    if class.mSecondarySound != 0 {
-        m.present |= cc::EE_CALAMITY_MEDIA_SECONDARY_SOUND;
     }
     m
 }
@@ -412,7 +406,7 @@ fn load_class(table: &ee_sim::world::graphic_effects::GraphicEffects, data: &EeC
         data.mSecondarySoundID,
     ];
     for (i, &id) in ids.iter().enumerate() {
-        if !cc::get_mode(data.mClassEnum, i).accepts(id) {
+        if !data.kind().is_some_and(|kind| cc::get_mode(kind, i).accepts(id)) {
             continue;
         }
         let sound = || crate::gamecpp::gameops_direct::sound_object_get(id as u32).raw();
@@ -427,9 +421,10 @@ fn load_class(table: &ee_sim::world::graphic_effects::GraphicEffects, data: &EeC
     }
     let media = media(table, &k);
     cc::fill(&mut k, data, &media);
-    let kind = cc::ee_calamity_class_functor_kind(data.mClassEnum);
-    let functor = (kind != cc::EE_CALAMITY_FUNCTOR_NONE)
-        .then(|| ContagionFunctor::from_fields(&k, EeContagionFunctorFields::new(&k, kind)));
+    let functor = data
+        .kind()
+        .and_then(cc::functor_kind)
+        .map(|kind| ContagionFunctor::from_fields(&k, EeContagionFunctorFields::new(&k, kind)));
     CalamityClassRecord { fields: k, functor }
 }
 
@@ -540,6 +535,7 @@ pub(super) fn cast(c: Option<CastHandle>, sim_world: &ee_sim::World) -> Cast {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::game_ids::EECalamityEnum as Calamity;
 
     #[test]
     fn special_location_is_active_without_an_output_consumer() {
@@ -548,7 +544,8 @@ mod tests {
         let shared = owner.shared();
         let env = &shared.environment;
         let db = &env.calamities;
-        let fields = EeCalamityClassFields { mClassEnum: 26, ..Default::default() };
+        let fields =
+            EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamitySpecialLocation), ..Default::default() };
         let class = owner.update(std::panic::Location::caller(), |world| install_test_class(fields, world));
         let c = owner.update(std::panic::Location::caller(), |world| {
             let mut map = Box::new(ee_sim::world::Map::new(1.0));
@@ -580,8 +577,10 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia::*;
         let owner = crate::sim_world::WorldCell::isolated();
-        let class =
-            install_test_class(EeCalamityClassFields { mClassEnum: 13, mID: 0, ..Default::default() }, sim_world);
+        let class = install_test_class(
+            EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityMorale), mID: 0, ..Default::default() },
+            sim_world,
+        );
         let mut record = Box::new(ee_sim::world::heads::CalamityHead::empty());
         record.links.mClass = class.handle;
         let (handle, _) = sim_world.active_casts.activate_order(record, &class);
@@ -610,8 +609,10 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia;
         let owner = crate::sim_world::WorldCell::isolated();
-        let class =
-            install_test_class(EeCalamityClassFields { mClassEnum: 15, mID: 0, ..Default::default() }, sim_world);
+        let class = install_test_class(
+            EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityTeleport), mID: 0, ..Default::default() },
+            sim_world,
+        );
         let mut record = Box::new(ee_sim::world::heads::CalamityHead::empty());
         record.links.mClass = class.handle;
         record.links.mSound = 42;
@@ -628,8 +629,10 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia;
         let owner = crate::sim_world::WorldCell::isolated();
-        let class =
-            install_test_class(EeCalamityClassFields { mClassEnum: 16, mID: 0, ..Default::default() }, sim_world);
+        let class = install_test_class(
+            EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityAreaEffect), mID: 0, ..Default::default() },
+            sim_world,
+        );
         let mut record = Box::new(ee_sim::world::heads::CalamityHead::empty());
         record.links.mClass = class.handle;
         record.links.mSecondarySound = 42;
@@ -644,8 +647,14 @@ mod tests {
         let shared = owner.shared();
         let env = &shared.environment;
         let db = &env.calamities;
-        let rows = [3, 4, 9, 24].map(|kind| {
-            let fields = EeCalamityClassFields { mClassEnum: kind, ..Default::default() };
+        let rows = [
+            Calamity::kCalamityEarthquake,
+            Calamity::kCalamityHurricane,
+            Calamity::kCalamityVolcano,
+            Calamity::kCalamityMeteorStorm,
+        ]
+        .map(|kind| {
+            let fields = EeCalamityClassFields { mClassEnum: Some(kind), ..Default::default() };
             Some(CalamityClassRecord { fields, functor: None })
         });
         let handles = owner.update(std::panic::Location::caller(), |world| {
@@ -682,7 +691,7 @@ mod tests {
         let shared = owner.shared();
         let env = &shared.environment;
         let db = &env.calamities;
-        let fields = EeCalamityClassFields { mClassEnum: 20, ..Default::default() };
+        let fields = EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityConscription), ..Default::default() };
         let class = owner.update(std::panic::Location::caller(), |world| install_test_class(fields, world));
         let handle = class.handle;
         let make = || {
@@ -713,7 +722,7 @@ mod tests {
         let (mut first, mut second) = (ee_sim::World::new(), ee_sim::World::new());
         // the plague
         let plague = CalamityClassRecord {
-            fields: EeCalamityClassFields { mClassEnum: 7, ..Default::default() },
+            fields: EeCalamityClassFields { mClassEnum: Some(Calamity::kCalamityPlague), ..Default::default() },
             functor: Some(ContagionFunctor::default()),
         };
         for world in [&mut first, &mut second] {

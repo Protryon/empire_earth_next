@@ -5,6 +5,7 @@ use super::{effect_types::Favorite, kinds::AiToggle};
 use crate::cp::fields::EeCpFields;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::tech::nodes::{active_tree, BoundTree};
+use crate::tech_tree_ids::EETechKind;
 
 #[derive(Clone, Copy)]
 pub enum TechnologyChange {
@@ -48,9 +49,8 @@ fn unlock_epoch<T>(tech: i32, epoch_bound: i32, range: impl FnOnce() -> (T, i32,
     }
 }
 
-fn allow_wonders(tree: &mut crate::tech::nodes::EeTechTreeFields, kind: i32) {
-    const NODE_WONDER: i32 = 4;
-    if kind == NODE_WONDER {
+fn allow_wonders(tree: &mut crate::tech::nodes::EeTechTreeFields, kind: Option<EETechKind>) {
+    if kind == Some(EETechKind::kTechKindWonder) {
         tree.mEpochsBeforeWonders = 0;
     }
 }
@@ -267,7 +267,7 @@ pub(super) fn advance_technology(
         return None;
     }
     let store = world.tech_mut();
-    let kind = store.node_data(node).expect("live node data").fields.mKind;
+    let kind = store.node_data(node).expect("live node data").fields.kind();
     allow_wonders(store.tree_fields_mut(id), kind);
     Some(TechnologyAction::Research(BoundTree::resolve(world, id)?, technology))
 }
@@ -455,7 +455,7 @@ mod tests {
             let data = s.new_data();
             let f = &mut s.data_mut(data).unwrap().fields;
             f.mID = 0;
-            f.mKind = 4;
+            f.mKind = EETechKind::kTechKindWonder as i32;
             f.mMakesUnit = true;
             f.mUnitClass = 1;
             let f = s.fields_mut(node);
@@ -535,9 +535,9 @@ mod tests {
         assert_eq!(unlock_epoch(3, 15, range), Epoch::Extend(42, 0, 3));
         assert_eq!(unlock_epoch(1, 15, range), Epoch::Available);
         assert_eq!(unlock_epoch(300, 15, no_read), Epoch::Research);
-        allow_wonders(&mut tree, 0);
+        allow_wonders(&mut tree, None);
         assert_eq!(tree.mEpochsBeforeWonders, 4);
-        allow_wonders(&mut tree, 4);
+        allow_wonders(&mut tree, Some(EETechKind::kTechKindWonder));
         assert_eq!(tree.mEpochsBeforeWonders, 0);
     }
 

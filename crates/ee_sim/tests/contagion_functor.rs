@@ -1,8 +1,6 @@
 //! Exercise the production contagion steps with independent owners and no renderer.
 use ee_sim::ids::{ClassId, UnitHandle};
-use ee_sim::tech::calamity_class::{
-    EE_CALAMITY_FUNCTOR_AREA, EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE, EE_CALAMITY_FUNCTOR_FIRE, EE_CALAMITY_FUNCTOR_PLAGUE,
-};
+use ee_sim::tech::calamity_class::FunctorKind;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 use ee_sim::world::game_hooks::WorldStore;
@@ -10,7 +8,7 @@ use ee_sim::world::outputs::Output;
 use ee_sim::world::{Map, Unit, UnitClass};
 use ee_sim::World;
 
-fn functor(kind: u32) -> ContagionFunctor {
+fn functor(kind: FunctorKind) -> ContagionFunctor {
     ContagionFunctor {
         fields: EeContagionFunctorFields { mKind: kind, mDamage: 10, ..Default::default() },
         effects: [11, 22, 33],
@@ -42,8 +40,8 @@ fn plague_and_morale_steps_stay_with_their_own_arena() {
         let cx = &world.units().get_by_handle(handle).unwrap().complex;
         (cx.mIsDeletable, cx.mNegativeMorale)
     };
-    let plague = functor(EE_CALAMITY_FUNCTOR_PLAGUE);
-    let morale = functor(EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE);
+    let plague = functor(FunctorKind::Plague);
+    let morale = functor(FunctorKind::ExtraDamage);
     first.update(|sim_world| plague.infect(&first, unit, Cast::default(), sim_world));
     first.update(|sim_world| morale.infect(&first, unit, Cast::default(), sim_world));
     assert_eq!(first.inspect(|w| flags(w, unit)), (false, 1));
@@ -64,7 +62,7 @@ fn transported_fire_preserves_health_and_finishes_one_effect() {
         cx.mPreviousPart = Some(carrier);
         cx.mFireEffect.mValue = 23;
     });
-    let mut fire = functor(EE_CALAMITY_FUNCTOR_FIRE);
+    let mut fire = functor(FunctorKind::Fire);
     fire.fields.mUpdates = 1;
     owner.update(|sim_world| fire.infect(&owner, unit, Cast::default(), sim_world));
     owner.update(|sim_world| fire.apply(&owner, unit, Cast::default(), sim_world));
@@ -101,7 +99,7 @@ fn area_effect_uses_water_level_and_the_cast_target() {
     cast.target.x = 0.25;
     cast.target.y = 0.75;
     cast.target.z = 17.;
-    owner.update(|sim_world| functor(EE_CALAMITY_FUNCTOR_AREA).infect(&owner, unit, cast, sim_world));
+    owner.update(|sim_world| functor(FunctorKind::AreaEffect).infect(&owner, unit, cast, sim_world));
     cast.target.z = 0.;
     assert_eq!(
         owner.update(World::take_outputs).unwrap(),
@@ -192,7 +190,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
     let (store, unit) = fire_world(false);
     let live = Session { store, unit, events: Mutex::default() };
     let (headless, other) = fire_world(true);
-    let mut fire = functor(EE_CALAMITY_FUNCTOR_FIRE);
+    let mut fire = functor(FunctorKind::Fire);
     fire.fields.mUpdates = 1;
     for (owner, handle) in [(&live as &dyn GameWorld, unit), (&headless, other)] {
         fire.effects[0] = support_session::inspect(owner, |world| world.shared.graphic_effects.get(0));

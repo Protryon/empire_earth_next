@@ -4,6 +4,7 @@
 //! all three 0 the float form gives 0 and the integer form 0.
 
 use crate::tech::{ftol, um_ceil};
+use crate::tech_tree_ids::EETechEffectKind;
 
 /// The three ways an effect changes a value (`EEEventEffect::mValue`, `mOffset`, `mFactor`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -247,7 +248,7 @@ pub enum EeTechEffectHandler {
 /// `run_on_load`: the effect's `mRunOnLoad`; `events_enabled`: `gEventsEnabled`.
 pub fn effect_handler(
     known: bool,
-    kind: i32,
+    kind: Option<EETechEffectKind>,
     loading: bool,
     run_on_load: u8,
     events_enabled: bool,
@@ -256,21 +257,27 @@ pub fn effect_handler(
     if !known || (loading && run_on_load != 1) {
         return H::Refused;
     }
+    use EETechEffectKind::*;
+    let Some(kind) = kind else { return H::UnknownKind };
     match kind {
-        2 => H::Attribute,
-        8 => H::Prerequisite,
-        9 => H::Obsolete,
-        6 => H::UnitModel,
-        12..=14 => H::TechTreeMedia,
-        10 => H::Research,
-        1 => H::Button,
-        7 => H::Kind7,
-        22 => H::Nothing,
-        11 => H::Sound,
-        15..=18 | 20 | 21 => H::UnitSound,
-        19 if events_enabled && !loading => H::ConvertUnits,
-        19 => H::Nothing,
-        _ => H::UnknownKind,
+        kTechEffectAttribute => H::Attribute,
+        kTechEffectPrerequisite => H::Prerequisite,
+        kTechEffectObsolete => H::Obsolete,
+        kTechEffectUnitModel => H::UnitModel,
+        kTechEffectBackground | kTechEffectBackground2 | kTechEffectBackground3 => H::TechTreeMedia,
+        kTechEffectResearch => H::Research,
+        kTechEffectButton => H::Button,
+        kTechEffectEmpty7 => H::Kind7,
+        kTechEffectNothing22 => H::Nothing,
+        kTechEffectSound => H::Sound,
+        kTechEffectAcknowledgeSound
+        | kTechEffectCreationSound
+        | kTechEffectDeathSound
+        | kTechEffectSelectionSound
+        | kTechEffectAcknowledgeSound2
+        | kTechEffectSelectionSound2 => H::UnitSound,
+        kTechEffectConvertUnits if events_enabled && !loading => H::ConvertUnits,
+        kTechEffectConvertUnits => H::Nothing,
     }
 }
 
@@ -281,18 +288,15 @@ pub struct EeTechUnitView {
     pub hit_points: i32,
     /// The complex unit's flight time (0 without one).
     pub flight_time: i32,
-    /// `EE_TECH_UNIT_*` bits.
-    pub flags: u32,
+    /// The unit has a complex unit.
+    pub complex: bool,
+    /// Its complex unit is built.
+    pub built: bool,
+    /// It is on a tile (`mTileNode`).
+    pub on_tile: bool,
+    /// It is carried (`mPreviousPart`).
+    pub carried: bool,
 }
-
-/// [`EeTechUnitView::flags`]: the unit has a complex unit.
-pub const EE_TECH_UNIT_COMPLEX: u32 = 1;
-/// Its complex unit is built.
-pub const EE_TECH_UNIT_BUILT: u32 = 2;
-/// It is on a tile (`mTileNode`).
-pub const EE_TECH_UNIT_ON_TILE: u32 = 4;
-/// It is carried (`mPreviousPart`).
-pub const EE_TECH_UNIT_CARRIED: u32 = 8;
 
 /// Which walk of `ApplyEventAttribute` a unit is in (`unit_step`).
 #[repr(u32)]
@@ -327,8 +331,7 @@ pub fn unit_step(
     old_maximum: u32,
     new_maximum: i32,
 ) -> EeTechUnitStep {
-    let complex = unit.flags & EE_TECH_UNIT_COMPLEX != 0;
-    let built = unit.flags & EE_TECH_UNIT_BUILT != 0;
+    let EeTechUnitView { complex, built, .. } = *unit;
     let skip = match walk {
         EeTechUnitWalk::HitPoints => unit.unit_type != class_type || !(unit.hit_points > 0) || (complex && !built),
         EeTechUnitWalk::PendingHitPoints => unit.unit_type != class_type || !(unit.hit_points > 0),
@@ -354,7 +357,7 @@ pub fn sight_applies(unit: &EeTechUnitView, class_type: i32) -> bool {
 
 /// `SetEventAreaEffect`'s walk: the living complex units of the class's type rebuild their area effects.
 pub fn area_effect_applies(unit: &EeTechUnitView, class_type: i32) -> bool {
-    unit.unit_type == class_type && unit.flags & EE_TECH_UNIT_COMPLEX != 0 && unit.hit_points > 0
+    unit.unit_type == class_type && unit.complex && unit.hit_points > 0
 }
 
 /// `ConvertEventUnits`' decisions around its walk.
@@ -387,7 +390,7 @@ pub fn conversion(has_unit: bool, in_set: bool, has_class: bool, id: i32) -> EeT
 pub fn conversion_unit(unit: &EeTechUnitView) -> u32 {
     if !(unit.hit_points > 0) {
         0
-    } else if unit.flags & EE_TECH_UNIT_ON_TILE == 0 || unit.flags & EE_TECH_UNIT_CARRIED == 0 {
+    } else if !unit.on_tile || !unit.carried {
         2
     } else {
         1
@@ -492,26 +495,33 @@ mod tests {
 
     #[test]
     fn effects_dispatch_by_kind() {
+        use EETechEffectKind as Kind;
         use EeTechEffectHandler as H;
-        assert_eq!(effect_handler(false, 2, false, 0, true), H::Refused);
-        assert_eq!(effect_handler(true, 2, true, 0, true), H::Refused);
-        assert_eq!(effect_handler(true, 2, true, 1, true), H::Attribute);
-        assert_eq!(effect_handler(true, 19, false, 0, true), H::ConvertUnits);
-        assert_eq!(effect_handler(true, 19, false, 0, false), H::Nothing);
-        assert_eq!(effect_handler(true, 19, true, 1, true), H::Nothing);
-        assert_eq!(effect_handler(true, 7, false, 0, true), H::Kind7);
-        assert_eq!(effect_handler(true, 22, false, 0, true), H::Nothing);
-        assert_eq!(effect_handler(true, 13, false, 0, true), H::TechTreeMedia);
-        assert_eq!(effect_handler(true, 20, false, 0, true), H::UnitSound);
-        assert_eq!(effect_handler(true, 19 + 4, false, 0, true), H::UnknownKind);
-        assert_eq!(effect_handler(true, 0, false, 0, true), H::UnknownKind);
-        assert_eq!(effect_handler(true, 3, false, 0, true), H::UnknownKind);
+        assert_eq!(effect_handler(false, Some(Kind::kTechEffectAttribute), false, 0, true), H::Refused);
+        assert_eq!(effect_handler(true, Some(Kind::kTechEffectAttribute), true, 0, true), H::Refused);
+        assert_eq!(effect_handler(true, Some(Kind::kTechEffectAttribute), true, 1, true), H::Attribute);
+        assert_eq!(effect_handler(true, Some(Kind::kTechEffectConvertUnits), false, 0, true), H::ConvertUnits);
+        assert_eq!(effect_handler(true, Some(Kind::kTechEffectConvertUnits), false, 0, false), H::Nothing);
+        assert_eq!(effect_handler(true, Some(Kind::kTechEffectConvertUnits), true, 1, true), H::Nothing);
+        assert_eq!(effect_handler(true, Some(Kind::kTechEffectEmpty7), false, 0, true), H::Kind7);
+        assert_eq!(effect_handler(true, Some(Kind::kTechEffectNothing22), false, 0, true), H::Nothing);
+        assert_eq!(effect_handler(true, Kind::from_id(13), false, 0, true), H::TechTreeMedia);
+        assert_eq!(effect_handler(true, Kind::from_id(20), false, 0, true), H::UnitSound);
+        assert_eq!(effect_handler(true, Kind::from_id(19 + 4), false, 0, true), H::UnknownKind);
+        assert_eq!(effect_handler(true, Kind::from_id(0), false, 0, true), H::UnknownKind);
+        assert_eq!(effect_handler(true, Kind::from_id(3), false, 0, true), H::UnknownKind);
     }
     #[test]
     fn rescale_walks_take_the_units_the_cpp_loops_take() {
-        let unit =
-            |unit_type, hit_points, flight_time, flags| EeTechUnitView { unit_type, hit_points, flight_time, flags };
-        let built = EE_TECH_UNIT_COMPLEX | EE_TECH_UNIT_BUILT;
+        let unit = |unit_type, hit_points, flight_time, of: EeTechUnitView| EeTechUnitView {
+            unit_type,
+            hit_points,
+            flight_time,
+            ..of
+        };
+        let plain = EeTechUnitView::default();
+        let complex = EeTechUnitView { complex: true, ..plain };
+        let built = EeTechUnitView { built: true, ..complex };
         // a built unit of the class: rescaled 50 of 100 -> 150, written
         let s = unit_step(EeTechUnitWalk::HitPoints, &unit(7, 50, 0, built), 7, 100, 150);
         assert!(s.rescaled && s.applies);
@@ -519,28 +529,31 @@ mod tests {
         // another class, a dead unit, an unbuilt complex unit: not visited
         assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(8, 50, 0, built), 7, 100, 150).rescaled);
         assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(7, 0, 0, built), 7, 100, 150).rescaled);
-        assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(7, 50, 0, EE_TECH_UNIT_COMPLEX), 7, 100, 150).rescaled);
+        assert!(!unit_step(EeTechUnitWalk::HitPoints, &unit(7, 50, 0, complex), 7, 100, 150).rescaled);
         // a pending unbuilt unit is rescaled but not written
-        let s = unit_step(EeTechUnitWalk::PendingHitPoints, &unit(7, 50, 0, EE_TECH_UNIT_COMPLEX), 7, 100, 150);
+        let s = unit_step(EeTechUnitWalk::PendingHitPoints, &unit(7, 50, 0, complex), 7, 100, 150);
         assert!(s.rescaled && !s.applies);
         // a plain (not complex) pending unit is written
-        assert!(unit_step(EeTechUnitWalk::PendingHitPoints, &unit(7, 50, 0, 0), 7, 100, 150).applies);
+        assert!(unit_step(EeTechUnitWalk::PendingHitPoints, &unit(7, 50, 0, plain), 7, 100, 150).applies);
         // flight time: complex units only, written while it flies
-        let s = unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 300, EE_TECH_UNIT_COMPLEX), 7, 600, 900);
+        let s = unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 300, complex), 7, 600, 900);
         assert!(s.rescaled && s.applies);
         assert_eq!(s.value, crate::tech::ftol(rescale(300, 600, 900)));
-        assert!(!unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 0, EE_TECH_UNIT_COMPLEX), 7, 600, 900).applies);
-        assert!(!unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 300, 0), 7, 600, 900).rescaled);
+        assert!(!unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 0, complex), 7, 600, 900).applies);
+        assert!(!unit_step(EeTechUnitWalk::FlightTime, &unit(7, 10, 300, plain), 7, 600, 900).rescaled);
     }
 
     #[test]
     fn sight_area_and_conversion_walks() {
-        let unit = |unit_type, hit_points, flags| EeTechUnitView { unit_type, hit_points, flight_time: 0, flags };
-        assert!(sight_applies(&unit(3, 0, 0), 3));
-        assert!(!sight_applies(&unit(4, 10, 0), 3));
-        assert!(area_effect_applies(&unit(3, 1, EE_TECH_UNIT_COMPLEX), 3));
-        assert!(!area_effect_applies(&unit(3, 1, 0), 3));
-        assert!(!area_effect_applies(&unit(3, 0, EE_TECH_UNIT_COMPLEX), 3));
+        let unit = |unit_type, hit_points, of: EeTechUnitView| EeTechUnitView { unit_type, hit_points, ..of };
+        let plain = EeTechUnitView::default();
+        let complex = EeTechUnitView { complex: true, ..plain };
+        let on_tile = EeTechUnitView { on_tile: true, ..plain };
+        assert!(sight_applies(&unit(3, 0, plain), 3));
+        assert!(!sight_applies(&unit(4, 10, plain), 3));
+        assert!(area_effect_applies(&unit(3, 1, complex), 3));
+        assert!(!area_effect_applies(&unit(3, 1, plain), 3));
+        assert!(!area_effect_applies(&unit(3, 0, complex), 3));
         let c = conversion(true, true, true, 0x413);
         assert_eq!(c, EeTechConversion { single: true, delay_new_class: true, move_queued: false, set_behavior: true });
         let c = conversion(true, false, true, 5);
@@ -550,9 +563,9 @@ mod tests {
         );
         assert!(conversion(false, true, true, 0x138d).set_behavior);
         assert!(!conversion(true, true, false, 1).delay_new_class);
-        assert_eq!(conversion_unit(&unit(1, 0, 0)), 0);
-        assert_eq!(conversion_unit(&unit(1, 5, EE_TECH_UNIT_ON_TILE)), 2);
-        assert_eq!(conversion_unit(&unit(1, 5, EE_TECH_UNIT_CARRIED)), 2);
-        assert_eq!(conversion_unit(&unit(1, 5, EE_TECH_UNIT_ON_TILE | EE_TECH_UNIT_CARRIED)), 1);
+        assert_eq!(conversion_unit(&unit(1, 0, plain)), 0);
+        assert_eq!(conversion_unit(&unit(1, 5, on_tile)), 2);
+        assert_eq!(conversion_unit(&unit(1, 5, EeTechUnitView { carried: true, ..plain })), 2);
+        assert_eq!(conversion_unit(&unit(1, 5, EeTechUnitView { carried: true, ..on_tile })), 1);
     }
 }
