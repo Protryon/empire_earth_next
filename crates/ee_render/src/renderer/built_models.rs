@@ -38,22 +38,71 @@ enum CountChange {
 /// Reference counts changed by threads that do not hold the renderer. An effect starts and ends inside a simulation
 /// tick, which holds the World: it must not wait there for the frame being drawn. The renderer applies the changes, in
 /// their order, before its next use of the built models. A change to a model that is gone does nothing.
+///
+/// The effects' shared plane models are here too: an effect takes its plane and references it in one step.
 #[derive(Debug, Default)]
-pub struct BuiltCounts(parking_lot::Mutex<Vec<(BuiltModelId, CountChange)>>);
+pub struct BuiltCounts(parking_lot::Mutex<SharedBuilt>);
+
+#[derive(Debug, Default)]
+struct SharedBuilt {
+    changes: Vec<(BuiltModelId, CountChange)>,
+    ground_plane: Option<BuiltModelId>,
+    standing_plane: Option<BuiltModelId>,
+}
+
+/// One of the effects' shared plane models.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectPlane {
+    /// On the ground, facing up (0x4e8df4).
+    Ground,
+    /// Standing, facing -y (0x4e8df8, the 2D effects' quad).
+    Standing,
+}
+
+impl EffectPlane {
+    pub const ALL: [EffectPlane; 2] = [EffectPlane::Ground, EffectPlane::Standing];
+}
+
+impl SharedBuilt {
+    fn plane(&mut self, plane: EffectPlane) -> &mut Option<BuiltModelId> {
+        match plane {
+            EffectPlane::Ground => &mut self.ground_plane,
+            EffectPlane::Standing => &mut self.standing_plane,
+        }
+    }
+}
 
 impl BuiltCounts {
     pub fn reference(&self, id: BuiltModelId) {
-        self.0.lock().push((id, CountChange::Reference));
+        self.0.lock().changes.push((id, CountChange::Reference));
     }
 
     pub fn dereference(&self, id: BuiltModelId) {
-        self.0.lock().push((id, CountChange::Dereference));
+        self.0.lock().changes.push((id, CountChange::Dereference));
+    }
+
+    /// An effects' plane model (none before it is made).
+    pub fn effect_plane(&self, plane: EffectPlane) -> Option<BuiltModelId> {
+        *self.0.lock().plane(plane)
+    }
+
+    /// The plane model replaced; returns the last one.
+    pub fn set_effect_plane(&self, plane: EffectPlane, model: Option<BuiltModelId>) -> Option<BuiltModelId> {
+        std::mem::replace(self.0.lock().plane(plane), model)
+    }
+
+    /// An effects' plane model with a reference for the caller.
+    pub fn reference_effect_plane(&self, plane: EffectPlane) -> Option<BuiltModelId> {
+        let mut shared = self.0.lock();
+        let model = *shared.plane(plane);
+        shared.changes.extend(model.map(|id| (id, CountChange::Reference)));
+        model
     }
 
     /// Applies the changes to `built`: the store entries of the models that went, to drop.
     #[must_use]
     pub(crate) fn apply(&self, built: &mut BuiltModels) -> Vec<ModelId> {
-        let changes = std::mem::take(&mut *self.0.lock());
+        let changes = std::mem::take(&mut self.0.lock().changes);
         let mut gone = Vec::new();
         for (id, change) in changes {
             match change {
