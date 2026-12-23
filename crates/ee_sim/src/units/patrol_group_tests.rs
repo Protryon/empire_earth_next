@@ -546,7 +546,6 @@ fn removing_the_final_patrol_point_releases_its_link_and_the_list_reference() {
     point.rts.mPlayer = Some(slot);
     point.complex.mPatrolGroup = Some(group);
     let (id, unit) = world.units_mut().insert_unit(point, false);
-    let unit = unit;
     let route = world.patrol_groups_mut().get_mut(group).unwrap();
     route.retain();
     route.points.push(unit);
@@ -566,7 +565,6 @@ fn invalidation_keeps_other_points_visible_during_reentrant_release() {
         let mut point = Box::new(crate::world::Unit::new(true));
         point.complex.mPatrolGroup = Some(group);
         let (_, unit) = w.units_mut().insert_unit(point, false);
-        let unit = unit;
         set_group_points(w, group, &[unit, UnitHandle::fixture(13)]);
         (group, unit)
     });

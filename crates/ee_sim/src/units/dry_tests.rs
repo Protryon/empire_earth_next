@@ -349,7 +349,7 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     unit.complex.mGoalState = Some(goal);
     let (id, handle) = world.units_mut().insert_unit(unit, false);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(41, handle.raw_u64())], false);
-    let group = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![Some(handle).unwrap(); 2]));
+    let group = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![handle; 2]));
     let inputs = SweepInputs::read(&world, [41].into_iter());
     world.units_mut().get_mut(id).unwrap().rts.mTileY = 99;
     world.patrol_groups_mut().remove(group);

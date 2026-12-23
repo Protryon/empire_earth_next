@@ -289,8 +289,7 @@ pub fn units_swapped<H: PlayerBodyHost>(
     #[cfg(test)]
     let group = {
         let mut walk = SwapWalk::default();
-        loop {
-            let Some(unit) = h.next_complex(p, &mut walk) else { break };
+        while let Some(unit) = h.next_complex(p, &mut walk) {
             h.replace_complex(unit, swaps);
             walk.previous = Some(unit);
         }
@@ -2608,7 +2607,6 @@ fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filter
     let group = go::new_active_group(&mut world, Some(player));
     let route = world.patrol_groups_mut().alloc(Default::default());
     let (id, point) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
-    let point = point;
     let held = world.units().holders(id).unwrap();
     let old = world.goals_mut().alloc(1, true, 0);
     world.groups_mut().get_mut(group).unwrap().goal = Some(old);

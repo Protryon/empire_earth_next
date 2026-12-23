@@ -1,6 +1,6 @@
 //! Live world and placement callbacks for shared scenario editor actions.
 
-use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::map_save::GridHeader;
 use ee_sim::World;
 
