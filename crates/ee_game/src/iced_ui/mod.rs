@@ -1338,6 +1338,7 @@ pub fn pump_begin(sim_world: &mut ee_sim::World) {
         debug_out("iced: pump_begin off the UI thread ignored\n");
         return;
     }
+    crate::fixture::scene::panic_if_asked(crate::fixture::scene::PanicOn::Ui);
     pump_pass(sim_world);
     mailbox(|m| m.pumps = m.pumps.wrapping_add(1));
 }

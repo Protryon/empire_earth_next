@@ -17,6 +17,7 @@ use crate::input::camera::*;
 use crate::input::hot_keys::*;
 use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use ee_audio::sound::managerobj::SampleId;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 use ee_sim::game_ids::EESoundID;
@@ -198,14 +199,6 @@ pub enum FormAction {
     Lasso,
     Build,
     Calamity,
-}
-
-/// A dialog message's sound (`EELoadSound`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MessageSound {
-    pub sample: u32,
-    /// `u32::MAX` when nothing was loaded.
-    pub length: u32,
 }
 
 /// The rows of the form's chat.
@@ -423,7 +416,7 @@ pub(crate) trait FormHost {
     /// `gSoundManager->Play(EESoundObject::Get(sound)->GetSampleID(), ...)`.
     fn play_sound(&mut self, sound: EESoundID);
     /// `GetTotalPlayTimeInMilli(sample)`.
-    fn play_time(&mut self, sample: u32) -> i32;
+    fn play_time(&mut self, sample: SampleId) -> i32;
 
     // ---- the dialog message
 
@@ -438,7 +431,7 @@ pub(crate) trait FormHost {
     /// The portrait = the button object's face, shown.
     fn show_message_portrait(&mut self, world: &mut World);
     /// The message's sound loaded and played.
-    fn load_message_sound(&mut self) -> MessageSound;
+    fn load_message_sound(&mut self) -> Option<SampleId>;
     /// The message's `mDuration`.
     fn message_duration(&mut self) -> u32;
     /// The scrolling text's `ScrollText(time, delay)`.
@@ -837,9 +830,8 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
             h.set_shown(HudControl::DialogPortrait, false);
         }
     }
-    let sound = h.load_message_sound();
-    if sound.length != u32::MAX {
-        let time = h.play_time(sound.sample).wrapping_add(300);
+    if let Some(sound) = h.load_message_sound() {
+        let time = h.play_time(sound).wrapping_add(300);
         let duration = h.message_duration();
         h.scroll_message(time as u32, duration);
     } else {

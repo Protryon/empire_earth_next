@@ -131,7 +131,7 @@ impl QHost for Replay {
     fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
         recorded::wait(self.num(format!("8 e{e} {timeout}")))
     }
-    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<usize> {
+    fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
@@ -329,7 +329,7 @@ impl QHost for Plain {
     fn event_wait(&self, _e: &usize, _timeout: u32) -> Wait {
         Wait::Set
     }
-    fn thread_new(&self, _kind: u32, body: ThreadBody) -> Option<usize> {
+    fn thread_new(&self, _kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
         // (a thread that runs on and does nothing: a body dropped is a thread that did not start)
         std::mem::forget(body);
         Some(9)

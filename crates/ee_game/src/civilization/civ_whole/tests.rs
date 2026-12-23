@@ -24,6 +24,7 @@ pub(crate) enum Heard {
 
 pub(crate) struct Fake {
     pub heard: Vec<Heard>,
+    pub without_sound: bool,
     pub model: CivBuilderForms,
     pub edited: Option<Arc<Editable>>,
     pub stack: Vec<ScreenId>,
@@ -65,6 +66,7 @@ impl Fake {
         ];
         Self {
             heard: Vec::new(),
+            without_sound: false,
             model: CivBuilderForms::default(),
             edited: None,
             stack: Vec::new(),
@@ -210,15 +212,16 @@ impl CivGame for Fake {
         self.custom
     }
 
-    fn load_sound(&mut self, sound: BuilderSound) -> u32 {
-        match sound {
+    fn load_sound(&mut self, sound: BuilderSound) -> Option<SampleId> {
+        SampleId::from_raw(match sound {
+            _ if self.without_sound => return None,
             BuilderSound::Moved => 10,
             BuilderSound::Refused => 11,
-        }
+        })
     }
-    fn unload_sound(&mut self, _: u32) {}
-    fn play_sound(&mut self, sound: u32) {
-        self.heard.push(Heard::Played(sound));
+    fn unload_sound(&mut self, _: SampleId) {}
+    fn play_sound(&mut self, sound: SampleId) {
+        self.heard.push(Heard::Played(sound.raw()));
     }
     fn message(&mut self, text: &[u8]) {
         self.heard.push(Heard::Message(text_of(text)));
@@ -429,6 +432,15 @@ fn builder_flow() {
 
 /// The end of a campaign's scenario saves the player's own civilization over the file that is there, without a
 /// question, while the builder may be open on another edit: that one stays, with its state and its form.
+#[test]
+fn the_builder_opens_without_its_sounds() {
+    let sim_world = &mut ee_sim::World::new();
+    let mut h = Fake::new();
+    h.without_sound = true;
+    assert_eq!(create_civilization(&mut h, &ee_render::camera::GameCamera::default(), CIV, sim_world), 0);
+    assert!(!h.model.available.lines.is_empty());
+}
+
 #[test]
 fn the_players_civilization_is_saved_beside_an_open_edit() {
     let sim_world = &mut ee_sim::World::new();

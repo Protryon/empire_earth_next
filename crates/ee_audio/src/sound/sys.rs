@@ -49,16 +49,13 @@ mod threads {
         let refs: Vec<&ts::Event> = events.iter().map(|e| &***e).collect();
         ts::Event::wait_any(&refs, timeout).map_or(WaitAny::TimedOut, WaitAny::Set)
     }
-    /// A scheduler thread running `f` (`stack` bytes, 0 for the default); None when it could not start.
-    pub(crate) fn thread_spawn(f: Box<dyn Fn() + Send + 'static>, stack: u32) -> Option<Thread> {
-        SCHEDULER.spawn(stack, f).ok()
+    /// A scheduler thread called `name` running `f` (`stack` bytes, 0 for the default); None when it could not start.
+    pub(crate) fn thread_spawn(name: &str, f: Box<dyn Fn() + Send + 'static>, stack: u32) -> Option<Thread> {
+        SCHEDULER.spawn(name, stack, f).ok()
     }
     /// `DestroyThread`: unregistered from the scheduler (the thread runs on).
     pub(crate) fn thread_free(thread: &Thread) {
         let _ = SCHEDULER.unregister(thread);
-    }
-    pub(crate) fn thread_set_name(thread: &Thread, name: &str) {
-        thread.set_name(name);
     }
 }
 

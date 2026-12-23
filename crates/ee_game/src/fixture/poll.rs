@@ -106,7 +106,7 @@ pub fn start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_si
     worker.graphics().settings().set_capture_hook(Some(present_hook));
     Call::new(Op::Install).i(&[1]).go(worker, sim_world);
     host::stderr(&format!("TEST UI fixture on {dir}\n"));
-    std::thread::spawn(move || {
+    let poll_loop = move || {
         let mut last = 0u64;
         loop {
             let pump = pass(&dir, worker, |command, sim_world| poll(command, &mut last, worker, sim_world));
@@ -115,7 +115,8 @@ pub fn start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_si
             }
             host::sleep_ms(250);
         }
-    });
+    };
+    std::thread::Builder::new().name("fixture".into()).spawn(poll_loop).expect("the fixture's thread");
 }
 
 /// One pass of the poll: the newest command read, `poll` with the World, the state it returns written. The UI thread waits
@@ -650,11 +651,12 @@ fn execute(
         let at = if b == 1 { super::scene::LoadPoint::Start } else { super::scene::LoadPoint::Loaded };
         super::scene::load_hold(at, c != 0);
         result = "load-held";
-    } else if cfg!(feature = "test_profile") && op == "crash" && on_form && b <= 2 {
+    } else if cfg!(feature = "test_profile") && op == "crash" && on_form && b <= 3 {
         match b {
             0 => panic!("a crash asked for"),
             1 => super::scene::panic_on(super::scene::PanicOn::Simulation),
-            _ => super::scene::panic_on(super::scene::PanicOn::Loader),
+            2 => super::scene::panic_on(super::scene::PanicOn::Loader),
+            _ => super::scene::panic_on(super::scene::PanicOn::Ui),
         }
         result = "crashing";
     } else if cfg!(feature = "test_profile") && op == "commhold" && five && on_form {

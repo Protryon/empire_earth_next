@@ -24,8 +24,9 @@
 //!   under this hold that tick stands at `pt`, so the input executes at `pt` in every run (the iced exercise's quit
 //!   to the post-game summary: the summary's end time and timeline). The ui-state line `commhold <pt> <server pt>`.
 //!
-//! - `crash <form> <way>` (test profile): the game panics, for its crash report: here (0), at the simulation's next tick
-//!   (1), or on the thread of the next load (2).
+//! - `crash <form> <way>` (test profile): the game panics, for its crash report: here, on the fixture's own thread (0),
+//!   at the simulation's next tick (1), on the thread of the next load (2), or in the UI thread's next pass over the
+//!   screens (3).
 //!
 //! The verdicts: `halted`, `frozen`, `camera-moved`, `load-held`, `comm-held`, `crashing` (poll.rs).
 
@@ -42,6 +43,7 @@ static FROZEN_MS: AtomicI64 = AtomicI64::new(-1);
 pub enum PanicOn {
     Simulation = 1,
     Loader = 2,
+    Ui = 3,
 }
 
 /// The thread asked to panic, as [`PanicOn`]'s number (0: none).
@@ -51,7 +53,7 @@ pub fn panic_on(thread: PanicOn) {
     PANIC_ON.store(thread as u8, Ordering::SeqCst);
 }
 
-fn panic_if_asked(thread: PanicOn) {
+pub fn panic_if_asked(thread: PanicOn) {
     assert!(PANIC_ON.load(Ordering::SeqCst) != thread as u8, "a crash asked for");
 }
 

@@ -1,10 +1,10 @@
 //! The loader (dmusic's `Loader.c`, `Segment.c`'s and `Band.c`'s downloads): a segment by name, with its styles
-//! and its bands' instrument collections, each file read through the resolvers (the conductor's: the music folder)
+//! and its bands' instrument collections, each file read as the load says (the conductor's: from the music folder)
 //! and kept in a cache by its reference's GUID. The collections are SoundFonts: `tools/dls2sf2.py` turned each
 //! DirectMusic collection (`X.dls`) into `X.sf2` once, at data build time, so a reference to `X.dls` loads `X.sf2`.
 
 use std::io::Cursor;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use rustysynth::SoundFont;
 
@@ -13,8 +13,8 @@ use super::files::{
     INSTRUMENT_VALID_BANKSELECT, INSTRUMENT_VALID_PATCH, INSTRUMENT_YAMAHA_XG,
 };
 
-/// A resolver: a file's bytes by name, or None.
-pub type Resolve = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
+/// How a load reads its files: a file's bytes by name, or None.
+pub type Resolve<'a> = &'a mut dyn FnMut(&str) -> Option<Vec<u8>>;
 
 /// An instrument collection: a SoundFont, and how its presets are numbered.
 pub struct Collection {
@@ -61,44 +61,32 @@ pub enum Error {
 /// `DmLoader` (with `DmLoader_DOWNLOAD`: a segment is downloaded when it is loaded).
 #[derive(Default)]
 pub struct Loader {
-    resolvers: Mutex<Vec<Resolve>>,
-    styles: Mutex<Vec<Arc<Style>>>,
-    collections: Mutex<Vec<Arc<Collection>>>,
+    styles: Vec<Arc<Style>>,
+    collections: Vec<Arc<Collection>>,
 }
 
 impl Loader {
-    pub fn add_resolver(&self, resolve: Resolve) {
-        self.resolvers.lock().expect("no panics while locked").push(resolve);
-    }
-
-    /// `DmLoader_resolveName`: the first resolver that knows the file.
-    fn resolve(&self, name: &str) -> Option<Vec<u8>> {
-        let mut resolvers = self.resolvers.lock().expect("no panics while locked");
-        resolvers.iter_mut().find_map(|r| r(name))
-    }
-
     /// `DmLoader_getSegment`: parsed and downloaded.
-    pub fn segment(&self, name: &str) -> Result<Arc<Segment>, Error> {
-        let bytes = self.resolve(name).ok_or(Error::NotFound)?;
+    pub fn segment(&mut self, name: &str, resolve: Resolve) -> Result<Arc<Segment>, Error> {
+        let bytes = resolve(name).ok_or(Error::NotFound)?;
         let mut segment = Segment::parse(&bytes).ok_or(Error::FileCorrupt)?;
-        self.download(&mut segment)?;
+        self.download(&mut segment, resolve)?;
         Ok(Arc::new(segment))
     }
 
     /// `DmSegment_download`: the bands' instruments, and each style with its bands.
-    fn download(&self, segment: &mut Segment) -> Result<(), Error> {
-        let messages = segment.messages.get_mut().expect("no panics while locked");
+    fn download(&mut self, segment: &mut Segment, resolve: Resolve) -> Result<(), Error> {
         let mut result = Ok(());
-        for m in messages.iter_mut() {
+        for m in &mut segment.messages {
             match &mut m.kind {
                 Kind::Band(band) => match band {
-                    Some(b) => self.download_band(b),
+                    Some(b) => self.download_band(b, resolve),
                     None => result = Err(Error::InvalidArgument),
                 },
-                Kind::Style { reference, style } => match self.style(reference) {
+                Kind::Style { reference, style } => match self.style(reference, resolve) {
                     Ok(s) => {
                         for b in &s.bands {
-                            self.download_band(b);
+                            self.download_band(b, resolve);
                         }
                         *style = Some(s);
                     }
@@ -115,24 +103,23 @@ impl Loader {
     }
 
     /// `DmLoader_getStyle`.
-    fn style(&self, reference: &Reference) -> Result<Arc<Style>, Error> {
+    fn style(&mut self, reference: &Reference, resolve: Resolve) -> Result<Arc<Style>, Error> {
         let file = reference.file.as_deref().ok_or(Error::NotFound)?;
-        if let Some(s) = self.styles.lock().expect("no panics while locked").iter().find(|s| s.guid == reference.guid) {
+        if let Some(s) = self.styles.iter().find(|s| s.guid == reference.guid) {
             return Ok(s.clone());
         }
-        let bytes = self.resolve(file).ok_or(Error::NotFound)?;
+        let bytes = resolve(file).ok_or(Error::NotFound)?;
         let style = Arc::new(Style::parse(&bytes).ok_or(Error::FileCorrupt)?);
-        self.styles.lock().expect("no panics while locked").push(style.clone());
+        self.styles.push(style.clone());
         Ok(style)
     }
 
     /// `DmBand_download`: every instrument with a valid patch gets its collection (the general MIDI, GS and XG ones
     /// all from `gm.dls`, the original's one built-in collection); an instrument whose collection is missing stays
     /// silent.
-    fn download_band(&self, band: &Band) {
+    fn download_band(&mut self, band: &Band, resolve: Resolve) {
         for instrument in &band.instruments {
-            let mut slot = instrument.collection.lock().expect("no panics while locked");
-            if slot.is_some() {
+            if instrument.collection().is_some() {
                 continue;
             }
             if instrument.options & (INSTRUMENT_VALID_PATCH | INSTRUMENT_VALID_BANKSELECT) == 0 {
@@ -142,21 +129,22 @@ impl Loader {
             if instrument.options & (INSTRUMENT_GENERAL_MIDI | INSTRUMENT_ROLAND_GS | INSTRUMENT_YAMAHA_XG) != 0 {
                 reference.file = Some("gm.dls".into());
             }
-            *slot = self.collection(&reference).ok();
+            if let Ok(collection) = self.collection(&reference, resolve) {
+                // (empty: checked above, and only the loader sets it)
+                let _ = instrument.collection.set(collection);
+            }
         }
     }
 
     /// `DmLoader_getDownloadableSound`: the collection (a SoundFont), its GUID the reference's.
-    fn collection(&self, reference: &Reference) -> Result<Arc<Collection>, Error> {
+    fn collection(&mut self, reference: &Reference, resolve: Resolve) -> Result<Arc<Collection>, Error> {
         let file = reference.file.as_deref().ok_or(Error::NotFound)?;
-        let cache = self.collections.lock().expect("no panics while locked");
-        if let Some(c) = cache.iter().find(|c| c.guid == reference.guid) {
+        if let Some(c) = self.collections.iter().find(|c| c.guid == reference.guid) {
             return Ok(c.clone());
         }
-        drop(cache);
-        let bytes = self.resolve(&collection_file(file)).ok_or(Error::NotFound)?;
+        let bytes = resolve(&collection_file(file)).ok_or(Error::NotFound)?;
         let c = Arc::new(Collection::parse(&bytes, reference.guid).ok_or(Error::FileCorrupt)?);
-        self.collections.lock().expect("no panics while locked").push(c.clone());
+        self.collections.push(c.clone());
         Ok(c)
     }
 }
@@ -184,9 +172,9 @@ mod tests {
 
     #[test]
     fn a_missing_segment_or_style() {
-        let loader = Loader::default();
-        loader.add_resolver(Box::new(|name| (name == "bad.sgt").then(|| b"nope".to_vec())));
-        assert_eq!(loader.segment("none.sgt").unwrap_err(), Error::NotFound);
-        assert_eq!(loader.segment("bad.sgt").unwrap_err(), Error::FileCorrupt);
+        let mut loader = Loader::default();
+        let mut load = |name| loader.segment(name, &mut |name| (name == "bad.sgt").then(|| b"nope".to_vec()));
+        assert_eq!(load("none.sgt").unwrap_err(), Error::NotFound);
+        assert_eq!(load("bad.sgt").unwrap_err(), Error::FileCorrupt);
     }
 }
