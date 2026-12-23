@@ -2,10 +2,11 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_file_mock::NoFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EffectFile;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
 #[derive(Default)]
@@ -59,39 +60,6 @@ impl Effect3DHost for Host {
     fn create_linked(&mut self, index: u32) -> i32 {
         self.calls.push(format!("linked {index}"));
         10
-    }
-}
-
-/// A file that fails every call (nothing may be read or written).
-struct NoFile;
-
-impl EffectFile for NoFile {
-    fn is_open(&mut self) -> bool {
-        panic!("open")
-    }
-    fn read_u32(&mut self, _v: &mut u32) -> i32 {
-        panic!("read")
-    }
-    fn read_i32(&mut self, _v: &mut i32) -> i32 {
-        panic!("read")
-    }
-    fn read_f32(&mut self, _v: &mut f32) -> i32 {
-        panic!("read")
-    }
-    fn read_bool(&mut self, _v: &mut bool) -> i32 {
-        panic!("read")
-    }
-    fn write_u32(&mut self, _v: u32) -> i32 {
-        panic!("write")
-    }
-    fn write_i32(&mut self, _v: i32) -> i32 {
-        panic!("write")
-    }
-    fn write_f32(&mut self, _v: f32) -> i32 {
-        panic!("write")
-    }
-    fn write_bool(&mut self, _v: bool) -> i32 {
-        panic!("write")
     }
 }
 
@@ -149,7 +117,7 @@ fn the_multi_effect_is_never_queued_or_drawn_and_ends_at_its_first_step() {
 fn the_multi_effect_loads_and_saves_only_the_base() {
     let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MULTI_EFFECT);
-    for base in [0, 5] {
+    for base in [Ok(()), Err(Error::AlreadyOpen)] {
         assert_eq!(
             effect3d_file(EeGfxEffect3DOp::Load, base, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h),
             base

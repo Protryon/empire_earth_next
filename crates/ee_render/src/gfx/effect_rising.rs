@@ -11,6 +11,7 @@
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::SaveVersion;
+use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
 use crate::gfx::draw_list::DrawList;
@@ -36,9 +37,9 @@ use crate::gfx::effect_shot::{is_shot, load_shot, save_shot, shot};
 use crate::gfx::effect_smoke::{is_smoke, smoke, EeGfxSmokeUnit};
 use crate::gfx::effect_state::EeGfxParticleTick;
 use crate::gfx::effect_state::{
-    identity, load_aged, save_aged, timed_step, EeGfxEffectRecord, EeGfxTimedTick, EffectFile,
-    EE_GFX_EFFECT_KIND_BLAST_WAVE, EE_GFX_EFFECT_KIND_SCREEN_FLASH, EE_GFX_EFFECT_KIND_TELEPORT,
-    EE_GFX_EFFECT_KIND_TIME_WARP, EE_GFX_EFFECT_KIND_WATER_SPLASH, EE_GFX_EFFECT_MOVED,
+    identity, load_aged, save_aged, timed_step, EeGfxEffectRecord, EeGfxTimedTick, EE_GFX_EFFECT_KIND_BLAST_WAVE,
+    EE_GFX_EFFECT_KIND_SCREEN_FLASH, EE_GFX_EFFECT_KIND_TELEPORT, EE_GFX_EFFECT_KIND_TIME_WARP,
+    EE_GFX_EFFECT_KIND_WATER_SPLASH, EE_GFX_EFFECT_MOVED,
 };
 use crate::gfx::effect_tracer::{tracer, tracer_file, EeGfxTracerEnds, EE_GFX_EFFECT_KIND_TRACER_BEAM};
 use crate::gfx::effect_vent::{
@@ -844,14 +845,14 @@ pub fn effect3d<H: Effect3DHost>(
 }
 
 /// `Load` (`op` Load) or `Save` of an `EEE3DRust` after `EEEffect3D`'s, whose result is `base`; the file versions.
-pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
+pub fn effect3d_file<H: Effect3DHost, F: FileIo>(
     op: EeGfxEffect3DOp,
-    base: i32,
+    base: Result<()>,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     version: SaveVersion,
     h: &mut H,
-) -> i32 {
+) -> Result<()> {
     let load = op == EeGfxEffect3DOp::Load;
     match r.kind {
         EE_GFX_EFFECT_KIND_SHIELD => {
@@ -875,10 +876,11 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
         EE_GFX_EFFECT_KIND_CITIZEN_BEAM => {
             // the base's result is ignored on loading; the media's stops it
             if load {
-                let media = h.load_media();
-                load_beam(r, f, media)
+                Error::check(h.load_media())?;
+                load_beam(r, f)
             } else {
-                save_beam(r, f, base)
+                base?;
+                save_beam(r, f)
             }
         }
         EE_GFX_EFFECT_KIND_WATER_SPLASH | EE_GFX_EFFECT_KIND_SCREEN_FLASH => {
@@ -892,16 +894,15 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
         }
         EE_GFX_EFFECT_KIND_ADDITIVE_PASS => {
             // the base's error stops it; the load's result is the media's
-            if base != 0 || !load {
-                base
-            } else {
-                h.load_media()
+            base?;
+            if load {
+                Error::check(h.load_media())?;
             }
+            Ok(())
         }
         EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE | EE_GFX_EFFECT_KIND_DISEASE | EE_GFX_EFFECT_KIND_VIRUS => {
             // the base's result is ignored
             if load {
-                // SAFETY: `r` is the only reference to the record during the call
                 load_orbit(r, f, h)
             } else {
                 save_orbit(r, f)
@@ -910,7 +911,6 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
         EE_GFX_EFFECT_KIND_HURRICANE => {
             // the base's result is ignored
             if load {
-                // SAFETY: `r` is the only reference to the record during the call
                 load_hurricane(r, f, h)
             } else {
                 save_hurricane(r, f)
@@ -919,7 +919,6 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
         EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION | EE_GFX_EFFECT_KIND_ENERGY_WAVE => {
             // the base's result is ignored
             if load {
-                // SAFETY: `r` is the only reference to the record during the call
                 load_blast(r, f, h)
             } else {
                 save_blast(r, f)
@@ -931,16 +930,15 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
         // the base's result ignored on loading: the media's
         EE_GFX_EFFECT_KIND_DAMAGE_VENT => {
             if load {
-                h.load_media()
+                Error::check(h.load_media())
             } else {
                 base
             }
         }
         // the base's error stops it
         EE_GFX_EFFECT_KIND_ICON | EE_GFX_EFFECT_KIND_GOAL => {
-            if base != 0 {
-                base
-            } else if load {
+            base?;
+            if load {
                 load_icon(r, f)
             } else {
                 save_icon(r, f)
@@ -965,16 +963,17 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
         k if is_particle(k) => particles_file(load, base, r, f, version, h),
         EE_GFX_EFFECT_KIND_BLAST_WAVE if load => {
             // the base's result is ignored; the media's stops the load
-            let res = h.load_media();
-            if res != 0 {
-                res
-            } else {
+            Error::check(h.load_media())?;
+            load_aged(r, f)
+        }
+        _ => {
+            base?;
+            if load {
                 load_aged(r, f)
+            } else {
+                save_aged(r, f)
             }
         }
-        _ if base != 0 => base,
-        _ if load => load_aged(r, f),
-        _ => save_aged(r, f),
     }
 }
 

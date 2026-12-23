@@ -3,6 +3,7 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_state::{EffectRandom, EE_GFX_EFFECT_KIND_WATER_RIPPLE};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
@@ -247,58 +248,6 @@ fn muzzle_flash_starts_at_the_weapon_point() {
     assert_eq!((r.sprite.start, r.sprite.frame), (r.position, 2));
 }
 
-/// A file of typed values.
-#[derive(Default)]
-struct Mem {
-    items: Vec<u32>,
-    at: usize,
-}
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        if self.at >= self.items.len() {
-            return 3;
-        }
-        *v = self.items[self.at];
-        self.at += 1;
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        *v = u as i32;
-        r
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        *v = f32::from_bits(u);
-        r
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        *v = u != 0;
-        r
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.items.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn impact_files_keep_the_tag_from_0_245() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_IMPACT);
@@ -308,16 +257,16 @@ fn impact_files_keep_the_tag_from_0_245() {
     r.sprite.life = 0.5;
     r.sprite.tag_index = 2;
     let mut h = Host::default();
-    let mut m = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::minor(0x10c), &mut h), 0);
+    let mut m = WordFile::default();
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::minor(0x10c), &mut h), Ok(()));
     assert_eq!(m.items.len(), 7);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_IMPACT);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::minor(0x10c), &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::minor(0x10c), &mut h), Ok(()));
     assert_eq!(back.sprite, r.sprite);
     let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_IMPACT);
     old.sprite.tag_index = 9;
     m.at = 0;
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut old, &mut m, SaveVersion::minor(0xf4), &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut old, &mut m, SaveVersion::minor(0xf4), &mut h), Ok(()));
     assert_eq!(old.sprite.tag_index, 0);
     assert_eq!(h.calls, ["media", "media"]);
 }
@@ -337,9 +286,12 @@ fn lightning_flickers_and_stops_on_a_failed_load() {
     let mut x = LogRaster::default();
     run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h, &mut x);
     assert_eq!(x.calls.len(), 12);
-    let mut m = Mem { items: vec![0, 1], ..Default::default() };
+    let mut m = WordFile { items: vec![0, 1], ..Default::default() };
     let mut failing = Host { media: 5, ..Default::default() };
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut r, &mut m, SaveVersion::default(), &mut failing), 5);
+    assert_eq!(
+        effect2d_file(EeGfxEffect3DOp::Load, &mut r, &mut m, SaveVersion::default(), &mut failing),
+        Err(Error::AlreadyOpen)
+    );
     assert_eq!(m.at, 0);
 }
 
@@ -389,10 +341,10 @@ fn pulse_wave_shrinks_on_a_hit_and_grows_back() {
     run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert!(x.calls.contains(&"scale 4".to_string()));
     assert!(x.calls.iter().any(|c| c.starts_with("ambient 0.49") || c.starts_with("ambient 0.50")));
-    let mut m = Mem::default();
+    let mut m = WordFile::default();
     effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PULSE_WAVE);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!((back.sprite.age, back.sprite.radius, back.sprite.hit_points), (r.sprite.age, r.sprite.radius, 10));
 }
 

@@ -352,7 +352,8 @@ impl SaveChunk {
                         file,
                         SaveVersion::new(major, minor),
                         world,
-                    ),
+                    )
+                    .code(),
                     ObjectKind::Environment => weather::save(owner, object, Pf(file), world),
                 }
             }
@@ -396,7 +397,8 @@ impl SaveChunk {
                         file,
                         SaveVersion::new(major, minor),
                         world,
-                    ),
+                    )
+                    .code(),
                     ObjectKind::Environment => weather::load(destination.owner, object, Pf(file), world),
                 }
             }

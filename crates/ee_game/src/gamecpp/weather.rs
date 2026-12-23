@@ -348,7 +348,7 @@ mod tests {
         let io = Pf(file.handle());
         save_storms(&mut io.f(), std::iter::once(StormRecord { state: state.clone(), effect: 27 })).unwrap();
         let archive = fallback(27, &state);
-        super::super::cpp_file_rewind(file.handle());
+        let _ = file.handle().set_position(0, 0, false);
         let saved = load_storms(&mut io.f()).unwrap().next().unwrap();
         let cell = crate::sim_world::WorldCell::isolated();
         let world: &dyn GameWorld = &cell;
@@ -382,7 +382,7 @@ mod tests {
         let file = super::super::persistent::MemFile::new(512, 1);
         let io = Pf(file.handle());
         assert_eq!(world.update(|sim_world| save(world, live, io, sim_world)), 0);
-        super::super::cpp_file_rewind(file.handle());
+        let _ = file.handle().set_position(0, 0, false);
         assert_eq!(world.update(|sim_world| load(world, staged, io, sim_world)), 0);
         let key = world.inspect(|w| w.storms.storm_handles(staged))[0];
         assert_eq!(world.inspect(|w| w.storms.storm_state(staged, key)).unwrap().route.goal, [2, 1]);
@@ -410,7 +410,7 @@ mod tests {
             assert_eq!(data.write_ulong(0), 0);
         }
         assert_eq!(data.write_ulong(0x1234), 0);
-        super::super::cpp_file_rewind(file.handle());
+        let _ = file.handle().set_position(0, 0, false);
         assert_ne!(world.update(|sim_world| load(world, manager, data, sim_world)), 0);
         let staged = world.inspect(|w| w.storms.storm_handles(manager));
         assert_eq!(staged.len(), 1);

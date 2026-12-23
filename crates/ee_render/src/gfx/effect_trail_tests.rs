@@ -3,6 +3,7 @@
 use super::*;
 use crate::gfx::effect_2d::{effect2d, effect2d_file};
 use crate::gfx::effect_confirm::{EeGfxConfirmGoal, EeGfxConfirmUnit};
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_vent::EeGfxFrames;
@@ -86,58 +87,6 @@ fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h:
     x.drawn(op.draws(), |l| effect2d(op, r, g, h, l))
 }
 
-/// A file of typed values.
-#[derive(Default)]
-struct Mem {
-    items: Vec<u32>,
-    at: usize,
-}
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        if self.at >= self.items.len() {
-            return 3;
-        }
-        *v = self.items[self.at];
-        self.at += 1;
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        *v = u as i32;
-        r
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        *v = f32::from_bits(u);
-        r
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        *v = u != 0;
-        r
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.items.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn breath_takes_its_timings_from_the_mouth_and_the_move() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WINTER_BREATH);
@@ -165,11 +114,11 @@ fn breath_takes_its_timings_from_the_mouth_and_the_move() {
     run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x);
     run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert_eq!(x.calls.len(), 3);
-    let mut m = Mem::default();
+    let mut m = WordFile::default();
     effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     assert_eq!(m.items.len(), 14);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WINTER_BREATH);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!(back.sprite, r.sprite);
 }
 
@@ -189,11 +138,11 @@ fn projectile_runs_its_line_in_the_duration() {
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), 0);
     assert_eq!((r.sprite.frame, r.sprite.time), (0, 0.0));
     assert_eq!(r.position.x, 3.0 * r.sprite.age + 1.0);
-    let mut m = Mem::default();
+    let mut m = WordFile::default();
     effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     assert_eq!(m.items.len(), 16);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!(
         (back.sprite.start, back.sprite.velocity, back.sprite.age),
         (r.sprite.start, r.sprite.velocity, r.sprite.age)
