@@ -1,6 +1,6 @@
 # The mod features still missing: plan
 
-Status (2026-12-23): a plan, nothing of it is built. Stages 1 to 7 are done
+Status (2026-12-23): stage 11 is built ([MODS.md](MODS.md), "What the screen shows"). Stages 1 to 7 are done
 ([OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md) section 5); what works today is in [MODS.md](MODS.md). Compared
 with OpenEE64 `develop` 3bbb546d (2026-12-18).
 
@@ -14,13 +14,10 @@ A mod that uses one of these is refused by name, so nothing here fails silently.
 | `ee.map_size` | Maps larger than Gigantic, up to 500 tiles a side | none |
 | 2 set-up events: `can_buy_civ_attribute`, `unit_limit_step` | Rules of the set-up screens | none |
 | `ee.civ_builder`, a unit's `roles` | A mod's upgrades in the civilization builder | none |
-| 9 presentation events (`command_buttons`, `can_gather`, `unit_opacity`, `selection_card`, ...) | What one player sees | none |
-| `ee.retexture`, `ee.camera_shape`, `ee.sound` | Looks and diagnostics | none |
 | `ee.texture_layer`, `player:texture_layer`, `Data/Layers` | One texture recoloured or painted by civilization | none |
 | `ee.ui` (about 35 functions), `ee.command` | A mod's own screens, and orders from them to the game | none |
 | 20 `editor_*` events, `ee.editor_actions`, `ee.ui.editor_*` | Scenario editor tools | none |
-| `ee.store` | Values kept on this computer between games | NeoEE, for its lobby key |
-| `lobby_key_needed`, `ee.net`, `ee.machine` | NeoEE's CD key service | NeoEE |
+| `ee.net`, `ee.machine` | NeoEE's CD key service | NeoEE |
 | Native modules, function overrides | Replacing the engine's C++ | none of the script mods |
 
 Two gaps are our own, not OpenEE64's:
@@ -40,7 +37,7 @@ message, M about stage 3 (media), L about stage 5 (events), XL more than any sta
 | 8 | **Maps**: a mod's random map scripts and `ee.map_size` | M | - | NeoEE's maps are in the list and each one generates; two machines make the same map |
 | 9 | **Rules documents** and **computer players** from a mod | M | - | `ee.leave_out_maps` is a use of the general way, and Classic's tables and documents stay the same |
 | 10 | **API version and drift check** | S | - | `eedata.py check` fails when a field, string key or original row number changes |
-| 11 | **Presentation**: a third script state, the 9 events, camera, retexture, sound counts, `ee.store` | L | - | A cosmetic mod with every event leaves the simulation's checksum trace unchanged |
+| 11, done | **Presentation**: a third script state, the 9 events, camera, retexture, sound counts, `ee.store` | L | - | A cosmetic mod with every event leaves the simulation's checksum trace unchanged |
 | 12 | **Texture layers** | M | - | One model shows two colours for two civilizations, at the original and the 4x size |
 | 13 | **Commands and screens**: `ee.command`, then a first part of `ee.ui` | XL | 11 | A mod's screen spends a player's resources in a LAN game without a desync |
 | 14 | **Set-up and civilization builder**: 2 events, `ee.civ_builder`, `roles` | M | 9 | A mod's upgrade can be bought, saved in a civilization and used by a computer player |
@@ -62,7 +59,7 @@ message, M about stage 3 (media), L about stage 5 (events), XL more than any sta
 - A mod's `Data/ai` adds personalities to `ais.json`'s list and cannot replace the game's own. Their hash goes into the
   join check, as they run in the simulation.
 
-### Stage 11: presentation
+### Stage 11: presentation (done)
 
 The scripts have two states today: the simulation's and the one the interface asks. Drawing needs a third. A value that
 a presentation handler keeps in a table can then never reach the simulation; OpenEE64's header names this as an open
@@ -94,8 +91,9 @@ No public mod uses it, and it is as large as the screens. Leave it until someone
 - **Native modules and overrides.** They replace C++ functions that this game does not have.
 - **`ee.net`, `ee.machine`.** Free network access and hardware serials for a script that came with a download are a
   risk to players, and only NeoEE's lobby, which this game cannot join, needs them.
-- **`lobby_key_needed`.** Our lobby has no CD keys. Accept it as an event that never comes, with `ee.store` (stage 11),
-  so that NeoEE loads without `--skip-unsupported`: it uses `ee.net` and `ee.machine` only in that event's handler.
+- **`lobby_key_needed`.** Our lobby has no CD keys. It is accepted as an event that never comes, with `ee.store`, so
+  that NeoEE needs `--skip-unsupported` only for its map scripts (stage 8): it uses `ee.net` and `ee.machine` only in
+  that event's handler.
 
 ## 4. Order
 
