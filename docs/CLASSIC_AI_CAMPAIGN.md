@@ -29,6 +29,16 @@ range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
 map but cost 33 more citizen deaths across six starts.
 The pursuit limits remain experimental.
 
+## How large a town attack?
+
+[Sending up to 64 soldiers](CLASSIC_ATTACK_SIZE.md)
+destroyed 60 buildings against 22 across four saved fights.
+In full games it delayed the two victories by 14 and 17
+minutes. Selecting the strongest 48 by hit points and attack
+also delayed both wins. Keep the existing cap and order.
+The size test left the launch decision and reserve calculation
+unchanged.
+
 ## Returning from town attacks
 
 In [nine matched withdrawals](CLASSIC_ARMY_RETURNS.md),
@@ -58,12 +68,13 @@ Limiting a crew to one accepted dispatch per update
 removed 212 repetitions and five redirects in 16 full
 games. Classic added four more Town Centers and finished
 with ten more workers but lost 59 more citizens in combat
-and deposited 10,577 less. The change is experimental.
+and deposited 10,577 less. We dropped this version.
 A [narrower rule](CLASSIC_CAPITOL_CREWS.md#preserve-the-first-destination)
 prevented all five redirects. It left orders to the same
 building alone. Only four maps changed, with 17 fewer citizen
 deaths and 118 more soldiers at the end. All four belonged
-to the six games used to select the rule.
+to the six games used to select the rule. The
+[default](CLASSIC_HOME_ORDERS.md) uses the narrower version.
 
 ## Simulator timing
 

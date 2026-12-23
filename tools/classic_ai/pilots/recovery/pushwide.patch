@@ -1,0 +1,10 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4535,4 +4535,7 @@
+     local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
+     local n = math.min(o.max, #ids - keep)
++    if n == o.max and #ids - keep > n and e.town_x >= 0 and view.era >= ERA.bronze and not memory.t.deathmatch then
++        n = math.min(64, #ids - keep)
++    end
+     if n < o.min then
+         return
