@@ -2,6 +2,7 @@
 //! each listed point holds a backlink, and towns and goals add their own holds.
 //! Point order is significant for both traversal and closest-point ties.
 use super::{PlayerId, SavedUnitId, UnitArchive, UnitsById, World};
+use crate::ids::PatrolGroupId;
 use crate::units::{patrol_group::GroupFields, player_lists::PlayerList, select::EE_UNIT_TYPE_PATH_POINT};
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,7 +79,8 @@ impl Patrols {
                 if !seen.insert(raw) {
                     return Err("duplicate player patrol");
                 }
-                let route = groups.get_raw(raw).ok_or("missing player patrol")?;
+                let route =
+                    PatrolGroupId::from_raw(raw).and_then(|id| groups.get(id)).ok_or("missing player patrol")?;
                 let mut points = Vec::new();
                 for &handle in route.points() {
                     let point = world.units().get_by_handle(handle).ok_or("missing patrol point")?;
@@ -86,7 +88,7 @@ impl Patrols {
                     {
                         return Err("mismatched patrol point");
                     }
-                    points.push(ids.saved(world, handle).map_err(|_| "unknown patrol point")?);
+                    points.push(ids.saved(world, handle.raw_u64()).map_err(|_| "unknown patrol point")?);
                     backlinks += 1;
                 }
                 let fields =
@@ -193,13 +195,13 @@ impl Patrols {
         for (&seat, list) in &self.lists {
             for route in list {
                 let keys = route.points.iter().map(|&point| ids.resolve(point).expect("installed patrol point"));
-                let handles = keys.clone().map(|key| world.units().handle_of(key).unwrap()).collect();
+                let handles = keys.clone().map(|key| world.units().key_of(key).unwrap()).collect();
                 let group = world.patrol_groups_mut().restore_listed(route.fields, handles);
                 world.player_mut(seat).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Patrols].push(group.to_raw());
                 for &id in &route.towns {
                     let handle = town_handle(world, seat, id).expect("validated patrol town");
                     world.towns_mut().get_mut(handle).unwrap().town.mPatrolGroup = Some(group);
-                    world.patrol_groups_mut().get_raw_mut(group.to_raw()).unwrap().retain();
+                    world.patrol_groups_mut().get_mut(group).unwrap().retain();
                 }
                 for key in keys {
                     world.units_mut().get_mut(key).unwrap().complex.mPatrolGroup = Some(group);

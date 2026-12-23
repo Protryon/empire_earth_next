@@ -245,7 +245,7 @@ impl super::step::UnitStep<'_> {
         use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let dst = self.world.units().get(self.key?)?;
         if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
-            super::eu_more::copy_from(self.world, UnitHandle::opt_u64(self.handle), UnitHandle::opt_u64(source));
+            super::eu_more::copy_from(self.world, self.handle?, source);
             return None;
         }
         if !super::rec::unit_in(self.world, source)
@@ -331,7 +331,8 @@ impl CopyPair<'_> {
     }
     fn upgrades(&self) -> [u64; 2] {
         [self.destination.handle, self.source].map(|handle| {
-            super::player_upgrades::class_upgrade_in(self.destination.world, UnitHandle::opt_u64(handle), None)
+            handle
+                .and_then(|unit| super::player_upgrades::class_upgrade_in(self.destination.world, unit, None))
                 .unwrap_or(0)
         })
     }
@@ -383,7 +384,7 @@ impl CopyPair<'_> {
             return Some(release);
         }
         super::goals::refresh_both_in(step.world, UnitHandle::opt_u64(step.handle));
-        super::eu_more::copy_from(step.world, UnitHandle::opt_u64(step.handle), UnitHandle::opt_u64(rts));
+        super::eu_more::copy_from(step.world, step.handle?, rts);
         None
     }
 
@@ -809,7 +810,7 @@ impl PendingModelRelease {
             return Ok(false);
         }
         cleared.install(step.world.units_mut().get_mut(self.key).expect("live unit"));
-        super::eu_more::release_node(step.world, UnitHandle::opt_u64(step.handle), None)?;
+        super::eu_more::release_node(step.world, step.handle.expect("live unit"), None)?;
         if last {
             step.world.units_mut().set_holders(self.key, 0);
         }
@@ -870,13 +871,8 @@ impl ResetStage {
             self = match self {
                 Self::Complete => return None,
                 Self::Start { identity } => {
-                    if let Some((class, player)) = identity {
-                        super::eu_more::init_complex(
-                            step.world,
-                            UnitHandle::opt_u64(unit),
-                            class,
-                            PlayerHandle::opt_u64(player),
-                        );
+                    if let Some(((class, player), unit)) = identity.zip(unit) {
+                        super::eu_more::init_complex(step.world, unit, class, player);
                     }
                     let id = step.key?;
                     let cleanup = LifeUpdate::ResetCollections.apply_to_unit(step.world.units_mut().get_mut(id)?);
@@ -1030,8 +1026,8 @@ impl UnitReset {
         loop {
             let (unit, pending) = records.records(
                 |world| {
-                    let unit =
-                        *handle.get_or_insert_with(|| UnitHandle::from_u64(super::eu_more::publish_complex(world)));
+                    let unit = *handle
+                        .get_or_insert_with(|| UnitHandle::from_u64(super::eu_more::publish_complex(world).raw_u64()));
                     (unit, self.advance(world, unit, stage))
                 },
                 sim_world,

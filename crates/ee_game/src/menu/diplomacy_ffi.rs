@@ -103,7 +103,7 @@ impl DiplomacyHost for Form {
     fn pay_tribute(&mut self, to: u32, amounts: [u32; 5]) {
         hud_sends::send(&hud_sends::tribute(to, &amounts));
     }
-    fn change_resource(&mut self, player: u32, resource: u32, amount: u32, add: bool) {
+    fn change_resource(&mut self, player: u32, resource: crate::hud::resource::Resource, amount: u32, add: bool) {
         hud_sends::send(&hud_sends::change_resource(player, resource, amount, add));
     }
     fn send_stance(&mut self, player: u32, hostile: bool) {

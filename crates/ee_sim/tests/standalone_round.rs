@@ -277,7 +277,16 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
             world.units_mut().insert(target, false)
         });
         let strike = || {
-            owner.update(|sim_world| ee_sim::units::eu_hit::game::run_take_hit(owner, (handle, 0), 7, 0, 0, sim_world));
+            owner.update(|sim_world| {
+                ee_sim::units::eu_hit::game::run_take_hit(
+                    owner,
+                    (ee_sim::ids::UnitHandle::from_u64(handle).unwrap(), None),
+                    7,
+                    0,
+                    0,
+                    sim_world,
+                )
+            });
             owner.inspect(|world| world.units().get(id).unwrap().unit.mHitPoints)
         };
         assert_eq!(strike(), 100);

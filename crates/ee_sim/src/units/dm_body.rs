@@ -138,7 +138,7 @@ fn load(
     let Ok(flag) = file.read_u8() else {
         return None;
     };
-    let image = NewImage::Saved(flag != 0).apply(world, 0).id;
+    let image = NewImage::Saved(flag != 0).apply(world, None).id;
     super::dop_file::load(world, image, file, version);
     queue_loaded_image(world, image, tile)
 }
@@ -232,7 +232,7 @@ impl Footprint {
     }
 }
 
-impl super::dop_records::RecordUpdate for Footprint {
+impl super::dop_records::RecordUpdate<u64> for Footprint {
     type Output = ();
     fn apply(self, world: &mut crate::World, target: u64) {
         let Some(id) = super::obj_fields::doppelganger_id(target) else { return };

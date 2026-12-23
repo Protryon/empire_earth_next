@@ -1,0 +1,5 @@
+seed,seat,policy,start_ms,end_ms,naval,boats,ships,citizens,recalls,selections,new_recalls,new_selections,first_ms,first_change,recent_hits,spared,observed_ms,follow_ms,old_deaths,old_deposits,old_deaths_10m,old_deposits_10m,new_deaths,new_deposits,new_deaths_10m,new_deposits_10m
+1096,1,shoreline,3600060,8520020,243,209,0,11,170,404,110,376,4929362,4929476,5,1,60000,600000,0,0,0,45,0,0,0,45
+1102,2,shoreline,3600060,8400035,211,114,0,6,63,169,63,169,,,0,0,,,,,,,,,,
+1103,1,shoreline,3600060,8760047,158,66,0,10,234,867,127,282,4071142,4071596,2,1,60000,600000,0,0,0,60,0,0,0,60
+1092,2,shoreline,3600060,8580041,52,38,1,9,193,521,193,521,,,0,0,,,,,,,,,,

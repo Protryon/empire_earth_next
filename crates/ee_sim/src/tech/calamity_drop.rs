@@ -192,7 +192,7 @@ impl Launch {
                     }
                     #[cfg(not(test))]
                     {
-                        u12a_small::set_owner(&mut Game::for_owner(owner), actor.raw_u64(), actor.raw_u64(), sim_world);
+                        u12a_small::set_owner(&mut Game::for_owner(owner), actor, Some(actor), sim_world);
                         Self::Install(order)
                     }
                 }
@@ -202,13 +202,7 @@ impl Launch {
                 }
                 #[cfg(not(test))]
                 Event::Launched(order @ ProjectileOrder::Meteor { actor, .. }) => {
-                    u12a_small::set_location(
-                        &mut Game::for_owner(owner),
-                        actor.raw_u64(),
-                        [at.x, at.y, at.z],
-                        true,
-                        sim_world,
-                    );
+                    u12a_small::set_location(&mut Game::for_owner(owner), actor, [at.x, at.y, at.z], true, sim_world);
                     Self::Orient(order)
                 }
                 Event::Launched(order) => return Some(order),

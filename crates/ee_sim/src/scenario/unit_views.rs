@@ -134,10 +134,8 @@ impl SavedUnit<'_> {
         );
         (x as i32, y as i32)
     }
-    pub(super) fn town_patrol(&self) -> Option<(crate::ids::PatrolGroupId, UnitHandle)> {
-        let (group, town) =
-            crate::units::player_body::nearest_patrol(self.world, UnitHandle::opt_u64(self.complex_handle()))?;
-        Some((group, UnitHandle::from_u64(town)?))
+    pub(super) fn town_patrol(&self) -> Option<(crate::ids::PatrolGroupId, Option<crate::ids::UnitHandle>)> {
+        crate::units::player_body::nearest_patrol(self.world, self.complex_handle()?)
     }
 }
 

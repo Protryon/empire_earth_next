@@ -117,8 +117,15 @@ impl Wave {
     fn new(pcm: Vec<f32>) -> Wave {
         // The casts saturate; a value they change fails the comparison.
         fn narrow<T: Copy>(pcm: &[f32], to: impl Fn(f32) -> T, back: impl Fn(T) -> f32) -> Option<Vec<T>> {
-            let exact = |&v: &f32| Some(to(v)).filter(|&n| back(n).to_bits() == v.to_bits());
-            pcm.iter().map(exact).collect()
+            // Not collected into an `Option`: that Vec could keep twice the room it needs.
+            let mut wave = Vec::with_capacity(pcm.len());
+            for &v in pcm {
+                wave.push(to(v));
+                if back(to(v)).to_bits() != v.to_bits() {
+                    return None;
+                }
+            }
+            Some(wave)
         }
         if let Some(bytes) = narrow(&pcm, |v| ((v + 1.0) * 127.5).round() as u8, u8_to_f32) {
             return Wave::Bytes(bytes);

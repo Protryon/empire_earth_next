@@ -356,13 +356,13 @@ impl DeathCount {
         use super::player_units::Roster;
         let dead = self.target(unit);
         if let Some(index) = self.loss(|q| q.get(world, dead)) {
-            series(Roster::OwnerOf(UnitHandle::opt_u64(dead)), index).raise_in(world, 1);
+            series(Roster::OwnerOf(dead), index).raise_in(world, 1);
         }
-        let index = super::player_rest::death_series(world, UnitHandle::opt_u64(dead));
+        let index = dead.map_or(0, |dead| super::player_rest::death_series(world, dead));
         if index != 0 {
             // Garrison losses belong to the building even when the passenger had another owner.
             let credited = if matches!(self, Self::Cargo { .. }) { dead } else { unit };
-            series(Roster::OwnerOf(UnitHandle::opt_u64(credited)), index).lower_in(world, 1);
+            series(Roster::OwnerOf(credited), index).lower_in(world, 1);
         }
     }
 
@@ -1128,11 +1128,7 @@ impl RecordQuery for CamouflageSet {
     type Value = u64;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> u64 {
         let power = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
-        if !super::player_civ::has_power_in(
-            world,
-            super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(unit)),
-            power,
-        ) {
+        if !super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power) {
             return 0;
         }
         let index = world.tech().civ.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
@@ -1168,11 +1164,7 @@ impl Insurance {
 impl RecordQuery for Insurance {
     type Value = Option<f32>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
-        if !super::player_civ::has_power_in(
-            world,
-            super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(unit)),
-            Self::POWER,
-        ) {
+        if !super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), Self::POWER) {
             return None;
         }
         let power = world.tech().civ.power(Self::POWER)?;
@@ -1373,14 +1365,18 @@ pub fn kill<H: CuHost + ?Sized>(
         }
     }
     #[cfg(not(test))]
-    super::waypoints::cancel_and_drop(h.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+    if let Some(unit) = unit {
+        super::waypoints::cancel_and_drop(h.world_owner(), unit, sim_world);
+    }
     #[cfg(test)]
     {
         h.cancel_paths(unit);
         h.drop_path(unit, sim_world);
     }
     #[cfg(not(test))]
-    super::atc::lose_unit(h.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+    if let Some(unit) = unit {
+        super::atc::lose_unit(h.world_owner(), unit, sim_world);
+    }
     #[cfg(test)]
     {
         let traffic = h.read_record(unit, Query::Class(ClassField::AirTrafficType), sim_world);
@@ -1725,7 +1721,9 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
         release_links(h, unit, &initial, sim_world);
     }
     #[cfg(not(test))]
-    super::patrol_group::invalidate_point(h.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+    if let Some(unit) = unit {
+        super::patrol_group::invalidate_point(h.world_owner(), unit, sim_world);
+    }
     #[cfg(test)]
     {
         let group = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
@@ -1735,7 +1733,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
             let remaining = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
             if remaining != 0 {
                 h.patrol_dereference(unit, remaining, sim_world);
-                h.write_record(unit, Change::PatrolGroup(0), sim_world);
+                h.write_record(unit, Change::PatrolGroup(None), sim_world);
             }
         }
     }
@@ -1854,7 +1852,7 @@ impl RecordQuery for FemaleCitizen {
         let class = world.class(crate::ids::ClassId::new(UNIT_TYPE_FEMALE_CITIZEN as u16))?;
         let technology = class.fields.mTechnology;
         let node = crate::tech::nodes::PlayerTechnology(technology as i32)
-            .query_in(world, super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(unit)))?;
+            .query_in(world, super::player_units::Roster::OwnerOf(unit))?;
         world.tech_available(node).then_some(i64::from(technology))
     }
     #[cfg(test)]
@@ -2296,18 +2294,14 @@ impl Completion {
                     phase = next;
                 }
                 PartAction::Sight { on, source: (prepared, at) } => prepared.run(owner, at, on, sim_world),
-                PartAction::Notify { player, computer } => match computer.zip(self.part) {
-                    Some((ctx, part)) => crate::cp::player_game::unit_completed_in(owner, ctx, part, sim_world),
-                    None => {
+                PartAction::Notify { player, computer } => match (computer, self.part) {
+                    (Some(ctx), Some(part)) => crate::cp::player_game::unit_completed_in(owner, ctx, part, sim_world),
+                    (None, Some(part)) => {
                         if let Some(player) = player {
-                            super::player_kind::own_unit_completed(
-                                owner,
-                                player,
-                                UnitHandle::opt_u64(self.part),
-                                sim_world,
-                            );
+                            super::player_kind::own_unit_completed(owner, player, part, sim_world);
                         }
                     }
+                    (_, None) => {}
                 },
                 PartAction::Publish => owner.flush_outputs_in(sim_world),
                 PartAction::Done => return,
@@ -3273,7 +3267,7 @@ pub mod game {
             m: &[[f32; 4]; 4],
             sim_world: &mut crate::World,
         ) {
-            crate::units::u12a_small::set_transformation(self, UnitHandle::opt_u64(target), m, true, sim_world);
+            crate::units::u12a_small::set_transformation(self, target, m, true, sim_world);
         }
 
         fn ballistic_pitch(&mut self, unit: Option<UnitHandle>, to: [f32; 3], sim_world: &crate::World) -> bool {

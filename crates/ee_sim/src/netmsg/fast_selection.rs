@@ -80,7 +80,7 @@ impl FastSelection {
         use crate::units::{group_host::GameGroups, group_obj, player_body};
         let mut groups = GameGroups::for_owner(owner);
         let viewed = group_obj::copy_player_selection(&mut groups, sender, sim_world);
-        player_body::set_selected_viewed_unit(&mut groups, sender, crate::ids::UnitHandle::opt_u64(viewed), sim_world);
+        player_body::set_selected_viewed_unit(&mut groups, sender, viewed, sim_world);
     }
 
     /// A rejected command clears the live group before copying it back.
