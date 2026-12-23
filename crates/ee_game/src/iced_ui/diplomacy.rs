@@ -5,6 +5,7 @@
 //! `menu::diplomacy`.
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, ToggleSkin, UiRenderer};
+use ee_sim::ids::PlayerId;
 use iced_core::{Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{image, Stack};
 
@@ -12,7 +13,7 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::computer_menu::{self, ComputerAi, ComputerChoice};
-use crate::menu::diplomacy::{DiplomacyEvent, DiplomacyHost};
+use crate::menu::diplomacy::{opponents, DiplomacyEvent, DiplomacyHost};
 
 /// Form ID (`dbuiforms.csv`).
 pub const FORM_DIPLOMACY: u32 = 27;
@@ -142,13 +143,13 @@ const RECT_CLEAR: [f32; 4] = [0.40273705, 0.7887875, 0.597263, 0.82659715];
 const RECT_CANCEL: [f32; 4] = [0.7478006, 0.7887875, 0.9423265, 0.82659715];
 
 /// One visible opponent row in the diplomacy table.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpponentRow {
     /// Toolkit row index (0..15) used for layout & probe keys.
     pub row_index: usize,
     /// First toolkit control ID of this row (`DS_FIRST_ROW + row_index * 11`).
     pub row_control: u32,
-    pub player_id: u32,
+    pub player_id: PlayerId,
     pub name: String,
     pub civilization: String,
     pub human: bool,
@@ -227,7 +228,7 @@ impl Snapshot {
             crate::gamecpp::database::data().rules.game_options.difficulties.iter().map(|d| d.name_id).collect();
         let difficulties: Vec<String> = name_ids.into_iter().map(|id| string(id as u32, sim_world)).collect();
 
-        let current_index = host.current_player(sim_world);
+        let current = host.current_player(sim_world);
         let teams_locked = host.teams_locked(sim_world);
         let multiplayer = host.is_multiplayer(sim_world);
         // the host's (or a single player's), and none under Lock Difficulty
@@ -235,7 +236,8 @@ impl Snapshot {
         let computer_ais = host.computer_ais();
         let num_players = host.player_count(sim_world);
 
-        let Some(local) = host.player(current_index, sim_world) else {
+        let local = current.and_then(|player| Some((player, host.player(player, sim_world)?)));
+        let Some((current, local)) = local else {
             return Snapshot {
                 title,
                 chat_header,
@@ -256,8 +258,8 @@ impl Snapshot {
             };
         };
 
-        let local_name = String::from_utf8_lossy(&host.player_name(current_index, sim_world)).into_owned();
-        let local_civ = String::from_utf8_lossy(&host.civilization_name(current_index, sim_world)).into_owned();
+        let local_name = String::from_utf8_lossy(&host.player_name(current, sim_world)).into_owned();
+        let local_civ = String::from_utf8_lossy(&host.civilization_name(current, sim_world)).into_owned();
         let mut local_resources = local.resources;
         for (k, slot) in local_resources.iter_mut().enumerate() {
             let live = host.label_number(14 + k as u32);
@@ -267,46 +269,36 @@ impl Snapshot {
         }
 
         let mut rows = Vec::new();
-        let mut opponent = 1u32;
-        if opponent == local.player_id {
-            opponent += 1;
-        }
-        for row_index in 0..DS_MAX_ROWS {
+        for (row_index, opponent) in (0..DS_MAX_ROWS).zip(opponents(num_players, local.player_id)) {
             let row_control = DS_FIRST_ROW + (row_index as u32) * 11;
-            if opponent < num_players {
-                if let Some(p) = host.player(opponent, sim_world) {
-                    let hidden = p.observer || (p.human && p.slot == SLOT_NONE) || p.game_result == 2;
-                    if !hidden {
-                        let name = String::from_utf8_lossy(&host.player_name(opponent, sim_world)).into_owned();
-                        let civilization =
-                            String::from_utf8_lossy(&host.civilization_name(opponent, sim_world)).into_owned();
-                        let their_stance_friendly = p.enemies.get(local.player_id as usize).copied().unwrap_or(1) == 0;
-                        let custom_chat = host.checked(row_control + 1);
-                        let allied = host.checked(row_control + 5);
-                        let mut tributes = [0u32; 5];
-                        for (k, amount) in tributes.iter_mut().enumerate() {
-                            *amount = host.tribute(row_control + 6 + k as u32) as u32;
-                        }
-                        rows.push(OpponentRow {
-                            row_index,
-                            row_control,
-                            player_id: opponent,
-                            name,
-                            civilization,
-                            human: p.human,
-                            their_stance_friendly,
-                            allied,
-                            custom_chat,
-                            tributes,
-                            computer: p.computer,
-                            chosen: p.computer,
-                        });
+            if let Some(p) = host.player(opponent, sim_world) {
+                let hidden = p.observer || (p.human && p.slot == SLOT_NONE) || p.game_result == 2;
+                if !hidden {
+                    let name = String::from_utf8_lossy(&host.player_name(opponent, sim_world)).into_owned();
+                    let civilization =
+                        String::from_utf8_lossy(&host.civilization_name(opponent, sim_world)).into_owned();
+                    let their_stance_friendly = p.enemies[local.player_id.index()] == 0;
+                    let custom_chat = host.checked(row_control + 1);
+                    let allied = host.checked(row_control + 5);
+                    let mut tributes = [0u32; 5];
+                    for (k, amount) in tributes.iter_mut().enumerate() {
+                        *amount = host.tribute(row_control + 6 + k as u32) as u32;
                     }
+                    rows.push(OpponentRow {
+                        row_index,
+                        row_control,
+                        player_id: opponent,
+                        name,
+                        civilization,
+                        human: p.human,
+                        their_stance_friendly,
+                        allied,
+                        custom_chat,
+                        tributes,
+                        computer: p.computer,
+                        chosen: p.computer,
+                    });
                 }
-            }
-            opponent += 1;
-            if opponent == local.player_id {
-                opponent += 1;
             }
         }
 
@@ -368,7 +360,7 @@ pub enum Action {
     Event(DiplomacyEvent),
     /// OK: port: each changed computer sent (player, AI and difficulty), then the
     /// `DiplomacyEvent::Accept` event.
-    Ok { computers: Vec<(u32, ComputerChoice)> },
+    Ok { computers: Vec<(PlayerId, ComputerChoice)> },
 }
 
 /// Graphics assets (`EEGenericBack` panel skin, `uicontrols` checkbox skin, resource icons, and network status icon).
