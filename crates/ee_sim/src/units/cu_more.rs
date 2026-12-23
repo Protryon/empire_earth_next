@@ -282,7 +282,7 @@ fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: u64) -
     } else if let Some(part) = target.unit.mComplexUnit {
         let model = &world.units().get(part)?.physical_model;
         let graphic = super::uu_body::linked_graphic(world, target, class).raw() as u64;
-        match world.shared.graphics.top_point(graphic) {
+        match world.graphics().top_point(graphic) {
             Some([x, y, z]) => {
                 let top = ee_base::math::types::Ge3DPoint::new(x * model.scale, y * model.scale, z);
                 let top = model.location.apply_point(top);
