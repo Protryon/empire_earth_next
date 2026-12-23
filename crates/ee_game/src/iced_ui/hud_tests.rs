@@ -1178,7 +1178,7 @@ fn covering_dialog_clips_hud_text() {
         };
         let (first, second) = (render("Ancient Greece", sim_world), render("Novaya Russia", sim_world));
         let width = DESIGN.width as usize;
-        let pixels = first.chunks_exact(4).zip(second.chunks_exact(4)).enumerate();
+        let pixels = first.as_chunks::<4>().0.iter().zip(second.as_chunks::<4>().0).enumerate();
         pixels
             .filter(|&(i, (a, b))| a != b && rect.contains(Point::new((i % width) as f32, (i / width) as f32)))
             .count()
