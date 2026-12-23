@@ -29,6 +29,7 @@ use ee_sim::World;
 use crate::editor::editor_actions::{area_rectangle, SeuDelete};
 use crate::editor::editor_place::{PlacementHost, SepMove, SepPlace};
 use crate::editor::editor_selt::Localization;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 
 /// The elevation file picked on the map tab, read whole.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,8 +67,6 @@ pub struct RandomMapPlan {
 /// The world, the screens and the files as the actions change them.
 pub trait ActionHost: PlacementHost {
     fn localize(&mut self, job: &Localization, world: &mut World);
-    fn retain_save(&mut self, save: usize);
-    fn release_save(&mut self, save: usize, world: &mut World);
 
     /// Leave the editor, to test the scenario or not.
     fn exit_editor(&mut self, test: bool, world: &mut World);
@@ -160,13 +159,13 @@ pub struct SewGate {
 }
 
 /// What an action does.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum SewKind {
     Save,
     Test,
     Exit,
     QuickSave {
-        quick_save: usize,
+        save: GameAction,
     },
     TechTree {
         first: i32,
@@ -317,21 +316,13 @@ impl PartialEq for SewActionRef {
 impl Eq for SewActionRef {}
 
 /// An action: its kind and its `EESEARust` (the object posted).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct SewAction {
     pub owner: usize,
     pub kind: SewKind,
 }
 
 impl SewAction {
-    /// A quick save retains its target until the matching release in `free`.
-    pub fn new<H: ActionHost + ?Sized>(h: &mut H, owner: usize, kind: SewKind) -> Self {
-        if let SewKind::QuickSave { quick_save } = kind {
-            h.retain_save(quick_save);
-        }
-        Self { owner, kind }
-    }
-
     /// After the C++ object holds the action: the kinds whose constructor posted them post now (a deletion of one
     /// unit only when the unit exists, its player read first).
     pub fn begin<H: ActionHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
@@ -348,13 +339,6 @@ impl SewAction {
             _ => return,
         }
         h.post(self.owner);
-    }
-
-    /// Quick save retains an additional reference until the action is freed.
-    pub fn free<H: ActionHost + ?Sized>(&self, h: &mut H, world: &mut World) {
-        if let SewKind::QuickSave { quick_save } = self.kind {
-            h.release_save(quick_save, world);
-        }
     }
 
     /// `EESEARotateUnits::Rotate`: the yaw kept and the action posted.
@@ -425,9 +409,9 @@ impl SewAction {
                 }
                 h.open_save_screen(scenario);
             }
-            SewKind::QuickSave { quick_save } => {
+            SewKind::QuickSave { save } => {
                 h.store_tab(world);
-                h.post(*quick_save);
+                h.post(save.handle());
             }
             SewKind::TechTree { first, last, left } => h.fill_tech_list(*left, *first, *last, world),
             SewKind::Rotate { yaw } => h.rotate_selection(*yaw, world),
@@ -795,12 +779,6 @@ mod tests {
         fn localize(&mut self, job: &Localization, _: &mut World) {
             self.note(format!("{job:?}"));
         }
-        fn retain_save(&mut self, save: usize) {
-            self.note(format!("retain: {save}"));
-        }
-        fn release_save(&mut self, save: usize, _: &mut World) {
-            self.note(format!("release: {save}"));
-        }
         fn exit_editor(&mut self, test: bool, _: &mut World) {
             self.note(format!("exit: test {test}"));
         }
@@ -957,7 +935,7 @@ mod tests {
     }
 
     fn make(h: &mut Rec, kind: SewKind, world: &mut World) -> SewAction {
-        let mut action = SewAction::new(h, 256, kind);
+        let mut action = SewAction { owner: 256, kind };
         action.begin(h, world);
         action
     }
@@ -1025,10 +1003,16 @@ mod tests {
     fn quick_save_references_its_object() {
         let world = &mut World::new();
         let mut h = Rec::new();
-        let mut a = make(&mut h, SewKind::QuickSave { quick_save: 85 }, world);
+        let save = GameAction::new(crate::commands::game_actions::ActionKind::EditorQuick);
+        let id = save.handle();
+        let held = || crate::gamecpp::game_actions_cpp_host::with_fields(id, |_| ()).is_some();
+        let mut a = make(&mut h, SewKind::QuickSave { save: save.share() }, world);
+        drop(save);
         a.run(&mut h, world);
-        a.free(&mut h, world);
-        assert_eq!(h.log, ["retain: 85", "store tab", "post: 85", "release: 85"]);
+        assert_eq!(h.log, ["store tab".to_string(), format!("post: {id}")]);
+        assert!(held());
+        drop(a);
+        assert!(!held());
     }
 
     #[test]
@@ -1043,7 +1027,6 @@ mod tests {
             action.begin(&mut h, world);
             assert!(h.log.is_empty());
             action.run(&mut h, world);
-            action.free(&mut h, world);
             assert_eq!(h.log, [expected]);
         }
     }
@@ -1216,7 +1199,7 @@ mod tests {
         h.players = [(false, false, 0), (false, true, 5), (true, true, 1), (false, true, 3), (false, false, 1)]
             .map(|(observer, human, start_epoch)| MapPlayer { observer, human, start_epoch })
             .to_vec();
-        SewAction::new(&mut h, 1, SewKind::RandomMap { size: 2, style: 4 }).run(&mut h, world);
+        SewAction { owner: 1, kind: SewKind::RandomMap { size: 2, style: 4 } }.run(&mut h, world);
         let plan = RandomMapPlan { players: vec![0, 1, 3, 4], local: 2, style: 4, epoch: 3 };
         assert_eq!(h.log[0], "reset");
         assert_eq!(h.log[1], "map: 100x90 players 6 terrain 5");

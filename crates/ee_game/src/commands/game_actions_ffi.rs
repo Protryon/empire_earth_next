@@ -987,8 +987,8 @@ impl EditorHost for CommandContext<'_> {
     fn run_whole(&mut self, action: &SewActionRef, world: &mut World) {
         action.run(self.action_owner(), world);
     }
-    fn free_whole(&mut self, action: &SewActionRef, world: &mut World) {
-        action.free(world);
+    fn free_whole(&mut self, action: &SewActionRef, _: &mut World) {
+        drop(action.take());
     }
 }
 

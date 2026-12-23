@@ -11,6 +11,7 @@ use crate::editor::editor_selt::queue::LoaderId;
 use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
 use crate::editor::editor_world::current_manager;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::rts::render_objects;
 use crate::sim_world::WorldCell;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
@@ -219,7 +220,7 @@ impl EditorFormHost for Host {
     ) -> Option<LoaderId> {
         crate::editor::editor_selt_direct::new(owner, preview)
     }
-    fn quick_action(&mut self) -> usize {
+    fn quick_action(&mut self) -> GameAction {
         crate::editor::editor_more_direct::editor_quick_action(false)
     }
     fn unit(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {

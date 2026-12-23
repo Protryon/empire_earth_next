@@ -585,9 +585,8 @@ pub fn sed_direct(
             0
         }
         #[cfg(not(test))]
-        O::QuickSaveNew => {
-            crate::editor::editor_more_direct::named_editor_quick_action(false, s.unwrap_or_default()) as i64
-        }
+        O::QuickSaveNew => crate::editor::editor_more_direct::named_editor_quick_action(false, s.unwrap_or_default())
+            .into_handle() as i64,
         O::TerrainColorType => {
             gc::db_media::editor_terrain(a[0] as i32).map_or(0, |terrain| i64::from(terrain.color_type))
         }

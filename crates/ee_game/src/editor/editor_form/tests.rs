@@ -311,9 +311,9 @@ impl EditorFormHost for Rec {
         self.log.push("LoadThread".into());
         Some(Inbox::new().id())
     }
-    fn quick_action(&mut self) -> usize {
+    fn quick_action(&mut self) -> GameAction {
         self.log.push("QuickAction".into());
-        0x201
+        GameAction::new(crate::commands::game_actions::ActionKind::EditorQuick)
     }
     fn unit(&mut self, id: u32, _: &mut ee_sim::World) -> Option<UnitHandle> {
         (id != u32::MAX).then(|| unit(id))
@@ -368,7 +368,7 @@ fn build_makes_the_controls_in_order() {
     assert!(!rows[14].visible(&form.snapshot()));
     assert_eq!(ToolbarRow::at(start, start + TOOLBAR_ROWS), None);
     assert_eq!((form.snapshot().entity_group, form.snapshot().current_tab), (1, EditorPage::Map));
-    assert_ne!(form.quick_action.load(Ordering::Relaxed), 0);
+    assert!(form.quick_action().is_some());
     assert_eq!(form.edge_scroll(), 0x100);
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");

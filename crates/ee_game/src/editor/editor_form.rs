@@ -352,7 +352,7 @@ pub(crate) trait EditorFormHost: TabHost {
         sim_world: &mut ee_sim::World,
     ) -> Option<LoaderId>;
     /// The action behind Quick Save and Quick Load.
-    fn quick_action(&mut self) -> usize;
+    fn quick_action(&mut self) -> GameAction;
     /// The live unit with the id `id`.
     fn unit(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle>;
     fn write_trigger_report(&mut self, text: &[u8]);
@@ -381,7 +381,7 @@ pub struct EditorForm {
     /// The load thread, from the form's opening to its exit.
     load_thread: Mutex<Option<LoaderId>>,
     /// The form owns one quick-save file action, shared by Quick Save and Quick Load.
-    pub(crate) quick_action: AtomicUsize,
+    quick_action: Mutex<Option<GameAction>>,
     pub(crate) model: SharedEditorModel,
     #[cfg(not(test))]
     pub(crate) shortcuts: Mutex<crate::input::hud_shortcuts::Groups>,
@@ -417,7 +417,7 @@ impl EditorForm {
             model: SharedEditorModel::default(),
             #[cfg(not(test))]
             shortcuts: Mutex::default(),
-            quick_action: AtomicUsize::default(),
+            quick_action: Mutex::default(),
             edge_scroll: AtomicUsize::default(),
             load_thread: Mutex::default(),
             selected: Mutex::new(Vec::new()),
@@ -433,6 +433,11 @@ impl EditorForm {
     /// The form registered with the editor shortcut owner.
     pub(crate) fn shell(&self) -> FormKey {
         self.shell
+    }
+
+    /// Another hold on the file action of Quick Save and Quick Load, `None` before the form is built.
+    pub(crate) fn quick_action(&self) -> Option<GameAction> {
+        self.quick_action.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(GameAction::share)
     }
 
     pub(crate) fn edge_scroll(&self) -> usize {
@@ -511,7 +516,7 @@ impl EditorForm {
         // The first four logical rows belong to the minimap, player, status and help.
         let mut index = HELP_INDEX + 1;
         self.create_panels(h, &mut index, sim_world);
-        self.quick_action.store(h.quick_action(), Ordering::Relaxed);
+        *self.quick_action.lock().unwrap_or_else(|e| e.into_inner()) = Some(h.quick_action());
         {
             let mut state = self.model();
             state.toolbar_start = Some(index);
@@ -582,7 +587,7 @@ impl EditorForm {
         for page in EditorPage::ALL {
             h.delete_tab(self.tab(page), sim_world);
         }
-        h.release_action(self.quick_action.swap(0, Ordering::Relaxed), sim_world);
+        drop(self.quick_action.lock().unwrap_or_else(|e| e.into_inner()).take());
     }
 
     // ---- the tabs

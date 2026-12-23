@@ -398,22 +398,16 @@ pub(crate) fn select_group(flag: u32, page: EditorPage, sim_world: &mut ee_sim::
 /// The UI bridge and the scripted editor issue the same commands without looking up a button.
 pub(crate) fn quick_file(command: QuickFile, sim_world: &mut ee_sim::World) {
     let shell = crate::ui_runtime::ui_objects::editor_form();
-    let Some(owner) = read_editor(shell, |form| form.quick_action.load(core::sync::atomic::Ordering::Relaxed)) else {
-        return;
-    };
-    if owner == 0 {
-        return;
-    }
+    let Some(save) = read_editor(shell, EditorForm::quick_action).flatten() else { return };
     match command {
         QuickFile::Load => {
             if let Some(form) = EDITORS.current() {
-                let load = crate::gamecpp::game_actions_cpp_host::GameAction::held(owner);
-                form.post_suspended(&mut Host, LoadPost::LoadedObject(load));
+                form.post_suspended(&mut Host, LoadPost::LoadedObject(save));
             }
         }
         QuickFile::Save => {
             let action = crate::gamecpp::editor_actions_host::sea_new(
-                crate::editor::editor_whole::SewKind::QuickSave { quick_save: owner },
+                crate::editor::editor_whole::SewKind::QuickSave { save },
                 sim_world,
             );
             crate::commands::runtime::post(action);
