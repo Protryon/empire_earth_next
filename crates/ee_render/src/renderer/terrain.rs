@@ -544,7 +544,7 @@ pub fn multiply(a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
 /// The scene's camera: its inverse (world to camera) and camera to clip (y and z swapped: GE's camera looks along
 /// y, the device's along z; then the perspective, or the orthographic projection for the orthographic view), as rows.
 pub fn scene_matrices(
-    viewport: &crate::geval::viewport::GeViewport,
+    viewport: &ee_sim::geom::viewport::GeViewport,
     orthographic: bool,
 ) -> ([[f32; 4]; 4], [[f32; 4]; 4]) {
     let mut swap = [[0.0f32; 4]; 4];
@@ -650,7 +650,7 @@ pub fn plan_polygons(plan: &VisiblePlan) -> Vec<PlannedPolygon> {
 /// fog (start, end, colour; None: off), and for an empty view the black quads in front of the camera.
 pub fn place_terrain(
     t: &mut TerrainDraw,
-    viewport: &crate::geval::viewport::GeViewport,
+    viewport: &ee_sim::geom::viewport::GeViewport,
     orthographic: bool,
     fog: Option<(f32, f32, [f32; 3])>,
 ) {
@@ -676,7 +676,7 @@ pub fn highlight_corners(
     visible: impl Fn(u32, u32) -> bool,
     valid: impl Fn(u32, u32) -> bool,
 ) -> Vec<TerrainCorner> {
-    let byte = |v: f32| crate::geval::vertarr::unit_to_byte(v) as u8;
+    let byte = |v: f32| crate::renderer::vertex_color::unit_to_byte(v) as u8;
     let constant = CornerColor::Constant(color.map(byte));
     let alpha = f32::from(byte(opacity)) / 255.0;
     let (start_x, start_y, end_x, end_y) = window;

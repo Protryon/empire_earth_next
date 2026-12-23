@@ -532,3 +532,7 @@ darksearch safesweep +
 focuswatch safesweep +
 focusone safesweep +
 darkfocus darksearch +focusone
+cutwatch - militia@7abc1c2273 resource@7abc1c2273 +
+cutaway cutwatch +
+cutclear cutaway +
+cutowned cutclear +

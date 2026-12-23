@@ -88,7 +88,7 @@ impl MarkerOrder {
         if !world.hears(SimEvent::CommandMarker) {
             return None;
         }
-        let members = world.groups().get(self.group).filter(|members| members.formation != 0)?;
+        let members = world.groups().get(self.group).filter(|members| members.formation.is_some())?;
         let formation = crate::units::group_obj::marker_formation(world, self.group);
         let has_marker = marker_rule(formation, members.units.len());
         let units = members.units.iter().enumerate().map(|(i, &unit)| {

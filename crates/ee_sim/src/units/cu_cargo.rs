@@ -992,7 +992,7 @@ pub fn load_cargo<H: CuHost + ?Sized>(
 }
 
 /// Tells the mods what a carrier took aboard or set down. Cargo that is lost with it, or dies aboard, is not set down.
-fn announce_cargo(event: SimEvent, unit: u64, cargo: u64, sim_world: &mut crate::World) {
+fn announce_cargo(event: SimEvent, unit: Option<UnitHandle>, cargo: Option<UnitHandle>, sim_world: &mut crate::World) {
     if sim_world.hears(event) {
         let cargo = sim_world.script_unit(cargo);
         sim_world.announce_unit(event, unit, &[cargo]);

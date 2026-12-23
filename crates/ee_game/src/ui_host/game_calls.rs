@@ -194,11 +194,7 @@ pub(crate) fn test_sound<C: Cpp + ?Sized>(c: &mut C, sound: u32) {
 
 pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
     // the settings' window mode on the game window (the caller resizes the game)
-    let game_window = c.game_window();
-    let window = if game_window != 0 { c.game_window_os(game_window) } else { 0 };
-    if window == 0 {
-        return;
-    }
+    let Some(window) = c.game_window() else { return };
     if c.settings_window_mode() == 0 {
         c.window_set_fixed_size(window, 0);
         c.window_set_fullscreen(window, 1);

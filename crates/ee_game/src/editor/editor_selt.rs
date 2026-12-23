@@ -9,6 +9,7 @@
 pub(crate) mod queue;
 use crate::ui_runtime::game_event::UiEvent;
 use ee_base::fs::FileHandle;
+use ee_base::util::fp;
 use queue::{Command, Inbox};
 
 use crate::hud::hud_direct::{atoi, resource_string};
@@ -113,11 +114,6 @@ pub(crate) enum LoadJob {
 
 /// The world, the media and the user interface as the load thread uses them. A `player` is a player's handle.
 pub(crate) trait LoadHost {
-    /// The thread's floating-point rounding mode, 0 to the nearest.
-    fn rounding(&mut self) -> u32;
-    fn reset_rounding(&mut self);
-    fn sleep(&mut self);
-
     /// Hold the world's read or write lock over the whole of `work`.
     fn reading<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
     fn writing<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
@@ -254,13 +250,12 @@ fn discard<H: LoadHost>(h: &mut H, item: Command) {
     }
 }
 
-/// Run one job per iteration, rounding to the nearest.
+/// Run one job per iteration, rounding to the nearest. Between jobs the thread leaves the host alone: a host's call
+/// takes the world's write lock, and a sleep under it kept the graphics thread from drawing.
 pub(crate) fn main<H: LoadHost>(h: &mut H, inbox: Inbox) {
     loop {
         let item = inbox.receive();
-        if h.rounding() != 0 {
-            h.reset_rounding();
-        }
+        fp::round_to_nearest();
         let mut done = false;
         match item {
             Some(Command::Job(job)) => {
@@ -272,7 +267,7 @@ pub(crate) fn main<H: LoadHost>(h: &mut H, inbox: Inbox) {
             }
             None => {}
         }
-        h.sleep();
+        ee_base::plat_core::time::sleep(1);
         if done {
             break;
         }

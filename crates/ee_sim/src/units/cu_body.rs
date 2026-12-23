@@ -1582,8 +1582,8 @@ impl DrainPass<'_> {
                     self.before =
                         death_activity(&mut step, killed, *suppress).map_or(BeforeDrain::Ready, BeforeDrain::Refund);
                     if killed && step.world.hears(SimEvent::UnitKilled) {
-                        let head = Query::PreviousPart.get(step.world, unit) == 0;
-                        let killer = Query::LastAttacker.get(step.world, unit) as u64;
+                        let head = LinkedUnit::PreviousPart.get(step.world, unit).is_none();
+                        let killer = LinkedUnit::LastAttacker.get(step.world, unit);
                         let killer = step.world.script_unit(killer);
                         if head {
                             step.world.announce_unit(SimEvent::UnitKilled, unit, &[killer]);

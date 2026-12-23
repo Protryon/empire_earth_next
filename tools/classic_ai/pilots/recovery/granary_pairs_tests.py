@@ -13,6 +13,29 @@ def build(ms, verb="queue", seat=2):
 
 
 class Granaries(unittest.TestCase):
+    def test_games_before_the_first_granary(self):
+        with TemporaryDirectory() as tmp:
+            p, s = Path(tmp) / "positions", Path(tmp) / "sites"
+            early = [(dict(seed=1, seat=2, policy=tag), []) for tag in ("control", "early")]
+            for path, results in ((s, early), (None, early * 2), (None, [])):
+                with self.assertRaises(ValueError):
+                    gp.output(p, path, results)
+            self.assertFalse(p.exists() or s.exists())
+            gp.output(p, None, early)
+            self.assertEqual(p.read_text(), "seed,seat,policy\n1,2,control\n1,2,early\n")
+            early[0][1].append(dict(ms=100))
+            with self.assertRaises(ValueError):
+                gp.output(p, p, early)
+            gp.output(p, s, early)
+            self.assertEqual(s.read_text(), "ms\n100\n")
+
+    def test_cutter_audit_keeps_orders_and_other_seats(self):
+        loss = "EE-AI 100 p2 - next.print classic_lua cutters.loss worker=24 tree=8 order=10 until_ms=0 | f=75"
+        offer = "EE-AI 200 p2 next next.print classic_lua cutters.offer worker=53 tree=8 dest=1 start=1,2 site=2,8"
+        others = [loss.replace("p2 ", "p1 "), offer.replace("p2 ", "p1 "), loss.replace("next.print", "next.cmd"),
+                  offer + " extra=2", offer.replace("dest=1", "missing=1")]
+        self.assertEqual(list(gp.without_cutter_reports([loss, offer] + others, 2)), others)
+
     def test_assembly_audit_keeps_commands_and_the_other_seat(self):
         line = "EE-AI 100 p1 next next.print classic_lua sea.assemble id=31 held=2 boats=5 place=22,35 d=66 | f=3"
         others = [line.replace("p1 ", "p2 "), line.replace("boats=5", "boats=1"), line.replace("held=2", "held=0"),

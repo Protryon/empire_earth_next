@@ -1,7 +1,6 @@
 //! The renderer's lines in the game's log, and wgpu's own log sent there.
 
 use std::ffi::CString;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The longest line, in bytes.
 const LINE_BYTES: usize = 1021;
@@ -41,14 +40,10 @@ impl log::Log for WgpuLogger {
     fn flush(&self) {}
 }
 
-static LOGGER: WgpuLogger = WgpuLogger;
-static LOGGER_SET: AtomicBool = AtomicBool::new(false);
-
 /// `EE_GX_LOG`: wgpu's log into the game's (backend details of validation errors).
 pub(crate) fn install_wgpu_log(level: &str) {
-    if !LOGGER_SET.swap(true, Ordering::SeqCst) {
-        let _ = log::set_logger(&LOGGER);
-    }
+    // the program's first call sets it; a later one changes only the level
+    let _ = log::set_logger(&WgpuLogger);
     log::set_max_level(match level {
         "debug" => log::LevelFilter::Debug,
         "info" => log::LevelFilter::Info,

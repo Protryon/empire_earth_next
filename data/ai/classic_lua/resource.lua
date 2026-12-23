@@ -883,6 +883,64 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
     return closest
 end
 
+-- Record the latest accepted gathering order. It includes travel
+-- to a tree, so a death can warn about the approach as well as the
+-- tree itself. A single loss is not enough to change assignments.
+local CUTTER_WINDOW_MS, TREE_REST_MS = 90000, 120000
+function M.cutter_lost(rm, id, killer, now)
+    local trip = rm.cutting[id]
+    if not trip then return end
+    rm.cutting[id] = nil
+    if not killer or now - trip.time > CUTTER_WINDOW_MS then return end
+    local danger = rm.tree_losses or {}
+    rm.tree_losses = danger
+    for _, tree in ipairs(ai.keys(danger)) do
+        if now - danger[tree].last > TREE_REST_MS then danger[tree] = nil end
+    end
+    local old = danger[trip.tree]
+    local repeated = old and now - old.last <= CUTTER_WINDOW_MS
+    danger[trip.tree] = {last = now, avoid = repeated and now + TREE_REST_MS or (old and old.avoid or 0)}
+    print(string.format("classic_lua cutters.loss worker=%d tree=%d order=%d until_ms=%d",
+        id, trip.tree, trip.time, danger[trip.tree].avoid))
+end
+
+-- Try another stand with a working drop point. Leave current crews
+-- at work and keep the usual tree when there is no good alternative.
+local function safer_tree(view, memory, unit, first, tx, ty)
+    local losses = memory.rm and memory.rm.tree_losses
+    if not losses or not unit or view.era < ERA.copper or memory.t.deathmatch then return first end
+    local now = view.time
+    local risk = losses[first.id]
+    if not risk or now >= risk.avoid then return first end
+    local choices = M.memo("quiet_trees", function()
+        local result, drops = {}, M.drops(false)
+        for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 30}, limit = 60}) do
+            local t = M.unit(id)
+            if t and (not losses[id] or now >= losses[id].avoid) and not M.danger_at(memory, t.x, t.y) then
+                for _, d in ipairs(drops) do
+                    if d.built and d2(t.x, t.y, d.x, d.y) <= 8^2 and not M.danger_at(memory, d.x, d.y)
+                            and #ai.seen{enemy = true, armed = true, near = {t.x, t.y, 8}, limit = 1} == 0 then
+                        result[#result + 1] = t
+                        break
+                    end
+                end
+            end
+        end
+        return result
+    end)
+    local best, distance
+    for _, t in ipairs(choices) do
+        local dist = d2(unit.x, unit.y, t.x, t.y)
+        if (not distance or dist < distance) and d2(t.x, t.y, first.x, first.y) > 8^2
+                and ai.reach(unit.x, unit.y, t.x, t.y) and not M.tower_risk(memory, unit, t, true) then
+            best, distance = t, dist
+        end
+    end
+    print(string.format("classic_lua cutters.offer worker=%d tree=%d dest=%d start=%d,%d site=%d,%d",
+        unit.id, first.id, best and best.id or 0, unit.x, unit.y, first.x, first.y))
+    return best or first
+end
+
 -- FindForestTarget: a tree of the forest nearest the town centre on the unit's land. DEVIATION: the port takes the
 -- explored tree nearest the town (the original walks the continent manager's forests nearest first, single trees
 -- only for fewer than 8 gatherers)
@@ -894,7 +952,8 @@ function M.find_forest_target(view, memory, count, unit, inspect)
     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
         local u = M.unit(id)
         if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u, inspect) then
-            return u
+            if inspect then return u end
+            return safer_tree(view, memory, unit, u, tx, ty)
         end
     end
     return nil
@@ -1070,6 +1129,12 @@ function M.send_to_gather(memory, id, res)
     M.touch(id)
     if code ~= "ok" then
         return false
+    end
+    if res.kind == "wood" and memory.t and not memory.t.deathmatch then
+        rm.cutting = rm.cutting or {}
+        rm.cutting[id] = {tree = res.id, time = sStep.time}
+    elseif rm.cutting then
+        rm.cutting[id] = nil
     end
     M.add_gatherers(res.id, 1)
     M.remove_gatherer(rm, id)

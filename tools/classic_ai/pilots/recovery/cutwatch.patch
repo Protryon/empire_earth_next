@@ -1,0 +1,92 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -719,4 +719,7 @@
+     memory.tower_hits = memory.tower_hits or {}
+     for _, e in ipairs(events) do
++        if e.kind == "died" and memory.rm and memory.rm.cutting then
++            R.cutter_lost(memory.rm, e.unit, e.killer, time)
++        end
+         -- A lethal first hit can remove the worker before ai.unit returns it.
+         if e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen") then
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -884,4 +884,61 @@
+ end
+
++-- Two recently dispatched woodcutters killed after orders to
++-- the same tree are evidence against sending a new crew there.
++function M.cutter_lost(rm, id, killer, now)
++    local trip = rm.cutting[id]
++    if not trip then return end
++    rm.cutting[id] = nil
++    if not killer or now - trip.time > 90000 then return end
++    local danger = rm.tree_losses or {}
++    rm.tree_losses = danger
++    local old = danger[trip.tree]
++    local severe = old and now - old.last <= 90000
++    danger[trip.tree] = {last = now, avoid = severe and now + 120000 or (old and old.avoid or 0)}
++    print(string.format("classic_lua cutters.loss worker=%d tree=%d order=%d until_ms=%d",
++        id, trip.tree, trip.time, danger[trip.tree].avoid))
++end
++
++local function safer_tree(view, memory, unit, first, tx, ty)
++    local losses = memory.rm and memory.rm.tree_losses
++    if not losses or not unit or view.era < ERA.copper or memory.t.deathmatch then return first end
++    local now = view.time
++    M.memo("trim_losses", function()
++        for _, id in ipairs(ai.keys(losses)) do
++            if now - losses[id].last > 120000 then losses[id] = nil end
++        end
++        return true
++    end)
++    local risk = losses[first.id]
++    if not risk or now >= risk.avoid then return first end
++    local choices = M.memo("quiet_trees", function()
++        local result = {}
++        for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 30}, limit = 60}) do
++            local t = M.unit(id)
++            if t and (not losses[id] or now >= losses[id].avoid) and not M.danger_at(memory, t.x, t.y) then
++                for _, d in ipairs(M.drops(false)) do
++                    if d.built and d2(t.x, t.y, d.x, d.y) <= 8^2 and not M.danger_at(memory, d.x, d.y)
++                            and #ai.seen{enemy = true, armed = true, near = {t.x, t.y, 8}, limit = 1} == 0 then
++                        result[#result + 1] = t
++                        break
++                    end
++                end
++            end
++        end
++        return result
++    end)
++    local best, distance
++    for _, t in ipairs(choices) do
++        local dist = d2(unit.x, unit.y, t.x, t.y)
++        if (not distance or dist < distance) and d2(t.x, t.y, first.x, first.y) > 8^2
++                and ai.reach(unit.x, unit.y, t.x, t.y) and not M.tower_risk(memory, unit, t, true) then
++            best, distance = t, dist
++        end
++    end
++    print(string.format("classic_lua cutters.offer worker=%d tree=%d dest=%d start=%d,%d site=%d,%d",
++        unit.id, first.id, best and best.id or 0, unit.x, unit.y, first.x, first.y))
++    return first
++end
++
+ -- FindForestTarget: a tree of the forest nearest the town centre on the unit's land. DEVIATION: the port takes the
+ -- explored tree nearest the town (the original walks the continent manager's forests nearest first, single trees
+@@ -895,5 +952,5 @@
+         local u = M.unit(id)
+         if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u, inspect) then
+-            return u
++            return inspect and u or safer_tree(view, memory, unit, u, tx, ty)
+         end
+     end
+@@ -1071,4 +1128,10 @@
+     if code ~= "ok" then
+         return false
++    end
++    if res.kind == "wood" then
++        rm.cutting = rm.cutting or {}
++        rm.cutting[id] = {tree = res.id, time = sStep.time}
++    elseif rm.cutting then
++        rm.cutting[id] = nil
+     end
+     M.add_gatherers(res.id, 1)

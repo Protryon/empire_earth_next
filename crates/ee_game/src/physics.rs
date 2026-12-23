@@ -1500,6 +1500,7 @@ pub(crate) fn swap_effects(
     })
     .expect("held swap units");
     if let Some(m) = effect_manager(sim_world) {
+        let [old, new] = [old, new].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).expect("a held unit's handle"));
         m.replace_unit(old, new, sim_world);
     }
 }

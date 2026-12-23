@@ -4,20 +4,21 @@
 //! units' `mPhysicalModel` (location, scale, frame) and turret angles. The FFI hosts (effect_rising.rs,
 //! effect_2d.rs) answer them here; the tests' hosts answer their own.
 //!
-//! A graphic object is read as its record ([`Gobj`]); a complex unit's turret angles and a class upgrade's
-//! model at the offsets [`EeGfxObjectLayout`] registers, the units through `ee_sim::world`'s views. One call stays the C++'s:
-//! a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic), asked through
+//! A graphic object is read as its record ([`Gobj`]), the units through `ee_sim::world`'s views. One call stays the
+//! game's: a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic), asked through
 //! the host before the views are opened.
 
 // the C long widths differ by target (LP64): the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_kinds::EffectKind;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicObjectFields};
+use ee_sim::ids::UnitHandle;
+use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use ee_sim::world::{PlayerView, UnitView, WorldView};
 
 use crate::gfx::effect_additive::EeGfxUnitFrame;
@@ -64,45 +65,6 @@ impl TagKind {
     /// the breath's mouths
     pub const MOUTH: Self = Self(0x16);
 }
-/// Where the members read here lie (offsets from a complex unit's and a class upgrade's records). The graphic objects
-/// are read as their records (`Gobj`), not at offsets.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeGfxObjectLayout {
-    /// `sizeof(EeGfxObjectLayout)` as the C++ compiled it
-    pub size: u64,
-    /// `EEComplexUnit`: `mTurretAngles`
-    pub complex_turret_angles: u64,
-    /// `EEUnitClassUpgrade::mModel` (the stats' graphic)
-    pub stats_model: u64,
-}
-
-static LAYOUT: OnceLock<EeGfxObjectLayout> = OnceLock::new();
-
-impl EeGfxObjectLayout {
-    /// Registers the layout (once; a second registration must be the same).
-    pub fn install(&self) {
-        let l = *self;
-        assert_eq!(l.size, std::mem::size_of::<EeGfxObjectLayout>() as u64, "ee_gfx: a stale EeGfxObjectLayout header");
-        let set = LAYOUT.get_or_init(|| l);
-        assert_eq!(*set, l, "ee_gfx: two object layouts");
-    }
-}
-
-/// Registers a layout for the tests (the first one wins).
-#[cfg(test)]
-pub(crate) fn set_test_layout(l: EeGfxObjectLayout) {
-    let _ = LAYOUT.set(l);
-}
-
-/// The registered layout.
-pub fn layout() -> &'static EeGfxObjectLayout {
-    l()
-}
-
-fn l() -> &'static EeGfxObjectLayout {
-    LAYOUT.get().expect("ee_gfx: the object layout is registered (EEGraphicObject::LoadTable)")
-}
-
 // ---- the models
 
 /// The model's record in `models` (its facts as loaded: R4.5b step 4; none's or a stale one's, a model's as
@@ -133,7 +95,7 @@ pub fn model_center(models: &ModelCache, model: Option<ModelHandle>) -> Ge3DPoin
 /// Pins the exact row through queued replay, including after catalog replacement.
 #[derive(Clone)]
 pub struct Gobj {
-    handle: usize,
+    handle: GraphicObjectHandle,
     row: Arc<GraphicRow>,
 }
 
@@ -149,11 +111,11 @@ impl PartialEq for Gobj {
 }
 
 impl Gobj {
-    pub fn handle(&self) -> usize {
+    pub fn handle(&self) -> GraphicObjectHandle {
         self.handle
     }
-    pub fn of(graphics: &GraphicTable, handle: usize) -> Option<Self> {
-        graphics.lookup(handle).map(|row| Self { handle, row: row.clone() })
+    pub fn of(graphics: &GraphicTable, handle: GraphicObjectHandle) -> Option<Self> {
+        graphics.lookup(handle.raw()).map(|row| Self { handle, row: row.clone() })
     }
     pub fn row(&self) -> &GraphicRow {
         &self.row
@@ -268,10 +230,10 @@ impl GraphicEffect<'_> {
         self.read(|record| record.fields)
     }
     pub fn object(self) -> Option<Gobj> {
-        self.object_at(self.read(|record| record.object))
+        self.object_at(GraphicObjectHandle::from_raw(self.read(|record| record.object)))
     }
     /// The graphic object under a record's `object`.
-    pub(crate) fn object_at(self, handle: usize) -> Option<Gobj> {
+    pub(crate) fn object_at(self, handle: GraphicObjectHandle) -> Option<Gobj> {
         Gobj::of(self.2, handle)
     }
     /// The graphics sweep temporarily borrows an effect from another kind.
@@ -353,6 +315,13 @@ fn count(list: Option<&EeGfxTagList>) -> usize {
 
 // ---- the effect
 
+/// A unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic).
+pub type UnitGraphic = fn(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    unit: Option<UnitHandle>,
+    sim_world: &ee_sim::World,
+) -> GraphicObjectHandle;
+
 /// The effect's C++ members the answers read (in both hosts): its graphic effect, the addresses of its
 /// kept graphic object, its unit's model and its target (members the C++ answers may change during the call), and
 /// the one C++ call, a unit's graphic.
@@ -362,7 +331,7 @@ pub struct EeGfxEffectRefs<'a> {
     /// `mFromUnit`, `mToUnit`, `mModel`, `mVolcanoModel`), read as the call left it
     pub head: &'a std::cell::RefCell<crate::gfx::effect_obj::EeGfxEffectHead>,
     /// `((EEUnit*)unit)->GetModel()`
-    pub unit_graphic: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: u64, sim_world: &ee_sim::World) -> u64,
+    pub unit_graphic: UnitGraphic,
 }
 
 /// The live session's effect resources. The library stays readable
@@ -374,13 +343,18 @@ pub struct EffectScope<'a> {
     pub session: &'a ee_sim::world::game_hooks::EffectResources,
 }
 
-/// Borrow terrain for the current operation. The session token can outlive
+/// The map's terrain, borrowed for the current operation. The session token can outlive
 /// this borrow and never grants access to the simulation arena on its own.
 pub(super) fn terrain(world: &ee_sim::World) -> &ee_sim::terrain::TerrainField {
-    (crate::gfx::effect_obj::world().terrain)(world)
+    &ee_sim::world::WorldView::from_world(world).and_then(|view| view.map()).expect("effect map").as_map().terrain
 }
 
 impl<'a> EffectScope<'a> {
+    /// The live effects of the scope's graphics.
+    pub(crate) fn effects(self) -> &'a super::effect_arena::LiveEffects {
+        &self.graphics.media().effects
+    }
+
     pub fn graphic(self, id: Option<GraphicEffectId>) -> GraphicEffect<'a> {
         GraphicEffect(id, &self.session.graphic_effects, self.session.graphics.active())
     }
@@ -394,21 +368,24 @@ pub struct Ask<'a> {
 }
 
 /// Attached units and beam targets carry the arena generation obtained
-/// while retaining the unit. Marching endpoints have only a raw handle.
+/// while retaining the unit. Marching endpoints have only a handle.
 #[derive(Clone, Copy)]
 pub struct EffectUnit<'a> {
     pub token: EffectScope<'a>,
-    pub handle: u64,
+    pub handle: Option<UnitHandle>,
     pub id: Option<ee_sim::ids::UnitId>,
 }
 
 impl<'a> EffectUnit<'a> {
     fn linked(self, u: &UnitView<'_>) -> Self {
-        Self { handle: u.handle(), id: u.unit_id(), ..self }
+        Self { handle: UnitHandle::from_u64(u.handle()), id: u.unit_id(), ..self }
     }
 
     pub(crate) fn with_views<R>(self, sim_world: &ee_sim::World, f: impl FnOnce(EffectViews<'_>) -> R) -> R {
-        f(EffectViews { world: sim_world, source: UnitView::retained_in(sim_world, self.handle, self.id) })
+        f(EffectViews {
+            world: sim_world,
+            source: UnitView::retained_in(sim_world, UnitHandle::opt_u64(self.handle), self.id),
+        })
     }
 
     pub(crate) fn read<R>(self, sim_world: &ee_sim::World, f: impl FnOnce(&ee_sim::World, UnitView<'_>) -> R) -> R {
@@ -429,15 +406,11 @@ impl<'w> EffectViews<'w> {
     pub fn player(&self) -> Option<PlayerView<'w>> {
         WorldView::from_world(self.world)?.current_player()
     }
-    fn unit(&self, handle: u64) -> UnitView<'w> {
-        UnitView::from_world_handle(self.world, handle).expect("a live unit")
+    fn unit(&self, handle: UnitHandle) -> UnitView<'w> {
+        UnitView::from_world_handle(self.world, handle.raw_u64()).expect("a live unit")
     }
-    fn endpoint(&self, handle: u64, fixed: Ge3DPoint) -> Ge3DPoint {
-        if handle == 0 {
-            fixed
-        } else {
-            unit_position_in(self.world, &self.unit(handle))
-        }
+    fn endpoint(&self, handle: Option<UnitHandle>, fixed: Ge3DPoint) -> Ge3DPoint {
+        handle.map_or(fixed, |handle| unit_position_in(self.world, &self.unit(handle)))
     }
 }
 
@@ -476,22 +449,19 @@ impl Ask<'_> {
     }
     /// `mGraphicObject` (as the call left it)
     fn object(&self) -> Option<Gobj> {
-        Gobj::of(self.unit.token.session.graphics.active(), self.head(|h| h.graphic_object) as usize)
+        Gobj::of(self.unit.token.session.graphics.active(), self.head(|h| h.graphic_object))
     }
     /// `mUnitModel`
     fn unit_model(&self) -> Option<Gobj> {
-        Gobj::of(self.unit.token.session.graphics.active(), self.head(|h| h.unit_model) as usize)
+        Gobj::of(self.unit.token.session.graphics.active(), self.head(|h| h.unit_model))
     }
     fn target(&self) -> EffectUnit<'_> {
         let (handle, id) = self.head(|h| (h.target.handle(), h.target.id()));
         EffectUnit { handle, id, ..self.unit }
     }
     /// `((EEUnit*)unit)->GetModel()`
-    fn graphic_of(&self, unit: u64, sim_world: &ee_sim::World) -> Option<Gobj> {
-        Gobj::of(
-            self.unit.token.session.graphics.active(),
-            (self.refs.unit_graphic)(self.owner, unit, sim_world) as usize,
-        )
+    fn graphic_of(&self, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> Option<Gobj> {
+        Gobj::of(self.unit.token.session.graphics.active(), (self.refs.unit_graphic)(self.owner, unit, sim_world))
     }
     /// `f` over the view of `self.unit`'s complex unit in a single world read.
     fn view_complex<R>(&self, f: impl FnOnce(UnitView<'_>) -> R, sim_world: &ee_sim::World) -> R {
@@ -516,7 +486,7 @@ impl Ask<'_> {
     /// The tracer beam's target's id for a save (0xffffffff: none)
     pub fn tracer_target_id(&self, sim_world: &ee_sim::World) -> u32 {
         let t = self.target();
-        if t.handle == 0 {
+        if t.handle.is_none() {
             u32::MAX
         } else {
             t.read(sim_world, |_, u| u.id())
@@ -532,14 +502,14 @@ impl Ask<'_> {
             }
             .handle()
         }) {
-            0 => -1,
-            u => self.unit.with_views(sim_world, |v| v.unit(u).id() as i32),
+            None => -1,
+            Some(u) => self.unit.with_views(sim_world, |v| v.unit(u).id() as i32),
         }
     }
     /// The marching line's ends: its end units' positions, else the points
     pub fn march_ends(&self, from: &Ge3DPoint, to: &Ge3DPoint, sim_world: &ee_sim::World) -> [Ge3DPoint; 2] {
         let (a, b) = self.head(|h| (h.from_unit.handle(), h.to_unit.handle()));
-        if a == 0 && b == 0 {
+        if a.is_none() && b.is_none() {
             return [*from, *to];
         }
         self.unit.with_views(sim_world, |v| [v.endpoint(a, *from), v.endpoint(b, *to)])
@@ -556,7 +526,7 @@ impl Ask<'_> {
     /// `EEEffect::GetUnitLocation` (a complex unit's location, else its tile's centre on its tile's height, 0 off
     /// a tile; the origin without a unit)
     pub fn unit_point(&self, sim_world: &ee_sim::World) -> Ge3DPoint {
-        if self.unit.handle == 0 {
+        if self.unit.handle.is_none() {
             return Ge3DPoint::default();
         }
         self.unit.read(sim_world, |w, u| match u.complex_unit_in(w) {
@@ -574,7 +544,7 @@ impl Ask<'_> {
     /// The icon's place (`EEE3DIcon::UpdatePosition`): the unit's position raised by its complex unit's effect
     /// height while it is on the map and alive (`GetEffectHeight(false)`); the origin without a unit
     pub fn unit_raised_position(&self, sim_world: &ee_sim::World) -> Ge3DPoint {
-        if self.unit.handle == 0 {
+        if self.unit.handle.is_none() {
             return Ge3DPoint::default();
         }
         let (mut p, elevation) = self.unit.read(sim_world, |w, u| {
@@ -584,7 +554,7 @@ impl Ask<'_> {
                 let stats = c.stats().expect("the unit's stats");
                 let ratio =
                     (!c.is_built()).then(|| c.hit_points() as i32 as f32 / stats.max_hit_points() as i32 as f32);
-                (c.handle(), animation(&c), physical(&c).location, stats.scale(), ratio)
+                (UnitHandle::from_u64(c.handle()), animation(&c), physical(&c).location, stats.scale(), ratio)
             });
             (p, elevation)
         });
@@ -700,7 +670,7 @@ impl Ask<'_> {
     }
     /// The citizen beam's unit (`dynamic_cast<EEComplexUnit*>(mUnit)`)
     pub fn beam_unit(&self, sim_world: &ee_sim::World) -> EeGfxBeamUnit {
-        if self.unit.handle == 0 {
+        if self.unit.handle.is_none() {
             return EeGfxBeamUnit::default();
         }
         self.unit.read(sim_world, |_, u| {
@@ -719,7 +689,8 @@ impl Ask<'_> {
         move_to: impl FnOnce(&mut EeGfxEffectRecord, Ge3DPoint),
         sim_world: &ee_sim::World,
     ) {
-        let (handle, p, a) = self.view_complex(|c| (c.handle(), physical(&c), animation(&c)), sim_world);
+        let (handle, p, a) =
+            self.view_complex(|c| (UnitHandle::from_u64(c.handle()), physical(&c), animation(&c)), sim_world);
         let graphic = self.graphic_of(handle, sim_world);
         let mut location = p.location;
         if let Some(list) = graphic.as_ref().and_then(|g| g.tag_points(a, TagKind::FOLLOW)).filter(|l| !l.is_empty()) {
@@ -786,7 +757,14 @@ impl Ask<'_> {
     pub fn vent_points(&self, tag: i32, sim_world: &ee_sim::World) -> EeGfxVentPoints {
         let graphic = self.graphic_of(self.unit.handle, sim_world);
         let (c, a, location, scale) = self.view_complex(
-            |c| (c.handle(), animation(&c), physical(&c).location, c.stats().expect("the unit's stats").scale()),
+            |c| {
+                (
+                    UnitHandle::from_u64(c.handle()),
+                    animation(&c),
+                    physical(&c).location,
+                    c.stats().expect("the unit's stats").scale(),
+                )
+            },
             sim_world,
         );
         let from = graphic.as_ref().and_then(|g| g.tag_points(a, TagKind::VENT)).expect("the vents");
@@ -820,8 +798,8 @@ impl Ask<'_> {
         let int1 = self.graphic_effect().fields().mIntParam1;
         let weapon = weapon_tag_point as usize;
         let (unit_h, shooter, a, destination, impact_at) = self.unit.with_views(sim_world, |v| {
-            let destination = (target.handle != 0).then(|| {
-                let c = UnitView::retained_in(v.world, target.handle, target.id)
+            let destination = (target.handle.is_some()).then(|| {
+                let c = UnitView::retained_in(v.world, UnitHandle::opt_u64(target.handle), target.id)
                     .expect("a live target")
                     .complex_unit_in(v.world)
                     .expect("the target's complex unit");
@@ -862,14 +840,13 @@ impl Ask<'_> {
             }
             tags::scale(&mut to, target_scale);
         } else {
-            let graphic =
-                self.unit.read(sim_world, |_, u| u.stats().expect("the shooter's stats").links().mModel.raw());
+            let graphic = self.unit.read(sim_world, |_, u| u.stats().expect("the shooter's stats").links().mModel);
             let default_point =
                 Gobj::of(self.unit.token.session.graphics.active(), graphic).expect("the stats' model").default_point();
             start = from.apply_point(default_point);
         }
-        let end = if target.handle != 0 { to.apply_point(target_point) } else { target_point };
-        (EeGfxTracerEnds { start, end, has_target: target.handle != 0 }, impact_at)
+        let end = if target.handle.is_some() { to.apply_point(target_point) } else { target_point };
+        (EeGfxTracerEnds { start, end, has_target: target.handle.is_some() }, impact_at)
     }
 
     /// The smoke generators' unit (`EEE3DSmokeGenerator::Step`, 0xf9a1b); the damage smoke's (kind 0x2c) whole unit
@@ -895,7 +872,7 @@ impl Ask<'_> {
             facts.max_hit_points = max as i32;
             facts.has_tag_points = list.is_some();
             facts.tag_point_count = count(list.as_ref()) as u32;
-        } else if self.unit.handle != 0 {
+        } else if self.unit.handle.is_some() {
             let (location, command) = self.view_complex(|c| (physical(&c).location, c.command_type()), sim_world);
             facts.has_unit = true;
             facts.position = position(&location);
@@ -917,7 +894,7 @@ impl Ask<'_> {
     /// the tag point at its frame in its scaled location (turned by its turret part), else its position
     pub fn emitter_unit(&self, tag_point_idx: u32, sim_world: &ee_sim::World) -> EeGfxEmitterUnit {
         let mut facts = EeGfxEmitterUnit::default();
-        if self.unit.handle == 0 {
+        if self.unit.handle.is_none() {
             return facts;
         }
         facts.has_unit = true;
@@ -968,7 +945,8 @@ impl Ask<'_> {
     /// A random one of the unit's tag points of `kind` (the unit itself without any; `EEE2DShockwave::SetUp`,
     /// 0xe6259): the effects' random draw only when there are points
     pub fn spawn_point(&self, kind: TagKind, sim_world: &ee_sim::World) -> Ge3DPoint {
-        let (c, p, a) = self.view_complex(|c| (c.handle(), physical(&c), animation(&c)), sim_world);
+        let (c, p, a) =
+            self.view_complex(|c| (UnitHandle::from_u64(c.handle()), physical(&c), animation(&c)), sim_world);
         let graphic = self.graphic_of(c, sim_world);
         let mut t = p.location;
         match graphic.as_ref().and_then(|g| g.tag_points(a, kind)).filter(|l| !l.is_empty()) {
@@ -986,10 +964,12 @@ impl Ask<'_> {
     }
     /// The unit's tag points of `kind` at its animation: -1 without a complex unit (`EEE2DImpact::PickTagPoint`)
     pub fn tag_count(&self, kind: TagKind, sim_world: &ee_sim::World) -> i32 {
-        if self.unit.handle == 0 {
+        if self.unit.handle.is_none() {
             return -1;
         }
-        let Some((c, a)) = self.unit.read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (c.handle(), animation(&c))))
+        let Some((c, a)) = self
+            .unit
+            .read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (UnitHandle::from_u64(c.handle()), animation(&c))))
         else {
             return -1;
         };
@@ -998,12 +978,12 @@ impl Ask<'_> {
     }
     /// Tag point `index` of `kind` at the unit's frame in its scaled location (`EEE2DImpact::UpdatePosition`)
     pub fn tag_point(&self, kind: TagKind, index: u32, sim_world: &ee_sim::World) -> EeGfx2DPoint {
-        if self.unit.handle == 0 {
+        if self.unit.handle.is_none() {
             return EeGfx2DPoint::default();
         }
-        let Some((c, p, a)) =
-            self.unit.read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (c.handle(), physical(&c), animation(&c))))
-        else {
+        let Some((c, p, a)) = self.unit.read(sim_world, |w, u| {
+            u.complex_unit_in(w).map(|c| (UnitHandle::from_u64(c.handle()), physical(&c), animation(&c)))
+        }) else {
             return EeGfx2DPoint::default();
         };
         let graphic = self.graphic_of(c, sim_world);
@@ -1018,7 +998,7 @@ impl Ask<'_> {
     }
     /// The marching icons' unit (`EEE2DMarchingIcons`)
     pub fn icon_unit(&self, sim_world: &ee_sim::World) -> EeGfxIconUnit {
-        if self.unit.handle == 0 {
+        if self.unit.handle.is_none() {
             return EeGfxIconUnit::default();
         }
         self.unit.read(sim_world, |w, u| {
@@ -1047,12 +1027,12 @@ impl Ask<'_> {
         &self,
         terrain_z: &dyn Fn(f32, f32) -> f32,
         sim_world: &ee_sim::World,
-    ) -> (Option<EeGfxTagList>, Ge3DPoint, Option<(u64, Physical)>) {
+    ) -> (Option<EeGfxTagList>, Ge3DPoint, Option<(UnitHandle, Physical)>) {
         let graphic = self.graphic_of(self.unit.handle, sim_world);
         let (tags, place, complex) = self.unit.read(sim_world, |world, u| {
             if let Some(c) = u.complex_unit_in(world) {
                 let p = physical(&c);
-                (animation(&c), position(&p.location), Some((c.handle(), p)))
+                (animation(&c), position(&p.location), UnitHandle::from_u64(c.handle()).map(|handle| (handle, p)))
             } else {
                 let class = u.class_in(world).expect("the unit's class");
                 let (x, y) = u.tile_xy();

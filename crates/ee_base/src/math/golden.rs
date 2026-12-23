@@ -8,13 +8,13 @@
 
 use std::collections::HashMap;
 
-use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::*;
-use ee_base::math::um;
-use ee_base::math::vector::{build_quantized_table, quantized_index, QUANT_COUNT};
+use crate::math::transform::RotationOrder;
+use crate::math::types::*;
+use crate::math::um;
+use crate::math::vector::{build_quantized_table, quantized_index, QUANT_COUNT};
 
 const GOLDEN: &str = include_str!("golden_math.txt");
-pub(crate) const SENTINEL: f32 = -12345.5;
+const SENTINEL: f32 = -12345.5;
 const N: usize = 20000;
 const SPECIALS: [f32; 18] = [
     0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 0.0001, -0.0001, 0.00001, 2.0, 3.1415927, -3.1415927, 1.5707964, 6.2831855, 100.0,
@@ -23,7 +23,7 @@ const SPECIALS: [f32; 18] = [
 
 /// A float's bits as the golden's x86 build printed them: x86's default NaN has the sign set (0xffc00000), arm64's
 /// does not (0x7fc00000). The sign of a NaN changes no comparison or conversion, only these bits.
-pub(crate) fn x86_bits(v: f32) -> u32 {
+fn x86_bits(v: f32) -> u32 {
     if !cfg!(any(target_arch = "x86", target_arch = "x86_64")) && v.to_bits() == 0x7fc0_0000 {
         0xffc0_0000
     } else {
@@ -105,7 +105,7 @@ impl Rng {
 }
 
 /// One section: the first cases as text (six here, four in the terrain file), an FNV-1a digest of all outputs.
-pub(crate) struct Section {
+struct Section {
     name: &'static str,
     count: usize,
     hash: u64,
