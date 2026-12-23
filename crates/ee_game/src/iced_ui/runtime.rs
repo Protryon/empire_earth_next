@@ -67,7 +67,7 @@ impl Screen {
             Screen::PauseMenu(_) => ScreenId::PauseMenu,
             Screen::ChatLog(_) => ScreenId::ChatLog,
             Screen::PostGame(_) => ScreenId::PostGame,
-            Screen::CivBuilder(c) => ScreenId::from_form(c.active_form()).unwrap_or(ScreenId::CivBuilder),
+            Screen::CivBuilder(c) => c.active_form().screen(),
             Screen::Hud(_) => ScreenId::Hud,
             Screen::SaveGame(_) => ScreenId::SaveGame,
             Screen::GameTools(_) => ScreenId::GameTools,

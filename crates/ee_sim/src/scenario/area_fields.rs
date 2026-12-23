@@ -15,10 +15,11 @@ use crate::astar::manager::EeScenarioArea;
 use crate::scenario::area::EeScenarioAreaRecord;
 use crate::scenario::fields::EeScenarioAreaSave;
 
-/// The "no area" coordinate of the anchor and the centre tile.
-pub const EE_SCENARIO_AREA_NONE: i32 = -10000;
+/// The coordinate of no tile: an area without an anchor or a cached centre, a unit off the map. The files and the
+/// units' own fields hold it.
+pub const NO_TILE: i32 = -10000;
 /// The ticks a cached tile list lives unread (`GetTiles` rebuilds it after them).
-pub const EE_SCENARIO_AREA_TILES_TICKS: u32 = 3000;
+pub const TILES_TICKS: u32 = 3000;
 
 /// `U2DPoint<long>`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,10 +54,7 @@ pub struct EeScenarioAreaFields {
 impl EeScenarioAreaFields {
     /// The constructor's: no rectangle or anchor, rectangle mode, id 0, no cached centre.
     pub fn defaults() -> Self {
-        EeScenarioAreaFields {
-            mCenterTile: EeScenarioAreaPoint { mX: EE_SCENARIO_AREA_NONE, mY: EE_SCENARIO_AREA_NONE },
-            ..Default::default()
-        }
+        EeScenarioAreaFields { mCenterTile: EeScenarioAreaPoint { mX: NO_TILE, mY: NO_TILE }, ..Default::default() }
     }
 
     /// `Copy`'s numbers: the rectangle, the anchor, the flags, the select mode and the id (not the tile cache or the
@@ -74,19 +72,19 @@ impl EeScenarioAreaFields {
     pub fn set_anchor(&mut self, x: i32, y: i32) {
         self.mHasAnchor = true;
         self.mAnchor = EeScenarioAreaPoint { mX: x, mY: y };
-        self.mCenterTile.mX = EE_SCENARIO_AREA_NONE;
+        self.mCenterTile.mX = NO_TILE;
     }
 
     /// `SetRectangle`'s numbers (the C++ clears the tile list): the rectangle set, the centre forgotten.
     pub fn set_rectangle(&mut self, r: EeScenarioAreaRect) {
         self.mHasRectangle = true;
         self.mRect = r;
-        self.mCenterTile.mX = EE_SCENARIO_AREA_NONE;
+        self.mCenterTile.mX = NO_TILE;
     }
 
     /// `IsUnset`: an anchor coordinate is the no-area value.
     pub fn is_unset(&self) -> bool {
-        !(self.mAnchor.mX != EE_SCENARIO_AREA_NONE && self.mAnchor.mY != EE_SCENARIO_AREA_NONE)
+        !(self.mAnchor.mX != NO_TILE && self.mAnchor.mY != NO_TILE)
     }
 
     /// `IsOffMap`: a negative anchor coordinate (compared as floats, as the original).
@@ -140,7 +138,7 @@ impl EeScenarioAreaFields {
     /// `GetTiles`' test: the cached list (of `tile_count` tiles) is rebuilt when empty or unread for 3000 ticks
     /// (`(unsigned long)(tick - mTilesTime) >= 3000`).
     pub fn tiles_stale(&self, tile_count: usize, tick: u32) -> bool {
-        tile_count == 0 || tick.wrapping_sub(self.mTilesTime) >= EE_SCENARIO_AREA_TILES_TICKS
+        tile_count == 0 || tick.wrapping_sub(self.mTilesTime) >= TILES_TICKS
     }
 }
 

@@ -628,7 +628,11 @@ mod tests {
             assert_eq!((t.mConditions.len(), t.mEffects.len()), (1, 1));
         }
         // an operator on the last effect entry appends one
-        world.scenario_mut().trigger_entries(p).set_operator(TriggerList::Effects, 0, 1);
+        world.scenario_mut().trigger_entries(p).set_operator(
+            TriggerList::Effects,
+            0,
+            crate::scenario::kinds::Join::And,
+        );
         {
             let t = world.scenario_mut().element_mut(p).unwrap().as_trigger_mut().unwrap();
             assert_eq!(t.mEffects.len(), 2);
@@ -642,7 +646,7 @@ mod tests {
             let store = world.scenario();
             let c = store.element(q).unwrap().as_trigger().unwrap();
             assert_eq!((c.mName.bytes_vec().as_slice(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
-            assert_eq!(store.eff_entry(c.mEffects.as_slice()[0]).unwrap().mOperator, 1);
+            assert_eq!(store.eff_entry(c.mEffects.as_slice()[0]).unwrap().mOperator, crate::scenario::kinds::Join::And);
             let source = store.element(p).unwrap().as_trigger().unwrap();
             assert_eq!(
                 store.cond_entry(source.mConditions.as_slice()[0]).copied().unwrap(),

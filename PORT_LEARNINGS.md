@@ -49013,3 +49013,21 @@ first, its stack walk can fault again before ASan can resolve the original acces
   one of its fields, and for divisions by them.
 - **The tables refuse it now.** The compilers and a mod's script took a `mTileSize` of 0, or none, for any class;
   `overlay.LEAST` says the least value of a field, and both compilers and `ModTable::set` keep to it.
+
+## The civilization builder hid the points left for good (2026-12-23)
+
+- **Seen:** in the code, while the builder's forms got types. The scenario editor's builder hides the points left.
+  Nothing showed them again, so every game after it in the same run had a builder without them.
+- **Why:** the forms live as long as the program, as the original's did (it made them once, at the start). The opening
+  set four buttons each time, and the points only when they were to be hidden.
+- **Fix:** the opening says both, shown or hidden. State that outlives a session is set whole at the start of the next.
+
+## The overwrite question wrote over another file (2026-12-23)
+
+- **Seen:** in the code. "Overwrite?" kept no file name: its Yes wrote to the file that the process's one file record
+  named by then.
+- **Why:** the end of a campaign's scenario saves the player's civilization through the same record, from the physics
+  thread. A civilization that is not on the data path is read through it too. Either one between the question and the
+  answer sent the builder's civilization to the other file.
+- **Fix:** the question carries its file, and the record is gone (`civilization/saved_file.rs`).
+- **A question carries what its answer needs.** Anything it leaves in shared state can change before the answer.

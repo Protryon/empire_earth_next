@@ -3,6 +3,9 @@
 
 #[cfg(test)]
 use super::host::Host;
+#[cfg(not(test))]
+use super::kinds::PlayerValue;
+use super::kinds::{ConditionKind, Join};
 use super::store::{self, ScenarioStore};
 use super::stream::EeScenarioEntry;
 use super::trigger::{self, EeScenarioConditionEntry, EeScenarioEffectEntry, EeScenarioTriggerState};
@@ -36,11 +39,11 @@ impl ScenarioStore {
         match k {
             Conditions => {
                 let c = self.cond_entry(tr.mConditions.items[index]).expect("live condition entry");
-                EeScenarioEntry { first: c.mIsNot as u32, op: c.mOperator, value: c.mValue }
+                EeScenarioEntry { first: c.mIsNot as u32, op: c.mOperator.code(), value: c.mValue }
             }
             Effects => {
                 let e = self.eff_entry(tr.mEffects.items[index]).expect("live effect entry");
-                EeScenarioEntry { first: e.mDelay, op: e.mOperator, value: e.mEffectIndex }
+                EeScenarioEntry { first: e.mDelay, op: e.mOperator.code(), value: e.mEffectIndex }
             }
         }
     }
@@ -69,8 +72,8 @@ impl store::TriggerEntries<'_> {
     }
 
     /// A nonterminal operator at the end adds the next blank wrapper.
-    pub fn set_operator(&mut self, k: TriggerList, index: usize, op: i32) {
-        let append = op != 0 && self.len(k).checked_sub(1) == Some(index);
+    pub fn set_operator(&mut self, k: TriggerList, index: usize, op: Join) {
+        let append = op != Join::End && self.len(k).checked_sub(1) == Some(index);
         match k {
             Conditions => {
                 if append {
@@ -96,7 +99,7 @@ impl store::TriggerEntries<'_> {
             Conditions => self.set_condition(index, entry.first != 0, entry.value),
             Effects => self.set_effect(index, entry.first, entry.value),
         }
-        self.set_operator(k, index, entry.op);
+        self.set_operator(k, index, Join::from_code(entry.op));
     }
 
     pub fn delete(&mut self, k: TriggerList, index: usize) {
@@ -113,7 +116,7 @@ impl store::TriggerEntries<'_> {
             }
         }
         if index == self.len(k) {
-            self.set_operator(k, index - 1, super::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END);
+            self.set_operator(k, index - 1, Join::End);
         }
     }
 }
@@ -250,7 +253,7 @@ pub enum TriggerError {
     MissingSession,
     MissingManager,
     MissingTrigger,
-    UnsupportedCondition { index: u32, kind: u32 },
+    UnsupportedCondition { index: u32, kind: Option<ConditionKind> },
 }
 
 // Parent selection and proximity both evaluate other objects. Validate
@@ -432,7 +435,7 @@ impl TriggerCheck {
                     continue;
                 };
                 let seed = scene.capturing().then(|| scene.seed(world));
-                let day = if test.kind == super::condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE && test.uses_hour {
+                let day = if test.kind == Some(ConditionKind::GameAttribute) && test.uses_hour {
                     scene.time_of_day(world)
                 } else {
                     0.
@@ -440,14 +443,15 @@ impl TriggerCheck {
                 let check = Condition::prepare(&lists, id, test, day, difficulty);
                 #[cfg(not(test))]
                 if let Some(trigger) = scene.offline {
-                    use super::condition::EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE;
                     let records = super::world_views::ScenarioRecords::installed(world, trigger);
                     let unsupported = match &check {
                         // The base population limit comes from the game options header.
-                        Condition::Players(c) if c.kind == EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE => {
-                            (c.attribute == 8 && !records.supports_population(c.player, scene.inputs.population))
+                        Condition::Players(c) if c.kind == Some(ConditionKind::PlayerAttribute) => {
+                            let limit =
+                                |attribute| PlayerValue::from_number(attribute) == Some(PlayerValue::PopulationLimit);
+                            (limit(c.attribute) && !records.supports_population(c.player, scene.inputs.population))
                                 || (c.uses_player_attribute
-                                    && c.other_attribute == 8
+                                    && limit(c.other_attribute)
                                     && !records.supports_population(c.other_player, scene.inputs.population))
                         }
                         Condition::Object(object) => {

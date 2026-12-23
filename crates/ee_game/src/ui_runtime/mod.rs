@@ -5,7 +5,6 @@ pub mod factories;
 #[cfg(test)]
 mod frame;
 pub(crate) mod game_event;
-#[cfg(not(test))]
 pub(crate) mod startup_files;
 pub mod ui_game;
 pub(crate) mod ui_game_calls;

@@ -123,7 +123,7 @@ fn every_civ_builder_event_matches_toolkit_factory() {
 #[test]
 fn update_dispatches_buttons_upgrades_and_hover_help() {
     let mut s = screen_with(DialogSnapshot::None);
-    assert_eq!(s.active_form(), FORM_CIV_BUILDER);
+    assert_eq!(s.active_form(), BuilderForm::Builder);
     assert_eq!(s.update(Message::Press(CivBuilderEvent::ShowLoad)), vec![Action::Event(CivBuilderEvent::ShowLoad)]);
     assert_eq!(s.update(Message::BuyUpgrade(3)), vec![Action::BuyUpgrade { line: 3 }]);
     assert_eq!(s.update(Message::ReturnUpgrade(1)), vec![Action::ReturnUpgrade { line: 1 }]);
@@ -152,10 +152,10 @@ fn update_handles_sub_dialog_inputs_and_selections() {
         ok_label: "OK".into(),
         cancel_label: "Cancel".into(),
     });
-    assert_eq!(name_dlg.active_form(), FORM_CIV_NAME);
+    assert_eq!(name_dlg.active_form(), BuilderForm::Name);
     assert_eq!(
         name_dlg.update(Message::NameDialogInput("Greeks".into())),
-        vec![Action::SetEditText { form: FORM_CIV_NAME, control: CTL_NEW_NAME_EDIT, text: "Greeks".into() }]
+        vec![Action::TypeName(NameField::Civilization, "Greeks".into())]
     );
     assert_eq!(name_dlg.update(Message::NameDialogSubmit), vec![Action::Event(CivBuilderEvent::AcceptChangeName)]);
 
@@ -169,19 +169,14 @@ fn update_handles_sub_dialog_inputs_and_selections() {
         save_label: "Save".into(),
         cancel_label: "Cancel".into(),
     });
-    assert_eq!(save_dlg.active_form(), FORM_CIV_SAVE);
+    assert_eq!(save_dlg.active_form(), BuilderForm::Save);
     assert_eq!(
         save_dlg.update(Message::SelectSaveFile(1)),
-        vec![Action::SelectFile {
-            form: FORM_CIV_SAVE,
-            control: CTL_SAVE_FILE_LIST,
-            line: 1,
-            event: Some(CivBuilderEvent::SaveNameSelected),
-        }]
+        vec![Action::SelectFile { dialog: FileDialog::Save, line: 1, event: Some(CivBuilderEvent::SaveNameSelected) }]
     );
     assert_eq!(
         save_dlg.update(Message::SaveNameInput("my_civ".into())),
-        vec![Action::SetEditText { form: FORM_CIV_SAVE, control: CTL_SAVE_NAME_EDIT, text: "my_civ".into() }]
+        vec![Action::TypeName(NameField::File, "my_civ".into())]
     );
     assert_eq!(save_dlg.update(Message::SaveNameSubmit), vec![Action::Event(CivBuilderEvent::AcceptSave)]);
 
@@ -193,10 +188,10 @@ fn update_handles_sub_dialog_inputs_and_selections() {
         load_label: "Load".into(),
         cancel_label: "Cancel".into(),
     });
-    assert_eq!(load_dlg.active_form(), FORM_CIV_LOAD);
+    assert_eq!(load_dlg.active_form(), BuilderForm::Load);
     assert_eq!(
         load_dlg.update(Message::SelectLoadFile(1)),
-        vec![Action::SelectFile { form: FORM_CIV_LOAD, control: CTL_LOAD_FILE_LIST, line: 1, event: None }]
+        vec![Action::SelectFile { dialog: FileDialog::Load, line: 1, event: None }]
     );
 }
 
@@ -226,67 +221,56 @@ fn refresh_and_set_snapshot_manage_help_state() {
     assert_eq!(s.help_text(), None);
 }
 
-struct FakeCivHost {
-    locked: bool,
+struct FakeTexts {
     power_level: u32,
 }
 
-impl CivUiHost for FakeCivHost {
+impl CivTexts for FakeTexts {
     fn string(&mut self, id: u32) -> String {
-        if id == IDS_SPECIAL_POWERS as u32 {
+        if id == IDS_SPECIAL_POWERS {
             "Special Powers".into()
         } else {
             format!("S{id}")
         }
     }
 
-    fn label_text(&mut self, form: u32, control: u32) -> String {
-        format!("L{form}.{control}")
-    }
-
-    fn edit_text(&mut self, form: u32, control: u32) -> String {
-        format!("E{form}.{control}")
-    }
-
-    fn is_visible(&mut self, _form: u32, control: u32) -> bool {
-        control != CTL_NEW_CIV
-    }
-
-    fn upgrade_list_lines(&mut self, _form: u32, control: u32) -> (Vec<Vec<u8>>, Option<u32>, bool) {
-        if control == CTL_AVAILABLE_LIST {
-            let lines = vec![
-                b"Special Powers/0/Category".to_vec(),
-                b"Special Powers/Cybernetic/0/15/30/30/100%".to_vec(),
-                b"Infantry/0/Category".to_vec(),
-                b"Infantry/Attack/20/131073/15/15/20%".to_vec(),
-            ];
-            (lines, Some(3), true)
-        } else {
-            let lines = vec![b"Economy/0/Category".to_vec(), b"Economy/Hit Points/15/65538/25/25/15%".to_vec()];
-            (lines, None, true)
-        }
-    }
-
     fn is_power_level(&mut self, level: u32) -> bool {
         level == self.power_level
     }
+}
 
-    fn file_list(&mut self, _form: u32, _control: u32) -> (Vec<String>, Option<usize>) {
-        (vec!["alpha".into(), "beta".into()], Some(1))
+fn open_builder() -> CivBuilderForms {
+    use crate::civilization::civ_list::tests::{heading, upgrade};
+    let mut m = CivBuilderForms {
+        title: b"Greeks".to_vec(),
+        points: Some(ShownPoints { spent: 30, left: 70 }),
+        typed_name: b"typed name".to_vec(),
+        typed_file: b"typed file".to_vec(),
+        ..Default::default()
+    };
+    m.available.lines = vec![
+        heading("Special Powers", 0),
+        upgrade("Special Powers", "Cybernetic", 0, 15, 30, "100%"),
+        heading("Infantry", 0),
+        upgrade("Infantry", "Attack", 20, 131073, 15, "20%"),
+    ];
+    m.available.select(3, false);
+    m.bought.lines = vec![heading("Economy", 0), upgrade("Economy", "Hit Points", 15, 65538, 25, "15%")];
+    for files in [&mut m.save_files, &mut m.load_files] {
+        files.lines = vec![b"alpha".to_vec(), b"beta".to_vec()];
+        files.select(1, false);
     }
-
-    fn is_locked(&mut self) -> bool {
-        self.locked
-    }
+    m
 }
 
 #[test]
-fn snapshot_reads_main_and_dialogs_from_fake_host() {
-    let mut host = FakeCivHost { locked: false, power_level: 15 };
-    let snap = Snapshot::read(&mut host, FORM_CIV_BUILDER);
-    assert_eq!(snap.main.civ_name, "L7.196");
-    assert_eq!(snap.main.points_spent, "L7.206");
-    assert_eq!(snap.main.points_left, "L7.210");
+fn snapshot_reads_main_and_dialogs_from_the_model() {
+    let model = open_builder();
+    let mut texts = FakeTexts { power_level: 15 };
+    let snap = Snapshot::read(&model, BuilderForm::Builder, &mut texts);
+    assert_eq!(snap.main.civ_name, "Greeks");
+    assert_eq!(snap.main.points_spent, "30");
+    assert_eq!(snap.main.points_left, "70");
     assert!(!snap.main.show_new_civ);
     assert!(snap.main.show_load && snap.main.show_save && snap.main.show_accept && snap.main.show_exit);
     assert!(snap.main.show_points_left);
@@ -318,13 +302,13 @@ fn snapshot_reads_main_and_dialogs_from_fake_host() {
     );
     assert_eq!(snap.dialog, DialogSnapshot::None);
 
-    let save = Snapshot::read(&mut host, FORM_CIV_SAVE);
+    let save = Snapshot::read(&model, BuilderForm::Save, &mut texts);
     assert_eq!(
         save.dialog,
         DialogSnapshot::Save {
             title: "S7002".into(),
             name_label: "S7064".into(),
-            name: "E16.562".into(),
+            name: "typed file".into(),
             files: vec!["alpha".into(), "beta".into()],
             selected: Some(1),
             delete_label: "S7003".into(),
@@ -333,7 +317,7 @@ fn snapshot_reads_main_and_dialogs_from_fake_host() {
         }
     );
 
-    let load = Snapshot::read(&mut host, FORM_CIV_LOAD);
+    let load = Snapshot::read(&model, BuilderForm::Load, &mut texts);
     assert_eq!(
         load.dialog,
         DialogSnapshot::Load {
@@ -346,12 +330,12 @@ fn snapshot_reads_main_and_dialogs_from_fake_host() {
         }
     );
 
-    let name = Snapshot::read(&mut host, FORM_CIV_NAME);
+    let name = Snapshot::read(&model, BuilderForm::Name, &mut texts);
     assert_eq!(
         name.dialog,
         DialogSnapshot::Name {
             title: "S7064".into(),
-            name: "E15.410".into(),
+            name: "typed name".into(),
             ok_label: "S7021".into(),
             cancel_label: "S7004".into(),
         }
@@ -961,45 +945,13 @@ fn name_dialog_preserves_band_text_and_clips_text_only_not_highlight_quads() {
 }
 
 #[test]
-fn scroll_offset_syncs_from_toolkit_host_and_emits_scroll_sync_on_scroll_set() {
-    struct ScrollHost;
-    impl CivUiHost for ScrollHost {
-        fn string(&mut self, _id: u32) -> String {
-            String::new()
-        }
-        fn label_text(&mut self, _form: u32, _control: u32) -> String {
-            String::new()
-        }
-        fn edit_text(&mut self, _form: u32, _control: u32) -> String {
-            String::new()
-        }
-        fn is_visible(&mut self, _form: u32, _control: u32) -> bool {
-            true
-        }
-        fn upgrade_list_lines(&mut self, _form: u32, _control: u32) -> (Vec<Vec<u8>>, Option<u32>, bool) {
-            (Vec::new(), None, false)
-        }
-        fn is_power_level(&mut self, _level: u32) -> bool {
-            false
-        }
-        fn file_list(&mut self, _form: u32, _control: u32) -> (Vec<String>, Option<usize>) {
-            (Vec::new(), None)
-        }
-        fn is_locked(&mut self) -> bool {
-            false
-        }
-        fn list_scroll_offset(&mut self, form: u32, control: u32) -> usize {
-            match (form, control) {
-                (FORM_CIV_BUILDER, CTL_AVAILABLE_LIST) => 7,
-                (FORM_CIV_BUILDER, CTL_PURCHASED_LIST) => 3,
-                (FORM_CIV_SAVE, CTL_SAVE_FILE_LIST) => 4,
-                (FORM_CIV_LOAD, CTL_LOAD_FILE_LIST) => 2,
-                _ => 0,
-            }
-        }
-    }
-
-    let snap = Snapshot::read(&mut ScrollHost, FORM_CIV_SAVE);
+fn scroll_offset_syncs_from_the_model_and_emits_scroll_sync_on_scroll_set() {
+    let mut model = CivBuilderForms::default();
+    model.available.scroll = 7;
+    model.bought.scroll = 3;
+    model.save_files.scroll = 4;
+    model.load_files.scroll = 2;
+    let snap = Snapshot::read(&model, BuilderForm::Save, &mut FakeTexts { power_level: 0 });
     assert_eq!(snap.scroll.available, 7);
     assert_eq!(snap.scroll.purchased, 3);
     assert_eq!(snap.scroll.save_files, 4);
@@ -1013,22 +965,14 @@ fn scroll_offset_syncs_from_toolkit_host_and_emits_scroll_sync_on_scroll_set() {
 
     // Scrolling in iced updates local state and sets the list's first line shown in the model.
     let scroll = |screen: &mut CivBuilderScreen, list, offset| screen.update(Message::ScrollSet { list, offset });
-    assert_eq!(
-        scroll(&mut screen, ScrollList::Available, 11),
-        [Action::Scroll { form: FORM_CIV_BUILDER, control: CTL_AVAILABLE_LIST, offset: 11 }]
-    );
-    assert_eq!(
-        scroll(&mut screen, ScrollList::Purchased, 5),
-        [Action::Scroll { form: FORM_CIV_BUILDER, control: CTL_PURCHASED_LIST, offset: 5 }]
-    );
-    assert_eq!(
-        scroll(&mut screen, ScrollList::SaveFiles, 2),
-        [Action::Scroll { form: FORM_CIV_SAVE, control: CTL_SAVE_FILE_LIST, offset: 2 }]
-    );
-    assert_eq!(
-        scroll(&mut screen, ScrollList::LoadFiles, 1),
-        [Action::Scroll { form: FORM_CIV_LOAD, control: CTL_LOAD_FILE_LIST, offset: 1 }]
-    );
+    for (list, offset) in [
+        (ScrollList::Available, 11),
+        (ScrollList::Purchased, 5),
+        (ScrollList::SaveFiles, 2),
+        (ScrollList::LoadFiles, 1),
+    ] {
+        assert_eq!(scroll(&mut screen, list, offset), [Action::Scroll { list, offset }]);
+    }
     assert_eq!(screen.scroll_offset(ScrollList::Available), 11);
 }
 

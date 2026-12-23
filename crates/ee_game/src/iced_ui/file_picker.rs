@@ -9,6 +9,7 @@
 //! its form's factory made (`menu::save_load`; form 4's Cancel opens the form the load was made for) or the one the
 //! screen's opener hung on it (the lobby's load screen on form 4's).
 
+use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{Color, Length, Size};
 use iced_widget::{button, column, scrollable, Space, Stack};
@@ -112,11 +113,6 @@ impl FilePickerKind {
     }
 }
 
-/// Shared button string ids (`dbuicontrols.csv`).
-const STR_LOAD: u32 = 7000;
-const STR_DELETE: u32 = 7003;
-const STR_CANCEL: u32 = 7004;
-
 /// Colours (`dbuicontrols.csv`).
 const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 const BUTTON_FOCUS_YELLOW: Color = Color::from_rgb8(255, 255, 0);
@@ -167,9 +163,9 @@ impl Snapshot {
         Self {
             title: string(kind.title_string()),
             list_label: string(kind.list_label_string()),
-            load_label: string(STR_LOAD),
-            cancel_label: string(STR_CANCEL),
-            delete_label: string(STR_DELETE),
+            load_label: string(string_ids::IDS_MENU_LOAD),
+            cancel_label: string(string_ids::IDS_MENU_CANCEL),
+            delete_label: string(string_ids::IDS_MENU_DELETE),
             ..Self::default()
         }
     }

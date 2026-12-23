@@ -1,6 +1,5 @@
 //! `EECBCivilizationFiles.cpp`'s `EELoadCivilization` in Rust (UI lane round 12; player/tech round 13: no C++
-//! function any more, the upgrades a Rust list): the file found on the data path (else the startup volume's spec,
-//! through the unit's global spec as the original built it), read whole, parsed by `ee_sim::tech::civ_file`, its
+//! function any more, the upgrades a Rust list): the file found on the data path (else the startup volume's), read whole, parsed by `ee_sim::tech::civ_file`, its
 //! name set and its upgrades appended, a parse error shown; then the capture's CVLD record.
 
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText};
@@ -34,13 +33,8 @@ pub(crate) fn load_civilization<C: Cpp + ?Sized>(
         return result;
     }
     let mut file = ee_base::fs::FileHandle::NULL;
-    c.civl_global_close();
     if c.civl_find(EeScreensShimText::of(&path), EeScreensShimFileOut::of(&mut file)).is_err() {
-        file = c.civl_spec_new();
-        c.civl_global_volume();
-        c.civl_global_directory(EeScreensShimText::of(&d));
-        c.civl_global_file(EeScreensShimText::of(&file_name));
-        c.civl_spec_assign_global(file);
+        file = c.civl_spec_of(EeScreensShimText::of(&d), EeScreensShimText::of(&file_name));
     }
     let mut result = c.civl_open(file);
     if result == 0 {
@@ -165,14 +159,14 @@ mod tests {
     fn a_file_not_on_the_data_path_is_the_startup_volumes() {
         let mut fake = Fake::default();
         fake.text("civl_directory", b"Civilizations\\");
-        fake.answer("civl_find", &[2]).answer("civl_spec_new", &[40]).answer("civl_open", &[5]);
+        fake.answer("civl_find", &[2]).answer("civl_spec_of", &[40]).answer("civl_open", &[5]);
         let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new());
         let mut upgrades = vec![7];
         assert_eq!(load_civilization(&mut fake, &files, b"cbgate1\0x", false, 3, &mut upgrades), 5);
         let calls = fake.calls();
-        assert!(
-            calls.contains("civl_find(\"Civilizations\\\\cbgate1.civ\", out)\ncivl_spec_new()\ncivl_global_volume()")
-        );
+        assert!(calls.contains(
+            "civl_find(\"Civilizations\\\\cbgate1.civ\", out)\ncivl_spec_of(\"Civilizations\\\\\", \"cbgate1.civ\")\n"
+        ));
         assert!(
             calls.ends_with(
                 "civl_open(FileHandle(40))\ncivl_close(FileHandle(40))\ncivl_delete(FileHandle(40))\n\

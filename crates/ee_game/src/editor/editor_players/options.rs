@@ -1,5 +1,8 @@
 //! Options shared by the Players page, scenario persistence and the replay driver.
 
+use super::Rule;
+use ee_base::string_ids;
+
 pub const UNIT_LIMIT: u32 = 0x160;
 pub const PER_PLAYER_COUNT: u32 = 0x162;
 pub const WONDERS: u32 = 0x164;
@@ -12,6 +15,7 @@ pub struct GameOptions {
     first_slot: Option<u32>,
     pub population: PlayerSlider,
     pub wonders: PlayerSlider,
+    /// The rules, in the order of [`Rule::ALL`].
     pub checks: [bool; 5],
 }
 
@@ -37,7 +41,7 @@ impl PlayerSlider {
         slider
     }
 
-    pub(super) fn citizens(player: usize) -> Self {
+    pub(crate) fn citizens(player: usize) -> Self {
         let y = if player == 0 { 74 } else { 130 + (player as i32 - 1) * 26 };
         Self::new([570, y, 685, y + 19], [0, 100, 0])
     }
@@ -96,30 +100,26 @@ impl GameOptions {
     pub fn per_player(&self, count: u32) -> u32 {
         (self.population.value as u32).checked_div(count).unwrap_or(0)
     }
-    pub fn slider(&mut self, id: u32) -> Option<&mut PlayerSlider> {
-        match id {
-            UNIT_LIMIT => Some(&mut self.population),
-            WONDERS => Some(&mut self.wonders),
-            _ => None,
-        }
+    /// The rule check box `id` switches.
+    pub fn rule_by_id(id: u32) -> Option<Rule> {
+        CHECKS.iter().position(|&k| k == id).map(|index| Rule::ALL[index])
     }
-    pub fn check(&mut self, id: u32) -> Option<&mut bool> {
-        let index = CHECKS.iter().position(|&k| k == id)?;
-        Some(&mut self.checks[index])
+    pub fn check(&mut self, rule: Rule) -> &mut bool {
+        &mut self.checks[rule as usize]
     }
     pub fn label(&self, id: u32, count: u32, string: impl FnOnce(u32) -> String) -> Option<String> {
         Some(match id {
-            0x15f => string(super::EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT),
+            0x15f => string(string_ids::IDS_GAME_GAME_UNIT_LIMIT),
             0x16a => self.population.value.to_string(),
-            0x161 => string(super::IDS_PER_PLAYER),
+            0x161 => string(string_ids::IDS_PER_PLAYER),
             PER_PLAYER_COUNT => self.per_player(count).to_string(),
-            0x163 => string(super::IDS_WONDERS_FOR_VICTORY),
+            0x163 => string(string_ids::IDS_WONDERS_FOR_VICTORY),
             0x165 => self.wonders.value.to_string(),
-            0x166 => string(super::IDS_GAME_VICTORY_ALLOWED),
-            0x167 => string(super::IDS_TEAMS_LOCKED),
-            0x168 => string(super::IDS_GAME_CHEAT_CODES),
-            0x169 => string(super::IDS_UNIT_IMPROVEMENTS),
-            0x17c => string(super::EE_SCREENS_SEPL_IDS_USE_CARBON_RESOURCE),
+            0x166 => string(string_ids::IDS_GAME_VICTORY_ALLOWED),
+            0x167 => string(string_ids::IDS_TEAMS_LOCKED),
+            0x168 => string(string_ids::IDS_GAME_CHEAT_CODES),
+            0x169 => string(string_ids::IDS_UNIT_IMPROVEMENTS),
+            0x17c => string(string_ids::IDS_USE_CARBON_RESOURCE),
             _ => return None,
         })
     }

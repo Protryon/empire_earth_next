@@ -62,7 +62,7 @@ fn takeoff(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::id
     let (_, plane) = crate::units::cu_records::passenger(world.units(), unit, saved)?;
     let plane = world.units().id_of_handle(plane)?;
     let u = world.units().get(plane)?;
-    let owner = world.player_handle(u.rts.mPlayer?);
+    let owner = world.player_key(u.rts.mPlayer?);
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
     let idx = class.map_or(1, |c| c.fields.mAirTrafficType as usize) - 1;
     Some((world.player_by_handle(owner)?.objects.mAirTraffic[idx]?, plane))

@@ -13,6 +13,7 @@ use crate::units::cu_body::*;
 use crate::units::cu_records::Field;
 use crate::units::cu_records::{Change, ClassField, FloatField, LinkedUnit, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
+use crate::world::unit_class_fields::GraphicObjectHandle;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
@@ -267,10 +268,7 @@ impl super::step::UnitStep<'_> {
         let dst = self.key.and_then(|id| units.get(id)).map(|u| u.rts.mPlayer);
         let src = units.get_by_handle(other).map(|u| u.rts.mPlayer);
         // A missing record is distinct from an existing unit without a player.
-        PassengerTransfer {
-            player: PlayerHandle::from_u64(super::rec::player_handle_in(self.world, dst.flatten())),
-            conversion: dst != src,
-        }
+        PassengerTransfer { player: super::rec::player_key_in(self.world, dst.flatten()), conversion: dst != src }
     }
 }
 
@@ -1077,7 +1075,7 @@ impl super::cu_records::RecordQuery for ResetHeading {
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let record = super::rec::unit_in(world, unit);
         let has_class = record.is_some_and(|u| u.unit.mUnitClass.is_some());
-        let has_stats = has_class && super::rec::player_handle_in(world, record.and_then(|u| u.rts.mPlayer)) != 0;
+        let has_stats = has_class && super::rec::player_key_in(world, record.and_then(|u| u.rts.mPlayer)).is_some();
         (has_class, has_stats)
     }
 
@@ -1308,9 +1306,9 @@ impl AnimationProgress {
         })
     }
 
-    fn model(&self, handle: u64) -> AnimationModel {
+    fn model(&self, graphic: GraphicObjectHandle) -> AnimationModel {
         AnimationModel {
-            handle,
+            handle: graphic.raw() as u64,
             #[cfg(not(test))]
             graphics: self.graphics.clone(),
         }
@@ -1349,14 +1347,14 @@ type GraphicSwap = ();
 pub(crate) fn swap_graphic<H: CuHost + ?Sized>(
     h: &mut H,
     progress: AnimationProgress,
-    old: Option<UnitHandle>,
-    new: Option<UnitHandle>,
+    old: GraphicObjectHandle,
+    new: GraphicObjectHandle,
     sim_world: &mut crate::World,
 ) -> GraphicSwap {
     let unit = progress.unit;
     let s = &mut S { h, unit };
     let (state, frame) = (i64::from(progress.state), progress.frame);
-    let (old, new) = (progress.model(UnitHandle::opt_u64(old)), progress.model(UnitHandle::opt_u64(new)));
+    let (old, new) = (progress.model(old), progress.model(new));
     let old_start = s.h.graphic_start_frame(&old, state, sim_world);
     // (float)(unsigned long)(frame - start) / (float)count
     let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(&old, state, sim_world) as f32;

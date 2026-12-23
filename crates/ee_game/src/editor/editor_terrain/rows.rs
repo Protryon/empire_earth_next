@@ -1,5 +1,6 @@
 //! Terrain controls in the editor's design coordinates. Slot six remains the game canvas.
 use super::*;
+use ee_base::string_ids;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TerrainRow {
     Radio(TerrainPaintMode),
@@ -20,14 +21,16 @@ impl TerrainRow {
         Self::Colours,
         Self::Preview,
     ];
+    /// The number the editor scripts address the control by.
     pub fn id(self) -> u32 {
         match self {
-            Self::Radio(m) => m.control_id(),
-            Self::TypeLabel => ID_TYPE_LABEL,
-            Self::ColourLabel => ID_COLOR_LABEL,
-            Self::Types => ID_TYPE_LIST,
-            Self::Colours => ID_COLOR_LIST,
-            Self::Preview => ID_BITMAP,
+            Self::Radio(TerrainPaintMode::Terrain) => 0xc8,
+            Self::Radio(TerrainPaintMode::Bulldozer) => 0xca,
+            Self::TypeLabel => 0xcb,
+            Self::ColourLabel => 0xce,
+            Self::Types => 0xcc,
+            Self::Colours => 0xcf,
+            Self::Preview => 0xc9,
         }
     }
     pub fn from_id(id: u32) -> Option<Self> {
@@ -42,10 +45,10 @@ impl TerrainRow {
     }
     pub fn text(self, tr: impl FnOnce(u32) -> String) -> String {
         tr(match self {
-            Self::Radio(TerrainPaintMode::Terrain) => IDS_SE_TERRAIN as u32,
-            Self::Radio(TerrainPaintMode::Bulldozer) => IDS_BULLDOZER as u32,
-            Self::TypeLabel => IDS_TERRAIN_TYPE,
-            Self::ColourLabel => IDS_TERRAIN_COLOR,
+            Self::Radio(TerrainPaintMode::Terrain) => string_ids::IDS_SE_TERRAIN,
+            Self::Radio(TerrainPaintMode::Bulldozer) => string_ids::IDS_BULLDOZER,
+            Self::TypeLabel => string_ids::IDS_TERRAIN_TYPE,
+            Self::ColourLabel => string_ids::IDS_TERRAIN_COLOR,
             _ => return String::new(),
         })
     }

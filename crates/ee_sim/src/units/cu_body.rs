@@ -2202,10 +2202,7 @@ impl Completion {
                         continue;
                     };
                     if !part.complex.mIsBuilt {
-                        self.phase = PartPhase::Build(PlayerHandle::from_u64(super::rec::player_handle_in(
-                            step.world,
-                            part.rts.mPlayer,
-                        )));
+                        self.phase = PartPhase::Build(super::rec::player_key_in(step.world, part.rts.mPlayer));
                         if self.update_sight
                             && part
                                 .unit
@@ -3098,14 +3095,9 @@ impl RecordQuery for InsuranceQuote {
     fn resolve(self, world: &crate::World, handle: Option<UnitHandle>) -> Self::Value {
         use super::player::PlayerQuery;
         let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
-        let player = super::rec::player_handle_in(world, unit.rts.mPlayer);
-        let node = crate::tech::nodes::PlayerTechnology(class?.fields.mTechnology as i32)
-            .read(world, PlayerHandle::from_u64(player))?;
-        Some((
-            PlayerHandle::from_u64(player),
-            node,
-            RefundBalances(PlayerHandle::from_u64(player)).resolve(world, handle),
-        ))
+        let player = super::rec::player_key_in(world, unit.rts.mPlayer);
+        let node = crate::tech::nodes::PlayerTechnology(class?.fields.mTechnology as i32).read(world, player)?;
+        Some((player, node, RefundBalances(player).resolve(world, handle)))
     }
     #[cfg(test)]
     fn recorded(
@@ -3129,13 +3121,12 @@ fn pay_insurance_in(
     let (player, node, before) = InsuranceQuote.resolve(world, unit)?;
     refund_order(world, unit, Some(node), fraction);
     before.credit(world, player);
-    let owner =
-        crate::units::rec::player_handle_in(world, world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer));
-    let current = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
+    let owner = crate::units::rec::player_key_in(world, world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer));
+    let current = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
     (owner == current).then(|| {
         (
             super::uu_cases::Attachment::capture(world, unit),
-            NextNotice { player: PlayerHandle::from_u64(owner), before: before.totals, start: 0 },
+            NextNotice { player: owner, before: before.totals, start: 0 },
         )
     })
 }

@@ -17,10 +17,7 @@ pub(crate) fn player_last<const N: usize>(
     series: [usize; N],
     sim_world: &ee_sim::World,
 ) -> [u32; N] {
-    if player == 0 {
-        return [0; N];
-    }
-    with_player_in(sim_world, ee_sim::ids::PlayerHandle::from_u64(player as u64), |pl| {
+    with_player_in(sim_world, ee_sim::ids::PlayerHandle::from_raw(player), |pl| {
         series.map(|index| pl.stats_store.last(index))
     })
     .unwrap_or([0; N])
