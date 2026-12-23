@@ -1132,8 +1132,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         use crate::units::group_obj;
         let group = group_obj::new_active_group(world, None);
         let part = world.units().key_of(id).unwrap();
-        world.groups_mut().get_raw_mut(group.to_raw()).unwrap().units =
-            vec![part, crate::ids::UnitHandle::fixture(999), part];
+        world.groups_mut().get_mut(group).unwrap().units = vec![part, crate::ids::UnitHandle::fixture(999), part];
         (group, world.units().key_of(root))
     });
     owner.update(|sim_world| {

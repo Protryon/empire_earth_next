@@ -370,9 +370,9 @@ pub(super) fn observe(driver: &Driver, state: &Match, mut sample: impl FnMut(&'s
 fn check_selection(world: &ee_sim::World, tick: u32) {
     use ee_sim::formations::units::formation_fields_in;
     let player = &world.player(WORKER.player().unwrap()).unwrap().objects;
-    let active = world.groups().get_raw(player.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap();
-    let hotkey = player.mGroups[3].map_or(0, ee_sim::ids::GroupId::to_raw);
-    let saved = world.groups().get_raw(hotkey).unwrap();
+    let active = world.groups().get(player.mActiveGroup).unwrap();
+    let hotkey = player.mGroups[3];
+    let saved = world.groups().get(hotkey).unwrap();
     let worker = world.units().get_by_saved(WORKER).unwrap().as_handle();
     if tick >= 9 {
         assert_eq!(
@@ -393,7 +393,11 @@ fn check_selection(world: &ee_sim::World, tick: u32) {
         "network selection at tick {tick}"
     );
     if tick >= 9 {
-        assert_eq!(active.saved_group, hotkey, "hotkey link at tick {tick}");
+        assert_eq!(
+            active.saved_group,
+            ee_sim::world::group::HotKeyLink::Group(hotkey.unwrap()),
+            "hotkey link at tick {tick}"
+        );
     }
     if tick >= 15 {
         assert_eq!(active.formation, saved.formation, "shared formation at tick {tick}");
@@ -734,7 +738,7 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
             let worker = world.units().get_by_saved(WORKER).unwrap();
-            let group = world.groups().get_raw(worker.complex.mActiveGroup.unwrap().to_raw()).unwrap();
+            let group = world.groups().get(worker.complex.mActiveGroup).unwrap();
             let member = worker.complex.mActiveGoal;
             assert_ne!(group.goal, member);
             for goal in [group.goal, member] {
@@ -837,12 +841,7 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
             let p = &world.player(WORKER.player().unwrap()).unwrap().objects;
-            assert!(world
-                .groups()
-                .get_raw(p.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
-                .unwrap()
-                .units
-                .is_empty());
+            assert!(world.groups().get(p.mActiveGroup).unwrap().units.is_empty());
             assert_eq!(world.units().get_by_saved(WORKER).unwrap().unit.mHitPoints, 50);
         });
     }

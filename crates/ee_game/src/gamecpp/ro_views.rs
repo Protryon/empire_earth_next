@@ -719,7 +719,7 @@ pub(super) fn rc_fill(
         let picked = info.picked_unit.map_or(-1, |unit| {
             world.units().get_by_handle(unit.raw_u64()).expect("live picked unit").rts.mUnitID as i32
         });
-        let world_key = super::render_object::world_key(owner, world, player.raw_u64(), group);
+        let world_key = super::render_object::world_key(owner, world, player, group);
         (picked, world_key, rfil::ClassNames::capture(world, handles))
     };
     let session = owner.shared();

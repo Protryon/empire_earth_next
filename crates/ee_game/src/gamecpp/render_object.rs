@@ -39,7 +39,7 @@ use super::{set_position, P};
 use crate::mods::presentation;
 use crate::mods::textures::UnitTextures;
 use ee_data::mod_events::ViewEvent;
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use ee_sim::ids::{GroupId, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
 /// `gMouse->mPosition`.
@@ -662,10 +662,10 @@ impl FillHost for GameFill<'_> {
     fn group_contains(&mut self, player: PlayerHandle, unit: UnitId) -> bool {
         let complex = self.complex_handle(unit);
         let Some(p) = self.player_rec(player) else { return false };
-        let g = p.objects.mSelectedGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
+        let g = p.objects.mSelectedGroup;
         self.world
             .groups()
-            .get_raw(g)
+            .get(g)
             .is_some_and(|gr| ee_sim::ids::UnitHandle::from_u64(complex).is_some_and(|unit| gr.units.contains(&unit)))
     }
     fn parts(&mut self, ru: &mut EeGfxListUnit, unit: UnitId) {
@@ -1465,10 +1465,15 @@ fn draw_ground_circle(
 /// FNV-1a over the current player and its viewed units, every tile of the visible rows (its sight and remembered
 /// units) and every unit on them (its id, hit points, resource, and a complex unit's location, frame, animation,
 /// command, build state and selection).
-pub(super) fn world_key(owner: &crate::sim_world::WorldCell, world: &ee_sim::World, player: u64, group: u64) -> u64 {
+pub(super) fn world_key(
+    owner: &crate::sim_world::WorldCell,
+    world: &ee_sim::World,
+    player: PlayerHandle,
+    group: Option<GroupId>,
+) -> u64 {
     let mut key = Fnv::new();
     let player = world.player_by_handle(player).expect("published RFIL player");
-    let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
+    let selected = world.groups().get(group).map_or(&[][..], |g| g.units.as_slice());
     let id = |unit: Option<ee_sim::ids::UnitHandle>| {
         unit.map_or(0, |unit| world.units().get_by_handle(unit).expect("live viewed unit").rts.mUnitID)
     };

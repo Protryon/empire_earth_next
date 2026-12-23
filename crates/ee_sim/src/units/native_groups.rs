@@ -11,7 +11,7 @@ use crate::{
         player_units::player_unit_in,
         unit_load::finish_hit_points,
     },
-    world::group::GroupKind,
+    world::group::{GroupKind, HotKeyLink},
     World,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,8 +54,10 @@ fn install(
     let active = player.objects.mActiveGroup.ok_or("missing native player group")?;
     let keys = player.objects.mGroups;
     let remembered = match selected_slot {
-        None => 0,
-        Some(i) => keys.get(i).ok_or("invalid native hotkey index")?.ok_or("missing native player group")?.to_raw(),
+        None => HotKeyLink::None,
+        Some(i) => {
+            HotKeyLink::Group(keys.get(i).ok_or("invalid native hotkey index")?.ok_or("missing native player group")?)
+        }
     };
     let mut retained = BTreeMap::new();
     let mut plans = Vec::new();
@@ -253,7 +255,7 @@ mod tests {
         for (raw, kind) in [(slots.active, 3), (slots.selected, 0)] {
             let group = world.groups().get(raw.unwrap()).unwrap();
             assert_eq!(group.units, crate::ids::UnitHandle::known(handles));
-            assert_eq!(group.saved_group, slots.hot_keys[19].unwrap().to_raw());
+            assert_eq!(group.saved_group, HotKeyLink::Group(slots.hot_keys[19].unwrap()));
             assert_eq!(group.type_counts[&2], 3);
             assert_eq!(group.kind_flags, 4);
             assert!(group.needs_sort);

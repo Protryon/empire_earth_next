@@ -378,8 +378,8 @@ pub(crate) fn selected_panel_in(
     if world.player_key(owner) != Some(local) {
         return None;
     }
-    let group = world.player_by_handle(local)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
-    let members = &world.groups().get_raw(group as u64)?.units;
+    let group = world.player_by_handle(local)?.objects.mActiveGroup;
+    let members = &world.groups().get(group)?.units;
     [Some(unit), passenger]
         .into_iter()
         .flatten()

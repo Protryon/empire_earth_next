@@ -14,11 +14,10 @@ fn install(world: &mut World, index: u8) -> PlayerHandle {
 
 fn init_groups(world: &mut World, player: PlayerHandle) {
     use crate::world::group::{Group, GroupKind};
-    let mut group =
-        |kind| world.groups_mut().alloc(Group { player: Some(player), kind, ..Default::default() }).to_raw() as usize;
-    let active = crate::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
-    let selected = crate::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
-    let hot_keys = std::array::from_fn(|_| crate::ids::GroupId::from_raw(group(GroupKind::Saved) as u64));
+    let mut group = |kind| world.groups_mut().alloc(Group { player: Some(player), kind, ..Default::default() });
+    let active = Some(group(GroupKind::Selected));
+    let selected = Some(group(GroupKind::Selected));
+    let hot_keys = std::array::from_fn(|_| Some(group(GroupKind::Saved)));
     let p = world.player_by_handle_mut(player).unwrap();
     p.objects.mActiveGroup = active;
     p.objects.mSelectedGroup = selected;

@@ -7,7 +7,11 @@ use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
     ids::{GroupId, PlayerHandle, PlayerId, SavedUnitId, UnitHandle},
     units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS,
-    world::{group::GroupKind, unit::UnitsById, Player},
+    world::{
+        group::{GroupKind, HotKeyLink},
+        unit::UnitsById,
+        Player,
+    },
     World,
 };
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer};
@@ -27,12 +31,12 @@ fn owned_tag(orders: bool) -> u8 {
 }
 type Counts = BTreeMap<i64, i64>;
 
-fn handles(p: &Player) -> [u64; SLOTS] {
+fn handles(p: &Player) -> [Option<GroupId>; SLOTS] {
     let o = &p.objects;
     std::array::from_fn(|i| match i {
-        0 => o.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw),
-        1 => o.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw),
-        _ => o.mGroups[i - 2].map_or(0, crate::ids::GroupId::to_raw),
+        0 => o.mActiveGroup,
+        1 => o.mSelectedGroup,
+        _ => o.mGroups[i - 2],
     })
 }
 
@@ -96,14 +100,14 @@ impl Selection {
         if keys.len() > OWNED as usize {
             return Err("too many active groups");
         }
-        if keys == [0; SLOTS] && views == [None; 2] {
+        if keys == [None; SLOTS] && views == [None; 2] {
             return Ok(None);
         }
         let mut seen = BTreeSet::new();
         let mut shapes = BTreeMap::new();
         let mut slots = Vec::with_capacity(keys.len());
         for (i, &key) in keys.iter().enumerate() {
-            let group = w.groups().get_raw(key).ok_or("missing selection group")?;
+            let group = w.groups().get(key).ok_or("missing selection group")?;
             let active = i >= SLOTS;
             let expected = if active {
                 (GroupKind::Active, 0)
@@ -125,10 +129,12 @@ impl Selection {
             {
                 return Err("unsupported selection group");
             }
-            let link = if group.saved_group == 0 {
-                NONE
-            } else {
-                keys.iter().position(|&k| k == group.saved_group).ok_or("foreign saved selection")? as u8
+            let link = match group.saved_group {
+                HotKeyLink::None => NONE,
+                HotKeyLink::Group(saved) => {
+                    keys.iter().position(|&k| k == Some(saved)).ok_or("foreign saved selection")? as u8
+                }
+                HotKeyLink::Slot(_) => return Err("foreign saved selection"),
             };
             let shape = match group.formation {
                 None => Shape::Missing,
@@ -148,9 +154,7 @@ impl Selection {
             let mut flags = 0;
             for &unit in &group.units {
                 let id = saved(unit)?;
-                if active
-                    && w.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGroup) != GroupId::from_raw(key)
-                {
+                if active && w.units().get_by_handle(unit).and_then(|u| u.complex.mActiveGroup) != key {
                     return Err("unlinked active member");
                 }
                 let class = w
@@ -366,7 +370,7 @@ impl Selections {
                     group.goal = goal;
                     group.references += slot.members.len() as u32 + u32::from(selection.lists.finished(i));
                     group.destinations.clone_from(&order.destinations);
-                    keys.push(key.to_raw());
+                    keys.push(Some(key));
                 }
                 selection.lists.restore(w.player_mut(seat).unwrap().group_lists.as_mut().unwrap(), &keys[SLOTS..]);
             }
@@ -385,25 +389,17 @@ impl Selections {
                 let initial = Shape::Owned(EeFormationFields::default());
                 match slot.map_or(&initial, |g| &g.shape) {
                     Shape::Owned(f) => {
-                        let shape = formations::replace_group_in(
-                            w,
-                            crate::ids::GroupId::from_raw(key).unwrap(),
-                            FormationSource::New(f.mType),
-                        );
+                        let shape = formations::replace_group_in(w, key.unwrap(), FormationSource::New(f.mType));
                         *formations::formation_fields_mut_in(w, shape) = *f;
                     }
                     Shape::Missing => {
-                        formations::replace_group_in(
-                            w,
-                            crate::ids::GroupId::from_raw(key).unwrap(),
-                            FormationSource::Shared(None),
-                        );
+                        formations::replace_group_in(w, key.unwrap(), FormationSource::Shared(None));
                     }
                     Shape::Shared(index) => {
                         formations::replace_group_in(
                             w,
-                            crate::ids::GroupId::from_raw(key).unwrap(),
-                            FormationSource::FromGroup(crate::ids::GroupId::from_raw(keys[*index as usize]).unwrap()),
+                            key.unwrap(),
+                            FormationSource::FromGroup(keys[*index as usize].unwrap()),
                         );
                     }
                 }
@@ -413,20 +409,22 @@ impl Selections {
                     let unit = ids.resolve(id).unwrap();
                     w.units_mut().add_holder(unit).unwrap();
                     if i >= SLOTS {
-                        w.units_mut().get_mut(unit).unwrap().complex.mActiveGroup = GroupId::from_raw(key);
+                        w.units_mut().get_mut(unit).unwrap().complex.mActiveGroup = key;
                     }
                     let row = w.units().get(unit).unwrap();
                     let class = w.class(row.unit.mUnitClass.unwrap()).unwrap();
                     *counts.entry(i64::from(class.fields.mUnitType as i32)).or_default() += 1;
                     members.extend(row.key());
                 }
-                let group = w.groups_mut().get_raw_mut(key).unwrap();
+                let group = w.groups_mut().get_mut(key).unwrap();
                 group.units = members;
                 group.type_counts = counts;
                 group.kind_flags = slot.map_or(0, |g| g.flags);
                 group.needs_sort = slot.is_some_and(|g| g.sort);
                 group.change_time = slot.map_or(0, |g| g.time);
-                group.saved_group = slot.filter(|g| g.saved != NONE).map_or(0, |g| keys[g.saved as usize]);
+                group.saved_group = slot
+                    .filter(|g| g.saved != NONE)
+                    .map_or(HotKeyLink::None, |g| HotKeyLink::Group(keys[g.saved as usize].unwrap()));
             }
         }
     }

@@ -703,7 +703,7 @@ impl Query {
             Self::IsHuman => i64::from(registered().is_some_and(Player::is_human)),
             Self::Selected => {
                 let selected = owner().and_then(|p| {
-                    world.groups().get_raw(p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw))
+                    world.groups().get(p.objects.mSelectedGroup)
                 });
                 let complex = x.unit.mComplexUnit.and_then(|id| units.key_of(id));
                 i64::from(selected.zip(complex).is_some_and(|(group, complex)| group.units.contains(&complex)))

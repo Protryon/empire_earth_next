@@ -268,8 +268,8 @@ impl Session {
         self.store.inspect(|world| {
             let sender = world.player(PlayerId::new(1).unwrap()).unwrap();
             assert!(!sender.fields.mJITManufacturing);
-            let active = sender.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
-            let group = world.groups().get_raw(active).unwrap();
+            let active = sender.objects.mActiveGroup;
+            let group = world.groups().get(active).unwrap();
             let actual: Vec<_> =
                 group.units.iter().map(|&member| world.units().get_by_handle(member).unwrap().rts.mUnitID).collect();
             assert_eq!(actual, ids);
@@ -346,10 +346,10 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
     session.execute(Framing::Command, LOCK, 19, lock, &[]);
     session.store.inspect(|world| {
         let groups = &world.player(slot).unwrap().objects;
-        let active = world.groups().get_raw(groups.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap();
-        let key = groups.mGroups[3].map_or(0, ee_sim::ids::GroupId::to_raw);
-        let saved = world.groups().get_raw(key).unwrap();
-        assert_eq!(active.saved_group, key);
+        let active = world.groups().get(groups.mActiveGroup).unwrap();
+        let key = groups.mGroups[3];
+        let saved = world.groups().get(key).unwrap();
+        assert_eq!(active.saved_group, ee_sim::world::group::HotKeyLink::Group(key.unwrap()));
         assert!(active.formation.is_some());
         assert_eq!(active.formation, saved.formation);
         assert_eq!(active.units, saved.units);
@@ -818,10 +818,7 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
         let group = world.groups().get(*pending.last().expect("pending construction")).unwrap();
         let worker = ee_sim::ids::UnitHandle::from_u64(worker).unwrap();
         assert_eq!(group.units, [worker]);
-        assert_eq!(
-            world.groups().get_raw(p.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap().units,
-            [worker]
-        );
+        assert_eq!(world.groups().get(p.objects.mActiveGroup).unwrap().units, [worker]);
     });
 }
 

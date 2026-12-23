@@ -328,7 +328,7 @@ impl UpdateDestination {
             UnitStep::retained(w, key).reserve_destination(self.location.map(f32::from_bits));
         }
         let grouped =
-            crate::world::UnitView::from_world_handle(w, self.unit).is_some_and(|u| u.active_group_handle() != 0);
+            crate::world::UnitView::from_world_handle(w, self.unit).is_some_and(|u| u.active_group_id().is_some());
         GoalRecord::in_world(w, self.goal).observe(
             self.unit,
             a.target,

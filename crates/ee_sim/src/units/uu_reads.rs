@@ -129,11 +129,7 @@ pub fn current_lead_unit_id(world: &crate::World) -> i64 {
     let Some(player) = view.current_player_key() else { return -1 };
     let Some(p) = world.player_by_handle(player) else { return 0 };
     let unit_id = |handle: crate::ids::UnitHandle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
-    let first = world
-        .groups()
-        .get_raw(p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw))
-        .and_then(|g| g.units.first())
-        .map(|&u| unit_id(u));
+    let first = world.groups().get(p.objects.mSelectedGroup).and_then(|g| g.units.first()).map(|&u| unit_id(u));
     let viewed = p.objects.mSelectedViewedUnit;
     lead_unit_id(first, viewed.map(unit_id)).map_or(-1, i64::from)
 }

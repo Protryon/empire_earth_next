@@ -594,7 +594,7 @@ impl<'a> CapturePass<'a> {
                     r.i32(c.mFormationRank);
                     r.u32(u32::from(c.mIsSpecialAttack));
                     r.u32(u32::from(v.active_group_id() == Some(self.group)));
-                    r.u32(u32::from(v.active_group_handle() != 0));
+                    r.u32(u32::from(v.active_group_id().is_some()));
                     self.current = None;
                     self.queues = None;
                     continue;

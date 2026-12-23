@@ -3011,12 +3011,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
     let group_id = store.inspect(|world| {
         let p = world.player(PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(p.rts.mSlot, 8);
-        assert!(world
-            .groups()
-            .get_raw(p.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
-            .unwrap()
-            .units
-            .is_empty());
+        assert!(world.groups().get(p.objects.mActiveGroup).unwrap().units.is_empty());
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running.len(), 1);
         let group = world.groups().get(groups.running[0]).unwrap();
@@ -3086,12 +3081,7 @@ fn check_wall_order(funded: bool) {
     store.inspect(|world| {
         let p = world.player(me).unwrap();
         assert_eq!(p.rts.mSlot, 8);
-        assert!(world
-            .groups()
-            .get_raw(p.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
-            .unwrap()
-            .units
-            .is_empty());
+        assert!(world.groups().get(p.objects.mActiveGroup).unwrap().units.is_empty());
         // The active phase promotes the pending group before the tick returns.
         let groups = p.group_lists.as_ref().unwrap();
         assert!(groups.pending.is_empty());
@@ -3535,8 +3525,8 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
             store.inspect(|world| {
                 let owner = world.player(slot).unwrap();
                 assert_eq!(owner.rts.mSlot, 8);
-                let group = owner.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
-                assert!(world.groups().get_raw(group).unwrap().units.is_empty());
+                let group = owner.objects.mActiveGroup;
+                assert!(world.groups().get(group).unwrap().units.is_empty());
                 assert_eq!(world.units().holders(gate), Some(1));
                 assert_eq!(world.units().get(gate).unwrap().complex.mIsLocked, tick == 1);
                 assert_eq!(world.units().get(soldier).unwrap().complex.mIsDetachedFromAI, tick == 1);
@@ -3822,6 +3812,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         player.saved.mPopulationCount = 8;
         player.fields.mNumHeroes = 3;
         player.lists = Some(Box::default());
+        use ee_sim::world::group::HotKeyLink;
         let lists = player.lists.as_deref_mut().unwrap();
         lists.loaded_ids.push(9);
         lists.site_ids.push(10);
@@ -3830,9 +3821,9 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         world.set_player(slot, player);
         world.initialize_player_groups(slot);
         let player = world.player(slot).unwrap();
-        let active = player.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
-        let saved = player.objects.mGroups[2].map_or(0, ee_sim::ids::GroupId::to_raw);
-        world.groups_mut().get_raw_mut(active).unwrap().saved_group = 2;
+        let active = player.objects.mActiveGroup;
+        let saved = player.objects.mGroups[2];
+        world.groups_mut().get_mut(active).unwrap().saved_group = HotKeyLink::Slot(2);
         let store = WorldStore::new(world);
         let mut roster = store.inspect(|w| ee_sim::units::player_body::RosterRepair::new(w, (0, 260), &[handle]));
         let mut load = LoadedPlayerRepair::new(&store, handle, &mut roster);
@@ -3848,7 +3839,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
                         assert!(lists.loaded_ids.is_empty());
                         assert_eq!(lists.site_ids, [10]);
                         assert_eq!(p.saved.mPopulationCount, 8);
-                        assert_eq!(world.groups().get_raw(active).unwrap().saved_group, 2);
+                        assert_eq!(world.groups().get(active).unwrap().saved_group, HotKeyLink::Slot(2));
                     });
                 }
                 RepairProgress::Diagnostic(text) => panic!("{text}"),
@@ -3863,7 +3854,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
             assert!(p.lists.as_deref().unwrap().site_ids.is_empty());
             assert_eq!(p.saved.mPopulationCount, 0);
             assert_eq!(p.fields.mNumHeroes, 0);
-            assert_eq!(world.groups().get_raw(active).unwrap().saved_group, saved);
+            assert_eq!(world.groups().get(active).unwrap().saved_group, HotKeyLink::Group(saved.unwrap()));
         });
     }
 }

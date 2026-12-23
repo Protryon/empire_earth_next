@@ -377,8 +377,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             assert_eq!(player.saved.mCivilizationLocked, state.saved.mCivilizationLocked);
             assert_eq!(player.saved.mCivUpgradesPurchased, state.saved.mCivUpgradesPurchased);
             assert_eq!(player.fields.mQueued, state.queued);
-            assert_ne!(player.objects.mSelectedGroup.map_or(0, ee_sim::ids::GroupId::to_raw), 0);
-            assert_ne!(player.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw), 0);
+            assert!(player.objects.mSelectedGroup.is_some());
+            assert!(player.objects.mActiveGroup.is_some());
             let tree = setup.research(id).unwrap();
             let research = state.research.as_ref().unwrap();
             assert_eq!(tree.mPlayerIndex, i32::from(id.raw()));

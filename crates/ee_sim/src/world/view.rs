@@ -794,10 +794,6 @@ impl<'t> UnitView<'t> {
     pub fn active_group_id(&self) -> Option<crate::ids::GroupId> {
         self.complex_fields().mActiveGroup
     }
-    /// `mActiveGroup`'s handle (an `EEActiveGroup*`, 0: none)
-    pub fn active_group_handle(&self) -> u64 {
-        self.complex_fields().mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)
-    }
     /// `mHerd`'s handle (an `EEHerd*`, 0: none)
     pub fn herd_handle(&self) -> u64 {
         crate::ids::HerdHandle::opt_u64(self.complex_fields().mHerd)
@@ -893,9 +889,6 @@ impl<'t> UnitView<'t> {
     }
     pub fn patrol_group_id(&self) -> Option<crate::ids::PatrolGroupId> {
         self.complex_fields().mPatrolGroup
-    }
-    pub fn patrol_group_handle(&self) -> u64 {
-        self.complex_fields().mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw)
     }
     pub fn home_base_id(&self) -> Option<crate::ids::UnitId> {
         self.complex_fields().mHomeBase
