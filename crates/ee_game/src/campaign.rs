@@ -3,6 +3,7 @@
 //! (`Users\<player>\<campaign><checksum>.ssa`), and the civilization a campaign scenario starts with.
 
 use crate::menu::file_archive::{self, ArchiveKey};
+use ee_base::fs::archive_obj::ArchiveFile;
 use ee_base::fs::path_obj::{self, FsPath};
 use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::fs::{self, FileHandle};
@@ -223,6 +224,18 @@ fn archive_member(archive: ArchiveKey, name: &CStr) -> Result<ee_base::fs::Memor
         Some((member, Ok(()))) => Ok(member),
         Some((_, Err(e))) => Err(e.code()),
     }
+}
+
+/// The sum of the bytes of the file `name` in the archive `file`; none when it cannot be read.
+pub(crate) fn archived_byte_sum(file: &FileSpec, name: &[u8]) -> Option<u32> {
+    let mut archive = ArchiveFile::new(Some(file));
+    archive.open().ok()?;
+    let mut lower = ByteText::from_bytes(name);
+    lower.change_case(ee_base::plat_core::utf8::fold);
+    let found = archive.find_member(&lower);
+    archive.close();
+    let (member, Ok(())) = found? else { return None };
+    Some(member.contents().iter().fold(0, |sum: u32, &byte| sum.wrapping_add(byte.into())))
 }
 
 /// Hold each record through archive creation. Only the path up to the first
@@ -1350,7 +1363,11 @@ mod tests {
         assert_eq!(archive_member(archive, c"missing.civ").err(), Some(ee_base::fs::Error::NotFound.code()));
         let member = archive_member(archive, c"START.CIV").unwrap();
         file_archive::delete(archive);
+        let sum = b"civilization data".iter().map(|&byte| u32::from(byte)).sum();
+        assert_eq!(archived_byte_sum(&target.0, b"START.CIV"), Some(sum));
+        assert_eq!(archived_byte_sum(&target.0, b"missing.civ"), None);
         std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(archived_byte_sum(&target.0, b"START.CIV"), None);
         assert_eq!(member.contents(), b"civilization data");
     }
 

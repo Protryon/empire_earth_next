@@ -201,20 +201,6 @@ pub(crate) fn archive_set_file(archive: ArchiveKey, s: FileHandle) {
     s.with(|file| file_archive::with(archive, |a| a.set_archive(file.spec())));
 }
 
-pub(crate) fn cem_archive_new(campaign: FileHandle) -> ArchiveKey {
-    campaign.with(|file| file_archive::create(Some(file.spec())))
-}
-
-pub(crate) fn cem_archive_open(archive: ArchiveKey) -> fs::Result<()> {
-    file_archive::with(archive, |a| a.open())
-}
-
-pub(crate) fn cem_archive_close(archive: ArchiveKey) {
-    file_archive::with(archive, |a| a.close());
-}
-
-pub(crate) use archive_delete as cem_archive_delete;
-
 // ---- the campaign editor's and the custom campaigns' folders
 
 const CAMPAIGNS: &[u8] = b"data\\Campaigns\\";
@@ -223,24 +209,6 @@ const SCENARIOS: &[u8] = b"data\\Scenarios\\";
 /// Deletes the campaign file `name`; whether it did.
 pub(crate) fn cem_delete(name: EeScreensShimText) -> bool {
     TempSpec::startup_file(CAMPAIGNS, name.bytes()).0.as_file_mut().delete().is_ok()
-}
-
-// ---- the campaign editor's scenario file, in the campaign's archive
-
-pub(crate) fn cem_file_open(file: FileHandle) -> fs::Result<()> {
-    file.open(1)
-}
-
-pub(crate) fn cem_file_length(file: FileHandle) -> fs::Result<u32> {
-    file.length()
-}
-
-pub(crate) fn cem_file_byte(mut file: FileHandle) -> fs::Result<u32> {
-    file.read_u8().map(u32::from)
-}
-
-pub(crate) fn cem_file_close(file: FileHandle) {
-    let _ = file.close();
 }
 
 /// Checksum of the editor's selected scenario file.

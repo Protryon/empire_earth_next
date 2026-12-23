@@ -12,7 +12,6 @@ use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::world_form::FormKey;
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
-use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::input::entity::Entity;
@@ -101,27 +100,14 @@ pub(crate) fn cem_save(sim_world: &mut ee_sim::World) -> u32 {
     crate::campaign::with_error(err, |error| crate::campaign::campaign_save(&campaign, error, sim_world)) as u32
 }
 
-/// The editor's campaign file in the campaigns' folder; the caller deletes it.
-pub(crate) fn cem_find_campaign() -> ee_base::fs::Result<FileHandle> {
-    let mut joined = Vec::new();
-    es_direct::cem_name(EeScreensShimOut::of(&mut joined));
-    joined.extend_from_slice(gobj::gCampaignExtension);
-    slots::with_campaign_path(0, |path| path.find_owned(&joined)).map(|found| found.into_handle())
-}
-
-/// The scenario `text` in the campaign's archive; the caller deletes it.
-pub(crate) fn cem_archive_find(
-    archive: crate::menu::file_archive::ArchiveKey,
-    text: EeScreensShimText,
-) -> ee_base::fs::Result<FileHandle> {
-    let mut joined = Vec::from(&b"Scenarios\\"[..]);
-    joined.extend_from_slice(gobj::gU52A280);
-    joined.extend_from_slice(until_nul(text.bytes()));
-    joined.extend_from_slice(gobj::gScenarioExtension);
-    crate::menu::file_archive::with(archive, |a| {
-        let (found, status) = archive_find_file(a, &joined).ok_or(ee_base::fs::Error::NotFound)?;
-        status.map(|()| found.into_handle())
-    })
+/// The byte sum of the scenario `text` in the editor's campaign file.
+pub(crate) fn cem_archived_sum(text: EeScreensShimText) -> ee_base::fs::Result<u32> {
+    let mut campaign = Vec::new();
+    es_direct::cem_name(EeScreensShimOut::of(&mut campaign));
+    campaign.extend_from_slice(gobj::gCampaignExtension);
+    let campaign = slots::with_campaign_path(0, |path| path.find_owned(&campaign))?.into_spec();
+    let scenario = [&b"Scenarios\\"[..], gobj::gU52A280, until_nul(text.bytes()), gobj::gScenarioExtension].concat();
+    crate::campaign::archived_byte_sum(&campaign.0, &scenario).ok_or(ee_base::fs::Error::NotFound)
 }
 
 // ---- sounds (EEScreens.cpp)

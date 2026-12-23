@@ -121,34 +121,14 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
     fn check(&mut self, quiet: bool, name: &[u8]) -> bool {
         let c = &mut self.0;
         let t = EeScreensShimText::of(name);
-        let mut warned = false;
-        let Ok(campaign) = c.cem_find_campaign() else { return false };
-        let archive = c.cem_archive_new(campaign);
-        let found = c.cem_archive_open(archive).and_then(|()| c.cem_archive_find(archive, t));
-        if let Ok(file) = found {
-            if c.cem_file_open(file).is_ok() {
-                if let Ok(length) = c.cem_file_length(file) {
-                    // a byte that cannot be read counts as the one before it
-                    let (mut sum, mut byte) = (0u32, 0);
-                    for _ in 0..length {
-                        byte = c.cem_file_byte(file).unwrap_or(byte);
-                        sum = sum.wrapping_add(byte);
-                    }
-                    if !quiet && sum as u64 != c.cem_file_checksum(t) {
-                        let mut name = Vec::new();
-                        c.cem_name(EeScreensShimOut::of(&mut name));
-                        c.cem_differs_show(t, EeScreensShimText::of(&name));
-                        warned = true;
-                    }
-                }
-            }
-            c.cem_file_close(file);
-            c.spec_delete(file);
+        let Ok(sum) = c.cem_archived_sum(t) else { return false };
+        let differs = !quiet && u64::from(sum) != c.cem_file_checksum(t);
+        if differs {
+            let mut name = Vec::new();
+            c.cem_name(EeScreensShimOut::of(&mut name));
+            c.cem_differs_show(t, EeScreensShimText::of(&name));
         }
-        c.cem_archive_close(archive);
-        c.cem_archive_delete(archive);
-        c.spec_delete(campaign);
-        warned
+        differs
     }
 }
 #[cfg(test)]
