@@ -48,16 +48,16 @@ mod upgrade_level_tests {
     #[test]
     fn media_reads_only_registered_upgrades_and_delete_is_idempotent() {
         let sim_world = &mut ee_sim::World::new();
-        use ee_sim::units::upgrade_media::{game::destroy_upgrade, MediaSlot};
+        use ee_sim::units::upgrade_media::MediaSlot;
         let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
         upgrade.links.set_media_slot(MediaSlot::SelectionFirst, 123);
         let handle = sim_world.register_upgrade(upgrade);
-        let read = |w: &mut ee_sim::World| w.upgrade_sound(handle, true, 0);
+        let read = |w: &mut ee_sim::World| w.upgrade_sound(handle.raw_u64(), true, 0);
         assert_eq!(read(sim_world), 123);
-        destroy_upgrade(crate::sim_world::cell(), handle, sim_world);
+        sim_world.remove_upgrade(handle);
         assert!(!sim_world.is_live_upgrade(handle));
         assert_eq!(read(sim_world), 0);
-        destroy_upgrade(crate::sim_world::cell(), handle, sim_world);
+        sim_world.remove_upgrade(handle);
         assert_eq!(sim_world.upgrade_sound(0, true, 0), 0);
     }
 

@@ -52,10 +52,8 @@ pub(crate) fn load_civilization<C: Cpp + ?Sized>(
     if result == 0 {
         let mut bytes = Vec::new();
         if let Ok(size) = c.civl_length(file) {
-            c.civl_buffer_resize(size as u64);
-            if size == 0 || c.civl_read(file, size as u64).is_ok() {
-                c.civl_buffer(EeScreensShimOut::of(&mut bytes));
-            }
+            // (what could not be read parses as an empty file)
+            let _ = c.civl_read(file, size, EeScreensShimOut::of(&mut bytes));
         }
         let read = ee_sim::tech::civ_file::read_file(files.tables(), files.rules(), &bytes, &file_name);
         result = finish(c, read, out_name, upgrades);
@@ -100,6 +98,21 @@ pub(crate) fn premades(files: &ee_sim::tech::capture_rec::CivilizationFiles) -> 
     files.tables().premade_civilizations().iter().filter_map(read).collect()
 }
 
+/// A premade civilization's file of the game's own directory.
+pub(crate) fn load_premade(
+    io: &mut (impl Cpp + ?Sized),
+    files: &ee_sim::tech::capture_rec::CivilizationFiles,
+    file: &[u8],
+) -> Result<ee_sim::tech::civ_file::Civilization, i32> {
+    use crate::gamecpp::wstr;
+    let name = wstr::WStr::new();
+    let mut upgrades = Vec::new();
+    match load_civilization(io, files, file, false, name.0, &mut upgrades) {
+        0 => Ok(ee_sim::tech::civ_file::Civilization { name: wstr::bytes(name.0), upgrades }),
+        error => Err(error),
+    }
+}
+
 /// Try the game directory first. Both loads share their outputs because a
 /// failed parse can already have appended valid upgrades before the error.
 pub(crate) fn resolve(
@@ -138,7 +151,7 @@ mod tests {
         let mut fake = Fake::default();
         let partial = [0u32, 2, 9].map(u32::to_le_bytes).concat();
         let user = [0u32, 1, 3].map(u32::to_le_bytes).concat();
-        fake.text("civl_buffer", &partial).text("civl_buffer", &user);
+        fake.text("civl_read", &partial).text("civl_read", &user);
         let choice = resolve(&mut fake, &files, b"Mine").unwrap();
         assert_eq!(choice.upgrades, [9, 3]);
         let calls = fake.calls();
@@ -207,7 +220,7 @@ mod tests {
         let mut upgrades = Vec::new();
         let r = load_civilization(&mut fake, &files, b"x", true, 3, &mut upgrades);
         let calls = fake.calls();
-        assert!(calls.contains("civl_length(FileHandle(30))\ncivl_buffer_resize(0)\ncivl_buffer(out)\n"), "{calls}");
+        assert!(calls.contains("civl_length(FileHandle(30))\ncivl_read(FileHandle(30), 0, out)\n"), "{calls}");
         assert!(calls.starts_with("civl_directory(true, out)\n"), "{calls}");
         assert!(calls.ends_with(&format!("civl_capture(\"x\", true, {r}, 3, [], Recording {{ opened: false }})")));
     }

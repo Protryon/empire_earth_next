@@ -1,7 +1,7 @@
 //! The live preloader's TS queue. The game starts and drains the worker.
 //! Both gameplay and UI posts enter that same queue, serialized with quit.
 use ee_base::ts::{Event, MessageThread};
-use ee_sim::world::preload::{MediaPost, PreloadPost};
+use ee_sim::world::preload::PreloadPost;
 use std::sync::{Arc, Mutex};
 
 pub const MESSAGE_QUIT: u32 = 0x401;
@@ -10,19 +10,7 @@ pub const POST_OK: i32 = 0;
 pub const POST_NOT_FOUND: i32 = 3;
 pub const MESSAGE_QUEUE_DONE: u32 = 0x40c;
 pub const MESSAGE_LOAD_GAME: u32 = 0x402;
-pub const MESSAGE_LOAD_CLASS: u32 = 0x404;
-pub const MESSAGE_UNLOAD_CLASS: u32 = 0x409;
 pub const MESSAGE_LOAD_TECHNOLOGY: u32 = 0x40a;
-pub const MESSAGE_UNLOAD_TECHNOLOGY: u32 = 0x40b;
-
-fn media_message(kind: MediaPost) -> u32 {
-    match kind {
-        MediaPost::LoadClass => MESSAGE_LOAD_CLASS,
-        MediaPost::UnloadClass => MESSAGE_UNLOAD_CLASS,
-        MediaPost::LoadTechnology => MESSAGE_LOAD_TECHNOLOGY,
-        MediaPost::UnloadTechnology => MESSAGE_UNLOAD_TECHNOLOGY,
-    }
-}
 
 enum Post {
     LoadGame { skip_media: bool, clear_world: bool },
@@ -89,8 +77,8 @@ impl PreloadQueue {
             Post::LoadGame { skip_media, clear_world } => {
                 (MESSAGE_LOAD_GAME, usize::from(skip_media), usize::from(clear_world))
             }
-            Post::Media(PreloadPost { kind, player, value }) => {
-                (media_message(kind), player as isize as usize, value as isize as usize)
+            Post::Media(PreloadPost { player, technology }) => {
+                (MESSAGE_LOAD_TECHNOLOGY, player as isize as usize, technology as isize as usize)
             }
             Post::Barrier => (MESSAGE_QUEUE_DONE, 0, 0),
         };
@@ -122,7 +110,7 @@ mod tests {
             })
         };
         let first = queue.start(start).unwrap();
-        queue.post_media(PreloadPost { kind: MediaPost::UnloadClass, player: -1, value: -2 });
+        queue.post_media(PreloadPost { player: -1, technology: -2 });
         assert_eq!(queue.load_game(true, false), POST_OK);
         assert_eq!(queue.barrier(&first), POST_OK);
         queue.shutdown().unwrap();
@@ -133,7 +121,7 @@ mod tests {
         assert_eq!(queue.barrier(&first), POST_NOT_FOUND);
         assert_eq!(queue.barrier(&second), POST_OK);
         for (id, a, b) in [
-            (0x409, usize::MAX, usize::MAX - 1),
+            (0x40a, usize::MAX, usize::MAX - 1),
             (0x402, 1, 0),
             (MESSAGE_QUEUE_DONE, 0, 0),
             (MESSAGE_QUIT, 0, 0),

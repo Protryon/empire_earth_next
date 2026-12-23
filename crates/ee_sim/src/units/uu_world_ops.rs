@@ -1,6 +1,6 @@
 //! Compound unit operations preserve the order of model queries, actions and trace events.
 
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, SavedUnitId, UnitClassHandle, UnitHandle};
 
 /// the UUTL notes' third values (the C++'s UUEvent)
 const EVENT_BUILD_TARGET: i32 = 1;
@@ -34,8 +34,8 @@ pub trait Records {
     fn paid(&mut self, unit: Option<UnitHandle>) -> bool;
     fn category(&mut self, unit: Option<UnitHandle>) -> i32;
     fn complex_built(&mut self, unit: Option<UnitHandle>) -> bool;
-    fn unit_under_mouse(&mut self) -> i32;
-    fn world_unit(&mut self, id: i32) -> Option<UnitHandle>;
+    fn unit_under_mouse(&mut self) -> Option<SavedUnitId>;
+    fn world_unit(&mut self, id: SavedUnitId) -> Option<UnitHandle>;
     fn type_weight(&mut self, kind: i32) -> i32;
     fn type_can_enter(&mut self, unit: Option<UnitHandle>, kind: i32) -> bool;
     fn stats_scale(&mut self, unit: Option<UnitHandle>) -> f32;
@@ -127,10 +127,7 @@ pub(super) fn step_aside(h: &mut impl UuOps, movement: super::uu_world::SiteMove
 
 /// `EEEditorCanPlace`'s transport under the mouse takes a unit of the type
 pub fn editor_transport_takes(r: &mut impl Records, player: Option<PlayerHandle>, unit_type: i32) -> bool {
-    let id = r.unit_under_mouse();
-    if id == -1 {
-        return false;
-    }
+    let Some(id) = r.unit_under_mouse() else { return false };
     let carrier = r.world_unit(id);
     let transport = if carrier.is_some() { r.complex(carrier) } else { None };
     transport.is_some()

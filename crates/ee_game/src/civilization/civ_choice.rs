@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use crate::civilization::civ_list;
 use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::civ_whole::CivCatalog;
+use ee_sim::tech::civ_file::Civilization;
 
 // ---- the events (EEScreenEvent::mEvent)
 
@@ -147,8 +148,8 @@ pub trait CivChoiceHost {
     fn reset_selection(&mut self);
 
     fn clear_statistics(&mut self);
-    /// The upgrades of the last civilization loaded, in the statistics list (`SetCivilizationUpgrades`).
-    fn show_loaded_upgrades(&mut self, sim_world: &ee_sim::World);
+    /// A civilization's upgrades in the statistics list (`SetCivilizationUpgrades`).
+    fn show_upgrades(&mut self, upgrades: &[u32], sim_world: &ee_sim::World);
     fn set_label(&mut self, text: &[u8]);
     fn show_label(&mut self, shown: bool);
 
@@ -156,11 +157,11 @@ pub trait CivChoiceHost {
     fn civilization_count(&mut self) -> u32;
     fn civilization_name(&mut self, index: u32) -> Option<Vec<u8>>;
     fn civilization_file(&mut self, index: u32) -> Option<Vec<u8>>;
-    /// A civilization file loaded from the civilizations' directory, its name and upgrades kept; the loader's error.
-    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<(), u32>;
-    /// The kept civilization requested for the current player (`EEMCivUpgradesRequested`: to the server in a
-    /// multiplayer session, else executed at once).
-    fn request(&mut self, sim_world: &mut ee_sim::World);
+    /// A civilization file loaded from the civilizations' directory; the loader's error.
+    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<Civilization, u32>;
+    /// A civilization requested for the current player (`EEMCivUpgradesRequested`: to the server in a multiplayer
+    /// session, else executed at once).
+    fn request(&mut self, civilization: &Civilization, sim_world: &mut ee_sim::World);
 
     fn string(&mut self, id: u32) -> Vec<u8>;
     fn message(&mut self, text: &[u8], sim_world: &mut ee_sim::World);
@@ -231,8 +232,8 @@ fn select<H: CivChoiceHost>(h: &mut H, state: &mut PostedLoads, sim_world: &mut 
 /// `EEUIEPDCSLoadCiv`: the posted civilization's file loaded: its upgrades in the statistics and the label hidden, or
 /// the list's selection reset and the error shown.
 fn load<H: CivChoiceHost>(h: &mut H, file: &[u8], sim_world: &mut ee_sim::World) {
-    if h.load(file, sim_world).is_ok() {
-        h.show_loaded_upgrades(sim_world);
+    if let Ok(civilization) = h.load(file, sim_world) {
+        h.show_upgrades(&civilization.upgrades, sim_world);
         h.show_label(false);
     } else {
         h.reset_selection();
@@ -245,8 +246,8 @@ fn load<H: CivChoiceHost>(h: &mut H, file: &[u8], sim_world: &mut ee_sim::World)
 fn ok<H: CivChoiceHost>(h: &mut H, sim_world: &mut ee_sim::World) {
     let message = match selected_file(h) {
         Some(file) => {
-            if h.load(&file, sim_world).is_ok() {
-                h.request(sim_world);
+            if let Ok(civilization) = h.load(&file, sim_world) {
+                h.request(&civilization, sim_world);
                 h.close_screen();
                 return;
             }
@@ -288,12 +289,11 @@ pub fn dispatch<H: CivChoiceHost>(
     Some(0)
 }
 
-/// The game's side of the model-backed form: the civilization lists' lookups and strings ([`CivCatalog`]), the
-/// premade civilizations and the upgrades of the last civilization loaded for the form.
+/// The game's side of the model-backed form: the civilization lists' lookups and strings ([`CivCatalog`]) and
+/// the premade civilizations.
 pub trait CivChoiceGame: CivCatalog {
     /// The eras' name ids and each premade civilization's era and name ids (the civilization manager's tables).
     fn civilizations(&mut self) -> (Vec<i32>, Vec<(i32, i32)>);
-    fn loaded_upgrades(&mut self) -> Vec<u32>;
 }
 
 /// The game's calls the form makes.
@@ -305,9 +305,9 @@ pub trait ChoiceCalls<C: CivChoiceGame> {
     fn civilization_name(&mut self, catalog: &C, i: u32) -> Option<Vec<u8>>;
     fn civilization_file(&mut self, catalog: &C, i: u32) -> Option<Vec<u8>>;
     /// A civilization file loaded for the form; the loader's error.
-    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<(), u32>;
-    /// The loaded civilization requested for the current player.
-    fn request(&mut self, sim_world: &mut ee_sim::World);
+    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<Civilization, u32>;
+    /// A civilization requested for the current player.
+    fn request(&mut self, civilization: &Civilization, sim_world: &mut ee_sim::World);
     /// `gWorld.PauseGame()`.
     fn pause(&mut self, sim_world: &mut ee_sim::World);
     /// The screen event `event` posted.
@@ -371,9 +371,8 @@ impl<G: ChoiceCalls<C>, C: CivChoiceGame> CivChoiceHost for FormHost<'_, G, C> {
     fn clear_statistics(&mut self) {
         self.form.stats.delete_all();
     }
-    fn show_loaded_upgrades(&mut self, sim_world: &ee_sim::World) {
-        let upgrades = self.cb.loaded_upgrades();
-        civ_list::set_civilization_upgrades(self.cb, &mut self.form.stats, &upgrades, sim_world);
+    fn show_upgrades(&mut self, upgrades: &[u32], sim_world: &ee_sim::World) {
+        civ_list::set_civilization_upgrades(self.cb, &mut self.form.stats, upgrades, sim_world);
     }
     fn set_label(&mut self, text: &[u8]) {
         self.form.label = text.to_vec();
@@ -391,11 +390,11 @@ impl<G: ChoiceCalls<C>, C: CivChoiceGame> CivChoiceHost for FormHost<'_, G, C> {
     fn civilization_file(&mut self, index: u32) -> Option<Vec<u8>> {
         self.game.civilization_file(self.cb, index)
     }
-    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<(), u32> {
+    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<Civilization, u32> {
         self.game.load(file, sim_world)
     }
-    fn request(&mut self, sim_world: &mut ee_sim::World) {
-        self.game.request(sim_world);
+    fn request(&mut self, civilization: &Civilization, sim_world: &mut ee_sim::World) {
+        self.game.request(civilization, sim_world);
     }
 
     fn string(&mut self, id: u32) -> Vec<u8> {

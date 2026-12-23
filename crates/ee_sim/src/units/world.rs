@@ -582,7 +582,7 @@ impl crate::units::dop_records::RecordUpdate<UnitHandle> for AdoptResource {
             let request = EffectRequest {
                 graphic_effect,
                 place: EffectPlace::UnitToPoint {
-                    unit: unit.raw_u64(),
+                    unit: Some(unit),
                     at: ee_base::math::types::Ge3DPoint { x, y, z },
                     goal_index: 0,
                 },

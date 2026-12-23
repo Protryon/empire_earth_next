@@ -601,12 +601,11 @@ impl BuildingCheck {
         use super::goal_obj::GoalMutation;
         let Some(site) = self.site else { return self.missing };
         let outer = site.outer;
-        if let Some((target_type, plan)) = site.new_building {
+        if let Some(plan) = site.new_building {
             let player = plan.finish(host.world_owner(), sim_world).player;
             super::cu_body::game::complete_researched(
                 host.world_owner(),
                 (crate::ids::PlayerHandle::from_u64(player), Some(outer)),
-                target_type,
                 sim_world,
             );
         }
@@ -627,7 +626,7 @@ impl BuildingCheck {
 
 struct ReadySite {
     outer: UnitHandle,
-    new_building: Option<(i32, super::tech_cases::CompletionPlan)>,
+    new_building: Option<super::tech_cases::CompletionPlan>,
 }
 
 impl ReadySite {
@@ -641,11 +640,7 @@ impl ReadySite {
             return None;
         }
         let new_building = (!(outer.is_complex() && outer.is_built())).then(|| {
-            let kind = target.class_in(world).map_or(0, |c| c.unit_type() as i32);
-            let plan = super::tech_cases::Completion::Building(outer.handle())
-                .plan(world, worker.raw_u64())
-                .unwrap_or_default();
-            (kind, plan)
+            super::tech_cases::Completion::Building(outer.handle()).plan(world, worker.raw_u64()).unwrap_or_default()
         });
         Some(Self { outer: outer.key(), new_building })
     }
@@ -1484,7 +1479,7 @@ pub enum Foundation {
     #[cfg(not(test))]
     Next(UnitHandle),
     #[cfg(not(test))]
-    AfterWonder(UnitHandle),
+    AfterWonder,
     #[cfg(not(test))]
     AfterSelection(UnitHandle),
 }
@@ -2676,7 +2671,7 @@ pub(crate) mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mHitPoints = health;
-            unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+            unit.unit.mStats = Some(world.register_upgrade(stats));
             world.units_mut().insert(unit, false)
         };
         let (worker_id, worker) = insert(20, 2, 650);
@@ -2836,7 +2831,7 @@ pub(crate) mod tests {
         stats.fields.mMaxHitPoints = 250;
         let mut part = Box::new(crate::world::Unit::new(true));
         part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        part.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        part.unit.mStats = Some(world.register_upgrade(stats));
         part.unit.mUnitClass = Some(key);
         let (part_key, target) = world.units_mut().insert(part, false);
         let mut mine = Box::new(crate::world::Unit::new(true));
@@ -2859,8 +2854,7 @@ pub(crate) mod tests {
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
         let site = ReadySite::read(GoalRecord::in_world(&world, goal), UnitHandle::from_u64(worker).unwrap()).unwrap();
         assert_eq!(site.outer, UnitHandle::from_u64(outer).unwrap());
-        let (kind, plan) = site.new_building.unwrap();
-        assert_eq!((kind, plan.player), (10, world.player_handle(pid)));
+        assert_eq!(site.new_building.unwrap().player, world.player_handle(pid));
         let mut parts = FinishParts {
             goal,
             outer: UnitHandle::from_u64(outer).unwrap(),

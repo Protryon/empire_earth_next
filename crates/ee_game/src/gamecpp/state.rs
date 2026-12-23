@@ -85,7 +85,7 @@ fn campaign_file_name(dst: P, opt: P) {
 }
 
 fn campaign_load(l: &Locals, err: P, sim_world: &mut ee_sim::World) -> bool {
-    super::campaign_load_file(l.campaign.0, l.campaign_file.0, err, sim_world)
+    super::campaign_loads(l.campaign_file.0, err, sim_world)
 }
 
 /// The campaign's archive added to the data path (`theArchive.SetArchive(file)`, `AddArchive`, `EESetDataPaths`).
@@ -145,7 +145,7 @@ pub(crate) fn reset(sim_world: &mut ee_sim::World) {
 pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     super::app_direct_ops::st_delete_map(owner, sim_world.staged_game.fields.mMap as P, sim_world);
     sim_world.staged_game.fields.mMap = 0;
-    super::app_direct_ops::st_delete_scenario(owner, sim_world.staged_game.fields.mScenarioManager as P, sim_world);
+    super::app_direct_ops::st_delete_scenario(sim_world.staged_game.fields.mScenarioManager as P, sim_world);
     sim_world.staged_game.fields.mScenarioManager = 0;
     super::app_direct_ops::st_delete_effects(sim_world.staged_game.fields.mEffectManager as P, sim_world);
     sim_world.staged_game.fields.mEffectManager = 0;
@@ -168,7 +168,6 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
 
 /// EEGameState::RepairRestorables: every restorable repairs its pointers with the loaded save's versions.
 pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let shared = owner.shared();
     // Read one entry per iteration. Repairs can append to this same queue
     // and must be able to borrow the receiving World before returning.
     let mut repairs = ee_sim::units::dop_calls::RepairWalk::default();
@@ -192,11 +191,9 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
             Restorable::Doppelganger(r) => {
                 if let Some(repair) = r.deliver(owner, sim_world) {
                     let handle = repair.handle();
-                    let frames = sim_world.graphics().lookup(handle).and_then(|row| {
-                        let status = crate::preload_media::graphic_request(&shared.graphics, row.clone(), true);
-                        let graphics = sim_world.graphics();
-                        (status == 0).then(|| graphics.models().frame(graphics.main(handle as u64), 0).count)
-                    });
+                    let graphics = sim_world.graphics();
+                    let frames =
+                        graphics.lookup(handle).map(|_| graphics.models().frame(graphics.main(handle as u64), 0).count);
                     repairs.model_loaded(repair, frames);
                 }
             }
@@ -697,7 +694,6 @@ struct Locals {
     campaign_file: super::OwnedPtr,
     map_name: super::OwnedPtr,
     computer_name: super::OwnedPtr,
-    campaign: super::OwnedPtr<crate::campaign::CampaignKey>,
 }
 
 #[derive(Clone, Copy)]
@@ -729,7 +725,6 @@ pub(crate) fn create(
         campaign_file: super::OwnedPtr::new(super::str_new(), super::str_free),
         map_name: super::OwnedPtr::new(super::str_new(), super::str_free),
         computer_name: super::OwnedPtr::new(super::str_new(), super::str_free),
-        campaign: super::OwnedPtr::new(super::campaign_new(), super::campaign_delete),
     };
     let mut file = super::file_spec_new();
     initialize(sim_world);

@@ -285,7 +285,7 @@ fn moving(speed: f32, next: [f32; 3], second: bool) -> (crate::World, Option<Uni
         unit.physical_model.location.m[0][3] = x;
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mMaxVelocity = speed;
-        unit.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+        unit.unit.mStats = Some(w.register_upgrade(stats));
         w.units_mut().insert(unit, false).1
     };
     let attacker = insert(2., 0.);
@@ -544,7 +544,7 @@ fn drop_inputs_read_health_and_model_from_the_issuing_world() {
     unit.complex.mIsBuilt = true;
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mMaxHitPoints = 42;
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+    unit.unit.mStats = Some(w.register_upgrade(stats));
     let (_, target) = w.units_mut().insert(unit, false);
     let input = drop_input_in(&w, UnitHandle::from_u64(target), UnitHandle::from_u64(target), Some([1., 2., 3.]));
     assert_eq!((input.kind, input.scale, input.built), (DROP_KIND_MODEL, 3., 1));

@@ -472,7 +472,7 @@ mod tests {
         let mut record = Box::new(crate::world::Unit::new(true));
         record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         record.unit.mUnitClass = Some(class);
-        record.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
+        record.unit.mStats = Some(upgrade);
         record.complex.mActiveGroup = Some(group);
         let (id, unit) = w.units_mut().insert(record, false);
         let base = crate::units::eu_describe::DescribeFields::read(&w, w.units().get(id).unwrap(), false);

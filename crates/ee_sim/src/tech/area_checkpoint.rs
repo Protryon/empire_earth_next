@@ -3,13 +3,10 @@
 //! owner-list indices cannot identify that effect, so this section assigns
 //! slots in first-use order, including effects held solely by the manager.
 
-use super::{ae, AreaEffectHandle, AreaMedia, AreaOwnerHandle};
+use super::{ae, AreaEffectHandle, AreaOwnerHandle};
 use crate::ids::SavedUnitId;
 use crate::tech::area_effect_save::EeAreaEffectSavedOwn;
-use crate::world::{
-    game_hooks::WorldStore,
-    unit::{SavedUnitError, UnitsById},
-};
+use crate::world::unit::{SavedUnitError, UnitsById};
 use crate::World;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, FsWrite, MemoryBuffer};
 use std::{collections::BTreeMap, sync::Arc};
@@ -39,24 +36,6 @@ pub struct AreaCheckpoint {
     effects: Vec<Effect>,
     units: BTreeMap<SavedUnitId, Links>,
     active: Vec<u32>,
-}
-
-/// Template loads in restored effect order. Deliver after releasing the world
-/// so media observers can inspect the complete holder graph.
-#[derive(Debug)]
-#[must_use = "deliver restored template loads before the first area tick"]
-pub struct AreaLoads {
-    records: Arc<super::AreaRecords>,
-    media: Vec<AreaMedia>,
-}
-
-impl AreaLoads {
-    pub fn deliver(self, store: &WorldStore, sim_world: &mut crate::World) {
-        assert!(Arc::ptr_eq(&self.records, &store.shared().areas), "area loads belong to another session");
-        for asset in self.media {
-            asset.apply(store, &self.records, sim_world);
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,14 +186,12 @@ impl AreaCheckpoint {
     }
 
     /// Use after restoring the unit arena and matching template catalog.
-    /// Validate every destination before installing the first holder. Deliver
-    /// media loads after releasing the borrow so later retirement is balanced.
-    pub fn restore(&self, world: &mut World) -> Result<AreaLoads, Error> {
+    /// Validate every destination before installing the first holder.
+    pub fn restore(&self, world: &mut World) -> Result<(), Error> {
         let refs = self.references()?;
         if !world.fixups.is_empty() {
             return Err(Error::PendingRepair);
         }
-        let records = world.shared.areas.clone();
         let occupied = !world.area_effects.effects.objects.is_empty();
         if occupied
             || !world.active_area_effects.is_empty()
@@ -254,14 +231,10 @@ impl AreaCheckpoint {
             let count = template_counts.entry(e.template).or_insert(start);
             *count = count.checked_add(1).ok_or(Error::HolderOverflow)?;
         }
-        let mut media = Vec::new();
         let mut handles = Vec::new();
         for ((e, owner), count) in self.effects.iter().zip(owners).zip(refs) {
             let template = world.area_template(e.template).cloned();
-            let handle = world
-                .area_effects
-                .construct(template, || 0, |asset| media.push(asset))
-                .expect("validated area template");
+            let handle = world.area_effects.construct(template, || 0).expect("validated area template");
             world.units_mut().add_holder(owner).expect("validated owner");
             let unit = AreaOwnerHandle::from_u64(world.units().handle_of(owner).unwrap());
             world.area_effects.effects.update(handle, |r| {
@@ -284,7 +257,7 @@ impl AreaCheckpoint {
             c.mAffectingAreaEffects.items = bind(&links.affecting);
         }
         world.restore_area_pass(bind(&self.active), self.elapsed_ms);
-        Ok(AreaLoads { records, media })
+        Ok(())
     }
 }
 

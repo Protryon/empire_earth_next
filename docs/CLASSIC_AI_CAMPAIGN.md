@@ -1,5 +1,18 @@
 # Classic AI campaign
 
+## Fishing across a coast
+
+Classic now checks that the boat and its fish are on
+the same sea when both regions are known. In [six traced
+games](CLASSIC_FISHING_SEAS.md), orders across separate
+waters fell from 3,813 to zero. Fishing food rose 5.0%
+on four deliberately chosen starts and 1.1% on 16 new
+starts. Only two of the 16 changed. Wins and losses held
+steady. The four lost 19 extra boats and deposited 33,571
+less overall. On 988 a Granary with eight plots received
+no food for the rest of the game. The newer 16 lost five
+extra boats and deposited 7,528 more.
+
 ## Woodcutters who change jobs
 
 Classic now forgets a trip to a tree when the entire crew
@@ -49,9 +62,22 @@ gained a win, lost ten more citizens and cut deposits by
 1.8%. [Changing seats](CLASSIC_RESPONSE_CREWS.md) saved
 28 citizens and finished with 107 more soldiers in the
 weaker towns. Only 48 of 130 soldiers in five traced
-fights were idle when called. Limiting the response to
-larger threats is the most promising of the narrower
-rules in six full games. These pilots remain experimental.
+fights were idle when called. [Waiting for six raiders](CLASSIC_LARGE_RAIDS.md)
+saved 213 citizens across both directions on those 16
+maps. In 16 new starts the same rule cost 56 more citizen
+deaths and a defeat. On 997 it sent all eleven available
+soldiers to one target over nine seconds. The town had
+no soldiers left at minute 75. These pilots remain
+experimental.
+
+[Keeping three soldiers back](CLASSIC_LAST_GUARDS.md)
+delayed the collapse on 997. Through minute 86 it saved
+eight citizens against the original control. By minute
+131 it had lost 280 more and the town fell. Sending
+half the available soldiers or waiting for a large
+enough force both lost the same game. Spending part
+of the next age's reserve on eight defenders left at
+most 21 workers and no army at the end.
 
 ## How large a town attack?
 
@@ -113,8 +139,14 @@ through `2e1a94c3c9` ran 0.60% faster in long games and
 `d4b53524c7` added 0.63% in long games. Late battles were
 flat (+0.025%). From `013c27381a` to `47154a0c78` the long
 games ran 0.34% slower and late battles ran 0.29% slower.
-All 1,358,704 simulation checks matched across 376 timed
-replays in 16 comparisons.
+The next batch through `d1b877558c` sped up the long
+games by 2.47% and late battles by 4.12%. A [direct
+comparison with `f540575408`](CLASSIC_REPLAY_TIMING.md#through-d1b877558c)
+measured 59.5% more throughput over 105 game minutes
+and 63.2% more including startup. Peak memory averaged
+181.1 MiB per game, down from 300.1 MiB. All 1,664,336
+simulation checks matched across 440 timed replays in
+19 comparisons.
 
 ## Matching the attacker's visibility on reload
 

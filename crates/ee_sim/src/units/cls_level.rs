@@ -2,7 +2,7 @@
 //! can reenter the simulation, so it consumes a plan after that borrow ends.
 
 use super::rec::MapSource;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::World;
 
 /// Unit types with special terrain rules.
@@ -97,7 +97,7 @@ pub fn level_ground(world: &mut World, cls: Option<UnitClassHandle>, mesh: u64, 
 /// Placed units use their own class. A placement preview uses its complex
 /// unit's class at the requested tile.
 pub enum LevelSite {
-    Placed(u64),
+    Placed(Option<UnitHandle>),
     Preview { id: u32, tile: [u64; 2] },
 }
 
@@ -163,20 +163,20 @@ pub trait RunwayHost {
         y: i64,
         player: i64,
         foundation: bool,
-        creator: u64,
+        creator: Option<UnitHandle>,
         sim_world: &mut crate::World,
-    ) -> u64;
+    ) -> Option<UnitHandle>;
     fn finish(&mut self, chain: RunwayChain, sim_world: &mut crate::World);
 }
 
 pub struct RunwayChain {
-    pub(super) airport: u64,
-    pub(super) parts: [u64; 3],
+    pub(super) airport: Option<UnitHandle>,
+    pub(super) parts: [Option<UnitHandle>; 3],
     pub(super) heading: u32,
 }
 
 impl RunwayChain {
-    pub(super) fn links(&self) -> [(u64, u64); 3] {
+    pub(super) fn links(&self) -> [(Option<UnitHandle>, Option<UnitHandle>); 3] {
         let [first, second, third] = self.parts;
         [(third, second), (second, first), (first, self.airport)]
     }
@@ -200,7 +200,7 @@ impl RunwayConstruction<'_> {
         let links = self.chain.links();
         while let Some(&(part, previous)) = links.get(self.index) {
             let step = super::step::UnitStep::for_tick(world, part);
-            if let Some(last) = self.link.advance(step, crate::ids::UnitHandle::from_u64(previous), false) {
+            if let Some(last) = self.link.advance(step, previous, false) {
                 return Some(last);
             }
             self.index += 1;
@@ -214,7 +214,7 @@ impl RunwayConstruction<'_> {
 }
 
 pub struct RunwayPlan {
-    unit: u64,
+    unit: Option<UnitHandle>,
     heading: u64,
     origin: [i64; 2],
     step: [i64; 2],
@@ -222,7 +222,7 @@ pub struct RunwayPlan {
     camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
 }
 
-pub fn prepare_runways(world: &mut World, cls: Option<UnitClassHandle>, unit: u64) -> RunwayPlan {
+pub fn prepare_runways(world: &mut World, cls: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> RunwayPlan {
     let (heading, origin, footprint) = super::rec::unit_and_class_in(world, unit).map_or((0, [0, 0], 0), |(u, c)| {
         (
             u64::from(u.complex.mFacing),

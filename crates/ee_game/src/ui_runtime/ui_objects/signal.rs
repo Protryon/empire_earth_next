@@ -45,7 +45,8 @@ pub(crate) enum UiSignal {
         dialog: QueuedDialog,
     },
     Capture {
-        request: usize,
+        /// The whole map's width in pixels; -1 for the view as it is.
+        width: i32,
         plain: bool,
     },
     ChangeRasterizer,

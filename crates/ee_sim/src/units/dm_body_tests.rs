@@ -1,4 +1,4 @@
-use super::publication::{Created, ImageStore};
+use super::publication::ImageStore;
 use super::*;
 use ee_base::fs::field_io::BufferIo;
 use std::collections::BTreeMap;
@@ -30,11 +30,6 @@ fn tile(x: i64, y: i64) -> u64 {
     1000 + (x as u64) * 100 + y as u64
 }
 
-impl crate::units::dm_dop::ImageRecord for World {
-    fn media(&mut self, _: crate::units::dm_dop::ImageMedia, _: bool, _sim_world: &mut crate::World) {
-        unreachable!()
-    }
-}
 impl ImageManager for World {
     fn publish(&mut self, mut walk: ImageWalk, sim_world: &mut crate::World) {
         let mut step = PublicationStep::Create;
@@ -57,9 +52,6 @@ impl ImageManager for World {
     }
 }
 impl ImageStore for World {
-    fn place_image(&mut self, _: u64, _: crate::units::dop_file::PlaceImage) {
-        unreachable!()
-    }
     fn change_tiles(&mut self, image: u64, footprint: Footprint) {
         footprint.visit(self.image(image), footprint.origin(self), |x, y| {
             let t = self.tile_at(x, y);
@@ -74,7 +66,7 @@ impl ImageStore for World {
             }
         })
     }
-    fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> Created {
+    fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
         let info = self.source(unit);
         let complex = info.complex != 0 || info.size > 1;
         self.log.push(Event::New(complex));
@@ -85,7 +77,7 @@ impl ImageStore for World {
         image.player = player;
         image.unit = unit;
         image.size = self.sources[&unit].size;
-        Created { id: d, media: None, place: None }
+        d
     }
 }
 impl Records for World {
