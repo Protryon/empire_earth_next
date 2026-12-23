@@ -288,14 +288,12 @@ pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
 pub struct GraphicsWorker {
     /// message 0x401: the thread ends
     pub mIsQuitting: bool,
-    /// message 0x502: the mode of the World's lock in a frame ([`crate::gamecpp::graphics`])
-    pub(crate) lock_mode: i32,
     /// the changes asked of the scene since the last frame, in their order
     pub(crate) scene_changes: Vec<ee_render::gfx::game_scene::SceneChange>,
     pub(crate) signals: Arc<GraphicsSignals>,
     session: Option<(&'static crate::sim_world::WorldCell, Arc<ee_sim::world::game_hooks::SharedWorld>)>,
     /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
-    /// changed by the messages 0x404..0x406)
+    /// changed by the messages 0x404 and 0x406)
     pub mRenderObjects: Vec<u8>,
     /// what the frame being drawn reads of the world, copied at its start
     pub(crate) frame: crate::gamecpp::ro_views::Snapshot,
@@ -311,7 +309,6 @@ impl GraphicsWorker {
     pub(crate) fn new(signals: Arc<GraphicsSignals>) -> Self {
         Self {
             mIsQuitting: false,
-            lock_mode: 0,
             scene_changes: Vec::new(),
             signals,
             session: None,
@@ -541,7 +538,6 @@ pub fn handle_message(worker: &mut GraphicsWorker, message: u32, first: usize) {
                 worker.mRenderObjects.push(first as u8);
             }
         }
-        0x405 => drop(worker.mRenderObjects.pop()),
         0x406 => worker.mRenderObjects.clear(),
         _ => {}
     }
@@ -562,7 +558,7 @@ pub fn render<C: GraphicsCpp>(
     #[cfg(all(feature = "test_profile", not(test)))]
     let before_world = std::time::Instant::now();
     #[cfg(not(test))]
-    if !crate::gamecpp::graphics::try_lock_frame(worker) {
+    if !crate::gamecpp::graphics::try_lock_frame() {
         REDRAW.request();
         return false;
     }
@@ -1146,10 +1142,7 @@ mod tests {
             handle_message(&mut f, 0x404, kind);
         }
         assert_eq!(f.mRenderObjects, (0..16).collect::<Vec<u8>>());
-        handle_message(&mut f, 0x405, 0);
-        assert_eq!(f.mRenderObjects.len(), 15);
         handle_message(&mut f, 0x406, 0);
-        handle_message(&mut f, 0x405, 0);
         assert!(f.mRenderObjects.is_empty());
     }
 

@@ -1,5 +1,5 @@
-//! The graphics thread object's own bodies (was EEGraphics.cpp): the frame's start and end under the world lock of
-//! the mode of the World's lock in a frame, the game's graphics messages and the screenshot's file. The object's
+//! The graphics thread object's own bodies (was EEGraphics.cpp): the frame's start under the World's read lock and its
+//! end, the game's graphics messages and the screenshot's file. The object's
 //! members are the graphics thread's own value (rts graphics.rs `GraphicsWorker`); the engine's
 //! bodies are called directly; each other C++ call is a case of EEGraphics.cpp's `EEGraphicsOp`.
 //!
@@ -22,22 +22,14 @@ fn engine_pass(system: &mut System, g: &mut GraphicsWorker, which: RenderPass) {
     let _ = (system, g, which);
 }
 
-/// EEGraphics::FrameStarting: the frame's data copied under the world lock
-/// (the read lock for modes 0 and 1, the write lock for 2 and 3; 1 and 3 keep it until FrameDone).
+/// The World's read lock for a frame's start, which gives it back ([`ee_gamecpp_gfx_frame_starting`]). False: another
+/// thread has the World. It may wait for the graphics thread, so never wait here: return to the message pump.
 #[cfg(not(test))]
-pub fn try_lock_frame(g: &GraphicsWorker) -> bool {
-    let mode = g.lock_mode;
-    if mode == 0 || mode == 1 {
-        // Whoever has the World may wait for the graphics thread. Never wait here: return to the message pump.
-        if crate::sim_world::is_lock_ready() && !crate::sim_world::try_read_lock() {
-            return false;
-        }
-    } else {
-        super::world_write_lock(true);
-    }
-    true
+pub fn try_lock_frame() -> bool {
+    !crate::sim_world::is_lock_ready() || crate::sim_world::try_read_lock()
 }
 
+/// EEGraphics::FrameStarting: the frame's data copied under the World's read lock, which ends here.
 pub fn ee_gamecpp_gfx_frame_starting(
     owner: &'static crate::sim_world::WorldCell,
     system: &mut System,
@@ -57,23 +49,12 @@ pub fn ee_gamecpp_gfx_frame_starting(
         }
     });
     engine_pass(system, g, RenderPass::FrameStarting);
-    let mode = g.lock_mode;
-    if mode == 0 {
-        super::world_read_lock(false);
-    } else if mode == 2 {
-        super::world_write_lock(false);
-    }
+    super::world_read_lock(false);
 }
 
-/// EEGraphics::FrameDone: the frame finished and the lock kept since FrameStarting released (modes 1 and 3).
+/// EEGraphics::FrameDone: the frame finished.
 pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: &mut GraphicsWorker) {
     engine_pass(system, g, RenderPass::FrameDone);
-    let mode = g.lock_mode;
-    if mode == 1 {
-        super::world_read_lock(false);
-    } else if mode == 3 {
-        super::world_write_lock(false);
-    }
 }
 
 /// The message that makes the renderer's scene a new one.
@@ -156,8 +137,6 @@ pub fn ee_gamecpp_gfx_handle_message(
                 g.capture_done();
             }
         }
-        0x501 => {}
-        0x502 => g.lock_mode = p1 as i32,
         crate::rts::graphics::MESSAGE_MARK => g.signals.marks.reach(p1),
         _ => crate::rts::graphics::handle_message(g, message, p1),
     }
