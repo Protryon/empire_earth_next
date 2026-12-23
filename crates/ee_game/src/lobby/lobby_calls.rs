@@ -9,7 +9,7 @@ use ee_base::fs::FileHandle;
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind};
 
 pub(crate) fn post_open<C: Cpp + ?Sized>(c: &mut C) {
-    crate::ui_host::game_calls::post_event(c, super::lobby_form::EE_SCREENS_LE_OPEN_FORM);
+    crate::ui_host::game_calls::post_event(c, super::lobby_form::LobbyEvent::OpenForm);
 }
 
 /// Execute game operations directly. A zero result still consumes the request.
@@ -309,7 +309,7 @@ mod tests {
         let mut f = Fake::default();
         f.answer("screen_event_new", &[42]);
         post_open(&mut f);
-        assert_eq!(f.calls(), "screen_event_new(Screen(Numbered(6696)))\npost_event(Numbered(42))");
+        assert_eq!(f.calls(), "screen_event_new(Screen(Lobby(OpenForm)))\npost_event(Numbered(42))");
     }
 
     #[test]

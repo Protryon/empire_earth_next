@@ -13,6 +13,7 @@
 
 use crate::lobby::setup::{Choice, Command, Flag};
 use crate::lobby::setup_model::Fire;
+use crate::menu::menu_event::screen_events;
 use std::cell::RefCell;
 
 use crate::lobby::options::{
@@ -42,54 +43,47 @@ use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
 #[cfg(test)]
 use crate::menu::settings_form::{EE_SCREENS_OP_RAND, EE_SCREENS_OP_SRAND_TIME};
 
-// ---- the events (EEScreenEvent::mEvent): form 26's, form 4's lobby screens, the boot question's answers
-
-pub const EE_SCREENS_LE_CANCEL_LOAD: u32 = 0x1a01;
-pub const EE_SCREENS_LE_LOAD_SAVED_GAME: u32 = 0x1a02;
-pub const EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME: u32 = 0x1a03;
-pub const EE_SCREENS_LE_LOAD_SCENARIO: u32 = 0x1a04;
-pub const EE_SCREENS_LE_OPEN_LOAD_SCENARIO: u32 = 0x1a05;
-pub const EE_SCREENS_LE_CITIZENS: u32 = 0x1a06;
-pub const EE_SCREENS_LE_ENGINE: u32 = 0x1a07;
-pub const EE_SCREENS_LE_CANCEL: u32 = 0x1a09;
-pub const EE_SCREENS_LE_START: u32 = 0x1a0a;
-pub const EE_SCREENS_LE_COLOR_UP: u32 = 0x1a0b;
-pub const EE_SCREENS_LE_COLOR_DOWN: u32 = 0x1a0c;
-pub const EE_SCREENS_LE_TEAM: u32 = 0x1a0d;
-pub const EE_SCREENS_LE_PLAYER_TYPE: u32 = 0x1a0e;
-pub const EE_SCREENS_LE_READY: u32 = 0x1a0f;
-pub const EE_SCREENS_LE_VICTORY: u32 = 0x1a10;
-pub const EE_SCREENS_LE_GAME_TYPE: u32 = 0x1a11;
-pub const EE_SCREENS_LE_MAP_SIZE: u32 = 0x1a12;
-pub const EE_SCREENS_LE_MAP_TYPE: u32 = 0x1a13;
-pub const EE_SCREENS_LE_RESOURCES: u32 = 0x1a14;
-pub const EE_SCREENS_LE_EPOCH_START: u32 = 0x1a15;
-pub const EE_SCREENS_LE_EPOCH_END: u32 = 0x1a16;
-pub const EE_SCREENS_LE_UNIT_LIMIT: u32 = 0x1a17;
-pub const EE_SCREENS_LE_WONDERS: u32 = 0x1a18;
-pub const EE_SCREENS_LE_VARIANT: u32 = 0x1a19;
-pub const EE_SCREENS_LE_DIFFICULTY: u32 = 0x1a1a;
-pub const EE_SCREENS_LE_SPEED: u32 = 0x1a1b;
-pub const EE_SCREENS_LE_RECORD_GAMES: u32 = 0x1a1c;
-pub const EE_SCREENS_LE_REVEAL_MAP: u32 = 0x1a1d;
-pub const EE_SCREENS_LE_CUSTOM_CIVS: u32 = 0x1a1e;
-pub const EE_SCREENS_LE_LOCK_TEAMS: u32 = 0x1a1f;
-pub const EE_SCREENS_LE_LOCK_SPEED: u32 = 0x1a20;
-pub const EE_SCREENS_LE_CHEAT_CODES: u32 = 0x1a21;
-/// Random Map is opened from the single-player menu. Multiplayer uses lobby staging.
-pub const EE_SCREENS_LE_ACTIVATE_SINGLE: u32 = 0x1a25;
-/// The boot question's answers (no event object: the host's callbacks, the slot's copy held by the host).
-pub const EE_SCREENS_LE_BOOT_YES: u32 = 0x1a26;
-pub const EE_SCREENS_LE_BOOT_NO: u32 = 0x1a27;
-/// The lobby has no form object, so the session posts this event to open it.
-pub(crate) const EE_SCREENS_LE_OPEN_FORM: u32 = 0x1a28;
-
-pub fn is_lobby_event(event: u32) -> bool {
-    matches!(event,
-        EE_SCREENS_LE_CANCEL_LOAD..=EE_SCREENS_LE_ENGINE
-        | EE_SCREENS_LE_CANCEL..=EE_SCREENS_LE_CHEAT_CODES
-        | EE_SCREENS_LE_ACTIVATE_SINGLE..=EE_SCREENS_LE_BOOT_NO
-    )
+screen_events! {
+    /// The events of the lobby (form 26) and of its load screens (form 4).
+    pub enum LobbyEvent {
+        /// Of the load screen.
+        CancelLoad = 0x1a01,
+        LoadSavedGame = 0x1a02,
+        OpenLoadSavedGame = 0x1a03,
+        LoadScenario = 0x1a04,
+        OpenLoadScenario = 0x1a05,
+        Citizens = 0x1a06,
+        Engine = 0x1a07,
+        Cancel = 0x1a09,
+        Start = 0x1a0a,
+        ColourUp = 0x1a0b,
+        ColourDown = 0x1a0c,
+        Team = 0x1a0d,
+        PlayerType = 0x1a0e,
+        Ready = 0x1a0f,
+        Victory = 0x1a10,
+        GameType = 0x1a11,
+        MapSize = 0x1a12,
+        MapType = 0x1a13,
+        Resources = 0x1a14,
+        EpochStart = 0x1a15,
+        EpochEnd = 0x1a16,
+        UnitLimit = 0x1a17,
+        Wonders = 0x1a18,
+        Variant = 0x1a19,
+        Difficulty = 0x1a1a,
+        Speed = 0x1a1b,
+        RecordGames = 0x1a1c,
+        RevealMap = 0x1a1d,
+        CustomCivs = 0x1a1e,
+        LockTeams = 0x1a1f,
+        LockSpeed = 0x1a20,
+        CheatCodes = 0x1a21,
+        /// Random Map is opened from the single-player menu. Multiplayer uses lobby staging.
+        ActivateSingle = 0x1a25,
+        /// The lobby has no form object, so the session posts this event to open it.
+        OpenForm = 0x1a28,
+    }
 }
 
 // Remaining control and game-view operations.
@@ -462,8 +456,8 @@ impl Default for LobbyForm {
 pub enum LobbyCall {
     Show { control: u32, shown: bool },
     ComboSelect { control: u32, line: u32 },
-    TriggerHere { control: u32, trigger: Fire, event: u32 },
-    Trigger { form: u32, control: u32, trigger: Fire, event: u32 },
+    TriggerHere { control: u32, trigger: Fire, event: Option<LobbyEvent> },
+    Trigger { form: u32, control: u32, trigger: Fire, event: Option<LobbyEvent> },
     Lock(OptionsLock),
     Unlock(OptionsLock),
     Rule(LobbyRule),
@@ -481,7 +475,7 @@ pub enum LobbyCall {
     RemoveFirstLine(u32),
     FormListSelected { list_form: u32, control: u32 },
     SetOption { option: LobbyOption, value: u32 },
-    OpenEvent { form: u32, event: u32 },
+    OpenEvent { form: u32, event: Option<LobbyEvent> },
     Pop,
     ApplySaved,
     HeaderPlayers,
@@ -512,10 +506,10 @@ impl LobbyCall {
             Self::Show { control, shown } => (EE_SCREENS_OP_SHOW, [control, shown.into(), 0, 0]),
             Self::ComboSelect { control, line } => (EE_SCREENS_OP_COMBO_SELECT, [control, line, 0, 0]),
             Self::TriggerHere { control, trigger, event } => {
-                (EE_SCREENS_OP_TRIGGER_HERE, [control, trigger.trigger(), event, 0])
+                (EE_SCREENS_OP_TRIGGER_HERE, [control, trigger.trigger(), event.map_or(0, LobbyEvent::number), 0])
             }
             Self::Trigger { form, control, trigger, event } => {
-                (EE_SCREENS_OP_TRIGGER, [form, control, trigger.trigger(), event])
+                (EE_SCREENS_OP_TRIGGER, [form, control, trigger.trigger(), event.map_or(0, LobbyEvent::number)])
             }
             Self::IsServer => (EE_SCREENS_GAME_IS_SERVER, [0, 0, 0, 0]),
             Self::FormVisible(value) => (EE_SCREENS_OP_LE_FORM_VISIBLE, [value, 0, 0, 0]),
@@ -530,7 +524,9 @@ impl LobbyCall {
             Self::FormListSelected { list_form, control } => {
                 (EE_SCREENS_OP_FORM_LIST_SELECTED, [list_form, control, 0, 0])
             }
-            Self::OpenEvent { form, event } => (EE_SCREENS_OP_OPEN_EVENT, [form, event, 0, 0]),
+            Self::OpenEvent { form, event } => {
+                (EE_SCREENS_OP_OPEN_EVENT, [form, event.map_or(0, LobbyEvent::number), 0, 0])
+            }
             Self::Pop => (EE_SCREENS_OP_POP, [0, 0, 0, 0]),
             Self::HeaderPlayers => (EE_SCREENS_GAME_LE_HEADER_PLAYERS, [0, 0, 0, 0]),
             Self::IsClient => (EE_SCREENS_GAME_LE_IS_CLIENT, [0, 0, 0, 0]),
@@ -706,15 +702,16 @@ fn select<H: LobbyHost + ?Sized>(h: &mut H, form: u32, control: u32, line: u32, 
 fn append<H: LobbyHost + ?Sized>(h: &mut H, form: u32, control: u32, text: &[u8], sim_world: &mut ee_sim::World) {
     h.put_text(form, TextTarget::Append(control), text, sim_world);
 }
-/// A control's trigger event (0: none) on a named form or on the event's.
+/// A control's trigger event (`None`: none) on a named form or on the event's.
 fn trigger<H: LobbyHost + ?Sized>(
     h: &mut H,
     form: u32,
     control: u32,
     fire: Fire,
-    event: u32,
+    event: impl Into<Option<LobbyEvent>>,
     sim_world: &mut ee_sim::World,
 ) {
+    let event = event.into();
     if form == LE_FORM_EVENT {
         h.call(form, LobbyCall::TriggerHere { control, trigger: fire, event }, sim_world);
     } else {
@@ -949,7 +946,7 @@ fn show_row_controls<H: LobbyHost + ?Sized>(
         show(h, F, slot.wrapping_add(first), controls[k] == RowControl::Label, sim_world);
         show(h, F, slot.wrapping_add(second), controls[k] == RowControl::Edit, sim_world);
         if k == 1 {
-            let event = if controls[1] == RowControl::Edit { EE_SCREENS_LE_TEAM } else { 0 };
+            let event = if controls[1] == RowControl::Edit { Some(LobbyEvent::Team) } else { None };
             trigger(h, F, slot.wrapping_add(LE_TEAM), Fire::Selection, event, sim_world);
         }
     }
@@ -1289,27 +1286,27 @@ fn set_player_events<H: LobbyHost + ?Sized>(
     sim_world: &mut ee_sim::World,
 ) {
     const F: u32 = LE_FORM_LOBBY;
-    trigger(h, F, slot + LE_TYPE, Fire::Selection, EE_SCREENS_LE_PLAYER_TYPE, sim_world);
+    trigger(h, F, slot + LE_TYPE, Fire::Selection, LobbyEvent::PlayerType, sim_world);
     let colour = rule(h, LobbyRule::DefaultColour(slot), sim_world);
     s.borrow_mut().colours[slot as usize] = colour as u32;
-    trigger(h, F, slot + LE_COLOUR, Fire::ButtonUp, EE_SCREENS_LE_COLOR_UP, sim_world);
-    trigger(h, F, slot + LE_COLOUR, Fire::RightUp, EE_SCREENS_LE_COLOR_DOWN, sim_world);
-    trigger(h, F, slot + LE_TEAM, Fire::Selection, EE_SCREENS_LE_TEAM, sim_world);
-    trigger(h, F, slot + LE_READY, Fire::ButtonUp, EE_SCREENS_LE_READY, sim_world);
+    trigger(h, F, slot + LE_COLOUR, Fire::ButtonUp, LobbyEvent::ColourUp, sim_world);
+    trigger(h, F, slot + LE_COLOUR, Fire::RightUp, LobbyEvent::ColourDown, sim_world);
+    trigger(h, F, slot + LE_TEAM, Fire::Selection, LobbyEvent::Team, sim_world);
+    trigger(h, F, slot + LE_READY, Fire::ButtonUp, LobbyEvent::Ready, sim_world);
 }
 
 /// `LobbySetHostEvents`: the type boxes of slots 1 to 15, every slot's citizens box and engine box (filled).
 fn set_host_events<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     const F: u32 = LE_FORM_LOBBY;
     for i in 31..46 {
-        trigger(h, F, i, Fire::Selection, EE_SCREENS_LE_PLAYER_TYPE, sim_world);
+        trigger(h, F, i, Fire::Selection, LobbyEvent::PlayerType, sim_world);
     }
     for i in LE_CITIZENS..LE_CITIZENS + 16 {
-        trigger(h, F, i, Fire::Selection, EE_SCREENS_LE_CITIZENS, sim_world);
+        trigger(h, F, i, Fire::Selection, LobbyEvent::Citizens, sim_world);
     }
     for i in LE_ENGINE..LE_ENGINE + 16 {
         fill_engine_box(h, i, sim_world);
-        trigger(h, F, i, Fire::Selection, EE_SCREENS_LE_ENGINE, sim_world);
+        trigger(h, F, i, Fire::Selection, LobbyEvent::Engine, sim_world);
     }
 }
 
@@ -1317,29 +1314,29 @@ fn set_host_events<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::Wor
 fn set_game_option_events<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     const F: u32 = LE_FORM_LOBBY;
     let boxes = [
-        (LE_GAME_TYPE, EE_SCREENS_LE_GAME_TYPE),
-        (LE_MAP_SIZE, EE_SCREENS_LE_MAP_SIZE),
-        (LE_MAP_TYPE, EE_SCREENS_LE_MAP_TYPE),
-        (LE_RESOURCES, EE_SCREENS_LE_RESOURCES),
-        (LE_EPOCH_START, EE_SCREENS_LE_EPOCH_START),
-        (LE_EPOCH_END, EE_SCREENS_LE_EPOCH_END),
-        (LE_UNIT_LIMIT, EE_SCREENS_LE_UNIT_LIMIT),
-        (LE_WONDERS, EE_SCREENS_LE_WONDERS),
-        (LE_VARIANT, EE_SCREENS_LE_VARIANT),
-        (LE_DIFFICULTY, EE_SCREENS_LE_DIFFICULTY),
-        (LE_SPEED, EE_SCREENS_LE_SPEED),
+        (LE_GAME_TYPE, LobbyEvent::GameType),
+        (LE_MAP_SIZE, LobbyEvent::MapSize),
+        (LE_MAP_TYPE, LobbyEvent::MapType),
+        (LE_RESOURCES, LobbyEvent::Resources),
+        (LE_EPOCH_START, LobbyEvent::EpochStart),
+        (LE_EPOCH_END, LobbyEvent::EpochEnd),
+        (LE_UNIT_LIMIT, LobbyEvent::UnitLimit),
+        (LE_WONDERS, LobbyEvent::Wonders),
+        (LE_VARIANT, LobbyEvent::Variant),
+        (LE_DIFFICULTY, LobbyEvent::Difficulty),
+        (LE_SPEED, LobbyEvent::Speed),
     ];
     for (control, event) in boxes {
         trigger(h, F, control, Fire::Selection, event, sim_world);
     }
     let checks = [
-        (LE_CHECK_RECORD, EE_SCREENS_LE_RECORD_GAMES),
-        (LE_CHECK_REVEAL, EE_SCREENS_LE_REVEAL_MAP),
-        (LE_CHECK_CUSTOM, EE_SCREENS_LE_CUSTOM_CIVS),
-        (LE_CHECK_LOCK_TEAMS, EE_SCREENS_LE_LOCK_TEAMS),
-        (LE_CHECK_LOCK_SPEED, EE_SCREENS_LE_LOCK_SPEED),
-        (LE_CHECK_CHEATS, EE_SCREENS_LE_CHEAT_CODES),
-        (LE_CHECK_VICTORY, EE_SCREENS_LE_VICTORY),
+        (LE_CHECK_RECORD, LobbyEvent::RecordGames),
+        (LE_CHECK_REVEAL, LobbyEvent::RevealMap),
+        (LE_CHECK_CUSTOM, LobbyEvent::CustomCivs),
+        (LE_CHECK_LOCK_TEAMS, LobbyEvent::LockTeams),
+        (LE_CHECK_LOCK_SPEED, LobbyEvent::LockSpeed),
+        (LE_CHECK_CHEATS, LobbyEvent::CheatCodes),
+        (LE_CHECK_VICTORY, LobbyEvent::Victory),
     ];
     for (control, event) in checks {
         trigger(h, F, control, Fire::Checked, event, sim_world);
@@ -1433,8 +1430,8 @@ fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_worl
 fn activate<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) {
     const F: u32 = LE_FORM_EVENT;
     lobby_open(h, s, sim_world);
-    trigger(h, F, LE_CANCEL, Fire::ButtonUp, EE_SCREENS_LE_CANCEL, sim_world);
-    trigger(h, F, LE_START, Fire::ButtonUp, EE_SCREENS_LE_START, sim_world);
+    trigger(h, F, LE_CANCEL, Fire::ButtonUp, LobbyEvent::Cancel, sim_world);
+    trigger(h, F, LE_START, Fire::ButtonUp, LobbyEvent::Start, sim_world);
     show(h, F, LE_START, true, sim_world);
 }
 
@@ -1532,7 +1529,7 @@ fn find_file<H: LobbyHost + ?Sized>(
         sim_world,
     );
     if done {
-        h.call(LE_FORM_LOAD, LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: 0 }, sim_world);
+        h.call(LE_FORM_LOAD, LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: None }, sim_world);
         h.call(LE_FORM_LOAD, LobbyCall::Pop, sim_world);
         refresh(h, s, sim_world);
     }
@@ -1962,19 +1959,19 @@ fn open_load<H: LobbyHost + ?Sized>(h: &mut H, scenario: bool, sim_world: &mut e
             h.text(F, LobbyText::ScenarioExtension, sim_world),
             &b"data\\Scenarios\\"[..],
             h.text(F, LobbyText::ScenarioName, sim_world),
-            EE_SCREENS_LE_LOAD_SCENARIO,
+            LobbyEvent::LoadScenario,
         )
     } else {
         (
             h.text(F, LobbyText::SavedExtension, sim_world),
             &b"data\\Saved Games\\"[..],
             h.text(F, LobbyText::SavedName, sim_world),
-            EE_SCREENS_LE_LOAD_SAVED_GAME,
+            LobbyEvent::LoadSavedGame,
         )
     };
     let parts = [&extension[..], b"\0", directory, b"\0", &name[..]].concat();
     h.put_text(F, TextTarget::FileList, &parts, sim_world);
-    trigger(h, F, LE_LOAD_CANCEL, Fire::ButtonUp, EE_SCREENS_LE_CANCEL_LOAD, sim_world);
+    trigger(h, F, LE_LOAD_CANCEL, Fire::ButtonUp, LobbyEvent::CancelLoad, sim_world);
     trigger(h, F, LE_LOAD_LOAD, Fire::ButtonUp, load, sim_world);
     trigger(h, F, LE_LOAD_LIST, Fire::DoubleClick, load, sim_world);
     if scenario {
@@ -2162,21 +2159,27 @@ fn change_map_type<H: LobbyHost + ?Sized>(h: &mut H, selection: u32, sim_world: 
     );
 }
 
-/// The lobby's events (form 26's, form 4's lobby screens, the boot question's answers); false for another form's.
+/// The lobby's events (form 26's, form 4's lobby screens).
 /// The entity of a control event is the event form's control (its index is the host's `EE_SCREENS_OP_ENTITY_INDEX`).
 pub fn dispatch<H: LobbyHost + ?Sized>(
     h: &mut H,
     s: &RefCell<LobbyForm>,
-    event: u32,
+    event: LobbyEvent,
     sim_world: &mut ee_sim::World,
-) -> bool {
-    if !is_lobby_event(event) {
-        return false;
-    }
+) {
     let entity = |h: &mut H, sim_world: &mut ee_sim::World| h.call(LE_FORM_EVENT, LobbyCall::EntityIndex, sim_world);
+    // an option's box or check box
+    let selected = |h: &mut H, option, sim_world: &mut ee_sim::World| {
+        let control = entity(h, sim_world);
+        change_selection(h, option, control, sim_world);
+    };
+    let checked = |h: &mut H, option, sim_world: &mut ee_sim::World| {
+        let control = entity(h, sim_world);
+        change_flag(h, option, control, sim_world);
+    };
     match event {
-        EE_SCREENS_LE_CANCEL_LOAD => {
-            h.call(LE_FORM_EVENT, LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: 0 }, sim_world);
+        LobbyEvent::CancelLoad => {
+            h.call(LE_FORM_EVENT, LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: None }, sim_world);
             h.call(LE_FORM_EVENT, LobbyCall::Pop, sim_world);
             write_options(
                 h,
@@ -2192,8 +2195,8 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
             );
             refresh(h, s, sim_world);
         }
-        EE_SCREENS_LE_LOAD_SAVED_GAME | EE_SCREENS_LE_LOAD_SCENARIO => {
-            let saved = event == EE_SCREENS_LE_LOAD_SAVED_GAME;
+        LobbyEvent::LoadSavedGame | LobbyEvent::LoadScenario => {
+            let saved = event == LobbyEvent::LoadSavedGame;
             let extension = h.text(
                 LE_FORM_EVENT,
                 if saved { LobbyText::SavedExtension } else { LobbyText::ScenarioExtension },
@@ -2205,26 +2208,26 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
                 h.put_text(LE_FORM_EVENT, target, &name, sim_world);
             }
         }
-        EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME => open_load(h, false, sim_world),
-        EE_SCREENS_LE_OPEN_LOAD_SCENARIO => open_load(h, true, sim_world),
-        EE_SCREENS_LE_CITIZENS => change_citizens(h, entity, sim_world),
-        EE_SCREENS_LE_ENGINE => change_engine(h, entity, sim_world),
-        EE_SCREENS_LE_CANCEL => cancel(h, sim_world),
-        EE_SCREENS_LE_START => start(h, sim_world),
-        EE_SCREENS_LE_COLOR_UP | EE_SCREENS_LE_COLOR_DOWN => {
+        LobbyEvent::OpenLoadSavedGame => open_load(h, false, sim_world),
+        LobbyEvent::OpenLoadScenario => open_load(h, true, sim_world),
+        LobbyEvent::Citizens => change_citizens(h, entity, sim_world),
+        LobbyEvent::Engine => change_engine(h, entity, sim_world),
+        LobbyEvent::Cancel => cancel(h, sim_world),
+        LobbyEvent::Start => start(h, sim_world),
+        LobbyEvent::ColourUp | LobbyEvent::ColourDown => {
             let control = entity(h, sim_world);
-            change_colour(h, s, control, event == EE_SCREENS_LE_COLOR_UP, sim_world);
+            change_colour(h, s, control, event == LobbyEvent::ColourUp, sim_world);
         }
-        EE_SCREENS_LE_TEAM => change_team(h, entity, sim_world),
-        EE_SCREENS_LE_PLAYER_TYPE => {
+        LobbyEvent::Team => change_team(h, entity, sim_world),
+        LobbyEvent::PlayerType => {
             let control = entity(h, sim_world);
             change_player_type(h, s, control, sim_world);
         }
-        EE_SCREENS_LE_READY => {
+        LobbyEvent::Ready => {
             let control = entity(h, sim_world);
             change_ready(h, control, s, sim_world);
         }
-        EE_SCREENS_LE_VICTORY => {
+        LobbyEvent::Victory => {
             write_options(
                 h,
                 |h, sim_world| {
@@ -2246,7 +2249,7 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
                 sim_world,
             );
         }
-        EE_SCREENS_LE_GAME_TYPE => {
+        LobbyEvent::GameType => {
             let control = entity(h, sim_world);
             let (ok, selection) = h.selection(LE_FORM_EVENT, control);
             if ok {
@@ -2257,13 +2260,13 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
                         match options::game_type_action(selection as u32, load_type) {
                             Some(source @ (GameSource::Scenario | GameSource::SavedGame)) => {
                                 let open = if source == GameSource::Scenario {
-                                    EE_SCREENS_LE_OPEN_LOAD_SCENARIO
+                                    LobbyEvent::OpenLoadScenario
                                 } else {
-                                    EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME
+                                    LobbyEvent::OpenLoadSavedGame
                                 };
                                 h.call(
                                     LE_FORM_EVENT,
-                                    LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: open },
+                                    LobbyCall::OpenEvent { form: LE_FORM_LOAD, event: Some(open) },
                                     sim_world,
                                 );
                                 h.call(LE_FORM_EVENT, LobbyCall::Push(LE_FORM_LOAD), sim_world);
@@ -2291,46 +2294,41 @@ pub fn dispatch<H: LobbyHost + ?Sized>(
                 );
             }
         }
-        EE_SCREENS_LE_MAP_TYPE => {
+        LobbyEvent::MapType => {
             let control = entity(h, sim_world);
             let (ok, selection) = h.selection(LE_FORM_EVENT, control);
             if ok {
                 change_map_type(h, selection, sim_world);
             }
         }
-        EE_SCREENS_LE_MAP_SIZE..=EE_SCREENS_LE_SPEED => {
-            let option = match event {
-                EE_SCREENS_LE_MAP_SIZE => LobbyOption::MapSize,
-                EE_SCREENS_LE_RESOURCES => LobbyOption::Resources,
-                EE_SCREENS_LE_EPOCH_START => LobbyOption::EpochStart,
-                EE_SCREENS_LE_EPOCH_END => LobbyOption::EpochEnd,
-                EE_SCREENS_LE_UNIT_LIMIT => LobbyOption::UnitLimit,
-                EE_SCREENS_LE_WONDERS => LobbyOption::Wonders,
-                EE_SCREENS_LE_VARIANT => LobbyOption::Variant,
-                EE_SCREENS_LE_DIFFICULTY => LobbyOption::Difficulty,
-                _ => LobbyOption::Speed,
-            };
-            let control = entity(h, sim_world);
-            change_selection(h, option, control, sim_world);
-        }
-        EE_SCREENS_LE_RECORD_GAMES..=EE_SCREENS_LE_CHEAT_CODES => {
-            let option = match event {
-                EE_SCREENS_LE_RECORD_GAMES => LobbyOption::RecordGames,
-                EE_SCREENS_LE_REVEAL_MAP => LobbyOption::RevealMap,
-                EE_SCREENS_LE_CUSTOM_CIVS => LobbyOption::CustomCivs,
-                EE_SCREENS_LE_LOCK_TEAMS => LobbyOption::LockTeams,
-                EE_SCREENS_LE_LOCK_SPEED => LobbyOption::LockSpeed,
-                _ => LobbyOption::CheatCodes,
-            };
-            let control = entity(h, sim_world);
-            change_flag(h, option, control, sim_world);
-        }
-        EE_SCREENS_LE_ACTIVATE_SINGLE => activate(h, s, sim_world),
-        EE_SCREENS_LE_BOOT_YES => boot_yes(h, sim_world),
-        EE_SCREENS_LE_BOOT_NO => boot_no(h, sim_world),
-        _ => return false,
+        LobbyEvent::MapSize => selected(h, LobbyOption::MapSize, sim_world),
+        LobbyEvent::Resources => selected(h, LobbyOption::Resources, sim_world),
+        LobbyEvent::EpochStart => selected(h, LobbyOption::EpochStart, sim_world),
+        LobbyEvent::EpochEnd => selected(h, LobbyOption::EpochEnd, sim_world),
+        LobbyEvent::UnitLimit => selected(h, LobbyOption::UnitLimit, sim_world),
+        LobbyEvent::Wonders => selected(h, LobbyOption::Wonders, sim_world),
+        LobbyEvent::Variant => selected(h, LobbyOption::Variant, sim_world),
+        LobbyEvent::Difficulty => selected(h, LobbyOption::Difficulty, sim_world),
+        LobbyEvent::Speed => selected(h, LobbyOption::Speed, sim_world),
+        LobbyEvent::RecordGames => checked(h, LobbyOption::RecordGames, sim_world),
+        LobbyEvent::RevealMap => checked(h, LobbyOption::RevealMap, sim_world),
+        LobbyEvent::CustomCivs => checked(h, LobbyOption::CustomCivs, sim_world),
+        LobbyEvent::LockTeams => checked(h, LobbyOption::LockTeams, sim_world),
+        LobbyEvent::LockSpeed => checked(h, LobbyOption::LockSpeed, sim_world),
+        LobbyEvent::CheatCodes => checked(h, LobbyOption::CheatCodes, sim_world),
+        LobbyEvent::ActivateSingle => activate(h, s, sim_world),
+        // the host's, which has the screens
+        LobbyEvent::OpenForm => {}
     }
-    true
+}
+
+/// The boot question answered, about the host's copy of the slot.
+pub(crate) fn boot_answer<H: LobbyHost + ?Sized>(h: &mut H, accepted: bool, sim_world: &mut ee_sim::World) {
+    if accepted {
+        boot_yes(h, sim_world);
+    } else {
+        boot_no(h, sim_world);
+    }
 }
 
 #[cfg(test)]
@@ -2341,13 +2339,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn events() {
-        assert!(is_lobby_event(EE_SCREENS_LE_CANCEL_LOAD) && is_lobby_event(EE_SCREENS_LE_BOOT_NO));
-        assert!(is_lobby_event(EE_SCREENS_LE_ACTIVATE_SINGLE));
-        for retired in [0x1a08, 0x1a22, 0x1a23, 0x1a24] {
-            assert!(!is_lobby_event(retired));
+    fn the_events_keep_their_numbers() {
+        for (number, event) in [
+            (0x1a01, LobbyEvent::CancelLoad),
+            (0x1a07, LobbyEvent::Engine),
+            (0x1a09, LobbyEvent::Cancel),
+            (0x1a21, LobbyEvent::CheatCodes),
+            (0x1a25, LobbyEvent::ActivateSingle),
+            (0x1a28, LobbyEvent::OpenForm),
+        ] {
+            assert_eq!((event.number(), LobbyEvent::from_number(number)), (number, Some(event)));
         }
-        assert!(!is_lobby_event(0x1a00) && !is_lobby_event(0x1a28));
+        for retired in [0x1a00, 0x1a08, 0x1a22, 0x1a23, 0x1a24, 0x1a26, 0x1a27] {
+            assert_eq!(LobbyEvent::from_number(retired), None);
+        }
     }
 
     #[test]

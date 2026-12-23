@@ -18,51 +18,53 @@ thread_local! {
 const NAMES: [&[u8]; 6] = [b"Max", "Zo\u{eb}".as_bytes(), b"Computer", b"", b"Bob", b"Long player name"];
 
 fn event_name(event: u32) -> &'static str {
-    name_of(event).unwrap_or_else(|| panic!("event {event:#x}"))
+    if event == 0 {
+        return "null";
+    }
+    name_of(LobbyEvent::from_number(event).unwrap_or_else(|| panic!("event {event:#x}")))
 }
 
-/// An event's class name; none for a code no event has.
-fn name_of(event: u32) -> Option<&'static str> {
-    Some(match event {
-        0 => "null",
-        EE_SCREENS_LE_CANCEL_LOAD => "class EEUIELECancelLoad",
-        EE_SCREENS_LE_LOAD_SAVED_GAME => "class EEUIELELoadSavedGame",
-        EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME => "class EEUIELEOpenLoadSavedGame",
-        EE_SCREENS_LE_LOAD_SCENARIO => "class EEUIELELoadScenarioGame",
-        EE_SCREENS_LE_OPEN_LOAD_SCENARIO => "class EEUIELEOpenLoadScenarioGame",
-        EE_SCREENS_LE_CITIZENS => "class EEUIELEChangeCitizenBonus",
-        EE_SCREENS_LE_ENGINE => "class EEUIELEChangeEngine",
-        EE_SCREENS_LE_CANCEL => "class EEUIELECancel",
-        EE_SCREENS_LE_START => "class EEUIELEStart",
-        EE_SCREENS_LE_COLOR_UP => "class EEUIELEIncChangeColor",
-        EE_SCREENS_LE_COLOR_DOWN => "class EEUIELEDecChangeColor",
-        EE_SCREENS_LE_TEAM => "class EEUIELEChangeTeam",
-        EE_SCREENS_LE_PLAYER_TYPE => "class EEUIELEChangePlayerType",
-        EE_SCREENS_LE_READY => "class EEUIELEChangeReady",
-        EE_SCREENS_LE_VICTORY => "class EEUIELEChangeVictory",
-        EE_SCREENS_LE_GAME_TYPE => "class EEUIELEGameType",
-        EE_SCREENS_LE_MAP_SIZE => "class EEUIELEGameMapSize",
-        EE_SCREENS_LE_MAP_TYPE => "class EEUIELEGameMapType",
-        EE_SCREENS_LE_RESOURCES => "class EEUIELEGameResources",
-        EE_SCREENS_LE_EPOCH_START => "class EEUIELEGameEpochStart",
-        EE_SCREENS_LE_EPOCH_END => "class EEUIELEEpochEnd",
-        EE_SCREENS_LE_UNIT_LIMIT => "class EEUIELEGameUnitLimit",
-        EE_SCREENS_LE_WONDERS => "class EEUIELEGameWondersForVictory",
-        EE_SCREENS_LE_VARIANT => "class EEUIELEGameVariant",
-        EE_SCREENS_LE_DIFFICULTY => "class EEUIELEGameDifficulty",
-        EE_SCREENS_LE_SPEED => "class EEUIELEGameSpeed",
-        EE_SCREENS_LE_RECORD_GAMES => "class EEUIELEGameRecordGames",
-        EE_SCREENS_LE_REVEAL_MAP => "class EEUIELEGameRevealMap",
-        EE_SCREENS_LE_CUSTOM_CIVS => "class EEUIELEGameTeamIslands",
-        EE_SCREENS_LE_LOCK_TEAMS => "class EEUIELEGameLockTeams",
-        EE_SCREENS_LE_LOCK_SPEED => "class EEUIELEGameLockSpeed",
-        EE_SCREENS_LE_CHEAT_CODES => "class EEUIELEGameCheatCodes",
-        EE_SCREENS_LE_ACTIVATE_SINGLE => "class EEUIELEActivateSinglePlayer",
-        _ => return None,
-    })
+/// An event's class name.
+fn name_of(event: LobbyEvent) -> &'static str {
+    match event {
+        LobbyEvent::CancelLoad => "class EEUIELECancelLoad",
+        LobbyEvent::LoadSavedGame => "class EEUIELELoadSavedGame",
+        LobbyEvent::OpenLoadSavedGame => "class EEUIELEOpenLoadSavedGame",
+        LobbyEvent::LoadScenario => "class EEUIELELoadScenarioGame",
+        LobbyEvent::OpenLoadScenario => "class EEUIELEOpenLoadScenarioGame",
+        LobbyEvent::Citizens => "class EEUIELEChangeCitizenBonus",
+        LobbyEvent::Engine => "class EEUIELEChangeEngine",
+        LobbyEvent::Cancel => "class EEUIELECancel",
+        LobbyEvent::Start => "class EEUIELEStart",
+        LobbyEvent::ColourUp => "class EEUIELEIncChangeColor",
+        LobbyEvent::ColourDown => "class EEUIELEDecChangeColor",
+        LobbyEvent::Team => "class EEUIELEChangeTeam",
+        LobbyEvent::PlayerType => "class EEUIELEChangePlayerType",
+        LobbyEvent::Ready => "class EEUIELEChangeReady",
+        LobbyEvent::Victory => "class EEUIELEChangeVictory",
+        LobbyEvent::GameType => "class EEUIELEGameType",
+        LobbyEvent::MapSize => "class EEUIELEGameMapSize",
+        LobbyEvent::MapType => "class EEUIELEGameMapType",
+        LobbyEvent::Resources => "class EEUIELEGameResources",
+        LobbyEvent::EpochStart => "class EEUIELEGameEpochStart",
+        LobbyEvent::EpochEnd => "class EEUIELEEpochEnd",
+        LobbyEvent::UnitLimit => "class EEUIELEGameUnitLimit",
+        LobbyEvent::Wonders => "class EEUIELEGameWondersForVictory",
+        LobbyEvent::Variant => "class EEUIELEGameVariant",
+        LobbyEvent::Difficulty => "class EEUIELEGameDifficulty",
+        LobbyEvent::Speed => "class EEUIELEGameSpeed",
+        LobbyEvent::RecordGames => "class EEUIELEGameRecordGames",
+        LobbyEvent::RevealMap => "class EEUIELEGameRevealMap",
+        LobbyEvent::CustomCivs => "class EEUIELEGameTeamIslands",
+        LobbyEvent::LockTeams => "class EEUIELEGameLockTeams",
+        LobbyEvent::LockSpeed => "class EEUIELEGameLockSpeed",
+        LobbyEvent::CheatCodes => "class EEUIELEGameCheatCodes",
+        LobbyEvent::ActivateSingle => "class EEUIELEActivateSinglePlayer",
+        LobbyEvent::OpenForm => "none: the port's own",
+    }
 }
-fn event_of(name: &str) -> u32 {
-    (EE_SCREENS_LE_CANCEL_LOAD..=EE_SCREENS_LE_ACTIVATE_SINGLE).find(|&e| name_of(e) == Some(name)).unwrap()
+fn event_of(name: &str) -> LobbyEvent {
+    (0x1a00..0x1a30).filter_map(LobbyEvent::from_number).find(|&e| name_of(e) == name).unwrap()
 }
 
 /// The driver's name hash (`HK`).
@@ -441,8 +443,8 @@ impl LobbyHost for World {
                 self.stack.push(a);
                 if a == LE_FORM_LOAD && self.open_event != 0 {
                     self.forms.push(LE_FORM_LOAD);
-                    let e = self.open_event;
-                    assert!(STATE.with(|s| dispatch(self, s, e, sim_world)));
+                    let event = LobbyEvent::from_number(self.open_event).unwrap();
+                    STATE.with(|s| dispatch(self, s, event, sim_world));
                     self.forms.pop();
                 }
             }
@@ -745,10 +747,11 @@ fn act(w: &mut World, n: usize, action: &[String], sim_world: &mut ee_sim::World
             } else {
                 w.entity = c;
             }
-            assert!(STATE.with(|s| dispatch(w, s, event, sim_world)));
+            let event = LobbyEvent::from_number(event).unwrap();
+            STATE.with(|s| dispatch(w, s, event, sim_world));
         }
         "open" => STATE.with(|s| lobby_open(w, s, sim_world)),
-        "activate" => assert!(STATE.with(|s| dispatch(w, s, event_of(&action[1..].join(" ")), sim_world))),
+        "activate" => STATE.with(|s| dispatch(w, s, event_of(&action[1..].join(" ")), sim_world)),
         "updateplayer" => {
             // the recording's 8 is the whole row
             let part = SlotField::from_number(action[2].parse().unwrap());
@@ -759,8 +762,7 @@ fn act(w: &mut World, n: usize, action: &[String], sim_world: &mut ee_sim::World
         "updateform" => STATE.with(|s| update_form(w, s, sim_world)),
         "answer" => {
             w.boot = w.question.take();
-            let event = if action[1] == "yes" { EE_SCREENS_LE_BOOT_YES } else { EE_SCREENS_LE_BOOT_NO };
-            assert!(STATE.with(|s| dispatch(w, s, event, sim_world)));
+            boot_answer(w, action[1] == "yes", sim_world);
         }
         other => panic!("case {n}: action {other}"),
     }
@@ -783,8 +785,8 @@ fn golden_lobby_form() {
     let mut w = World { players: vec![LobbyPlayer::default(); 16], ..Default::default() };
     // The first recorded case installed both buttons. Their bindings persist across
     // later cases, including those before the first full single-player activation.
-    w.triggers.insert((LE_CANCEL, Fire::ButtonUp.trigger()), EE_SCREENS_LE_CANCEL);
-    w.triggers.insert((LE_START, Fire::ButtonUp.trigger()), EE_SCREENS_LE_START);
+    w.triggers.insert((LE_CANCEL, Fire::ButtonUp.trigger()), LobbyEvent::Cancel.number());
+    w.triggers.insert((LE_START, Fire::ButtonUp.trigger()), LobbyEvent::Start.number());
     w.names = (b"Game 1".to_vec(), b"My Scenario".to_vec());
     let mut kinds = BTreeMap::<String, usize>::new();
     for (n, case) in cases.iter().enumerate() {
@@ -885,40 +887,40 @@ fn typed_setup_commands_match_legacy_lobby_effects() {
                 host.entity = u32::MAX;
                 apply_setup(&mut host, &state, command, world);
             } else {
-                assert!(dispatch(&mut host, &state, event, world));
+                dispatch(&mut host, &state, event, world);
             }
             (host.out, options_text(&host.options), player_text(&host.players[1]), host.server_state, host.levels)
         };
         assert_eq!(run(true, &mut sim_world), run(false, &mut sim_world), "{command:?}");
     };
-    compare(Command::Start, EE_SCREENS_LE_START, LE_START);
-    compare(Command::Cancel, EE_SCREENS_LE_CANCEL, LE_CANCEL);
-    compare(Command::CycleColor { seat, back: false }, EE_SCREENS_LE_COLOR_UP, LE_COLOUR + 1);
-    compare(Command::CycleColor { seat, back: true }, EE_SCREENS_LE_COLOR_DOWN, LE_COLOUR + 1);
+    compare(Command::Start, LobbyEvent::Start, LE_START);
+    compare(Command::Cancel, LobbyEvent::Cancel, LE_CANCEL);
+    compare(Command::CycleColor { seat, back: false }, LobbyEvent::ColourUp, LE_COLOUR + 1);
+    compare(Command::CycleColor { seat, back: true }, LobbyEvent::ColourDown, LE_COLOUR + 1);
     for (choice, event) in [
-        (Choice::Team(seat), EE_SCREENS_LE_TEAM),
-        (Choice::PlayerType(seat), EE_SCREENS_LE_PLAYER_TYPE),
-        (Choice::Citizens(seat), EE_SCREENS_LE_CITIZENS),
-        (Choice::Engine(seat), EE_SCREENS_LE_ENGINE),
-        (Choice::MapSize, EE_SCREENS_LE_MAP_SIZE),
-        (Choice::MapType, EE_SCREENS_LE_MAP_TYPE),
-        (Choice::Resources, EE_SCREENS_LE_RESOURCES),
-        (Choice::EpochStart, EE_SCREENS_LE_EPOCH_START),
-        (Choice::EpochEnd, EE_SCREENS_LE_EPOCH_END),
-        (Choice::UnitLimit, EE_SCREENS_LE_UNIT_LIMIT),
-        (Choice::Wonders, EE_SCREENS_LE_WONDERS),
-        (Choice::Variant, EE_SCREENS_LE_VARIANT),
-        (Choice::Difficulty, EE_SCREENS_LE_DIFFICULTY),
-        (Choice::Speed, EE_SCREENS_LE_SPEED),
+        (Choice::Team(seat), LobbyEvent::Team),
+        (Choice::PlayerType(seat), LobbyEvent::PlayerType),
+        (Choice::Citizens(seat), LobbyEvent::Citizens),
+        (Choice::Engine(seat), LobbyEvent::Engine),
+        (Choice::MapSize, LobbyEvent::MapSize),
+        (Choice::MapType, LobbyEvent::MapType),
+        (Choice::Resources, LobbyEvent::Resources),
+        (Choice::EpochStart, LobbyEvent::EpochStart),
+        (Choice::EpochEnd, LobbyEvent::EpochEnd),
+        (Choice::UnitLimit, LobbyEvent::UnitLimit),
+        (Choice::Wonders, LobbyEvent::Wonders),
+        (Choice::Variant, LobbyEvent::Variant),
+        (Choice::Difficulty, LobbyEvent::Difficulty),
+        (Choice::Speed, LobbyEvent::Speed),
     ] {
         compare(Command::Select { choice, line: 1 }, event, choice.control());
     }
     for (flag, event) in [
-        (Flag::RevealMap, EE_SCREENS_LE_REVEAL_MAP),
-        (Flag::CustomCivs, EE_SCREENS_LE_CUSTOM_CIVS),
-        (Flag::LockTeams, EE_SCREENS_LE_LOCK_TEAMS),
-        (Flag::LockSpeed, EE_SCREENS_LE_LOCK_SPEED),
-        (Flag::CheatCodes, EE_SCREENS_LE_CHEAT_CODES),
+        (Flag::RevealMap, LobbyEvent::RevealMap),
+        (Flag::CustomCivs, LobbyEvent::CustomCivs),
+        (Flag::LockTeams, LobbyEvent::LockTeams),
+        (Flag::LockSpeed, LobbyEvent::LockSpeed),
+        (Flag::CheatCodes, LobbyEvent::CheatCodes),
     ] {
         compare(Command::Set { flag, checked: true }, event, flag.control());
     }

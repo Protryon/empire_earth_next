@@ -21,13 +21,13 @@ fn combo_boxes_keep_lines_and_selection_as_the_toolkit() {
     }
     assert_eq!(m.control(TEAM).current(), (false, 0));
     // a line out of range: nothing; in range: selected, the trigger fired (changed or not)
-    op(&mut m, EE_SCREENS_OP_TRIGGER_HERE, TEAM, TRIGGER_SELECTION, 0x1a0d, 0);
+    op(&mut m, EE_SCREENS_OP_TRIGGER_HERE, TEAM, Fire::Selection.trigger(), 0x1a0d, 0);
     op(&mut m, EE_SCREENS_OP_COMBO_SELECT, TEAM, 7, 0, 0);
     assert!(m.fired.is_empty());
     op(&mut m, EE_SCREENS_OP_COMBO_SELECT, TEAM, 2, 0, 0);
     op(&mut m, EE_SCREENS_OP_COMBO_SELECT, TEAM, 2, 0, 0);
     assert_eq!(m.control(TEAM).current(), (true, 2));
-    assert_eq!(m.fired.drain(..).collect::<Vec<_>>(), [(0x1a0d, TEAM), (0x1a0d, TEAM)]);
+    assert_eq!(m.fired.drain(..).collect::<Vec<_>>(), [(LobbyEvent::Team, TEAM), (LobbyEvent::Team, TEAM)]);
     // the type select: no event
     op(&mut m, EE_SCREENS_OP_LE_TYPE_SELECT, TEAM, 1, 1, 0);
     assert_eq!((m.control(TEAM).current(), m.fired.len()), ((true, 1), 0));
@@ -44,16 +44,16 @@ fn combo_boxes_keep_lines_and_selection_as_the_toolkit() {
 #[test]
 fn checks_triggers_labels_and_the_drawing() {
     let mut m = LobbyControls::default();
-    op(&mut m, EE_SCREENS_OP_TRIGGER, LE_FORM_LOBBY, 216, TRIGGER_CHECKED, 0x1a1e);
-    op(&mut m, EE_SCREENS_OP_TRIGGER, LE_FORM_LOBBY, 216, TRIGGER_UNCHECKED, 0x1a1e);
-    assert_eq!(op(&mut m, EE_SCREENS_OP_LE_HAS_TRIGGER, 216, TRIGGER_CHECKED, 0, 0), Some(1));
-    assert_eq!(op(&mut m, EE_SCREENS_OP_LE_HAS_TRIGGER, 216, TRIGGER_BUTTON_UP, 0, 0), Some(0));
+    op(&mut m, EE_SCREENS_OP_TRIGGER, LE_FORM_LOBBY, 216, Fire::Checked.trigger(), 0x1a1e);
+    op(&mut m, EE_SCREENS_OP_TRIGGER, LE_FORM_LOBBY, 216, Fire::Unchecked.trigger(), 0x1a1e);
+    assert_eq!(op(&mut m, EE_SCREENS_OP_LE_HAS_TRIGGER, 216, Fire::Checked.trigger(), 0, 0), Some(1));
+    assert_eq!(op(&mut m, EE_SCREENS_OP_LE_HAS_TRIGGER, 216, Fire::ButtonUp.trigger(), 0, 0), Some(0));
     op(&mut m, EE_SCREENS_OP_SET_CHECKBOX, 216, 1, 0, 0);
     assert_eq!((op(&mut m, EE_SCREENS_OP_CHECKBOX, 216, 0, 0, 0), m.fired.len()), (Some(1), 0));
     // a person's click: changed, fired; the same value again: nothing
     m.check(216, false);
     m.check(216, false);
-    assert_eq!(m.fired.drain(..).collect::<Vec<_>>(), [(0x1a1e, 216)]);
+    assert_eq!(m.fired.drain(..).collect::<Vec<_>>(), [(LobbyEvent::CustomCivs, 216)]);
     m.control(195).text = b"Large".to_vec();
     op(&mut m, EE_SCREENS_OP_SHOW, 195, 0, 0, 0);
     let label = m.control(195).clone();
@@ -62,9 +62,9 @@ fn checks_triggers_labels_and_the_drawing() {
     assert_eq!(op(&mut m, EE_SCREENS_GAME_IS_SERVER, 0, 0, 0, 0), None);
     assert_eq!(op(&mut m, EE_SCREENS_OP_ENTITY_INDEX, 0, 0, 0, 0), None);
     // a click fires the button's trigger
-    op(&mut m, EE_SCREENS_OP_TRIGGER_HERE, 10, TRIGGER_BUTTON_UP, 0x1a0a, 0);
+    op(&mut m, EE_SCREENS_OP_TRIGGER_HERE, 10, Fire::ButtonUp.trigger(), 0x1a0a, 0);
     m.click(10);
-    assert_eq!(m.fired.pop_front(), Some((0x1a0a, 10)));
+    assert_eq!(m.fired.pop_front(), Some((LobbyEvent::Start, 10)));
 }
 
 #[test]
@@ -72,36 +72,35 @@ fn the_fixture_sees_combo_boxes_and_the_option_checks() {
     let mut m = LobbyControls::default();
     m.control(TYPE).append(b"Open");
     m.pick(TYPE, 0);
-    op(&mut m, EE_SCREENS_OP_TRIGGER_HERE, 177, TRIGGER_SELECTION, 0x1a12, 0);
+    op(&mut m, EE_SCREENS_OP_TRIGGER_HERE, 177, Fire::Selection.trigger(), 0x1a12, 0);
     op(&mut m, EE_SCREENS_OP_SET_CHECKBOX, 215, 1, 0, 0);
     let (combos, checks) = m.fixture_view();
     assert_eq!(combos, [(TYPE, Some(0), vec![b"Open".to_vec()]), (177, None, vec![])]);
     assert_eq!(checks.len(), 7);
     assert!(checks.contains(&(215, true)) && checks.contains(&(216, false)));
     // a new opening starts from the table, the open event kept
-    m.open_event = 0x1a25;
+    m.open_event = Some(LobbyEvent::ActivateSingle);
     m.reset();
-    assert_eq!((m.controls.len(), m.open_event), (0, 0x1a25));
+    assert_eq!((m.controls.len(), m.open_event), (0, Some(LobbyEvent::ActivateSingle)));
 }
 
 #[test]
 fn the_lobbys_form_and_its_events_are_the_models() {
     for event in [
-        EE_SCREENS_LE_CANCEL_LOAD,
-        EE_SCREENS_LE_LOAD_SAVED_GAME,
-        EE_SCREENS_LE_OPEN_LOAD_SAVED_GAME,
-        EE_SCREENS_LE_LOAD_SCENARIO,
-        EE_SCREENS_LE_OPEN_LOAD_SCENARIO,
+        LobbyEvent::CancelLoad,
+        LobbyEvent::LoadSavedGame,
+        LobbyEvent::OpenLoadSavedGame,
+        LobbyEvent::LoadScenario,
+        LobbyEvent::OpenLoadScenario,
     ] {
         let page = LobbyPage::for_event(event);
         assert!(!page.on_lobby(LE_FORM_EVENT));
         assert!(page.on_lobby(LE_FORM_LOBBY));
     }
-    let setup = LobbyPage::for_event(EE_SCREENS_LE_ACTIVATE_SINGLE);
+    let setup = LobbyPage::for_event(LobbyEvent::ActivateSingle);
     assert!(setup.on_lobby(LE_FORM_EVENT));
     assert!(!setup.on_lobby(LE_FORM_LOAD) && !setup.on_lobby(12));
     assert_eq!((check_label(217), check_label(30)), (Some(30282), None));
-    assert_eq!(Fire::ButtonUp.trigger(), TRIGGER_BUTTON_UP);
 }
 
 #[test]
@@ -112,8 +111,8 @@ fn setup_commands_update_the_model_once_and_reject_stale_lines() {
     let control = TEAM + 1;
     model.control(control).append(b"-");
     model.control(control).append(b"1");
-    model.control(control).triggers.insert(TRIGGER_SELECTION, EE_SCREENS_LE_TEAM);
-    model.control(215).triggers.insert(TRIGGER_CHECKED, EE_SCREENS_LE_REVEAL_MAP);
+    model.control(control).triggers.insert(Fire::Selection, Some(LobbyEvent::Team));
+    model.control(215).triggers.insert(Fire::Checked, Some(LobbyEvent::RevealMap));
     assert!(model.accept(Command::Select { choice, line: 1 }));
     assert!(!model.accept(Command::Select { choice, line: 2 }));
     assert_eq!(model.control(control).current(), (true, 1));
@@ -126,8 +125,13 @@ fn setup_commands_update_the_model_once_and_reject_stale_lines() {
 fn typed_model_operations_match_the_original_host_words() {
     let requests = [
         LobbyCall::Show { control: TEAM, shown: true },
-        LobbyCall::TriggerHere { control: TEAM, trigger: Fire::Selection, event: EE_SCREENS_LE_TEAM },
-        LobbyCall::Trigger { form: LE_FORM_LOBBY, control: TEAM, trigger: Fire::ButtonUp, event: EE_SCREENS_LE_TEAM },
+        LobbyCall::TriggerHere { control: TEAM, trigger: Fire::Selection, event: Some(LobbyEvent::Team) },
+        LobbyCall::Trigger {
+            form: LE_FORM_LOBBY,
+            control: TEAM,
+            trigger: Fire::ButtonUp,
+            event: Some(LobbyEvent::Team),
+        },
         LobbyCall::HasTrigger { control: TEAM, trigger: Fire::RightUp },
         LobbyCall::Checkbox(215),
         LobbyCall::SetCheckbox { control: 215, checked: true },

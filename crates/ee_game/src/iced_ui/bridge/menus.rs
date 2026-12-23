@@ -425,12 +425,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
         // the open event its opener set (the lobby's load screens: the list filled, Load and Cancel hung, the title)
         ScreenId::InGameLoad => {
             if let Some(event) = super::super::nav_open_event(ScreenId::InGameLoad) {
-                if !crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {
-                    super::super::debug_out(&format!(
-                        "iced: the load screen's open event {event:#x} is no lobby's
-"
-                    ));
-                }
+                crate::lobby::lobby_form_ffi::dispatch(event, sim_world);
             }
         }
         // the event its factory hung on its file list's selection change (the selected name into the name box), then

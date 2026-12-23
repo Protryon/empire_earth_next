@@ -2473,7 +2473,8 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
 
 #[test]
 fn only_the_load_screen_keeps_an_open_event_here() {
-    for event in [19, 27, 0] {
+    use crate::lobby::lobby_form::LobbyEvent::{ActivateSingle, OpenLoadScenario};
+    for event in [Some(ActivateSingle), Some(OpenLoadScenario), None] {
         for screen in
             [ScreenId::Hud, ScreenId::ScenarioEditor, ScreenId::InGameLoad, ScreenId::Campaign, ScreenId::PauseMenu]
         {
@@ -2482,7 +2483,7 @@ fn only_the_load_screen_keeps_an_open_event_here() {
         for screen in [ScreenId::Hud, ScreenId::ScenarioEditor, ScreenId::Campaign, ScreenId::PauseMenu] {
             assert_eq!(nav_open_event(screen), None, "{screen:?}");
         }
-        assert_eq!(nav_open_event(ScreenId::InGameLoad), (event != 0).then_some(event));
+        assert_eq!(nav_open_event(ScreenId::InGameLoad), event);
     }
 }
 

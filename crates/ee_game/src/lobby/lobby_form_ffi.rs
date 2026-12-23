@@ -46,34 +46,23 @@ fn on_model<R>(
 }
 
 /// One of the lobby's posted events or a button on its load screen.
-pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> bool {
-    dispatch_on(event, 0, sim_world)
-}
-
-pub(crate) fn answer_boot(player: LobbyPlayer, accepted: bool, sim_world: &mut ee_sim::World) {
-    let event = if accepted { EE_SCREENS_LE_BOOT_YES } else { EE_SCREENS_LE_BOOT_NO };
+pub(crate) fn dispatch(event: LobbyEvent, sim_world: &mut ee_sim::World) {
+    if event == LobbyEvent::OpenForm {
+        return open(true, sim_world);
+    }
     let mut host = LobbyFormHost::new(0);
-    host.boot = Some(player);
     host.page = LobbyPage::for_event(event);
     on_model(host, |h, sim_world| with_form(|s| crate::lobby::lobby_form::dispatch(h, s, event, sim_world)), sim_world);
 }
 
-/// A control event names its screen by event type and the control by index.
-fn dispatch_on(event: u32, entity: u32, sim_world: &mut ee_sim::World) -> bool {
-    if event == EE_SCREENS_LE_OPEN_FORM {
-        open(true, sim_world);
-        return true;
-    }
-    if !is_lobby_event(event) || matches!(event, EE_SCREENS_LE_BOOT_YES | EE_SCREENS_LE_BOOT_NO) {
-        return false;
-    }
-    let mut host = LobbyFormHost::new(entity);
-    host.page = LobbyPage::for_event(event);
-    on_model(host, |h, sim_world| with_form(|s| crate::lobby::lobby_form::dispatch(h, s, event, sim_world)), sim_world)
+pub(crate) fn answer_boot(player: LobbyPlayer, accepted: bool, sim_world: &mut ee_sim::World) {
+    let mut host = LobbyFormHost::new(0);
+    host.boot = Some(player);
+    on_model(host, |h, sim_world| boot_answer(h, accepted, sim_world), sim_world);
 }
 
 /// The form's open event set (`SetEvent`).
-pub(crate) fn set_open_event(event: u32) {
+pub(crate) fn set_open_event(event: Option<LobbyEvent>) {
     crate::iced_ui::with_lobby(|m| m.open_event = event);
 }
 
@@ -102,7 +91,7 @@ fn open(swap: bool, sim_world: &mut ee_sim::World) {
         }
         crate::iced_ui::nav_push(ScreenId::RandomMap, sim_world);
     }
-    if event != 0 {
+    if let Some(event) = event {
         dispatch(event, sim_world);
     }
 }
@@ -163,14 +152,17 @@ fn screen_call(request: LobbyCall, sim_world: &mut ee_sim::World) -> u32 {
         }
         LobbyCall::Show { control, shown } => Form::model().on_top(|m| m.set_display_mode(control, shown.into())),
         LobbyCall::TriggerHere { control, trigger, event } => {
-            if let Some(trigger) = Trigger::of(trigger.trigger()) {
+            // (the load screen's: a button or its list, always with an event)
+            let trigger = match trigger {
+                Fire::Checked => Trigger::Checked,
+                Fire::Unchecked => Trigger::Unchecked,
+                Fire::ButtonUp => Trigger::ButtonUp,
+                Fire::DoubleClick => Trigger::DoubleClick,
+                Fire::RightUp => Trigger::RightButtonUp,
+                Fire::Selection => return 0,
+            };
+            if let Some(event) = event {
                 Form::model().on_top(|m| m.set_trigger(control, trigger, event));
-            }
-        }
-        // (a button's press is the iced screen's)
-        LobbyCall::Trigger { form, control, trigger: Fire::Selection, event } => {
-            if let Some(screen) = model_backed(form) {
-                menus_ffi::on_model(screen, |m| m.set_selection_event(control, event));
             }
         }
         LobbyCall::OpenEvent { form, event } => {

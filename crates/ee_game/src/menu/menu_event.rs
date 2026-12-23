@@ -3,6 +3,7 @@
 use crate::civilization::civ_builder::CivBuilderEvent;
 use crate::civilization::civ_choice::CivChoiceEvent;
 use crate::editor::scenario_editor::ScenarioEvent;
+use crate::lobby::lobby_form::LobbyEvent;
 use crate::menu::campaign_editor::CampaignEditorEvent;
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
 use crate::menu::custom_campaign;
@@ -32,6 +33,8 @@ macro_rules! screen_events {
                 }
             }
 
+            /// Its number, for the recorded cases.
+            #[cfg(test)]
             pub(crate) fn number(self) -> u32 {
                 self as u32
             }
@@ -61,11 +64,15 @@ pub enum MenuEvent {
     Settings(SettingsEvent),
     /// Of the scenario editor.
     Editor(ScenarioEvent),
+    /// Of the random map setup and its load screens.
+    Lobby(LobbyEvent),
     /// Of a screen that still numbers its events, or of the main game form. 0 is none.
     Numbered(u32),
 }
 
 impl MenuEvent {
+    /// Its number, for the recorded cases.
+    #[cfg(test)]
     pub(crate) fn number(self) -> u32 {
         match self {
             Self::Menu(command) => command.number(),
@@ -84,6 +91,7 @@ impl MenuEvent {
             Self::CampaignEditor(event) => event.number(),
             Self::Settings(event) => event.number(),
             Self::Editor(event) => event.number(),
+            Self::Lobby(event) => event.number(),
             Self::Numbered(number) => number,
         }
     }
@@ -111,12 +119,14 @@ impl From<u32> for MenuEvent {
         let campaign_editor = || CampaignEditorEvent::from_number(number).map(Self::CampaignEditor);
         let settings = || SettingsEvent::from_number(number).map(Self::Settings);
         let editor = || ScenarioEvent::from_number(number).map(Self::Editor);
+        let lobby = || LobbyEvent::from_number(number).map(Self::Lobby);
         named
             .or_else(menu)
             .or_else(save_load)
             .or_else(campaign_editor)
             .or_else(settings)
             .or_else(editor)
+            .or_else(lobby)
             .unwrap_or(Self::Numbered(number))
     }
 }
@@ -146,7 +156,8 @@ from_screen!(
     SaveLoad(SaveLoadEvent),
     CampaignEditor(CampaignEditorEvent),
     Settings(SettingsEvent),
-    Editor(ScenarioEvent)
+    Editor(ScenarioEvent),
+    Lobby(LobbyEvent)
 );
 
 #[cfg(test)]
@@ -198,6 +209,9 @@ mod tests {
             (0x0501, SettingsEvent::OpenInMenu.into()),
             (0x0513, SettingsEvent::RestoreYes.into()),
             (0x2402, ScenarioEvent::SelectEntry.into()),
+            (0x1a01, LobbyEvent::CancelLoad.into()),
+            (0x1a25, LobbyEvent::ActivateSingle.into()),
+            (0x1a26, MenuEvent::Numbered(0x1a26)),
             (0x242d, ScenarioEvent::ExitWithoutSaving.into()),
             (0x2401, MenuEvent::Numbered(0x2401)),
             (0, MenuEvent::Numbered(0)),
