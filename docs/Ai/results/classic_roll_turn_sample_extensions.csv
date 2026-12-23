@@ -1,0 +1,4 @@
+seed,seat,offset,policy,end_ms,result,sample_ms,deposit_net_advantage,land_combat_deaths,workers,army,enemy_workers,enemy_army,final_result,final_ms,verified_ticks,verified_events,final_sample_ms,final_workers,final_working,final_army,final_strength,final_buildings,final_epoch,final_enemy_workers,final_enemy_working,final_enemy_army,final_enemy_strength,final_enemy_buildings,final_enemy_epoch
+1546,2,5,home,9000131,cap,8760047,-73999,147,52,7,161,99,loss,12251696,10544,52369,12240011,0,0,1,8400,0,4,210,214,108,1670764,189,8
+1546,2,5,course,9000131,cap,8760047,-74630,151,52,9,161,104,loss,11389856,10544,52176,11370020,0,0,2,9303,0,4,205,213,150,3160184,196,8
+1546,2,5,remember,9000131,cap,8760047,-67515,209,52,22,159,144,loss,9761936,10544,58607,9750023,0,1,4,0,22,3,170,177,59,846634,167,6

@@ -1,0 +1,47 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -56,5 +56,18 @@
+         mi.refuge = mi.refuge or {}
+         for _, id in ipairs(ids) do
+-            mi.refuge[id] = code == "ok" and n == #ids and {x = x, y = y} or nil
++            local last = mi.refuge[id]
++            if code == "ok" and n == #ids then
++                local next_goal = {x=x, y=y, time=time}
++                if last and time - last.time < RECALL_MS then
++                    if last.x == x and last.y == y then
++                        next_goal.prev_x, next_goal.prev_y = last.prev_x, last.prev_y
++                    else
++                        next_goal.prev_x, next_goal.prev_y = last.x, last.y
++                    end
++                end
++                mi.refuge[id] = next_goal
++            else
++                mi.refuge[id] = nil
++            end
+         end
+     end
+@@ -445,5 +458,5 @@
+         if hx ~= nil and #citizens > 0 and mi.retreat and targeted_retreat(memory) then
+             local fresh = {}
+-            local moving, same, close = 0, 0, 0
++            local moving, same, close, turns = 0, 0, 0, 0
+             for _, c in ipairs(citizens) do
+                 local repeat_move = false
+@@ -454,10 +467,15 @@
+                     local last = mi.refuge and mi.refuge[c.id]
+                     repeat_move = last and last.x == hx and last.y == hy
++                    if last and last.prev_x == hx and last.prev_y == hy and c.id ~= victim.id
++                        and R.d2(last.x, last.y, hx, hy) > 144 and not R.danger_at(memory, last.x, last.y) then
++                        repeat_move = true
++                        turns = turns + 1
++                    end
+                 end
+                 if not repeat_move then fresh[#fresh + 1] = c end
+             end
+             if moving > 0 then
+-                print(string.format("classic_lua militia.keep x=%d y=%d n=%d moving=%d same=%d close=%d kept=%d",
+-                    hx, hy, #citizens, moving, same, close, #citizens - #fresh))
++                print(string.format("classic_lua militia.keep x=%d y=%d n=%d moving=%d same=%d close=%d kept=%d turns=%d",
++                    hx, hy, #citizens, moving, same, close, #citizens - #fresh, turns))
+             end
+             citizens = fresh

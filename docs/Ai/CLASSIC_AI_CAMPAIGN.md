@@ -12,8 +12,10 @@ On [16 fresh maps](CLASSIC_RETREAT_FRESH.md) remembering a
 retreat destination saved 24 citizens in the first ten
 minutes after it acted but lost 35 more later. Even after
 collapsing repeated orders the workers got 189 more
-instructions to turn back. Test a narrower response to
-changes of direction before promoting this rule.
+instructions to turn back. A [narrower response](CLASSIC_RETREAT_TURNS.md)
+on three towns reduced returns from 391 to 142. Among
+the first 64 workers affected, deaths rose from 24 to 27.
+Keep the current partial withdrawal.
 
 [The fleet audit](CLASSIC_DOCK_COSTS.md) found that the
 three-minute launch rule brought in 32,831 more fishing

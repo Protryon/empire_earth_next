@@ -28,6 +28,7 @@ to its own [result tables](results/).
 * [Check Temple spending after losing a metal crew](CLASSIC_TEMPLE_ROLLS.md).
 * [Test whether repeated retreat orders cost lives](CLASSIC_RETREAT_ROLLS.md).
 * [Recheck retreats and changes of direction on 16 new maps](CLASSIC_RETREAT_FRESH.md).
+* [Trace the workers spared a second turn under fire](CLASSIC_RETREAT_TURNS.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
 * [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
 * [Read the third playtest](CLASSIC_GAME_3.md) and [what changed afterward](CLASSIC_SINCE_GAME3.md).
