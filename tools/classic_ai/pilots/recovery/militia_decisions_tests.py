@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from militia_decisions import rallies, follow
+from militia_decisions import coverage, rallies, follow
 from granary_pairs import check_militia
 
 
@@ -65,6 +65,24 @@ class MilitiaDecisions(unittest.TestCase):
         r, = rallies([event(2, "print", WATCH.replace("sent=1", "sent=0").replace("only=0", "only=1")),
                       event(2, "print", FIGHT.replace("citizens=1", "citizens=0"))], 1, 800)
         self.assertEqual((r["commands"], r["sent"], r["follow_ms"]), (0, 0, 798))
+
+    def test_workers_covered_by_towers(self):
+        before = [event(3, "print", FIGHT), event(3, "cmd", ATTACK), event(8, "death", DEATH)]
+        after = [event(3, "print", FIGHT.replace("citizens=1", "citizens=0"))]
+        report = dict(at="55,53", raiders=1, crew=6, soldiers=0)
+        r = coverage(before, after, 1, 3, 10, report)
+        self.assertEqual((r["spared"], r["original_deaths"], r["trial_deaths"]), (1, 1, 0))
+        paid = "EE-AI 12000 p1 - deposit unit=45 amount=25"
+        log = after + [event(3, "print", "classic_lua militia.cover at=55,53"), paid, paid.replace("45", "48"),
+                       paid.replace("p1", "p2"), event(40_000, "death", DEATH + " x=-10000 y=-10000 d=20"),
+                       event(61_000, "death", DEATH), event(90_001, "death", DEATH)]
+        r = coverage(before, log, 1, 3, 90_000, report)
+        self.assertEqual((r["trial_deaths"], r["trial_losses"], r["trial_calls"], r["trial_last_call"]),
+                         (0, 1, 1, 3))
+        self.assertEqual((r["trial_deposits"], r["trial_crew_deposits"], r["observed_ms"]), (50, 25, 60_000))
+        for invalid in (dict(crew=0), dict(soldiers=1), dict(raiders=2)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                coverage(before, after, 1, 3, 10, dict(report, **invalid))
 
     def test_withdrawal(self):
         lines = [event(2, "print", "classic_lua militia run citizens=3"),

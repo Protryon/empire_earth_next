@@ -1,0 +1,19 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4560,4 +4560,16 @@
+     a.push_judge_t = view.time
+     log_members(g, view.epoch, "push")
++    local carrying, total, available = 0, 0, 0
++    local types = ai.get(ids, {"type"}).type
++    for i = 1, #ids do
++        if TAC.SIEGE[types[i]] then
++            available = available + 1
++            if i <= #take then carrying = carrying + 1 end
++        end
++    end
++    for _, class in ipairs(ai.keys(TAC.SIEGE)) do total = total + #ai.units{type = class} end
++    g.guns = carrying
++    print(string.format("classic_lua push.guns id=%d sent=%d selected=%d candidates=%d owned=%d",
++        g.id, #take, carrying, available, total))
+     print(string.format("classic_lua army.push sent=%d enemy=%d at=%d,%d town=%s own=%d army=%d towers=%d cit=%d/%d epoch=%d/%d",
+         #take, e.player, bx, by, tostring(e.town_x >= 0), str, army_foe, tower_foe, view.citizens, a.cit_seen[e.player],
