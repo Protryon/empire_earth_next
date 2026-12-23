@@ -5,10 +5,10 @@ mod folder and its Lua mean the same in both games. The code is ours (`crates/ee
 [OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md).
 
 **State: stage 6.** The game loads mods that change tables, epochs and texts, bring models, pictures and sounds,
-declare upgrade lines, civilizations and their traits, run handlers for the simulation's events and change what the
-screen shows; the player chooses them on a page of the settings. The editor's events and a mod's own screens are still
-to come ([MODS_MISSING_PLAN.md](MODS_MISSING_PLAN.md)): a mod that uses them does not run, and the game says so at its
-start.
+declare upgrade lines, civilizations and their traits, run handlers for the simulation's events, change what the
+screen shows and add to the scenario editor; the player chooses them on a page of the settings. A mod's own screens are
+still to come ([MODS_MISSING_PLAN.md](MODS_MISSING_PLAN.md)): a mod that uses them does not run, and the game says so at
+its start.
 
 ## Playing with mods
 
@@ -98,7 +98,7 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no
   trace, and the mods that require it do not run either.
 - `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next sections name.
-  Everything else OpenEE64 has there (sockets, the machine's numbers) is refused by name. So are a unit's `roles`.
+  Everything else OpenEE64 has there (sockets, the machine's numbers) is refused by name.
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true, and a mod may require it. A mod with
   `Replaces = unearthed.aoc` leaves its content out (Classic, [CLASSIC_MOD.md](CLASSIC_MOD.md)): it runs before all
   others, and with it on, that is false.
@@ -109,6 +109,26 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
   `ee.rules.gameoptions.maps_left_out`).
 - An epoch can be added, moved or left out (`ee.epochs.space:remove()`). Its technologies go with it, a unit of that
   epoch is of none, and what was obsolete from it on never is.
+
+### A unit's roles
+
+Some things the rules let a unit do stand in no column: farms, priests, what enters a navy yard. A unit's `roles` list
+them by name, and a mod may give the unit others.
+
+```lua
+unit "b  Granary" { roles = { "food_drop_site", "shore_site" } }   -- it has these and no other
+for _, role in ipairs(unit("b  Farm").roles) do ee.log(role) end   -- a copy: "farm"
+```
+
+- The names are OpenEE64's 30, with what each does, in `crates/ee_data/src/unit_roles.rs`. An unknown one is an error.
+- Roles go by the unit type. A copy that keeps its source's unit type has its source's roles; to give it others, give it
+  a `unit_type` of its own first (one block may do both). After that its unit type stays as it is.
+- Most roles are asked of the unit alone. A few also need what the role works with: a `farm` still needs a farm's
+  columns, and `airplane` does not make a unit fly.
+- The Classic computer player goes by unit types where it plans its buildings, so it does not farm on a unit that a mod
+  makes a `farm`. Another computer player finds the roles in `ai.class(type).roles`.
+- `enables_space_travel` and `chosen_in_threes` do nothing by themselves: only the original's computer player asked for
+  them.
 
 ## Rules
 
@@ -172,6 +192,24 @@ ee.civilization_tag("japan"):replace_unit("Inf07 - Arquebus", "x07 Ashikagu Arqu
 - Computer players see the new unit where the old one was, made by the old one's technology
   (`World::technology_of`). A script that names the old unit does not find it.
 
+### The civilization builder
+
+```lua
+local elite = ee.civ_builder.category("Elite Units")         -- the mod's own; made when it is first named
+elite:power("Royal Guard", { cost = 6, replace_unit = { "Inf04 - Short Sword", "x04 Royal Guard" } })
+elite:power("Asian Houses", { cost = 5, look_of = { "b  House", "x House - Asian" } })
+```
+
+- A category has its place among the game's by the alphabet. Each power is an upgrade with a price in the builder's points,
+  bought once. It gives what a trait does (`replace_unit`, `look_of`) and raises nothing.
+- Its name is shown as it is written, or as the text `civ_power_<name>` (`civ_category_<name>` for the category) of the
+  mod's `Strings` in the player's language.
+- `ee.add_civilization` names a power like any upgrade, `{ "Elite Units", "civ_power_royal_guard" }`, and its
+  `computers` lets computer players have that civilization.
+- A saved civilization holds a power by the mod's id and its name (`mod_my_mod_elite_units.mod_my_mod_royal_guard`). A
+  game without the mod refuses the file.
+- A category that the game or another mod has is an error.
+
 In the code: `ee_mods::civilizations` reads the declarations (`ee_data::traits`), and `ee_sim::tech::traits` applies
 them, through the event engine of the game's own technologies.
 
@@ -226,6 +264,8 @@ end)
 | `can_afford` | player, technology, unit class, scale, count, one resource, yes/no |
 | `age_gate` | player, technology, whether its epoch keeps it back |
 | `command_marker` | unit, command, whether the marker is shown |
+| `can_buy_civ_attribute` | player, category (its number among the `civ_attribute` rows with an index above 0), yes/no |
+| `unit_limit_step` | a unit limit in the set-up screens' list, the step to the next |
 
 - A unit is its number, the same in a save and on every machine. A player is its number too; `ee.player(n)` is what a
   script reads and changes: `civilization`, `premade`, `tags`, `computer`, `epoch`, and the functions `researched`,
@@ -239,6 +279,10 @@ end)
 - `tech_cost`, `can_afford`, `can_convert` and `age_gate` are asked by the interface as well, so their handlers may not
   change anything. An attempt is an error in `mods.log`; so is any other mistake in a handler, once for each. The game
   goes on without that handler's answer.
+- `can_buy_civ_attribute` is asked for each upgrade as a player gets a civilization, and for what a unit's adaptation
+  takes from another. A no passes that upgrade over, unpaid. The builder's screen does not ask it.
+- `unit_limit_step` is asked at the set-up screens, where no game runs: `ee.player` and the properties are errors there.
+  A step below 1 is refused.
 - In Lua, `^` and `/` give fractions: use `//` for a whole number.
 - Two things differ between machines, and nothing stops a script from using them: the text of a table or a function
   (`tostring({})`), and the order of `pairs` over a table whose keys are tables or functions. Use names or numbers as
@@ -313,6 +357,79 @@ Different from OpenEE64:
 
 `ee_game::mods::presentation` calls the handlers, each time with the world that the interface's or the drawing thread
 has borrowed; `mods::textures` finds and reads the units' textures.
+
+## The scenario editor
+
+```lua
+ee.ui.editor_row("Brush", { tab = "terrain" })             -- a row above the tab's panel
+ee.ui.editor_control("Limit", { kind = "check_box", text = "brush_limit", width = 140, row = "Brush" })
+ee.ui.editor_control("Steepest", { kind = "edit_box", text = "0.2", width = 60, beside = "Limit", side = "right" })
+
+ee.on("editor_paint_tile", function(x, y, height, slope, cliff)
+    if ee.ui.value("Limit") then return slope <= (tonumber(ee.ui.value("Steepest")) or 1) end
+end)
+ee.on("editor_unit_listed", function(class, palette, owner, listed) return listed and class ~= 12 end)
+ee.ui.editor_key("ctrl+f10", "press", function(key, what)   -- the selected units in a line
+    local places = {}
+    for i, id in ipairs(ee.ui.editor_selection() or {}) do
+        places[i] = { id = id, x = 20.5 + i, y = 20.5, facing = 0 }
+    end
+    ee.ui.editor_place(places)
+end)
+```
+
+| Event | Arguments, the answer so far last | When, and what the answer does |
+|---|---|---|
+| `editor_map_made`, `editor_elevation_made`, `editor_terrain_made`, `editor_units_made`, `editor_game_page_made`, `editor_made` | | In this order, once the editor and its tabs are there. The game makes it once and keeps it when it is left, also through a game, until the program ends |
+| `editor_game_page_loaded`, `editor_game_page_saved` | | The page of the game's options took them from the scenario, or gave them to it |
+| `editor_game_page_closed`, `editor_units_closed`, `editor_terrain_closed`, `editor_elevation_closed`, `editor_map_closed` | | In this order, when the editor goes. The tabs' four go to the last mod first |
+| `editor_units_update` | whether something is being placed | At each pass of the unit tab |
+| `editor_unit_listed` | unit class, palette (the button's place, from 0), owner (0 World, 1 Players), whether it is listed | For each class that the owner can place, when the unit list is filled |
+| `editor_can_place` | unit class, player, x, y, whether it can stand there | For each part of what is placed or moved, at each pass. An airport stands only if its runway does |
+| `editor_paint_tile` | x, y, height of its middle, height between its lowest and highest corner, whether it is a cliff, yes | For each tile under the terrain brush, and for each tree or ambient unit that the brush plants |
+| `editor_create_map` | kind (0 blank, 1 random, 2 by seed), the size list's line from 0 | Create Map. With no, nothing is made until the mod calls `ee.ui.create_map()` |
+| `editor_right_drag` | x, y where it began, facing | The selected units are turned by a drag of the right button |
+| `editor_action` | an action's number, whether it is done | Before and after each change to the scenario. `ee.editor_actions.paint_terrain` and the others name them. Once done, it goes to the last mod first |
+
+| In a handler of what the screen shows | Without an editor: nil, or false |
+|---|---|
+| `ee.ui.value(name)` | What a control shows: text, yes or no, or a list's line from 0 |
+| `ee.ui.editor_selection()` | The ids of the selected units |
+| `ee.ui.editor_unit(id)` | `{ x, y, facing, unit_class, player, size }` |
+| `ee.ui.editor_place(places)` | Puts the units that can turn at their places, as one action |
+| `ee.ui.refill("units.unit_list")` | Fills the unit list again |
+| `ee.ui.create_map()` | Makes the map that this mod held back; the mods after it are asked first |
+| `ee.ui.scroll_camera(dx, dy)` | One step of the arrow keys, each -1, 0 or 1 |
+| `ee.ui.string(id)` | The game's string of that number |
+
+- **Rows and controls** are declared while the scripts first run, on the tabs `map`, `elevation`, `terrain` and `units`.
+  Each mod's row stands above the ones before it. A control is a `button`, `check_box`, `edit_box`, `label` or
+  `combo_box` (with `items`). It stands in a `row` of the mod's, or `beside` another control at a `side` of it: one of
+  the editor's own (`ee_mods::editor::ROLES` has their names, such as `terrain.type_list`), one of the mod's, or
+  another mod's as `"modid:Name"`. A control without room is left out, and `mods.log` says so.
+- **Keys** are `ee.ui.editor_key(key, moment, handler)`, with `ctrl+`, `shift+` or `alt+` before the key and the moment
+  `press`, `held` or `release`. The handler gets both words.
+- **`ee.ui.on`** ("Screens") hears a mod's controls here too: `click` of a button, `click`, `checked` and `unchecked` of
+  a check box, `selected` of a combo box and `changed` of an edit box. The handler gets the control's name and the
+  event, and `ee.ui.value` has the new value.
+- **Handlers change nothing at once.** What they ask for is done at the editor's next pass, in the order asked. Until
+  then `ee.ui.editor_unit` gives the old place.
+- **None of it reaches a game**, or a scenario that is tested from the editor: there `editor_selection` and
+  `editor_unit` give nil, and what is asked for is not done and gives false. A cosmetic mod may use all of it.
+
+Different from OpenEE64:
+
+- The editor cannot undo. `editor.undo_button`, `editor.redo_button` and `units.title_label` are names without a
+  control: what stands beside one is left out, and the actions `undo` and `redo` never come.
+- The rows of the units tab begin at the right of its pane, not above it.
+- The editor's own keys (`1` to `8`, `T`, `;`, `/`) come before a mod's. `f9` takes a picture of the screen here: a
+  mod's key with it is left out, and `mods.log` says so.
+- The editor's own controls call no handler: `ee.ui.on` for one is left out, and `mods.log` says so. `editor_action`
+  tells what they did. The functions of "Screens" that change a control (`text`, `show`, ...) do not change one of the
+  editor's, nor one that a mod gave it; only `ee.ui.value` reads both.
+
+`ee_mods::editor` keeps what the scripts declared, `ee_game::editor::editor_mods` places it, and `ee_game::mods::editor`
+calls the handlers.
 
 ## Random maps and map sizes
 
@@ -428,12 +545,41 @@ Different from OpenEE64:
   `close`, `tick` and `command` are heard. A control on such a form is an error that names it; a handler of one of the
   game's own controls is left out, with a line in `mods.log`.
 - There, `frame_shown` cannot use `ee.ui`.
-- The functions of the interface's own bar (`alert`, `raise`, `top_button`, `show_item`) and of the scenario editor
-  (`editor_...`, `create_map`, `refill`, `string`, `scroll_camera`) are not there yet.
 - Lists, combo boxes, movies and maps are no kinds of control on a mod's form.
 
 `ee_mods::ui` makes the forms and keeps what is open, `ee_game::iced_ui::mod_form` draws it, and
 `iced_ui::bridge::mod_form` joins the two on the interface's thread.
+
+### The game's panels
+
+A mod can put its own alerts and buttons on the panels of a running game, and hide resources:
+
+```lua
+ee.ui.alert("Raid", { art = "my_raid", rect = { 0, 0, 64, 64 }, tip = "my.raid" })       -- the scripts' first run
+ee.ui.top_button("Trade", { art = "my_buttons", rect = { 0, 0, 62, 34 }, tip = "my.trade" })
+
+ee.on("unit_killed", function() ee.ui.raise("Raid") end)
+ee.ui.on("Raid", "click", function() ee.ui.raise("Raid", false) end)
+ee.ui.on("Trade", "click", function() ee.ui.open("Market") end)
+ee.on("game_started", function() ee.ui.show_item("resources", "iron", false) end)
+```
+
+- An **alert** stands above the mini map, to the left of the game's own. It is hidden until `raise(alert, on)` shows it
+  blinking; `raise(alert, false)` takes it away.
+- A **top button** stands in the top bar, to the right of the civilization builder's, and always shows.
+- Both take `art` (a texture), `rect` (its place there, in pixels), `pressed_art` and `pressed_rect` (without them the
+  same picture) and `tip` (the key of a string). A top button without `art` looks like the civilization builder's.
+- Their events are `click`, `press`, `right_click`, `double_click`, `over` and `out`. `show` and `blink` work on them
+  too; the other functions are for the controls of forms.
+- `show_item(list, item, on)` hides an item of a list or shows it again. The one list is `resources`, with `food`,
+  `wood`, `stone`, `gold`, `iron` and `population`. The others close up toward the middle of the bar. The player still
+  has the resource: only the bar changes.
+- Every new or loaded game begins with no alert raised, every top button shown and every item there. So hide an item in
+  `game_started` and `game_loaded`, not once.
+- Four buttons of a line have the game's distance. More stand closer, and are smaller where they would touch.
+  (OpenEE64 lets them overlap.)
+
+`ee_mods::ui::hud` keeps what the mods changed, and `ee_game::iced_ui::hud_mods` puts it into the HUD.
 
 ## Computer players
 
@@ -449,12 +595,17 @@ Mods/My AI/Data/ai/my_ai/main.lua
 - The scripts are not a mod's scripts: they run where the game's own computer players do, with the same functions, in
   the same closed state and under the same limits ([AI_LUA_PLAN.md](Ai/AI_LUA_PLAN.md)). They may `require` the game's
   modules (`lib.units`), and an entry may name a script of the game's.
+- They reach no file, no network, no clock and no native module: `io`, `os`, `package` and `debug` are not there,
+  `require` finds only the scripts that were read at the start, and `ai.llm` answers a mod's scripts that there is no
+  model.
+- A script that does not end or takes too much memory is stopped at the same step on every machine: work and memory are
+  counted, not timed, inside a long `string.find` too. The step it was in gives no orders, and the game goes on.
 - They come after the game's own in every list. `lobby_difficulties` puts one into the lobby's menu; `random` lets
   Random pick it.
 - A mod replaces none: a script that the game or a mod before it has stops the mod, and an entry with an id that is taken
   is left out, with a line in the game's log. The lobby's Classic stays the game's.
 - The files are read once, at the start, and are part of the sum that every player of a game must share. A saved game
-  holds the ids of its computer players and does not load without them.
+  holds the ids of its computer players and does not load without them: the message names the mod that is missing.
 
 ## Models, pictures and sounds
 
@@ -530,15 +681,15 @@ A player's choice is part of the game (`ee_sim::mods::Given`), but only the draw
 
 ## The API's version
 
-The first line of `Mods/mods.log` has it: `mod API 1.2, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
+The first line of `Mods/mods.log` has it: `mod API 1.4, after OpenEE64 3bbb546d, 2026-12-18`. The second part is the
 state of OpenEE64's `develop` branch whose words we follow: what it had then and we have not is refused by name.
 
 - The first number goes up when something that a mod may name is taken away or means another thing, the second when
   something is added. Both are `ee_mods::API_VERSION`.
 - `python -I tools/eedata/eedata.py check` keeps the data's side of it. `tools/eedata/mod_names.txt` has every table
-  word, field, row (by its number), string key, rules key and event that a mod may name; the check fails when one is
-  removed, renamed or gets another number. So a new row goes to the end of its table, and a new technology takes a new
-  number.
+  word, field, row (by its number), string key, rules key, event, role and member of `ee` that a mod may name; the
+  check fails when one is removed, renamed or gets another number. So a new row goes to the end of its table, and a new
+  technology takes a new number.
 - After adding some: `eedata.py modnames` freezes them too. A break on purpose: raise the first number, run
   `eedata.py modnames --accept-breaks`, and say here what goes. `tools/eedata/modnames.py` says how to freeze another
   kind of name.

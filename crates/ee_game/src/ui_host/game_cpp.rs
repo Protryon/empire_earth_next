@@ -1097,7 +1097,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn player_add_event(x: i64, y: i64, kind: i32) = ui15a_direct::player_add_event;
     @sim_world: &ee_sim::World; fn ghost_count(rec: &FormCallHead) -> u32 = uit_globals::ghost_count;
     @sim_world: &ee_sim::World; fn ghost_can_place(rec: &FormCallHead, ghost: u32) -> bool = uit_direct::ghost_can_place;
-    @sim_world: &ee_sim::World; fn ghost_type(rec: &FormCallHead, ghost: u32) -> u32 = uit_direct::ghost_type;
+    @sim_world: &ee_sim::World; fn ghost_is_farm(rec: &FormCallHead, ghost: u32) -> bool = uit_direct::ghost_is_farm;
     @sim_world: &ee_sim::World; fn ghost_tile_x(rec: &FormCallHead, ghost: u32) -> i64 = uit_direct::ghost_tile_x;
     @sim_world: &ee_sim::World; fn ghost_tile_y(rec: &FormCallHead, ghost: u32) -> i64 = uit_direct::ghost_tile_y;
     fn build_set_queued(rec: &FormCallHead, queued: bool) = uit_direct::build_set_queued;

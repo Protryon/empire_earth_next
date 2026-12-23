@@ -105,6 +105,16 @@ impl GhostHost for Preview<'_> {
     fn cursor_tile(&self, sim_world: &ee_sim::World) -> [i32; 2] {
         super::utilities::point_tile_xy_on(sim_world.rts_record.mMap, self.screen, true, sim_world).position
     }
+
+    #[cfg(not(test))]
+    fn has_judge(&self, sim_world: &ee_sim::World) -> bool {
+        crate::mods::editor::asks_can_place(sim_world)
+    }
+    #[cfg(not(test))]
+    fn judge(&mut self, p: Placement, sim_world: &ee_sim::World) -> bool {
+        let player = sim_world.script_player(p.player);
+        crate::mods::editor::can_place(sim_world, p.class.kind as i32, player, p.tile, p.placeable)
+    }
 }
 
 #[cfg(not(test))]

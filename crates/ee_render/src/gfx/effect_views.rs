@@ -4,6 +4,7 @@
 //! [`PlayerView`] handles here; every reader in this module is safe.
 
 use ee_base::math::types::GeTransformation;
+use ee_data::unit_roles::Role;
 use ee_sim::world::{PlayerView, UnitView};
 use ee_sim::World;
 
@@ -13,7 +14,6 @@ use crate::gfx::effect_vent::EeGfxVentUnit;
 use crate::gfx::effects::EeGfxColor;
 
 const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
-const EE_GFX_FILL_TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
 
 fn the(unit: Option<UnitView<'_>>) -> UnitView<'_> {
     unit.expect("the effect's unit")
@@ -87,7 +87,9 @@ pub fn unit_class_scale(world: &World, unit: Option<UnitView<'_>>) -> f32 {
 pub fn market_unbuilt(world: &World, unit: Option<UnitView<'_>>) -> bool {
     let Some(u) = unit.filter(|u| u.is_complex()) else { return false };
     let foundation = u.complex_fields().mIsFoundation;
-    u.class_in(world).expect("a unit's class").unit_type() == EE_GFX_FILL_TYPE_MARKET_CP && !u.is_built() && !foundation
+    u.class_in(world).expect("a unit's class").unit_class().fields.has_role(Role::HidesIconUntilBuilt)
+        && !u.is_built()
+        && !foundation
 }
 
 /// The farm's unit: its tile, its class's tile size, its complex unit's build state and crop variant (`mCloaked`).

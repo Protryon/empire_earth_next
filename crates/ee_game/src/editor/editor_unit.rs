@@ -234,6 +234,14 @@ pub struct ClassEntry {
     pub players: bool,
 }
 
+/// A class that the unit list may show, the list's palette, and whether it is the world's or the players'.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListLine {
+    pub class: ClassId,
+    pub palette: UnitPalette,
+    pub world: bool,
+}
+
 /// The tab's world, build tools, mouse and action queue. A `line` is one of the tab's class list, a `player` a
 /// slot in the world.
 pub trait UnitHost {
@@ -243,6 +251,14 @@ pub trait UnitHost {
     fn place_unit(&mut self, player: PlayerId, sim_world: &mut ee_sim::World);
     /// Whether a unit is being moved, and what becomes of it.
     fn is_moving(&mut self) -> bool;
+    /// Whether the class list shows the line, after the mods.
+    fn listed(&mut self, _line: ListLine, listed: bool, _world: &ee_sim::World) -> bool {
+        listed
+    }
+    /// The selection turned by a drag that began at the point.
+    fn dragged(&mut self, _from: ee_base::math::types::Ge3DPoint, _facing: f32, _world: &ee_sim::World) {}
+    /// The tab's pass is done; whether it places something.
+    fn updated(&mut self, _placing: bool, _world: &ee_sim::World) {}
     fn pick_up(&mut self, unit: SavedUnitId, sim_world: &mut ee_sim::World);
     fn put_down(&mut self, sim_world: &mut ee_sim::World);
     fn cancel_move(&mut self, sim_world: &mut ee_sim::World);
@@ -407,6 +423,7 @@ impl UnitTab {
             Placing::Unit
         };
         h.preview(what, sim_world);
+        h.updated(state.placing, sim_world);
     }
 
     /// `PlaceGate`: the gate on the build tool's tile and direction for the tab's player.
@@ -559,7 +576,8 @@ impl UnitTab {
         let count = h.class_count(sim_world);
         for class in (0..count).map_while(|k| u16::try_from(k).ok()).map(ClassId::new) {
             let Some(class) = h.class(class, sim_world) else { continue };
-            if class.placeable(filters.world) && class.palette == palette {
+            let line = ListLine { class: class.class, palette, world: filters.world };
+            if class.placeable(filters.world) && h.listed(line, class.palette == palette, sim_world) {
                 rows.push(h.class_row(class.class, filters.sort, sim_world));
             }
         }
@@ -595,7 +613,7 @@ impl UnitTab {
                 return;
             }
             let (target, width) = h.command_target(point, command.point.z);
-            let previous = command.facing;
+            let (previous, from) = (command.facing, command.point);
             let angle = command.update(point, target, width);
             if released {
                 command.cancel();
@@ -605,6 +623,7 @@ impl UnitTab {
             // when the drag changes direction, including its first facing.
             if let Some(changed) = angle.filter(|&yaw| previous != Some(yaw)) {
                 h.rotate_units(changed);
+                h.dragged(from, changed, sim_world);
             } else if released && angle.is_none() {
                 h.delete_at_mouse(sim_world);
             }

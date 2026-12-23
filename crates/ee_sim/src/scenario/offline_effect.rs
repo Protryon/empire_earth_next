@@ -482,7 +482,7 @@ fn check_object(
             }
             if world.upgrade(root.unit.mStats).is_none()
                 || class.fields.mDomains & crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8 != 0
-                || super::flies(class.fields.mCategory)
+                || class.fields.has_role(ee_data::unit_roles::Role::Airplane)
                 || unit.air
                 || unit.flies()
                 || unit.container.is_some()

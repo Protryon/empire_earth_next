@@ -616,15 +616,8 @@ impl GroupAction {
     }
 }
 
-/// `kUnitCategory*` of `IsPriest()` and `IsTransport()`; the crusaders' unit types (`IsCrusader()`)
-const PRIEST_CATEGORIES: [u64; 4] = [0xd, 0xe, 0x1a, 0x1e];
+/// `kUnitCategory*` of `IsTransport()`
 const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
-const CRUSADER_TYPES: [u64; 4] = [
-    ee_data::known::unit::INF04_SHORT_SWORD_CRUSADER as u64,
-    ee_data::known::unit::INF06_LONGSWORD_CRUSADER as u64,
-    ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER as u64,
-    ee_data::known::unit::CAV06_KNIGHT_CRUSADER as u64,
-];
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
 #[allow(clippy::unnecessary_cast)]
@@ -661,6 +654,7 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
         let f = &c.unit_class().fields;
         o.category = c.category() as u32;
         o.unit_type = c.unit_type() as u32;
+        o.set_roles = f.mSetRoles;
         o.ai_kind = c.ai_kind() as u32;
         o.family = c.family() as u32;
         o.tile_size = c.tile_size() as i32;
@@ -671,8 +665,8 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
         o.paratrooper_bomber = u8::from(f.mIsParatrooperBomber);
         o.can_patrol = u8::from(f.mCanPatrol);
         o.has_special_attack = u8::from(f.mHasSpecialAttack);
-        o.is_priest = u8::from(PRIEST_CATEGORIES.contains(&c.category()));
-        o.is_crusader = u8::from(CRUSADER_TYPES.contains(&c.unit_type()));
+        o.is_priest = u8::from(f.is_priest());
+        o.is_crusader = u8::from(f.is_crusader());
         o.is_transport = u8::from(TRANSPORT_CATEGORIES.contains(&c.category()));
     }
     if let Some(s) = u.stats() {

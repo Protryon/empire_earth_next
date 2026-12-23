@@ -175,7 +175,8 @@ impl crate::World {
         Some(RallySource { building, target })
     }
 
-    pub(super) fn rally_member_category(&self, id: u32, building_type: i64) -> Option<i64> {
+    /// Whether a unit that takes the building's rally point is an airplane; `None`: it takes none.
+    pub(super) fn rally_member(&self, id: u32, building_type: i64) -> Option<bool> {
         let selected = self.command_unit(id, None);
         if selected.unit_type != building_type {
             let class = self.command_member(id)?.class_in(self)?;
@@ -183,7 +184,7 @@ impl crate::World {
                 return None;
             }
         }
-        Some(selected.record.map_or(-1, |u| u.category))
+        Some(selected.record.is_some_and(|u| u.is_airplane()))
     }
 
     pub(super) fn command_unit(&self, id: u32, viewer: Option<PlayerHandle>) -> CommandUnit {
@@ -800,7 +801,7 @@ mod tests {
         part.rts.mUnitID = 7;
         let (key, member) = w.units_mut().insert_unit(part, false);
         w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
-        assert_eq!(w.rally_member_category(7, 0x41), Some(-1));
+        assert_eq!(w.rally_member(7, 0x41), Some(false));
         w.unit_classes_mut().get_mut(cid).unwrap().fields.mCategory = 5;
         crate::units::us_fill::insert(&mut w, member, Some((0, None)));
         assert!(w.rally_source(7, None).is_none());
@@ -808,9 +809,9 @@ mod tests {
         assert_eq!(w.rally_source(7, None).unwrap().building.id, 9);
         assert!(w.rally_source(7, Some(8)).is_none());
         assert_eq!(w.rally_source(7, Some(7)).unwrap().target.unwrap().0.id, 7);
-        assert_eq!(w.rally_member_category(7, 0x24), Some(5));
-        assert_eq!(w.rally_member_category(7, 0x41), Some(5));
-        assert_eq!(w.rally_member_category(7, 0x42), None);
+        assert_eq!(w.rally_member(7, 0x24), Some(false));
+        assert_eq!(w.rally_member(7, 0x41), Some(false));
+        assert_eq!(w.rally_member(7, 0x42), None);
         crate::units::us_fill::insert(&mut w, member, Some((2, None)));
         assert!(w.rally_source(7, None).is_none());
     }

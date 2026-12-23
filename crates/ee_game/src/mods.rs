@@ -13,11 +13,25 @@ use ee_base::plat_core::config;
 use ee_base::util::strings;
 use ee_data::mod_events::Property;
 use ee_data::traits::{CivilizationMods, Retexture, TextureLayer};
+use ee_data::unit_roles::SetRoles;
 use ee_mods::manifest::{self, Mod};
 
+#[cfg(not(test))]
+pub(crate) mod editor;
 pub(crate) mod presentation;
 pub(crate) mod running;
 pub(crate) mod textures;
+
+/// The scenario editor for the handlers of what this machine shows, while it is open.
+fn open_editor(world: &ee_sim::World) -> Option<Box<dyn ee_mods::editor::Editor + '_>> {
+    #[cfg(not(test))]
+    return editor::open(world);
+    #[cfg(test)]
+    {
+        let _ = world;
+        None
+    }
+}
 
 /// Where the mods' media go in the forms the game reads, a folder for each mod, in the Mods folder.
 const IMPORTED: &str = ".imported";
@@ -30,13 +44,16 @@ pub struct ActiveMods {
     pub simulation: Vec<String>,
     /// What they say of civilizations.
     pub civilizations: CivilizationMods,
+    /// The roles they gave to unit types.
+    pub(crate) roles: Arc<SetRoles>,
     /// The texture layers they lay for every player: a cosmetic mod may, so the players' may differ.
     pub layers: Vec<TextureLayer>,
     /// The random maps they bring, by their scripts' names, the later mods' first.
     maps: Vec<String>,
     /// The numbers of the strings they made, by key.
     string_ids: BTreeMap<String, u32>,
-    /// Sums those mods, the tables and civilizations they changed, their random map scripts and every mod's models (the
+    /// Sums those mods, what they changed of the tables, civilizations and roles, their random map scripts and every
+    /// mod's models (the
     /// simulation reads a model's size and tag points): every player of a game needs the same.
     pub checksum: u32,
     /// The folders with the mods' media, laid out as `Data`, in the order the mods ran: a later one's files win.
@@ -91,6 +108,20 @@ pub fn active() -> &'static ActiveMods {
 /// A table's text as the mods left it (`None`: it is the game's own).
 pub fn table(name: &str) -> Option<Vec<u8>> {
     active().texts.get(name).cloned()
+}
+
+/// The unit limits that the set-up screens list: gameoptions.yaml's, in the steps that the mods' handlers of
+/// unit_limit_step answer. They are asked once in a run of the game.
+#[cfg(not(test))]
+pub(crate) fn unit_limits() -> &'static [u32] {
+    static LIMITS: OnceLock<Vec<u32>> = OnceLock::new();
+    LIMITS.get_or_init(|| {
+        use crate::gamecpp::options::rule_long;
+        let rules = &crate::gamecpp::database::data().rules.game_options;
+        let (least, most) = (rule_long(&rules.unit_limit_minimum), rule_long(&rules.unit_limit_maximum));
+        let step = u32::try_from(rules.unit_limit_step).unwrap_or(1).max(1);
+        running::unit_limits(least..=most, step).unwrap_or_else(|| (least..=most).step_by(step as usize).collect())
+    })
 }
 
 /// The folder with the mods, beside `Data`.
@@ -206,11 +237,12 @@ impl ActiveMods {
         let computers: Vec<_> = loaded.running.iter().filter_map(|m| m.computers.clone()).collect();
         scripts.extend(computers.iter().flat_map(ee_mods::Computers::identity));
         Self {
-            checksum: checksum(&simulation, &texts, &loaded.civilizations, &simulated, &scripts),
+            checksum: checksum(&simulation, &texts, &loaded.civilizations, &loaded.roles, &simulated, &scripts),
             pictures: pictures.collect(),
             computers,
             media: media.iter().map(|m| m.folder.clone()).collect(),
             civilizations: loaded.civilizations,
+            roles: loaded.roles.into(),
             layers: loaded.layers,
             retextures: loaded.retextures,
             screens: loaded.screens,
@@ -268,12 +300,13 @@ impl ActiveMods {
     }
 }
 
-/// FNV-1a over the mods, the tables, the civilizations, the `files` the simulation reads, and the scripts with handlers
-/// and those of computer players; 0 without any, so that a game without mods is what it was.
+/// FNV-1a over the mods, the tables, the civilizations, the roles, the `files` the simulation reads, and the scripts
+/// with handlers and those of computer players; 0 without any, so that a game without mods is what it was.
 fn checksum(
     simulation: &[String],
     texts: &BTreeMap<String, Vec<u8>>,
     civilizations: &CivilizationMods,
+    roles: &SetRoles,
     files: &[(&String, &u64)],
     scripts: &[u8],
 ) -> u32 {
@@ -292,6 +325,9 @@ fn checksum(
     if !civilizations.is_empty() {
         add(format!("{civilizations:?}").as_bytes());
     }
+    if !roles.is_empty() {
+        add(format!("{roles:?}").as_bytes());
+    }
     for (name, file) in files {
         add(name.as_bytes());
         add(&file.to_le_bytes());
@@ -309,24 +345,28 @@ fn checksum(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_data::unit_roles::Role;
 
     #[test]
     fn the_checksum_tells_mods_versions_and_tables_apart() {
         let texts = |text: &str| BTreeMap::from([("dbobjects".to_string(), text.as_bytes().to_vec())]);
         let none = CivilizationMods::default();
         let names = |name: &str| vec![name.to_string()];
-        assert_eq!(checksum(&[], &BTreeMap::new(), &none, &[], b""), 0);
+        let unset = SetRoles::new();
+        let farm = SetRoles::from([(5, [Role::Farm].into_iter().collect())]);
+        assert_eq!(checksum(&[], &BTreeMap::new(), &none, &unset, &[], b""), 0);
         let tagged = CivilizationMods { tags: vec![("japan".into(), "asian".into())], ..Default::default() };
-        let one = checksum(&names("a 1"), &texts("x"), &none, &[], b"");
-        assert_eq!(one, checksum(&names("a 1"), &texts("x"), &none, &[], b""));
+        let one = checksum(&names("a 1"), &texts("x"), &none, &unset, &[], b"");
+        assert_eq!(one, checksum(&names("a 1"), &texts("x"), &none, &unset, &[], b""));
         let others = [
-            checksum(&names("a 1"), &texts("x"), &tagged, &[], b""),
-            checksum(&names("a 2"), &texts("x"), &none, &[], b""),
-            checksum(&names("a 1"), &texts("y"), &none, &[], b""),
-            checksum(&names("a 1"), &BTreeMap::new(), &none, &[], b""),
-            checksum(&[], &texts("x"), &none, &[], b""),
-            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &1)], b""),
-            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &2)], b""),
+            checksum(&names("a 1"), &texts("x"), &tagged, &unset, &[], b""),
+            checksum(&names("a 2"), &texts("x"), &none, &unset, &[], b""),
+            checksum(&names("a 1"), &texts("y"), &none, &unset, &[], b""),
+            checksum(&names("a 1"), &BTreeMap::new(), &none, &unset, &[], b""),
+            checksum(&names("a 1"), &texts("x"), &none, &farm, &[], b""),
+            checksum(&[], &texts("x"), &none, &unset, &[], b""),
+            checksum(&names("a 1"), &texts("x"), &none, &unset, &[(&"models/a.cem".to_string(), &1)], b""),
+            checksum(&names("a 1"), &texts("x"), &none, &unset, &[(&"models/a.cem".to_string(), &2)], b""),
         ];
         assert!(others.iter().all(|&other| other != one && other != 0));
     }

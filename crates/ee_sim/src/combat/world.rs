@@ -539,7 +539,7 @@ impl Approach {
         let source = super::store::unit_of_in(world, unit).unwrap_or_default();
         let other = super::store::unit_of_in(world, target).unwrap_or_default();
         let AttackTiles { from, mut to, size, mut range } = AttackTiles::read(world, &source, &other);
-        if source.unit_type == Some(W_TYPE_ROMAN_LEGIONNAIRE) {
+        if source.has_role(ee_data::unit_roles::Role::ActsAtHealRange) {
             if let Some(heal) = class_value(world, unit, true, |u, c| {
                 u.complex_fields().mIsSpecialAttack.then_some(c.unit_class().fields.mHealRange)
             })
