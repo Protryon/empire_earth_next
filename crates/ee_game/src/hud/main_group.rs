@@ -4,7 +4,7 @@
 
 use std::num::NonZeroUsize;
 
-use crate::hud::command_panel::Command;
+use crate::hud::command_panel::{Command, PanelMode};
 use crate::input::mouse_modes::MouseMode;
 use ee_sim::World;
 
@@ -101,8 +101,8 @@ const BOX_CONTROLS: [u32; 8] = [42, 100, 43, 30, 31, 41, 50, 51];
 /// The panel's own state, the status box, the HUD's buttons and the reads of the selection. Controls are slots of the
 /// main game form.
 pub trait GroupHost {
-    fn mode(&mut self) -> i32;
-    fn set_mode(&mut self, mode: i32);
+    fn mode(&mut self) -> PanelMode;
+    fn set_mode(&mut self, mode: PanelMode);
     fn hit_points(&mut self) -> i32;
     fn set_hit_points(&mut self, hp: i32);
     fn shown_id(&mut self) -> u32;
@@ -260,7 +260,7 @@ pub fn refresh(h: &mut impl GroupHost, world: &mut World) {
 /// a market, cloaked; else 0), the hit points and class value kept, the status box filled, the icon bar updated, the
 /// commands shown.
 pub fn set_unit(h: &mut impl GroupHost, unit: Option<PanelUnit>, world: &mut World) {
-    if h.mode() == 4 {
+    if h.mode() == PanelMode::Market {
         let previous = h.previous_id();
         if previous != 0 {
             if let Some(old) = h.player_unit(previous, world) {
@@ -271,11 +271,11 @@ pub fn set_unit(h: &mut impl GroupHost, unit: Option<PanelUnit>, world: &mut Wor
     let traits = unit.map(|unit| (unit, h.unit_traits(unit, world)));
     match traits {
         Some((unit, UnitTraits { complex: true, local: true, land_citizen: false, market: true })) => {
-            h.set_mode(4);
+            h.set_mode(PanelMode::Market);
             h.cloak(unit, true, world);
         }
-        Some((_, UnitTraits { complex: true, local: true, .. })) => h.set_mode(3),
-        _ => h.set_mode(0),
+        Some((_, UnitTraits { complex: true, local: true, .. })) => h.set_mode(PanelMode::CommandsAndResearch),
+        _ => h.set_mode(PanelMode::None),
     }
     let id = h.shown_id();
     h.set_previous_id(id);
@@ -347,7 +347,7 @@ pub fn show_command_button(
     }
     h.hot_key(command, HotKeyStep::Press, control);
     h.hot_key(command, HotKeyStep::Add, control);
-    if h.mode() == 4 {
+    if h.mode() == PanelMode::Market {
         h.hot_key(command, HotKeyStep::AddShifted, control);
     }
 }

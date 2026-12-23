@@ -1635,7 +1635,7 @@ impl WaitingWorkers for super::uu_cases::View<'_> {
         if goal_obj::goal_kind_at_in(w, goal) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
             return None;
         }
-        Some((complex.key(), UnitHandle::from_u64(gather::resource_of_in(w, goal))))
+        Some((complex.key(), gather::resource_of_in(w, goal)))
     }
 }
 
@@ -2350,15 +2350,9 @@ pub mod game {
         ) {
             use crate::units::{goal_calls, goals};
             let goal = if let Some(player) = repair_owner {
-                goal_calls::build_in(
-                    self.owner,
-                    false,
-                    PlayerHandle::opt_u64(player),
-                    UnitHandle::opt_u64(farm),
-                    sim_world,
-                )
+                goal_calls::build_in(self.owner, false, player, farm, sim_world)
             } else {
-                goal_calls::gather_in(self.owner, false, UnitHandle::opt_u64(farm), 0, sim_world)
+                goal_calls::gather_in(self.owner, false, farm, None, sim_world)
             };
             goals::unit_set_goal_in(
                 self.owner,
@@ -2378,7 +2372,7 @@ pub mod game {
                 self.owner,
                 crate::units::rust_goal::GoalAction::ReplaceUnit,
                 goal,
-                (UnitHandle::opt_u64(old), UnitHandle::opt_u64(new)),
+                crate::units::rust_goal::GoalArgs::Replace { old, new, owner: None },
                 [0, 0, 0],
                 sim_world,
             );

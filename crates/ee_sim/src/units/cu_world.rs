@@ -35,8 +35,8 @@ const MOVEMENT_SPACE: i64 = 8;
 /// the sight's off-map tile
 const OFF_MAP: i64 = -10000;
 /// the walk and swim animations
-const ANIMATION_WALK: i64 = 2;
-const ANIMATION_SWIM: i64 = 0xd;
+pub(super) const ANIMATION_WALK: i64 = 2;
+pub(super) const ANIMATION_SWIM: i64 = 0xd;
 
 struct S<'h, H: CuHost + ?Sized> {
     h: &'h mut H,
@@ -215,7 +215,7 @@ pub(super) fn replace_player_units(
     {
         match next {
             Continue((unit, call, pair)) => {
-                call.replace_for(owner, unit, (UnitHandle::opt_u64(pair.0), UnitHandle::opt_u64(pair.1)), sim_world)
+                call.replace_for(owner, UnitHandle::from_u64(unit), [pair.0, pair.1], sim_world)
             }
             Break((unit, cargo)) => {
                 finish_replacement(&mut host, UnitHandle::from_u64(unit), pairs, cargo, sim_world);

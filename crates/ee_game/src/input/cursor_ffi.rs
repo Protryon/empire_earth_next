@@ -8,7 +8,7 @@ use crate::ui_host::game_cpp::Ffi;
 /// player's selection can do to it (`cursor_kind` over a single snapshot).
 pub fn ee_screens_update_cursor_kind(scope: &crate::sim_world::WorldScope, sim_world: &mut ee_sim::World) {
     if let Some(mut read) = crate::hud::hud_views::cursor_selection(scope, sim_world) {
-        let kind = cursor_kind(&mut LiveCursor { calls: &mut Ffi, read: &mut read }, sim_world);
-        crate::ui_runtime::uit_direct::cur_set_pointer(kind);
+        let shape = cursor_kind(&mut LiveCursor { calls: &mut Ffi, read: &mut read }, sim_world);
+        crate::rts::mouse::set_pointer(shape);
     }
 }

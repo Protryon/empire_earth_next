@@ -757,7 +757,14 @@ fn missile_sweep(
                 let point = crate::gamecpp::gameops_direct::unit_position(target, sim_world);
                 let at = [point.x, point.y, point.z];
                 let goal = if ((i + k) & 1) == 0 {
-                    ee_sim::units::goal_calls::attack_in(arena, false, m as u64, target as u64, false, sim_world)
+                    ee_sim::units::goal_calls::attack_in(
+                        arena,
+                        false,
+                        ee_sim::ids::UnitHandle::from_raw(m),
+                        ee_sim::ids::UnitHandle::from_raw(target),
+                        false,
+                        sim_world,
+                    )
                 } else {
                     ee_sim::units::goal_calls::attack_ground_in(arena, false, at, sim_world)
                 };

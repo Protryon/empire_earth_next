@@ -134,7 +134,15 @@ fn start_walk(driver: &Driver, guard: Option<SavedUnitId>) {
     owner.update(|sim_world| {
         unit_set_goal_in(owner, worker, QueueEntry { index: 0, goal: Some(goal) }, false, sim_world)
     });
-    owner.update(|sim_world| goal_obj::invoke_in(owner, goal, GoalAction::Start, (worker, 0), sim_world));
+    owner.update(|sim_world| {
+        goal_obj::invoke_in(
+            owner,
+            goal,
+            GoalAction::Start,
+            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            sim_world,
+        )
+    });
 }
 
 fn check_walk(world: &ee_sim::World, tick: u32, destination: [f32; 3]) {

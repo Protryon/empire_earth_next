@@ -1,0 +1,9 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -478,5 +478,5 @@
+         if requests then
+             for _, cid in ipairs(ids) do
+-                if requests[cid] and requests[cid] ~= id then return end
++                if requests[cid] then return end
+             end
+         end

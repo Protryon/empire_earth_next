@@ -1,0 +1,9 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -963,5 +963,5 @@
+         local towers, keep, dropped = nil, 1, 0
+         for j, c in ipairs(cands) do
+-            local outside = not near(c.u.x, c.u.y, tx, ty, cap)
++            local outside = not near(c.u.x, c.u.y, tx, ty, 16)
+             if outside and not towers then
+                 towers = defences_near(tx, ty, M.LEASH_SCAN, 1)

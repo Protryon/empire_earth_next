@@ -321,17 +321,21 @@ mod live {
             let state = self.ctx.run_state_mut().expect("effect run");
             if let Some(key) = reuse {
                 state.mGoal = Some(key);
+                let units: Vec<_> =
+                    state.lists().load.iter().copied().filter_map(crate::ids::UnitHandle::from_u64).collect();
                 goal_calls::append_load_order(
                     owner,
-                    crate::units::load::AddPassengers::Handles(key, &state.lists().load),
+                    crate::units::load::AddPassengers::Handles(key, &units),
                     sim_world,
                 );
                 return LoadPreparation::Reused;
             }
-            let mut load = std::mem::take(&mut state.lists().load);
+            let load = std::mem::take(&mut state.lists().load);
+            let mut load: Vec<_> = load.into_iter().filter_map(crate::ids::UnitHandle::from_u64).collect();
+            let container = crate::ids::UnitHandle::from_u64(container);
             let goal = goal_calls::new_load_in(owner, load_kind(kind), true, container, &mut load, sim_world);
             let state = self.ctx.run_state_mut().expect("effect run");
-            state.lists().load = load;
+            state.lists().load = load.into_iter().map(crate::ids::UnitHandle::raw_u64).collect();
             state.mGoal = Some(goal);
             LoadPreparation::Created
         }
@@ -447,7 +451,15 @@ mod live {
                 sim_world,
                 &target,
                 goal,
-                |sim_world, goal| goal_obj::invoke_in(owner, goal, GoalAction::UnloadCanUnload, (0, 0), sim_world) != 0,
+                |sim_world, goal| {
+                    goal_obj::invoke_in(
+                        owner,
+                        goal,
+                        GoalAction::UnloadCanUnload,
+                        crate::units::rust_goal::GoalArgs::None,
+                        sim_world,
+                    ) != 0
+                },
                 |sim_world, goal| goal_obj::delete_goal_in(owner, goal, sim_world),
                 |sim_world| self.clear_goals(unit, 0, sim_world),
                 |sim_world| location(owner, point, true, sim_world),
