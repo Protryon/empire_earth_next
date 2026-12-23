@@ -79,7 +79,8 @@ Later, on the same branch:
   signed sum. The file holds unsigned words, so the sum is unsigned now, with the release profile's results.
 - `recording-size`, `recording-truncated` (`recording`): a recorded message's size, up to 4 GiB, was allocated before
   it was read, and a recording that ended early ended the process. A message is read in 64 KiB pieces now, and the end
-  of the file ends the playback. Nothing in the game starts a playback today.
+  of the file ended the playback. The recorder is deleted since, as nothing in the game started it, and the target and
+  the two findings' tests with it.
 
 By lane rust-fuzz2, December 2026:
 

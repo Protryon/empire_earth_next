@@ -54,14 +54,14 @@ closes it.
 `show_cursor`, `reset_cursor` and `start_text_input` need no answer and could be sent without waiting. They run when the
 lobby or the window opens or closes, so little would be gained.
 
-## The file handles, not started
+## The file handles
 
 A table per thread instead of the shared one would not do: `ui_host/fs_direct.rs` keeps handles for the whole process, and
 `a_use_from_another_thread_waits_for_this_one` (`fs/handle.rs`) pins the use from a second thread. The files themselves have
 to be passed, one owner at a time, and the table goes with the last one:
 
-1. `ee_net`'s record and playback of the message stream (`net/recplay.rs`). Only `ee_fuzz` and tests start either; the game
-   only passes messages on. If nobody wants it, deleting it takes the handles out of `ee_net`.
+1. Done: `ee_net` recorded the message stream to a file and played one back (`net/recplay.rs`). Only `ee_fuzz` and tests
+   started either, so it is deleted, and `ee_net` names no file handle any more.
 2. `ui_host/fs_direct.rs`: the files kept for the whole process, with their owner.
 3. The saves: `SaveCtx` (`units/player_save.rs`) and the `file` fields of the save hosts take `&mut GameFile`. That is most
    of the 98 files outside `ee_base`, and belongs with the saves' lane.

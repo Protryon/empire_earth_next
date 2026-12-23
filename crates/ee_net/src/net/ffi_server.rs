@@ -3,7 +3,6 @@
 use std::fmt;
 use std::sync::{Arc, OnceLock, Weak};
 
-use ee_base::fs::{self, FileHandle};
 use ee_net_tcp::plugin::{self, ProtocolError, Publication};
 
 use crate::net::comms::Comms;
@@ -176,7 +175,6 @@ impl SvFfiHost {
 impl QHost for SvFfiHost {
     type Event = native::Event;
     type Thread = native::Thread;
-    type File = FileHandle;
     fn time(&self) -> u32 {
         self.q.time()
     }
@@ -219,41 +217,8 @@ impl QHost for SvFfiHost {
     fn msg_export_size(&self, m: Msg) -> u32 {
         self.q.msg_export_size(m)
     }
-    fn msg_export(&self, m: Msg, buf: &mut [u8]) -> u32 {
-        self.q.msg_export(m, buf)
-    }
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         self.q.msg_from_bytes(data)
-    }
-    fn deliver(&self, from: Delivery, m: Msg) {
-        self.q.deliver(from, m);
-    }
-    fn send(&self, m: Msg) -> Result<(), NetError> {
-        self.q.send(m)
-    }
-    fn file_create(&self, f: FileHandle) -> fs::Result<()> {
-        self.q.file_create(f)
-    }
-    fn file_delete(&self, f: FileHandle) -> fs::Result<()> {
-        self.q.file_delete(f)
-    }
-    fn file_open(&self, f: FileHandle, access: FileAccess) -> fs::Result<()> {
-        self.q.file_open(f, access)
-    }
-    fn file_close(&self, f: FileHandle) {
-        self.q.file_close(f)
-    }
-    fn file_write(&self, f: FileHandle, data: &[u8]) -> fs::Result<()> {
-        self.q.file_write(f, data)
-    }
-    fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
-        self.q.file_write_u32(f, value)
-    }
-    fn file_read_u32(&self, f: FileHandle) -> fs::Result<u32> {
-        self.q.file_read_u32(f)
-    }
-    fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<usize> {
-        self.q.file_read(f, buf)
     }
 }
 
@@ -585,9 +550,6 @@ impl ServerHandle {
     pub fn sim_communications_tick(&self) -> Result<(), NetError> {
         self.op(|srv| srv.sim_communications_tick())
     }
-    pub fn record_playback_mode(&self) -> Option<u8> {
-        self.live().map(|srv| srv.record_playback_mode())
-    }
     /// `BroadcastMessage`: the first failed send's status as [`NetError::Protocol`].
     pub fn broadcast_message(&self, msg: usize) -> Result<(), NetError> {
         Ok(self.live().ok_or(NetError::Gone)?.broadcast_message(msg)?)
@@ -863,7 +825,6 @@ mod tests {
         assert!(gone.with_communications_tick(|| panic!("retired server ran a world edit")).is_none());
         assert_eq!(gone.get(EeNetSvGet::GameWasPublished), None);
         assert_eq!(gone.set(EeNetSvSet::Ping, 1), Err(NetError::Gone));
-        assert_eq!(gone.record_playback_mode(), None);
         assert_eq!(gone.client_address(1), None);
         assert_eq!(gone.send_to_slot_for_player(1), None);
         assert_eq!(gone.message_manager_current_number(), None);

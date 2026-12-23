@@ -1,11 +1,12 @@
 //! `NESynchronousServer` whole (the original NESynchronousServer.cpp, LLE 0x10047400..0x10049eee, with its inline
 //! members; PORT_LEARNINGS "LLE Network Engine, round 4"): the lock-step multiplayer server. Its main thread
-//! ("CommMain") starts, pauses and stops the game, hands the clients' packets to the recorder, waits for the answers to
+//! ("CommMain") starts, pauses and stops the game, takes in the clients' packets, waits for the answers to
 //! a send-to-all-and-wait (resending, then booting the laggers) and for reconnecting clients; its send thread
 //! ("CommSend") sends a communications tick every send interval (`send_communications_tick`, the lock-step heart: the
 //! inputs queued since the last tick, the physics ticks it lets run, the checksums it asks for). (The original's third
-//! thread, "CommXfer", and its file transfers are gone: see `msgmgr`.) The message manager (`msgmgr`), the tuning (`tune`) and the recorder
-//! (`recplay`) are this object's own; their calls out that reach the server are its methods.
+//! thread, "CommXfer", and its file transfers are gone: see `msgmgr`; so is its recorder of the messages, which nothing in
+//! the game started.) The message manager (`msgmgr`) and the tuning (`tune`) are this object's own; their calls out that
+//! reach the server are its methods.
 //!
 //! The original's critical sections are re-entrant locks held where it held them (the tick across its whole send;
 //! the send-to-all-and-wait queue across the tick and the main thread's answer; pause and unpause; the incoming
@@ -18,13 +19,11 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use ee_base::fs;
 use ee_net_tcp::plugin::ProtocolError;
 
 use crate::net::handles::NetError;
 use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr, NONE32};
 use crate::net::qhost::*;
-use crate::net::recplay::RecPlay;
 use crate::net::tune::{f32_to_u32, Field as TuField, Tune, TuneHost};
 use parking_lot::ReentrantMutex;
 
@@ -45,7 +44,6 @@ pub const SLOT_SERVER: u8 = 0xfe;
 pub const SLOT_NONE: u8 = 0xff;
 
 /// The thread kinds this object starts (`QHost::thread_new`; 0 to 5 are the queues' and the client's)
-pub const THREAD_SV_PLAYBACK: u32 = 6;
 pub const THREAD_SV_MAIN: u32 = 7;
 pub const THREAD_SV_SEND: u32 = 8;
 
@@ -360,102 +358,6 @@ impl<H: ServerHost> TuneHost for Back<H> {
     }
 }
 
-/// The recorder's calls out: the server's, except that its callback is the server's method and its thread the
-/// server's kind
-impl<H: ServerHost> QHost for Back<H> {
-    type Event = H::Event;
-    type Thread = H::Thread;
-    type File = H::File;
-    fn time(&self) -> u32 {
-        self.s().host.time()
-    }
-    fn verify(&self, unit: u32, line: u32) {
-        self.s().host.verify(unit, line)
-    }
-    fn round_to_nearest(&self) {
-        self.s().host.round_to_nearest()
-    }
-    fn event_new(&self) -> H::Event {
-        self.s().host.event_new()
-    }
-    fn event_free(&self, e: &H::Event) {
-        self.s().host.event_free(e)
-    }
-    fn event_set(&self, e: &H::Event) {
-        self.s().host.event_set(e)
-    }
-    fn event_clear(&self, e: &H::Event) {
-        self.s().host.event_clear(e)
-    }
-    fn event_wait(&self, e: &H::Event, timeout: u32) -> Wait {
-        self.s().host.event_wait(e, timeout)
-    }
-    fn thread_new(&self, _kind: u32, body: ThreadBody) -> Option<H::Thread> {
-        let s = self.s();
-        // the recorder calls its server through a weak reference: the thread keeps the server until its body has ended
-        let server = Arc::clone(&s);
-        s.host.thread_new(
-            THREAD_SV_PLAYBACK,
-            Box::new(move || {
-                body();
-                drop(server);
-            }),
-        )
-    }
-    fn thread_name(&self, t: &H::Thread, name: &str) {
-        self.s().host.thread_name(t, name)
-    }
-    fn thread_free(&self, t: H::Thread) {
-        self.s().host.thread_free(t)
-    }
-    fn msg_reference(&self, m: Msg) {
-        self.s().host.msg_reference(m)
-    }
-    fn msg_dereference(&self, m: Msg) {
-        self.s().host.msg_dereference(m)
-    }
-    fn msg_export_size(&self, m: Msg) -> u32 {
-        self.s().host.msg_export_size(m)
-    }
-    fn msg_export(&self, m: Msg, buf: &mut [u8]) -> u32 {
-        self.s().host.msg_export(m, buf)
-    }
-    fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
-        self.s().host.msg_from_bytes(data)
-    }
-    fn deliver(&self, _from: Delivery, m: Msg) {
-        self.s().record_playback_callback(m);
-    }
-    /// The server has no lag simulator: only its recorder calls it.
-    fn send(&self, _m: Msg) -> Result<(), NetError> {
-        unreachable!("the server's recorder sends nothing")
-    }
-    fn file_create(&self, f: H::File) -> fs::Result<()> {
-        self.s().host.file_create(f)
-    }
-    fn file_delete(&self, f: H::File) -> fs::Result<()> {
-        self.s().host.file_delete(f)
-    }
-    fn file_open(&self, f: H::File, access: FileAccess) -> fs::Result<()> {
-        self.s().host.file_open(f, access)
-    }
-    fn file_close(&self, f: H::File) {
-        self.s().host.file_close(f)
-    }
-    fn file_write(&self, f: H::File, data: &[u8]) -> fs::Result<()> {
-        self.s().host.file_write(f, data)
-    }
-    fn file_write_u32(&self, f: H::File, value: u32) -> fs::Result<()> {
-        self.s().host.file_write_u32(f, value)
-    }
-    fn file_read_u32(&self, f: H::File) -> fs::Result<u32> {
-        self.s().host.file_read_u32(f)
-    }
-    fn file_read(&self, f: H::File, buf: &mut [u8]) -> fs::Result<usize> {
-        self.s().host.file_read(f, buf)
-    }
-}
-
 // the events, by the original's member order
 const EV_CHANGE_SEND_INTERVAL: usize = 0;
 const EV_INPUT_AVAILABLE: usize = 1;
@@ -617,7 +519,6 @@ pub struct Server<H: ServerHost> {
     pub comms: Arc<Comms>,
     mm: OnceLock<MsgMgr<Back<H>>>,
     tune: OnceLock<Tune<Back<H>>>,
-    rec: OnceLock<RecPlay<Back<H>>>,
     /// mChecksumResponses and mOOSSlots under mChecksumResponsesLock
     checks: Mutex<Checks>,
     is_oos: AtomicBool,
@@ -667,14 +568,13 @@ pub struct Server<H: ServerHost> {
 
 impl<H: ServerHost> Server<H> {
     /// The constructor: the fields, the message manager with the server's own slot, the tuning, the
-    /// input event and Publish ("EEService"); published, the threads' events and the recorder passing.
+    /// input event and Publish ("EEService"); published, the threads' events.
     pub fn new(host: H, comms: Arc<Comms>, a: ServerArgs) -> Arc<Self> {
         let s = Arc::new(Server {
             host,
             comms,
             mm: OnceLock::new(),
             tune: OnceLock::new(),
-            rec: OnceLock::new(),
             checks: Mutex::new(Checks::default()),
             is_oos: AtomicBool::new(false),
             inputs_lock: ReentrantMutex::new(()),
@@ -728,7 +628,7 @@ impl<H: ServerHost> Server<H> {
         let _ = s.mm.set(mm);
         s.mm().register_slot(SLOT_SERVER);
         s.application_start_time.store(s.host.real_time(), SeqCst);
-        let tune = Tune::new(Back { srv: me.clone() }, a.send_interval_decrement);
+        let tune = Tune::new(Back { srv: me }, a.send_interval_decrement);
         let _ = s.tune.set(tune);
         s.new_event(EV_INPUT_AVAILABLE);
         if s.host.publish(s.ev(EV_INPUT_AVAILABLE)).is_err() {
@@ -738,9 +638,6 @@ impl<H: ServerHost> Server<H> {
         for e in EVENTS_AFTER_PUBLISH {
             s.new_event(e);
         }
-        let rec = RecPlay::new(Back { srv: me });
-        let _ = s.rec.set(rec);
-        s.rec().unwrap().pass_mode();
         s
     }
 
@@ -748,14 +645,11 @@ impl<H: ServerHost> Server<H> {
         let _ = self.events[e].set(self.host.event_new());
     }
 
-    /// The destructor's work: a published server's recorder, events, threads and server; the input event and the
+    /// The destructor's work: a published server's events, threads and server; the input event and the
     /// message manager
     pub fn release(&self) {
         let published = self.game_was_published.load(SeqCst);
         if published {
-            if let Some(r) = self.rec() {
-                r.release();
-            }
             for e in EVENTS_FREED {
                 self.free_event(e);
             }
@@ -774,10 +668,6 @@ impl<H: ServerHost> Server<H> {
     }
     pub fn tune(&self) -> &Tune<Back<H>> {
         self.tune.get().unwrap()
-    }
-    /// The recorder (none when the server was not published)
-    pub fn rec(&self) -> Option<&RecPlay<Back<H>>> {
-        self.rec.get()
     }
     fn event(&self, i: usize) -> Option<&H::Event> {
         self.events[i].get()
@@ -810,10 +700,16 @@ impl<H: ServerHost> Server<H> {
     fn multiplayer(&self) -> bool {
         self.comms.get(BaseField::IsMultiplayerSession) != 0
     }
-    /// The recorder's Process; a server whose Publish failed has none and passes nothing on (it crashed before)
-    fn record(&self, m: Msg) {
-        if let Some(r) = self.rec() {
-            r.process(m);
+    /// A message taken in: the server's own to ProcessLocalUserInput2, the clients' to ProcessPendingPlayerInputs2. A
+    /// server whose Publish failed takes none.
+    fn take_in(&self, m: Msg) {
+        if !self.game_was_published.load(SeqCst) {
+            return;
+        }
+        if self.msg_slot(m) == SLOT_SERVER {
+            self.process_local_user_input2(m);
+        } else {
+            self.process_pending_player_inputs2(m);
         }
     }
     fn with_inputs<R>(&self, f: impl FnOnce(&mut PlayerInputs) -> R) -> R {
@@ -926,9 +822,6 @@ impl<H: ServerHost> Server<H> {
         let g = self.game_state.load(SeqCst);
         g == STATE_RUNNING || g == STATE_PAUSED
     }
-    pub fn record_playback_mode(&self) -> u8 {
-        self.rec().map_or(crate::net::recplay::MODE_PASSING, |r| r.mode())
-    }
 
     // ---- the members
 
@@ -1034,7 +927,7 @@ impl<H: ServerHost> Server<H> {
         while i < self.host.msg_get(m, TICK_RESPONSE_INPUTS) {
             if let Some(input) = self.host.msg_tick_response_input(m, i) {
                 self.host.msg_reference(input);
-                self.record(input);
+                self.take_in(input);
             }
             i += 1;
         }
@@ -1046,8 +939,8 @@ impl<H: ServerHost> Server<H> {
         self.host.msg_dereference(m);
     }
 
-    /// ProcessLocalUserInput: the server's player's input, unless paused in a multiplayer game (or not to be sent), to
-    /// the recorder
+    /// ProcessLocalUserInput: the server's player's input, unless paused in a multiplayer game (or not to be sent),
+    /// taken in
     pub fn process_local_user_input(&self, m: Msg, player: u8) {
         let send = (!self.multiplayer()
             || self.comms.get(BaseField::IsGamePaused) == 0
@@ -1057,13 +950,13 @@ impl<H: ServerHost> Server<H> {
             self.host.msg_set_slot(m, true, SLOT_SERVER);
             self.host.msg_set_slot(m, false, player);
             self.host.prepare_local_input(m);
-            self.record(m);
+            self.take_in(m);
         } else {
             self.host.msg_dereference(m);
         }
     }
 
-    /// ProcessLocalUserInput2 (the recorder's callback for the server's own input): queued for the next tick, unless
+    /// ProcessLocalUserInput2 (the server's own input): queued for the next tick, unless
     /// migrating (but the two types a migration sends) or paused in a multiplayer game
     fn process_local_user_input2(&self, m: Msg) {
         if (self.host.is_migrating() && self.host.msg_type(m) != 0x7c && self.host.msg_type(m) != 0x91)
@@ -1108,18 +1001,18 @@ impl<H: ServerHost> Server<H> {
         }
     }
 
-    /// ProcessPendingPlayerInputs: one client packet read, its message to the recorder with the client's slot
+    /// ProcessPendingPlayerInputs: one client packet read, its message taken in with the client's slot
     fn process_pending_player_inputs(&self) {
         let mut buf = [0u8; PACKET_SIZE];
         let Ok((size, index)) = self.host.server_receive_from(&mut buf) else { return };
         let m = buf.get(..size).map_or(0, |data| self.host.msg_from_bytes(Some(data)));
         if m != 0 {
             self.host.msg_set_slot(m, true, index as u8);
-            self.record(m);
+            self.take_in(m);
         }
     }
 
-    /// ProcessPendingPlayerInputs2 (the recorder's callback for a client's message): connection and reconnection
+    /// ProcessPendingPlayerInputs2 (a client's message): connection and reconnection
     /// requests, tick responses, checksums and pause answers handled; any other input queued
     fn process_pending_player_inputs2(&self, m: Msg) {
         self.verify(m != 0, 958);
@@ -1192,16 +1085,6 @@ impl<H: ServerHost> Server<H> {
 
     fn msg_slot(&self, m: Msg) -> u8 {
         self.host.msg_slot(m)
-    }
-
-    /// RecordPlaybackCallback: the server's own messages to ProcessLocalUserInput2, the clients' to
-    /// ProcessPendingPlayerInputs2
-    fn record_playback_callback(&self, m: Msg) {
-        if self.msg_slot(m) == SLOT_SERVER {
-            self.process_local_user_input2(m);
-        } else {
-            self.process_pending_player_inputs2(m);
-        }
     }
 
     pub fn register_slot(&self, slot: u8) {
