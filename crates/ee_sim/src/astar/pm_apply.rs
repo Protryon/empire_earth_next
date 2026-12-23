@@ -136,7 +136,7 @@ fn sub_location_in(world: &crate::World, r: &EeAStarCmRecord, id: i32) -> Option
 /// a waypoint at the origin.
 pub(super) fn finish_request_in(
     world: &mut crate::World,
-    request: u64,
+    request: PathRequestId,
     path: &[i32],
     from: Option<crate::ids::AreaHandle>,
 ) -> bool {
@@ -155,7 +155,7 @@ pub(super) fn finish_request_in(
     true
 }
 
-use crate::ids::UnitHandle;
+use crate::ids::{PathRequestId, UnitHandle};
 use crate::units::{goals, waypoints as wp};
 
 /// A unit's command is fixed when accepting its graph path. A callback

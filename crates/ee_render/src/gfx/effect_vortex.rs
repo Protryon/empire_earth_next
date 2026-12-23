@@ -5,6 +5,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -12,7 +13,7 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_orbit::EeGfxOrbitals;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectFile, OK};
+use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect2DVortex`.
@@ -139,7 +140,12 @@ pub fn vortex<H: Effect2DHost>(
 
 /// `Load` (0xe7b50: the media, the graphic's orbitals copied, the age and spin) or `Save` (0xe7c1c) after
 /// `EEEffect2D`'s.
-pub fn vortex_file<H: Effect2DHost, F: EffectFile>(load: bool, r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
+pub fn vortex_file<H: Effect2DHost, F: FileIo>(
+    load: bool,
+    r: &mut EeGfxEffectRecord,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
     if load {
         h.object_media();
         let count = h.orbital_count();
@@ -149,19 +155,12 @@ pub fn vortex_file<H: Effect2DHost, F: EffectFile>(load: bool, r: &mut EeGfxEffe
         for i in 0..count {
             o.list.push(h.orbital(i));
         }
-        let res = f.read_f32(&mut r.sprite.age);
-        if res == OK {
-            f.read_f32(&mut r.sprite.angle)
-        } else {
-            res
-        }
+        r.sprite.age = f.read_f32()?;
+        r.sprite.angle = f.read_f32()?;
+        Ok(())
     } else {
-        let res = f.write_f32(r.sprite.age);
-        if res == OK {
-            f.write_f32(r.sprite.angle)
-        } else {
-            res
-        }
+        f.write_f32(r.sprite.age)?;
+        f.write_f32(r.sprite.angle)
     }
 }
 

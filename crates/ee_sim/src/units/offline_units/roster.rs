@@ -43,7 +43,7 @@ impl UnitArchive {
             && r.mTileNode.is_none()
             && u.tile_node.is_none()
             && !world.unit_store.contains(r.mUnitID)
-            && crate::units::ffi::UnitLookup::Held.resolve_in(world, r.mUnitID) == 0
+            && crate::units::ffi::UnitLookup::Held.resolve_in(world, r.mUnitID).is_none()
             && r.mPlayer.and_then(|id| world.player(id)).is_none_or(|seat| {
                 seat.objects.mFirstUnit != u.key()
                     && seat.objects.mLastUnit != u.key()

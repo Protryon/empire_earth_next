@@ -89,7 +89,7 @@ fn a_screens_lists_labels_and_triggers_are_its_models() {
     let mut nav = Nav::default();
     nav.push(ScreenId::Campaign, &[]);
     nav.push(ScreenId::CustomCampaign, &[]);
-    let m = nav.model_of(34).unwrap();
+    let m = nav.model_of(ScreenId::CustomCampaign).unwrap();
     m.set_selection_event(2, 0x2203);
     m.list_clear(2);
     assert_eq!((m.list_count(2), m.list_selection(2)), (0, 0));
@@ -107,15 +107,15 @@ fn a_screens_lists_labels_and_triggers_are_its_models() {
     m.list_clear(2);
     assert_eq!(m.list_select(2, 0, true), Some(0x2203.into()));
     // the campaign screen's model is its own
-    assert_eq!(nav.model_of(8).unwrap().list_count(2), 0);
-    assert!(nav.model_of(6).is_none());
+    assert_eq!(nav.model_of(ScreenId::Campaign).unwrap().list_count(2), 0);
+    assert!(nav.model_of(ScreenId::SinglePlayer).is_none());
 }
 
 #[test]
 fn a_screens_combo_boxes_display_modes_and_backdrop_are_its_models() {
     let mut nav = Nav::default();
     nav.push(ScreenId::CampaignScenario, &[]);
-    let m = nav.model_of(33).unwrap();
+    let m = nav.model_of(ScreenId::CampaignScenario).unwrap();
     m.set_selection_event(6, 0x2105);
     m.combo_clear(6);
     // a line past the end is ignored; one inside fires the box's event, even when it is the selected one
@@ -155,7 +155,7 @@ fn a_screens_combo_boxes_display_modes_and_backdrop_are_its_models() {
 fn the_intros_labels_backgrounds_groups_and_tab_stop_are_its_models() {
     let mut nav = Nav::default();
     nav.push(ScreenId::ScenarioIntro, &[11]);
-    let m = nav.model_of(19).unwrap();
+    let m = nav.model_of(ScreenId::ScenarioIntro).unwrap();
     // the page's text and its line count (none for no text), the first line shown
     assert_eq!(m.label_line_count(7), 0);
     m.set_label(7, b"one\ntwo\nthree");
@@ -180,10 +180,10 @@ fn the_intros_labels_backgrounds_groups_and_tab_stop_are_its_models() {
 }
 
 #[test]
-fn a_screen_request_names_its_screens_form() {
-    assert_eq!(ScreenRequest::SwitchTo(ScreenId::Campaign).form(), Some(8));
-    assert_eq!(ScreenRequest::Open(ScreenId::CustomCampaign).form(), Some(34));
-    assert_eq!(ScreenRequest::Open(ScreenId::LobbyDialogs).form(), None);
+fn a_screen_request_names_its_screen() {
+    assert_eq!(ScreenRequest::SwitchTo(ScreenId::Campaign).screen(), ScreenId::Campaign);
+    assert_eq!(ScreenRequest::Open(ScreenId::CustomCampaign).screen(), ScreenId::CustomCampaign);
+    assert_eq!(ScreenRequest::Open(ScreenId::LobbyDialogs).screen(), ScreenId::LobbyDialogs);
 }
 
 #[test]
@@ -477,20 +477,20 @@ fn an_openers_triggers_and_open_event_are_kept() {
     let mut nav = Nav::default();
     nav.push(ScreenId::InGameLoad, &[]);
     nav.model_mut().unwrap().set_trigger(1, Trigger::ButtonUp, 0x1a04);
-    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, Trigger::ButtonUp), Some(0x1a04.into()));
-    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, Trigger::DoubleClick), None);
-    assert_eq!(nav.last_form(), Some(FORM_IN_GAME_LOAD));
+    assert_eq!(nav.model_of(ScreenId::InGameLoad).unwrap().trigger(1, Trigger::ButtonUp), Some(0x1a04.into()));
+    assert_eq!(nav.model_of(ScreenId::InGameLoad).unwrap().trigger(1, Trigger::DoubleClick), None);
+    assert_eq!(nav.last_screen(), Some(ScreenId::InGameLoad));
     assert_eq!(nav.pop(&[]), Some(ScreenId::InGameLoad));
     nav.push(ScreenId::InGameLoad, &[]);
     assert_eq!(nav.model_mut().unwrap().trigger(1, Trigger::ButtonUp), None, "a new push, a new model");
     // its open event stays across pushes, as the form kept it, until its setter clears it
-    nav.set_open_event(FORM_IN_GAME_LOAD, 0x1a0b);
-    assert_eq!(nav.open_event(FORM_IN_GAME_LOAD), Some(0x1a0b));
+    nav.set_open_event(ScreenId::InGameLoad, 0x1a0b);
+    assert_eq!(nav.open_event(ScreenId::InGameLoad), Some(0x1a0b));
     nav.pop(&[]);
-    assert_eq!(nav.open_event(FORM_IN_GAME_LOAD), Some(0x1a0b));
-    nav.set_open_event(FORM_IN_GAME_LOAD, 0);
-    assert_eq!(nav.open_event(FORM_IN_GAME_LOAD), None);
-    assert_eq!(Nav::default().last_form(), None);
+    assert_eq!(nav.open_event(ScreenId::InGameLoad), Some(0x1a0b));
+    nav.set_open_event(ScreenId::InGameLoad, 0);
+    assert_eq!(nav.open_event(ScreenId::InGameLoad), None);
+    assert_eq!(Nav::default().last_screen(), None);
 }
 
 #[test]
@@ -520,7 +520,7 @@ fn an_in_game_overlay_is_drawn_over_the_main_game_form() {
     assert_eq!(nav.top(&[GAME]), Some(ScreenId::ChatLog));
     assert_eq!(nav.drawn(&[GAME]), vec![(ScreenId::ChatLog, 1)]);
     assert_eq!(nav.merged(&[GAME]), vec![MAIN, GAME, FORM_CHAT_LOG]);
-    let model = nav.model_of(FORM_CHAT_LOG).unwrap();
+    let model = nav.model_of(ScreenId::ChatLog).unwrap();
     model.label_append(1, b"  - a\n");
     model.label_append(1, b"  - b\n");
     assert_eq!(model.label(1), b"  - a\n  - b\n");
@@ -571,8 +571,8 @@ fn delete_question_tracks_the_original_file_and_screen_instance() {
     };
     nav.push(ScreenId::SaveGame, &[]);
     fill(nav.model_mut().unwrap());
-    assert!(nav.delete_question(FORM_SAVE_GAME, 5).is_none());
-    let request = nav.delete_question(FORM_SAVE_GAME, 4).unwrap();
+    assert!(nav.delete_question(ScreenId::SaveGame, 5).is_none());
+    let request = nav.delete_question(ScreenId::SaveGame, 4).unwrap();
     assert_eq!(request.path(), b"save/b.ees");
     let original = nav.model_mut().unwrap();
     original.fill_files(4, vec![b"b".to_vec(), b"c".to_vec()], source.clone());
@@ -584,7 +584,7 @@ fn delete_question_tracks_the_original_file_and_screen_instance() {
     nav.pop(&[]);
     assert_eq!(nav.model_mut().unwrap().list_lines(4), [b"c".to_vec()]);
     assert_eq!(nav.model_mut().unwrap().list_selection_checked(4), Some(0));
-    let stale = nav.delete_question(FORM_SAVE_GAME, 4).unwrap();
+    let stale = nav.delete_question(ScreenId::SaveGame, 4).unwrap();
     nav.pop(&[]);
     nav.push(ScreenId::SaveGame, &[]);
     nav.model_mut().unwrap().fill_files(4, vec![b"c".to_vec()], source);
@@ -627,7 +627,7 @@ fn a_modal_dialog_is_pruned_with_its_toolkit_anchor() {
     let display = Display::Message { show_ok: false };
     let model = Modal::new(Request::new(Vec::new(), [None, None]), display, |_| String::new());
     let queued = ScreenRequest::Modal(Box::new(model));
-    assert_eq!(queued.form(), Some(FORM_MODAL_DIALOG));
+    assert_eq!(queued.screen(), ScreenId::ModalDialog);
     let ScreenRequest::Modal(model) = queued else { unreachable!() };
     let mut nav = Nav::default();
     nav.push_entry(ScreenId::ModalDialog, &[EDITOR], Some(model));

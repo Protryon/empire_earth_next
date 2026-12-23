@@ -3,6 +3,7 @@
 //! dialog; and the game tools' (the pilot, P3-0), whose buttons are menu events.
 
 use super::ScreenAction;
+use crate::iced_ui::ScreenId;
 use crate::iced_ui::{
     campaign, campaign_scenario, custom_campaign, file_picker, main_menu, modal_dialog, save_game, scenario_intro,
     settings, single_player, splash,
@@ -29,7 +30,7 @@ pub(crate) enum MenuAction {
     /// form's factory's).
     Press(u32),
     ListSelect {
-        form: u32,
+        screen: ScreenId,
         control: u32,
         line: u32,
     },
@@ -53,7 +54,7 @@ impl MenuAction {
             self,
             MenuAction::Command(_)
                 | MenuAction::SaveLoadEvent(_)
-                | MenuAction::ListSelect { form: save_game::FORM_SAVE_GAME, .. }
+                | MenuAction::ListSelect { screen: ScreenId::SaveGame, .. }
                 | MenuAction::Press(_)
                 | MenuAction::ScenarioIntroEvent(_)
                 | MenuAction::CustomCampaign(custom_campaign::Action::Accept | custom_campaign::Action::Cancel)
@@ -102,7 +103,7 @@ pub(crate) fn campaign(screen: &mut campaign::CampaignPicker, message: campaign:
 
 pub(crate) fn file_picker(screen: &mut file_picker::FilePicker, message: file_picker::Message) -> Vec<ScreenAction> {
     super::sent(screen.update(message).into_iter().map(|a| match a {
-        file_picker::Action::SelectLine { form, control, line } => MenuAction::ListSelect { form, control, line },
+        file_picker::Action::SelectLine { screen, control, line } => MenuAction::ListSelect { screen, control, line },
         file_picker::Action::Press(control) => MenuAction::Press(control),
     }))
 }
@@ -110,7 +111,7 @@ pub(crate) fn file_picker(screen: &mut file_picker::FilePicker, message: file_pi
 pub(crate) fn save_game(screen: &mut save_game::SaveGameDialog, message: save_game::Message) -> Vec<ScreenAction> {
     super::sent(screen.update(message).into_iter().map(|a| match a {
         save_game::Action::SetEditText { control, text } => MenuAction::SetEditText { control, text },
-        save_game::Action::SelectLine { form, control, line } => MenuAction::ListSelect { form, control, line },
+        save_game::Action::SelectLine { screen, control, line } => MenuAction::ListSelect { screen, control, line },
         save_game::Action::Event(event) => MenuAction::SaveLoadEvent(event),
     }))
 }

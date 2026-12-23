@@ -14,7 +14,7 @@ struct Mock {
     takes: bool,
     player_list: Vec<u64>,
     log: Vec<String>,
-    overlaps: BTreeMap<CzTile, Vec<u64>>,
+    overlaps: BTreeMap<CzTile, Vec<UnitHandle>>,
     gathered: Vec<CzTile>,
     paths: Vec<CzTile>,
 }
@@ -82,16 +82,12 @@ impl CitizenRecords for Mock {
             tile_id(x, y)
         }
     }
-    fn tile_units(&mut self, tile: u64) -> Vec<u64> {
+    fn tile_units(&mut self, tile: u64) -> Vec<UnitHandle> {
         let (x, y) = tile_xy(tile);
         if let Some(overlap) = self.overlaps.get(&[x, y]) {
             return overlap.clone();
         }
-        self.units
-            .values()
-            .filter(|u| u.tile_x == x && u.tile_y == y && u.on_map != 0)
-            .map(|u| UnitHandle::opt_u64(u.obj))
-            .collect()
+        self.units.values().filter(|u| u.tile_x == x && u.tile_y == y && u.on_map != 0).filter_map(|u| u.obj).collect()
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
         *self.terrain.get(&tile_xy(tile)).unwrap_or(&0)
@@ -239,7 +235,7 @@ fn gather_point_adds_the_corners_for_a_non_gather_goal_on_water() {
     assert_eq!(find_gather_point(&mut m, handle(1), 10, 10, 1, 1), [11.5, 11.5, 1.1]);
 }
 
-fn search(m: &mut Mock, range: i32, taken: &[u64]) -> u64 {
+fn search(m: &mut Mock, range: i32, taken: &[UnitHandle]) -> u64 {
     let mut search = ResourceSearch::start(
         m,
         ResourceRequest {
@@ -272,7 +268,7 @@ fn search_keeps_the_tile_list_but_rechecks_eligibility_after_pathfinding() {
     for id in [10, 11, 12] {
         m.put(id, 6, 5, |u| u.resource_type = 3);
     }
-    m.overlaps.insert([6, 5], vec![10, 11, 12]);
+    m.overlaps.insert([6, 5], handles(&[10, 11, 12]));
     let mut search = ResourceSearch::start(
         &mut m,
         ResourceRequest {
@@ -305,7 +301,7 @@ fn resource_of_kind_takes_the_nearest_in_the_shuffled_rings() {
     assert!(found == 10 || found == 11);
     // the taken one is skipped
     // (range 2: the farther tree's floor(2.5) is not under range 1's best, 2)
-    let other = search(&mut m, 2, &[found]);
+    let other = search(&mut m, 2, &[handle(found)]);
     assert!(other != found && other != 0);
     // no range: none
     assert_eq!(search(&mut m, 0, &[]), 0);
@@ -316,7 +312,7 @@ fn resource_search_checks_the_scanned_tile_but_paths_to_the_origin() {
     let mut m = Mock::default();
     m.put(1, 5, 5, |u| u.category = CATEGORY_LAND_CITIZEN);
     m.put(10, 3, 5, |u| (u.resource_type, u.category, u.tile_size) = (3, 2, 2));
-    m.overlaps.insert([4, 5], vec![10]);
+    m.overlaps.insert([4, 5], handles(&[10]));
     search(&mut m, 1, &[]);
     assert_eq!(m.gathered, [[4, 5]]);
     assert_eq!(m.paths, [[3, 5]]);

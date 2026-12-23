@@ -49,7 +49,7 @@ fn the_step_routes_moves_lingers_and_ends() {
             map.set_grid_slot(x, y, Some(slot));
         }
     }
-    header.rts.mMap = world.install_map(map) as usize;
+    header.rts.mMap = world.install_map(map).raw();
     // An explicit game publication takes precedence over a standalone clock.
     world.set_standalone_rate(2, 1.);
     // Installed and published maps can diverge during editor transitions.
@@ -62,7 +62,7 @@ fn the_step_routes_moves_lingers_and_ends() {
     let handle = request::new(owner, 1, 0, [1, 0], [10, 0], &[true; 17]);
     let mut s = StormState {
         fields: storm::new_fields(STORM_RAIN),
-        request: handle,
+        request: Some(handle),
         center: [1, 0],
         tiles: [[0, 0], [2, 0], [1, 2]].repeat(15),
         ..Default::default()
@@ -97,7 +97,7 @@ fn the_step_routes_moves_lingers_and_ends() {
     request::set_path(owner, handle, &[(1, 0), (-5, 6)], 2);
     tick(&mut s, 0);
     assert_eq!(s.fields.mState, 3);
-    assert_eq!(s.request, 0);
+    assert_eq!(s.request, None);
     assert_eq!(s.path, [[-5, 6], [1, 0]]);
     assert!(tick(&mut s, 10).moved);
     assert_eq!(s.path, [[-5, 6]]);

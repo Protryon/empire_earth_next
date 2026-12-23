@@ -230,7 +230,7 @@ fn lockstep_uses_the_linked_actors_live_fields_without_drawing_randomness() {
         let handles = active_handles_in(world, StepList::Update);
         assert_eq!(handles.len(), 2);
         assert_eq!(world.checksum_inputs(1).0, 4); // two actors at (1,1), zero HP
-        world.units_mut().get_by_handle_mut(handles[0]).unwrap().unit.mHitPoints += 7;
+        world.units_mut().get_by_handle_mut(handles[0].unwrap()).unwrap().unit.mHitPoints += 7;
         let sum = ChecksumParts::read(world, 1, frame.processed).finish(0, 0, 0);
         assert_eq!(sum, frame.checksum.wrapping_add(7));
         assert_eq!(world.gameplay_seed(), frame.seed);
@@ -1150,7 +1150,7 @@ fn a_physics_step_with_nothing_to_do_leaves_what_the_full_one_does() {
         ("touching a unit that has gone", false, |unit| {
             standing(unit);
             unit.complex.mIsCollidable = 1;
-            unit.add_contact_head(1234);
+            unit.add_contact_head(ee_sim::ids::UnitHandle::from_u64(1234).unwrap());
         }),
     ];
     type KindCase = (Kind, fn(&mut UnitClass));

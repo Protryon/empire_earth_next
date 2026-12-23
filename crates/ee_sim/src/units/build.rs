@@ -660,9 +660,7 @@ impl super::goal_obj::GoalMutation for &mut FinishParts {
         if let Some(mut current) = self.current.take() {
             while let Some((part, maximum)) = super::goal_split::next_part_health(world, current) {
                 current = part;
-                if let Some(ui) =
-                    maximum.and_then(|points| super::eu_body::set_points_in(world, part.raw_u64(), points))
-                {
+                if let Some(ui) = maximum.and_then(|points| super::eu_body::set_points_in(world, Some(part), points)) {
                     self.current = Some(part);
                     return Some(PartCallback::Selected(ui));
                 }
@@ -881,7 +879,7 @@ impl Construction for crate::World {
         let _ = (player, node, fraction);
     }
     fn set_hit_points(&mut self, unit: UnitHandle, hit_points: i32) -> Option<IconRefresh> {
-        super::eu_body::set_points_in(self, unit.raw_u64(), i64::from(hit_points))
+        super::eu_body::set_points_in(self, Some(unit), i64::from(hit_points))
     }
     fn can_produce(&mut self, target: Option<UnitHandle>, outer: Option<UnitHandle>) -> bool {
         #[cfg(not(test))]
@@ -2444,7 +2442,7 @@ pub(crate) mod tests {
         site.rts.mTileY = 6;
         site.unit.mUnitClass = Some(class);
         let (key, target) = world.units_mut().insert(site, false);
-        world.unit_ids.register(10, target as usize);
+        world.unit_ids.register(10, UnitHandle::from_u64(target));
         let goal = GoalSeed::Build { player: None, target: UnitHandle::from_u64(target) }
             .insert_in(&mut world, false)
             .unwrap();
@@ -2452,7 +2450,7 @@ pub(crate) mod tests {
         assert_eq!((b.target, b.technology, b.scale), (Held::of(UnitHandle::from_u64(target)), 71, 4));
         assert_eq!(b.location, [3.5, 6.5, 0.]);
         assert_eq!(world.units().holders(key), Some(2));
-        assert!(world.unit_ids.unregister(10, target as usize));
+        assert!(world.unit_ids.unregister(10, UnitHandle::from_u64(target)));
         for minor in [76, 254] {
             let goal = GoalSeed::Bare(GOAL_BUILD_REPAIR).insert_in(&mut world, false).unwrap();
             let saved =

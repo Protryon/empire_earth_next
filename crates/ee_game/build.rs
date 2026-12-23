@@ -54,6 +54,11 @@ fn windows_link_setup() {
         }
     }
     println!("cargo:rustc-link-arg-bin=ee-sim=/SUBSYSTEM:CONSOLE");
+    // The name under which dbghelp and debuggers look for the symbols: the one build_game.py stages them as, not
+    // Cargo's ee_aoc.pdb. It comes after rustc's own /PDBALTPATH and replaces it (ci.yml checks the built exes).
+    for (bin, pdb) in [("ee-aoc", "EE-AOC.pdb"), ("ee-sim", "EE-SIM.pdb")] {
+        println!("cargo:rustc-link-arg-bin={bin}=/PDBALTPATH:{pdb}");
+    }
     compile_ee_aoc_rc();
 }
 

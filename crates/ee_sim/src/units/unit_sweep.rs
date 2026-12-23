@@ -20,7 +20,7 @@
 //! Placement and completion can each change the arena, so the sweep
 //! passes stable unit IDs across those boundaries and resolves them again.
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::world::{PlayerView, UnitView};
 
 #[derive(Clone, Copy, Default)]
@@ -34,18 +34,18 @@ pub struct ClassInfo {
 /// The producing unit and its class, resolved together before issuing the order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Producer {
-    pub unit: u64,
+    pub unit: UnitHandle,
     pub class: Option<UnitClassHandle>,
 }
 
 pub enum Order {
-    Attack(u64),
+    Attack(Option<UnitHandle>),
     Move([f32; 3]),
 }
 
 pub enum Command {
     Produce(Production),
-    Issue(u64, Order),
+    Issue(UnitHandle, Order),
 }
 
 // ee/EEUnitClassIDs.h
@@ -121,28 +121,27 @@ pub fn producer_for(aircraft: bool, traffic: i64, domains: u8) -> Option<Option<
 }
 
 /// The target of a new unit: (space carrier, carrier, dock, town) as the next player's.
-pub fn target_of(domains: u8, class_index: usize, space: u64, carrier: u64, dock: u64, town: u64) -> u64 {
-    let t = if domains & MOVEMENT_SPACE != 0 {
+pub fn target_of(
+    domains: u8,
+    class_index: usize,
+    space: Option<UnitHandle>,
+    carrier: Option<UnitHandle>,
+    dock: Option<UnitHandle>,
+    town: UnitHandle,
+) -> UnitHandle {
+    let target = if domains & MOVEMENT_SPACE != 0 {
         space
     } else if domains & MOVEMENT_SEA != 0 {
-        if carrier != 0 {
-            carrier
-        } else {
-            dock
-        }
-    } else if class_index & 2 != 0 && carrier != 0 {
+        carrier.or(dock)
+    } else if class_index & 2 != 0 {
         carrier
     } else {
-        town
+        None
     };
-    if t == 0 {
-        town
-    } else {
-        t
-    }
+    target.unwrap_or(town)
 }
 
-fn position(world: &crate::World, target: u64) -> [f32; 3] {
+fn position(world: &crate::World, target: UnitHandle) -> [f32; 3] {
     let Some(u) = UnitView::from_world_handle(world, target) else { return [0.0; 3] };
     if u.is_complex() {
         return u.location_in(world);
@@ -151,8 +150,8 @@ fn position(world: &crate::World, target: u64) -> [f32; 3] {
     [x as f32 + 0.5, y as f32 + 0.5, u.tile_in(world).map_or(0.0, |tile| tile.height())]
 }
 
-fn anchor(world: &crate::World, player: PlayerView<'_>) -> u64 {
-    let mut first = 0;
+fn anchor(world: &crate::World, player: PlayerView<'_>) -> Option<UnitHandle> {
+    let mut first = None;
     for u in player.units_in(world) {
         let Some(complex) = u.complex_unit_in(world) else { continue };
         if u.hit_points() <= 0 || !u.has_tile_node() || u.tile_xy().0 == -10000 {
@@ -162,11 +161,9 @@ fn anchor(world: &crate::World, player: PlayerView<'_>) -> u64 {
             .class_in(world)
             .is_some_and(|class| crate::units::cls_dispatch::is_building(class.category() as usize))
         {
-            return complex.handle();
+            return Some(complex.key());
         }
-        if first == 0 {
-            first = complex.handle();
-        }
+        first = first.or(Some(complex.key()));
     }
     first
 }
@@ -179,7 +176,7 @@ fn producer_plan(
     id: u32,
     index: usize,
 ) -> Option<(UnitClassHandle, (i64, i64))> {
-    if producer_in(world, id) != 0 {
+    if producer_in(world, id).is_some() {
         return None;
     }
     let class = world.unit_classes().handle_at(index)?;
@@ -190,12 +187,12 @@ fn producer_plan(
 /// each placement. The driver owns the callback and the saved IDs.
 #[derive(Default)]
 pub struct ProducerPlans {
-    anchor: Option<u64>,
+    anchor: Option<UnitHandle>,
     next: usize,
 }
 impl ProducerPlans {
-    pub fn anchor(&self) -> u64 {
-        self.anchor.unwrap_or_default()
+    pub fn anchor(&self) -> Option<UnitHandle> {
+        self.anchor
     }
     pub fn next(
         &mut self,
@@ -203,8 +200,8 @@ impl ProducerPlans {
         player: PlayerView<'_>,
         ids: &[u32; 5],
     ) -> Option<(usize, i64, UnitClassHandle, (i64, i64))> {
-        let handle = *self.anchor.get_or_insert_with(|| anchor(world, player));
-        let unit = world.units().get_by_handle(handle)?;
+        self.anchor = self.anchor.or_else(|| anchor(world, player));
+        let unit = world.units().get_by_handle(self.anchor)?;
         while let Some(&ty) = PRODUCER_TYPES.get(self.next) {
             let i = self.next;
             self.next += 1;
@@ -227,21 +224,21 @@ pub struct Production {
     before: u32,
 }
 
-fn producer_in(world: &crate::World, id: u32) -> u64 {
+fn producer_in(world: &crate::World, id: u32) -> Option<UnitHandle> {
     if id == 0 {
-        return 0;
+        return None;
     }
     UnitView::from_world_saved_id(world, id)
         .or_else(|| UnitView::from_world_handle(world, world.unit_store.object_of(id)?))
         .filter(|u| u.hit_points() > 0 && u.has_tile_node() && u.tile_xy().0 != -10000)
         .and_then(|u| u.complex_unit_in(world))
-        .map_or(0, |u| u.handle())
+        .map(|u| u.key())
 }
 
 #[derive(Debug, PartialEq)]
 enum ProductionStep {
     Produce(Production),
-    Order { request: Production, unit: u64, attack: bool },
+    Order { request: Production, unit: UnitHandle, attack: bool },
 }
 
 /// Scan in table order until the first request that needs a host call. The
@@ -249,7 +246,7 @@ enum ProductionStep {
 fn next_production(
     world: &crate::World,
     player: PlayerView<'_>,
-    anchor: u64,
+    anchor: UnitHandle,
     producers: &[u32; 5],
     classes: &mut impl Iterator<Item = usize>,
     pending: Option<Production>,
@@ -277,14 +274,14 @@ fn next_production(
             continue;
         }
         let from = match producer_for(info.aircraft, i64::from(f.mAirTrafficType), f.mDomains) {
-            None => anchor,
+            None => Some(anchor),
             Some(Some(i)) => producer_in(world, producers[i]),
-            Some(None) => 0,
+            Some(None) => None,
         };
-        if from == 0 {
+        let Some(from) = from else {
             *failed += 1;
             continue;
-        }
+        };
         let before = player.units_in(world).map(|u| u.id()).max().unwrap_or(0);
         return Some(ProductionStep::Produce(Production {
             class: class.as_handle(),
@@ -311,7 +308,7 @@ fn produced_unit(
     player: PlayerView<'_>,
     class: UnitClassHandle,
     before: u32,
-) -> Option<(u64, bool)> {
+) -> Option<(UnitHandle, bool)> {
     let mut product = None;
     for unit in player.units_in(world) {
         if unit.id() > before && unit.class_in(world).is_some_and(|c| c.handle() == class) {
@@ -323,19 +320,19 @@ fn produced_unit(
     let product = product?;
     let stats = crate::ids::StatsHandle::opt_u64(product.unit_fields().mStats);
     let attack = world.upgrade(stats).is_some_and(|s| s.fields.mAttack > 0.0);
-    Some((product.handle(), attack))
+    Some((product.key(), attack))
 }
 
 /// Keep the initial targets and class range for this player. Each
 /// command resumes with a fresh borrow, including a failed production.
 pub struct Orders {
     candidates: std::iter::StepBy<std::ops::Range<usize>>,
-    targets: [u64; 3],
-    town: u64,
+    targets: [Option<UnitHandle>; 3],
+    town: UnitHandle,
 }
 
 impl Orders {
-    pub fn start(w: &crate::World, first: usize, end: usize, opponent: &[u32; 5], town: u64) -> Self {
+    pub fn start(w: &crate::World, first: usize, end: usize, opponent: &[u32; 5], town: UnitHandle) -> Self {
         Self {
             candidates: (first..end).step_by(2),
             targets: [CARRIER, DOCK, SPACE_CARRIER].map(|i| producer_in(w, opponent[i])),
@@ -347,7 +344,7 @@ impl Orders {
         &mut self,
         w: &crate::World,
         player: PlayerView<'_>,
-        anchor: u64,
+        anchor: UnitHandle,
         producers: &[u32; 5],
         pending: Option<Production>,
         failed: &mut i64,
@@ -357,7 +354,10 @@ impl Orders {
             ProductionStep::Order { request, unit, attack } => {
                 let [carrier, dock, space] = self.targets;
                 let target = target_of(request.domains, request.index, space, carrier, dock, self.town);
-                Command::Issue(unit, if attack { Order::Attack(target) } else { Order::Move(position(w, target)) })
+                Command::Issue(
+                    unit,
+                    if attack { Order::Attack(Some(target)) } else { Order::Move(position(w, target)) },
+                )
             }
         })
     }

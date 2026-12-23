@@ -620,12 +620,6 @@ fn read_unit_for<R>(
     super::unit_geom::geometry_for(owner, unit, |world, view| Some(f(world, view)), sim_world).expect("a unit handle")
 }
 
-/// The utilities still name lists of units by their numbers.
-#[cfg(not(test))]
-fn raw_units(units: &[UnitHandle]) -> Vec<u64> {
-    units.iter().map(|unit| unit.raw_u64()).collect()
-}
-
 fn same_player_in(world: &crate::World, u: &crate::world::UnitView, other: Option<UnitHandle>) -> bool {
     let other = crate::world::UnitView::from_world_handle(world, other).expect("a unit handle");
     u.player_in(world).map(|p| p.key()) == other.player_in(world).map(|p| p.key())
@@ -878,7 +872,7 @@ impl GoalHost for OpHost<'_> {
         super::unit_geom::position_of_for(self.owner, unit, sim_world)
     }
     fn tile_location(&mut self, x: i64, y: i64, sim_world: &crate::World) -> [f32; 3] {
-        super::rec::MapSource::Active(0)
+        super::rec::MapSource::Active(None)
             .read(self.owner, |_, map| map.tile_location(x as i32, y as i32), sim_world)
             .flatten()
             .unwrap_or_default()
@@ -1349,7 +1343,7 @@ impl crate::units::world::WorldHost for OpHost<'_> {
                 });
                 let (center, radius) = range.circle(&record);
                 let units = super::uu_ffi::units_in_radius_in(world, center, radius);
-                (record, units.into_iter().filter_map(UnitHandle::from_u64).collect())
+                (record, units)
             },
             sim_world,
         );
@@ -1474,7 +1468,7 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         let phase = if take {
             // Depletion may retire the worker or change its previous resource.
             #[cfg(not(test))]
-            super::eu_body::game::deplete_resource_in(self.owner, UnitHandle::opt_u64(resource), 1, sim_world);
+            super::eu_body::game::deplete_resource_in(self.owner, resource, 1, sim_world);
             GatherStep::Credit
         } else {
             GatherStep::Regrow
@@ -1568,7 +1562,7 @@ impl OpHost<'_> {
 /// Recover saved transport links. A held unit can exist without a complex
 /// unit, which the save format treats differently from a missing unit.
 pub(super) fn saved_complex(world: &crate::World, id: u32) -> Option<UnitHandle> {
-    let unit = UnitHandle::from_raw(super::ffi::UnitLookup::Held.resolve_in(world, id))?;
+    let unit = super::ffi::UnitLookup::Held.resolve_in(world, id)?;
     crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").complex_key_in(world)
 }
 
@@ -1847,7 +1841,7 @@ impl LoadHost for OpHost<'_> {
             let [transport, passenger] = super::ucn_noted::rendezvous_tiles(
                 self.owner,
                 crate::units::unit_queries::UnitQueries { class, unit: container },
-                &raw_units(units),
+                units,
                 tiles.map(Into::into),
                 sim_world,
             );
@@ -2360,7 +2354,7 @@ impl GatherHost for OpHost<'_> {
     ) -> Option<UnitHandle> {
         #[cfg(not(test))]
         {
-            ResourceSearch { unit: Some(unit), resource, kind: kind as u32, taken: &raw_units(passed), farms: true }
+            ResourceSearch { unit: Some(unit), resource, kind: kind as u32, taken: passed, farms: true }
                 .near_worker(self.owner, sim_world)
         }
         #[cfg(test)]
@@ -2953,7 +2947,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
                 unit: Some(search.worker),
                 resource: None,
                 kind: NEAR_BUILDING_KIND as u32,
-                taken: &raw_units(taken),
+                taken,
                 farms: false,
             }
             .around(self.owner, search.storage, NEAR_BUILDING_RANGE, sim_world);
@@ -3149,8 +3143,8 @@ mod work_site_tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (key, handle) = world.units_mut().insert_unit(unit, false);
         let before = world.units().holders(key).unwrap();
-        world.unit_ids.register(9, handle.raw());
-        assert!(world.unit_ids.unregister(9, handle.raw()));
+        world.unit_ids.register(9, handle);
+        assert!(world.unit_ids.unregister(9, handle));
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
@@ -3500,7 +3494,7 @@ mod work_site_tests {
         ship.complex.mCargo.push(Some(first));
         let (key, unit) = world.units_mut().insert_unit(ship, true);
         world.units_mut().get_mut(first).unwrap().unit.mComplexUnit = Some(key);
-        world.unit_ids.register(11, passenger.raw());
+        world.unit_ids.register(11, passenger);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);

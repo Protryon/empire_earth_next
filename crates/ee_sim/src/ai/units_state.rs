@@ -18,6 +18,7 @@ use std::ffi::CString;
 use crate::ai::units_lua::EeAiUnitsSortEntry;
 use crate::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
 use crate::cp::Selection;
+use crate::ids::{MapHandle, PathRequestId, UnitHandle};
 use crate::units::player::PlayerMutation;
 
 pub const EV_ATTACKED: i32 = 1;
@@ -226,9 +227,9 @@ impl CommandSelection {
         let remaining = self.remaining.get_or_insert(0..st.ids2.len());
         for index in remaining {
             let Some(unit) = resolve(world, st, st.ids2[index]) else { continue };
-            let Some(handle) = world.units().handle_of(unit) else { continue };
+            let Some(handle) = world.units().key_of(unit) else { continue };
             self.pending = self.take.then_some(unit);
-            return Some(handle);
+            return Some(handle.raw_u64());
         }
         None
     }
@@ -308,7 +309,7 @@ impl DetachedVm {
 }
 
 pub(crate) enum Pause {
-    ReleaseUnit(u64),
+    ReleaseUnit(Option<UnitHandle>),
     Close(DetachedVm),
 }
 
@@ -337,16 +338,16 @@ impl RetirePlayer {
         }
         let resolve = |world: &crate::World, id: u32| {
             if id == crate::cp::lists::EE_CP_LISTS_NONE {
-                0
+                None
             } else {
-                crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64
+                crate::units::ffi::UnitLookup::Live.resolve_in(world, id)
             }
         };
         if let Self::Kills(kill) = self {
             // Each final release can alter later IDs and the live centre list.
             while let Some(id) = kill.pop() {
                 let unit = resolve(world, id);
-                if unit != 0 {
+                if unit.is_some() {
                     return Some(Continue(Pause::ReleaseUnit(unit)));
                 }
             }
@@ -454,7 +455,7 @@ pub(super) struct BindingEntry<'a> {
 
 pub(super) enum BindingInput<'a> {
     Open,
-    InstalledOrderMap(&'a mut Option<u64>),
+    InstalledOrderMap(&'a mut Option<MapHandle>),
     Call,
     DirectCommand { admitted: bool },
     Reflex(&'a mut [bool; 4]),
@@ -471,7 +472,7 @@ impl PlayerMutation for BindingEntry<'_> {
         let n = match self.input {
             BindingInput::Open => return (key, 0),
             BindingInput::InstalledOrderMap(out) => {
-                *out = crate::units::rec::MapSource::Order.select(w).map(|map| map.as_handle());
+                *out = crate::units::rec::MapSource::Order.select(w).and_then(|map| map.key());
                 return (key, 0);
             }
             BindingInput::Call => 0,
@@ -554,7 +555,7 @@ fn remembered_alive(world: &crate::World, id: i32) -> bool {
         .is_some_and(|u| u.valid() && u.hit_points() > 0 && u.class_in(world).is_some())
 }
 
-fn release_routes(world: &mut crate::World, routes: BTreeMap<i64, u64>) {
+fn release_routes(world: &mut crate::World, routes: BTreeMap<i64, PathRequestId>) {
     for handle in routes.into_values() {
         crate::astar::request::release_in(world, handle);
     }
@@ -563,10 +564,7 @@ fn release_routes(world: &mut crate::World, routes: BTreeMap<i64, u64>) {
 impl UnitsState {
     pub(super) fn route_length(&self, world: &crate::World, handle: i64) -> i64 {
         let Some(request) = self.routes.get(&handle) else { return -2 };
-        crate::ids::PathRequestId::from_raw(*request)
-            .and_then(|id| world.path_requests.get(id))
-            .filter(|q| q.r.done)
-            .map_or(-1, |q| q.path.len() as i64)
+        world.path_requests.get(*request).filter(|q| q.r.done).map_or(-1, |q| q.path.len() as i64)
     }
 }
 
@@ -606,7 +604,7 @@ impl UnitsStateId {
         state.tiles.clear();
         let Some(request) = state.routes.remove(&handle) else { return };
         self.scan(world, |world, state| {
-            if let Some(q) = crate::ids::PathRequestId::from_raw(request).and_then(|id| world.path_requests.get(id)) {
+            if let Some(q) = world.path_requests.get(request) {
                 state.tiles.extend(q.path.iter().map(|&[x, y]| (x, y)));
             }
         });
@@ -719,7 +717,7 @@ pub struct UnitsState {
     pub sites: Vec<(i32, i32, i32)>,
     /// ai.wall_route releases the previous request before submitting another.
     /// The checkpoint stores the last handle and any result still owed to Lua.
-    pub routes: BTreeMap<i64, u64>,
+    pub routes: BTreeMap<i64, PathRequestId>,
     pub next_route: i32,
 }
 
@@ -1534,7 +1532,7 @@ mod tests {
             )
             .unwrap(),
         );
-        let mut map = Some(0);
+        let mut map = Some(MapHandle::fixture(1));
         let (key, _) = BindingEntry { player, input: BindingInput::InstalledOrderMap(&mut map) }.apply_in(&mut world);
         assert_eq!(map, None);
         world.set_standalone_rate(1, 1.);
@@ -1706,25 +1704,25 @@ mod tests {
         f.mLists = Some(Box::default());
         f.lists_mut().kill.extend([1, 2, u32::MAX]);
         let player = crate::ai::CpHandle(world.register_unplaced_player(p));
-        world.unit_ids.register(1, 101);
-        world.unit_ids.register(2, 202);
+        world.unit_ids.register(1, UnitHandle::from_raw(101));
+        world.unit_ids.register(2, UnitHandle::from_raw(202));
         let mut cursor = RetirePlayer::Delete;
         let mut release = |world: &mut crate::World| match cursor.advance(world, player)?.continue_value()? {
             Pause::ReleaseUnit(unit) => Some(unit),
             Pause::Close(_) => panic!("no interpreter"),
         };
-        assert_eq!(release(&mut world), Some(202));
-        world.unit_ids.unregister(1, 101);
-        world.unit_ids.register(1, 111);
+        assert_eq!(release(&mut world), Some(UnitHandle::from_raw(202)));
+        world.unit_ids.unregister(1, UnitHandle::from_raw(101));
+        world.unit_ids.register(1, UnitHandle::from_raw(111));
         let f = &mut world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields;
         let mut center = crate::cp::lists::new_center();
         center.units.extend([2, 1]);
         f.lists_mut().centers.push(center);
-        assert_eq!(release(&mut world), Some(111));
-        assert_eq!(release(&mut world), Some(202));
-        world.unit_ids.unregister(1, 111);
-        world.unit_ids.register(1, 121);
-        assert_eq!(release(&mut world), Some(121));
+        assert_eq!(release(&mut world), Some(UnitHandle::from_raw(111)));
+        assert_eq!(release(&mut world), Some(UnitHandle::from_raw(202)));
+        world.unit_ids.unregister(1, UnitHandle::from_raw(111));
+        world.unit_ids.register(1, UnitHandle::from_raw(121));
+        assert_eq!(release(&mut world), Some(UnitHandle::from_raw(121)));
         assert_eq!(release(&mut world), None);
         assert!(!world.player_by_handle(player.0).unwrap().is_computer());
     }
@@ -1831,8 +1829,8 @@ mod tests {
         let key = me.ensure_units(&mut world);
         let state = world.ai_units_states_mut().get_mut(key).unwrap();
         state.tiles.push((5, 6));
-        state.routes.insert(10, 0);
-        state.routes.insert(11, 0);
+        state.routes.insert(10, PathRequestId::from_parts(0, 1));
+        state.routes.insert(11, PathRequestId::from_parts(1, 1));
         state.held.insert(57);
         assert_eq!(me.units_in(&world).unwrap().route_length(&world, 12), -2);
         assert_eq!(me.units_in(&world).unwrap().route_length(&world, 10), -1);

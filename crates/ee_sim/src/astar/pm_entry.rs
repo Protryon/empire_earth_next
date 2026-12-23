@@ -84,6 +84,7 @@ pub(crate) struct WindowSearch {
 mod game {
     use super::*;
     use crate::astar::pm_capture::bounded;
+    use crate::ids::MapHandle;
     fn put(record: &mut crate::app::capture_record::Record, words: &[u32]) {
         for &word in words {
             record.u32(word);
@@ -99,7 +100,7 @@ mod game {
     pub fn find_path_visited(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
-        map: u64,
+        map: Option<MapHandle>,
         from: (i32, i32),
         to: (i32, i32),
         b: EePathWindow,
@@ -116,7 +117,7 @@ mod game {
     pub(crate) fn find_path_with_map<I>(
         owner: &dyn crate::world::game_hooks::GameWorld,
         search: WindowSearch,
-        select_map: impl FnOnce(&crate::World) -> (u64, I),
+        select_map: impl FnOnce(&crate::World) -> (Option<MapHandle>, I),
         sim_world: &mut crate::World,
     ) -> (I, (Vec<TilePoint>, Vec<TilePoint>)) {
         let WindowSearch { unit, from, to, window: b, kind, revs, modifier, visited } = search;
@@ -154,7 +155,7 @@ mod game {
     pub fn find_path(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
-        map: u64,
+        map: Option<MapHandle>,
         from: (i32, i32),
         to: (i32, i32),
         b: EePathWindow,
@@ -175,7 +176,7 @@ mod game {
     pub fn find_bounded_path(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: Option<UnitHandle>,
-        map: u64,
+        map: Option<MapHandle>,
         kind: i32,
         from: (i32, i32),
         to: (i32, i32),

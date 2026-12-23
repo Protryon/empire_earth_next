@@ -4,6 +4,7 @@
 //! damage controllers, energy walls, tracers and timed effects.
 
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
 use ee_sim::world::effect_store::damage::{Action as DamageAction, Child};
@@ -28,9 +29,6 @@ use crate::gfx::effect_shot::EeGfxEffectShot;
 use crate::gfx::effect_storm::EeGfxEffectStorm;
 use crate::gfx::effect_tracer::EeGfxEffectTracer;
 use crate::gfx::effect_wall::EeGfxEffectWall;
-
-/// `kErrorOK`.
-pub(crate) const OK: i32 = 0;
 
 /// `EEE2DBattlefieldAmbient`'s state (a ground decal: shell holes, blood stains).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -306,8 +304,6 @@ impl EeGfxEffectRecord {
 
 // ---- the save file
 
-pub use ee_base::fs::effect_file::EffectFile;
-
 /// A saved game's version (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`): the effects' loads read what the
 /// version that wrote them wrote. Ordered as the original's tests read it (`major > 0 || minor >= n` is
 /// `version >= SaveVersion::minor(n)`).
@@ -329,63 +325,34 @@ impl SaveVersion {
 }
 
 /// `GE3DPoint::Load(FSFile&)`: 4 on a closed file.
-pub(crate) fn load_point<F: EffectFile>(f: &mut F, p: &mut Ge3DPoint) -> i32 {
+pub(crate) fn load_point<F: FileIo>(f: &mut F) -> Result<Ge3DPoint> {
     if !f.is_open() {
-        return 4;
+        return Err(Error::NotOpen);
     }
-    let mut r = f.read_f32(&mut p.x);
-    if r == OK {
-        r = f.read_f32(&mut p.y);
-        if r == OK {
-            r = f.read_f32(&mut p.z);
-        }
-    }
-    r
+    Ok(Ge3DPoint { x: f.read_f32()?, y: f.read_f32()?, z: f.read_f32()? })
 }
 
 /// `GE3DPoint::Save(FSFile&)`.
-pub(crate) fn save_point<F: EffectFile>(f: &mut F, p: &Ge3DPoint) -> i32 {
+pub(crate) fn save_point<F: FileIo>(f: &mut F, p: &Ge3DPoint) -> Result<()> {
     if !f.is_open() {
-        return 4;
+        return Err(Error::NotOpen);
     }
-    let mut r = f.write_f32(p.x);
-    if r == OK {
-        r = f.write_f32(p.y);
-        if r == OK {
-            r = f.write_f32(p.z);
-        }
-    }
-    r
+    f.write_f32(p.x)?;
+    f.write_f32(p.y)?;
+    f.write_f32(p.z)
 }
 
 /// `GETransformation::Load(FSFile&)`: row by row, stopping at the first error.
-fn load_transformation<F: EffectFile>(f: &mut F, t: &mut GeTransformation) -> i32 {
-    let mut r = OK;
-    let mut i = 0;
-    while i < 4 && r == OK {
-        let mut j = 0;
-        while j < 4 && r == OK {
-            r = f.read_f32(&mut t.m[i][j]);
-            j += 1;
-        }
-        i += 1;
+fn load_transformation<F: FileIo>(f: &mut F, t: &mut GeTransformation) -> Result<()> {
+    for value in t.m.iter_mut().flatten() {
+        *value = f.read_f32()?;
     }
-    r
+    Ok(())
 }
 
 /// `GETransformation::Save(FSFile&)`.
-fn save_transformation<F: EffectFile>(f: &mut F, t: &GeTransformation) -> i32 {
-    let mut r = OK;
-    let mut i = 0;
-    while i < 4 && r == OK {
-        let mut j = 0;
-        while j < 4 && r == OK {
-            r = f.write_f32(t.m[i][j]);
-            j += 1;
-        }
-        i += 1;
-    }
-    r
+fn save_transformation<F: FileIo>(f: &mut F, t: &GeTransformation) -> Result<()> {
+    t.m.iter().flatten().try_for_each(|&value| f.write_f32(value))
 }
 
 /// What `EEEffect::Load` read for the C++: the graphic effect's id (when read: the C++ resolves, references and
@@ -401,77 +368,44 @@ pub struct EeGfxEffectLoaded {
 
 /// `EEEffect::Load`: the graphic effect id, the region, the unit's id, the handle, the keeps-unit flag; the first
 /// error.
-pub fn load_base<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, out: &mut EeGfxEffectLoaded) -> i32 {
-    let mut value = 0u32;
-    let res = f.read_u32(&mut value);
-    if res != OK {
-        return res;
-    }
-    out.graphic_effect_id = value;
+pub fn load_base<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, out: &mut EeGfxEffectLoaded) -> Result<()> {
+    let graphic_effect = f.read_u32()?;
+    out.graphic_effect_id = graphic_effect;
     out.has_graphic_effect = true;
-    let res = f.read_i32(&mut r.tile_x);
-    if res != OK {
-        return res;
-    }
-    let res = f.read_i32(&mut r.tile_y);
-    if res != OK {
-        return res;
-    }
-    let res = f.read_u32(&mut value);
-    out.unit_id = value;
+    r.tile_x = f.read_i32()?;
+    r.tile_y = f.read_i32()?;
+    let unit = f.read_u32();
+    // the original read both ids into one variable: after a failed read it still holds the first
+    out.unit_id = unit.unwrap_or(graphic_effect);
     out.has_unit = true;
-    if res != OK {
-        return res;
-    }
-    let mut res = f.read_u32(&mut r.handle);
-    if res == OK {
-        res = f.read_bool(&mut r.keeps_unit);
-    }
-    res
+    unit?;
+    r.handle = f.read_u32()?;
+    r.keeps_unit = f.read_bool()?;
+    Ok(())
 }
 
 /// `EEEffect::Save`: the graphic effect's id (the C++'s `long` copy), the region, the unit's id (-1: none), the
 /// handle, the keeps-unit flag; the first error.
-pub fn save_base<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F, graphic_effect_id: i32, unit_id: u32) -> i32 {
-    let res = f.write_i32(graphic_effect_id);
-    if res != OK {
-        return res;
-    }
-    let res = f.write_i32(r.tile_x);
-    if res != OK {
-        return res;
-    }
-    let res = f.write_i32(r.tile_y);
-    if res != OK {
-        return res;
-    }
-    let res = f.write_u32(unit_id);
-    if res != OK {
-        return res;
-    }
-    let mut res = f.write_u32(r.handle);
-    if res == OK {
-        res = f.write_bool(r.keeps_unit);
-    }
-    res
+pub fn save_base<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F, graphic_effect_id: i32, unit_id: u32) -> Result<()> {
+    f.write_i32(graphic_effect_id)?;
+    f.write_i32(r.tile_x)?;
+    f.write_i32(r.tile_y)?;
+    f.write_u32(unit_id)?;
+    f.write_u32(r.handle)?;
+    f.write_bool(r.keeps_unit)
 }
 
 /// `EEEffect3D::Load` after the base's (whose result it ignores): the transformation and the radius.
-pub fn load_3d<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F) -> i32 {
-    let mut res = load_transformation(f, &mut r.transformation);
-    if res == OK {
-        res = f.read_f32(&mut r.bounding_radius);
-    }
-    res
+pub fn load_3d<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
+    load_transformation(f, &mut r.transformation)?;
+    r.bounding_radius = f.read_f32()?;
+    Ok(())
 }
 
 /// `EEEffect3D::Save` after the base's (result ignored).
-pub fn save_3d<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
-    let mut res = save_transformation(f, &r.transformation);
-    if res == OK {
-        res = f.write_f32(r.bounding_radius);
-    }
-    res
+pub fn save_3d<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
+    save_transformation(f, &r.transformation)?;
+    f.write_f32(r.bounding_radius)
 }
 
 /// A 2D effect's part as saved (`EEEffect2DPart` without its graphic object and draw frame).
@@ -488,163 +422,101 @@ pub struct EeGfxEffectPart {
 pub trait EffectParts {
     /// a loaded part: the C++ gives it the effect's graphic object, loads its media and keeps it when that
     /// succeeded; the media's result
-    fn push(&mut self, part: &EeGfxEffectPart) -> i32;
+    fn push(&mut self, part: &EeGfxEffectPart) -> Result<()>;
     fn count(&mut self) -> u32;
     fn get(&mut self, i: u32) -> EeGfxEffectPart;
 }
 
 /// `EEEffect2D::Load` after the base's (result ignored): the position, the radius, the parts; the first error,
 /// stopping at a part whose media fails.
-pub fn load_2d<F: EffectFile, P: EffectParts>(r: &mut EeGfxEffectRecord, f: &mut F, parts: &mut P) -> i32 {
-    let mut res = load_point(f, &mut r.position);
-    if res != OK {
-        return res;
+pub fn load_2d<F: FileIo, P: EffectParts>(r: &mut EeGfxEffectRecord, f: &mut F, parts: &mut P) -> Result<()> {
+    r.position = load_point(f)?;
+    r.bounding_radius = f.read_f32()?;
+    for _ in 0..f.read_i32()? {
+        let part = EeGfxEffectPart {
+            position: load_point(f)?,
+            tag: f.read_u32()?,
+            frame: f.read_u32()?,
+            time: f.read_f32()?,
+            done: f.read_bool()?,
+        };
+        parts.push(&part)?;
     }
-    res = f.read_f32(&mut r.bounding_radius);
-    if res != OK {
-        return res;
-    }
-    let mut count = 0i32;
-    res = f.read_i32(&mut count);
-    if res != OK {
-        return res;
-    }
-    // the original's part is one local, reused: a failed read leaves the earlier part's values
-    let mut part = EeGfxEffectPart::default();
-    let mut i = 0;
-    while i < count && res == OK {
-        i += 1;
-        res = load_point(f, &mut part.position);
-        if res != OK {
-            continue;
-        }
-        res = f.read_u32(&mut part.tag);
-        if res != OK {
-            continue;
-        }
-        res = f.read_u32(&mut part.frame);
-        if res != OK {
-            continue;
-        }
-        res = f.read_f32(&mut part.time);
-        if res != OK {
-            continue;
-        }
-        res = f.read_bool(&mut part.done);
-        if res != OK {
-            continue;
-        }
-        res = parts.push(&part);
-    }
-    res
+    Ok(())
 }
 
 /// `EEEffect2D::Save` after the base's (result ignored).
-pub fn save_2d<F: EffectFile, P: EffectParts>(r: &EeGfxEffectRecord, f: &mut F, parts: &mut P) -> i32 {
-    let mut res = save_point(f, &r.position);
-    if res != OK {
-        return res;
-    }
-    res = f.write_f32(r.bounding_radius);
-    if res != OK {
-        return res;
-    }
-    let count = parts.count();
-    // the original writes the size through its `long` result variable
-    res = f.write_i32(count as i32);
-    if res != OK {
-        return res;
-    }
-    let mut i = 0;
-    while i < parts.count() && res == OK {
+pub fn save_2d<F: FileIo, P: EffectParts>(r: &EeGfxEffectRecord, f: &mut F, parts: &mut P) -> Result<()> {
+    save_point(f, &r.position)?;
+    f.write_f32(r.bounding_radius)?;
+    f.write_i32(parts.count() as i32)?;
+    for i in 0..parts.count() {
         let p = parts.get(i);
-        i += 1;
-        res = save_point(f, &p.position);
-        if res != OK {
-            continue;
-        }
-        res = f.write_u32(p.tag);
-        if res != OK {
-            continue;
-        }
-        res = f.write_u32(p.frame);
-        if res != OK {
-            continue;
-        }
-        res = f.write_f32(p.time);
-        if res == OK {
-            res = f.write_bool(p.done);
-        }
+        save_point(f, &p.position)?;
+        f.write_u32(p.tag)?;
+        f.write_u32(p.frame)?;
+        f.write_f32(p.time)?;
+        f.write_bool(p.done)?;
     }
-    res
+    Ok(())
 }
 
 /// `EEE3DSmokeGenerator::Load` after `EEEffect3D::Load` (result ignored): the times; kind 0x1e (the destruction
 /// smoke) then the radius, whose result it returns (the generator's ignored).
-pub fn load_smoke<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F) -> i32 {
-    let mut res = f.read_f32(&mut r.smoke.time);
-    if res == OK {
-        res = f.read_f32(&mut r.smoke.since_emit);
+pub fn load_smoke<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
+    let s = &mut r.smoke;
+    let times = f.read_f32().and_then(|time| {
+        s.time = time;
+        s.since_emit = f.read_f32()?;
+        Ok(())
+    });
+    if r.kind != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
+        return times;
     }
-    if r.kind == EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
-        res = f.read_f32(&mut r.smoke.radius);
-    }
-    res
+    s.radius = f.read_f32()?;
+    Ok(())
 }
 
 /// `EEE3DSmokeGenerator::Save` after `EEEffect3D::Save` (result ignored); kind 0x1e then the radius.
-pub fn save_smoke<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
-    let mut res = f.write_f32(r.smoke.time);
-    if res == OK {
-        res = f.write_f32(r.smoke.since_emit);
-    }
+pub fn save_smoke<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
+    let times = f.write_f32(r.smoke.time).and_then(|()| f.write_f32(r.smoke.since_emit));
     if r.kind == EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
-        res = f.write_f32(r.smoke.radius);
+        return f.write_f32(r.smoke.radius);
     }
-    res
-}
-
-/// `GE3DPoint::Load` / `GEVector::Load` (the same reads).
-fn load_vector<F: EffectFile>(f: &mut F, p: &mut Ge3DPoint) -> i32 {
-    load_point(f, p)
+    times
 }
 
 /// `EEE2DSmokePlume::Load`'s own reads after `EEEffect2D::Load` (result ignored) and the C++'s media load: the
 /// point, age, rotation, brightness, the first error; kind 0xc then the velocity, whose result it returns (the
 /// puff's ignored).
-pub fn load_plume<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F) -> i32 {
-    let mut res = load_point(f, &mut r.plume.start);
-    if res == OK {
-        res = f.read_f32(&mut r.plume.age);
-        if res == OK {
-            res = f.read_f32(&mut r.plume.rotation);
-            if res == OK {
-                res = f.read_f32(&mut r.plume.brightness);
-            }
-        }
+pub fn load_plume<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
+    let p = &mut r.plume;
+    let puff = load_point(f).and_then(|start| {
+        p.start = start;
+        p.age = f.read_f32()?;
+        p.rotation = f.read_f32()?;
+        p.brightness = f.read_f32()?;
+        Ok(())
+    });
+    if r.kind != EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE {
+        return puff;
     }
-    if r.kind == EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE {
-        res = load_vector(f, &mut r.plume.velocity);
-    }
-    res
+    p.velocity = load_point(f)?;
+    Ok(())
 }
 
 /// `EEE2DSmokePlume::Save`'s own writes after `EEEffect2D::Save` (result ignored); kind 0xc then the velocity.
-pub fn save_plume<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
-    let mut res = save_point(f, &r.plume.start);
-    if res == OK {
-        res = f.write_f32(r.plume.age);
-        if res == OK {
-            res = f.write_f32(r.plume.rotation);
-            if res == OK {
-                res = f.write_f32(r.plume.brightness);
-            }
-        }
-    }
+pub fn save_plume<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
+    let p = &r.plume;
+    let puff = save_point(f, &p.start).and_then(|()| {
+        f.write_f32(p.age)?;
+        f.write_f32(p.rotation)?;
+        f.write_f32(p.brightness)
+    });
     if r.kind == EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE {
-        res = save_point(f, &r.plume.velocity);
+        return save_point(f, &p.velocity);
     }
-    res
+    puff
 }
 
 // ---- the smoke generators (EEE3DSmokeGenerator; kinds 0x2b, 0x2c damage smoke, 0x1e destruction smoke)
@@ -946,82 +818,42 @@ pub fn particle_clear(r: &mut EeGfxEffectRecord) {
 /// The particles' Load after the base's (result ignored) and the C++'s media load: the velocity, age, the turn (2D
 /// rotation; 3D yaw, pitch, roll), brightness, and from 0.218 the last move's clock; the first error. On success
 /// the C++ sets the draw position from the effect's and the duration from the graphic effect (`loaded`).
-pub fn load_particle<F: EffectFile>(
+pub fn load_particle<F: FileIo>(
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     version: SaveVersion,
     loaded: &mut bool,
-) -> i32 {
+) -> Result<()> {
     r.particle_view = None;
     let three_d = r.kind == EE_GFX_EFFECT_KIND_PARTICLE_3D;
     let p = &mut r.particle;
     *loaded = false;
-    let mut res = load_point(f, &mut p.velocity);
-    if res != OK {
-        return res;
-    }
-    res = f.read_f32(&mut p.age);
-    if res != OK {
-        return res;
-    }
-    res = f.read_f32(&mut p.yaw);
-    if res != OK {
-        return res;
-    }
+    p.velocity = load_point(f)?;
+    p.age = f.read_f32()?;
+    p.yaw = f.read_f32()?;
     if three_d {
-        res = f.read_f32(&mut p.pitch);
-        if res != OK {
-            return res;
-        }
-        res = f.read_f32(&mut p.roll);
-        if res != OK {
-            return res;
-        }
+        p.pitch = f.read_f32()?;
+        p.roll = f.read_f32()?;
     }
-    res = f.read_f32(&mut p.brightness);
-    if res != OK {
-        return res;
-    }
-    if version <= SaveVersion::minor(0xd9) {
-        p.last_time = 0.0;
-    } else {
-        res = f.read_f32(&mut p.last_time);
-    }
+    p.brightness = f.read_f32()?;
     p.moved = false;
     *loaded = true;
-    res
+    p.last_time = if version <= SaveVersion::minor(0xd9) { 0.0 } else { f.read_f32()? };
+    Ok(())
 }
 
 /// The particles' Save after the base's (result ignored).
-pub fn save_particle<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
+pub fn save_particle<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let p = &r.particle;
-    let mut res = save_point(f, &p.velocity);
-    if res != OK {
-        return res;
-    }
-    res = f.write_f32(p.age);
-    if res != OK {
-        return res;
-    }
-    res = f.write_f32(p.yaw);
-    if res != OK {
-        return res;
-    }
+    save_point(f, &p.velocity)?;
+    f.write_f32(p.age)?;
+    f.write_f32(p.yaw)?;
     if r.kind == EE_GFX_EFFECT_KIND_PARTICLE_3D {
-        res = f.write_f32(p.pitch);
-        if res != OK {
-            return res;
-        }
-        res = f.write_f32(p.roll);
-        if res != OK {
-            return res;
-        }
+        f.write_f32(p.pitch)?;
+        f.write_f32(p.roll)?;
     }
-    res = f.write_f32(p.brightness);
-    if res == OK {
-        res = f.write_f32(p.last_time);
-    }
-    res
+    f.write_f32(p.brightness)?;
+    f.write_f32(p.last_time)
 }
 
 // ---- the battlefield decals (EEE2DBattlefieldAmbient, kind 0x32)
@@ -1110,75 +942,37 @@ pub fn ambient_step(r: &mut EeGfxEffectRecord, tick_seconds: f32, duration: u32)
 /// `EEE2DBattlefieldAmbient::Load`'s own reads after the base's (ignored) and the media load: the transformation,
 /// age, centre, type, rotation, size, slope flag and corners, each after the last succeeded; hidden by the slope
 /// flag whatever was read.
-pub fn load_ambient<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F) -> i32 {
+pub fn load_ambient<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let a = &mut r.ambient;
-    let mut res = load_transformation(f, &mut a.transformation);
-    if res == OK {
-        res = f.read_f32(&mut a.age);
-    }
-    if res == OK {
-        res = load_point(f, &mut a.center);
-    }
-    if res == OK {
-        let mut v = a.kind as i32;
-        res = f.read_i32(&mut v);
-        a.kind = v as u32;
-    }
-    if res == OK {
-        res = f.read_f32(&mut a.rotation);
-    }
-    if res == OK {
-        res = f.read_f32(&mut a.size);
-    }
-    if res == OK {
-        let mut v = a.on_slope as i32;
-        res = f.read_i32(&mut v);
-        a.on_slope = v as u32;
-    }
-    if res == OK {
-        for c in a.corners.iter_mut() {
-            res = load_point(f, c);
-            if res != OK {
-                break;
-            }
+    let mut read = || {
+        load_transformation(f, &mut a.transformation)?;
+        a.age = f.read_f32()?;
+        a.center = load_point(f)?;
+        a.kind = f.read_i32()? as u32;
+        a.rotation = f.read_f32()?;
+        a.size = f.read_f32()?;
+        a.on_slope = f.read_i32()? as u32;
+        for corner in &mut a.corners {
+            *corner = load_point(f)?;
         }
-    }
+        Ok(())
+    };
+    let result = read();
     a.hidden = if a.on_slope != 0 { 1.0 } else { 0.0 };
-    res
+    result
 }
 
 /// `EEE2DBattlefieldAmbient::Save`'s own writes after the base's (ignored).
-pub fn save_ambient<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
+pub fn save_ambient<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let a = &r.ambient;
-    let mut res = save_transformation(f, &a.transformation);
-    if res == OK {
-        res = f.write_f32(a.age);
-    }
-    if res == OK {
-        res = save_point(f, &a.center);
-    }
-    if res == OK {
-        res = f.write_i32(a.kind as i32);
-    }
-    if res == OK {
-        res = f.write_f32(a.rotation);
-    }
-    if res == OK {
-        res = f.write_f32(a.size);
-    }
-    if res == OK {
-        res = f.write_i32(a.on_slope as i32);
-    }
-    if res != OK {
-        return res;
-    }
-    for c in a.corners.iter() {
-        res = save_point(f, c);
-        if res != OK {
-            break;
-        }
-    }
-    res
+    save_transformation(f, &a.transformation)?;
+    f.write_f32(a.age)?;
+    save_point(f, &a.center)?;
+    f.write_i32(a.kind as i32)?;
+    f.write_f32(a.rotation)?;
+    f.write_f32(a.size)?;
+    f.write_i32(a.on_slope as i32)?;
+    a.corners.iter().try_for_each(|corner| save_point(f, corner))
 }
 
 // ---- the damage controller (EEEDamagedEffect, kind 0x3e)
@@ -1222,73 +1016,37 @@ pub fn damaged_step<H: DamagedHost>(
 
 /// `EEEDamagedEffect::Load`'s own reads after the base's (ignored): whether secondaries were saved, the handles,
 /// and from 0.249 the finished flag; the first error.
-pub fn load_damaged<F: EffectFile>(
+pub fn load_damaged<F: FileIo>(
     finished: &mut bool,
     lists: &mut EeGfxEffectLists,
     f: &mut F,
     version: SaveVersion,
-) -> i32 {
-    let mut has_second = false;
-    let mut res = f.read_bool(&mut has_second);
-    if res != OK {
-        return res;
-    }
-    let mut count = 0u32;
-    res = f.read_u32(&mut count);
-    if res != OK {
-        return res;
-    }
-    let mut handle = 0u32;
-    let mut i = 0;
-    while i < count && res == OK {
-        i += 1;
-        res = f.read_u32(&mut handle);
-        if res != OK {
-            continue;
-        }
-        lists.primary.push(handle);
-        if !has_second {
-            continue;
-        }
-        res = f.read_u32(&mut handle);
-        if res == OK {
-            lists.secondary.push(handle);
+) -> Result<()> {
+    let has_second = f.read_bool()?;
+    for _ in 0..f.read_u32()? {
+        lists.primary.push(f.read_u32()?);
+        if has_second {
+            lists.secondary.push(f.read_u32()?);
         }
     }
-    if res == OK && version >= SaveVersion::minor(0xf9) {
-        res = f.read_bool(finished);
+    if version >= SaveVersion::minor(0xf9) {
+        *finished = f.read_bool()?;
     }
-    res
+    Ok(())
 }
 
 /// `EEEDamagedEffect::Save`'s own writes after the base's (ignored): whether linked effect 2 is set, the handles
 /// (each primary with its secondary), the finished flag; the first error.
-pub fn save_damaged<F: EffectFile>(finished: bool, lists: &EeGfxEffectLists, f: &mut F, has_linked2: bool) -> i32 {
-    let mut res = f.write_bool(has_linked2);
-    if res != OK {
-        return res;
-    }
-    res = f.write_u32(lists.primary.len() as u32);
-    if res != OK {
-        return res;
-    }
-    for i in 0..lists.primary.len() {
-        res = f.write_u32(lists.primary[i]);
-        if res != OK {
-            break;
-        }
-        if !has_linked2 {
-            continue;
-        }
-        res = f.write_u32(lists.secondary.get(i).copied().unwrap_or(0));
-        if res != OK {
-            break;
+pub fn save_damaged<F: FileIo>(finished: bool, lists: &EeGfxEffectLists, f: &mut F, has_linked2: bool) -> Result<()> {
+    f.write_bool(has_linked2)?;
+    f.write_u32(lists.primary.len() as u32)?;
+    for (i, &primary) in lists.primary.iter().enumerate() {
+        f.write_u32(primary)?;
+        if has_linked2 {
+            f.write_u32(lists.secondary.get(i).copied().unwrap_or(0))?;
         }
     }
-    if res == OK {
-        res = f.write_bool(finished);
-    }
-    res
+    f.write_bool(finished)
 }
 
 // ---- the particle emitter (EEE3DParticleEmitter, kind 0x3a)
@@ -1355,39 +1113,22 @@ pub fn emitter_burst<H: EmitterHost>(
 
 /// `EEE3DParticleEmitter::Load`'s own reads after `EEEffect3D::Load` (ignored): the velocity, running time,
 /// countdown and tag point; the first error.
-pub fn load_emitter<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F) -> i32 {
+pub fn load_emitter<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let e = &mut r.emitter;
-    let mut res = load_point(f, &mut e.velocity);
-    if res != OK {
-        return res;
-    }
-    res = f.read_f32(&mut e.time);
-    if res != OK {
-        return res;
-    }
-    res = f.read_f32(&mut e.emit_time);
-    if res == OK {
-        res = f.read_u32(&mut e.tag_point);
-    }
-    res
+    e.velocity = load_point(f)?;
+    e.time = f.read_f32()?;
+    e.emit_time = f.read_f32()?;
+    e.tag_point = f.read_u32()?;
+    Ok(())
 }
 
 /// `EEE3DParticleEmitter::Save`'s own writes.
-pub fn save_emitter<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
+pub fn save_emitter<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let e = &r.emitter;
-    let mut res = save_point(f, &e.velocity);
-    if res != OK {
-        return res;
-    }
-    res = f.write_f32(e.time);
-    if res != OK {
-        return res;
-    }
-    res = f.write_f32(e.emit_time);
-    if res == OK {
-        res = f.write_u32(e.tag_point);
-    }
-    res
+    save_point(f, &e.velocity)?;
+    f.write_f32(e.time)?;
+    f.write_f32(e.emit_time)?;
+    f.write_u32(e.tag_point)
 }
 
 // ---- the effects that only age (EEE3DWaterSplash 0x1b, EEE2DShockwave 0x12, EEE3DScreenFlash 0x46, EEE2DWaterRipple 0x22)
@@ -1443,110 +1184,49 @@ pub fn timed_step(r: &mut EeGfxEffectRecord, t: &EeGfxTimedTick) -> i32 {
 
 /// The aged effects' own Load after the base's and the media load: the ripple's transformation, then the age, then
 /// the blast wave's aging flag; the first error.
-pub fn load_aged<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F) -> i32 {
-    let ripple = r.kind == EE_GFX_EFFECT_KIND_WATER_RIPPLE;
-    let blast = r.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE;
+pub fn load_aged<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let a = &mut r.aged;
-    if ripple {
-        let res = load_transformation(f, &mut a.transformation);
-        if res != OK {
-            return res;
-        }
+    if r.kind == EE_GFX_EFFECT_KIND_WATER_RIPPLE {
+        // the original ignores its result
+        let _ = load_transformation(f, &mut a.transformation);
     }
-    let res = f.read_f32(&mut a.age);
-    if res != OK || !blast {
-        return res;
+    a.age = f.read_f32()?;
+    if r.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE {
+        a.aging = f.read_bool()?;
     }
-    f.read_bool(&mut a.aging)
+    Ok(())
 }
 
 /// The aged effects' own Save.
-pub fn save_aged<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
+pub fn save_aged<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let a = &r.aged;
     if r.kind == EE_GFX_EFFECT_KIND_WATER_RIPPLE {
-        let res = save_transformation(f, &a.transformation);
-        if res != OK {
-            return res;
-        }
+        let _ = save_transformation(f, &a.transformation);
     }
-    let res = f.write_f32(a.age);
-    if res != OK || r.kind != EE_GFX_EFFECT_KIND_BLAST_WAVE {
-        return res;
+    f.write_f32(a.age)?;
+    if r.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE {
+        f.write_bool(a.aging)?;
     }
-    f.write_bool(a.aging)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gfx::effect_file_mock::TypedFile;
+    use ee_base::fs::FsWrite;
     use ee_base::random::URandom;
 
-    /// A file of typed values (the debug file's view: each write and its type).
     #[derive(Default)]
-    struct Mem {
-        items: Vec<(char, u32)>,
-        at: usize,
-        fail_at: Option<usize>,
-    }
-
-    impl Mem {
-        fn read(&mut self, ty: char) -> Result<u32, i32> {
-            if self.fail_at == Some(self.at) || self.at >= self.items.len() {
-                return Err(3);
-            }
-            let (t, v) = self.items[self.at];
-            assert_eq!(t, ty, "item {}", self.at);
-            self.at += 1;
-            Ok(v)
-        }
-        fn write(&mut self, ty: char, v: u32) -> i32 {
-            if self.fail_at == Some(self.items.len()) {
-                return 5;
-            }
-            self.items.push((ty, v));
-            0
-        }
-    }
-
-    impl EffectFile for Mem {
-        fn is_open(&mut self) -> bool {
-            true
-        }
-        fn read_u32(&mut self, v: &mut u32) -> i32 {
-            self.read('u').map(|x| *v = x).err().unwrap_or(0)
-        }
-        fn read_i32(&mut self, v: &mut i32) -> i32 {
-            self.read('i').map(|x| *v = x as i32).err().unwrap_or(0)
-        }
-        fn read_f32(&mut self, v: &mut f32) -> i32 {
-            self.read('f').map(|x| *v = f32::from_bits(x)).err().unwrap_or(0)
-        }
-        fn read_bool(&mut self, v: &mut bool) -> i32 {
-            self.read('b').map(|x| *v = x != 0).err().unwrap_or(0)
-        }
-        fn write_u32(&mut self, v: u32) -> i32 {
-            self.write('u', v)
-        }
-        fn write_i32(&mut self, v: i32) -> i32 {
-            self.write('i', v as u32)
-        }
-        fn write_f32(&mut self, v: f32) -> i32 {
-            self.write('f', v.to_bits())
-        }
-        fn write_bool(&mut self, v: bool) -> i32 {
-            self.write('b', v as u32)
-        }
-    }
-
-    #[derive(Default)]
-    struct Parts(Vec<EeGfxEffectPart>, i32);
+    struct Parts(Vec<EeGfxEffectPart>, Option<Error>);
 
     impl EffectParts for Parts {
-        fn push(&mut self, part: &EeGfxEffectPart) -> i32 {
-            if self.1 == 0 {
-                self.0.push(*part);
+        fn push(&mut self, part: &EeGfxEffectPart) -> Result<()> {
+            if let Some(error) = self.1 {
+                return Err(error);
             }
-            self.1
+            self.0.push(*part);
+            Ok(())
         }
         fn count(&mut self) -> u32 {
             self.0.len() as u32
@@ -1591,10 +1271,10 @@ mod tests {
     #[test]
     fn the_base_and_3d_save_in_the_original_s_order_and_types() {
         let r = sample();
-        let mut f = Mem::default();
-        assert_eq!(save_base(&r, &mut f, 41, u32::MAX), 0);
-        assert_eq!(save_3d(&r, &mut f), 0);
-        assert_eq!(save_smoke(&r, &mut f), 0);
+        let mut f = TypedFile::default();
+        assert_eq!(save_base(&r, &mut f, 41, u32::MAX), Ok(()));
+        assert_eq!(save_3d(&r, &mut f), Ok(()));
+        assert_eq!(save_smoke(&r, &mut f), Ok(()));
         let types: String = f.items.iter().map(|i| i.0).collect();
         assert_eq!(types, "iiiuub".to_owned() + &"f".repeat(17) + "ff");
         assert_eq!(f.items[0].1, 41);
@@ -1603,16 +1283,16 @@ mod tests {
         assert_eq!(f.items[4].1, 77);
         // the reads take back what was written (the file's types checked)
         let mut back = EeGfxEffectRecord::new(EffectKind(0x2b));
-        let mut g = Mem {
+        let mut g = TypedFile {
             items: f.items.iter().map(|&(t, v)| (if t == 'i' && v == 41 { 'u' } else { t }, v)).collect(),
             ..Default::default()
         };
         // the graphic effect id is written as a long and read as an unsigned long
         g.items[3].0 = 'u';
         let mut out = EeGfxEffectLoaded::default();
-        assert_eq!(load_base(&mut back, &mut g, &mut out), 0);
-        assert_eq!(load_3d(&mut back, &mut g), 0);
-        assert_eq!(load_smoke(&mut back, &mut g), 0);
+        assert_eq!(load_base(&mut back, &mut g, &mut out), Ok(()));
+        assert_eq!(load_3d(&mut back, &mut g), Ok(()));
+        assert_eq!(load_smoke(&mut back, &mut g), Ok(()));
         assert_eq!(
             out,
             EeGfxEffectLoaded { graphic_effect_id: 41, has_graphic_effect: true, unit_id: u32::MAX, has_unit: true }
@@ -1625,34 +1305,34 @@ mod tests {
     #[test]
     fn a_failed_read_stops_where_the_original_does() {
         let r = sample();
-        let mut f = Mem::default();
-        save_base(&r, &mut f, 5, 9);
+        let mut f = TypedFile::default();
+        assert_eq!(save_base(&r, &mut f, 5, 9), Ok(()));
         f.items[0].0 = 'u';
         // the unit's read fails: its id is still taken, the rest is not read
-        let mut g = Mem { items: f.items.clone(), fail_at: Some(3), ..Default::default() };
+        let mut g = TypedFile { items: f.items.clone(), fail_at: Some(3), ..Default::default() };
         let mut back = EeGfxEffectRecord::new(EffectKind(1));
         let mut out = EeGfxEffectLoaded::default();
-        assert_eq!(load_base(&mut back, &mut g, &mut out), 3);
+        assert_eq!(load_base(&mut back, &mut g, &mut out), Err(Error::EndOfFile));
         assert!(out.has_graphic_effect && out.has_unit);
         assert_eq!((back.tile_x, back.handle), (3, 0));
-        let mut g = Mem { items: f.items.clone(), fail_at: Some(0), ..Default::default() };
+        let mut g = TypedFile { items: f.items.clone(), fail_at: Some(0), ..Default::default() };
         let mut out = EeGfxEffectLoaded::default();
-        assert_eq!(load_base(&mut EeGfxEffectRecord::new(EffectKind(1)), &mut g, &mut out), 3);
+        assert_eq!(load_base(&mut EeGfxEffectRecord::new(EffectKind(1)), &mut g, &mut out), Err(Error::EndOfFile));
         assert!(!out.has_graphic_effect && !out.has_unit);
         // a failed write stops the save
-        let mut h = Mem { fail_at: Some(2), ..Default::default() };
-        assert_eq!(save_base(&r, &mut h, 5, 9), 5);
+        let mut h = TypedFile { fail_at: Some(2), ..Default::default() };
+        assert_eq!(save_base(&r, &mut h, 5, 9), Err(Error::Failed));
         assert_eq!(h.items.len(), 2);
         // the destruction smoke's radius result is the one returned
         let mut d = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE);
-        let mut m = Mem {
+        let mut m = TypedFile {
             items: vec![('f', 1.0f32.to_bits()), ('f', 2.0f32.to_bits()), ('f', 4.0f32.to_bits())],
             ..Default::default()
         };
-        assert_eq!(load_smoke(&mut d, &mut m), 0);
+        assert_eq!(load_smoke(&mut d, &mut m), Ok(()));
         assert_eq!(d.smoke, EeGfxEffectSmoke { time: 1.0, since_emit: 2.0, radius: 4.0 });
-        let mut m = Mem { items: vec![('f', 1.0f32.to_bits())], ..Default::default() };
-        assert_eq!(load_smoke(&mut d, &mut m), 3);
+        let mut m = TypedFile { items: vec![('f', 1.0f32.to_bits())], ..Default::default() };
+        assert_eq!(load_smoke(&mut d, &mut m), Err(Error::EndOfFile));
     }
 
     #[test]
@@ -1667,20 +1347,20 @@ mod tests {
             done: false,
         });
         parts.0.push(EeGfxEffectPart { position: Ge3DPoint::default(), tag: 2, frame: 0, time: 0.0, done: true });
-        let mut f = Mem::default();
-        assert_eq!(save_2d(&r, &mut f, &mut parts), 0);
+        let mut f = TypedFile::default();
+        assert_eq!(save_2d(&r, &mut f, &mut parts), Ok(()));
         let types: String = f.items.iter().map(|i| i.0).collect();
         assert_eq!(types, "ffffi".to_owned() + "fffuufb" + "fffuufb");
         let mut back = EeGfxEffectRecord::new(EffectKind(1));
         let mut got = Parts::default();
-        let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_2d(&mut back, &mut g, &mut got), 0);
+        let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
+        assert_eq!(load_2d(&mut back, &mut g, &mut got), Ok(()));
         assert_eq!(got.0, parts.0);
         assert_eq!((back.position, back.bounding_radius), (r.position, 1.75));
         // a part whose media fails stops the load (not kept)
-        let mut bad = Parts(Vec::new(), 6);
-        let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_2d(&mut back, &mut g, &mut bad), 6);
+        let mut bad = Parts(Vec::new(), Some(Error::Failed));
+        let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
+        assert_eq!(load_2d(&mut back, &mut g, &mut bad), Err(Error::Failed));
         assert_eq!((bad.0.len(), g.at), (0, 12));
     }
 
@@ -1694,18 +1374,18 @@ mod tests {
             brightness: 0.75,
             velocity: Ge3DPoint { x: 0.5, y: -0.5, z: 0.125 },
         };
-        let mut f = Mem::default();
-        assert_eq!(save_plume(&r, &mut f), 0);
+        let mut f = TypedFile::default();
+        assert_eq!(save_plume(&r, &mut f), Ok(()));
         let types: String = f.items.iter().map(|i| i.0).collect();
         assert_eq!(types, "ffffffff".to_owned() + "f");
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE);
-        let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_plume(&mut back, &mut g), 0);
+        let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
+        assert_eq!(load_plume(&mut back, &mut g), Ok(()));
         assert_eq!(back.plume, r.plume);
         // a plain puff stops before the velocity
         let mut puff = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SMOKE_PLUME);
-        let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_plume(&mut puff, &mut g), 0);
+        let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
+        assert_eq!(load_plume(&mut puff, &mut g), Ok(()));
         assert_eq!((g.at, puff.plume.velocity), (6, Ge3DPoint::default()));
 
         // the velocity particle: damped by int param 1, carried by the wind, rising as it ages
@@ -1852,23 +1532,23 @@ mod tests {
             last_time: 9.0,
             ..Default::default()
         };
-        let mut f = Mem::default();
-        assert_eq!(save_particle(&s, &mut f), 0);
+        let mut f = TypedFile::default();
+        assert_eq!(save_particle(&s, &mut f), Ok(()));
         assert_eq!(f.items.len(), 3 + 6);
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
-        let mut g = Mem { items: f.items.clone(), ..Default::default() };
+        let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
         let mut loaded = false;
-        assert_eq!(load_particle(&mut back, &mut g, SaveVersion::minor(0x10c), &mut loaded), 0);
+        assert_eq!(load_particle(&mut back, &mut g, SaveVersion::minor(0x10c), &mut loaded), Ok(()));
         assert!(loaded);
         assert_eq!(back.particle, s.particle);
         let mut old = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
-        let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_particle(&mut old, &mut g, SaveVersion::minor(0xd9), &mut loaded), 0);
+        let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
+        assert_eq!(load_particle(&mut old, &mut g, SaveVersion::minor(0xd9), &mut loaded), Ok(()));
         assert_eq!((old.particle.last_time, g.at), (0.0, 8));
         let mut two = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
         two.particle = s.particle;
-        let mut f2 = Mem::default();
-        save_particle(&two, &mut f2);
+        let mut f2 = TypedFile::default();
+        let _ = save_particle(&two, &mut f2);
         assert_eq!(f2.items.len(), 3 + 4);
         particle_clear(&mut two);
         assert_eq!(two.particle, EeGfxEffectParticle::default());
@@ -1899,12 +1579,12 @@ mod tests {
         assert_eq!(ambient_step(&mut r, 0.5, 1000), 0);
         assert_eq!(ambient_step(&mut r, 0.6, 1000), 7);
         // save and load
-        let mut f = Mem::default();
-        assert_eq!(save_ambient(&r, &mut f), 0);
+        let mut f = TypedFile::default();
+        assert_eq!(save_ambient(&r, &mut f), Ok(()));
         assert_eq!(f.items.len(), 16 + 1 + 3 + 1 + 1 + 1 + 1 + 12);
         let mut back = EeGfxEffectRecord::new(EffectKind(0x32));
-        let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_ambient(&mut back, &mut g), 0);
+        let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
+        assert_eq!(load_ambient(&mut back, &mut g), Ok(()));
         let mut want = r.ambient;
         want.hidden = 0.0;
         assert_eq!(back.ambient, want);
@@ -1961,20 +1641,20 @@ mod tests {
         assert_eq!(damaged_step(&mut f2, &mut lists, &EeGfxDamagedTick { has_unit: false, ..t }, &mut h), 0);
         // save and load
         let full = EeGfxEffectLists { primary: vec![5, 6], secondary: vec![9, 10] };
-        let mut f = Mem::default();
-        assert_eq!(save_damaged(true, &full, &mut f, true), 0);
+        let mut f = TypedFile::default();
+        assert_eq!(save_damaged(true, &full, &mut f, true), Ok(()));
         let types: String = f.items.iter().map(|i| i.0).collect();
         assert_eq!(types, "buuuuub");
         let mut back = EeGfxEffectLists::default();
         let mut fin = false;
-        let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_damaged(&mut fin, &mut back, &mut g, SaveVersion::minor(0x10c)), 0);
+        let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
+        assert_eq!(load_damaged(&mut fin, &mut back, &mut g, SaveVersion::minor(0x10c)), Ok(()));
         assert_eq!((back, fin), (full.clone(), true));
         // before 0.249 the flag was not saved
         let mut old = EeGfxEffectLists::default();
         let mut fin2 = false;
-        let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_damaged(&mut fin2, &mut old, &mut g, SaveVersion::minor(0xf8)), 0);
+        let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
+        assert_eq!(load_damaged(&mut fin2, &mut old, &mut g, SaveVersion::minor(0xf8)), Ok(()));
         assert!(!fin2);
     }
 
@@ -2045,11 +1725,11 @@ mod tests {
         assert_eq!(emitter_burst(&rng, &mut r, 10.0, (Ge3DPoint::default(), &t), &b, 5, &mut lines), 5);
         assert_eq!(rng.random_seed(), check.seed);
         // save and load
-        let mut f = Mem::default();
-        assert_eq!(save_emitter(&r, &mut f), 0);
+        let mut f = TypedFile::default();
+        assert_eq!(save_emitter(&r, &mut f), Ok(()));
         let mut back = EeGfxEffectRecord::new(EffectKind(0x3a));
-        let mut g = Mem { items: f.items.clone(), ..Default::default() };
-        assert_eq!(load_emitter(&mut back, &mut g), 0);
+        let mut g = TypedFile { items: f.items.clone(), ..Default::default() };
+        assert_eq!(load_emitter(&mut back, &mut g), Ok(()));
         assert_eq!(back.emitter, r.emitter);
     }
 
@@ -2070,15 +1750,15 @@ mod tests {
         assert_eq!(aged_step(&mut w, 0.5, 1000, &mut tile), EE_GFX_EFFECT_ASK_BLOCKED);
         assert_eq!((tile, w.aged.transformation.m[2][3]), ([3, -1], 0.0));
         assert_eq!(aged_step(&mut w, 0.6, 1000, &mut tile), 7);
-        let mut m = Mem::default();
-        assert_eq!(save_aged(&w, &mut m), 0);
+        let mut m = TypedFile::default();
+        assert_eq!(save_aged(&w, &mut m), Ok(()));
         assert_eq!(m.items.len(), 17);
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WATER_RIPPLE);
-        let mut g = Mem { items: m.items.clone(), ..Default::default() };
-        assert_eq!(load_aged(&mut back, &mut g), 0);
+        let mut g = TypedFile { items: m.items.clone(), ..Default::default() };
+        assert_eq!(load_aged(&mut back, &mut g), Ok(()));
         assert_eq!(back.aged, w.aged);
-        let mut m2 = Mem::default();
-        save_aged(&s, &mut m2);
+        let mut m2 = TypedFile::default();
+        let _ = save_aged(&s, &mut m2);
         assert_eq!(m2.items.len(), 1);
     }
 
@@ -2093,12 +1773,12 @@ mod tests {
         assert_eq!((timed_step(&mut b, &t), timed_step(&mut b, &t)), (0, 0));
         assert_eq!(b.aged.age, 1.0);
         assert_eq!(timed_step(&mut b, &t), 7);
-        let mut m = Mem::default();
-        assert_eq!(save_aged(&b, &mut m), 0);
+        let mut m = TypedFile::default();
+        assert_eq!(save_aged(&b, &mut m), Ok(()));
         assert_eq!(m.items.len(), 2);
         let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_BLAST_WAVE);
-        let mut g = Mem { items: m.items.clone(), ..Default::default() };
-        assert_eq!(load_aged(&mut back, &mut g), 0);
+        let mut g = TypedFile { items: m.items.clone(), ..Default::default() };
+        assert_eq!(load_aged(&mut back, &mut g), Ok(()));
         assert_eq!(back.aged, b.aged);
         // the teleport rises (the time warp sinks with flag 1) within the duration in ms, then ends
         let mut p = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TELEPORT);
@@ -2111,8 +1791,8 @@ mod tests {
         let mut w = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TIME_WARP);
         assert_eq!(timed_step(&mut w, &EeGfxTimedTick { sinking: true, ..t }), EE_GFX_EFFECT_MOVED);
         assert_eq!(w.transformation.m[2][3], -0.5);
-        let mut m = Mem::default();
-        save_aged(&w, &mut m);
+        let mut m = TypedFile::default();
+        let _ = save_aged(&w, &mut m);
         assert_eq!(m.items.len(), 1);
     }
 
@@ -2331,5 +2011,24 @@ mod tests {
             (y, pi, ro, b3.min(1.0))
         );
         assert_eq!(rng.random_seed(), check.seed);
+    }
+
+    #[test]
+    fn a_failed_read_keeps_the_old_value() {
+        // wave 7 (877a8bae1) read into a zeroed local and always stored it: a failed read wrote 0 over the value
+        let mut f = ee_base::fs::MemoryBuffer::new(1000, true, 1);
+        let (mut r, mut out) = (sample(), EeGfxEffectLoaded::default());
+        (r.tile_x, r.bounding_radius) = (-7, 2.5);
+        let kept = r.clone();
+        assert!(load_base(&mut r, &mut f, &mut out).is_err());
+        assert!(!out.has_graphic_effect);
+        assert!(load_3d(&mut r, &mut f).is_err());
+        assert_eq!(r, kept);
+        // the file ends after the graphic effect's id and the first region number
+        assert_eq!((f.write_u32(5), f.write_i32(3)), (Ok(()), Ok(())));
+        f.set_position(0, 0).unwrap();
+        assert!(load_base(&mut r, &mut f, &mut out).is_err());
+        assert_eq!((out.graphic_effect_id, r.tile_x), (5, 3));
+        assert_eq!((r.tile_y, r.handle, r.keeps_unit), (kept.tile_y, kept.handle, kept.keeps_unit));
     }
 }
