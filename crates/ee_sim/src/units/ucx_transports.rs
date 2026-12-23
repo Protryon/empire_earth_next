@@ -217,14 +217,13 @@ impl Lift {
         base_unit_created(h, class, unit, sim_world);
         let transport = matches!(self, Self::HelicopterTransport);
         #[cfg(not(test))]
-        let z = {
-            let world = &mut *sim_world;
+        let z = h.action_owner().update_in(sim_world, |world| {
             if transport {
                 UnitEdit::ResourceFrom(class).apply_in(world, unit);
             }
             let p = [pose.m[0][3], pose.m[1][3], pose.m[2][3]];
             super::ucn_noted::height_at_in(world, class, unit, p)
-        };
+        });
         #[cfg(test)]
         let z = {
             if transport {

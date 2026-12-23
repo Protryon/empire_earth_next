@@ -424,10 +424,10 @@ enum Installation {
 impl Installation {
     /// Reserve the graphic with the wall eligibility check. A created effect
     /// can replace the unit during delivery, so commit its handle by generation.
-    fn run(self, _owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+    fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         let mut first = true;
         let mut pending: Option<(Attachment, super::uc_body::UnitEdit)> = None;
-        while (|world: &mut crate::World| {
+        while owner.update_in(sim_world, |world| {
             if std::mem::take(&mut first) {
                 let graphic = match self {
                     Self::Graphic(graphic) => Some(graphic),
@@ -456,8 +456,7 @@ impl Installation {
                 UnitStep::for_tick(world, unit).ensure_paid();
             }
             false
-        })(sim_world)
-        {}
+        }) {}
     }
 }
 

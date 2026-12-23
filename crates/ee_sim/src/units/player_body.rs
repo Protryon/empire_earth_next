@@ -194,7 +194,7 @@ impl ViewChange {
 
     fn run(mut self, h: &mut impl GroupHost, execute: impl FnOnce(&mut crate::World), sim_world: &mut crate::World) {
         let mut execute = Some(execute);
-        while let Some((callback, next)) = self.advance(sim_world) {
+        while let Some((callback, next)) = h.world_owner().update_in(sim_world, |world| self.advance(world)) {
             match callback {
                 ViewCallback::Message => execute.take().expect("one local selection message")(sim_world),
                 ViewCallback::Release(unit) => {
@@ -413,7 +413,7 @@ pub fn kill_stranded_units(h: &mut super::group_host::GameGroups<'_>, p: PlayerH
     use super::group_host::GroupWorld;
     use super::player_units::{StrandedAction, StrandedCleanup};
     let mut cleanup = StrandedCleanup::new(p);
-    while let Some(next) = cleanup.advance(sim_world) {
+    while let Some(next) = h.world_owner().update_in(sim_world, |world| cleanup.advance(world)) {
         match next {
             StrandedAction::Kill(unit) => unit.kill(h.world_owner(), false, false, false, sim_world),
             StrandedAction::Release(last) => last.finish(h.world_owner(), sim_world),
@@ -543,7 +543,7 @@ impl PatrolRestore {
 /// waiting list only after every new order has run.
 pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: PlayerHandle, sim_world: &mut crate::World) {
     let mut pass = PatrolRestore::default();
-    while let Some(action) = pass.advance::<H>(sim_world, p) {
+    while let Some(action) = h.world_owner().update_in(sim_world, |world| pass.advance::<H>(world, p)) {
         match action {
             PatrolAction::Depart { group, unit, departure } => {
                 go::finish_admission(h, group, unit, Some(departure), sim_world)
@@ -605,8 +605,7 @@ fn visit_areas(
     sim_world: &mut crate::World,
 ) {
     let mut walk = if version.is_some() { ListWalk::Live(0) } else { ListWalk::Forward { next: 0, limit: None } };
-    while let Some(area) = {
-        let world = &mut *sim_world;
+    while let Some(area) = h.world_owner().update_in(sim_world, |world| {
         let lists =
             world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player for mLists");
         let area = walk.next(&lists[list]);
@@ -614,7 +613,7 @@ fn visit_areas(
             lists[list] = Vec::new();
         }
         area
-    } {
+    }) {
         match version {
             Some(v) => h.herd_repair(area, v, sim_world),
             None if list == PlayerList::Towns => h.delete_town(area, sim_world),
@@ -1190,13 +1189,13 @@ impl PulseTargets {
         let owner = groups.world_owner();
         let mut pulses = None;
         loop {
-            let next = (|world: &mut crate::World| {
+            let next = owner.update_in(sim_world, |world| {
                 let pass = pulses.get_or_insert_with(|| self.collect(world));
                 let change = pass.advance(world)?;
                 let sight = super::sight_host::PreparedSight::read(world, change.unit);
                 let done = pass.current.is_none() && pass.units.as_slice().is_empty();
                 Some((sight, change, done))
-            })(sim_world);
+            });
             let Some((sight, change, done)) = next else { break };
             sight.run(owner, change.tile, change.on, sim_world);
             if done {
@@ -2310,7 +2309,7 @@ pub mod game {
                 Release(crate::units::cu_records::FinalRelease),
             }
             let mut selection = None;
-            while let Some(pause) = (|world: &mut crate::World| {
+            while let Some(pause) = self.world_owner().update_in(sim_world, |world| {
                 if selection.is_none() {
                     if let Some(event) = batch.advance(world) {
                         return Some(Pause::Event(event));
@@ -2320,8 +2319,7 @@ pub mod game {
                     selection = player::PlayerEdit { world, player: repair? }.repair_selection();
                 }
                 selection.as_mut()?.advance(world).map(Pause::Release)
-            })(sim_world)
-            {
+            }) {
                 match pause {
                     Pause::Event(boundary) => boundary.deliver(self.world_owner(), sim_world),
                     Pause::Release(last) => last.finish(self.world_owner(), sim_world),
@@ -2331,7 +2329,7 @@ pub mod game {
 
         fn drain_lists<const N: usize>(&self, edits: [player_lists::ListEdit; N], sim_world: &mut crate::World) -> u64 {
             let mut drain = player_lists::ListDrain::new(edits);
-            while let Some(release) = drain.advance(sim_world) {
+            while let Some(release) = self.world_owner().update_in(sim_world, |world| drain.advance(world)) {
                 release.finish(self.world_owner(), sim_world);
                 if drain.done() {
                     break;

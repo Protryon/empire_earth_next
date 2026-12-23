@@ -1127,11 +1127,10 @@ impl Projectile {
         loop {
             // Resolve the launcher's complex link only at entry. Keep the
             // original recipient across order and final-release callbacks.
-            let (complex, next) = {
-                let world = &mut *sim_world;
+            let (complex, next) = owner.update_in(sim_world, |world| {
                 let complex = *recipient.get_or_insert_with(|| super::rec::complex_handle_in(world, shot));
                 (complex, arming.advance(super::step::UnitStep::for_tick(world, complex), stage))
-            };
+            });
             stage = match next {
                 ArmResult::Release(link, last) => {
                     #[cfg(not(test))]
@@ -1403,7 +1402,7 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
     let mut stage = if turret { ShotStage::Mount } else { ShotStage::Tile(out.flaming != 0) };
     loop {
         #[cfg(not(test))]
-        let call = pass.advance(sim_world, stage);
+        let call = h.action_owner().update_in(sim_world, |world| pass.advance(world, stage));
         #[cfg(test)]
         let call = pass.recorded(h, stage, sim_world);
         let unit = source.unit;
