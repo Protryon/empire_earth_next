@@ -87,6 +87,8 @@ git grep -hP 'UnitHandle::(from|opt)_u64\(|\bhandle_of(_opt)?\(' <commit> -- cra
 git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 ```
 
+17. The maps that creation, placement, levelling (`cls_level`) and the tile links of a unit (`uck_dispatch`) pass on are `Option<MapHandle>`. A map answers only with its handle (`Map::key`, `MapView::key`); the forms that gave numbers are gone.
+
 ## Not done yet
 
 - `uh*`, `eu_*`, `dm*`, `u12a*`, `sight*`, `placement*`, `tile*` and `audio*` are lane `rust-handles2`'s.
@@ -96,6 +98,6 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
 ## Left for others
 
-- A formation is still named by a `u64` (`Group::formation`, 0 for none, written and read in `units/`). The map arguments of `uc_body`, `uc_create` and `uck_dispatch` are still numbers.
+- A formation is still named by a `u64` (`Group::formation`, 0 for none, written and read in `units/`).
 - A player's list of upgrades (`objects.upgrades`) is a list of numbers, so `uc_rest::create_upgrade` answers with one.
 - `geom/graphic_store.rs` names a graphic object by a `u64` or `usize`. The model lanes own that file.
