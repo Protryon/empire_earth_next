@@ -3,6 +3,7 @@
 //! The tables are a published snapshot. A reader takes the current one and holds no lock while it uses it; a loader
 //! replaces what it changes. The simulation gets its own reference at the load ([`ee_sim::World::install_data`]).
 
+use crate::app::ambient::EeAppAmbientRecord;
 use crate::preload_media::{SongTable, SoundTable};
 use ee_data::db_tables::{Button, ButtonKey};
 use ee_data::keys::KeyIssuer;
@@ -17,6 +18,7 @@ struct Database {
     terrains: Arc<super::db_media::TerrainTables>,
     sounds: Arc<SoundTable>,
     songs: Arc<SongTable>,
+    ambient: Arc<Vec<Option<EeAppAmbientRecord>>>,
     /// The command images `tables` names weakly.
     buttons: Vec<Arc<dyn Button>>,
     button_keys: KeyIssuer<ButtonKey>,
@@ -66,6 +68,16 @@ pub(crate) fn songs() -> Arc<SongTable> {
 pub(crate) fn set_songs(table: SongTable) {
     let old = std::mem::replace(&mut DATABASE.write().songs, Arc::new(table));
     drop(old);
+}
+
+/// The ambient sounds' records by slot, as the last load left them.
+#[cfg(not(test))]
+pub(crate) fn ambient() -> Arc<Vec<Option<EeAppAmbientRecord>>> {
+    DATABASE.read().ambient.clone()
+}
+
+pub(super) fn set_ambient(records: Vec<Option<EeAppAmbientRecord>>) {
+    DATABASE.write().ambient = Arc::new(records);
 }
 
 /// Replaces the command images. An old one gives its texture back after the lock is released.

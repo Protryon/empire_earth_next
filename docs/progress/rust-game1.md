@@ -114,7 +114,7 @@ deadlock, only cost time.
 | `SESSIONS` | `gamecpp/session_objs.rs` | UI; N, P | stays until the messages are values; then the network threads get their session as an argument |
 | `SETTINGS`, `TEXTS`, `OPTIONS` | `gamecpp/global_objects.rs` | UI; P, N, G | records with a check (a second use on one thread stops the game instead of hanging). The settings and texts belong to UI with a published copy; the options to the World and the session |
 | `MANAGERS` | `gamecpp/fx_world.rs` | the World, by a number; G | a field of the session: there is one effect manager a game |
-| `MANAGER` | `gamecpp/ambient_io.rs` | G plays; UI switches it on and off | owned by G, switched by messages |
+| (gone) `MANAGER` | `gamecpp/ambient_io.rs` | G plays; UI switches it on and off | done: a field of `GraphicsWorker`, switched by the message `AMBIENT_SOUNDS`; the sounds' records are in `DATABASE` |
 | `MANAGER` | `gamecpp/music_io.rs` | UI; G and M | copy: the music thread's signals. A field of the `WorldCell`, set once |
 | `GAME_VIEWPORT` | `gamecpp/rast.rs` | G writes each frame; UI and P read | copy. Published with the frame's camera |
 | `DATABASE` | `gamecpp/database.rs` | UI and Lo; all read | copy. Stays: the published tables |

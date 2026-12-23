@@ -1283,8 +1283,9 @@ fn drawn_unit(
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
 /// walked (units, map objects, remembered ones), the ghost units, then the music intensity and the ambient sounds.
-pub fn fill_render_lists(
+pub(crate) fn fill_render_lists(
     g: &mut ee_render::renderer::system::System,
+    ambient: &mut super::ambient_io::AmbientSounds,
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
@@ -1322,7 +1323,7 @@ pub fn fill_render_lists(
     };
     lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, 0, sim_world));
     info.fighting = 0.0;
-    if !free_camera && super::ambient_io::game_count_frame() {
+    if !free_camera && ambient.count_frame() {
         info.ambient = Some(Default::default());
     }
     let direction = camera_direction(sim_world);
@@ -1411,7 +1412,7 @@ pub fn fill_render_lists(
         super::music_io::request_intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count));
     }
     if let Some(counts) = &info.ambient {
-        super::ambient_io::game_update(counts, sim_world);
+        ambient.update(counts, sim_world);
     }
 }
 

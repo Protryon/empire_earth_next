@@ -531,8 +531,8 @@ fn video_mode_changed_text(mode: &VideoMode) -> String {
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
 pub fn stop_sounds() {
     super::music_io::request_stop();
-    super::ambient_io::game_stop_sounds();
-    super::ambient_io::game_set_enabled(false);
+    super::ambient_io::stop_sounds();
+    super::ambient_io::set_enabled(false);
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.stop_all_one_shots();
     }
@@ -1215,7 +1215,7 @@ fn load_database(
     let r = super::db_text::find_in_data_path(super::db_text::DB_AMBIENT_SOUNDS_FILE, &mut file, sim_world);
     verify(r == KESE_OK, 0x4b3);
     verify(!file.is_null(), 0x4b4);
-    super::ambient_io::game_load(file);
+    super::ambient_io::load_records(file);
     super::file_spec_delete(file);
     let alarm = crate::gamecpp::gameops_direct::sound_object_get(SOUND_HOT_KEY_ALARM as u32);
     if !alarm.is_null() {
@@ -1302,7 +1302,6 @@ fn delete_database(
         crate::preload_media::sound_use(alarm, false);
     }
     super::db_media::animal_unload();
-    super::ambient_io::game_clear_sounds();
     drop({
         let world = &mut *sim_world;
         ee_sim::combat::damage_table::DamageTables::default().apply_in(world)

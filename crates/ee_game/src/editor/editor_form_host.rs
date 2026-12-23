@@ -322,8 +322,8 @@ impl EditorStage for Stage {
     }
     fn pause_sounds(&mut self) {
         Ffi.music_pause();
-        crate::gamecpp::ambient_io::game_stop_sounds();
-        crate::gamecpp::ambient_io::game_pause();
+        crate::gamecpp::ambient_io::stop_sounds();
+        crate::gamecpp::ambient_io::pause();
     }
     fn scroll_at_window_edges(&mut self, scroll: usize) {
         let right = crate::ui_host::obj_direct::gb_window_width() - 1.0;

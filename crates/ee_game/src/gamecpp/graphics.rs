@@ -75,6 +75,9 @@ pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: &mut GraphicsWorker) {
 /// The message that makes the renderer's scene a new one.
 pub(crate) const RESET_SCENE: u32 = 0x50c;
 
+/// The message that switches the ambient sounds; its parameter is an [`Switch`](super::ambient_io::Switch).
+pub(crate) const AMBIENT_SOUNDS: u32 = 0x50d;
+
 /// The scene released if the World is free now. False: ask again.
 fn try_release_scene(owner: &crate::sim_world::WorldCell) -> bool {
     if !super::render_object::scene_initialised(owner) {
@@ -139,6 +142,7 @@ pub fn ee_gamecpp_gfx_handle_message(
                 post_again(message, p1);
             }
         }
+        AMBIENT_SOUNDS => g.ambient.change(p1),
         RESET_SCENE => g.scene_changes.push(SceneChange::Reset),
         MESSAGE_SCREENSHOT | MESSAGE_SCREENSHOT_WITHOUT_INTERFACE => {
             let interface = message == MESSAGE_SCREENSHOT;
