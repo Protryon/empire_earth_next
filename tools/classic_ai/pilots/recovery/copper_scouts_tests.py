@@ -85,6 +85,14 @@ class Scouts(unittest.TestCase):
             short = create("brief", 2700, [DOG, note(107, "scout.map id=10"), order(150, "move")], "t\n")
             full = create("long", 9000, [OBS, DOG, order(150, "move"), DEAD], "t\nu\n")
             self.assertEqual(2, scout.verify_survey(short, full))
+            short.offset = 5
+            with self.assertRaises(ValueError):
+                scout.verify_survey(short, full, offset=5)
+            full.offset = 5
+            with self.assertRaises(ValueError):
+                scout.verify_survey(short, full)
+            self.assertEqual(2, scout.verify_survey(short, full, offset=5))
+            short.offset = full.offset = 0
             (full.path/"ticks").write_text("v\n")
             with self.assertRaises(ValueError):
                 scout.verify_survey(short, full)
