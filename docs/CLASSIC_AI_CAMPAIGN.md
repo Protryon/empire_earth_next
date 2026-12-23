@@ -1,5 +1,17 @@
 # Classic AI campaign
 
+## Replaying the third playtest matchup
+
+The [two-seat comparison](CLASSIC_PLAYTEST_RECHECK.md) puts the
+Game 3 opponent and `7abc1c2273` on the same simulator. The
+newer scripts finished three games ahead and one behind on
+16 Low maps played from both seats. The other 28 hit minute
+150. In the same seats against a fixed opponent they lost
+1,430 fewer citizens in land combat. Wood accounts for 96%
+of the fall in deposits. The original High setup also showed
+better recovery after minute 91, though Classic in the
+player's seat still banked over twice as much.
+
 ## A last visible target
 
 An intact party reaching an empty town can now attack the
