@@ -352,4 +352,4 @@ December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-o
 
 The replay of the main form leaves out 30 of its 54 group cases and runs 24. They set groups that no control is in, which neither the game's calls nor a save nor a message can.
 
-`const EE_` lines in `ee_game`: 1,379 before the round, 1,204 after it.
+`const EE_` lines in `ee_game`: from 1,379 to 1,296 with the first branch, and from 1,270 (`landing-b17`) to 1,164 with the others.
