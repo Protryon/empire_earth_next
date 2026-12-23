@@ -104,7 +104,7 @@ fn triangle(v: [u32; 3]) -> EeGfxMeshTriangle {
 /// 0.47, with textures\raindrop.
 fn rain_model(x: &mut DrawList) -> EeGfxModel {
     let texture = x.load_texture("textures\\raindrop", &EeGfxTextureLoad::effect(ADDRESSING_CLAMP));
-    let model = x.create_model(ModelCounts { polygons: 1, vertices: 3, sub_models: 0 }, "EEE3DRainDropModel", 1);
+    let model = x.create_model(ModelCounts { polygons: 1, vertices: 3 }, "EEE3DRainDropModel", 1);
     let v = [
         vertex(RAIN_DROP_WIDTH * -0.5, 0.0, 0.0, 0.0, 1.0),
         vertex(RAIN_DROP_WIDTH * 0.5, 0.0, 0.0, 1.0, 1.0),
@@ -124,7 +124,7 @@ fn rain_model(x: &mut DrawList) -> EeGfxModel {
 /// textures\snowflake.
 fn snow_model(x: &mut DrawList) -> EeGfxModel {
     let texture = x.load_texture("textures\\snowflake", &EeGfxTextureLoad::effect(ADDRESSING_CLAMP));
-    let model = x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "EEE3DSnowFlakeModel", 1);
+    let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "EEE3DSnowFlakeModel", 1);
     let (w, hgt) = (SNOW_FLAKE_WIDTH, SNOW_FLAKE_HEIGHT);
     let v = [
         vertex(w * -0.5, 0.0, hgt, 0.0, 0.0),

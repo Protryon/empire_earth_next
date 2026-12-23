@@ -106,7 +106,7 @@ fn store<H: Effect3DHost>(v: &mut EeGfxEffectVolcano, h: &mut H, x: &mut DrawLis
     if !v.model.is_null() {
         x.model_dereference(v.model);
     }
-    let model = x.create_model(ModelCounts { polygons, vertices, sub_models: 0 }, "volcano model", 1);
+    let model = x.create_model(ModelCounts { polygons, vertices }, "volcano model", 1);
     v.model = model;
     x.model_reference(model);
     x.material_ranges(model, polygons, vertices);

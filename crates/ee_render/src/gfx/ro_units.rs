@@ -255,7 +255,7 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
     set_texture(x, SELECTION_TEXTURE, selection);
     set_texture(x, AREA_TEXTURE, area);
     debug_assert_eq!(load.alpha_mode, crate::gestate::StageOperation::Modulate);
-    let ring = x.create_model(ModelCounts { polygons: 0xa, vertices: 0x1a, sub_models: 0 }, "area effect", 1);
+    let ring = x.create_model(ModelCounts { polygons: 0xa, vertices: 0x1a }, "area effect", 1);
     let r = area_effect_ring();
     let vertices: Vec<_> = (0..0x1a)
         .map(|i| EeGfxMeshVertex {
@@ -276,11 +276,7 @@ pub fn load_media(x: &mut DrawList, detail: i32) {
     let segments = selection_segments(detail);
     let colors = [SELECTION_LIGHT, SELECTION_MIDDLE, SELECTION_DARK];
     for k in 0..3 {
-        let model = x.create_model(
-            ModelCounts { polygons: segments * 2, vertices: segments * 2, sub_models: 0 },
-            "unit selection",
-            1,
-        );
+        let model = x.create_model(ModelCounts { polygons: segments * 2, vertices: segments * 2 }, "unit selection", 1);
         let s = selection_model(detail, k);
         let n = s.count as usize;
         let vertices: Vec<_> = (0..n)

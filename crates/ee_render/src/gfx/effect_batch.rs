@@ -370,8 +370,7 @@ pub fn create_planes(x: &mut DrawList) {
         if !old.is_null() {
             x.model_dereference(old);
         }
-        let model =
-            x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "EEEffect::sHorizontalPlane", 1);
+        let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "EEEffect::sHorizontalPlane", 1);
         x.model_reference(model);
         let (vertices, triangles) = effects::plane_arrays(standing);
         x.store_mesh(model, &vertices, &triangles);

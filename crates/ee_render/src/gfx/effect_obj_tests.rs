@@ -272,7 +272,7 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     let (_l, _g, _o) = setup();
     let owner_graphics = std::sync::Arc::new(crate::gfx::raster::Graphics::default());
     let mut built = BuiltModels::default();
-    let storm = built.create(ModelCounts { polygons: 1, vertices: 3, sub_models: 0 }, "drop", true);
+    let storm = built.create(ModelCounts { polygons: 1, vertices: 3 }, "drop", true);
     built.reference(storm);
     let e = EffectId::new(regions(), &MockUnits, owner_graphics.clone());
     e.begin(kind::RAIN);
@@ -294,7 +294,7 @@ fn releasing_a_built_model_queues_its_count_without_locking_the_graphics_system(
     let (_l, _g, _o) = setup();
     let graphics = std::sync::Arc::new(crate::gfx::raster::Graphics::default());
     let mut built = BuiltModels::default();
-    let model = built.create(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "volcano model", true);
+    let model = built.create(ModelCounts { polygons: 2, vertices: 4 }, "volcano model", true);
     built.reference(model);
     let e = EffectId::new(regions(), &MockUnits, graphics.clone());
     e.begin(kind::VOLCANO);

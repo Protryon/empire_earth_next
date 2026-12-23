@@ -153,7 +153,7 @@ fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
         x.calls,
         vec![
             "texture textures\\raindrop 16 true 1 1 0",
-            "create EEE3DRainDropModel 1 3 0 1",
+            "create EEE3DRainDropModel 1 3 1",
             "store 1 3 1",
             "ranges 1 1 3",
             "material opacity 0.47",
@@ -180,7 +180,7 @@ fn the_snowflake_is_a_quad_without_a_tint_or_sounds() {
     call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x);
     assert_eq!(h.calls, vec!["move"]);
     call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x);
-    assert!(x.calls.contains(&"create EEE3DSnowFlakeModel 2 4 0 1".to_string()));
+    assert!(x.calls.contains(&"create EEE3DSnowFlakeModel 2 4 1".to_string()));
     assert!(x.calls.contains(&"material opacity 0.8".to_string()));
     assert!(!x.calls.iter().any(|c| c.starts_with("color")));
     assert_eq!(x.model(x.made[0]).triangles, vec![[0, 1, 2], [0, 2, 3]]);

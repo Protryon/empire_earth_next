@@ -79,7 +79,7 @@ impl Layer {
         }
         if model.is_null() {
             let (polygons, vertices) = (self.triangles.len() as u32, self.vertices.len() as u32);
-            *model = x.create_model(ModelCounts { polygons, vertices, sub_models: 0 }, name, 1);
+            *model = x.create_model(ModelCounts { polygons, vertices }, name, 1);
             x.model_reference(*model);
             x.material_ranges(*model, polygons, vertices);
         }

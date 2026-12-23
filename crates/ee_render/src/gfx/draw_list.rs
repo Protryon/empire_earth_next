@@ -104,7 +104,6 @@ pub enum BuildOp {
         name: String,
         polygons: u32,
         vertices: u32,
-        sub_models: u32,
         flags: u32,
     },
     Reference(EeGfxModel),
@@ -138,8 +137,8 @@ impl std::fmt::Display for BuildOp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use crate::gfx::raster::log_id;
         match self {
-            BuildOp::Create { name, polygons, vertices, sub_models, flags, .. } => {
-                write!(f, "create {name} {polygons} {vertices} {sub_models} {flags}")
+            BuildOp::Create { name, polygons, vertices, flags, .. } => {
+                write!(f, "create {name} {polygons} {vertices} {flags}")
             }
             BuildOp::Reference(m) => write!(f, "reference {}", log_id(*m)),
             BuildOp::Dereference(m) => write!(f, "dereference {}", log_id(*m)),
@@ -408,11 +407,11 @@ impl DrawList<'_> {
 
     // ---- model building and texture loads (done at once: their answers are read)
 
-    /// `CreateModel(polygons, vertices, 1, 0, 1, sub_models, name, flags)` as a model built in Rust.
+    /// `CreateModel(polygons, vertices, 1, 0, 1, 0, name, flags)` as a model built in Rust.
     pub fn create_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel {
-        let ModelCounts { polygons, vertices, sub_models } = counts;
+        let ModelCounts { polygons, vertices } = counts;
         let model = self.tables(|t| t.create_model(counts, name, flags));
-        self.build(BuildOp::Create { model, name: name.to_owned(), polygons, vertices, sub_models, flags });
+        self.build(BuildOp::Create { model, name: name.to_owned(), polygons, vertices, flags });
         model
     }
     pub fn model_reference(&mut self, model: EeGfxModel) {

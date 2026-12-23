@@ -82,7 +82,7 @@ fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList
     let (t, segments) = (r.transformation, r.quake.segment_count);
     let vertices = segments.wrapping_add(1).wrapping_mul(5);
     let polygons = segments.wrapping_mul(8);
-    let model = x.create_model(ModelCounts { polygons, vertices, sub_models: 0 }, "earthquake model", 1);
+    let model = x.create_model(ModelCounts { polygons, vertices }, "earthquake model", 1);
     // SAFETY: as above
     r.quake.model = model;
     x.model_reference(model);

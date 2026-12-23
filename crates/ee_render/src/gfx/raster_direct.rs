@@ -92,7 +92,7 @@ impl RasterTables<'_> {
         f(&mut self.animated)
     }
 
-    /// `CreateModel(polygons, vertices, 1, 0, 1, sub_models, name, flags)` as a model built in Rust (flags 1: a vertex
+    /// `CreateModel(polygons, vertices, 1, 0, 1, 0, name, flags)` as a model built in Rust (flags 1: a vertex
     /// array with colours).
     pub(crate) fn create_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel {
         EeGfxModel::Built(self.with_built(|b| b.create(counts, name, flags == 1)))
@@ -111,7 +111,7 @@ impl RasterTables<'_> {
         match m {
             EeGfxModel::None => None,
             EeGfxModel::Loaded(h) => self.models.with_root_draw(h, f),
-            EeGfxModel::Built(id) => self.with_built(|b| b.with_draw(id, f)),
+            EeGfxModel::Built(id) => self.with_built(|b| b.with_draw(id, |d| f(d, &[]))),
         }
     }
 
@@ -232,7 +232,7 @@ impl RasterTables<'_> {
                 }
                 paths
             }
-            EeGfxModel::Built(id) => self.with_built(|b| b.material_paths(id)),
+            EeGfxModel::Built(_) => vec![(Vec::new(), 1)],
         };
         self.edit_draw(m, |d, _| {
             for (path, count) in &paths {
@@ -464,7 +464,7 @@ impl RasterTables<'_> {
 
     /// A built model's `Dereference` (it goes at its last: its draws' store entries with it).
     pub(crate) fn dereference_built(&mut self, id: BuiltModelId) {
-        for model in self.built.dereference(id) {
+        if let Some(model) = self.built.dereference(id) {
             if let Some(store) = self.model_store.as_deref_mut() {
                 store.remove(model);
             }
