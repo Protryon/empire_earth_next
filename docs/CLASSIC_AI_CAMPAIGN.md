@@ -16,6 +16,17 @@ range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
 map but cost 33 more citizen deaths across six starts.
 The pursuit limits remain experimental.
 
+## Returning from town attacks
+
+In [nine matched withdrawals](CLASSIC_ARMY_RETURNS.md),
+giving each leg a heading toward home cut deaths on the
+way back from 47 to 19. With the new rule from Copper,
+the next 16 full games gave Classic one more win and four
+extra epoch advances. It also lost seven more citizens in
+combat and deposited 0.8% less. Two retreats still took
+more than six minutes. The army blocked other attacks
+while it was trying to get home.
+
 ## Sending crews to upgrade buildings
 
 [Tracing each crew](CLASSIC_CAPITOL_CREWS.md) found five
