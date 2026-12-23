@@ -424,7 +424,9 @@ fn emitter_sound(
     sim_world: &ee_sim::World,
 ) {
     let e = ask;
-    if let Some(object) = token.graphic(head(e).graphic_effect).object() {
+    // A statement of its own: in the `if let` the head would stay borrowed through the block, which reads it again.
+    let object = token.graphic(head(e).graphic_effect).object();
+    if let Some(object) = object {
         let node = play_animation_sound(location, object.handle(), head(e).sound, 0, first, sim_world);
         keep_sound(e, node);
     }

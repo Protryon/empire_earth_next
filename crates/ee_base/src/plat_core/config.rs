@@ -547,6 +547,28 @@ impl Store {
         parent.children.remove(index);
         self.save()
     }
+
+    /// A block's values in the file's order.
+    fn values(&mut self, block: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+        let Some(block) = self.root.find_block(block, false) else { return Vec::new() };
+        block.children.iter().filter(|c| !c.block).map(|c| (c.name.clone(), c.text.clone())).collect()
+    }
+
+    /// Makes a block hold these switches and nothing else, in their order. When the file cannot be written, the
+    /// settings stay as they were.
+    fn replace_switches(&mut self, block: &[u8], switches: &[(Vec<u8>, bool)]) -> bool {
+        let previous = self.root.clone();
+        let Some(node) = self.root.find_block(block, true) else { return false };
+        node.children.clear();
+        for (key, on) in switches.iter().filter(|(key, _)| !key.is_empty()) {
+            node.child_or_new(key).set_value(if *on { b"true".to_vec() } else { b"false".to_vec() }, true);
+        }
+        let saved = self.save();
+        if !saved {
+            self.root = previous;
+        }
+        saved
+    }
 }
 
 // ---- one store, loaded on first use
@@ -598,6 +620,16 @@ pub fn set_int(block: &[u8], key: &[u8], value: i32) -> bool {
 pub fn set_bool(block: &[u8], key: &[u8], value: bool) -> bool {
     let text = if value { &b"true"[..] } else { &b"false"[..] };
     with_store(|store| store.set(block, key, text.to_vec(), true))
+}
+
+/// A block's keys and values, in the file's order.
+pub fn values(block: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    with_store(|store| store.values(block))
+}
+
+/// Make a block hold these switches and nothing else, in their order. A key here is any name, one with a dot too.
+pub fn replace_switches(block: &[u8], switches: &[(Vec<u8>, bool)]) -> bool {
+    with_store(|store| store.replace_switches(block, switches))
 }
 
 /// Remove one value, or its entire block if no key is supplied.

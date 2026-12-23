@@ -29,6 +29,22 @@ class Granaries(unittest.TestCase):
             gp.output(p, s, early)
             self.assertEqual(s.read_text(), "ms\n100\n")
 
+    def test_only_food_can_yield_the_warning_slot(self):
+        food = ("EE-AI 100 p2 next next.print classic_lua tower.skip kind=food site=1 "
+                "from=42,47 to=47,67 tower=52,69 | f=3")
+        gold = food.replace("food", "gold").replace("42,47", "35,58")
+        order = "EE-AI 100 p2 next next.cmd gather n=1 a=123"
+        self.assertEqual(gp.check_forage([food, order], [order, gold], 2), 1)
+        self.assertEqual(gp.check_forage([food], [], 2), 1)
+        self.assertEqual(gp.check_forage([gold], [gold], 2), 0)
+        for other in ([gold, gold, order], [gold], [order, gold.replace("100 ", "110 ")],
+                      [order, gold.replace("p2 ", "p1 ")], [order, gold.replace("f=3", "f=7")],
+                      [order, food.replace("site=1", "site=0")], [order.replace("123", "135")]):
+            with self.assertRaises(ValueError):
+                gp.check_forage([food, order], other, 2)
+        with self.assertRaises(ValueError):
+            gp.check_forage([gold], [], 2)
+
     def test_cutter_audit_keeps_orders_and_other_seats(self):
         loss = "EE-AI 100 p2 - next.print classic_lua cutters.loss worker=24 tree=8 order=10 until_ms=0 | f=75"
         offer = "EE-AI 200 p2 next next.print classic_lua cutters.offer worker=53 tree=8 dest=1 start=1,2 site=2,8"

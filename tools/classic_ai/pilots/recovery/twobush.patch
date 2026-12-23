@@ -1,0 +1,18 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -113,7 +113,12 @@
+     local patches = 0
+     for _, c in ipairs(rm.centres) do
+-        local u = c.active and R.find_resource_unit(c, "food")
+-        if u and u.type == C.forage_bush then
+-            patches = patches + 1
++        if c.active then
++            for _, id in ipairs(c.u) do
++                local u = R.unit(id)
++                if u and u.type == C.forage_bush and (u.amount or 0) > 0 then
++                    patches = patches + 1
++                    if patches >= 2 then break end
++                end
++            end
+             if patches >= 2 then
+                 if view.time < 150000 or #rm.lists.iron > 0
