@@ -102,7 +102,7 @@ pub(crate) fn cem_find_campaign() -> ee_base::fs::Result<FileHandle> {
     let mut joined = Vec::new();
     es_direct::cem_name(EeScreensShimOut::of(&mut joined));
     joined.extend_from_slice(gobj::gCampaignExtension);
-    let campaigns = crate::ui_host::fs_direct::folder_path(crate::menu::campaign_model::Directory::Campaigns);
+    let campaigns = str_direct::folder_path(crate::menu::campaign_model::Directory::Campaigns);
     campaigns.find_owned(&joined).map(|found| found.into_handle())
 }
 

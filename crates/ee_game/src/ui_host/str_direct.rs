@@ -290,13 +290,27 @@ pub(crate) fn civl_set_name(name: usize, t: EeScreensShimText) {
 
 // ---- the campaign editor's and the campaign selector's file lists
 
+pub(crate) const CAMPAIGNS: &[u8] = b"data\\Campaigns\\";
+pub(crate) const SCENARIOS: &[u8] = b"data\\Scenarios\\";
+
+/// The search path over one of the campaign editor's folders.
+pub(crate) fn folder_path(folder: Directory) -> FsPath {
+    let folder: &[u8] = match folder {
+        Directory::Campaigns => CAMPAIGNS,
+        Directory::Scenarios => SCENARIOS,
+    };
+    let mut path = FsPath::default();
+    path.add_directory(&ee_base::fs::spec::TempSpec::startup_file(folder, b"").0, true);
+    path
+}
+
 /// The names in the folder with its files' extension, each once and in order.
 pub(crate) fn files_in(folder: Directory) -> Vec<Vec<u8>> {
     let extension = match folder {
         Directory::Campaigns => gobj::gCampaignExtension,
         Directory::Scenarios => gobj::gScenarioExtension,
     };
-    files_with_extension(&crate::ui_host::fs_direct::folder_path(folder), extension)
+    files_with_extension(&folder_path(folder), extension)
 }
 
 fn files_with_extension(path: &FsPath, extension: &[u8]) -> Vec<Vec<u8>> {

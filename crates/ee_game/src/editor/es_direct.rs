@@ -17,7 +17,7 @@ use ee_sim::ids::PlayerHandle;
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records;
-use crate::ui_host::scratch::{values as slots, WideSlot as S};
+use crate::ui_host::scratch::WideSlot as S;
 use ee_base::fs::ResultCode as _;
 
 // ---- the helpers

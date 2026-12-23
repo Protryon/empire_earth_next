@@ -5,14 +5,14 @@
 //! `ArchiveFile`), so the member calls are ee_base's own functions on them. The archives the screens make and
 //! delete are Rust-made (their file spec made and finished as `FSFileSpec`'s constructor and destructor do).
 
-use crate::menu::campaign_model::Directory;
 use crate::menu::file_archive::{self, ArchiveKey};
-use ee_base::fs::path_obj::{self, FsPath};
+use ee_base::fs::path_obj;
 use ee_base::fs::spec::{FsFileMut, TempSpec};
 use ee_base::fs::{self, FileHandle, FsFile};
 use ee_base::ustring::{startup_path, until_nul};
 
 use crate::ui_host::game_cpp::{EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText};
+use crate::ui_host::str_direct::{CAMPAIGNS, SCENARIOS};
 
 // ---- the file specs
 
@@ -84,17 +84,6 @@ pub(crate) fn tt_spec_fopen_read(s: FileHandle) -> fs::Result<()> {
     fopen(s, c"r")
 }
 
-/// The search path over one of the campaign editor's folders.
-pub(crate) fn folder_path(folder: Directory) -> FsPath {
-    let folder: &[u8] = match folder {
-        Directory::Campaigns => CAMPAIGNS,
-        Directory::Scenarios => b"data\\Scenarios\\",
-    };
-    let mut path = FsPath::default();
-    path.add_directory(&TempSpec::startup_file(folder, b"").0, true);
-    path
-}
-
 /// `new FSFileSpec` (made by the C++ calls table every path has: ee_base path_obj.rs `spec_object_new`).
 pub(crate) fn spec_new() -> FileHandle {
     path_obj::spec_object_new()
@@ -158,8 +147,6 @@ pub(crate) fn cem_archive_close(archive: ArchiveKey) {
 pub(crate) use archive_delete as cem_archive_delete;
 
 // ---- the campaign editor's and the custom campaigns' folders
-
-const CAMPAIGNS: &[u8] = b"data\\Campaigns\\";
 
 /// Deletes the campaign file `name`; whether it did.
 pub(crate) fn cem_delete(name: EeScreensShimText) -> bool {
