@@ -7,10 +7,7 @@ use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
-
-/// Unit attributes, by the number an object of the scenario stores.
-const UNIT_ATTRIBUTE_STONE: u32 = 2;
-const UNIT_ATTRIBUTE_RANGE_PLUS: u32 = 36;
+use crate::scenario::kinds::{ClassAttribute, UnitAttribute};
 
 #[derive(Clone, Copy)]
 pub(super) struct Source {
@@ -223,7 +220,9 @@ fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: 
         return false;
     }
     if f.mHasAttributeCheck != 0
-        && !(c.mUnitType == STONE_MINE && f.mAttribute == UNIT_ATTRIBUTE_STONE && exact_amount(f))
+        && !(c.mUnitType == STONE_MINE
+            && UnitAttribute::from_number(f.mAttribute) == Some(UnitAttribute::Resource(kResourceStone))
+            && exact_amount(f))
     {
         return false;
     }
@@ -329,7 +328,10 @@ pub(super) fn installed_creation(
     }
     // A placed unit goes through ChangeUnit, even for Range+ (a class
     // attribute). Keep the amount draw and the live no-op on this unit.
-    if f.mHasAttributeCheck != 0 && !(f.mAttribute == UNIT_ATTRIBUTE_RANGE_PLUS && exact_amount(f)) {
+    if f.mHasAttributeCheck != 0
+        && !(UnitAttribute::from_number(f.mAttribute) == Some(UnitAttribute::Bonus(ClassAttribute::Range))
+            && exact_amount(f))
+    {
         return false;
     }
     // Flags and flares are stationary ambient buildings. They go through

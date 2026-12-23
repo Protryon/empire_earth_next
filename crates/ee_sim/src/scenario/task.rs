@@ -18,8 +18,6 @@ use crate::tech::calamity_class::{EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGE
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 
-/// No tile (`-10000`).
-
 /// A unit the task effects take: living, complex, not rotting or dead, commandable or disabled.
 pub(super) fn taskable(u: &EffectUnit) -> bool {
     use crate::unit_ids::EEUnitActionID::*;

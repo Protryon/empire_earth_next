@@ -365,9 +365,12 @@ impl EeScenarioCondition {
                 Some(ConditionKind::PlayerTechnology) => true,
                 Some(ConditionKind::PlayerDiplomacy) => fixed(self.other_player),
                 Some(ConditionKind::PlayerAttribute) => {
-                    !matches!(self.attribute, 0 | 8)
-                        && (!self.uses_player_attribute
-                            || (fixed(self.other_player) && !matches!(self.other_attribute, 0 | 8)))
+                    let steady = |attribute| {
+                        use PlayerValue::{PopulationLimit, Random};
+                        !matches!(PlayerValue::from_number(attribute), Some(Random | PopulationLimit))
+                    };
+                    steady(self.attribute)
+                        && (!self.uses_player_attribute || (fixed(self.other_player) && steady(self.other_attribute)))
                 }
                 _ => false,
             }

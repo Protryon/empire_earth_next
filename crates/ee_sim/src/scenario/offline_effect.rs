@@ -6,7 +6,7 @@ use crate::scenario::condition::PlayerChoice;
 use crate::scenario::fields::EeScenarioEffectFields;
 #[cfg(not(test))]
 use crate::scenario::kinds::{AiToggle, ComputerAction, ConditionKind, MediaKind, ObjectAction, Stance, TaskAction};
-use crate::scenario::kinds::{EffectAction, GameAction, PlayerAction};
+use crate::scenario::kinds::{EffectAction, GameAction, PlayerAction, PlayerValue, UnitAttribute};
 use crate::scenario::lists::ScenarioElementKind::Effects;
 use crate::scenario::player::{Plan, SetAttribute};
 use crate::scenario::player_effects::change_trigger_in;
@@ -97,7 +97,7 @@ fn attribute(
     match request.for_player(player, limit) {
         Plan::RandomResource => return Some(request),
         Plan::AllResources => {
-            for index in 2..=6 {
+            for index in PlayerValue::RESOURCES {
                 if let Some(draw) =
                     attribute(world, slot, SetAttribute { attribute: index, ..request }, limit, trigger, source)
                 {
@@ -210,6 +210,7 @@ fn check_object(
     use crate::scenario::{area::Geography, store::ScenarioLists, trigger_members::supported_object};
     let unsupported = unsupported(e);
     let (task, stance) = (e.task(), e.stance());
+    let changed = UnitAttribute::from_number(e.mAttribute);
     match action {
         ObjectAction::Create
         | ObjectAction::Freeze
@@ -254,7 +255,7 @@ fn check_object(
         // unsigned comparison selects the class path. It retains the pending
         // change for each selected class without modifying any statistic.
         ObjectAction::UnitAttribute | ObjectAction::ClassAttribute
-            if (super::ATTRIBUTE_CLASS_FIRST..=41).contains(&e.mAttribute) || e.mAttribute == super::NONE =>
+            if matches!(changed, Some(UnitAttribute::Bonus(_))) || e.mAttribute == super::NONE =>
         {
             if e.mAttributeUnitType != 0 || e.mAttributeUnit != super::NONE {
                 let player = usize::try_from(e.mAttributePlayer)
@@ -272,7 +273,22 @@ fn check_object(
             }
         }
         ObjectAction::UnitAttribute | ObjectAction::ClassAttribute => {
-            if !matches!(e.mAttribute, 0..=7 | 10 | 12..=15 | 17..=19) {
+            use UnitAttribute as A;
+            if !matches!(
+                changed,
+                Some(
+                    A::HitPoints
+                        | A::AnyResource
+                        | A::Resource(_)
+                        | A::FlightTime
+                        | A::Ammunition
+                        | A::ReloadTime
+                        | A::Scale
+                        | A::Power
+                        | A::RottingTime
+                        | A::Variable(_)
+                )
+            ) {
                 return Err(EffectError::UnsupportedAttribute(e.mAttribute));
             }
             if e.mAttributeUnit != super::NONE {
@@ -476,7 +492,7 @@ fn check_object(
         }
     }
     let attribute = matches!(action, ObjectAction::UnitAttribute | ObjectAction::ClassAttribute);
-    if (action == ObjectAction::ClassName || (attribute && e.mAttribute >= super::ATTRIBUTE_CLASS_FIRST))
+    if (action == ObjectAction::ClassName || (attribute && UnitAttribute::is_of_classes(e.mAttribute)))
         && !installed_classes(world, object, trigger, &mut geography, e, action, sim_world)
     {
         return Err(unsupported);
@@ -582,11 +598,11 @@ fn check_message(
         let Some(c) = lists.by_id(id).and_then(|e| e.as_condition()) else { continue };
         let fields = &c.mFields;
         if fields.is(ConditionKind::PlayerAttribute)
-            && fields.mAttribute == 8
+            && PlayerValue::from_number(fields.mAttribute) == Some(PlayerValue::PopulationLimit)
             && needed(Reference::Player(fields.mID as i32))
             && !records.supports_population(fields.mPlayer, inputs.population.or(world.population_rules))
         {
-            return Err(EffectError::UnsupportedAttribute(8));
+            return Err(EffectError::UnsupportedAttribute(fields.mAttribute));
         }
     }
     Ok(())

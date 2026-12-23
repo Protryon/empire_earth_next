@@ -576,7 +576,7 @@ pub mod game {
                 set_player_attribute(scene, source, player, SetAttribute { attribute, ..request }, sim_world);
             }
             Plan::AllResources => {
-                for attribute in 2..=6 {
+                for attribute in crate::scenario::kinds::PlayerValue::RESOURCES {
                     set_player_attribute(scene, source, player, SetAttribute { attribute, ..request }, sim_world);
                 }
             }

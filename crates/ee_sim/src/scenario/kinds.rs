@@ -342,6 +342,172 @@ impl EeScenarioConditionFields {
     }
 }
 
+/// The resources in the order of the editor's lists, where they have the numbers 2 to 6.
+const RESOURCES: [EEResourceType; 5] = [
+    EEResourceType::kResourceStone,
+    EEResourceType::kResourceGold,
+    EEResourceType::kResourceWood,
+    EEResourceType::kResourceFood,
+    EEResourceType::kResourceIron,
+];
+
+/// What a condition reads of one unit or an effect changes, numbered as in the editor's list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitAttribute {
+    HitPoints,
+    /// The amount of whatever resource the unit has.
+    AnyResource,
+    Resource(EEResourceType),
+    FlightTime,
+    Cargo,
+    Garrison,
+    Ammunition,
+    AnimationPaused,
+    ReloadTime,
+    Scale,
+    Power,
+    RottingTime,
+    Built,
+    /// One of the unit's three variables.
+    Variable(usize),
+    /// What its player's upgrades add to its class: the attributes an effect changes for a whole class.
+    Bonus(ClassAttribute),
+    /// The class's value with the upgrades.
+    Total(ClassAttribute),
+    TransportCapacity,
+    Weight,
+    TileSize,
+    CruiseAltitude,
+    MinRange,
+    EntersAirTransports,
+    EntersLandTransports,
+    EntersSeaTransports,
+    EntersFortresses,
+    /// The two last lines of the list.
+    Placeholder,
+}
+
+/// A value of a class that upgrades change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClassAttribute {
+    /// One of the six kinds of armor: shock, arrow, pierce, gun, laser, missile.
+    Armor(usize),
+    ReloadTime,
+    Attack,
+    WorkRate,
+    FlightTime,
+    Leadership,
+    MaxObjectsCarried,
+    Repair,
+    HitPoints,
+    CarryAmount,
+    Healing,
+    Range,
+    LineOfSight,
+    MaxVelocity,
+    Power,
+    AnimalAiActive,
+    CameraFocus,
+}
+
+impl ClassAttribute {
+    /// The attribute `index` lines after the first armor.
+    fn from_index(index: u32) -> Option<Self> {
+        Some(match index {
+            0..=5 => Self::Armor(index as usize),
+            6 => Self::ReloadTime,
+            7 => Self::Attack,
+            8 => Self::WorkRate,
+            9 => Self::FlightTime,
+            10 => Self::Leadership,
+            11 => Self::MaxObjectsCarried,
+            12 => Self::Repair,
+            13 => Self::HitPoints,
+            14 => Self::CarryAmount,
+            15 => Self::Healing,
+            16 => Self::Range,
+            17 => Self::LineOfSight,
+            18 => Self::MaxVelocity,
+            19 => Self::Power,
+            20 => Self::AnimalAiActive,
+            21 => Self::CameraFocus,
+            _ => return None,
+        })
+    }
+}
+
+impl UnitAttribute {
+    pub fn from_number(number: u32) -> Option<Self> {
+        Some(match number {
+            0 => Self::HitPoints,
+            1 => Self::AnyResource,
+            2..=6 => Self::Resource(RESOURCES[(number - 2) as usize]),
+            7 => Self::FlightTime,
+            8 => Self::Cargo,
+            9 => Self::Garrison,
+            10 => Self::Ammunition,
+            11 => Self::AnimationPaused,
+            12 => Self::ReloadTime,
+            13 => Self::Scale,
+            14 => Self::Power,
+            15 => Self::RottingTime,
+            16 => Self::Built,
+            17..=19 => Self::Variable((number - 17) as usize),
+            20..=41 => Self::Bonus(ClassAttribute::from_index(number - 20)?),
+            // (the list's lines 62 and 63 have no value)
+            42..=61 => Self::Total(ClassAttribute::from_index(number - 42)?),
+            64 => Self::TransportCapacity,
+            65 => Self::Weight,
+            66 => Self::TileSize,
+            67 => Self::CruiseAltitude,
+            68 => Self::MinRange,
+            69 => Self::EntersAirTransports,
+            70 => Self::EntersLandTransports,
+            71 => Self::EntersSeaTransports,
+            72 => Self::EntersFortresses,
+            73 | 74 => Self::Placeholder,
+            _ => return None,
+        })
+    }
+
+    /// Whether an effect with this number changes classes and not units: any number from the first bonus on, also one
+    /// that names nothing.
+    pub fn is_of_classes(number: u32) -> bool {
+        number >= 20
+    }
+}
+
+/// How an effect's amount changes a value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AmountMode {
+    Increase,
+    Decrease,
+    Exactly,
+}
+
+impl AmountMode {
+    /// The number that the effects on units and classes use for [`Self::Exactly`].
+    pub const EXACTLY_OF_UNIT: i32 = 2;
+
+    /// From the number of an effect on units or classes: "Increase", "Decrease", "Exactly".
+    pub fn of_unit(number: i32) -> Self {
+        match number {
+            0 => Self::Increase,
+            1 => Self::Decrease,
+            _ => Self::Exactly,
+        }
+    }
+
+    /// From the number of an effect on players: "To Exactly", "To Increase By", "To Decrease By".
+    pub fn of_player(number: i32) -> Self {
+        match number {
+            0 => Self::Exactly,
+            2 => Self::Decrease,
+            _ => Self::Increase,
+        }
+    }
+}
+
 /// What a condition or a text token reads of a player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlayerValue {
@@ -364,6 +530,9 @@ pub enum PlayerValue {
 }
 
 impl PlayerValue {
+    /// The numbers of the five resources.
+    pub const RESOURCES: std::ops::RangeInclusive<u32> = 2..=6;
+
     pub fn from_number(number: u32) -> Option<Self> {
         use EEResourceType::*;
         const TRIBUTES: [EEResourceType; 5] =
@@ -371,11 +540,7 @@ impl PlayerValue {
         Some(match number {
             0 => Self::Random,
             1 => Self::AllResources,
-            2 => Self::Resource(kResourceStone),
-            3 => Self::Resource(kResourceGold),
-            4 => Self::Resource(kResourceWood),
-            5 => Self::Resource(kResourceFood),
-            6 => Self::Resource(kResourceIron),
+            2..=6 => Self::Resource(RESOURCES[(number - 2) as usize]),
             7 => Self::Population,
             8 => Self::PopulationLimit,
             9 => Self::UnitCount,
@@ -423,6 +588,35 @@ mod tests {
         assert_eq!(TaskAction::from_code(9), TaskAction::Calamity(3));
         assert_eq!((Stance::from_code(4), Stance::from_code(5)), (Some(Stance::TownPatrol), Some(Stance::Behavior(0))));
         assert_eq!((Stance::from_code(10), Stance::from_code(11)), (Some(Stance::Behavior(5)), None));
+    }
+
+    #[test]
+    fn unit_attributes_and_modes_by_number() {
+        use ClassAttribute as C;
+        use UnitAttribute as U;
+        let of = |number| U::from_number(number);
+        assert_eq!(of(0), Some(U::HitPoints));
+        assert_eq!(
+            [2, 3, 4, 5, 6].map(of),
+            [4, 5, 3, 2, 6].map(|kind| RESOURCES.into_iter().find(|&r| r as u32 == kind).map(U::Resource))
+        );
+        assert_eq!([12, 16, 17, 19].map(of), [U::ReloadTime, U::Built, U::Variable(0), U::Variable(2)].map(Some));
+        assert_eq!(
+            [20, 25, 26, 36, 41].map(of),
+            [C::Armor(0), C::Armor(5), C::ReloadTime, C::Range, C::CameraFocus].map(|a| Some(U::Bonus(a)))
+        );
+        assert_eq!([42, 48, 61].map(of), [C::Armor(0), C::ReloadTime, C::Power].map(|a| Some(U::Total(a))));
+        assert_eq!([64, 72, 74].map(of), [U::TransportCapacity, U::EntersFortresses, U::Placeholder].map(Some));
+        assert_eq!([62, 63, 75, u32::MAX].map(of), [None; 4]);
+        assert_eq!([19, 20, u32::MAX].map(U::is_of_classes), [false, true, true]);
+        assert_eq!([0, 1, 2, 3].map(AmountMode::of_unit), {
+            use AmountMode::*;
+            [Increase, Decrease, Exactly, Exactly]
+        });
+        assert_eq!([0, 1, 2, 3].map(AmountMode::of_player), {
+            use AmountMode::*;
+            [Exactly, Increase, Decrease, Increase]
+        });
     }
 
     #[test]

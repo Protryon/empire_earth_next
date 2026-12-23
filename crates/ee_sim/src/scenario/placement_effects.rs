@@ -9,9 +9,6 @@ use crate::units::atc::Airport;
 use ee_base::math::types::{Ge2DPoint, GeTransformation, GeVector};
 use ee_base::math::um::um_arctan2;
 
-/// The attribute gets the amount itself.
-const ATTRIBUTE_MODE_EXACTLY: i32 = 2;
-
 pub trait PlacementEffects {
     fn create_effect_units(&mut self, sim_world: &mut crate::World);
     fn set_area_location(&mut self, point: (f32, f32));
@@ -309,7 +306,7 @@ impl<'a> CreationView<'a> {
                     attribute: o.mAttribute,
                     percent: o.mIsAttributePercent,
                     amount: o.mAttributeMin as i32,
-                    mode: ATTRIBUTE_MODE_EXACTLY,
+                    mode: super::kinds::AmountMode::EXACTLY_OF_UNIT,
                 },
                 maximum: o.mAttributeMax,
                 random: o.mHasAttributeCheck == 2,

@@ -3,7 +3,7 @@
 
 #[cfg(test)]
 use super::host::Host;
-use super::kinds::{ConditionKind, Join};
+use super::kinds::{ConditionKind, Join, PlayerValue};
 use super::store::{self, ScenarioStore};
 use super::stream::EeScenarioEntry;
 use super::trigger::{self, EeScenarioConditionEntry, EeScenarioEffectEntry, EeScenarioTriggerState};
@@ -445,9 +445,11 @@ impl TriggerCheck {
                     let unsupported = match &check {
                         // The base population limit comes from the game options header.
                         Condition::Players(c) if c.kind == Some(ConditionKind::PlayerAttribute) => {
-                            (c.attribute == 8 && !records.supports_population(c.player, scene.inputs.population))
+                            let limit =
+                                |attribute| PlayerValue::from_number(attribute) == Some(PlayerValue::PopulationLimit);
+                            (limit(c.attribute) && !records.supports_population(c.player, scene.inputs.population))
                                 || (c.uses_player_attribute
-                                    && c.other_attribute == 8
+                                    && limit(c.other_attribute)
                                     && !records.supports_population(c.other_player, scene.inputs.population))
                         }
                         Condition::Object(object) => {

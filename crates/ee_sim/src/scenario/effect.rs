@@ -14,6 +14,7 @@ use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::kinds::{
     AiToggle, ComputerAction, EffectAction, EffectKind, GameAction, ObjectAction, PlayerAction, Stance, TriggerState,
+    UnitAttribute,
 };
 use crate::scenario::object_effects::ObjectUse;
 use crate::scenario::player::SetAttribute;
@@ -179,8 +180,6 @@ impl GraphicKind {
     }
 }
 
-/// `kSMUnitAttributeShockArmorPlus`: the first class attribute.
-const ATTRIBUTE_CLASS_FIRST: u32 = 20;
 /// `(unsigned long)-1`.
 const NONE: u32 = u32::MAX;
 
@@ -672,15 +671,16 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
         amount: e.mAttributeAmount as i32,
         mode: e.mAttributeMode as i32,
     };
+    let of_classes = UnitAttribute::is_of_classes(e.mAttribute);
     let object = if e.mAttributeUnit == NONE && e.mAttributeUnitType == 0 {
-        let purpose = if e.mAttribute < ATTRIBUTE_CLASS_FIRST { ObjectUse::Units } else { ObjectUse::Class };
+        let purpose = if of_classes { ObjectUse::Class } else { ObjectUse::Units };
         h.prepare_object(e.mObject, purpose, sim_world)
     } else {
         None
     };
     match object {
         Some(f) => {
-            if e.mAttribute < ATTRIBUTE_CLASS_FIRST {
+            if !of_classes {
                 h.change_unit_attribute(
                     AttributeTargets::Members { object: e.mObject, selected: f.mIsSelectOnMap },
                     change,
@@ -716,7 +716,7 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
             }
         }
         _ => {
-            if e.mAttribute >= ATTRIBUTE_CLASS_FIRST {
+            if of_classes {
                 // the effect's own player (none below 0) and its upgrade of the unit type (none for type 0)
                 let p = e.mAttributePlayer;
                 let class = (p >= 0 && e.mAttributeUnitType != 0).then_some(e.mAttributeUnitType);

@@ -2,7 +2,7 @@
 //! must run after releasing the borrow of the upgrade and its class.
 use super::class_attribute::Adjustment;
 use super::effect_types::AttributeChange;
-use super::kinds::{EffectAction, ObjectAction};
+use super::kinds::{AmountMode, ClassAttribute, EffectAction, ObjectAction, UnitAttribute};
 use crate::ids::{HerdHandle, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields as Upgrade;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields as Class;
@@ -60,25 +60,6 @@ impl<T: super::host::Host> ClassEffects for T {
     }
 }
 
-// the attributes (kSMUnitAttribute*)
-const SHOCK_ARMOR_PLUS: u32 = 20;
-const RELOAD_TIME_PLUS: u32 = 26;
-const ATTACK_PLUS: u32 = 27;
-const WORK_RATE_PLUS: u32 = 28;
-const FLIGHT_TIME_PLUS: u32 = 29;
-const LEADERSHIP_PLUS: u32 = 30;
-const MAX_OBJECTS_CARRIED_PLUS: u32 = 31;
-const REPAIR_PLUS: u32 = 32;
-const HIT_POINTS_PLUS: u32 = 33;
-const CARRY_AMOUNT_PLUS: u32 = 34;
-const HEALING_PLUS: u32 = 35;
-const RANGE_PLUS: u32 = 36;
-const LINE_OF_SIGHT_PLUS: u32 = 37;
-const MAX_VELOCITY_PLUS: u32 = 38;
-const POWER_PLUS: u32 = 39;
-const ANIMAL_AI_ACTIVE_PLUS: u32 = 40;
-const CAMERA_FOCUS_PLUS: u32 = 41;
-
 /// Resolve the same upgrade slot as ClassTarget before committing to a
 /// selection. A stand-in from a partial restore cannot supply base values.
 #[cfg(not(test))]
@@ -86,10 +67,11 @@ pub(super) fn installed_upgrade(world: &crate::World, player: &crate::world::Pla
     let Some(&handle) = player.objects.upgrades.get(ty as usize) else { return false };
     let Some(upgrade) = world.upgrade(handle) else { return false };
     let (Some(base), projectile) = upgrade.linked_classes(world.unit_classes()) else { return false };
+    let Some(UnitAttribute::Bonus(attribute)) = UnitAttribute::from_number(attribute) else { return true };
     match attribute {
-        RANGE_PLUS => base.links.mProjectileClass.is_none() || projectile.is_some(),
-        LINE_OF_SIGHT_PLUS => world.map().is_some(),
-        ANIMAL_AI_ACTIVE_PLUS => {
+        ClassAttribute::Range => base.links.mProjectileClass.is_none() || projectile.is_some(),
+        ClassAttribute::LineOfSight => world.map().is_some(),
+        ClassAttribute::AnimalAiActive => {
             player.lists.is_some() && world.data.find_animal_id(base.fields.mUnitType as i32).is_some()
         }
         _ => true,
@@ -105,45 +87,66 @@ fn set_herd_activity(world: &mut crate::World, herds: &[HerdHandle], active: boo
     }
 }
 
+fn changes(change: AttributeChange, attribute: ClassAttribute) -> bool {
+    UnitAttribute::from_number(change.attribute) == Some(UnitAttribute::Bonus(attribute))
+}
+
 fn adjustment(change: AttributeChange) -> Adjustment {
-    Adjustment { percent: change.percent, amount: change.amount, add: change.mode == 0 }
+    Adjustment {
+        percent: change.percent,
+        amount: change.amount,
+        add: AmountMode::of_unit(change.mode) == AmountMode::Increase,
+    }
 }
 
 fn apply_change(upgrade: &mut Upgrade, class: Option<&Class>, projectile: Option<&Class>, change: AttributeChange) {
     let a = adjustment(change);
     let base = |get: fn(&Class) -> f32| class.map_or(0., get);
-    match change.attribute {
-        SHOCK_ARMOR_PLUS..=25 => {
-            let i = (change.attribute - SHOCK_ARMOR_PLUS) as usize;
+    // An unknown attribute still queues a pending effect.
+    let Some(UnitAttribute::Bonus(attribute)) = UnitAttribute::from_number(change.attribute) else { return };
+    match attribute {
+        ClassAttribute::Armor(i) => {
             upgrade.mArmor[i] = a.armor(class.map_or(0., |c| c.mArmor[i] as f32), upgrade.mArmor[i]);
         }
-        RELOAD_TIME_PLUS => upgrade.mReloadTime = a.integer(base(|c| c.mReloadTime as f32), upgrade.mReloadTime),
-        ATTACK_PLUS => upgrade.mAttack = a.scalar(base(|c| c.mAttack as f32), upgrade.mAttack),
-        WORK_RATE_PLUS => upgrade.mWorkRate = a.integer(base(|c| c.mWorkRate as f32), upgrade.mWorkRate),
-        FLIGHT_TIME_PLUS => upgrade.mFlightTime = a.flight_time(base(|c| c.mFlightTime as f32), upgrade.mFlightTime),
-        LEADERSHIP_PLUS => upgrade.mLeadership = a.scalar(base(|c| c.mLeadership as f32), upgrade.mLeadership),
-        MAX_OBJECTS_CARRIED_PLUS => {
+        ClassAttribute::ReloadTime => {
+            upgrade.mReloadTime = a.integer(base(|c| c.mReloadTime as f32), upgrade.mReloadTime)
+        }
+        ClassAttribute::Attack => upgrade.mAttack = a.scalar(base(|c| c.mAttack as f32), upgrade.mAttack),
+        ClassAttribute::WorkRate => upgrade.mWorkRate = a.integer(base(|c| c.mWorkRate as f32), upgrade.mWorkRate),
+        ClassAttribute::FlightTime => {
+            upgrade.mFlightTime = a.flight_time(base(|c| c.mFlightTime as f32), upgrade.mFlightTime)
+        }
+        ClassAttribute::Leadership => {
+            upgrade.mLeadership = a.scalar(base(|c| c.mLeadership as f32), upgrade.mLeadership)
+        }
+        ClassAttribute::MaxObjectsCarried => {
             upgrade.mMaxObjectCarry = a.integer(base(|c| c.mMaxObjectCarry as f32), upgrade.mMaxObjectCarry)
         }
-        REPAIR_PLUS => upgrade.mRepairRate = a.integer(base(|c| c.mRepairRate as f32), upgrade.mRepairRate),
-        HIT_POINTS_PLUS => upgrade.mMaxHitPoints = a.hit_points(base(|c| c.mHitPoints as f32), upgrade.mMaxHitPoints),
-        CARRY_AMOUNT_PLUS => upgrade.mCarryAmount = a.integer(base(|c| c.mCarryAmount as f32), upgrade.mCarryAmount),
-        HEALING_PLUS => upgrade.mHealingPoints = a.integer(base(|c| c.mHealingPoints as f32), upgrade.mHealingPoints),
-        RANGE_PLUS => {
+        ClassAttribute::Repair => upgrade.mRepairRate = a.integer(base(|c| c.mRepairRate as f32), upgrade.mRepairRate),
+        ClassAttribute::HitPoints => {
+            upgrade.mMaxHitPoints = a.hit_points(base(|c| c.mHitPoints as f32), upgrade.mMaxHitPoints)
+        }
+        ClassAttribute::CarryAmount => {
+            upgrade.mCarryAmount = a.integer(base(|c| c.mCarryAmount as f32), upgrade.mCarryAmount)
+        }
+        ClassAttribute::Healing => {
+            upgrade.mHealingPoints = a.integer(base(|c| c.mHealingPoints as f32), upgrade.mHealingPoints)
+        }
+        ClassAttribute::Range => {
             if let Some(c) = class {
                 crate::units::improve::set_range(upgrade, c, projectile, a.scalar(c.mRange, upgrade.mRange));
             }
         }
-        MAX_VELOCITY_PLUS => {
+        ClassAttribute::MaxVelocity => {
             if let Some(c) = class {
                 crate::units::stats::set_max_velocity(upgrade, c, a.velocity(c.mMaxVelocity, upgrade.mMaxVelocity));
             }
         }
-        POWER_PLUS => upgrade.mPower = a.integer(base(|c| c.mPower as f32), upgrade.mPower),
-        ANIMAL_AI_ACTIVE_PLUS => upgrade.mIsInitialized = a.flag(upgrade.mIsInitialized),
-        CAMERA_FOCUS_PLUS => upgrade.mCameraFocus = a.camera(upgrade.mCameraFocus),
-        // Sight has its own ordering below. Unknown attributes still queue a pending effect.
-        _ => {}
+        ClassAttribute::Power => upgrade.mPower = a.integer(base(|c| c.mPower as f32), upgrade.mPower),
+        ClassAttribute::AnimalAiActive => upgrade.mIsInitialized = a.flag(upgrade.mIsInitialized),
+        ClassAttribute::CameraFocus => upgrade.mCameraFocus = a.camera(upgrade.mCameraFocus),
+        // Sight has its own ordering below.
+        ClassAttribute::LineOfSight => {}
     }
 }
 
@@ -238,7 +241,7 @@ impl ClassTarget {
     }
 
     fn start(&self, world: &mut crate::World, change: AttributeChange) -> Option<SightChange> {
-        if change.attribute == LINE_OF_SIGHT_PLUS {
+        if changes(change, ClassAttribute::LineOfSight) {
             let player = world.player_by_handle(self.player)?;
             let upgrade = self.upgrade?;
             let u = world.upgrade(upgrade.raw_u64())?;
@@ -256,7 +259,7 @@ impl ClassTarget {
             apply_change(&mut u.fields, class.map(|c| &c.fields), projectile.map(|c| &c.fields), change);
             (class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized)
         });
-        if change.attribute == ANIMAL_AI_ACTIVE_PLUS {
+        if changes(change, ClassAttribute::AnimalAiActive) {
             let (ty, active) = updated.unwrap_or_default();
             let animal = world.data.find_animal_id(ty as i32)?;
             let player = world.player_by_handle(self.player)?;
@@ -385,7 +388,9 @@ impl ClassEffects for crate::scenario::host::EeScenarioHost<'_> {
 mod tests {
     use super::*;
     use crate::scenario::lists::ScenarioElementKind::Pending;
-    fn change(attribute: u32, percent: bool, amount: i32) -> AttributeChange {
+    fn change(attribute: ClassAttribute, percent: bool, amount: i32) -> AttributeChange {
+        let bonus = Some(UnitAttribute::Bonus(attribute));
+        let attribute = (0..100).find(|&number| UnitAttribute::from_number(number) == bonus).unwrap();
         AttributeChange { attribute, percent, amount, mode: 0 }
     }
 
@@ -395,14 +400,14 @@ mod tests {
         let mut u = Upgrade { mPower: -9, mAttack: 2.25, ..Upgrade::default() };
         u.mArmor[2] = 8.5;
         for c in [
-            change(POWER_PLUS, false, 11),
-            change(ATTACK_PLUS, false, 2),
-            change(22, true, 100),
-            change(RELOAD_TIME_PLUS, true, 100),
-            change(CAMERA_FOCUS_PLUS, false, 150),
-            change(HIT_POINTS_PLUS, false, 450),
-            change(SHOCK_ARMOR_PLUS, false, 2),
-            change(25, true, 50),
+            change(ClassAttribute::Power, false, 11),
+            change(ClassAttribute::Attack, false, 2),
+            change(ClassAttribute::Armor(2), true, 100),
+            change(ClassAttribute::ReloadTime, true, 100),
+            change(ClassAttribute::CameraFocus, false, 150),
+            change(ClassAttribute::HitPoints, false, 450),
+            change(ClassAttribute::Armor(0), false, 2),
+            change(ClassAttribute::Armor(5), true, 50),
         ] {
             apply_change(&mut u, Some(&class), None, c);
         }
@@ -415,11 +420,11 @@ mod tests {
     fn range_and_speed_update_derived_motion_fields() {
         let class = Class { mRange: 4.5, mMaxVelocity: 3., mAcceleration: 4., ..Class::default() };
         let mut u = Upgrade { mLaunchSpeed: 1., mMaxVelocity: 3., ..Upgrade::default() };
-        apply_change(&mut u, Some(&class), None, change(RANGE_PLUS, true, 200));
+        apply_change(&mut u, Some(&class), None, change(ClassAttribute::Range, true, 200));
         assert_eq!((u.mRange, u.mLaunchSpeed), (9., 0.));
-        apply_change(&mut u, Some(&class), None, change(MAX_VELOCITY_PLUS, true, 100));
+        apply_change(&mut u, Some(&class), None, change(ClassAttribute::MaxVelocity, true, 100));
         assert_eq!((u.mMaxVelocity, u.mAcceleration, u.mInverseAcceleration), (6., 8., 0.125));
-        apply_change(&mut u, None, None, change(RANGE_PLUS, false, 3));
+        apply_change(&mut u, None, None, change(ClassAttribute::Range, false, 3));
         assert_eq!(u.mRange, 9.);
     }
 
@@ -457,7 +462,7 @@ mod tests {
                 Some((player, 1)),
                 Some(manager),
                 Some(0),
-                change(LINE_OF_SIGHT_PLUS, false, 9),
+                change(ClassAttribute::LineOfSight, false, 9),
                 Some(&mut record),
             )
         }) {
@@ -510,7 +515,7 @@ mod tests {
                 Some((player, 1)),
                 Some(manager),
                 Some(0),
-                change(POWER_PLUS, false, 17),
+                change(ClassAttribute::Power, false, 17),
                 Some(&mut record),
             );
             assert!(action.is_none());
@@ -528,7 +533,7 @@ mod tests {
     #[test]
     fn animal_activity_updates_only_listed_herds() {
         let mut u = Upgrade::default();
-        apply_change(&mut u, None, None, change(ANIMAL_AI_ACTIVE_PLUS, false, 1));
+        apply_change(&mut u, None, None, change(ClassAttribute::AnimalAiActive, false, 1));
         assert!(u.mIsInitialized);
         let mut world = crate::World::default();
         let (_, first) = world.areas_mut().alloc_herd(9);
@@ -545,7 +550,7 @@ mod tests {
     fn pending_snapshot_and_capture_keep_resolved_type_and_signed_amount() {
         let mut store = crate::scenario::store::ScenarioStore::new();
         let manager = store.new_manager();
-        let change = AttributeChange { mode: 2, ..change(ATTACK_PLUS, true, -15) };
+        let change = AttributeChange { mode: 2, ..change(ClassAttribute::Attack, true, -15) };
         queue_change(&mut store, manager, 3, 0x2e7, change);
         let pending = store.manager(manager).unwrap().lists.list(Pending);
         assert_eq!(pending.len(), 1);
