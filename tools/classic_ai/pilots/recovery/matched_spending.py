@@ -50,10 +50,11 @@ def spending(lines, seat, end, *, pre_jobs=False):
                        **{k: totals[k] for k in KINDS + RESOURCES}, total=sum(totals[k] for k in KINDS))
 
 
-def compare(a, b, prices, label, modules, audit_army=None, *, pre_jobs=None, audit_cutters=False, audit_forage=False):
+def compare(a, b, prices, label, modules, audit_army=None, *, pre_jobs=None, audit_cutters=False, audit_forage=False,
+            audit_garrisons=False):
     rows = [r for r, _ in granary_pairs.compare(a, b, prices, label, modules,
                                                audit_army=audit_army, audit_cutters=audit_cutters,
-                                               audit_forage=audit_forage)]
+                                               audit_forage=audit_forage, audit_garrisons=audit_garrisons)]
     clocks = []
     for folder, score, side in zip((a, b), rows, ("control", "trial"), strict=True):
         seat = score["seat"]
@@ -74,13 +75,14 @@ if __name__ == "__main__":
     audit.add_argument("--audit-army", choices=("retire", "assembly", "both"))
     audit.add_argument("--audit-cutters", action="store_true", help="use the same audit as granary_pairs.py")
     audit.add_argument("--audit-forage", action="store_true", help="use the same audit as granary_pairs.py")
+    audit.add_argument("--audit-garrisons", action="store_true", help="use the same audit as granary_pairs.py")
     parser.add_argument("--pre-jobs", choices=("control", "trial"),
                         help="compare one historical population-based AI with one jobs-based AI")
     args = parser.parse_args()
     prices = granary_pairs.bank.exchange.prices()
     rows = [r for a, b in args.pair for r in compare(a, b, prices, args.label, args.module, args.audit_army,
                                                      pre_jobs=args.pre_jobs, audit_cutters=args.audit_cutters,
-                                                     audit_forage=args.audit_forage)]
+                                                     audit_forage=args.audit_forage, audit_garrisons=args.audit_garrisons)]
     if len({(r["seed"], r["seat"], r["policy"]) for r in rows}) != len(rows):
         parser.error("duplicate comparison")
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")

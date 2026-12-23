@@ -13,6 +13,30 @@ def build(ms, verb="queue", seat=2):
 
 
 class Granaries(unittest.TestCase):
+    def test_garrison_differences_require_a_matching_command(self):
+        first = "EE-AI 10 p2 next next.cmd garrison n=1 a=22 b=0 ids=fe5 first=5 result=ok reason=none | f=18"
+        grant = "EE-AI 10 p2 next next.garrison_fill id=22 n=4 done=0 | f=18"
+        self.assertIsNone(gp.check_garrisons([first, first, grant], [first], 2))
+        redirect = first.replace("a=22", "a=99")
+        self.assertIsNone(gp.check_garrisons([first, redirect, grant.replace("=22", "=99")], [first], 2))
+        self.assertIsNone(gp.check_garrisons([first, grant], [first, grant], 2))
+        for extra in (grant.replace("done=0", "done=1"), grant.replace("=22", "=23"),
+                      grant.replace("10 p2", "11 p2"), first.replace("f=18", "f=17"),
+                      first.replace("first=5", "first=6"), first.replace("p2", "p1"), build(11)):
+            with self.assertRaises(ValueError):
+                gp.check_garrisons([first, extra], [first], 2)
+        for old, new in (([grant], []), ([first], []), ([first], [first, first])):
+            with self.assertRaises(ValueError):
+                gp.check_garrisons(old, new, 2)
+
+    def test_garrison_batch_checks_members(self):
+        members = "EE-AI 10 p2 next next.members garrison ids=fe5 units=5,6 | f=18"
+        cmd = "EE-AI 10 p2 next next.cmd garrison n=2 a=22 b=0 ids=fe5 first=5 result=ok reason=none | f=18"
+        self.assertIsNone(gp.check_garrisons([members, cmd] * 2, [members, cmd], 2))
+        for extra in ([cmd], [members], [members.replace("5,6", "5,7"), cmd]):
+            with self.assertRaises(ValueError):
+                gp.check_garrisons([members, cmd, *extra], [members, cmd], 2)
+
     def test_games_before_the_first_granary(self):
         with TemporaryDirectory() as tmp:
             p, s = Path(tmp) / "positions", Path(tmp) / "sites"
