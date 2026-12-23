@@ -4,6 +4,7 @@ use super::{NativeCatalog, NativeTechnologies};
 use crate::{
     app::unit_sets::{DbUnitSet, ReplaceSets},
     combat::damage_table::DamageTables,
+    ids::{CalamityClassHandle, ContagionFunctorHandle},
     units::{save_prim::NativeFields, script::UnitScripts},
     World,
 };
@@ -73,10 +74,10 @@ impl World {
                 }
                 cc::fill(&mut fields, &data, &media);
                 // Headless classes use nonzero database keys, never native addresses.
-                let mut class = cc::ClassSnapshot::read(index as u64 + 1, &fields);
+                let mut class = cc::ClassSnapshot::read(CalamityClassHandle::from_raw(index + 1), &fields);
                 class.effects = effects;
                 if class.functor.is_some() {
-                    class.functor_handle = class.handle;
+                    class.functor_handle = ContagionFunctorHandle::from_raw(index + 1);
                 }
                 Some(class)
             })

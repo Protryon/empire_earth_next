@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import arrivals
+import copper
 import crew_losses
 import game_log
 import metal_crews
@@ -110,6 +111,66 @@ def decisions(lines, seat, end):
         raise ValueError("missing command receipt")
 
 
+def warnings(lines, seat, end):
+    """Compare the reported tree warnings with the same losses excluding removals off the map.
+
+    Keep actual later orders and losses fixed. A different choice could change
+    them, so this checks which orders relied on a warning, not their effect.
+    """
+    off_map, last, until, reported = {}, {}, {}, {}
+    counts = dict(removals=0, off_map=0, off_map_enemy=0, cutter_losses=0, off_map_cutters=0,
+                  warnings=0, extended_by_removal=0, redirects=0, without_combat_pair=0)
+
+    def observed():
+        for line in lines:
+            if "death unit=citizen " in line and (match := game_log.CITIZEN_DEATH.match(line)):
+                if int(match[2]) == seat and int(match[1]) <= end:
+                    worker = int(game_log.kv(line)["id"])
+                    off_map[worker] = game_log.off_map_citizen(line)
+                    counts["removals"] += 1
+                    counts["off_map"] += off_map[worker]
+                    counts["off_map_enemy"] += off_map[worker] and int(match[3]) == 3 - seat
+            elif "cutters.loss " in line and (event := worker_orders.EVENT.match(line)):
+                ms = int(event[1])
+                if (int(event[2]) == seat and ms <= end and event[4] == "next.print"
+                        and event[5].startswith("classic_lua cutters.loss ")):
+                    data = game_log.kv(event[5])
+                    worker, tree, deadline = (int(data[k]) for k in ("worker", "tree", "until_ms"))
+                    if worker not in off_map:
+                        raise ValueError(f"no matching removal for cutter {worker} at {ms}")
+                    removed = off_map.pop(worker)
+                    counts["cutter_losses"] += 1
+                    counts["off_map_cutters"] += removed
+                    if not removed:
+                        if tree in last and ms - last[tree] <= 90_000:
+                            until[tree] = ms + 120_000
+                        last[tree] = ms
+                    if deadline > max(ms, reported.get(tree, 0)):
+                        counts["warnings"] += 1
+                        counts["extended_by_removal"] += deadline > until.get(tree, 0)
+                    reported[tree] = deadline
+            yield line
+
+    for t, _, tree, _, ok, dest in decisions(observed(), seat, end):
+        if ok and dest != tree:
+            if t >= reported.get(tree, 0):
+                raise ValueError(f"no active warning for tree {tree} at {t}")
+            counts["redirects"] += 1
+            counts["without_combat_pair"] += t >= until.get(tree, 0)
+    return counts
+
+
+def warning_rows(folders):
+    for folder in folders:
+        report = copper.read_result(folder)
+        seed = report["setup"]["seed"]
+        if int(folder.name) != seed:
+            raise ValueError(f"wrong seed in {folder}")
+        for seat in (1, 2):
+            row = warnings(game_log.path_lines(folder / "game.log"), seat, report["game_ms"])
+            yield dict(seed=seed, seat=seat, **row)
+
+
 def read(folder, seat, end):
     log = folder / "game.log"
     choices = list(decisions(game_log.path_lines(log), seat, end))
@@ -203,12 +264,18 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     source = ap.add_mutually_exclusive_group(required=True)
     source.add_argument("--controls", metavar="FOLDER", type=Path)
+    source.add_argument("--warnings", nargs="+", type=Path, metavar="GAME",
+                        help="audit off-map removals and tree choices in complete two-seat games")
     source.add_argument("--trial", nargs=2, action="append", metavar=("LABEL", "FOLDER"))
     source.add_argument("--scores", nargs=3, action="append", type=Path, metavar=("CSV", "CONTROL", "TRIAL"))
     source.add_argument("--pair", nargs=2, action="append", type=Path, metavar=("WATCH", "TRIAL"))
     args = ap.parse_args()
     if args.controls:
         data = list(controls(args.controls))
+    elif args.warnings:
+        data = list(warning_rows(args.warnings))
+        if len({(r["seed"], r["seat"]) for r in data}) != len(data):
+            ap.error("duplicate seed")
     elif args.scores:
         data = list(crew_losses.paired_rows(args.scores, reader=read))
     elif args.pair:

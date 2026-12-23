@@ -1,13 +1,23 @@
 //! The driver's unit tests: the options, the lobby's choices, the samples' counts and the report's text (the
 //! formats tools/sim.py and the harness read).
 
-use super::driver::{count_unit, is_building_category, SampleUnit};
+use super::driver::{count_unit, is_building_category, realtime_factor, SampleUnit};
 use super::lobby::{lobby_options, lower, resolve};
 use super::options::*;
 use super::report::*;
 
 fn s(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| x.to_string()).collect()
+}
+
+#[test]
+fn speed_counts_only_the_simulated_interval() {
+    assert_eq!(realtime_factor(0, 9_000_000, 300.0), 30.0);
+    assert_eq!(realtime_factor(7_140_000, 9_000_000, 60.0), 31.0);
+    assert_eq!(realtime_factor(3_750, 4_000, 0.125), 2.0);
+    assert_eq!(realtime_factor(7_140_000, 7_140_000, 1.0), 0.0);
+    assert_eq!(realtime_factor(7_140_000, 0, 1.0), 0.0);
+    assert_eq!(realtime_factor(0, 1_000, 0.0), 0.0);
 }
 
 #[test]

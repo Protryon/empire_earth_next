@@ -395,17 +395,17 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
         // its hot keys, the player's recipients checked (hidden for an observer), the radios' events (the model's)
         ScreenId::ChatInput => {
             let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::chat_ffi::dispatch(&mut host, crate::menu::chat::EE_SCREENS_CH_OPEN, sim_world);
+            crate::menu::chat::input_event(&mut host, crate::menu::chat::ChatEvent::Open, sim_world);
         }
         // the players' rows: names, stances, check boxes, the pending tributes at 0, the buttons' events (the model's)
         ScreenId::Diplomacy => {
             let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::diplomacy_ffi::dispatch(&mut host, crate::menu::diplomacy::EE_SCREENS_DS_OPEN, sim_world);
+            crate::menu::diplomacy::dispatch(&mut host, crate::menu::diplomacy::DiplomacyEvent::Open, sim_world);
         }
         // the game paused, the log's lines into its label (the screen's model's)
         ScreenId::ChatLog => {
             let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::chat_ffi::dispatch(&mut host, crate::menu::chat::EE_SCREENS_CL_OPEN, sim_world);
+            crate::menu::chat::log_event(&mut host, crate::menu::chat::ChatLogEvent::Open, sim_world);
         }
         // the map backdrop, the buttons that apply, then the sound, the briefing or the start (the screen's model's):
         // the intro form's open event (its factory's)
@@ -420,7 +420,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
         // the loading screen's open: its two lines, its humans' names and bars (the screen's model's)
         ScreenId::Splash => {
             let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::splash_ffi::dispatch(&mut host, crate::menu::splash::EE_SCREENS_SS_OPEN, sim_world);
+            crate::menu::splash::open(&mut host, sim_world);
         }
         // the single player load screen's and the scenario load screen's opens (their fills posted)
         ScreenId::LoadSave => run_save_load_event(crate::menu::save_load::EE_SCREENS_SPL_OPEN, sim_world),

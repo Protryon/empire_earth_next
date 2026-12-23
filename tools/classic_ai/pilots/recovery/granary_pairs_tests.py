@@ -13,6 +13,30 @@ def build(ms, verb="queue", seat=2):
 
 
 class Granaries(unittest.TestCase):
+    def test_garrison_differences_require_a_matching_command(self):
+        first = "EE-AI 10 p2 next next.cmd garrison n=1 a=22 b=0 ids=fe5 first=5 result=ok reason=none | f=18"
+        grant = "EE-AI 10 p2 next next.garrison_fill id=22 n=4 done=0 | f=18"
+        self.assertIsNone(gp.check_garrisons([first, first, grant], [first], 2))
+        redirect = first.replace("a=22", "a=99")
+        self.assertIsNone(gp.check_garrisons([first, redirect, grant.replace("=22", "=99")], [first], 2))
+        self.assertIsNone(gp.check_garrisons([first, grant], [first, grant], 2))
+        for extra in (grant.replace("done=0", "done=1"), grant.replace("=22", "=23"),
+                      grant.replace("10 p2", "11 p2"), first.replace("f=18", "f=17"),
+                      first.replace("first=5", "first=6"), first.replace("p2", "p1"), build(11)):
+            with self.assertRaises(ValueError):
+                gp.check_garrisons([first, extra], [first], 2)
+        for old, new in (([grant], []), ([first], []), ([first], [first, first])):
+            with self.assertRaises(ValueError):
+                gp.check_garrisons(old, new, 2)
+
+    def test_garrison_batch_checks_members(self):
+        members = "EE-AI 10 p2 next next.members garrison ids=fe5 units=5,6 | f=18"
+        cmd = "EE-AI 10 p2 next next.cmd garrison n=2 a=22 b=0 ids=fe5 first=5 result=ok reason=none | f=18"
+        self.assertIsNone(gp.check_garrisons([members, cmd] * 2, [members, cmd], 2))
+        for extra in ([cmd], [members], [members.replace("5,6", "5,7"), cmd]):
+            with self.assertRaises(ValueError):
+                gp.check_garrisons([members, cmd, *extra], [members, cmd], 2)
+
     def test_games_before_the_first_granary(self):
         with TemporaryDirectory() as tmp:
             p, s = Path(tmp) / "positions", Path(tmp) / "sites"
@@ -44,6 +68,30 @@ class Granaries(unittest.TestCase):
                 gp.check_forage([food, order], other, 2)
         with self.assertRaises(ValueError):
             gp.check_forage([gold], [], 2)
+
+    def test_handoff_requires_own_off_map_removal_and_matches_later_deadlines(self):
+        death = ("EE-AI 80 p2 next next.death unit=citizen x=-10000 y=-10000 d=14196 "
+                 "epoch=2 killer=1:archer:s doing=other id=24 | f=75")
+
+        def loss(ms, worker, until=0):
+            return (f"EE-AI {ms} p2 - next.print classic_lua cutters.loss worker={worker} "
+                    f"tree=8 order=10 until_ms={until} | f=75")
+
+        order = "EE-AI 120 p2 next next.cmd garrison n=1 | f=75"
+        before = [death, loss(100, 24), order, loss(200, 25, 120200), loss(90200, 26, 210200)]
+        after = [death, order, loss(200, 25), loss(90200, 26, 210200)]
+        self.assertEqual(list(gp.handoff_reports(before, 2)), after)
+        self.assertEqual(list(gp.handoff_reports(before, 1)), before)
+        for line in (death.replace("p2", "p1"), death.replace("x=-10000", "x=1"), death.replace("24", "42")):
+            self.assertEqual(list(gp.handoff_reports([line, loss(100, 24)], 2)), [line, loss(100, 24)])
+        with self.assertRaises(ValueError):
+            gp.skipped_orders(gp.handoff_reports(before, 2), after[:-1] + [loss(90200, 26)])
+
+    def test_handoff_deadline_survives_a_single_loss_until_cleanup(self):
+        lines = [f"EE-AI {ms} p2 next next.print classic_lua cutters.loss worker={i} "
+                 f"tree=3 order=0 until_ms={deadline}"
+                 for i, (ms, deadline) in enumerate(((1, 0), (2, 120002), (120002, 120002), (240003, 0)))]
+        self.assertEqual(list(gp.handoff_reports(lines, 2)), lines)
 
     def test_cutter_audit_keeps_orders_and_other_seats(self):
         loss = "EE-AI 100 p2 - next.print classic_lua cutters.loss worker=24 tree=8 order=10 until_ms=0 | f=75"

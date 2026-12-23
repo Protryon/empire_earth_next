@@ -190,6 +190,57 @@ holds the lock while it records or submits. A texture dropped meanwhile is still
 - Pictures at 036d9fe1d9 (slices 4 to 7, the lock, landing 942f1ee738), core set at the default size: all 27 frames
   within tolerance of the build before slice 3 (d4fec742cd), largest channel difference 5. This also covers slice 3 as it
   landed. Against slice 3's own merged build: 21 of 21 frames within tolerance; that build's editor session failed.
-- That failure is "no frame presented within 90 s" for the second picture of an editor scene. It came up on three
-  different builds, only ever in the editor. Its cause is not known yet.
+- That failure is "no frame presented within 90 s" for the second picture of an editor scene: see "The editor's missing
+  frames".
 - Not checked: pictures after the merge with f1392b0a54, a live game, Windows, macOS, the 4x texture pack.
+
+## The editor's missing frames
+
+The scenario editor showed a frame every few seconds, or none for minutes. Its load thread slept one millisecond a round
+inside a command on the World, that is under the World's write lock (since 76194087f7). New readers wait behind waiting
+writers, so the graphics thread, which only tries for its read lock, seldom got it. The software driver was idle.
+
+Now the thread waits on its queue and enters the World only for a job. The time from the harness asking for a frame to
+getting it, over the eight pictures of the core set's editor session, on the same busy machine:
+
+| Build | Sessions | Time for a frame |
+|---|---|---|
+| 036d9fe1d9, before | 3, one of them failed | 2.8 s to more than 90 s |
+| ae12fbad5d, sleeps without the World | 3 | 0.5 to 0.9 s |
+| b6c98a4dd2, waits on its queue | 2 | 0.5 to 0.8 s |
+
+The editor exercise without its test game (b6c98a4dd2: opened, used, closed, then the campaign editor) passes, so the
+request to quit reaches the waiting thread. With its test game it stops at Return to Editor, with either build: another
+bug, in the wait for the media loader.
+
+## Reading an effect's head
+
+`EeGfxEffectAsk::head` lent the head, and an `if let` kept the loan for its whole block: an emitter with a sound read it
+again there and the game stopped (1d609c9de3, fixed in ee83d20bd0). `head` now gives a copy without a way to write to
+it, and `edit_head` changes the effect's own. Three tests step
+an emitter, an impact and rain through the game's own answers.
+
+An emitter's test fails with "RefCell already borrowed" when `head` lends again, and passes with the copy.
+
+## Uploads outside the texture tables' lock
+
+The first use of a texture read its file, built its MIP chain and uploaded it while it held the lock that every loader
+needs. `TextureLibrary::named` and `TextureLibrary::views` now hold it only to look a texture up and to put the finished
+one in. When two threads load one name, the first texture stays.
+
+How long threads waited for the tables and how long one of them held them, with a test-only log around the lock, in
+two windowed games each (seed 5, two computer players, Small, 480 game seconds at twice the speed, software driver):
+
+| Build | Two loader threads waited, all together | Longest wait | Longest hold by the graphics thread |
+|---|---|---|---|
+| Without the lock change and this slice | 260 ms and 246 ms | 52 ms and 51 ms | 130 ms and 109 ms |
+| With both | 0 and 0 | 0 | below 0.1 ms |
+
+The loader threads asked about 595 times a game. A third thread never waited in either build. With both changes the
+graphics thread waited once for 32 ms in one game, although no thread held the tables longer than 0.1 ms: most likely
+the busy machine had taken a thread off its processor.
+
+Pictures, 0246f1ec3c against the same base without the lock change and this slice: the 9 stone frames and the 8 of the
+revealed map agree (largest channel difference 6). Against 036d9fe1d9 all 27 core frames agree but three taken after the
+game had run on (stone-later-mid, stone-volcano-later, map-home-later): people and lava rocks are in another phase. The
+base without these two changes differs from 036d9fe1d9 in the same three.

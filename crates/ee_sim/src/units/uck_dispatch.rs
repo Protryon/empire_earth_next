@@ -540,7 +540,7 @@ impl CreationPlayer {
         Some(match self {
             Self::Gaia => i64::from(world.player(crate::ids::PlayerId::from_index(0)?)?.raw_id() as i32),
             Self::Explicit(id) => id,
-            Self::Producer => i64::from(super::uc_body::spawn_owner_in(world, creator)? as i32),
+            Self::Producer => i64::from(super::uc_body::spawn_owner_in(world, UnitHandle::from_u64(creator))? as i32),
             Self::Handle(player) => {
                 i64::from(super::player::with_player_in(world, player, |p| p.raw_id()).unwrap_or(0) as i32)
             }
@@ -570,7 +570,7 @@ pub mod game {
         let kinds = class_kinds(world, class);
         if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) == 0 {
             if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
-                crate::units::uc_anim::region(world, unit, add);
+                crate::units::uc_anim::region(world, UnitHandle::from_u64(unit), add);
             }
             return None;
         }
@@ -801,7 +801,7 @@ pub mod game {
             Initializer::Naval => ucg_ground::naval_created(host, class, unit, pose, sim_world),
             Initializer::Projectile => ucs_shots::projectile_created(host, class, unit, sim_world),
             Initializer::Transport => ucx_transports::transport_created(host, class, unit, sim_world),
-            Initializer::Base => uc_create::base_unit_created(host, class, unit, sim_world),
+            Initializer::Base => uc_create::base_unit_created(host, class, UnitHandle::from_u64(unit), sim_world),
         }
     }
 
@@ -982,16 +982,16 @@ pub mod game {
                     creator,
                     sim_world,
                 ),
-                Creation::Base => uc_create::base_create_unit(
+                Creation::Base => UnitHandle::opt_u64(uc_create::base_create_unit(
                     h,
                     class,
                     i64::from(x),
                     i64::from(y),
                     player,
                     foundation,
-                    creator,
+                    UnitHandle::from_u64(creator),
                     sim_world,
-                ),
+                )),
             },
             Site::Matrix(m) => match kind {
                 Creation::Mining => {
@@ -1013,15 +1013,15 @@ pub mod game {
                 Creation::Submerged => {
                     ucg_sea::submerged_create_unit_at(h, class, &m, player, foundation, creator, sim_world)
                 }
-                Creation::Base => crate::units::uc_create::base_create_unit_at(
+                Creation::Base => UnitHandle::opt_u64(crate::units::uc_create::base_create_unit_at(
                     h,
                     class,
                     m,
                     player,
                     found & 1 != 0,
-                    creator,
+                    UnitHandle::from_u64(creator),
                     sim_world,
-                ),
+                )),
             },
         };
         Some((Created { class, unit }, drop))

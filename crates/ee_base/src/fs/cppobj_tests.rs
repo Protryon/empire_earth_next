@@ -2,26 +2,18 @@ use super::*;
 use crate::fs::Error;
 
 #[test]
-fn chunk_load_preserves_missing_and_failed_output_contracts() {
-    let list = PersistentList::new();
+fn a_chunk_is_loaded_with_the_tag_and_version_it_was_saved_with() {
     let mut chunk = Chunk::new();
-    let mut out = Some(99);
-    let load = |value: &mut i32, major, minor, data: &mut MemoryBuffer| {
-        assert_eq!((major, minor), (3, 4));
-        assert_eq!(data.length(), 0);
-        *value += 1;
-        Err(Error::Other(7))
-    };
-    assert_eq!(chunk.load_persistent(&list, &mut out, load), Err(Error::AlreadyExists));
-    assert_eq!(out, Some(99));
+    assert_eq!(
+        chunk.load_persistent(|_, _, _, _| -> Result<()> { panic!("nothing to load") }),
+        Err(Error::AlreadyExists)
+    );
     assert_eq!(chunk.save_persistent(3, 4, |_| Ok(888)), Ok(()));
     assert_eq!((chunk.major, chunk.minor, chunk.tag), (3, 4, 888));
     assert_eq!(chunk.save_persistent(5, 6, |_| panic!("already saved")), Ok(()));
-    assert_eq!(chunk.load_persistent(&list, &mut out, load), Err(Error::NotFound));
-    assert_eq!(out, None);
-    assert!(list.register(888, || 55));
-    assert_eq!(chunk.load_persistent(&list, &mut out, load), Err(Error::Other(7)));
-    assert_eq!(out, Some(56));
+    let read = chunk.load_persistent(|tag, major, minor, data| Ok((tag, major, minor, data.length())));
+    assert_eq!(read, Ok((888, 3, 4, 0)));
+    assert_eq!(chunk.load_persistent(|_, _, _, _| Err::<(), _>(Error::Other(7))), Err(Error::Other(7)));
 }
 
 #[test]

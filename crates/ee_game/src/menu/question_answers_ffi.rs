@@ -1,7 +1,7 @@
 //! Dialog callbacks dispatch to their own screen. Overwrite requests carry the
 //! pending save itself so only the selected answer can submit it.
 
-use crate::menu::dialog::request::Question;
+use crate::menu::dialog::request::{Answer, Question};
 
 use crate::menu::campaign_editor::*;
 #[cfg(not(test))]
@@ -10,6 +10,25 @@ use crate::menu::dialog::request::PendingSave;
 use crate::menu::menus_ffi::Form;
 #[cfg(not(test))]
 use crate::menu::save_load::EE_SCREENS_SL_SAVED;
+
+/// What the chosen answer of a closed message box asks for. It may close another box or end the interface.
+#[cfg(not(test))]
+pub(crate) fn run(answer: Answer, world: &mut ee_sim::World) {
+    match answer {
+        Answer::RestartClient(owner) => crate::menu::single_player_ffi::ee_screens_join_restart_client(&[], owner),
+        Answer::Handler(handler, text) => handler(&text),
+        Answer::Question(question) => dispatch(question, world),
+        Answer::Boot { player, accepted } => crate::lobby::lobby_form_ffi::answer_boot(player, accepted, world),
+        Answer::Localization(job) => crate::editor::editor_selt_ffi::post_localization(job, world),
+        Answer::Screen(action) => crate::ui_host::scr_direct::screen_answer(action, world),
+        Answer::Save(save) => submit_save(save, world),
+        Answer::Delete(target) => crate::menu::save_load_ffi::delete_answered(target),
+    }
+}
+
+/// The tests have no screens to answer to.
+#[cfg(test)]
+pub(crate) fn run(_: Answer, _: &mut ee_sim::World) {}
 
 /// Each queue takes the producer's reference before the save screen advances.
 #[cfg(not(test))]
@@ -39,10 +58,10 @@ pub(crate) fn scenario_exit() -> [Option<Question>; 2] {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch(answer: Question, sim_world: &mut ee_sim::World) {
+fn dispatch(answer: Question, sim_world: &mut ee_sim::World) {
     match answer {
         Question::Options(event) => {
-            let _ = crate::menu::main_game_options_ffi::dispatch(&mut Form::model(), event, sim_world);
+            crate::menu::main_game_options_ffi::dispatch(&mut Form::model(), event, sim_world);
         }
         Question::Campaign(event) => {
             let _ = crate::menu::campaign_editor_ffi::dispatch(event, sim_world);

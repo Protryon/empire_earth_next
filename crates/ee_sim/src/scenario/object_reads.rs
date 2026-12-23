@@ -4,6 +4,7 @@
 // c_long/c_ulong are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitHandle;
 use crate::scenario::placement::TileQuery;
 
 /// `kTerrainDeepWater`, `kTerrainShallowWater`.
@@ -12,12 +13,17 @@ pub(crate) const TERRAIN_SHALLOW_WATER: i64 = 10;
 
 /// Selection uses the complex unit in an active group but the original
 /// unit for the viewed-unit comparison.
-pub(super) fn selected_by(world: &crate::World, player: Option<crate::ids::PlayerHandle>, unit: u64) -> bool {
+pub(super) fn selected_by(
+    world: &crate::World,
+    player: Option<crate::ids::PlayerHandle>,
+    unit: Option<UnitHandle>,
+) -> bool {
     let Some(p) = world.player_by_handle(player) else {
         return false;
     };
     let complex = world
-        .unit_id_of_handle(unit)
+        .units()
+        .id_of_handle(unit)
         .and_then(|id| world.units().get(id))
         .and_then(|u| world.units().key_of(u.unit.mComplexUnit?));
     world
@@ -25,7 +31,7 @@ pub(super) fn selected_by(world: &crate::World, player: Option<crate::ids::Playe
         .get_raw(p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
         .zip(complex)
         .is_some_and(|(group, complex)| group.units.contains(&complex))
-        || p.objects.mViewedUnit.raw() as u64 == unit
+        || p.objects.mViewedUnit.raw() as u64 == UnitHandle::opt_u64(unit)
 }
 
 pub(super) fn dry_tile(terrain: Option<i32>) -> bool {
@@ -130,15 +136,15 @@ mod tests {
         let player = crate::ids::PlayerHandle::from_raw(f.player_addr);
         let unit = f.soldier_addr as u64;
         super::super::world_views::write_world(|world| {
-            assert!(!selected_by(world, player, unit));
-            assert!(selected_by(world, player, 0x55));
+            assert!(!selected_by(world, player, UnitHandle::from_u64(unit)));
+            assert!(selected_by(world, player, UnitHandle::from_u64(0x55)));
             let id = world
                 .groups_mut()
                 .alloc(Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
             world.player_by_handle_mut(player).unwrap().objects.mActiveGroup = Some(id);
-            assert!(selected_by(world, player, unit));
+            assert!(selected_by(world, player, UnitHandle::from_u64(unit)));
             world.groups_mut().remove(id);
-            assert!(!selected_by(world, player, unit));
+            assert!(!selected_by(world, player, UnitHandle::from_u64(unit)));
         });
     }
 

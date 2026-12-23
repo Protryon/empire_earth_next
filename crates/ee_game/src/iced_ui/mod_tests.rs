@@ -435,11 +435,11 @@ fn nav_events_queued_from_a_callback_follow_the_existing_events() {
     let mut seen = Vec::new();
     dispatch_nav_events(|event| {
         seen.push(event);
-        if event == 7 {
+        if event == MenuEvent::Numbered(7) {
             queue_nav_event(23);
         }
     });
-    assert_eq!(seen, [7, 11, 23]);
+    assert_eq!(seen, [7, 11, 23].map(MenuEvent::Numbered));
     dispatch_nav_events(|_| panic!("already delivered"));
 }
 
@@ -555,7 +555,8 @@ fn screen_action_click_sound_classification() {
     use crate::menu::settings_model::SettingsAct;
     let settings_action = |control, act| ScreenAction::Menu(MenuAction::Settings(settings::Action::new(control, act)));
     assert!(settings_action(18, SettingsAct::Click).plays_click_sound());
-    assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(1)).plays_click_sound());
+    assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(crate::menu::main_game_options::OptionsEvent::Resign))
+        .plays_click_sound());
     assert!(ScreenAction::Menu(MenuAction::SaveLoadEvent(1)).plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::SetEditText { control: 1, text: "hi".into() }).plays_click_sound());
     assert!(!settings_action(settings::CTL_MUSIC_VOLUME, SettingsAct::Range(50)).plays_click_sound());
@@ -1067,12 +1068,24 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn push(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
         fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
         fn switch_to(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
-        fn set_open_event(&mut self, _form: u32, _event: u32, _sim_world: &mut ee_sim::World) {}
+        fn set_open_event(
+            &mut self,
+            _form: u32,
+            _event: crate::menu::menu_event::MenuEvent,
+            _sim_world: &mut ee_sim::World,
+        ) {
+        }
         fn edit_text(&mut self, _control: u32) -> Vec<u8> {
             Vec::new()
         }
         fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
-        fn set_close_event(&mut self, _form: u32, _event: u32, _sim_world: &mut ee_sim::World) {}
+        fn set_close_event(
+            &mut self,
+            _form: u32,
+            _event: crate::menu::menu_event::MenuEvent,
+            _sim_world: &mut ee_sim::World,
+        ) {
+        }
         fn open_form(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
@@ -1190,9 +1203,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             false
         }
         fn set_checked(&mut self, _: u32, _: bool) {}
-        fn set_toggle_event(&mut self, _: u32, _: u32) {}
-        fn set_click_event(&mut self, _: u32, _: u32) {}
-        fn set_right_click_event(&mut self, _: u32, _: u32) {}
+        fn set_toggle_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
+        fn set_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
+        fn set_right_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn change_resource(&mut self, _: u32, _: u32, _: u32, _: bool) {}
         fn send_stance(&mut self, _: u32, _: bool) {}
         fn send_custom_chat(&mut self, _: u32, _: bool) {}
@@ -1232,7 +1245,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
         fn show_briefing(&mut self, _: &mut ee_sim::World) {}
         fn exit_game(&mut self, _: &mut ee_sim::World) {}
-        fn post_event(&mut self, _: u32) {}
+        fn post_event(&mut self, _: crate::menu::menu_event::MenuEvent) {}
 
         // (paused in an editor test: the menu asks for its Unpause and Return to Editor strings)
         fn resign(&mut self) {}
@@ -1270,12 +1283,17 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn stop_options_blinking(&mut self) {}
         fn clear_hot_keys(&mut self) {}
-        fn add_hot_key(&mut self, _: u32, _: u32) {}
-        fn set_button_event(&mut self, _: crate::menu::main_game_options::Button, _: u32) {}
+        fn add_hot_key(&mut self, _: u32, _: crate::menu::main_game_options::OptionsEvent) {}
+        fn set_button_event(
+            &mut self,
+            _: crate::menu::main_game_options::Button,
+            _: crate::menu::main_game_options::OptionsEvent,
+        ) {
+        }
         fn show_button(&mut self, _: crate::menu::main_game_options::Button, _: bool) {}
         fn set_button_text(&mut self, _: crate::menu::main_game_options::Button, _: &[u8]) {}
         fn set_button_help(&mut self, _: crate::menu::main_game_options::Button, _: u32) {}
-        fn ask(&mut self, _: &[u8], _: u32) {}
+        fn ask(&mut self, _: &[u8], _: crate::menu::main_game_options::OptionsEvent) {}
         fn message(&mut self, _: &[u8]) {}
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
@@ -1515,7 +1533,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     crate::menu::main_game_options::dispatch(
         &mut host,
         &state,
-        crate::menu::main_game_options::EE_SCREENS_GO_OPEN,
+        crate::menu::main_game_options::OptionsEvent::Open,
         sim_world,
     );
     let _ = pause_menu::Texts::read(&mut host, &Default::default(), sim_world);
@@ -2222,14 +2240,14 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
 fn fixture_world_events_use_the_action_for_their_screen() {
     use crate::editor::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO as play;
     let cancel = crate::hud::main_game::MainGameEvent::CancelMode;
-    use crate::menu::main_game_options::EE_SCREENS_GO_RETURN_TO_EDITOR_YES as resume;
+    let resume = crate::menu::main_game_options::OptionsEvent::ReturnToEditorYes;
     use actions::{EditorAction, InGameAction};
     assert_eq!(
         fixture_world_action(FORM_MAIN_GAME, cancel.number()),
         Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(cancel))))
     );
     assert_eq!(
-        fixture_world_action(FORM_MAIN_GAME, resume),
+        fixture_world_action(FORM_MAIN_GAME, resume.number()),
         Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(resume))))
     );
     assert_eq!(
@@ -2490,4 +2508,32 @@ fn an_absent_world_form_equals_no_current_form() {
     assert!(current_form_is(FORM_MAIN_GAME));
     // a model-backed screen is current only on the screen stack
     assert!(!current_form_is(FORM_PAUSE_MENU));
+}
+
+/// The HUD keeps its texts from showing through a dialog, so each dialog has to say where it lies: the place of its form
+/// in `dbuiforms`. Diplomacy and the other dialogs without such a form left the HUD's texts visible.
+#[test]
+fn every_dialog_over_the_hud_gives_it_the_place_of_its_form() {
+    let table = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiforms.csv"));
+    let place = |form: u32| {
+        let row = table.lines().find(|line| line.split(',').next() == Some(&form.to_string())).unwrap();
+        let [left, right, bottom, top] =
+            std::array::from_fn(|i| row.split(',').nth(7 + i).unwrap().parse::<f32>().unwrap());
+        [left, top, right, bottom]
+    };
+    let mut dialogs = Vec::new();
+    for form in (0..64).chain([FORM_MODAL_DIALOG]).filter(|&form| !nav::covers(form)) {
+        let Some(screen) = ScreenId::from_form(form).filter(|screen| !screen.covers_frame()) else { continue };
+        dialogs.push(screen);
+        let areas = areas_over_hud(&[ScreenId::SinglePlayer, ScreenId::Hud, screen]);
+        // The message boxes are built by the code.
+        let expected = if screen == ScreenId::ModalDialog { modal_dialog::RECT_PANEL } else { place(form) };
+        assert_eq!(areas, Some(vec![expected]), "{screen:?}");
+    }
+    assert_eq!(dialogs.len(), 7, "{dialogs:?}");
+    // The question to resign lies over the pause menu.
+    let both = areas_over_hud(&[ScreenId::Hud, ScreenId::PauseMenu, ScreenId::ModalDialog]);
+    assert_eq!(both, Some(vec![pause_menu::PANEL_RECT, modal_dialog::RECT_PANEL]));
+    assert_eq!(areas_over_hud(&[ScreenId::Hud]), Some(vec![]));
+    assert_eq!(areas_over_hud(&[ScreenId::MainMenu]), None);
 }

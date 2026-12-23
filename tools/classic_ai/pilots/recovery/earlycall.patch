@@ -1,0 +1,65 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -548,4 +548,52 @@
+ end
+
++-- Check for a band of visible raiders near a crew before the
++-- first citizen is hit. Keep the army's current fights intact.
++local function approach(view, memory, x, y)
++    if view.era < ERA.copper or memory.t.deathmatch or view.time < (memory.next_watch or 0) then return end
++    local band = ai.seen{enemy=true, category="soldier", armed=true, near={x, y, 24}, limit=12}
++    if #band < 3 then return end
++    local target
++    for _, id in ipairs(band) do
++        local u = R.unit(id)
++        if u and not u.inside and #ai.units{category="citizen", near={u.x, u.y, 12}, limit=3} >= 3 then
++            target = u
++            break
++        end
++    end
++    if not target then return end
++    local mi = memory.militia or {}
++    local available, near_count, waiting = {}, 0, 0
++    local troops = ai.units{category="soldier", near={target.x, target.y, 24}}
++    for _, id in ipairs(troops) do
++        local u = R.unit(id)
++        if u and not u.inside and (u.attack or 0) > 0 and (u.speed or 0) > 0 then
++            if near(u, target.x, target.y, 8) then near_count = near_count + 1 end
++            if u.action ~= "attack" and not siege_weapon(u)
++                    and (not mi.fight or view.time >= (mi.fight[id] or 0))
++                    and ai.can_hurt(u.type, target.type) then
++                available[#available+1] = u
++                if u.action == "idle" then waiting = waiting + 1 end
++            end
++        end
++    end
++    local ids = {}
++    nearest_first(available, target.x, target.y)
++    for _, u in ipairs(available) do
++        if #ids >= 8 then break end
++        if ai.reach(u.x, u.y, target.x, target.y) then ids[#ids+1] = u.id end
++    end
++    if #ids == 0 then return end
++    local code, _, n = ai.attack(ids, target.id)
++    if code ~= "ok" or (n or 0) == 0 then return end
++    memory.next_watch = view.time + 9000
++    memory.militia = mi
++    mi.fight = mi.fight or {}
++    for _, id in ipairs(ids) do mi.fight[id] = view.time + 9000 end
++    print(string.format("classic_lua militia.intercept sent=%d at=%d,%d raiders=%d", n, target.x, target.y, #band))
++    print(string.format("classic_lua militia.approach id=%d at=%d,%d raiders=%d nearby=%d available=%d idle=%d ready=%d",
++        target.id, target.x, target.y, #band, near_count, #available, waiting, #ids))
++end
++
+ -- Send a small detachment while the rest hold off the escort.
+ function M.counter_siege(view, memory)
+@@ -557,5 +605,8 @@
+     local target, ranged = siege_target(x, y, memory.siege_target, memory.siege_blocked)
+     memory.siege_target = target and target.id or nil
+-    if not target then return end
++    if not target then
++        approach(view, memory, x, y)
++        return
++    end
+
+     local troops = ai.units{category = "soldier", near = {target.x, target.y, SIEGE_RANGE}}

@@ -2,7 +2,6 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::sim_world::WorldCell;
-use crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields;
 use crate::ui_runtime::ui_posts::ChatMessage;
 
 #[cfg(not(test))]
@@ -88,22 +87,21 @@ fn dialog_line(text: Vec<u8>) -> ChatLogEntry {
 }
 
 /// Dialogs are already on the UI thread. They never enter the network chat queue.
-pub(crate) fn log_dialog(ui: &EeScreensUserInterfaceFields, dialog: usize) {
-    let text = ui.dialog(dialog).map_or_else(Vec::new, |m| m.mText.bytes_vec());
-    add(ui.owner, dialog_line(text));
+pub(crate) fn log_dialog(owner: &WorldCell, dialog: &ee_sim::scenario::elements::EESMDialogMessage) {
+    add(owner, dialog_line(dialog.mText.bytes_vec()));
 }
 
 #[cfg(test)]
 mod entry_tests {
     use super::*;
-    use crate::ui_runtime::ui_thread::handle_message;
+    use crate::ui_runtime::ui_objects::UiSignal;
+    use crate::ui_runtime::ui_thread::handle_signal;
     use crate::ui_runtime::ui_thread::tests::{Op, RecordHost};
 
     #[derive(Default)]
     struct Dispatch {
         hud: bool,
         locked: bool,
-        entry: Option<ChatLogEntry>,
         shown: Vec<ChatLogEntry>,
         log: ChatLog,
     }
@@ -123,11 +121,6 @@ mod entry_tests {
                 _ => panic!("unexpected op {op:?}"),
             }
             0
-        }
-        fn chat(&mut self, key: usize) -> Option<ChatLogEntry> {
-            assert_eq!(key, 3);
-            assert!(!self.locked);
-            self.entry.take()
         }
         fn shown(&mut self, line: &ChatLogEntry) {
             assert!(self.locked);
@@ -155,9 +148,8 @@ mod entry_tests {
             .join()
             .unwrap();
             assert_eq!(entry.name, b"Ann");
-            let mut host = Dispatch { hud: true, entry: Some(entry.clone()), ..Default::default() };
-            handle_message(&mut host, 0x418, 3, 0, sim_world);
-            handle_message(&mut host, 0x418, 3, 0, sim_world);
+            let mut host = Dispatch { hud: true, ..Default::default() };
+            handle_signal(&mut host, UiSignal::Chat(entry.clone()), sim_world);
             assert_eq!(host.shown, std::slice::from_ref(&entry));
             assert_eq!(host.log.entries.len(), usize::from(kind != 2));
             assert_eq!(host.log.entries.front(), (kind != 2).then_some(&entry));
@@ -166,11 +158,10 @@ mod entry_tests {
     }
 
     #[test]
-    fn a_chat_message_arriving_after_the_hud_closed_releases_its_entry() {
+    fn a_chat_line_arriving_after_the_hud_closed_is_neither_shown_nor_logged() {
         let sim_world = &mut ee_sim::World::new();
-        let mut host = Dispatch { entry: Some(ChatLogEntry::default()), ..Default::default() };
-        handle_message(&mut host, 0x418, 3, 0, sim_world);
-        assert!(host.entry.is_none());
+        let mut host = Dispatch::default();
+        handle_signal(&mut host, UiSignal::Chat(ChatLogEntry::default()), sim_world);
         assert!(host.shown.is_empty() && host.log.entries.is_empty());
     }
 

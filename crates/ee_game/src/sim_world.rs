@@ -256,7 +256,9 @@ pub struct WorldCell {
     /// Made and stopped with the game objects; the physics worker holds a reference while it runs.
     pub(crate) game_timer: Mutex<Option<std::sync::Arc<ee_base::time::Timer>>>,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
-    pub(crate) calamity_classes: crate::gamecpp::calamity_objects::ClassResources,
+    /// For a change of the lobby's options in several steps. The network's session and the loader take it without the
+    /// World, the others with it: never ask for the World while holding it.
+    pub(crate) lobby_lock: ee_base::ts::ReadWriteLock,
     #[cfg(not(test))]
     alerts: crate::gamecpp::player_hosts::AlertChannels,
     session: OnceLock<ee_sim::world::game_hooks::GameSession>,
@@ -374,7 +376,7 @@ impl WorldCell {
             cheats: Default::default(),
             game_timer: Default::default(),
             order_capture: Default::default(),
-            calamity_classes: Default::default(),
+            lobby_lock: ee_base::ts::ReadWriteLock::new(),
             #[cfg(not(test))]
             alerts: Default::default(),
             terrain_views: Default::default(),
@@ -414,7 +416,7 @@ impl WorldCell {
             cheats: Default::default(),
             game_timer: Default::default(),
             order_capture: Default::default(),
-            calamity_classes: Default::default(),
+            lobby_lock: ee_base::ts::ReadWriteLock::new(),
             terrain_views: Default::default(),
             session: OnceLock::new(),
             camera: graphics.media().camera.clone(),

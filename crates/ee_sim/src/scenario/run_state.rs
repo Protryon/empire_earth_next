@@ -27,7 +27,7 @@ pub struct EeScenarioRunState {
     /// Active group for the current task.
     pub mGroup: Option<GroupId>,
     /// The calamity's class.
-    pub mCalamity: u64,
+    pub mCalamity: Option<crate::ids::CalamityClassHandle>,
     /// The load goal may be reused from the target unit.
     pub mGoal: Option<GoalId>,
     pub mGroupGoal: Option<GoalId>,
@@ -77,7 +77,7 @@ impl Default for EeScenarioRunState {
             mCreateLocation: Ge2DPoint::default(),
             mCreateTransform: i,
             mGroup: None,
-            mCalamity: 0,
+            mCalamity: None,
             mGoal: None,
             mGroupGoal: None,
             mUnitGoal: None,

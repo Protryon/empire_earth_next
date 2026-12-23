@@ -736,7 +736,7 @@ impl<'a> ResourceCursor<'a> {
                             crate::astar::cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(unit));
                         can_get_to_in(world, crate::ids::UnitHandle::from_u64(origin.storage), (x, y))
                     };
-                    let (center, retry) = origin.centers(unit, reachable);
+                    let (center, retry) = origin.centers(UnitHandle::from_u64(unit), reachable);
                     let result = (origin.class, origin.category, center, origin.range);
                     self.fallback = retry.map(|at| (origin, at));
                     result
@@ -799,7 +799,7 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
             }
 
             Self::Storage(request) => {
-                let (class, any) = match request.resolve(world, unit) {
+                let (class, any) = match request.resolve(world, UnitHandle::from_u64(unit)) {
                     StorageAction::Search(class, any) => (class, any),
                     StorageAction::Clear(group) => return SearchPause::Clear(group),
                 };
@@ -811,7 +811,8 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
                     StoragePhase::Found(result) => result,
                     StoragePhase::Farm(search) => {
                         let mut notes = FarmNotes::default();
-                        let sites = notes.drop_sites(world, search.farm);
+                        let sites = notes.drop_sites(world, UnitHandle::from_u64(search.farm));
+                        let sites = sites.into_iter().map(UnitHandle::raw_u64).collect();
                         // UUTL precedes any load edit. Without a recording
                         // there is no callback to separate the two phases.
                         if notes.pending() {
@@ -1129,10 +1130,10 @@ pub fn gate_posts(world: &crate::World, class: &crate::world::UnitClass, gate: &
 pub(super) fn gate_part(world: &crate::World, UnitQueries { class, unit: gate }: UnitQueries, part: GatePart) -> u64 {
     let mut n = note(world, CaptureTag::GatePart);
     n.c(world, class).u(world, UnitHandle::opt_u64(gate)).i(part as i64);
-    let part = crate::units::uc_rest::gate_parts(world, UnitHandle::opt_u64(gate))[part as usize];
-    n.u(world, part);
+    let part = crate::units::uc_rest::gate_parts(world, gate)[part as usize];
+    n.u(world, UnitHandle::opt_u64(part));
     n.commit(world);
-    part
+    UnitHandle::opt_u64(part)
 }
 
 // ---- EEUnitClass.cpp: the shot and the attacked reaction with their CBXA records (units round 11)

@@ -139,7 +139,7 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
         storms.install_manager(1);
         storms.add_state(1, 10, previous);
         storms.add_state(2, 11, staged.state);
-        storms.restore_storm(2, 11, [x, y], &tiles);
+        storms.storms_mut(2)[0].state.restore([x, y], &tiles);
         assert!(storms.in_snow([9, 9]));
         assert!(!storms.in_snow([4, 4]));
         storms.install_manager(2);
@@ -470,7 +470,7 @@ fn loading_a_pending_storm_reissues_the_route_in_the_receiving_world() {
     assert_eq!(load_footprint(&mut FileFieldIo(&mut geometry), &mut tiles, &mut x, &mut y), 0);
     receiver.store.update(|world| {
         world.storms.add_state(2, 33, staged.state);
-        world.storms.restore_storm(2, 33, [x, y], &tiles);
+        world.storms.storms_mut(2)[0].state.restore([x, y], &tiles);
         assert_eq!(world.storms.storm_state(2, 33).unwrap().fields.mState, 8);
         world.storms.install_manager(2);
     });

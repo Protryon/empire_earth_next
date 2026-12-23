@@ -34,12 +34,12 @@ use super::ui_db::UiDb;
 use crate::hud::main_game::{MainGameEvent, RallyTimer};
 use crate::hud::main_group::Behavior;
 use crate::input::hot_keys::IdleUnit;
-use crate::menu::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
+use crate::menu::main_game_options::OptionsEvent;
 
 /// The main game form id (`dbuiforms.csv`, `scott_main_game_form`).
 pub const FORM_MAIN_GAME: u32 = 11;
 
-// Toolkit control indices (`dbuicontrols.csv` `mFormIndex` on form 11 / `EEMainGameControl`).
+// Toolkit control indices (`dbuicontrols.csv` `mFormIndex` on form 11 ).
 pub const CTL_DIPLOMACY: u32 = 0;
 pub const CTL_CHAT: u32 = 2;
 pub const CTL_OPTIONS: u32 = 3;
@@ -51,6 +51,8 @@ pub const CTL_GOLD: u32 = 9;
 pub const CTL_IRON: u32 = 10;
 pub const CTL_HELP_INFO: u32 = 12;
 pub const CTL_WIN_LOSE: u32 = 13;
+/// The five wonder countdowns.
+pub const CTL_WONDER_FIRST: u32 = 14;
 pub const CTL_POPULATION: u32 = 24;
 pub const CTL_TITLE: u32 = 25;
 pub const CTL_MINIMAP: u32 = 26;
@@ -73,20 +75,20 @@ pub const CTL_ACTION_COUNT: usize = 9;
 pub const CTL_CIV_NAME: u32 = 100;
 pub use super::hud_model::chat::Line as ChatLine;
 pub const CTL_CHAT_LINE_FIRST: u32 = 101;
-pub const CTL_CHAT_LINE_COUNT: usize = 7;
+pub const CTL_CHAT_LINE_COUNT: usize = crate::hud::main_form::CHAT_LINES;
 pub const CTL_GAME_CLOCK: u32 = 108;
 pub const CTL_BRIEFING: u32 = 109;
 pub const CTL_IDLE_CITIZEN: u32 = 206;
 pub const CTL_IDLE_MILITARY: u32 = 207;
-const CTL_RALLY_FIGHTER: u32 = 208;
-const CTL_RALLY_BOMBER: u32 = 209;
-const CTL_RALLY_ATOMIC: u32 = 210;
+pub const CTL_RALLY_FIGHTER: u32 = 208;
+pub const CTL_RALLY_BOMBER: u32 = 209;
+pub const CTL_RALLY_ATOMIC: u32 = 210;
 pub const CTL_CONTROL_GROUP_FIRST: u32 = 212;
 pub const CTL_CONTROL_GROUP_COUNT: usize = 10;
 pub const CTL_UNIT_ICON_BAR: u32 = 222;
-pub const CTL_DIALOG_MESSAGE: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE;
+pub const CTL_DIALOG_MESSAGE: u32 = 211;
 pub use super::hud_model::dialog::Frame as DialogFrame;
-pub const CTL_DIALOG_PORTRAIT: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT;
+pub const CTL_DIALOG_PORTRAIT: u32 = 223;
 pub const CTL_HIDDEN_UNITS: u32 = 225;
 pub const CTL_MINIMAP_FLARE: u32 = 227;
 const CTL_BEHAVIOR_STAND_GROUND: u32 = 228;
@@ -98,6 +100,8 @@ const CTL_FORMATION_LAST: u32 = 243;
 pub const CTL_LARGE_CIV_BUILDER_ALERT: u32 = 234;
 pub const CTL_LARGE_SCEN_BRIEFING_ALERT: u32 = 235;
 pub const CTL_CANCEL_UI_MODE: u32 = 244;
+/// The eight lag icons, player 8 first.
+pub const CTL_LAG_ICON_FIRST: u32 = 245;
 pub const CTL_PREV_MESSAGES: u32 = 253;
 
 // Background IDs (`dbuiback.csv` `mBackgroundID` on form 11).
@@ -1213,8 +1217,8 @@ pub trait HudHost {
     fn control_help_id(&mut self, control: u32) -> u32;
     /// Live minimap pixels/texture and camera viewport trapezoid lines.
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> MinimapSnapshot;
-    /// Rectangles `[left, top, right, bottom]` (in form pixels) of visible forms stacked above form 11,
-    /// used to clip HUD text underneath translucent dialogs (`UIForm::DrawClippedText`).
+    /// The areas `[left, top, right, bottom]`, as fractions of the frame, of the screens open over the HUD: no text
+    /// of the HUD shows through a translucent dialog (`UIForm::DrawClippedText`).
     fn covering_rects(&mut self) -> Vec<[f32; 4]> {
         Vec::new()
     }
@@ -1275,7 +1279,7 @@ pub struct Snapshot {
     pub dialog: DialogFrame,
     pub chat: [Option<ChatLine>; CTL_CHAT_LINE_COUNT],
     pub portrait_help: [String; 2],
-    /// Normalized `[x0, y0, x1, y1]` rectangles of visible dialogs stacked above form 11 (`DrawClippedText`).
+    /// The areas of the screens open over the HUD ([`HudHost::covering_rects`]).
     pub text_clip_rects: Vec<[f32; 4]>,
 }
 
@@ -1402,19 +1406,6 @@ impl Snapshot {
             });
         }
 
-        let text_clip_rects = host
-            .covering_rects()
-            .into_iter()
-            .filter_map(|px| {
-                (fw > 1.0 && fh > 1.0 && px[2] > px[0] && px[3] > px[1]).then_some([
-                    px[0] / fw,
-                    px[1] / fh,
-                    px[2] / fw,
-                    px[3] / fh,
-                ])
-            })
-            .collect();
-
         Snapshot {
             backgrounds,
             controls,
@@ -1424,7 +1415,7 @@ impl Snapshot {
             dialog: host.dialog(),
             chat: std::array::from_fn(|i| host.chat_line(CTL_CHAT_LINE_FIRST + i as u32)),
             portrait_help: host.portrait_help(),
-            text_clip_rects,
+            text_clip_rects: host.covering_rects(),
         }
     }
 
@@ -1845,7 +1836,7 @@ pub enum Action {
     /// Dispatch a `hud::main_game` event.
     MainGameEvent(MainGameEvent),
     /// Dispatch a `menu::main_game_options` event (`EE_SCREENS_GO_*`).
-    OptionsEvent(u32),
+    OptionsEvent(OptionsEvent),
     /// Invoke the action or research slot with the modifiers captured by the HUD.
     Command { control: u32, right_button: bool, shift: bool },
     /// Select the next idle citizen or military unit, adding it to the selection with Shift.
@@ -1907,7 +1898,7 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
         CTL_DIPLOMACY => Action::MainGameEvent(MainGameEvent::Diplomacy),
         CTL_CIV_BUILDER | CTL_LARGE_CIV_BUILDER_ALERT => Action::MainGameEvent(MainGameEvent::CivBuilder),
         CTL_GAME_CLOCK => Action::MainGameEvent(MainGameEvent::ToggleClock),
-        CTL_BRIEFING | CTL_LARGE_SCEN_BRIEFING_ALERT => Action::OptionsEvent(EE_SCREENS_GO_DISPLAY_INTRO),
+        CTL_BRIEFING | CTL_LARGE_SCEN_BRIEFING_ALERT => Action::OptionsEvent(OptionsEvent::DisplayIntro),
         CTL_PREV_MESSAGES => Action::MainGameEvent(MainGameEvent::PreviousMessages),
         CTL_CHAT => Action::MainGameEvent(MainGameEvent::Chat),
         CTL_HIDDEN_UNITS => Action::MainGameEvent(MainGameEvent::ToggleHidden),
@@ -1980,8 +1971,7 @@ pub(crate) fn model_button(slot: u32) -> bool {
 
 /// RefreshStatus visits player 1 through 8 in descending slot order.
 pub(crate) fn is_lag_icon(slot: u32) -> bool {
-    let first = crate::hud::main_form::EE_SCREENS_MF_CTL_LAG_LAST;
-    (first..first + 8).contains(&slot)
+    (CTL_LAG_ICON_FIRST..CTL_LAG_ICON_FIRST + 8).contains(&slot)
 }
 
 /// Form 11's help, countdowns, result and clock use the database's mFitRectToText.

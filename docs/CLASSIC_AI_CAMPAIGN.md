@@ -1,5 +1,28 @@
 # Classic AI campaign
 
+## Woodcutters who change jobs
+
+Classic now forgets a trip to a tree when the entire crew
+gets an accepted order to enter a building. On [seven
+affected maps](CLASSIC_TREE_HANDOFF.md) that removed all
+nine false loss reports. Six games kept exactly the same
+simulation. On 968 Classic lost 30 fewer citizens but ended
+with nine fewer soldiers. The reason to ship this is that
+a building upgrade should never count as a raid on the woods.
+
+## Orders for returning armies and work crews
+
+From Copper, a town attack still withdrawing after three minutes
+gets a direct order home. From Bronze, workers sent to upgrade
+a building keep their first accepted destination during the
+update. [The paired tests](CLASSIC_HOME_ORDERS.md) finished
+with five wins and two losses in 32 games. Previously there
+were four wins and two losses. The extra win was on 948,
+one of the maps used to choose the rule. Six games changed.
+Classic lost 19 fewer citizens and 41 more soldiers in combat,
+and ended with 21 more workers and 131 more soldiers overall.
+On the second set alone it lost one more citizen.
+
 ## Guarding the full post
 
 From Copper, Classic's land guards now search their whole
@@ -16,16 +39,90 @@ range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
 map but cost 33 more citizen deaths across six starts.
 The pursuit limits remain experimental.
 
+## Meeting a raid before the first hit
+
+[Calling for soldiers in advance](CLASSIC_EARLY_RESPONSE.md)
+saved 124 citizens on the third playtest map and 55 across
+four pressured Low starts. In 16 new starts the tested seats
+already held a substantial advantage. The early response
+gained a win, lost ten more citizens and cut deposits by
+1.8%. [Changing seats](CLASSIC_RESPONSE_CREWS.md) saved
+28 citizens and finished with 107 more soldiers in the
+weaker towns. Only 48 of 130 soldiers in five traced
+fights were idle when called. Limiting the response to
+larger threats is the most promising of the narrower
+rules in six full games. These pilots remain experimental.
+
+## How large a town attack?
+
+[Sending up to 64 soldiers](CLASSIC_ATTACK_SIZE.md)
+destroyed 60 buildings against 22 across four saved fights.
+In full games it delayed the two victories by 14 and 17
+minutes. Selecting the strongest 48 by hit points and attack
+also delayed both wins. Keep the existing cap and order.
+The size test left the launch decision and reserve calculation
+unchanged.
+
+## Returning from town attacks
+
+In [nine matched withdrawals](CLASSIC_ARMY_RETURNS.md),
+giving each leg a heading toward home cut deaths on the
+way back from 47 to 19. With the new rule from Copper,
+the next 16 full games gave Classic one more win and four
+extra epoch advances. It also lost seven more citizens in
+combat and deposited 0.8% less. Two retreats still took
+more than six minutes. The army blocked other attacks
+while it was trying to get home.
+
+[Passing the rally point to the engine](CLASSIC_STALLED_RETURNS.md)
+after three minutes shortened a 39-minute walk to five.
+The next raid used 24 of the 26 survivors and Classic
+won nearly 23 minutes sooner. On a second map, rounding the
+group's position had kept 41 soldiers on the road. After
+three minutes we checked the exact mean position as well.
+They joined the home force three minutes earlier.
+
+## Sending crews to upgrade buildings
+
+[Tracing each crew](CLASSIC_CAPITOL_CREWS.md) found five
+workers ordered to two different buildings in one update.
+An occupied Town Center could also fill its last slot
+before the citizens arrived to complete the upgrade.
+Limiting a crew to one accepted dispatch per update
+removed 212 repetitions and five redirects in 16 full
+games. Classic added four more Town Centers and finished
+with ten more workers but lost 59 more citizens in combat
+and deposited 10,577 less. We dropped this version.
+A [narrower rule](CLASSIC_CAPITOL_CREWS.md#preserve-the-first-destination)
+prevented all five redirects. It left orders to the same
+building alone. Only four maps changed, with 17 fewer citizen
+deaths and 118 more soldiers at the end. All four belonged
+to the six games used to select the rule. The
+[default](CLASSIC_HOME_ORDERS.md) uses the narrower version.
+
 ## Simulator timing
 
-On [four late saves](CLASSIC_REPLAY_TIMING.md), `855379d01a`
-improved simulation throughput 1.63% over `340e483175`.
-Speed rose from 28.01× to 28.47× real time and average
-peak memory fell from 189 to 165 MiB. The last step from
-`41d8679e1e` alone cost 0.85% in simulation throughput.
-Earlier simulator changes helped 31.7% on two longer games
-from minute 45. All 372,208 communication checks matched
-across the six comparisons.
+On [two games from minute 45 to 150](CLASSIC_REPLAY_TIMING.md),
+`e36e8e30d7` ran 54.6% faster than `f540575408`. Speed rose
+from 23.46× to 36.27× real time and mean peak memory fell
+from 300 to 182 MiB. The last step from `855379d01a` alone
+improved these games by 15.0% and four late battles by
+17.1%. It cost about 12 MiB more per game. The next batch
+through `2e1a94c3c9` ran 0.60% faster in long games and
+0.33% slower in late battles. The subsequent batch through
+`d4b53524c7` added 0.63% in long games. Late battles were
+flat (+0.025%). From `013c27381a` to `47154a0c78` the long
+games ran 0.34% slower and late battles ran 0.29% slower.
+All 1,358,704 simulation checks matched across 376 timed
+replays in 16 comparisons.
+
+## Matching the attacker's visibility on reload
+
+On [968](CLASSIC_ATTACKER_TILE.md) a dead Phalanx was still
+the last attacker of a living citizen. The loaded record
+lacked the tile reference used to check visibility. Restoring
+it fixed all three previously divergent files. All 6,738
+checks across nine reloads matched, without a format change.
 
 ## Attacking a working mine
 
@@ -248,6 +345,17 @@ wins into time limits. Keep production cleanup separate from
 the army's deadline.
 
 ## Raid targets and losses
+
+In [seven costly withdrawals](CLASSIC_RAID_RETURNS.md)
+the first move straight toward home saved 30 of the
+45 soldiers who died after recall. In six full games
+from Prehistoric the Copper version saved 225 soldiers
+overall. The loss of 69 extra citizens came almost
+entirely from one map. Separate checks across 32 games
+found 2,959 of 4,179 citizen combat deaths occurred
+while moving. Of these, 2,017 had no friendly soldier
+within ten tiles. We kept the current raid orders and
+started checking the response before workers are hit.
 
 Classic logs the soldiers in each party from Copper onward.
 The [raid report](CLASSIC_RAID_TARGETS.md) links those members
