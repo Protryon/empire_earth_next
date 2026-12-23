@@ -2,7 +2,7 @@
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
-use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaHandle, ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -189,8 +189,8 @@ pub trait PriestPath: UcHost {
 
 /// Resolve container approach tiles and their continents in the same session.
 pub trait ContainerHost {
-    fn target_continent(&mut self, target: Option<UnitHandle>) -> u64;
-    fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64;
+    fn target_continent(&mut self, target: Option<UnitHandle>) -> Option<AreaHandle>;
+    fn scan_approach(&mut self, target: Option<AreaHandle>, tiles: Vec<[i32; 2]>) -> Option<AreaHandle>;
     fn surrounding_tiles(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> Vec<[i32; 2]>;
 }
 
@@ -596,18 +596,21 @@ pub fn container_continent<H: ContainerHost + ?Sized>(
     class: Option<UnitClassHandle>,
     unit: Option<UnitHandle>,
     target: Option<UnitHandle>,
-) -> u64 {
-    let target_continent = if target.is_some() { h.target_continent(target) } else { 0 };
+) -> Option<AreaHandle> {
+    let target_continent = if target.is_some() { h.target_continent(target) } else { None };
     let tiles = h.surrounding_tiles(class, unit);
     h.scan_approach(target_continent, tiles)
 }
 
 /// Keep the last visited continent even if none of the tiles is usable.
-fn choose_approach(target: u64, candidates: impl Iterator<Item = (u64, bool)>) -> u64 {
-    let mut last = 0;
+fn choose_approach(
+    target: Option<AreaHandle>,
+    candidates: impl Iterator<Item = (Option<AreaHandle>, bool)>,
+) -> Option<AreaHandle> {
+    let mut last = None;
     for (continent, usable) in candidates {
         last = continent;
-        if usable && (target == 0 || continent == target) {
+        if usable && (target.is_none() || continent == target) {
             break;
         }
     }
@@ -801,20 +804,16 @@ pub mod game {
 
     impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {}
     impl ContainerHost for crate::units::uu_cases::View<'_> {
-        fn target_continent(&mut self, target: Option<UnitHandle>) -> u64 {
+        fn target_continent(&mut self, target: Option<UnitHandle>) -> Option<AreaHandle> {
             let world = self.0;
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
             let tile = crate::astar::continent_grid::TilePoint { x, y };
-            crate::ids::AreaHandle::opt_u64(
-                crate::units::rec::order_terrain(world).and_then(|manager| manager.continent_at_in(world, tile)),
-            )
+            crate::units::rec::order_terrain(world)?.continent_at_in(world, tile)
         }
-        fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
+        fn scan_approach(&mut self, target: Option<AreaHandle>, tiles: Vec<[i32; 2]>) -> Option<AreaHandle> {
             let world = self.0;
             use crate::units::rec::MapSource;
-            let Some(manager) = crate::units::rec::order_terrain(world) else {
-                return 0;
-            };
+            let manager = crate::units::rec::order_terrain(world)?;
             let selected = MapSource::Order.select(world).map_or(0, |m| m.as_handle());
             let map = MapSource::Active(selected).select(world);
             let candidates = tiles.into_iter().rev().map(|[x, y]| {
@@ -826,7 +825,7 @@ pub mod game {
                             == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
                             && tile.terrain_type() != TERRAIN_CLIFF
                     });
-                (crate::ids::AreaHandle::opt_u64(continent), usable)
+                (continent, usable)
             });
             choose_approach(target, candidates)
         }
