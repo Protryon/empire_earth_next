@@ -14,9 +14,13 @@ use std::ffi::{c_char, c_void};
 
 pub use mlua_sys::{
     luaL_Buffer, lua_Debug, lua_Integer, lua_Number, lua_State, lua_upvalueindex, LUA_ERRMEM, LUA_ERRSYNTAX,
-    LUA_MASKCOUNT, LUA_NOREF, LUA_OK, LUA_REFNIL, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS, LUA_TBOOLEAN, LUA_TFUNCTION,
-    LUA_TLIGHTUSERDATA, LUA_TNIL, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE, LUA_TTHREAD, LUA_TUSERDATA,
+    LUA_GCPARAM, LUA_GCPPAUSE, LUA_MASKCOUNT, LUA_NOREF, LUA_OK, LUA_REFNIL, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS,
+    LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TLIGHTUSERDATA, LUA_TNIL, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE, LUA_TTHREAD,
+    LUA_TUSERDATA,
 };
+
+/// Setting a parameter (`LUA_GCPARAM`, all it is called for) raises nothing: `mlua-sys`'s own declaration will do.
+pub use mlua_sys::lua_gc;
 
 /// A C function Lua calls (`lua_CFunction`): it may raise (longjmp).
 pub type lua_CFunction = unsafe extern "C-unwind" fn(L: *mut lua_State) -> i32;

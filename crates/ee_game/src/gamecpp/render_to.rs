@@ -49,12 +49,12 @@ fn solve_for_z(line: &Ge3DLine, z: f32, point: &mut Ge3DPoint) {
     }
 }
 
-fn world_transformation(shared: &SharedWorld) -> GeTransformation {
-    crate::gamecpp::records::world_rts(shared).mTransformation
+fn world_transformation(owner: &WorldCell) -> GeTransformation {
+    owner.inspect(std::panic::Location::caller(), |world| world.rts_record.mTransformation)
 }
 
-fn world_line(shared: &SharedWorld) -> Ge3DLine {
-    crate::gamecpp::records::world_rts(shared).mLine
+fn world_line(owner: &WorldCell) -> Ge3DLine {
+    owner.inspect(std::panic::Location::caller(), |world| world.rts_record.mLine)
 }
 
 /// Requests travel through the UI and graphics queues by ID. Rendering works
@@ -239,7 +239,7 @@ pub(crate) fn render_to(
         super::global_objects::with_settings_mut(|p| p.mB5D6 = true);
         super::rast::publish_projection(targets, &super::rast::game_viewport());
         move_camera(owner, session, |camera, sim_world| camera.set_zoom(1.0, sim_world));
-        let mut transformation = world_transformation(session);
+        let mut transformation = world_transformation(owner);
         let orientation = transformation.orientation();
         let cos = um_cos(1.570_796_4_f32 - orientation.pitch * -1.0f32) as f64;
         let (map_width, map_height) = owner.command(|sim_world| {
@@ -300,14 +300,14 @@ pub(crate) fn render_to(
         let mut location = Ge3DPoint { x: corner.start.x, y: corner.start.y, z: 0.0 };
         camera_to(owner, session, location);
 
-        transformation = world_transformation(session);
+        transformation = world_transformation(owner);
         let mut row_step = Ge3DPoint {
             x: (view_width * RT_HALF) as f32,
             y: 0.0,
             z: (super::rast::game_viewport().y_clipping_plane as f64 * view_height * RT_MINUS_HALF) as f32,
         };
         location = transformation.apply_point(row_step);
-        let mut line = world_line(session);
+        let mut line = world_line(owner);
         line.start = location;
         solve_for_z(&line, 0.0, &mut location);
         camera_to(owner, session, location);
@@ -333,9 +333,9 @@ pub(crate) fn render_to(
                 column += 1;
                 destination.left = (column as f64 * tile_width) as f32;
                 destination.right = ((column + 1) as f64 * tile_width) as f32;
-                transformation = world_transformation(session);
+                transformation = world_transformation(owner);
                 location = transformation.apply_point(column_step);
-                line = world_line(session);
+                line = world_line(owner);
                 line.start = location;
                 solve_for_z(&line, 0.0, &mut location);
                 camera_to(owner, session, location);
@@ -357,7 +357,7 @@ pub(crate) fn render_to(
             if row + 1 == rows && fraction_y > RT_EPSILON {
                 source.bottom = (fraction_y * tile_height) as f32;
             }
-            line = world_line(session);
+            line = world_line(owner);
             line.start = corner.start;
             solve_for_z(&line, 0.0, &mut location);
             camera_to(owner, session, location);
@@ -365,9 +365,9 @@ pub(crate) fn render_to(
                 * (row as f64 + RT_HALF)
                 * view_height
                 * RT_MINUS_ONE) as f32;
-            transformation = world_transformation(session);
+            transformation = world_transformation(owner);
             location = transformation.apply_point(row_step);
-            line = world_line(session);
+            line = world_line(owner);
             line.start = location;
             solve_for_z(&line, 0.0, &mut location);
             camera_to(owner, session, location);

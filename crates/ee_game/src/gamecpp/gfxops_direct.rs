@@ -47,7 +47,6 @@ mod stubs {
 mod imp {
     use super::super::{rast, P};
     use ee_base::math::types::GeRectangle;
-    use ee_render::gfx::effect_reads::Gobj;
 
     pub(crate) fn show_all_backgrounds(show: bool, sim_world: &mut ee_sim::World) {
         crate::hud::main_form_ffi::apply_update(
@@ -74,11 +73,8 @@ mod imp {
         crate::gamecpp::published_window_size().map_or(0, |(w, h)| if height { h } else { w })
     }
     pub(crate) fn gobj_frame_count(session: &ee_sim::world::game_hooks::SharedWorld, gobj: P, idx: usize) -> u32 {
-        Gobj::of(&session.graphics, gobj)
-            .and_then(|g| g.model(idx))
-            .and_then(|id| session.models.info(id))
-            .unwrap_or_else(ee_sim::geom::model_info::ModelInfo::constructed)
-            .frame_count()
+        let graphics = session.graphics.active();
+        graphics.models().frame(graphics.model(gobj as u64, idx), 0).count
     }
     pub(crate) fn draw_unit_lists(
         raster: &ee_render::gfx::raster::EeGfxRaster,

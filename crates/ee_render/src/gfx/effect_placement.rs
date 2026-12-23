@@ -37,7 +37,7 @@ pub trait DecalHost {
     fn rng(&self) -> &EffectRandom;
     fn effect(&mut self, effect: Option<GraphicEffectId>) -> EeGfxDecalEffect;
     /// the manager's list (newest first): the effect after `effect` (0: the head), 0 past the last
-    fn next(&mut self, effect: usize) -> usize;
+    fn next(&mut self, effect: usize, sim_world: &ee_sim::World) -> usize;
     /// whether the effect's record passes `test`
     fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool;
     /// the decal's age back to 0
@@ -62,8 +62,8 @@ impl DecalHost for &EeGfxDecalHost<'_> {
             linked: [ge.linked(0), ge.linked(1), ge.linked(2)],
         }
     }
-    fn next(&mut self, effect: usize) -> usize {
-        crate::gfx::effect_obj::current_next(effect, self.token.world)
+    fn next(&mut self, effect: usize, sim_world: &ee_sim::World) -> usize {
+        crate::gfx::effect_obj::current_next(effect, sim_world)
     }
     fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
         crate::gfx::effect_obj::with_key_record(effect, |r| test(r)).unwrap_or(false)
@@ -121,7 +121,7 @@ fn scatter(rng: &EffectRandom, e: &EeGfxDecalEffect, at: &mut Ge3DPoint) -> bool
 
 /// `AmbientFindNear` (0xde5ca): the first battlefield decal (kind 0x32) of type `kind` within 0.05 of `at` in the
 /// manager's list (compared in double, as the original's literals were).
-fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint) -> Option<usize> {
+fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint, sim_world: &ee_sim::World) -> Option<usize> {
     let near = |d: &EeGfxEffectRecord| {
         if d.kind != BATTLEFIELD_DECAL || d.ambient.kind != kind {
             return false;
@@ -129,12 +129,12 @@ fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint) -> Option<usize
         let (x, y) = ((at.x - d.ambient.center.x) as f64, (at.y - d.ambient.center.y) as f64);
         x < 0.05 && x > -0.05 && y < 0.05 && y > -0.05
     };
-    let mut e = h.next(0);
+    let mut e = h.next(0, sim_world);
     while e != 0 {
         if h.matches(e, &near) {
             return Some(e);
         }
-        e = h.next(e);
+        e = h.next(e, sim_world);
     }
     None
 }
@@ -157,7 +157,7 @@ pub fn impact<H: DecalHost>(h: &mut H, effect: GraphicEffectId, location: &Ge3DP
             return;
         }
         if i == 0 {
-            if let Some(near) = find_near(h, 0, &at) {
+            if let Some(near) = find_near(h, 0, &at, sim_world) {
                 if !scatter(h.rng(), &v, &mut at) {
                     h.renew(near);
                     continue;
@@ -273,7 +273,7 @@ mod tests {
         fn effect(&mut self, effect: Option<GraphicEffectId>) -> EeGfxDecalEffect {
             self.effects[crate::gfx::effect_reads::graphic_handle(effect) - 1]
         }
-        fn next(&mut self, effect: usize) -> usize {
+        fn next(&mut self, effect: usize, _: &ee_sim::World) -> usize {
             // 0: the head; i: after decal i - 1
             if effect < self.decals.len() {
                 effect + 1

@@ -310,14 +310,7 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
                 put!(component);
             }
         }
-        put!(
-            model.model.map_or(0, |h| h.to_raw()),
-            model.collision_model.index,
-            model.collision_model.generation,
-            model.scale,
-            model.frame,
-            u8::from(model.built.is_some())
-        );
+        put!(model.model.map_or(0, |h| h.to_raw()), model.scale, model.frame, u8::from(model.built.is_some()));
         if let Some(v) = model.built_volumes() {
             for point in [v.center, v.bbox.bottom_left_front, v.bbox.top_right_back] {
                 put!(point.x, point.y, point.z);

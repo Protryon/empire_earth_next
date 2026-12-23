@@ -58,7 +58,7 @@ use crate::campaign_host::editor_campaign;
 
 /// Resolve the aircraft target under the viewport centre.
 pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> bool {
-    let map = crate::gamecpp::records::world_rts(&sim_world.shared).mMap as usize;
+    let map = sim_world.rts_record.mMap as usize;
     let (tile, point) = crate::gamecpp::map_more::location_at(map, viewport_center(), true, sim_world);
     if let Some(point) = point {
         geometry::HOT_KEY_TARGET.set(point);
@@ -68,7 +68,7 @@ pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> bool {
 
 /// Closest tile to the viewport center.
 pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
-    let map = crate::gamecpp::records::world_rts(&sim_world.shared).mMap as usize;
+    let map = sim_world.rts_record.mMap as usize;
     let (_, tx, ty) = crate::gamecpp::map::closest_tile(map, viewport_center(), sim_world);
     (*x.0, *y.0) = (tx, ty);
 }
@@ -231,7 +231,7 @@ pub(crate) fn preview_wall_rust(
     ee_sim::units::uu_tiles::drop_diagonal_corners(&mut t);
     let long_tiles: Vec<[i32; 2]> = t.iter().map(|&[x, y]| [x as i32, y as i32]).collect();
     let mut corners = vec![0 as i32; long_tiles.len()];
-    let world = r::world_rts(&sim_world.shared);
+    let world = sim_world.rts_record;
     let world_player = world.mPlayers[player as usize];
     sys::ee_units_uu_pick_wall_pieces(owner, world.mMap as usize as u64, &long_tiles, &mut corners, sim_world);
     ee_sim::units::ghost_make::build_wall_ghosts(
@@ -356,7 +356,7 @@ fn new_options(sim_world: &ee_sim::World) -> usize {
 }
 pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) {
     let p = new_options(sim_world);
-    slots::LOBBY_COPY.set(p);
+    slots::keep(|k| k.lobby_copy = p);
 }
 
 pub(crate) fn lobby_copy_from_options(sim_world: &ee_sim::World) {
@@ -448,10 +448,11 @@ pub(crate) fn sc_unit_next(unit: usize, sim_world: &ee_sim::World) -> usize {
 }
 
 fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
-    let unit = slots::DSU_UNIT.get();
+    let unit = slots::kept().debug_unit;
     let model = r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel.raw(), sim_world)
         .unwrap_or(0);
-    slots::DEBUG_SOUND.set(preload_media::graphic_sound(model, second, index));
+    let sound = preload_media::graphic_sound(model, second, index);
+    slots::keep(|k| k.debug_sound = sound);
 }
 
 pub(crate) fn sc_dsu_sound7(sim_world: &ee_sim::World) {
@@ -469,7 +470,7 @@ pub(crate) fn sc_dsu_sound10(sim_world: &ee_sim::World) {
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(volume)`.
 pub(crate) fn sc_dsu_volume(volume: f32) {
-    preload_media::sound_set_volume(slots::DEBUG_SOUND.get(), volume);
+    preload_media::sound_set_volume(slots::kept().debug_sound, volume);
 }
 
 /// Loads the campaign named `campaign` as the active one.
@@ -559,7 +560,7 @@ pub(crate) fn shim_tile_height() -> f32 {
 }
 
 pub(crate) fn map_tile_height(x: u32, y: u32, height: &mut f32, sim_world: &ee_sim::World) -> bool {
-    let map = crate::gamecpp::records::world_rts(&sim_world.shared).mMap as usize;
+    let map = sim_world.rts_record.mMap as usize;
     let tile = crate::gamecpp::map::map_tile(map, x as i64, y as i64, sim_world);
     if tile == 0 {
         return false;
@@ -943,14 +944,12 @@ pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim
 }
 
 pub(crate) fn cinematic_ending(sim_world: &ee_sim::World) -> bool {
-    ee_sim::ids::ScenarioManagerId::from_raw(
-        crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
-    )
-    .and_then(|mid| {
-        let world = &*sim_world;
-        world.scenario().manager(mid).map(|mgr| mgr.fields.mIsEndingCinematic)
-    })
-    .unwrap_or(false)
+    ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
+        .and_then(|mid| {
+            let world = &*sim_world;
+            world.scenario().manager(mid).map(|mgr| mgr.fields.mIsEndingCinematic)
+        })
+        .unwrap_or(false)
 }
 
 pub(crate) fn mf_start_selection(call: &FormCallHead, sim_world: &mut ee_sim::World) {
@@ -1178,20 +1177,18 @@ pub(crate) fn mf_text_time(call: &mut FormCallHead) {
 }
 
 pub(crate) fn mf_lag_color(_call: &FormCallHead, control: i64, player: i64, sim_world: &ee_sim::World) {
-    let pl = r::player_at(&sim_world.shared, player as usize);
+    let pl = r::player_at(sim_world, player as usize);
     let rgb = if pl == 0 { [1.0; 3] } else { crate::gamecpp::pcolor(pl, sim_world) };
     crate::iced_ui::hud_model::record_player_color(control as u32, rgb);
 }
 
 pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
-    ee_sim::ids::ScenarioManagerId::from_raw(
-        crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
-    )
-    .and_then(|mid| {
-        let world = &*sim_world;
-        world.scenario().manager(mid).map(|mgr| !mgr.media_strings.mInstructions.bytes_vec().is_empty())
-    })
-    .unwrap_or(false)
+    ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
+        .and_then(|mid| {
+            let world = &*sim_world;
+            world.scenario().manager(mid).map(|mgr| !mgr.media_strings.mInstructions.bytes_vec().is_empty())
+        })
+        .unwrap_or(false)
 }
 
 pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world: &ee_sim::World) {
@@ -1703,9 +1700,8 @@ pub(crate) fn music_pause() {
 
 /// The running scenario's media strings, for the introduction.
 pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
-    let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(
-        crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
-    ) else {
+    let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
+    else {
         return;
     };
     let media = {

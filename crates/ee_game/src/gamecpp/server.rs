@@ -198,13 +198,13 @@ impl SessHost for session_objs::Frame {
         n(self).sv_get(EeNetSvGet::NumberOfPlayers) as u8
     }
     fn world_players(&self, sim_world: &ee_sim::World) -> u32 {
-        super::records::world_rts(&sim_world.shared).mNumPlayers
+        sim_world.rts_record.mNumPlayers
     }
     fn time(&self) -> u32 {
         ee_base::time::current_time()
     }
     fn screen_active(&self, sim_world: &ee_sim::World) -> bool {
-        crate::gamecpp::records::world_fields(&sim_world.shared).mGameScreenActive
+        sim_world.world_record.mGameScreenActive
     }
     fn engine_choices(&self) -> u32 {
         crate::cp_engine::ee_cp_engine_choice_count() as u32
@@ -383,7 +383,7 @@ impl SessHost for session_objs::Frame {
     }
 
     fn player(&mut self, index: usize, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(crate::gamecpp::records::player_at(&sim_world.shared, index))
+        PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, index))
     }
     fn player_by_slot(&mut self, slot: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
         PlayerHandle::from_raw(super::message::player_by_slot(slot, sim_world))
@@ -419,7 +419,7 @@ impl SessHost for session_objs::Frame {
     fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
         super::records::with_player_mut(
-            crate::gamecpp::records::player_at(&sim_world.shared, index),
+            crate::gamecpp::records::player_at(sim_world, index),
             |p| p.rts.mSlot = slot,
             sim_world,
         );
@@ -537,7 +537,7 @@ impl SessHost for session_objs::Frame {
         // the offset start time, the physics' draw
         // gWorld.mStartTime = the start message's first member
         let start = crate::lle::netrecord::value(m as usize, 0) as u32;
-        crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mStartTime = start as i32);
+        sim_world.world_record.mStartTime = start as i32;
         if let Some(owner) = self.owner() {
             self.start_draw(owner, sim_world);
         }

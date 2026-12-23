@@ -110,7 +110,7 @@ pub fn ee_sim_driver_after_tick(
     map: &mut crate::rts::minimap::WorkingMap,
     sim_world: &mut ee_sim::World,
 ) {
-    ee_audio::sound::managerobj::advance_game_clock(i64::from(shared.clock.saved().mGameTime));
+    ee_audio::sound::managerobj::advance_game_clock(i64::from(sim_world.saved_physics().mGameTime));
     d.after_tick(owner, shared, map, sim_world);
 }
 

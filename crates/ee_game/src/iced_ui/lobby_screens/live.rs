@@ -62,7 +62,6 @@ pub fn drive_lobby(
             )
         });
     shell::dispatch();
-    super::banner::update(None);
     forward
 }
 

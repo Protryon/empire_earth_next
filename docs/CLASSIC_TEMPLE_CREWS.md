@@ -35,7 +35,10 @@ the original simulation ticks through the end of each replay.
 
 Every Prophet observation showed the engine still in control.
 Short actions can fall between samples. The full command trace
-also contained no cast attempt. See the [selected scores](classic_pressure_spy.csv)
+also contained no cast attempt. A [live conversion](CLASSIC_ARMY_IDS.md#when-an-id-changes-sides)
+delivered `swapped` to both players. The observer's
+`converted_away` field counts only explicit `converted` events,
+so a zero cannot rule out a conversion. See the [selected scores](classic_pressure_spy.csv)
 and [opposing scores](classic_pressure_defect.csv).
 
 ## Why a lower cap failed
@@ -131,6 +134,11 @@ the end. It sent five more groups of 48 to the old town
 at (24,61). Four had already run out of targets by the limit.
 The unit's position comes from its owner's log. P2 has to
 find it through ordinary scouting.
+
+The [follow-up search](CLASSIC_TOWN_SEARCH.md) found it in
+under 72 seconds. We also tested [the two training changes](CLASSIC_TOWN_DEFENSE.md#temple-requests)
+from Prehistoric on 16 fresh maps and kept the original
+purchase policy.
 
 ## Reproduction
 

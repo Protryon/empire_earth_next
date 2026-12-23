@@ -24,6 +24,8 @@ pub mod gfx;
 pub mod media;
 /// The loaded models' cache (R4.5b step 6: `GEModelManager` and `GEModel` whole): models by typed handle.
 pub mod model_cache;
+
+mod model_table;
 /// The game's models and textures: glTF and PNG import, the search-path lookups, the surfaces' image files.
 pub mod openformats;
 /// The new renderer (docs/progress/renderer-simplification-plan.md R2): the frame description, the passes on wgpu.

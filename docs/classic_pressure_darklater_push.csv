@@ -1,0 +1,5 @@
+seed,seat,policy,through_ms,first_ms,checks,below_minimum,quiet_lead,one_tower,two_towers,with_samson,with_guns,with_siege,any_siege,opened,allowed,raids,pushes,sent,small,retreats,back_losing,back_attrition,back_bled,back_time,finished,finished_sent,finished_left,nowhere
+796,1,control,10440008,8921528,0,0,0,0,0,0,0,0,0,0,0,34,1,48,0,1,0,0,0,1,1,48,42,0
+796,1,darksent,10440008,8100728,0,0,0,0,0,0,0,0,0,0,2,31,3,144,0,1,0,0,1,0,2,96,57,1
+803,2,control,12600023,3312678,0,0,0,0,0,0,0,0,0,0,0,30,2,56,0,1,0,1,0,0,2,56,45,1
+803,2,darksent,12600023,3312678,0,0,0,0,0,0,0,0,0,0,5,17,7,296,0,2,0,1,1,0,6,248,212,4

@@ -212,9 +212,9 @@ pub(crate) fn graphics_post_flag_5b(flag: bool) {
 pub(crate) fn scenario_set_last_chat(text: &[u8], sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
-        if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(
-            crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
-        ) {
+        if let Some(mid) =
+            ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
+        {
             {
                 let world = &mut *sim_world;
                 if let Some(mgr) = world.scenario_mut().manager_mut(mid) {

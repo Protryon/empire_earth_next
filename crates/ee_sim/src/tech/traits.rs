@@ -89,6 +89,10 @@ impl crate::World {
         for &epoch in store.tree_fields(tree).epochs() {
             let nodes = store.lists(epoch).into_iter().flat_map(|lists| lists.nodes.values());
             for &node in std::iter::once(&epoch).chain(nodes) {
+                // most nodes fail on their own flag, before their data is read
+                if !store.node(node).is_some_and(|n| n.fields.mIsAvailable) {
+                    continue;
+                }
                 let Some(data) = store.node_data(node).map(|d| &d.fields).filter(|d| d.mMakesUnit) else { continue };
                 if !store.is_available(node) || store.is_obsolete(node) {
                     continue;
