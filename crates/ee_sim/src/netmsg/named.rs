@@ -19,6 +19,7 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
     match record.message_type {
         t::BUILD_WALL => own_seat(record.i32(4)),
         t::BUILD_GATE => own_seat(record.gate_order().player),
+        t::CIV_UPGRADES_REQUESTED => own_seat(record.u8(1).into()),
         t::IMPROVE_UNIT => own_unit(record.u32(1)),
         t::SET_RALLY_GOAL => own_unit(record.u32(3)),
         t::SCRAMBLE_AIRCRAFT => own_unit(record.u32(3)),
@@ -109,6 +110,16 @@ mod tests {
     fn a_wall_is_built_by_the_senders_player() {
         for (index, runs) in SEATS {
             check(t::BUILD_WALL, 4, index.cast_unsigned(), runs);
+        }
+    }
+
+    #[test]
+    fn the_sender_asks_only_for_an_own_civilization() {
+        for (index, runs) in &SEATS[..5] {
+            let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+            fields[crate::netmsg::records::record_member(t::CIV_UPGRADES_REQUESTED, 1).offset as usize] = *index as u8;
+            let record = Record::new(t::CIV_UPGRADES_REQUESTED, &mut fields);
+            assert_eq!(is_for_its_sender(&table(), SLOT, &record), *runs, "player {index}");
         }
     }
 
