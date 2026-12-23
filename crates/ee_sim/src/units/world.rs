@@ -479,7 +479,7 @@ pub struct Harvest {
 /// Resource and range sampled together before beginning a fish search.
 #[derive(Clone, Copy)]
 pub struct FishSearch {
-    pub(super) fish: u64,
+    pub(super) fish: Option<UnitHandle>,
     pub(super) kind: u32,
     pub(super) range: i32,
 }
@@ -501,7 +501,7 @@ impl NavalAction {
             UNIT_TYPE_FARM if computer => Some(Self::Idle),
             UNIT_TYPE_RES_FISH => {
                 let (kind, range) = fish_search();
-                Some(Self::FindFish(FishSearch { fish: UnitHandle::opt_u64(resource), kind, range }))
+                Some(Self::FindFish(FishSearch { fish: resource, kind, range }))
             }
             _ => None,
         }
@@ -643,7 +643,7 @@ pub(super) enum GatherStep {
     Credit,
     Relink(super::cu_world::PendingLink),
     Regrow,
-    Created(crate::astar::cm_world::Regrowth, u64),
+    Created(crate::astar::cm_world::Regrowth, Option<UnitHandle>),
 }
 
 pub(super) enum GatherCall {
@@ -672,7 +672,7 @@ impl GatherStep {
                 step.gather_timer(resource, GatherCycle::Begin);
                 return None;
             }
-            Self::Created(tree, handle) => tree.created(step.world, crate::ids::UnitHandle::from_u64(handle)),
+            Self::Created(tree, handle) => tree.created(step.world, handle),
             Self::Credit => {
                 let change = step.credit_gatherer(resource);
                 if let Some((link, last)) = PendingLink::begin(UnitStep::for_tick(step.world, unit), change) {
@@ -776,7 +776,7 @@ pub fn naval_search(
         NavalAction::Idle => (0, None),
         NavalAction::FindFish(search) => {
             let found = h.find_fish(unit, search, sim_world);
-            if found.is_none() || found == UnitHandle::from_u64(search.fish) {
+            if found.is_none() || found == search.fish {
                 (2, None)
             } else {
                 (1, found)

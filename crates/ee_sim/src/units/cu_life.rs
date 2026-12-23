@@ -1028,8 +1028,7 @@ impl UnitReset {
         loop {
             let (unit, pending) = records.records(
                 |world| {
-                    let unit = *handle
-                        .get_or_insert_with(|| UnitHandle::from_u64(super::eu_more::publish_complex(world).raw_u64()));
+                    let unit = *handle.get_or_insert_with(|| Some(super::eu_more::publish_complex(world)));
                     (unit, self.advance(world, unit, stage))
                 },
                 sim_world,

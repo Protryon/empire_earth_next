@@ -79,7 +79,7 @@ pub struct AreaTemplate {
 }
 
 impl AreaTemplate {
-    pub(super) fn read(world: &crate::World, upgrade: u64, slot: usize) -> Option<Self> {
+    pub(super) fn read(world: &crate::World, upgrade: Option<crate::ids::StatsHandle>, slot: usize) -> Option<Self> {
         let index = *world.upgrade(upgrade)?.fields.mAreaEffectTemplates.get(slot)?;
         (index > 0).then(|| Self {
             variant: crate::tech::area_records::AreaVariant::capture(world, index as u32),

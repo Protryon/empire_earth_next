@@ -508,12 +508,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         graphic.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
     }
     fn goal_queue_clear(&mut self, unit: Option<UnitHandle>, index: usize, sim_world: &mut crate::World) {
-        crate::units::goals::clear_queue_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            UnitHandle::opt_u64(unit),
-            index,
-            sim_world,
-        );
+        crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index, sim_world);
     }
     fn goal_clone(
         &mut self,

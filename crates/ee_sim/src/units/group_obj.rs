@@ -208,7 +208,7 @@ pub struct GroupUnit {
     pub land_building: bool,
     pub domains: u8,
     pub melee: bool,
-    pub stats: u64,
+    pub stats: Option<crate::ids::StatsHandle>,
     pub max_hit_points: i64,
     pub range: f32,
     pub scale: f32,
@@ -451,7 +451,7 @@ impl MemberBatch {
                 CopyEnd::Plain => (),
                 CopyEnd::Assign => return AddedMember::Saved(group_in(world, group).index),
                 CopyEnd::Select { remember } => {
-                    let saved = if *remember { HotKeyLink::Group(source) } else { HotKeyLink::None };
+                    let saved = if *remember { HotKeyLink::Group(*source) } else { HotKeyLink::None };
                     SelectionChange { group, saved: Some(saved), stamp: true }.apply_in(world);
                 }
             }

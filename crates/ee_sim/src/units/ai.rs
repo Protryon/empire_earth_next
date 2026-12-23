@@ -63,7 +63,7 @@ impl UnitStep<'_> {
             AIUnit {
                 id: 0,
                 is_citizen: false,
-                command: 0,
+                command: None,
                 goal: None,
                 state: EeUnitsAIState { goal_kind: -1, ..Default::default() },
             },
@@ -269,7 +269,7 @@ pub(super) enum Effect {
     /// Boxed: it is large and rare, and the sweep moves every effect.
     Changed(Box<ActionChange>),
     DropGoals,
-    Camouflage(u64),
+    Camouflage(Option<crate::ids::ActionHandle>),
 }
 
 pub(super) struct Answer {

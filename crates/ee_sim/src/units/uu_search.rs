@@ -620,8 +620,7 @@ impl<H: SrHost + ?Sized> TargetHost for NewTarget<'_, H> {
         area: &EeCombatFindTargetIn,
         sim_world: &mut crate::World,
     ) -> Option<RegionCandidate> {
-        let candidate = UnitHandle::opt_u64(candidate);
-        self.h.screen_unit(self.screen, UnitHandle::from_u64(candidate), area, sim_world)
+        self.h.screen_unit(self.screen, candidate, area, sim_world)
     }
     fn eligible(&mut self, t: Option<UnitHandle>, skip_kind: bool, sim_world: &mut crate::World) -> bool {
         let technology = if skip_kind { TechnologyOwner::Skip } else { TechnologyOwner::Observer };
@@ -682,8 +681,8 @@ pub fn find_new_target<H: SrHost + ?Sized>(
                     r.i32(id);
                 }
                 r.i32(i32::from(choice.is_some()));
-                let chosen = UnitHandle::opt_u64(choice.and_then(|n| units[n]));
-                r.i32(capture_id(data, UnitHandle::from_u64(chosen)));
+                let chosen = choice.and_then(|n| units[n]);
+                r.i32(capture_id(data, chosen));
             },
             sim_world,
         );

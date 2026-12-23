@@ -295,8 +295,8 @@ impl<'a> PlayerMutation for TargetSearch<'a> {
                 {
                     return Break((Targets::Keep, Measurements::default()));
                 }
-                let old = old.as_handle();
-                (region, crate::units::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(old)))
+                let old = old.key();
+                (region, crate::units::FinalRelease::take(world, old))
             }
             Self::Resume(region) => (region, None),
         };
@@ -1185,7 +1185,6 @@ pub mod game {
                 )
                 .unwrap_or(false);
             if let Some(handle) = handle.filter(|_| ok) {
-                let handle = handle.raw_u64();
                 let owner = self.owner;
                 crate::units::goals::set_goal(
                     handle,
@@ -1197,11 +1196,11 @@ pub mod game {
                 );
                 crate::units::cu_body::start_action(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    crate::ids::UnitHandle::from_u64(handle),
+                    Some(handle),
                     action,
                     sim_world,
                 );
-                crate::units::uck_kinds::game::current_action(owner, UnitHandle::from_u64(handle), false, sim_world);
+                crate::units::uck_kinds::game::current_action(owner, Some(handle), false, sim_world);
                 return true;
             }
             if goal.is_some() {

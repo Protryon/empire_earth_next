@@ -328,13 +328,7 @@ pub(super) fn finish_selection<H: UcHost + UcbRust + ?Sized>(
 ) {
     let Departure { cargo, refresh, rally, .. } = choice;
     #[cfg(not(test))]
-    let rally = super::goals::QueuePass::clear_passenger(
-        h.action_owner(),
-        (UnitHandle::opt_u64(cargo), UnitHandle::opt_u64(unit)),
-        refresh,
-        rally,
-        sim_world,
-    );
+    let rally = super::goals::QueuePass::clear_passenger(h.action_owner(), (cargo, unit), refresh, rally, sim_world);
     #[cfg(test)]
     let rally = if refresh {
         h.clear_orders(cargo, true);

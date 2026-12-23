@@ -76,7 +76,7 @@ mod live {
         }
         if let Some(s) = v.stats() {
             let f = &s.upgrade().fields;
-            u.stats = s.handle();
+            u.stats = v.unit_fields().mStats;
             u.max_hit_points = s.max_hit_points();
             u.range = s.range();
             u.scale = s.scale();

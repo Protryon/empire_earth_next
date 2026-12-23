@@ -61,7 +61,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
             let g = self.g;
             if let Some(unit) = selection.next_in(world, |world, st, id| g.own_in(world, st, id)?.unit_id()) {
                 let group = crate::units::player_lists::active_group(world, g.me_handle.0);
-                return Continue(Action::Select(group, crate::ids::UnitHandle::from_u64(unit)));
+                return Continue(Action::Select(group, Some(unit)));
             }
             self.selection = None;
         }

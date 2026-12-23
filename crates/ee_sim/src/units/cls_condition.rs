@@ -320,8 +320,7 @@ impl TriggerState {
         // same generation. Resolve the animal flags in that same read.
         if matches!(focus, Focus::Herd) {
             let herd = {
-                let handle = crate::ids::HerdHandle::opt_raw(u.complex.mHerd) as u64;
-                (handle != 0).then(|| {
+                u.complex.mHerd.map(|handle| {
                     let animal = world.areas().herd_fields(handle).map_or(0, |herd| herd.mAnimal);
                     let can_attack =
                         u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|class| class.fields.mAttack > 0);

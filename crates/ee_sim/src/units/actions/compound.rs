@@ -278,15 +278,8 @@ impl ActionReads<'_> {
                         return None;
                     }
                     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
-                    let target = attack.target?.raw_u64();
-                    Some((
-                        id,
-                        ucn_noted::nearest_target_building(
-                            world,
-                            self.host.class,
-                            crate::ids::UnitHandle::from_u64(target),
-                        ),
-                    ))
+                    let target = attack.target?;
+                    Some((id, ucn_noted::nearest_target_building(world, self.host.class, Some(target))))
                 },
                 sim_world,
             );

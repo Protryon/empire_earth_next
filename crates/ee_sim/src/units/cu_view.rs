@@ -255,6 +255,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         goals::queued_goal_in(unit, index as u32 as usize, sim_world)
     }
     fn refresh_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        goals::refresh_both_for(self.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+        goals::refresh_both_for(self.world_owner(), unit, sim_world);
     }
 }

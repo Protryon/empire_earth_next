@@ -7,6 +7,7 @@ use crate::world::handle_map::HandleMap;
 use ee_base::math::types::Ge3DPoint;
 use ee_data::keys::KeyIssuer;
 use ee_data::tables::{EeDataGraphicObjectFields, EE_DATA_GRAPHIC_STATES as PARTS};
+use std::num::NonZeroUsize;
 use std::sync::{Arc, OnceLock};
 
 pub const GRAPHIC_NAMES: usize = 32;
@@ -79,6 +80,12 @@ ee_data::issued_keys! {
     GraphicKey = Graphic;
 }
 
+impl From<GraphicKey> for NonZeroUsize {
+    fn from(key: GraphicKey) -> Self {
+        key.0
+    }
+}
+
 /// A table under construction or in use. One that will follow another table must come from
 /// [`GraphicLibrary::next_table`], so that no key of the earlier table names a new row.
 #[derive(Default)]
@@ -132,11 +139,11 @@ impl GraphicTable {
             index: self.rows.len(),
             media,
         });
-        let handle = self.keys.issue().raw();
-        self.indices.insert(handle as u64, self.rows.len());
+        let key = self.keys.issue();
+        self.indices.insert(key, self.rows.len());
         self.rows.push(Some(row));
-        self.row_keys.push(handle);
-        handle
+        self.row_keys.push(key.raw());
+        key.raw()
     }
 
     /// Give the table the models its rows name, once all rows are in it.
@@ -177,7 +184,7 @@ impl GraphicTable {
     }
 
     pub fn lookup(&self, handle: usize) -> Option<&Arc<GraphicRow>> {
-        self.rows[*self.indices.get(handle as u64)?].as_ref()
+        self.rows[*self.indices.get(GraphicKey(NonZeroUsize::new(handle)?))?].as_ref()
     }
 
     fn row(&self, handle: u64) -> Option<&GraphicRow> {

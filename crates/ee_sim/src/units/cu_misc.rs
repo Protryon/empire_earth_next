@@ -851,13 +851,13 @@ impl super::step::UnitStep<'_> {
     pub(super) fn release_resource(&mut self) -> Option<Option<UnitHandle>> {
         let id = self.key?;
         let resource_id = self.world.units().get(id)?.complex.mGatheredResource?;
-        let resource = self.world.units().get(resource_id)?.as_handle();
+        let resource = self.world.units().get(resource_id)?.key();
         self.world.units_mut().set_gathering(self.handle, false);
         let valid = self.world.units().get(resource_id)?.rts.mIsValid;
         if valid {
             let worker = crate::world::view::UnitView::from_world_id(self.world, id)?;
             if worker.command_key().is_some() && worker.command_type() != ACTION_WAIT_FOR_OPEN_POSITION {
-                return Some(UnitHandle::from_u64(resource));
+                return Some(resource);
             }
         }
         Some(None)

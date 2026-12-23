@@ -155,7 +155,7 @@ impl PlayerChange<'_> {
     fn has_class(self, unit: i32, world: &World) -> Result<(), String> {
         let upgrades = world.player_by_handle(self.player).map(|p| &p.objects.upgrades);
         let known = usize::try_from(unit).ok().zip(upgrades).and_then(|(at, upgrades)| upgrades.get(at));
-        let known = known.is_some_and(|&stats| stats != 0) && world.unit_classes().at(unit as usize).is_some();
+        let known = known.is_some_and(|stats| stats.is_some()) && world.unit_classes().at(unit as usize).is_some();
         known.then_some(()).ok_or_else(|| format!("there is no unit {unit}"))
     }
 

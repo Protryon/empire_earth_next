@@ -2250,7 +2250,7 @@ pub mod game {
 
         fn drop_unsuited_goals(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
             crate::units::goals::drop_unsuited_goals(
-                UnitHandle::opt_u64(unit),
+                unit,
                 0,
                 &mut crate::units::goals::ScopedGoals(self.owner),
                 sim_world,
@@ -2414,16 +2414,12 @@ pub mod game {
         fn replace_research(&mut self, unit: Option<UnitHandle>, [old, new]: [i32; 2], sim_world: &mut crate::World) {
             use crate::units::rec::UnitKey;
             if let Some(complex) = self.read_site(
-                |w| {
-                    UnitKey::ComplexOf(unit)
-                        .resolve(w)
-                        .and_then(|(_, u)| (u.unit.mHitPoints > 0).then(|| u.as_handle()))
-                },
+                |w| UnitKey::ComplexOf(unit).resolve(w).and_then(|(_, u)| (u.unit.mHitPoints > 0).then(|| u.key())),
                 sim_world,
             ) {
                 crate::units::cu_cargo::replace_research(
                     &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                    UnitHandle::from_u64(complex),
+                    complex,
                     i64::from(old),
                     i64::from(new),
                     sim_world,

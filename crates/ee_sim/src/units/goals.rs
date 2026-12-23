@@ -780,7 +780,7 @@ impl QueuePass {
     #[cfg(not(test))]
     pub(super) fn clear_passenger(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        (cargo, building): (u64, u64),
+        (cargo, building): (Option<UnitHandle>, Option<UnitHandle>),
         refresh: bool,
         rally: Option<super::ucb_release::Rally>,
         sim_world: &mut crate::World,
@@ -788,7 +788,7 @@ impl QueuePass {
         if !refresh && rally.is_none() {
             return None;
         }
-        let building = UnitHandle::from_u64(building)?;
+        let building = building?;
         let pass = Self { after: AfterQueue::Passenger { building, refresh, rally }, ..Self::new(0, Phase::Clear) };
         let AfterQueue::Passenger { rally, .. } = pass.run(owner, cargo, sim_world).after else {
             unreachable!("passenger order")

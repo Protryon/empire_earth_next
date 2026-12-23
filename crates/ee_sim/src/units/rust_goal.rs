@@ -219,7 +219,7 @@ impl GoalPhase {
                             };
                             #[cfg(test)]
                             let handle = None;
-                            GatherStep::Created(tree, UnitHandle::opt_u64(handle))
+                            GatherStep::Created(tree, handle)
                         }
                     },
                 ),
@@ -1508,8 +1508,8 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         let super::world::FishSearch { fish, kind, range } = search;
         #[cfg(not(test))]
         {
-            ResourceSearch { unit: Some(unit), resource: UnitHandle::from_u64(fish), kind, taken: &[], farms: true }
-                .around(self.owner, UnitHandle::from_u64(fish), range, sim_world)
+            ResourceSearch { unit: Some(unit), resource: fish, kind, taken: &[], farms: true }
+                .around(self.owner, fish, range, sim_world)
                 .0
         }
         #[cfg(test)]
@@ -3411,7 +3411,7 @@ mod work_site_tests {
         assert!(matches!(host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)), NavalAction::Idle));
         gather::Edit::Resource(Held::Object(target)).apply_in(session.0.lock().unwrap().goals_mut(), goal);
         assert!(
-            matches!(host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)), NavalAction::FindFish(crate::units::world::FishSearch { fish, kind: 3, range: 35 }) if fish == target.raw_u64())
+            matches!(host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)), NavalAction::FindFish(crate::units::world::FishSearch { fish, kind: 3, range: 35 }) if fish == Some(target))
         );
         assert_eq!(session.0.lock().unwrap().units().get(key).unwrap().complex.mCurrentPhysicsAction, 6);
     }

@@ -139,7 +139,7 @@ impl World {
                 unit_type,
                 kind_flags,
                 category: 1,
-                stats: 0x200 + unit_type as u64,
+                stats: Some(crate::ids::StatsHandle::fixture(0x200 + unit_type as usize)),
                 max_hit_points: 10,
                 max_velocity: unit_type as f32,
                 ..Default::default()
@@ -765,10 +765,10 @@ fn the_selection_sorter_follows_its_rules() {
     let strong = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(2)), melee: true, attack: 5.0, ..base };
     let weak = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(3)), attack: 1.0, ..base };
     assert!(selection_less(&strong, &weak));
-    let slow = GroupUnit { stats: 1, max_velocity: 1.0, ..base };
-    let fast = GroupUnit { stats: 2, max_velocity: 2.0, ..base };
+    let slow = GroupUnit { stats: Some(crate::ids::StatsHandle::fixture(1)), max_velocity: 1.0, ..base };
+    let fast = GroupUnit { stats: Some(crate::ids::StatsHandle::fixture(2)), max_velocity: 2.0, ..base };
     assert!(velocity_less(&slow, &fast) && !velocity_less(&fast, &slow));
-    let few = GroupUnit { stats: 1, hit_points: 2, ..base };
+    let few = GroupUnit { stats: Some(crate::ids::StatsHandle::fixture(1)), hit_points: 2, ..base };
     assert!(velocity_less(&few, &slow));
 }
 

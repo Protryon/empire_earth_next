@@ -443,12 +443,10 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
         let upgrade = source
             .as_ref()
             .and_then(|u| u.player_in(w))
-            .and_then(|p| p.player().objects.upgrades.get(fields.mUnitType as usize).copied())
-            .unwrap_or(0);
-        (result.attack, result.radius) = if upgrade == 0 {
-            (fields.mAttack as f32, fields.mAreaEffect)
-        } else {
-            w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.mAttack, s.fields.mAreaEffect))
+            .and_then(|p| *p.player().objects.upgrades.get(fields.mUnitType as usize)?);
+        (result.attack, result.radius) = match upgrade {
+            None => (fields.mAttack as f32, fields.mAreaEffect),
+            Some(upgrade) => w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.mAttack, s.fields.mAreaEffect)),
         };
         result.ammo = fields.mAmmoType;
         result.weapon = fields.mWeapon;

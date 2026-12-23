@@ -69,11 +69,8 @@ fn spawn(
     use crate::units::uck_dispatch;
     use ee_base::math::um::floor;
 
-    let caster = crate::ids::UnitHandle::opt_u64(caster);
     let tile = [floor(start.x), floor(start.y)];
-    let Some(created) =
-        uck_dispatch::game::create_for_gaia(owner, index, crate::ids::UnitHandle::from_u64(caster), tile, sim_world)
-    else {
+    let Some(created) = uck_dispatch::game::create_for_gaia(owner, index, caster, tile, sim_world) else {
         return;
     };
     let Some(part) = created.unit else { return };

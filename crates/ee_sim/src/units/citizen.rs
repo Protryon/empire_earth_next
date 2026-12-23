@@ -479,8 +479,8 @@ fn nearest_point(h: &mut impl CitizenRecords, s: &EeUnitsCzUnit, [x, y]: CzTile,
     if s.goal_kind == GOAL_BUILD_REPAIR && s.goal_state.is_some() {
         if let Some(wall) = h.wall_type(s.goal_state) {
             tiles.retain(|t| {
-                let tile = h.tile(t[0], t[1]);
-                tile == 0 || !h.tile_units(tile).into_iter().any(|unit| h.unit(unit).unit_type == wall)
+                let Some(tile) = h.tile(t[0], t[1]) else { return true };
+                !h.tile_units(tile).into_iter().any(|unit| h.unit(unit).unit_type == wall)
             });
         }
     }
@@ -491,10 +491,10 @@ fn nearest_point(h: &mut impl CitizenRecords, s: &EeUnitsCzUnit, [x, y]: CzTile,
     });
     if let Some(&[tx, ty]) = nearest {
         let tile = h.tile(tx, ty);
-        [tx as f32 + 0.5, ty as f32 + 0.5, h.tile_height(tile)]
+        [tx as f32 + 0.5, ty as f32 + 0.5, tile.map_or(0.0, |tile| h.tile_height(tile))]
     } else {
         let tile = h.tile(x, y);
-        [x as f32, y as f32, h.tile_height(tile)]
+        [x as f32, y as f32, tile.map_or(0.0, |tile| h.tile_height(tile))]
     }
 }
 

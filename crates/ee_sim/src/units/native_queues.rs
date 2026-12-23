@@ -60,7 +60,7 @@ impl NativeComplex {
         {
             return Err("native queues require a fresh complex unit");
         }
-        let handle = owner.as_handle();
+        let handle = owner.key();
         // Validate the entire unit before allocating even the first goal.
         for queue in &self.queues {
             for (_, order) in &queue.goals {
@@ -68,11 +68,8 @@ impl NativeComplex {
             }
         }
         for queue in &self.queues {
-            let mut staged = EeUnitsGoalQueue {
-                unit: UnitHandle::from_u64(handle),
-                goals: Vec::with_capacity(queue.goals.len()),
-                timer: queue.timer,
-            };
+            let mut staged =
+                EeUnitsGoalQueue { unit: handle, goals: Vec::with_capacity(queue.goals.len()), timer: queue.timer };
             let goals = world.goals_mut();
             for (base, order) in &queue.goals {
                 let (kind, body) = order.saved_body();

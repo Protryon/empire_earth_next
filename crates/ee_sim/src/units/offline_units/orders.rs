@@ -32,7 +32,7 @@ impl Orders {
     pub(super) fn capture(unit: &Unit) -> Result<Self, &'static str> {
         let mut timers = Vec::new();
         while let Some(q) = unit.owned_goal_queue(timers.len()) {
-            if q.unit != UnitHandle::from_u64(unit.as_handle()) {
+            if q.unit != unit.key() {
                 return Err("foreign goal queue");
             }
             timers.push(q.timer);

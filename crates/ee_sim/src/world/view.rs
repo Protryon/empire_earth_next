@@ -794,10 +794,6 @@ impl<'t> UnitView<'t> {
     pub fn active_group_id(&self) -> Option<crate::ids::GroupId> {
         self.complex_fields().mActiveGroup
     }
-    /// `mHerd`'s handle (an `EEHerd*`, 0: none)
-    pub fn herd_handle(&self) -> u64 {
-        crate::ids::HerdHandle::opt_u64(self.complex_fields().mHerd)
-    }
     fn key_of(&self, id: Option<crate::ids::UnitId>) -> Option<crate::ids::UnitHandle> {
         self.world.units().key_of(id?)
     }

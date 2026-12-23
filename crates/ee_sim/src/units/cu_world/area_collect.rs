@@ -26,7 +26,7 @@ impl Collection {
     /// Only the origin, largest radius, owner and original loop bound persist.
     /// Graphics callbacks can replace the generated list or disable its owner.
     fn read(world: &crate::World, unit: &crate::world::Unit, records: &AreaEffects) -> Option<(Self, usize)> {
-        let source = unit.as_handle();
+        let source = unit.key();
         let effects = unit.complex.mAreaEffects.items();
         if effects.is_empty() || !unit.complex.mIsBuilt {
             return None;
@@ -41,7 +41,7 @@ impl Collection {
         let player = unit.rts.mPlayer.and_then(|id| world.player(id)).map_or(0, |p| p.rts.mPlayerID as i32);
         let m = &unit.physical_model.location.m;
         let point = Ge2DPoint { x: m[0][3], y: m[1][3] };
-        Some((Self { source: UnitHandle::from_u64(source), radius, point, player }, effects.len()))
+        Some((Self { source, radius, point, player }, effects.len()))
     }
 
     fn generated(
