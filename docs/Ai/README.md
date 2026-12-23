@@ -16,12 +16,16 @@ to its own [result tables](results/).
 * [Follow the Canine Scout from army duty to exploration](CLASSIC_SCOUT_HANDOFF.md).
 * [Check whether scouting close to home finds more metal](CLASSIC_SCOUT_ROUTE.md).
 * [Check for jobs at known mines before sending an explorer](CLASSIC_METAL_JOBS.md).
+* [Follow eight new maps from mine discovery through loss of production](CLASSIC_METAL_SUPPLY.md).
 * [Choose enemy mining crews and follow the raiders into their next group](CLASSIC_RAID_CONTACT.md).
+* [Keep returning raiders available through one more launch decision](CLASSIC_RAID_RETURN.md).
 * [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).
 * [Compare 90 seconds with three minutes before clearing the launch](CLASSIC_DOCK_TIMING.md).
 * [Check fishing launches on 128 fresh openings](CLASSIC_DOCK_FRESH.md).
 * [Follow the longer wait through 128 more openings and 300 minutes on a difficult coast](CLASSIC_DOCK_CLEARANCE.md).
 * [Train replacements without spending the slowest resource for the next age](CLASSIC_REPLACEMENT_TRAINING.md).
+* [Compare the first ten minutes of protection with the later cost of training](CLASSIC_EMERGENCY_TRAINING.md).
+* [Match tower losses to the soldiers’ last confirmed orders](CLASSIC_TOWER_LOSSES.md).
 * [Count replacement boats and losses before the first delivery](CLASSIC_DOCK_COSTS.md).
 * [Test two ways to pause production under fire](CLASSIC_DOCK_FIRE.md).
 * [Test emergency training and iron shortages before Copper](CLASSIC_STONE_RESCUES.md).

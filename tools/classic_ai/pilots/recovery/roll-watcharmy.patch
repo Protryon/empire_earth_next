@@ -1,0 +1,32 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2443,4 +2443,5 @@
+     end
+     for _, tid in ipairs(ai.keys(attacks)) do
++        G.log_order(g, "air", attacks[tid])
+         ai.attack(attacks[tid], tid)
+     end
+@@ -2449,4 +2450,5 @@
+     end
+     if #sends > 0 and g.x >= 0 then
++        G.log_order(g, "flight", sends)
+         ai.move(sends, g.x, g.y, {forced = g.mission ~= 1})
+     end
+@@ -4408,4 +4410,5 @@
+         if not u or u.player ~= last or u.inside or (u.attack or 0) <= 0 then return false end
+         if not ai.reach(view.town_x, view.town_y, u.x, u.y) then return false end
++        G.log_order(g, "sweep", g.units)
+         local result = ai.attack(g.units, u.id)
+         print(string.format("classic_lua sweep.focus id=%d enemy=%d unit=%d class=%s at=%d,%d result=%s",
+@@ -4434,4 +4437,5 @@
+         local k = 1 + (first + (i - 1) // 2) % #sites
+         local s = sites[k]
++        G.log_order(g, "spread", {g.units[i], g.units[i + 1]})
+         local code = ai.move({g.units[i], g.units[i + 1]}, s.x, s.y)
+         if code == "ok" then count = count + 1 end
+@@ -4755,4 +4759,5 @@
+     end
+     if not patient then return end
++    G.log_order(nil, "heal", {patient.id})
+     if ai.move({patient.id}, site.x, site.y, {forced = false}) == "ok" then
+         a.ward = a.ward or {}
