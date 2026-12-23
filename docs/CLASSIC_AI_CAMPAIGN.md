@@ -49,9 +49,13 @@ gained a win, lost ten more citizens and cut deposits by
 1.8%. [Changing seats](CLASSIC_RESPONSE_CREWS.md) saved
 28 citizens and finished with 107 more soldiers in the
 weaker towns. Only 48 of 130 soldiers in five traced
-fights were idle when called. Limiting the response to
-larger threats is the most promising of the narrower
-rules in six full games. These pilots remain experimental.
+fights were idle when called. [Waiting for six raiders](CLASSIC_LARGE_RAIDS.md)
+saved 213 citizens across both directions on those 16
+maps. In 16 new starts the same rule cost 56 more citizen
+deaths and a defeat. On 997 it sent all eleven available
+soldiers to one target over nine seconds. The town had
+no soldiers left at minute 75. These pilots remain
+experimental.
 
 ## How large a town attack?
 
