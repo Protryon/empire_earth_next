@@ -214,7 +214,7 @@ pub fn release_scene(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
     owner.graphics().media().effects.clear_queues(None, sim_world);
     unload_lists(&mut owner.frame_lists.lock());
     super::world_read_lock(false);
-    crate::gamecpp::sim_calls::picker_reset(owner);
+    super::picker::reset(owner);
     scene.set_started(false);
 }
 
@@ -908,7 +908,7 @@ fn fill_live(
             let head = &lists.objects[pool_index as usize];
             let (index, opacity) = (head.model_index, head.opacity);
             lists.insert_object(layer, graphic.texture(index as usize), slot);
-            super::picker::add_unit(camera, unit, &transformation, opacity, sim_world);
+            super::picker::add_unit(owner, unit, &transformation, opacity, sim_world);
             lists.insert_object(Layer::Shadow, graphic.shadow_texture(), slot);
             lists.object_count = pool_index + 1;
         }
@@ -929,7 +929,7 @@ fn fill_live(
             if !source2.is_null() {
                 super::media_load(source2, true);
             }
-            super::picker::add_unit(camera, unit, &transformation, opacity, sim_world);
+            super::picker::add_unit(owner, unit, &transformation, opacity, sim_world);
             let slot = UnitSlot(pool_index);
             lists.insert_unit(layer, graphic.texture(animation as usize), slot);
             if complex != 0 && !is_foundation {
@@ -948,11 +948,9 @@ fn tile_has_tree(tile: P, sim_world: &ee_sim::World) -> bool {
 
 /// EERenderObject::FillDoppelgangerObject: a render object for a remembered map object on a tile the current player
 /// cannot see, when the pool has room and the model is in the view.
-#[allow(clippy::too_many_arguments)]
 fn fill_doppelganger_object(
     lists: &mut FrameLists,
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_render::camera::GameCamera,
     image: &dop::Image,
     x: i32,
     y: i32,
@@ -1013,7 +1011,7 @@ fn fill_doppelganger_object(
     }
     let slot = ObjectSlot(lists.object_count);
     lists.insert_object(Layer::Solid, graphic.texture(0), slot);
-    super::picker::add_unit(camera, unit, &t, 1.0, sim_world);
+    super::picker::add_unit(owner, unit, &t, 1.0, sim_world);
     lists.insert_object(Layer::Shadow, graphic.shadow_texture(), slot);
     lists.object_count = slot.0 + 1;
 }
@@ -1026,7 +1024,6 @@ fn fill_doppelganger_object(
 fn fill_doppelganger_unit(
     lists: &mut FrameLists,
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_render::camera::GameCamera,
     image: &dop::Image,
     layer: Layer,
     x: i32,
@@ -1112,7 +1109,7 @@ fn fill_doppelganger_unit(
     head.fraction = 0.0;
     head.animation = animation;
     head.command_type = 0;
-    super::picker::add_unit(camera, unit, &t, 1.0, sim_world);
+    super::picker::add_unit(owner, unit, &t, 1.0, sim_world);
     let slot = UnitSlot(lists.unit_count);
     lists.insert_unit(layer, graphic.texture(0), slot);
     lists.insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
@@ -1299,8 +1296,8 @@ fn drawn_unit(
         sim_world,
     )?;
     let mut ask = DrawnAsk { owner, unit, drawn, scale: facts.scale, physical };
-    let visible =
-        ee_render::gfx::walk::unit_drawn(&facts, &mut ask, sim_world) && !super::picker::contains(facts.id as u32);
+    let visible = ee_render::gfx::walk::unit_drawn(&facts, &mut ask, sim_world)
+        && !super::picker::contains(owner, facts.id as u32);
     Some(DrawnUnit { id, unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
 }
 
@@ -1342,7 +1339,7 @@ pub fn fill_render_lists(
         let editor = None::<ee_base::math::types::GeRectangle>;
         (editor, super::picker::PickScope::Pickable)
     };
-    lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(&r, scope, 0, sim_world));
+    lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, 0, sim_world));
     info.fighting = 0.0;
     if !free_camera && super::ambient_io::game_count_frame() {
         info.ambient = Some(Default::default());
@@ -1364,7 +1361,7 @@ pub fn fill_render_lists(
     } else {
         None
     };
-    crate::gamecpp::sim_calls::picker_reset(owner);
+    super::picker::reset(owner);
     let sight = super::map::Sight::capture(player, sim_world);
     let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().to_vec();
     for [y, first, last] in rows {
@@ -1399,9 +1396,9 @@ pub fn fill_render_lists(
                     }
                     if !tree {
                         let layer = Layer::drawn(obstacle);
-                        fill_doppelganger_unit(&mut lists, owner, camera, &image, layer, x, y, &info, sim_world);
+                        fill_doppelganger_unit(&mut lists, owner, &image, layer, x, y, &info, sim_world);
                     } else {
-                        fill_doppelganger_object(&mut lists, owner, camera, &image, x, y, &mut info, sim_world);
+                        fill_doppelganger_object(&mut lists, owner, &image, x, y, &mut info, sim_world);
                     }
                 }
             }

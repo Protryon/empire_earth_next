@@ -626,7 +626,7 @@ fn stop_workers(
     world.command(super::gfx_delete);
     super::music_io::shutdown();
     world.command(super::app_direct_ops::user_interface_delete);
-    crate::gamecpp::sim_calls::picker_reset(owner);
+    super::picker::reset(owner);
     crate::sim_world::set_enforce_guard(owner, false);
 }
 
