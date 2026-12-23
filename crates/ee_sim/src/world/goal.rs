@@ -166,6 +166,11 @@ impl Goals {
         self.arena.remove(goal.into()?)
     }
 
+    /// Every live goal, in arena order.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (GoalId, &Goal)> {
+        self.arena.iter()
+    }
+
     /// Returns the number of live goals in the arena.
     pub fn len(&self) -> usize {
         self.arena.len()

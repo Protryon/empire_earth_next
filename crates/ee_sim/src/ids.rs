@@ -324,6 +324,17 @@ macro_rules! define_opaque_handle {
                     }
                 }
 
+                impl $name {
+                    /// The handle the table's issuer gives the record of this serial. A record a test puts into a table
+                    /// under a handle of its own needs one, since the table numbers its slots by the serials.
+                    #[cfg(test)]
+                    #[allow(dead_code)]
+                    pub(crate) const fn issued(serial: usize) -> Self {
+                        let kind = (KeyKind::$kind as usize) << ee_data::keys::SERIAL_BITS;
+                        Self::from_raw(kind | serial).expect("a kind is not zero")
+                    }
+                }
+
                 impl From<$name> for core::num::NonZeroUsize {
                     fn from(key: $name) -> Self {
                         key.0

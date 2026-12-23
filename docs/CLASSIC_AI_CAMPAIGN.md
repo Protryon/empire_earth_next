@@ -1,12 +1,43 @@
 # Classic AI campaign
 
+## Guarding the full post
+
+From Copper, Classic's land guards now search their whole
+assigned radius when standing on the post. They could
+previously lose sight of a target on the last step home.
+In [32 paired starts](CLASSIC_GUARD_RANGE.md), citizen
+combat deaths fell from 1,612 to 1,335. Classic finished
+with 50 more workers, 160 more soldiers and 58,292 more
+deposits overall. The second set lost 59 workers from
+the final count despite fewer combat deaths. Outcomes
+were unchanged. Town attacks cost more troops and killed
+more enemy citizens. Limiting pursuits into [enemy tower
+range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
+map but cost 33 more citizen deaths across six starts.
+The pursuit limits remain experimental.
+
+## Sending crews to upgrade buildings
+
+[Tracing each crew](CLASSIC_CAPITOL_CREWS.md) found five
+workers ordered to two different buildings in one update.
+An occupied Town Center could also fill its last slot
+before the citizens arrived to complete the upgrade.
+Limiting a crew to one accepted dispatch per update
+removed 212 repetitions and five redirects in 16 full
+games. Classic added four more Town Centers and finished
+with ten more workers but lost 59 more citizens in combat
+and deposited 10,577 less. The change is experimental.
+
 ## Simulator timing
 
-On [two longer replays](CLASSIC_REPLAY_TIMING.md) from
-minute 45 the earlier simulator changes improved throughput
-by 31.7%. Four late saves comparing `340e483175` with
-`6b139ebb8a` showed a 0.17% difference. All 93,808
-communication checks matched across both studies.
+On [four late saves](CLASSIC_REPLAY_TIMING.md), `855379d01a`
+improved simulation throughput 1.63% over `340e483175`.
+Speed rose from 28.01× to 28.47× real time and average
+peak memory fell from 189 to 165 MiB. The last step from
+`41d8679e1e` alone cost 0.85% in simulation throughput.
+Earlier simulator changes helped 31.7% on two longer games
+from minute 45. All 372,208 communication checks matched
+across the six comparisons.
 
 ## Attacking a working mine
 
@@ -18,6 +49,15 @@ crews reduced kills of current and recent miners from 28 to
 stalemate into an 85-minute win. It also delayed two wins.
 On eight further maps it changed no simulation checks through
 minute 105. Keep the ordinary targets.
+
+## Training with spare resources
+
+In one [town with idle Barracks](CLASSIC_ALTERNATIVE_TROOPS.md),
+all 181 requests needed gold. Asking for a different unit
+while protecting the next advance saved 29 citizens. The
+same policy turned another capped game into a loss. Waiting
+for four eligible observations still cost 17 citizens across
+six trials. Check the local matchup before changing orders.
 
 ## Defenders during an age advance
 

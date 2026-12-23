@@ -1,0 +1,9 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -956,5 +956,5 @@
+     if g.task == "defend" and not g.sea and (g.role == "army" or g.role == "pool")
+         and view.era >= require("lib.era").copper and tx >= 0 and cap > 0
+-        and near(g.x, g.y, tx, ty, cap) then
++        and near(g.x, g.y, tx, ty, cap) and view.threat_strength > 0 then
+         local k, dropped = 1, 0
+         for j, c in ipairs(cands) do
