@@ -60,7 +60,7 @@ impl Request {
         }
         crate::editor::editor_world::traced(
             sim_world,
-            super::EE_SCREENS_SEPL_OP_FILL_TECHS,
+            crate::ui_host::sgvw::EditorOp::FillTechs,
             [self.filter as i32, self.player.raw().into(), 0, 0],
             |world| live::fill(self.owner, self.filter, self.player, self.by_epoch, world),
         )

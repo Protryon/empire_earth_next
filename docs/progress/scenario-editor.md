@@ -18,9 +18,9 @@ PORT_LEARNINGS.md "The scenario editor lane, round 6"). The round's target (-1,3
 
 ### The ids
 
-`ee/EEScenarioIDs.h` and `ee/EEScenarioEditorIDs.h` are gone (round 5): their constants are `ee_sim::scenario::ids`
-(`EE_SCENARIO_SM_*`) and `ee_game::screens::editor_ids` (`EE_SCREENS_SE_*`). Tests that compare C++ constants with
-Rust's read the C++ headers (`editor_cpp_consts_tests.rs`, `scenario/cpp_consts_tests.rs`).
+The numbers of conditions, effects and their actions are the enums of `ee_sim::scenario::kinds`; the trigger editor's
+pages are `editor_tsubs::TriggerSubScreen`. The control ids of the retired toolkit panels are gone. Tests compare the
+string ids with `ee_base::string_ids` (`editor_cpp_consts_tests.rs`, `scenario/cpp_consts_tests.rs`).
 
 ### The scenario manager (`ee_sim::scenario`)
 

@@ -494,10 +494,11 @@ fn unit_summary(
         | (u8::from(state.placing_gate) << 2)
         | (u8::from(state.gate_held) << 3);
     let under = under.map_or(-1, |unit| unit.raw() as i32);
-    format!(
-        "  unit tab flags={flags} under={under} list={}/{}/{} angle={angle:.4} ghosts={ghosts}",
-        state.type_mode, state.sort_mode, state.layer
-    )
+    // a list never filled had a palette, sort and owner past the last ones
+    let (palette, sort, owner) = state
+        .listed
+        .map_or((6, 3, 2), |(palette, filters)| (palette as i32, filters.sort as i32, i32::from(!filters.world)));
+    format!("  unit tab flags={flags} under={under} list={palette}/{sort}/{owner} angle={angle:.4} ghosts={ghosts}")
 }
 
 type Code<'a> = Box<dyn FnOnce(&mut Vec<String>, &mut ee_sim::World) + 'a>;
@@ -2183,14 +2184,14 @@ mod tests {
 
     #[test]
     fn unit_summary_keeps_replay_flag_order_and_precision() {
-        use crate::editor::editor_unit::UnitState;
-        let state =
-            UnitState { placing: true, placing_gate: true, type_mode: 2, sort_mode: 1, layer: 3, ..Default::default() };
-        assert_eq!(unit_summary(state, None, 1.25, 2), "  unit tab flags=5 under=-1 list=2/1/3 angle=1.2500 ghosts=2");
+        use crate::editor::editor_unit::{UnitFilters, UnitPalette, UnitSort, UnitState};
+        let listed = Some((UnitPalette::Naval, UnitFilters { world: true, sort: UnitSort::Epoch }));
+        let state = UnitState { placing: true, placing_gate: true, listed, ..Default::default() };
+        assert_eq!(unit_summary(state, None, 1.25, 2), "  unit tab flags=5 under=-1 list=2/1/0 angle=1.2500 ghosts=2");
         let state = UnitState { placing_wall: true, gate_held: true, ..Default::default() };
         assert_eq!(
             unit_summary(state, Some(SavedUnitId::new(8)), 0., 0),
-            "  unit tab flags=10 under=8 list=0/0/0 angle=0.0000 ghosts=0"
+            "  unit tab flags=10 under=8 list=6/3/2 angle=0.0000 ghosts=0"
         );
     }
 

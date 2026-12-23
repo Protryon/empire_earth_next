@@ -199,17 +199,6 @@ fn eeseunit_cpp_the_strings() {
     assert_eq!(EE_SCREENS_SEUN_IDS_WORLD_PLAYER as i64, c("IDS_WORLD_PLAYER"));
 }
 
-/// Once EESEUnit.cpp's static_assert "the palettes".
-#[test]
-fn eeseunit_cpp_the_palettes() {
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_LAND as i64, 0);
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_AIR as i64, 1);
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_NAVAL as i64, 2);
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_STRUCTURES as i64, 3);
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_HEROES as i64, 4);
-    assert_eq!(EE_SCREENS_SEUN_PALETTE_RESOURCES as i64, 5);
-}
-
 /// Once EEUIFSEElevation.cpp's static_assert "editor_elevation.rs's ids".
 #[test]
 fn eeuifseelevation_cpp_editor_elevation_rs_s_ids() {
