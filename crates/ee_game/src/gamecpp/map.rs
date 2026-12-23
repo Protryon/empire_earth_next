@@ -98,11 +98,6 @@ pub(crate) fn unit_by_id(id: u32, sim_world: &ee_sim::World) -> Option<UnitHandl
     crate::rts::world::g_world_unit(id, sim_world)
 }
 
-/// [`unit_by_id`] as a number, for the callers that other lanes are changing.
-pub(crate) fn world_unit(id: i64, sim_world: &ee_sim::World) -> P {
-    UnitHandle::opt_raw(unit_by_id(id as u32, sim_world))
-}
-
 pub(crate) fn map_tile_at(m: MapHandle, i: i64, sim_world: &ee_sim::World) -> Option<TileHandle> {
     with_map(m, |map| map.tile_by_array_index(i as usize).and_then(|t| t.key()), sim_world)
 }

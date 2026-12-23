@@ -805,7 +805,7 @@ fn fill_live(
         lists.unit_count
     };
     if let Some(counts) = &mut info.ambient {
-        if candidate.tree || complex == 0 {
+        if candidate.tree || complex.is_none() {
             super::ambient_io::count_tree(counts, unit, sim_world);
         } else {
             super::ambient_io::count_unit(counts, complex, sim_world);
@@ -850,14 +850,14 @@ fn fill_live(
             // A normal complex unit is its own physical model. Keep the
             // original draw target for circles even if a callback changed links.
             let circle_draw = r.circle.then(|| {
-                let owner = if complex == unit {
+                let owner = if complex == Some(unit) {
                     record
                 } else {
-                    sim_world.units().get_by_handle(complex as u64).expect("complex unit")
+                    sim_world.units().get_by_handle(complex).expect("complex unit")
                 };
                 (owner.physical_model.location, ee_sim::ids::StatsHandle::opt_raw(record.unit.mStats))
             });
-            let is_foundation = complex != 0
+            let is_foundation = complex.is_some()
                 && record.unit.mComplexUnit.is_some_and(|id| {
                     if id == candidate.id {
                         record.complex.mIsFoundation
@@ -904,7 +904,7 @@ fn fill_live(
             super::picker::add_unit(owner, unit, &transformation, opacity, sim_world);
             let slot = UnitSlot(pool_index);
             lists.insert_unit_model(layer, own, drawn, slot);
-            if complex != 0 && !is_foundation {
+            if complex.is_some() && !is_foundation {
                 lists.insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
             }
             lists.unit_count = pool_index + 1;
@@ -929,7 +929,7 @@ fn fill_doppelganger_object(
     info: &mut FrameInfo,
     sim_world: &ee_sim::World,
 ) {
-    let unit = UnitHandle::opt_raw(image.object.base.mUnit.live());
+    let unit = image.object.base.mUnit.live();
     let class = image.class.expect("live image class");
     let scale = class.scale;
     let id = super::unit_id(unit, sim_world) as i32;
@@ -1004,7 +1004,7 @@ fn fill_doppelganger_unit(
     info: &FrameInfo,
     sim_world: &ee_sim::World,
 ) {
-    let unit = UnitHandle::opt_raw(image.object.base.mUnit.live());
+    let unit = image.object.base.mUnit.live();
     let class = image.class.expect("live image class");
     let scale = image.object.complex_fields().map_or(class.scale, |c| c.mScale);
     let mut t;
@@ -1164,10 +1164,10 @@ fn fill_ghost_records(
 /// the renderer nor the picker's callbacks need a borrowed simulation unit.
 struct DrawnAsk<'a> {
     owner: &'a crate::sim_world::WorldCell,
-    unit: P,
+    unit: UnitHandle,
     scale: f32,
     camera_yaw: f32,
-    drawn: &'a mut BTreeSet<P>,
+    drawn: &'a mut BTreeSet<UnitHandle>,
     physical: Option<(ee_render::model_cache::PlacedModel, Option<ee_sim::world::unit::ModelVolumes>)>,
 }
 
@@ -1205,7 +1205,7 @@ impl DrawnHost for DrawnAsk<'_> {
 /// Follow each link only after the previous part's visibility and fill calls.
 #[derive(Clone, Copy)]
 enum Part {
-    Outer(P),
+    Outer(UnitHandle),
     After(UnitId),
 }
 
@@ -1237,10 +1237,10 @@ impl Part {
 
 struct DrawnUnit {
     id: UnitId,
-    unit: P,
+    unit: UnitHandle,
     scale: f32,
     tree: bool,
-    complex: P,
+    complex: Option<UnitHandle>,
     visible: bool,
 }
 
@@ -1251,7 +1251,7 @@ fn drawn_unit(
     owner: &crate::sim_world::WorldCell,
     part: Part,
     tile: Option<ee_sim::ids::TileHandle>,
-    drawn: &mut BTreeSet<P>,
+    drawn: &mut BTreeSet<UnitHandle>,
     player: P,
     camera_yaw: f32,
     sim_world: &ee_sim::World,
@@ -1265,7 +1265,7 @@ fn drawn_unit(
             let t = ee_sim::world::TileView::from_world_handle(w, tile).expect("a tile");
             let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
             let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
-            let complex = ee_sim::ids::UnitHandle::opt_raw(u.complex_key_in(w));
+            let complex = u.complex_key_in(w);
             let physical = u.unit_fields().mComplexUnit.and_then(|id| w.units().get(id)).map(|c| {
                 let pm = &c.physical_model;
                 let placed = ee_render::model_cache::PlacedModel {
@@ -1276,7 +1276,7 @@ fn drawn_unit(
                 };
                 (placed, pm.built_volumes())
             });
-            Some((u.unit_id()?, u.handle() as P, facts, complex, physical))
+            Some((u.unit_id()?, u.key(), facts, complex, physical))
         },
         sim_world,
     )?;
@@ -1294,7 +1294,7 @@ pub fn fill_render_lists(
     session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    let mut drawn: BTreeSet<P> = BTreeSet::new();
+    let mut drawn: BTreeSet<UnitHandle> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
     let player = crate::gamecpp::map::local_player(sim_world);
     let mut info = FrameInfo {
@@ -1363,13 +1363,13 @@ pub fn fill_render_lists(
                 continue;
             }
             for first in super::map::tile_units(tile, sim_world) {
-                let mut part = Part::Outer(first.raw());
+                let mut part = Part::Outer(first);
                 while let Some(candidate) =
                     drawn_unit(&lists, owner, part, tile, &mut drawn, player, info.scene.camera_yaw, sim_world)
                 {
                     part = Part::After(candidate.id);
                     if candidate.visible {
-                        if !candidate.tree && candidate.complex != 0 {
+                        if !candidate.tree && candidate.complex.is_some() {
                             count += 1.0;
                         }
                         fill_live(&mut lists, owner, camera, &candidate, &mut info, sim_world);
@@ -1406,8 +1406,8 @@ pub fn fill_render_lists(
     let used = lists.unit_count as usize;
     for u in &mut lists.units[..used] {
         u.head.second_full_opacity = u.head.unit_class_index == RO_TYPE_ROBOTIC_FARM && {
-            let live = super::map::world_unit(u.head.unit_id as i64, sim_world);
-            live == 0 || super::records::with_unit_in(live, |u| u.unit.mHitPoints == 1, sim_world)
+            super::map::unit_by_id(u.head.unit_id, sim_world)
+                .is_none_or(|live| super::records::with_unit_in(live, |u| u.unit.mHitPoints == 1, sim_world))
         };
     }
     drop(lists);
@@ -1455,7 +1455,7 @@ mod tests {
         let mut world = ee_sim::World::new();
         let units = world.units_mut();
         let (carrier, _) = units.insert(Box::new(Unit::new(true)), false);
-        let (part, p) = units.insert(Box::new(Unit::new(true)), false);
+        let (part, p) = units.insert_unit(Box::new(Unit::new(true)), false);
         let cx = units.get_mut(carrier).unwrap();
         cx.unit.mComplexUnit = Some(carrier);
         cx.complex.mNextPart = Some(part);
@@ -1463,7 +1463,7 @@ mod tests {
         tail.unit.mComplexUnit = Some(part);
         tail.complex.mPreviousPart = Some(carrier);
         let resolve = |world: &ee_sim::World, step: Part| step.resolve(world, step.anchor().resolve(world)?)?.unit_id();
-        assert_eq!(resolve(&world, Part::Outer(p as P)), Some(carrier));
+        assert_eq!(resolve(&world, Part::Outer(p)), Some(carrier));
         assert_eq!(resolve(&world, Part::After(carrier)), Some(part));
         assert_eq!(resolve(&world, Part::After(part)), None);
         world.units_mut().remove(part).unwrap();
@@ -1471,8 +1471,8 @@ mod tests {
         assert_ne!(replacement, part);
         assert_eq!(resolve(&world, Part::After(carrier)), None);
         assert_eq!(resolve(&world, Part::After(part)), None);
-        let (simple, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-        assert_eq!(resolve(&world, Part::Outer(handle as P)), Some(simple));
+        let (simple, handle) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        assert_eq!(resolve(&world, Part::Outer(handle)), Some(simple));
         assert_eq!(resolve(&world, Part::After(simple)), None);
     }
 
