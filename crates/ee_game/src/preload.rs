@@ -216,7 +216,7 @@ fn load_game(
         crate::ui_runtime::ui_objects::ui_resume_graphics();
     }
     let scope = crate::sim_world::WorldScope::write_guard();
-    owner.command(|sim_world| crate::gamecpp::state::reset(sim_world));
+    owner.command(crate::gamecpp::state::reset);
     if saved {
         owner.command(|sim_world| sim_world.world_record.mLoadingSavedGame = false);
     }
