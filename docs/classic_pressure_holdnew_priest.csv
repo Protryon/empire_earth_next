@@ -1,0 +1,8 @@
+seed,seat,policy,from_ms,through_ms,first_order_ms,priests,targets,posted,towers,targeted_swaps,conversion_checks,conversion_orders,conversion_refused,now_ours,order_price,unknown_price,other_ends,spell_checks,spell_orders,spell_refused,spell_spent,post_checks,orders_to_towers,after_post,swaps,joined,joined_price,joined_unknown,left,left_price,left_unknown
+826,1,control,2700232,8700026,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+826,1,holdnew,2700232,8700026,6169796,3,8,0,0,2,0,8,0,2,320,0,6,0,0,0,0,0,0,0,10,2,320,0,0,0,0
+826,1,slownew,2700232,8700026,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,0,0,0,0,0
+839,1,control,2700232,8820011,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+839,1,holdnew,2700232,8820011,8352098,2,2,0,0,1,0,2,0,1,120,0,1,0,0,0,0,0,0,0,44,1,120,0,0,0,0
+839,1,control,2700232,9000017,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+839,1,slownew,2700232,9000017,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,44,0,0,0,0,0,0

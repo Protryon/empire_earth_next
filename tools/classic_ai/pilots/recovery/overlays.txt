@@ -513,3 +513,18 @@ turnsearch sweeppairs +
 searchline turnsearch +rollcall
 safesweep searchline +
 walljobs frontbuild +
+vigilwatch rollcall +
+vigil vigilwatch +
+convertnear vigil +
+castnear vigil +
+turnwatch rollcall +
+turnnear convertnear +turnwatch
+towerpriest turnnear +
+towerpriestwatch towerpriest +
+holdold turnnear +
+slowold holdold +
+swapwatch safesweep +turnwatch
+swapnear swapwatch +vigilwatch +vigil +convertnear
+swappost swapnear +towerpriest
+holdnew swapnear +holdold
+slownew holdnew +slowold
