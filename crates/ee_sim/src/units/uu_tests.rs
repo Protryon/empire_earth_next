@@ -139,6 +139,9 @@ struct MockUnit {
     foundation: bool,
 }
 
+/// A tile's terrain, height and units (an empty entry for a unit that is gone).
+type MockTile = (i32, f32, Vec<Option<UnitHandle>>);
+
 #[derive(Default)]
 struct Mock {
     reads: usize,
@@ -146,7 +149,7 @@ struct Mock {
     selection: Option<(AreaHandle, u8)>,
     block_once: Option<(i32, i32)>,
     parts: Vec<UnitHandle>,
-    tiles: BTreeMap<(i32, i32), (i32, f32, Vec<Option<UnitHandle>>)>,
+    tiles: BTreeMap<(i32, i32), MockTile>,
     units: Vec<MockUnit>,
     lines: Vec<(i32, i32, i32, i32)>,
     regions: Vec<(i32, i32)>,
