@@ -87,7 +87,7 @@ def _rdoc(lines, indent):
 def rust_type(f, gen):
     t = f['type']
     m = {'int': 'i32', 'float': 'f32', 'bool': 'bool', 'number': 'RuleNumber', 'string': 'Vec<u8>',
-         'int_list': 'Vec<i32>', 'float_list': 'Vec<f32>'}
+         'int_list': 'Vec<i32>', 'float_list': 'Vec<f32>', 'string_list': 'Vec<Vec<u8>>'}
     if t in m:
         return m[t]
     if t == 'float_array':
@@ -159,6 +159,8 @@ def rust_dump(f, gen, v):
         return f'j.string(b"{k}", &{v});'
     if t == 'int_list':
         return f'j.list(b"{k}", &{v});'
+    if t == 'string_list':
+        return f'j.strings(b"{k}", &{v});'
     if t == 'float_array':
         return f'for (k, x) in {v}.iter().enumerate() {{ j.float(format!("{k}{{k}}").as_bytes(), *x); }}'
     if t.startswith('list:'):

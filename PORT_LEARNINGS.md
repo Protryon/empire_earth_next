@@ -48979,3 +48979,11 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Compare two builds with the same `data/`.** First compare the line "folder hash" of the two `game.log` files
   (`EE-AI engine Data\ai\ais.json`). If it differs, play one build with both versions of `data/ai`: a minute a run,
   and no bisecting over builds.
+
+## A mouse script's clicks land elsewhere: the game adds up relative motion (2026-12-23)
+
+- **Seen:** a script sent absolute XTest motion to the editor under Xvfb. The first unit was placed 130 pixels from the
+  point, and the next clicks missed.
+- **Why:** the game keeps a pointer of its own and moves it by the relative motion it receives, times the sensitivity.
+- **Fix:** place the pointer with the fixture (`fixture_driver.pointer`), then send the button by XTest, as
+  `window_smoke.py` does. For a drag, place it again at each step while the button is down.

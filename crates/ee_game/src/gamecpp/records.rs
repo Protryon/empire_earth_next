@@ -15,7 +15,7 @@ pub use super::global_objects::{edit_options, edit_options_player, options, opti
 
 /// The numbers of a live calamity class.
 pub fn calamity_class(class: Option<CalamityClassHandle>, sim_world: &ee_sim::World) -> &EeCalamityClassFields {
-    &sim_world.calamity_class_records.get(CalamityClassHandle::opt_raw(class)).expect("live record key").fields
+    &class.and_then(|class| sim_world.calamity_class_records.get(class)).expect("live record key").fields
 }
 
 /// A copy of the world's game options' plain members.
@@ -569,7 +569,7 @@ impl PhysicsStatus {
 
 /// Access the current HUD only for the duration of the field operation.
 pub fn with_main_form<R>(f: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainFormFields) -> R) -> Option<R> {
-    crate::hud::main_form_fields::with_fields(crate::ui_runtime::ui_objects::main_game_word(), f)
+    crate::hud::main_form_fields::with_fields(crate::ui_runtime::ui_objects::main_game_form(), f)
 }
 
 /// A copy of `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).

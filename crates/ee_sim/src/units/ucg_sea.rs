@@ -414,6 +414,7 @@ pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut c
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
+    use crate::ids::UnitHandle;
 
     impl SeaPlacement for crate::units::uc_body::game::SessionGame<'_> {
         fn create_at(
@@ -438,7 +439,15 @@ pub(crate) mod game {
     }
     impl UcgSeaRust for crate::units::uc_body::game::SessionGame<'_> {
         fn place(&mut self, unit: u64, [x, y, z]: [f32; 3], sim_world: &mut crate::World) {
-            crate::units::u12a_small::game::cu_set_location(self.records.owner, unit, x, y, z, true, sim_world);
+            crate::units::u12a_small::game::cu_set_location(
+                self.records.owner,
+                UnitHandle::from_u64(unit),
+                x,
+                y,
+                z,
+                true,
+                sim_world,
+            );
         }
     }
 

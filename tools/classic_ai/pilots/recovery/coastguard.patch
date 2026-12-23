@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -800,5 +800,5 @@
+                         and near(v, memory.town_x, memory.town_y, FLEE_RANGE)
+                     add_zone(memory, v.x, v.y, time, "naval", at_home)
+-                    if boat and targeted_retreat(memory) and not at_home and (a.range or 0) > 0 then
++                    if (boat or v.category == 'ship') and targeted_retreat(memory) and not at_home and (a.range or 0) > 0 then
+                         local zones = R.state(memory).danger
+                         local z = zones[#zones]

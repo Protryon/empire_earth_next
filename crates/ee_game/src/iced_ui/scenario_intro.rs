@@ -14,10 +14,7 @@ use iced_widget::{container, image, mouse_area, text, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text;
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::scenario_screens::{
-    IntroPage, IntroView, EE_SCREENS_SI_BACK, EE_SCREENS_SI_BRIEFING, EE_SCREENS_SI_HINTS, EE_SCREENS_SI_HISTORY,
-    EE_SCREENS_SI_MAP, EE_SCREENS_SI_MOVIE, EE_SCREENS_SI_START, SC_FORM_INTRO,
-};
+use crate::menu::scenario_screens::{IntroEvent, IntroPage, IntroView, SC_FORM_INTRO};
 
 /// Form ID (`dbuiforms.csv`).
 pub const FORM_SCENARIO_INTRO: u32 = SC_FORM_INTRO;
@@ -64,7 +61,7 @@ const RECT_TEXT: [f32; 4] = [0.03128911, 0.06677797, 0.9687109, 0.7295492];
 struct ButtonDef {
     key: &'static str,
     string_id: u32,
-    event: u32,
+    event: IntroEvent,
     rect: [f32; 4],
     page: Option<Page>,
 }
@@ -73,49 +70,49 @@ const BUTTONS: [ButtonDef; 7] = [
     ButtonDef {
         key: "map",
         string_id: IDS_MAP,
-        event: EE_SCREENS_SI_MAP,
+        event: IntroEvent::Map,
         rect: [0.02503129, 0.8297162, 0.12891114, 0.9682805],
         page: Some(Page::Map),
     },
     ButtonDef {
         key: "briefing",
         string_id: IDS_BRIEFING,
-        event: EE_SCREENS_SI_BRIEFING,
+        event: IntroEvent::Briefing,
         rect: [0.15394242, 0.8297162, 0.25782228, 0.9682805],
         page: Some(Page::Briefing),
     },
     ButtonDef {
         key: "history",
         string_id: IDS_HISTORY,
-        event: EE_SCREENS_SI_HISTORY,
+        event: IntroEvent::History,
         rect: [0.28285357, 0.8297162, 0.3867334, 0.9682805],
         page: Some(Page::History),
     },
     ButtonDef {
         key: "hints",
         string_id: IDS_HINTS,
-        event: EE_SCREENS_SI_HINTS,
+        event: IntroEvent::Hints,
         rect: [0.4117647, 0.8297162, 0.51564455, 0.9682805],
         page: Some(Page::Hints),
     },
     ButtonDef {
         key: "movie",
         string_id: IDS_MOVIE,
-        event: EE_SCREENS_SI_MOVIE,
+        event: IntroEvent::Movie,
         rect: [0.5406758, 0.8297162, 0.6445557, 0.9682805],
         page: None,
     },
     ButtonDef {
         key: "start",
         string_id: IDS_START,
-        event: EE_SCREENS_SI_START,
+        event: IntroEvent::Start,
         rect: [0.7434293, 0.8297162, 0.8473091, 0.9682805],
         page: None,
     },
     ButtonDef {
         key: "back",
         string_id: IDS_BACK,
-        event: EE_SCREENS_SI_BACK,
+        event: IntroEvent::Back,
         rect: [0.87234044, 0.8297162, 0.97622025, 0.9682805],
         page: None,
     },
@@ -123,7 +120,7 @@ const BUTTONS: [ButtonDef; 7] = [
 
 /// The screen event of form 19's control `control` (its buttons, controls 0..=6 in [`BUTTONS`]' order: the fixture's
 /// `click 19 n`, EE-SIM's), if it has one.
-pub(crate) fn control_event(control: u32) -> Option<u32> {
+pub(crate) fn control_event(control: u32) -> Option<IntroEvent> {
     BUTTONS.get(control as usize).map(|b| b.event)
 }
 
@@ -315,7 +312,7 @@ impl ScenarioIntroDialog {
         }
     }
 
-    /// Active page title (or empty on Map view, matching `menu::scenario_screens::dispatch`).
+    /// Active page title (or empty on Map view, matching `menu::scenario_screens::intro_event`).
     pub fn active_title(&self) -> &str {
         match self.page {
             Page::Briefing => self.snapshot.button_labels.get(1).map_or("", String::as_str),
@@ -341,7 +338,7 @@ impl ScenarioIntroDialog {
     }
 
     /// Processes a widget message; returns `Some(event)` when a button is pressed.
-    pub fn update(&mut self, message: Message) -> Option<u32> {
+    pub fn update(&mut self, message: Message) -> Option<IntroEvent> {
         match message {
             Message::Press(index) => {
                 let def = BUTTONS.get(index)?;

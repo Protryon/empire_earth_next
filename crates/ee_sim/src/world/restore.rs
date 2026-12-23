@@ -1,14 +1,14 @@
 //! Saved objects repair their links in registration order, interleaving
 //! game-owned managers with units from the simulation arena.
-use crate::ids::DoppelgangerId;
+use crate::ids::{CalamityHelperHandle, DoppelgangerId, EnvironmentHandle};
 
 /// Registration stores the image ID. During repair the same order carries
 /// an owned image operation ready for media callbacks outside the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Restorable<Image = DoppelgangerId> {
     Effects(usize),
-    Environment(usize),
-    Calamities(usize),
+    Environment(EnvironmentHandle),
+    Calamities(CalamityHelperHandle),
     Doppelganger(Image),
 }
 
@@ -44,27 +44,29 @@ impl Restorables {
 
 #[cfg(test)]
 mod tests {
-    use super::{DoppelgangerId, Restorable::*, Restorables};
+    use super::{CalamityHelperHandle, DoppelgangerId, EnvironmentHandle, Restorable::*, Restorables};
 
     #[test]
     fn replaced_managers_rejoin_after_interleaved_unit_repairs() {
         let mut queue = Restorables::default();
         let a = Doppelganger(DoppelgangerId::from_raw(1 << 32).unwrap());
         let b = Doppelganger(DoppelgangerId::from_raw((1 << 32) + 1).unwrap());
-        for item in [Effects(7), a, Environment(8), Calamities(9), b] {
+        for item in
+            [Effects(7), a, Environment(EnvironmentHandle::fixture(8)), Calamities(CalamityHelperHandle::fixture(9)), b]
+        {
             queue.push(item);
         }
-        queue.unregister(Environment(8));
-        queue.push(Environment(10));
+        queue.unregister(Environment(EnvironmentHandle::fixture(8)));
+        queue.push(Environment(EnvironmentHandle::fixture(10)));
         queue.unregister(Effects(7));
         queue.push(Effects(8));
-        queue.unregister(Calamities(9));
-        queue.push(Calamities(11));
+        queue.unregister(Calamities(CalamityHelperHandle::fixture(9)));
+        queue.push(Calamities(CalamityHelperHandle::fixture(11)));
         assert_eq!(queue.at(0), Some(a));
         assert_eq!(queue.at(1), Some(b));
-        assert_eq!(queue.at(2), Some(Environment(10)));
+        assert_eq!(queue.at(2), Some(Environment(EnvironmentHandle::fixture(10))));
         assert_eq!(queue.at(3), Some(Effects(8)));
-        assert_eq!(queue.at(4), Some(Calamities(11)));
+        assert_eq!(queue.at(4), Some(Calamities(CalamityHelperHandle::fixture(11))));
         assert_eq!(queue.at(5), None);
     }
 
@@ -77,17 +79,20 @@ mod tests {
         loading.update(|world| {
             world.restorables.push(Effects(7));
             world.restorables.push(d);
-            world.restorables.push(Environment(9));
+            world.restorables.push(Environment(EnvironmentHandle::fixture(9)));
         });
         other.update(|world| world.restorables.push(Effects(1)));
         let mut seen = Vec::new();
         while let Some(item) = loading.inspect(|world| world.restorables.at(seen.len())) {
             seen.push(item);
             if item == d {
-                loading.update(|world| world.restorables.push(Calamities(5)));
+                loading.update(|world| world.restorables.push(Calamities(CalamityHelperHandle::fixture(5))));
             }
         }
-        assert_eq!(seen, [Effects(7), d, Environment(9), Calamities(5)]);
+        assert_eq!(
+            seen,
+            [Effects(7), d, Environment(EnvironmentHandle::fixture(9)), Calamities(CalamityHelperHandle::fixture(5))]
+        );
         loading.update(crate::World::abandon_load);
         assert!(loading.inspect(|world| world.restorables.is_empty()));
         assert_eq!(other.inspect(|world| world.restorables.at(0)), Some(Effects(1)));

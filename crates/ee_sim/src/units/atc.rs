@@ -16,7 +16,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::player::PlayerMutation;
-use crate::ids::{AtcId, PlayerHandle, SavedUnitId, UnitId};
+use crate::ids::{AtcId, PlayerHandle, SavedUnitId, UnitHandle, UnitId};
 use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::GeTransformation;
 use std::collections::VecDeque;
@@ -43,10 +43,16 @@ pub(super) fn controller(world: &crate::World, unit: &crate::world::Unit, kind: 
 
 /// Resolve a single slot and the aircraft's container together. Setting a
 /// home can change both, so the next slot needs a new snapshot.
-pub(super) fn airport_slot(world: &crate::World, control: AtcId, index: u32, aircraft: u64) -> Option<(u64, u64)> {
+pub(super) fn airport_slot(
+    world: &crate::World,
+    control: AtcId,
+    index: u32,
+    aircraft: UnitHandle,
+) -> Option<(Option<UnitHandle>, Option<UnitHandle>)> {
     let slot = world.atcs().get(control)?.slots.get(index as usize)?;
     let container = world.units().get_by_handle(aircraft).and_then(|u| u.complex.mContainer);
-    Some((world.units().handle_of_opt(slot.airport.live()), world.units().handle_of_opt(container)))
+    let key = |id: Option<UnitId>| world.units().key_of(id?);
+    Some((key(slot.airport.live()), key(container)))
 }
 
 /// A complex unit in a control's lists. A load only knows its saved ID. `RepairPointers` binds it to the arena.
@@ -260,8 +266,8 @@ pub(crate) fn air_traffic(u: &crate::world::UnitView<'_>) -> Option<crate::ids::
 
 enum Controller {
     Known(AtcRef),
-    Aircraft(u64),
-    Airport { unit: u64, traffic: Option<i64> },
+    Aircraft(UnitHandle),
+    Airport { unit: UnitHandle, traffic: Option<i64> },
 }
 
 impl From<AtcRef> for Controller {
@@ -1142,7 +1148,7 @@ impl GameWorld for Fixture {
 
 /// Allocate all traffic types in index order. Nothing can reenter the player
 /// until its technology setup has finished installing the new controls.
-pub(super) fn initialize_player(world: &mut crate::World, player: u64) {
+pub(super) fn initialize_player(world: &mut crate::World, player: PlayerHandle) {
     let controls = std::array::from_fn(|_| Some(world.atcs_mut().insert(EeUnitsAtc::default())));
     if let Some(player) = world.player_by_handle_mut(player) {
         player.objects.mAirTraffic = controls;
@@ -1153,7 +1159,7 @@ pub(super) fn initialize_player(world: &mut crate::World, player: u64) {
 /// Look up its owner together with the first slot. Only clear the player's
 /// link once the last callback has finished releasing the controller.
 struct RetireControl {
-    player: u64,
+    player: PlayerHandle,
     index: usize,
     controller: Option<AtcId>,
     slot: usize,
@@ -1196,7 +1202,7 @@ impl AirportRelease {
 }
 
 impl RetireTraffic {
-    pub(super) fn new(player: u64) -> Self {
+    pub(super) fn new(player: PlayerHandle) -> Self {
         Self(RetireControl { player, index: 0, controller: None, slot: 0 })
     }
     pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<AirportRelease> {
@@ -1218,7 +1224,7 @@ impl RetireTraffic {
 // ---- internal methods over the live units
 
 #[cfg(not(test))]
-pub(super) fn register_plane_weight(world: &mut crate::World, unit: u64) {
+pub(super) fn register_plane_weight(world: &mut crate::World, unit: UnitHandle) {
     let Some(unit) = world.units().id_of_handle(unit) else { return };
     if let Some(id) = crate::world::UnitView::from_world_id(world, unit).as_ref().and_then(super::uc_view::air_traffic)
     {
@@ -1229,7 +1235,7 @@ pub(super) fn register_plane_weight(world: &mut crate::World, unit: u64) {
 /// Losing an airport may reroute or kill planes. Resume the selected
 /// controller after each delivery and clear collisions only at the end.
 struct TrafficLoss {
-    unit: u64,
+    unit: UnitHandle,
     airport: Option<OneController<Airports>>,
 }
 
@@ -1260,12 +1266,12 @@ impl TrafficJob for TrafficLoss {
             queue.advance(world)?;
         }
         use super::cu_records::{Change, Field};
-        Change::Field(Field::ClearCollision).apply(world, crate::ids::UnitHandle::from_u64(self.unit));
+        Change::Field(Field::ClearCollision).apply(world, Some(self.unit));
         Continue(())
     }
 }
 
-pub(super) fn lose_unit(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+pub(super) fn lose_unit(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
     TrafficLoss { unit, airport: None }.drive(owner, sim_world);
 }
 
@@ -1277,7 +1283,7 @@ pub(crate) struct Airport {
 
 impl Airport {
     /// Traffic type belongs to the part. The complex unit owns the air base.
-    pub(crate) fn resolve(world: &crate::World, handle: u64) -> Option<Self> {
+    pub(crate) fn resolve(world: &crate::World, handle: UnitHandle) -> Option<Self> {
         let unit = world.units().get_by_handle(handle)?;
         let kind = world.class(unit.unit.mUnitClass?)?.fields.mAirTrafficType as usize;
         let id = unit.unit.mComplexUnit?;
@@ -1321,14 +1327,14 @@ pub(super) fn airport_room(world: &crate::World, p: AtcId, airport: UnitId) -> i
     free_cargo_weight(world, AtcRef(p), &Planes, airport)
 }
 #[cfg(not(test))]
-pub(super) fn cancel_takeoff(owner: &dyn GameWorld, aircraft: u64, sim_world: &mut crate::World) {
+pub(super) fn cancel_takeoff(owner: &dyn GameWorld, aircraft: UnitHandle, sim_world: &mut crate::World) {
     let Some(unit) = sim_world.units().id_of_handle(aircraft) else { return };
     run(owner, Controller::Aircraft(aircraft), Departures { mode: Cancel::First(unit), pending: None }, sim_world);
 }
 #[cfg(not(test))]
 pub(super) fn clear_airport_queue(
     owner: &dyn GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     filter: DepartureFilter,
     sim_world: &mut crate::World,
 ) {
@@ -1342,7 +1348,7 @@ pub(super) fn clear_airport_queue(
 }
 
 #[cfg(not(test))]
-pub(super) fn remove_airport(owner: &dyn GameWorld, unit: u64, traffic: i64, sim_world: &mut crate::World) {
+pub(super) fn remove_airport(owner: &dyn GameWorld, unit: UnitHandle, traffic: i64, sim_world: &mut crate::World) {
     let Some(airport) = sim_world.units().id_of_handle(unit) else { return };
     run(
         owner,
@@ -1400,7 +1406,7 @@ pub fn host_remove_plane(owner: &dyn GameWorld, p: AtcId, airport: UnitId, unit:
 /// archive instead of silently removing the corresponding entry.
 pub(super) fn restore_native(
     world: &mut crate::World,
-    player: u64,
+    player: PlayerHandle,
     saved: &[EeUnitsAtc; crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC],
 ) -> Result<(), &'static str> {
     let controls = world.player_by_handle(player).ok_or("missing native air traffic owner")?.objects.mAirTraffic;
@@ -1427,7 +1433,7 @@ pub(super) fn restore_native(
 }
 
 /// Pointer repair only retains units. No callback can change the controls.
-pub(super) fn repair_player(world: &mut crate::World, player: u64) {
+pub(super) fn repair_player(world: &mut crate::World, player: PlayerHandle) {
     let Some(pl) = world.player_by_handle(player) else { return };
     for id in pl.objects.mAirTraffic.into_iter().flatten() {
         Traffic { world, control: AtcRef(id), planes: &mut Planes }.repair();
@@ -1443,11 +1449,9 @@ pub(super) struct PendingTraffic {
     callback: Delivery,
 }
 impl PendingTraffic {
-    pub(super) fn begin(world: &mut crate::World, player: u64) -> Option<Box<Self>> {
-        let mut job = PlayerTraffic::<Airports>::new(
-            super::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(player)),
-            Default::default(),
-        );
+    pub(super) fn begin(world: &mut crate::World, player: PlayerHandle) -> Option<Box<Self>> {
+        let mut job =
+            PlayerTraffic::<Airports>::new(super::player::PlayerLookup::SlotOf(Some(player)), Default::default());
         let callback = job.drain(world).break_value()?;
         Some(Box::new(Self { job, callback }))
     }
@@ -1466,7 +1470,7 @@ pub fn ee_units_atc_remove_airport(owner: &dyn GameWorld, p: AtcId, airport: Uni
     run(owner, AtcRef(p), Airports { remove: Some(airport), ..Default::default() }, sim_world);
 }
 /// Air traffic in the player's out-of-sync report, in controller slot order.
-pub fn dump_player(world: &crate::World, player: u64) -> Vec<String> {
+pub fn dump_player(world: &crate::World, player: PlayerHandle) -> Vec<String> {
     let mut lines = Vec::new();
     if let Some(p) = world.player_by_handle(player) {
         for control in p.objects.mAirTraffic.into_iter().flatten() {
@@ -1478,7 +1482,7 @@ pub fn dump_player(world: &crate::World, player: u64) -> Vec<String> {
 /// `ReplaceUnits`: (old, new) pairs (the physics' `EEPUnitSwap`s)
 pub(super) fn replace_player_units(
     owner: &dyn GameWorld,
-    player: u64,
+    player: PlayerHandle,
     swaps: &[(u64, u64)],
     sim_world: &mut crate::World,
 ) {

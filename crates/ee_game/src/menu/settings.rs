@@ -150,14 +150,17 @@ pub fn graphics_show(s: &EeScreensGraphicsSettings) -> EeScreensGraphicsShow {
     }
 }
 
-/// The port's combo boxes whose lines are values (`kWindowModes` ...), by the number the C++ names them with.
-pub const EE_SCREENS_TABLE_WINDOW_MODE: u32 = 0;
-pub const EE_SCREENS_TABLE_UI_SCALE: u32 = 1;
-pub const EE_SCREENS_TABLE_RENDER_RESOLUTION: u32 = 2;
-pub const EE_SCREENS_TABLE_FRAME_RATE: u32 = 3;
-pub const EE_SCREENS_TABLE_TEXTURE_FILTERING: u32 = 4;
-pub const EE_SCREENS_TABLE_BRIGHTNESS: u32 = 5;
-pub const EE_SCREENS_TABLE_ZOOM_OUT: u32 = 6;
+/// The combo boxes whose lines stand for values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueList {
+    WindowMode,
+    UiScale,
+    RenderResolution,
+    FrameRate,
+    TextureFiltering,
+    Brightness,
+    ZoomOut,
+}
 
 const WINDOW_MODES: &[i32] = &[0, 1];
 const UI_SCALES: &[i32] = &[0, 100, 125, 150, 175, 200, 250, 300];
@@ -167,18 +170,19 @@ const TEXTURE_FILTERINGS: &[i32] = &[0, 1, 2];
 const BRIGHTNESSES: &[i32] = &[70, 80, 90, 100, 110, 120, 130];
 const ZOOM_OUTS: &[i32] = &[100, 125, 150, 175, 200, 225, 250, 275, 300];
 
-/// A table's lines' values; none for an unknown table.
-pub fn table(kind: u32) -> Option<&'static [i32]> {
-    Some(match kind {
-        EE_SCREENS_TABLE_WINDOW_MODE => WINDOW_MODES,
-        EE_SCREENS_TABLE_UI_SCALE => UI_SCALES,
-        EE_SCREENS_TABLE_RENDER_RESOLUTION => RENDER_RESOLUTIONS,
-        EE_SCREENS_TABLE_FRAME_RATE => FRAME_RATES,
-        EE_SCREENS_TABLE_TEXTURE_FILTERING => TEXTURE_FILTERINGS,
-        EE_SCREENS_TABLE_BRIGHTNESS => BRIGHTNESSES,
-        EE_SCREENS_TABLE_ZOOM_OUT => ZOOM_OUTS,
-        _ => return None,
-    })
+impl ValueList {
+    /// Its lines' values.
+    pub fn values(self) -> &'static [i32] {
+        match self {
+            Self::WindowMode => WINDOW_MODES,
+            Self::UiScale => UI_SCALES,
+            Self::RenderResolution => RENDER_RESOLUTIONS,
+            Self::FrameRate => FRAME_RATES,
+            Self::TextureFiltering => TEXTURE_FILTERINGS,
+            Self::Brightness => BRIGHTNESSES,
+            Self::ZoomOut => ZOOM_OUTS,
+        }
+    }
 }
 
 /// `PortSelect`: the line whose value is nearest the setting, the first of equally near ones (`labs` of the

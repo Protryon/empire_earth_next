@@ -2,7 +2,7 @@
 
   python -I tools/eedata/eedata.py check [--text DIR]               the data gate (check.py): the generated code is
                                     current, data/db holds every table and rules document and nothing else, and all
-                                    of it compiles and validates
+                                    of it compiles and validates, and no name that mods may use is gone
   python -I tools/eedata/eedata.py cppgate [--text DIR] [--out DIR]
                                     the game's text compiler (crates/ee_data, its ee_data_gate program) against the
                                     Python one: every table, edited texts, rules documents and numbers (cppgate.py)
@@ -10,6 +10,7 @@
   python -I tools/eedata/eedata.py cppgen [--check]                 regenerate the dbworld constants (Rust)
   python -I tools/eedata/eedata.py rustgen [--check]                regenerate the table specs (Rust)
   python -I tools/eedata/eedata.py rulesgen [--check]               regenerate the rules code (Rust)
+  python -I tools/eedata/eedata.py modnames [--accept-breaks]       freeze the names that mods may use (modnames.py)
   python -I tools/eedata/eedata.py extra TEXTDIR OUT [--units N] [--effects] [--epoch] [--front-epoch]
                                     [--options] [--rules-demo] [--civ]
                                     a scratch copy of the text tables with content past the original caps (the cap
@@ -64,6 +65,8 @@ def main():
     p.add_argument('--check', action='store_true')
     p = sub.add_parser('rulesgen')
     p.add_argument('--check', action='store_true')
+    p = sub.add_parser('modnames')
+    p.add_argument('--accept-breaks', action='store_true', help='also take names off the list that the game lost')
     p = sub.add_parser('extra')
     p.add_argument('text')
     p.add_argument('out')
@@ -96,6 +99,9 @@ def main():
     if a.cmd == 'rulesgen':
         import rulesgen
         sys.exit(rulesgen.run(a))
+    if a.cmd == 'modnames':
+        import modnames
+        sys.exit(modnames.run(a, spec))
     if a.cmd == 'doc':
         import docgen
         if a.out:

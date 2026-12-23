@@ -263,3 +263,54 @@ One build (38a031aec3), only `data/ai` exchanged; "old" is the run of 036d9fe1d9
 
 Each entry means equal to that run within 0.0001% of the pixels (largest channel difference 8) and different from the
 other. So the code between the two builds changes none of the three frames.
+
+## Locks, atomics and statics of ee_render
+
+Every one outside the tests, with its threads and verdict. "Graphics" is the graphics thread, "sim" the physics thread
+that runs the tick, "UI" the UI thread, "loaders" the threads that load a session's media.
+
+### Gone
+
+| Was | Now |
+|---|---|
+| Six mutexes of `GameScene` (environment, clocks, light, light slot, area textures, cliffs) and its `Arc` | A plain struct in `Renderer`. The sim's resets and fades arrive as messages (`SceneChange`), and the frame copies what the terrain needs (`FillScene`) |
+| `FillCapture`: a `OnceLock` around a `Mutex<File>` | An enum in `Renderer` |
+| The camera's locks for its fields, its path and its last values | One, `GameCamera::record`: a reader no longer sees the fields of one step with the path of another |
+| The effect manager's lock for the goal markers | One lock for both. The markers are taken out while they call the game, so no lock is held there |
+
+### Kept
+
+| Lock or atomic | Written by | Read by | Why it stays |
+|---|---|---|---|
+| `Graphics::system` (`renderer/system.rs`), `Mutex` | graphics, for a whole frame; loaders and UI between frames | the same | One GPU device, and media are loaded beside it. The holder below stops a second lock by the same thread |
+| `Holder` (`holder.rs`), `AtomicUsize` | whoever takes `Graphics::system` or the texture tables | the same | Turns a thread waiting for itself into a panic with a name |
+| `TextureLibrary::tables` (`renderer/textures.rs`), `Mutex` | loaders, the "graphic media" thread, graphics | the same | Loaders add textures while frames look them up. Held only for a lookup or an insertion, below 0.1 ms measured |
+| `BuiltCounts` (`renderer/built_models.rs`), `Mutex` | sim and loaders queue the changes of a model's use; graphics applies them | graphics | A model's holders are dropped on threads that may not wait for the renderer |
+| `GameMedia::scene_started` (`media.rs`), `AtomicBool` | the start and the end of a scene | the preload thread, which waits for it | One flag, no lock |
+| `ModelCache` (`model_cache.rs`), three `Mutex`, one `RwLock` | loaders, the "graphic media" thread, graphics | the same | Models are loaded while a frame draws others. Not looked into further: the fuzz lane works there |
+| `GraphicMedia::loader`, `loaded` (`gfx/gobj_media.rs`), `Mutex`; `asked`, `AtomicBool` | loaders, the "graphic media" thread | graphics | The first drawing of a graphic asks for it, another thread loads it. Not held during a load |
+| `TICKING`, `TOLD` (`media.rs`), `thread_local` | the thread that runs a tick | the same | Refuses a tick that waits for one of the renderer's tables |
+| `LiveEffects::arena`, `regions` (`gfx/effect_arena.rs`), `Mutex` | sim; loaders of a saved game | sim, graphics | The sim makes and moves effects while a frame walks the last tick's |
+| An effect's cell (`gfx/effect_arena.rs`), `ReentrantMutex<RefCell>` | sim | graphics | Locked one effect at a time, so a frame that draws one does not stop the others |
+| `LiveEffects::queues` (`gfx/effect_arena.rs`), `Mutex` | graphics; whoever ends a scene empties them | graphics | Whoever ends a scene holds the World and must not wait for the renderer, so the renderer cannot own them |
+| `EeGfxEffectManager::containers` (`gfx/manager_obj.rs`), `Mutex` | sim, UI (the orders' markers) | sim, UI | Never held over a call into the game |
+| `GameCamera::record` (`camera.rs`), `Mutex` | UI and input, the sim's cinematics | sim, graphics, UI | The camera is moved by input and by scripts |
+| `GameCamera`'s viewport and projection, `RwLock` with a number each; `zoom`, `AtomicU32` | graphics | sim, UI | The sim refreshes its copy only when the number has changed |
+| `GameWindow` and its size (`window.rs`), `Mutex` and `AtomicU64` | the main thread, UI | graphics, UI | winit's events and the frames are on two threads |
+| `DisplaySettings` (`renderer/settings.rs`), atomics and one `Mutex` for the screen mode | UI | graphics | Settings changed while frames are drawn |
+| `MouseSignals` (`gfx/input_views.rs`), atomics and one `Mutex` for the motion | the main thread, input | graphics, input | The pointer moves while a frame is drawn |
+| `done` flags (`renderer/present.rs`, `renderer/display.rs`) | wgpu's callbacks | graphics | wgpu calls back on a thread of its choice |
+| `LEVEL`, `PACK`, `SEEN` (`renderer/texture_pack_log.rs`), statics | the texture loader, the interface's theme | the same | The texture pack's report, off by default. The theme and the fallback pictures report without an owner to ask; passing one to them only for a diagnostic is not worth it |
+
+`openformats/find.rs` borrows a lock of its caller (the data path) and has none of its own.
+
+### Checks
+
+At bc694d2715 (with landing-b16 c22d5319ed), on Linux:
+
+- Core pictures against rust with the menu's repair, the same scripts (0a768e61): 26 of 27 frames equal. In
+  `stone-volcano-later` 560 colour bytes differ by one level, at the volcano; that frame also varied between runs before.
+- A tour in a window, seed 4: menu, a random map, input, selection, orders, scrolling, a volcano and a hurricane. No
+  graphics error.
+- Tests: all of `ee_render` (676), `ee_game`'s for start-up, loops, camera and input (415). Clippy of the workspace.
+- Not checked: Windows, macOS, the 4x texture pack, a game over the network.

@@ -706,7 +706,7 @@ impl PlayerSaveHost for UnitIo {
 }
 impl UnitArchive for UnitIo {
     fn write_unit(&mut self, unit: &SavedUnit) -> i32 {
-        self.log.push((Trace::UnitSave, unit.handle as i64, unit.snapshot.depth() as u8));
+        self.log.push((Trace::UnitSave, unit.handle.raw_u64() as i64, unit.snapshot.depth() as u8));
         7
     }
 }
@@ -722,11 +722,17 @@ fn stand_in_required_for_missing_class_or_incompatible_record() {
 #[test]
 fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
     let snapshot = || Box::new(super::super::unit_save::UnitSnapshot::capture(&crate::world::Unit::new(true)));
-    let unit = SavedUnit { snapshot: snapshot(), handle: 1, unit_type: 5, complex: true };
+    let unit =
+        SavedUnit { snapshot: snapshot(), handle: crate::ids::UnitHandle::fixture(1), unit_type: 5, complex: true };
     let mut h = UnitIo::default();
     assert_eq!(save_unit(&mut h, &unit, 0, 0xe0), 7);
     assert_eq!(h.out, [5, 1, 1]);
-    let path = SavedUnit { snapshot: snapshot(), handle: 2, unit_type: TYPE_PATH_POINT, complex: false };
+    let path = SavedUnit {
+        snapshot: snapshot(),
+        handle: crate::ids::UnitHandle::fixture(2),
+        unit_type: TYPE_PATH_POINT,
+        complex: false,
+    };
     let mut h = UnitIo::default();
     assert_eq!(save_unit(&mut h, &path, 0, 0xe0), 0);
     assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 0]);
@@ -811,7 +817,7 @@ fn patrol_records_stay_with_the_saved_player_after_the_arena_changes() {
     let second = new_group_in(world.patrol_groups_mut());
     let mut owner = Box::new(crate::world::Player::new());
     owner.lists = Some(Box::default());
-    owner.lists.as_mut().unwrap()[PlayerList::Patrols].extend([second, 0, first, second]);
+    owner.lists.as_mut().unwrap()[PlayerList::Patrols].extend([second.to_raw(), 0, first.to_raw(), second.to_raw()]);
     let player = world.register_unplaced_player(owner);
     let records = SavedPatrols.read(&world, Some(player));
     world.patrol_groups_mut().clear();

@@ -3,6 +3,7 @@
 use ee_sim::world::unit::Unit;
 
 use super::*;
+use crate::sim_world::WorldScope;
 
 type FakeClass = ee_sim::world::unit_class::UnitClass;
 type FakeStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
@@ -283,9 +284,8 @@ fn hud_reads_over_the_views() {
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);
     ee_sim::world::game_hooks::with_world(|w| {
         use crate::hud::status_button_calls::{class_is_gate, class_name_id, class_present};
-        let scope = WorldScope::borrowed(w, None);
-        assert_eq!(group_unit_type(&scope, 1), Some(TYPE_AIRPORT as i64));
-        assert_eq!(group_unit_type(&scope, 2), None);
+        assert_eq!(group_unit_type(1, w), Some(TYPE_AIRPORT as i64));
+        assert_eq!(group_unit_type(2, w), None);
         let [citizen, airport] = [citizen_cid, airport_cid].map(|class| class.index() as i64);
         assert!(!class_present(&form, citizen, w));
         form.owner = Some(crate::sim_world::cell());
@@ -297,7 +297,7 @@ fn hud_reads_over_the_views() {
 
     // the main form
     assert!(ee_sim::world::game_hooks::with_world(has_player));
-    assert_eq!(ee_sim::world::game_hooks::with_world(|w| resource(1, w)), 20);
+    assert_eq!(ee_sim::world::game_hooks::with_world(|w| resource(Resource::Wood, w)), 20);
     assert_eq!(ee_sim::world::game_hooks::with_world(game_result), 3);
     assert!(!ee_sim::world::game_hooks::with_world(victory_enabled));
 
@@ -306,14 +306,17 @@ fn hud_reads_over_the_views() {
         ee_sim::world::game_hooks::with_world(|world| {
             assert!(own_live(c as usize, world));
             assert!(!own_live(p as usize, world));
-            let scope = &WorldScope::borrowed(world, None);
-            let has_complex = |handle| unit(scope, handle).is_some_and(|u| u.complex_unit_handle() != 0);
+            let has_complex = |handle: i64| {
+                UnitView::from_world_handle(world, handle as u64).is_some_and(|u| u.complex_unit_handle() != 0)
+            };
             assert!(has_complex(c));
             assert!(!has_complex(p));
             assert!(selection_takes_facing(world));
-            let selected = super::group(scope).unwrap();
-            assert_eq!(selected.len(), 2);
-            let category = |i| category(&unit(scope, selected.unit_key(i).unwrap().raw_u64() as i64).unwrap());
+            assert_eq!(with_group(world, |selected| selected.len()), Some(2));
+            let category = |i| {
+                let unit = with_group(world, |selected| selected.unit_key(i)).flatten().unwrap();
+                category(&UnitView::from_world_handle(world, unit).unwrap())
+            };
             assert_eq!(category(0) as i64, CATEGORY_LAND_CITIZEN as i64);
             assert_eq!(category(1) as i64, CATEGORY_GATE as i64);
         });

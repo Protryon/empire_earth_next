@@ -1,4 +1,5 @@
 //! Direct screen operations shared by live controllers and recorded host tests.
+use crate::hud::main_form::{ControlGroup, UnitMenu};
 use crate::lobby::lobby_form::{
     LobbyPlayer, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, EE_SCREENS_LE_WRITE_LOCK,
 };
@@ -9,29 +10,13 @@ use crate::ui_host::game_cpp::{
     EeScreensShimText as Text, EeScreensShimULongOut as OutUL, IntroFlag, PlayerInformation,
 };
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
-    let a = player.r.kind;
-    // the boot answered yes: WON's counts, the slot's client refused (the copy, reset)
-    let server = c.server_dynamic();
-    c.lobby_info_reset();
-    if c.lobby_net() != 0 {
-        c.lobby_info_load();
-    }
-    if a != 0 {
-        let humans = c.lobby_info_humans();
-        c.lobby_info_set_humans(humans.wrapping_sub(1));
-    }
-    if a == 4 {
-        let players = c.lobby_info_players();
-        c.lobby_info_set_players(players.wrapping_sub(1));
-    }
-    if server != 0 {
-        c.server_refuse_boot(server, player);
-    }
-    if c.lobby_net() != 0 {
-        c.lobby_info_store();
+    // the boot answered yes: the slot's client refused (the copy, reset)
+    if c.gv_is_server() {
+        c.server_refuse_boot(player);
     }
 }
 
@@ -221,9 +206,8 @@ pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: impl Into<MenuEvent>
 
 pub(crate) fn pause_server<C: Cpp + ?Sized>(c: &mut C) {
     // (the save screen's original did not check the cast: a client crashed there)
-    let server = c.server_dynamic();
-    if server != 0 && !c.server_paused(server) {
-        c.server_pause(server);
+    if c.gv_is_server() && !c.server_paused() {
+        c.server_pause();
         c.post_pause_information(true);
     }
 }
@@ -312,36 +296,15 @@ pub(crate) fn le_difficulty_levels<C: Cpp + ?Sized>(c: &mut C, level: i32) {
     c.set_difficulty_level2(level);
 }
 
-pub(crate) fn le_remove_host<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    let action = c.remove_player_new(0xfe);
-    c.post_action(action, sim_world);
-    c.action_dereference(action, sim_world);
+pub(crate) fn le_remove_host<C: Cpp + ?Sized>(c: &mut C) {
+    c.post_remove_host();
 }
 
-pub(crate) fn le_lobby_rejoin<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    // the lobby's Cancel: back to WON's room (the form closes unless that failed)
-    let mut close = true;
-    if c.lobby_net() != 0 {
-        c.lobby_clear_game_list();
-        close = c.lobby_rejoin_room(true);
-    }
-    close as u32
-}
-
-pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C, humans: u8, players: u8) {
-    // Start: the server closed to new players (WON's game told the humans and players)
-    c.lobby_info_reset();
+pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C) {
+    // Start: the server closed to new players
     c.server_allow_new_players(false);
     c.server_set_game_state(2);
     c.server_set_load_responses(false);
-    if c.lobby_net() != 0 {
-        c.lobby_info_load();
-        let flags = c.lobby_info_flags();
-        c.lobby_info_set_flags(flags & !1);
-        c.lobby_info_set_players(players);
-        c.lobby_info_set_humans(humans);
-        c.lobby_info_store();
-    }
     c.server_stop_ping();
     c.server_set_load_state(true);
     c.server_allow_new_players(false);
@@ -368,11 +331,8 @@ pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_w
     c.post_pause_information(true);
 }
 
-pub(crate) fn go_user_pause<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    // Both the options menu and the HUD transfer a separate reference to the queue.
-    let action = c.user_pause_new();
-    c.post_action(action, sim_world);
-    c.action_dereference(action, sim_world);
+pub(crate) fn go_user_pause<C: Cpp + ?Sized>(c: &mut C) {
+    c.post_user_pause();
 }
 
 pub(crate) fn go_to_scenario_load<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
@@ -385,15 +345,14 @@ pub(crate) fn go_to_scenario_load<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee
     c.manager_pop(sim_world);
     c.manager_swap(SCENARIO_LOAD, sim_world);
     c.form_set_music(SCENARIO_LOAD, Text::of(&music));
-    let server = c.server_dynamic();
-    c.server_pause(server);
+    c.server_pause();
     c.post_pause_information(true);
     c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::InGame, false);
     c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::LoadingFromGame, true);
     c.save_main_game_form();
 }
 
-pub(crate) fn mg_clear_ghosts<C: Cpp + ?Sized>(c: &mut C, form: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn mg_clear_ghosts<C: Cpp + ?Sized>(c: &mut C, form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     c.sc_mg_clear_ghosts(form, sim_world);
 }
 
@@ -434,7 +393,7 @@ pub(crate) fn mg_shift<C: Cpp + ?Sized>(c: &mut C, pressed: bool, sim_world: &mu
 
 pub(crate) fn mg_to_editor<C: Cpp + ?Sized>(
     c: &mut C,
-    form: usize,
+    form: Option<FormKey>,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) -> u32 {
@@ -497,15 +456,8 @@ pub(crate) fn mg_set_formation<C: Cpp + ?Sized>(c: &mut C, formation_id: i32, si
     // the selected group's formation, posted; the formation menu closed
     let formation = ee_sim::formations::units::Formation::new(formation_id).expect("valid menu formation");
     c.send_change_formation(&formation);
-    c.main_form_group_disable(8);
-    c.main_form_background_visible(0x98, false);
+    c.main_form_close_menu(UnitMenu::Formations);
     c.selected_group_take_formation(formation, sim_world);
-}
-
-pub(crate) fn pgs_rejoin<C: Cpp + ?Sized>(c: &mut C) {
-    if c.lobby_net() != 0 {
-        c.lobby_rejoin_room(false);
-    }
 }
 
 pub(crate) fn pgs_campaign_setup<C: Cpp + ?Sized>(c: &mut C) {
@@ -536,12 +488,12 @@ pub(crate) fn pdcs_request<C: Cpp + ?Sized>(
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    let request = c.civ_request_new(Text::of(&civilization.name), &civilization.upgrades, sim_world);
+    let player = c.cbh_player_id(sim_world);
+    let (name, upgrades) = (Text::of(&civilization.name), &civilization.upgrades);
     if c.comms_multiplayer() {
-        c.send_to_server(request);
+        c.civ_request_send(player, name, upgrades);
     } else {
-        c.civ_request_execute(request, sim_world, world_cell);
-        c.message_dereference(request);
+        c.civ_request_run(player, name, upgrades, sim_world, world_cell);
     }
 }
 
@@ -558,7 +510,7 @@ pub(crate) fn hk_shift<C: Cpp + ?Sized>(c: &mut C) -> u32 {
     c.key_shift_value() as u32
 }
 
-pub(crate) fn ch_mouse_inside<C: Cpp + ?Sized>(c: &mut C, form: usize) -> bool {
+pub(crate) fn ch_mouse_inside<C: Cpp + ?Sized>(c: &mut C, form: Option<FormKey>) -> bool {
     c.sc_ch_mouse_inside(form)
 }
 
@@ -566,13 +518,13 @@ pub(crate) fn cl_unpause<C: Cpp + ?Sized>(c: &mut C) {
     c.sc_cl_unpause();
 }
 
-pub(crate) fn mg_clear_gate_ghosts<C: Cpp + ?Sized>(c: &mut C, form: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn mg_clear_gate_ghosts<C: Cpp + ?Sized>(c: &mut C, form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     c.sc_mg_clear_gate_ghosts(form, sim_world);
 }
 
 pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(
     c: &mut C,
-    form: usize,
+    form: Option<FormKey>,
     mode: crate::input::mouse_modes::MouseMode,
     sim_world: &mut ee_sim::World,
 ) {
@@ -587,7 +539,12 @@ pub(crate) fn mg_show_dialog<C: Cpp + ?Sized>(c: &mut C) -> u32 {
     c.sc_mg_show_dialog()
 }
 
-pub(crate) fn mg_entity_group<C: Cpp + ?Sized>(c: &mut C, form: usize, group: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn mg_entity_group<C: Cpp + ?Sized>(
+    c: &mut C,
+    form: Option<FormKey>,
+    group: ControlGroup,
+    sim_world: &mut ee_sim::World,
+) {
     c.sc_mg_entity_group(form, group, sim_world);
 }
 
@@ -715,7 +672,7 @@ pub(crate) fn blink_briefing<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
     use crate::iced_ui::hud::{CTL_BRIEFING, CTL_LARGE_SCEN_BRIEFING_ALERT};
     let form = c.sci_main_form();
     c.sci_set_info_blinking(form, blinking);
-    if form != 0 {
+    if form.is_some() {
         c.hud_blink(CTL_BRIEFING, blinking);
         c.hud_visible(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);
         c.hud_blink(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);

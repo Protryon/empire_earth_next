@@ -1456,7 +1456,7 @@ fn right_click_on_a_market_command_preserves_shift_without_toolkit_redispatch() 
     let mut market = FakeButton { command: Some(0x5dc), ..Default::default() };
     dispatch_hud_click(&mut market, true, true, sim_world);
     dispatch_hud_click(&mut market, true, false, sim_world);
-    let trade = Trade { resource: 1, sell: true };
+    let trade = Trade { resource: crate::hud::resource::Resource::Wood, sell: true };
     let exchange = |shift| ButtonMessage::Exchange { trade, shift };
     assert_eq!(market.messages, [exchange(true), exchange(false)]);
 }

@@ -37,12 +37,6 @@ impl ActionHost for Host<'_> {
     fn localize(&mut self, job: &crate::editor::editor_selt::Localization, world: &mut World) {
         crate::editor::editor_selt_ffi::run_localization(job, self.world(), world);
     }
-    fn retain_save(&mut self, save: usize) {
-        crate::gamecpp::game_actions_cpp_host::retain(save);
-    }
-    fn release_save(&mut self, save: usize, world: &mut World) {
-        crate::gamecpp::game_actions_cpp_host::release(save, world);
-    }
 
     fn exit_editor(&mut self, test: bool, world: &mut World) {
         run_form_command(FormCommand::Exit { test }, world);
@@ -57,9 +51,9 @@ impl ActionHost for Host<'_> {
         crate::gamecpp::map::prepare_save(self.live_world(), world);
     }
     fn open_save_screen(&mut self, scenario: bool) {
-        use crate::menu::save_load::{EE_SCREENS_SL_SAVE_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_SCENARIO};
-        let screen = if scenario { EE_SCREENS_SL_SAVE_SCREEN_SCENARIO } else { EE_SCREENS_SL_SAVE_SCREEN_GAME };
-        let event = crate::ui_runtime::cpp_events::ScreenEvent::Screen(screen.into());
+        use crate::menu::save_load::{FileKind, SaveLoadEvent};
+        let event = SaveLoadEvent::OpenSave(FileKind::of(scenario));
+        let event = crate::ui_runtime::cpp_events::ScreenEvent::Screen(event.into());
         crate::ui_runtime::ui_objects::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(event));
     }
     fn fill_tech_list(&mut self, left: bool, first: i32, last: i32, world: &mut World) {
@@ -282,7 +276,7 @@ impl ActionHost for Host<'_> {
 
 impl SewActionRef {
     pub(crate) fn new(owner: usize, kind: SewKind) -> Self {
-        Self::from_action(SewAction::new(&mut Host::default(), owner, kind))
+        Self::from_action(SewAction { owner, kind })
     }
 
     /// Run only after the queue can resolve the action's owner.
@@ -292,12 +286,6 @@ impl SewActionRef {
 
     pub(crate) fn run(&self, owner: &WorldCell, world: &mut World) {
         self.with(|a| a.run(&mut Host(self.placement(), Some(owner)), world));
-    }
-
-    pub(crate) fn free(&self, world: &mut World) {
-        if let Some(action) = self.take() {
-            action.free(&mut Host::default(), world);
-        }
     }
 
     pub(crate) fn rotate(&self, yaw: f32) {

@@ -11,6 +11,8 @@
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::menu::menu_event::MenuEvent;
+use crate::menu::scenario_screens::CampaignEvent;
 const GOLDEN: &[u8] = include_bytes!("../golden_custom_campaign.txt");
 const BUILT_IN: [&[u8]; 3] = [b"AOCRoman", b"Learning", b"abc"];
 
@@ -39,23 +41,23 @@ impl Driver {
     }
 }
 
-fn event_name(event: u32) -> &'static str {
+fn event_name(event: MenuEvent) -> &'static str {
     match event {
-        EE_SCREENS_CC_SELECT => "class EEUIECCCESelectCampaign",
-        EE_SCREENS_CC_OK => "class EEUIECCCEOk",
-        EE_SCREENS_CC_CANCEL => "class EEUIECCCECancel",
-        crate::menu::scenario_screens::EE_SCREENS_CS_OPEN => "class EEUIECSSEFormOpen",
-        crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE => "class EEUIECSSEFormClose",
-        _ => panic!("event {event:#x}"),
+        MenuEvent::CustomCampaign(Command::SelectionChanged) => "class EEUIECCCESelectCampaign",
+        MenuEvent::CustomCampaign(Command::Accept) => "class EEUIECCCEOk",
+        MenuEvent::CustomCampaign(Command::Cancel) => "class EEUIECCCECancel",
+        MenuEvent::CampaignScenarios(CampaignEvent::Open) => "class EEUIECSSEFormOpen",
+        MenuEvent::CampaignScenarios(CampaignEvent::Close) => "class EEUIECSSEFormClose",
+        _ => panic!("event {event:?}"),
     }
 }
 
 impl CustomCampaignHost for Driver {
     fn reset_list(&mut self) {
         for (control, trigger, event) in
-            [(2, 0x3eb, EE_SCREENS_CC_SELECT), (4, 0x3f0, EE_SCREENS_CC_OK), (3, 0x3f0, EE_SCREENS_CC_CANCEL)]
+            [(2, 0x3eb, Command::SelectionChanged), (4, 0x3f0, Command::Accept), (3, 0x3f0, Command::Cancel)]
         {
-            self.line(&format!("trigger {control} {trigger} {}", event_name(event)));
+            self.line(&format!("trigger {control} {trigger} {}", event_name(event.into())));
         }
         self.lines.clear();
         self.line("listclear 2");
@@ -116,8 +118,8 @@ impl CustomCampaignHost for Driver {
     }
     fn prepare_scenarios(&mut self, _: &mut ee_sim::World) {
         self.open = false;
-        self.line(&format!("openevent 33 {}", event_name(crate::menu::scenario_screens::EE_SCREENS_CS_OPEN)));
-        self.line(&format!("closeevent 33 {}", event_name(crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE)));
+        self.line(&format!("openevent 33 {}", event_name(CampaignEvent::Open.into())));
+        self.line(&format!("closeevent 33 {}", event_name(CampaignEvent::Close.into())));
     }
     fn please_wait(&mut self, text: &[u8], _: &mut ee_sim::World) {
         self.out.push(cat(&[b"  display '", text, b"' 1 999 0 0"]));
@@ -143,14 +145,8 @@ fn quoted(line: &[u8]) -> Vec<Vec<u8>> {
     line.split(|&b| b == b'\'').skip(1).step_by(2).map(|t| t.to_vec()).collect()
 }
 
-const KINDS: [u32; 6] = [
-    EE_SCREENS_CC_OPEN,
-    EE_SCREENS_CC_SELECT,
-    EE_SCREENS_CC_OK,
-    EE_SCREENS_CC_CANCEL,
-    EE_SCREENS_CC_CLOSE,
-    EE_SCREENS_CC_NONE_FOUND,
-];
+const KINDS: [Command; 6] =
+    [Command::Open, Command::SelectionChanged, Command::Accept, Command::Cancel, Command::Closed, Command::NoneFound];
 
 #[test]
 fn replays_the_cpp_golden() {
@@ -179,7 +175,7 @@ fn replays_the_cpp_golden() {
         d.missing = field("missing") == "1";
         d.open = field("open") == "1";
         d.out = vec![lines[a].to_vec()];
-        assert!(dispatch(&mut d, KINDS[kind], sim_world));
+        execute(&mut d, KINDS[kind], sim_world);
         let result = cat(&[
             b"  result name '",
             &d.name,

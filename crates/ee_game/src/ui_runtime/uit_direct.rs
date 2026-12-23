@@ -5,11 +5,12 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
+use crate::ui_runtime::world_form::FormKey;
 use ee_sim::ids::{PlayerHandle, PlayerKey, TechNodeId, UnitHandle, UnitHandleKey};
 
 /// `form->GetMouseLocation()` for the other direct modules.
-pub(crate) fn sh_form_mouse(form: usize) -> (f32, f32) {
-    crate::ui_runtime::world_form::get_by_key(form).map_or((0.0, 0.0), |world| {
+pub(crate) fn sh_form_mouse(form: Option<FormKey>) -> (f32, f32) {
+    crate::ui_runtime::world_form::find(form).map_or((0.0, 0.0), |world| {
         let point = world.mouse_location();
         (point.x, point.y)
     })
@@ -61,12 +62,12 @@ use crate::hud::hud_direct::FormCallHead;
 // record), the mini map's action's, the right-drag command's, the user interface's, the status box call's
 
 /// `R(rec)->mForm`.
-pub(crate) fn call_form(rec: &FormCallHead) -> usize {
+pub(crate) fn call_form(rec: &FormCallHead) -> Option<FormKey> {
     rec.o.mForm
 }
 
-pub(crate) fn mf_current_group(rec: &FormCallHead) -> u32 {
-    with_fields(call_form(rec), |r| r.mCurrentGroup as u32).unwrap_or_default()
+pub(crate) fn mf_current_group(rec: &FormCallHead) -> crate::hud::main_form::MainPanel {
+    with_fields(call_form(rec), |r| r.mCurrentGroup).unwrap_or_default()
 }
 pub(crate) fn mf_picked_clear(rec: &mut FormCallHead) {
     rec.o.mPicked = None
@@ -86,14 +87,7 @@ use crate::rts::graphics::is_paused as graphics_paused;
 pub(crate) fn ug_graphics_paused() -> bool {
     graphics_paused()
 }
-pub(crate) fn uim_gfx_paused() -> bool {
-    graphics_paused()
-}
 pub(crate) fn gfx_paused() -> bool {
-    graphics_paused()
-}
-/// ResumeGraphics' poll (ui_objects_ffi.rs).
-pub(crate) fn ui_graphics_paused() -> bool {
     graphics_paused()
 }
 pub(crate) fn mouse_shift_off() {
@@ -229,14 +223,15 @@ pub(crate) fn portrait_build_scale(
     )
 }
 
-/// The complex unit's `mStats->mButton`.
-pub(crate) fn unit_stats_button(unit: UnitHandle, sim_world: &ee_sim::World) -> usize {
-    read_unit_in(
+/// The icon of a unit's kind; None without a button in its player's upgrades.
+pub(crate) fn unit_stats_icon(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<i32> {
+    let button = read_unit_in(
         UnitKey::of(unit),
         |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.button_handle() as usize),
         sim_world,
     )
-    .unwrap_or(0)
+    .filter(|&button| button != 0)?;
+    Some(mg_object_id(button) as i32)
 }
 
 /// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
@@ -633,11 +628,11 @@ pub(crate) fn md_gate_clear(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     }
 }
 
-fn form_wall(form: usize) -> Placement<WallF> {
+fn form_wall(form: Option<FormKey>) -> Placement<WallF> {
     crate::hud::main_form_fields::wall(form).expect("live placement HUD")
 }
 
-fn form_gate(form: usize) -> Placement<GateF> {
+fn form_gate(form: Option<FormKey>) -> Placement<GateF> {
     crate::hud::main_form_fields::gate(form).expect("live placement HUD")
 }
 
@@ -701,16 +696,16 @@ pub(crate) fn mf_wall_state(rec: &FormCallHead) -> i64 {
 }
 /// The form's gate ghosts cleared (`MGF(form)`: the form, its UIForm base first).
 #[cfg(not(test))]
-pub(crate) fn sc_mg_clear_gate_ghosts(form: usize, sim_world: &mut ee_sim::World) {
-    let Some(state) = crate::ui_runtime::world_form::get_by_key(form) else { return };
+pub(crate) fn sc_mg_clear_gate_ghosts(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
+    let Some(state) = crate::ui_runtime::world_form::find(form) else { return };
     let Some(hud) = state.hud.as_ref() else { return };
     placement::ee_screens_gate_clear_ghosts(&hud.gate, hud.owner, sim_world)
 }
 
 /// Retain the dispatching HUD through the clear, including the first ghost count.
 #[cfg(not(test))]
-pub(crate) fn sc_mg_clear_ghosts(form: usize, sim_world: &mut ee_sim::World) {
-    let Some(state) = crate::ui_runtime::world_form::get_by_key(form) else { return };
+pub(crate) fn sc_mg_clear_ghosts(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
+    let Some(state) = crate::ui_runtime::world_form::find(form) else { return };
     let Some(hud) = state.hud.as_ref() else { return };
     let _ghosts = hud.owner.ghost_section.lock();
     crate::gamecpp::world::clear_ghosts(hud.owner, sim_world);
@@ -751,7 +746,7 @@ mod record_tests {
             crate::sim_world::cell(),
             Default::default(),
         );
-        let key = form.get();
+        let key = Some(form);
         call.o.mForm = key;
         let build = || with_objects(key, |r| r.mBuild.handle()).unwrap_or_default();
         assert_eq!(build(), 0);
@@ -761,6 +756,6 @@ mod record_tests {
         assert_eq!(build(), 0);
         assert!(!md_is_caster(&call, sim_world));
         build_set_queued(&call, false);
-        assert_eq!(mf_current_group(&call), 0);
+        assert_eq!(mf_current_group(&call), crate::hud::main_form::MainPanel::Unit);
     }
 }

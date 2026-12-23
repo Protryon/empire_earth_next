@@ -1,0 +1,9 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1185,5 +1185,5 @@
+                         if R.gatherers(target.id) < T.b(memory, "mining_limit") then
+                             if R.tower_risk(memory, idle[1], target) then break end
+-                            local u = table.remove(idle, nearer(target, r, false))
++                            local u = table.remove(idle, nearer(target, r, true))
+                             R.send_to_gather(memory, u.id, target)
+                             n = n - 1

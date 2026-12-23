@@ -290,7 +290,7 @@ the caller passes the view in as a value tree and gets the orders back as one.
   - `mSeed`: `EECPLuaSeed(game seed, player)`, which is `seed << 32 | player`;
   - `mMemoryLimit` (32 MB) and `mBudget` (2,000,000 VM instructions a call);
   - `mRead` (the script reader) and `mWrite` (where `print` goes);
-  - `mCheckMemory`: check after every step that the memory can be saved.
+  - `mCheckMemory`: check after every step that the memory can be saved (now the tests' setting; a game: §3.2, "Memory.").
 - `LoadPersonality(module)`: `require(module)` must return a table with `step` and, optionally, `init`.
 - `Init(view, orders)`: a new game. `Step(view, orders)`: `step(view, memory)`.
 - `Run(source, name, result)`: for tests and a console.
@@ -481,8 +481,11 @@ balanced, before the reserve): `done` with n=0 today, a real research where the 
 
 **Memory.** `memory` is the same table every step: integers, strings, booleans and nested tables (no floats; §3.1).
 The save keeps it, with the RNG (below).
-It is checked after every step and before a save, not after a `micro` call: what a `micro` call stores wrongly is reported
-by the next step (`in=step`) or save (`in=save`), or never when it is gone by then.
+It is checked at the player's 1st, 17th, 33rd ... step (the count is saved, so a loaded game checks the same steps) and
+before a save. Anything else in it is reported then (`in=memory`, or `in=save`): any step or `micro` call since the last
+good check may have put it there, and it is never reported when it is gone by then. The checked step issues no orders;
+the steps between go on. With `EE_AI_TRACE=1` the memory is looked at after every step, so that the first `in=memory`
+line names the step; those extra looks fail nothing, since in a multiplayer game only one machine may be tracing.
 
 **Errors.** A load, init or step that fails (syntax, runtime, budget, out of memory, a bad value, orders that are not
 an array) issues no orders for that step; the tactics' runners and reflexes go on. It writes
@@ -616,6 +619,7 @@ digits and `_` only, so nothing outside `Data/ai` can be read. The sandbox is Â
 `debug`, no libm transcendentals, `ai.random` for randomness, `each` for ordered iteration, a per-call instruction
 budget and a memory limit, and a memory that must hold only nil, booleans, integers, strings and tables.
 `EE_AI_SCRIPTS` (TEST ONLY) reads `ais.json` and the scripts from another folder first.
+A mod adds AIs in the same way with a `Data/ai` of its own, behind the game's (docs/MODS.md "Computer players").
 
 **Starting a seat.** `EEComputerPlayer::Update`'s first tick calls `EECPNextPrepare` before anything else: it picks
 the script (the `EE_AI_NEXT_SCRIPT` override, TEST ONLY, else the AI's manifest entry) and loads it. If it does not

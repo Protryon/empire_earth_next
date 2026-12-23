@@ -112,6 +112,11 @@ fn technology(add: bool) -> EeScenarioEffectFields {
     }
 }
 
+/// The weather manager a test numbers so.
+fn weather_key(number: usize) -> ee_sim::ids::EnvironmentHandle {
+    ee_sim::ids::EnvironmentHandle::from_raw(number).expect("0 is no handle")
+}
+
 #[test]
 fn technology_changes_walk_the_player_tree_and_queue_independent_copies() {
     let mut s = Session::new();
@@ -202,32 +207,46 @@ fn ambient_weather_retires_only_installed_storms_and_can_be_reenabled() {
     assert_eq!(s.execute(off), Err(EffectError::Unsupported { kind: 5, action: 6 }));
     s.owner.update(|world| {
         let env = &mut world.storms;
-        env.install_manager(1);
-        for manager in [1, 2] {
-            env.add_state(manager, manager * 11, StormState { fields: new_fields(STORM_SNOW), ..Default::default() });
+        env.install_manager(weather_key(1));
+        for manager in [weather_key(1), weather_key(2)] {
+            env.add_state(
+                manager,
+                manager.raw() * 11,
+                StormState { fields: new_fields(STORM_SNOW), ..Default::default() },
+            );
         }
-        env.add_state(1, 33, StormState { fields: new_fields(STORM_SNOW), ..Default::default() });
+        env.add_state(weather_key(1), 33, StormState { fields: new_fields(STORM_SNOW), ..Default::default() });
     });
     s.execute(off).unwrap();
     s.execute(off).unwrap();
     assert_eq!(s.owner.inspect(|world| world.storms.enabled_manager()), None);
     s.owner.inspect(|world| {
-        assert!(world.storms.storm_handles(1).is_empty());
-        assert_eq!(world.storms.storm_handles(2), [22]);
+        assert!(world.storms.storm_handles(weather_key(1)).is_empty());
+        assert_eq!(world.storms.storm_handles(weather_key(2)), [22]);
     });
     s.execute(EeScenarioEffectFields { mIsOn: true, ..off }).unwrap();
-    assert_eq!(s.owner.inspect(|world| world.storms.enabled_manager()), Some(1));
+    assert_eq!(s.owner.inspect(|world| world.storms.enabled_manager()), Some(weather_key(1)));
     use ee_sim::world::{environment::WeatherProjection, outputs::Output::ScenarioWeather};
     assert_eq!(
         s.owner.update(World::take_outputs).unwrap(),
         [
-            ScenarioWeather(WeatherProjection { manager: 1, enabled: false, removed: vec![33, 11], visuals: vec![] }),
-            ScenarioWeather(WeatherProjection { manager: 1, enabled: true, removed: vec![], visuals: vec![] }),
+            ScenarioWeather(WeatherProjection {
+                manager: weather_key(1),
+                enabled: false,
+                removed: vec![33, 11],
+                visuals: vec![]
+            }),
+            ScenarioWeather(WeatherProjection {
+                manager: weather_key(1),
+                enabled: true,
+                removed: vec![],
+                visuals: vec![]
+            }),
         ]
     );
     s.owner.inspect(|world| {
-        assert!(world.storms.storm_handles(1).is_empty());
-        assert_eq!(world.storms.storm_handles(2), [22]);
+        assert!(world.storms.storm_handles(weather_key(1)).is_empty());
+        assert_eq!(world.storms.storm_handles(weather_key(2)), [22]);
     });
 }
 

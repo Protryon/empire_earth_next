@@ -319,6 +319,11 @@ fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: Option
     Some([point[0] - at[0], point[1] - at[1]])
 }
 
+/// Whether [`face_target`] would change nothing.
+pub(super) fn faces_target(world: &crate::World, unit: &crate::world::Unit, target: UnitHandle) -> bool {
+    turn_in_place(world, unit, Some(target)).is_some_and(|way| unit.faces(way))
+}
+
 /// `FaceTarget(target)`: a large target's footprint centre, else its scaled top point (or its position).
 pub fn face_target<H: CuMoreHost + ?Sized>(
     h: &mut H,
@@ -403,7 +408,9 @@ pub mod game {
     use crate::units::host_fwd::unit_transform;
     impl CuMoreHost for Game<'_> {
         fn location_transform(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> GeTransformation {
-            GeTransformation { m: unit_transform(self.world_owner(), UnitHandle::opt_u64(unit), sim_world) }
+            unit.map_or_else(Default::default, |unit| GeTransformation {
+                m: unit_transform(self.world_owner(), unit, sim_world),
+            })
         }
         fn target_point(&mut self, target: Option<UnitHandle>, sim_world: &crate::World) -> TargetPoint {
             use crate::units::uu_world_ops::UuOps;

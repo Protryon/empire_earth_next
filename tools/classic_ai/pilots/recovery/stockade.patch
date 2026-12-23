@@ -1,0 +1,36 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -337,7 +337,7 @@
+ end
+
+--- the own towers of the epoch's class within a squared distance of a tile (HasTowerNear)
+ local PALISADE = "b_guard_tower_palisades"
+
++-- Count a wooden tower only inside its five-tile base range.
+ function M.tower_near(view, x, y, r2)
+     if view.era >= ERA.copper and view.era <= ERA.middle then
+@@ -1109,13 +1109,18 @@
+ local function wooden_guard(view, memory, req)
+     if not req.guard or memory.t.deathmatch or view.era < ERA.copper or view.era > ERA.middle
+-            or req.class ~= T.tower_class(view.era) or view.stock.wood < 1175
+-            or view.stock.stone + 2 * view.income.stone >= (U().cost(req.class).stone or 0) then return false end
+-    if not req.stone_wait then req.stone_wait = view.time + 30000 end
++        or req.class ~= T.tower_class(view.era) or view.stock.wood < 1000 then return false end
++    -- Wait for stone if two more periods like the last 60 AI steps
++    -- would pay for the stronger tower. Keep 1000 wood for other orders.
++    local units = U()
++    if view.stock.stone + 2 * view.income.stone >= (units.cost(req.class).stone or 0) then return false end
++    local cost = units.cost(PALISADE)
++    if view.stock.wood < 1000 + (cost.wood or 0) then return false end
++    req.stone_wait = req.stone_wait or view.time + 30000
+     if view.time < req.stone_wait then return false end
+     req.stone_wait = view.time + 15000
+-    local tech = U().class_tech(view, PALISADE)
++    local tech = units.class_tech(view, PALISADE)
+     if not tech or not tech.producible or tech.obsolete or #R.of_type(PALISADE) >= 3
+-            or U().has_unfinished(PALISADE) or not U().can_afford(view, memory, U().cost(PALISADE), 1, PALISADE)
+-            or R.gatherers(req.guard) < 3 then return false end
++        or units.has_unfinished(PALISADE) or not units.can_afford(view, memory, cost, 1, PALISADE)
++        or R.gatherers(req.guard) < 3 then return false end
+     local x, y = crew_tower_site(view, memory, PALISADE, req.guard)
+     if not x or not start_building(view, memory, {class = PALISADE, x = x, y = y}) then return false end

@@ -14,49 +14,11 @@ use crate::commands::game_actions::ActionValue;
 use crate::hud::icon_bar::Order;
 use crate::hud::main_game::MainGameMessage;
 use crate::hud::portrait::Cancellation;
+use crate::hud::resource::Resource;
 use crate::hud::status_button::ButtonMessage;
 use crate::input::hot_keys::{GroupAction, Selection};
 use crate::input::mouse_modes::AirportCommand;
-
-/// The message kinds (`kMessage*`, ee/EEMessageID.h; private: not the C interface's).
-const MSG_PAY_TRIBUTE: u8 = 0x44;
-const MSG_SELECT_UNIT: u8 = 0x48;
-const MSG_REMOVE_UNIT_FROM_SELECTED_GROUP: u8 = 0x4a;
-const MSG_REMOVE_TECHNOLOGY: u8 = 0x53;
-const MSG_KILL_UNIT: u8 = 0x5c;
-const MSG_GAME_SPEED: u8 = 0x5f;
-const MSG_ATTACK_PLAYERS: u8 = 0x70;
-const MSG_PATROL: u8 = 0x73;
-const MSG_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP: u8 = 0x76;
-const MSG_EXPLORE: u8 = 0x79;
-const MSG_SET_AIRPORT_COMMAND: u8 = 0x80;
-const MSG_REPLANT_FARMS: u8 = 0x81;
-const MSG_SAVED_GROUP_ADD_SELECTION: u8 = 0x82;
-const MSG_SAVED_GROUP_CREATE: u8 = 0x83;
-const MSG_SAVED_GROUP_SELECT: u8 = 0x84;
-const MSG_CLEAR_AIRPORT_COMMANDS: u8 = 0x87;
-const MSG_STOP_ACTIVE_GROUP: u8 = 0x8a;
-const MSG_REMOVE_IMPROVEMENT: u8 = 0x8b;
-const MSG_LOCK_UNLOCK: u8 = 0x8c;
-const MSG_INCREMENT_RALLY_TIMER: u8 = 0x8e;
-const MSG_IMMEDIATE_CARGO_UNLOAD: u8 = 0x95;
-const MSG_SET_DIPLOMATIC_STANCE: u8 = 0x99;
-const MSG_ADD_REMOVE_RESOURCES: u8 = 0x9b;
-const MSG_SEND_FLARE: u8 = 0x9c;
-const MSG_SET_UNIT_BEHAVIOR: u8 = 0x9e;
-const MSG_ATTACK_GROUND: u8 = 0x9f;
-const MSG_SCRAMBLE_AIRCRAFT: u8 = 0xa0;
-const MSG_SELECT_PLAYER_CHAT_TYPE: u8 = 0xa1;
-const MSG_SELECT_CUSTOM_PLAYER_FOR_CHAT: u8 = 0xa2;
-const MSG_RESIGN: u8 = 0xa3;
-const MSG_DISBAND: u8 = 0xa4;
-const MSG_SELF_DESTRUCT: u8 = 0xa5;
-const MSG_PACK_UNPACK: u8 = 0xab;
-const MSG_GO_FANATIC: u8 = 0xac;
-const MSG_JIT_MANUFACTURING: u8 = 0xad;
-const MSG_EXCHANGE_RESOURCES: u8 = 0xae;
-/// port: `EEMComputerAI` (ee_sim netmsg)
-const MSG_COMPUTER_AI: u8 = 0xaf;
+use ee_sim::netmsg::bodies::t as message;
 
 /// One record message: its kind and its members in wire order.
 #[derive(Clone, Debug, PartialEq)]
@@ -100,56 +62,56 @@ pub(crate) fn shortcut(selection: Selection) -> Msg {
         Selection::Group { action, group } => {
             let group = int(i64::from(group));
             match action {
-                GroupAction::Select { add } => (MSG_SAVED_GROUP_SELECT, vec![group, int(i64::from(add))]),
-                GroupAction::AddSelection => (MSG_SAVED_GROUP_ADD_SELECTION, vec![group]),
-                GroupAction::Create => (MSG_SAVED_GROUP_CREATE, vec![group]),
+                GroupAction::Select { add } => (message::SAVED_GROUP_SELECT, vec![group, int(i64::from(add))]),
+                GroupAction::AddSelection => (message::SAVED_GROUP_ADD_SELECTION, vec![group]),
+                GroupAction::Create => (message::SAVED_GROUP_CREATE, vec![group]),
             }
         }
-        Selection::SelectUnit(id) => (MSG_SELECT_UNIT, vec![int(i64::from(id))]),
-        Selection::AddUnit(id) => (MSG_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP, vec![int(i64::from(id))]),
+        Selection::SelectUnit(id) => (message::SELECT_UNIT, vec![int(i64::from(id))]),
+        Selection::AddUnit(id) => (message::ALWAYS_ADD_UNIT_TO_SELECTED_GROUP, vec![int(i64::from(id))]),
     };
     Msg { kind, values }
 }
 
 /// The local player's resignation.
 pub(crate) fn resign() -> Msg {
-    Msg { kind: MSG_RESIGN, values: Vec::new() }
+    Msg { kind: message::RESIGN, values: Vec::new() }
 }
 
 /// Whom the local player's chat reaches.
 pub(crate) fn chat_type(recipient: u32) -> Msg {
-    Msg { kind: MSG_SELECT_PLAYER_CHAT_TYPE, values: vec![long(recipient.into())] }
+    Msg { kind: message::SELECT_PLAYER_CHAT_TYPE, values: vec![long(recipient.into())] }
 }
 
 /// `amount` of `resource` added to `player`'s store or taken from it.
-pub(crate) fn change_resource(player: u32, resource: u32, amount: u32, add: bool) -> Msg {
-    let values = vec![int(amount.into()), int(player.into()), long(resource.into()), byte(add.into())];
-    Msg { kind: MSG_ADD_REMOVE_RESOURCES, values }
+pub(crate) fn change_resource(player: u32, resource: Resource, amount: u32, add: bool) -> Msg {
+    let values = vec![int(amount.into()), int(player.into()), long(resource as i64), byte(add.into())];
+    Msg { kind: message::ADD_REMOVE_RESOURCES, values }
 }
 
 /// The local player's stance towards `player`.
 pub(crate) fn stance(player: u32, hostile: bool) -> Msg {
-    Msg { kind: MSG_SET_DIPLOMATIC_STANCE, values: vec![long(player.into()), long(hostile.into())] }
+    Msg { kind: message::SET_DIPLOMATIC_STANCE, values: vec![long(player.into()), long(hostile.into())] }
 }
 
 /// Whether `player` gets the local player's custom chat.
 pub(crate) fn custom_chat(player: u32, selected: bool) -> Msg {
-    Msg { kind: MSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, values: vec![long(player.into()), flag(selected.into())] }
+    Msg { kind: message::SELECT_CUSTOM_PLAYER_FOR_CHAT, values: vec![long(player.into()), flag(selected.into())] }
 }
 
 /// port: computer `player`'s new AI and difficulty.
 pub(crate) fn computer_ai(player: u32, engine: u8, difficulty: u8) -> Msg {
-    Msg { kind: MSG_COMPUTER_AI, values: vec![long(player.into()), long(engine.into()), long(difficulty.into())] }
+    Msg { kind: message::COMPUTER_AI, values: vec![long(player.into()), long(engine.into()), long(difficulty.into())] }
 }
 
 /// The main game's events' messages; `player` is the current one.
 pub(crate) fn main_game(message: MainGameMessage, player: i64) -> Msg {
     let (kind, values) = match message {
-        MainGameMessage::IncrementRallyTimer(timer) => (MSG_INCREMENT_RALLY_TIMER, vec![byte(timer as i64)]),
-        MainGameMessage::KillUnits { all } => (MSG_KILL_UNIT, vec![flag(all.into())]),
-        MainGameMessage::AttackPlayers { allies } => (MSG_ATTACK_PLAYERS, vec![long(player), flag(allies.into())]),
-        MainGameMessage::GameSpeed(speed) => (MSG_GAME_SPEED, vec![float(speed)]),
-        MainGameMessage::SetBehavior(behavior) => (MSG_SET_UNIT_BEHAVIOR, vec![long(behavior.number().into())]),
+        MainGameMessage::IncrementRallyTimer(timer) => (message::INCREMENT_RALLY_TIMER, vec![byte(timer as i64)]),
+        MainGameMessage::KillUnits { all } => (message::KILL_UNIT, vec![flag(all.into())]),
+        MainGameMessage::AttackPlayers { allies } => (message::ATTACK_PLAYERS, vec![long(player), flag(allies.into())]),
+        MainGameMessage::GameSpeed(speed) => (message::GAME_SPEED, vec![float(speed)]),
+        MainGameMessage::SetBehavior(behavior) => (message::SET_UNIT_BEHAVIOR, vec![long(behavior.number().into())]),
     };
     Msg { kind, values }
 }
@@ -158,7 +120,7 @@ pub(crate) fn main_game(message: MainGameMessage, player: i64) -> Msg {
 /// food, gold, iron, stone, wood).
 pub(crate) fn tribute(to: u32, amounts: &[u32; 5]) -> Msg {
     let m = |i: usize| int(amounts[i] as i64);
-    Msg { kind: MSG_PAY_TRIBUTE, values: vec![m(0), m(2), m(4), m(3), m(1), byte(to as i64)] }
+    Msg { kind: message::PAY_TRIBUTE, values: vec![m(0), m(2), m(4), m(3), m(1), byte(to as i64)] }
 }
 
 /// Selection orders carry saved IDs and signed tile coordinates until
@@ -166,12 +128,14 @@ pub(crate) fn tribute(to: u32, amounts: &[u32; 5]) -> Msg {
 pub(crate) fn icon_bar(order: Order) -> Msg {
     let id = |id: ee_sim::ids::SavedUnitId| long(i64::from(id.raw()));
     let (kind, values) = match order {
-        Order::Select(unit) => (MSG_SELECT_UNIT, vec![id(unit)]),
-        Order::Unload { transport, cargo } => (MSG_IMMEDIATE_CARGO_UNLOAD, vec![id(transport), id(cargo), flag(0)]),
-        Order::Scramble { aircraft, tile: (x, y) } => {
-            (MSG_SCRAMBLE_AIRCRAFT, vec![long(i64::from(x)), long(i64::from(y)), id(aircraft)])
+        Order::Select(unit) => (message::SELECT_UNIT, vec![id(unit)]),
+        Order::Unload { transport, cargo } => {
+            (message::IMMEDIATE_CARGO_UNLOAD, vec![id(transport), id(cargo), flag(0)])
         }
-        Order::Remove(unit) => (MSG_REMOVE_UNIT_FROM_SELECTED_GROUP, vec![id(unit)]),
+        Order::Scramble { aircraft, tile: (x, y) } => {
+            (message::SCRAMBLE_AIRCRAFT, vec![long(i64::from(x)), long(i64::from(y)), id(aircraft)])
+        }
+        Order::Remove(unit) => (message::REMOVE_UNIT_FROM_SELECTED_GROUP, vec![id(unit)]),
     };
     Msg { kind, values }
 }
@@ -182,10 +146,10 @@ pub(crate) fn portrait(unit: ee_sim::ids::SavedUnitId, action: Cancellation) -> 
     let id = int(i64::from(unit.raw()));
     match action {
         Cancellation::Research(technology) => {
-            Msg { kind: MSG_REMOVE_TECHNOLOGY, values: vec![id, long(technology.into()), flag(1), flag(0)] }
+            Msg { kind: message::REMOVE_TECHNOLOGY, values: vec![id, long(technology.into()), flag(1), flag(0)] }
         }
         Cancellation::Improvement(attribute) => {
-            Msg { kind: MSG_REMOVE_IMPROVEMENT, values: vec![id, long(attribute.into())] }
+            Msg { kind: message::REMOVE_IMPROVEMENT, values: vec![id, long(attribute.into())] }
         }
     }
 }
@@ -193,20 +157,21 @@ pub(crate) fn portrait(unit: ee_sim::ids::SavedUnitId, action: Cancellation) -> 
 /// The command buttons' messages; `None` for those that read the first unit or the button's technology.
 pub(crate) fn status_button(message: ButtonMessage) -> Option<Msg> {
     let (kind, values) = match message {
-        ButtonMessage::Stop => (MSG_STOP_ACTIVE_GROUP, vec![]),
-        ButtonMessage::Disband => (MSG_DISBAND, vec![]),
-        ButtonMessage::SelfDestruct => (MSG_SELF_DESTRUCT, vec![]),
-        ButtonMessage::Patrol => (MSG_PATROL, vec![int(-1)]),
-        ButtonMessage::ReplantFarms => (MSG_REPLANT_FARMS, vec![int(-1)]),
-        ButtonMessage::ClearAirport => (MSG_CLEAR_AIRPORT_COMMANDS, vec![]),
-        ButtonMessage::Explore => (MSG_EXPLORE, vec![]),
-        ButtonMessage::Lock(lock) => (MSG_LOCK_UNLOCK, vec![flag(lock.into())]),
-        ButtonMessage::Pack(pack) => (MSG_PACK_UNPACK, vec![flag(pack.into())]),
-        ButtonMessage::GoFanatic => (MSG_GO_FANATIC, vec![]),
-        ButtonMessage::JustInTime => (MSG_JIT_MANUFACTURING, vec![]),
-        ButtonMessage::Exchange { trade, shift } => {
-            (MSG_EXCHANGE_RESOURCES, vec![flag(trade.sell.into()), long(trade.resource), flag(shift.into())])
-        }
+        ButtonMessage::Stop => (message::STOP_ACTIVE_GROUP, vec![]),
+        ButtonMessage::Disband => (message::DISBAND, vec![]),
+        ButtonMessage::SelfDestruct => (message::SELF_DESTRUCT, vec![]),
+        ButtonMessage::Patrol => (message::PATROL, vec![int(-1)]),
+        ButtonMessage::ReplantFarms => (message::REPLANT_FARMS, vec![int(-1)]),
+        ButtonMessage::ClearAirport => (message::CLEAR_AIRPORT_COMMANDS, vec![]),
+        ButtonMessage::Explore => (message::EXPLORE, vec![]),
+        ButtonMessage::Lock(lock) => (message::LOCK_UNLOCK, vec![flag(lock.into())]),
+        ButtonMessage::Pack(pack) => (message::PACK_UNPACK, vec![flag(pack.into())]),
+        ButtonMessage::GoFanatic => (message::GO_FANATIC, vec![]),
+        ButtonMessage::JustInTime => (message::JIT_MANUFACTURING, vec![]),
+        ButtonMessage::Exchange { trade, shift } => (
+            message::EXCHANGE_RESOURCES,
+            vec![flag(trade.sell.into()), long(trade.resource as i64), flag(shift.into())],
+        ),
         ButtonMessage::Unload | ButtonMessage::Research { .. } | ButtonMessage::CancelResearch { .. } => {
             return None;
         }
@@ -217,15 +182,15 @@ pub(crate) fn status_button(message: ButtonMessage) -> Option<Msg> {
 /// The mouse modes' airport order: the command at the point, its target unit (-1 for none), queued or not.
 pub(crate) fn airport(command: AirportCommand, [x, y]: [f32; 2], target: i32, queued: bool) -> Msg {
     let values = vec![point(x, y), long(command as i64), long(target.into()), byte(queued.into())];
-    Msg { kind: MSG_SET_AIRPORT_COMMAND, values }
+    Msg { kind: message::SET_AIRPORT_COMMAND, values }
 }
 
 pub(crate) fn attack_ground([x, y]: [f32; 2]) -> Msg {
-    Msg { kind: MSG_ATTACK_GROUND, values: vec![float(x), float(y)] }
+    Msg { kind: message::ATTACK_GROUND, values: vec![float(x), float(y)] }
 }
 
 pub(crate) fn flare([x, y]: [i64; 2]) -> Msg {
-    Msg { kind: MSG_SEND_FLARE, values: vec![long(x), long(y)] }
+    Msg { kind: message::SEND_FLARE, values: vec![long(x), long(y)] }
 }
 
 /// Sends `m` to the local input (`ProcessLocalUserInput(message, kSlotNone)`): the input's result.

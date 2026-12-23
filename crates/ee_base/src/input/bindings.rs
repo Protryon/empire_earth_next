@@ -2,8 +2,8 @@
 
 use super::entity::Entity;
 use super::hotkey::{HotKeyEvent, ScanCode};
+use super::system::with_orientation;
 use crate::lle_enums::{KeyCode, MouseEntity};
-use std::sync::RwLock;
 
 /// A mouse button by its place on the screen's instructions: the settings swap which device button it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,37 +12,27 @@ pub enum MouseButton {
     Right,
 }
 
-struct Orientation {
-    left_handed: bool,
-    swapped: bool,
-}
-
-static ORIENTATION: RwLock<Orientation> = RwLock::new(Orientation { left_handed: false, swapped: false });
-
-fn write() -> std::sync::RwLockWriteGuard<'static, Orientation> {
-    ORIENTATION.write().unwrap_or_else(|e| e.into_inner())
-}
-
 /// The orientation the game starts with. As in the original, the buttons themselves are not swapped for it, only by
 /// a later change.
 pub fn initialize_mouse_buttons(left_handed: bool) {
-    write().left_handed = left_handed;
+    with_orientation(|orientation| orientation.left_handed = left_handed);
 }
 
 /// A change of the setting swaps the buttons.
 pub fn set_mouse_left_handed(left_handed: bool) {
-    let mut orientation = write();
-    if orientation.left_handed != left_handed {
-        orientation.left_handed = left_handed;
-        orientation.swapped = !orientation.swapped;
-    }
+    with_orientation(|orientation| {
+        if orientation.left_handed != left_handed {
+            orientation.left_handed = left_handed;
+            orientation.swapped = !orientation.swapped;
+        }
+    });
 }
 
 /// Without a mouse every button reads as released.
 impl MouseButton {
     /// The device's button (`None` without a mouse).
     pub fn entity(self) -> Option<Entity> {
-        let swapped = ORIENTATION.read().unwrap_or_else(|e| e.into_inner()).swapped;
+        let swapped = with_orientation(|orientation| orientation.swapped);
         let left = (self == MouseButton::Left) != swapped;
         Entity::mouse(if left { MouseEntity::LeftButton } else { MouseEntity::RightButton } as u32)
     }

@@ -288,12 +288,13 @@ pub fn unit_order(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::PlayerHandle;
     use crate::units::store::{stage, EeUnitRecord};
     use crate::world::game_hooks::with_world_mut;
 
     fn clear_player(player: u64) -> u32 {
         crate::world::game_hooks::with_world_mut(|w| {
-            crate::units::us_fill::clear_player(w, crate::ids::PlayerHandle::from_u64(player).unwrap())
+            crate::units::us_fill::clear_player(w, PlayerHandle::from_u64(player).unwrap())
         })
     }
 
@@ -487,20 +488,20 @@ mod tests {
             let (part, _) = w.units_mut().insert(linked, false);
             let mut unit = Box::new(Unit::new(false));
             unit.unit.mComplexUnit = Some(part);
-            let (parent, handle) = w.units_mut().insert(unit, false);
-            w.unit_ids.register(editor_id, handle as usize);
+            let (parent, handle) = w.units_mut().insert_unit(unit, false);
+            w.unit_ids.register(editor_id, handle.raw());
             (parent, handle, part)
         });
         let matrix = [[42.; 4]; 4];
         assert!(EditTarget::EditorUnit(u32::MAX).set_transform(matrix, sim_world).is_none());
         let direct = [[13.; 4]; 4];
-        EditTarget::Direct(UnitHandle::from_u64(handle)).set_transform(direct, sim_world).unwrap();
+        EditTarget::Direct(Some(handle)).set_transform(direct, sim_world).unwrap();
         EditTarget::EditorUnit(editor_id).set_transform(matrix, sim_world).unwrap();
         with_world_mut(|w| {
-            assert_eq!(ready_placed_unit(w, UnitHandle::from_u64(handle)), None);
+            assert_eq!(ready_placed_unit(w, Some(handle)), None);
             assert_eq!(w.units().get(part).unwrap().complex.mReloadTimer, 17);
             w.units_mut().get_mut(parent).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
-            ready_placed_unit(w, UnitHandle::from_u64(handle)).unwrap();
+            ready_placed_unit(w, Some(handle)).unwrap();
             let linked = w.units().get(part).unwrap();
             assert_eq!(linked.physical_model.location.m, matrix);
             assert_eq!(linked.complex.mPower, 0); // absent stats
@@ -510,10 +511,10 @@ mod tests {
         });
         assert_eq!(EditTarget::EditorUnit(editor_id).set_transform(matrix, sim_world), None);
         with_world_mut(|w| {
-            assert_eq!(ready_placed_unit(w, UnitHandle::from_u64(handle)), None);
+            assert_eq!(ready_placed_unit(w, Some(handle)), None);
             w.units_mut().remove(parent);
-            assert!(w.unit_ids.unregister(editor_id, handle as usize));
-            assert!(!w.unit_ids.unregister(editor_id, handle as usize));
+            assert!(w.unit_ids.unregister(editor_id, handle.raw()));
+            assert!(!w.unit_ids.unregister(editor_id, handle.raw()));
         });
     }
 
@@ -526,7 +527,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut rec = EeUnitRecord {
             id: 27,
-            player: 1,
+            player: Some(PlayerHandle::fixture(1)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             valid: 1,
             hit_points: 5,
@@ -550,7 +551,7 @@ mod tests {
         let mut world = crate::World::new();
         let unit = EeUnitRecord {
             id: 15,
-            player: 0x55,
+            player: Some(PlayerHandle::fixture(0x55)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             complex: crate::units::store::EE_UNIT_COMPLEX_SELF,
             valid: 1,
@@ -579,7 +580,7 @@ mod tests {
         let rec = |id: u32| EeUnitRecord {
             id,
             owner: 0xfb,
-            player: 0xfb00,
+            player: Some(PlayerHandle::fixture(0xfb00)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             complex: crate::units::store::EE_UNIT_COMPLEX_SELF,
             valid: 1,
@@ -601,7 +602,7 @@ mod tests {
         // ids and a player no other test of this crate uses
         let rec = |id: u32, hit_points: i64| EeUnitRecord {
             id,
-            player: 0xfa00,
+            player: Some(PlayerHandle::fixture(0xfa00)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             valid: 1,
             hit_points,
@@ -625,7 +626,7 @@ mod tests {
         // an id and a player no other test of this crate uses
         let rec = EeUnitRecord {
             id: 0xf900_0001,
-            player: 0xf900,
+            player: Some(PlayerHandle::fixture(0xf900)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             can_attack_ground: 1,
             ..Default::default()

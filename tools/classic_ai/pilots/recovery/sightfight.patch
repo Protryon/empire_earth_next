@@ -1,0 +1,29 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4253,6 +4253,10 @@
+     local s = 0
+     for _, m in ipairs(recs) do
+-        local c = ai.class(m.type)
+-        local atk = c ~= nil and (c.attack or 0) or 0
++        -- The class has our upgrades. A visible enemy has its own.
++        local atk = m.attack
++        if atk == nil then
++            local c = ai.class(m.type)
++            atk = c and c.attack or 0
++        end
+         if atk > 0 then
+             local v = (m.hp or 0) * atk
+@@ -4452,9 +4456,11 @@
+         local recs = {}
+         if #foes > 0 then
+-            local cols = ai.get(foes, {"type", "hp", "category"})
++            local cols = ai.get(foes, {"type", "hp", "category", "attack"})
+             for k = 1, #foes do
+                 if cols.type[k] ~= nil and (cols.category[k] == "soldier" or cols.category[k] == "building"
+                         or cols.category[k] == "siege" or cols.category[k] == "hero") then
+-                    recs[#recs + 1] = {type = cols.type[k], hp = cols.hp[k], category = cols.category[k]}
++                    local known = view.era >= ERA.copper and not memory.t.deathmatch
++                    recs[#recs + 1] = {type = cols.type[k], hp = cols.hp[k], category = cols.category[k],
++                        attack = known and cols.attack[k] or nil}
+                 end
+             end

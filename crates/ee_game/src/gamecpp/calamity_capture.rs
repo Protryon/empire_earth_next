@@ -281,11 +281,11 @@ pub fn ee_gamecpp_capture_calamity_classes(env: &ee_sim::world::environment::Env
     }
     let n = db.class_count();
     for i in 0..n {
-        let kl = CalamityClassHandle::opt_raw(super::calamity_objects::ee_gamecpp_calamity_class_of(db, i));
+        let kl = super::calamity_objects::ee_gamecpp_calamity_class_of(db, i);
         let mut r = Record::default();
         r.u32(i as u32);
-        r.u32((kl != 0) as u32);
-        if let Some(class) = sim_world.calamity_class_records.get(kl) {
+        r.u32(kl.is_some() as u32);
+        if let Some(class) = kl.and_then(|kl| sim_world.calamity_class_records.get(kl)) {
             let c = &class.fields;
             r.f32(c.mLifeTime);
             r.i32(c.mClassEnum as i32);

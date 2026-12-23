@@ -30,9 +30,9 @@ fn edit_town_in<R>(
         |_, (outcome, action), sim_world| {
             match action {
                 PatrolAction::Set { group, player, points } => {
-                    game_set_points(owner, group.to_raw(), &points, PlayerHandle::opt_u64(player), sim_world)
+                    game_set_points(owner, group, &points, player.expect("live town owner"), sim_world)
                 }
-                PatrolAction::Release(group) => game_dereference(owner, group.to_raw(), sim_world),
+                PatrolAction::Release(group) => game_dereference(owner, group, sim_world),
             }
             outcome
         },
