@@ -94,6 +94,7 @@ const NE_DISCONNECTION: u8 = 0x24;
 const NE_COMMUNICATIONS_TICK: u8 = 0x26;
 const NE_CONNECTION_CHECK: u8 = 0x29;
 const NE_CONNECTION_CHECK_RESPONSE: u8 = 0x2a;
+const NE_REMOVE_PLAYER: u8 = 0x2b;
 const NE_START_GAME: u8 = 0x2d;
 const NE_RECONNECTION_REQUEST: u8 = 0x37;
 const NE_RECONNECTION_RESPONSE: u8 = 0x38;
@@ -874,8 +875,10 @@ pub fn filter_input<H: SessHost + ?Sized>(
             s.h.release(m);
             false
         }
-        // The game's options are the host's: no other player's game sends them.
-        MSG_GAME_OPTIONS | MSG_FULL_GAME_OPTIONS if s.h.origin(m) != SLOT_SERVER => {
+        // Only the host answers who joins, removes a player and sets the game's options.
+        NE_CONNECTION_RESPONSE | NE_REMOVE_PLAYER | MSG_GAME_OPTIONS | MSG_FULL_GAME_OPTIONS
+            if s.h.origin(m) != SLOT_SERVER =>
+        {
             s.h.release(m);
             false
         }
@@ -1964,6 +1967,24 @@ mod tests {
     }
 
     #[test]
+    fn only_the_host_removes_players() {
+        for origin in [0, 1] {
+            let mut h = script();
+            (h.message_type, h.origin, h.destination) = (NE_CONNECTION_RESPONSE, origin, SLOT_SERVER);
+            h.values[0] = CONNECTION_REMOVED_BY_HOST as usize;
+            assert!(!filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
+            assert_eq!(h.events, [Event::Release(77)]);
+        }
+        for (origin, passed) in [(SLOT_SERVER, true), (0, false), (1, false)] {
+            let mut h = script();
+            (h.message_type, h.origin) = (NE_REMOVE_PLAYER, origin);
+            let edit = |_: &mut dyn FnMut(&mut crate::World) -> bool| panic!("unexpected world edit");
+            assert_eq!(filter_input(&mut Session::new(&mut h, true), 77, edit), passed);
+            assert_eq!(h.events.is_empty(), passed);
+        }
+    }
+
+    #[test]
     fn only_the_host_asks_for_a_save() {
         let mut h = script();
         h.message_type = MSG_LOAD_OR_SAVE;
@@ -2009,7 +2030,7 @@ mod tests {
     #[test]
     fn the_host_removed_becomes_a_client_and_stops() {
         let mut h = script();
-        h.message_type = NE_CONNECTION_RESPONSE;
+        (h.message_type, h.origin) = (NE_CONNECTION_RESPONSE, SLOT_SERVER);
         h.destination = SLOT_SERVER;
         h.values[0] = CONNECTION_REMOVED_BY_HOST as usize;
         assert!(!filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
