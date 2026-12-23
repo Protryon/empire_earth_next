@@ -437,7 +437,7 @@ tick, and first the spread of the old program over a few runs. A kind the fixtur
 
 ## The effects' reference scenes
 
-`tools/render_compare.py run --set effects` plays three sessions (42 pictures; two or three ages of each group) with the
+`tools/render_compare.py run --set effects` plays four sessions (42 pictures; two or three ages of each group) with the
 effects made by the fixture's commands `effect` and `unit` (`crates/ee_game/src/fixture/effect.rs`).
 
 - Every one of the 59 kinds that the code knows (`gfx/effect_kinds.rs`) is made at least once. Rows of

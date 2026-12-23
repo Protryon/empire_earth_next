@@ -213,18 +213,21 @@ SETS = {
             + effect_steps('fx-carried', 1600, [
                 (20, ON_UNIT, 4, -4), (52, ON_UNIT, 0, 0), (55, ON_UNIT, 0, 0), (100, ON_UNIT, -4, 4),
                 (40, ON_UNIT, 4, 4), (50, ON_UNIT, 0, 6), (91, ON_UNIT, 6, 0)])
+        )),
+        # (a second game, so that no part takes more than ten minutes)
+        dict(name='effects-late', paced=True, lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
             # pulse cannon, nano virus, hurricane
-            + effect_steps('fx-storms', 2000, [
+            effect_steps('fx-storms', 60, [
                 (157, ON_UNIT, -4, -4), (190, ON_UNIT, 4, 4), (41, ON_UNIT, 0, 6)], zoom=MID)
             # breath, tracers, shells, beam, citizen's beam, confirmation, pulse cannon ball (no row: an explosion's)
-            + effect_steps('fx-shots', 2600, [
+            + effect_steps('fx-shots', 660, [
                 (86, BETWEEN_UNITS, 4, -4), (19, BETWEEN_UNITS, -4, 4), (48, BETWEEN_UNITS, 4, 4),
                 (150, BETWEEN_UNITS, 6, 0), (271, TO_POINT, 3, -3), (184, TO_POINT, 3, 3),
                 (203, TO_POINT, -3, 3, 0x43)], zoom=MID)
-            + effect_steps('fx-rain', 3000, [(84, WEATHER, 0, 0)], zoom=MID)
-            + effect_steps('fx-snow', 3400, [(172, WEATHER, 0, 0)], zoom=MID)
-            + effect_steps('fx-nuclear', 3800, [(64, ON_UNIT, 0, 0)], zoom=MID)
-            + effect_steps('fx-flash', 4200, [(285, ON_UNIT, 0, 0)], zoom=MID)
+            + effect_steps('fx-rain', 1060, [(84, WEATHER, 0, 0)], zoom=MID)
+            + effect_steps('fx-snow', 1460, [(172, WEATHER, 0, 0)], zoom=MID)
+            + effect_steps('fx-nuclear', 1860, [(64, ON_UNIT, 0, 0)], zoom=MID)
+            + effect_steps('fx-flash', 2260, [(285, ON_UNIT, 0, 0)], zoom=MID)
         )),
         # the kinds made for one sort of building: venting, shield battery, cloaked capitol
         dict(name='effects-buildings', paced=True, lobby={}, lobby_check={215: 1}, ai_players=1, steps=(
