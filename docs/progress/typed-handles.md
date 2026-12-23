@@ -155,7 +155,7 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - `HeldUnits` names the four lists that hold a reference to each unit. Only they go through `apply`, which reports the references; the other lists are plain vectors.
 - The area roster (`player_areas.rs`) takes an `OwnedArea`, a town or a herd by its handle. Its kind and number used to be two arguments that could disagree.
 - `mFirstUnit`, `mLastUnit`, `mViewedUnit` and `mSelectedViewedUnit` are `Option<UnitHandle>`, and so is the head of a unit bucket.
-- An order (`unit_order`) and a cast name their player, route and calamity class by `Option<PlayerHandle>`, `Option<PatrolGroupId>` and `Option<CalamityClassHandle>`. `PlayerRef`, `PatrolRef`, `CalamityRef`, `UnitRef` and `UnitKey` are gone.
+- An order (`unit_order`) and a cast name their player, route and calamity class by `Option<PlayerHandle>`, `Option<PatrolGroupId>` and `Option<CalamityClassHandle>`. The wrappers of `units/host.rs` that held a number for each (`UnitRef`, `PlayerRef`, `PatrolRef`, `CalamityRef`) are gone.
 
 ### Declared changes: units/ without a unit
 
