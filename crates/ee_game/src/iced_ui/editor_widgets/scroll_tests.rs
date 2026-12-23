@@ -12,14 +12,14 @@ fn art_images() -> (iced_core::image::Handle, iced_core::image::Handle, iced_cor
     (px(200), px(150), px(100))
 }
 
-/// A bar 20 x 120 at (300, 100) for list 7: its thumb at rows 130..149.
+/// A bar 20 x 120 at (300, 100): its thumb at rows 130..149.
 fn view<'a>(
     images: &'a (iced_core::image::Handle, iced_core::image::Handle, iced_core::image::Handle),
 ) -> Element<'a, ListScrollCall, Cpu> {
     let scroll = ListScroll { top: 3, shown: 5, thumb: Some([300, 130, 319, 149]), track_top: None };
     let art = BarArt { up: &images.0, thumb: &images.1, down: &images.2 };
-    let bar = view_bar(art, 7, Some(&scroll), (20.0, 120.0), 100.0, (1.0, 1.0), |c| c);
-    let bar = with_wheel(bar, 7, |c| c);
+    let bar = view_bar(art, Some(&scroll), (20.0, 120.0), 100.0, (1.0, 1.0), |c| c);
+    let bar = with_wheel(bar, |c| c);
     container(bar).padding(iced_core::Padding { top: 100.0, left: 300.0, ..Default::default() }).into()
 }
 
@@ -53,11 +53,11 @@ fn arrows_the_slider_and_the_wheel_reach_the_bar() {
     assert_eq!(
         msgs,
         vec![
-            ListScrollCall::Step { control: 7, by: -1 },
-            ListScrollCall::Step { control: 7, by: 1 },
-            ListScrollCall::Drag { control: 7, x: 311, y: 150 },
-            ListScrollCall::Wheel { control: 7, by: -1 },
-            ListScrollCall::Wheel { control: 7, by: 1 },
+            ListScrollCall::Step { by: -1 },
+            ListScrollCall::Step { by: 1 },
+            ListScrollCall::Drag { x: 311, y: 150 },
+            ListScrollCall::Wheel { by: -1 },
+            ListScrollCall::Wheel { by: 1 },
         ]
     );
 }

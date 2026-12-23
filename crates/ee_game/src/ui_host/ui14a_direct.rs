@@ -7,7 +7,9 @@
 
 use crate::ui_runtime::world_form::FormKey;
 use core::num::NonZeroUsize;
-use ee_sim::ids::{CalamityClassHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey};
+use ee_sim::ids::{
+    CalamityClassHandle, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey,
+};
 
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
@@ -550,34 +552,50 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
 
 /// Register the player’s herds or towns with the continent manager.
 fn player_register(
-    player: u32,
+    player: PlayerId,
     kind: ee_sim::units::player_areas::AreaKind,
     sim_world: &mut ee_sim::World,
     owner: &crate::sim_world::WorldCell,
 ) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = world.at(player as i64) {
+    if let Some(player) = world.at(player.raw().into()) {
         ee_sim::units::player_native::OwnedPlayerAreas { player, owner }.register_areas(kind, sim_world)
     }
 }
-pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+pub(crate) fn player_register_herds(
+    player: PlayerId,
+    sim_world: &mut ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Herd, sim_world, owner)
 }
-pub(crate) fn player_assign_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+pub(crate) fn player_assign_herds(
+    player: PlayerId,
+    sim_world: &mut ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = world.at(player as i64) {
+    if let Some(player) = world.at(player.raw().into()) {
         ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_herds(sim_world)
     }
 }
-pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+pub(crate) fn player_register_towns(
+    player: PlayerId,
+    sim_world: &mut ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Town, sim_world, owner)
 }
-pub(crate) fn player_assign_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+pub(crate) fn player_assign_towns(
+    player: PlayerId,
+    sim_world: &mut ee_sim::World,
+    owner: &crate::sim_world::WorldCell,
+) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = world.at(player as i64) {
+    if let Some(player) = world.at(player.raw().into()) {
         ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_towns(sim_world)
     }
 }
@@ -863,7 +881,7 @@ pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::Wo
     class.map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.fields.mClassEnum) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: crate::hud::resource::Resource, buy: bool, sim_world: &ee_sim::World) -> i64 {
-    let player = es_direct::current_player(sim_world);
+    let player = PlayerHandle::from_raw(es_direct::current_player(sim_world));
     i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(sim_world, player, resource as i32, buy))
 }
 

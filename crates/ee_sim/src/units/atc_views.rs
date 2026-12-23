@@ -260,7 +260,7 @@ mod tests {
             (&Fixture as &dyn GameWorld).update(|sim_world| airport.release(&Fixture, sim_world));
         }
         crate::world::game_hooks::with_world_mut(|world| {
-            let owner = world.take_player_by_addr(player.raw()).unwrap();
+            let owner = world.take_player_by_addr(player).unwrap();
             assert_eq!(owner.objects.mAirTraffic[0], None);
         });
         assert_eq!(with_atc(p, |a| a.slot_count()), None);

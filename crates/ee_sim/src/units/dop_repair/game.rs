@@ -63,12 +63,12 @@ impl Repair {
             return;
         };
         let restored = restored_behavior(world, u, class, (self.walk.version.major, self.walk.version.minor));
-        let player = rec::player_handle_in(world, u.rts.mPlayer);
+        let player = rec::player_key_in(world, u.rts.mPlayer);
         let Some(u) = rec::unit_mut_in(world, unit) else {
             return;
         };
         UnitEdit::Behavior(restored).apply(u);
-        if player != 0 {
+        if player.is_some() {
             let model = Self::stats_model(world, unit);
             let count = model.graphics.weapon_count(model.handle, model.animation);
             if count.is_some_and(|count| count <= model.weapon_tag as u32) {

@@ -1,44 +1,21 @@
 //! A trigger condition's test (`EESMCondition::Evaluate`, `Compare`, `GetPlayerValue`) and the scenario's player
 //! choice (`EEScenarioManager::ChoosePlayer`) over the host's reads, in the original's order of reads and draws.
 
+use crate::game_ids::EEResourceType::{self, *};
 use crate::scenario::ftol;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
-
-/// `kSMCondition*` (ee_sim scenario::ids).
-pub const EE_SCENARIO_CONDITION_ALWAYS_TRUE: u32 = 0;
-pub const EE_SCENARIO_CONDITION_OBJECT: u32 = 1;
-pub const EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE: u32 = 2;
-pub const EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY: u32 = 3;
-pub const EE_SCENARIO_CONDITION_TRIGGER_ATTRIBUTE: u32 = 4;
-pub const EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY: u32 = 5;
-pub const EE_SCENARIO_CONDITION_GAME_ATTRIBUTE: u32 = 6;
-pub const EE_SCENARIO_CONDITION_CHAT_CONTAINS: u32 = 7;
-
-/// `kSMCompare*`: <, <=, ==, >=, >.
-const EE_SCENARIO_K_LESS: u32 = 0;
-const EE_SCENARIO_K_LESS_OR_EQUAL: u32 = 1;
-const EE_SCENARIO_K_EQUAL: u32 = 2;
-const EE_SCENARIO_K_GREATER_OR_EQUAL: u32 = 3;
-const EE_SCENARIO_K_GREATER: u32 = 4;
-
-/// `kResource*`: the player's resource indices.
-const EE_SCENARIO_K_FOOD: i32 = 2;
-const EE_SCENARIO_K_WOOD: i32 = 3;
-const EE_SCENARIO_K_STONE: i32 = 4;
-const EE_SCENARIO_K_GOLD: i32 = 5;
-const EE_SCENARIO_K_IRON: i32 = 6;
+use crate::scenario::kinds::{Comparison, ConditionKind, PlayerValue};
 
 /// `kSMConditionGameAttribute`'s time of day factor (0x44605c).
-const EE_SCENARIO_K_HOURS_PER_DAY: f32 = -24.0;
-/// `kSMPlayerValueMiningLimit`.
-const EE_SCENARIO_K_VALUE_MINING_LIMIT: u32 = 61;
+const HOURS_PER_DAY: f32 = -24.0;
 
 /// A condition's settings (`EESMCondition`'s plain members).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScenarioCondition {
-    pub kind: u32,
-    pub op: u32,
+    /// None for a number without a meaning: such a condition never holds.
+    pub kind: Option<ConditionKind>,
+    pub op: Option<Comparison>,
     pub difficulty: u32,
     pub diplomacy: u32,
     pub attribute: u32,
@@ -61,14 +38,14 @@ pub struct EeScenarioCondition {
 }
 
 /// `EESMCondition::Compare`: the value against the target under the operator; false for an unknown operator.
-pub fn compare(value: u32, op: u32, target: u32) -> bool {
+pub fn compare(value: u32, op: Option<Comparison>, target: u32) -> bool {
     match op {
-        EE_SCENARIO_K_LESS => value < target,
-        EE_SCENARIO_K_LESS_OR_EQUAL => value <= target,
-        EE_SCENARIO_K_EQUAL => value == target,
-        EE_SCENARIO_K_GREATER_OR_EQUAL => value >= target,
-        EE_SCENARIO_K_GREATER => value > target,
-        _ => false,
+        Some(Comparison::Less) => value < target,
+        Some(Comparison::LessOrEqual) => value <= target,
+        Some(Comparison::Equal) => value == target,
+        Some(Comparison::GreaterOrEqual) => value >= target,
+        Some(Comparison::Greater) => value > target,
+        None => false,
     }
 }
 
@@ -235,63 +212,37 @@ pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32, sim_world: &m
     if host.read(ScenarioRead::PlayerExists(player), sim_world) == 0 {
         return 0;
     }
-    let resource = |sim_world: &mut crate::World, host: &mut H, r: i32| {
-        host.read(ScenarioRead::Resource(player, r), sim_world) as i32
+    let resource = |sim_world: &mut crate::World, host: &mut H, r: EEResourceType| {
+        host.read(ScenarioRead::Resource(player, r as i32), sim_world) as i32
     };
-    let tribute = |sim_world: &mut crate::World, host: &mut H, t: i32| {
-        host.read(ScenarioRead::Tribute(player, t), sim_world) as u32
-    };
-    match kind {
-        0 => {
+    // the tributes of food, wood, stone, gold and iron: sent 0..4, received 5..9
+    let tribute =
+        |r: EEResourceType, first: i32| ScenarioRead::Tribute(player, first + r as i32 - kResourceFood as i32);
+    let read = match PlayerValue::from_number(kind) {
+        None => return 0,
+        Some(PlayerValue::Random) => {
             let pick = host.read(ScenarioRead::Random(2, 6), sim_world) as u32;
-            player_value(host, player, pick, sim_world)
+            return player_value(host, player, pick, sim_world);
         }
-        1 => {
-            let sum = resource(sim_world, host, EE_SCENARIO_K_IRON)
-                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_GOLD))
-                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_STONE))
-                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_WOOD))
-                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_FOOD));
-            sum as u32
+        Some(PlayerValue::AllResources) => {
+            return [kResourceIron, kResourceGold, kResourceStone, kResourceWood, kResourceFood]
+                .into_iter()
+                .fold(0i32, |sum, r| sum.wrapping_add(resource(sim_world, host, r))) as u32;
         }
-        2 => resource(sim_world, host, EE_SCENARIO_K_STONE) as u32,
-        3 => resource(sim_world, host, EE_SCENARIO_K_GOLD) as u32,
-        4 => resource(sim_world, host, EE_SCENARIO_K_WOOD) as u32,
-        5 => resource(sim_world, host, EE_SCENARIO_K_FOOD) as u32,
-        6 => resource(sim_world, host, EE_SCENARIO_K_IRON) as u32,
-        7 => host.read(ScenarioRead::Population(player), sim_world) as u32,
-        8 => host.read(ScenarioRead::PopulationLimit(player), sim_world) as u32,
-        9 => host.read(ScenarioRead::UnitCount(player), sim_world) as u32,
-        10 => {
-            let d = host.read(ScenarioRead::ComputerDifficulty(player), sim_world);
-            if d < 0 {
-                0
-            } else {
-                d as u32
-            }
+        Some(PlayerValue::Resource(r)) => return resource(sim_world, host, r) as u32,
+        Some(PlayerValue::Difficulty) => {
+            return host.read(ScenarioRead::ComputerDifficulty(player), sim_world).max(0) as u32;
         }
-        11..=20 => host.read(ScenarioRead::Variable(player, (kind - 11) as i32), sim_world) as u32,
-        // the tributes: food, wood, stone, gold, iron sent [0..4], received [5..9]
-        21 => tribute(sim_world, host, 0),
-        22 => tribute(sim_world, host, 5),
-        23 => tribute(sim_world, host, 1),
-        24 => tribute(sim_world, host, 6),
-        25 => tribute(sim_world, host, 2),
-        26 => tribute(sim_world, host, 7),
-        27 => tribute(sim_world, host, 3),
-        28 => tribute(sim_world, host, 8),
-        29 => tribute(sim_world, host, 4),
-        30 => tribute(sim_world, host, 9),
-        _ => {
-            if kind.wrapping_sub(30) < 31 {
-                host.read(ScenarioRead::Statistic(player, (kind - 30) as i32), sim_world) as u32
-            } else if kind == EE_SCENARIO_K_VALUE_MINING_LIMIT {
-                host.read(ScenarioRead::MiningLimit(player), sim_world) as u32
-            } else {
-                0
-            }
-        }
-    }
+        Some(PlayerValue::Population) => ScenarioRead::Population(player),
+        Some(PlayerValue::PopulationLimit) => ScenarioRead::PopulationLimit(player),
+        Some(PlayerValue::UnitCount) => ScenarioRead::UnitCount(player),
+        Some(PlayerValue::Variable(index)) => ScenarioRead::Variable(player, index as i32),
+        Some(PlayerValue::Sent(r)) => tribute(r, 0),
+        Some(PlayerValue::Received(r)) => tribute(r, 5),
+        Some(PlayerValue::Statistic(index)) => ScenarioRead::Statistic(player, index as i32),
+        Some(PlayerValue::MiningLimit) => ScenarioRead::MiningLimit(player),
+    };
+    host.read(read, sim_world) as u32
 }
 
 /// Technology reads can share one world borrow after player choice and
@@ -338,30 +289,30 @@ impl Evaluation {
         difficulty: i32,
     ) -> Self {
         match c.kind {
-            EE_SCENARIO_CONDITION_ALWAYS_TRUE => Self::Ready(true),
-            EE_SCENARIO_CONDITION_OBJECT => Self::Object(c.object_index),
-            EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE
-            | EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY
-            | EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY => Self::Players(c),
-            EE_SCENARIO_CONDITION_TRIGGER_ATTRIBUTE => Self::Ready(
+            Some(ConditionKind::AlwaysTrue) => Self::Ready(true),
+            Some(ConditionKind::Object) => Self::Object(c.object_index),
+            Some(ConditionKind::PlayerAttribute | ConditionKind::PlayerTechnology | ConditionKind::PlayerDiplomacy) => {
+                Self::Players(c)
+            }
+            Some(ConditionKind::TriggerAttribute) => Self::Ready(
                 (!c.has_trigger_fired && !c.is_trigger_on)
                     || lists.trigger(c.trigger as usize).is_some_and(|trigger| {
                         let state = &trigger.mFields;
                         (!c.has_trigger_fired || state.mHasFired) && (!c.is_trigger_on || state.mIsOn)
                     }),
             ),
-            EE_SCENARIO_CONDITION_GAME_ATTRIBUTE => {
+            Some(ConditionKind::GameAttribute) => {
                 let time = lists.manager().map_or(0., |manager| manager.fields.mTime);
                 Self::Ready(game_matches(&c, time, day, difficulty))
             }
-            EE_SCENARIO_CONDITION_CHAT_CONTAINS => Self::Chat {
+            Some(ConditionKind::ChatContains) => Self::Chat {
                 needle: lists
                     .by_id(id)
                     .and_then(|element| element.as_condition())
                     .map_or_else(Vec::new, |condition| condition.mChatText.bytes_vec()),
                 message: lists.manager().map_or_else(Vec::new, |manager| manager.data.mLastChatText.bytes_vec()),
             },
-            _ => Self::Ready(false),
+            None => Self::Ready(false),
         }
     }
 
@@ -388,7 +339,7 @@ fn game_matches(c: &EeScenarioCondition, time_ms: f32, day: f32, difficulty: i32
     }
     if c.uses_hour {
         // Convert to a signed 32-bit hour before the unsigned subtraction.
-        let hour = ftol(day * EE_SCENARIO_K_HOURS_PER_DAY) as u32;
+        let hour = ftol(day * HOURS_PER_DAY) as u32;
         if 30u32.wrapping_sub(hour) % 24 < c.hour {
             return false;
         }
@@ -411,12 +362,15 @@ impl EeScenarioCondition {
         };
         fixed(self.player)
             && match self.kind {
-                EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY => true,
-                EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY => fixed(self.other_player),
-                EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE => {
-                    !matches!(self.attribute, 0 | 8)
-                        && (!self.uses_player_attribute
-                            || (fixed(self.other_player) && !matches!(self.other_attribute, 0 | 8)))
+                Some(ConditionKind::PlayerTechnology) => true,
+                Some(ConditionKind::PlayerDiplomacy) => fixed(self.other_player),
+                Some(ConditionKind::PlayerAttribute) => {
+                    let steady = |attribute| {
+                        use PlayerValue::{PopulationLimit, Random};
+                        !matches!(PlayerValue::from_number(attribute), Some(Random | PopulationLimit))
+                    };
+                    steady(self.attribute)
+                        && (!self.uses_player_attribute || (fixed(self.other_player) && steady(self.other_attribute)))
                 }
                 _ => false,
             }
@@ -431,7 +385,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
 ) -> bool {
     let (chosen, players) = choose_player_recorded(host, c.player as i32, false, true, sim_world);
     let any = chosen == -1;
-    if c.kind == EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY {
+    if c.kind == Some(ConditionKind::PlayerTechnology) {
         return !players.is_empty() && host.matches_technology(&players, c.technology, any, sim_world);
     }
     let mut result = false;
@@ -440,7 +394,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
         if any && result {
             break;
         }
-        if c.kind == EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY {
+        if c.kind == Some(ConditionKind::PlayerDiplomacy) {
             if host.read(ScenarioRead::PlayerExists(p), sim_world) != 0 {
                 let (other_chosen, others) =
                     choose_player_recorded(host, c.other_player as i32, false, true, sim_world);
@@ -462,7 +416,7 @@ pub(super) fn evaluate_players<H: ConditionHost>(
                     }
                 }
             }
-        } else if c.kind == EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE {
+        } else if c.kind == Some(ConditionKind::PlayerAttribute) {
             let value = player_value(host, p, c.attribute, sim_world);
             if c.uses_player_attribute {
                 let (other_chosen, others) =
@@ -564,6 +518,7 @@ mod tests {
 
     #[test]
     fn compare_takes_the_five_operators_and_nothing_else() {
+        let compare = |value, op, target| compare(value, Comparison::from_code(op), target);
         assert!(compare(1, 0, 2) && !compare(2, 0, 2));
         assert!(compare(2, 1, 2) && !compare(3, 1, 2));
         assert!(compare(2, 2, 2) && !compare(1, 2, 2));
@@ -639,6 +594,11 @@ mod tests {
         assert_eq!(player_value(&mut w, 1, 20, sim_world), 99);
         w.values.insert(ScenarioRead::Statistic(1, 30), 5);
         assert_eq!(player_value(&mut w, 1, 60, sim_world), 5);
+        // each resource's tribute: sent, then received
+        for (kind, tribute) in (21..=30).zip([0, 5, 1, 6, 2, 7, 3, 8, 4, 9]) {
+            w.values.insert(ScenarioRead::Tribute(1, tribute), 100 + i64::from(tribute));
+            assert_eq!(player_value(&mut w, 1, kind, sim_world), 100 + tribute as u32);
+        }
         w.values.insert(ScenarioRead::MiningLimit(1), 12);
         assert_eq!(player_value(&mut w, 1, 61, sim_world), 12);
         assert_eq!(player_value(&mut w, 1, 62, sim_world), 0);
@@ -647,8 +607,14 @@ mod tests {
         assert_eq!(player_value(&mut w, 2, 1, sim_world), u32::MAX);
     }
 
-    fn condition(kind: u32) -> EeScenarioCondition {
-        EeScenarioCondition { kind, player: 9, other_player: 8, op: 2, ..EeScenarioCondition::default() }
+    fn condition(kind: ConditionKind) -> EeScenarioCondition {
+        EeScenarioCondition {
+            kind: Some(kind),
+            player: 9,
+            other_player: 8,
+            op: Some(Comparison::Equal),
+            ..EeScenarioCondition::default()
+        }
     }
 
     #[test]
@@ -657,7 +623,7 @@ mod tests {
         let mut w = world();
         w.values.insert(ScenarioRead::Resource(3, 4), 30);
         w.exists[3] = true;
-        let mut c = condition(EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE);
+        let mut c = condition(ConditionKind::PlayerAttribute);
         c.player = 9; // player 3
         c.attribute = 2;
         c.amount = 30;
@@ -668,7 +634,7 @@ mod tests {
         c.uses_player_attribute = true;
         c.other_player = 4;
         c.other_attribute = 2;
-        c.op = 4; // >
+        c.op = Some(Comparison::Greater);
         w.values.insert(ScenarioRead::Resource(2, 4), 20);
         assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
         w.values.insert(ScenarioRead::Resource(2, 4), 40);
@@ -680,7 +646,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         w.exists[3] = true;
-        let mut c = condition(EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY);
+        let mut c = condition(ConditionKind::PlayerDiplomacy);
         c.player = 4; // every computer: a group (the choice -1), so any of them
         c.other_player = 7; // player 1
         c.diplomacy = 1;
@@ -703,7 +669,7 @@ mod tests {
     fn technology_conditions_take_epochs_then_nodes() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
-        let mut c = condition(EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY);
+        let mut c = condition(ConditionKind::PlayerTechnology);
         c.player = 7;
         c.technology = 4;
         assert!(Evaluation::Players(c).resolve(&mut w, sim_world));
@@ -719,7 +685,7 @@ mod tests {
     fn technology_groups_short_circuit_and_random_choices_visit_every_slot() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
-        let mut c = condition(EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY);
+        let mut c = condition(ConditionKind::PlayerTechnology);
         c.technology = 4;
         c.player = 3;
         w.human[2] = true;
@@ -739,7 +705,7 @@ mod tests {
 
     #[test]
     fn game_attributes_chain_time_hour_and_difficulty() {
-        let mut c = condition(EE_SCENARIO_CONDITION_GAME_ATTRIBUTE);
+        let mut c = condition(ConditionKind::GameAttribute);
         assert!(!game_matches(&c, 0., 0., 0));
         c.uses_elapsed_time = true;
         c.min_time = 10;
@@ -779,7 +745,7 @@ mod tests {
         let prepare =
             |store: &ScenarioStore, c| Evaluation::prepare(&ScenarioLists::new(store, Some(manager)), id, c, 0., 0);
         let mut w = world();
-        let mut c = condition(EE_SCENARIO_CONDITION_TRIGGER_ATTRIBUTE);
+        let mut c = condition(ConditionKind::TriggerAttribute);
         c.trigger = 3;
         assert!(prepare(&store, c).resolve(&mut w, sim_world));
         c.has_trigger_fired = true;
@@ -793,7 +759,7 @@ mod tests {
         assert!(!prepare(&store, c).resolve(&mut w, sim_world));
         store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields.mIsOn = true;
         let ready = prepare(&store, c);
-        let chat = prepare(&store, condition(EE_SCENARIO_CONDITION_CHAT_CONTAINS));
+        let chat = prepare(&store, condition(ConditionKind::ChatContains));
         store.remove_manager(manager);
         assert!(ready.resolve(&mut w, sim_world));
         assert!(chat.resolve(&mut w, sim_world));

@@ -8,9 +8,10 @@ use std::sync::{Mutex, MutexGuard};
 
 use ee_sim::tech::civ::ee_tech_civ_count_in_category;
 
-use crate::civilization::civ_whole::{CivCatalog, CivGame, IDS_DEFAULT_CIVILIZATION};
+use crate::civilization::civ_whole::{CivCatalog, CivGame};
 use crate::civilization::CivSource;
 use crate::ui_runtime::world_form::FormKey;
+use ee_base::string_ids::IDS_DEFAULT_CIVILIZATION;
 
 /// Picks and their balance change together. Never hold the lock across host
 /// calls, which may ask the builder to format another upgrade.

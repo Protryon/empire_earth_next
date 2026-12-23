@@ -1,0 +1,30 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -223,5 +223,26 @@
+     plan.next_boats = view.time + 10000
+     local wanted = math.min(BOATS, coast(view, memory) * 3 // 2)
+-    if wanted == 0 or #ai.units{type = C.dock, built = true} == 0 then return end
+     local boat = T.fishing_boat_class(view.era)
++    if wanted == 0 and view.boats > 0 and view.boats < BOATS then
++        -- A working boat can be close to a dock even when its
++        -- fishing ground is outside the town's search radius.
++        local active = {}
++        for _, id in ipairs(ai.units{type = boat}) do
++            local b = R.unit(id)
++            if b and b.action == "gather" and b.target then active[b.target] = true end
++        end
++        for _, id in ipairs(memory.rm.fish) do
++            if active[id] then
++                local f = R.unit(id)
++                local d = f and (f.amount or 0) > 0 and R.nearest_dock(f)
++                if d and R.d2(f.x, f.y, d.x, d.y) <= 900 then
++                    wanted = math.min(BOATS, wanted + 3)
++                end
++            end
++        end
++        if wanted > view.boats and not U.is_requested(memory, boat) and not U.in_production(view, boat) then
++            print(string.format("classic_lua dock.active have=%d want=%d", view.boats, wanted))
++        end
++    end
++    if wanted == 0 or #ai.units{type = C.dock, built = true} == 0 then return end
+     local n = wanted - view.boats

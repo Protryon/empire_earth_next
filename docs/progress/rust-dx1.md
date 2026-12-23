@@ -387,6 +387,18 @@ The upper puff had 10 forms in the 15 runs. The largest difference of a colour b
   over each other are drawn may depend on timing.
 - So compare this frame by several runs of each program, not by one.
 
+## Half-transparent texels follow the drawing order
+
+A frame's units are drawn in the order of their texture's id. A half-transparent texel (a pitchfork's tines) blends with
+what is drawn already and writes the depth, so what comes later behind it stays hidden.
+
+- Repaired: a mod's textures got their ids from the threads that load and make them, so the same start could give
+  either picture. Units are ordered by their graphic's own texture now, as without mods.
+- Left: the own ids are fixed for one start (one thread, one list), but not between games. A technology's graphics come
+  when it is researched, a few at their first drawing, and a second match may reuse freed ids. So the same scene can
+  show the building or the ground behind such a texel. It is the original's rule, and only the picture is concerned.
+- The remedy, for the new renderer: draw the half-transparent parts after the opaque ones, by depth.
+
 ## Next: the old style inside `gfx/`
 
 The folders are gone; what is left is how the draws reach the renderer. One step a batch, each against its own base's

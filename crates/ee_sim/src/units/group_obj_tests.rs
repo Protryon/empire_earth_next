@@ -1266,7 +1266,7 @@ fn a_saved_group_without_a_formation_releases_the_default() {
     let mut restore = GroupRestore::new(vec![vec![SavedGroup::default()]]);
     let restored = w.update_world(|world| {
         assert!(restore.advance(world).is_none());
-        let restored = world.player_groups(player.raw_u64(), GroupList::Running)[0];
+        let restored = world.player_groups(player, GroupList::Running)[0];
         assert_eq!(formation_of_in(world, restored), None);
         restored
     });
@@ -1318,13 +1318,13 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
         assert_eq!(requests(world, group).len(), 4);
         assert_eq!(units(world, group), UnitHandle::known([unit.raw_u64()]));
         assert_eq!(world.snapshot(unit).active_group, Some(group));
-        assert!(world.player_groups(player.raw_u64(), GroupList::Running).is_empty());
+        assert!(world.player_groups(player, GroupList::Running).is_empty());
         request::register(world, 113, request::Attach::Group { group: GroupId::from_parts(902, 1), key: 8 });
         assert!(restore.advance(world).is_none());
         assert!(matches!(request::begin_resolve(world).remove(&113),
             Some(request::Attach::Group { group: owner, key: 13 }) if owner == group));
-        assert_eq!(world.player_groups(player.raw_u64(), GroupList::Running).len(), 1);
-        assert_eq!(world.player_groups(player.raw_u64(), GroupList::Pending).len(), 1);
+        assert_eq!(world.player_groups(player, GroupList::Running).len(), 1);
+        assert_eq!(world.player_groups(player, GroupList::Pending).len(), 1);
         assert_eq!(world.path_requests.len(), 4, "missing players never allocate paths");
     });
 }
@@ -1441,7 +1441,7 @@ fn active_groups_save_load_and_restore() {
         let r = group;
         w.update_world(|world| {
             assert!(restore.advance(world).is_none());
-            assert_eq!(world.player_groups(player.raw_u64(), GroupList::Running), [group]);
+            assert_eq!(world.player_groups(player, GroupList::Running), [group]);
             assert_eq!(units(world, r), UnitHandle::known([first.raw_u64(), second.raw_u64()]));
             assert_eq!(world.snapshot(first).active_group, Some(group));
             assert_eq!(world.snapshot(second).active_group, None);
@@ -1980,7 +1980,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn next_complex(&mut self, player: PlayerHandle, walk: &mut super::player_body::SwapWalk) -> Option<UnitHandle> {
         let previous = walk.previous;
         if previous.is_none() {
-            walk.active = self.selection_pair(player.raw_u64()).active;
+            walk.active = self.selection_pair(player).active;
         }
         self.log.push(format!("body next_complex {:#x} 0 0", UnitHandle::opt_u64(previous)));
         let i = previous.map_or(0, |previous| {
@@ -2156,7 +2156,7 @@ impl crate::units::player_body::RepairRecords for World {
             status = self.answer("atc_repair") as i32;
         }
         self.player_lists.loaded_ids.clear();
-        crate::units::player_body::TrafficRepair { status, restore_towns: self.player_id(player.raw_u64()) >= 1 }
+        crate::units::player_body::TrafficRepair { status, restore_towns: self.player_id(player) >= 1 }
     }
     fn next_player_unit(&mut self, _player: PlayerHandle, previous: Option<UnitHandle>) -> Option<UnitHandle> {
         self.log.push(format!("body next_unit {:#x} 0 0", UnitHandle::opt_u64(previous)));
@@ -2928,8 +2928,8 @@ fn group_removal_resumes_the_live_roster_after_goal_deletion() {
     }
     w.inspect(|world, _| {
         assert!(world.groups().get(first).is_none());
-        assert_eq!(world.player_groups(player.raw_u64(), GroupList::Running), &[second]);
-        assert!(world.player_groups(player.raw_u64(), GroupList::Finished).is_empty());
+        assert_eq!(world.player_groups(player, GroupList::Running), &[second]);
+        assert!(world.player_groups(player, GroupList::Finished).is_empty());
         assert_eq!(units(world, second), UnitHandle::known([member]));
         assert_eq!(references(world, second), 2);
     });

@@ -12,6 +12,7 @@ use crate::scenario::host::ScenarioRead;
 use std::collections::HashSet;
 
 use crate::scenario::area::EeScenarioAreaRecord;
+use crate::scenario::area_fields::NO_TILE;
 use crate::scenario::condition::shuffle;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::ftol;
@@ -51,17 +52,15 @@ pub enum TileQuery {
     Area(i32),
 }
 
-/// What [`find_placement`] answers: not found, found (the location written), or not found and to be tried again
-/// through the C++ entry without the random tries (`FindPlacement(type, location, false)`, its own record).
-pub const EE_SCENARIO_PLACEMENT_NONE: u32 = 0;
-pub const EE_SCENARIO_PLACEMENT_FOUND: u32 = 1;
-pub const EE_SCENARIO_PLACEMENT_RETRY: u32 = 2;
-
-/// The unset tile coordinate (`kNoArea`, a unit off the map).
-const EE_SCENARIO_NO_TILE: i32 = -10000;
-/// The unit types FindPlacement keeps off open water (0x24 only once its far corner is a candidate).
-const EE_SCENARIO_TYPE_COAST_24: u32 = ee_data::known::unit::B_DOCK as u32;
-const EE_SCENARIO_TYPE_COAST_41: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
+/// What [`find_placement`] answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    None,
+    /// The location is written.
+    Found,
+    /// Not found: to be tried again without the random tries, as a search of its own.
+    Retry,
+}
 
 #[derive(Clone, Copy)]
 enum Target {
@@ -144,7 +143,7 @@ impl NearScan {
 
     pub(super) fn step(&mut self, records: &impl Proximity) -> NearStep {
         if let Some(id) = self.evaluate_from.take() {
-            if records.unit_tile(id).0 == EE_SCENARIO_NO_TILE {
+            if records.unit_tile(id).0 == NO_TILE {
                 return NearStep::Done(false);
             }
             return NearStep::Evaluate(self.object);
@@ -159,7 +158,7 @@ impl NearScan {
             }
             let (source, target, distance) = match self.target {
                 Target::Unit { id, from_unit } => {
-                    if other == id || records.unit_tile(other).0 == EE_SCENARIO_NO_TILE {
+                    if other == id || records.unit_tile(other).0 == NO_TILE {
                         continue;
                     }
                     let (ox, oy) = records.nearest_tile(id, other);
@@ -257,7 +256,7 @@ fn set_of(tiles: &[(i32, i32)]) -> HashSet<(i32, i32)> {
 /// the original wrote it (also where it then answers false). Random tries (25 tiles) for a 'not in the area'
 /// (with `try_random`) or 'not near' filter, else every tile of the area and near the object's units; the
 /// candidates shuffled; the first the type's footprint fits on (a larger unit also needs its far corner among the
-/// candidates; types 0x24 and 0x41 a dry tile around them). [`EE_SCENARIO_PLACEMENT_RETRY`] asks the caller for the
+/// candidates; types 0x24 and 0x41 a dry tile around them). [`Placement::Retry`] asks the caller for the
 /// retry without random tries.
 pub fn find_placement<H: Host>(
     h: &mut H,
@@ -267,7 +266,7 @@ pub fn find_placement<H: Host>(
     try_random: bool,
     location: &mut [f32; 2],
     sim_world: &mut crate::World,
-) -> u32 {
+) -> Placement {
     let object = f.mNearObject as i32;
     let has_object = h.read(ScenarioRead::ObjectExists(object), sim_world) != 0;
     let area_id = f.mArea as i32;
@@ -313,7 +312,7 @@ pub fn find_placement<H: Host>(
             Some(a) if in_area == 1 => {
                 if a.is_unset() {
                     no_area = true;
-                    *location = [EE_SCENARIO_NO_TILE as f32; 2];
+                    *location = [NO_TILE as f32; 2];
                     found = true;
                 } else if !a.is_off_map() {
                     area_tiles = h.tiles(TileQuery::Area(area_id), sim_world);
@@ -386,7 +385,7 @@ pub fn find_placement<H: Host>(
             candidates = area_tiles.into_iter().filter(|t| near_tiles.contains(t)).collect();
         }
         if no_area {
-            return EE_SCENARIO_PLACEMENT_FOUND;
+            return Placement::Found;
         }
     }
     let size = h.read(ScenarioRead::ClassTileSize(unit_type as i32), sim_world) as i32;
@@ -409,8 +408,9 @@ pub fn find_placement<H: Host>(
             found = true;
             *location = [x as f32, y as f32];
         }
-        // the 0x41 test does not depend on the corner (nor writes the location)
-        if (found && unit_type == EE_SCENARIO_TYPE_COAST_24) || unit_type == EE_SCENARIO_TYPE_COAST_41 {
+        // a dock or navy yard touches dry land; the yard's test does not depend on the corner (nor writes the location)
+        use ee_data::known::unit::{B_DOCK, B_NAVY_YARD};
+        if (found && unit_type == B_DOCK as u32) || unit_type == B_NAVY_YARD as u32 {
             found = false;
             'dry: for tx in x.wrapping_sub(1)..=x.wrapping_add(size) {
                 for ty in y.wrapping_sub(1)..=y.wrapping_add(size) {
@@ -423,11 +423,11 @@ pub fn find_placement<H: Host>(
         }
     }
     if found {
-        EE_SCENARIO_PLACEMENT_FOUND
+        Placement::Found
     } else if try_random && tried_random {
-        EE_SCENARIO_PLACEMENT_RETRY
+        Placement::Retry
     } else {
-        EE_SCENARIO_PLACEMENT_NONE
+        Placement::None
     }
 }
 
@@ -598,7 +598,7 @@ mod tests {
         t: u32,
         r: bool,
         sim_world: &mut crate::World,
-    ) -> (u32, [f32; 2]) {
+    ) -> (Placement, [f32; 2]) {
         let mut at = [-1.0, -1.0];
         let result = find_placement(w, f, a, t, r, &mut at, sim_world);
         (result, at)
@@ -642,7 +642,7 @@ mod tests {
         assert!(!near_unit(&mut w, 1, 6, 2, false, sim_world));
         // the unit itself is skipped, an off-map unit is never near
         assert!(!near_unit(&mut w, 1, 5, 2, false, sim_world));
-        w.units.get_mut(&6).unwrap().1 = (EE_SCENARIO_NO_TILE, 0);
+        w.units.get_mut(&6).unwrap().1 = (NO_TILE, 0);
         w.log.clear();
         assert!(!near_unit(&mut w, 1, 6, 0, false, sim_world));
         assert!(w.log.is_empty());
@@ -666,8 +666,8 @@ mod tests {
     fn an_unset_area_places_at_no_tile_after_the_nearness_work() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
-        let (r, at) = place(&mut w, &object(1, 1, 2), Some(&area(0, EE_SCENARIO_NO_TILE)), 1, true, sim_world);
-        assert_eq!((r, at), (EE_SCENARIO_PLACEMENT_FOUND, [-10000.0, -10000.0]));
+        let (r, at) = place(&mut w, &object(1, 1, 2), Some(&area(0, NO_TILE)), 1, true, sim_world);
+        assert_eq!((r, at), (Placement::Found, [-10000.0, -10000.0]));
         // the object evaluated and its tiles made, no shuffle
         assert_eq!(w.log, ["evaluate 1", "tiles Side(6, 1, 1)", "tiles Corner(6, 1, 1)"]);
     }
@@ -680,12 +680,12 @@ mod tests {
         w.blocked = vec![(6, 2)];
         let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), 1, true, sim_world);
         // (5, 2), (6, 2), (5, 3) -> swap 1 with 1, swap 2 with 0: (5, 3), (6, 2), (5, 2)
-        assert_eq!((r, at), (EE_SCENARIO_PLACEMENT_FOUND, [5.0, 3.0]));
+        assert_eq!((r, at), (Placement::Found, [5.0, 3.0]));
         assert_eq!(w.log, ["tiles Area(3)", "random 0 1", "random 0 2"]);
         // off the map: no candidates, no retry without random tries
         let mut w = world();
         let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, -4)), 1, true, sim_world);
-        assert_eq!((r, at), (EE_SCENARIO_PLACEMENT_NONE, [-1.0, -1.0]));
+        assert_eq!((r, at), (Placement::None, [-1.0, -1.0]));
     }
 
     #[test]
@@ -694,7 +694,7 @@ mod tests {
         // select mode 0 asks the area per tile; the map has 12 tiles, 24 visits
         let mut w = world();
         let (r, _) = place(&mut w, &object(2, 0, 0), Some(&area(0, 4)), 1, false, sim_world);
-        assert_eq!(r, EE_SCENARIO_PLACEMENT_FOUND);
+        assert_eq!(r, Placement::Found);
         assert_eq!(w.log.iter().filter(|l| l.starts_with("contains")).count(), 24);
         // other modes leave out the area's own tiles: with every tile blocked, nothing (and no retry: not random)
         let mut w = world();
@@ -702,7 +702,7 @@ mod tests {
         map_walk(4, 3, true, |t| all.push(t));
         w.blocked = all;
         let (r, _) = place(&mut w, &object(2, 0, 0), Some(&area(1, 4)), 1, false, sim_world);
-        assert_eq!(r, EE_SCENARIO_PLACEMENT_NONE);
+        assert_eq!(r, Placement::None);
         assert_eq!(w.log[0], "tiles Area(3)");
     }
 
@@ -717,7 +717,7 @@ mod tests {
         map_walk(4, 3, true, |t| all.push(t));
         w.blocked = all.clone();
         let (r, _) = place(&mut w, &object(2, 1, 0), Some(&area(1, 4)), 1, false, sim_world);
-        assert_eq!(r, EE_SCENARIO_PLACEMENT_NONE);
+        assert_eq!(r, Placement::None);
         // selected-by objects with units are not evaluated; sight 1.5 > 0: tiles near (6, 1)
         assert!(!w.log.iter().any(|l| l.starts_with("evaluate")));
         assert!(w.log.contains(&"tiles NearPoint(6, 1, 1.5)".to_string()));
@@ -725,7 +725,7 @@ mod tests {
         let mut w = world();
         w.draws = vec![1];
         let (r, at) = place(&mut w, &object(0, 1, 1), None, 1, true, sim_world);
-        assert_eq!((r, at), (EE_SCENARIO_PLACEMENT_FOUND, [6.0, 1.0]));
+        assert_eq!((r, at), (Placement::Found, [6.0, 1.0]));
         assert!(w.log.contains(&"tiles NearPoint(6, 1, 2.0)".to_string()));
     }
 
@@ -738,7 +738,7 @@ mod tests {
         w.blocked = all;
         w.blocked.push((4, 4));
         let (r, _) = place(&mut w, &object(0, 2, 2), None, 1, true, sim_world);
-        assert_eq!(r, EE_SCENARIO_PLACEMENT_RETRY);
+        assert_eq!(r, Placement::Retry);
         // 25 tries of two draws (width - 1, height - 1); the draws 0 give (0, 4), not near (6, 1)
         assert_eq!(w.log[0], "evaluate 1");
         // (and the shuffle's draws for k = 2 and 3)
@@ -750,7 +750,7 @@ mod tests {
         let mut w2 = world();
         w2.blocked = w.blocked.clone();
         let (r, _) = place(&mut w2, &object(0, 2, 2), None, 1, false, sim_world);
-        assert_eq!(r, EE_SCENARIO_PLACEMENT_NONE);
+        assert_eq!(r, Placement::None);
     }
 
     #[test]
@@ -759,16 +759,16 @@ mod tests {
         let mut w = world();
         // area (5, 2), (6, 2), (5, 3); size 2: (5, 2)'s corner (6, 3) is no candidate, nothing else either
         let (r, _) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), 2, false, sim_world);
-        assert_eq!(r, EE_SCENARIO_PLACEMENT_NONE);
+        assert_eq!(r, Placement::None);
         w.area.push((6, 3));
         let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), 2, false, sim_world);
-        assert_eq!((r, at), (EE_SCENARIO_PLACEMENT_FOUND, [5.0, 2.0]));
+        assert_eq!((r, at), (Placement::Found, [5.0, 2.0]));
         // 0x41 without dry land: none; with it found, the location the earlier corner's write or none
         let mut w = world();
         let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), 0x41, false, sim_world);
-        assert_eq!((r, at), (EE_SCENARIO_PLACEMENT_NONE, [-1.0, -1.0]));
+        assert_eq!((r, at), (Placement::None, [-1.0, -1.0]));
         w.dry = vec![(4, 1)];
         let (r, at) = place(&mut w, &object(1, 0, 0), Some(&area(1, 4)), 0x41, false, sim_world);
-        assert_eq!((r, at), (EE_SCENARIO_PLACEMENT_FOUND, [-1.0, -1.0]));
+        assert_eq!((r, at), (Placement::Found, [-1.0, -1.0]));
     }
 }

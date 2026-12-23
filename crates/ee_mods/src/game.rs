@@ -1,5 +1,6 @@
 //! The running game as the mods' handlers see it. The host implements [`Game`] over its world; nothing here knows how.
 
+use ee_data::mod_commands::CommandValue;
 use ee_data::mod_events::ScriptValue;
 use ee_data::traits::LayerChoice;
 
@@ -100,6 +101,12 @@ pub trait Game {
     fn resource(&self, player: PlayerNumber, resource: Resource) -> i64;
     /// Whether it was done; false only when the player has too little to spend. An error says why it cannot be.
     fn change(&self, player: PlayerNumber, change: Change) -> Result<bool, String>;
+    /// The player whose game this machine shows; None when none is in play.
+    fn watching(&self) -> Option<PlayerNumber>;
+    /// Which of the 5 sets of pictures the panels of this machine's game have.
+    fn panel_age(&self) -> Option<u32>;
+    /// Sends a command of the mod `owner` (its id) as this machine's player -> false when the game takes no input now.
+    fn send(&self, owner: &str, name: &str, values: Vec<CommandValue>) -> Result<bool, String>;
     /// A property's value, by its place in [`crate::Loaded::properties`] and what it belongs to (0 for the game).
     fn property(&self, property: usize, owner: i64) -> ScriptValue;
     fn set_property(&self, property: usize, owner: i64, value: ScriptValue) -> Result<(), String>;

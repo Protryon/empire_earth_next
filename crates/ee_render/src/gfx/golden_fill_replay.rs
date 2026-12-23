@@ -355,7 +355,7 @@ struct World {
     unit_handles: Vec<u64>,
     classes: Vec<u64>,
     stats: Vec<u64>,
-    players: Vec<u64>,
+    players: Vec<ee_sim::ids::PlayerHandle>,
     map: Option<ee_sim::ids::MapHandle>,
     by_id: BTreeMap<u32, usize>,
 }
@@ -404,7 +404,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
         let h = w.sim_world.name_player(&mut p);
         w.sim_world.set_player(ee_sim::ids::PlayerId::new(i as u8).unwrap(), p);
-        w.players.push(h.raw_u64());
+        w.players.push(h);
     }
     let mut map = Box::new(ee_sim::world::Map::new(1.0));
     map.rts.mSize = 64;
@@ -584,7 +584,7 @@ impl FillHost for Host<'_> {
         self.out.pointed = true;
     }
     fn label(&mut self, player: PlayerHandle) {
-        let i = self.w.players.iter().position(|&p| p == player.raw_u64()).unwrap();
+        let i = self.w.players.iter().position(|&p| p == player).unwrap();
         let p = &self.g.players[i];
         self.out.label = Some(if !p.human && !p.unchanged { p.civ.clone() } else { p.name.clone() });
     }
@@ -745,8 +745,8 @@ fn frame_of(f: &KFrame, w: &World) -> EeGfxFillFrame {
         yaw,
         free_camera: f.free,
         sway_clock: f.sway,
-        player: PlayerHandle::from_u64(w.players[f.current]),
-        world_player: PlayerHandle::from_u64(w.players[0]),
+        player: Some(w.players[f.current]),
+        world_player: Some(w.players[0]),
         picked: f.rect.clone(),
         pointed,
         music_follows_battle: f.music,

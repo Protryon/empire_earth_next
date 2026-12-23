@@ -22,10 +22,10 @@ fn construct_makes_one_entry_of_each_kind_and_destroy_frees_them() {
 fn an_operator_on_the_last_entry_appends_one_and_deleting_the_last_ends_the_chain() {
     let mut s = ScenarioStore::new();
     let t = s.new_element(ScenarioElementKind::Triggers);
-    s.trigger_entries(t).set_operator(Conditions, 0, 1);
+    s.trigger_entries(t).set_operator(Conditions, 0, Join::And);
     s.trigger_entries(t).set_condition(1, true, 7);
-    s.trigger_entries(t).set_operator(Conditions, 1, 2);
-    s.trigger_entries(t).set_operator(Conditions, 2, 0);
+    s.trigger_entries(t).set_operator(Conditions, 1, Join::Or);
+    s.trigger_entries(t).set_operator(Conditions, 2, Join::End);
     assert_eq!(s.entry_count(t, Conditions), 3);
     assert_eq!(s.trigger_entry(t, Conditions, 1), EeScenarioEntry { first: 1, value: 7, op: 2 });
     let tail = s.trigger(t).mConditions.items[2];
@@ -44,10 +44,10 @@ fn copy_takes_texts_entries_and_numbers_but_the_start_time() {
     let t = s.new_element(ScenarioElementKind::Triggers);
     let from = s.new_element(ScenarioElementKind::Triggers);
     s.trigger_entries(from).set_effect(0, 30, 4);
-    s.trigger_entries(from).set_operator(Effects, 0, 1);
+    s.trigger_entries(from).set_operator(Effects, 0, Join::And);
     s.trigger_entries(from).set_effect(1, 0, 5);
-    s.trigger_entries(t).set_operator(Conditions, 0, 1);
-    s.trigger_entries(t).set_operator(Conditions, 1, 1);
+    s.trigger_entries(t).set_operator(Conditions, 0, Join::And);
+    s.trigger_entries(t).set_operator(Conditions, 1, Join::And);
     s.trigger_mut(t).mFields.mConditionStartTime = 21;
     let first = s.trigger(t).mConditions.items[0];
     let src = s.trigger_mut(from);
@@ -331,7 +331,6 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
 
 #[test]
 fn fixed_player_conditions_finish_inside_the_trigger_borrow_but_draws_and_caps_suspend() {
-    use crate::scenario::condition::{EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE, EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY};
     use crate::scenario::world_views::ScenarioContext;
     use std::ops::ControlFlow::{Break, Continue};
 
@@ -350,9 +349,9 @@ fn fixed_player_conditions_finish_inside_the_trigger_borrow_but_draws_and_caps_s
     let trigger = OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false };
     // No owner is available for a second player or manager lookup.
     let scene = ScenarioContext { offline: Some(trigger), ..Default::default() };
-    let mut evaluate = |kind, player, other_player, attribute| {
+    let mut evaluate = |kind: ConditionKind, player, other_player, attribute| {
         let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_condition_mut().unwrap().mFields;
-        fields.mType = kind;
+        fields.mType = kind.code();
         fields.mPlayer = player;
         fields.mOtherPlayer = other_player;
         fields.mAttribute = attribute;
@@ -367,15 +366,15 @@ fn fixed_player_conditions_finish_inside_the_trigger_borrow_but_draws_and_caps_s
         };
         TriggerCheck::new(input, 100., false).advance(&mut world, scene, 0).unwrap()
     };
-    let Break(sum) = evaluate(EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE, 7, 9, 1) else { panic!("sum") };
+    let Break(sum) = evaluate(ConditionKind::PlayerAttribute, 7, 9, 1) else { panic!("sum") };
     assert!(sum.state.has_fired);
-    let Break(missing) = evaluate(EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE, 7, 8, 1) else { panic!("empty seat") };
+    let Break(missing) = evaluate(ConditionKind::PlayerAttribute, 7, 8, 1) else { panic!("empty seat") };
     assert!(!missing.state.has_fired);
-    let Break(stance) = evaluate(EE_SCENARIO_CONDITION_PLAYER_DIPLOMACY, 7, 9, 0) else { panic!("stance") };
+    let Break(stance) = evaluate(ConditionKind::PlayerDiplomacy, 7, 9, 0) else { panic!("stance") };
     assert!(stance.state.has_fired);
     for (player, other, attribute) in [(5, 9, 1), (7, 2, 1), (7, 9, 0), (7, 9, 8)] {
         assert!(matches!(
-            evaluate(EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE, player, other, attribute),
+            evaluate(ConditionKind::PlayerAttribute, player, other, attribute),
             Continue(TriggerCall::Condition { id: saved, .. }) if saved == id
         ));
     }

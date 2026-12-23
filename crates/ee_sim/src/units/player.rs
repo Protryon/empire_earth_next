@@ -1172,7 +1172,7 @@ pub(crate) trait PlayerQuery: Sized {
 /// Resolve the published player, including a staged player during load,
 /// together with the class and its corresponding upgrade.
 pub fn current_upgrade_name(world: &crate::World, key: super::rec::ClassRef) -> Option<Vec<u8>> {
-    let handle = super::player_units::Roster::Current.resolve(world);
+    let handle = super::player_units::Roster::Current.resolve_key(world);
     let player = world.player_by_handle(handle)?;
     let class = key.resolve(world)?;
     let upgrade = *player.objects.upgrades.get(class.fields.mUnitType as usize)?;

@@ -126,7 +126,22 @@ impl FrameLists {
         self.selected_units.clear();
     }
 
-    /// A render unit filed in a layer by its texture.
+    /// A render unit whose model is drawn with `drawn` (none: its graphic's textures), filed in a layer by `own`, its
+    /// graphic's texture. The mods' textures are loaded and made by threads of their own, so their ids come in another
+    /// order each time: filed by those, a unit's half-transparent texels would show the building behind it once and the
+    /// ground the next time.
+    pub fn insert_unit_model(
+        &mut self,
+        layer: Layer,
+        own: Option<AnimatedTextureId>,
+        drawn: Option<AnimatedTextureId>,
+        unit: UnitSlot,
+    ) {
+        self.units[unit.0 as usize].head.texture = drawn;
+        self.insert_unit(layer, own, unit);
+    }
+
+    /// A render unit filed in a layer by a texture.
     pub fn insert_unit(&mut self, layer: Layer, texture: Option<AnimatedTextureId>, unit: UnitSlot) {
         self.unit_maps[layer as usize].insert(texture, unit);
     }
@@ -203,6 +218,39 @@ mod tests {
         // a reader keeps its frame while the next one is filled
         map.clear();
         assert_eq!((reader.len(), map.ordered().len()), (6, 0));
+    }
+
+    #[test]
+    fn the_mods_textures_do_not_change_the_order_of_the_units() {
+        let id = AnimatedTextureId::from_raw;
+        let (building, citizen) = ((id(10), UnitSlot(0)), (id(20), UnitSlot(1)));
+        // (whichever of the mods' two textures was there first)
+        for drawn in [[None, None], [id(30), id(31)], [id(31), id(30)], [id(30), None]] {
+            let mut lists = FrameLists::default();
+            for ((own, slot), drawn) in [citizen, building].into_iter().zip(drawn) {
+                lists.insert_unit_model(Layer::Solid, own, drawn, slot);
+            }
+            lists.unit_count = 2;
+            let frame = lists.view(None);
+            let order: Vec<_> = frame.unit_maps[Layer::Solid as usize].iter().map(|p| p.slot.0).collect();
+            assert_eq!(order, [0, 1], "drawn with {drawn:?}");
+            assert_eq!([1, 0].map(|i: usize| frame.units[i].head.texture), drawn);
+        }
+    }
+
+    #[test]
+    fn units_of_one_texture_keep_their_order_whatever_the_mods_draw_them_with() {
+        let id = AnimatedTextureId::from_raw;
+        for drawn in [[None, None], [id(30), id(31)], [id(31), id(30)], [None, id(30)], [id(30), None]] {
+            let mut lists = FrameLists::default();
+            for (slot, drawn) in [1, 0].into_iter().zip(drawn) {
+                lists.insert_unit_model(Layer::Solid, id(20), drawn, UnitSlot(slot));
+            }
+            lists.unit_count = 2;
+            let frame = lists.view(None);
+            let order: Vec<_> = frame.unit_maps[Layer::Solid as usize].iter().map(|p| p.slot.0).collect();
+            assert_eq!(order, [1, 0], "drawn with {drawn:?}");
+        }
     }
 
     #[test]
