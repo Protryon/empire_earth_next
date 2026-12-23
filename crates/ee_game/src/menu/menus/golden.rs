@@ -189,8 +189,8 @@ impl MenuHost for Driver {
             MenuEffect::ReleaseOptions => self.line("writeunlock".into()),
         }
     }
-    fn lobby_fill(&mut self, slots: &[EeScreensSinglePlayerSlot; 16], _: &[u8], _: &[u8], _sim_world: &ee_sim::World) {
-        assert_eq!(slots, &single_player::random_map_slots());
+    fn lobby_fill(&mut self, slots: &[StartSlot; 16], _: &[u8], _: &[u8], _sim_world: &ee_sim::World) {
+        assert_eq!(slots, &single_player::RANDOM_MAP_SLOTS);
         self.lobby_mp = false;
         self.line("writeunlock".into());
     }

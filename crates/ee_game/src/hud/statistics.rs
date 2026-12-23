@@ -1,7 +1,6 @@
 //! Statistics panel. Selecting it sets the victory conditions once.
 //! Each subsequent refresh only needs the local conversion count.
 
-pub(crate) const STATISTICS_PANEL: u32 = 1;
 #[cfg(not(test))]
 const CONVERSIONS: u32 = 95;
 #[cfg(not(test))]

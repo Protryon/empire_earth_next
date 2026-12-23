@@ -227,7 +227,7 @@ const GOLDEN_MODES: &str = include_str!("../golden_main_form_modes.txt");
 fn golden_main_form_modes() {
     let world = &mut World::new();
     let mut kinds = std::collections::BTreeMap::new();
-    let mut dropped = 0;
+    let (mut dropped, mut unknown_groups) = (0, 0);
     for (k, line) in GOLDEN_MODES.lines().enumerate() {
         let mut fields = line.split('|');
         let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
@@ -236,7 +236,16 @@ fn golden_main_form_modes() {
         let mut h = Replay { calls, at: 0, line: k + 1 };
         match kind {
             "K" => construct(&mut h, world),
-            "E" => set_entity_group(&mut h, a, world),
+            "E" => {
+                // The recording also sets groups that no control of the form is in.
+                let known = |group| ControlGroup::from_number(group).is_some();
+                let old = h.calls.iter().find(|call| call.head[..2] == [Op::Field as i64, Field::EntityGroup as i64]);
+                if !known(a) || !old.is_none_or(|call| known(call.head[3])) {
+                    unknown_groups += 1;
+                    continue;
+                }
+                set_entity_group(&mut h, ControlGroup::from_number(a).unwrap(), world);
+            }
             "U" => set_ui_state(&mut h, state_mode(a), world),
             "H" => {
                 // The recording also sets mode 3, which left both groups as they were. The game only ever set mode 0.
@@ -258,6 +267,7 @@ fn golden_main_form_modes() {
         *kinds.entry(kind.to_string()).or_insert(0) += 1;
     }
     assert_eq!((dropped, kinds["H"]), (12, 47));
+    assert_eq!((unknown_groups, kinds["E"]), (30, 24));
     for kind in ["K", "E", "U", "H", "B", "G", "W", "A", "F", "P"] {
         assert!(kinds.get(kind).copied().unwrap_or(0) >= 20, "{kinds:?}");
     }

@@ -297,7 +297,7 @@ fn hud_reads_over_the_views() {
 
     // the main form
     assert!(ee_sim::world::game_hooks::with_world(has_player));
-    assert_eq!(ee_sim::world::game_hooks::with_world(|w| resource(1, w)), 20);
+    assert_eq!(ee_sim::world::game_hooks::with_world(|w| resource(Resource::Wood, w)), 20);
     assert_eq!(ee_sim::world::game_hooks::with_world(game_result), 3);
     assert!(!ee_sim::world::game_hooks::with_world(victory_enabled));
 

@@ -87,7 +87,7 @@ pub(crate) fn update_input(form: &WorldForm, pass: WorldInput, world: &mut World
 }
 
 /// `EEUIFMainGame::SetEntityGroup(group)`.
-pub fn ee_screens_main_form_entity_group(call: &mut FormCallHead, group: i64, world: &mut World) {
+pub fn ee_screens_main_form_entity_group(call: &mut FormCallHead, group: main_form::ControlGroup, world: &mut World) {
     with_host(call, |host| main_form::set_entity_group(host, group, world));
 }
 

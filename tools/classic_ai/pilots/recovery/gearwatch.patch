@@ -1,0 +1,22 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1466,6 +1466,19 @@
+             for i = 1, math.min(b.num_improved_attributes or 0, #list) do
+                 for _ = 1, i do
++                    local quote = ai.improve_cost(classes[j], list[i])
+                     if ai.improve(unit, list[i]) ~= "ok" then
+                         break
++                    end
++                    if view.era >= ERA.copper and quote then
++                        local share, goal = U.reserve_share(view, memory)
++                        local function amount(d)
++                            local t = {}
++                            for _, r in ipairs(R.RES) do t[#t + 1] = d and d[r] or 0 end
++                            return table.concat(t, "/")
++                        end
++                        print(string.format("classic_lua army.price class=%s attribute=%d level=%d units=%d share=%d"
++                            .. " goal=%s balance=%s cost=%s epoch=%d",
++                            classes[j], list[i], quote.level, #ai.units{type = classes[j]}, share, amount(goal),
++                            amount(view.stock), amount(quote), view.epoch))
+                     end
+                     bought = bought + 1
