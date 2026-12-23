@@ -11,7 +11,7 @@ use crate::units::cu_body::*;
 use crate::units::cu_world::AttachedEffect;
 use std::ops::ControlFlow::{self, Break, Continue};
 
-use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Query};
+use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Query, RecordQuery, SlotPlayer};
 
 const ACTION_IDLE: i64 = 5000;
 const ACTION_CIRCLE: i64 = 1008;
@@ -38,21 +38,21 @@ const UNIT_TYPE_MARKET_CP: i64 = ee_data::known::unit::B_MARKET_CP as i64;
 struct ViewerScan {
     part: Option<UnitHandle>,
     index: i64,
-    recheck: Option<i64>,
+    recheck: Option<PlayerHandle>,
 }
 
 enum ViewChange {
-    Refresh(i64),
-    Clear(i64),
+    Refresh(PlayerHandle),
+    Clear(PlayerHandle),
 }
 
 impl ViewerScan {
     fn next<R>(
         mut self,
         mut records: R,
-        mut player_at: impl FnMut(&mut R, i64) -> Option<i64>,
-        mut viewed: impl FnMut(&mut R, i64) -> bool,
-        mut selected: impl FnMut(&mut R, i64) -> bool,
+        mut player_at: impl FnMut(&mut R, i64) -> Option<Option<PlayerHandle>>,
+        mut viewed: impl FnMut(&mut R, PlayerHandle) -> bool,
+        mut selected: impl FnMut(&mut R, PlayerHandle) -> bool,
     ) -> Option<(Self, ViewChange)> {
         if let Some(player) = self.recheck.take() {
             if selected(&mut records, player) {
@@ -61,6 +61,7 @@ impl ViewerScan {
         }
         while let Some(player) = player_at(&mut records, self.index) {
             self.index += 1;
+            let Some(player) = player else { continue };
             if viewed(&mut records, player) {
                 self.recheck = Some(player);
                 return Some((self, ViewChange::Refresh(player)));
@@ -80,18 +81,14 @@ impl super::cu_records::RecordQuery for ViewerScan {
         let count = Query::NumPlayers.get(world, unit);
         self.next(
             world,
-            |w, index| (index < count).then(|| Query::PlayerAt(index as u16).get(w, unit)),
+            |w, index| (index < count).then(|| SlotPlayer(index as u16).resolve(w, unit)),
             |w, player| {
-                with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mViewedUnit == self.part
-                })
-                .unwrap_or(false)
+                with_player_in(w, PlayerLookup::SlotOf(Some(player)), |p| p.objects.mViewedUnit == self.part)
+                    .unwrap_or(false)
             },
             |w, player| {
-                with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mSelectedViewedUnit == self.part
-                })
-                .unwrap_or(false)
+                with_player_in(w, PlayerLookup::SlotOf(Some(player)), |p| p.objects.mSelectedViewedUnit == self.part)
+                    .unwrap_or(false)
             },
         )
     }
@@ -101,11 +98,10 @@ impl super::cu_records::RecordQuery for ViewerScan {
         self.next(
             read,
             |r, index| {
-                (index < Query::NumPlayers.recorded(peer, &mut *r))
-                    .then(|| Query::PlayerAt(index as u16).recorded(peer, r))
+                (index < Query::NumPlayers.recorded(peer, &mut *r)).then(|| SlotPlayer(index as u16).recorded(peer, r))
             },
-            |r, player| r(Trace::PlayerViews, UnitHandle::opt_u64(self.part), player) != 0,
-            |r, player| r(Trace::PlayerSelectedViews, UnitHandle::opt_u64(self.part), player) != 0,
+            |r, player| r(Trace::PlayerViews, UnitHandle::opt_u64(self.part), player.raw_u64() as i64) != 0,
+            |r, player| r(Trace::PlayerSelectedViews, UnitHandle::opt_u64(self.part), player.raw_u64() as i64) != 0,
         )
     }
 }
@@ -201,7 +197,6 @@ enum CleanupCall {
 
 impl Cleanup {
     fn advance(&mut self, mut step: super::step::UnitStep<'_>, destination: CleanupEnd) -> CleanupCall {
-        use super::cu_records::RecordQuery;
         let unit = step.handle;
         loop {
             match *self {
@@ -334,7 +329,6 @@ impl UnitTransition for CleanupOperation {
     type Output = bool;
     type Call = CleanupCall;
     fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
-        use super::cu_records::RecordQuery;
         // The final viewer check and the move have no intervening callback.
         if let Some(scan) = self.viewers.take() {
             if let Some((next, change)) = scan.resolve(world, self.unit) {
@@ -762,10 +756,9 @@ impl super::step::UnitStep<'_> {
         &mut self,
         command: CamouflageCommand,
     ) -> Option<crate::app::minimap::live::UnitDot> {
-        use super::cu_records::RecordQuery;
         let unit = self.handle;
         let set = CamouflageSet.resolve(self.world, unit);
-        if set == 0 || Query::SetHasType(set).get(self.world, unit) == 0 {
+        if set.is_none() || Query::SetHasType(set).get(self.world, unit) == 0 {
             self.camouflage_clock(0, 0);
         } else if (Query::VitalBuildings.get(self.world, unit) as i32) < 1 {
             if Query::Cloakable.get(self.world, unit) != 0 && Query::Cloaked.get(self.world, unit) != 0 {
@@ -800,7 +793,7 @@ pub(super) fn update_camouflage<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let set = h.read_record(unit, CamouflageSet, sim_world);
-    if set == 0 || h.read_record(unit, Query::SetHasType(set), sim_world) == 0 {
+    if set.is_none() || h.read_record(unit, Query::SetHasType(set), sim_world) == 0 {
         h.write_records(unit, [Change::Field(Field::CamouflageTimer(0)), Change::Field(Field::U32C(0))], sim_world);
         return;
     }

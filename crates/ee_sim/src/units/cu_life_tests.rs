@@ -1182,7 +1182,7 @@ fn copy_keeps_the_previous_frame_but_reads_the_animation_after_replacement() {
     changed.complex.mAnimation = 7;
     let mut pair = CopyPair { destination: UnitStep::for_tick(&mut world, dst), source };
     assert_eq!(pair.install_frame(frame, id, ModelPlacement::cleared()), 7);
-    assert_eq!(pair.camouflage(), 0);
+    assert_eq!(pair.camouflage(), None);
     // A replacement unit must not receive a stale model or frame.
     pair.install_frame(42, other, ModelPlacement::cleared());
     assert_eq!(world.units().get(id).unwrap().physical_model.frame, 13);

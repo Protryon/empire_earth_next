@@ -1434,7 +1434,7 @@ impl HolderCleanup {
         }
         if matches!(self, Self::Invalidate) {
             step.change(Change::Field(Field::ClearIgnored));
-            return Break(Query::Sound.get(step.world, unit) != 0);
+            return Break(Query::HasSound.get(step.world, unit) != 0);
         }
         Break(false)
     }

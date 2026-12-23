@@ -86,7 +86,7 @@ fn taking_off_the_map_walks_the_parts_and_the_viewers() {
     let mut h = Mock::default()
         .answer(Trace::PeerLinked(LinkedUnit::NextPart), 1, 2)
         .answer(Trace::Read(Query::NumPlayers), 0, 3)
-        .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
+        .answer(Trace::SlotPlayer, 0, 70)
         .answer(Trace::PlayerViews, 2, 1)
         .answer(Trace::Read(Query::IdleOffMap), 0, 1);
     take_off_map(&mut h, UnitHandle::from_raw(1), sim_world);
@@ -103,7 +103,7 @@ fn refresh_rechecks_selection_before_advancing_the_player_scan() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::NumPlayers), 0, &[3, 1])
-        .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
+        .answer(Trace::SlotPlayer, 0, 70)
         .answer(Trace::PlayerViews, 1, 1)
         .answer(Trace::PlayerSelectedViews, 1, 1);
     take_off_map(&mut h, UnitHandle::from_raw(1), sim_world);
@@ -246,7 +246,7 @@ fn the_camouflage_clock() {
         Mock::default()
             .answer(Trace::HasCamouflage, 0, 1)
             .answer(Trace::CamouflageSet, 0, 40)
-            .answer(Trace::Read(Query::SetHasType(0)), 40, 1)
+            .answer(Trace::Read(Query::SetHasType(None)), 40, 1)
             .answer(Trace::Read(Query::VitalBuildings), 0, 1)
             .answer(Trace::CamouflageTiming, 0, 77)
     };

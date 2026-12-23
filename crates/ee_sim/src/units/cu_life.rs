@@ -306,7 +306,7 @@ impl CopyPair<'_> {
         super::rec::unit_in(self.destination.world, self.source).map_or(0, |u| i64::from(u.complex.mAnimation as i32))
     }
 
-    fn camouflage(&self) -> u64 {
+    fn camouflage(&self) -> Option<crate::ids::UnitSetHandle> {
         use super::cu_records::RecordQuery;
         CamouflageSet.resolve(self.destination.world, self.destination.handle)
     }
@@ -480,7 +480,7 @@ impl CopyPhase {
                 Self::Scaled => {
                     let [stats, other_stats] = pair.upgrades();
                     let camouflage = pair.camouflage();
-                    let copy_cloakable = camouflage != 0
+                    let copy_cloakable = camouflage.is_some()
                         && pair.source(Query::SetHasType(camouflage)) != 0
                         && pair.read(Query::SetHasType(camouflage)) != 0;
                     pair.copy(CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable });
@@ -642,7 +642,7 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
     fn parts(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> usize {
         self.host.unit_model_parts(self.pair[0], unit, sim_world)
     }
-    fn camouflage(&mut self, sim_world: &mut crate::World) -> u64 {
+    fn camouflage(&mut self, sim_world: &mut crate::World) -> Option<crate::ids::UnitSetHandle> {
         self.host.read_record(self.pair[0], CamouflageSet, sim_world)
     }
     fn upgrades(&mut self, sim_world: &mut crate::World) -> [Option<crate::ids::StatsHandle>; 2] {
@@ -698,7 +698,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
         }
         // Stop before taking the source voice snapshot. The stop callback
         // may change either unit, including the source in a self-copy.
-        if records.read(Query::Sound, sim_world) != 0 {
+        if records.read(Query::HasSound, sim_world) != 0 {
             records.host.stop_sound(unit, false, sim_world);
         }
     });
@@ -707,7 +707,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     let movement = copy_records(s.h, pair, |records| {
         let [stats, other_stats] = records.upgrades(sim_world);
         let camouflage = records.camouflage(sim_world);
-        let copy_cloakable = camouflage != 0
+        let copy_cloakable = camouflage.is_some()
             && records.source(Query::SetHasType(camouflage), sim_world) != 0
             && records.read(Query::SetHasType(camouflage), sim_world) != 0;
         records.copy(CopyStep::Scaled { src_upgrade: other_stats, dst_upgrade: stats, copy_cloakable }, sim_world);

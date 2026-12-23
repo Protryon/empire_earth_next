@@ -616,15 +616,33 @@ impl<H: CuHost + ?Sized> UnitServices for H {
             sim_world,
         );
     }
-    fn player_update_selection(&mut self, part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World) {
-        self.record(Trace::PlayerUpdateSelection, None, UnitHandle::opt_u64(part), player, 0, &mut [0.0; 4], sim_world);
+    fn player_update_selection(
+        &mut self,
+        part: Option<UnitHandle>,
+        player: PlayerHandle,
+        sim_world: &mut crate::World,
+    ) {
+        self.record(
+            Trace::PlayerUpdateSelection,
+            None,
+            UnitHandle::opt_u64(part),
+            player.raw_u64() as i64,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        );
     }
-    fn player_clear_selected_viewed(&mut self, part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World) {
+    fn player_clear_selected_viewed(
+        &mut self,
+        part: Option<UnitHandle>,
+        player: PlayerHandle,
+        sim_world: &mut crate::World,
+    ) {
         self.record(
             Trace::PlayerClearSelectedViewed,
             None,
             UnitHandle::opt_u64(part),
-            player,
+            player.raw_u64() as i64,
             0,
             &mut [0.0; 4],
             sim_world,

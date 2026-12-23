@@ -7,9 +7,9 @@
 #[cfg(not(test))]
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
-use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitSetHandle};
 use crate::units::cu_records::{
-    Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery,
+    Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery, SlotPlayer,
 };
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
@@ -439,8 +439,13 @@ pub trait UnitServices {
         fraction: f32,
         sim_world: &mut crate::World,
     );
-    fn player_update_selection(&mut self, part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World);
-    fn player_clear_selected_viewed(&mut self, part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World);
+    fn player_update_selection(&mut self, part: Option<UnitHandle>, player: PlayerHandle, sim_world: &mut crate::World);
+    fn player_clear_selected_viewed(
+        &mut self,
+        part: Option<UnitHandle>,
+        player: PlayerHandle,
+        sim_world: &mut crate::World,
+    );
     #[cfg(test)]
     fn capture_in_reach(
         &mut self,
@@ -1174,24 +1179,23 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
 pub(super) struct CamouflageSet;
 
 impl RecordQuery for CamouflageSet {
-    type Value = u64;
-    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> u64 {
+    type Value = Option<UnitSetHandle>;
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let power = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
         if !super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power) {
-            return 0;
+            return None;
         }
         let index = world.tech().civ.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
-        crate::ids::UnitSetHandle::opt_u64(crate::app::unit_sets::set_handle_in(world, index))
+        crate::app::unit_sets::set_handle_in(world, index)
     }
 
     #[cfg(test)]
-    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> u64 {
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
         use super::cu_records::Trace;
-        if read(Trace::HasCamouflage, 0, 0) != 0 {
-            read(Trace::CamouflageSet, 0, 0) as u64
-        } else {
-            0
+        if read(Trace::HasCamouflage, 0, 0) == 0 {
+            return None;
         }
+        UnitSetHandle::from_u64(read(Trace::CamouflageSet, 0, 0) as u64)
     }
 }
 
@@ -1292,30 +1296,39 @@ struct DeathPass {
 
 impl DeathPass {
     fn next_enemy_in(&mut self, world: &crate::World, unit: Option<UnitHandle>, killed: bool) -> Option<PlayerHandle> {
-        self.next_enemy(killed, |query| match query {
-            // Installed seats can be sparse. Visit the entire slot range
-            // only for an admitted match. A published count of zero wins.
-            Query::NumPlayers if world.standalone_match() => crate::ids::PlayerId::MAX_SLOTS as i64,
-            _ => query.get(world, unit),
-        })
+        self.next_enemy(
+            killed,
+            world,
+            |world, query| match query {
+                // Installed seats can be sparse. Visit the entire slot range
+                // only for an admitted match. A published count of zero wins.
+                Query::NumPlayers if world.standalone_match() => crate::ids::PlayerId::MAX_SLOTS as i64,
+                _ => query.get(world, unit),
+            },
+            |world, slot| SlotPlayer(slot).resolve(world, unit),
+        )
     }
 
-    fn next_enemy(&mut self, killed: bool, mut read: impl FnMut(Query) -> i64) -> Option<PlayerHandle> {
-        if self.next.is_none() {
-            if !killed || read(Query::WorldClearing) != 0 {
-                return None;
-            }
-            let set = read(Query::UnitSet(0x92)) as u64;
-            if set == 0 || read(Query::SetHasType(set)) == 0 {
-                return None;
-            }
+    fn next_enemy<R>(
+        &mut self,
+        killed: bool,
+        mut records: R,
+        read: impl Fn(&mut R, Query) -> i64,
+        player_at: impl Fn(&mut R, u16) -> Option<PlayerHandle>,
+    ) -> Option<PlayerHandle> {
+        if self.next.is_none()
+            && (!killed
+                || read(&mut records, Query::WorldClearing) != 0
+                || read(&mut records, Query::InUnitSet(0x92)) == 0)
+        {
+            return None;
         }
         let mut slot = self.next.unwrap_or_default();
-        let count = read(Query::NumPlayers);
+        let count = read(&mut records, Query::NumPlayers);
         while i64::from(slot) < count {
-            let player = PlayerHandle::from_u64(read(Query::PlayerAt(slot)) as u64);
+            let player = player_at(&mut records, slot);
             slot = slot.wrapping_add(1);
-            if player.is_some() && read(Query::EnemyState(player)) == 1 {
+            if player.is_some() && read(&mut records, Query::EnemyState(player)) == 1 {
                 self.next = Some(slot);
                 return player;
             }
@@ -1332,7 +1345,12 @@ impl DeathPass {
         suppress: bool,
         sim_world: &mut crate::World,
     ) -> Option<f32> {
-        while let Some(enemy) = self.next_enemy(killed, |q| h.read_record(unit, q, sim_world)) {
+        while let Some(enemy) = self.next_enemy(
+            killed,
+            &mut *h,
+            |h, query| h.read_record(unit, query, sim_world),
+            |h, slot| h.read_record(unit, SlotPlayer(slot), sim_world),
+        ) {
             h.update_free_unit_power(unit, Some(enemy), sim_world);
         }
         if h.read_record(unit, Query::Class(ClassField::Inactive), sim_world) != 0 {
@@ -1744,7 +1762,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
     {
         h.drop_path(unit, sim_world);
         h.stop_sound(unit, false, sim_world);
-        if h.read_record(unit, Query::Sound, sim_world) != 0 {
+        if h.read_record(unit, Query::HasSound, sim_world) != 0 {
             h.dereference_sound(unit, sim_world);
         }
         h.write_record(unit, Change::Field(Field::Sound(None)), sim_world);
@@ -1810,7 +1828,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
             crate::units::cu_world::release_held_units(h, unit, sim_world);
         }
         h.write_record(unit, Change::Field(Field::ClearIgnored), sim_world);
-        h.read_record(unit, Query::Sound, sim_world) != 0
+        h.read_record(unit, Query::HasSound, sim_world) != 0
     };
     if sound {
         #[cfg(not(test))]
@@ -2933,7 +2951,7 @@ pub fn set_animation<H: CuHost + ?Sized>(
             frame.wrapping_add(1)
         };
         h.edit_unit(unit, crate::units::uc_body::UnitEdit::NextFrame(next as i32), sim_world);
-        (model, h.read_record(unit, Query::Sound, sim_world) != 0)
+        (model, h.read_record(unit, Query::HasSound, sim_world) != 0)
     };
     #[cfg(test)]
     animation_sound(h, unit, part, paused, model, has_sound, sim_world);
@@ -2976,7 +2994,7 @@ fn animation_sound(
         h.play_frame_sound(unit, sound, &mut f, sim_world);
     }
     #[cfg(test)]
-    if h.read_record(unit, Query::Sound, sim_world) != 0 {
+    if h.read_record(unit, Query::HasSound, sim_world) != 0 {
         h.dereference_sound(unit, sim_world);
     }
 }

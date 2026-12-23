@@ -116,21 +116,34 @@ impl crate::units::cu_cargo::CuCargoHost for Mock {
 fn death_pass_rechecks_remaining_enemies_after_each_power_callback() {
     let mut pass = DeathPass::default();
     assert_eq!(
-        pass.next_enemy(true, |q| match q {
-            Query::WorldClearing | Query::PlayerAt(0) => 0,
-            Query::UnitSet(0x92) | Query::SetHasType(1) => 1,
-            Query::EnemyState(player) if player == PlayerHandle::from_raw(11) => 1,
-            Query::NumPlayers => 3,
-            Query::PlayerAt(1) => 11,
-            _ => panic!("unexpected query {q:?}"),
-        }),
+        pass.next_enemy(
+            true,
+            (),
+            |(), q| match q {
+                Query::WorldClearing => 0,
+                Query::InUnitSet(0x92) => 1,
+                Query::EnemyState(player) if player == PlayerHandle::from_raw(11) => 1,
+                Query::NumPlayers => 3,
+                _ => panic!("unexpected query {q:?}"),
+            },
+            |(), slot| match slot {
+                0 => None,
+                1 => PlayerHandle::from_raw(11),
+                _ => panic!("unexpected slot {slot}"),
+            },
+        ),
         PlayerHandle::from_raw(11)
     );
     assert_eq!(
-        pass.next_enemy(true, |q| match q {
-            Query::NumPlayers => 2,
-            _ => panic!("visited a removed player or rechecked the unit set"),
-        }),
+        pass.next_enemy(
+            true,
+            (),
+            |(), q| match q {
+                Query::NumPlayers => 2,
+                _ => panic!("rechecked the unit set"),
+            },
+            |(), _| panic!("visited a removed player"),
+        ),
         None
     );
 }
@@ -184,10 +197,9 @@ fn kill_releases_the_world_in_order() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::HitPoints), 0, 10)
-        .answer(Trace::Read(Query::UnitSet(0)), 0, 50)
-        .answer(Trace::Read(Query::SetHasType(0)), 50, 1)
+        .answer(Trace::Read(Query::InUnitSet(0)), 0, 1)
         .sequence(Trace::Read(Query::NumPlayers), 0, &[2, 2, 2])
-        .answer(Trace::Read(Query::PlayerAt(0)), 0, 60)
+        .answer(Trace::SlotPlayer, 0, 60)
         .answer(Trace::Read(Query::EnemyState(None)), 60, 1)
         .answer(Trace::SwapKind, 0, 0)
         .answer(Trace::Read(Query::Class(ClassField::Category)), 0, 0x19)
