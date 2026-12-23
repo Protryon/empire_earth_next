@@ -420,7 +420,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
         // the loading screen's open: its two lines, its humans' names and bars (the screen's model's)
         ScreenId::Splash => {
             let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::splash_ffi::dispatch(&mut host, crate::menu::splash::EE_SCREENS_SS_OPEN, sim_world);
+            crate::menu::splash::open(&mut host, sim_world);
         }
         // the single player load screen's and the scenario load screen's opens (their fills posted)
         ScreenId::LoadSave => run_save_load_event(crate::menu::save_load::EE_SCREENS_SPL_OPEN, sim_world),

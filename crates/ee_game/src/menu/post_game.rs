@@ -8,43 +8,85 @@ use ee_sim::units::player_stats::EeUnitsStatPoint;
 #[cfg(test)]
 mod legacy;
 
-// ---- the events (EEScreenEvent::mEvent)
-
-/// A tab: `EE_SCREENS_PGS_TAB + page - 1`, pages 1..7 (summary, time line, military, economy, epoch, society, misc).
-pub const EE_SCREENS_PGS_TAB: u32 = 0x1901;
-pub const EE_SCREENS_PGS_EXIT: u32 = 0x1908;
-/// A player's check box checked / unchecked: `+ series` (0..15).
-pub const EE_SCREENS_PGS_CHECKED: u32 = 0x1910;
-pub const EE_SCREENS_PGS_UNCHECKED: u32 = 0x1920;
-pub const EE_SCREENS_PGS_OPEN: u32 = 0x1930;
-pub const EE_SCREENS_PGS_CLOSE: u32 = 0x1931;
-pub const EE_SCREENS_PGS_NEXT_GRAPH: u32 = 0x1932;
-
-pub fn is_post_game_event(event: u32) -> bool {
-    (EE_SCREENS_PGS_TAB..=EE_SCREENS_PGS_EXIT).contains(&event)
-        || (EE_SCREENS_PGS_CHECKED..EE_SCREENS_PGS_UNCHECKED + 16).contains(&event)
-        || (EE_SCREENS_PGS_OPEN..=EE_SCREENS_PGS_NEXT_GRAPH).contains(&event)
+/// A page of the summary.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Summary,
+    TimeLine,
+    Military,
+    Economy,
+    Epoch,
+    Society,
+    Misc,
 }
 
-/// The summary's event code for a control event id (144..150 the tabs, 151 Exit, 152..167 the check boxes checked,
-/// 168..183 unchecked, 184 Next Graph), 0 for another form's.
-pub fn event_for_control(id: u32) -> u32 {
-    const TABS: [u32; 7] = [144, 145, 146, 147, 148, 149, 150];
-    if let Some(k) = TABS.iter().position(|&t| t == id) {
-        return EE_SCREENS_PGS_TAB + k as u32;
+impl Tab {
+    pub const ALL: [Tab; 7] =
+        [Tab::Summary, Tab::TimeLine, Tab::Military, Tab::Economy, Tab::Epoch, Tab::Society, Tab::Misc];
+
+    pub const fn index(self) -> usize {
+        self as usize
     }
-    for (k, checked) in (152..168).enumerate() {
-        if id == checked {
-            return EE_SCREENS_PGS_CHECKED + k as u32;
-        }
-        if id == checked + 16 {
-            return EE_SCREENS_PGS_UNCHECKED + k as u32;
+
+    /// Its number in the preferences, from 1.
+    pub const fn page(self) -> u32 {
+        self as u32 + 1
+    }
+}
+
+/// An event of the summary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PostGameEvent {
+    Page(Tab),
+    /// A player's check box in the graphs, by row (0 to 15).
+    Player {
+        row: usize,
+        shown: bool,
+    },
+    Exit,
+    Open,
+    Close,
+    NextGraph,
+}
+
+impl PostGameEvent {
+    pub(crate) fn from_number(number: u32) -> Option<Self> {
+        Some(match number {
+            0x1901..=0x1907 => Self::Page(Tab::ALL[(number - 0x1901) as usize]),
+            0x1908 => Self::Exit,
+            0x1910..=0x191f => Self::Player { row: (number - 0x1910) as usize, shown: true },
+            0x1920..=0x192f => Self::Player { row: (number - 0x1920) as usize, shown: false },
+            0x1930 => Self::Open,
+            0x1931 => Self::Close,
+            0x1932 => Self::NextGraph,
+            _ => return None,
+        })
+    }
+
+    pub(crate) fn number(self) -> u32 {
+        match self {
+            Self::Page(tab) => 0x1900 + tab.page(),
+            Self::Exit => 0x1908,
+            Self::Player { row, shown: true } => 0x1910 + row as u32,
+            Self::Player { row, shown: false } => 0x1920 + row as u32,
+            Self::Open => 0x1930,
+            Self::Close => 0x1931,
+            Self::NextGraph => 0x1932,
         }
     }
-    match id {
-        151 => EE_SCREENS_PGS_EXIT,
-        184 => EE_SCREENS_PGS_NEXT_GRAPH,
-        _ => 0,
+
+    /// The event of a row of `dbuicontrolevents`.
+    #[cfg(test)]
+    pub(crate) fn of_control(id: u32) -> Option<Self> {
+        Some(match id {
+            144..=150 => Self::Page(Tab::ALL[(id - 144) as usize]),
+            151 => Self::Exit,
+            152..=167 => Self::Player { row: (id - 152) as usize, shown: true },
+            168..=183 => Self::Player { row: (id - 168) as usize, shown: false },
+            184 => Self::NextGraph,
+            _ => return None,
+        })
     }
 }
 
@@ -82,11 +124,10 @@ pub struct EeScreensPgsHistory {
 
 impl EeScreensPgsHistory {
     /// Restore the last visible page. Scenario summaries have no Economy tab.
-    pub(crate) fn summary_page(&self, saved: u32) -> u32 {
-        if self.is_scenario && saved == 4 {
-            1
-        } else {
-            saved.clamp(1, 7)
+    pub(crate) fn summary_page(&self, saved: u32) -> Tab {
+        match Tab::ALL[saved.clamp(1, 7) as usize - 1] {
+            Tab::Economy if self.is_scenario => Tab::Summary,
+            tab => tab,
         }
     }
 }
@@ -367,33 +408,29 @@ fn exit<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
 
 /// The screen stack owns the lifetime. Tab selection, player checkboxes and the graph index live in
 /// PostGameScreen. Only preferences, reports and exit navigation need the game host.
-pub(crate) fn dispatch_model(h: &mut impl PostGameHost, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    if !is_post_game_event(event) {
-        return None;
-    }
+pub(crate) fn dispatch(h: &mut impl PostGameHost, event: PostGameEvent, sim_world: &mut ee_sim::World) {
     match event {
-        EE_SCREENS_PGS_OPEN => {
+        PostGameEvent::Open => {
             let history = h.history(sim_world);
             report_match(h, &history);
             let page = history.summary_page(h.page());
-            h.set_page(page);
+            h.set_page(page.page());
             h.clear_scenario();
         }
-        EE_SCREENS_PGS_CLOSE => {
+        PostGameEvent::Close => {
             h.save_preferences();
             h.rejoin();
         }
-        EE_SCREENS_PGS_EXIT => exit(h, sim_world),
-        e if e < EE_SCREENS_PGS_CHECKED => {
-            let page = e - EE_SCREENS_PGS_TAB + 1;
+        PostGameEvent::Exit => exit(h, sim_world),
+        PostGameEvent::Page(tab) => {
             // A fixture can also dispatch a tab by control id, bypassing the visible widgets.
-            if page != 4 || !h.history(sim_world).is_scenario {
-                h.set_page(page);
+            if tab != Tab::Economy || !h.history(sim_world).is_scenario {
+                h.set_page(tab.page());
             }
         }
-        _ => {}
+        // The screen's own.
+        PostGameEvent::Player { .. } | PostGameEvent::NextGraph => {}
     }
-    Some(0)
 }
 
 #[cfg(test)]
@@ -425,15 +462,20 @@ mod tests {
 
     #[test]
     fn events_and_messages() {
-        assert_eq!(event_for_control(144), EE_SCREENS_PGS_TAB);
-        assert_eq!(event_for_control(150), EE_SCREENS_PGS_TAB + 6);
-        assert_eq!(event_for_control(151), EE_SCREENS_PGS_EXIT);
-        assert_eq!(event_for_control(152), EE_SCREENS_PGS_CHECKED);
-        assert_eq!(event_for_control(167), EE_SCREENS_PGS_CHECKED + 15);
-        assert_eq!(event_for_control(168), EE_SCREENS_PGS_UNCHECKED);
-        assert_eq!(event_for_control(183), EE_SCREENS_PGS_UNCHECKED + 15);
-        assert_eq!(event_for_control(184), EE_SCREENS_PGS_NEXT_GRAPH);
-        assert_eq!(event_for_control(143), 0);
+        for (id, number) in [
+            (144, 0x1901),
+            (150, 0x1907),
+            (151, 0x1908),
+            (152, 0x1910),
+            (167, 0x191f),
+            (168, 0x1920),
+            (183, 0x192f),
+            (184, 0x1932),
+        ] {
+            assert_eq!(PostGameEvent::of_control(id).map(PostGameEvent::number), Some(number), "{id}");
+        }
+        assert_eq!(PostGameEvent::of_control(143), None);
+        assert_eq!(PostGameEvent::of_control(185), None);
         assert_eq!(two_digits(3), "03");
         assert_eq!(two_digits(-3), "-03");
         assert_eq!(two_digits(123), "123");

@@ -664,14 +664,14 @@ pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> 
     use super::file_picker::FilePickerKind;
     let number = match screen {
         ScreenId::ChatLog => return super::chat_log::control_event(control).map(MenuEvent::from),
+        ScreenId::PostGame => return super::post_game::control_event(control).map(MenuEvent::from),
+        ScreenId::DebugSound => return super::debug_sound::control_event(control).map(MenuEvent::from),
         ScreenId::MainMenu => super::main_menu::control_event(control),
         ScreenId::GameTools => super::game_tools::control_event(control),
         ScreenId::SinglePlayer => super::single_player::control_event(control),
         ScreenId::Campaign => super::campaign::control_event(control),
         ScreenId::CustomCampaign => super::custom_campaign::control_event(control),
         ScreenId::CampaignScenario => super::campaign_scenario::control_event(control),
-        ScreenId::PostGame => super::post_game::control_event(control),
-        ScreenId::DebugSound => super::debug_sound::control_event(control),
         ScreenId::ScenarioIntro => super::scenario_intro::control_event(control),
         ScreenId::CampaignEditor => super::campaign_editor::control_event(control),
         ScreenId::LoadSave => FilePickerKind::LoadGame.control_event(control, game),

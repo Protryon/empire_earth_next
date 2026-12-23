@@ -282,6 +282,13 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
             crate::menu::diplomacy::dispatch(&mut host, event, sim_world);
             return 0;
         }
+        MenuEvent::PostGame(event) => {
+            crate::menu::post_game_ffi::dispatch(event, sim_world);
+            return 0;
+        }
+        MenuEvent::DebugSound(command) => {
+            return if crate::menu::debug_sound_ffi::execute(command, sim_world) { 0 } else { 3 };
+        }
         MenuEvent::Numbered(number) => number,
     };
     // (first: its posted loads' codes carry a slot in bits 16..23)
@@ -292,12 +299,6 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
         return result;
     }
     if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(host.word(), event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::menu::splash_ffi::dispatch(&mut host, event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::menu::post_game_ffi::dispatch(event, sim_world) {
         return result;
     }
     if let Some(result) = crate::menu::settings_form_ffi::dispatch(event, sim_world) {
@@ -316,9 +317,6 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
         return 0;
     }
     if let Some(result) = crate::civilization::civ_builder_ffi::dispatch(event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::menu::debug_sound_ffi::dispatch(event, sim_world) {
         return result;
     }
     MENUS.with(|state| dispatch(&mut host, state, event, sim_world));

@@ -1,8 +1,10 @@
 //! The menus' events. The fixture, the simulation driver and the recorded calls know them by number.
 
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
+use crate::menu::debug_sound;
 use crate::menu::diplomacy::DiplomacyEvent;
 use crate::menu::main_game_options::OptionsEvent;
+use crate::menu::post_game::PostGameEvent;
 
 /// A screen's events and their numbers.
 macro_rules! screen_events {
@@ -36,6 +38,8 @@ pub enum MenuEvent {
     Chat(ChatEvent),
     ChatLog(ChatLogEvent),
     Diplomacy(DiplomacyEvent),
+    PostGame(PostGameEvent),
+    DebugSound(debug_sound::Command),
     /// Of a screen that still numbers its events, or of the main game form. 0 is none.
     Numbered(u32),
 }
@@ -47,6 +51,8 @@ impl MenuEvent {
             Self::Chat(event) => event.number(),
             Self::ChatLog(event) => event.number(),
             Self::Diplomacy(event) => event.number(),
+            Self::PostGame(event) => event.number(),
+            Self::DebugSound(command) => command.number(),
             Self::Numbered(number) => number,
         }
     }
@@ -58,7 +64,10 @@ impl From<u32> for MenuEvent {
         let chat_log = || ChatLogEvent::from_number(number).map(Self::ChatLog);
         let diplomacy = || DiplomacyEvent::from_number(number).map(Self::Diplomacy);
         let options = OptionsEvent::from_number(number).map(Self::Options);
-        options.or_else(chat).or_else(chat_log).or_else(diplomacy).unwrap_or(Self::Numbered(number))
+        let post_game = || PostGameEvent::from_number(number).map(Self::PostGame);
+        let debug_sound = || debug_sound::Command::from_number(number).map(Self::DebugSound);
+        let named = options.or_else(chat).or_else(chat_log).or_else(diplomacy).or_else(post_game).or_else(debug_sound);
+        named.unwrap_or(Self::Numbered(number))
     }
 }
 
@@ -71,11 +80,20 @@ macro_rules! from_screen {
         })*
     };
 }
-from_screen!(Options(OptionsEvent), Chat(ChatEvent), ChatLog(ChatLogEvent), Diplomacy(DiplomacyEvent));
+from_screen!(
+    Options(OptionsEvent),
+    Chat(ChatEvent),
+    ChatLog(ChatLogEvent),
+    Diplomacy(DiplomacyEvent),
+    PostGame(PostGameEvent),
+    DebugSound(debug_sound::Command)
+);
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::menu::debug_sound::Slider;
+    use crate::menu::post_game::Tab;
 
     #[test]
     fn the_numbers_scripts_send_name_the_screens_events() {
@@ -91,6 +109,14 @@ mod tests {
             (0x1d03, ChatLogEvent::MousePressed.into()),
             (0x1b01, DiplomacyEvent::Open.into()),
             (0x1b08, DiplomacyEvent::Cancel.into()),
+            (0x1904, PostGameEvent::Page(Tab::Economy).into()),
+            (0x1908, PostGameEvent::Exit.into()),
+            (0x1909, MenuEvent::Numbered(0x1909)),
+            (0x1911, PostGameEvent::Player { row: 1, shown: true }.into()),
+            (0x192f, PostGameEvent::Player { row: 15, shown: false }.into()),
+            (0x1932, PostGameEvent::NextGraph.into()),
+            (0x1602, debug_sound::Command::Adjust { slider: Slider::AcknowledgeTwo, range: None }.into()),
+            (0x160b, debug_sound::Command::Close.into()),
             (0, MenuEvent::Numbered(0)),
             (0x1c00, MenuEvent::Numbered(0x1c00)),
             (0x1c15, MenuEvent::Numbered(0x1c15)),

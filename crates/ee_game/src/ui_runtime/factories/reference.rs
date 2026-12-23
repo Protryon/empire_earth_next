@@ -4,12 +4,12 @@ use super::{main_game_event_for, save_load_event_for, WON_STATS_OPEN};
 use crate::civilization::civ_builder::*;
 use crate::menu::campaign_editor::{EE_SCREENS_CE_CLOSE, EE_SCREENS_CE_OPEN};
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
+use crate::menu::debug_sound;
 use crate::menu::diplomacy::DiplomacyEvent;
 use crate::menu::menus::EE_SCREENS_MAIN_OPEN;
-use crate::menu::post_game::{EE_SCREENS_PGS_CLOSE, EE_SCREENS_PGS_OPEN};
+use crate::menu::post_game::PostGameEvent;
 use crate::menu::save_load::{EE_SCREENS_SCL_OPEN, EE_SCREENS_SPL_OPEN};
 use crate::menu::scenario_screens::{EE_SCREENS_SI_CLOSE, EE_SCREENS_SI_OPEN};
-use crate::menu::splash::EE_SCREENS_SS_OPEN;
 
 /// WON's server select form's open event (`EEUIEWNSOpen`).
 pub const EE_SCREENS_CPP_WNS_OPEN: u32 = 0x0001_0003;
@@ -63,11 +63,11 @@ pub fn control_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
         &|| save_load_event_for(small, screen_active, in_editor),
         &|| main_game_event_for(small),
         &|| crate::menu::menus::event_for_control(id),
-        &|| crate::menu::post_game::event_for_control(id),
+        &|| PostGameEvent::of_control(id).map_or(0, PostGameEvent::number),
         &|| crate::menu::scenario_screens::scenario_intro_event_for(small),
         &|| crate::menu::save_load::scenario_load_event_for(small),
         &|| crate::menu::save_load::sp_load_event_for(small),
-        &|| crate::menu::debug_sound::event_for_control(id),
+        &|| debug_sound::Command::of_control(id, None).map_or(0, debug_sound::Command::number),
     ];
     tables.iter().map(|table| table()).find(|&code| code != 0).unwrap_or(0)
 }
@@ -84,9 +84,10 @@ pub fn form_event_for(id: u32) -> u32 {
         10 => EE_SCREENS_SI_CLOSE,
         12 => EE_SCREENS_SCL_OPEN,
         11 => EE_SCREENS_SPL_OPEN,
-        9 => EE_SCREENS_SS_OPEN,
-        13 => EE_SCREENS_PGS_OPEN,
-        14 => EE_SCREENS_PGS_CLOSE,
+        // the loading screen's
+        9 => 0x1701,
+        13 => PostGameEvent::Open.number(),
+        14 => PostGameEvent::Close.number(),
         15 => DiplomacyEvent::Open.number(),
         16 => EE_SCREENS_CE_OPEN,
         17 => EE_SCREENS_CE_CLOSE,
