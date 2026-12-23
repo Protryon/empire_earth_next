@@ -14,8 +14,7 @@ pub(crate) struct SavedGroup {
 
 fn face(c: &mut (impl Cpp + ?Sized), unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> SavedGroup {
     let Some(unit) = unit else { return SavedGroup::default() };
-    let button = c.unit_stats_button(unit, sim_world);
-    SavedGroup { occupied: true, icon_id: (button != 0).then(|| c.mg_object_id(button) as i32) }
+    SavedGroup { occupied: true, icon_id: c.unit_stats_icon(unit, sim_world) }
 }
 
 /// Hotkeys use the current selection before the simulation has processed a newly saved group.

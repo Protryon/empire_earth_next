@@ -480,13 +480,9 @@ pub(crate) fn tp_pgs_campaign_load(campaign: EeScreensShimText, sim_world: &mut 
     crate::campaign::with_error(err, |error| es_direct::load_active_campaign(&name, error, sim_world)) as u32
 }
 
-pub(crate) fn tt_engine_ai(choice: u64) -> usize {
-    crate::ui_host::ui15a_values::ai_handle(crate::cp_engine::by_choice(choice))
-}
-
 /// The lobby uses the manifest name through its first NUL.
 pub(crate) fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) {
-    if let Some(entry) = crate::ui_host::ui15a_values::ai_index(ai).and_then(crate::cp_engine::entry_at) {
+    if let Some(entry) = crate::cp_engine::entry_at(ai) {
         out.0.extend(entry.name.iter().copied().take_while(|&b| b != 0));
     }
 }

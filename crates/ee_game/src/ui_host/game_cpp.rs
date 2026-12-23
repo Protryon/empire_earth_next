@@ -247,6 +247,14 @@ impl ShimRet for Option<usize> {
     }
 }
 
+/// The fake's answer is the number itself (0: none).
+#[cfg(test)]
+impl ShimRet for Option<i32> {
+    fn from_fake(v: i64) -> Self {
+        (v != 0).then_some(v as i32)
+    }
+}
+
 /// The keys the scenario editor reads itself: the selection's turns and the sampled height of a paint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EditorKey {
@@ -1096,7 +1104,7 @@ shims! {
     @sim_world: &ee_sim::World; fn refresh_statistics() = crate::hud::statistics::refresh;
     @sim_world: &ee_sim::World; fn select_statistics() = crate::hud::statistics::select;
     @sim_world: &mut ee_sim::World; fn mf_group_wants_refresh(rec: &FormCallHead) -> bool = ui14a_direct::mf_group_wants_refresh;
-    @sim_world: &mut ee_sim::World; fn mf_pick(rec: &mut FormCallHead) -> usize = tk_direct::mf_pick;
+    @sim_world: &mut ee_sim::World; fn mf_pick(rec: &mut FormCallHead) -> bool = tk_direct::mf_pick;
     @sim_world: &ee_sim::World; fn mf_picked_is_wall(rec: &FormCallHead) -> bool = uit_direct::mf_picked_is_wall;
     @sim_world: &ee_sim::World; fn mf_picked_tile_x(rec: &FormCallHead) -> i64 = uit_direct::mf_picked_tile_x;
     @sim_world: &ee_sim::World; fn mf_picked_tile_y(rec: &FormCallHead) -> i64 = uit_direct::mf_picked_tile_y;
@@ -1157,7 +1165,7 @@ shims! {
     fn send_saved_group_add_selection(group: u32) = ui14a_direct::send_saved_group_add_selection;
     fn send_saved_group_create(group: u32) = ui14a_direct::send_saved_group_create;
     fn send_saved_group_clear(group: u32) = ui14a_direct::send_saved_group_clear;
-    @sim_world: &ee_sim::World; fn unit_stats_button(unit: UnitHandle) -> usize = uit_direct::unit_stats_button;
+    @sim_world: &ee_sim::World; fn unit_stats_icon(unit: UnitHandle) -> Option<i32> = uit_direct::unit_stats_icon;
     fn shim_tile_clear() = uit_pick::shim_tile_clear;
     fn shim_point_clear() = uit_pick::shim_point_clear;
     @sim_world: &ee_sim::World; fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool = uit_pick::pick_tile_xy;
@@ -1271,7 +1279,6 @@ shims! {
     @sim_world: &ee_sim::World; fn mg_player_node(player: PlayerHandle, technology: i32) -> Option<TechNodeId> = tech_direct::mg_player_node;
     fn mg_button_exists(index: u32) -> bool = ui14a_direct::mg_button_exists;
     fn mg_button_position(index: u32) -> i64 = ui14a_direct::mg_button_position;
-    fn mg_object_id(object: usize) -> i64 = uit_direct::mg_object_id;
     @sim_world: &ee_sim::World; fn mg_node_position(node: TechNodeId) -> i64 = uit_direct::mg_node_position;
     @sim_world: &ee_sim::World; fn mg_node_command(node: TechNodeId) -> i64 = uit_direct::mg_node_command;
     @sim_world: &ee_sim::World; fn mg_node_available(node: TechNodeId) -> bool = ui14a_direct::mg_node_available;
@@ -1536,7 +1543,7 @@ shims! {
     fn tt_cs_progress(completed: u32, scenarios: u32, out: EeScreensShimOut) = str_direct::tt_cs_progress;
     fn tt_generator_display(index: u32, out: EeScreensShimOut) = es_direct::tt_generator_display;
     fn tt_generator_name(index: u32, out: EeScreensShimOut) = es_direct::tt_generator_name;
-    fn tt_engine_ai(choice: u64) -> usize = ui15a_direct::tt_engine_ai;
+    fn tt_engine_ai(choice: u64) -> Option<usize> = crate::cp_engine::by_choice;
     fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) = ui15a_direct::tt_engine_ai_name;
     // EEScreens.cpp's root calls (screens_calls.rs)
     @sim_world: &mut ee_sim::World; fn rc_resize_menu() = es_direct::rc_resize_menu;

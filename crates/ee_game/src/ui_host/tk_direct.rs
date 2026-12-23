@@ -34,15 +34,15 @@ pub(crate) fn su_pick(
 ) -> Option<ee_sim::ids::UnitHandle> {
     ee_sim::ids::UnitHandle::from_raw(pick_at_mouse(owner, 0, sim_world))
 }
-/// `R(rec)->mPicked = gUnitPicker.PickUnit(gMouse->mPosition, 0)`.
-pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> usize {
+/// Keeps the unit under the pointer in the call; whether there is one.
+pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
         rec.o.mPicked = None;
-        return 0;
+        return false;
     };
     let u = pick_at_mouse(owner, 0, sim_world);
     rec.o.mPicked = crate::gamecpp::records::arena_unit_id_in(u as u64, sim_world);
-    u
+    u != 0
 }
 pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {

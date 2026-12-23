@@ -290,7 +290,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the previews
 
     fn pick_under_mouse(&mut self, world: &mut World) -> Picked {
-        if self.c.mf_pick(self.rec, world) == 0 {
+        if !self.c.mf_pick(self.rec, world) {
             Picked::Nothing
         } else if self.c.mf_picked_is_wall(self.rec, world) {
             Picked::Wall

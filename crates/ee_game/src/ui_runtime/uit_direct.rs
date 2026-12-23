@@ -230,14 +230,15 @@ pub(crate) fn portrait_build_scale(
     )
 }
 
-/// The complex unit's `mStats->mButton`.
-pub(crate) fn unit_stats_button(unit: UnitHandle, sim_world: &ee_sim::World) -> usize {
-    read_unit_in(
+/// The icon of a unit's kind; None without a button in its player's upgrades.
+pub(crate) fn unit_stats_icon(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<i32> {
+    let button = read_unit_in(
         UnitKey::of(unit),
         |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.button_handle() as usize),
         sim_world,
     )
-    .unwrap_or(0)
+    .filter(|&button| button != 0)?;
+    Some(mg_object_id(button) as i32)
 }
 
 /// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
