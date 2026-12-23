@@ -48,7 +48,7 @@ pub trait SelectionHost: GroupHost<Records: SelectionRecords> {
                 let requests = match requests {
                     SelectionMembers::Pick { group, ids } => {
                         if picked.is_none() {
-                            let result = super::ffi::Selection::Pick(player.raw_u64()).read(world, ids);
+                            let result = super::ffi::Selection::Pick(player).read(world, ids);
                             let ready = result.into_unrecorded()?;
                             indices = 0..ready.len();
                             picked = Some(ready);

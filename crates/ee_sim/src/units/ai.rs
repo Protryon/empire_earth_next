@@ -2,7 +2,7 @@
 //! its goal or its command, so no unit or World borrow survives a callback.
 //! Trigger times use wrapping 32-bit arithmetic.
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::eu_more::record::UnitEdit;
 use crate::units::rec::UnitRef;
 use crate::units::script::{self, Trigger};
@@ -410,7 +410,7 @@ impl Effect {
     pub(super) fn deliver(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> Option<Answer> {
         match self {
@@ -419,12 +419,7 @@ impl Effect {
                 return Some(Answer { trigger, event });
             }
             Effect::Start(action) => {
-                crate::units::uai_fwd_view::start_action(
-                    owner,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    i64::from(action),
-                    sim_world,
-                );
+                crate::units::uai_fwd_view::start_action(owner, unit, i64::from(action), sim_world);
             }
             Effect::Changed(change) => change.deliver(owner, sim_world),
             Effect::DropGoals => {
@@ -433,7 +428,7 @@ impl Effect {
             Effect::Camouflage(action) => {
                 crate::units::cu_misc::update_camouflage(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    crate::ids::UnitHandle::from_u64(unit),
+                    unit,
                     crate::units::cu_misc::CamouflageCommand::Script(action),
                     sim_world,
                 );

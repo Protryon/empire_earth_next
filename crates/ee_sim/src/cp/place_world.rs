@@ -107,7 +107,7 @@ pub(super) fn tower_chokes_in(
         .collect()
 }
 
-fn footprint(world: &crate::World, handle: u64) -> ([i32; 2], u32, i32) {
+fn footprint(world: &crate::World, handle: impl crate::ids::UnitHandleKey) -> ([i32; 2], u32, i32) {
     let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
     let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
     ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)

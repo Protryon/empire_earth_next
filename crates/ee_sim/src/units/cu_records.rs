@@ -572,10 +572,7 @@ impl Query {
                 return UnitSetHandle::opt_u64(crate::app::unit_sets::set_handle_in(world, index as usize)) as i64
             }
             Self::InUnitSet(index) => {
-                return i64::from(
-                    crate::units::UnitMembership { unit: handle, index: index as usize }
-                        .resolve(world),
-                );
+                return i64::from(crate::units::UnitMembership { unit: handle, index: index as usize }.resolve(world));
             }
             Self::SetHasType(id) => {
                 let ty = units

@@ -656,7 +656,7 @@ fn media_report_owns_player_lines_and_walks_only_pooled_units_in_reverse() {
     p.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
     p.objects.upgrades = vec![0, handle, 0];
     p.lists.get_or_insert_with(Default::default).warnings = vec![c"one".to_owned(), c"two".to_owned()];
-    let players = [0, world.name_player(&mut p).raw_u64()];
+    let players = [None, Some(world.name_player(&mut p))];
     world.set_player(PlayerId::new(3).unwrap(), p);
     for id in 1..=3 {
         let mut u = Box::new(Unit::new(true));

@@ -939,12 +939,12 @@ pub struct PlayerMedia {
 }
 
 impl PlayerMedia {
-    fn capture(w: &crate::World, handle: u64) -> Option<Self> {
+    fn capture(w: &crate::World, handle: PlayerHandle) -> Option<Self> {
         let player = w.player_by_handle(handle)?;
         // The name follows the installed slot, even if the header currently
         // refers to a staged player. Media counts and warnings use the handle.
         let name = w
-            .player_id_of_addr(handle as usize)
+            .player_id_of_addr(handle.raw())
             .and_then(|slot| w.player(slot))
             .map(|p| p.names.mName.bytes_vec())
             .unwrap_or_default();
@@ -984,8 +984,12 @@ impl PlayerMedia {
 impl MediaReport {
     /// Read the roster in header order, including empty player slots, and
     /// snapshot pooled units in the same world before the driver writes files.
-    pub fn capture(w: &crate::World, players: impl IntoIterator<Item = u64>, include_leaks: bool) -> Self {
-        let players = players.into_iter().map(|handle| PlayerMedia::capture(w, handle)).collect();
+    pub fn capture(
+        w: &crate::World,
+        players: impl IntoIterator<Item = Option<PlayerHandle>>,
+        include_leaks: bool,
+    ) -> Self {
+        let players = players.into_iter().map(|handle| PlayerMedia::capture(w, handle?)).collect();
         let mut leaks = Vec::new();
         if include_leaks {
             for (_, entry) in w.units().entries().filter(|(_, e)| e.pooled) {

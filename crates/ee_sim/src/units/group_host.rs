@@ -94,7 +94,7 @@ mod live {
             self.player_by_handle(player).map_or(0, crate::world::Player::raw_id)
         }
         fn fill_members(&self, player: impl PlayerKey, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
-            crate::units::ffi::Selection::Fill { player: player.key().map(PlayerHandle::raw_u64), slot }.read(self, ids)
+            crate::units::ffi::Selection::Fill { player: player.key(), slot }.read(self, ids)
         }
         type Layout<'a> = crate::formations::units::PathFormation<'a>;
         fn path_layout<'a>(&self, formation: crate::ids::FormationHandle, units: &'a [UnitHandle]) -> Self::Layout<'a> {

@@ -611,7 +611,7 @@ pub fn dump_media(
 ) {
     let (report, effects) = {
         let world = &*sim_world;
-        let players = (0..num_players(sim_world)).map(|i| player(i, sim_world) as u64);
+        let players = (0..num_players(sim_world)).map(|i| PlayerHandle::from_raw(player(i, sim_world)));
         (ee_sim::units::player_rest::MediaReport::capture(world, players, leaks), world.shared.graphic_effects.clone())
     };
     for player in report.players {

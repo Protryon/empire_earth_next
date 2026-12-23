@@ -1,7 +1,7 @@
 //! RTS unit ID resolution, active unit selection, and orders.
 //! Each World reserves 0xffffffff for units without an assigned ID.
 
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::netmsg::bodies::{Order, OrderResult};
 #[cfg(not(test))]
@@ -118,8 +118,8 @@ impl UnitLookup {
 
 /// A pick returns unit IDs. A formation fill returns positions in the input list.
 pub(super) enum Selection {
-    Pick(u64),
-    Fill { player: Option<u64>, slot: i64 },
+    Pick(PlayerHandle),
+    Fill { player: Option<PlayerHandle>, slot: i64 },
 }
 
 /// A filter only needs a reference to the current refreshed row. Keep
@@ -187,7 +187,7 @@ impl Selection {
         let mut result = SelectedMembers::unrecorded(Vec::with_capacity(ids.len()));
         let player = match self {
             Self::Pick(player) => {
-                crate::units::select::select_pick(&mut rows, player, ids, &mut result.members);
+                crate::units::select::select_pick(&mut rows, Some(player), ids, &mut result.members);
                 Some(player)
             }
             Self::Fill { player, slot } => {
@@ -196,7 +196,7 @@ impl Selection {
             }
         };
         if let Some(player) = player.filter(|_| world.shared.recording.active()) {
-            let index = crate::world::WorldView::from_world(world).map_or(-1, |v| player_index(&v, player));
+            let index = crate::world::WorldView::from_world(world).map_or(-1, |v| player_index(&v, Some(player)));
             let (tag, bytes) = match self {
                 Self::Pick(_) => (PICK_TAG, pick_record(100, index, ids, &result.members)),
                 Self::Fill { slot, .. } => (FILL_TAG, fill_record(100, index, slot, ids, &result.members)),
@@ -290,10 +290,8 @@ mod tests {
     use crate::units::store::{stage, EeUnitRecord};
     use crate::world::game_hooks::with_world_mut;
 
-    fn clear_player(player: u64) -> u32 {
-        crate::world::game_hooks::with_world_mut(|w| {
-            crate::units::us_fill::clear_player(w, crate::ids::PlayerHandle::from_u64(player).unwrap())
-        })
+    fn clear_player(player: PlayerHandle) -> u32 {
+        crate::world::game_hooks::with_world_mut(|w| crate::units::us_fill::clear_player(w, player))
     }
 
     #[test]
@@ -559,7 +557,9 @@ mod tests {
         };
         stage(&mut world, unit);
         let ids = [15, 8, 15];
-        let pick = |world: &crate::World, ids: &[u32]| Selection::Pick(0x55).read(world, ids).into_unrecorded();
+        let pick = |world: &crate::World, ids: &[u32]| {
+            Selection::Pick(PlayerHandle::fixture(0x55)).read(world, ids).into_unrecorded()
+        };
         assert!(matches!(pick(&world,&ids),Ok(result) if result==[15]));
         let bytes = recorded_on("pick", world.shared.recording.clone(), |_| {
             let recorded = pick(&world, &ids).unwrap_err();
@@ -578,7 +578,7 @@ mod tests {
         let rec = |id: u32| EeUnitRecord {
             id,
             owner: 0xfb,
-            player: 0xfb00,
+            player: Some(PlayerHandle::fixture(0xfb00)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             complex: crate::units::store::EE_UNIT_COMPLEX_SELF,
             valid: 1,
@@ -590,9 +590,9 @@ mod tests {
             with_world_mut(|w| stage(w, rec(id)));
         }
         let ids = [0xfb00_0002u32, 0xfb00_0009, 0xfb00_0001, 0xfb00_0002];
-        assert_eq!(Selection::Pick(0xfb00).collect(&ids), &[0xfb00_0002, 0xfb00_0001]);
-        assert!(Selection::Pick(0xfb00).collect(&[]).is_empty());
-        assert_eq!(clear_player(0xfb00), 2);
+        assert_eq!(Selection::Pick(PlayerHandle::fixture(0xfb00)).collect(&ids), &[0xfb00_0002, 0xfb00_0001]);
+        assert!(Selection::Pick(PlayerHandle::fixture(0xfb00)).collect(&[]).is_empty());
+        assert_eq!(clear_player(PlayerHandle::fixture(0xfb00)), 2);
     }
 
     #[test]
@@ -614,8 +614,8 @@ mod tests {
         assert_eq!(fill_members(&ids, 2), &[2]);
         assert!(fill_members(&ids, 1).is_empty());
         assert!(fill_members(&[], 0).is_empty());
-        assert_eq!(Selection::Fill { player: Some(0xfb00), slot: 2 }.collect(&ids), &[2]);
-        assert!(Selection::Fill { player: Some(0xfb00), slot: 0 }.collect(&[]).is_empty());
+        assert_eq!(Selection::Fill { player: Some(PlayerHandle::fixture(0xfb00)), slot: 2 }.collect(&ids), &[2]);
+        assert!(Selection::Fill { player: Some(PlayerHandle::fixture(0xfb00)), slot: 0 }.collect(&[]).is_empty());
         assert_eq!(clear_player(0xfa00), 2);
     }
 

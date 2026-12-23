@@ -188,12 +188,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         sim_world: &mut crate::World,
     ) -> bool {
         let mut out = [0.0f32; 2];
-        let r = crate::units::landing::random_point_ahead_in(
-            self.world_owner(),
-            UnitHandle::opt_u64(unit),
-            &mut out,
-            sim_world,
-        );
+        let r = crate::units::landing::random_point_ahead_in(self.world_owner(), unit, &mut out, sim_world);
         point[0] = out[0];
         point[1] = out[1];
         r
