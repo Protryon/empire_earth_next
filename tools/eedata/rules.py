@@ -246,6 +246,9 @@ def validate(name, text, content, spec):
         if top.get('defeat_without_recovery') is not None and str(top.get('defeat_without_recovery')) not in (
                 '0', '1', 'true', 'false'):
             raise TextError(f'{top.where()}: defeat_without_recovery: true or false')
+        for v in _list(top.get('maps_left_out'), top.where(), 'maps_left_out'):
+            if not isinstance(v, str) or not v:
+                raise TextError(f'{top.where()}: maps_left_out: {v!r} is not a random map script\'s name')
     elif name == 'civbuilder':
         levels = set()
 

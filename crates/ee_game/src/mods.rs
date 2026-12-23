@@ -28,8 +28,6 @@ pub struct ActiveMods {
     pub simulation: Vec<String>,
     /// What they say of civilizations.
     pub civilizations: CivilizationMods,
-    /// The random maps they leave out, by their scripts' names.
-    maps_left_out: Vec<String>,
     /// Sums those mods, the tables and civilizations they changed and every mod's models (the simulation reads a model's size and tag
     /// points): every player of a game needs the same.
     pub checksum: u32,
@@ -41,6 +39,8 @@ pub struct ActiveMods {
     pub(crate) scripts: Option<ee_mods::Scripts>,
     /// The properties that the mods keep in a game.
     pub(crate) properties: Arc<[Property]>,
+    /// The computer players they add, in the order the mods ran.
+    pub(crate) computers: Vec<ee_mods::Computers>,
     /// The mods that are on and did not run, with why; or why none could.
     pub problems: Vec<String>,
     /// The mods this run of the game found, in the player's order, with the settings it uses.
@@ -94,6 +94,7 @@ fn load() -> ActiveMods {
         language: strings::resource_strings_language(),
         game_text: Arc::new(|id| strings::resource_string(u16::try_from(id).ok()?).map(str::to_string)),
         media: Some(folder.join(IMPORTED)),
+        game_ai: ee_base::plat_core::path::native_path(b"Data\\ai").ok(),
         skip_unsupported: false,
     };
     let base: ee_mods::Source = Arc::new(|name| crate::gamecpp::db_text::read_own_table(br"db\", name));
@@ -178,13 +179,15 @@ impl ActiveMods {
             let (stem, _) = name.rsplit_once('.')?;
             Some(stem.replace('/', "\\").into_bytes())
         });
-        let scripts = loaded.scripts.as_ref().map(ee_mods::Scripts::identity).unwrap_or_default();
+        let mut scripts = loaded.scripts.as_ref().map(ee_mods::Scripts::identity).unwrap_or_default();
+        let computers: Vec<_> = loaded.running.iter().filter_map(|m| m.computers.clone()).collect();
+        scripts.extend(computers.iter().flat_map(ee_mods::Computers::identity));
         Self {
             checksum: checksum(&simulation, &texts, &loaded.civilizations, &models, &scripts),
             pictures: pictures.collect(),
+            computers,
             media: media.iter().map(|m| m.folder.clone()).collect(),
             civilizations: loaded.civilizations,
-            maps_left_out: loaded.maps_left_out,
             properties: loaded.properties.into(),
             scripts: loaded.scripts,
             texts,
@@ -193,11 +196,6 @@ impl ActiveMods {
             found: loaded.found,
             left_out,
         }
-    }
-
-    /// Whether the random map of that name is offered.
-    pub fn has_map(&self, name: &[u8]) -> bool {
-        !self.maps_left_out.iter().any(|left| name.eq_ignore_ascii_case(left.as_bytes()))
     }
 
     /// What the simulation is given of the civilizations: with the premade ones' upgrades, once the game has read their
@@ -230,7 +228,8 @@ impl ActiveMods {
     }
 }
 
-/// FNV-1a over the mods, the tables, the civilizations, the models and the scripts with handlers; 0 without any, so
+/// FNV-1a over the mods, the tables, the civilizations, the models, the scripts with handlers and those of computer
+/// players; 0 without any, so
 /// that a game without mods is what it was.
 fn checksum(
     simulation: &[String],
@@ -317,7 +316,7 @@ mod tests {
     }
 
     /// The game's search path over folders of the disk, the first in front.
-    fn search_path(folders: &[&std::path::Path]) -> std::sync::Mutex<ee_base::fs::path_obj::FsPath> {
+    fn search_path(folders: &[&std::path::Path]) -> ee_base::fs::path_obj::FsPath {
         let mut path = ee_base::fs::path_obj::FsPath::default();
         for folder in folders {
             let native = format!("{}{}", folder.display(), std::path::MAIN_SEPARATOR);
@@ -328,7 +327,7 @@ mod tests {
             spec.0.directory.assign_bytes(directory);
             path.add_directory(&spec.0, true);
         }
-        std::sync::Mutex::new(path)
+        path
     }
 
     /// A unit whose model a mod replaces is hit where it is drawn: the catalog the simulation reads takes the same file
@@ -368,6 +367,7 @@ mod tests {
             language: ee_mods::strings::ENGLISH,
             game_text: Arc::new(|_| None),
             media: Some(root.join("Mods").join(IMPORTED)),
+            game_ai: None,
             skip_unsupported: false,
         };
         let mods = ActiveMods::of(ee_mods::load(&base, &options).unwrap());

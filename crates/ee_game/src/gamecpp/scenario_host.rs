@@ -169,7 +169,7 @@ pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World
         CinematicCue::EnterControls | CinematicCue::RestoreControls => {
             let entering = matches!(cue, CinematicCue::EnterControls);
             crate::hud::main_form_ffi::set_ui_state_of(
-                crate::ui_runtime::ui_objects::main_game_word(),
+                crate::ui_runtime::ui_objects::main_game_form(),
                 if entering {
                     crate::input::mouse_modes::MouseMode::Cinematic
                 } else {

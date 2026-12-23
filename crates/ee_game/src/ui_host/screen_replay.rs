@@ -9,10 +9,11 @@ use crate::menu::{
     splash::*,
 };
 use crate::ui_host::game_cpp::Fake;
+use crate::ui_runtime::world_form::FormKey;
 /// The original chat form installed an edit trigger and a hot key together.
 /// Live chat binds Enter to the navigation model in menus_ffi.
 #[cfg(test)]
-fn replay_chat_keys(c: &mut crate::ui_host::game_cpp::Fake, form: usize, a: u32) {
+fn replay_chat_keys(c: &mut crate::ui_host::game_cpp::Fake, form: Option<FormKey>, a: u32) {
     const KEY_RETURN: u32 = 0x1c;
     let key = c.hot_key_new();
     let event = Some(c.screen_event_new(crate::ui_runtime::cpp_events::ScreenEvent::Screen(a.into())));
@@ -26,7 +27,7 @@ fn replay_chat_keys(c: &mut crate::ui_host::game_cpp::Fake, form: usize, a: u32)
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn call(
     c: &mut Fake,
-    form: usize,
+    form: Option<FormKey>,
     op: u32,
     a: u32,
     b: u32,
@@ -100,12 +101,11 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_LE_REMOVE_HOST => {
-            le_remove_host(c, sim_world);
+            le_remove_host(c);
             0
         }
-        EE_SCREENS_GAME_LE_LOBBY_REJOIN => le_lobby_rejoin(c),
         EE_SCREENS_GAME_LE_START_SERVER => {
-            le_start_server(c, a as u8, b as u8);
+            le_start_server(c);
             0
         }
         EE_SCREENS_GAME_LE_FULL_PLAYER => {
@@ -118,7 +118,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_GO_USER_PAUSE => {
-            go_user_pause(c, sim_world);
+            go_user_pause(c);
             0
         }
         EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD => {
@@ -146,10 +146,6 @@ pub(crate) fn call(
         EE_SCREENS_GAME_MG_SELECTED_COMMAND => mg_selected_command(c, a, sim_world),
         EE_SCREENS_GAME_MG_SET_FORMATION => {
             mg_set_formation(c, a as i32, sim_world);
-            0
-        }
-        EE_SCREENS_GAME_PGS_REJOIN => {
-            pgs_rejoin(c);
             0
         }
         EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP => {
@@ -192,7 +188,7 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_MG_SHOW_DIALOG => mg_show_dialog(c),
         EE_SCREENS_GAME_MG_ENTITY_GROUP => {
-            mg_entity_group(c, form, a, sim_world);
+            mg_entity_group(c, form, crate::hud::main_form::ControlGroup::from_number(a.into()).unwrap(), sim_world);
             0
         }
         EE_SCREENS_GAME_MG_SET_HIDDEN_MODE => {
@@ -378,7 +374,7 @@ mod tests {
     use crate::ui_host::game_cpp::Fake;
 
     fn run(f: &mut Fake, op: u32, a: u32, b: u32, cc: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
-        call(f, 0x10, op, a, b, cc, 0, sim_world, crate::sim_world::cell())
+        call(f, FormKey::from_word(0x10), op, a, b, cc, 0, sim_world, crate::sim_world::cell())
     }
 
     #[test]
@@ -443,8 +439,18 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("tp_ui_manager", &[0x40, 0x40]);
-        call(&mut f, 0x10, EE_SCREENS_GAME_CREATE_EDITOR, 0, 0, 0, 0, sim_world, crate::sim_world::cell());
-        call(&mut f, 0, EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, 0, sim_world, crate::sim_world::cell());
+        call(
+            &mut f,
+            FormKey::from_word(0x10),
+            EE_SCREENS_GAME_CREATE_EDITOR,
+            0,
+            0,
+            0,
+            0,
+            sim_world,
+            crate::sim_world::cell(),
+        );
+        call(&mut f, None, EE_SCREENS_GAME_START_EDITOR, 0, 0, 0, 0, sim_world, crate::sim_world::cell());
         assert_eq!(
             f.calls(),
             "tp_ui_manager()\nrc_create_editor(ManagerKey(64))\ntp_ui_manager()\nrc_start_editor(ManagerKey(64))"

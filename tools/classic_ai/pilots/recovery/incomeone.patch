@@ -1,0 +1,35 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -698,13 +698,13 @@
+ local function relief(view, memory, um)
+     if view.era < ERA.copper or not memory.civ or not memory.civ.advancing or not M.hire_for_jobs(memory)
+-        or view.army_count >= 12 or view.threat_strength <= view.army_strength
++        or view.army_count >= 8 or view.threat_strength <= view.army_strength
+         or M.workers(view, memory) < RECOVERY then return end
+     local share, goal = M.reserve_share(view, memory)
+     if not goal or share ~= 1000 then return end
+     local queued = M.military_in_production_now(view)
+-    if view.army_count + queued >= 12 then return end
++    if queued > 0 then return end
+     local far = false
+     for _, r in ipairs(RES) do
+-        if (goal[r] or 0) > view.stock[r] + (view.income[r] or 0) then far = true end
++        if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then far = true end
+     end
+     if not far then return end
+@@ -712,5 +712,5 @@
+         if q.n < 1 or R.class_of(q.class).category ~= "soldier" or not M.is_military_class(q.class) then return end
+         local cost = M.cost(q.class)
+-        if view.stock.food - (cost.food or 0) < (M.cost(C.citizen).food or 0) then return end
++        if view.stock.food - (cost.food or 0) < 2 * (M.cost(C.citizen).food or 0) then return end
+         for _, r in ipairs(RES) do
+             if view.stock[r] < (cost[r] or 0) then return end
+@@ -729,6 +729,6 @@
+         for _, r in ipairs(RES) do
+             local price = cost[r] or 0
+-            if price > 0 and view.stock[r] - price < (goal[r] or 0)
+-                and (view.income[r] or 0) < price then return false end
++            local shortage = (goal[r] or 0) - view.stock[r] + price
++            if price > 0 and shortage > 0 and (view.income[r] or 0) < math.max(2 * price, shortage) then return false end
+         end
+         return true

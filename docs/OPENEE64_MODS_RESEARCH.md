@@ -1,8 +1,9 @@
 # OpenEE64's mod framework: research
 
-Status (2026-12-22): **stage 1 is built** (`crates/ee_mods`, [MODS.md](MODS.md)); stage 2 is next. The question was:
-can this game run mods written for [OpenEE64](https://github.com/Empire-Unearthed/OpenEE64) (Setrilo), and what would
-it take? Setrilo gave permission, and OpenEE64's format is the mod format of this game.
+Status (2026-12-23): **stages 1 to 7 are built** (`crates/ee_mods`, [MODS.md](MODS.md)); what is still missing is
+planned in [MODS_MISSING_PLAN.md](MODS_MISSING_PLAN.md). The question was: can this game run mods written for
+[OpenEE64](https://github.com/Empire-Unearthed/OpenEE64) (Setrilo), and what would it take? Setrilo gave permission, and
+OpenEE64's format is the mod format of this game.
 
 Read at: OpenEE64 `develop` 3bbb546d; ours `origin/rust` 183c9ea6a, where the work would land. `main` is about 9,000
 commits behind it, and file references below are to `rust`. Related: [MODDING_PLAN.md](MODDING_PLAN.md) phase 3,
@@ -117,7 +118,7 @@ Each stage is useful alone. Stop after any of them.
 | 4 (done) | Tags, traits, upgrade lines, added civilizations | Civilization Units | Units are replaced, also after save and load |
 | 5 (done) | The 31 simulation events and `ee.properties` | Script mods | The same seed gives the same trace on Windows, Linux and macOS |
 | 6 (done) | The Mods page in iced (a tab of Game Settings, there only with mods), mod settings | - | Parity rules do not apply: it is new |
-| 7 | *Empire Earth* Classic as a mod, off by default ([CLASSIC_MOD.md](CLASSIC_MOD.md)) | - | `data/db` with the mod equals the original's tables, but for a written list |
+| 7 (done) | *Empire Earth* Classic as a mod, off by default ([CLASSIC_MOD.md](CLASSIC_MOD.md)) | - | `data/db` with the mod equals the original's tables, but for a written list |
 
 ### 5.1 Epochs by id
 
@@ -172,6 +173,6 @@ exception for `data/db` covers only *The Art of Conquest*'s.
 
 **Open**
 
-3. How far to go after stage 4, which covers every public example mod: events, and the Art of Conquest as a mod.
+3. How far to go after stage 7: [MODS_MISSING_PLAN.md](MODS_MISSING_PLAN.md) proposes stages 8 to 15.
 4. A shared specification with Setrilo: one written API with a version number and shared test mods, so that a mod can
    say which games it runs on.

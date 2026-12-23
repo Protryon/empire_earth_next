@@ -1,6 +1,7 @@
 //! atc.rs's tests: the bodies over a mock world of units (each a small number as its arena slot).
 
 use super::*;
+use crate::ids::PlayerHandle;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default)]
@@ -564,9 +565,9 @@ fn retirement_keeps_the_controller_visible_and_rechecks_generation_after_callbac
     use super::super::player::PlayerMutation;
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    initialize_player(&mut world, player.raw_u64());
+    initialize_player(&mut world, player);
     let original = world.player_by_handle(player).unwrap().objects.mAirTraffic[0].unwrap();
-    let mut state = RetireControl { player: player.raw_u64(), index: 0, controller: None, slot: 0 };
+    let mut state = RetireControl { player, index: 0, controller: None, slot: 0 };
     world.atcs_mut().get_mut(original).unwrap().slots.push(Slot::new(SavedUnitId::new(0)));
     assert_eq!(state.apply_in(&mut world), Some(original));
     assert_eq!(world.player_by_handle(player).unwrap().objects.mAirTraffic[0], Some(original));
@@ -726,7 +727,7 @@ fn player_traffic_keeps_the_current_controller_and_follows_rebound_slots() {
 
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    initialize_player(&mut world, player.raw_u64());
+    initialize_player(&mut world, player);
     let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
     let mut traffic = PlayerTraffic::new(player.into(), std::array::from_fn(|_| Pause(false)));
     assert!(traffic.advance(&mut world).is_break());
@@ -745,15 +746,15 @@ fn retiring_traffic_waits_for_each_airport_release_before_detaching_the_controll
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), player);
-    initialize_player(&mut world, player.raw_u64());
+    initialize_player(&mut world, player);
     let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
     let owner = TestOwner(std::sync::Mutex::new(world));
     let session: &dyn GameWorld = &owner;
-    if let Some(pending) = session.update(|world| PendingTraffic::begin(world, player.raw_u64())) {
+    if let Some(pending) = session.update(|world| PendingTraffic::begin(world, player)) {
         session.update(|sim_world| pending.finish(session, sim_world));
     }
-    session.update(|sim_world| replace_player_units(session, player.raw_u64(), &[], sim_world));
-    let mut retire = RetireTraffic::new(player.raw_u64());
+    session.update(|sim_world| replace_player_units(session, player, &[], sim_world));
+    let mut retire = RetireTraffic::new(player);
     let (unit, release) = session.update(|world| {
         let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().add_holder(id);
@@ -777,7 +778,7 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let id = crate::ids::PlayerId::new(1).unwrap();
     world.install_player_from_handle(id, player);
-    initialize_player(&mut world, player.raw_u64());
+    initialize_player(&mut world, player);
     let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
     let mut class = crate::world::UnitClass::new();
     class.fields.mAirTrafficType = 1;
@@ -787,11 +788,11 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     plane.unit.mUnitClass = Some(slot);
     plane.rts.mPlayer = Some(id);
-    let (key, unit) = world.units_mut().insert(plane, true);
-    world.unit_ids.register(42, unit as usize);
+    let (key, unit) = world.units_mut().insert_unit(plane, true);
+    world.unit_ids.register(42, unit.raw());
     let mut order = ClearOrder { id: 42, queue: None };
     assert!(matches!(order.advance(&mut world), Continue(false)));
-    assert!(world.unit_ids.unregister(42, unit as usize));
+    assert!(world.unit_ids.unregister(42, unit.raw()));
     assert!(order.select(&world).is_none());
     let mut queue = Controller::Airport { unit, traffic: None };
     assert_eq!(Some(queue.resolve(&world).unwrap().id()), controls[0]);
@@ -816,7 +817,7 @@ fn a_lost_plane_credits_only_its_live_controller_and_resets_collisions() {
     let id = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(id, Box::new(crate::world::Player::new()));
     let player = world.player_handle(id);
-    initialize_player(&mut world, player);
+    initialize_player(&mut world, PlayerHandle::from_u64(player).unwrap());
     let controls = world.player(id).unwrap().objects.mAirTraffic;
     let first = AtcRef(controls[0].unwrap());
     let second = AtcRef(controls[1].unwrap());
@@ -833,7 +834,7 @@ fn a_lost_plane_credits_only_its_live_controller_and_resets_collisions() {
     plane.rts.mPlayer = Some(id);
     plane.unit.mUnitClass = Some(slot);
     plane.complex.mCollisionResolutionCount = 5.;
-    let (key, unit) = world.units_mut().insert(plane, true);
+    let (key, unit) = world.units_mut().insert_unit(plane, true);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
     (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| lose_unit(&owner, unit, sim_world));
     let world = owner.0.into_inner().unwrap();
@@ -852,7 +853,7 @@ fn native_air_traffic_binds_saved_ids_once_and_rejects_partial_queues() {
     let owner = PlayerId::new(2).unwrap();
     world.set_player(owner, Box::new(crate::world::Player::new()));
     let player = world.player_handle(owner);
-    initialize_player(&mut world, player);
+    initialize_player(&mut world, PlayerHandle::from_u64(player).unwrap());
     let control = world.player(owner).unwrap().objects.mAirTraffic[3].unwrap();
     let mut insert = |id| {
         let mut unit = Box::new(crate::world::Unit::new(true));
@@ -869,18 +870,24 @@ fn native_air_traffic_binds_saved_ids_once_and_rejects_partial_queues() {
     let mut saved = std::array::from_fn(|_| EeUnitsAtc::default());
     saved[3] = EeUnitsAtc { slots: vec![slot], max_cargo: 10, used_cargo: 4 };
 
-    assert_eq!(restore_native(&mut world, player, &saved), Err("unresolved native air traffic unit"));
+    assert_eq!(
+        restore_native(&mut world, PlayerHandle::from_u64(player).unwrap(), &saved),
+        Err("unresolved native air traffic unit")
+    );
     assert_eq!(world.units().holders(base), Some(1));
     assert!(world.atcs().get(control).unwrap().slots.is_empty());
     saved[3].slots[0].takeoff[0] = Item::new(SavedUnitId::new(0x0200_0003), 3);
-    restore_native(&mut world, player, &saved).unwrap();
+    restore_native(&mut world, PlayerHandle::from_u64(player).unwrap(), &saved).unwrap();
     let current = world.atcs().get(control).unwrap();
     let bound = &current.slots[0];
     assert_eq!(bound.airport, Listed::Live(base));
     assert_eq!(bound.landing[0].unit, Listed::Live(incoming));
     assert_eq!(bound.takeoff[0].unit, Listed::Live(outgoing));
     assert_eq!(current.checksum(&world), 0x0600_0006 + 1 + 3 + 10 + 4);
-    assert_eq!(restore_native(&mut world, player, &saved), Err("native air traffic already installed"));
+    assert_eq!(
+        restore_native(&mut world, PlayerHandle::from_u64(player).unwrap(), &saved),
+        Err("native air traffic already installed")
+    );
     for key in [base, incoming, outgoing] {
         assert_eq!(world.units().holders(key), Some(2));
     }

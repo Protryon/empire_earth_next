@@ -1,0 +1,38 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -259,4 +259,5 @@
+     end
+     local tower
++    local towers, covered, added_hp, added_at, detail = 0, {}, 0, 0, {}
+     if memory.t.personality.militia_towers then
+         local best
+@@ -266,4 +267,12 @@
+                 if #raiders <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
+                     hp, at = hp + (u.hp or 0), at + u.attack
++                    if targeted_retreat(memory) then
++                        added_hp, added_at = added_hp + u.hp, added_at + u.attack
++                        towers = towers + 1
++                        for i, r in ipairs(raiders) do
++                            if 10000 * R.d2(u.x, u.y, r.x, r.y) <= (u.range or 0)^2
++                                    and ai.can_hurt(u.type, r.type) then covered[i] = true end
++                        end
++                    end
+                 end
+                 local dd = R.d2(u.x, u.y, victim.x, victim.y)
+@@ -329,4 +338,16 @@
+             end
+             mobilized[#mobilized + 1] = c.id
++        end
++        if targeted_retreat(memory) and #raiders <= MAX_RAIDERS and (#mobilized > 0 or #soldiers == 0) then
++            local in_range = 0
++            for i, r in ipairs(raiders) do
++                if covered[i] then in_range = in_range + 1 end
++                detail[i] = r.type
++            end
++            print(string.format("classic_lua militia.rally victim=%d xy=%d,%d raiders=%d classes=%s towers=%d"
++                .. " covered=%d mobile=%d soldiers=%d nearby=%d sent=%d only=%d",
++                victim.id, x, y, #raiders, table.concat(detail, "/"), towers, in_range,
++                (hp - added_hp) * (at - added_at) * 1000 >= required and 1 or 0,
++                #soldiers, #citizens, #mobilized, army_only and 1 or 0))
+         end
+         R.add_idle_batch(rm, mobilized)

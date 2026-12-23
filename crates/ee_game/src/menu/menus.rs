@@ -6,7 +6,8 @@
 use std::cell::RefCell;
 
 use crate::menu::menu_event::MenuEvent;
-use crate::menu::single_player::{self, EeScreensSinglePlayerSlot};
+use crate::menu::scenario_screens::CampaignEvent;
+use crate::menu::single_player::{self, StartSlot};
 
 /// The picker preloads the three regular campaigns. The tutorial loads on demand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,13 +287,7 @@ pub trait MenuHost {
     fn apply(&mut self, effect: MenuEffect, sim_world: &mut ee_sim::World);
     /// The random map's lobby options (inside `LOBBY_BEGIN`): not multiplayer, the slots from the table with the
     /// human's and the computer's names; then the write unlock.
-    fn lobby_fill(
-        &mut self,
-        slots: &[EeScreensSinglePlayerSlot; 16],
-        human: &[u8],
-        computer: &[u8],
-        sim_world: &ee_sim::World,
-    );
+    fn lobby_fill(&mut self, slots: &[StartSlot; 16], human: &[u8], computer: &[u8], sim_world: &ee_sim::World);
     /// A new local server (the old communications deleted), its threads, and the human's connection request.
     fn start_local_server(&mut self, human: &[u8], sim_world: &mut ee_sim::World);
 }
@@ -343,7 +338,7 @@ fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
     };
     if single_player::valid_name(&first_bytes(&name)) {
         let computer = guard.host.string(IDS_COMPUTER, guard.world);
-        guard.host.lobby_fill(&single_player::random_map_slots(), &name, &computer, guard.world);
+        guard.host.lobby_fill(&single_player::RANDOM_MAP_SLOTS, &name, &computer, guard.world);
         guard.hand_off(); // lobby_fill released the lock before returning
         host.set_open_event(FORM_LOBBY, crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE.into(), sim_world);
         host.start_local_server(&name, sim_world);
@@ -404,8 +399,8 @@ fn start_campaign<H: MenuHost>(
     host.set_campaign(CampaignField::Description, &description, sim_world);
     host.apply(MenuEffect::UnlockScenarios(campaign == BuiltInCampaign::Tutorial), sim_world);
     host.set_campaign(CampaignField::FirstScenario, &first, sim_world);
-    host.set_open_event(FORM_CAMPAIGN_SELECT, crate::menu::scenario_screens::EE_SCREENS_CS_OPEN.into(), sim_world);
-    host.set_close_event(FORM_CAMPAIGN_SELECT, crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE.into(), sim_world);
+    host.set_open_event(FORM_CAMPAIGN_SELECT, CampaignEvent::Open.into(), sim_world);
+    host.set_close_event(FORM_CAMPAIGN_SELECT, CampaignEvent::Close.into(), sim_world);
     match host.string_checked(IDS_PLEASE_WAIT, sim_world) {
         Some(text) => {
             host.message(&text, false, sim_world);
@@ -426,7 +421,7 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
         MenuCommand::Settings => {
             host.set_open_event(
                 FORM_GAME_SETTINGS,
-                crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN.into(),
+                crate::menu::settings_form::SettingsEvent::OpenInMenu.into(),
                 sim_world,
             );
             host.push(FORM_GAME_SETTINGS, sim_world);
@@ -494,16 +489,8 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
             }
         }
         MenuCommand::CustomCampaign => {
-            host.set_open_event(
-                FORM_CUSTOM_CAMPAIGN,
-                crate::menu::custom_campaign::EE_SCREENS_CC_OPEN.into(),
-                sim_world,
-            );
-            host.set_close_event(
-                FORM_CUSTOM_CAMPAIGN,
-                crate::menu::custom_campaign::EE_SCREENS_CC_CLOSE.into(),
-                sim_world,
-            );
+            host.set_open_event(FORM_CUSTOM_CAMPAIGN, crate::menu::custom_campaign::Command::Open.into(), sim_world);
+            host.set_close_event(FORM_CUSTOM_CAMPAIGN, crate::menu::custom_campaign::Command::Closed.into(), sim_world);
             host.switch_to(FORM_CUSTOM_CAMPAIGN, sim_world);
         }
     }
@@ -572,14 +559,8 @@ pub(crate) mod fake {
         fn apply(&mut self, effect: MenuEffect, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("{effect:?}"));
         }
-        fn lobby_fill(
-            &mut self,
-            slots: &[EeScreensSinglePlayerSlot; 16],
-            human: &[u8],
-            computer: &[u8],
-            _sim_world: &ee_sim::World,
-        ) {
-            assert_eq!(slots, &single_player::random_map_slots());
+        fn lobby_fill(&mut self, slots: &[StartSlot; 16], human: &[u8], computer: &[u8], _sim_world: &ee_sim::World) {
+            assert_eq!(slots, &single_player::RANDOM_MAP_SLOTS);
             self.calls.push(format!("fill {} {}", String::from_utf8_lossy(human), String::from_utf8_lossy(computer)));
         }
         fn start_local_server(&mut self, human: &[u8], _sim_world: &mut ee_sim::World) {

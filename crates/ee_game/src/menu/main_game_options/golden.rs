@@ -88,7 +88,7 @@ impl OptionsHost for World {
         self.line(format!("  posteditor {}", self.editor as i32));
         self.line("  postpause 1".into());
     }
-    fn toggle_user_pause(&mut self, _world: &mut ee_sim::World) {
+    fn toggle_user_pause(&mut self) {
         self.line("  postaction class EEAUserPauseGame".into());
     }
     fn request_pause(&mut self) {
@@ -128,8 +128,9 @@ impl OptionsHost for World {
         self.line(format!("  closeform 999 -> {}", self.close_result));
         self.close_result
     }
-    fn set_settings_open_event(&mut self, event: u32) {
-        self.line(format!("  openevent 5 {}", event_name(event)));
+    fn open_settings(&mut self, world: &mut ee_sim::World) -> i32 {
+        self.line(format!("  openevent 5 {}", event_name(crate::menu::settings_form::SettingsEvent::OpenInGame)));
+        self.open_screen(GO_FORM_SETTINGS, world)
     }
 
     fn is_server(&mut self, _world: &ee_sim::World) -> bool {

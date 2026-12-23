@@ -557,7 +557,8 @@ fn screen_action_click_sound_classification() {
     assert!(settings_action(18, SettingsAct::Click).plays_click_sound());
     assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(crate::menu::main_game_options::OptionsEvent::Resign))
         .plays_click_sound());
-    assert!(ScreenAction::Menu(MenuAction::SaveLoadEvent(1)).plays_click_sound());
+    assert!(ScreenAction::Menu(MenuAction::SaveLoadEvent(crate::menu::save_load::SaveLoadEvent::Delete))
+        .plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::SetEditText { control: 1, text: "hi".into() }).plays_click_sound());
     assert!(!settings_action(settings::CTL_MUSIC_VOLUME, SettingsAct::Range(50)).plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::ListSelect { form: 1, control: 1, line: 0 }).plays_click_sound());
@@ -1017,7 +1018,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn page(&mut self) -> u32 {
             0
         }
-        fn set_page(&mut self, _: u32) {}
+        fn set_page(&mut self, _: crate::menu::post_game::Tab) {}
         fn save_preferences(&mut self) {}
         fn rejoin(&mut self) {}
         fn stats_server(&mut self) -> Option<crate::menu::post_game::StatsServer> {
@@ -1107,7 +1108,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn apply(&mut self, _: crate::menu::menus::MenuEffect, _sim_world: &mut ee_sim::World) {}
         fn lobby_fill(
             &mut self,
-            _slots: &[crate::menu::single_player::EeScreensSinglePlayerSlot; 16],
+            _slots: &[crate::menu::single_player::StartSlot; 16],
             _h: &[u8],
             _c: &[u8],
             _sim_world: &ee_sim::World,
@@ -1206,7 +1207,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn set_toggle_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_right_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
-        fn change_resource(&mut self, _: u32, _: u32, _: u32, _: bool) {}
+        fn change_resource(&mut self, _: u32, _: crate::hud::resource::Resource, _: u32, _: bool) {}
         fn send_stance(&mut self, _: u32, _: bool) {}
         fn send_custom_chat(&mut self, _: u32, _: bool) {}
         fn close_screen(&mut self) {}
@@ -1240,7 +1241,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     impl crate::menu::main_game_options::OptionsHost for RealStringHost {
         fn pause(&mut self) {}
         fn return_to_editor(&mut self) {}
-        fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+        fn toggle_user_pause(&mut self) {}
         fn request_pause(&mut self) {}
         fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
         fn show_briefing(&mut self, _: &mut ee_sim::World) {}
@@ -1256,7 +1257,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn close_screen(&mut self, _: &mut ee_sim::World) -> i32 {
             0
         }
-        fn set_settings_open_event(&mut self, _: u32) {}
+        fn open_settings(&mut self, _: &mut ee_sim::World) -> i32 {
+            0
+        }
         fn is_server(&mut self, _: &ee_sim::World) -> bool {
             false
         }
@@ -1411,7 +1414,13 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn control_id(&mut self, _control: u32) -> u32 {
             0
         }
-        fn trigger(&mut self, _control: u32, _trigger: u32, _event: u32) {}
+        fn trigger(
+            &mut self,
+            _: u32,
+            _: crate::menu::settings_model::Trigger,
+            _: crate::menu::settings_form::SettingsEvent,
+        ) {
+        }
         fn slider_label(&mut self, _slider: u32, _label: u32, _off: Option<u32>, _sim_world: &mut ee_sim::World) {}
         fn music_file(&mut self) -> Vec<u8> {
             Vec::new()

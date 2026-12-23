@@ -1,0 +1,29 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4710,7 +4710,9 @@
+ -- production manager for one different land defender.
+ local function spare_defender(view, memory)
+-    if view.era < ERA.copper or not U.hire_for_jobs(memory)
++    if view.era < ERA.bronze or not U.hire_for_jobs(memory)
+         or view.army_count >= 12 or view.threat_strength <= view.army_strength
+         or view.time % 15000 >= 1000 or G.over_share(730) then return end
++    local share, reserve = U.reserve_share(view, memory)
++    if not reserve or share ~= 1000 or (reserve.gold or 0) <= view.stock.gold then return end
+     if view.population >= view.population_cap or U.workers(view, memory) < 12
+         or U.military_in_production_now(view) > 0 then return end
+@@ -4732,5 +4734,5 @@
+         if waiting[name] > 0 and cls(name).category == "soldier" and favorite_land_ok(name) then
+             missing = missing + waiting[name]
+-            if price(name) then return end
++            if (U.cost(name).gold or 0) == 0 or price(name) then return end
+         end
+     end
+@@ -4741,5 +4743,7 @@
+         for _, name in ipairs(choices[kind]) do
+             local cost = price(name)
+-            if cost and view.stock.food >= (cost.food or 0) + (U.cost(C.citizen).food or 0) then
++            if cost and (cost.gold or 0) == 0 and (cost.iron or 0) > 0
++                    and view.stock.food >= (cost.food or 0) + (reserve.food or 0) + (U.cost(C.citizen).food or 0)
++                    and view.stock.iron >= cost.iron + (reserve.iron or 0) then
+                 local amount = (cost.wood or 0) + (cost.food or 0) + (cost.stone or 0)
+                     + (cost.gold or 0) + (cost.iron or 0)

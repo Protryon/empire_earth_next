@@ -195,7 +195,7 @@ impl StatsServer {
 pub trait PostGameHost {
     /// The tab open last, from the preferences.
     fn page(&mut self) -> u32;
-    fn set_page(&mut self, page: u32);
+    fn set_page(&mut self, page: Tab);
     fn save_preferences(&mut self);
     /// The lobby's room entered again, if the game came from one.
     fn rejoin(&mut self);
@@ -414,7 +414,7 @@ pub(crate) fn dispatch(h: &mut impl PostGameHost, event: PostGameEvent, sim_worl
             let history = h.history(sim_world);
             report_match(h, &history);
             let page = history.summary_page(h.page());
-            h.set_page(page.page());
+            h.set_page(page);
             h.clear_scenario();
         }
         PostGameEvent::Close => {
@@ -425,7 +425,7 @@ pub(crate) fn dispatch(h: &mut impl PostGameHost, event: PostGameEvent, sim_worl
         PostGameEvent::Page(tab) => {
             // A fixture can also dispatch a tab by control id, bypassing the visible widgets.
             if tab != Tab::Economy || !h.history(sim_world).is_scenario {
-                h.set_page(tab.page());
+                h.set_page(tab);
             }
         }
         // The screen's own.

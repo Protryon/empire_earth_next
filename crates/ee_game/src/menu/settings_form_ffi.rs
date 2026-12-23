@@ -6,6 +6,7 @@ use std::sync::Arc;
 use crate::iced_ui::with_settings;
 use crate::menu::settings::EeScreensVideoMode;
 use crate::menu::settings_form::*;
+use crate::menu::settings_model::Trigger;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, game_texts, game_view, texts_calls};
 use crate::ui_runtime::ui_objects::UiSignal;
@@ -62,17 +63,14 @@ impl SettingsSession {
     }
 }
 
-/// One of the settings form's events (`EEScreenEvent::ProcessEvent`): its result; none for another form's. The form
+/// One of the settings form's events (`EEScreenEvent::ProcessEvent`): its result. The form
 /// is model-backed: the event runs on the formless host (the model's controls), then the trigger events its
 /// controls fired, each with its control as the event's entity.
-pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    if !is_settings_event(event) {
-        return None;
-    }
+pub(crate) fn dispatch(event: SettingsEvent, sim_world: &mut ee_sim::World) -> i32 {
     let mut host = SettingsSession::new();
     let result = SETTINGS.with(|state| crate::menu::settings_form::dispatch(&mut host, state, event, sim_world));
     run_fired(&mut host, sim_world);
-    if event == EE_SCREENS_GS_RESTORE_YES {
+    if event == SettingsEvent::RestoreYes {
         crate::iced_ui::settings::defaults_restored(&mut host, is_in_game(), sim_world);
         crate::ui_runtime::uit_direct::mm_redraw_all();
     }
@@ -94,16 +92,15 @@ fn run_fired(host: &mut SettingsSession, sim_world: &mut ee_sim::World) {
 const FIRED_LIMIT: usize = 256;
 
 /// The form's open event set (`SetEvent`: from the main menu or from the game).
-pub(crate) fn set_open_event(event: u32) {
-    with_settings(|m| m.open_event = event);
+pub(crate) fn set_open_event(event: SettingsEvent) {
+    with_settings(|m| m.open_event = Some(event));
 }
 
 /// The form pushed on the screen stack (`nav_push`): its controls made from their rows the first time (the toolkit
 /// made the form once), then its open event, as the toolkit's push ran it.
 pub(crate) fn opened(sim_world: &mut ee_sim::World) {
     build();
-    let event = with_settings(|m| m.open_event);
-    if event != 0 {
+    if let Some(event) = with_settings(|m| m.open_event) {
         dispatch(event, sim_world);
     }
 }
@@ -215,9 +212,8 @@ impl SettingsHost for SettingsSession {
     fn control_id(&mut self, control: u32) -> u32 {
         control
     }
-    fn trigger(&mut self, control: u32, trigger: u32, event: u32) {
-        let t = crate::menu::settings_model::Trigger { kind: trigger, event };
-        with_settings(|m| m.set_trigger(control, t));
+    fn trigger(&mut self, control: u32, trigger: Trigger, event: SettingsEvent) {
+        with_settings(|m| m.set_trigger(control, trigger, event));
     }
     fn slider_label(&mut self, slider: u32, label: u32, off: Option<u32>, _: &mut ee_sim::World) {
         let off = off.map(game_calls::string);
@@ -263,7 +259,7 @@ impl SettingsHost for SettingsSession {
         crate::gamecpp::preferences::publish_settings(&s, self.effects.as_deref());
     }
     fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
-        texts_calls::output_devices(&mut Ffi)
+        texts_calls::output_devices(ee_audio::sound::engine::output_devices())
     }
     fn audio_device(&mut self, defaults: bool) -> Vec<u8> {
         game_view::audio_device(&mut Ffi, defaults)

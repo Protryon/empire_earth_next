@@ -80,7 +80,7 @@ To delete at the end:
 
 | What | Where | Goes when |
 | --- | --- | --- |
-| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (3037 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
+| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (556 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
 
 The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
 
@@ -116,7 +116,7 @@ To delete at the end:
 - The stored player lists (`EeUnitsPlayerLists`, the allies and the sight sharers) still hold `u64` keys, because saves and tests write 0 and stale entries into them. They convert at the edge.
 - A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
-Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files, 344 with the goal bodies.
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files, 344 with the goal bodies, 95 with the rest of the player, patrol, gathering and image files.
 
 ### Groups and the selection
 
@@ -135,8 +135,37 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - An action on a goal takes a `GoalArgs`. It was two `u64`, and each action read its own meaning into them: a unit, a pair, an event, a save's version, a place in a list. Each form has a name now, and an action that needs a unit and gets none does nothing.
 - `Cast::new` takes the caster and the target one by one.
 - A gatherer's `storage_search` answers `Option<Option<UnitHandle>>`: `None` is "no search was made" and leaves the storage, `Some(None)` is "searched and found nothing" and clears it.
-- `Units::insert` still gives a `u64`, so the tests wrap what it returns.
-- Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after.
+- `Units::insert` still gives a `u64`. `Units::insert_unit` gives the `UnitHandle`.
+- Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after, 556 with the slice below, `rust-paths1`'s files and the typed `world/`.
+
+### Patrols, the player's bookkeeping, hits, images and models
+
+- A route's points are `Vec<UnitHandle>`. A route that is still loading keeps its saved ids apart from its points.
+- The player's unit bookkeeping (`player_units.rs`, `player_roster.rs`, `player_areas.rs`, `player_lists.rs`), the AI conditions (`uai*.rs`), the physics steps (`pm*.rs`), hits (`eu_hit.rs`), the technology cases (`tech_cases.rs`) and the models of `host_fwd.rs` take a `UnitHandle`, or an `Option` where a link can be empty.
+- `RecordUpdate` is an edit of a unit by default, and its target is a `UnitHandle`. An edit of an image is a `RecordUpdate<u64>`, with its own `ImageEdit`, so a unit's edit cannot run on an image.
+- `EeUnitsPlayerUnit` answers `Option<UnitHandle>` for its complex unit and its container.
+- `Completion::Building` names the builder's `UnitHandle`, and the plan and the offer of a technology hold an `Option<PlayerHandle>`.
+- `airport_slot` answers the aircraft of a slot as an `Option`: an empty slot and an airport without that slot were both 0.
+- A place that moves a unit (`u12a_small.rs`) takes `impl Into<Option<UnitHandle>>`, because half of its callers know their unit and half read a link.
+- What still holds numbers: the stored player lists, the units on a tile, the pairs of a unit swap (`units_swapped`), the links in an image's record (they hold saved ids while a game loads), `UnitRef::handle` and `UnitKey`, and `unit_sweep.rs`, a test tool.
+
+### Declared changes: units/ without a unit
+
+No game path reaches these. Each is what the code does when a number that was never 0 in play is missing.
+
+| Case | Before | Now |
+|---|---|---|
+| A patrol point that could not be created | Put a 0 into the route | Adds nothing |
+| Adding a point through a unit or goal without a route | Panicked | Does nothing |
+| `kill_for`, `kill_resource`, `resource_taken`, `invalidate`, `queue_kill` for unit 0 | Ran, and found no unit at each step | Return first |
+| `obstacle` for unit 0 | Drew a random number, then found nothing | Draws nothing |
+| Removing an air base, clearing its queue, the off-map records, `begin_move`, `register_site` for no unit | Found nothing | Do nothing, or answer `None` |
+| `cu_create_init` when the session was replaced while the facing was drawn | Went on with unit 0 | Answers `None` |
+| A hit on no unit; `cancel_paths`, `lose_unit`, a unit's media or scaled model for no unit | Found nothing | Do nothing |
+| A search for a resource in reach without a center | Panicked | Ignores the candidate |
+| A farm's drop site without a complex unit | Read unit 0's place | Is skipped |
+| `airport_slot` without an aircraft | Gave a slot with unit 0 | Ends the scan |
+| A unit being loaded whose creation gave 0 | Panicked in the loader ("live unit") | Panics one step earlier ("a loaded unit is created") |
 
 ### Declared changes: goals without a unit
 

@@ -1,4 +1,5 @@
 //! Events the shortcuts fire and the UI thread's queue delivers.
+use crate::ui_runtime::world_form::FormKey;
 use core::any::Any;
 use std::sync::Arc;
 
@@ -6,8 +7,8 @@ use crate::input::hotkeyobj::HotKey;
 
 /// What an event does.
 pub(crate) trait Event: Any + Send + Sync + core::fmt::Debug {
-    /// Run on the form `form` (its key's word, 0 for none), fired by `trigger` or posted.
-    fn process(&self, form: usize, trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32;
+    /// Run on the form `form` (`None`: on no form), fired by `trigger` or posted.
+    fn process(&self, form: Option<FormKey>, trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32;
 }
 
 /// An event, shared by the shortcuts and the queued posts that hold it.
@@ -33,7 +34,7 @@ impl UiEvent {
         Self(Arc::new(event))
     }
 
-    pub(crate) fn process(&self, form: usize, trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32 {
+    pub(crate) fn process(&self, form: Option<FormKey>, trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32 {
         self.0.process(form, trigger, sim_world)
     }
 }
@@ -47,7 +48,7 @@ pub(crate) mod numbered {
     struct Numbered(usize);
 
     impl Event for Numbered {
-        fn process(&self, _: usize, _: Option<HotKey>, _: &mut ee_sim::World) -> i32 {
+        fn process(&self, _: Option<FormKey>, _: Option<HotKey>, _: &mut ee_sim::World) -> i32 {
             0
         }
     }
@@ -86,7 +87,7 @@ mod tests {
     }
 
     impl Event for Probe {
-        fn process(&self, _: usize, _: Option<HotKey>, _: &mut ee_sim::World) -> i32 {
+        fn process(&self, _: Option<FormKey>, _: Option<HotKey>, _: &mut ee_sim::World) -> i32 {
             assert!(!self.0.load(Ordering::SeqCst));
             73
         }
@@ -114,6 +115,7 @@ mod tests {
 pub(crate) mod shortcuts {
     use super::UiEvent;
     use crate::input::hotkeyobj::{self, EeUiHotKey, HotKey, HotKeyHost};
+    use crate::ui_runtime::world_form::FormKey;
 
     #[derive(Debug)]
     struct Bindings;
@@ -131,11 +133,11 @@ pub(crate) mod shortcuts {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn bind(form: usize, scan: ee_base::input::hotkey::ScanCode) -> HotKey {
+    pub(crate) fn bind(form: Option<FormKey>, scan: ee_base::input::hotkey::ScanCode) -> HotKey {
         EeUiHotKey::create_bound(&Bindings, form, scan)
     }
 
-    pub(crate) fn copy(form: usize, source: Option<HotKey>) -> HotKey {
+    pub(crate) fn copy(form: Option<FormKey>, source: Option<HotKey>) -> HotKey {
         match source.and_then(hotkeyobj::hotkey) {
             Some(src) => EeUiHotKey::create_copy(&Bindings, &src, form),
             None => new(),
@@ -157,8 +159,8 @@ pub(crate) mod shortcuts {
         struct RemoveSelf(Arc<()>);
 
         impl super::Event for RemoveSelf {
-            fn process(&self, form: usize, trigger: Option<HotKey>, _sim_world: &mut ee_sim::World) -> i32 {
-                assert_eq!(form, 0x50);
+            fn process(&self, form: Option<FormKey>, trigger: Option<HotKey>, _sim_world: &mut ee_sim::World) -> i32 {
+                assert_eq!(form, FormKey::from_word(0x50));
                 EeUiHotKey::destroy(trigger.unwrap());
                 assert_eq!(Arc::strong_count(&self.0), 2);
                 0
@@ -169,7 +171,7 @@ pub(crate) mod shortcuts {
         let event = UiEvent::new(RemoveSelf(Arc::clone(&probe)));
         let source = new();
         hotkeyobj::hotkey(source).unwrap().set_event(HotKeyEvent::JustPressed, Some(event));
-        let bound = copy(0x50, Some(source));
+        let bound = copy(FormKey::from_word(0x50), Some(source));
         EeUiHotKey::destroy(source);
         assert_eq!(Arc::strong_count(&probe), 2);
         let event = hotkeyobj::hotkey(bound).unwrap().event(HotKeyEvent::JustPressed).unwrap();

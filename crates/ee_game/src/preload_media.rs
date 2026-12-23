@@ -4,7 +4,7 @@
 //! "New Music.txt" override and shared per-epoch songs.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU16, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::gamecpp::database;
@@ -58,29 +58,16 @@ pub(crate) fn load_ahead(graphics: &GraphicLibrary, row: Arc<GraphicRow>) {
     }
 }
 
-/// The graphic libraries by the catalog their keys are numbered in: a key alone tells which session issued it. Catalog
-/// 0 belongs to unregistered tables.
-struct MediaCatalogs {
-    last: u16,
-    owners: BTreeMap<u16, std::sync::Weak<GraphicLibrary>>,
-}
-
-static MEDIA_CATALOGS: Mutex<MediaCatalogs> = Mutex::new(MediaCatalogs { last: 0, owners: BTreeMap::new() });
-
-/// Call before the session loads a media table. A session keeps its catalog when it loads another table.
-fn register_catalog(session: &ee_sim::world::game_hooks::SharedWorld) {
-    let mut catalogs = MEDIA_CATALOGS.lock().unwrap();
-    let catalogs = &mut *catalogs;
-    catalogs.owners.retain(|_, graphics| graphics.strong_count() != 0);
-    let next = catalogs.last.checked_add(1).expect("media catalogs exhausted");
-    let graphics = session.graphics.enter_catalog(next);
-    catalogs.last = catalogs.last.max(graphics).max(session.graphic_effects.enter_catalog(next));
-    catalogs.owners.insert(graphics, Arc::downgrade(&session.graphics));
-}
-
-fn graphic_row(handle: usize) -> Option<Arc<GraphicRow>> {
-    let graphics = MEDIA_CATALOGS.lock().unwrap().owners.get(&ee_data::keys::catalog_of(handle)).cloned();
-    graphics?.upgrade()?.active().lookup(handle).cloned()
+/// Call before the session loads a media table. Its keys are numbered in a catalog that no other session has, and it
+/// keeps the catalog when it loads another table. Catalog 0 belongs to tables without a session.
+fn enter_catalog(session: &ee_sim::world::game_hooks::SharedWorld) {
+    static LAST: AtomicU16 = AtomicU16::new(0);
+    let next = || {
+        let last = LAST.try_update(Ordering::Relaxed, Ordering::Relaxed, |last| last.checked_add(1));
+        last.expect("media catalogs exhausted") + 1
+    };
+    session.graphics.enter_catalog(next);
+    session.graphic_effects.enter_catalog(next);
 }
 
 /// Give the World its graphic table. The media index follows it.
@@ -114,13 +101,7 @@ impl EeGameMusicObject {
 
     /// The first use loads the score (`load` answers its id); a failed load leaves the song unused.
     fn load_with(&self, load: impl FnOnce(&[u8]) -> Result<i32, ConductorError>) -> Result<(), ConductorError> {
-        ee_data::media::acquire(
-            &self.usage,
-            &MEDIA_LOCK,
-            || load(&self.filename).map(|id| self.score_id.store(id, Ordering::Release)),
-            || {},
-            true,
-        )
+        self.usage.acquire(|| load(&self.filename).map(|id| self.score_id.store(id, Ordering::Release)), || {}, true)
     }
 
     pub(crate) fn load(&self) -> Result<(), ConductorError> {
@@ -130,7 +111,7 @@ impl EeGameMusicObject {
     /// The last use unloads the score; a busy conductor keeps that use for the retry.
     fn unload_with(&self, unload: impl FnOnce(i32) -> Result<(), ConductorError>) -> Result<(), ConductorError> {
         let mut result = Ok(());
-        ee_data::media::release(&self.usage, &MEDIA_LOCK, || {
+        self.usage.release(|| {
             result = unload(self.score_id());
             if result == Err(ConductorError::Busy) {
                 return false;
@@ -146,74 +127,75 @@ impl EeGameMusicObject {
     }
 }
 
+/// The songs of each epoch as the last load left them, published with the database.
 #[derive(Default)]
-struct EpochSongs {
-    songs: Vec<usize>,
-    shuffled: Vec<usize>,
-}
-
-struct MusicCatalog {
-    songs: BTreeMap<usize, Arc<EeGameMusicObject>>,
-    epochs: Vec<EpochSongs>,
-    /// The music thread can still name a song of an earlier catalog.
+pub(crate) struct SongTable {
+    epochs: Vec<Vec<Arc<EeGameMusicObject>>>,
+    /// The music thread can still name a song of an earlier table.
     keys: KeyIssuer<SongKey>,
-    /// `gMusicRandom` (EEMusicObject.cpp's song shuffle generator): goes on from catalog to catalog, reseeded by the
-    /// music table's load.
-    random: LcgRandom,
+    /// Where the shuffles of these songs start.
+    seed: u32,
 }
 
-impl Default for MusicCatalog {
-    fn default() -> Self {
-        // `URandomIntegers()`
-        let random = LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
-        Self { songs: BTreeMap::new(), epochs: Vec::new(), keys: KeyIssuer::new(), random }
-    }
-}
-
-impl MusicCatalog {
-    /// An empty catalog to replace this one.
-    fn next(&self) -> Self {
-        Self { keys: self.keys.continued(), random: self.random, ..Self::default() }
-    }
-
-    fn add_epoch(&mut self, songs: impl IntoIterator<Item = Arc<EeGameMusicObject>>) {
-        let mut epoch = EpochSongs::default();
-        for song in songs {
-            let handle = song.handle();
-            epoch.songs.push(handle);
-            self.songs.entry(handle).or_insert(song);
-        }
-        self.epochs.push(epoch);
+impl SongTable {
+    /// An empty table to replace the current one, whose keys it does not repeat.
+    fn next() -> Self {
+        Self { keys: database::songs().keys.continued(), ..Self::default() }
     }
 
     fn add_rows(&mut self, songs: &[Arc<EeGameMusicObject>], rows: &[i32]) {
-        self.add_epoch(rows.iter().filter_map(|&row| songs.get(usize::try_from(row).ok()?).cloned()));
+        let songs = rows.iter().filter_map(|&row| songs.get(usize::try_from(row).ok()?).cloned());
+        self.epochs.push(songs.collect());
+    }
+}
+
+/// The music thread's shuffles of the published songs.
+pub(crate) struct Playlist {
+    songs: Arc<SongTable>,
+    /// What each epoch has left to play.
+    shuffled: Vec<Vec<usize>>,
+    random: LcgRandom,
+}
+
+impl Default for Playlist {
+    fn default() -> Self {
+        // `URandomIntegers()`
+        let random = LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+        Self { songs: Arc::default(), shuffled: Vec::new(), random }
+    }
+}
+
+impl Playlist {
+    /// The next song of the epoch's shuffled list. The caller owns it.
+    pub(crate) fn next_song(&mut self, epoch: i32) -> Option<Arc<EeGameMusicObject>> {
+        self.pick(database::songs(), epoch, LcgRandom::generate_int)
     }
 
-    /// A song of the epoch's shuffled list, drawn by `draw` when that is empty.
+    /// A song of the epoch's shuffled list, drawn by `draw` when that is empty. Another load's songs start new lists.
     fn pick(
         &mut self,
+        songs: Arc<SongTable>,
         epoch: i32,
         mut draw: impl FnMut(&mut LcgRandom, i32, i32) -> i32,
     ) -> Option<Arc<EeGameMusicObject>> {
-        let epoch = self.epochs.get_mut(usize::try_from(epoch).ok()?)?;
-        let handle = ee_data::tables::pick_song(&epoch.songs, &mut epoch.shuffled, |low, high| {
+        if !Arc::ptr_eq(&self.songs, &songs) {
+            self.shuffled = vec![Vec::new(); songs.epochs.len()];
+            self.random.seed = songs.seed;
+            self.songs = songs;
+        }
+        let epoch = usize::try_from(epoch).ok()?;
+        let songs = self.songs.epochs.get(epoch)?;
+        let handles: Vec<usize> = songs.iter().map(|song| song.handle()).collect();
+        let handle = ee_data::tables::pick_song(&handles, &mut self.shuffled[epoch], |low, high| {
             draw(&mut self.random, low, high)
         })?;
-        self.songs.get(&handle).cloned()
+        songs.iter().find(|song| song.handle() == handle).cloned()
     }
 }
 
-fn catalog() -> std::sync::MutexGuard<'static, MusicCatalog> {
-    static MUSIC: std::sync::LazyLock<Mutex<MusicCatalog>> = std::sync::LazyLock::new(Default::default);
-    MUSIC.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Clearing the playlists releases their songs. The music thread keeps its
-/// current track alive until it finishes unloading it.
+/// The music thread keeps its current track until it has unloaded it.
 pub fn clear_songs() {
-    let mut current = catalog();
-    *current = current.next();
+    database::set_songs(SongTable::next());
 }
 
 /// Loads the graphics of one table. Its thread loads what a drawing asked for.
@@ -369,17 +351,11 @@ impl Sound {
     }
 
     fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<SampleId>) -> Result<(), NoSample> {
-        ee_data::media::acquire(
-            &self.usage,
-            &MEDIA_LOCK,
-            || self.load_sample(load).map(drop).ok_or(NoSample),
-            || {},
-            false,
-        )
+        self.usage.acquire(|| self.load_sample(load).map(drop).ok_or(NoSample), || {}, false)
     }
 
     fn unload_with(&self, unload: impl FnOnce(SampleId)) {
-        ee_data::media::release(&self.usage, &MEDIA_LOCK, || {
+        self.usage.release(|| {
             if let Some(sample) = self.sample() {
                 unload(sample);
             }
@@ -398,8 +374,9 @@ impl Drop for Sound {
     }
 }
 
+/// The sounds as the last load left them, published with the database.
 #[derive(Default)]
-struct SoundTable {
+pub(crate) struct SoundTable {
     rows: Vec<Arc<Sound>>,
     /// The rows' keys, in the same order.
     keys: Vec<SoundKey>,
@@ -412,13 +389,9 @@ ee_data::issued_keys! {
 }
 
 impl SoundTable {
-    const fn new(issuer: KeyIssuer<SoundKey>) -> Self {
-        Self { rows: Vec::new(), keys: Vec::new(), issuer }
-    }
-
     /// An empty table to replace the current one, whose keys it does not repeat.
     fn next() -> Self {
-        Self::new(sounds().issuer.continued())
+        Self { issuer: database::sounds().issuer.continued(), ..Self::default() }
     }
 
     fn push(&mut self, sound: Sound) {
@@ -447,23 +420,13 @@ impl SoundTable {
     }
 }
 
-fn sounds() -> std::sync::MutexGuard<'static, SoundTable> {
-    static TABLE: Mutex<SoundTable> = Mutex::new(SoundTable::new(KeyIssuer::new()));
-    TABLE.lock().unwrap()
-}
-
 fn replace_sounds(owner: &ee_sim::world::game_hooks::SharedWorld, table: SoundTable) {
-    // Release the table lock before the old rows unload their samples.
-    let old = {
-        let mut current = sounds();
-        table.publish(&owner.sounds);
-        std::mem::replace(&mut *current, table)
-    };
-    drop(old);
+    table.publish(&owner.sounds);
+    database::set_sounds(table);
 }
 
 pub(crate) fn sound_obj(sound: SoundObjectHandle) -> Option<Arc<Sound>> {
-    sounds().lookup(sound)
+    database::sounds().lookup(sound)
 }
 
 pub(crate) fn sound_fields(sound: SoundObjectHandle) -> EeDataSoundFields {
@@ -492,19 +455,15 @@ fn unload_sample(id: SampleId) {
     }
 }
 
-/// Serializes use counts for samples and songs. Media callbacks can reenter.
-static MEDIA_LOCK: parking_lot::ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
-
 // ---- EEGraphicObject
 
 /// `EEDumpGraphicObjectTable`: each graphic object that is loaded, with its file name.
-pub fn dump_graphic_objects(file: FileHandle) {
+pub fn dump_graphic_objects(file: FileHandle, sim_world: &ee_sim::World) {
     print(file, b"\n\n**********Graphic Object Table*********\n\n");
-    for &object in &database::data().media {
-        if let Some(row) = graphic_row(object) {
-            if GraphicMedia::of(&row).is_some_and(|media| media.loaded().is_some()) {
-                print(file, &[b"\t", &row.definition.names[0][..], b" (filename) is loaded\n"].concat());
-            }
+    let graphics = sim_world.graphics();
+    for row in graphics.keys().iter().filter_map(|&key| graphics.lookup(key)) {
+        if GraphicMedia::of(row).is_some_and(|media| media.loaded().is_some()) {
+            print(file, &[b"\t", &row.definition.names[0][..], b" (filename) is loaded\n"].concat());
         }
     }
 }
@@ -516,7 +475,7 @@ pub fn media_count_line(name: &[u8], what: &[u8], count: i32) -> Vec<u8> {
 
 /// `EEDeleteMediaTable`: every entry deleted, the table emptied.
 pub(crate) fn delete_media_table(sim_world: &mut ee_sim::World) {
-    register_catalog(&sim_world.shared);
+    enter_catalog(&sim_world.shared);
     install_graphics(sim_world, GraphicTable::default());
 }
 
@@ -531,8 +490,7 @@ pub(crate) fn unload_effects(session: &ee_sim::world::game_hooks::SharedWorld) {
 /// `EESoundObject::Dump`: each sound still loaded, with its use count.
 pub fn dump_sounds(file: FileHandle) {
     print(file, b"\n\n**********Sound Object Table*********\n\n");
-    let rows = sounds().rows.clone();
-    for row in rows {
+    for row in &database::sounds().rows {
         let count = row.usage.count() as i32;
         if count > 0 {
             print(file, &media_count_line(&row.filename, b"", count));
@@ -799,12 +757,12 @@ fn read_table<T>(
 
 /// `EESoundObject::Get`: the sound at a table index, none past the end.
 pub(crate) fn sound_get(index: u32) -> SoundObjectHandle {
-    sounds().handle(index)
+    database::sounds().handle(index)
 }
 
 /// The calamity capture stores the table size for an unknown sound.
 pub(crate) fn sound_object_index(sound: SoundObjectHandle) -> i64 {
-    let table = sounds();
+    let table = database::sounds();
     table.index_of(sound).unwrap_or(table.rows.len()) as i64
 }
 
@@ -832,7 +790,7 @@ pub(crate) fn load_sounds(session: &ee_sim::world::game_hooks::SharedWorld, file
     );
     if started {
         replace_sounds(session, next);
-        load_samples(sounds().rows.clone());
+        load_samples(database::sounds().rows.clone());
     }
     result
 }
@@ -867,7 +825,7 @@ pub(crate) fn load_graphic_objects(
     media: ee_render::media::GameMedia,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    register_catalog(&sim_world.shared);
+    enter_catalog(&sim_world.shared);
     let loader = Arc::new(Loader::new(media, &sim_world.shared.graphics));
     let (result, table) = read_graphics(file, sim_world.shared.graphics.next_table(), loader);
     if let Some(table) = table {
@@ -938,7 +896,7 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
             }));
         },
     );
-    register_catalog(session);
+    enter_catalog(session);
     session.graphic_effects.replace(rows);
     result
 }
@@ -947,15 +905,12 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
 /// table); the rules' per-epoch music from each row's flags (a no-op when epochs.yaml names it).
 pub fn load_music(file: FileHandle) -> i32 {
     let size = ee_data::tables::DbMusic::SIZE;
-    let mut next = catalog().next();
-    next.random.seed = ee_base::time::current_time();
+    let mut next = SongTable { seed: ee_base::time::current_time(), ..SongTable::next() };
     let override_song = read_new_music();
     let mut result = 0;
     if let Ok(record) = &override_song {
         let song = EeGameMusicObject::from_record(record, next.keys.issue());
-        for _ in &database::data().rules.epochs {
-            next.add_epoch([Arc::clone(&song)]);
-        }
+        next.epochs = vec![vec![song]; database::data().rules.epochs.len()];
     } else {
         let mut songs = Vec::new();
         result = read_table(
@@ -974,7 +929,7 @@ pub fn load_music(file: FileHandle) -> i32 {
             next.add_rows(&songs, &epoch.music);
         }
     }
-    *catalog() = next;
+    database::set_songs(next);
     result
 }
 
@@ -1000,11 +955,6 @@ pub(crate) fn sound_use(sound: SoundObjectHandle, load: bool) {
     }
 }
 
-/// Draw from the epoch's shuffled list. The caller owns the selected song.
-pub(crate) fn random_song(epoch: i32) -> Option<Arc<EeGameMusicObject>> {
-    catalog().pick(epoch, LcgRandom::generate_int)
-}
-
 // ---- the C++ forwards
 
 pub(crate) fn load_music_file(file: FileHandle) -> i32 {
@@ -1019,21 +969,23 @@ pub(crate) fn sound_set_volume(sound: SoundObjectHandle, volume: f32) {
 }
 
 /// The aim point of a graphic that has a model.
-pub(crate) fn graphic_default_point(object: usize) -> Option<ee_base::math::types::Ge3DPoint> {
-    let row = graphic_row(object)?;
-    let models = row.models()?;
+pub(crate) fn graphic_default_point(
+    object: usize,
+    sim_world: &ee_sim::World,
+) -> Option<ee_base::math::types::Ge3DPoint> {
+    let models = sim_world.graphics().lookup(object)?.models()?;
     models.shared.map(|_| models.points.default_point)
 }
 
-pub(crate) fn graphic_sound(model: usize, second: bool, index: usize) -> SoundObjectHandle {
-    let Some(row) = graphic_row(model) else { return SoundObjectHandle::NONE };
+pub(crate) fn graphic_sound(model: usize, second: bool, index: usize, sim_world: &ee_sim::World) -> SoundObjectHandle {
+    let Some(row) = sim_world.graphics().lookup(model) else { return SoundObjectHandle::NONE };
     let sounds = &row.definition.sounds[usize::from(second)];
     sounds.get(index).copied().map_or(SoundObjectHandle::NONE, SoundObjectHandle::from_raw)
 }
 
 /// The definition of a registered graphic.
-pub(crate) fn with_graphic<R>(handle: usize, read: impl FnOnce(&GraphicDefinition) -> R) -> Option<R> {
-    graphic_row(handle).map(|row| read(&row.definition))
+pub(crate) fn graphic(handle: usize, sim_world: &ee_sim::World) -> Option<&GraphicDefinition> {
+    sim_world.graphics().lookup(handle).map(|row| &row.definition)
 }
 
 /// The sound's sample (None: no such sound, or it is not loaded).
@@ -1175,27 +1127,52 @@ mod tests {
 
     #[test]
     fn epochs_share_songs_and_playback_outlives_catalog_teardown() {
-        let mut library = MusicCatalog::default();
-        let songs = [&b"first"[..], b"second", b"unused"].map(|name| test_song(name, &mut library.keys));
+        let mut table = SongTable::default();
+        let songs = [&b"first"[..], b"second", b"unused"].map(|name| test_song(name, &mut table.keys));
         let unused = Arc::downgrade(&songs[2]);
-        library.add_rows(&songs, &[-1, 0, 9, 1]);
-        library.add_rows(&songs, &[1, 1]);
+        table.add_rows(&songs, &[-1, 0, 9, 1]);
+        table.add_rows(&songs, &[1, 1]);
         drop(songs);
         assert!(unused.upgrade().is_none());
-        assert_eq!(library.songs.len(), 2);
-        assert!(library.pick(-1, |_, _, _| unreachable!()).is_none());
-        assert!(library.pick(2, |_, _, _| unreachable!()).is_none());
-        let selected = library.pick(0, |_, low, _| low).unwrap();
+        let table = Arc::new(table);
+        let mut library = Playlist::default();
+        assert!(library.pick(table.clone(), -1, |_, _, _| unreachable!()).is_none());
+        assert!(library.pick(table.clone(), 2, |_, _, _| unreachable!()).is_none());
+        let selected = library.pick(table.clone(), 0, |_, low, _| low).unwrap();
         assert_eq!(&*selected.filename, b"second.sgt");
         assert_eq!(selected.fields.mReverbGain, 0.25);
-        assert_eq!(&*library.pick(0, |_, _, _| unreachable!()).unwrap().filename, b"first.sgt");
-        assert!(Arc::ptr_eq(&selected, &library.pick(1, |_, low, _| low).unwrap()));
-        assert!(Arc::ptr_eq(&selected, &library.pick(1, |_, _, _| unreachable!()).unwrap()));
+        assert_eq!(&*library.pick(table.clone(), 0, |_, _, _| unreachable!()).unwrap().filename, b"first.sgt");
+        assert!(Arc::ptr_eq(&selected, &library.pick(table.clone(), 1, |_, low, _| low).unwrap()));
+        assert!(Arc::ptr_eq(&selected, &library.pick(table.clone(), 1, |_, _, _| unreachable!()).unwrap()));
         let weak = Arc::downgrade(&selected);
-        drop(library);
+        drop((library, table));
         assert_eq!(Arc::strong_count(&selected), 1);
         drop(selected);
         assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn the_songs_of_another_load_start_new_shuffles_from_its_seed() {
+        let load = |seed, keys: KeyIssuer<SongKey>| {
+            let mut table = SongTable { seed, keys, ..Default::default() };
+            let songs = [&b"a"[..], b"b", b"c"].map(|name| test_song(name, &mut table.keys));
+            table.add_rows(&songs, &[0, 1, 2]);
+            Arc::new(table)
+        };
+        let names = |list: &mut Playlist, table: &Arc<SongTable>, count: usize| -> Vec<Box<[u8]>> {
+            let pick = |_| list.pick(table.clone(), 0, LcgRandom::generate_int).unwrap().filename.clone();
+            (0..count).map(pick).collect()
+        };
+        let first = load(7, KeyIssuer::new());
+        let second = load(7, first.keys.continued());
+        let mut library = Playlist::default();
+        let played = names(&mut library, &first, 2);
+        // A song of the first load is not left over, and the generator starts again.
+        let restarted = names(&mut library, &second, 3);
+        assert_eq!(restarted[..2], played);
+        assert_ne!(first.epochs[0][0].handle(), second.epochs[0][0].handle());
+        let empty = Arc::new(SongTable { keys: second.keys.continued(), ..Default::default() });
+        assert!(library.pick(empty, 0, |_, _, _| unreachable!()).is_none());
     }
 
     #[test]
@@ -1234,25 +1211,22 @@ mod tests {
     }
 
     #[test]
-    fn a_graphic_key_finds_its_own_session_without_keeping_the_match() {
+    fn a_graphic_key_finds_no_graphic_of_another_session() {
         fn install(index: i32) -> (ee_sim::World, usize) {
             let mut world = ee_sim::World::new();
-            register_catalog(&world.shared);
+            enter_catalog(&world.shared);
             let mut table = world.shared.graphics.next_table();
             let row = push_media(&mut table, index, Arc::new(Loader::new(Default::default(), &Default::default())));
             world.install_graphics(table);
             (world, row)
         }
         let (a, first) = install(1);
-        let (_b, second) = install(2);
-        let index = |handle| graphic_row(handle).map(|row| row.definition.fields.mMediaIndex);
-        assert_eq!((index(first), index(second)), (Some(1), Some(2)));
-        let released = Arc::downgrade(&a.shared.graphics);
-        drop(a);
-        assert!(released.upgrade().is_none());
-        assert_eq!((index(first), index(second)), (None, Some(2)));
+        let (b, second) = install(2);
+        let index = |handle, world| graphic(handle, world).map(|graphic| graphic.fields.mMediaIndex);
+        assert_eq!((index(first, &a), index(second, &a)), (Some(1), None));
+        assert_eq!((index(first, &b), index(second, &b)), (None, Some(2)));
         for unknown in [0, 1, usize::MAX] {
-            assert_eq!(index(unknown), None);
+            assert_eq!(index(unknown, &a), None);
         }
     }
 
@@ -1459,8 +1433,9 @@ mod tests {
 
     #[test]
     fn empty_debug_selections_do_not_touch_records() {
-        assert!(graphic_sound(0, true, 13).is_null());
-        assert!(graphic_default_point(0).is_none());
+        let world = &ee_sim::World::new();
+        assert!(graphic_sound(0, true, 13, world).is_null());
+        assert!(graphic_default_point(0, world).is_none());
         sound_set_volume(SoundObjectHandle::NONE, 0.5);
     }
 

@@ -14,8 +14,7 @@ use std::sync::OnceLock;
 use ee_base::string_ids::{
     IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, IDS_CAMPAIGN_IN_PROGRESS_OF_COMPLETED,
     IDS_FILE_NAME_YOU_SPECIFIED_IS_RESERVED, IDS_FORMAT_PERCENT_6_2G, IDS_LEFT_RIGHT_CLICK_TO_CANCEL_IMPROVEMENT,
-    IDS_LEFT_RIGHT_CLICK_TO_CANCEL_RESEARCH, IDS_MSG_LOCKED, IDS_MSG_UNLOCKED, IDS_PLAYER_HAS_CIVILIZATION_NAMED_WHICH,
-    IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY,
+    IDS_LEFT_RIGHT_CLICK_TO_CANCEL_RESEARCH, IDS_MSG_LOCKED, IDS_MSG_UNLOCKED, IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY,
 };
 use ee_base::ustring::until_nul;
 
@@ -272,18 +271,6 @@ pub(crate) fn civc_name(o: EeScreensShimOut) {
 /// `EEScratch<UWideString>(kScratchCivcName).GetLength()`.
 pub(crate) fn civc_name_length() -> u32 {
     wstr::len(scratch(S::kScratchCivcName)) as _
-}
-/// `gResource->GetString(IDS_PLAYER_HAS_CIVILIZATION_NAMED_WHICH, EEScratch<UWideString>(kScratchCFFormat))`.
-pub(crate) fn civf_refuse_format() {
-    get_string(IDS_PLAYER_HAS_CIVILIZATION_NAMED_WHICH as i32, scratch(S::kScratchCFFormat));
-}
-/// `EEScratch<UWideString>(kScratchCFFormat) = UWideString()`.
-pub(crate) fn civf_strings_clear() {
-    clear(scratch(S::kScratchCFFormat));
-}
-/// `EEScratch<UWideString>(kScratchCFText) = UWideString()`.
-pub(crate) fn civf_text_clear() {
-    clear(scratch(S::kScratchCFText));
 }
 /// `&EEScratch<UWideString>(kScratchCBString)` (a load's out name).
 pub(crate) fn cbh_string_at() -> usize {

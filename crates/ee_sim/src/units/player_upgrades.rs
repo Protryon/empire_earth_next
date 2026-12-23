@@ -39,7 +39,7 @@ impl PlayerQuery for SlotAt {
 }
 
 use super::player::{Class, Improvement, PlayerQuery};
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 
 /// ResearchAll skips empty class slots, but still drops queued improvements
 /// for classes without a player upgrade. Resolve both from the same world.
@@ -224,7 +224,7 @@ impl PlayerQuery for UpgradeLink {
 
 /// Resolve a unit, class and player together. The reload's explicit player
 /// can be staged alongside a different player occupying its numbered slot.
-pub(super) fn class_upgrade_in(world: &crate::World, unit: u64, player: Option<PlayerHandle>) -> Option<u64> {
+pub(super) fn class_upgrade_in(world: &crate::World, unit: UnitHandle, player: Option<PlayerHandle>) -> Option<u64> {
     let u = crate::units::rec::unit_in(world, unit)?;
     let class = u.unit.mUnitClass?;
     let ty = world.class(class)?.fields.mUnitType as usize;
@@ -234,14 +234,14 @@ pub(super) fn class_upgrade_in(world: &crate::World, unit: u64, player: Option<P
 
 /// Health scales with the owning player's upgrade, including a staged
 /// player whose world slot still contains the previous game.
-pub(super) fn max_hit_points_in(world: &crate::World, unit: u64) -> Option<i32> {
+pub(super) fn max_hit_points_in(world: &crate::World, unit: UnitHandle) -> Option<i32> {
     let handle = class_upgrade_in(world, unit, None)?;
     Some(world.upgrade(handle)?.fields.mMaxHitPoints)
 }
 
 /// During reload use the owner supplied to Init, before it replaces the
 /// previous player in the world's slot.
-pub(super) fn assign_stats_in(world: &mut crate::World, unit: u64, owner: Option<PlayerHandle>) -> Option<()> {
+pub(super) fn assign_stats_in(world: &mut crate::World, unit: UnitHandle, owner: Option<PlayerHandle>) -> Option<()> {
     let upgrade = class_upgrade_in(world, unit, owner)?;
     crate::units::rec::unit_mut_in(world, unit)?.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
     Some(())
@@ -255,7 +255,7 @@ pub(crate) struct Launcher {
     pub speed: Option<f32>,
 }
 
-pub(crate) fn launcher_in(world: &crate::World, unit: u64) -> Option<Launcher> {
+pub(crate) fn launcher_in(world: &crate::World, unit: UnitHandle) -> Option<Launcher> {
     let u = crate::units::rec::unit_in(world, unit)?;
     let class = world.class(u.complex.mLauncherClass?)?;
     let kind = class.fields.mUnitType;

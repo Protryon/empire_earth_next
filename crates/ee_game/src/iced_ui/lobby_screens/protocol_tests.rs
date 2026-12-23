@@ -345,6 +345,13 @@ fn games_host_join_password_and_identity_mismatch() {
     let Some(Dialog::Message { text, .. }) = l.dialog() else { panic!("{:?}", l.dialog()) };
     assert_eq!(text, ProblemCode::IdentityMismatch.title());
     l.dialogs_action(lobby_dialogs::Action::DismissDialog);
+    let mut mods = identity("abc");
+    mods.mods = Some("m".into());
+    l.backend_mut().state.games.last_mut().unwrap().identity = Some(mods);
+    l.internet_action(wi::Action::JoinGame { game_id: snap.games[2].id, game_name: String::new() });
+    let Some(Dialog::Message { text, .. }) = l.dialog() else { panic!("{:?}", l.dialog()) };
+    assert_eq!(text, ProblemCode::ModsMismatch.title());
+    l.dialogs_action(lobby_dialogs::Action::DismissDialog);
     // host: the Create Game dialog
     l.internet_action(wi::Action::HostGame);
     let form = crate::lobby::types::CreateGame {

@@ -114,7 +114,7 @@ pub(super) fn return_target(
     let Some(mut transform) =
         placement.and_then(|request| calamity_placement::find_placement(owner, &request, sim_world))
     else {
-        crate::units::unit_calls::game::kill_for(owner, complex.raw_u64(), true, false, false, sim_world);
+        crate::units::unit_calls::game::kill_for(owner, Some(complex), true, false, false, sim_world);
         return None;
     };
     // Placement can run unit callbacks. Read the live class on resumption.

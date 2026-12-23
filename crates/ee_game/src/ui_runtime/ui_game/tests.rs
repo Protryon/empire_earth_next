@@ -422,8 +422,12 @@ impl<R: Record> LoopHost for R {
     fn updating(&mut self) -> bool {
         self.ask(Op::Updating, &[]) != 0
     }
-    fn headless(&mut self) -> bool {
-        self.ask(Op::SimRun, &[]) != 0
+    fn pause_after_signal(&mut self) {
+        self.sleep(1);
+    }
+    fn pause_after_pass(&mut self) {
+        let headless = self.ask(Op::SimRun, &[]) != 0;
+        self.sleep(if headless { 20 } else { 1 });
     }
     fn receive(&mut self) -> Option<UiSignal> {
         self.next_signal()

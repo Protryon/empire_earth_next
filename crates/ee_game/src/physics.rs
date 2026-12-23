@@ -700,7 +700,7 @@ fn write_out_of_synch(
 ) {
     for i in 0..frame.view(sim_world).num_players() as usize {
         let pl = frame.view(sim_world).in_arena(sim_world).player(i).expect("installed player");
-        let (player, id) = (pl.handle() as usize, pl.id());
+        let (player, id) = (pl.key(), pl.id());
         put(file, "\n", sim_world);
         put(
             file,
@@ -709,9 +709,8 @@ fn write_out_of_synch(
         );
         let (dump, traffic) = {
             let world = &*sim_world;
-            let groups =
-                PlayerGroups::in_world(world, player as u64).expect("live player in synchronization dump").dump();
-            (groups, ee_sim::units::atc::dump_player(world, player as u64))
+            let groups = PlayerGroups::in_world(world, player).expect("live player in synchronization dump").dump();
+            (groups, ee_sim::units::atc::dump_player(world, player))
         };
         if let Some(ids) = dump.selected {
             put(file, "\n", sim_world);
@@ -1558,8 +1557,11 @@ fn check_shift_mode(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
 fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell) -> PathStep<'a> {
     let (fields, input) = owner.inspect(std::panic::Location::caller(), |sim_world| {
         let manager = sim_world.world_record.mEnvironmentManager;
-        let schedule = sim_world.environments.get(manager).map(ee_sim::app::storm::StormSchedule::from);
-        (sim_world.world_record, schedule.map(|schedule| WeatherManager::Installed { manager, schedule }))
+        let weather = manager.and_then(|manager| {
+            let schedule = sim_world.environments.get(manager)?.into();
+            Some(WeatherManager::Installed { manager, schedule })
+        });
+        (sim_world.world_record, weather)
     });
     let (storms, weather) = step.weather_connected(fields.mTimeOfDay, fields.mWindYaw, input, owner);
     let (paths, update) = owner.update(std::panic::Location::caller(), |sim_world| {

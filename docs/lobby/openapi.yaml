@@ -801,6 +801,7 @@ components:
         - game_full
         - game_started
         - identity_mismatch
+        - mods_mismatch
         - not_ready
         - files_missing
         - too_large

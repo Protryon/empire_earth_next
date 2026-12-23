@@ -64,11 +64,18 @@ end
 
 -- The economy still avoids new jobs within ten tiles. A smaller recall
 -- radius lets nearby workers continue jobs outside the immediate fight.
-local function add_zone(memory, x, y, time, source, local_only)
+local function add_zone(memory, x, y, time, source, local_only, ship)
     local rm = R.state(memory)
     rm.danger = rm.danger or {}
-    rm.danger[#rm.danger + 1] = {x = x, y = y, t = time,
+    local zone = {x = x, y = y, t = time,
         flee_radius2 = local_only and LOCAL_FLEE_RANGE * LOCAL_FLEE_RANGE or nil}
+    -- A boat can be attacked from well offshore. For a wider recall,
+    -- keep the firing position and allow two tiles beyond weapon range.
+    if ship and not local_only and (ship.range or 0) > 0 then
+        local reach = ship.range + 200
+        zone.sx, zone.sy, zone.reach2 = ship.x, ship.y, reach * reach
+    end
+    rm.danger[#rm.danger + 1] = zone
     -- A naval hit or an empty retreat can still exclude new jobs.
     print(string.format("classic_lua militia.zone at=%d,%d source=%s flee=%d",
         x, y, source, local_only and LOCAL_FLEE_RANGE or FLEE_RANGE))
@@ -218,20 +225,27 @@ local function militia(memory, victim, attacker_player, time)
     local raiders, rhp, rat = soldiers_of(ai.seen{player = attacker_player, near = {x, y, MILITIA_RANGE}})
     -- (with the manifest's sees_all the odds count every raider, seen or not, as the classic's: ai.enemy_force; the
     -- fighters still go for the raiders seen)
+    local force = #raiders
     if memory.t.sees_all and ai.enemy_force ~= nil then
         local n, ahp, aat = ai.enemy_force(attacker_player, x, y, MILITIA_RANGE)
         if n ~= nil and n > 0 then
             rhp, rat = ahp, aat
+            -- Use the same head count as the strength estimate for the
+            -- decision to commit workers. Keep targeting visible units.
+            if targeted_retreat(memory) then force = math.max(force, n) end
         end
     end
     if #raiders == 0 then
         return
     end
+    if #raiders <= MAX_RAIDERS and force > MAX_RAIDERS then
+        print(string.format("classic_lua militia.count at=%d,%d visible=%d force=%d", x, y, #raiders, force))
+    end
     -- Don't pull the main force away from town to defend a remote mine.
     -- From Copper onward, leave large raids to the army. A tower's hit
     -- points cannot absorb the damage being dealt to field workers.
     local remote = remote_raid(memory, victim)
-    local army_only = memory.cp and memory.cp.era >= ERA.copper and #raiders > MAX_RAIDERS
+    local army_only = memory.cp and memory.cp.era >= ERA.copper and force > MAX_RAIDERS
     -- A lone warship can bombard the shore. Citizens sent to fight
     -- it bunch up at the water's edge. Keep them out of the attack
     -- and out of the strength estimate, even with a tower in range.
@@ -257,14 +271,23 @@ local function militia(memory, victim, attacker_player, time)
             hp, at = hp + (u.hp or 0), at + (u.attack or 0)
         end
     end
-    local tower
+    local tower, cover
     if memory.t.personality.militia_towers then
         local best
         for _, id in ipairs(ai.units{category = "building", built = true, near = {x, y, DEFEND_RANGE}}) do
             local u = ai.unit(id)
             if u ~= nil and (u.attack or 0) > 0 and u.type:find("tower") ~= nil then
-                if #raiders <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
+                if force <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
                     hp, at = hp + (u.hp or 0), at + u.attack
+                    if not army_only and targeted_retreat(memory) and force == #raiders then
+                        cover = cover or {}
+                        for i, r in ipairs(raiders) do
+                            if 10000 * R.d2(u.x, u.y, r.x, r.y) <= (u.range or 0)^2
+                                    and ai.can_hurt(u.type, r.type) then
+                                cover[i] = true
+                            end
+                        end
+                    end
                 end
                 local dd = R.d2(u.x, u.y, victim.x, victim.y)
                 if best == nil or dd < best then
@@ -316,6 +339,14 @@ local function militia(memory, victim, attacker_player, time)
         for _, s in ipairs(soldiers) do
             all[#all + 1] = s
             nhp, nat = nhp + (s.hp or 0), nat + (s.attack or 0)
+        end
+        -- Leave the work crew on its jobs if every raider is already
+        -- within a tower's range. Soldiers can still intercept.
+        if cover and cover[1] and (#raiders == 1 or cover[2])
+                and #eligible > 0 and nhp * nat * 1000 < required then
+            print(string.format("classic_lua militia.cover at=%d,%d raiders=%d crew=%d soldiers=%d",
+                x, y, #raiders, #eligible, #soldiers))
+            eligible = {}
         end
         nearest_first(eligible, x, y)
         for _, c in ipairs(eligible) do
@@ -791,7 +822,7 @@ function M.on_events(memory, events, time)
                     -- recall can repeatedly send the whole town back.
                     local at_home = targeted_retreat(memory) and memory.town_x and memory.town_x >= 0
                         and near(v, memory.town_x, memory.town_y, FLEE_RANGE)
-                    add_zone(memory, v.x, v.y, time, "naval", at_home)
+                    add_zone(memory, v.x, v.y, time, "naval", at_home, boat and targeted_retreat(memory) and a)
                 end
             end
             if v ~= nil and a ~= nil and v.category == "citizen" and a.player ~= nil and a.player > 0
@@ -942,7 +973,10 @@ function M.flee(view, memory)
         for k, id in ipairs(ids) do
             if c.category[k] == "citizen" and c.inside[k] == nil then
                 for _, z in ipairs(rm.danger) do
-                    if R.d2(c.x[k], c.y[k], z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
+                    local d = R.d2(c.x[k], c.y[k], z.x, z.y)
+                    if d <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE)
+                            and (not z.reach2 or d <= LOCAL_FLEE_RANGE * LOCAL_FLEE_RANGE
+                                or 10000 * R.d2(c.x[k], c.y[k], z.sx, z.sy) <= z.reach2) then
                         run[#run + 1] = id
                         break
                     end

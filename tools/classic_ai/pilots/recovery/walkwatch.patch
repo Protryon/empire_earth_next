@@ -1,0 +1,48 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1047,4 +1047,24 @@
+         return table.remove(idle, 1)
+     end
++    local function nearer(job, kind, change)
++        local first = idle[1]
++        if not first or #idle < 2 or view.era < ERA.copper or memory.t.deathmatch then return 1 end
++        local old = R.d2(first.x, first.y, job.x, job.y)
++        if old <= 144 then return 1 end
++        local best, dd
++        for k = 2, math.min(12, #idle) do
++            local u = idle[k]
++            local d = R.d2(u.x, u.y, job.x, job.y)
++            if d * 2 < old and (not dd or d < dd) and not R.tower_risk(memory, u, job, true)
++                    and ai.reach(u.x, u.y, job.x, job.y) then
++                best, dd = k, d
++            end
++        end
++        if not best then return 1 end
++        print(string.format("classic_lua labor.walk kind=%s job=%d at=%d,%d old=%d from=%d,%d best=%d near=%d,%d take=%d",
++            kind, job.id, job.x, job.y, first.id, first.x, first.y, idle[best].id, idle[best].x, idle[best].y,
++            change and 1 or 0))
++        return change and best or 1
++    end
+     if #idle > 0 then
+         for _, r in ipairs(RES) do
+@@ -1081,5 +1101,5 @@
+                             if u == nil then break end
+                             if not R.tower_risk(memory, u, f) then
+-                                take()
++                                u = table.remove(idle, nearer(f, "farm", false))
+                                 R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
+                                 wanted = wanted - 1
+@@ -1119,5 +1139,5 @@
+                             if u == nil then break end
+                             if not R.tower_risk(memory, u, f) then
+-                                take()
++                                u = table.remove(idle, nearer(f, "plot", false))
+                                 ai.repair({u.id}, f.id)
+                                 wanted = wanted - 1
+@@ -1165,5 +1185,5 @@
+                         if R.gatherers(target.id) < T.b(memory, "mining_limit") then
+                             if R.tower_risk(memory, idle[1], target) then break end
+-                            local u = take()
++                            local u = table.remove(idle, nearer(target, r, false))
+                             R.send_to_gather(memory, u.id, target)
+                             n = n - 1

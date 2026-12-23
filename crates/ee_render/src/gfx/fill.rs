@@ -574,7 +574,7 @@ impl EeGfxUnitOpacityFacts {
             1 => {
                 let flags = unit.hidden_flags.load(std::sync::atomic::Ordering::Relaxed);
                 (obstacle || flags & EE_GFX_FILL_HIDDEN_MOVED == EE_GFX_FILL_HIDDEN_MOVED)
-                    && ee_sim::units::hidden::update_hidden_in(world, unit_handle)
+                    && unit.key().is_some_and(|unit| ee_sim::units::hidden::update_hidden_in(world, unit))
             }
             2 => obstacle,
             _ => false,

@@ -206,11 +206,12 @@ fn class_handles(sim_world: &ee_sim::World) -> Vec<CalamityClassHandle> {
 fn install_classes(rows: Vec<Option<CalamityClassRecord>>, sim_world: &mut ee_sim::World) {
     let old = class_handles(sim_world);
     let mut install = |record: CalamityClassRecord| {
+        let has_contagions = record.functor.is_some();
         let handle = sim_world.calamity_class_records.insert(record);
         let fields = &mut sim_world.calamity_class_records.get_mut(handle).expect("the class just stored").fields;
         // A class's contagions find their numbers under its own handle.
-        fields.mFunctor = if record.functor.is_some() { handle } else { 0 };
-        cc::ClassSnapshot::read(CalamityClassHandle::from_raw(handle), fields)
+        fields.mFunctor = if has_contagions { handle.raw() } else { 0 };
+        cc::ClassSnapshot::read(Some(handle), fields)
     };
     let snapshots = rows.into_iter().map(|row| row.map(&mut install)).collect();
     sim_world.calamity_classes.replace_classes(snapshots);
@@ -226,7 +227,7 @@ fn unload_classes(sim_world: &mut ee_sim::World) -> u32 {
 
 fn release_classes(handles: Vec<CalamityClassHandle>, sim_world: &mut ee_sim::World) {
     for handle in handles {
-        let Some(class) = sim_world.calamity_class_records.remove(handle.raw()) else { continue };
+        let Some(class) = sim_world.calamity_class_records.remove(handle) else { continue };
         if let Some(cc::Release::Sample(sound)) = cc::ClassSnapshot::read(Some(handle), &class.fields).releases() {
             crate::gamecpp::gameops_direct::sound_unload_sample(SoundObjectHandle::from_raw(sound as usize));
         }
@@ -719,12 +720,12 @@ mod tests {
         assert_eq!(row.functor_handle.map(|functor| functor.raw()), Some(handle.raw()));
         // Another load of the same table: new handles, and nothing of the old one is left.
         install_classes(vec![None, Some(plague)], &mut first);
-        assert!(first.calamity_class_records.get(handle.raw()).is_none());
+        assert!(first.calamity_class_records.get(handle).is_none());
         let [next] = class_handles(&first)[..] else { panic!("one class") };
         assert_eq!(unload_classes(&mut first), 2);
-        assert!(!first.calamity_classes.loaded() && first.calamity_class_records.get(next.raw()).is_none());
+        assert!(!first.calamity_classes.loaded() && first.calamity_class_records.get(next).is_none());
         let [other] = class_handles(&second)[..] else { panic!("one class") };
-        assert!(second.calamity_class_records.get(other.raw()).unwrap().functor.is_some());
+        assert!(second.calamity_class_records.get(other).unwrap().functor.is_some());
         assert_eq!(unload_classes(&mut second), 2);
     }
 

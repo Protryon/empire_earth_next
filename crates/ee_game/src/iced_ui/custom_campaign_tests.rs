@@ -36,7 +36,7 @@ fn selection_fires_once_before_confirmation() {
     let list = CTL_CAMPAIGN_LIST;
     model.list_append(list, b"First");
     model.list_append(list, b"Second");
-    model.set_selection_event(list, EVENT_SELECT);
+    model.set_selection_event(list, Command::SelectionChanged);
     model.list_select(list, 0, false);
     let actions = [Action::SelectCampaign(1), Action::SelectCampaign(1), Action::Accept];
     let events: Vec<_> = actions.into_iter().filter_map(|action| action.apply(&mut model)).collect();
@@ -131,9 +131,7 @@ fn pixels_first_and_second_selected() {
 
 #[test]
 fn custom_campaign_buttons_issue_typed_commands() {
-    use crate::menu::custom_campaign::is_custom_campaign_event;
     let mut s = CustomCampaignDialog::new(Assets::synthetic(), sample_snapshot(Some(0)));
-    assert!(is_custom_campaign_event(EVENT_SELECT));
     assert_eq!(s.update(Message::Ok).unwrap().apply(&mut super::super::nav::Model::default()), Some(Command::Accept));
     assert_eq!(
         s.update(Message::Cancel).unwrap().apply(&mut super::super::nav::Model::default()),

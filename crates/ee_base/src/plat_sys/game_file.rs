@@ -250,6 +250,16 @@ pub fn delete_file(path: &[u8]) -> io::Result<()> {
     std::fs::remove_file(&native)
 }
 
+/// Renames a file, over an existing one: `destination` is the old file or the new one, never a part of either. A
+/// directory or a read-only file there is refused, as [`delete_file`] refuses it.
+pub fn replace_file(source: &[u8], destination: &[u8]) -> io::Result<()> {
+    let (from, to) = (resolve(source)?, resolve(destination)?);
+    if std::fs::symlink_metadata(&to).is_ok_and(|meta| meta.is_dir() || meta.permissions().readonly()) {
+        return Err(coded_error(io::ErrorKind::PermissionDenied, win32::ACCESS_DENIED));
+    }
+    crate::plat_core::config::rename_over(&from, &to)
+}
+
 /// Creates a directory (its parent must exist; `AlreadyExists`, `ERROR_ALREADY_EXISTS`, when it does).
 pub fn create_directory(path: &[u8]) -> io::Result<()> {
     let native = resolve(path)?;
@@ -570,12 +580,10 @@ mod windows {
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{FindClose, FindFirstFileA, FindNextFileA, WIN32_FIND_DATAA};
 
+    /// The handle's number, not a pointer to anything here: any thread may use a search handle, and [`Self::next`] takes
+    /// `&mut self`, so one uses it at a time.
     #[derive(Debug)]
-    pub(super) struct FindHandle(HANDLE);
-
-    // SAFETY: the search handle is owned (closed once, on drop) and a kernel handle any thread may use, as std's
-    // `OwnedHandle` is; `next` takes `&mut self`, so one thread uses it at a time
-    unsafe impl Send for FindHandle {}
+    pub(super) struct FindHandle(isize);
 
     fn entry(data: &WIN32_FIND_DATAA) -> FindEntry {
         let name: Vec<u8> = data.cFileName.iter().map(|&c| c as u8).take_while(|&c| c != 0).collect();
@@ -593,7 +601,7 @@ mod windows {
                 if handle == INVALID_HANDLE_VALUE {
                     return Err(io::Error::last_os_error());
                 }
-                Ok((FindHandle(handle), entry(&data)))
+                Ok((FindHandle(handle as isize), entry(&data)))
             }
         }
 
@@ -602,7 +610,7 @@ mod windows {
             // error is read on the same thread right after
             unsafe {
                 let mut data: WIN32_FIND_DATAA = std::mem::zeroed();
-                if FindNextFileA(self.0, &mut data) != 0 {
+                if FindNextFileA(self.0 as HANDLE, &mut data) != 0 {
                     return Ok(Some(entry(&data)));
                 }
                 if GetLastError() == ERROR_NO_MORE_FILES {
@@ -617,7 +625,7 @@ mod windows {
         fn drop(&mut self) {
             // SAFETY: the handle is a live search handle that only this object owns, closed once
             unsafe {
-                FindClose(self.0);
+                FindClose(self.0 as HANDLE);
             }
         }
     }

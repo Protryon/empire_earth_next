@@ -114,6 +114,10 @@ pub struct Renderer {
     scene_lights: lights::SceneLights,
     /// the 3D scene's draw state (the render states, ambient, fog, depth range and water clock the 3D draws set)
     scene_state: scene_state::SceneState,
+    /// what the 3D scene keeps between frames
+    game_scene: crate::gfx::game_scene::GameScene,
+    /// the render fill's capture (`EE_RENDER_CAPTURE`)
+    pub fill_capture: crate::gfx::rfil::FillCapture,
     /// the effects' quads gathered for the next draw
     effect_batches: crate::gfx::effect_batch::Batches,
     /// the scene leaves the 3D world undrawn (the null 3D device between its key scenes: `EE_GX_NULL3D`, the
@@ -591,6 +595,15 @@ impl Renderer {
     /// The scene's light slots, to add, update or remove lights.
     pub fn scene_lights_mut(&mut self) -> &mut lights::SceneLights {
         &mut self.scene_lights
+    }
+
+    /// What the 3D scene keeps between frames.
+    pub fn game_scene(&self) -> &crate::gfx::game_scene::GameScene {
+        &self.game_scene
+    }
+
+    pub fn game_scene_mut(&mut self) -> &mut crate::gfx::game_scene::GameScene {
+        &mut self.game_scene
     }
 
     /// The 3D scene's draw state.

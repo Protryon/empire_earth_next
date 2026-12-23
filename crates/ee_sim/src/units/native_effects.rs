@@ -13,7 +13,7 @@ impl NativeSetup {
                 let saved = SavedUnitId::new(raw);
                 let unit = self.world.units().get_by_saved(saved).ok_or("missing native effect owner")?;
                 if unit.is_complex_alloc() {
-                    let handle = unit.as_handle();
+                    let handle = unit.key().ok_or("unregistered native effect owner")?;
                     let auto = trims.next_if_eq(&saved).is_some();
                     dop_repair::stage_effects(&mut self.world, handle, self.version, auto)?;
                 }

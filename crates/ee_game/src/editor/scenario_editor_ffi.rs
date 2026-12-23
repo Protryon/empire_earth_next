@@ -16,7 +16,7 @@ use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
 use crate::editor::scenario_editor::{EditorAction, SeHost};
 use crate::gamecpp::game_actions_cpp_host::{ga_new, with_fields};
-use crate::ui_host::game_cpp::{Cpp as _, Ffi};
+use crate::menu::save_load::SaveLoadEvent;
 
 const IDS_SAVE_SCENARIO_BEFORE_EXITING: i64 = 10014;
 
@@ -39,7 +39,7 @@ fn center_camera(
 ) {
     let action = ga_new(ActionKind::CenterCamera);
     with_fields(action, |fields| target(fields, sim_world));
-    Ffi.action_dereference(action, sim_world);
+    crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
 }
 
 impl SeHost for Editor {
@@ -118,8 +118,8 @@ impl SeHost for Editor {
     fn in_editor(&mut self) -> bool {
         crate::ui_runtime::ui_objects::in_scenario_editor()
     }
-    fn post_load_event(&mut self, screen: u32, sim_world: &mut ee_sim::World) {
-        let event = UiEvent::new(ScreenEvent::Screen(screen.into()));
+    fn post_load_event(&mut self, event: SaveLoadEvent, sim_world: &mut ee_sim::World) {
+        let event = UiEvent::new(ScreenEvent::Screen(event.into()));
         calls::run_form_command(FormCommand::PostLoad(event), sim_world);
     }
     fn post_action(&mut self, action: EditorAction, sim_world: &mut ee_sim::World) {
@@ -130,7 +130,7 @@ impl SeHost for Editor {
         };
         let action = crate::gamecpp::editor_actions_host::sea_new(kind, sim_world);
         crate::commands::runtime::post(action);
-        Ffi.action_dereference(action, sim_world);
+        crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
     }
     fn ask_exit(&mut self) {
         use crate::menu::dialog::request::{Answer, Request};

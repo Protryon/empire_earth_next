@@ -176,11 +176,11 @@ impl<'w> GraphicsNeeded<'w> {
                 self.class(owner, related.fields.mUnitType as i32);
             }
         }
-        if unit_type == B_AIRPORT as i32 {
-            self.class(owner, B_AIRPORT_RUNWAY as i32);
+        if unit_type == B_AIRPORT {
+            self.class(owner, B_AIRPORT_RUNWAY);
             RALLY_FLAGS.into_iter().for_each(|flag| self.effect_id(flag));
-        } else if unit_type == B_GRANARY as i32 || unit_type == B_GRANARY_IMPROVED as i32 {
-            self.class(owner, B_FARM as i32);
+        } else if unit_type == B_GRANARY || unit_type == B_GRANARY_IMPROVED {
+            self.class(owner, B_FARM);
         }
     }
 

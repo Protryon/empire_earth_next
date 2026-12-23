@@ -93,8 +93,8 @@ fn update_dispatches_select_ok_and_cancel() {
     assert_eq!(s.update(Message::SelectCiv(2)), Some(Action::SelectCiv(2)));
     assert_eq!(s.selected(), Some(2));
     assert_eq!(s.update(Message::SelectCiv(99)), None);
-    assert_eq!(s.update(Message::Ok), Some(Action::Event(EE_SCREENS_PDCS_OK)));
-    assert_eq!(s.update(Message::Cancel), Some(Action::Event(EE_SCREENS_PDCS_CANCEL)));
+    assert_eq!(s.update(Message::Ok), Some(Action::Event(CivChoiceEvent::Ok)));
+    assert_eq!(s.update(Message::Cancel), Some(Action::Event(CivChoiceEvent::Cancel)));
 }
 
 #[test]
@@ -201,12 +201,10 @@ fn pixels_default_and_with_cancel_loading() {
 }
 
 #[test]
-fn emitted_events_are_valid_toolkit_civ_choice_events() {
-    use crate::civilization::civ_choice::is_civ_choice_event;
+fn emitted_events_have_the_toolkit_events_numbers() {
     let mut s = CivChoiceScreen::new(Assets::synthetic(), sample_snapshot(Some(1), true));
-    assert!(is_civ_choice_event(EVENT_SELECT));
-    assert!(matches!(s.update(Message::Ok), Some(Action::Event(ev)) if is_civ_choice_event(ev)));
-    assert!(matches!(s.update(Message::Cancel), Some(Action::Event(ev)) if is_civ_choice_event(ev)));
+    assert!(matches!(s.update(Message::Ok), Some(Action::Event(ev)) if ev.number() == 0x2304));
+    assert!(matches!(s.update(Message::Cancel), Some(Action::Event(ev)) if ev.number() == 0x2305));
 }
 
 #[test]

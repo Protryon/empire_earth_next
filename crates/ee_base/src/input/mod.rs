@@ -1,9 +1,9 @@
 //! The Input System's device buffers (the original's `ISDeviceInput`): what the keyboard and the mouse read from
-//! DirectInput 7 before the port, with its semantics, filled by the window thread's events (`ISHandleEvent`) and read
+//! DirectInput 7 before the port, with its semantics, filled by the window's events (`ISHandleEvent`) and read
 //! by the game threads (`ISKeyboard`, `ISMouse`). The system devices, keyboard and mouse are `system.rs`; the
 //! entities the game reads through them are `entity.rs`.
 //!
-//! A device holds, under one lock:
+//! A device is a plain value, which holds:
 //! - a buffer of up to 256 records (DirectInput's `DIPROP_BUFFERSIZE`) taken while it is acquired, read oldest first;
 //!   records that did not fit are reported once (`DI_BUFFEROVERFLOW`);
 //! - the keyboard's 256 key bytes (0x80 held, by `DIK_*` scan code);
@@ -24,7 +24,6 @@ pub mod hotkey;
 pub mod system;
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
 
 /// A failed entity lookup (`GetEntity`'s `kErrorBeyondEnd`): the index is past the device's table, or the device
 /// is not there.
@@ -93,7 +92,8 @@ pub struct MouseState {
     pub buttons: [u8; 4],
 }
 
-struct State {
+/// One device (`ISDeviceInput`): the system keyboard's or the system mouse's.
+pub struct Device {
     acquired: bool,
     /// Records were dropped since the last `read_records` (the buffer was full).
     lost: bool,
@@ -103,7 +103,7 @@ struct State {
     buttons: [u8; 4],
 }
 
-impl State {
+impl Device {
     fn push(&mut self, offset: u32, data: u32) {
         self.record(InputRecord { offset, data, shift: false });
     }
@@ -120,11 +120,6 @@ impl State {
     }
 }
 
-/// One device (`ISDeviceInput`): the system keyboard's or the system mouse's.
-pub struct Device {
-    state: Mutex<State>,
-}
-
 impl Default for Device {
     fn default() -> Self {
         Self::new()
@@ -134,129 +129,119 @@ impl Default for Device {
 impl Device {
     pub fn new() -> Self {
         Device {
-            state: Mutex::new(State {
-                acquired: false,
-                lost: false,
-                records: VecDeque::new(),
-                keys: [0; 256],
-                motion: [0; 3],
-                buttons: [0; 4],
-            }),
+            acquired: false,
+            lost: false,
+            records: VecDeque::new(),
+            keys: [0; 256],
+            motion: [0; 3],
+            buttons: [0; 4],
         }
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// A newly acquired device starts with an empty buffer and no motion.
-    pub fn acquire(&self) {
-        let mut s = self.lock();
-        if !s.acquired {
-            s.records.clear();
-            s.lost = false;
-            s.motion = [0; 3];
+    pub fn acquire(&mut self) {
+        if !self.acquired {
+            self.records.clear();
+            self.lost = false;
+            self.motion = [0; 3];
         }
-        s.acquired = true;
+        self.acquired = true;
     }
 
-    pub fn unacquire(&self) {
-        self.lock().acquired = false;
+    pub fn unacquire(&mut self) {
+        self.acquired = false;
     }
 
     pub fn is_acquired(&self) -> bool {
-        self.lock().acquired
+        self.acquired
     }
 
     /// Takes up to `count` records, oldest first, into `out` (`None` discards them).
-    pub fn read_records(&self, mut out: Option<&mut [InputRecord]>, count: u32) -> Result<RecordsRead, NotAcquired> {
-        let mut s = self.lock();
-        if !s.acquired {
+    pub fn read_records(
+        &mut self,
+        mut out: Option<&mut [InputRecord]>,
+        count: u32,
+    ) -> Result<RecordsRead, NotAcquired> {
+        if !self.acquired {
             return Err(NotAcquired);
         }
         let mut n: u32 = 0;
         while n < count {
-            let Some(record) = s.records.pop_front() else { break };
+            let Some(record) = self.records.pop_front() else { break };
             if let Some(out) = out.as_deref_mut() {
                 out[n as usize] = record;
             }
             n += 1;
         }
-        let overflowed = std::mem::take(&mut s.lost);
+        let overflowed = std::mem::take(&mut self.lost);
         Ok(RecordsRead { count: n, overflowed })
     }
 
     /// The keyboard's 256 key bytes.
     pub fn key_state(&self) -> Result<[u8; 256], NotAcquired> {
-        let s = self.lock();
-        if !s.acquired {
+        if !self.acquired {
             return Err(NotAcquired);
         }
-        Ok(s.keys)
+        Ok(self.keys)
     }
 
     /// The motion since the last call and the buttons; the motion restarts.
-    pub fn mouse_state(&self) -> Result<MouseState, NotAcquired> {
-        let mut s = self.lock();
-        if !s.acquired {
+    pub fn mouse_state(&mut self) -> Result<MouseState, NotAcquired> {
+        if !self.acquired {
             return Err(NotAcquired);
         }
-        let state = MouseState { x: s.motion[0], y: s.motion[1], z: s.motion[2], buttons: s.buttons };
-        s.motion = [0; 3];
+        let state = MouseState { x: self.motion[0], y: self.motion[1], z: self.motion[2], buttons: self.buttons };
+        self.motion = [0; 3];
         Ok(state)
     }
 
     /// A key by its scan code (1..=0xff); only a change is recorded (no auto-repeat). The key bytes change even
     /// when the device is not acquired.
-    pub fn key(&self, scan_code: u32, down: bool) {
+    pub fn key(&mut self, scan_code: u32, down: bool) {
         if scan_code == 0 || scan_code > 0xff {
             return;
         }
-        let mut s = self.lock();
         let state = if down { 0x80 } else { 0 };
-        if s.keys[scan_code as usize] != state {
-            s.keys[scan_code as usize] = state;
-            s.push(scan_code, state as u32);
+        if self.keys[scan_code as usize] != state {
+            self.keys[scan_code as usize] = state;
+            self.push(scan_code, state as u32);
         }
     }
 
-    pub fn mouse_move(&self, dx: i32, dy: i32) {
-        let mut s = self.lock();
-        if s.acquired {
-            s.motion[0] = s.motion[0].wrapping_add(dx);
-            s.motion[1] = s.motion[1].wrapping_add(dy);
+    pub fn mouse_move(&mut self, dx: i32, dy: i32) {
+        if self.acquired {
+            self.motion[0] = self.motion[0].wrapping_add(dx);
+            self.motion[1] = self.motion[1].wrapping_add(dy);
             if dx != 0 {
-                s.push(MOUSE_OFFSET_X, dx as u32);
+                self.push(MOUSE_OFFSET_X, dx as u32);
             }
             if dy != 0 {
-                s.push(MOUSE_OFFSET_Y, dy as u32);
+                self.push(MOUSE_OFFSET_Y, dy as u32);
             }
         }
     }
 
-    pub fn mouse_wheel(&self, delta: i32) {
-        let mut s = self.lock();
-        if s.acquired && delta != 0 {
-            s.motion[2] = s.motion[2].wrapping_add(delta);
-            s.push(MOUSE_OFFSET_Z, delta as u32);
+    pub fn mouse_wheel(&mut self, delta: i32) {
+        if self.acquired && delta != 0 {
+            self.motion[2] = self.motion[2].wrapping_add(delta);
+            self.push(MOUSE_OFFSET_Z, delta as u32);
         }
     }
 
     /// A button in DirectInput's order (0 left, 1 right, 2 middle, 3 side); others are ignored. The button bytes
     /// change even when the device is not acquired.
-    pub fn mouse_button(&self, button: u32, down: bool) {
+    pub fn mouse_button(&mut self, button: u32, down: bool) {
         self.button_event(button, down, false);
     }
 
-    fn button_event(&self, button: u32, down: bool, shift: bool) {
+    fn button_event(&mut self, button: u32, down: bool, shift: bool) {
         if button > 3 {
             return;
         }
-        let mut s = self.lock();
         let state = if down { 0x80 } else { 0 };
-        if s.buttons[button as usize] != state {
-            s.buttons[button as usize] = state;
-            s.record(InputRecord { offset: MOUSE_OFFSET_BUTTON0 + button, data: state as u32, shift });
+        if self.buttons[button as usize] != state {
+            self.buttons[button as usize] = state;
+            self.record(InputRecord { offset: MOUSE_OFFSET_BUTTON0 + button, data: state as u32, shift });
         }
     }
 }
@@ -339,7 +324,7 @@ impl DeviceEvent {
 
 /// One window event as `ISHandleEvent` gets it: buttons map to DirectInput's order (0 left, 1 right, 2 middle,
 /// 3 side), the wheel to `WHEEL_DELTA` (120 a notch).
-pub fn handle_event(keyboard: Option<&Device>, mouse: Option<&Device>, event: DeviceEvent) {
+pub fn handle_event(keyboard: Option<&mut Device>, mouse: Option<&mut Device>, event: DeviceEvent) {
     match event {
         DeviceEvent::Key { scan_code, down } => {
             if let Some(k) = keyboard {
@@ -384,7 +369,7 @@ mod tests {
 
     #[test]
     fn buffer_overflows_once() {
-        let d = Device::new();
+        let mut d = Device::new();
         d.acquire();
         for _ in 0..300 {
             d.mouse_move(1, 0);
@@ -398,7 +383,7 @@ mod tests {
 
     #[test]
     fn keys_change_unacquired_but_record_nothing() {
-        let d = Device::new();
+        let mut d = Device::new();
         d.key(0x1d, true);
         d.key(0x100, true);
         d.key(0, true);
@@ -416,7 +401,7 @@ mod tests {
 
     #[test]
     fn not_acquired_reads() {
-        let d = Device::new();
+        let mut d = Device::new();
         assert_eq!(d.key_state(), Err(NotAcquired));
         assert_eq!(d.mouse_state(), Err(NotAcquired));
         assert_eq!(d.read_records(None, 5), Err(NotAcquired));
@@ -445,18 +430,18 @@ mod tests {
 
     #[test]
     fn events_map_buttons_and_wheel() {
-        let k = Device::new();
-        let m = Device::new();
+        let mut k = Device::new();
+        let mut m = Device::new();
         m.acquire();
-        handle_event(Some(&k), Some(&m), DeviceEvent::MouseButton { button: 3, down: true, shift: true }); // right -> 1
-        handle_event(Some(&k), Some(&m), DeviceEvent::MouseWheel(2.5));
-        handle_event(Some(&k), Some(&m), DeviceEvent::MouseWheel(0.0125)); // 1.5 -> 2
+        handle_event(Some(&mut k), Some(&mut m), DeviceEvent::MouseButton { button: 3, down: true, shift: true }); // right -> 1
+        handle_event(Some(&mut k), Some(&mut m), DeviceEvent::MouseWheel(2.5));
+        handle_event(Some(&mut k), Some(&mut m), DeviceEvent::MouseWheel(0.0125)); // 1.5 -> 2
         let mut out = [InputRecord::default(); 4];
         assert_eq!(m.read_records(Some(&mut out), 4).unwrap().count, 3);
         assert_eq!(out[0], InputRecord { offset: 13, data: 0x80, shift: true });
         assert_eq!(out[1], InputRecord { offset: 8, data: 300, shift: false });
         assert_eq!(out[2], InputRecord { offset: 8, data: 2, shift: false });
-        handle_event(Some(&k), Some(&m), DeviceEvent::FocusLost);
+        handle_event(Some(&mut k), Some(&mut m), DeviceEvent::FocusLost);
         assert_eq!(m.read_records(Some(&mut out), 4).unwrap().count, 1);
         assert_eq!(out[0], InputRecord { offset: 13, data: 0, shift: false });
     }

@@ -497,8 +497,8 @@ use crate::world::game_hooks::GameWorld;
 /// Alerts whose destination is the current owner and tile of a unit.
 pub(super) enum UnitAlert {
     Text(i32),
-    Attack(u64),
-    Conversion(u64),
+    Attack(Option<crate::ids::UnitHandle>),
+    Conversion(crate::ids::UnitHandle),
 }
 
 impl UnitAlert {
@@ -514,7 +514,7 @@ impl UnitAlert {
                 if i64::from(tile.0) == crate::units::eu_body::OFF_MAP {
                     return None;
                 }
-                let other = world.units().get_by_handle(attacker);
+                let other = crate::units::rec::unit_in(world, attacker);
                 let owner = other
                     .filter(|o| o.rts.mTileNode.is_some())
                     .and_then(|o| world.units().get(o.unit.mComplexUnit?))
@@ -529,7 +529,7 @@ impl UnitAlert {
 
     /// Resolve the source and reserve its owner's list in one operation.
     /// Reentrant alerts are queued on the same placeholder as direct adds.
-    fn begin(self, world: &mut crate::World, handle: u64) -> Option<(ListAccess, DeferredAdd)> {
+    fn begin(self, world: &mut crate::World, handle: crate::ids::UnitHandle) -> Option<(ListAccess, DeferredAdd)> {
         let unit = crate::units::rec::unit_in(world, handle)?;
         let owner = unit.rts.mPlayer?;
         let add = self.prepare(world, unit)?;
@@ -943,12 +943,17 @@ impl EventBatch {
     }
 
     /// The builder receives the message even for a site owned by an ally.
-    pub(super) fn site(world: &crate::World, player: PlayerHandle, target: u64, repair: bool) -> Self {
-        let tile = world.units().get_by_handle(target).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+    pub(super) fn site(
+        world: &crate::World,
+        player: PlayerHandle,
+        target: Option<crate::ids::UnitHandle>,
+        repair: bool,
+    ) -> Self {
+        let tile = crate::units::rec::unit_in(world, target).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
         Self::message(player, tile, if repair { 0x7c42 } else { 0x273a })
     }
 
-    pub(super) fn unit(world: &mut crate::World, unit: u64, alert: UnitAlert) -> Self {
+    pub(super) fn unit(world: &mut crate::World, unit: crate::ids::UnitHandle, alert: UnitAlert) -> Self {
         let next = alert.begin(world, unit).map(|(access, add)| Delivery::Reserved(access, Edit::Add(add)));
         Self { next, ..Self::default() }
     }

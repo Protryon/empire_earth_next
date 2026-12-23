@@ -81,34 +81,29 @@ fn the_scene_is_released() {
     f.answer("gfx_paused", &[1]);
     assert_eq!(asked(f, |h, w| h.release_scene(w)).1, "gfx_paused()\ngfx_wait_for_queue()\ngfx_release_scene()");
     let mut f = Fake::default();
-    f.answer("gfx_paused", &[0, 1]);
+    f.answer("gfx_paused", &[0]);
     assert_eq!(
         asked(f, |h, w| h.release_scene(w)).1,
-        "gfx_paused()\ngfx_post_pause()\ngfx_paused()\ngfx_wait_for_queue()\ngfx_release_scene()\ngfx_post_resume()"
+        "gfx_paused()\ngfx_post_pause()\ngfx_wait_paused(true)\ngfx_wait_for_queue()\ngfx_release_scene()\ngfx_post_resume()"
     );
 }
 
 #[test]
 fn the_network() {
     let mut f = Fake::default();
-    f.answer("communications", &[1]);
+    f.answer("ug_has_communications", &[1]);
     assert_eq!(
         asked(f, |h, _| h.new_client()).1,
-        "communications()\ndelete_communications()\nnew_client()\nclient_start_threads()"
+        "ug_has_communications()\ndelete_communications()\nnew_client()\nclient_start_threads()"
     );
-    assert_eq!(calls(|h, _| h.new_client()), "communications()");
+    assert_eq!(calls(|h, _| h.new_client()), "ug_has_communications()");
     assert_eq!(
         calls(|h, _| h.prepare_server_load()),
         "server_allow_new_players(false)\nserver_set_load_responses(false)\nserver_set_load_state(true)\n\
          server_set_game_state(2)\nserver_set_humans(1)\nserver_set_multiplayer(false)"
     );
-    for (message, id) in [(None, 0), (Some(10011), 10011)] {
-        let mut f = Fake::default();
-        f.answer("boot_client_new", &[6]);
-        assert_eq!(
-            asked(f, |h, w| h.boot_client(message, w)).1,
-            format!("boot_client_new({id})\npost_action(6)\naction_dereference(6)")
-        );
+    for (message, posted) in [(None, "None"), (Some(10011), "Some(10011)")] {
+        assert_eq!(calls(|h, w| h.boot_client(message, w)), format!("post_boot_client({posted})"));
     }
     // a client that lost its server after the loading, each asked only when the one before holds
     let mut f = Fake::default();

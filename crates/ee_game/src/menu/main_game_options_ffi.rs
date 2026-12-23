@@ -43,8 +43,8 @@ impl OptionsHost for Form {
         let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
         game_calls::go_to_editor(&mut Ffi, owner);
     }
-    fn toggle_user_pause(&mut self, world: &mut ee_sim::World) {
-        game_calls::go_user_pause(&mut Ffi, world);
+    fn toggle_user_pause(&mut self) {
+        game_calls::go_user_pause(&mut Ffi);
     }
     fn request_pause(&mut self) {
         game_calls::go_request_pause(&mut Ffi);
@@ -75,8 +75,9 @@ impl OptionsHost for Form {
     fn close_screen(&mut self, _world: &mut ee_sim::World) -> i32 {
         ui_objects_ffi::close_form() as i32
     }
-    fn set_settings_open_event(&mut self, event: u32) {
-        crate::menu::settings_form_ffi::set_open_event(event);
+    fn open_settings(&mut self, world: &mut ee_sim::World) -> i32 {
+        crate::menu::settings_form_ffi::set_open_event(crate::menu::settings_form::SettingsEvent::OpenInGame);
+        ui_objects_ffi::open_form(crate::menu::main_game_options::GO_FORM_SETTINGS, world) as i32
     }
 
     fn is_server(&mut self, world: &ee_sim::World) -> bool {

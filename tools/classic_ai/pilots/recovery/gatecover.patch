@@ -1,0 +1,65 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -1097,4 +1097,56 @@
+ end
+
++-- Try to have cover in place before the first repair trip.
++local function guard_gate(view, memory)
++    if view.era < ERA.copper or not U().hire_for_jobs(memory) then return end
++    local tx, ty = R.town(view)
++    local class = T.tower_class(view.era)
++    if not tx or not class or #ai.units{type=class,built=true,limit=3} < 3 then return end
++    local info = ai.class(class)
++    if not info or (info.range or 0) < 400 or not U().can_afford(view,memory,info.cost,1,class)
++            or U().has_unfinished(class) then return end
++    local off = (info.size or 0) // 2
++    local range = info.range // 100
++    local gates = {}
++    for _, id in ipairs(ai.units{category="building",built=true}) do
++        local g = R.unit(id)
++        if g and g.type:sub(1,7) == "b_gate_" then
++            local have = false
++            for _, w in ipairs(gates) do
++                if d2(w.x,w.y,g.x,g.y) <= 16 then have = true;break end
++            end
++            if not have then gates[#gates+1]=g end
++            if #gates == 8 then break end
++        end
++    end
++    for _, g in ipairs(gates) do
++        if not M.tower_near(view,g.x,g.y,range*range)
++                and #ai.seen{enemy=true,armed=true,near={g.x,g.y,8},limit=1} == 0 then
++            local sites = {}
++            for k, v in ipairs({{3,0},{0,3},{-3,0},{0,-3},{2,2},{2,-2},{-2,2},{-2,-2}}) do
++                local x,y = g.x+v[1]-off,g.y+v[2]-off
++                if x >= 0 and y >= 0 and (tx-g.x)*v[1] + (ty-g.y)*v[2] > 0 then
++                    sites[#sites+1] = {x=x,y=y,key=d2(tx,ty,x+off,y+off),rank=k}
++                end
++            end
++            table.sort(sites,function(a,b) if a.key ~= b.key then return a.key < b.key end return a.rank < b.rank end)
++            for _, site in ipairs(sites) do
++                local x,y = site.x,site.y
++                if not M.tower_near(view,x+off,y+off,range*range) and not R.danger_at(memory,x,y)
++                        and not stalled_site(view,memory,class,x,y) and ai.find_site(class,x,y,{max=0,margin=true}) then
++                    local w = M.find_builder(memory,x,y,class)
++                    if w then
++                        local code, _, _, fid = ai.build({w.id}, class, x, y)
++                        if code == "ok" then used(w.id) end
++                        print(string.format("classic_lua gate.guard gate=%d pos=%d,%d tower=%d worker=%d class=%s at=%d,%d range=%d stone=%d result=%s",
++                            g.id,g.x,g.y,fid or -1,w.id,class,x,y,info.range,view.stock.stone,code))
++                        return
++                    end
++                end
++            end
++        end
++    end
++end
++
+ function M.update(view, memory)
+     local bm = M.state(memory)
+@@ -1158,4 +1210,5 @@
+         if bm.next_builder_check > 0 then
+             assign_builders(view, memory)
++            if not started then guard_gate(view, memory) end
+         end
+         bm.next_builder_check = view.time + 120000

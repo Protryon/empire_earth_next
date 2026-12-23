@@ -452,7 +452,7 @@ impl GraphSearch {
             self.st.init(self.node_count);
             // Prepare: the unit's terrain flags, the goal sub sector's sector center
             #[cfg(not(test))]
-            if let Some(unit) = self.goal.unit.map(UnitHandle::raw_u64) {
+            if let Some(unit) = self.goal.unit {
                 if crate::units::rec::unit_class_handle_in(world, unit).is_some() {
                     self.goal.path_flags = crate::units::gather_spot::unit_terrain_flags_in(world, unit);
                 }

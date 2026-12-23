@@ -1,0 +1,19 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -491,11 +491,9 @@
+                     and (u.type == C.town_center or #ai.units{type=C.town_center, built=true, limit=1} > 0
+                         or #ai.units{type=C.capitol, built=true, limit=1} > 0) then
+-                if trip.retry and view.time < trip.retry then return end
+-                if not trip.retry then
+-                    print(string.format("classic_lua promote.wait id=%d room=%d orders=%d first=%d", id, room, trip.orders, trip.first))
+-                    trip.retry = view.time + 60000
+-                    return
+-                end
+-                trip.retry = view.time + 60000
++                print(string.format("classic_lua promote.wait id=%d room=%d orders=%d first=%d", id, room, trip.orders, trip.first))
++                if civ.fortress == id then civ.fortress = nil end
++                if civ.garrison == id then civ.garrison = nil end
++                civ[key] = nil
++                return
+             end
+         end

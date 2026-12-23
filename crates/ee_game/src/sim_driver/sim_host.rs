@@ -166,6 +166,12 @@ pub(super) fn physics(owner: &crate::sim_world::WorldCell, status: gc::records::
     }
 }
 
+/// The simulation, told to stop, is between two communications ticks within `limit`. Without one there is nothing to
+/// wait for.
+pub(super) fn wait_stopped(owner: &crate::sim_world::WorldCell, limit: std::time::Duration) -> bool {
+    owner.try_physics().is_none_or(|physics| physics.worker().rts.parked.wait_timeout(limit.as_millis() as u32))
+}
+
 /// The scenario editor on top with a map.
 pub fn editor_up(owner: &crate::sim_world::WorldCell) -> bool {
     let _lock = UiLock::hold();
@@ -341,7 +347,8 @@ pub(crate) fn configure_defeat_guard(
 pub fn set_switches(owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches) {
     use ee_base::plat_core::sim as plat;
     plat::SIM_MODE.set(true);
-    plat::set_sim_seed(s.seed); // a loaded game: the file's seed, as the game loads it
+    // a loaded game: the file's seed, as the game loads it
+    owner.command(|sim_world| sim_world.start_seed = s.seed);
     owner.ui.dialogs_answered.store(s.scenario_dialogs, std::sync::atomic::Ordering::Release);
     // kPlatSimAnyPort (-1): every port the protocol binds 0
     plat::SIM_PORT_OFFSET.set(if s.port_offset >= 0 { s.port_offset } else { -1 });
@@ -751,8 +758,8 @@ fn missile_sweep(
                 );
                 ee_sim::units::u12a_small::set_owner(
                     &mut ee_sim::units::cu_body::game::Game::for_owner(arena),
-                    m as u64,
-                    a as u64,
+                    ee_sim::ids::UnitHandle::from_raw(m),
+                    ee_sim::ids::UnitHandle::from_raw(a),
                     sim_world,
                 );
                 let point = crate::gamecpp::gameops_direct::unit_position(target, sim_world);

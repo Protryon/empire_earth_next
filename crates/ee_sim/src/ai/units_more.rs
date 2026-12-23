@@ -201,16 +201,13 @@ fn push_cost(l: LuaCtx<'_>, g: &CommandSeat<'_>, node: Option<crate::ids::TechNo
                 .amounts()
         })
         .unwrap_or_default();
-    for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-        l.push_integer(paid[i] as i64);
-        l.set_field(-2, name);
-    }
+    let fill = |amounts: [i32; 5]| {
+        l.set_fields(&std::array::from_fn::<_, 5, _>(|i| (RESOURCE_NAMES[i], int(amounts[i]))));
+    };
+    fill(paid);
     l.set_field(-2, c"cost");
     l.create_table(0, fields);
-    for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-        l.push_integer(listed[i] as i64);
-        l.set_field(-2, name);
-    }
+    fill(listed);
     l.set_field(-2, c"data_cost");
 }
 
@@ -365,47 +362,52 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     };
     l.create_table(0, 16);
-    set_str(l, c"type", name.resolve(l, s).as_cstr());
-    set_str(l, c"category", category);
-    set_int(l, c"family", f.mFamily as i32);
-    set_int(l, c"tech", f.mTechnology);
+    l.set_fields(&[
+        (c"type", text(name.resolve(l, s).as_cstr())),
+        (c"category", text(category)),
+        (c"family", int(f.mFamily as i32)),
+        (c"tech", int(f.mTechnology)),
+    ]);
     push_cost(l, &g, node, TYPE_TOWN_CENTER_L, 0);
-    set_bool(l, c"building", building);
-    set_int(l, c"size", f.mTileSize);
-    // Tower spacing uses the class range before bonuses and improvements.
-    set_int(l, c"base_range", centi(f.mRange));
-    set_int(l, c"garrison", f.mGarrisonCapacity);
-    set_int(l, c"transport", f.mTransportCapacity);
-    set_bool(l, c"can_garrison", f.mCanGarrison);
-    set_int(l, c"ai_kind", f.mAIKind as i32);
+    l.set_fields(&[
+        (c"building", Scalar::Bool(building)),
+        (c"size", int(f.mTileSize)),
+        // Tower spacing uses the class range before bonuses and improvements.
+        (c"base_range", int(centi(f.mRange))),
+        (c"garrison", int(f.mGarrisonCapacity)),
+        (c"transport", int(f.mTransportCapacity)),
+        (c"can_garrison", Scalar::Bool(f.mCanGarrison)),
+        (c"ai_kind", int(f.mAIKind as i32)),
+    ]);
     l.create_table(3, 0);
     let counters: [i32; 3] = [f.mCounterKind1 as i32, f.mCounterKind2 as i32, f.mCounterKind3 as i32];
     push_ints(l, &counters);
     l.set_field(-2, c"counters");
-    set_bool(l, c"attack_unit", f.mIsAttackUnit);
-    set_bool(l, c"defense_unit", f.mIsDefenseUnit);
-    set_bool(l, c"medic", f.mIsMedic);
     let rate: f32 = f.mConversionRate;
-    set_bool(l, c"converts", f.mHasCalamityPowers || rate != 0.0);
-    set_bool(l, c"is_transport", transport);
-    set_bool(l, c"planet_spaceship", (f.mCategory as u64) == CAT_PLANET_SPACESHIP);
-    set_bool(l, c"mine", (f.mFamily as u64) == FAMILY_MINES);
-    set_int(l, c"influence", f.mInfluence as i32);
-    set_int(l, c"epoch", f.mEpoch as i32);
-    set_int(l, c"pop", f.mWeight as i32);
+    let domains: u8 = f.mDomains;
+    let domain = if (domains & MOVE_AIR) != 0 && !crate::units::cls_dispatch::flies_over(f.mCategory as usize, domains)
     {
-        let d: u8 = f.mDomains;
-        let domain = if (d & MOVE_AIR) != 0 && !crate::units::cls_dispatch::flies_over(f.mCategory as usize, d) {
-            c"air"
-        } else if (d & MOVE_SEA) != 0 {
-            c"sea"
-        } else if (d & MOVE_SPACE) != 0 {
-            c"space"
-        } else {
-            c"land"
-        };
-        set_str(l, c"domain", domain);
-    }
+        c"air"
+    } else if (domains & MOVE_SEA) != 0 {
+        c"sea"
+    } else if (domains & MOVE_SPACE) != 0 {
+        c"space"
+    } else {
+        c"land"
+    };
+    l.set_fields(&[
+        (c"attack_unit", Scalar::Bool(f.mIsAttackUnit)),
+        (c"defense_unit", Scalar::Bool(f.mIsDefenseUnit)),
+        (c"medic", Scalar::Bool(f.mIsMedic)),
+        (c"converts", Scalar::Bool(f.mHasCalamityPowers || rate != 0.0)),
+        (c"is_transport", Scalar::Bool(transport)),
+        (c"planet_spaceship", Scalar::Bool((f.mCategory as u64) == CAT_PLANET_SPACESHIP)),
+        (c"mine", Scalar::Bool((f.mFamily as u64) == FAMILY_MINES)),
+        (c"influence", int(f.mInfluence as i32)),
+        (c"epoch", int(f.mEpoch as i32)),
+        (c"pop", int(f.mWeight as i32)),
+        (c"domain", text(domain)),
+    ]);
     if let Some([hp, attack, range, sight, speed, reload, flight]) = s.read(|world, _| {
         let upgrade = *g.me.view(world)?.player().objects.upgrades.get(unit_type as usize)?;
         let uf = &StatsView::from_world_handle(world, upgrade)?.upgrade().fields;
@@ -419,13 +421,15 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             uf.mFlightTime,
         ])
     }) {
-        set_int(l, c"hp", hp);
-        set_int(l, c"attack", attack);
-        set_int(l, c"range", range);
-        set_int(l, c"sight", sight);
-        set_int(l, c"speed", speed);
-        set_int(l, c"reload", reload);
-        set_int(l, c"flight_time", flight);
+        l.set_fields(&[
+            (c"hp", int(hp)),
+            (c"attack", int(attack)),
+            (c"range", int(range)),
+            (c"sight", int(sight)),
+            (c"speed", int(speed)),
+            (c"reload", int(reload)),
+            (c"flight_time", int(flight)),
+        ]);
     }
     1
 }
@@ -516,19 +520,23 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         };
         l.create_table(0, 18);
         let did: i32 = d.mID;
-        set_int(l, c"id", did);
-        set_str(l, c"name", tech_name(l, did, &mut buf));
-        set_int(l, c"epoch", status.mEpoch);
-        set_int(l, c"kind", d.mKind);
+        l.set_fields(&[
+            (c"id", int(did)),
+            (c"name", text(tech_name(l, did, &mut buf))),
+            (c"epoch", int(status.mEpoch)),
+            (c"kind", int(d.mKind)),
+        ]);
         let price_type = class.as_ref().map_or(TYPE_CITIZEN, |name| name.id);
         if let Some(name) = class {
             set_str(l, c"makes", name.resolve(l, s).as_cstr());
         }
-        set_bool(l, c"counts_toward_epoch", d.mCountsTowardEpoch);
-        set_bool(l, c"researched", status.mIsResearched);
-        set_bool(l, c"available", available);
-        set_bool(l, c"obsolete", obsolete);
-        set_int(l, c"obsolete_epoch", status.mObsoleteEpoch);
+        l.set_fields(&[
+            (c"counts_toward_epoch", Scalar::Bool(d.mCountsTowardEpoch)),
+            (c"researched", Scalar::Bool(status.mIsResearched)),
+            (c"available", Scalar::Bool(available)),
+            (c"obsolete", Scalar::Bool(obsolete)),
+            (c"obsolete_epoch", int(status.mObsoleteEpoch)),
+        ]);
         l.create_table(producers as c_int, 0);
         let mut plain = false;
         let mut np: i64 = 0;
@@ -577,9 +585,11 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 sim_world,
             )
         });
-        set_bool(l, c"producible", producible);
-        set_bool(l, c"affordable", affordable);
-        set_bool(l, c"citizen_upgrade", citizen_upgrade);
+        l.set_fields(&[
+            (c"producible", Scalar::Bool(producible)),
+            (c"affordable", Scalar::Bool(affordable)),
+            (c"citizen_upgrade", Scalar::Bool(citizen_upgrade)),
+        ]);
         n += 1;
         l.raw_seti(-2, n);
     }
@@ -1977,7 +1987,7 @@ pub(super) fn lua_wall_path(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let map = order_map_in(world, input, standalone)?;
         let unit = g.own_in(world, state, id)?;
         if input.header.is_none()
-            && (world.path_manager.is_none() || world.unit_store.object_of(unit.id() as u32) != Some(unit.handle()))
+            && (world.path_manager.is_none() || world.unit_store.object_of(unit.id() as u32) != Some(unit.key()))
         {
             return None;
         }
@@ -2116,7 +2126,7 @@ impl PlayerMutation for PrepareRoute<'_> {
             self.enemy,
             crate::astar::request::EePathAsgFlags {
                 player: 0,
-                flags: crate::units::gather_spot::class_terrain_flags_in(world, Some(citizen), 0),
+                flags: crate::units::gather_spot::class_terrain_flags_in(world, Some(citizen), None),
             },
         ))
     }
