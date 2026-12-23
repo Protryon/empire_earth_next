@@ -121,7 +121,7 @@ impl Drop for Arrow {
     fn drop(&mut self) {
         obj_direct::release_arrow(&self.graphics, self.model);
         if let Some(texture) = self.texture.take() {
-            crate::gamecpp::ro_models::release_loaded(&self.graphics.media().textures, texture);
+            self.graphics.media().textures.release(texture);
         }
     }
 }

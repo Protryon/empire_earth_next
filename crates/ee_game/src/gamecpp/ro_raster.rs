@@ -4,11 +4,12 @@
 
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxRaster, EeGfxScreenLine, LabelFont};
+use ee_render::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxRaster, EeGfxTexture, LabelFont};
 use ee_render::renderer::recorders::DrawView;
 use ee_render::renderer::system::System;
+use ee_render::renderer::textures::MaterialTexture;
 
-use super::{rast, ro_models};
+use super::rast;
 
 /// The player's settings for the frame's models.
 pub(crate) fn draw_view() -> DrawView {
@@ -18,12 +19,6 @@ pub(crate) fn draw_view() -> DrawView {
 
 fn model_draw(g: &mut System, model: EeGfxModel, opacity: f32) {
     g.draw_model(model, opacity, &draw_view());
-}
-fn screen_lines(g: &mut System, lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) {
-    #[cfg(not(test))]
-    g.draw_placement_lines(lines, start_u, end_u, ro_models::texture_png);
-    #[cfg(test)]
-    g.draw_placement_lines(lines, start_u, end_u, |_| None);
 }
 /// The main viewport as the frame set it and the orthographic view (what `GetScreenPoint` projects through).
 fn frame_view(media: &ee_render::media::GameMedia) -> (ee_sim::geom::viewport::GeViewport, bool) {
@@ -70,11 +65,11 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     depth_range,
     frame_view,
     draw_text,
-    load_texture: ro_models::load_texture,
+    load_texture: |library, name, load| EeGfxTexture::new(library.load(name, load).map(MaterialTexture::current)),
     screen_line: |g, x0, y0, x1, y1, from, to| g.draw_effect_line([x0, y0], [x1, y1], (from, to)),
     bar_set: System::set_bar,
     bar_draw: System::record_bar,
-    screen_lines,
+    screen_lines: System::draw_placement_lines,
     label,
     camera_inverse,
     batch_draw: System::record_batch,
@@ -113,6 +108,7 @@ mod tests {
     #[test]
     fn the_list_keeps_bar_updates_line_batches_and_texts_for_the_replay() {
         use ee_render::gfx::draw_list::DrawItem;
+        use ee_render::gfx::raster::EeGfxScreenLine;
         use ee_render::renderer::world2d::BarSlot;
 
         // the replay itself needs the graphics system (not in the tests): the list it would replay

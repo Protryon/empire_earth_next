@@ -81,7 +81,7 @@ pub(crate) fn cu_load_texture(library: &ee_render::renderer::textures::TextureLi
             alpha_mode: StageOp::Texture,
         },
     };
-    crate::gamecpp::ro_models::load_animated(library, "textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
+    library.load("textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
 }
 
 // ---- gViewport (a Rust record in Rust's storage: global_objects.rs)

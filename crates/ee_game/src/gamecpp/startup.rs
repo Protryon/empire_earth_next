@@ -328,7 +328,7 @@ pub(super) fn create_plane_models(graphics: &ee_render::renderer::system::Graphi
 /// shadows' media.
 pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
     #[cfg(not(test))]
-    crate::iced_ui::minimap_flare::load();
+    crate::iced_ui::minimap_flare::load(&graphics.media().textures);
     graphics.access(|g| {
         let area = super::ro_raster::raster_table().drawn_in(g, false, |l| {
             ee_render::gfx::effect_batch::create_planes(l, &graphics.media().built_counts);

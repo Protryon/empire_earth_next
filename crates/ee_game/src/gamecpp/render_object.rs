@@ -452,7 +452,7 @@ fn load_cliff_textures(library: &ee_render::renderer::textures::TextureLibrary) 
         },
         stage: TextureStage { address_mode: AddressMode::Clamp, ..TextureStage::default() },
     };
-    RO_CLIFF_TEXTURES.map(|name| super::ro_models::load_animated(library, &name.to_string_lossy(), &load)).into()
+    RO_CLIFF_TEXTURES.map(|name| library.load(&name.to_string_lossy(), &load)).into()
 }
 
 /// EERenderObject::QueueEffects: the effect render queues rebuilt over the visible tile rows (ee_gfx effect_obj.rs),

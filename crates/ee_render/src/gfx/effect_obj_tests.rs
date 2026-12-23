@@ -97,7 +97,10 @@ fn regions() -> Option<EffectRegionsId> {
 /// A graphics owner with regions of 4 x 4 regions of 10 tiles ([`regions`]).
 pub(crate) fn stage() -> Arc<crate::gfx::raster::Graphics> {
     let effects = LiveEffects::new(game(), crate::gfx::manager_obj::tests::game());
-    let graphics = Arc::new(crate::gfx::raster::Graphics::new(crate::media::GameMedia::new(effects)));
+    let graphics = Arc::new(crate::gfx::raster::Graphics::new(crate::media::GameMedia {
+        effects: Arc::new(effects),
+        ..Default::default()
+    }));
     let id = graphics.media().effects.create_regions(4, 10);
     assert_eq!(Some(id), regions());
     graphics

@@ -9,15 +9,35 @@ use crate::renderer::gltf_mesh::{LoadedModel, LoadedNode};
 use crate::renderer::model_store::ModelStore;
 use crate::renderer::models::{MeshData, MeshKey, MeshTable};
 use crate::renderer::system::Graphics;
+use crate::renderer::texture_files::TexturePack;
+use crate::renderer::textures::{TextureLibrary, TextureSource};
 use crate::renderer::FrameDesc;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
+use ee_base::png::{PngFrame, PngTexture};
+use std::sync::Arc;
 
 const VIEW: GeRectangle = GeRectangle { left: 10.0, top: 20.0, right: 110.0, bottom: 70.0 };
 const RED: EeGfxColor = EeGfxColor { red: 1.0, green: 0.0, blue: 0.0 };
 
+/// One white pixel for the placement's dots, no other picture.
+struct Dots;
+
+impl TextureSource for Dots {
+    fn pack(&self) -> TexturePack {
+        TexturePack::default()
+    }
+    fn read(&self, _: &str) -> Option<PngTexture> {
+        None
+    }
+    fn picture(&self, name: &str) -> Option<PngTexture> {
+        let dot = PngFrame { width: 1, height: 1, channels: 4, pixels: vec![255; 4] };
+        (name == DOTTED_LINE).then(|| PngTexture { frames: vec![dot] })
+    }
+}
+
 /// `f` in a system with a frame begun and the view rectangle [`VIEW`].
 fn in_a_frame(f: impl FnOnce(&mut System)) {
-    let media = GameMedia::default();
+    let media = GameMedia { textures: Arc::new(TextureLibrary::new(Box::new(Dots))), ..GameMedia::default() };
     let mut viewport = media.camera.frame.snapshot();
     viewport.view_rectangle = VIEW;
     media.camera.frame.publish(viewport);
@@ -154,18 +174,15 @@ fn bars_lines_labels_and_the_selection_box_are_the_2d_over_the_world() {
 
         let line =
             EeGfxScreenLine { color: RED, start: Ge2DPoint { x: 1.0, y: 2.0 }, end: Ge2DPoint { x: 3.0, y: 4.0 } };
-        let mut asked = Vec::new();
-        g.draw_placement_lines(&[line; 2], 0.25, 0.75, |name| {
-            asked.push(name.to_owned());
-            None
-        });
-        assert_eq!(asked, [DOTTED_LINE]);
+        g.draw_placement_lines(&[line; 2], 0.25, 0.75);
         g.draw_selection_box(&[[1.0, 2.0, 3.0, 4.0]; 8]);
         g.draw_effect_line([5.0, 6.0], [7.0, 8.0], (1.0, 0.5));
         let lines = &frame(g).world2d.lines;
         assert_eq!(lines.len(), 2 + 8 + 1);
         assert_eq!((lines[0].start, lines[0].end, lines[0].start_color), ([1.0, 2.0], [3.0, 4.0], red));
         assert_eq!((lines[0].uv_start[0], lines[0].uv_end[0]), (0.25, 0.75));
+        assert_eq!(lines[0].texture, lines[1].texture);
+        assert!(lines[0].texture.is_some() && lines[2].texture.is_none(), "the placement's lines are dotted");
         assert_eq!((lines[10].start, lines[10].end, lines[10].blended), ([5.0, 6.0], [7.0, 8.0], true));
 
         g.record_label(b"", (1.0, 2.0), RED, LabelFont::Tahoma12, &[VIEW]);
@@ -187,7 +204,7 @@ fn without_a_frame_nothing_is_recorded() {
         g.draw_model(model, 1.0, &view());
         g.record_batch(EffectBatchKind::CameraAdditive, &[EffectVertex::default(); 4], EeGfxTexture::NONE);
         g.record_bar(BarSlot::Back);
-        g.draw_placement_lines(&[], 0.0, 1.0, |_| panic!("no picture is asked for"));
+        g.draw_placement_lines(&[], 0.0, 1.0);
         g.draw_effect_line([0.0; 2], [1.0; 2], (1.0, 1.0));
         g.record_label(b"goal", (0.0, 0.0), RED, LabelFont::Tahoma10, &[]);
         g.draw_selection_box(&[[0.0; 4]; 8]);

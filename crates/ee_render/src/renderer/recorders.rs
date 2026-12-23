@@ -7,7 +7,6 @@
 //! settings comes with the call ([`DrawView`]).
 
 use ee_base::math::types::GeRectangle;
-use ee_base::png::PngTexture;
 
 use super::effects::{EffectBatchKind, EffectVertex};
 use super::frame::{Rect, Rgba};
@@ -259,21 +258,14 @@ impl System {
         self.renderer().push_bar_slot(slot);
     }
 
-    /// The building placement's dotted lines, drawn now, from the texture coordinate `start_u` to `end_u`. `picture`
-    /// reads the dots' texture when it is not loaded yet.
-    pub fn draw_placement_lines(
-        &mut self,
-        lines: &[EeGfxScreenLine],
-        start_u: f32,
-        end_u: f32,
-        picture: impl FnOnce(&str) -> Option<PngTexture>,
-    ) {
+    /// The building placement's dotted lines, drawn now, from the texture coordinate `start_u` to `end_u`.
+    pub fn draw_placement_lines(&mut self, lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) {
         self.world2d_view();
         let r = self.renderer();
         let textures = r.texture_library().clone();
         if let Some(frame) = r.frame_mut() {
             let load = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
-            let dots = textures.named(DOTTED_LINE, load, || picture(DOTTED_LINE));
+            let dots = textures.named(DOTTED_LINE, load, || textures.picture(DOTTED_LINE));
             for l in lines {
                 let (start, end) = ([l.start.x, l.start.y], [l.end.x, l.end.y]);
                 frame.world2d.push_placement_line(start, end, rgba(l.color), start_u, end_u, dots);
