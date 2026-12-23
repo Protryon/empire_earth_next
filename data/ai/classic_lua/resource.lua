@@ -797,36 +797,27 @@ function M.find_mines(view, memory, n, near)
     return out
 end
 
--- FindFarm(needs_drop, near, unit): the first forage bush of a centre with room, on the unit's land (else the town's),
--- explored, with something left, not by enemies, within the claim range (economy.forage_patches), within 2 (near) or
--- 6 drop-off distances of the town centre
+-- Nearby bushes can share a resource centre and drop site. Each
+-- still has its own six gathering places. Apply the same safety and
+-- delivery checks to every bush, including when the first is full.
 function M.find_farm(view, memory, needs_drop, near, unit)
     local rm = M.state(memory)
     local tx, ty = town(view)
     local r = T.b(memory, "drop_off_distance")
     local range = near and r * r * 4 or r * r * 36
-    if near and tx == nil then
-        return nil
-    end
+    if near and tx == nil then return nil end
+    local x, y = tx, ty
+    if unit then x, y = unit.x, unit.y end
     local claim = memory.t.personality.claim_range
     for _, c in ipairs(rm.centres) do
-        local u = find_resource_unit(c, "food")
-        if u ~= nil and u.type == C.forage_bush then
-            local ok = true
-            if unit ~= nil then
-                ok = ai.reach(unit.x, unit.y, u.x, u.y)
-            elseif tx ~= nil then
-                ok = ai.reach(tx, ty, u.x, u.y)
-            end
-            ok = ok and has_room(memory, u) and not M.tower_risk(memory, unit, u)
-            if ok and needs_drop and not M.drop_near(u.x, u.y, r, true) then
-                ok = false   -- (inNeedsDropSite: the centre has a drop site)
-            end
-            ok = ok and not M.enemy_near(u.x, u.y)
-            if ok and claim and not M.in_claim(view, memory, u.x, u.y) then
-                ok = false
-            end
-            if ok and (tx == nil or d2(u.x, u.y, tx, ty) < range) then
+        for _, id in ipairs(c.u) do
+            local u = M.unit(id)
+            if u and u.type == C.forage_bush and (u.amount or 0) > 0 and has_room(memory, u)
+                and (not tx or d2(u.x, u.y, tx, ty) < range)
+                and (not claim or M.in_claim(view, memory, u.x, u.y))
+                and (not x or ai.reach(x, y, u.x, u.y))
+                and (not needs_drop or M.drop_near(u.x, u.y, r, true))
+                and not M.enemy_near(u.x, u.y) and not M.tower_risk(memory, unit, u) then
                 return u
             end
         end

@@ -529,7 +529,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     let mut other = rts;
     let mut phase = CopyPhase::Frame;
     loop {
-        let call = phase.advance(sim_world, [unit, other], rts);
+        let call = h.world_owner().update_in(sim_world, |world| phase.advance(world, [unit, other], rts));
         phase = match call {
             CopyCall::Replace { source, frame, model } => {
                 other = source;

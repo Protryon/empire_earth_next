@@ -1,0 +1,18 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -109,5 +109,7 @@
+ local function scout(view, memory, idle)
+     local plan = memory.spears
+-    if #idle == 0 or view.time >= 480000 or view.time < (plan.next_scout or 0) then return end
++    if #idle == 0 or view.time >= 900000 or view.time < (plan.next_scout or 0) then return end
++    local extended = view.time >= 480000
++    if extended and #R.state(memory).lists.food > 6 then return end
+     local rm = R.state(memory)
+     local patches = 0
+@@ -128,5 +130,5 @@
+     local tile = ai.tile(who.x, who.y)
+     local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4})
+-    if x and R.d2(x, y, tx, ty) <= 144 and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
++    if x and R.d2(x, y, tx, ty) <= (extended and 20^2 or 12^2) and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
+         and ai.move({who.id}, x, y) == "ok" then
+         R.touch(who.id)
