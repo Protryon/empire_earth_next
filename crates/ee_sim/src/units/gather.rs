@@ -638,8 +638,7 @@ fn destination(
             out[1] = y as f32 + 0.5;
         } else {
             let mut passed: Vec<UnitHandle> = Vec::new();
-            loop {
-                let Some(r) = state(host, goal, sim_world).resource.object() else { break };
+            while let Some(r) = state(host, goal, sim_world).resource.object() {
                 if host.resource_spot(unit, r, out, sim_world) {
                     break;
                 }
@@ -655,8 +654,7 @@ fn destination(
         destination = super::rust_goal::Destination::Gather(goal);
     } else if g.storage != Held::None {
         let mut passed: Vec<UnitHandle> = Vec::new();
-        loop {
-            let Some(s) = state(host, goal, sim_world).storage.object() else { break };
+        while let Some(s) = state(host, goal, sim_world).storage.object() {
             if host.free_tile(unit, s, out, sim_world) || passed.contains(&s) {
                 break;
             }

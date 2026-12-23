@@ -375,9 +375,7 @@ impl AgHost for AgGame<'_> {
                         .map_or([0.; 3], |unit| unit.location());
                     GoalSeed::Location(ag::SplitGoal::movement(point, aim, leader).into())
                 }
-                ag::SplitGoal::Attack { target, .. } => {
-                    GoalSeed::Attack { attacker: first, target: target, convert: false }
-                }
+                ag::SplitGoal::Attack { target, .. } => GoalSeed::Attack { attacker: first, target, convert: false },
             };
             let goal = seed.insert_in(world, true).expect("split goals accept absent targets");
             let queued = ag::AgRecords::group(&*world, g).queued != 0;

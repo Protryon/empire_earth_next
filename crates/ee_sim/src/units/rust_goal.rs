@@ -1637,7 +1637,7 @@ impl UnloadHost for OpHost<'_> {
         return match unit.and_then(|unit| self.transport_class(unit, sim_world)) {
             Some(class) => super::ucn_noted::can_unload_at(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class: Some(class), unit: unit },
+                crate::units::unit_queries::UnitQueries { class: Some(class), unit },
                 tile.into(),
                 sim_world,
             ),
@@ -1666,7 +1666,7 @@ impl UnloadHost for OpHost<'_> {
             let class = super::cu_fwd_view::class_for(self.owner, unit.into(), sim_world);
             let [unload, first, stop] = super::ucn_noted::unload_tiles(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class, unit: unit },
+                crate::units::unit_queries::UnitQueries { class, unit },
                 destination,
                 [unload, first, stop],
                 sim_world,
