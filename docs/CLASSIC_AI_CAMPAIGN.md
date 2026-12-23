@@ -131,9 +131,13 @@ through `2e1a94c3c9` ran 0.60% faster in long games and
 flat (+0.025%). From `013c27381a` to `47154a0c78` the long
 games ran 0.34% slower and late battles ran 0.29% slower.
 The next batch through `d1b877558c` sped up the long
-games by 2.47% and late battles by 4.12%. All 1,546,320
-simulation checks matched across 424 timed replays in
-18 comparisons.
+games by 2.47% and late battles by 4.12%. A [direct
+comparison with `f540575408`](CLASSIC_REPLAY_TIMING.md#through-d1b877558c)
+measured 59.5% more throughput over 105 game minutes
+and 63.2% more including startup. Peak memory averaged
+181.1 MiB per game, down from 300.1 MiB. All 1,664,336
+simulation checks matched across 440 timed replays in
+19 comparisons.
 
 ## Matching the attacker's visibility on reload
 
