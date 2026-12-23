@@ -1,7 +1,7 @@
 //! The trigger tab's five pages: their order, what the tab asks of the open one and each page's selection.
 //! The pages are owned and called by `editor_tscreen_ffi.rs`.
 
-use std::sync::Mutex;
+use std::cell::Cell;
 
 use crate::editor::editor_effects::ListEdit;
 
@@ -78,22 +78,23 @@ impl PageEvent {
 /// deselecting a row so returning to a page can restore its position.
 #[derive(Default)]
 pub struct Sub {
-    current: Mutex<(u32, bool)>,
+    current: Cell<(u32, bool)>,
 }
 
 impl Sub {
     pub fn current(&self) -> (u32, bool) {
-        *self.current.lock().unwrap_or_else(|e| e.into_inner())
+        self.current.get()
     }
 
     pub fn set(&self, selection: Option<u32>, has: Option<bool>) {
-        let mut state = self.current.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.current.get();
         if let Some(selection) = selection {
             state.0 = selection;
         }
         if let Some(has) = has {
             state.1 = has;
         }
+        self.current.set(state);
     }
 }
 
@@ -113,8 +114,6 @@ mod tests {
 
     #[test]
     fn a_page_starts_with_no_selection_and_keeps_its_index_when_deselected() {
-        fn shared<T: Send + Sync>() {}
-        shared::<Subs>();
         let subs = Subs::default();
         let area = subs.get(TriggerSubScreen::Areas);
         assert_eq!(area.current(), (0, false));

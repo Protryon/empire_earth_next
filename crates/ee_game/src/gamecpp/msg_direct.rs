@@ -15,7 +15,6 @@ pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::UiEvent) {
     crate::ui_runtime::ui_objects::ui_post_event(event);
 }
 
-use crate::hud::main_form_fields::PanelKey;
 use crate::ui_runtime::ui_objects::UiSignal;
 use crate::ui_runtime::ui_thread::LobbyUpdate;
 
@@ -58,37 +57,6 @@ pub(crate) fn ui_show_load_save_error() {
         use crate::ui_host::game_cpp::{Cpp, Ffi};
         Ffi.ug_save_error();
     }
-}
-
-/// `gUIManager->SwapForm(gUIManager->GetMainGameForm())`.
-pub(crate) fn ui_swap_to_main_game(sim_world: &mut ee_sim::World) {
-    crate::iced_ui::swap_toolkit_form(crate::ui_runtime::ui_objects::main_game_form(), sim_world);
-}
-
-/// `gUIManager->SwapForm(gUIManager->GetScenarioEditorForm())`.
-pub(crate) fn ui_swap_to_scenario_editor(sim_world: &mut ee_sim::World) {
-    crate::iced_ui::swap_toolkit_form(crate::ui_runtime::ui_objects::editor_form(), sim_world);
-}
-
-/// `gUIManager->GetMainGameForm()->SetUIState(state)`.
-pub(crate) fn main_form_set_ui_state(mode: crate::input::mouse_modes::MouseMode, sim_world: &mut ee_sim::World) {
-    #[cfg(not(test))]
-    crate::hud::main_form_ffi::set_ui_state_of(crate::ui_runtime::ui_objects::main_game_form(), mode, sim_world);
-    #[cfg(test)]
-    let _ = mode;
-}
-
-/// Reset the panel only if the command group is still current.
-pub(crate) fn main_group_reset(group: PanelKey) {
-    crate::hud::main_form_fields::with_group(group, |g| g.fields.mReset.set(true));
-}
-
-/// Show commands for the group's currently selected unit.
-pub(crate) fn game_ui_show_commands(group: PanelKey, sim_world: &mut ee_sim::World) {
-    #[cfg(not(test))]
-    crate::hud::main_group_ffi::show_selected_commands(group, sim_world);
-    #[cfg(test)]
-    let _ = group;
 }
 
 // ---- the mouse (`gMouse`, ee/EEMouse.h; `gISMouse`, lle/ISMouse.h)

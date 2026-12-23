@@ -40,11 +40,12 @@ pub(crate) fn lifecycle(form: &WorldForm, slot: Slot, world: &mut World) -> isiz
                     crate::lobby::shell::post_return_from_game();
                 }
             }
-            Slot::CopyData => {
+            Slot::Frame => {
                 let result = with_host(call, |host| main_form::copy_data(host, world));
                 crate::hud::status_button_ffi::refresh_commands(call, world);
                 return result as i32 as isize;
             }
+            Slot::PointerMoved => with_host(call, |host| main_form::preview(host, world)),
             Slot::Destroy => unreachable!(),
         }
         0

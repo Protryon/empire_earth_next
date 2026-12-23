@@ -216,7 +216,7 @@ impl<L: NumberedLog> SeHost for Captured<L> {
         };
         self.log.call(form, 0, 0);
     }
-    fn selected_unit_count(&mut self) -> u32 {
+    fn selected_unit_count(&mut self, _: &ee_sim::World) -> u32 {
         self.log.call(Op::SelectedUnitCount, 0, 0)
     }
     fn center_on_unit(&mut self, index: u32, _: &mut ee_sim::World) {

@@ -511,7 +511,6 @@ pub trait TriggerHost {
     fn set_storing(&mut self, storing: bool);
     /// The scenario's own flag.
     fn show_debug_ids(&mut self, sim_world: &ee_sim::World) -> bool;
-    fn redraw(&mut self);
 }
 
 /// The game view's rectangle: the panel's height is left free while the trigger tab is open.
@@ -529,12 +528,12 @@ pub struct TriggerToolbar {
 
 impl TriggerTab {
     pub(crate) fn screen(&self) -> TriggerSubScreen {
-        self.model.lock().trigger_screen.unwrap_or_default()
+        self.model.edit().trigger_screen.unwrap_or_default()
     }
 
     #[cfg(test)]
     fn group(&self) -> u32 {
-        self.model.lock().trigger_screen.map_or(0, TriggerSubScreen::group)
+        self.model.edit().trigger_screen.map_or(0, TriggerSubScreen::group)
     }
 
     /// Reserve the seventeen retired control indices for compatibility with later indexed controls.
@@ -545,7 +544,7 @@ impl TriggerTab {
 
     /// The constructor's end, after the sub-screens: their groups disabled, the trigger sub-screen open.
     pub(crate) fn finish(&self) {
-        let mut state = self.model.lock();
+        let mut state = self.model.edit();
         state.trigger_screen_enabled = false;
         state.trigger_screen = Some(TriggerSubScreen::Triggers);
     }
@@ -564,15 +563,15 @@ impl TriggerTab {
     }
 
     fn list_selection(&self) -> Option<u32> {
-        self.model.lock().trigger_entries.selected
+        self.model.edit().trigger_entries.selected
     }
 
     fn line_count(&self) -> u32 {
-        self.model.lock().trigger_entries.names.len() as u32
+        self.model.edit().trigger_entries.names.len() as u32
     }
 
     fn select_line(&self, row: u32) {
-        self.model.lock().trigger_entries.select(row);
+        self.model.edit().trigger_entries.select(row);
     }
 
     /// A user click selects the next list row before storing and leaving the previous sub-screen entry.
@@ -620,7 +619,7 @@ impl TriggerTab {
     /// the sub-screen deactivated.
     pub fn leave<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         h.set_view(false, sim_world);
-        self.model.lock().trigger_screen_enabled = false;
+        self.model.edit().trigger_screen_enabled = false;
         self.store_entry(h, sim_world);
         self.page(h, PageEvent::Deactivate, sim_world);
     }
@@ -673,10 +672,10 @@ impl TriggerTab {
     /// sub-screen's entry selected again (the last one when out of range), the sub-screen activated.
     pub fn show_tab<H: TriggerHost + ?Sized>(&self, h: &mut H, page: TriggerSubScreen, sim_world: &mut ee_sim::World) {
         self.store_entry(h, sim_world);
-        self.model.lock().trigger_screen_enabled = false;
+        self.model.edit().trigger_screen_enabled = false;
         self.page(h, PageEvent::Deactivate, sim_world);
         self.show_text(false);
-        self.model.lock().trigger_screen = Some(page);
+        self.model.edit().trigger_screen = Some(page);
         self.fill_list(h, sim_world);
         let (s, has) = self.selection_of(h);
         let count = self.line_count();
@@ -691,7 +690,6 @@ impl TriggerTab {
         }
         self.page(h, PageEvent::Activate, sim_world);
         self.show_selection(h, sim_world);
-        h.redraw();
     }
 
     /// `StoreEntry`: the controls written back into the open entry when there is one (the writing-back flag set).
@@ -709,12 +707,12 @@ impl TriggerTab {
 
     /// The selected page decides whether the entry description is visible.
     pub fn show_text(&self, show: bool) {
-        self.model.lock().trigger_toolbar.description_visible = show;
+        self.model.edit().trigger_toolbar.description_visible = show;
     }
 
     /// `HideAlphaSort` / `ShowAlphaSort`.
     pub fn show_alpha_sort(&self, show: bool) {
-        self.model.lock().trigger_toolbar.alpha_sort_visible = show;
+        self.model.edit().trigger_toolbar.alpha_sort_visible = show;
     }
 
     /// `ShowSelection`: the list's selected entry loaded and the name, duplicate and delete controls shown; without
@@ -722,14 +720,14 @@ impl TriggerTab {
     pub fn show_selection<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         h.set_storing(false);
         let ids = h.show_debug_ids(sim_world);
-        self.model.lock().trigger_toolbar.show_debug_ids = ids;
+        self.model.edit().trigger_toolbar.show_debug_ids = ids;
         let shown = self.list_selection();
         if let Some(s) = shown {
             self.set_selection(h, Some(s), Some(true));
         } else {
             self.set_selection(h, None, Some(false));
         }
-        self.model.lock().trigger_screen_enabled = shown.is_some();
+        self.model.edit().trigger_screen_enabled = shown.is_some();
         if shown.is_some() {
             self.page(h, PageEvent::Load, sim_world);
         } else {
@@ -765,7 +763,7 @@ impl TriggerTab {
     /// sub-screen's entry selected again when still valid, the sub-screen activated.
     pub fn enter<H: TriggerHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         h.set_view(true, sim_world);
-        self.model.lock().trigger_screen_enabled = true;
+        self.model.edit().trigger_screen_enabled = true;
         self.fill_list(h, sim_world);
         let (s, has) = self.selection_of(h);
         if has {
@@ -793,7 +791,7 @@ impl TriggerTab {
         let names = h.entry_names(self.screen(), sim_world);
         let any = !names.is_empty();
         {
-            let mut state = self.model.lock();
+            let mut state = self.model.edit();
             state.trigger_entries = TriggerEntries { names: names.into(), selected: None };
             state.trigger_screen_enabled = any;
         }
@@ -828,7 +826,6 @@ mod tests {
         events: Vec<PageEvent>,
         views: Vec<bool>,
         storing: Vec<bool>,
-        redraws: usize,
     }
 
     impl TriggerHost for Rec {
@@ -859,9 +856,6 @@ mod tests {
         }
         fn show_debug_ids(&mut self, _: &ee_sim::World) -> bool {
             self.debug_ids
-        }
-        fn redraw(&mut self) {
-            self.redraws += 1;
         }
     }
 
@@ -936,13 +930,13 @@ mod tests {
         tab.show_alpha_sort(true);
         tab.show_text(true);
         assert_eq!(
-            tab.model.lock().trigger_toolbar,
+            tab.model.edit().trigger_toolbar,
             TriggerToolbar { alpha_sort_visible: true, description_visible: true, show_debug_ids: true }
         );
         tab.show_alpha_sort(false);
         host.debug_ids = false;
         tab.delete_entry(&mut host, sim_world);
-        assert_eq!(tab.model.lock().trigger_toolbar, TriggerToolbar::default());
+        assert_eq!(tab.model.edit().trigger_toolbar, TriggerToolbar::default());
     }
 
     #[test]
@@ -964,7 +958,7 @@ mod tests {
         // the description hidden with no selection
         t.delete_entry(&mut r, sim_world);
         assert_eq!(t.line_count(), 0);
-        assert!(!t.model.lock().trigger_toolbar.description_visible);
+        assert!(!t.model.edit().trigger_toolbar.description_visible);
     }
 
     #[test]
@@ -995,11 +989,11 @@ mod tests {
         let mut host = Rec::default();
         let mut index = 100;
         let tab = TriggerTab::new(&mut index, model.clone());
-        assert_eq!(model.lock().trigger_screen, None);
+        assert_eq!(model.edit().trigger_screen, None);
         tab.finish();
         for page in TriggerSubScreen::ALL {
             tab.show_tab(&mut host, page, sim_world);
-            assert_eq!(model.lock().trigger_screen, Some(page));
+            assert_eq!(model.edit().trigger_screen, Some(page));
             assert_eq!(tab.group(), page.group());
         }
     }
@@ -1012,18 +1006,17 @@ mod tests {
         r.names[2] = 3;
         r.screens[2] = (7, true);
         t.show_tab(&mut r, TriggerSubScreen::Effects, sim_world);
-        assert_eq!(r.redraws, 1);
         assert_eq!((t.screen(), t.group()), (TriggerSubScreen::Effects, 13));
         // out of range: the last entry
         assert_eq!(t.list_selection(), Some(2));
         assert_eq!(r.screens[2], (2, true));
-        let effect = t.model.lock().clone();
+        let effect = t.model.edit().clone();
         assert!(effect.group_enabled(13));
         assert!(!effect.group_enabled(9));
         // an empty sub-screen
         t.show_tab(&mut r, TriggerSubScreen::Areas, sim_world);
         assert_eq!(r.screens[4], (0, false));
-        assert!(!(9..=13).any(|group| t.model.lock().group_enabled(group)));
+        assert!(!(9..=13).any(|group| t.model.edit().group_enabled(group)));
         assert!(effect.group_enabled(13));
         assert_eq!(t.list_selection(), None);
     }
@@ -1035,7 +1028,7 @@ mod tests {
         let tab = tab();
         tab.new_entry(&mut host, sim_world);
         tab.new_entry(&mut host, sim_world);
-        let before = tab.model.lock().trigger_entries.clone();
+        let before = tab.model.edit().trigger_entries.clone();
         assert_eq!(&*before.names, ["0-0", "0-1"]);
         tab.choose_entry(&mut host, 0, sim_world);
         assert_eq!(before.selected, Some(1));

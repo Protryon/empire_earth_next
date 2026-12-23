@@ -7,9 +7,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import supply
 
 # mID in data/db/dbtechtree.csv for the standard ruleset.
-ORDERS = {1074: "citizen", 2024: "spear", 3011: "mace", 3018: "bow", 3020: "horse"}
+TROOPS = {2009: "slinger", 2024: "spear", 3011: "mace", 3018: "bow", 3019: "bow", 3020: "horse"}
+ORDERS = {1074: "citizen", **{k: v for k, v in TROOPS.items() if v != "slinger"}}
 TRAIN = re.compile(r"next next\.cmd train n=(\d+) a=(\d+) b=(\d+) .*?result=(\w+) reason=(\w+)")
 STOCK = re.compile(r"\| f=(\d+) w=(\d+) s=(\d+) g=(\d+) i=(\d+)")
+
+
+def troops_by_class(receipts):
+    """Ordinary and flaming Bowmen have separate training IDs but share a report column."""
+    totals = dict.fromkeys(TROOPS.values(), 0)
+    for tech, name in TROOPS.items():
+        totals[name] += receipts.get(tech, 0)
+    return totals
 
 
 def count(lines, seat, begin, end, bronze=None):

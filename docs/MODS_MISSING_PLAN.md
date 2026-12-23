@@ -13,12 +13,9 @@ A mod that uses one of these is refused by name, so nothing here fails silently.
 | `ee.net`, `ee.machine` | NeoEE's CD key service | NeoEE |
 | Native modules, function overrides | Replacing the engine's C++ | none of the script mods |
 
-Two gaps were our own, not OpenEE64's (closed by stage 9):
-
-- **The rules documents** (`combat.yaml`, `gameoptions.yaml`, `aipersonalities.yaml`, `civpowers.yaml`, ...) hold rules
-  that OpenEE64 keeps in C++. A mod cannot change them: only entries that name a row it removed are taken out. Empire
-  Earth Classic needed a function of its own for the map types (`ee.leave_out_maps`).
-- **Computer players' scripts** (`Data/ai`) cannot come from a mod.
+Two gaps were our own, not OpenEE64's; stage 9 closed them. A mod could not change the rules documents
+(`combat.yaml`, `gameoptions.yaml`, `aipersonalities.yaml`, `civpowers.yaml`, ...), which hold rules that OpenEE64 keeps
+in C++, and it could not bring scripts for computer players (`Data/ai`).
 
 ## 2. Stages
 
@@ -34,7 +31,7 @@ message, M about stage 3 (media), L about stage 5 (events), XL more than any sta
 | 12 (done) | **Texture layers** | M | - | One model shows two colours for two civilizations, at the original and the 4x size |
 | 13 (done) | **Commands and screens**: `ee.command`, then a first part of `ee.ui` | XL | 11 | A mod's screen spends a player's resources in a LAN game without a desync |
 | 14 (done) | **Set-up and civilization builder**: 2 events, `ee.civ_builder`, `roles` | M | 9 | A mod's upgrade can be bought, saved in a civilization and used by a computer player |
-| 15 | **Scenario editor**: 20 events and its controls | XL | 13 | - |
+| 15 (done) | **Scenario editor**: 20 events and its controls | XL | 13 | Each event fires in a live editor, and without mods the editor is as before |
 
 ### Stage 8: maps
 

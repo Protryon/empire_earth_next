@@ -37,9 +37,13 @@ impl IconRefresh {
 }
 
 /// The scenario editor's state that the simulation reads. The game writes it when it changes.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct EditorInput {
     pub active: bool,
     /// The unit under the mouse while the Units tab places or moves one.
     pub unit_under_mouse: Option<crate::ids::SavedUnitId>,
+    /// The selected units in the order they were chosen (`mSelectedUnits`), each referenced once.
+    pub selected: Vec<crate::ids::SavedUnitId>,
+    /// The angle the Units tab places units at, 0 without that tab.
+    pub placement_yaw: f32,
 }

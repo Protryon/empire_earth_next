@@ -37,6 +37,16 @@ class Coasts(unittest.TestCase):
         inactive, active = pair(1289), pair(1290, True)
         self.assertEqual(list(coast.screen([*active, *inactive])), [*inactive, *active])
 
+    def test_opposite_seats_are_required_for_both_policies(self):
+        initial = [*pair(1289), *pair(1290, True)]
+        other = [dict(r, seat=str(3-int(r["seat"]))) for r in initial]
+        self.assertEqual(list(coast.screen(other, opposite=True)), other)
+        with self.assertRaises(ValueError):
+            list(coast.screen(other))
+        for i in range(len(initial)):
+            with self.assertRaises(ValueError):
+                list(coast.screen([*other[:i], initial[i], *other[i+1:]], opposite=True))
+
     def test_reject_partial_and_misidentified_maps(self):
         a, b = pair(1290, True)
         for bad in ([], [a], [a, b, b], [a, dict(b, seat="1")], [a, dict(b, offset="10")],

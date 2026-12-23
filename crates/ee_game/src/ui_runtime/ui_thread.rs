@@ -5,6 +5,7 @@
 //! are asked in the original's order, as often as the original asked them. The live host is in `ui_message_calls.rs`.
 
 use crate::iced_ui::ScreenId;
+use crate::input::mouse_modes::MouseMode;
 use crate::menu::chat_log::ChatLogEntry;
 use crate::menu::dialog::request::Answer;
 use crate::ui_runtime::game_event::UiEvent;
@@ -16,10 +17,8 @@ use ee_sim::World;
 /// The locks a message is handled under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum UiLock {
-    /// The UI's copy lock.
-    Frame,
-    WorldRead,
-    WorldWrite,
+    WorldRead = 1,
+    WorldWrite = 2,
 }
 
 /// What changed in the lobby.
@@ -67,10 +66,16 @@ pub(crate) trait MessageHost {
     fn run_screen_request(&mut self, world: &mut World);
     fn swap_form(&mut self, form: Option<FormKey>, world: &mut World);
     fn push_form(&mut self, form: Option<FormKey>, world: &mut World);
+    /// The HUD (`game`) or the editor in the loading screen's place.
+    fn show_main_screen(&mut self, game: bool, world: &mut World);
+    fn set_hud_mode(&mut self, mode: MouseMode, cursor_locked: Option<bool>, world: &mut World);
+    fn show_backgrounds(&mut self, show: bool, world: &mut World);
+    fn clear_editor_selection(&mut self, world: &mut World);
+    fn show_selection(&mut self, world: &mut World);
+    fn bind_dock(&mut self, dock: Option<i32>);
     /// Close the top screen.
     fn pop(&mut self, world: &mut World);
     fn pop_to(&mut self, form: FormKey, world: &mut World);
-    fn redraw(&mut self);
     /// The game screen at the game window's size.
     fn resize_to_game(&mut self, world: &mut World);
     /// The game screen at the menus' size.
@@ -161,20 +166,18 @@ fn locked<H: MessageHost>(h: &mut H, locks: &[UiLock], run: impl FnOnce(&mut H))
     }
 }
 
-/// Paused graphics, the UI's copy lock and the world's read lock around `run`.
+/// Paused graphics and the world's read lock around `run`.
 fn paused_ui_read<H: MessageHost>(h: &mut H, run: impl FnOnce(&mut H)) {
     h.pause_graphics();
-    locked(h, &[UiLock::Frame, UiLock::WorldRead], run);
+    locked(h, &[UiLock::WorldRead], run);
     h.resume_graphics();
 }
 
 /// The bar of the loading player `player` set to `value` when the splash form is visible.
 fn splash_status(h: &mut impl MessageHost, player: i32, value: i32) {
-    locked(h, &[UiLock::Frame], |h| {
-        if h.screen_visible(ScreenId::Splash) {
-            h.set_bar(ScreenId::Splash, player.wrapping_add(SPLASH_PLAYER_STATUS) as u32, value);
-        }
-    });
+    if h.screen_visible(ScreenId::Splash) {
+        h.set_bar(ScreenId::Splash, player.wrapping_add(SPLASH_PLAYER_STATUS) as u32, value);
+    }
 }
 
 /// One signal handled inside a World edit. The signals that stop the running game and the screen capture never come
@@ -201,9 +204,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         }
         UiSignal::LoadFromEditor => h.load_from_editor(world),
         UiSignal::ShowEpochName => h.show_epoch_name(world),
-        UiSignal::BackgroundMedia => {
-            locked(h, &[UiLock::Frame, UiLock::WorldRead], |h| h.update_background_media(world))
-        }
+        UiSignal::BackgroundMedia => locked(h, &[UiLock::WorldRead], |h| h.update_background_media(world)),
         UiSignal::Event(event) => {
             h.pause_graphics();
             locked(h, &[UiLock::WorldRead], |h| h.process_event(&event, world));
@@ -211,6 +212,21 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         }
         UiSignal::OpenForm(form) => paused_ui_read(h, |h| h.swap_form(form, world)),
         UiSignal::PushForm(form) => paused_ui_read(h, |h| h.push_form(form, world)),
+        // The graphics thread is paused already, and stays so until every player has loaded.
+        UiSignal::ShowMainScreen { game } => h.show_main_screen(game, world),
+        UiSignal::HudMode { mode, cursor_locked } => {
+            if has_main(h) {
+                h.set_hud_mode(mode, cursor_locked, world);
+            }
+        }
+        UiSignal::HudBackgrounds(show) => h.show_backgrounds(show, world),
+        UiSignal::EditorSelectionGone => locked(h, &[UiLock::WorldWrite], |h| h.clear_editor_selection(world)),
+        UiSignal::SelectionRecalled => {
+            if has_main(h) {
+                h.show_selection(world);
+            }
+        }
+        UiSignal::DockShortcut(dock) => h.bind_dock(dock),
         UiSignal::CloseForm(form) => paused_ui_read(h, |h| match form {
             None => h.pop(world),
             Some(form) => h.pop_to(form, world),
@@ -223,11 +239,11 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
             }
         }
         UiSignal::LoadingText(text) => h.show_loading_text(text),
-        UiSignal::LoadPercent(percent) => locked(h, &[UiLock::Frame], |h| {
+        UiSignal::LoadPercent(percent) => {
             if h.has_manager() && h.current_form_is(ScreenId::Splash) {
                 h.set_bar(ScreenId::Splash, SPLASH_LOAD_STATUS, percent as i32);
             }
-        }),
+        }
         UiSignal::SaveAndTest => h.save_and_test_scenario(world),
         UiSignal::TestScenario => h.test_scenario(world),
         UiSignal::RefreshGroup => {
@@ -237,12 +253,12 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         }
         UiSignal::Answer(answer) => {
             h.pause_graphics();
-            locked(h, &[UiLock::Frame, UiLock::WorldRead], |h| h.run_answer(answer, world));
+            locked(h, &[UiLock::WorldRead], |h| h.run_answer(answer, world));
             h.resume_graphics();
         }
         UiSignal::Chat(line) => {
             if has_main(h) {
-                locked(h, &[UiLock::Frame], |h| h.show_chat(&line));
+                h.show_chat(&line);
                 if line.kind != 2 {
                     h.log_chat(line);
                 }
@@ -250,7 +266,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         }
         UiSignal::Dialog { key, dialog } => {
             if has_main(h) {
-                locked(h, &[UiLock::Frame], |h| h.show_information(key, &dialog, world));
+                h.show_information(key, &dialog, world);
             }
             h.log_dialog(&dialog);
         }
@@ -268,7 +284,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         }
         UiSignal::IconBar => {
             if has_main(h) {
-                locked(h, &[UiLock::Frame, UiLock::WorldRead], |h| h.update_icon_bar(world));
+                locked(h, &[UiLock::WorldRead], |h| h.update_icon_bar(world));
             }
         }
         UiSignal::ChangeRasterizer => {
@@ -278,11 +294,10 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
             h.change_rasterizer(world);
             h.post_graphics_resume();
             h.wait_graphics_paused(false);
-            h.redraw();
         }
         UiSignal::PauseInformation(paused) => {
             if has_main(h) {
-                locked(h, &[UiLock::Frame], |h| h.pause_information(paused, world));
+                h.pause_information(paused, world);
             }
         }
         UiSignal::CivilizationBuilder(request) => h.show_civilization_builder(request, world),
@@ -300,18 +315,18 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
             h.resume_graphics();
         }
         // the main game form's FnE123D (an empty body) when it is the current form
-        UiSignal::HostMigrated => locked(h, &[UiLock::Frame], |_| {}),
+        UiSignal::HostMigrated => {}
         UiSignal::SavedGroup(group) => {
             if !has_main(h) {
                 return;
             }
-            locked(h, &[UiLock::Frame, UiLock::WorldRead], |h| {
+            locked(h, &[UiLock::WorldRead], |h| {
                 if h.main_form_visible() {
                     h.refresh_saved_group(group.wrapping_add(SAVED_GROUP_FIRST) as u32, world);
                 }
             });
         }
-        UiSignal::Lobby(update) => locked(h, &[UiLock::Frame], |h| h.update_lobby(update, world)),
+        UiSignal::Lobby(update) => h.update_lobby(update, world),
         // The lag, the percentage and the queue's end: each did the next one's work too.
         UiSignal::LagStatus { lag, active } => {
             h.show_lag_status(u32::from(lag), active, world);

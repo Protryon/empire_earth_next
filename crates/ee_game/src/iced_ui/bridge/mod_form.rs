@@ -6,7 +6,7 @@ use ee_mods::ui::{ControlKind, Made};
 
 use super::super::mailbox::mailbox;
 use super::super::mod_form::{self, Action};
-use super::super::{lobby_covered, nav_pop_mod_forms, nav_push, toolkit_stack, ScreenId};
+use super::super::{lobby_covered, nav_pop_mod_forms, nav_push, ScreenId};
 use crate::gamecpp::WorldReadGuard;
 use crate::mods::presentation;
 
@@ -19,11 +19,11 @@ pub(in crate::iced_ui) fn run(world: &mut ee_sim::World) {
     if made().is_empty() {
         return;
     }
-    let toolkit = toolkit_stack();
-    let (is_up, top, was_up, held, openings) = mailbox(|m| {
-        m.nav.prune(&toolkit);
-        let (is_up, top) = (m.nav.has(ScreenId::ModForm), m.nav.top(&toolkit));
-        (is_up, top, m.mod_form.is_up, m.mod_form.holds, m.nav.openings(&toolkit))
+    let (is_up, top, over_a_form, was_up, held, openings) = mailbox(|m| {
+        m.nav.prune(&m.world_forms);
+        let (is_up, top) = (m.nav.has(ScreenId::ModForm), m.nav.top(&m.world_forms));
+        let openings = m.nav.openings(&m.world_forms);
+        (is_up, top, !m.world_forms.is_empty(), m.mod_form.is_up, m.mod_form.holds, openings)
     });
     // (the lobby's screens lie over all of these)
     let in_lobby = lobby_covered();
@@ -38,12 +38,11 @@ pub(in crate::iced_ui) fn run(world: &mut ee_sim::World) {
         presentation::run_screens(world, (width as f32, height as f32), is_up && (!in_front || in_lobby))
     });
     let Some(screens) = screens else { return };
-    let can_open = (top.is_some() || !toolkit.is_empty()) && top != Some(ScreenId::Splash) && !in_lobby;
+    let can_open = (top.is_some() || over_a_form) && top != Some(ScreenId::Splash) && !in_lobby;
     let opens = screens.open && !is_up && can_open;
     let closes = !screens.open && in_front;
     let holds = screens.open && screens.pauses && world.world_record.mGameScreenActive;
     if opens || closes || holds != held {
-        let _frame = crate::frame::FrameGuard::hold();
         let _world = WorldReadGuard::acquire();
         if opens {
             nav_push(ScreenId::ModForm, world);
@@ -74,7 +73,6 @@ pub(super) fn poll() {
             (m.mod_form.revision, m.mod_form.shown) = (revision, shown.clone());
             m.updated_mod_form = Some(shown);
         });
-        crate::frame::request_redraw();
     }
 }
 

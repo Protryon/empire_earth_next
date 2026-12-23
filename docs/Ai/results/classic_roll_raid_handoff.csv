@@ -1,0 +1,5 @@
+seed,seat,policy,offset,verified_events,verified_ticks,at_ms,sent,return_ms,requested_ms,group,slots,classes,transfer_ms,filled,from_raid,left,ready_ms,pool,available,threat,next_ms,next_units,repeated,delay_ms,also_transferred
+895,1,home,5,17449,5281,2986309,21,3083352,3061900,11,22,inf02_spearman=13/inf03_maceman=4/priest=1/prophet=4,3083352,8,8,8,3134427,13,13,0,4381478,14,1,1298126,0
+895,1,home,10,19197,5281,2986309,21,3083352,3061900,11,22,inf02_spearman=14/inf03_maceman=4/priest=2/prophet=2,3083352,9,9,7,3134427,13,12,0,6269318,14,0,3185966,0
+895,1,cluster,5,18542,5281,2986309,21,3083352,3061900,11,22,arch03_simple_bowman=4/cav03_horseman=1/inf03_maceman=12/priest=2/prophet=3,3083352,2,2,20,3134427,1,25,0,3134427,23,17,51075,0
+895,1,cluster,10,17699,5281,2986309,21,3083352,3061900,11,22,inf02_spearman=14/inf03_maceman=4/priest=2/prophet=2,3083352,9,9,7,3134427,13,12,0,3936304,14,1,852952,0
