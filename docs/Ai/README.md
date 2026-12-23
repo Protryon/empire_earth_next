@@ -18,6 +18,7 @@ to its own [result tables](results/).
 * [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).
 * [Compare 90 seconds with three minutes before clearing the launch](CLASSIC_DOCK_TIMING.md).
 * [Check fishing launches on 128 fresh openings](CLASSIC_DOCK_FRESH.md).
+* [Follow the longer wait through 128 more openings and 300 minutes on a difficult coast](CLASSIC_DOCK_CLEARANCE.md).
 * [Count replacement boats and losses before the first delivery](CLASSIC_DOCK_COSTS.md).
 * [Test two ways to pause production under fire](CLASSIC_DOCK_FIRE.md).
 * [Test emergency training and iron shortages before Copper](CLASSIC_STONE_RESCUES.md).

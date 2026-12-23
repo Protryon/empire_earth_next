@@ -2,6 +2,12 @@
 
 ## Retesting close decisions
 
+On [128 new openings](CLASSIC_DOCK_CLEARANCE.md) a
+three-minute wait identified three blocked docks. Every
+second boat arrived over 36 minutes earlier. One of the
+three towns still ended with a much smaller army on land.
+Check the other seats and the late training decisions.
+
 In the [first half hour of Copper](CLASSIC_ROLL_GROWTH.md)
 the stronger rolls had more workers on 12 of 15 maps.
 One scouting order reproduced the stronger roll's 22-boat
@@ -40,7 +46,7 @@ minutes also worked on every stall and avoided an
 unnecessary move on 1300 P1. The [90-second screen](CLASSIC_DOCK_FRESH.md)
 found two long stalls and that slow launch on 128 maps.
 Deaths fell on ordinary draws alone and rose across four
-rolls. Keep the longer timer for a separate fresh test.
+rolls. The [longer timer](CLASSIC_DOCK_CLEARANCE.md) has a separate test.
 
 [Waiting for the last guard to fall](CLASSIC_LAST_GUARD.md)
 before buying emergency troops recovered a Bronze arrival.

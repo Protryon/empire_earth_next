@@ -23,6 +23,14 @@ class Openings(unittest.TestCase):
         rows = [cap, dict(row, policy="first"), dict(row, policy="second")]
         self.assertEqual([(4, 2, 0, "home")], openings.unfinished(rows, False))
 
+    def test_follow_every_timeout_without_replaying_a_shared_control_twice(self):
+        row = dict(seed=5, seat=1, offset=0, policy="home", result="cap")
+        pair = [row, dict(row, policy="trial")]
+        self.assertEqual([], openings.unfinished(pair, False))
+        more = pair + [dict(row, offset=1, policy="trial"), dict(row, offset=5, policy="trial", result="win")]
+        self.assertEqual([(5, 1, 0, "home"), (5, 1, 0, "trial"), (5, 1, 1, "trial")],
+                         openings.unfinished(more, True, all_caps=True))
+
     def test_count_only_paid_orders_before_purchase(self):
         raft = BUY.replace("2024", "2001")
         boat = BUY.replace("2024", "2000")

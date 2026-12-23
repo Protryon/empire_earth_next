@@ -936,3 +936,84 @@ the worst later losses, recruitment, army, deliveries and
 the full outcome. If the direct effect holds, retain all
 four rolls on these maps. Keep any new maps separate from
 this diagnosis.
+
+## Distance and open jobs on a metal survey
+
+On 1238 P2 the [third mine survey](CLASSIC_ROLL_PANEL.md#finding-iron)
+found a productive iron site after four orders. The scout went
+back and forth across town, on offset one from (60,44) to
+(76,68), (52,36) and (76,76). Try two changes to that same
+policy separately.
+
+* `arc` keeps the same first four possible destinations.
+  Among eligible ones, pick the smallest sum of squared tile
+  distances to the idle explorer and to the town. Leave the
+  40-tile radius, recent danger, known enemy and previous
+  destination exclusions intact.
+* `quarry` keeps the original route. Before taking the scout,
+  count jobs available on active iron and gold sites within
+  the survey radius. Use the economy's ordinary checks for
+  a vacant job and keep occupied jobs in the count. Only
+  divert the scout if a needed metal has room for fewer
+  than three crews and fewer than three crews assigned.
+
+Use the first two hospital offsets from the original shortage
+screen, zero and five, on 1194, 1207 and 1211. Add the same
+offsets on 1228 and 1238, one long trip without a reported
+payoff and the repeated crossings. Run the ordinary player
+and `third` as controls. Compare intended trip length,
+delay to the next command, new sites, full staffing, useful
+deliveries of both metals and the usual outcomes at matched
+clocks. A shorter move alone is insufficient. If a change
+keeps the staffing gains and improves deliveries or avoids
+wasting a trip without losing the third mine, repeat it on
+the other two offsets and check the supplied cases before
+using new maps.
+
+## The other player on each coast
+
+The three-minute rule cleared all three fresh stalls in
+1417–1544 and all three were in seat one. Repeat the exact
+rule on the **other** seat on all 128 maps. Keep Low
+Continental, the original script revisions, simulator and
+75-minute screen. Include all the inactive pairs. Follow
+all affected openings through minute 150 at offsets 0, 1,
+5 and 10 with the usual one-sided extensions.
+
+Report the two screens separately. For each changed opening
+compare launch time, food from fish and from all sources by
+minute 60, wood, Copper and the first boat's contribution.
+Review the number of paid and lost boats, citizen deaths,
+army and the weakest rolls through a common cutoff. Check
+any change in outcomes and any sign that the boat failed
+to return to fishing. These maps have been used before.
+The two players share a map. The second seat is a check on
+whether the result holds for the other player.
+
+On 1469, four timeouts on each side concealed a large
+difference in remaining troops at minute 150. As a
+separate exploratory check, extend **every** timeout in
+the first group of affected openings to 300 minutes,
+keeping the 150-minute comparison intact. Apply this
+check also to the opposite seat if a game triggers the rule.
+Include all rolls and verify each extended prefix.
+
+## A larger army while waiting for the next age
+
+On 1469 P1 the earlier launch had 168 soldiers at minute
+90 across four games. It had 98 by minute 105. The original
+rose from 78 to 272. That change came before most of the
+losses at sea.
+
+Repeat both openings on all four offsets, logging the
+[backup defender choices](CLASSIC_BACKUP_DEFENDERS.md)
+even above 24 soldiers. Check ticks and gameplay events
+against both originals. Examine 75–90, 90–105 and
+105–120 minutes separately. Where there is no paid
+military training, check for pending recruitment, idle
+producers, money for a soldier, a hold for an age and
+the number of requests that could be paid out of excess
+income. Inspect attack and loss records as well. Only try
+a spending change if the idle army could plausibly train
+replacements from a resource that will finish saving
+before the slowest one. Treat all eight games as diagnosis.
