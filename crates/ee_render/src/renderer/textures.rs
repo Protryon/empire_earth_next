@@ -583,14 +583,18 @@ impl TextureLibrary {
         // (as `texture_files::frame_loads` has them: the later frames bare)
         let bare = TextureLoad { drop_levels: 0, mip_maps: false, ..from.load };
         let loads = std::iter::once(from.load).chain(std::iter::repeat(bare));
+        let mut bytes = 0;
         let made: Option<Vec<_>> = frames
             .into_iter()
             .take(from.frames)
             .zip(loads)
-            .map(|(frame, load)| Image::from_frame(Cow::Owned(frame)).map(|image| Texture::new(levels(image, load))))
+            .map(|(frame, load)| {
+                let levels = levels(Image::from_frame(Cow::Owned(frame))?, load);
+                bytes += levels.iter().map(|level| level.rgba.len()).sum::<usize>();
+                Some(Texture::new(levels))
+            })
             .collect();
         let made = made.filter(|made| !made.is_empty())?;
-        let bytes = made.iter().flat_map(|t| t.levels.iter()).map(|level| level.rgba.len()).sum();
         let mut tables = self.lock();
         let TextureTables { textures, animated } = &mut *tables;
         let ids = made.into_iter().map(|texture| Some(textures.table.insert(texture))).collect();
