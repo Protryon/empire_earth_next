@@ -506,7 +506,7 @@ pub(super) fn damaged_tick(
                 let units = world.units();
                 let damaged = if u.rts.mTileNode.is_some() { units.get(outer_part(units, id))? } else { u };
                 tick.hit_points = damaged.unit.mHitPoints;
-                let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(damaged.unit.mStats))?;
+                let stats = world.upgrade(damaged.unit.mStats)?;
                 tick.max_hit_points = stats.fields.mMaxHitPoints;
                 let model = if damaged.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
                     && damaged.complex.mIsFoundation

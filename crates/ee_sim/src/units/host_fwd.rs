@@ -354,7 +354,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
         Placement::Finish(Creation::Building(unit)) => {
             let creation_sound = if local {
                 crate::units::rec::unit_in(world, unit)
-                    .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                    .and_then(|u| world.upgrade(u.unit.mStats))
                     .map_or(0, |u| u.links.mCreationSound.raw() as u64)
             } else {
                 0

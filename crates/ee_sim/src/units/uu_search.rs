@@ -96,7 +96,7 @@ pub(super) fn search_stats(
     u: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,
 ) -> EeCombatSearchIn {
-    let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+    let stats = w.upgrade(u.unit.mStats);
     EeCombatSearchIn {
         attack: stats.map_or(0., |s| s.fields.mAttack),
         reach: stats.map_or(0., |s| s.fields.mLineOfSight) + u.complex.mSight,
@@ -786,8 +786,7 @@ pub mod game {
         fn target(&self, t: Option<UnitHandle>) -> EeCombatSearchTarget {
             let (u, class) = rec::unit_and_class_in(self.0, t).expect("a candidate");
             let class = &class.expect("a candidate's class").fields;
-            let stats =
-                &self.0.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).expect("a candidate's stats").fields;
+            let stats = &self.0.upgrade(u.unit.mStats).expect("a candidate's stats").fields;
             EeCombatSearchTarget {
                 multiple: i32::from(class.mTileSize > 1),
                 unit_type: class.mUnitType as i32,

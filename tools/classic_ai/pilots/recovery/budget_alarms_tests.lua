@@ -32,6 +32,7 @@ function U.workers() return workers end
 function U.reserve_share() return share, budget end
 function U.cost(class) return assert(costs[class]) end
 function U.class_tech() return {id=2024, epoch=2} end
+local paid_units = U.military_in_production_now
 function U.military_in_production_now() return active end
 function U.producers()
     return {{id=9,queue=waiting}, {id=8,queue=waiting}, {id=7,queue=waiting+1}}
@@ -116,4 +117,60 @@ view.threat_strength, view.stock.iron = 0, 1500
 request("spear",1)
 step()
 assert(#attempts == 1 and um.waiting.spear == 0 and #log == 0)
+if arg[3] == "lastfour" then
+    local function late()
+        setup()
+        view.era, view.epoch, view.army_count = ERA.bronze, 3, 3
+        -- The age will take several income periods even before paying.
+        view.stock.iron, view.income.iron = 600, 60
+        request("spear", 3)
+    end
+    late()
+    step()
+    assert(#attempts == 1 and um.waiting.spear == 2 and um.req[3][1].n == 2,
+        "expected one soldier from a thin defense")
+    assert(#log == 1 and log[1]:find("urgent.train class=spear", 1, true))
+    for _, vary in ipairs({
+        function() view.army_count=4 end,
+        function() view.era, view.epoch=ERA.copper, 2 end,
+        function() view.income.iron=59 end,
+        function() view.stock.iron=29 end,
+        function() view.stock.food, view.income.food=129, 4000 end,
+        function() view.threat_strength=view.army_strength end,
+        function() active=1 end,
+        function() waiting=1 end,
+        function() memory.t.deathmatch=true end,
+    }) do
+        late()
+        vary()
+        step()
+        assert(#attempts == 0 and um.waiting.spear == 3 and #log == 0)
+    end
+    late()
+    fail=true
+    step()
+    assert(#attempts == 1 and um.waiting.spear == 3 and #log == 0)
+    -- A later request which the existing income check can fund wins.
+    late()
+    view.stock.gold, view.income.gold = 1310, 90
+    request("bow",1)
+    step()
+    assert(#attempts == 1 and um.waiting.spear == 3 and um.waiting.bow == 0)
+    assert(#log == 1 and log[1]:find("relief.train class=bow", 1, true))
+end
+if arg[4] == "dockfour" then
+    ai.units = function() return {101, 102} end
+    ai.get = function() return {producing={30, 41}, queued={{31, 42}, {31}}} end
+    U.tree = function()
+        return {byId={[30]={makes="frigate"}, [31]={makes="galley"},
+            [41]={makes="spear"}, [42]={makes="citizen"}}}
+    end
+    R.class_of = function(name)
+        if name == "citizen" then return {category="citizen", domain="land", attack=1} end
+        if name == "spear" then return {category="soldier", domain="land", attack=2} end
+        return {category="ship", domain="sea", attack=5}
+    end
+    assert(paid_units(view) == 4)
+    assert(paid_units(view,true) == 1, "a ship occupied a defender slot")
+end
 write("Checked single defender, protected income, idle queue and rejected orders")

@@ -1649,8 +1649,8 @@ impl<'t> MapView<'t> {
     pub fn as_map(&self) -> &'t crate::world::map::Map {
         self.map
     }
-    pub fn handle(&self) -> u64 {
-        self.map.as_handle()
+    pub fn key(&self) -> Option<crate::ids::MapHandle> {
+        self.map.key()
     }
     /// The engine half's record (`EeUnitsRtsMapFields`, the original's RTSMap)
     pub fn rts(&self) -> Record<'t, EeUnitsRtsMapFields> {

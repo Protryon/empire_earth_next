@@ -1290,7 +1290,7 @@ fn damage(id: i64, owner: &crate::sim_world::WorldCell) {
                 if !is_own_complex(world, u) {
                     return None;
                 }
-                let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats));
+                let stats = world.upgrade(u.unit.mStats);
                 Some(stats.map_or(0, |s| s.fields.mMaxHitPoints as i64) / 2)
             },
             sim_world,

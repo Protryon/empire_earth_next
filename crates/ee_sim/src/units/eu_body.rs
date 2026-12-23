@@ -530,7 +530,7 @@ fn can_gather(
             return false;
         }
     }
-    let stats = |u: &crate::world::Unit| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+    let stats = |u: &crate::world::Unit| world.upgrade(u.unit.mStats);
     let kind = i64::from(target.unit.mResourceType);
     if stats(unit).is_none_or(|s| s.fields.mCarryAmount <= 0)
         || (!ignore_amount && target.unit.mResourceAmount <= 0)

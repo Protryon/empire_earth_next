@@ -323,6 +323,9 @@ impl OrderHost for CommandContext<'_> {
                 world,
             )
     }
+    fn may_gather(&mut self, target: UnitHandle, world: &World) -> bool {
+        crate::mods::presentation::gathers(world, target)
+    }
     fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool {
         use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
         let (healer, patient) = (UnitHandle::opt_u64(healer), UnitHandle::opt_u64(patient));
@@ -889,7 +892,7 @@ impl EditorHost for CommandContext<'_> {
     fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32 {
         let level = || {
             let unit = world.units().get_by_handle(unit.raw_u64())?;
-            let stats = ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats);
+            let stats = unit.unit.mStats;
             world.upgrade(stats)?.levels().get(usize::try_from(improvement).ok()?).copied()
         };
         level().unwrap_or(0)

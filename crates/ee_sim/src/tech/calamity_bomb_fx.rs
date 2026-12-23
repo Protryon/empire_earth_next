@@ -2,7 +2,6 @@
 //! follow the target's complex unit when the disable delay expires.
 use super::{calamity_class::ClassSnapshot, calamity_record::EeCalamityLinks};
 use crate::{
-    ids::StatsHandle,
     units::{kinds::EE_OBJECT_COMPLEX_UNIT, rec, unit_geom, uu_body},
     world::{
         effects::{EffectPlace, EffectRequest},
@@ -19,7 +18,7 @@ fn radius(world: &World, unit: &Unit) -> Option<f32> {
         let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
         uu_body::foundation_graphic(world, unit.rts.mPlayer, class)
     } else {
-        world.upgrade(StatsHandle::opt_u64(unit.unit.mStats))?.links.mModel
+        world.upgrade(unit.unit.mStats)?.links.mModel
     };
     world.graphics().initial_radius(graphic.raw() as u64)
 }

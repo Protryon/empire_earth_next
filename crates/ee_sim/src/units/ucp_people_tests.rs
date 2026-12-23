@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, StatsHandle, UnitClassHandle, UnitHandle};
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -422,13 +422,16 @@ impl ConversionHost for Priest {
             ConversionQuery::Direct(target) => (target, target),
             ConversionQuery::Area(area) => {
                 assert_eq!(area.converted, UnitHandle::from_raw(50));
-                if area.stats.replace(60).is_none() && self.area {
+                if area.stats.replace(StatsHandle::from_raw(60)).is_none() && self.area {
                     area.near = [11, 12].map(UnitHandle::fixture).to_vec();
                 }
                 loop {
                     let Some(other) = area.near.pop() else {
                         self.edit_unit(priest, UnitEdit::SpendFaith(5), sim_world);
-                        assert_eq!((area.stats, area.old_player), (Some(60), crate::ids::PlayerHandle::from_raw(3)));
+                        assert_eq!(
+                            (area.stats, area.old_player),
+                            (Some(StatsHandle::from_raw(60)), crate::ids::PlayerHandle::from_raw(3))
+                        );
                         return ConversionProgress::Break(Some(crate::units::audio::Cue::mock(70)));
                     };
                     let other = Some(other);
@@ -868,7 +871,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     let mut area = ConversionArea {
         converted: UnitHandle::from_u64(unit),
         old_player: None,
-        stats: Some(5),
+        stats: Some(StatsHandle::from_raw(5)),
         near: [unit, unit, unit, u64::MAX].map(|u| UnitHandle::from_u64(u).unwrap()).to_vec(),
     };
     let next = |area: &mut ConversionArea, world: &crate::World| {
@@ -881,7 +884,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     world.player_mut(owner).unwrap().rts.mSeesAll = false;
     assert_eq!(next(&mut area, &world), None);
     assert!(area.near.is_empty());
-    assert_eq!(area.stats, Some(5));
+    assert_eq!(area.stats, Some(StatsHandle::from_raw(5)));
 }
 
 #[test]

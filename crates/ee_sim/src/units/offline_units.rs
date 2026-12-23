@@ -500,7 +500,7 @@ impl UnitArchive {
                         return Err("wrong class for complex unit");
                     }
                     let max_hp = if let Some(stats) = u.unit.mStats {
-                        let upgrade = world.upgrade(stats.raw_u64()).ok_or("unknown unit stats")?;
+                        let upgrade = world.upgrade(stats).ok_or("unknown unit stats")?;
                         if upgrade.links.mUnitClass != Some(id) {
                             return Err("wrong unit stats class");
                         }

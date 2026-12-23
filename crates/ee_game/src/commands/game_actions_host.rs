@@ -117,6 +117,10 @@ pub trait OrderHost: SelectHost {
     /// Its complex unit's place on the ground.
     fn location(&mut self, unit: UnitHandle, world: &World) -> [f32; 2];
     fn can_gather(&mut self, worker: UnitHandle, target: UnitHandle, world: &World) -> bool;
+    /// Whether the mods let the player's workers gather from it.
+    fn may_gather(&mut self, _target: UnitHandle, _world: &World) -> bool {
+        true
+    }
     fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool;
     /// The id of the farm's drop site when it has exactly one.
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32>;
