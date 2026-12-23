@@ -686,7 +686,7 @@ fn group_and_stats_links() {
     let id = crate::ids::ClassId::new(0);
     let class = world.unit_classes_mut().insert(id, UnitClass::new());
     let mut s = UnitClassUpgrade::new(Some(id));
-    s.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(0x7700);
+    s.links.mButton = crate::ids::ButtonHandle::from_raw(0x7700);
     let t = read_token();
     let player = player_view(&p);
     let group = player.selected_group(&t).unwrap();
@@ -704,7 +704,7 @@ fn group_and_stats_links() {
     let owner = stats.upgrade().class_id().unwrap();
     assert_eq!(owner, id);
     assert_eq!(ClassView::from_world(&world, owner).unwrap().handle(), class);
-    assert_eq!(stats.button_handle(), 0x7700);
+    assert_eq!(stats.links().mButton, crate::ids::ButtonHandle::from_raw(0x7700));
     p.head.objects.mSelectedGroup = None;
     assert!(player_view(&p).selected_group(&t).is_none());
     crate::world::game_hooks::with_world_mut(|w| {

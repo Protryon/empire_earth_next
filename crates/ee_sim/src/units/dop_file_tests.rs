@@ -42,7 +42,7 @@ use ee_base::fs::Error;
 
 fn sample() -> EeUnitsComplexDopFields {
     EeUnitsComplexDopFields {
-        mModel: crate::world::unit_class_fields::GraphicObjectHandle::from_raw(0x40),
+        mModel: ImageLink::Live(GraphicObjectHandle::fixture(0x40)),
         mAnimation: 3,
         mScale: 1.5,
         mPackedHitPoints: -0x7fff_ff9c, // the built flag and 100 hit points
@@ -80,13 +80,13 @@ fn partial_reads_and_writes_stop_at_the_first_failure() {
     for n in (0..=28).step_by(4) {
         let mut f = BufferIo::reader(file.bytes[..n].to_vec());
         let mut r = EeUnitsComplexDopFields {
-            mModel: GraphicObjectHandle::from_raw(99),
+            mModel: ImageLink::Live(GraphicObjectHandle::fixture(99)),
             mFrame: 142,
             mIsFoundation: true,
             ..Default::default()
         };
         assert_eq!(read_tail(&mut f, &mut r, 0, 0xe6), Err(Error::EndOfFile));
-        assert_eq!(r.mModel.raw(), if n == 0 { 0 } else { 64 });
+        assert_eq!(r.mModel, ImageLink::Saved(if n == 0 { 0 } else { 64 }));
         assert_eq!(r.mFrame, if n < 12 { 142 } else { 7 });
         assert!(r.mIsFoundation);
         let mut f = BufferIo { write_limit: n, ..BufferIo::writer() };
@@ -144,7 +144,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     };
     assert_eq!(model.raw(), 37);
     let view = &w.doppelganger(image).unwrap().complex;
-    assert_eq!((view.mModel.raw(), view.mFrame, view.mPackedHitPoints), (37, 11, 7));
+    assert_eq!((view.mModel.live(), view.mFrame, view.mPackedHitPoints), (GraphicObjectHandle::from_raw(37), 11, 7));
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, WorldView};
     let mut map = Box::new(Map::new(1.));
     map.terrain.create_flat_mesh(16, 16);
@@ -256,7 +256,7 @@ fn native_images_preserve_file_order_and_complex_footprint_without_loading_media
     assert_eq!(image.base.mTile, Some(0));
     assert_eq!(image.complex.mFrame, 7);
     assert_eq!(image.complex.mTransformation, ee_base::math::types::GeTransformation::IDENTITY);
-    assert!(image.complex.mModel.is_null() && image.complex.mIsFoundation);
+    assert!(image.complex.mModel == ImageLink::None && image.complex.mIsFoundation);
     let map = world.map().unwrap();
     assert_eq!(map.tile(0, 0).unwrap().doppelgangers(), &[first, second]);
     for (x, y) in [(0, 1), (1, 0), (1, 1)] {

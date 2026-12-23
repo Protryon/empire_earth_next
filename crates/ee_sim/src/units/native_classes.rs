@@ -1,6 +1,7 @@
 //! Build a private world from compiled class inputs using the same database,
 //! script and link passes as startup. An error drops the entire candidate.
 use super::{NativeCatalog, NativeTechnologies};
+use crate::ids::GraphicObjectHandle;
 use crate::{
     app::unit_sets::{DbUnitSet, ReplaceSets},
     combat::damage_table::DamageTables,
@@ -41,7 +42,7 @@ impl World {
                 graphic_effect_fields(&DbGraphicEffect::from_bytes(record)).map(|(fields, links)| EffectRow {
                     fields,
                     linked: links.linked,
-                    object: self.data().media_handle(links.media as usize),
+                    object: GraphicObjectHandle::from_media_index(self.data(), links.media as u32),
                 })
             })
             .collect();

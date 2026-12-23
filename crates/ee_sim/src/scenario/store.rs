@@ -598,10 +598,7 @@ impl<'a> ScenarioLists<'a> {
 
 /// The dialog carries a unit type. Its portrait follows the current player's
 /// live upgrade, even if the player changed after the dialog was posted.
-pub fn dialog_portrait_in(
-    world: &crate::World,
-    unit_type: u32,
-) -> Option<crate::world::unit_class_fields::ButtonHandle> {
+pub fn dialog_portrait_in(world: &crate::World, unit_type: u32) -> Option<crate::ids::ButtonHandle> {
     let player = crate::world::WorldView::header_of(world)?.current_player_key()?;
     dialog_portrait_for(world, unit_type, player)
 }
@@ -610,12 +607,11 @@ fn dialog_portrait_for(
     world: &crate::World,
     unit_type: u32,
     player: crate::ids::PlayerHandle,
-) -> Option<crate::world::unit_class_fields::ButtonHandle> {
+) -> Option<crate::ids::ButtonHandle> {
     let kind = unit_type as usize;
     world.unit_classes().handle_at(kind)?;
     let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(kind)?;
-    let button = world.upgrade(upgrade)?.links.mButton;
-    (!button.is_null()).then_some(button)
+    world.upgrade(upgrade)?.links.mButton
 }
 
 #[cfg(test)]
@@ -667,8 +663,7 @@ mod tests {
 
     #[test]
     fn dialog_portrait_validates_class_slot_and_live_upgrade_in_its_world() {
-        use crate::ids::{ClassId, PlayerId};
-        use crate::world::unit_class_fields::ButtonHandle;
+        use crate::ids::{ButtonHandle, ClassId, PlayerId};
         use crate::world::{Player, UnitClass, UnitClassUpgrade};
         let mut world = crate::World::new();
         let class = ClassId::new(2);

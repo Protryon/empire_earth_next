@@ -9,9 +9,8 @@
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitId};
+use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitId};
 use ee_sim::world::unit::Unit;
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use ee_sim::world::UnitView;
 
 use crate::gfx::effects::EeGfxColor;
@@ -534,9 +533,9 @@ impl FillHost for Host<'_> {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         map_z(x, y)
     }
-    fn model_frames(&mut self, object: GraphicObjectHandle, index: usize) -> u32 {
+    fn model_frames(&mut self, object: Option<GraphicObjectHandle>, index: usize) -> u32 {
         assert_eq!(index, 0);
-        self.g.model_frames[self.g.object_model0[object.raw() - 1]] as u32
+        self.g.model_frames[self.g.object_model0[object.unwrap().raw() - 1]] as u32
     }
     fn water_tile(&mut self, x: i32, y: i32) -> bool {
         ((x + 2 * y) % 7 + 7) % 7 == 0
@@ -592,10 +591,10 @@ impl FillHost for Host<'_> {
         let effects = &self.unit_by_id(unit).complex.as_ref().unwrap().effects;
         effects.iter().find(|(k, _)| *k == 2 || *k == 5 || *k == 6).map(|&(_, s)| s)
     }
-    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> GraphicObjectHandle {
+    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> Option<GraphicObjectHandle> {
         let s = self.class_of(class).scaffolding;
         if s < 0 {
-            return GraphicObjectHandle::NONE;
+            return None;
         }
         // the upgrade table by type: the last class of the type wins (as the driver filled it)
         let kind = self.g.classes[s as usize].kind;
@@ -857,7 +856,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         out.location[0].to_bits(),
                         out.location[1].to_bits(),
                         out.location[2].to_bits(),
-                        out.object.raw() - 1,
+                        out.object.unwrap().raw() - 1,
                         out.model_scale.to_bits(),
                         out.selection_size.to_bits(),
                         out.scale.to_bits(),

@@ -16,6 +16,7 @@ use crate::sim_world::ReleasedWorld;
 use ee_audio::sound::categories::INTERFACE;
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
+use ee_sim::ids::GraphicObjectHandle;
 use std::ffi::CStr;
 
 use ee_base::math::types::GeRectangle;
@@ -1088,6 +1089,7 @@ const TABLES_4: [TableLoad; 3] = [(load_upgrade, 1114), (load_cp_behavior, 1122)
 fn sort_effect_media(session: &ee_sim::world::game_hooks::SharedWorld, handles: impl IntoIterator<Item = usize>) {
     let rows: Vec<_> = handles
         .into_iter()
+        .filter_map(GraphicObjectHandle::from_raw)
         .map(|handle| {
             let kind = session.graphics.active().lookup(handle).map(|row| row.definition.fields.mKind);
             (handle, kind)
@@ -1409,7 +1411,7 @@ mod tests {
         }
         let handles: Vec<_> = table.handles().collect();
         session.install_graphics(table);
-        let input = [handles[1], 0, handles[0]];
+        let input = [handles[1].raw(), 0, handles[0].raw()];
         sort_effect_media(&other.shared, input);
         sort_effect_media(&session.shared, input);
         assert!(other.shared.graphic_effects.kind_list(GraphicKind(7)).is_empty());

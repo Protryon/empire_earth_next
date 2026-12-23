@@ -2,12 +2,12 @@
 //! doppelganger. File I/O, saved-ID callbacks and action dispatch stay with
 //! the caller. Each edit uses the supplied unit or World for its whole lifetime.
 
-use crate::ids::{BehaviorId, DoppelgangerId, HerdHandle, PatrolGroupId, TileHandle, UnitHandle};
+use crate::ids::{BehaviorId, DoppelgangerId, GraphicObjectHandle, HerdHandle, PatrolGroupId, TileHandle, UnitHandle};
 use crate::save_versions::LoadSource;
 use crate::units::obj_fields::EeUnitsComplexDopFields;
+use crate::units::obj_fields::ImageLink;
 use crate::units::rec;
 use crate::units::waypoints::EeUnitsWaypoints;
-use crate::world::unit_class_fields::GraphicObjectHandle;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Unit;
 use crate::World;
@@ -133,7 +133,7 @@ pub(super) enum Appearance {
 /// lookup. Only a surviving image acquires a reference to the returned graphic.
 pub(super) struct Observation {
     pub unit: Option<UnitHandle>,
-    pub model: GraphicObjectHandle,
+    pub model: Option<GraphicObjectHandle>,
     pub appearance: Appearance,
 }
 
@@ -142,7 +142,7 @@ impl RecordUpdate<DoppelgangerId> for Observation {
     fn apply(self, world: &mut World, id: DoppelgangerId) -> Self::Output {
         let Self { unit, model, appearance } = self;
         let mut view = world.doppelganger(id)?.complex;
-        view.mModel = model;
+        view.mModel = ImageLink::to(model);
         match appearance {
             Appearance::Complex(source) => {
                 let u = rec::unit_in(world, source);
@@ -167,7 +167,7 @@ impl RecordUpdate<DoppelgangerId> for Observation {
         (view.mTileX, view.mTileY) =
             rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
         world.doppelganger_mut(id)?.complex = view;
-        Some(view.mModel)
+        model
     }
 }
 
@@ -591,7 +591,7 @@ mod tests {
         );
         let d = &w.doppelganger(id).unwrap().complex;
         assert!(d.mIsFoundation);
-        assert_eq!(d.mModel.raw(), 37);
+        assert_eq!(d.mModel.live(), GraphicObjectHandle::from_raw(37));
         assert_eq!((d.mPackedHitPoints, d.mFrame, d.mAnimation, d.mScale), (i32::MIN | 55, 11, 48, 1.25));
         rec::unit_mut_in(&mut w, source).unwrap().unit.mUnitClass = None;
         ImageEdit::PackAmount(Some(source)).apply(&mut w, id);
@@ -609,7 +609,7 @@ mod tests {
             Observation { unit: Some(source), model, appearance: Appearance::Complex(Some(source)) }.apply(&mut w, id),
             None
         );
-        assert!(w.doppelganger(replacement).unwrap().complex.mModel.is_null());
+        assert!(w.doppelganger(replacement).unwrap().complex.mModel == ImageLink::None);
     }
 
     #[test]

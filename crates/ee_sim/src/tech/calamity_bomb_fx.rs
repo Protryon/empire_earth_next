@@ -20,7 +20,7 @@ fn radius(world: &World, unit: &Unit) -> Option<f32> {
     } else {
         world.upgrade(unit.unit.mStats)?.links.mModel
     };
-    world.graphics().initial_radius(graphic.raw() as u64)
+    world.graphics().initial_radius(graphic)
 }
 
 /// Launch and mark never retain a handle. Let the effect manager assign it
@@ -132,7 +132,8 @@ mod tests {
 
     fn check_effect_heights(geometry: Option<crate::geom::graphic::GraphicGeometry>) {
         use crate::geom::graphic_store::{GraphicDefinition, GraphicTable};
-        use crate::world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade};
+        use crate::ids::GraphicObjectHandle;
+        use crate::world::UnitClassUpgrade;
         let mut world = World::new();
         let height = geometry.as_ref().and_then(|g| g.initial_radius).unwrap_or_default();
         let stats = geometry.map(|definition| {
@@ -141,9 +142,9 @@ mod tests {
             row.fields.mMediaIndex = 1;
             let handle = table.push_with_geometry(row, definition);
             world.install_graphics(table);
-            assert!(world.graphics().model(handle as u64, 0).is_none());
+            assert!(world.graphics().model(handle, 0).is_none());
             let mut stats = UnitClassUpgrade::new(None);
-            stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+            stats.links.mModel = handle;
             world.register_upgrade(stats)
         });
         let mut map = Box::new(Map::new(1.));

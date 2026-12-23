@@ -8,7 +8,7 @@ impl TestEffect {
     pub(crate) fn new(
         table: &std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>,
         fields: EeDataGraphicEffectFields,
-        object: usize,
+        object: Option<ee_sim::ids::GraphicObjectHandle>,
     ) -> Self {
         Self(table.fixture(fields, object))
     }

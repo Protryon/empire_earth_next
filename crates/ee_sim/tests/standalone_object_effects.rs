@@ -2404,7 +2404,7 @@ fn graphic_effect(row: u32, area: bool) -> EeScenarioEffectFields {
 fn install_graphics(s: &Session) {
     use ee_sim::world::graphic_effects::EffectRow;
     let row = |kind| {
-        let mut row = EffectRow { fields: Default::default(), object: 0, linked: [0; 3] };
+        let mut row = EffectRow { fields: Default::default(), object: None, linked: [0; 3] };
         row.fields.mKind = kind;
         Some(row)
     };

@@ -7,13 +7,13 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::GraphicObjectHandle;
 use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::cu_body::*;
 #[cfg(test)]
 use crate::units::cu_records::Field;
 use crate::units::cu_records::{Change, ClassField, FloatField, LinkedUnit, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
-use crate::world::unit_class_fields::GraphicObjectHandle;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
@@ -1311,9 +1311,9 @@ impl AnimationProgress {
         })
     }
 
-    fn model(&self, graphic: GraphicObjectHandle) -> AnimationModel {
+    fn model(&self, graphic: Option<GraphicObjectHandle>) -> AnimationModel {
         AnimationModel {
-            handle: graphic.raw() as u64,
+            handle: graphic,
             #[cfg(not(test))]
             graphics: self.graphics.clone(),
         }
@@ -1352,8 +1352,8 @@ type GraphicSwap = ();
 pub(crate) fn swap_graphic<H: CuHost + ?Sized>(
     h: &mut H,
     progress: AnimationProgress,
-    old: GraphicObjectHandle,
-    new: GraphicObjectHandle,
+    old: Option<GraphicObjectHandle>,
+    new: Option<GraphicObjectHandle>,
     sim_world: &mut crate::World,
 ) -> GraphicSwap {
     let unit = progress.unit;

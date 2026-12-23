@@ -3,6 +3,7 @@
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::random::RandomStream;
 use ee_data::tables::EeDataGraphicEffectFields;
+use ee_sim::ids::GraphicObjectHandle;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     geom::{
@@ -18,7 +19,6 @@ use ee_sim::{
         game_hooks::WorldStore,
         graphic_effects::EffectRow,
         outputs::Output,
-        unit_class_fields::GraphicObjectHandle,
         Unit, UnitClass, UnitClassUpgrade,
     },
     World,
@@ -58,7 +58,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
     let handle = table.push_with_geometry(model, geometry);
     world.install_graphics(table);
     let mut stats = UnitClassUpgrade::new(None);
-    stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+    stats.links.mModel = handle;
     stats.fields.mMaxVelocity = 1.;
     let stats = Some(world.register_upgrade(stats));
     let class = ClassId::new(1);
@@ -90,7 +90,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
                 mParam7: 0.75,
                 ..Default::default()
             },
-            object: 0,
+            object: None,
             linked: [3, 0, 0],
         })
     };
@@ -99,7 +99,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
         None,
         row(0x21, 625),
         row(0x40, 1500),
-        Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
+        Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] }),
         row(0xf, 0),
         row(0x10, 0),
         row(0xd, 0),
@@ -411,10 +411,10 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
                     mParam7: 0.25,
                     ..Default::default()
                 },
-                object: 0,
+                object: None,
                 linked: [2, 0, 0],
             }),
-            Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
+            Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] }),
         ]);
     };
     let (mut src, [(_, unit), _]) = fixture(false);

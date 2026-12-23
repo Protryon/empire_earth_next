@@ -954,14 +954,13 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
 
 #[test]
 fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_isolated() {
-    use crate::ids::{ClassId, PlayerId};
+    use crate::ids::{ButtonHandle, ClassId, PlayerId};
     use crate::tech::civ::{EeTechCivCategory, EeTechCivLevel, UpgradePlan};
     use crate::tech::civilization::UpgradeBudget;
     use crate::tech::pricing::PreparedCost;
     use crate::tech::tech_ids::DatabaseEntry;
     use crate::units::player_save::SaveCtx;
     use crate::world::game_hooks::{GameWorld, WorldAccess};
-    use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
     use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
     use std::sync::Mutex;
@@ -1001,7 +1000,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
                         ..Default::default()
                     },
                     classes: Vec::new(),
-                    button: ButtonHandle::NONE,
+                    button: None,
                 },
             );
             if epoch_id == 0 {
@@ -1026,7 +1025,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
                             ..Default::default()
                         },
                         classes: vec![1, 2],
-                        button: ButtonHandle::NONE,
+                        button: None,
                     },
                 );
                 store.index_database_node(epoch, 0, node);
@@ -1168,12 +1167,11 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
 
 #[test]
 fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_across_worlds() {
-    use crate::ids::{ClassId, PlayerId};
+    use crate::ids::{ButtonHandle, ClassId, PlayerId};
     use crate::tech::civ::{EeTechCivCategory, EeTechCivEntry, EeTechCivLevel, UpgradePlan};
     use crate::tech::tech_ids::DatabaseEntry;
     use crate::units::tech_cases::{technology_available, Completion};
     use crate::world::game_hooks::{GameWorld, WorldAccess};
-    use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, PlayerView, Unit, UnitClass};
     use std::sync::Mutex;
 
@@ -1218,7 +1216,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                         ..Default::default()
                     },
                     classes: Vec::new(),
-                    button: ButtonHandle::NONE,
+                    button: None,
                 },
             );
             if epoch_id == 0 {
@@ -1237,7 +1235,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                                 ..Default::default()
                             },
                             classes: vec![1],
-                            button: ButtonHandle::NONE,
+                            button: None,
                         },
                     );
                     store.index_database_node(epoch, 0, node);
@@ -1260,7 +1258,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
                             ..Default::default()
                         },
                         classes: vec![1],
-                        button: ButtonHandle::NONE,
+                        button: None,
                     },
                 );
                 store.index_database_node(epoch, epoch_id as i32, late);

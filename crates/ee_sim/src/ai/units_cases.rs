@@ -28,7 +28,7 @@ pub(super) fn improve_cost(
     if !world.tech_available(node) || tech.is_obsolete(node) {
         return None;
     }
-    let upgrade = world.data.upgrade_by_addr(class.links().mImprovements.raw())?;
+    let upgrade = class.links().mImprovements?.fields(&world.data)?;
     let slot = player.objects.upgrades.get(ty).copied().flatten();
     let scale = world.upgrade(slot).map_or(0.0, |u| u.fields.mCostScale);
     let modifier = player.computer().map(|cp| cp.fields.cost_scale());

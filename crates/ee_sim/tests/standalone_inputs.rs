@@ -1,7 +1,6 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
-use ee_sim::ids::PlayerHandle;
-use ee_sim::ids::{ClassId, PlayerId, UnitHandle, UnitId};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
@@ -408,7 +407,8 @@ const HEALTH: usize = 9;
 fn prepare_health_improvement(world: &mut World, buyer: PlayerId) {
     use ee_data::tables::{upgrade_default, SimulationData};
     use ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
-    use ee_sim::world::{unit_class_fields::UpgradeDataHandle, UnitClassUpgrade};
+    use ee_sim::ids::UpgradeDataHandle;
+    use ee_sim::world::UnitClassUpgrade;
 
     let mut data = SimulationData::default();
     let limit = kWorldUnitImprovementPointsMax as usize;

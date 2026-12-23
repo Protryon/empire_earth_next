@@ -3123,30 +3123,30 @@ fn install_test_graphics<const N: usize>(world: &mut World, names: [&[u8]; N]) {
     };
     let mut models = CatalogBuilder::default();
     let mut table = GraphicTable::default();
-    let handles: [usize; N] = std::array::from_fn(|index| {
+    for (index, name) in names.into_iter().enumerate() {
         let mut graphic = GraphicDefinition::default();
         graphic.fields.mMediaIndex = index as i32 + 1;
         let parts = [b"".as_slice(); ee_data::tables::EE_DATA_GRAPHIC_STATES];
-        models.add_model(row_models(names[index], parts, &graphic.fields).0, ModelTree::from_cem(&mesh, &[]));
-        models.add_row(index, names[index], parts, &graphic.fields);
-        table.push(graphic)
-    });
+        models.add_model(row_models(name, parts, &graphic.fields).0, ModelTree::from_cem(&mesh, &[]));
+        models.add_row(index, name, parts, &graphic.fields);
+        table.push(graphic);
+    }
+    let media = table.media();
     table.install_models(models.finish().into());
     world.install_graphics(table);
     let mut data = (**world.data()).clone();
-    data.media = handles.to_vec();
+    data.media = media;
     world.install_data(data.into());
 }
 
 #[test]
 fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
     use ee_sim::{
-        ids::ClassId,
+        ids::{ClassId, GraphicObjectHandle},
         units::{
             goal_calls, goal_obj,
             rust_goal::{GoalAction, GoalArgs},
         },
-        world::unit_class_fields::GraphicObjectHandle,
     };
     const FOUNDATION_1: usize = 0x136;
     let (store, player, worker) = citizen_session(10, true);
@@ -3160,7 +3160,7 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
         let node = world.tech().tree_get(tree, 1130).unwrap();
         world.tech_mut().node_data_mut(node).unwrap().fields.mBuildTime = 2000;
         let graphics = [0, 1].map(|index| {
-            let graphic = world.data().media_handle(index) as u64;
+            let graphic = GraphicObjectHandle::from_media_index(world.data(), index);
             (graphic, world.graphics().model(graphic, 0).expect("a model"))
         });
         let base = world.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None));
@@ -3169,7 +3169,7 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
         objects.upgrades[FOUNDATION_1] = Some(base);
         let pair = [Some(base), objects.upgrades[32]];
         for (upgrade, (graphic, _)) in pair.into_iter().zip(graphics) {
-            world.upgrade_mut(upgrade).unwrap().links.mModel = GraphicObjectHandle::from_raw(graphic as usize);
+            world.upgrade_mut(upgrade).unwrap().links.mModel = graphic;
         }
         graphics
     });
@@ -3305,10 +3305,11 @@ fn production_rechecks_cost_and_honors_the_live_controller_before_charging() {
 fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
     use ee_data::tables::{upgrade_default, EeDataGameVariantFields, SimulationData};
     use ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
+    use ee_sim::ids::UpgradeDataHandle;
     use ee_sim::{
         ids::ClassId,
         units::kinds::EE_OBJECT_COMPLEX_UNIT,
-        world::{unit_class_fields::UpgradeDataHandle, Unit, UnitClass, UnitClassUpgrade},
+        world::{Unit, UnitClass, UnitClassUpgrade},
     };
     let mut header = Box::<Header>::default();
     let (live, player) = session(Some(&mut header));

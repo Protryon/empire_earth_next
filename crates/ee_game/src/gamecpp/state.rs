@@ -202,7 +202,7 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
                     let handle = repair.handle();
                     let graphics = sim_world.graphics();
                     let frames =
-                        graphics.lookup(handle).map(|_| graphics.models().frame(graphics.main(handle as u64), 0).count);
+                        graphics.lookup(handle).map(|_| graphics.models().frame(graphics.main(handle), 0).count);
                     repairs.model_loaded(repair, frames);
                 }
             }

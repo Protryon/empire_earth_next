@@ -17,8 +17,7 @@ use std::sync::Arc;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicObjectFields};
-use ee_sim::ids::UnitHandle;
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
+use ee_sim::ids::{GraphicObjectHandle, UnitHandle};
 use ee_sim::world::{PlayerView, UnitView, WorldView};
 
 use crate::gfx::effect_additive::EeGfxUnitFrame;
@@ -101,8 +100,9 @@ impl Gobj {
     pub fn handle(&self) -> GraphicObjectHandle {
         self.handle
     }
-    pub fn of(graphics: &GraphicTable, handle: GraphicObjectHandle) -> Option<Self> {
-        graphics.lookup(handle.raw()).map(|row| Self { handle, row: row.clone() })
+    pub fn of(graphics: &GraphicTable, handle: Option<GraphicObjectHandle>) -> Option<Self> {
+        let handle = handle?;
+        graphics.lookup(handle).map(|row| Self { handle, row: row.clone() })
     }
     pub fn row(&self) -> &GraphicRow {
         &self.row
@@ -221,10 +221,10 @@ impl GraphicEffect<'_> {
         self.read(|record| record.fields)
     }
     pub fn object(self) -> Option<Gobj> {
-        self.object_at(GraphicObjectHandle::from_raw(self.read(|record| record.object)))
+        self.object_at(self.read(|record| record.object))
     }
     /// The graphic object under a record's `object`.
-    pub(crate) fn object_at(self, handle: GraphicObjectHandle) -> Option<Gobj> {
+    pub(crate) fn object_at(self, handle: Option<GraphicObjectHandle>) -> Option<Gobj> {
         Gobj::of(self.2, handle)
     }
     /// The graphics sweep temporarily borrows an effect from another kind.
@@ -301,7 +301,7 @@ pub type UnitGraphic = fn(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
     sim_world: &ee_sim::World,
-) -> GraphicObjectHandle;
+) -> Option<GraphicObjectHandle>;
 
 /// The effect's C++ members the answers read (in both hosts): its graphic effect, the addresses of its
 /// kept graphic object, its unit's model and its target (members the C++ answers may change during the call), and

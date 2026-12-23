@@ -14,8 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 
 use ee_base::math::types::GeTransformation;
-use ee_sim::ids::UnitClassHandle;
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
+use ee_sim::ids::{GraphicObjectHandle, UnitClassHandle};
 use ee_sim::world::ClassView;
 
 use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
@@ -326,8 +325,8 @@ pub fn texture_map<S: PoolSlot>(w: &mut Writer, entries: &[EeGfxRfilPair<S>], co
 // ---- the C++ objects
 
 /// A graphic object's name: its file's (0 without one).
-fn object_name(graphics: Option<&GraphicTable>, object: GraphicObjectHandle) -> u32 {
-    graphics.and_then(|g| g.lookup(object.raw())).map_or(0, |row| text32(Some(&row.definition.names[0])))
+fn object_name(graphics: Option<&GraphicTable>, object: Option<GraphicObjectHandle>) -> u32 {
+    graphics.and_then(|g| g.lookup(object)).map_or(0, |row| text32(Some(&row.definition.names[0])))
 }
 
 fn model_name(models: &crate::model_cache::ModelCache, model: Option<ModelHandle>) -> u32 {
@@ -487,7 +486,7 @@ impl Ctx<'_> {
 fn shadow_digest(graphics: Option<&GraphicTable>, w: &mut Writer, s: &EeGfxFillObject) -> u64 {
     let mut d = Digest::new(w);
     d.floats(&s.location);
-    d.pointer(s.object.raw(), object_name(graphics, s.object));
+    d.pointer(GraphicObjectHandle::opt_raw(s.object), object_name(graphics, s.object));
     for f in [s.model_scale, s.selection_size, s.scale, s.f1c, s.health, s.opacity] {
         d.f32(f);
     }

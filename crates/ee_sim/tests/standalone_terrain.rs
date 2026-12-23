@@ -505,20 +505,20 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
 fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     use ee_sim::{
         geom::graphic_store::GraphicDefinition,
+        ids::GraphicObjectHandle,
         units::obj_fields::{DoppelgangerObj, EeUnitsDopFields, ImageLink},
-        world::unit_class_fields::GraphicObjectHandle,
     };
 
     fn graphic(world: &mut World, media: i32) -> GraphicObjectHandle {
         let mut row = GraphicDefinition::default();
         row.fields.mMediaIndex = media;
         let mut table = world.shared.graphics.next_table();
-        let handle = table.push(row);
+        let handle = table.push(row).unwrap();
         world.install_graphics(table);
         let mut data = (**world.data()).clone();
-        data.media = vec![0, handle];
+        data.media = vec![0, handle.raw()];
         world.install_data(data.into());
-        GraphicObjectHandle::from_raw(handle)
+        handle
     }
 
     let mut world = World::new();
@@ -535,13 +535,13 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
             },
             ..Default::default()
         };
-        image.complex.mModel = GraphicObjectHandle::from_raw(77);
+        image.complex.mModel = ImageLink::to(GraphicObjectHandle::from_raw(77));
         image.complex.mFrame = 21;
         let id = world.register_doppelganger(image);
         world.map_mut().unwrap().tile_by_array_index_mut(9).unwrap().add_doppelganger(id);
         world.units_mut().add_holder(key);
         assert!(TerrainArchive::capture_with_units(world).is_err());
-        world.doppelganger_mut(id).unwrap().complex.mModel = observed;
+        world.doppelganger_mut(id).unwrap().complex.mModel = ImageLink::Live(observed);
         let (bytes, units) = TerrainArchive::capture_with_units(world).unwrap();
         (observed, bytes, units)
     });
@@ -559,7 +559,7 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     decode().install_with_units(&mut target, &units).unwrap();
     let id = target.map().unwrap().tile_by_array_index(9).unwrap().doppelgangers()[0];
     let appearance = &target.doppelganger(id).unwrap().complex;
-    assert_eq!(appearance.mModel, local);
+    assert_eq!(appearance.mModel, ImageLink::Live(local));
     assert_eq!(appearance.mFrame, 21);
     assert_eq!(TerrainArchive::save_with_units(&target, &units).unwrap(), bytes);
     assert!(TerrainArchive::decode_with_units(&bytes[..bytes.len() - 1], &units).is_err());

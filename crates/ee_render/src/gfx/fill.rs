@@ -7,8 +7,7 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
+use ee_sim::ids::{GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::world::{ClassView, MapView, PlayerView, StatsView, TileView, UnitView};
 use ee_sim::World;
 
@@ -36,7 +35,7 @@ const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
 pub struct EeGfxFillObject {
     pub location: [f32; 3],
     /// the graphic object, set before the fill
-    pub object: GraphicObjectHandle,
+    pub object: Option<GraphicObjectHandle>,
     pub model_scale: f32,
     pub selection_size: f32,
     pub scale: f32,
@@ -61,8 +60,8 @@ pub struct EeGfxFillUnit {
     /// the class
     pub info: Option<UnitClassHandle>,
     /// the graphic object, set before the fill, and the scaffolding's
-    pub source: GraphicObjectHandle,
-    pub source2: GraphicObjectHandle,
+    pub source: Option<GraphicObjectHandle>,
+    pub source2: Option<GraphicObjectHandle>,
     /// Drawn in the place of the graphic object's texture, set after the fill.
     pub texture: Option<AnimatedTextureId>,
     pub scale: f32,
@@ -133,7 +132,7 @@ pub trait FillHost {
     /// `theMap->mTerrainMesh.GetMeshZ(x, y)`
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
     /// The frame count of the object's model `index`.
-    fn model_frames(&mut self, object: GraphicObjectHandle, index: usize) -> u32;
+    fn model_frames(&mut self, object: Option<GraphicObjectHandle>, index: usize) -> u32;
     /// `GetIsWaterTile(x, y)`, `GetIsValidTile(x, y)` of the mesh
     fn water_tile(&mut self, x: i32, y: i32) -> bool;
     fn valid_tile(&mut self, x: i32, y: i32) -> bool;
@@ -162,7 +161,7 @@ pub trait FillHost {
     fn morale(&mut self, unit: UnitId) -> Option<u32>;
     /// The scaffolding's model: the one of the player's upgrade for the class's scaffolding class, none without a
     /// scaffolding class.
-    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> GraphicObjectHandle;
+    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> Option<GraphicObjectHandle>;
     /// `gWorld.GetUnit(id)` (none: no such unit)
     fn unit(&mut self, world: &World, id: i32) -> Option<UnitId>;
     /// the carrier's `FindWaypointAtTile(x, y)`: the waypoint's location (none: no waypoint there)
@@ -317,7 +316,7 @@ pub fn fill_unit_fields<H: FillHost>(
     out.head.player_id = owner.id() as i32;
     out.head.current_research = EE_GFX_FILL_TECH_NONE;
     out.head.unit_id = unit.id();
-    out.head.source2 = GraphicObjectHandle::NONE;
+    out.head.source2 = None;
     out.head.is_tinted = false;
     out.head.has_sub_model_offset = false;
     out.set_name(&[]);

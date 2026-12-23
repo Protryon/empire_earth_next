@@ -1,18 +1,27 @@
 //! A player's unit class copy's media links (`EEUnitClassUpgrade`, EEUnitClassUpgrade.cpp): the named slots, and the
 //! turns its two selection and its two acknowledgement sounds take.
 
-use crate::ids::{GroupId, HandleKey, PlayerHandle, SoundObjectHandle, StatsHandle, UnitHandle};
-use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
+use crate::ids::{
+    ButtonHandle, GraphicObjectHandle, GroupId, HandleKey, PlayerHandle, SoundObjectHandle, StatsHandle, UnitHandle,
+    UpgradeDataHandle,
+};
 
 impl ButtonHandle {
     /// Missing button numbers in object records and commands are negative.
-    pub fn from_index(data: &ee_data::tables::SimulationData, index: i32) -> Self {
-        usize::try_from(index).map_or(Self::NONE, |i| Self::from_raw(data.button_handle(i)))
+    pub fn from_index(data: &ee_data::tables::SimulationData, index: i32) -> Option<Self> {
+        Self::from_raw(data.button_handle(usize::try_from(index).ok()?))
+    }
+}
+
+impl UpgradeDataHandle {
+    /// The levels, factors and limits of the table.
+    pub fn fields(self, data: &ee_data::tables::SimulationData) -> Option<ee_data::tables::EeDataUpgradeFields> {
+        data.upgrade_by_addr(self.raw())
     }
 }
 
 impl GraphicObjectHandle {
-    pub fn from_media_index(data: &ee_data::tables::SimulationData, index: u32) -> Self {
+    pub fn from_media_index(data: &ee_data::tables::SimulationData, index: u32) -> Option<Self> {
         Self::from_raw(data.media_handle(index as usize))
     }
 }
@@ -161,15 +170,15 @@ mod tests {
         use ee_data::tables::SimulationData;
         let first = SimulationData { media: vec![17], ..Default::default() };
         let second = SimulationData { media: vec![19], ..Default::default() };
-        assert_eq!(GraphicObjectHandle::from_media_index(&first, 0).raw(), 17);
-        assert_eq!(GraphicObjectHandle::from_media_index(&second, 0).raw(), 19);
+        assert_eq!(GraphicObjectHandle::from_media_index(&first, 0), GraphicObjectHandle::from_raw(17));
+        assert_eq!(GraphicObjectHandle::from_media_index(&second, 0), GraphicObjectHandle::from_raw(19));
     }
 
     #[test]
     fn absent_database_records_are_null_handles() {
         let world = crate::World::new();
-        assert_eq!(ButtonHandle::from_index(&world.data, -1), ButtonHandle::NONE);
-        assert_eq!(GraphicObjectHandle::from_media_index(&world.data, u32::MAX), GraphicObjectHandle::NONE);
+        assert_eq!(ButtonHandle::from_index(&world.data, -1), None);
+        assert_eq!(GraphicObjectHandle::from_media_index(&world.data, u32::MAX), None);
     }
 
     #[test]

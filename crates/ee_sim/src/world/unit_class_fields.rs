@@ -8,7 +8,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::ids::{BehaviorId, ClassId, SoundObjectHandle};
+use crate::ids::{BehaviorId, ButtonHandle, ClassId, GraphicObjectHandle, SoundObjectHandle, UpgradeDataHandle};
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// `EEUnitClass`'s plain members (ee/EEUnit.h), in the class's order.
@@ -233,12 +233,6 @@ macro_rules! define_opaque_handle {
 define_opaque_handle! {
     /// Opaque handle to a class's AI script (`EEUnitAction::GetScript`).
     AiScriptHandle;
-    /// Opaque handle to a `EEGraphicObject`.
-    GraphicObjectHandle;
-    /// Opaque handle to a `EEButtonObject`.
-    ButtonHandle;
-    /// Opaque handle to an `EEUCUpgradeTable` entry (`EeDataUpgradeFields`).
-    UpgradeDataHandle;
 }
 
 impl crate::ids::IssuedKey for AiScriptHandle {
@@ -289,8 +283,8 @@ pub struct EeUnitsUnitClassLinks {
     pub mEffect0D0: Option<GraphicEffectId>,
     pub mBloodStainEffect: Option<GraphicEffectId>,
     /// the class media (LoadClassMedia, UnloadClassMedia)
-    pub mModel: GraphicObjectHandle,
-    pub mButton: ButtonHandle,
+    pub mModel: Option<GraphicObjectHandle>,
+    pub mButton: Option<ButtonHandle>,
     pub mCreationSound: Option<SoundObjectHandle>,
     pub mAcknowledgeSounds: [Option<SoundObjectHandle>; 2],
     pub mSelectionSounds: [Option<SoundObjectHandle>; 2],
@@ -307,7 +301,7 @@ pub struct EeUnitsUnitClassLinks {
     /// the class's physics model
     pub mPhysicsModel: Option<crate::units::pm::Kind>,
     /// the record's upgrade table (`EEUCUpgradeTable::sTable`'s entry: its Rust record)
-    pub mImprovements: UpgradeDataHandle,
+    pub mImprovements: Option<UpgradeDataHandle>,
     /// the units' default behaviour (EEUnitBehavior::sTable[record->mBehavior])
     pub mBehavior: Option<BehaviorId>,
 }

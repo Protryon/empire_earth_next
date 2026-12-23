@@ -609,7 +609,7 @@ fn standalone_effects_need_no_renderer_and_remain_local() {
     assert!(first.update(World::take_outputs).is_none());
     first.shared().graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() },
-        object: 0,
+        object: None,
         linked: [0; 3],
     })]);
     let request = EffectRequest { graphic_effect: first.shared().graphic_effects.id(0), ..request };

@@ -102,7 +102,7 @@ mod upgrade_level_tests {
         assert_ne!(table, 0);
         let mut shooter = UnitClass::new();
         shooter.links.mProjectileClass = Some(ClassId::new(1));
-        shooter.links.mImprovements = ee_sim::world::unit_class_fields::UpgradeDataHandle::from_raw(table);
+        shooter.links.mImprovements = ee_sim::ids::UpgradeDataHandle::from_raw(table);
         let id = ClassId::new(0);
         let cls = world.unit_classes_mut().insert(id, shooter);
         let proj = world.unit_classes_mut().insert(ClassId::new(1), UnitClass::new());

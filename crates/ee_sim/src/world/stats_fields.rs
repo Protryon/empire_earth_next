@@ -6,8 +6,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::ids::{ClassId, SoundObjectHandle};
-use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
+use crate::ids::{ButtonHandle, ClassId, GraphicObjectHandle, SoundObjectHandle};
 
 /// `EEUnitClassUpgrade`'s plain members (ee/EEUnit.h), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -72,9 +71,9 @@ pub struct EeUnitsUnitClassUpgradeLinks {
     /// the constructor's argument (`Init` reads the class)
     pub mUnitClass: Option<ClassId>,
     /// the unit's portrait button
-    pub mButton: ButtonHandle,
+    pub mButton: Option<ButtonHandle>,
     /// `EEUnit::GetModel`'s
-    pub mModel: GraphicObjectHandle,
+    pub mModel: Option<GraphicObjectHandle>,
     pub mCreationSound: Option<SoundObjectHandle>,
     /// `EEUnitClass::UnitDied` plays it where the unit dies
     pub mDeathSound: Option<SoundObjectHandle>,
@@ -97,8 +96,8 @@ impl EeUnitsUnitClassUpgradeLinks {
     }
     pub fn set_media(&mut self, link: MediaLink) {
         match link {
-            MediaLink::Button(button) => self.mButton = button,
-            MediaLink::Model(model) => self.mModel = model,
+            MediaLink::Button(button) => self.mButton = Some(button),
+            MediaLink::Model(model) => self.mModel = Some(model),
             MediaLink::Sound(slot, sound) => {
                 *match slot {
                     SoundSlot::Creation => &mut self.mCreationSound,
@@ -128,13 +127,13 @@ mod links_tests {
             SoundSlot::SelectionFirst,
             SoundSlot::SelectionSecond,
         ];
-        links.set_media(MediaLink::Button(ButtonHandle::from_raw(1)));
-        links.set_media(MediaLink::Model(GraphicObjectHandle::from_raw(2)));
+        links.set_media(MediaLink::Button(ButtonHandle::fixture(1)));
+        links.set_media(MediaLink::Model(GraphicObjectHandle::fixture(2)));
         for (i, slot) in slots.into_iter().enumerate() {
             links.set_media(MediaLink::Sound(slot, SoundObjectHandle::fixture(i + 3)));
         }
         let sounds = |tags: [usize; 2]| tags.map(SoundObjectHandle::from_raw);
-        assert_eq!((links.mButton.raw(), links.mModel.raw()), (1, 2));
+        assert_eq!((links.mButton, links.mModel), (ButtonHandle::from_raw(1), GraphicObjectHandle::from_raw(2)));
         assert_eq!(slots.map(|slot| links.sound(slot)), [3, 4, 5, 6, 7, 8].map(SoundObjectHandle::from_raw));
         assert_eq!([links.mCreationSound, links.mDeathSound], sounds([3, 4]));
         assert_eq!(links.mAcknowledgeSounds, sounds([5, 6]));
@@ -146,7 +145,7 @@ mod links_tests {
         let p = std::mem::size_of::<Option<SoundObjectHandle>>();
         assert_eq!(std::mem::offset_of!(EeUnitsUnitClassUpgradeLinks, mSelectionSounds) + 2 * p, 9 * p);
         assert_eq!(std::mem::offset_of!(EeUnitsUnitClassUpgradeLinks, mButton), p);
-        assert!(EeUnitsUnitClassUpgradeLinks::default().mModel.is_null());
+        assert!(EeUnitsUnitClassUpgradeLinks::default().mModel.is_none());
         assert!(EeUnitsUnitClassUpgradeLinks::default().mUnitClass.is_none());
     }
 }

@@ -7,8 +7,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::ids::{ClassId, DoppelgangerId, GhostId, PlayerHandle, TileHandle, UnitHandle};
-use crate::world::unit_class_fields::GraphicObjectHandle;
+use crate::ids::{ClassId, DoppelgangerId, GhostId, GraphicObjectHandle, PlayerHandle, TileHandle, UnitHandle};
 
 /// `EEGhostUnit`'s plain members (first field of [`GhostObj`], followed by `transformation`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,13 +29,13 @@ pub struct EeUnitsGhostFields {
     pub mU332: i16,
 }
 
-/// Whom an image shows, or who sees it; the player of a herd; a unit off the map. A loaded record has the number of its
+/// Whom an image shows, with what model, or who sees it; the player of a herd; a unit off the map. A loaded record has the number of its
 /// file until the first tick's repair.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ImageLink<H> {
     #[default]
     None,
-    /// The unit's saved id, or the place of the player in the save's list.
+    /// The unit's saved id, or the place of the player or the model in the save's list.
     Saved(u32),
     Live(H),
 }
@@ -80,7 +79,7 @@ pub struct EeUnitsDopFields {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsComplexDopFields {
-    pub mModel: GraphicObjectHandle,
+    pub mModel: ImageLink<GraphicObjectHandle>,
     /// the unit's animation
     pub mAnimation: u32,
     /// the unit's model scale
@@ -117,7 +116,7 @@ impl Default for EeUnitsGhostFields {
 impl Default for EeUnitsComplexDopFields {
     fn default() -> Self {
         Self {
-            mModel: GraphicObjectHandle::NONE,
+            mModel: ImageLink::None,
             mAnimation: 0,
             mScale: 0.0,
             mPackedHitPoints: 0,
@@ -311,7 +310,7 @@ mod tests {
     #[test]
     fn the_defaults_are_zero_and_null() {
         let (g, d) = (EeUnitsGhostFields::default(), EeUnitsComplexDopFields::default());
-        assert!(g.mPlayer.is_none() && g.mUnitClass.is_none() && d.mModel.is_null());
+        assert!(g.mPlayer.is_none() && g.mUnitClass.is_none() && d.mModel == ImageLink::None);
         assert!(g.mHeights.iter().all(|h| *h == 0.0) && !g.mFootprint[11][11] && d.mPackedHitPoints == 0);
     }
 

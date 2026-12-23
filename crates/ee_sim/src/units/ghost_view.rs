@@ -1,7 +1,6 @@
 //! Copy only owned placement data before invoking game services.
 #[cfg(not(test))]
-use crate::ids::UnitHandle;
-use crate::ids::{GhostId, PlayerHandle, UnitClassHandle};
+use crate::ids::{GhostId, PlayerHandle, UnitClassHandle, UnitHandle};
 
 use super::ghost_body::*;
 use super::obj_fields::{GhostKey, GhostView};
@@ -49,7 +48,7 @@ impl Placement {
             player_id: owner.map(|p| p.raw_id()),
             free_camera: w.shared.camera.free(),
             placeable: f.mCanPlace,
-            model: upgrade.and_then(|h| w.upgrade(h)).map(|u| u.model_handle()),
+            model: upgrade.and_then(|h| w.upgrade(h)).and_then(|u| u.links.mModel),
         }
     }
 }
@@ -240,7 +239,7 @@ mod tests {
 
     #[test]
     fn animation_uses_the_owners_upgrade_for_the_unit_type() {
-        use crate::world::unit_class_fields::GraphicObjectHandle;
+        use crate::ids::GraphicObjectHandle;
         use crate::world::{Player, UnitClass, UnitClassUpgrade};
         let mut world = World::new();
         let id = crate::ids::ClassId::new(3);

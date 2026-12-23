@@ -406,7 +406,7 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
         },
     };
     let mut missing = Match::new(2., None);
-    let mut queued = Match::new(2., Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }));
+    let mut queued = Match::new(2., Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] }));
     for game in [&mut missing, &mut queued] {
         game.store.update(|world| world.restore_gameplay_seed(17));
         game.round.victory.cinematic = false;
@@ -557,7 +557,7 @@ fn a_restored_effect_graph_is_complete() {
     use ee_sim::tech::area_records::AreaCheckpoint;
     let source = Match::new(2., None);
     let checkpoint = source.store.inspect(AreaCheckpoint::capture).unwrap();
-    let target = Match::new(2., Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }));
+    let target = Match::new(2., Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] }));
     target.retire();
     target.store.update(|world| {
         checkpoint.restore(world).unwrap();
@@ -581,7 +581,7 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
     };
 
     fn fixture(media: bool) -> Match {
-        let row = media.then(|| EffectRow { fields: Default::default(), object: 0, linked: [0; 3] });
+        let row = media.then(|| EffectRow { fields: Default::default(), object: None, linked: [0; 3] });
         Match::new(2., row)
     }
 

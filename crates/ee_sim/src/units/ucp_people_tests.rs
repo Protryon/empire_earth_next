@@ -225,7 +225,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         let mut rows: Vec<Option<EffectRow>> = (0..=index).map(|_| None).collect();
         rows[index] = Some(EffectRow {
             fields: ee_data::tables::EeDataGraphicEffectFields { mIntParam1: 500, mParam1: 1., ..Default::default() },
-            object: 0,
+            object: None,
             linked: [0; 3],
         });
         world.shared.graphic_effects.replace(rows);
@@ -677,7 +677,7 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     for index in [indicator, 0xd9, 0xda] {
         rows[index as usize] = Some(EffectRow {
             fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() },
-            object: 0,
+            object: None,
             linked: [0; 3],
         });
     }

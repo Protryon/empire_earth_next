@@ -76,8 +76,9 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
         graphic_store::{GraphicDefinition, GraphicTable},
         model_info::{self, ModelInfo},
     };
+    use crate::ids::GraphicObjectHandle;
     use crate::units::step::UnitStep;
-    use crate::world::{unit_class_fields::GraphicObjectHandle, Unit, UnitClassUpgrade};
+    use crate::world::{Unit, UnitClassUpgrade};
     let mut world = crate::World::new();
     let (mut model, shared) = model_info::tests::sample();
     model.sub_models[0].name = b"turret_base".to_vec();
@@ -91,7 +92,7 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
     let mut unit = Box::new(Unit::new(true));
     unit.complex.mGoalState = Some(goal);
     let mut stats = UnitClassUpgrade::new(None);
-    stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+    stats.links.mModel = handle;
     unit.unit.mStats = Some(world.register_upgrade(stats));
     let (id, _) = world.units_mut().insert(unit, false);
     assert_eq!(UnitStep::retained(&mut world, id).aim_turrets(None), Some(goal));
@@ -258,8 +259,7 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
 #[test]
 fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     let sim_world = &mut crate::World::new();
-    use crate::ids::ClassId;
-    use crate::world::unit_class_fields::GraphicObjectHandle;
+    use crate::ids::{ClassId, GraphicObjectHandle};
     use crate::world::{Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
     let id = ClassId::new(2);
@@ -418,8 +418,7 @@ fn garrison_scan_refreshes_passengers_after_a_heal_but_keeps_the_initial_count()
 
 #[test]
 fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state() {
-    use crate::ids::ClassId;
-    use crate::world::unit_class_fields::GraphicObjectHandle;
+    use crate::ids::{ClassId, GraphicObjectHandle};
     use crate::world::{Unit, UnitClass};
     let mut w = crate::World::new();
     let mut host = UnitClass::new();
@@ -451,8 +450,7 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
 
 #[test]
 fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
-    use crate::ids::ClassId;
-    use crate::world::unit_class_fields::GraphicObjectHandle;
+    use crate::ids::{ClassId, GraphicObjectHandle};
     use crate::world::{Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
     let class = ClassId::new(42);

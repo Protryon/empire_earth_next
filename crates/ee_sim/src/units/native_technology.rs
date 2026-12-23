@@ -2,13 +2,12 @@
 //! catalog is published. Each compiled epoch owns a row and a node list,
 //! and every row in turn carries a class list.
 use crate::{
-    ids::TechTreeId,
+    ids::{ButtonHandle, TechTreeId},
     tech::{
         nodes::{EeTechTreeRecord, EeTechTreeSaved},
         tech_ids::DatabaseEntry,
     },
     units::save_prim::NativeFields,
-    world::unit_class_fields::ButtonHandle,
 };
 use std::collections::BTreeSet;
 

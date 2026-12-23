@@ -118,7 +118,7 @@ mod tests {
                     mFlag1: continuous,
                     ..Default::default()
                 },
-                object: 0,
+                object: None,
                 linked: [3, 0, 0],
             })
         };
@@ -126,7 +126,7 @@ mod tests {
             None,
             row(false),
             row(true),
-            Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
+            Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] }),
         ]);
         let request = |index, unit| EffectRequest {
             graphic_effect: table.id(index),

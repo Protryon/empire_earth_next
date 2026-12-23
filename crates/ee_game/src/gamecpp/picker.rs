@@ -8,8 +8,7 @@ use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUni
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
-use ee_sim::ids::{ClassId, UnitHandle, UnitHandleKey};
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
+use ee_sim::ids::{ClassId, GraphicObjectHandle, UnitHandle, UnitHandleKey};
 use std::sync::{Arc, Weak};
 
 /// The unit picker (was EEGraphics.cpp's `EEUnitPicker gUnitPicker(0x600)`): the units the last fill drew, for the pointer
@@ -120,7 +119,7 @@ pub fn add_unit(
             }
             let simple_graphic = if admitted && model.is_none() {
                 let graphic = ee_sim::units::uc_anim::UnitGraphic::read(world, u);
-                Some((GraphicObjectHandle::from_raw(graphic.model() as usize), graphic.scale()))
+                Some((graphic.model(), graphic.scale()))
             } else {
                 None
             };
@@ -144,7 +143,7 @@ pub fn add_unit(
     } else {
         entry.frame = 0;
         let (object, scale) = simple_graphic.expect("admitted pick without a physical model");
-        entry.model = sim_world.graphics().model(object.raw() as u64, 0);
+        entry.model = sim_world.graphics().model(object, 0);
         entry.volumes = None;
         entry.field = None;
         let scale = scale.expect("live unit stats for picker scale");

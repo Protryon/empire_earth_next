@@ -1119,10 +1119,6 @@ impl<'t> StatsView<'t> {
     pub fn power(&self) -> i64 {
         self.upgrade().fields.mPower as i64
     }
-    /// `mButton`'s handle (an `EEButtonObject*`, 0: none)
-    pub fn button_handle(&self) -> u64 {
-        self.upgrade().button_handle()
-    }
 }
 
 // ============================================================================

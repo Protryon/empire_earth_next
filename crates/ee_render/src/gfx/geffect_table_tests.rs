@@ -1,6 +1,7 @@
 use super::*;
 use crate::gfx::gobj_media::GraphicMedia;
 use ee_sim::geom::graphic_store::GraphicDefinition;
+use ee_sim::ids::GraphicObjectHandle;
 use ee_sim::world::graphic_effects::{EffectRow, KINDS};
 use std::sync::{Arc, Mutex};
 
@@ -8,16 +9,18 @@ use std::sync::{Arc, Mutex};
 fn media_are_filed_by_kind_in_table_order() {
     let world = test_shared();
     let table = &world.graphic_effects;
-    table.file_media(&[(10, Some(3)), (0, None), (11, Some(0x48)), (12, Some(3)), (13, Some(0)), (14, Some(u32::MAX))]);
-    assert_eq!(table.kind_list(GraphicKind(3)), vec![10, 12]);
-    assert_eq!(table.kind_list(GraphicKind(0)), vec![13]);
+    let graphic = |tag| GraphicObjectHandle::from_raw(tag).unwrap();
+    let kinds = [(10, Some(3)), (9, None), (11, Some(0x48)), (12, Some(3)), (13, Some(0)), (14, Some(u32::MAX))];
+    table.file_media(&kinds.map(|(tag, kind)| (graphic(tag), kind)));
+    assert_eq!(table.kind_list(GraphicKind(3)), [10, 12].map(graphic));
+    assert_eq!(table.kind_list(GraphicKind(0)), [graphic(13)]);
     assert_eq!((0..KINDS).map(|k| table.kind_list(GraphicKind(k as i32)).len()).sum::<usize>(), 3);
     assert!(table.kind_list(GraphicKind(-3)).is_empty());
     assert!(table.kind_list(GraphicKind(0x48)).is_empty());
 }
 
 type Calls = Arc<Mutex<Vec<usize>>>;
-fn effect(kind: i32, id: u32, object: usize, linked: [u32; 3]) -> Option<EffectRow> {
+fn effect(kind: i32, id: u32, object: Option<GraphicObjectHandle>, linked: [u32; 3]) -> Option<EffectRow> {
     Some(EffectRow { fields: EeDataGraphicEffectFields { mKind: kind, mID: id, ..Default::default() }, object, linked })
 }
 
@@ -31,14 +34,19 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
         let mut row = GraphicDefinition::default();
         row.fields.mMediaIndex = id;
         let media = GraphicMedia::with_loaded(Default::default());
-        graphics.push_with_media(row, Default::default(), Some(media))
+        graphics.push_with_media(row, Default::default(), Some(media)).unwrap()
     });
     let table = &world.graphic_effects;
     sim_world.install_graphics(graphics);
     let graphics = sim_world.graphics();
-    table.file_media(&[(c, Some(5)), (0, None), (d, Some(5))]);
+    table.file_media(&[(c, Some(5)), (GraphicObjectHandle::from_raw(1).unwrap(), None), (d, Some(5))]);
     let none = [u32::MAX; 3];
-    table.replace(vec![effect(1, 20, a, [3, 1, 200]), None, effect(1, 21, b, none), effect(5, 30, 0, none)]);
+    table.replace(vec![
+        effect(1, 20, Some(a), [3, 1, 200]),
+        None,
+        effect(1, 21, Some(b), none),
+        effect(5, 30, None, none),
+    ]);
     let [first, second, follow] = [0, 2, 3].map(|index| table.id(index).unwrap());
     let unknown = GraphicEffectId::from_handle(1).unwrap();
     assert_eq!(table.count(), 4);
@@ -71,7 +79,7 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     calls.lock().unwrap().clear();
     ask(second);
     assert_eq!(*calls.lock().unwrap(), vec![22]);
-    table.replace(vec![effect(1, 20, a, [0, 1, 1]), effect(1, 21, b, [0, u32::MAX, u32::MAX])]);
+    table.replace(vec![effect(1, 20, Some(a), [0, 1, 1]), effect(1, 21, Some(b), [0, u32::MAX, u32::MAX])]);
     let rows: Vec<_> =
         table.media_rows(graphics, table.id(0).unwrap()).take(4).map(|row| row.definition.fields.mMediaIndex).collect();
     assert_eq!(rows, [21, 22, 22]);
@@ -90,7 +98,7 @@ fn scenario_choices_skip_hidden_and_missing_entries_in_database_order() {
                 mIsScenarioListed: listed,
                 ..Default::default()
             },
-            object: 0,
+            object: None,
             linked: [u32::MAX; 3],
         })
     };

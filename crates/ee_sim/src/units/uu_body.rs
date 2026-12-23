@@ -2,11 +2,10 @@
 //! Queries return owned values so changes to units and scripted callbacks
 //! can run without retaining an arena borrow.
 
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::outputs::Acquired;
-use crate::world::unit_class_fields::GraphicObjectHandle;
 
 // ---- the original's constants
 const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
@@ -1866,12 +1865,10 @@ pub fn foundation_graphic(
     world: &crate::World,
     owner: Option<crate::ids::PlayerId>,
     class: Option<&crate::world::UnitClass>,
-) -> GraphicObjectHandle {
+) -> Option<GraphicObjectHandle> {
     let kind = class.map_or(0, |c| i64::from(c.fields.mUnitType));
     if kind == UNIT_TYPE_ROBOTIC_FARM {
-        return world
-            .class(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16))
-            .map_or(GraphicObjectHandle::NONE, |c| c.links.mModel);
+        return world.class(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16))?.links.mModel;
     }
     let upgrade = if kind == UNIT_TYPE_AIRPORT {
         UNIT_TYPE_FOUNDATION_AIRPORT
@@ -1883,10 +1880,8 @@ pub fn foundation_graphic(
             _ => UNIT_TYPE_FOUNDATION6X6,
         }
     };
-    owner
-        .and_then(|id| world.player_by_handle(world.player_key(id)))
-        .and_then(|p| world.upgrade(*p.objects.upgrades.get(upgrade as usize)?))
-        .map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
+    let player = world.player_by_handle(world.player_key(owner?))?;
+    world.upgrade(*player.objects.upgrades.get(upgrade as usize)?)?.links.mModel
 }
 
 /// Model attachment and sound follow the complex link, but use the source
@@ -1895,11 +1890,11 @@ pub(crate) fn linked_graphic(
     world: &crate::World,
     unit: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,
-) -> GraphicObjectHandle {
+) -> Option<GraphicObjectHandle> {
     if unit.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|u| u.complex.mIsFoundation) {
         foundation_graphic(world, unit.rts.mPlayer, class)
     } else {
-        world.upgrade(unit.unit.mStats).map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
+        world.upgrade(unit.unit.mStats)?.links.mModel
     }
 }
 

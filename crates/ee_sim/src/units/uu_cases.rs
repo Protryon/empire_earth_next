@@ -217,9 +217,9 @@ impl crate::units::player::PlayerQuery for Visibility {
 }
 
 impl View<'_> {
-    fn graphic_handle(&self, unit: Option<UnitHandle>) -> u64 {
+    fn graphic_handle(&self, unit: Option<UnitHandle>) -> Option<crate::ids::GraphicObjectHandle> {
         super::rec::unit_and_class_in(self.0, unit)
-            .map_or(0, |(record, class)| super::uu_body::linked_graphic(self.0, record, class).raw() as u64)
+            .and_then(|(record, class)| super::uu_body::linked_graphic(self.0, record, class))
     }
 }
 
@@ -232,7 +232,7 @@ impl Records for View<'_> {
         let complex = self.complex_record(unit);
         let animation = complex.map_or(0, |u| u.complex.mAnimation as usize);
         let frame = complex.map_or(0, |u| u.physical_model.frame);
-        self.0.graphics().lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
+        self.0.graphics().lookup(handle).map_or([0.; 3], |row| row.box_top(animation, frame))
     }
     fn tile_visibility(&mut self, unit: Option<UnitHandle>, player: Option<PlayerHandle>) -> u32 {
         use crate::units::player::PlayerQuery;

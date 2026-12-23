@@ -435,7 +435,7 @@ impl Driver {
         let shared = &world.shared;
         shared.graphic_effects.replace(vec![Some(EffectRow {
             fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
-            object: 0,
+            object: None,
             linked: [0; 3],
         })]);
         let mut effects = EffectStore::new();

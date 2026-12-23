@@ -15,7 +15,7 @@ use ee_base::random::LcgRandom;
 use ee_base::ustring::ByteText;
 use ee_data::keys::KeyIssuer;
 use ee_data::media::MediaUse;
-use ee_sim::ids::{SoundInstanceHandle, SoundObjectHandle};
+use ee_sim::ids::{GraphicObjectHandle, SoundInstanceHandle, SoundObjectHandle};
 use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction};
 
 use ee_data::tables::EeDataSoundFields;
@@ -72,7 +72,7 @@ fn enter_catalog(session: &ee_sim::world::game_hooks::SharedWorld) {
 /// Give the World its graphic table. The media index follows it.
 fn install_graphics(sim_world: &mut ee_sim::World, table: GraphicTable) {
     sim_world.install_graphics(table);
-    database::edit(|data| data.media = sim_world.graphics().keys().to_vec());
+    database::edit(|data| data.media = sim_world.graphics().media());
     release_retired(&sim_world.shared.graphics);
 }
 
@@ -459,7 +459,7 @@ fn unload_sample(id: SampleId) {
 pub fn dump_graphic_objects(file: FileHandle, sim_world: &ee_sim::World) {
     print(file, b"\n\n**********Graphic Object Table*********\n\n");
     let graphics = sim_world.graphics();
-    for row in graphics.keys().iter().filter_map(|&key| graphics.lookup(key)) {
+    for row in graphics.rows() {
         if GraphicMedia::of(row).is_some_and(|media| media.loaded().is_some()) {
             print(file, &[b"\t", &row.definition.names[0][..], b" (filename) is loaded\n"].concat());
         }
@@ -889,7 +889,7 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
             let effect = ee_data::tables::graphic_effect_fields(&ee_data::tables::DbGraphicEffect::from_bytes(record));
             rows.push(effect.map(|(fields, link)| ee_sim::world::graphic_effects::EffectRow {
                 fields,
-                object: media_get(link.media as u64),
+                object: GraphicObjectHandle::from_raw(media_get(link.media as u64)),
                 linked: link.linked,
             }));
         },
@@ -968,7 +968,7 @@ pub(crate) fn sound_set_volume(sound: SoundObjectHandle, volume: f32) {
 
 /// The aim point of a graphic that has a model.
 pub(crate) fn graphic_default_point(
-    object: usize,
+    object: Option<GraphicObjectHandle>,
     sim_world: &ee_sim::World,
 ) -> Option<ee_base::math::types::Ge3DPoint> {
     let models = sim_world.graphics().lookup(object)?.models()?;
@@ -976,7 +976,7 @@ pub(crate) fn graphic_default_point(
 }
 
 pub(crate) fn graphic_sound(
-    model: usize,
+    model: Option<GraphicObjectHandle>,
     second: bool,
     index: usize,
     sim_world: &ee_sim::World,
@@ -986,7 +986,7 @@ pub(crate) fn graphic_sound(
 }
 
 /// The definition of a registered graphic.
-pub(crate) fn graphic(handle: usize, sim_world: &ee_sim::World) -> Option<&GraphicDefinition> {
+pub(crate) fn graphic(handle: Option<GraphicObjectHandle>, sim_world: &ee_sim::World) -> Option<&GraphicDefinition> {
     sim_world.graphics().lookup(handle).map(|row| &row.definition)
 }
 
@@ -1025,7 +1025,11 @@ mod tests {
         }
     }
 
-    fn push_media(table: &mut GraphicTable, index: i32, loader: Arc<dyn GraphicMediaLoader>) -> usize {
+    fn push_media(
+        table: &mut GraphicTable,
+        index: i32,
+        loader: Arc<dyn GraphicMediaLoader>,
+    ) -> Option<GraphicObjectHandle> {
         let mut row = GraphicDefinition::default();
         row.fields.mMediaIndex = index;
         table.push_with_media(row, Default::default(), Some(Box::new(GraphicMedia::new(loader))))
@@ -1225,7 +1229,7 @@ mod tests {
         assert_eq!((index(first, &a), index(second, &a)), (Some(1), None));
         assert_eq!((index(first, &b), index(second, &b)), (None, Some(2)));
         for unknown in [0, 1, usize::MAX] {
-            assert_eq!(index(unknown, &a), None);
+            assert_eq!(index(GraphicObjectHandle::from_raw(unknown), &a), None);
         }
     }
 
@@ -1288,11 +1292,11 @@ mod tests {
     #[test]
     fn absent_graphic_has_no_model_tags_or_parts() {
         let graphics = GraphicTable::default();
-        let part = graphics.part(0, 0, Tags::WeaponWithTurrets);
+        let part = graphics.part(None, 0, Tags::WeaponWithTurrets);
         assert!(part.model.is_none());
         assert_eq!(part.tag_count, None);
         assert!(part.points.is_empty());
-        assert!(graphics.turret(0, 0).is_none());
+        assert!(graphics.turret(None, 0).is_none());
     }
 
     #[test]
@@ -1302,7 +1306,7 @@ mod tests {
         row.sounds[1][3] = SoundObjectHandle::from_raw(32);
         row.fields.mMediaIndex = 1;
         let mut table = GraphicTable::default();
-        let handle = table.push(row) as u64;
+        let handle = table.push(row);
         assert_eq!(table.part(handle, usize::MAX, Tags::Count).sounds, [None, None]);
         let part = table.part(handle, 3, Tags::WeaponWithTurrets);
         assert_eq!(part.sounds, [15, 32].map(SoundObjectHandle::from_raw));
@@ -1317,9 +1321,9 @@ mod tests {
         push_media(&mut table, 0, loader.clone());
         assert_eq!(table.row_count(), 1);
         assert_eq!(table.handles().count(), 0);
-        assert!(table.lookup(0).is_none());
+        assert!(table.lookup(None).is_none());
         let handle = push_media(&mut table, 7, loader.clone());
-        assert_eq!(table.handles().next(), Some(handle));
+        assert_eq!(table.handles().next(), handle);
         for _ in 0..32 {
             push_media(&mut table, 1, loader.clone());
         }
@@ -1421,7 +1425,6 @@ mod tests {
         world.install_graphics(table);
         let graphics = world.graphics();
         let row = graphics.lookup(handle).unwrap();
-        let handle = handle as u64;
         let model = graphics.main(handle);
         assert!(model.is_some());
         let placed = std::thread::scope(|scope| scope.spawn(|| graphics.model(handle, 7)).join().unwrap());
@@ -1433,8 +1436,8 @@ mod tests {
     #[test]
     fn empty_debug_selections_do_not_touch_records() {
         let world = &ee_sim::World::new();
-        assert!(graphic_sound(0, true, 13, world).is_none());
-        assert!(graphic_default_point(0, world).is_none());
+        assert!(graphic_sound(None, true, 13, world).is_none());
+        assert!(graphic_default_point(None, world).is_none());
     }
 
     #[test]

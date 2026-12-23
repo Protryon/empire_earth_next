@@ -14,10 +14,7 @@ mod stubs {
     pub(crate) fn unit_position(_: impl UnitHandleKey, _: &ee_sim::World) -> ee_base::math::types::Ge3DPoint {
         unreachable!("no C++ in the tests")
     }
-    pub(crate) fn unit_model_in(
-        _: impl UnitHandleKey,
-        _: &ee_sim::World,
-    ) -> ee_sim::world::unit_class_fields::GraphicObjectHandle {
+    pub(crate) fn unit_model_in(_: impl UnitHandleKey, _: &ee_sim::World) -> Option<ee_sim::ids::GraphicObjectHandle> {
         unreachable!("no C++ in the tests")
     }
     pub(crate) fn verify(_: bool, _: i64) {
@@ -106,18 +103,17 @@ mod imp {
     pub(crate) fn unit_model_in(
         u: impl UnitHandleKey,
         sim_world: &ee_sim::World,
-    ) -> ee_sim::world::unit_class_fields::GraphicObjectHandle {
+    ) -> Option<ee_sim::ids::GraphicObjectHandle> {
         let u = u.key();
         if complex_cast(u, sim_world).is_some_and(|cx| rec::with_unit(cx, |rec| rec.complex.mIsFoundation, sim_world)) {
             return rec::read_unit_in(
                 rec::UnitKey::of(u),
                 |world, unit| {
                     let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
-                    Some(ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class))
+                    ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class)
                 },
                 sim_world,
-            )
-            .unwrap_or_default();
+            );
         }
         crate::gamecpp::records::with_upgrade(
             ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mStats, sim_world)),

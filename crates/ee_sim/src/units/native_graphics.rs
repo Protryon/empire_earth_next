@@ -1,6 +1,7 @@
 //! Native animation definitions must precede both effect and class linking.
 //! Only the owning world's table provides handles. No texture or device is needed.
 use super::super::save_prim::NativeFields;
+use crate::ids::GraphicObjectHandle;
 use crate::{
     geom::{
         catalog::{CatalogBuilder, ModelCatalog},
@@ -146,7 +147,7 @@ impl World {
                 definition.fields.mMediaIndex = 0;
                 GraphicGeometry::default()
             };
-            handles.push(table.push_with_geometry(definition, geometry));
+            handles.push(GraphicObjectHandle::opt_raw(table.push_with_geometry(definition, geometry)));
         }
         table.install_models(graphics.models.clone());
         let mut data = (**self.data()).clone();
@@ -195,9 +196,9 @@ fn native_graphics_link_by_position_and_keep_animation_timing() {
     world.install_native_graphics(&definitions).unwrap();
     assert_eq!(requests, 1);
     assert_eq!(world.data().media_handle(0), 0);
-    let handle = world.data().media_handle(1);
-    assert_eq!(world.graphics().initial_radius(handle as u64), Some(1.5));
-    let fields = world.graphics().fields(handle as u64).unwrap();
+    let handle = GraphicObjectHandle::from_media_index(world.data(), 1);
+    assert_eq!(world.graphics().initial_radius(handle), Some(1.5));
+    let fields = world.graphics().fields(handle).unwrap();
     assert_eq!(
         (fields.mStartFrames[13], fields.mFrameCounts[13], fields.mFrameTimes[13], fields.mHoldTimes[13]),
         (8, 8, 56, 900)
@@ -206,5 +207,5 @@ fn native_graphics_link_by_position_and_keep_animation_timing() {
     assert_eq!(fields.mSound2Frames[13], u32::MAX);
     assert_eq!(world.shared.sounds.handle(0), None);
     assert!(world.install_native_graphics(&definitions).is_err());
-    assert_eq!(world.data().media_handle(1), handle);
+    assert_eq!(GraphicObjectHandle::from_media_index(world.data(), 1), handle);
 }

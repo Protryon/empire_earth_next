@@ -579,9 +579,8 @@ const SOUND_SLOTS: [crate::units::upgrade_media::SoundSlot; 6] = {
 
 #[test]
 fn an_upgrade_copies_its_class_then_reapplies() {
-    use crate::ids::SoundObjectHandle;
+    use crate::ids::{ButtonHandle, GraphicObjectHandle, SoundObjectHandle};
     use crate::units::upgrade_media::MediaLink;
-    use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
     let mut base = crate::world::UnitClass::new();
     base.fields.mRange = 11.0;
     base.fields.mScale = 1.5;
@@ -599,8 +598,8 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         let handle = create_upgrade(w, ClassId::new(1));
         let u = w.upgrade(handle).unwrap();
         assert_eq!(u.class_id(), Some(ClassId::new(1)));
-        assert_eq!(u.button_handle(), 19);
-        assert_eq!(u.model_handle(), 20);
+        assert_eq!(u.links.mButton, ButtonHandle::from_raw(19));
+        assert_eq!(u.links.mModel, GraphicObjectHandle::from_raw(20));
         assert_eq!(u.links.mAcknowledgeSounds, [21, 22].map(SoundObjectHandle::from_raw));
         assert_eq!(u.links.mCreationSound, SoundObjectHandle::from_raw(23));
         assert_eq!(u.links.mDeathSound, SoundObjectHandle::from_raw(24));
@@ -612,8 +611,8 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     });
     owner.update(|world| {
         let u = world.upgrade_mut(upgrade).unwrap();
-        u.links.set_media(MediaLink::Button(ButtonHandle::from_raw(90)));
-        u.links.set_media(MediaLink::Model(GraphicObjectHandle::from_raw(90)));
+        u.links.set_media(MediaLink::Button(ButtonHandle::fixture(90)));
+        u.links.set_media(MediaLink::Model(GraphicObjectHandle::fixture(90)));
         for slot in SOUND_SLOTS {
             u.links.set_media(MediaLink::Sound(slot, SoundObjectHandle::fixture(90)));
         }
@@ -625,7 +624,7 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     assert!(owner.update(|world| refresh.advance(world, player)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player)));
     let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
-    assert_eq!((u.links.mButton.raw(), u.links.mModel.raw()), (19, 20));
+    assert_eq!((u.links.mButton, u.links.mModel), (base.links.mButton, base.links.mModel));
     assert_eq!(SOUND_SLOTS.map(|slot| u.links.sound(slot)), [23, 24, 21, 22, 25, 26].map(SoundObjectHandle::from_raw));
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);

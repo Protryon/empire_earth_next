@@ -416,7 +416,7 @@ impl PmHost for Game<'_> {
             |world, unit, class| {
                 let has_parts = source == super::pm::TurnSource::Braking && {
                     let model = super::uu_body::linked_graphic(world, unit, class);
-                    world.graphics().turret_count(model.raw() as u64) > 0
+                    world.graphics().turret_count(model) > 0
                 };
                 super::pm::TurnSample {
                     input: pm_flight::turn_input_in(world, unit, class, facing),

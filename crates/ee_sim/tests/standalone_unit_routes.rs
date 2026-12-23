@@ -1106,7 +1106,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
             let store = gather_order(false);
             let row = EffectRow {
                 fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 51, ..Default::default() },
-                object: 0,
+                object: None,
                 linked: [0; 3],
             };
             let beam = kGraphicEffectSpaceCitizenMiningBeam as usize;
@@ -2209,6 +2209,7 @@ fn worker_restores_ordered_detour_tiles_and_ignored_target_history_without_live_
 
 #[test]
 fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
+    use ee_sim::ids::GraphicObjectHandle;
     use ee_sim::{
         geom::{
             graphic::TurretLayout,
@@ -2216,7 +2217,7 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
             model_info::ModelInfo,
         },
         ids::StatsHandle,
-        world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade},
+        world::UnitClassUpgrade,
     };
     fn equip(world: &mut World, mounts: usize) -> StatsHandle {
         let mut model = ModelInfo::default();
@@ -2231,7 +2232,7 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
         world.install_graphics(table);
         worker_content(world, true);
         let mut stats = UnitClassUpgrade::new(Some(ClassId::new(18)));
-        stats.links.mModel = GraphicObjectHandle::from_raw(handle);
+        stats.links.mModel = handle;
         stats.fields.mMaxHitPoints = 100;
         let stats = world.register_upgrade(stats);
         let upgrades = &mut world.player_mut(owner()).unwrap().objects.upgrades;

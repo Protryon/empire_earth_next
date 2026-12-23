@@ -51,12 +51,12 @@ impl NativeSetup {
                 }
                 let unit = self.world.units().get_by_saved(base.id).ok_or("missing native model owner")?;
                 let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
-                let graphic = crate::units::uu_body::linked_graphic(&self.world, unit, class).raw();
+                let graphic = crate::units::uu_body::linked_graphic(&self.world, unit, class);
                 let mounts = self.world.graphics().lookup(graphic).map(|row| row.turret_mounts().len());
                 let source = if unit.complex.mIsFoundation {
                     ModelSource::Foundation
                 } else {
-                    ModelSource::Part(graphic as u64, unit.complex.mAnimation as usize)
+                    ModelSource::Part(graphic, unit.complex.mAnimation as usize)
                 };
                 let target = source.resolve(&self.world, unit.key()).ok_or("missing native model target")?;
                 let (id, placement) = target.replace();

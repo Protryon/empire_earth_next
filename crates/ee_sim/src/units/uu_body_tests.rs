@@ -937,16 +937,19 @@ fn the_class_graphic_follows_the_tile_size() {
         [(1, FOUNDATION_1), (2, FOUNDATION_2), (3, FOUNDATION_3), (4, FOUNDATION_3), (5, UNIT_TYPE_FOUNDATION6X6)]
     {
         class.fields.mTileSize = size;
-        assert_eq!(foundation_graphic(&w, Some(id), Some(&class)).raw(), upgrade as usize);
+        assert_eq!(foundation_graphic(&w, Some(id), Some(&class)), GraphicObjectHandle::from_raw(upgrade as usize));
     }
     class.fields.mUnitType = UNIT_TYPE_AIRPORT as u32;
-    assert_eq!(foundation_graphic(&w, Some(id), Some(&class)).raw(), UNIT_TYPE_FOUNDATION_AIRPORT as usize);
-    assert!(foundation_graphic(&w, None, Some(&class)).is_null());
+    assert_eq!(
+        foundation_graphic(&w, Some(id), Some(&class)),
+        GraphicObjectHandle::from_raw(UNIT_TYPE_FOUNDATION_AIRPORT as usize)
+    );
+    assert!(foundation_graphic(&w, None, Some(&class)).is_none());
     class.fields.mUnitType = UNIT_TYPE_ROBOTIC_FARM as u32;
     let mut fallow = crate::world::UnitClass::new();
     fallow.links.mModel = GraphicObjectHandle::from_raw(21);
     w.unit_classes_mut().insert(crate::ids::ClassId::new(UNIT_TYPE_SPACE_FALLOW_FARM as u16), fallow);
-    assert_eq!(foundation_graphic(&w, None, Some(&class)).raw(), 21);
+    assert_eq!(foundation_graphic(&w, None, Some(&class)), GraphicObjectHandle::from_raw(21));
 }
 
 #[test]

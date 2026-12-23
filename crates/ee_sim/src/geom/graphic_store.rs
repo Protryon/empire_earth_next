@@ -2,12 +2,12 @@
 //! is installed. The renderer's side of a row travels with it as [`RowMedia`].
 use super::catalog::{CatalogRow, ModelCatalog, ModelId};
 use super::graphic::{GraphicGeometry, GraphicPart, Tags, TurretLayout, TurretPart};
+use crate::ids::GraphicObjectHandle;
 use crate::world::appended::Appended;
 use crate::world::handle_map::HandleMap;
 use ee_base::math::types::Ge3DPoint;
 use ee_data::keys::KeyIssuer;
 use ee_data::tables::{EeDataGraphicObjectFields, EE_DATA_GRAPHIC_STATES as PARTS};
-use std::num::NonZeroUsize;
 use std::sync::{Arc, OnceLock};
 
 pub const GRAPHIC_NAMES: usize = 32;
@@ -76,25 +76,15 @@ impl GraphicRow {
     }
 }
 
-ee_data::issued_keys! {
-    GraphicKey = Graphic;
-}
-
-impl From<GraphicKey> for NonZeroUsize {
-    fn from(key: GraphicKey) -> Self {
-        key.0
-    }
-}
-
 /// A table under construction or in use. One that will follow another table must come from
 /// [`GraphicLibrary::next_table`], so that no key of the earlier table names a new row.
 #[derive(Default)]
 pub struct GraphicTable {
     rows: Vec<Option<Arc<GraphicRow>>>,
-    /// Each row's key, 0 for an empty row.
-    row_keys: Vec<usize>,
-    indices: HandleMap<GraphicKey, usize>,
-    keys: KeyIssuer<GraphicKey>,
+    /// Each row's key, none for an empty row.
+    row_keys: Vec<Option<GraphicObjectHandle>>,
+    indices: HandleMap<GraphicObjectHandle, usize>,
+    keys: KeyIssuer<GraphicObjectHandle>,
     models: Arc<ModelCatalog>,
 }
 
@@ -105,17 +95,25 @@ impl std::fmt::Debug for GraphicTable {
 }
 
 impl GraphicTable {
-    pub fn push(&mut self, definition: GraphicDefinition) -> usize {
+    pub fn push(&mut self, definition: GraphicDefinition) -> Option<GraphicObjectHandle> {
         self.push_with_geometry(definition, GraphicGeometry::default())
     }
 
-    pub fn push_with_layout(&mut self, definition: GraphicDefinition, layout: TurretLayout) -> usize {
+    pub fn push_with_layout(
+        &mut self,
+        definition: GraphicDefinition,
+        layout: TurretLayout,
+    ) -> Option<GraphicObjectHandle> {
         self.push_with_geometry(definition, GraphicGeometry { layout, ..Default::default() })
     }
 
     /// Install geometry alongside the graphic definition, before any output
     /// consumer runs.
-    pub fn push_with_geometry(&mut self, definition: GraphicDefinition, geometry: GraphicGeometry) -> usize {
+    pub fn push_with_geometry(
+        &mut self,
+        definition: GraphicDefinition,
+        geometry: GraphicGeometry,
+    ) -> Option<GraphicObjectHandle> {
         self.push_with_media(definition, geometry, None)
     }
 
@@ -125,11 +123,11 @@ impl GraphicTable {
         definition: GraphicDefinition,
         geometry: GraphicGeometry,
         media: Option<Box<dyn RowMedia>>,
-    ) -> usize {
+    ) -> Option<GraphicObjectHandle> {
         if definition.fields.mMediaIndex == 0 {
             self.rows.push(None);
-            self.row_keys.push(0);
-            return 0;
+            self.row_keys.push(None);
+            return None;
         }
         let row = Arc::new(GraphicRow {
             targets: geometry.targets.points(definition.fields.mLastFrames[5] as usize),
@@ -142,8 +140,8 @@ impl GraphicTable {
         let key = self.keys.issue();
         self.indices.insert(key, self.rows.len());
         self.rows.push(Some(row));
-        self.row_keys.push(key.raw());
-        key.raw()
+        self.row_keys.push(Some(key));
+        Some(key)
     }
 
     /// Give the table the models its rows name, once all rows are in it.
@@ -159,14 +157,14 @@ impl GraphicTable {
         &self.models
     }
 
-    /// The rows' keys in table order, 0 for each empty row.
-    pub fn keys(&self) -> &[usize] {
-        &self.row_keys
+    /// The rows' keys in table order as the database's media list holds them, 0 for each empty row.
+    pub fn media(&self) -> Vec<usize> {
+        self.row_keys.iter().copied().map(GraphicObjectHandle::opt_raw).collect()
     }
 
     /// The keys of the rows that are not empty, in table order.
-    pub fn handles(&self) -> impl Iterator<Item = usize> + '_ {
-        self.row_keys.iter().copied().filter(|&key| key != 0)
+    pub fn handles(&self) -> impl Iterator<Item = GraphicObjectHandle> + '_ {
+        self.row_keys.iter().copied().flatten()
     }
 
     /// The rows that are not empty, in table order.
@@ -183,43 +181,47 @@ impl GraphicTable {
         self.rows.get(index as usize)?.as_ref()
     }
 
-    pub fn lookup(&self, handle: usize) -> Option<&Arc<GraphicRow>> {
-        self.rows[*self.indices.get(GraphicKey(NonZeroUsize::new(handle)?))?].as_ref()
+    pub fn lookup(&self, handle: impl Into<Option<GraphicObjectHandle>>) -> Option<&Arc<GraphicRow>> {
+        self.rows[*self.indices.get(handle.into()?)?].as_ref()
     }
 
-    fn row(&self, handle: u64) -> Option<&GraphicRow> {
-        self.lookup(handle as usize).map(Arc::as_ref)
+    fn row(&self, handle: impl Into<Option<GraphicObjectHandle>>) -> Option<&GraphicRow> {
+        self.lookup(handle).map(Arc::as_ref)
     }
 
-    pub fn fields(&self, handle: u64) -> Option<&EeDataGraphicObjectFields> {
+    pub fn fields(&self, handle: impl Into<Option<GraphicObjectHandle>>) -> Option<&EeDataGraphicObjectFields> {
         Some(&self.row(handle)?.definition.fields)
     }
 
-    pub fn model(&self, handle: u64, animation: usize) -> Option<ModelId> {
+    pub fn model(&self, handle: impl Into<Option<GraphicObjectHandle>>, animation: usize) -> Option<ModelId> {
         self.row(handle)?.models()?.models.get(animation).copied().flatten()
     }
 
-    pub fn main(&self, handle: u64) -> Option<ModelId> {
+    pub fn main(&self, handle: impl Into<Option<GraphicObjectHandle>>) -> Option<ModelId> {
         self.row(handle)?.models()?.shared
     }
 
-    pub fn top_point(&self, handle: u64) -> Option<[f32; 3]> {
+    pub fn top_point(&self, handle: impl Into<Option<GraphicObjectHandle>>) -> Option<[f32; 3]> {
         let row = self.row(handle)?;
         let p = row.targets.top;
         row.targets.shared.then_some([p.x, p.y, p.z])
     }
 
-    pub fn shared_default(&self, handle: u64) -> Option<[f32; 3]> {
+    pub fn shared_default(&self, handle: impl Into<Option<GraphicObjectHandle>>) -> Option<[f32; 3]> {
         let row = self.row(handle)?;
         let p = row.targets.default;
         row.targets.shared.then_some([p.x, p.y, p.z])
     }
 
-    pub fn initial_radius(&self, handle: u64) -> Option<f32> {
+    pub fn initial_radius(&self, handle: impl Into<Option<GraphicObjectHandle>>) -> Option<f32> {
         self.row(handle)?.geometry.initial_radius
     }
 
-    pub fn weapons(&self, handle: u64, animation: usize) -> super::graphic::WeaponMounts {
+    pub fn weapons(
+        &self,
+        handle: impl Into<Option<GraphicObjectHandle>>,
+        animation: usize,
+    ) -> super::graphic::WeaponMounts {
         let Some(row) = self.row(handle) else { return Default::default() };
         let geometry = &row.geometry;
         let mounts = geometry.weapons.get(animation).cloned().unwrap_or_default();
@@ -227,15 +229,18 @@ impl GraphicTable {
             .for_row(geometry.layout.mounts().len(), geometry.weapon_counts.get(animation).is_some_and(Option::is_some))
     }
 
-    pub fn weapon_count(&self, handle: u64, animation: usize) -> Option<u32> {
+    pub fn weapon_count(&self, handle: impl Into<Option<GraphicObjectHandle>>, animation: usize) -> Option<u32> {
         *self.row(handle)?.geometry.weapon_counts.get(animation)?
     }
 
-    pub fn turret_count(&self, handle: u64) -> usize {
+    pub fn turret_count(&self, handle: impl Into<Option<GraphicObjectHandle>>) -> usize {
         self.row(handle).map_or(0, |row| row.turret_mounts().len())
     }
 
-    pub fn components(&self, handle: u64) -> crate::units::cu_life::GraphicComponents {
+    pub fn components(
+        &self,
+        handle: impl Into<Option<GraphicObjectHandle>>,
+    ) -> crate::units::cu_life::GraphicComponents {
         let Some(row) = self.row(handle) else { return Default::default() };
         let models = row.models();
         crate::units::cu_life::GraphicComponents {
@@ -245,11 +250,11 @@ impl GraphicTable {
         }
     }
 
-    pub fn turret(&self, handle: u64, index: usize) -> Option<TurretPart> {
+    pub fn turret(&self, handle: impl Into<Option<GraphicObjectHandle>>, index: usize) -> Option<TurretPart> {
         self.row(handle)?.turret_mounts().get(index).copied()
     }
 
-    pub fn part(&self, handle: u64, animation: usize, tags: Tags) -> GraphicPart {
+    pub fn part(&self, handle: impl Into<Option<GraphicObjectHandle>>, animation: usize, tags: Tags) -> GraphicPart {
         self.row(handle).map_or_else(Default::default, |row| part_snapshot(row, animation, tags))
     }
 }
@@ -302,7 +307,7 @@ impl GraphicLibrary {
         GraphicTable { keys: self.next_keys(), ..Default::default() }
     }
 
-    fn next_keys(&self) -> KeyIssuer<GraphicKey> {
+    fn next_keys(&self) -> KeyIssuer<GraphicObjectHandle> {
         let last = self.tables.iter().last().map(|table| table.keys.continued());
         last.unwrap_or_else(|| KeyIssuer::in_catalog(self.catalog.get().copied().unwrap_or_default()))
     }
@@ -400,7 +405,7 @@ mod tests {
         assert_eq!(library.enter_catalog(|| 5), 5);
         let mut table = library.next_table();
         let first = table.push(definition());
-        assert_eq!(ee_data::keys::catalog_of(first), 5);
+        assert_eq!(ee_data::keys::catalog_of(first.unwrap().raw()), 5);
         library.append(table);
         library.append(GraphicTable::default());
         assert_eq!(library.enter_catalog(|| 6), 5);
@@ -438,7 +443,6 @@ mod tests {
         };
         let [all, _, other] = [7, 0, 7].map(&mut push);
         graphics.install_models(catalog);
-        let (all, other) = (all as u64, other as u64);
 
         let models = graphics.models();
         let root = graphics.main(all).unwrap();
@@ -453,7 +457,7 @@ mod tests {
         }
         assert!(graphics.part(other, 1, Tags::Weapon).tag_count.is_none());
         assert_eq!(graphics.part(all, 0, Tags::Kind(9)).tag_count, Some(1));
-        let row = graphics.lookup(all as usize).unwrap();
+        let row = graphics.lookup(all).unwrap();
         assert_eq!(row.models().unwrap().points.bar, Ge3DPoint::new(0.5, 0., 2.));
         // Every animation without a model of its own shows the main one, attack point included.
         let attacks = [Ge3DPoint::new(1.5, 0., 0.); ee_data::tables::EE_DATA_GRAPHIC_STATES];
@@ -481,7 +485,6 @@ mod tests {
         let mut graphics = GraphicTable::default();
         let id = graphics.push_with_geometry(definition, geometry);
         let row = graphics.lookup(id).unwrap();
-        let handle = id as u64;
         // Animation one contributes both its root and child, animation two is absent.
         let root = Ge3DPoint::new(1.5, 0., 0.);
         let child = Ge3DPoint::new(2., 2., 3.);
@@ -490,7 +493,7 @@ mod tests {
         assert_eq!(row.attack_point(2), child);
         assert_eq!(row.attack_point(16), child);
         assert_eq!(row.default_point(), root);
-        assert_eq!(graphics.top_point(handle), Some([7.5, 0., 0.]));
+        assert_eq!(graphics.top_point(id), Some([7.5, 0., 0.]));
         assert_eq!(row.box_top(0, 2), [2., 2., 4.]);
         assert_eq!(row.box_top(1, 0), [1., 1., 2.]);
         assert_eq!(row.box_top(2, 0), [0.; 3]);
@@ -519,7 +522,7 @@ mod tests {
         let id = graphics.push_with_layout(definition(), layout);
         let empty = graphics.push_with_layout(definition(), TurretLayout::default());
         let check = || {
-            let handle = id as u64;
+            let handle = id;
             assert_eq!(graphics.turret_count(handle), 2);
             assert_eq!(graphics.components(handle).turrets, 2);
             assert_eq!(graphics.part(handle, 0, Tags::WeaponWithTurrets).turrets, 2);
@@ -528,8 +531,8 @@ mod tests {
             assert_eq!(inner.position, [1.5, 5., 0.]);
             assert_eq!(inner.transform[1][3], 5.);
             assert!(graphics.turret(handle, 2).is_none());
-            assert_eq!(graphics.turret_count(empty as u64), 0);
-            assert!(graphics.turret(empty as u64, 0).is_none());
+            assert_eq!(graphics.turret_count(empty), 0);
+            assert!(graphics.turret(empty, 0).is_none());
         };
         check();
     }

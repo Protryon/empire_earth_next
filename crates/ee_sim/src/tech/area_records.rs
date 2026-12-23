@@ -1093,7 +1093,7 @@ mod tests {
     fn template_rows_keep_empty_slots_and_their_graphics_outlive_a_new_table() {
         use crate::world::graphic_effects::EffectRow;
         let records = AreaRecords::default();
-        let graphic = || Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] });
+        let graphic = || Some(EffectRow { fields: Default::default(), object: None, linked: [0; 3] });
         records.graphic_effects.replace(vec![None, graphic(), graphic()]);
         let effects = [1, 2].map(|index| records.graphic_effects.id(index));
         let media = AreaMediaHandle::from_raw(70);
@@ -1410,7 +1410,7 @@ mod tests {
         assert!(cursor.advance(&mut world.area_effects.effects).is_none());
         records.graphic_effects.replace(vec![
             None,
-            Some(crate::world::graphic_effects::EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
+            Some(crate::world::graphic_effects::EffectRow { fields: Default::default(), object: None, linked: [0; 3] }),
         ]);
         let g = records.graphic_effects.id(1).unwrap();
         let sound = AreaMediaHandle::from_raw(8).unwrap();

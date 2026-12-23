@@ -106,7 +106,7 @@ impl PlayerQuery for ClassAt {
             population: f.mWeight,
             teleporter: f.mUnitType == ee_data::known::unit::B_TELEPORTER as u32,
             hero: f.mAIKind == 0x1b,
-            improvements: class.links.mImprovements.raw() != 0,
+            improvements: class.links.mImprovements.is_some(),
         })
     }
 }
@@ -145,7 +145,7 @@ impl PlayerQuery for UpgradeLevel {
 /// determines upgrade eligibility.
 pub(crate) struct Quote(pub u32, pub i32);
 impl PlayerQuery for Quote {
-    type Output = Option<(usize, Improvement)>;
+    type Output = Option<(Option<crate::ids::UpgradeDataHandle>, Improvement)>;
     fn read(self, w: &crate::World, p: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let class = w.class(crate::ids::ClassId::new(self.0.try_into().ok()?))?;
         let up = w.upgrade(*w.player_by_handle(p)?.objects.upgrades.get(self.0 as usize)?)?;
@@ -154,7 +154,7 @@ impl PlayerQuery for Quote {
             .and_then(|id| w.class(id))
             .is_some_and(|linked| super::improve::ee_units_improve_can_upgrade_class(&linked.fields, self.1));
         Some((
-            class.links.mImprovements.raw(),
+            class.links.mImprovements,
             Improvement {
                 can_upgrade: can,
                 cost: super::improve::cost(self.1),

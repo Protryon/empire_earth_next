@@ -42,7 +42,7 @@ fn setup(x: f32, shift: bool) -> (World, ModelId) {
     let handle = table.push(graphic);
     table.install_models(models.finish().into());
     world.install_graphics(table);
-    let root = world.graphics().model(handle as u64, 3).unwrap();
+    let root = world.graphics().model(handle, 3).unwrap();
     let mut data = (**world.data()).clone();
     data.media = vec![handle];
     world.install_data(data.into());

@@ -5,9 +5,8 @@
 use ee_render::gfx::effect_common::EeGfxStormHost;
 use ee_render::gfx::effect_obj::{EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EffectVisibility};
 use ee_render::gfx::effect_reads::EffectScope;
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{GraphicObjectHandle, UnitHandle};
 use ee_sim::world::game_hooks::GameWorld;
-use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
 use ee_audio::sound::managerobj::Node;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -96,14 +95,14 @@ fn tile(world: &ee_sim::World, x: i32, y: i32) -> Option<ee_sim::world::TileView
 /// `PlayAnimationSound(at, object, 0, sound, frame, start)`: a referenced node.
 fn play_animation_sound(
     at: &Ge3DPoint,
-    object: GraphicObjectHandle,
+    object: Option<GraphicObjectHandle>,
     sound: Option<SoundNode>,
     frame: u32,
     start: bool,
     sim_world: &ee_sim::World,
 ) -> Option<SoundNode> {
     let held = sound.map_or(0, |node| node.0.get());
-    let node = super::utilities::play_animation_sound(at, object.raw(), 0, held, frame, start, sim_world);
+    let node = super::utilities::play_animation_sound(at, object, 0, held, frame, start, sim_world);
     std::num::NonZeroUsize::new(node).map(SoundNode)
 }
 
@@ -396,7 +395,7 @@ fn emitter_sound(
 ) {
     let e = ask;
     if let Some(object) = token.graphic(e.head().graphic_effect).object() {
-        let node = play_animation_sound(location, object.handle(), e.head().sound, 0, first, sim_world);
+        let node = play_animation_sound(location, Some(object.handle()), e.head().sound, 0, first, sim_world);
         keep_sound(e, node);
     }
 }

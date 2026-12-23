@@ -166,7 +166,7 @@ pub(super) fn place_transform<H: CuHost + ?Sized>(
 pub fn set_scaled_model<H: CuHost + ?Sized>(
     h: &mut H,
     unit: impl Into<Option<UnitHandle>>,
-    model: u64,
+    model: Option<crate::geom::catalog::ModelId>,
     sim_world: &mut crate::World,
 ) {
     h.set_scaled_model(unit.into(), model, sim_world);
@@ -415,7 +415,7 @@ mod tests {
             ]
         );
         let mut r = Rec::default();
-        set_scaled_model(&mut r, h(1), 0x80, sim_world);
+        set_scaled_model(&mut r, h(1), crate::geom::catalog::ModelId::from_raw(0x80), sim_world);
         assert_eq!(ops(&r), [Trace::SetPlacedModel, Trace::SetTileScale]);
         assert_eq!(r.log[0].2, 0x80);
     }

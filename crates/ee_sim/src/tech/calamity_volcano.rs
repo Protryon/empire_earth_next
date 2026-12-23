@@ -214,7 +214,7 @@ mod tests {
         record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         record.unit.mComplexUnit = Some(key);
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0x2b, ..Default::default() };
-        let smoke = world.shared.graphic_effects.fixture(fields, 0);
+        let smoke = world.shared.graphic_effects.fixture(fields, None);
         let glow = GraphicEffectId::from_handle(97);
         let effects = [None, Some(smoke), glow, None];
         let request = |unit, graphic_effect| Output::Effect {
@@ -244,7 +244,7 @@ mod tests {
         let table = world.shared.graphic_effects.clone();
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0x2b, mDetailLevel: 1, ..Default::default() };
         let smoke = EffectRequest {
-            graphic_effect: Some(table.fixture(fields, 0)),
+            graphic_effect: Some(table.fixture(fields, None)),
             place: EffectPlace::Unit { unit: None, keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         assert_eq!(emit_smoke(&mut world, smoke), 0);

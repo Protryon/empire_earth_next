@@ -1320,7 +1320,7 @@ mod tests {
             },
             ids::{ClassId, PlayerId},
             units::kinds::EE_OBJECT_COMPLEX_UNIT,
-            world::{unit_class_fields::GraphicObjectHandle, Player, Unit, UnitClass, UnitClassUpgrade},
+            world::{Player, Unit, UnitClass, UnitClassUpgrade},
         };
         const FOUNDATION_1: usize = 0x136;
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
@@ -1342,7 +1342,7 @@ mod tests {
             });
             table.install_models(models.finish().into());
             world.install_graphics(table);
-            let [foundation, capitol] = graphics.map(|graphic| world.graphics().model(graphic as u64, 0));
+            let [foundation, capitol] = graphics.map(|graphic| world.graphics().model(graphic, 0));
             assert!(foundation.is_some() && capitol.is_some() && foundation != capitol);
 
             let class = ClassId::new(41);
@@ -1352,7 +1352,7 @@ mod tests {
             world.unit_classes_mut().insert(class, row);
             let upgrades = graphics.map(|graphic| {
                 let mut upgrade = UnitClassUpgrade::new(Some(class));
-                upgrade.links.mModel = GraphicObjectHandle::from_raw(graphic as usize);
+                upgrade.links.mModel = graphic;
                 world.register_upgrade(upgrade)
             });
             let seat = PlayerId::new(1).unwrap();

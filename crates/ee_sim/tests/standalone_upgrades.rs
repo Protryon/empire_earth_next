@@ -1,7 +1,7 @@
 //! Full progression keeps the destination's class and media bindings while
 //! restoring the live upgrade records before unit installation.
 use ee_sim::{
-    ids::{ClassId, PlayerId, SavedUnitId, StatsHandle},
+    ids::{ClassId, GraphicObjectHandle, PlayerId, SavedUnitId, StatsHandle},
     units::{
         kinds::EE_OBJECT_COMPLEX_UNIT,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
@@ -15,8 +15,8 @@ use ee_sim::{
     World,
 };
 
-fn model(handle: u64) -> MediaLink {
-    MediaLink::Model(ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(handle as usize))
+fn model(handle: GraphicObjectHandle) -> MediaLink {
+    MediaLink::Model(handle)
 }
 
 fn player(slot: u8) -> PlayerId {
@@ -139,10 +139,10 @@ fn upgrade_records_rebind_shared_slots() {
     let (mut dest, [a, b]) = fixture_after(9);
     assert_ne!(first, a);
     let upgrade = dest.upgrade_mut(a).unwrap();
-    upgrade.links.set_media(model(97));
+    upgrade.links.set_media(model(GraphicObjectHandle::from_raw(97).unwrap()));
     archive.install_progress(&mut dest).unwrap();
     let upgrade = dest.upgrade(a).unwrap();
-    assert_eq!(upgrade.model_handle(), 0);
+    assert_eq!(upgrade.links.mModel, None);
     assert_eq!(upgrade.fields.mAttack.to_bits(), 0x7fc01234);
     assert_eq!(upgrade.fields.mRange.to_bits(), (-0f32).to_bits());
     assert_eq!(upgrade.fields.mInverseMaxVelocity, f32::INFINITY);
@@ -202,21 +202,20 @@ fn legacy_match_sections_leave_prepared_tables_intact() {
     assert_eq!(world.upgrade(first).unwrap().total_cost, 9);
 }
 
-fn graphics(world: &mut World, spare: usize, media: [i32; 2]) -> [u64; 2] {
+fn graphics(world: &mut World, spare: usize, media: [i32; 2]) -> [GraphicObjectHandle; 2] {
     use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicTable};
     let mut table = GraphicTable::default();
-    let mut data = (**world.data()).clone();
-    data.media.push(0);
     for _ in 0..spare {
         table.push(GraphicDefinition::default());
     }
-    for (id, frame_time) in media.into_iter().zip([40, 120]) {
+    let handles = [(media[0], 40), (media[1], 120)].map(|(id, frame_time)| {
         let mut row = GraphicDefinition::default();
         row.fields.mMediaIndex = id;
         row.fields.mFrameTimes[0] = frame_time;
-        data.media.push(table.push(row));
-    }
-    let handles = [data.media[1] as u64, data.media[2] as u64];
+        table.push(row).unwrap()
+    });
+    let mut data = (**world.data()).clone();
+    data.media = std::iter::once(0).chain(handles.map(GraphicObjectHandle::raw)).collect();
     world.install_graphics(table);
     world.install_data(data.into());
     handles
@@ -244,10 +243,10 @@ fn upgraded_animation_uses_the_saved_slot_even_when_media_ids_repeat() {
         assert_eq!(handle, Some(shared));
         unit.unit.mStats = handle;
         let model = UnitGraphic::read(&dest, &unit).model();
-        assert_eq!(model, second);
+        assert_eq!(model, Some(second));
         assert_eq!(dest.graphics().fields(model).unwrap().mFrameTimes[0], 120);
     }
-    assert_eq!(dest.upgrade(private).unwrap().model_handle(), first);
+    assert_eq!(dest.upgrade(private).unwrap().links.mModel, Some(first));
     assert_eq!(save(dest).unwrap(), bytes);
 }
 
@@ -268,8 +267,8 @@ fn wrong_or_aliased_last_graphic_rejects_the_entire_upgrade_section() {
     dest.install_data(data.into());
     assert_eq!(archive.install_progress(&mut dest), Err("upgrade model mismatch"));
     assert_eq!(dest.upgrade(a).unwrap().total_cost, 0);
-    assert_eq!(dest.upgrade(a).unwrap().model_handle(), 0);
-    dest.upgrade_mut(a).unwrap().links.set_media(model(97));
+    assert_eq!(dest.upgrade(a).unwrap().links.mModel, None);
+    dest.upgrade_mut(a).unwrap().links.set_media(model(GraphicObjectHandle::from_raw(97).unwrap()));
     assert_eq!(save(dest), Err("unlisted upgrade model"));
 }
 
@@ -289,5 +288,5 @@ fn version_one_upgrade_records_keep_the_prepared_animation() {
     let [first, _] = graphics(&mut dest, 3, [37, 38]);
     dest.upgrade_mut(a).unwrap().links.set_media(model(first));
     archive.install_progress(&mut dest).unwrap();
-    assert_eq!(dest.upgrade(a).unwrap().model_handle(), first);
+    assert_eq!(dest.upgrade(a).unwrap().links.mModel, Some(first));
 }

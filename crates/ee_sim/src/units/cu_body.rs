@@ -7,7 +7,7 @@
 #[cfg(not(test))]
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
-use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, GraphicObjectHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::units::cu_records::{
     Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery,
 };
@@ -40,16 +40,16 @@ const MINIMUM_FOOTPRINT: f32 = 1.0;
 /// A graphic belongs to the library of the world that resolved its unit.
 /// Keep the owner alive across callbacks without keeping the unit borrowed.
 pub struct AnimationModel {
-    pub(super) handle: u64,
+    pub(super) handle: Option<GraphicObjectHandle>,
     #[cfg(not(test))]
     pub(super) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
 }
 
 impl AnimationModel {
     pub(super) fn read(world: &crate::World, handle: Option<UnitHandle>) -> Self {
-        let graphic = world.units().get_by_handle(handle).map_or(0, |unit| {
+        let graphic = world.units().get_by_handle(handle).and_then(|unit| {
             let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
-            super::uu_body::linked_graphic(world, unit, class).raw() as u64
+            super::uu_body::linked_graphic(world, unit, class)
         });
         Self {
             handle: graphic,
@@ -62,9 +62,6 @@ impl AnimationModel {
 #[cfg(not(test))]
 impl AnimationModel {
     pub(super) fn fields(&self) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
-        if self.handle == 0 {
-            return None;
-        }
         self.graphics.fields(self.handle).copied()
     }
 }
@@ -568,7 +565,12 @@ pub trait UnitServices {
 }
 
 pub trait UnitActions {
-    fn set_scaled_model(&mut self, unit: Option<UnitHandle>, model: u64, sim_world: &mut crate::World);
+    fn set_scaled_model(
+        &mut self,
+        unit: Option<UnitHandle>,
+        model: Option<crate::geom::catalog::ModelId>,
+        sim_world: &mut crate::World,
+    );
     #[cfg(test)]
     fn dereference_sound(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     #[cfg(test)]

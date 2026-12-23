@@ -188,7 +188,7 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<LoadedGraphic
     let g = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
         ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() },
-        addr(&*o) as usize,
+        GraphicObjectHandle::from_raw(addr(&*o) as usize),
     );
     (guard, g, o)
 }
@@ -445,7 +445,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     };
     loaded.mTextures[0] = AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = GraphicObjectHandle::from_raw(push_loaded(&mut rows, Default::default(), *loaded));
+    let handle = push_loaded(&mut rows, Default::default(), *loaded);
     owner.update(|w| w.install_graphics(rows));
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
@@ -458,8 +458,8 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
             AnimatedTextureId::from_raw(0x7100),
             Arc::new(QueuedEffect::snapshot(token, e, o, Default::default(), sim_world)),
         );
-        o.head.graphic_object = GraphicObjectHandle::NONE;
-        o.head.unit_model = GraphicObjectHandle::NONE;
+        o.head.graphic_object = None;
+        o.head.unit_model = None;
         o.parts.clear();
     });
     let command = crate::gfx::draw_list::DrawItem::GroupColor {
@@ -474,7 +474,7 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
         o.head.graphic_object = handle;
         queue_snapshot(token, e, o, Default::default(), vec![(4, AnimatedTextureId::from_raw(0x7100))], sim_world);
         assert_eq!(o.queued_draws, 0, "a stale lookup cannot enqueue another draw");
-        o.head.graphic_object = GraphicObjectHandle::NONE;
+        o.head.graphic_object = None;
     });
     let snapshot = &queue.groups[0].1[0];
     for pin in [&snapshot.graphic_object, &snapshot.unit_model, &snapshot.parts[0].1] {
@@ -504,11 +504,11 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     };
     loaded.mTextures[0] = AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = GraphicObjectHandle::from_raw(push_loaded(&mut rows, Default::default(), *loaded));
+    let handle = push_loaded(&mut rows, Default::default(), *loaded);
     owner.update(|w| w.install_graphics(rows));
     let table = &session.graphic_effects;
-    let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
-    table.file_media(&[(handle.raw(), Some(4))]);
+    let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, None);
+    table.file_media(&[(handle.unwrap(), Some(4))]);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
@@ -713,7 +713,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
     for k in [kind::PARTICLE_2D, kind::PARTICLE_3D] {
         let graphic = session.graphic_effects.fixture(
             ee_data::tables::EeDataGraphicEffectFields { mKind: k.0, mDuration: 1000, ..Default::default() },
-            0,
+            None,
         );
         let e = EffectRef::new(regions(), &MockUnits, graphics);
         e.attach(token, None, Some(graphic), k, false, sim_world);
@@ -788,7 +788,7 @@ fn a_plain_step_matches_the_whole_operation() {
                 mParam3: 0.5,
                 ..Default::default()
             },
-            0,
+            None,
         );
         let [plain, whole] = [(); 2].map(|()| {
             let e = EffectRef::new(regions(), &MockUnits, graphics);
@@ -843,12 +843,12 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mID: 42, mKind: 4, ..Default::default() },
-        object: 0,
+        object: None,
         linked: [0; 3],
     });
     table.replace(rows);
     let handle = GraphicObjectHandle::from_raw(addr(&*object) as usize);
-    table.file_media(&[(handle.raw(), Some(4))]);
+    table.file_media(&[(handle.unwrap(), Some(4))]);
     let original = EffectRef::new(regions(), &MockUnits, graphics);
     original.attach(token, None, table.id(42), kind::EXPLOSION, false, sim_world);
     fx(original, |fx| {
@@ -912,7 +912,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
         fields: token.graphic(g.id()).fields(),
-        object: addr(&*o) as usize,
+        object: GraphicObjectHandle::from_raw(addr(&*o) as usize),
         linked: [0; 3],
     });
     token.session.graphic_effects.replace(rows);
@@ -1084,7 +1084,7 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     fx(e, |x| {
         x.parts.push(Part {
             position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
-            object: GraphicObjectHandle::NONE,
+            object: None,
             tag: 10000,
             frame: 2,
             draw_frame: 2,
@@ -1175,7 +1175,7 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
     let graphic = TestEffect::new(
         &session.graphic_effects,
         ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() },
-        0,
+        None,
     );
     let projection = |icon| {
         let unit = EffectUnit { token, handle: None, id: None };

@@ -268,8 +268,8 @@ mod tests {
 
     #[test]
     fn two_world_owners_isolate_store_and_tree_object_queries_without_global_hooks() {
+        use crate::ids::ButtonHandle;
         use crate::tech::{nodes::EeTechTreeRecord, tech_ids};
-        use crate::world::unit_class_fields::ButtonHandle;
 
         let first = TestOwner::new();
         let second = TestOwner::new();
@@ -284,7 +284,7 @@ mod tests {
                     tech_ids::DatabaseEntry {
                         record: EeTechTreeRecord { mID: 1, mTitleID: title, ..Default::default() },
                         classes: vec![],
-                        button: ButtonHandle::NONE,
+                        button: None,
                     },
                 );
                 let n = s.prepare_node(e);
@@ -298,7 +298,7 @@ mod tests {
                             ..Default::default()
                         },
                         classes: vec![17],
-                        button: ButtonHandle::NONE,
+                        button: None,
                     },
                 );
                 s.index_database_node(e, 1, n);

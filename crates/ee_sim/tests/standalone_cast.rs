@@ -195,7 +195,7 @@ impl Session {
             let effects = &world.shared.graphic_effects;
             effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
                 fields: ee_data::tables::EeDataGraphicEffectFields { mKind: graphic_kind, ..Default::default() },
-                object: 0,
+                object: None,
                 linked: [0; 3],
             })]);
             if kind == FIRE {

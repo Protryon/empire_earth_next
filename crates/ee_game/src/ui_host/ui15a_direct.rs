@@ -453,8 +453,7 @@ pub(crate) fn sc_mg_entity_group(
 
 fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
     let unit = slots::kept().debug_unit;
-    let model = r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel.raw(), sim_world)
-        .unwrap_or(0);
+    let model = r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel, sim_world).flatten();
     let sound = preload_media::graphic_sound(model, second, index, sim_world);
     slots::keep(|k| k.debug_sound = sound);
 }
@@ -675,8 +674,7 @@ pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_worl
         |world, u| {
             let up = world.upgrade(u.unit.mStats)?;
             let class = world.class(up.class_id()?)?;
-            let table = class.links.mImprovements;
-            let table = world.data().upgrade_by_addr(table.raw());
+            let table = class.links.mImprovements.and_then(|table| table.fields(world.data()));
             Some(ee_sim::units::improve::ee_units_improve_gain_records(
                 &class.fields,
                 table.as_ref(),
@@ -813,7 +811,7 @@ fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>, sim_world:
 fn cursor_model(ctx: &CursorRead, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
     let target = ctx.target_handle(sim_world);
     let object = crate::gamecpp::gameops_direct::unit_model_in(target, sim_world);
-    crate::preload_media::graphic_default_point(object.raw(), sim_world)
+    crate::preload_media::graphic_default_point(object, sim_world)
 }
 
 pub(crate) fn cur_t_has_model(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {
@@ -1019,10 +1017,7 @@ pub(crate) fn gate_preview_at_mouse(
     sys::preview_gate_at(owner, session, crate::rts::mouse::position(), direction.0, sim_world);
 }
 
-fn dialog_portrait(
-    call: &FormCallHead,
-    sim_world: &ee_sim::World,
-) -> Option<ee_sim::world::unit_class_fields::ButtonHandle> {
+fn dialog_portrait(call: &FormCallHead, sim_world: &ee_sim::World) -> Option<ee_sim::ids::ButtonHandle> {
     let kind = call.o.mMessage.as_ref().map_or(0, |m| m.mFields.mUnitType);
     {
         let w = sim_world;

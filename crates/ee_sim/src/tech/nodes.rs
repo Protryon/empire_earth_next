@@ -19,8 +19,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::PlayerHandle;
-use crate::ids::{TechDataId, TechNodeId, TechTreeId};
+use crate::ids::{PlayerHandle, TechDataId, TechNodeId, TechTreeId};
 use crate::tech::store;
 use crate::tech::tree::{
     self, EeTechEpochCounter, EeTechMakeObsolete, EeTechNode, EeTechTreeState, EeTechUnlockAction,
@@ -93,7 +92,7 @@ pub struct EeTechNodeFields {
     /// the tree it belongs to
     pub mTree: Option<crate::ids::TechTreeId>,
     /// `EEButtonObject::Get` of the record's button
-    pub mButton: crate::world::unit_class_fields::ButtonHandle,
+    pub mButton: Option<crate::ids::ButtonHandle>,
 }
 
 impl Default for EeTechNodeFields {
@@ -116,7 +115,7 @@ impl Default for EeTechNodeFields {
             mTitleID: 0,
             mData: None,
             mTree: None,
-            mButton: crate::world::unit_class_fields::ButtonHandle::NONE,
+            mButton: None,
         }
     }
 }

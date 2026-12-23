@@ -1065,7 +1065,7 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     let mut world = crate::World::new();
     let row = EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mTime1: 75, ..Default::default() },
-        object: 0,
+        object: None,
         linked: [0; 3],
     };
     world.shared.graphic_effects.replace(vec![Some(row)]);
@@ -1096,7 +1096,7 @@ fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 42);
     world.shared.graphic_effects.replace(vec![Some(EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x11, ..Default::default() },
-        object: 0,
+        object: None,
         linked: [0; 3],
     })]);
     let effect = world.shared.graphic_effects.id(0);

@@ -5,7 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, GraphicObjectHandle, UnitClassHandle, UnitHandle};
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::rec::UnitRef;
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
@@ -53,8 +53,8 @@ impl super::step::UnitStep<'_> {
 
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
-    model: Option<u64>,
-    fallback_model: u64,
+    model: Option<GraphicObjectHandle>,
+    fallback_model: Option<GraphicObjectHandle>,
     foundation: bool,
     input: EeUnitsAnimateIn,
 }
@@ -82,12 +82,10 @@ impl AnimationSnapshot {
         // Foundations use player-specific graphics. Keep their clock
         // sampling after the graphics lookup.
         let model = match (unit, fields, stats, tick_ms) {
-            (Some(u), Some(_), Some(stats), Some(_)) if !u.complex.mIsFoundation => {
-                Some(stats.links.mModel.raw() as u64)
-            }
+            (Some(u), Some(_), Some(stats), Some(_)) if !u.complex.mIsFoundation => stats.links.mModel,
             _ => None,
         };
-        let fallback_model = model.unwrap_or_else(|| graphic.as_ref().map_or(0, UnitGraphic::model));
+        let fallback_model = model.or_else(|| graphic.as_ref().and_then(UnitGraphic::model));
         let foundation = unit.is_some_and(|u| {
             use crate::units::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
             u.complex.mIsFoundation && object_kinds_of(u.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0
@@ -201,13 +199,13 @@ impl<'w> UnitGraphic<'w> {
 
     /// Foundation graphics use the actual unit class even when a different
     /// class dispatched Animate. The clock still uses the dispatching class.
-    pub fn model(&self) -> u64 {
+    pub fn model(&self) -> Option<GraphicObjectHandle> {
         let u = self.unit;
         if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation {
             let class = u.unit.mUnitClass.and_then(|id| self.world.class(id));
-            crate::units::uu_body::foundation_graphic(self.world, u.rts.mPlayer, class).raw() as u64
+            crate::units::uu_body::foundation_graphic(self.world, u.rts.mPlayer, class)
         } else {
-            self.stats.map_or(0, |s| s.model_handle())
+            self.stats.and_then(|s| s.links.mModel)
         }
     }
 
@@ -377,7 +375,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn aim_turrets(self, point: Option<[f32; 2]>) -> Option<GoalId> {
         let unit = self.world.units().get(self.key?)?;
         let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
-        let handle = super::uu_body::linked_graphic(self.world, unit, class).raw();
+        let handle = super::uu_body::linked_graphic(self.world, unit, class);
         let row = self.world.graphics().lookup(handle)?;
         let mounts = row.turret_mounts();
         if mounts.is_empty() {

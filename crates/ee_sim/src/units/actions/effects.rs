@@ -30,14 +30,14 @@ impl UnitStep<'_> {
     }
 
     // Fetch both inputs before releasing the world for graphics and the RNG.
-    fn animation_source(mut self) -> (u64, usize) {
+    fn animation_source(mut self) -> (Option<crate::ids::GraphicObjectHandle>, usize) {
         self.note_action(ActionNote::PauseAnimation);
         crate::units::update_views::UnitStore::Pause.apply_in(self.world, self.handle);
         self.note_action(ActionNote::RandomAnimationTime);
         let Some(unit) = self.key.and_then(|key| crate::world::UnitView::from_world_id(self.world, key)) else {
-            return (0, 0);
+            return (None, 0);
         };
-        let model = unit.stats().map_or(0, |s| s.links().mModel.raw() as u64);
+        let model = unit.stats().and_then(|s| s.links().mModel);
         (model, unit.complex_fields().mAnimation as usize)
     }
 

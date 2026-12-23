@@ -105,8 +105,8 @@ impl EventEffects for Fake {
     fn swap_graphic(
         &mut self,
         _progress: AnimationProgress,
-        _old: u64,
-        _model: NonZeroUsize,
+        _old: Option<GraphicObjectHandle>,
+        _model: GraphicObjectHandle,
         _sim_world: &mut crate::World,
     ) {
     }
@@ -181,8 +181,8 @@ impl EventRoster for Fake {
     ) -> Option<Option<PlayerHandle>> {
         published
     }
-    fn button_asset(&self, _index: u32) -> Option<NonZeroUsize> {
-        NonZeroUsize::new(self.button)
+    fn button_asset(&self, _index: u32) -> Option<ButtonHandle> {
+        ButtonHandle::from_raw(self.button)
     }
     fn attribute_classes(&self, _: PlayerHandle, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
         if e.mUnitClass != -1 {
@@ -911,7 +911,7 @@ fn the_button_refreshes_the_local_players_groups_of_the_class() {
     assert_eq!(h.buttons, [(node, 4)]);
     assert_eq!(h.media.len(), 1);
     assert_eq!(Some(h.media[0].0), UPGRADE);
-    assert_eq!(h.media[0].1, MediaLink::Button(crate::world::unit_class_fields::ButtonHandle::from_raw(0x60)));
+    assert_eq!(h.media[0].1, MediaLink::Button(ButtonHandle::fixture(0x60)));
     assert_eq!(h.groups, (1..=20).collect::<Vec<_>>());
     h.button = 0;
     assert_eq!(trigger(&mut h, 0, 1, 0, Some(PLAYER), None, sim_world), 9);
@@ -1150,8 +1150,8 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     world.install_data(Arc::new(ee_data::tables::SimulationData { media: vec![171], ..Default::default() }));
     let media = target().read(&world, Some(handle)).unwrap();
     world.install_data(Arc::new(ee_data::tables::SimulationData { media: vec![191], ..Default::default() }));
-    assert_eq!(media.model.map(NonZeroUsize::get), Some(171));
-    assert_eq!(target().read(&world, Some(handle)).unwrap().model.map(NonZeroUsize::get), Some(191));
+    assert_eq!(media.model, GraphicObjectHandle::from_raw(171));
+    assert_eq!(target().read(&world, Some(handle)).unwrap().model, GraphicObjectHandle::from_raw(191));
     assert_eq!(media.target.class.handle, class_handle);
     assert_eq!(Some(media.upgrade), Some(upgrade));
     assert!(media.target.active.is_none()); // Sparse class table, unit type 2 is outside its current range.
@@ -1202,7 +1202,6 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
 
 #[test]
 fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
-    use crate::world::unit_class_fields::ButtonHandle;
     let mut world = crate::World::new();
     world.install_data(Arc::new(ee_data::tables::SimulationData {
         buttons: vec![None, Some((20, std::sync::Weak::<NoButton>::new()))],
@@ -1226,7 +1225,7 @@ fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
 
     let target = world.set_button(node, player, 1).expect("the class it makes");
     assert_eq!(target.active, Some(present));
-    assert_eq!(world.tech().fields(node).mButton.raw(), 20);
+    assert_eq!(world.tech().fields(node).mButton, ButtonHandle::from_raw(20));
 }
 
 struct NoButton;

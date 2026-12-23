@@ -395,7 +395,7 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     let records = &shared.graphic_effects;
     records.replace(vec![Some(crate::world::graphic_effects::EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3d, ..Default::default() },
-        object: 0,
+        object: None,
         linked: [u32::MAX; 3],
     })]);
     let row = records.id(0).unwrap();

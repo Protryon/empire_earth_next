@@ -113,7 +113,7 @@ fn parameters(sound: ee_sim::ids::SoundObjectHandle, location: &Ge3DPoint, sim_w
 /// instance now playing (the given one when nothing changes).
 pub fn play_animation_sound(
     loc: &Ge3DPoint,
-    go: P,
+    go: Option<ee_sim::ids::GraphicObjectHandle>,
     animation: i32,
     node: P,
     frame: u32,

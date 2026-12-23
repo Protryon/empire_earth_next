@@ -2,7 +2,7 @@
 //! long as its catalog, also after the database shutdown empties the index.
 use super::appended::Appended;
 use crate::geom::graphic_store::GraphicTable;
-use crate::ids::{IssuedKey, KeyIssuer, KeyKind};
+use crate::ids::{GraphicObjectHandle, IssuedKey, KeyIssuer, KeyKind};
 use ee_data::tables::EeDataGraphicEffectFields;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
@@ -47,14 +47,14 @@ impl GraphicKind {
 /// The three follow-on effects are table indices until all rows exist.
 pub struct EffectRow {
     pub fields: EeDataGraphicEffectFields,
-    pub object: usize,
+    pub object: Option<GraphicObjectHandle>,
     pub linked: [u32; 3],
 }
 
 #[derive(Default)]
 pub struct GraphicEffectRecord {
     pub fields: EeDataGraphicEffectFields,
-    pub object: usize,
+    pub object: Option<GraphicObjectHandle>,
     pub linked: [Option<GraphicEffectId>; 3],
 }
 
@@ -174,7 +174,7 @@ impl GraphicEffects {
     }
 
     #[cfg(any(test, feature = "test-world"))]
-    pub fn fixture(&self, fields: EeDataGraphicEffectFields, object: usize) -> GraphicEffectId {
+    pub fn fixture(&self, fields: EeDataGraphicEffectFields, object: Option<GraphicObjectHandle>) -> GraphicEffectId {
         let mut keys = self.next_keys();
         let id = keys.issue();
         let row = Row::new(&EffectRow { fields, object, linked: [0; 3] });
@@ -245,11 +245,11 @@ impl GraphicEffects {
         let indices = self.indices();
         indices.iter().position(|&row| row == Some(id)).unwrap_or(indices.len()) as u32
     }
-    pub fn file_media(&self, media: &[(usize, Option<u32>)]) {
+    pub fn file_media(&self, media: &[(GraphicObjectHandle, Option<u32>)]) {
         let kinds = media.iter().filter_map(|&(handle, kind)| Some((handle, kind? as usize)));
         self.by_kind.push(kinds.filter(|&(_, kind)| kind < KINDS).collect());
     }
-    pub fn kind_list(&self, kind: GraphicKind) -> Vec<usize> {
+    pub fn kind_list(&self, kind: GraphicKind) -> Vec<GraphicObjectHandle> {
         let Some(index) = kind.media_index() else { return Vec::new() };
         self.by_kind.iter().flatten().filter(|&&(_, kind)| kind == index).map(|&(handle, _)| handle).collect()
     }
@@ -287,7 +287,7 @@ impl GraphicEffects {
             if linked != [None; 3] {
                 links.push((next, linked.into_iter().flatten()));
             }
-            if object == 0 {
+            if object.is_none() {
                 objects = self.kind_list(kind).into_iter();
             } else if let Some(row) = graphics.lookup(object) {
                 return Some(row.clone());
@@ -317,26 +317,29 @@ impl super::game_hooks::SharedWorld {
 impl EffectMediaSetup<'_> {
     /// Resolve each part just before loading its media. A callback can change
     /// the next part's choices. Even an empty fallback takes one draw.
-    pub fn select(&self, world: &mut crate::World) -> usize {
+    pub fn select(&self, world: &mut crate::World) -> Option<GraphicObjectHandle> {
         if !std::ptr::eq(world.shared.graphic_effects.as_ref(), self.catalog) {
-            return 0;
+            return None;
         }
-        let Some((object, kind)) = self.catalog.read(self.effect, |row| (row.object, row.fields.mKind)) else {
-            return 0;
-        };
-        if object != 0 {
+        let (object, kind) = self.catalog.read(self.effect, |row| (row.object, row.fields.mKind))?;
+        if object.is_some() {
             return object;
         }
         let list = self.catalog.kind_list(GraphicKind(kind));
         let pick = world.draw_int(0, (list.len() as i32).wrapping_sub(1));
-        list.get(pick as usize).copied().unwrap_or(0)
+        list.get(pick as usize).copied()
     }
+}
+
+#[cfg(test)]
+const fn graphic(tag: usize) -> Option<GraphicObjectHandle> {
+    GraphicObjectHandle::from_raw(tag)
 }
 
 #[test]
 fn effect_ids_distinguish_database_indices_from_retained_rows() {
     let effects = GraphicEffects::default();
-    let row = || Some(EffectRow { fields: Default::default(), object: 0, linked: [2, 1, 99] });
+    let row = || Some(EffectRow { fields: Default::default(), object: None, linked: [2, 1, 99] });
     effects.replace(vec![row(), None, row()]);
     let first = effects.id(0).unwrap();
     let linked = effects.id(2).unwrap();
@@ -358,12 +361,12 @@ fn effect_ids_distinguish_database_indices_from_retained_rows() {
 #[test]
 fn a_lent_kind_is_seen_until_it_is_returned() {
     let effects = GraphicEffects::default();
-    let row = effects.fixture(EeDataGraphicEffectFields { mKind: 4, mID: 9, ..Default::default() }, 31);
+    let row = effects.fixture(EeDataGraphicEffectFields { mKind: 4, mID: 9, ..Default::default() }, graphic(31));
     let read = || effects.read(row, |record| (record.fields.mKind, record.fields.mID, record.object)).unwrap();
     effects.lend_kind(row, Some(GraphicKind(-3)));
-    assert_eq!(read(), (-3, 9, 31));
+    assert_eq!(read(), (-3, 9, graphic(31)));
     effects.lend_kind(row, None);
-    assert_eq!(read(), (4, 9, 31));
+    assert_eq!(read(), (4, 9, graphic(31)));
 }
 
 #[test]
@@ -395,15 +398,15 @@ fn explicit_media_skips_the_draw_and_random_kinds_always_advance() {
     };
     let table = &session.graphic_effects;
     let mut expected = ee_base::random::LcgRandom::default();
-    let direct = table.fixture(Default::default(), 31);
-    let fallback = table.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
-    assert_eq!(select(None, &mut world), 0);
-    assert_eq!(select(Some(direct), &mut world), 31);
+    let direct = table.fixture(Default::default(), graphic(31));
+    let fallback = table.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, None);
+    assert_eq!(select(None, &mut world), None);
+    assert_eq!(select(Some(direct), &mut world), graphic(31));
     assert_eq!(world.gameplay_seed(), expected.seed);
-    assert_eq!(select(Some(fallback), &mut world), 0);
+    assert_eq!(select(Some(fallback), &mut world), None);
     assert_eq!(world.gameplay_seed(), expected.next_in_series());
-    table.file_media(&[(32, Some(5)), (33, Some(4))]);
-    assert_eq!(select(Some(fallback), &mut world), 33);
+    table.file_media(&[(GraphicObjectHandle::fixture(32), Some(5)), (GraphicObjectHandle::fixture(33), Some(4))]);
+    assert_eq!(select(Some(fallback), &mut world), graphic(33));
     assert_eq!(world.gameplay_seed(), expected.next_in_series());
     assert_eq!(session.effect_random.random_seed(), 1);
 }
@@ -415,22 +418,22 @@ fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
     let session = world.shared.clone();
     let mut expected = ee_base::random::LcgRandom::default();
     let catalog = session.graphic_effects.clone();
-    let fallback = catalog.fixture(EeDataGraphicEffectFields { mKind: 5, ..Default::default() }, 0);
-    catalog.file_media(&[(41, Some(5)), (42, Some(5))]);
+    let fallback = catalog.fixture(EeDataGraphicEffectFields { mKind: 5, ..Default::default() }, None);
+    catalog.file_media(&[(GraphicObjectHandle::fixture(41), Some(5)), (GraphicObjectHandle::fixture(42), Some(5))]);
     let setup = session.effect_media_setup(session.effect_resources(), fallback).unwrap();
     let foreign = other.shared.clone();
     let missing = foreign.effect_media_setup(foreign.effect_resources(), fallback).unwrap();
-    assert_eq!(missing.select(&mut other), 0);
-    assert_eq!(setup.select(&mut other), 0, "another World's draws");
+    assert_eq!(missing.select(&mut other), None);
+    assert_eq!(setup.select(&mut other), None, "another World's draws");
     assert_eq!(other.gameplay_seed(), expected.seed);
     world.observe_draws(move |_, world| {
         world.ignore_draws();
-        catalog.file_media(&[(43, Some(5))]);
+        catalog.file_media(&[(GraphicObjectHandle::fixture(43), Some(5))]);
     });
     let pick = expected.generate_int(0, 1);
-    assert_eq!(setup.select(&mut world), [41, 42][pick as usize]);
+    assert_eq!(setup.select(&mut world), graphic([41, 42][pick as usize]));
     let pick = expected.generate_int(0, 2);
-    assert_eq!(setup.select(&mut world), [41, 42, 43][pick as usize]);
+    assert_eq!(setup.select(&mut world), graphic([41, 42, 43][pick as usize]));
     assert_eq!(world.gameplay_seed(), expected.seed);
 }
 
@@ -442,8 +445,8 @@ fn retained_media_cannot_use_another_sessions_draws() {
     let vm = std::rc::Rc::downgrade(&store);
     let token = WorldRead::unpublished_for(&vm);
     let resources = store.shared().effect_resources().clone();
-    let effect = resources.graphic_effects.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
-    resources.graphic_effects.file_media(&[(31, Some(4))]);
+    let effect = resources.graphic_effects.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, None);
+    resources.graphic_effects.file_media(&[(GraphicObjectHandle::fixture(31), Some(4))]);
     let foreign = WorldStore::default();
     assert!(WorldRead::unpublished_for(&foreign).effect_media_setup(&resources, effect).is_none());
     assert!(WorldRead::unpublished().effect_media_setup(&resources, effect).is_none());
@@ -452,13 +455,13 @@ fn retained_media_cannot_use_another_sessions_draws() {
     assert_eq!(seed(&store), expected.seed);
     assert_eq!(seed(&foreign), expected.seed);
     let setup = token.effect_media_setup(&resources, effect).unwrap();
-    assert_eq!(store.update(|world| setup.select(world)), 31);
+    assert_eq!(store.update(|world| setup.select(world)), graphic(31));
     assert_eq!(seed(&store), expected.next_in_series());
-    resources.graphic_effects.file_media(&[(32, Some(4))]);
-    assert_eq!(store.update(|world| setup.select(world)), 32);
+    resources.graphic_effects.file_media(&[(GraphicObjectHandle::fixture(32), Some(4))]);
+    assert_eq!(store.update(|world| setup.select(world)), graphic(32));
     assert_eq!(seed(&store), expected.next_in_series());
     drop(store);
-    assert_eq!(foreign.update(|world| setup.select(world)), 0);
+    assert_eq!(foreign.update(|world| setup.select(world)), None);
     assert_eq!(seed(&foreign), 1);
     assert!(token.effect_media_setup(&resources, effect).is_none());
 }

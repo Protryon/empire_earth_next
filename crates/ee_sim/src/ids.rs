@@ -460,6 +460,12 @@ define_opaque_handle! {
     SoundInstanceHandle;
     /// A row of the sound table.
     SoundObjectHandle;
+    /// A row of the graphic table. The key of an earlier table names no new row.
+    GraphicObjectHandle = Graphic;
+    /// A row of the button table.
+    ButtonHandle;
+    /// A row of the table of the classes' improvements.
+    UpgradeDataHandle;
 }
 
 impl UnitHandle {

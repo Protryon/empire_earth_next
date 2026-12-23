@@ -63,7 +63,7 @@ fn texture_maps_name_keys_by_their_lowest_entry() {
 fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
     let shadow = EeGfxFillObject {
         location: [1.0, 2.0, 3.0],
-        object: ee_sim::world::unit_class_fields::GraphicObjectHandle::NONE,
+        object: None,
         model_scale: 1.0,
         selection_size: 0.0,
         scale: 0.5,

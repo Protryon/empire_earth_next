@@ -295,8 +295,8 @@ impl Pending<'_> {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
+    use crate::ids::{ButtonHandle, GraphicObjectHandle, UpgradeDataHandle};
     use crate::units::script::Script;
-    use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle, UpgradeDataHandle};
 
     impl<'a> Pending<'a> {
         pub fn script_name(&self) -> &[u8] {

@@ -332,7 +332,7 @@ impl TriggerState {
         if matches!(focus, Focus::DeathAnimation) {
             let animation_finished = u.complex.mIsAnimationPaused || {
                 let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                let handle = super::uu_body::linked_graphic(world, u, class).raw() as u64;
+                let handle = super::uu_body::linked_graphic(world, u, class);
                 world.graphics().fields(handle).is_some_and(|g| g.mFrameCounts[u.complex.mAnimation as usize] == 1)
             };
             return Self { animation_finished, ..Default::default() };
