@@ -277,7 +277,7 @@ fn a_destroyed_airport_frees_its_ground_unless_the_published_map_is_no_longer_ac
     let mut world = crate::World::new();
     let published = world.install_map(ground());
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = crate::ids::MapHandle::opt_raw(Some(published));
+    header.rts.mMap = Some(published);
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let id = crate::ids::ClassId::new(2);
     let mut airport = crate::world::UnitClass::new();
