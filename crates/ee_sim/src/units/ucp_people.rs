@@ -8,7 +8,7 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
@@ -315,7 +315,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     let ConversionStart::Work { target, warn, tower } = begin else {
         h.release(unit, sim_world);
         h.clear_goals(unit, sim_world);
-        h.finish_conversion(UnitQueries { unit, class }, None, sim_world);
+        h.finish_conversion(UnitQueries { unit: UnitHandle::from_u64(unit), class }, None, sim_world);
         if h.current_goal(unit, sim_world).is_none() {
             h.start_unit_action(unit, ACTION_IDLE, sim_world);
         }
@@ -344,7 +344,9 @@ fn convert_target<H: ConversionHost + ?Sized>(
 ) -> bool {
     // The random trace can reenter. Resolve the victim and its old player
     // together after the draw and before delivering the release.
-    let Some(old_player) = h.finish_conversion(UnitQueries { unit, class }, Some(target), sim_world) else {
+    let Some(old_player) =
+        h.finish_conversion(UnitQueries { unit: UnitHandle::from_u64(unit), class }, Some(target), sim_world)
+    else {
         return false;
     };
     let converted = convert(h, target, sim_world);
@@ -459,7 +461,8 @@ fn claim_target(world: &mut crate::World, priest: u64, target: u64) -> Option<(u
         return None;
     }
     let player = crate::units::rec::player_handle_in(world, other.and_then(|u| u.rts.mPlayer));
-    let released = crate::units::cu_world::AttachedEffect::Conversion.enqueue_release(world, priest);
+    let released = crate::units::cu_world::AttachedEffect::Conversion
+        .enqueue_release(world, crate::ids::UnitHandle::from_u64(priest));
     Some((player, released))
 }
 
@@ -548,7 +551,7 @@ impl ConversionStep {
             return None;
         }
         let other = (UnitQueries { unit: target, class: None }).resolve(world);
-        let resistance = FloatField::ConversionResistance.resolve(world, target);
+        let resistance = FloatField::ConversionResistance.resolve(world, crate::ids::UnitHandle::from_u64(target));
         let eligible = resistance == 1.
             && !priest
                 .unit
@@ -750,13 +753,23 @@ impl TowerSetup {
                     {
                         return Break(None);
                     }
-                    TowerStage::Smoke(self.effects.create(world, unit, PRIEST_TOWER_EFFECTS[0], &mut self.handle))
+                    TowerStage::Smoke(self.effects.create(
+                        world,
+                        UnitHandle::opt_u64(unit),
+                        PRIEST_TOWER_EFFECTS[0],
+                        &mut self.handle,
+                    ))
                 }
                 TowerStage::Smoke(created) => {
                     if created {
                         UnitEdit::Cloaked(self.handle).apply_in(world, unit);
                     }
-                    TowerStage::Sound(self.effects.create(world, unit, PRIEST_TOWER_EFFECTS[1], &mut self.handle))
+                    TowerStage::Sound(self.effects.create(
+                        world,
+                        UnitHandle::opt_u64(unit),
+                        PRIEST_TOWER_EFFECTS[1],
+                        &mut self.handle,
+                    ))
                 }
                 TowerStage::Sound(created) => {
                     if created {
@@ -793,7 +806,9 @@ fn finish_conversion(
         let done = records.records(
             |world| {
                 if let Some(victim) = target.take() {
-                    let Some((player, released)) = claim_target(world, unit, victim) else { return true };
+                    let Some((player, released)) = claim_target(world, UnitHandle::opt_u64(unit), victim) else {
+                        return true;
+                    };
                     old_player = Some(player);
                     if released {
                         pending = Some(UnitEdit::ConversionEffect(u32::MAX));
@@ -1074,7 +1089,7 @@ pub mod game {
                         }
                     };
                     setup
-                        .advance(world, UnitQueries { unit, class })
+                        .advance(world, UnitQueries { unit: UnitHandle::from_u64(unit), class })
                         .map_break(|tower| Some(ConversionStart::Work { target: setup.target, warn: true, tower }))
                 })(sim_world);
                 if let Break(start) = result {
@@ -1084,11 +1099,15 @@ pub mod game {
         }
         fn release(&mut self, unit: u64, sim_world: &mut crate::World) {
             let mut host = cu_body::game::Game::for_owner(self.records.owner);
-            crate::units::cu_world::release_conversion_effect(&mut host, unit, sim_world);
+            crate::units::cu_world::release_conversion_effect(
+                &mut host,
+                crate::ids::UnitHandle::from_u64(unit),
+                sim_world,
+            );
         }
         fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World) {
             let mut host = cu_body::game::Game::for_owner(self.records.owner);
-            crate::units::cu_life::clear_goals(&mut host, unit, 0, sim_world);
+            crate::units::cu_life::clear_goals(&mut host, crate::ids::UnitHandle::from_u64(unit), 0, sim_world);
         }
         fn finish_conversion(
             &mut self,
@@ -1272,7 +1291,7 @@ pub mod game {
         unit: u64,
         sim_world: &mut crate::World,
     ) {
-        host.finish_conversion(UnitQueries { unit, class }, None, sim_world);
+        host.finish_conversion(UnitQueries { unit: UnitHandle::from_u64(unit), class }, None, sim_world);
     }
 
     pub(crate) fn heal_search(world: &mut crate::World, unit: impl Into<UnitRef>) {

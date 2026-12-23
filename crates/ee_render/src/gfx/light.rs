@@ -1,12 +1,12 @@
 //! `GELight` whole in Rust: the scene's light record (its setters' arithmetic); its slot's light for the renderer is
-//! [`EeGeLight::scene_light`] (`renderer::lights`).
+//! [`Light::scene_light`] (`renderer::lights`).
 
 use crate::renderer::lights::SceneLight;
 use ee_base::math::types::GeVector;
 
 /// `GELight`'s members.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeGeLight {
+pub struct Light {
     pub color: [f32; 3],
     pub computed_color: [f32; 3],
     pub location: [f32; 3],
@@ -31,11 +31,11 @@ fn clamp_channel(v: f32) -> f32 {
     v.clamp(0.0, 1.0)
 }
 
-impl EeGeLight {
+impl Light {
     /// `GELight()`: white, at the origin, intensity 1, constant attenuation 1, style 0 (the members' own
     /// constructors: `GEColor` white, the points and vectors zero; the range fields as the C++ left them, zero).
     pub fn new() -> Self {
-        EeGeLight {
+        Light {
             color: [1.0; 3],
             computed_color: [1.0; 3],
             location: [0.0; 3],
@@ -58,7 +58,7 @@ impl EeGeLight {
 
     /// `operator=`: the colour, location, direction, intensity, attenuations, range and style (not the computed
     /// colour, the range's derived values or the model-space fields, as the original).
-    pub fn assign(&mut self, other: &EeGeLight) {
+    pub fn assign(&mut self, other: &Light) {
         self.color = other.color;
         self.location = other.location;
         self.direction = other.direction;
@@ -95,7 +95,7 @@ impl EeGeLight {
     }
 }
 
-impl Default for EeGeLight {
+impl Default for Light {
     fn default() -> Self {
         Self::new()
     }
@@ -107,17 +107,17 @@ mod tests {
 
     #[test]
     fn a_new_light_is_white_with_unit_intensity() {
-        let l = EeGeLight::new();
+        let l = Light::new();
         assert_eq!(
             (l.color, l.computed_color, l.intensity, l.attenuation0, l.style),
             ([1.0; 3], [1.0; 3], 1.0, 1.0, 0)
         );
-        assert_eq!(std::mem::size_of::<EeGeLight>(), 0x70 + std::mem::size_of::<u32>());
+        assert_eq!(std::mem::size_of::<Light>(), 0x70 + std::mem::size_of::<u32>());
     }
 
     #[test]
     fn the_colour_is_clamped_but_the_computed_colour_is_not() {
-        let mut l = EeGeLight::new();
+        let mut l = Light::new();
         l.set_intensity(0.5);
         l.set_color([2.0, -1.0, 0.25]);
         assert_eq!(l.color, [1.0, 0.0, 0.25]);
@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn the_direction_is_reversed_and_normalized() {
-        let mut l = EeGeLight::new();
+        let mut l = Light::new();
         l.set_direction([0.0, 3.0, 4.0]);
         assert_eq!(l.direction, [-0.0, -0.6, -0.8]);
         l.set_direction([0.0, 0.00001, 0.0]);
@@ -137,11 +137,11 @@ mod tests {
 
     #[test]
     fn assignment_copies_the_set_fields_only() {
-        let mut a = EeGeLight::new();
+        let mut a = Light::new();
         a.set_intensity(0.5);
         a.range_squared = 9.0;
         a.style = 3;
-        let mut b = EeGeLight::new();
+        let mut b = Light::new();
         b.assign(&a);
         assert_eq!((b.intensity, b.style, b.computed_color, b.range_squared), (0.5, 3, [1.0; 3], 0.0));
         let s = a.scene_light();

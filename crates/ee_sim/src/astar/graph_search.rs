@@ -371,7 +371,7 @@ impl GraphSearch {
         keep: bool,
     ) -> Option<(crate::units::FinalRelease, Box<Self>)> {
         let walker = world.graph_searches.get(h)?.goal.unit;
-        if let Some(last) = crate::units::FinalRelease::take(world, UnitHandle::opt_u64(walker)) {
+        if let Some(last) = crate::units::FinalRelease::take(world, walker) {
             let (_, machine) = world.graph_searches.take(h)?;
             return Some((last, Box::new(machine)));
         }
@@ -1580,7 +1580,7 @@ pub(super) mod tests {
         unit.complex.mGoalState = Some(original);
         let (id, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-            unit: handle.raw_u64(),
+            unit: Some(handle),
             goals: vec![Some(original)],
             ..Default::default()
         }));

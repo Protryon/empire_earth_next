@@ -140,12 +140,15 @@ impl Orders {
 
     pub(crate) fn apply(&mut self, owner: &dyn GameWorld, action: Action, sim_world: &mut crate::World) {
         match action {
-            Action::Select(group, unit) => crate::units::group_obj::add(
-                &mut crate::units::group_host::GameGroups::for_owner(owner),
-                group.expect("selection"),
-                unit,
-                sim_world,
-            ),
+            Action::Select(group, unit) => {
+                let Some(unit) = crate::ids::UnitHandle::from_u64(unit) else { return };
+                crate::units::group_obj::add(
+                    &mut crate::units::group_host::GameGroups::for_owner(owner),
+                    group.expect("selection"),
+                    unit,
+                    sim_world,
+                )
+            }
             Action::Unit { player, group, order } => {
                 // No network message survives to receive created classes or path results.
                 crate::units::ffi::unit_order(owner, PlayerHandle::opt_u64(player), group, order, sim_world);
@@ -158,10 +161,20 @@ impl Orders {
             }
             Action::Research(unit, change) => {
                 match change {
-                    Research::Toggle => cu_cargo::toggle_jit(&mut Game::for_owner(owner), unit, sim_world),
+                    Research::Toggle => cu_cargo::toggle_jit(
+                        &mut Game::for_owner(owner),
+                        crate::ids::UnitHandle::from_u64(unit),
+                        sim_world,
+                    ),
                     Research::Remove { technology, count } => {
                         for _ in 0..count {
-                            cu_cargo::remove_research(&mut Game::for_owner(owner), unit, technology, 0, sim_world);
+                            cu_cargo::remove_research(
+                                &mut Game::for_owner(owner),
+                                crate::ids::UnitHandle::from_u64(unit),
+                                technology,
+                                0,
+                                sim_world,
+                            );
                         }
                     }
                 }

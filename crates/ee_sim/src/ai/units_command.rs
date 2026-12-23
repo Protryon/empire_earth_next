@@ -132,6 +132,7 @@ pub(super) fn message(id: EEMessageID, mode: Execution, values: &[Value]) -> Mes
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     fn start(slot: CommandSlot, world: &mut crate::World, order: &Message) -> CommandStep {
         let mut bytes = order.fields();
@@ -180,7 +181,9 @@ mod tests {
     fn gate_order_finishes_and_restores_the_slot_before_selection_cleanup() {
         let mut world = crate::World::new();
         let (uid, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
+        let group = world
+            .groups_mut()
+            .alloc(crate::world::Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
         let mut p = Box::new(crate::world::Player::new());
         p.rts.mSlot = 7;
         p.objects.mActiveGroup = Some(group);

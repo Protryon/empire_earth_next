@@ -1,5 +1,5 @@
 //! Exercise production spell payment and effects without a connected output sink.
-use ee_sim::ids::{ClassId, PlayerId, UnitId};
+use ee_sim::ids::{ClassId, PlayerId, UnitHandle, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
@@ -170,7 +170,7 @@ impl Session {
             // Taking a unit off the map deselects it from both live groups.
             let owner = world.name_player(&mut player);
             let mut selection = || {
-                let group = Group { player: owner.raw_u64(), kind: GroupKind::Selected, ..Default::default() };
+                let group = Group { player: Some(owner), kind: GroupKind::Selected, ..Default::default() };
                 Some(world.groups_mut().alloc(group))
             };
             player.objects.mActiveGroup = selection();
@@ -538,7 +538,10 @@ fn special_orders_install_goals_on_update_without_a_game_sink() {
                 world.install_map(Session::sight_map());
             }
             let actor = world.units_mut().get_mut(session.ids[0]).unwrap();
-            actor.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: actor.as_handle(), ..Default::default() }));
+            actor.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+                unit: UnitHandle::from_u64(actor.as_handle()),
+                ..Default::default()
+            }));
             CastOrder { class: 0, caster: CASTER, player: 1, target }.issue(world)
         });
         assert!(session.store.update(|sim_world| admission.finish(&session.store, sim_world)));
@@ -678,7 +681,10 @@ impl Session {
         let session = Self::with_class(0, true, kind);
         session.store.update(|world| {
             let target = world.units_mut().get_mut(session.ids[1]).unwrap();
-            target.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: target.as_handle(), ..Default::default() }));
+            target.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+                unit: UnitHandle::from_u64(target.as_handle()),
+                ..Default::default()
+            }));
         });
         session
     }

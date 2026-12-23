@@ -1405,7 +1405,7 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         command.execute(|sim_world| {
             crate::units::cu_cargo::add_garrison(
                 &mut crate::units::cu_body::game::Game::for_owner(command.state().owner),
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 i64::from(count),
                 i64::from(population),
                 sim_world,

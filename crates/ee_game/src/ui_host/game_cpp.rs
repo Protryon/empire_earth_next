@@ -4,6 +4,7 @@
 use core::fmt;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge2DPoint;
+use ee_base::plat_winit::GameWindow;
 
 use crate::input::hotkeyobj::HotKey;
 use crate::menu::file_archive::ArchiveKey;
@@ -137,6 +138,7 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
 }
 
 impl ShimArg for ee_sim::formations::units::Formation {}
+impl ShimArg for GameWindow {}
 #[cfg(test)]
 impl ShimArg for crate::hud::main_form::HudUpdate {}
 #[cfg(test)]
@@ -426,6 +428,13 @@ impl ShimRet for SoundObjectHandle {
         Self::from_raw(v as usize)
     }
 }
+impl ShimRet for Option<GameWindow> {
+    fn from_fake(v: i64) -> Self {
+        GameWindow::from_raw(v as usize)
+    }
+}
+
+#[cfg(test)]
 impl ShimRet for Option<EventKey> {
     fn from_fake(v: i64) -> Self {
         EventKey::from_raw(v as usize)
@@ -672,13 +681,12 @@ shims! {
     fn sound_load_media(sound: SoundObjectHandle) = ui15a_direct::sound_load_media;
     fn sound_play(sound: SoundObjectHandle) = ui15a_direct::sound_play;
     fn sound_hot_key_alarm() -> SoundObjectHandle = ui15a_direct::sound_hot_key_alarm;
-    fn game_window() -> usize = obj_direct::game_window;
-    fn game_window_os(window: usize) -> usize = obj_direct::game_window_os;
+    fn game_window() -> Option<GameWindow> = obj_direct::game_window;
     fn settings_window_mode() -> u32 = es_direct::settings_window_mode;
-    fn window_set_fixed_size(window: usize, fixed: i32) = es_direct::window_set_fixed_size;
-    fn window_set_fullscreen(window: usize, full: i32) = es_direct::window_set_fullscreen;
+    fn window_set_fixed_size(window: GameWindow, fixed: i32) = es_direct::window_set_fixed_size;
+    fn window_set_fullscreen(window: GameWindow, full: i32) = es_direct::window_set_fullscreen;
     fn display_logical_size(width: EeScreensShimI32Out, height: EeScreensShimI32Out) -> i32 = es_direct::display_logical_size;
-    fn window_set_size(window: usize, size: [i32;2]) = es_direct::window_set_size;
+    fn window_set_size(window: GameWindow, size: [i32;2]) = es_direct::window_set_size;
     fn civ_clear_upgrades() = ui15a_direct::civ_clear_upgrades;
     fn civ_reset_points() = ui15a_direct::civ_reset_points;
     fn civ_builder_points() -> i32 = es_direct::civ_builder_points;
@@ -911,7 +919,6 @@ shims! {
     fn gfx_post_resume() = gfx_direct::post_resume;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn gfx_release_scene() = gfx_direct::release_scene;
     fn gfx_wait_50a() = gfx_direct::wait_50a;
-    @world_cell: &crate::sim_world::WorldCell; fn physics_post_init() = cpp_direct::physics_post_init;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn physics_init() = cpp_direct::physics_init;
     fn communications() -> usize = uit_globals::communications;
     @world_cell: &'static crate::sim_world::WorldCell; fn new_client() = ui15a_direct::new_client;

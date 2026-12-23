@@ -502,7 +502,7 @@ fn last_release_pauses_before_deactivation_and_list_publication() {
     active_ffi::set_active_in(&mut w, 2, true);
     let pause = Pending::UnitOrder(vec![2, 5], [vec![5], vec![], vec![]]).apply(&mut w).unwrap();
     let (release, resume) = pause.resume.unwrap();
-    assert_eq!(release.unit, handle);
+    assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(handle));
     assert!(w.active_lists.active.contains(&2));
     assert_eq!(active_ffi::active_list_in(&w, StepList::Update), [2]);
     assert!(resume.advance(&mut w, String::new()).is_none());
@@ -623,7 +623,7 @@ fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
     assert!(world.formations.is_empty());
     let new = formation_new_in(&mut world, 1);
     formation_dereference_in(&mut world, old);
-    assert_eq!(world.formations.snapshot(new).unwrap().1, 1);
+    assert_eq!(world.formations.snapshot(new.unwrap()).unwrap().1, 1);
 }
 
 #[test]
@@ -995,6 +995,6 @@ fn groups_that_shared_a_formation_share_it_after_a_load() {
         assert!([ids[1], ids[3]].iter().all(|&id| formation(&loaded, id) != shared));
         assert_eq!(*formation_fields_in(&loaded, shared) == fields, kept);
         // The groups hold the only references.
-        assert_eq!(loaded.formations.snapshot(shared).unwrap().1, if kept { 3 } else { 1 });
+        assert_eq!(loaded.formations.snapshot(shared.unwrap()).unwrap().1, if kept { 3 } else { 1 });
     }
 }

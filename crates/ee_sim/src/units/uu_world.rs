@@ -323,7 +323,10 @@ pub fn selection_bounds<H: UuHost + ?Sized>(
             include_tile(reader.record(first), true);
             for &unit in &units[1..] {
                 let v = reader.record(unit);
-                let actor = super::unit_queries::UnitQueries { unit, class: v.0.class_obj };
+                let actor = super::unit_queries::UnitQueries {
+                    unit: crate::ids::UnitHandle::from_u64(unit),
+                    class: v.0.class_obj,
+                };
                 let include = match filter {
                     1 => !reader.moves_on(actor, 1),
                     2 => reader.moves_on(actor, 1),
@@ -565,9 +568,9 @@ pub(super) fn link_footprint(
         let Some(active) = step.world.map_mut().filter(|m| map == 0 || m.as_handle() == map) else { break };
         let Some(tile) = active.tile_mut(x.into(), y.into()) else { continue };
         if add {
-            tile.add_unit_raw(step.handle);
+            tile.add_unit_raw(crate::ids::UnitHandle::opt_u64(step.handle));
             step.retain();
-        } else if tile.remove_unit_raw(step.handle) {
+        } else if tile.remove_unit_raw(crate::ids::UnitHandle::opt_u64(step.handle)) {
             if let Some(last) = super::cu_records::FinalRelease::take(step.world, step.handle) {
                 return Some(last);
             }

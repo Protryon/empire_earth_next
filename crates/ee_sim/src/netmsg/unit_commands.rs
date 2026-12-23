@@ -65,24 +65,34 @@ impl UnitCommand {
             Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false, sim_world),
             Self::Disband { .. } => unit_calls::game::kill_for(owner, unit, false, false, false, sim_world),
             Self::Halt => {
-                cu_life::clear_goals(&mut game, unit, 0, sim_world);
+                cu_life::clear_goals(&mut game, crate::ids::UnitHandle::from_u64(unit), 0, sim_world);
                 crate::units::cu_body::start_action(
                     &mut game,
-                    unit,
+                    crate::ids::UnitHandle::from_u64(unit),
                     crate::unit_ids::EEUnitActionID::kActionIdle as i64,
                     sim_world,
                 );
                 crate::units::uck_kinds::game::current_action(owner, unit, false, sim_world);
             }
             Self::Jit => {
-                cu_cargo::toggle_jit(&mut game, unit, sim_world);
-                cu_cargo::update_jit(&mut game, unit, sim_world);
+                cu_cargo::toggle_jit(&mut game, crate::ids::UnitHandle::from_u64(unit), sim_world);
+                cu_cargo::update_jit(&mut game, crate::ids::UnitHandle::from_u64(unit), sim_world);
             }
-            Self::JitToggle => cu_cargo::toggle_jit(&mut game, unit, sim_world),
-            Self::RemoveResearch { technology } => {
-                cu_cargo::remove_research(&mut game, unit, i64::from(technology as i32), 0, sim_world)
-            }
-            Self::HomeBase { base, keep } => cu_world::return_to_base(&mut game, unit, base, keep, sim_world),
+            Self::JitToggle => cu_cargo::toggle_jit(&mut game, crate::ids::UnitHandle::from_u64(unit), sim_world),
+            Self::RemoveResearch { technology } => cu_cargo::remove_research(
+                &mut game,
+                crate::ids::UnitHandle::from_u64(unit),
+                i64::from(technology as i32),
+                0,
+                sim_world,
+            ),
+            Self::HomeBase { base, keep } => cu_world::return_to_base(
+                &mut game,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(base),
+                keep,
+                sim_world,
+            ),
             Self::Scramble { x, y } => {
                 use goals::{unit_queue_goal_in, QueueEntry, TimerUpdate};
                 let goal = crate::units::goal_calls::goal_new_location_in(
@@ -94,7 +104,7 @@ impl UnitCommand {
                     },
                     sim_world,
                 );
-                cu_small::clear_all_goal_queues(&mut game, unit, sim_world);
+                cu_small::clear_all_goal_queues(&mut game, crate::ids::UnitHandle::from_u64(unit), sim_world);
                 unit_queue_goal_in(owner, unit, QueueEntry { goal: Some(goal), index: 0 }, sim_world);
                 let copy = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
                 unit_queue_goal_in(owner, unit, QueueEntry { goal: copy, index: 1 }, sim_world);

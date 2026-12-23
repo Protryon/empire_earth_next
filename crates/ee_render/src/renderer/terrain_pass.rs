@@ -16,7 +16,7 @@ use wgpu::util::DeviceExt;
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::terrain::{uniforms, PointRect, TerrainDraw, TerrainSampler};
-use super::textures::Textures;
+use super::textures::TextureLibrary;
 
 const SHADER: &str = r#"
 struct Terrain {
@@ -348,7 +348,7 @@ impl TerrainPass {
     }
 
     /// Uploads the frame's chunks and window, then draws the terrain into the targets; the number of draw calls.
-    pub fn draw(&mut self, t: &TerrainDraw, textures: &mut Textures, targets: &FrameTargets<'_>) -> u64 {
+    pub fn draw(&mut self, t: &TerrainDraw, textures: &TextureLibrary, targets: &FrameTargets<'_>) -> u64 {
         let (device, queue) = (targets.device, targets.queue);
         if t.points.0 == 0 || t.points.1 == 0 {
             return 0;
@@ -410,7 +410,7 @@ impl TerrainPass {
 
     /// Draws the frame's water (`t.water`) into the targets over the textures the terrain's draw uploaded this frame;
     /// the number of draw calls.
-    pub fn draw_water(&mut self, t: &TerrainDraw, textures: &mut Textures, targets: &FrameTargets<'_>) -> u64 {
+    pub fn draw_water(&mut self, t: &TerrainDraw, textures: &TextureLibrary, targets: &FrameTargets<'_>) -> u64 {
         let Some(water) = t.water.as_ref() else { return 0 };
         if water.draws.is_empty() || !self.holds(t.points) {
             return 0;
@@ -472,9 +472,9 @@ impl TerrainPass {
     fn material_groups(
         &mut self,
         targets: &FrameTargets<'_>,
-        textures: &mut Textures,
+        textures: &TextureLibrary,
         sampler: TerrainSampler,
-        materials: impl IntoIterator<Item = (Option<super::textures::TextureId>, bool)>,
+        materials: impl IntoIterator<Item = (Option<super::textures::TextureId>, bool), IntoIter: Clone>,
     ) -> Vec<wgpu::BindGroup> {
         let (device, queue) = (targets.device, targets.queue);
         let sampler = self.sampler(device, sampler);
@@ -498,16 +498,17 @@ impl TerrainPass {
             .clone();
         let white = self.white.get_or_insert_with(|| super::textures::white(device, queue)).clone();
         let (_, material_layout, _, _) = self.layout(device);
+        let materials = materials.into_iter();
+        let views = textures.views(device, queue, materials.clone().map(|(texture, _)| texture));
         materials
-            .into_iter()
             .map(|(texture, point_sample)| {
-                let view = texture.and_then(|id| textures.view(device, queue, id).cloned()).unwrap_or(white.clone());
+                let view = views.get(texture).unwrap_or(&white);
                 let smp = if point_sample { &point_sampler } else { &sampler };
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("renderer terrain material"),
                     layout: material_layout,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
                         wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(smp) },
                     ],
                 })
@@ -519,8 +520,8 @@ impl TerrainPass {
     fn line_material_groups(
         &mut self,
         targets: &FrameTargets<'_>,
-        textures: &mut Textures,
-        materials: impl IntoIterator<Item = Option<super::textures::TextureId>>,
+        textures: &TextureLibrary,
+        materials: impl IntoIterator<Item = Option<super::textures::TextureId>, IntoIter: Clone>,
     ) -> Vec<wgpu::BindGroup> {
         let (device, queue) = (targets.device, targets.queue);
         let sampler = self
@@ -540,15 +541,16 @@ impl TerrainPass {
             .clone();
         let white = self.white.get_or_insert_with(|| super::textures::white(device, queue)).clone();
         let (_, material_layout, _, _) = self.layout(device);
+        let materials = materials.into_iter();
+        let views = textures.views(device, queue, materials.clone());
         materials
-            .into_iter()
             .map(|texture| {
-                let view = texture.and_then(|id| textures.view(device, queue, id).cloned()).unwrap_or(white.clone());
+                let view = views.get(texture).unwrap_or(&white);
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("renderer terrain line material"),
                     layout: material_layout,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view) },
                         wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
                     ],
                 })

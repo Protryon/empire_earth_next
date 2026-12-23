@@ -111,6 +111,21 @@ lost 52 and took out 20 completed buildings. The two
 ordinary parties sent 47, lost 21 and took out 31.
 Keep testing the number and timing of attacks separately.
 
+### Limiting the extra attacks
+
+We also tried the earlier launch with the new finishing order
+once per opponent (`probeonce`) or once per opponent per age
+(`probeperage`). Both proposals still allow ordinary attacks.
+The first opportunity on [823](classic_pressure_edgepress_push.csv)
+was at 84:24. The [opponent](classic_pressure_edgepress.csv)
+had 11 workers left at 150 minutes under the old rule, three
+with one extra opening and 13 with one per age. On
+[840](classic_pressure_edgemore_push.csv) both opened at 111:15.
+[Enemy workers](classic_pressure_edgemore.csv) rose from 33 to
+81 and 65. Limiting the extra attacks did not make the result
+consistent. These two trials reuse the earlier scripts and saves
+for each map. They test the combined attack changes.
+
 ## Reproduction
 
 Use the [town setup](CLASSIC_TOWN_DEFENSE.md#reproduction)
@@ -144,6 +159,8 @@ done
 play_window darknext 814 2 45 130 darksent
 play_window darknext 823 1 45 150 darksent
 attacks darknext raids
+play_window edgepress 823 1 45 150 probeonce probeperage
+attacks edgepress
 ```
 
 For everything below set `exe` to the release build at
@@ -157,6 +174,8 @@ done
 play_window darkfast 826 2 45 150 darksearch
 play_window darkfast 840 1 45 150 darksearch
 attacks darkfast raids
+play_window edgemore 840 1 45 150 probeonce probeperage
+attacks edgemore
 play_window onecheck 846 2 45 150 focusone
 attacks focusquiet
 cmp "$work/onecheck/focusone/846/ticks" "$work/saves/selfplan/846/resume-2700000/ticks"

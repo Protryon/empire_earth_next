@@ -16,7 +16,7 @@ use ee_sim::world::game_hooks::SharedWorld;
 use super::persistent::Pf;
 use super::P;
 use ee_base::fs::ResultCode as _;
-use ee_render::gfx::effect_obj::{self, EffectId};
+use ee_render::gfx::effect_obj::{self, EffectLink, EffectRef};
 use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::effect_storm::ArchivedStorm;
 use ee_render::gfx::manager_obj::EeGfxEffectManager;
@@ -29,7 +29,7 @@ const EFFECT_SNOW: i64 = 0xac;
 /// archive number is never treated as a live render arena ID.
 #[derive(Default)]
 struct StormVisual {
-    effect: Option<EffectId>,
+    effect: Option<EffectLink>,
     archive_handle: u32,
 }
 
@@ -48,31 +48,31 @@ impl StormVisual {
         sim_world.storms.add_state(manager, handle, state);
     }
 
-    fn attach(&mut self, effect: Option<EffectId>, sustained: Option<bool>, sim_world: &mut ee_sim::World) {
-        let Some(id) = effect else { return };
-        id.reference();
+    fn attach(&mut self, effect: Option<EffectLink>, sustained: Option<bool>, sim_world: &mut ee_sim::World) {
+        let Some(link) = effect else { return };
+        link.get().reference();
         if let Some(value) = sustained {
-            with_visual(id, |record| record.storm.sustained = value);
+            with_visual(link.get(), |record| record.storm.sustained = value);
         }
-        if let Some(previous) = self.effect.replace(id) {
-            previous.release(sim_world);
+        if let Some(previous) = self.effect.replace(link) {
+            previous.get().release(sim_world);
         }
     }
 
     fn release(handle: P, sim_world: &mut ee_sim::World) {
         let link = LINKS.take(handle).into_inner().unwrap_or_else(|e| e.into_inner());
-        if let Some(id) = link.effect {
-            with_visual(id, |record| {
+        if let Some(effect) = link.effect {
+            with_visual(effect.get(), |record| {
                 record.storm.sustained = false;
                 record.storm.elapsed = record.storm.duration as f32;
             });
-            id.release(sim_world);
+            effect.get().release(sim_world);
         }
     }
 }
 
-fn with_visual(id: EffectId, edit: impl FnOnce(&mut EeGfxEffectRecord)) {
-    effect_obj::with_record(id, edit).expect("a referenced storm visual");
+fn with_visual(e: EffectRef<'_>, edit: impl FnOnce(&mut EeGfxEffectRecord)) {
+    effect_obj::with_record(e, edit).expect("a referenced storm visual");
 }
 
 /// The two save chunks can arrive in either order. Decode the footprint
@@ -85,9 +85,9 @@ pub(super) fn restore_geometry(_world: &dyn GameWorld, manager: P, effects: P, s
     let source = super::fx_world::manager_in(effects);
     for s in sim_world.storms.storm_handles(manager) {
         let archive_handle = with_link(s, |link| link.archive_handle);
-        let archived = source.as_ref().and_then(|m| m.find(archive_handle));
+        let archived = source.as_ref().and_then(|m| m.visual(archive_handle));
         let footprint = archived.and_then(|archived| {
-            ee_render::gfx::effect_obj::with_record(archived, |record| {
+            ee_render::gfx::effect_obj::with_record(archived.get(), |record| {
                 ee_render::gfx::effect_weather::is_weather(record.kind)
                     .then(|| ([record.storm.center_x, record.storm.center_y], record.storm_tiles().to_vec()))
             })
@@ -141,10 +141,10 @@ pub(super) fn missing_storms(
 
 /// Mirror the simulator's new geometry for rendering and the legacy effect
 /// archive. No movement decision reads the effect back.
-fn publish_move(sim_world: &ee_sim::World, id: EffectId, state: &StormState) {
+fn publish_move(sim_world: &ee_sim::World, e: EffectRef<'_>, state: &StormState) {
     let bounds = state.area.bounds();
     let [x, y] = state.center;
-    with_visual(id, |record| {
+    with_visual(e, |record| {
         record.init_storm(&state.tiles);
         record.storm.center_x = x;
         record.storm.center_y = y;
@@ -154,7 +154,7 @@ fn publish_move(sim_world: &ee_sim::World, id: EffectId, state: &StormState) {
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;
     t.m[2][3] = super::map::terrain_in(sim_world).z(x as u32, y as u32);
-    id.set_transformation(t);
+    e.set_transformation(t);
 }
 
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).
@@ -237,13 +237,13 @@ pub(crate) fn publish_storms(update: ee_sim::units::tick_driver::StormUpdate, si
     crate::gamecpp::records::edit_environment(m, |e| schedule.publish(e));
     for change in changes {
         let output = change.output;
-        let effect = with_link(change.handle, |link| link.effect);
-        if let Some(id) = effect {
+        let effect = with_link(change.handle, |link| link.effect.clone());
+        if let Some(effect) = &effect {
             if change.moved {
-                publish_move(sim_world, id, &change.state);
+                publish_move(sim_world, effect.get(), &change.state);
             }
             if output.end_effect {
-                with_visual(id, |record| record.storm.elapsed = record.storm.duration as f32);
+                with_visual(effect.get(), |record| record.storm.elapsed = record.storm.duration as f32);
             }
         }
         if output.reset_color {
@@ -251,8 +251,8 @@ pub(crate) fn publish_storms(update: ee_sim::units::tick_driver::StormUpdate, si
                 e.mC18 = ee_base::math::types::GeColor { red: 1., green: 1., blue: 1. }
             });
         }
-        if let (Some(id), Some(intensity)) = (effect, output.intensity) {
-            with_visual(id, |record| record.storm.intensity = intensity);
+        if let (Some(effect), Some(intensity)) = (&effect, output.intensity) {
+            with_visual(effect.get(), |record| record.storm.intensity = intensity);
         }
         if change.expired {
             StormVisual::release(change.handle, sim_world);
@@ -288,8 +288,8 @@ pub fn ee_gamecpp_env_repair(
             sim_world.storms.remove_storm(m, i).cancel(world, sim_world);
             StormVisual::release(s, sim_world);
         } else {
-            let id = super::fx_world::current(sim_world).and_then(|m| m.visual(archive_handle));
-            with_link(s, |link| link.attach(id, state.path.is_empty().then_some(false), sim_world));
+            let visual = super::fx_world::current(sim_world).and_then(|m| m.visual(archive_handle));
+            with_link(s, |link| link.attach(visual, state.path.is_empty().then_some(false), sim_world));
         }
     }
     0

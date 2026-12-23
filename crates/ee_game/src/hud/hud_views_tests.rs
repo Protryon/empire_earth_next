@@ -139,7 +139,7 @@ fn hud_reads_over_the_views() {
         });
     }
     let selection: Vec<usize> = vec![citizen_h as usize, airport_h as usize];
-    let units: Vec<u64> = selection.iter().map(|&u| u as u64).collect();
+    let units: Vec<_> = selection.iter().map(|&u| ee_sim::ids::UnitHandle::from_raw(u).unwrap()).collect();
     let group = ee_sim::world::game_hooks::with_world_mut(|w| {
         let group = ee_sim::units::group_obj::detached(w, &units);
         let me = w.player_mut(me_id).unwrap();

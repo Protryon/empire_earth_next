@@ -234,13 +234,12 @@ pub fn make_click_effect(
     };
     let made = super::fx_world::create(
         graphic,
-        super::fx_world::EffectSite::UnitToPoint { unit: u as u64, at, goal_index: 0 },
+        super::fx_world::EffectSite::UnitToPoint { unit: ee_sim::ids::UnitHandle::from_raw(u), at, goal_index: 0 },
         sim_world,
     );
-    let flare = super::fx_world::find(made.handle.unwrap_or(0), sim_world);
     let local = crate::gamecpp::map::local_player(sim_world);
     let id = super::records::player_rts(local, sim_world).mPlayerID;
-    super::fx_world::set_local(flare, id as i32);
+    super::fx_world::set_local(made.handle.unwrap_or(0), id as i32, sim_world);
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; None when nothing is selected.
@@ -249,7 +248,7 @@ pub fn first_selected_unit(
     sim_world: &ee_sim::World,
 ) -> Option<u64> {
     let player = crate::gamecpp::map::local_player(sim_world);
-    super::message::with_selected_members(player, |members| members.first().copied(), sim_world)
+    super::message::with_selected_members(player, |members| members.first().map(|unit| unit.raw_u64()), sim_world)
 }
 
 /// A miss still has a position and may have a closest tile. Only a direct

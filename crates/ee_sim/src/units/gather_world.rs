@@ -238,7 +238,7 @@ impl super::step::UnitStep<'_> {
         if class.fields.mIsTree || class.fields.mAnimalID != NO_ANIMAL {
             return false;
         }
-        let users = self.world.units_mut().resource_users(self.handle);
+        let users = self.world.units_mut().resource_users(crate::ids::UnitHandle::opt_u64(self.handle));
         let limit = self.world.player_by_handle(player).map_or(0, |p| p.fields.mMiningLimit as u32);
         users >= limit
     }
@@ -248,11 +248,11 @@ impl super::step::UnitStep<'_> {
             .and_then(|u| u.rts.mPlayer)
             .and_then(|id| self.world.player(id))
             .map_or(0, |p| p.fields.mMiningLimit as u32);
-        space.available(self.world.units_mut().resource_users(self.handle), mining)
+        space.available(self.world.units_mut().resource_users(crate::ids::UnitHandle::opt_u64(self.handle)), mining)
     }
 
     pub(super) fn workers_and_type(self) -> (i32, Option<u64>) {
-        let users = self.world.units_mut().resource_users(self.handle) as i32;
+        let users = self.world.units_mut().resource_users(crate::ids::UnitHandle::opt_u64(self.handle)) as i32;
         let kind = self
             .key
             .and_then(|id| self.world.units().get(id))
@@ -282,10 +282,13 @@ impl MineSearch {
             let worker = crate::world::UnitView::from_world_handle(step.world, self.worker).expect("a unit handle");
             worker.player_in(step.world).map_or(0, |p| p.handle())
         });
-        if step.handle == 0 || step.mine_full(*player) {
+        if step.handle.is_none() || step.mine_full(*player) {
             return None;
         }
-        let order = super::goal_obj::GoalSeed::Gather { resource: step.handle, storage: self.storage };
+        let order = super::goal_obj::GoalSeed::Gather {
+            resource: crate::ids::UnitHandle::opt_u64(step.handle),
+            storage: self.storage,
+        };
         Some(order.insert_in(step.world, false).expect("a gather goal accepts absent targets"))
     }
 }
@@ -378,7 +381,8 @@ impl super::step::UnitStep<'_> {
     /// worker limit together. Neither tile geometry nor passability calls out.
     pub(super) fn has_gather_room(self, worker: u64) -> bool {
         use super::goal_obj::GoalMutation;
-        let (r, users) = super::build::ResourceSite(self.handle).prepare_in(self.world);
+        let (r, users) =
+            super::build::ResourceSite(crate::ids::UnitHandle::opt_u64(self.handle)).prepare_in(self.world);
         if r.unit_type == UNIT_TYPE_FARM {
             return users < 1;
         }
@@ -640,7 +644,7 @@ mod tests {
         world.player_mut(pid).unwrap().fields.mMiningLimit = 2;
         world.goals_mut().enable_fixture_orders();
         let (worker, _, _) = WorkerOrder::Mine { search: &mut search, resource: r }.prepare_in(&mut world).unwrap();
-        assert_eq!(worker, h);
+        assert_eq!(worker.raw_u64(), h);
         let goal = world.units().get_by_handle(h).unwrap().owned_goal_queue(0).unwrap().goal(0).unwrap();
         assert_eq!(world.units().holders(key), Some(2));
         assert_eq!(world.goals().get(goal).unwrap().kind, crate::units::gather::GOAL_GATHER);

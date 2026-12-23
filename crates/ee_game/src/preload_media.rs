@@ -1546,7 +1546,7 @@ mod tests {
     fn a_final_media_request_collects_a_row_retired_while_it_was_in_flight() {
         let mut world = ee_sim::World::new();
         let library = world.shared.graphics.clone();
-        let media = ee_render::media::GameMedia::new();
+        let media = ee_render::media::GameMedia::default();
         let retained = Arc::downgrade(&media.textures);
         let mut table = GraphicTable::default();
         let handle = push_media(&mut table, 1, Arc::new(Loader(media)));
