@@ -1,5 +1,18 @@
 # Classic AI campaign
 
+## Orders for returning armies and work crews
+
+From Copper, a town attack still withdrawing after three minutes
+gets a direct order home. From Bronze, workers sent to upgrade
+a building keep their first accepted destination during the
+update. [The paired tests](CLASSIC_HOME_ORDERS.md) finished
+with five wins and two losses in 32 games. Previously there
+were four wins and two losses. The extra win was on 948,
+one of the maps used to choose the rule. Six games changed.
+Classic lost 19 fewer citizens and 41 more soldiers in combat,
+and ended with 21 more workers and 131 more soldiers overall.
+On the second set alone it lost one more citizen.
+
 ## Guarding the full post
 
 From Copper, Classic's land guards now search their whole
@@ -285,6 +298,17 @@ wins into time limits. Keep production cleanup separate from
 the army's deadline.
 
 ## Raid targets and losses
+
+In [seven costly withdrawals](CLASSIC_RAID_RETURNS.md)
+the first move straight toward home saved 30 of the
+45 soldiers who died after recall. In six full games
+from Prehistoric the Copper version saved 225 soldiers
+overall. The loss of 69 extra citizens came almost
+entirely from one map. Separate checks across 32 games
+found 2,959 of 4,179 citizen combat deaths occurred
+while moving. Of these, 2,017 had no friendly soldier
+within ten tiles. We kept the current raid orders and
+started checking the response before workers are hit.
 
 Classic logs the soldiers in each party from Copper onward.
 The [raid report](CLASSIC_RAID_TARGETS.md) links those members

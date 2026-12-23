@@ -126,7 +126,7 @@ impl Scheduler {
         lock(&self.pump).as_ref().is_some_and(|(_, id)| *id == std::thread::current().id())
     }
     /// One pump call on the pump's thread -> it dispatched an event (false elsewhere or without a pump).
-    pub(crate) fn pump_here(&self) -> bool {
+    pub fn pump_here(&self) -> bool {
         let Some((pump, id)) = lock(&self.pump).clone() else { return false };
         id == std::thread::current().id() && pump()
     }
