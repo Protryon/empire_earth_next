@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -799,4 +799,8 @@
+                     local at_home = targeted_retreat(memory) and memory.town_x and memory.town_x >= 0
+                         and near(v, memory.town_x, memory.town_y, FLEE_RANGE)
++                    if targeted_retreat(memory) then
++                        print(string.format("classic_lua coast.hit victim=%s type=%s at=%d,%d attacker=%s from=%d,%d range=%d close=%d",
++                            v.category, v.type, v.x, v.y, a.type, a.x, a.y, a.range or 0, at_home and 1 or 0))
++                    end
+                     add_zone(memory, v.x, v.y, time, "naval", at_home)
+                 end

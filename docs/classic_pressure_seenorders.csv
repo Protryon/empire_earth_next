@@ -1,0 +1,9 @@
+seed,seat,trial,policy,end_ms,views,exposed,decisions,followed,first_ms,first_paid,classes
+1093,1,seenspare,seensparewatch,8940053,175,5,0,0,,,
+1093,1,seenspare,seenspare,8940053,175,3,1,1,7800110,7801136,inf06_longsword=1
+1095,2,seenspare,seensparewatch,8940053,172,16,0,0,,,
+1095,2,seenspare,seenspare,8940053,172,16,0,0,,,
+1096,1,seenspare,seensparewatch,8940053,175,24,0,0,,,
+1096,1,seenspare,seenspare,8940053,175,19,3,3,4755968,4756994,arch03_simple_bowman=3
+1104,1,seenspare,seensparewatch,8820011,171,67,0,0,,,
+1104,1,seenspare,seenspare,8820011,171,82,4,4,4680044,4681070,arch03_simple_bowman=4
