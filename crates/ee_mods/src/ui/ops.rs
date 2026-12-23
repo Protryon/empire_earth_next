@@ -472,7 +472,7 @@ impl Callback for On {
     }
 }
 
-/// A function that a mod gave for an event of a control's or a form's: which it is, is known once all scripts have run.
+/// A function that a mod gave for an event of a control's or a form's (also one of the game's own forms): which it is, is known once all scripts have run.
 #[derive(Clone, Debug)]
 pub(crate) struct Asked {
     pub of: usize,
@@ -485,7 +485,7 @@ impl Asked {
     /// The form or the control that it is on.
     pub fn target(&self, made: &super::Made) -> Option<Target> {
         if self.word.is_form() {
-            made.form(&self.target).map(Target::Form)
+            made.form(&self.target).map(Target::Form).or_else(|| made.game_form(&self.target).map(Target::GameForm))
         } else {
             made.control(&self.target).map(Target::Control)
         }
