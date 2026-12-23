@@ -10,6 +10,7 @@ use crate::game::{Game, PlayerNumber};
 use crate::script::{self, Call, Cause, GameCall, Part, Session, Sources};
 use crate::strings::Strings;
 use crate::things::Things;
+use crate::ui::hud::HudNow;
 use crate::ui::ops::{form_event, Asked};
 use crate::ui::screens::{Did, Given, Heard, Screens, Shown, Target, Word};
 use crate::ui::Made;
@@ -19,11 +20,14 @@ use ee_data::mod_events::{EventSet, Property, ScriptValue, SimEvent, ViewEvent, 
 use ee_lua::Vm;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
+use std::ops::RangeInclusive;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// How deep events call each other: a handler that researches a technology calls the ones of research_completed.
 const DEEPEST: u32 = 10;
+/// How many unit limits the set-up screens list at most.
+const MOST_LIMITS: usize = 1000;
 /// How many failures of handlers a game's log takes.
 const MOST_FAILURES: usize = 200;
 
@@ -263,6 +267,22 @@ impl Handlers {
         Answered { value: given.unwrap_or(answer), by }
     }
 
+    /// The unit limits that the set-up screens list, from the least to the most, with the steps that the handlers of
+    /// unit_limit_step answer. No game runs yet.
+    pub fn unit_limits(&self, range: RangeInclusive<u32>, step: u32) -> Vec<u32> {
+        let mut limits = Vec::new();
+        let mut next = Some(*range.start());
+        while let Some(limit) = next.filter(|limit| range.contains(limit) && limits.len() < MOST_LIMITS) {
+            limits.push(limit);
+            let whole = |n: u32| ScriptValue::Whole(n.into());
+            let answer =
+                self.call_all(None, Event::Game(SimEvent::UnitLimitStep), &[whole(limit)], Some(whole(step))).0;
+            let Some(ScriptValue::Whole(step)) = answer else { break };
+            next = u32::try_from(step).ok().and_then(|step| limit.checked_add(step));
+        }
+        limits
+    }
+
     /// Calls the event's handlers, in the mods' order and each mod's in the order it asked. `answer` is a question's
     /// first answer: each handler gets the one before it and may give another -> the last one, and whose it is.
     fn call_all(
@@ -281,7 +301,13 @@ impl Handlers {
         for (at, handler) in self.handlers.iter().enumerate().filter(|(_, h)| h.event == event) {
             let Some(kept) = self.states.iter().find(|s| s.of == handler.of) else { continue };
             let call = Call { function: handler.function, args, values: &[], answer, cause: Cause::Event(event), game };
-            match script::call(kept, &self.session, self, &call) {
+            let given = script::call(kept, &self.session, self, &call).and_then(|given| match given {
+                Some(ScriptValue::Whole(step)) if event == Event::Game(SimEvent::UnitLimitStep) && step < 1 => {
+                    Err(format!("it answered the step {step} (1 or more)"))
+                }
+                given => Ok(given),
+            });
+            match given {
                 Ok(given) if given == answer => {}
                 Ok(given) => (answer, by) = (given, Some(at)),
                 Err(why) => {
@@ -346,6 +372,7 @@ impl Handlers {
                 Target::Form(at) => made.forms[at].name.clone(),
                 Target::GameForm(at) => made.followed[at].name.clone(),
                 Target::Control(at) => made.controls[at].name.clone(),
+                Target::LineButton(at) => made.line_buttons[at].name.clone(),
             }
         };
         if self.depth.get() == DEEPEST {
@@ -422,6 +449,22 @@ impl Handlers {
     pub fn did(&self, game: Option<&dyn Game>, control: usize, did: Did) {
         let heard = self.session.borrow_mut().screens.did(control, did);
         self.hear(game, &heard);
+    }
+
+    /// The player did something to a button that a mod put in the game's panels.
+    pub fn did_to_button(&self, game: Option<&dyn Game>, button: usize, did: &Did) {
+        let heard = self.session.borrow().screens.did_to_button(button, did);
+        self.hear(game, heard.as_slice());
+    }
+
+    /// Another game begins: its panels are as the game has them.
+    pub fn begin_game(&self) {
+        self.session.borrow_mut().screens.begin_game();
+    }
+
+    /// What the mods made of the game's panels: another one each time it changed.
+    pub fn hud(&self) -> Arc<HudNow> {
+        self.session.borrow().screens.hud.clone()
     }
 
     /// Closes the form in front, as the player or the game does.

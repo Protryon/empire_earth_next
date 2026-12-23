@@ -162,3 +162,74 @@ fn a_job_may_borrow_from_the_caller_and_a_nested_call_has_its_own() {
     let call = std::panic::AssertUnwindSafe(|| vm.pcall_with(&0i64, 1, 1, 0));
     assert!(std::panic::catch_unwind(call).is_err() && list.len() == 3);
 }
+
+struct ReadText;
+impl Callback for ReadText {
+    fn invoke(ctx: Context<'_>) -> i32 {
+        ctx.check_bytes(1);
+        0
+    }
+}
+
+/// What a job's functions copied counts for the memory limit as the state's own memory does.
+#[test]
+fn copies_of_strings_are_limited_too() {
+    let mut vm = Vm::new((), 1 << 20, 1);
+    let run = |vm: &Vm<()>| {
+        let l = vm.context();
+        l.requiref(c"_G", Function::BASE, true);
+        l.requiref(c"string", Function::STRING, true);
+        l.push_cfunction(Function::new::<ReadText>());
+        l.set_field(1, c"read");
+        let chunk = b"local s, n = ('x'):rep(1 << 16), 0 while pcall(read, s) do n = n + 1 end return n";
+        assert_eq!(l.load_buffer_text(chunk, c"=t"), LUA_OK);
+        assert_eq!(vm.pcall_with(&0i64, 0, 1, 0), LUA_OK);
+        let count = l.to_integer(-1);
+        l.set_top(0);
+        count
+    };
+    assert_eq!(run(&vm), 17);
+    assert!(vm.memory().failed());
+    vm.start_job();
+    assert_eq!(run(&vm), 17);
+}
+
+/// (Lua itself does not collect for a buffer.)
+#[test]
+fn garbage_is_no_reason_to_refuse_memory() {
+    let run = |chunk: &str| {
+        let mut vm = Vm::new((), 1 << 20, 1);
+        vm.start_job();
+        let l = vm.context();
+        l.requiref(c"_G", Function::BASE, true);
+        l.requiref(c"string", Function::STRING, true);
+        l.requiref(c"table", Function::TABLE, true);
+        l.set_gc_pause(1000);
+        assert_eq!(l.load_buffer_text(chunk.as_bytes(), c"=t"), LUA_OK);
+        let status = vm.pcall_with(&0i64, 0, 0, 0);
+        (status, vm.memory().failed(), vm.memory().used(), vm.memory().peak())
+    };
+    for cured in [
+        // (small garbage, then a buffer that has no room beside it; what is kept puts the next cycle past the limit)
+        "local kept = {} for i = 1, 5000 do kept[i] = {} end for i = 1, 120 do
+            for j = 1, i do local s = ('x'):rep(5000 + j) end
+            local s = ('y'):rep(300000)
+        end",
+        "local t = {} for i = 1, 90 do t[i] = ('x'):rep(3000) end for i = 1, 300 do local s = table.concat(t, i) end",
+        "for i = 1, 300 do local s = ('x'):rep(20000):gsub('x', { x = 'yy' }) end",
+        "for i = 1, 20000 do local t = { i, i, i, i, i, i, i, i, i, i } end",
+    ] {
+        let (status, failed, used, peak) = run(cured);
+        assert!(status == LUA_OK && !failed, "{cured}: {status} {used} {peak}");
+        assert_eq!(run(cured), (status, failed, used, peak), "{cured}");
+    }
+    for greedy in [
+        "local s = ('x'):rep(3 << 20)",
+        "local t = {} for i = 1, 100 do t[i] = ('x'):rep(20000) .. i end",
+        "local t = {} while true do t[#t + 1] = { #t } end",
+        "pcall(string.rep, 'x', 3 << 20) error('caught')",
+    ] {
+        let (status, failed, ..) = run(greedy);
+        assert!(status != LUA_OK && failed, "{greedy}: {status}");
+    }
+}

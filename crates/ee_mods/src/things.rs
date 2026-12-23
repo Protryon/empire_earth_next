@@ -40,6 +40,7 @@ pub enum Got {
     Nil,
     Value(Value),
     Numbers(Vec<i64>),
+    Texts(Vec<String>),
     Row(RowRef),
     /// A field of several values, by its place among the table's fields.
     List(FieldId),
@@ -144,7 +145,7 @@ impl Things {
     }
 
     /// The row's table and its place now.
-    fn at(&mut self, row: RowRef) -> Done<(&mut ModTable, usize)> {
+    pub fn at(&mut self, row: RowRef) -> Done<(&mut ModTable, usize)> {
         let t = self.table(row.kind)?;
         let place = t.find_serial(row.serial).ok_or_else(|| format!("{}: this row was removed", t.spec.name))?;
         Ok((t, place))
@@ -277,7 +278,7 @@ impl Things {
                 let number = t.number(place, "mObsoleteEpoch");
                 return self.epoch_of(number);
             }
-            Some(Target::Roles) => return Err(format!("{title}: {}", roles_missing())),
+            Some(Target::Roles) => return self.roles(row).map(Got::Texts),
             Some(Target::Field(at)) => at,
         };
         let layout = t.name_at(at).layout;
@@ -400,7 +401,7 @@ impl Things {
                 t.set_number(place, "mObsoleteEpoch", number);
                 return Ok(());
             }
-            Some(Target::Roles) => return Err(format!("{title}: {}", roles_missing())),
+            Some(Target::Roles) => return self.set_roles(row, value, title),
             Some(Target::Next | Target::PlaceMethod(_)) => {
                 return Err(format!(
                     "{title}: an epoch's place is set with epoch:after(other), epoch:before(other) or epoch:remove()"
@@ -422,6 +423,9 @@ impl Things {
                     return Err(format!("{title}: id {id} is {other}'s: a technology's id is its own"));
                 }
             }
+        }
+        if t.is(UNITS) && layout == "mUnitType" {
+            self.check_unit_type(row, value, title)?;
         }
         let value = &self.with_numbers(row, at, value, title)?;
         let (t, place) = self.at(row)?;
@@ -760,7 +764,9 @@ impl Things {
             }
             t.copy_fields(to, from, if key == STATS_OF { UNIT_STATS } else { TECHNOLOGY_COSTS });
         }
-        fields.iter().try_for_each(|(name, value)| self.set_titled(row, name, value, title))
+        // (a unit's roles go by its unit type, which the block may set too)
+        let (last, first): (Vec<_>, Vec<_>) = fields.iter().partition(|(name, _)| *name == "roles");
+        first.into_iter().chain(last).try_for_each(|(name, value)| self.set_titled(row, name, value, title))
     }
 
     /// `unit "Battleship" { ... }` on a thing that is there.
@@ -933,8 +939,4 @@ impl Things {
             }
         }
     }
-}
-
-fn roles_missing() -> &'static str {
-    "roles: this game does not take a unit's roles from a mod yet"
 }
