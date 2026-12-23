@@ -432,8 +432,8 @@ impl<R: Record> LoopHost for R {
         self.pumped()
     }
     fn begin_message(&mut self) {}
-    fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
-        self.ask(Op::TakeCapture, &[capture as i64, i64::from(plain)]);
+    fn take_capture(&mut self, width: i32, plain: bool, _: &mut ReleasedWorld<'_>) {
+        self.ask(Op::TakeCapture, &[i64::from(width), i64::from(plain)]);
     }
     fn dispatch(&mut self, signal: UiSignal, _: &mut World) {
         let UiSignal::LoadPercent(signal) = signal else { panic!("a signal that waits for another thread") };
@@ -839,9 +839,9 @@ fn a_capture_is_waited_for_outside_the_world() {
         i64::from(op == Op::Quitting && passes > 2)
     });
     h.queue = [
-        UiSignal::Capture { request: 7, plain: true },
+        UiSignal::Capture { width: 7, plain: true },
         UiSignal::LoadPercent(1),
-        UiSignal::Capture { request: 8, plain: false },
+        UiSignal::Capture { width: 8, plain: false },
     ]
     .into();
     assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
@@ -978,7 +978,7 @@ fn a_screen_capture_lets_the_graphics_thread_draw_the_world() {
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let ticking = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut h = RunningGame { owner, ticking, joined: Vec::new() };
-        dispatch_queued(&mut h, UiSignal::Capture { request: 1, plain: true }, &mut ReleasedWorld::new(owner));
+        dispatch_queued(&mut h, UiSignal::Capture { width: -1, plain: true }, &mut ReleasedWorld::new(owner));
         done.send(()).unwrap();
     });
     finished.recv_timeout(std::time::Duration::from_secs(20)).expect("the capture never finished");

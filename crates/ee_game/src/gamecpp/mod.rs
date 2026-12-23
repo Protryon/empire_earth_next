@@ -772,12 +772,6 @@ pub(crate) fn mouse_new() {
     crate::rts::ge_direct::mouse_new();
 }
 
-/// Destroys `gMouse` (`ge_direct::mouse_delete`).
-pub(crate) fn mouse_delete() {
-    #[cfg(not(test))]
-    crate::rts::ge_direct::mouse_delete();
-}
-
 /// Creates the UI manager. It is ready once its constructor has run.
 pub(crate) fn new_ui_manager(
     owner: &'static crate::sim_world::WorldCell,
