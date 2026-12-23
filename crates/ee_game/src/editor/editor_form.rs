@@ -27,11 +27,14 @@ use ee_sim::scenario::fields::{
     EeScenarioTEffectWrapper, EeScenarioTriggerFields,
 };
 
+use ee_sim::scenario::kinds::{ConditionKind, EffectAction, EffectKind, Join, ObjectAction, PlayerAction};
 use ee_sim::scenario::lists::ScenarioElementKind;
 use ee_sim::scenario::store::{ScenarioElement, ScenarioLists};
 
 // ---- the form's first rows
 
+// The indexes and ids of the form's controls are keys: of `dbuicontrols`, which places and names them, and of the
+// scripted editor's commands.
 pub(crate) const MINIMAP_INDEX: u32 = 0;
 pub(crate) const MINIMAP_ID: u32 = 8;
 pub(crate) const PLAYER_INDEX: u32 = 1;
@@ -68,9 +71,6 @@ pub(crate) enum FormCommand {
         hidden: bool,
     },
 }
-
-/// `<NONE>`, the music file name the constructor gives the form.
-pub const EE_SCREENS_SEFM_IDS_SE_MAP_NONE: u32 = 20009;
 
 /// What the form asks of a tab group. Each tab answers the ones its class overrode (`editor_groups.rs`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -194,7 +194,7 @@ pub(crate) const TOOLBAR_QUICK_SAVE: u32 = 13;
 pub(crate) const TOOLBAR_ROWS: u32 = EDITOR_TABS.len() as u32 + TOOLBAR_BUTTONS.len() as u32 + 2;
 pub(crate) const CIV_LEFT: u32 = 307;
 pub(crate) const TAB_BASE: u32 = 220;
-pub(crate) const HIDE_UI: u32 = crate::editor::editor_ids::EE_SCREENS_SE_SCENARIO_EDITOR_HIDE_UI_CHECK_BOX as u32;
+pub(crate) const HIDE_UI: u32 = 0x12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ToolbarRow {
@@ -256,21 +256,8 @@ pub(crate) fn editor_width() -> f32 {
 
 /// The civilization builder's button's id and help string, its normal and pressed sources.
 pub(crate) const CIV_BUILDER_ID: u32 = 17;
-pub const EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL: u32 = 8537;
 /// Numbered groups from the shared toolbar (0) through the trigger tab (14).
 pub(crate) const EDITOR_GROUP_COUNT: u32 = 15;
-
-// the scenario's records (`ee_sim scenario::ids`; the host static_asserts them)
-const CONDITION_OBJECT: u32 = 1;
-const CONDITION_PLAYER_ATTRIBUTE: u32 = 2;
-const EFFECT_NONE: u32 = 0;
-const EFFECT_OBJECT: u32 = 1;
-const EFFECT_PLAYER: u32 = 2;
-const OBJECT_ACTION_CLASS_NAME: u32 = 10;
-const OBJECT_ACTION_CLASS_ATTRIBUTE: u32 = 12;
-const PLAYER_ACTION_MODIFY_TECH_TREE: u32 = 5;
-const OPERATOR_AND: i32 = 1;
-const OPERATOR_OR: i32 = 2;
 
 /// Unmarking can precede release while cargo and status panels still need the unit.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -544,7 +531,7 @@ impl EditorForm {
 
     /// Camera keys, trigger-only save and load, and debug shortcuts.
     fn create_camera_keys<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
-        use crate::editor::scenario_editor::{EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_TRIGGERS_ONLY};
+        use crate::editor::scenario_editor::ScenarioEvent;
         use crate::input::camera::CameraEvent;
         use ScreenEvent::{Camera, Game, Screen};
         let event = |event: ScreenEvent| Some(UiEvent::new(event));
@@ -558,13 +545,13 @@ impl EditorForm {
             0,
             EditorKey::Home,
             [None; 2],
-            [event(Screen(EE_SCREENS_SE_HOME_ROTATION.into())), None, None],
+            [event(Screen(ScenarioEvent::HomeRotation.into())), None, None],
         );
 
         let ctrl = [Some(EditorKey::Control), None];
         let released = |event| [None, None, event];
         h.shortcut(self, 0, EditorKey::S, ctrl, released(Some(UiEvent::new(EditorEvent::SaveTriggers))));
-        h.shortcut(self, 0, EditorKey::L, ctrl, released(event(Screen(EE_SCREENS_SE_LOAD_TRIGGERS_ONLY.into()))));
+        h.shortcut(self, 0, EditorKey::L, ctrl, released(event(Screen(ScenarioEvent::LoadTriggersOnly.into()))));
         h.shortcut(self, 0, EditorKey::Tab, [None; 2], [event(Game(MainGameEvent::ToggleHidden)), None, None]);
         let dump = |replace| released(event(Game(MainGameEvent::DumpMedia { replace, leaks: false })));
         h.shortcut(self, 1, EditorKey::D, ctrl, dump(false));
@@ -1020,11 +1007,11 @@ fn ld(v: i32) -> String {
     v.to_string()
 }
 
-fn operator(out: &mut Vec<u8>, op: i32) {
-    if op == OPERATOR_AND {
-        out.extend_from_slice(b" AND");
-    } else if op == OPERATOR_OR {
-        out.extend_from_slice(b" OR");
+fn operator(out: &mut Vec<u8>, op: Join) {
+    match op {
+        Join::And => out.extend_from_slice(b" AND"),
+        Join::Or => out.extend_from_slice(b" OR"),
+        Join::End | Join::Other(_) => {}
     }
 }
 
@@ -1100,7 +1087,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
     let effect_objects: Vec<_> = (0..n_effects).map(|e| r.effect_objects(e)).collect();
     for (i, e) in effects.iter().enumerate().skip(1) {
         let Some(e) = e else { continue };
-        let mut unused = e.mType != EFFECT_NONE;
+        let mut unused = !e.is(EffectKind::None);
         for list in effects_of.iter() {
             if !unused {
                 break;
@@ -1119,7 +1106,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
     let used_condition = |c: usize| conditions_of.iter().any(|l| l.iter().any(|entry| entry.mValue as usize == c));
     for (i, c) in conditions.iter().enumerate().skip(1) {
         let Some(c) = c else { continue };
-        let unused = c.mType >= CONDITION_PLAYER_ATTRIBUTE && !used_condition(i);
+        let unused = !c.is(ConditionKind::AlwaysTrue) && !c.is(ConditionKind::Object) && !used_condition(i);
         if unused {
             let name = r.name(Conditions, i);
             line(&mut out, &[b"Condition: (", &name, b") is not used in any trigger\n"]);
@@ -1157,7 +1144,7 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
                 break;
             }
             let Some(c) = c else { continue };
-            if c.mType != CONDITION_OBJECT || c.mObjectIndex != iv {
+            if !c.is(ConditionKind::Object) || c.mObjectIndex != iv {
                 continue;
             }
             if used_condition(j) {
@@ -1203,9 +1190,10 @@ pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
             let k = entry.mEffectIndex as usize;
             // a missing effect is listed as BAD EFFECT above
             let Some(e) = effects.get(k).copied().flatten() else { continue };
-            if (e.mType == EFFECT_OBJECT
-                && (e.mObjectAction == OBJECT_ACTION_CLASS_NAME || e.mObjectAction == OBJECT_ACTION_CLASS_ATTRIBUTE))
-                || (e.mType == EFFECT_PLAYER && e.mPlayerAction == PLAYER_ACTION_MODIFY_TECH_TREE)
+            if let Some(
+                EffectAction::Object(ObjectAction::ClassName | ObjectAction::ClassAttribute)
+                | EffectAction::Player(PlayerAction::ModifyTechTree),
+            ) = e.action()
             {
                 let tn = r.name(Triggers, t);
                 let en = r.name(Effects, k);

@@ -256,7 +256,7 @@ fn setup_scenario(driver: &Driver, guard: Option<SavedUnitId>) -> io::Result<Mat
             let trigger = store.new_element(Triggers);
             let condition = store.new_element(Conditions);
             let fields = &mut store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields;
-            fields.mType = ee_sim::scenario::condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE;
+            fields.mType = ee_sim::scenario::kinds::ConditionKind::GameAttribute.code();
             fields.mUsesDifficulty = true;
             fields.mDifficulty = 1;
             let grant = store.new_element(Effects);
@@ -281,7 +281,11 @@ fn setup_scenario(driver: &Driver, guard: Option<SavedUnitId>) -> io::Result<Mat
             let mut entries = store.trigger_entries(trigger);
             entries.set_condition(0, false, 1);
             entries.set_effect(0, 15, 1);
-            entries.set_operator(ee_sim::scenario::trigger_members::TriggerList::Effects, 0, 1);
+            entries.set_operator(
+                ee_sim::scenario::trigger_members::TriggerList::Effects,
+                0,
+                ee_sim::scenario::kinds::Join::And,
+            );
             entries.set_effect(1, END - 1, 2);
             id
         };

@@ -6,6 +6,7 @@ use crate::scenario::aivar::lrintf;
 use crate::scenario::class_attribute::unit_amount;
 use crate::scenario::effect_types::AttributeChange;
 use crate::scenario::ftol;
+use crate::scenario::kinds::{AmountMode, UnitAttribute};
 
 use crate::scenario::world_views::UnitEdit;
 use crate::units::uck_kinds::ActionChange;
@@ -145,8 +146,6 @@ pub(super) trait ChangeHost {
 }
 
 pub(crate) const ACTION_WAIT_FOR_GARRISON_COST: i64 = 12008;
-const MODE_INCREASE: i32 = 0;
-const MODE_DECREASE: i32 = 1;
 
 /// The amount `EEChangeUnit` starts from: a draw in `[minimum, maximum]` when `maximum` is set, else `minimum`;
 /// `random` draws again, from `[0, minimum]`, or (a percent) from a range that skips `minimum..=maximum`.
@@ -222,12 +221,15 @@ pub(super) fn resume_change<H: ChangeHost>(h: &mut H, mut pending: Option<Follow
 }
 
 fn adjust(unit: ChangeState, change: AttributeChange, mut write: impl FnMut(UnitEdit)) -> Option<FollowUp> {
+    use UnitAttribute as A;
     let AttributeChange { attribute, percent, amount: mut a, mode } = change;
+    let mode = AmountMode::of_unit(mode);
+    let attribute = UnitAttribute::from_number(attribute)?;
     let complex = unit.complex;
     type Counter = ((i32, i32), fn(i32) -> UnitEdit);
     let mut counter: Option<Counter> = None;
     match attribute {
-        0 => {
+        A::HitPoints => {
             let hp = unit.hp;
             if hp > 0 {
                 let max = unit.max_hp;
@@ -242,29 +244,23 @@ fn adjust(unit: ChangeState, change: AttributeChange, mut write: impl FnMut(Unit
                 return Some(FollowUp::Kill);
             }
         }
-        1..=6 => {
+        A::AnyResource | A::Resource(_) => {
             let carry = unit.carry;
             let current = unit.amount;
             a = unit_amount(percent, mode, a, carry as f32, current, true);
-            if attribute == 1 {
+            let A::Resource(resource) = attribute else {
                 // any resource: a random type unless the unit is gathering, which keeps the type it gathers
                 write(UnitEdit::ResourceAmount(a));
                 return (!complex || !unit.gathering).then_some(FollowUp::RandomResource);
-            }
-            let state: u32 = match attribute {
-                2 => 4,
-                3 => 5,
-                4 => 3,
-                5 => 2,
-                _ => 6,
             };
+            let state = resource as u32;
             if complex && unit.gathering && unit.resource_type != state {
                 return None;
             }
             write(UnitEdit::ResourceAmount(a));
             write(UnitEdit::ResourceType(state));
         }
-        7 if complex => {
+        A::FlightTime if complex => {
             let time = if percent {
                 let stats = unit.max_flight;
                 lrintf(stats as f32 * a as f32 * 0.01f32)
@@ -274,7 +270,7 @@ fn adjust(unit: ChangeState, change: AttributeChange, mut write: impl FnMut(Unit
             let current = unit.flight;
             write(UnitEdit::FlightTime(unit_amount(false, mode, time, 0.0, current, true)));
         }
-        9 if complex => {
+        A::Garrison if complex => {
             let capacity = unit.capacity;
             if capacity > 0 {
                 let count = unit.garrison;
@@ -289,7 +285,7 @@ fn adjust(unit: ChangeState, change: AttributeChange, mut write: impl FnMut(Unit
                 });
             }
         }
-        10 if complex => {
+        A::Ammunition if complex => {
             // the class's ammunition as `(float)(unsigned long)`, the unit's as `(long)`
             let class = unit.max_ammo;
             let current = unit.ammo;
@@ -298,31 +294,30 @@ fn adjust(unit: ChangeState, change: AttributeChange, mut write: impl FnMut(Unit
                 write(UnitEdit::Ammunition(a as u32));
             }
         }
-        11 if complex => return Some(FollowUp::Pause(unit.animation, a != 0)),
-        12 if complex => {
+        A::AnimationPaused if complex => return Some(FollowUp::Pause(unit.animation, a != 0)),
+        A::ReloadTime if complex => {
             counter = Some((unit.reload, UnitEdit::ReloadTimer));
         }
-        13 if complex => {
+        A::Scale if complex => {
             let mut scale = if percent { unit.class_scale * a as f32 * 0.01f32 } else { a as f32 };
-            if mode == MODE_INCREASE {
-                scale += unit.scale;
-            } else if mode == MODE_DECREASE {
-                scale = unit.scale - scale;
+            match mode {
+                AmountMode::Increase => scale += unit.scale,
+                AmountMode::Decrease => scale = unit.scale - scale,
+                AmountMode::Exactly => {}
             }
             if scale <= 0.0 {
                 scale = 0.001;
             }
             write(UnitEdit::Scale(scale));
         }
-        14 if complex => {
+        A::Power if complex => {
             counter = Some((unit.power, UnitEdit::Power));
         }
-        15 if complex => {
+        A::RottingTime if complex => {
             counter = Some((unit.rotting, UnitEdit::Rotting));
         }
-        16 if complex => return Some(FollowUp::Built { complex: unit.complex_handle, built: a != 0 }),
-        17..=19 if complex => {
-            let index = (attribute - 17) as usize;
+        A::Built if complex => return Some(FollowUp::Built { complex: unit.complex_handle, built: a != 0 }),
+        A::Variable(index) if complex => {
             write(UnitEdit::Variable(index, unit_amount(false, mode, a, 0., unit.variables[index], true)));
         }
         _ => {}

@@ -367,7 +367,7 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
     let slot = class.map_or(0, |k| k.fields.mUnitType as usize);
     let upgrade = player
         .as_ref()
-        .and_then(|p| world.player_by_handle(p.handle()))
+        .and_then(|p| world.player_by_handle(p.key()))
         .and_then(|p| p.objects.upgrades.get(slot))
         .and_then(|&id| world.upgrade(id));
     let origin = center.and_then(|point| {

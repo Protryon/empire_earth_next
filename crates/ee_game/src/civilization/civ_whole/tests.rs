@@ -4,11 +4,12 @@
 use std::collections::HashMap;
 
 use super::*;
-use crate::civilization::civ_builder_model::{civilization_file_lines, is_builder_form};
+use crate::civilization::civ_builder_model::civilization_file_lines;
+use ee_base::string_ids::{IDS_DEFAULT_CIVILIZATION, IDS_SPECIAL_POWERS};
 
 /// A category: its name string id, cost per pick and levels' (value, bonus).
 pub(crate) struct FakeCategory {
-    pub name_id: i32,
+    pub name_id: u32,
     pub cost: i32,
     pub levels: Vec<(f32, f32)>,
 }
@@ -18,15 +19,15 @@ pub(crate) struct FakeCategory {
 pub(crate) enum Heard {
     Played(u32),
     Message(String),
-    Question(CivQuestion, i64),
+    Question(CivQuestion),
 }
 
 pub(crate) struct Fake {
     pub heard: Vec<Heard>,
     pub model: CivBuilderForms,
     pub edited: Option<Arc<Editable>>,
-    pub stack: Vec<i64>,
-    pub strings: HashMap<i32, Vec<u8>>,
+    pub stack: Vec<ScreenId>,
+    pub strings: HashMap<u32, Vec<u8>>,
     pub categories: Vec<FakeCategory>,
     pub premade: Vec<Vec<u8>>,
     pub civ_name: Vec<u8>,
@@ -41,7 +42,6 @@ pub(crate) struct Fake {
     pub can_buy: bool,
     pub custom: bool,
     pub files: HashMap<Vec<u8>, Vec<u8>>,
-    pub file_name: Vec<u8>,
     pub requests: Vec<(u8, Vec<u8>, Vec<u32>)>,
 }
 
@@ -87,13 +87,14 @@ impl Fake {
             can_buy: false,
             custom: false,
             files: HashMap::new(),
-            file_name: Vec::new(),
             requests: Vec::new(),
         }
     }
 
-    fn label(&self, control: i64) -> Vec<u8> {
-        self.model.text(FORM_BUILDER, control)
+    /// The points spent and left as the builder shows them.
+    fn points(&self) -> (i32, i32) {
+        let points = self.model.points.expect("an open builder");
+        (points.spent, points.left)
     }
 }
 
@@ -105,7 +106,7 @@ impl CivCatalog for Fake {
     fn edited(&mut self) -> Option<Arc<Editable>> {
         self.edited.clone()
     }
-    fn string(&mut self, id: i32) -> LangString {
+    fn string(&mut self, id: u32) -> LangString {
         match self.strings.get(&id) {
             Some(text) => LangString { error: 0, text: text.clone() },
             None => LangString { error: 3, text: Vec::new() },
@@ -126,11 +127,11 @@ impl CivCatalog for Fake {
     fn base_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
         self.extra_cost(upgrade, sim_world)
     }
-    fn category_name_id(&mut self, category: u32, _: &ee_sim::World) -> Option<i32> {
+    fn category_name_id(&mut self, category: u32, _: &ee_sim::World) -> Option<u32> {
         self.categories.get(category as usize).map(|c| c.name_id)
     }
-    fn level_name_id(&mut self, level: u32, _: &ee_sim::World) -> i32 {
-        1000 + level as i32
+    fn level_name_id(&mut self, level: u32, _: &ee_sim::World) -> u32 {
+        1000 + level
     }
     fn upgrades(&mut self, _: &ee_sim::World) -> Vec<u32> {
         let levels = |(c, category): (usize, &FakeCategory)| {
@@ -222,8 +223,8 @@ impl CivGame for Fake {
     fn message(&mut self, text: &[u8]) {
         self.heard.push(Heard::Message(text_of(text)));
     }
-    fn ask(&mut self, _: &[u8], question: CivQuestion, form: i64) {
-        self.heard.push(Heard::Question(question, form));
+    fn ask(&mut self, _: &[u8], question: CivQuestion) {
+        self.heard.push(Heard::Question(question));
     }
 
     fn set_main_form_blinking(&mut self, _: bool) {}
@@ -233,41 +234,16 @@ impl CivGame for Fake {
     fn set_main_control_blinking(&mut self, _: MainControl, _: bool) {}
     fn set_main_control_shown(&mut self, _: MainControl, _: bool) {}
 
-    fn set_file_directory(&mut self, directory: &[u8]) {
-        assert_eq!(directory, b"C:\\Game\\Users\\default\\Civilizations\\");
+    fn has_saved_file(&mut self, file: &[u8]) -> bool {
+        self.files.contains_key(file)
     }
-    fn set_file_name(&mut self, name: &[u8]) {
-        self.file_name = name.to_vec();
-    }
-    fn file_name(&mut self) -> Vec<u8> {
-        self.file_name.clone()
-    }
-    fn open_file(&mut self, access: FileAccess) -> i32 {
-        if access == FileAccess::Write || self.files.contains_key(&self.file_name) {
-            0
-        } else {
-            3
+    fn write_saved_file(&mut self, file: &[u8], bytes: &[u8]) -> Result<(), SaveError> {
+        self.files.remove(file);
+        if file.contains(&b'?') {
+            return Err(SaveError::Name);
         }
-    }
-    fn close_file(&mut self) -> i32 {
-        0
-    }
-    fn delete_file(&mut self) {
-        self.files.remove(&self.file_name);
-    }
-    fn create_file(&mut self) -> i32 {
-        if self.file_name.contains(&b'?') {
-            return 9;
-        }
-        self.files.insert(self.file_name.clone(), Vec::new());
-        0
-    }
-    fn write_file(&mut self, bytes: &[u8]) -> i32 {
-        self.files.insert(self.file_name.clone(), bytes.to_vec());
-        0
-    }
-    fn startup_directory(&mut self) -> Vec<u8> {
-        b"C:\\Game\\".to_vec()
+        self.files.insert(file.to_vec(), bytes.to_vec());
+        Ok(())
     }
     fn reload_players(&mut self, _: &[u8], _: &mut ee_sim::World) {}
     /// A legacy file's name and upgrades.
@@ -290,15 +266,14 @@ impl CbHost for Fake {
     fn set_edited(&mut self, edit: Option<Arc<Editable>>) {
         self.edited = edit;
     }
-    fn top_form(&mut self) -> Option<i64> {
+    fn top_screen(&mut self) -> Option<ScreenId> {
         self.stack.last().copied()
     }
-    fn push(&mut self, form: i64, _: &mut ee_sim::World) {
-        assert!(is_builder_form(form));
-        self.stack.push(form);
+    fn push(&mut self, form: BuilderForm, _: &mut ee_sim::World) {
+        self.stack.push(form.screen());
     }
     fn push_choice(&mut self, _: &mut ee_sim::World) {
-        self.stack.push(FORM_CHOICE);
+        self.stack.push(ScreenId::CivChoice);
     }
     fn close_top_form(&mut self) -> i32 {
         self.stack.pop();
@@ -308,34 +283,13 @@ impl CbHost for Fake {
         self.model.files(dialog).lines = civilization_file_lines(self.files.keys().cloned().collect());
     }
     fn delete_selected_file(&mut self, dialog: FileDialog) -> bool {
-        let name = self.model.files(dialog).current_line().expect("a selection");
+        let name = self.model.files(dialog).current_line().cloned().expect("a selection");
         self.files.remove(&[&name[..], b".civ"].concat()).is_some()
     }
 }
 
-fn names(lines: &[Vec<u8>]) -> Vec<String> {
-    lines.iter().map(|l| text_of(l)).collect()
-}
-
-/// The language's string ids these modules use, against the language table (`ee_base::string_ids`).
-#[test]
-fn string_ids_match_the_header() {
-    let id = |name: &str| -> i32 { i64::from(ee_base::string_ids::by_name(name).expect(name)) as i32 };
-    assert_eq!(IDS_CIVILIZATION_NAME, id("IDS_CIVILIZATION_NAME"));
-    assert_eq!(IDS_ERROR_DELETING_FILE, id("IDS_ERROR_DELETING_FILE"));
-    assert_eq!(IDS_ERROR_CREATING_FILE, id("IDS_ERROR_CREATING_FILE"));
-    assert_eq!(IDS_ERROR_SAVING_FILE, id("IDS_ERROR_SAVING_FILE"));
-    assert_eq!(IDS_INVALID_FILE_NAME, id("IDS_INVALID_FILE_NAME"));
-    assert_eq!(IDS_DEFAULT_CIVILIZATION, id("IDS_DEFAULT_CIVILIZATION"));
-    assert_eq!(
-        IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE,
-        id("IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE")
-    );
-    assert_eq!(IDS_ARE_YOU_SURE_YOU_WANT_TO_DELETE, id("IDS_ARE_YOU_SURE_YOU_WANT_TO_DELETE"));
-    assert_eq!(IDS_YOU_CANT_LOAD_CIVILIZATION_AFTER, id("IDS_YOU_CANT_LOAD_CIVILIZATION_AFTER"));
-    assert_eq!(IDS_YOU_HAVE_NOT_SPENT_ALL, id("IDS_YOU_HAVE_NOT_SPENT_ALL"));
-    assert_eq!(IDS_CUSTOM_CIVILIZATION, id("IDS_CUSTOM_CIVILIZATION"));
-    assert_eq!(IDS_SPECIAL_POWERS, id("IDS_SPECIAL_POWERS"));
+fn names(lines: &[UpgradeLine]) -> Vec<String> {
+    lines.iter().map(civ_list::tests::original_text).collect()
 }
 
 /// The legacy file of the gate's script (`cb put cbgatelegacy`) and the ids' conversion.
@@ -375,10 +329,9 @@ fn builder_flow() {
     let e = h.edited().expect("an edit");
     assert_eq!(e.creator, Some(false));
     assert_eq!(e.name(), b"Old");
-    assert_eq!(h.stack, vec![FORM_BUILDER]);
-    assert_eq!(h.label(0xc4), b"Old");
-    assert_eq!(h.label(0xd2), b"20");
-    assert_eq!(h.label(0xce), b"0");
+    assert_eq!(h.stack, vec![ScreenId::CivBuilder]);
+    assert_eq!(h.model.title, b"Old");
+    assert_eq!(h.points(), (0, 20));
     // no accept button's flag without the purchase option: accept and exit
     let buttons = OpenButtons { accept: true, exit: true, ..OpenButtons::default() };
     assert_eq!(h.model.open_buttons, Some(buttons));
@@ -403,8 +356,7 @@ fn builder_flow() {
     assert_eq!(names(&h.model.bought.lines), ["Archers/2/Category", "Archers/Attack/25/1/2/2/ 20.00%"]);
     assert_eq!(buy_upgrade(&mut h, NonZeroU32::new(2), sim_world), 0);
     assert_eq!(e.choices().points, 14, "the second of a category costs base + step");
-    assert_eq!(h.label(0xd2), b"14");
-    assert_eq!(h.label(0xce), b"6");
+    assert_eq!(h.points(), (6, 14));
     // the available list lost the archers (header with them)
     assert_eq!(h.model.available.lines.len(), 5);
     // the special power costs 15 + 0: refused (14 left), the refused sound
@@ -413,22 +365,22 @@ fn builder_flow() {
     assert_eq!(e.choices().points, 14);
     assert_eq!(std::mem::take(&mut h.heard), [Heard::Played(11)]);
     // return the selected bought line (the hit points: refund at one fewer picked)
-    let at = h.model.bought.lines.iter().position(|l| l.starts_with(b"Archers/Hit")).unwrap() as u32;
+    let at = h.model.bought.lines.iter().position(|l| l.upgrade() == Some(2)).unwrap() as u32;
     h.model.bought.select(at, false);
     assert_eq!(return_upgrade(&mut h, sim_world), 0);
     assert_eq!(e.choices().points, 18);
     assert_eq!(e.choices().upgrades, vec![1]);
     // save: the keyed text; then again: the overwrite question (nothing written yet)
-    assert!(h.model.set_edit_text(FORM_SAVE, 0x232, b"mine"));
-    h.stack.push(FORM_SAVE);
+    h.model.typed_file = b"mine".to_vec();
+    h.stack.push(ScreenId::CivSave);
     assert_eq!(save_as(&mut h, sim_world), 0);
     assert_eq!(h.model.state.last_file, b"mine");
     let file = h.files[&b"mine.civ".to_vec()].clone();
     assert_eq!(file, keyed_file(b"\"Old\"", &[b"c0.l1".to_vec()]));
-    assert_eq!(h.stack, vec![FORM_BUILDER], "a clean write closes the dialog");
+    assert_eq!(h.stack, vec![ScreenId::CivBuilder], "a clean write closes the dialog");
     h.heard.clear();
     assert_eq!(save_civilization(&mut h, b"mine", sim_world), 0);
-    assert_eq!(std::mem::take(&mut h.heard), [Heard::Question(CivQuestion::Overwrite, 0)]);
+    assert_eq!(std::mem::take(&mut h.heard), [Heard::Question(CivQuestion::Overwrite { file: b"mine.civ".to_vec() })]);
     // a reserved name
     assert_eq!(save_civilization(&mut h, b"Austria", sim_world), 9);
     assert_eq!(std::mem::take(&mut h.heard), [Heard::Message("reserved 'Austria'".into())]);
@@ -469,10 +421,10 @@ fn builder_flow() {
     h.chosen = false;
     h.stack.clear();
     assert_eq!(process_timer_expired(&mut h, &camera, sim_world), 0);
-    assert_eq!(h.stack, vec![FORM_CHOICE]);
+    assert_eq!(h.stack, vec![ScreenId::CivChoice]);
     assert!(h.chosen && h.locked);
     assert_eq!(process_timer_expired(&mut h, &camera, sim_world), 0, "the choice form on top");
-    assert_eq!(h.stack, vec![FORM_CHOICE]);
+    assert_eq!(h.stack, vec![ScreenId::CivChoice]);
 }
 
 /// The end of a campaign's scenario saves the player's own civilization over the file that is there, without a
@@ -493,7 +445,26 @@ fn the_players_civilization_is_saved_beside_an_open_edit() {
     save_player_civilization(&mut h, b"end", sim_world);
     assert_eq!(h.files[b"end.civ".as_slice()], keyed_file(b"\"Old\"", &[b"c1.l2".to_vec()]));
     assert!(Arc::ptr_eq(&open, &h.edited().expect("the same edit")));
-    assert_eq!((h.stack.as_slice(), h.heard.len(), &h.model.state), (&[FORM_BUILDER][..], 0, &state));
+    assert_eq!((h.stack.as_slice(), h.heard.len(), &h.model.state), (&[ScreenId::CivBuilder][..], 0, &state));
+}
+
+/// The overwrite question is about the file it was asked for, also when the end of a campaign's scenario saves
+/// another one before the player answers.
+#[test]
+fn the_overwrite_question_keeps_its_file() {
+    let sim_world = &mut ee_sim::World::new();
+    let mut h = Fake::new();
+    assert_eq!(create_civilization(&mut h, &ee_render::camera::GameCamera::default(), CIV, sim_world), 0);
+    h.edited().expect("an edit").set_name(b"Edited");
+    h.files.insert(b"mine.civ".to_vec(), b"old".to_vec());
+    h.heard.clear();
+    assert_eq!(save_civilization(&mut h, b"mine", sim_world), 0);
+    let Some(Heard::Question(question)) = h.heard.pop() else { panic!("no question") };
+    save_player_civilization(&mut h, b"end", sim_world);
+    let end = h.files[b"end.civ".as_slice()].clone();
+    answer(&mut h, question, sim_world);
+    assert_eq!(h.files[b"mine.civ".as_slice()], keyed_file(b"\"Edited\"", &[]));
+    assert_eq!(h.files[b"end.civ".as_slice()], end);
 }
 
 #[test]
@@ -561,8 +532,8 @@ fn edit_rules() {
 
 #[test]
 fn builder_events_use_the_model_form_id_and_the_game_session() {
-    let mut event = BuilderEvent { host: Fake::new(), form: FORM_SAVE };
-    assert_eq!(event.form(), FORM_SAVE);
+    let mut event = BuilderEvent { host: Fake::new(), form: BuilderForm::Save };
+    assert_eq!(event.form(), BuilderForm::Save);
     for multiplayer in [false, true] {
         event.host.multiplayer = multiplayer;
         assert_eq!(event.is_multiplayer(), multiplayer);
@@ -571,7 +542,7 @@ fn builder_events_use_the_model_form_id_and_the_game_session() {
 
 #[test]
 fn a_form_without_the_list_has_no_file_and_no_selection_to_reset() {
-    let mut event = BuilderEvent { host: Fake::new(), form: FORM_SAVE };
+    let mut event = BuilderEvent { host: Fake::new(), form: BuilderForm::Save };
     event.host.model.save_files.lines = vec![b"a".to_vec(), b"b".to_vec()];
     event.host.model.load_files.lines = vec![b"c".to_vec()];
     assert_eq!(event.selected_file(FileDialog::Save), Err(NoFile::NoSelection));
@@ -582,11 +553,24 @@ fn a_form_without_the_list_has_no_file_and_no_selection_to_reset() {
     assert_eq!(event.save_name_selected(), 0);
     assert_eq!(event.typed_name(NameField::File), Ok(b"b".to_vec()));
     // the save list is the event's form's, the load list any form's
-    event.form = FORM_BUILDER;
+    event.form = BuilderForm::Builder;
     assert_eq!(event.selected_file(FileDialog::Save), Err(NoFile::NoList));
     assert_eq!(event.selected_file(FileDialog::Load), Ok(b"c".to_vec()));
-    event.host.model.bought.lines = vec![Vec::new(); 3];
+    event.host.model.bought.lines = vec![civ_list::tests::heading("", 0); 3];
     event.host.model.bought.select(2, false);
     assert_eq!(event.reset_selection(UpgradeList::Bought), 0);
     assert_eq!(event.host.model.bought.current(), Some(0));
+}
+
+/// The scenario editor's builder hides the points left. The forms' model stays, so a game's builder shows them again.
+#[test]
+fn the_points_left_come_back_after_the_editors_builder() {
+    use crate::civilization::civ_builder::opened;
+    let mut event = BuilderEvent { host: Fake::new(), form: BuilderForm::Builder };
+    let points_shown = |event: &BuilderEvent<Fake>| !event.host.model.shown.hide_points;
+    let editor = OpenButtons { exit: true, load: true, save: true, hide_points: true, ..OpenButtons::default() };
+    opened(&mut event, editor);
+    assert!(!points_shown(&event) && !event.host.model.shown.accept);
+    opened(&mut event, OpenButtons { accept: true, load: true, ..OpenButtons::default() });
+    assert!(points_shown(&event) && event.host.model.shown.accept);
 }

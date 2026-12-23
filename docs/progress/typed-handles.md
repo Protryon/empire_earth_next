@@ -105,7 +105,9 @@ To delete at the end:
 `player: u64` becomes `PlayerHandle`, or `Option<PlayerHandle>` where the old code could pass 0. The order is the network session, the network commands, `ai/`, then `cp/`, `scenario/` and `tech/` together, and `units/` last. `combat/` goes with the path search.
 
 - Typed getters stand beside the integer ones until the last integer caller is gone: `Player::handle` beside `as_handle`, `World::player_key` beside `player_handle`, `PlayerView::key` beside `handle`, `WorldView::player_key` beside `player_handle`, `Roster::resolve_key` beside `resolve`. Changing an integer getter in place spread one slice over 153 files.
-- `PlayerKey` (`ids.rs`) lets a lookup take a `PlayerHandle`, an `Option<PlayerHandle>` or, for now, an integer. Deleting its integer forms at the end finds every caller that is left.
+- `PlayerKey` (`ids.rs`) lets a lookup take a `PlayerHandle`, an `Option<PlayerHandle>` or, for now, an integer. `ee_sim` compiled without the integer forms (lane `rust-keys1`), so only the game crate's last callers still need them; they go with those callers. Do not pass an integer in new code.
+- `rec::player_key_in` answers the owner of a unit. The form that answered an integer is gone.
+- A unit's graphic has a handle of its own, `GraphicObjectHandle`. `swap_graphic` took it as a `UnitHandle`.
 - List what 0 means in a function before you type its argument. `Some(0)` and `None` were sometimes two answers: `conversion_owner` in `scenario/event.rs` uses `Some(0)` for "the published slot is empty", which becomes `Some(None)`.
 - An improvement for a unit whose owner slot holds no player no longer asks `can_buy`, so it writes no decision trace line. Asking on behalf of player 0 was an accident of the zero handle.
 - `CpHandle`, a computer player's seat, holds a `PlayerHandle` and has no default. A script host without a seat has no bindings either, so the two are one `Option` in its `Config`.

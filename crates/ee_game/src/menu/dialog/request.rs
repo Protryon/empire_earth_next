@@ -2,6 +2,7 @@
 
 use super::Reply;
 use crate::civilization::civ_whole::CivQuestion;
+use crate::editor::scenario_editor::ScenarioEvent;
 use crate::iced_ui::nav::DeleteFile;
 use crate::lobby::lobby_form::LobbyPlayer;
 use crate::menu::campaign_editor::CampaignEditorEvent;
@@ -21,12 +22,12 @@ pub(crate) enum ScreenAnswer {
     RestoreDefaults,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Question {
     Options(OptionsEvent),
     Campaign(CampaignEditorEvent),
-    Scenario(u32),
-    Civilization { question: CivQuestion, form: i64 },
+    Scenario(ScenarioEvent),
+    Civilization(CivQuestion),
 }
 
 pub(crate) enum Answer {
@@ -120,10 +121,11 @@ mod tests {
     }
 
     #[test]
-    fn civilization_question_retains_the_specific_form_only_on_yes() {
-        let question = Question::Civilization { question: CivQuestion::Delete, form: 77 };
+    fn civilization_question_retains_the_specific_dialog_only_on_yes() {
+        use crate::civilization::civ_builder_model::FileDialog;
+        let question = Question::Civilization(CivQuestion::Delete(FileDialog::Load));
         for pressed in [Some(CTL_OK), Some(CTL_NO), None] {
-            let r = Request::new(b"Delete?".to_vec(), [Some(Answer::Question(question)), None]);
+            let r = Request::new(b"Delete?".to_vec(), [Some(Answer::Question(question.clone())), None]);
             let answer = r.finish(Display::Question.reply(pressed), || unreachable!());
             if pressed == Some(CTL_OK) {
                 assert!(matches!(answer,Some(Answer::Question(q)) if q==question));

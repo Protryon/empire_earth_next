@@ -4,8 +4,8 @@
 //! the builder's helpers (`civ_whole.rs`' `CivBuilder*`). The one state of the original unit, whether the next accepted
 //! name change is the first one, is a [`CivBuilder`] record here.
 
-use crate::civilization::civ_builder_model::{FileDialog, UpgradeList};
-use crate::civilization::civ_whole::{NameField, CTL_ACCEPT, FORM_LOAD};
+use crate::civilization::civ_builder_model::{BuilderForm, FileDialog, UpgradeList};
+use crate::civilization::civ_whole::NameField;
 use crate::menu::menu_event::screen_events;
 
 screen_events! {
@@ -45,19 +45,7 @@ pub enum BuilderButton {
     Save,
 }
 
-impl BuilderButton {
-    /// Its control on the builder form.
-    pub const fn control(self) -> i64 {
-        match self {
-            Self::Accept => CTL_ACCEPT,
-            Self::Exit => 212,
-            Self::Load => 198,
-            Self::Save => 211,
-        }
-    }
-}
-
-/// What the builder shows when it opens.
+/// What the builder shows of its buttons and the points left.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpenButtons {
     pub accept: bool,
@@ -77,8 +65,8 @@ pub enum NoFile {
 
 /// The builder's helpers (`CivBuilder*`), on the event's form. An `i32` is the helper's result code, 0 for success.
 pub trait CivBuilderHost {
-    /// The event's form's id.
-    fn form(&self) -> i64;
+    /// The event's form.
+    fn form(&self) -> BuilderForm;
     fn is_multiplayer(&mut self) -> bool;
     fn show_name_dialog(&mut self, sim_world: &mut ee_sim::World) -> i32;
     /// `CivBuilderGetTypedName`, `CivBuilderGetTypedFileName`.
@@ -108,11 +96,12 @@ pub trait CivBuilderHost {
     fn points_left(&mut self) -> u32;
     fn ask_accept(&mut self) -> i32;
     fn accept_changes(&mut self, sim_world: &mut ee_sim::World);
-    fn ask_delete(&mut self) -> i32;
+    fn ask_delete(&mut self, dialog: FileDialog) -> i32;
     /// The edited civilization deleted.
     fn clean_up(&mut self);
     fn show_button(&mut self, button: BuilderButton, shown: bool);
-    fn hide_points(&mut self);
+    /// The points left shown, or hidden with the accept button.
+    fn show_points(&mut self, shown: bool);
     /// Whether the next accepted name is an unchanged civilization's save, set to `on` -> what it was.
     fn set_naming_a_save(&mut self, on: bool) -> bool;
     /// `CivBuilderSetCivilizationName`: the edited civilization's name.
@@ -178,15 +167,14 @@ fn accept_save<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i
     }
 }
 
-/// The builder opened: its accept, exit, load and save buttons shown or hidden, and the points when asked.
+/// The builder opened: its accept, exit, load and save buttons and the points left shown or hidden.
 pub fn opened<H: CivBuilderHost>(h: &mut H, shown: OpenButtons) {
     h.show_button(BuilderButton::Accept, shown.accept);
     h.show_button(BuilderButton::Exit, shown.exit);
     h.show_button(BuilderButton::Load, shown.load);
     h.show_button(BuilderButton::Save, shown.save);
-    if shown.hide_points {
-        h.hide_points();
-    }
+    // the forms outlive a session: points hidden in the scenario editor come back in a game
+    h.show_points(!shown.hide_points);
 }
 
 /// `EEUIECBAcceptChanges`: in multiplayer with points left over the player is asked first.
@@ -202,9 +190,9 @@ fn accept_changes<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -
 
 /// `EEUIECBDelete`: the load or save dialog's selected file, when there is one, deleted if the player says so.
 fn delete<H: CivBuilderHost>(h: &mut H) -> i32 {
-    let dialog = if h.form() == FORM_LOAD { FileDialog::Load } else { FileDialog::Save };
+    let dialog = if h.form() == BuilderForm::Load { FileDialog::Load } else { FileDialog::Save };
     if h.selected_file(dialog).is_ok() {
-        h.ask_delete()
+        h.ask_delete(dialog)
     } else {
         0
     }

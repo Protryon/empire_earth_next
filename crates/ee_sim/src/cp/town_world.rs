@@ -429,7 +429,7 @@ mod tests {
         let mut w = crate::World::new();
         let owner = PlayerId::new(1).unwrap();
         w.set_player(owner, Box::new(Player::new()));
-        let player = w.player_handle(owner);
+        let player = w.player_key(owner);
         let town = w.towns_mut().alloc_town(player).1;
         let hull = &mut w.towns_mut().get_mut(town).unwrap().area.area.hull;
         hull.push(crate::astar::hull::EeHullPoint::new(-1, 0));
@@ -458,9 +458,9 @@ mod tests {
         }
         tile.add_unit_raw(crate::ids::UnitHandle::fixture(usize::MAX));
         w.install_map(map);
-        assert_eq!(patrol_in(&w, Some(town), PlayerHandle::from_u64(player)), Some(PatrolGroupId::from_parts(1, 1)));
+        assert_eq!(patrol_in(&w, Some(town), player), Some(PatrolGroupId::from_parts(1, 1)));
         assert_eq!(patrol_in(&w, Some(town), None), None);
-        assert_eq!(patrol_in(&w, None, PlayerHandle::from_u64(player)), None);
+        assert_eq!(patrol_in(&w, None, player), None);
     }
 
     #[test]

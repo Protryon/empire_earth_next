@@ -471,9 +471,9 @@ fn claim_target(
     if linked.is_some_and(|u| u.complex.mIsDisabled && !matches!(u.complex.mDisabledReason, 0x1a | 0x1c)) {
         return None;
     }
-    let player = crate::units::rec::player_handle_in(world, other.and_then(|u| u.rts.mPlayer));
+    let player = crate::units::rec::player_key_in(world, other.and_then(|u| u.rts.mPlayer));
     let released = crate::units::cu_world::AttachedEffect::Conversion.enqueue_release(world, priest);
-    Some((PlayerHandle::from_u64(player), released))
+    Some((player, released))
 }
 
 #[cfg(not(test))]
@@ -576,7 +576,7 @@ impl ConversionStep {
             && priest
                 .rts
                 .mPlayer
-                .and_then(|id| world.player_by_handle(world.player_handle(id)))
+                .and_then(|id| world.player_by_handle(world.player_key(id)))
                 .is_some_and(|p| has_adaptation(world, p));
         let input = EeCombatConversionIn {
             work_timer: priest.complex.mWorkTimer,
@@ -995,11 +995,9 @@ pub mod game {
             if link == 0 {
                 return None;
             }
-            let owner = rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
-            let current =
-                crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map_or(0, |p| p.handle());
-            (owner == current || PlayerHandle::opt_u64(self.old_player) == current)
-                .then(|| audio::Cue::new(world, link))
+            let owner = rec::player_key_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
+            let current = crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map(|p| p.key());
+            (owner == current || self.old_player == current).then(|| audio::Cue::new(world, link))
         }
     }
 

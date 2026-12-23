@@ -9,10 +9,53 @@ pub(crate) struct Instructions {
     pub localization: Vec<u8>,
 }
 
-pub(crate) const MEDIA_IDS: [u32; 3] = [0x44d, 0x44f, 0x451];
-pub(crate) const HISTORY: u32 = 0x1_0457;
-pub(crate) const LOCALIZATION: u32 = 0x45b;
-const TEXT_IDS: [u32; 4] = [0x453, 0x455, 0x457, HISTORY];
+/// A file the Instructions tab picks from a list, in the order of [`Instructions::files`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MediaFile {
+    Map,
+    Movie,
+    Sound,
+}
+
+impl MediaFile {
+    pub const ALL: [Self; 3] = [Self::Map, Self::Movie, Self::Sound];
+
+    pub(crate) fn by_id(id: u32) -> Option<Self> {
+        match id {
+            0x44d => Some(Self::Map),
+            0x44f => Some(Self::Movie),
+            0x451 => Some(Self::Sound),
+            _ => None,
+        }
+    }
+}
+
+/// A text of the Instructions tab: the first four in the order of [`Instructions::texts`], then the file name of the
+/// localized texts. No page shows the aftermath.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TextField {
+    Instructions,
+    Aftermath,
+    Hints,
+    History,
+    Localization,
+}
+
+impl TextField {
+    /// The History box shares the original Hints control id. The scripts address it by an id of its own.
+    pub(crate) const HISTORY_ID: u32 = 0x1_0457;
+
+    pub(crate) fn by_id(id: u32) -> Option<Self> {
+        match id {
+            0x453 => Some(Self::Instructions),
+            0x455 => Some(Self::Aftermath),
+            0x457 => Some(Self::Hints),
+            Self::HISTORY_ID => Some(Self::History),
+            0x45b => Some(Self::Localization),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Media {
@@ -58,24 +101,19 @@ impl Media {
     }
 }
 
-pub(crate) fn media_index(control: u32) -> Option<usize> {
-    MEDIA_IDS.iter().position(|&id| id == control)
-}
-
 impl Instructions {
-    pub fn field(&self, id: u32) -> Option<&[u8]> {
-        if id == LOCALIZATION {
-            return Some(&self.localization);
+    pub fn field(&self, field: TextField) -> &[u8] {
+        match field {
+            TextField::Localization => &self.localization,
+            _ => &self.texts[field as usize],
         }
-        TEXT_IDS.iter().position(|&key| key == id).map(|i| self.texts[i].as_slice())
     }
 
-    pub fn edit(&mut self, id: u32, value: Vec<u8>) {
-        if id == LOCALIZATION {
-            self.localization = value;
-        } else if let Some(i) = TEXT_IDS.iter().position(|&key| key == id) {
-            self.texts[i] = value;
-        }
+    pub fn edit(&mut self, field: TextField, value: Vec<u8>) {
+        *match field {
+            TextField::Localization => &mut self.localization,
+            _ => &mut self.texts[field as usize],
+        } = value;
     }
 
     pub fn load_localization(&mut self, file: &[u8], readable: bool) {
@@ -107,8 +145,8 @@ mod tests {
 
     #[test]
     fn media_refresh_preserves_missing_and_mixed_case_references() {
-        assert_eq!(media_index(0x451), Some(2));
-        assert_eq!(media_index(0x452), None);
+        assert_eq!(MediaFile::by_id(0x451), Some(MediaFile::Sound));
+        assert_eq!(MediaFile::by_id(0x452), None);
         let mut media = Media { name: b"custom.JPG".to_vec(), ..Media::default() };
         media.refresh(vec![b"other.jpg".to_vec(), b"other.jpg.bak".to_vec()], b".jpg");
         assert_eq!(media.lines("None".into()), ["None", "other.jpg", "custom.JPG"]);
@@ -125,13 +163,13 @@ mod tests {
     #[test]
     fn independent_texts_keep_hidden_aftermath_and_only_load_readable_exports() {
         let mut draft = Instructions::default();
-        for (index, id) in TEXT_IDS.iter().enumerate() {
-            draft.edit(*id, vec![index as u8 + 65, b'\n', 0xe9]);
+        for (index, id) in [0x453, 0x455, 0x457, TextField::HISTORY_ID].into_iter().enumerate() {
+            draft.edit(TextField::by_id(id).unwrap(), vec![index as u8 + 65, b'\n', 0xe9]);
         }
-        draft.edit(HISTORY, b"first\nsecond".to_vec());
-        assert_eq!(draft.field(0x455), Some(&b"B\n\xe9"[..]));
-        assert_eq!(draft.field(0x457), Some(&b"C\n\xe9"[..]));
-        assert_eq!(draft.field(HISTORY), Some(&b"first\nsecond"[..]));
+        draft.edit(TextField::History, b"first\nsecond".to_vec());
+        assert_eq!(draft.field(TextField::Aftermath), b"B\n\xe9");
+        assert_eq!(draft.field(TextField::Hints), b"C\n\xe9");
+        assert_eq!(draft.field(TextField::History), b"first\nsecond");
         draft.load_localization(b"scenario.en.lcl", true);
         assert_eq!(draft.localization, b"scenario.en");
         draft.load_localization(b"missing.lcl", false);

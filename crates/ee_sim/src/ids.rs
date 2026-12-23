@@ -473,8 +473,8 @@ impl UnitHandle {
     }
 }
 
-/// What a player lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
-/// passes on. The integer forms go with the last `player: u64`.
+/// What a player lookup takes: a handle, a handle that may be missing, or the integer that code of the game crate not
+/// yet converted passes on. `ee_sim` itself passes handles only.
 pub trait PlayerKey: Copy {
     fn key(self) -> Option<PlayerHandle>;
 }

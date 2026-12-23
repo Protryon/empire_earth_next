@@ -6,6 +6,7 @@
 //!
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
+use ee_base::string_ids;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
 use std::sync::Arc;
 
@@ -19,52 +20,6 @@ use crate::editor::editor_object::selection::{Button, Gesture, Pointer, Selectio
 use crate::ui_runtime::world_form::FormKey;
 
 use crate::editor::editor_players::*;
-
-// ---- the numbers the editor's world trace (`ui_host::sgvw`) writes for the tab's reads and changes
-
-pub const EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS: u32 = 314;
-pub const EE_SCREENS_SEUN_OP_SHOW_UNIT: u32 = 324;
-pub const EE_SCREENS_SEUN_OP_PLACE_INFO: u32 = 334;
-pub const EE_SCREENS_SEUN_OP_START_BUILD: u32 = 335;
-pub const EE_SCREENS_SEUN_OP_POST_GHOST: u32 = 336;
-pub const EE_SCREENS_SEUN_OP_SELECTED_COUNT: u32 = 338;
-pub const EE_SCREENS_SEUN_OP_CARGO_COUNT: u32 = 339;
-pub const EE_SCREENS_SEUN_OP_CARGO_ADD: u32 = 340;
-pub const EE_SCREENS_SEUN_OP_LIST_ADD: u32 = 343;
-pub const EE_SCREENS_SEUN_OP_CLASS_COUNT: u32 = 344;
-pub const EE_SCREENS_SEUN_OP_CLASS: u32 = 345;
-pub const EE_SCREENS_SEUN_OP_PICK: u32 = 348;
-pub const EE_SCREENS_SEUN_OP_HOLD_GATE: u32 = 349;
-pub const EE_SCREENS_SEUN_OP_DELETE_SELECTION: u32 = 355;
-
-/// A unit class's flags for the palettes: it exists and the editor lists it, gaia or players may place it, a hero
-/// (by AI kind or category), its domains, a land building.
-pub const EE_SCREENS_SEUN_CLASS_SELECTABLE: i32 = 1;
-pub const EE_SCREENS_SEUN_CLASS_GAIA: i32 = 2;
-pub const EE_SCREENS_SEUN_CLASS_PLAYER: i32 = 4;
-pub const EE_SCREENS_SEUN_CLASS_HERO: i32 = 8;
-pub const EE_SCREENS_SEUN_CLASS_AIR: i32 = 16;
-pub const EE_SCREENS_SEUN_CLASS_BUILDING: i32 = 32;
-pub const EE_SCREENS_SEUN_CLASS_LAND: i32 = 64;
-pub const EE_SCREENS_SEUN_CLASS_SEA: i32 = 128;
-pub const EE_SCREENS_SEUN_CLASS_SPACE: i32 = 256;
-
-/// The unit palettes (`kUnitPalette*`).
-pub const EE_SCREENS_SEUN_PALETTE_LAND: i32 = 0;
-pub const EE_SCREENS_SEUN_PALETTE_AIR: i32 = 1;
-pub const EE_SCREENS_SEUN_PALETTE_NAVAL: i32 = 2;
-pub const EE_SCREENS_SEUN_PALETTE_STRUCTURES: i32 = 3;
-pub const EE_SCREENS_SEUN_PALETTE_HEROES: i32 = 4;
-pub const EE_SCREENS_SEUN_PALETTE_RESOURCES: i32 = 5;
-
-// ---- the language's strings (`ee/EEStringIDs.h`; the host `static_assert`s them)
-
-pub const EE_SCREENS_SEUN_IDS_ALPHA: u32 = 20536;
-pub const EE_SCREENS_SEUN_IDS_CARGO: u32 = 20540;
-pub const EE_SCREENS_SEUN_IDS_SORT: u32 = 20541;
-pub const EE_SCREENS_SEUN_IDS_WORLD_PLAYER: u32 = 20553;
-const IDS_SE_EPOCH: u32 = EE_SCREENS_SEUN_IDS_ALPHA + 1;
-const IDS_FAMILY: u32 = EE_SCREENS_SEUN_IDS_ALPHA + 2;
 
 /// The tab's control group.
 pub(crate) const GROUP: u32 = 6;
@@ -115,11 +70,11 @@ impl UnitFilter {
 
     pub fn string(self) -> u32 {
         match self {
-            Self::World => EE_SCREENS_SEUN_IDS_WORLD_PLAYER,
-            Self::Players => EE_SCREENS_SEPL_IDS_SE_PLAYERS,
-            Self::Sort(UnitSort::Alpha) => EE_SCREENS_SEUN_IDS_ALPHA,
-            Self::Sort(UnitSort::Epoch) => IDS_SE_EPOCH,
-            Self::Sort(UnitSort::Family) => IDS_FAMILY,
+            Self::World => string_ids::IDS_WORLD_PLAYER,
+            Self::Players => string_ids::IDS_SE_PLAYERS,
+            Self::Sort(UnitSort::Alpha) => string_ids::IDS_ALPHA,
+            Self::Sort(UnitSort::Epoch) => string_ids::IDS_SE_EPOCH,
+            Self::Sort(UnitSort::Family) => string_ids::IDS_FAMILY,
         }
     }
 
@@ -146,15 +101,14 @@ impl UnitFilter {
 
 /// The Units panel's icon order and the class filter use the same palette.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(i32)]
 pub enum UnitPalette {
     #[default]
-    Land = EE_SCREENS_SEUN_PALETTE_LAND,
-    Air = EE_SCREENS_SEUN_PALETTE_AIR,
-    Naval = EE_SCREENS_SEUN_PALETTE_NAVAL,
-    Structures = EE_SCREENS_SEUN_PALETTE_STRUCTURES,
-    Heroes = EE_SCREENS_SEUN_PALETTE_HEROES,
-    Resources = EE_SCREENS_SEUN_PALETTE_RESOURCES,
+    Land,
+    Air,
+    Naval,
+    Structures,
+    Heroes,
+    Resources,
 }
 
 impl UnitPalette {
@@ -241,10 +195,8 @@ pub struct UnitTab {
 /// Host callbacks can reenter this tab, so no guard survives a call into the world.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct UnitState {
-    /// the palette, sort and owner the list was last filled for
-    pub type_mode: i32,
-    pub sort_mode: i32,
-    pub layer: i32,
+    /// what the class list was last filled for
+    pub listed: Option<(UnitPalette, UnitFilters)>,
     pub placing: bool,
     pub placing_wall: bool,
     pub placing_gate: bool,
@@ -270,11 +222,16 @@ pub struct Picked {
     pub gate: bool,
 }
 
-/// A unit class as the palettes filter it (`EE_SCREENS_SEUN_CLASS_*`).
+/// A unit class as the palettes filter it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClassEntry {
     pub class: ClassId,
-    pub flags: i32,
+    pub palette: UnitPalette,
+    /// The editor lists the class at all.
+    pub listed: bool,
+    /// Whether the world, and whether a player, may own what is placed.
+    pub world: bool,
+    pub players: bool,
 }
 
 /// The tab's world, build tools, mouse and action queue. A `line` is one of the tab's class list, a `player` a
@@ -350,32 +307,11 @@ pub trait UnitHost {
     fn class_row(&mut self, class: ClassId, sort: UnitSort, sim_world: &ee_sim::World) -> classes::ClassRow;
 }
 
-/// Whether a class with the flags `c` belongs to the palette `mode` (`RefreshUnitList`'s chain: heroes, air,
-/// buildings, land, sea, space as air, the rest resources).
-pub fn in_palette(c: i32, mode: i32) -> bool {
-    let palette = if c & EE_SCREENS_SEUN_CLASS_HERO != 0 {
-        EE_SCREENS_SEUN_PALETTE_HEROES
-    } else if c & EE_SCREENS_SEUN_CLASS_AIR != 0 {
-        EE_SCREENS_SEUN_PALETTE_AIR
-    } else if c & EE_SCREENS_SEUN_CLASS_BUILDING != 0 {
-        EE_SCREENS_SEUN_PALETTE_STRUCTURES
-    } else if c & EE_SCREENS_SEUN_CLASS_LAND != 0 {
-        EE_SCREENS_SEUN_PALETTE_LAND
-    } else if c & EE_SCREENS_SEUN_CLASS_SEA != 0 {
-        EE_SCREENS_SEUN_PALETTE_NAVAL
-    } else if c & EE_SCREENS_SEUN_CLASS_SPACE != 0 {
-        EE_SCREENS_SEUN_PALETTE_AIR
-    } else {
-        EE_SCREENS_SEUN_PALETTE_RESOURCES
-    };
-    palette == mode
-}
-
-/// Whether the owner `layer` (0 gaia, 1 players, 2 none) may place a class with the flags `c` that the editor lists.
-pub fn placeable(c: i32, layer: i32) -> bool {
-    c & EE_SCREENS_SEUN_CLASS_SELECTABLE != 0
-        && ((layer == 0 && c & EE_SCREENS_SEUN_CLASS_GAIA != 0)
-            || (layer == 1 && c & EE_SCREENS_SEUN_CLASS_PLAYER != 0))
+impl ClassEntry {
+    /// Whether the editor lists the class for the owner that the filter shows.
+    fn placeable(&self, world: bool) -> bool {
+        self.listed && if world { self.world } else { self.players }
+    }
 }
 
 impl UnitTab {
@@ -418,7 +354,7 @@ impl UnitTab {
         {
             let mut model = u.model.lock();
             model.unit_start = Some(*index);
-            model.unit_state = UnitState { layer: 2, sort_mode: 3, type_mode: 6, ..Default::default() };
+            model.unit_state = UnitState::default();
             model.unit_selection = Selection::new(*index + 17, view);
             model.unit_command = command;
         }
@@ -537,14 +473,6 @@ impl UnitTab {
         state.unit_status = std::sync::Arc::new(panel);
     }
 
-    pub fn get_layer(&self) -> i32 {
-        i32::from(!self.model.lock().unit_filters.world)
-    }
-
-    pub fn get_sort_mode(&self) -> i32 {
-        self.model.lock().unit_filters.sort as i32
-    }
-
     /// `Enter`: the game view right of the panel, the player combo under the owner radios (shown with Players
     /// checked), the class list refreshed.
     pub fn enter<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
@@ -615,34 +543,30 @@ impl UnitTab {
     /// `RefreshUnitList`: when the palette, owner or sort changed, any placement cancelled and the classes the
     /// editor lists, the owner may place and the palette holds listed (sorted by the list's comparator).
     pub fn refresh_unit_list<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        let (mode, filters, listed) = {
+        let (palette, filters) = {
             let model = self.model.lock();
-            (model.unit_palette as i32, model.unit_filters, model.unit_state)
+            (model.unit_palette, model.unit_filters)
         };
-        let sort = filters.sort as i32;
-        let layer = i32::from(!filters.world);
-        if (mode, sort, layer) == (listed.type_mode, listed.sort_mode, listed.layer) {
+        if self.state().listed == Some((palette, filters)) {
             return;
         }
         self.cancel_builds(h, sim_world);
         h.lock_ghosts(true);
         h.clear_ghosts(sim_world);
         h.lock_ghosts(false);
-        self.model.lock().player_selector.visible = layer != 0;
+        self.model.lock().player_selector.visible = !filters.world;
         let mut rows = Vec::new();
         let count = h.class_count(sim_world);
         for class in (0..count).map_while(|k| u16::try_from(k).ok()).map(ClassId::new) {
             let Some(class) = h.class(class, sim_world) else { continue };
-            if placeable(class.flags, layer) && in_palette(class.flags, mode) {
+            if class.placeable(filters.world) && class.palette == palette {
                 rows.push(h.class_row(class.class, filters.sort, sim_world));
             }
         }
         let list = classes::UnitClasses::new(rows, filters.sort);
         let mut model = self.model.lock();
         model.unit_classes = list;
-        model.unit_state.layer = layer;
-        model.unit_state.sort_mode = sort;
-        model.unit_state.type_mode = mode;
+        model.unit_state.listed = Some((palette, filters));
     }
 
     fn release_gestures<H: UnitHost + ?Sized>(&self, h: &mut H) {
@@ -845,7 +769,7 @@ mod tests {
     /// A recording host: the classes, the selection, the mouse and what a pick answers.
     #[derive(Default)]
     struct Rec {
-        classes: Vec<i32>,
+        classes: Vec<UnitPalette>,
         place: Option<PlaceChoice>,
         rotations: Vec<f32>,
         deletions: usize,
@@ -972,7 +896,14 @@ mod tests {
             self.classes.len()
         }
         fn class(&mut self, class: ClassId, _: &ee_sim::World) -> Option<ClassEntry> {
-            Some(ClassEntry { class: ClassId::new(class.raw() + 100), flags: self.classes[class.index()] })
+            let palette = self.classes[class.index()];
+            Some(ClassEntry {
+                class: ClassId::new(class.raw() + 100),
+                palette,
+                listed: true,
+                world: false,
+                players: true,
+            })
         }
         fn class_row(&mut self, class: ClassId, _: UnitSort, _: &ee_sim::World) -> classes::ClassRow {
             classes::ClassRow { class, name: Vec::new(), rank: 0 }
@@ -1003,9 +934,9 @@ mod tests {
         let mut r = Rec::default();
         let u = tab(&mut r);
         assert_eq!(u.model.lock().unit_command.slot, Some(73));
-        assert_eq!((u.get_layer(), u.get_sort_mode()), (1, 0));
+        assert_eq!(u.model.lock().unit_filters, UnitFilters { world: false, sort: UnitSort::Alpha });
         assert!(!u.model.lock().cargo.shown);
-        assert_eq!((u.state().layer, u.state().sort_mode, u.state().type_mode), (2, 3, 6));
+        assert_eq!(u.state().listed, None);
         assert_eq!(sim_world.editor.unit_under_mouse, None);
     }
 
@@ -1057,8 +988,7 @@ mod tests {
         let mut r = Rec::default();
         let u = tab(&mut r);
         let other = tab(&mut Rec::default());
-        let s = EE_SCREENS_SEUN_CLASS_SELECTABLE | EE_SCREENS_SEUN_CLASS_PLAYER;
-        r.classes = vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA];
+        r.classes = vec![UnitPalette::Land, UnitPalette::Naval];
         u.refresh_unit_list(&mut r, sim_world);
         assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [100].map(ClassId::new));
         u.model.lock().unit_palette = UnitPalette::Naval;
@@ -1068,21 +998,14 @@ mod tests {
     }
 
     #[test]
-    fn palettes_follow_the_original_chain() {
-        let hero_air = EE_SCREENS_SEUN_CLASS_HERO | EE_SCREENS_SEUN_CLASS_AIR;
-        assert!(in_palette(hero_air, EE_SCREENS_SEUN_PALETTE_HEROES));
-        let air_building = EE_SCREENS_SEUN_CLASS_AIR | EE_SCREENS_SEUN_CLASS_BUILDING;
-        assert!(in_palette(air_building, EE_SCREENS_SEUN_PALETTE_AIR));
-        let building_land = EE_SCREENS_SEUN_CLASS_BUILDING | EE_SCREENS_SEUN_CLASS_LAND;
-        assert!(in_palette(building_land, EE_SCREENS_SEUN_PALETTE_STRUCTURES));
-        assert!(in_palette(EE_SCREENS_SEUN_CLASS_LAND | EE_SCREENS_SEUN_CLASS_SEA, EE_SCREENS_SEUN_PALETTE_LAND));
-        assert!(in_palette(EE_SCREENS_SEUN_CLASS_SEA, EE_SCREENS_SEUN_PALETTE_NAVAL));
-        assert!(in_palette(EE_SCREENS_SEUN_CLASS_SPACE, EE_SCREENS_SEUN_PALETTE_AIR));
-        assert!(in_palette(0, EE_SCREENS_SEUN_PALETTE_RESOURCES));
-        let s = EE_SCREENS_SEUN_CLASS_SELECTABLE;
-        assert!(placeable(s | EE_SCREENS_SEUN_CLASS_GAIA, 0) && !placeable(s | EE_SCREENS_SEUN_CLASS_GAIA, 1));
-        assert!(placeable(s | EE_SCREENS_SEUN_CLASS_PLAYER, 1) && !placeable(s | EE_SCREENS_SEUN_CLASS_PLAYER, 2));
-        assert!(!placeable(EE_SCREENS_SEUN_CLASS_GAIA | EE_SCREENS_SEUN_CLASS_PLAYER, 0));
+    fn only_a_listed_class_is_placeable_and_only_for_its_owners() {
+        let class = |listed, world, players| {
+            let entry = ClassEntry { class: ClassId::new(1), palette: UnitPalette::Land, listed, world, players };
+            [entry.placeable(true), entry.placeable(false)]
+        };
+        assert_eq!(class(true, true, false), [true, false]);
+        assert_eq!(class(true, false, true), [false, true]);
+        assert_eq!(class(false, true, true), [false, false]);
     }
 
     #[test]
@@ -1090,15 +1013,13 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
         let u = tab(&mut r);
-        let s = EE_SCREENS_SEUN_CLASS_SELECTABLE | EE_SCREENS_SEUN_CLASS_PLAYER;
-        r.classes =
-            vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA, s, s | EE_SCREENS_SEUN_CLASS_LAND];
+        r.classes = vec![UnitPalette::Land, UnitPalette::Naval, UnitPalette::Resources, UnitPalette::Land];
         r.log.clear();
         u.refresh_unit_list(&mut r, sim_world);
         assert_eq!(u.model.lock().unit_classes.ids.as_ref(), [100, 103].map(ClassId::new));
         assert_eq!(u.model.lock().unit_classes.selected, Some(0));
         assert_eq!(r.log, [Event::Lock(true), Event::ClearGhosts, Event::Lock(false)]);
-        assert_eq!((u.state().layer, u.state().sort_mode, u.state().type_mode), (1, 0, 0));
+        assert_eq!(u.state().listed, Some((UnitPalette::Land, UnitFilters::default())));
         r.log.clear();
         u.refresh_unit_list(&mut r, sim_world);
         assert!(r.log.is_empty());

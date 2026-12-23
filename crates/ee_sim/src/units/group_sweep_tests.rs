@@ -187,7 +187,7 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
         d.mUnitClass = UNIT_TYPE_GRANARY as i32;
         store.tree_fields_mut(tree).epochs_mut().push(epoch);
         store.lists_mut(epoch).unwrap().nodes.insert(0, epoch);
-        let player = world.player_by_handle_mut(f.player_addr as u64).unwrap();
+        let player = world.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(f.player_addr)).unwrap();
         player.objects.mTechnologies = Some(tree);
         let sweep = GroupSweep::read(world, WorldView::fixture(&f.world));
         world.tech_mut().data_mut(data).unwrap().fields.mKind = 4;

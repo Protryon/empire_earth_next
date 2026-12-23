@@ -7,24 +7,20 @@ use crate::scenario::ftol;
 use crate::scenario::host::ScenarioRead;
 #[cfg(test)]
 use crate::scenario::host::*;
-
-/// `kSMTriggerOperator*`.
-pub const EE_SCENARIO_OPERATOR_END: i32 = 0;
-pub const EE_SCENARIO_OPERATOR_AND: i32 = 1;
-pub const EE_SCENARIO_OPERATOR_OR: i32 = 2;
+use crate::scenario::kinds::Join;
 
 /// One condition entry (`EESMTConditionWrapper`): the condition index, the operator after it, the negation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScenarioConditionEntry {
     pub condition: u32,
-    pub op: i32,
+    pub op: Join,
     pub is_not: bool,
 }
 
 /// One effect entry (`EESMTEffectWrapper`): the operator after it, the delay in seconds, the effect index.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScenarioEffectEntry {
-    pub op: i32,
+    pub op: Join,
     pub delay: u32,
     pub effect: u32,
 }
@@ -65,10 +61,10 @@ fn combine(e: &EeScenarioConditionEntry, mut result: bool, next: &mut bool) -> b
         result = !result;
     }
     match e.op {
-        EE_SCENARIO_OPERATOR_OR => *next = !result,
-        EE_SCENARIO_OPERATOR_AND => *next = result,
-        EE_SCENARIO_OPERATOR_END => *next = false,
-        _ => {}
+        Join::Or => *next = !result,
+        Join::And => *next = result,
+        Join::End => *next = false,
+        Join::Other(_) => {}
     }
     result
 }
@@ -121,10 +117,8 @@ impl Chain {
         self.position += 1;
         if !next {
             // A false AND skips the OR wrapper too, then tries the next group.
-            self.position = if entry.op == EE_SCENARIO_OPERATOR_AND {
-                (self.position..entries.len())
-                    .find(|&i| entries[i].op == EE_SCENARIO_OPERATOR_OR)
-                    .map_or(entries.len(), |i| i + 1)
+            self.position = if entry.op == Join::And {
+                (self.position..entries.len()).find(|&i| entries[i].op == Join::Or).map_or(entries.len(), |i| i + 1)
             } else {
                 entries.len()
             };
@@ -155,7 +149,7 @@ impl Chain {
 }
 
 pub(super) fn last_group(effects: &[EeScenarioEffectEntry]) -> i32 {
-    effects.iter().filter(|e| e.op == EE_SCENARIO_OPERATOR_OR).count() as i32
+    effects.iter().filter(|e| e.op == Join::Or).count() as i32
 }
 
 pub(super) fn schedule(
@@ -169,7 +163,7 @@ pub(super) fn schedule(
         if group == chosen {
             out.push(EeScenarioTimedEffect { effect: e.effect, time: ftol(e.delay as f32 * 1000.0 + time) as u32 });
         }
-        if e.op == EE_SCENARIO_OPERATOR_OR {
+        if e.op == Join::Or {
             group += 1;
         }
         if group > chosen {
@@ -201,11 +195,11 @@ mod tests {
     }
 
     fn c(condition: u32, op: i32) -> EeScenarioConditionEntry {
-        EeScenarioConditionEntry { condition, op, is_not: false }
+        EeScenarioConditionEntry { condition, op: Join::from_code(op), is_not: false }
     }
 
     fn e(op: i32, delay: u32, effect: u32) -> EeScenarioEffectEntry {
-        EeScenarioEffectEntry { op, delay, effect }
+        EeScenarioEffectEntry { op: Join::from_code(op), delay, effect }
     }
 
     fn on() -> EeScenarioTriggerState {

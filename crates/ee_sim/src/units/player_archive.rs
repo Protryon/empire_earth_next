@@ -125,7 +125,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         }
     }
     fn create_tech(&mut self) -> Self::Tree {
-        crate::units::player_body::game::CreateTechTree(self.player.raw_u64()).apply_in(self.owner)
+        crate::units::player_body::game::CreateTechTree(self.player).apply_in(self.owner)
     }
     fn load_copied_tech(&mut self) -> i32 {
         let tree = ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree");

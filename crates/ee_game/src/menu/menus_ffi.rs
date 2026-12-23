@@ -305,11 +305,9 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
         }
         MenuEvent::CampaignEditor(event) => return crate::menu::campaign_editor_ffi::dispatch(event, sim_world),
         MenuEvent::Settings(event) => return crate::menu::settings_form_ffi::dispatch(event, sim_world),
+        MenuEvent::Editor(event) => return crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world),
         MenuEvent::Numbered(number) => number,
     };
-    if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world) {
-        return result;
-    }
     if crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {
         return 0;
     }

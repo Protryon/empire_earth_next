@@ -65,10 +65,8 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `editor_brush` | [`editor::editor_brush`](../../crates/ee_game/src/editor/editor_brush.rs) |
 | `editor_calls` | [`editor::editor_calls`](../../crates/ee_game/src/editor/editor_calls.rs) |
 | `editor_conditions` | [`editor::editor_conditions`](../../crates/ee_game/src/editor/editor_conditions.rs) |
-| `editor_cpp_consts_tests` | [`editor::editor_cpp_consts_tests`](../../crates/ee_game/src/editor/editor_cpp_consts_tests.rs) |
 | `editor_direct` | [`editor::editor_direct`](../../crates/ee_game/src/editor/editor_direct.rs) |
 | `editor_effects` | [`editor::editor_effects`](../../crates/ee_game/src/editor/editor_effects.rs) |
-| `editor_effects_ids` | [`editor::editor_effects_ids`](../../crates/ee_game/src/editor/editor_effects_ids.rs) |
 | `editor_effects_more` | [`editor::editor_effects_more`](../../crates/ee_game/src/editor/editor_effects_more.rs) |
 | `editor_effects_object` | [`editor::editor_effects_object`](../../crates/ee_game/src/editor/editor_effects_object.rs) |
 | `editor_effects_player` | [`editor::editor_effects_player`](../../crates/ee_game/src/editor/editor_effects_player.rs) |
@@ -81,7 +79,6 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `editor_groups` | [`editor::editor_groups`](../../crates/ee_game/src/editor/editor_groups.rs) |
 | `editor_groups_ffi` | [`editor::editor_groups_ffi`](../../crates/ee_game/src/editor/editor_groups_ffi.rs) |
 | `editor_hosts` | [`editor::editor_hosts`](../../crates/ee_game/src/editor/editor_hosts.rs) |
-| `editor_ids` | [`editor::editor_ids`](../../crates/ee_game/src/editor/editor_ids.rs) |
 | `editor_instructions` | [`editor::editor_instructions`](../../crates/ee_game/src/editor/editor_instructions.rs) |
 | `editor_instructions_ffi` | [`editor::editor_instructions_ffi`](../../crates/ee_game/src/editor/editor_instructions_ffi.rs) |
 | `editor_map` | [`editor::editor_map`](../../crates/ee_game/src/editor/editor_map.rs) |

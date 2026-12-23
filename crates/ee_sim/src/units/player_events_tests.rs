@@ -350,7 +350,7 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     assert!(owner
         .inspect(|world| crate::units::player::with_player_in(world, p, |pl| pl.events.deferred.is_none()))
         .unwrap());
-    let mut player = owner.update(|w| w.take_player_by_addr(p.raw())).unwrap();
+    let mut player = owner.update(|w| w.take_player_by_addr(p)).unwrap();
     owner.update(|world| player.events.shutdown(world));
     assert!(player.events.events.is_none());
     assert!(player.events.channel.is_none());
