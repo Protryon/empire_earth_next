@@ -17,39 +17,44 @@ struct Citizen {
 }
 
 impl UcHost for Citizen {
-    fn living(&mut self, unit: u64, sim_world: &crate::World) -> bool {
+    fn living(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
         self.base.living(unit, sim_world)
     }
-    fn instant_build(&self, unit: u64, sim_world: &crate::World) -> bool {
+    fn instant_build(&self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
         self.base.instant_build(unit, sim_world)
     }
-    fn production_time(&self, unit: u64, sim_world: &crate::World) -> i32 {
+    fn production_time(&self, unit: Option<UnitHandle>, sim_world: &crate::World) -> i32 {
         self.base.production_time(unit, sim_world)
     }
 
-    fn stop_unit_effect(&mut self, u: u64, sim_world: &mut crate::World) {
+    fn stop_unit_effect(&mut self, u: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.base.stop_unit_effect(u, sim_world)
     }
-    fn unit_command(&mut self, u: u64, sim_world: &crate::World) -> u32 {
+    fn unit_command(&mut self, u: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
         self.base.unit_command(u, sim_world)
     }
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
-    fn start_unit_action(&mut self, u: u64, a: u32, sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: u32, sim_world: &mut crate::World) {
         self.base.start_unit_action(u, a, sim_world)
     }
-    fn unit_action_changed(&mut self, u: u64, sim_world: &mut crate::World) {
+    fn unit_action_changed(&mut self, u: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.base.unit_action_changed(u, sim_world)
     }
-    fn class_action_changed(&mut self, c: Option<UnitClassHandle>, u: u64, sim_world: &mut crate::World) {
+    fn class_action_changed(
+        &mut self,
+        c: Option<UnitClassHandle>,
+        u: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         self.base.class_action_changed(c, u, sim_world)
     }
 
-    fn world_position(&mut self, unit: u64, sim_world: &crate::World) -> [f32; 3] {
+    fn world_position(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [f32; 3] {
         self.base.world_position(unit, sim_world)
     }
-    fn current_goal(&mut self, unit: u64, sim_world: &crate::World) -> Option<GoalId> {
+    fn current_goal(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<GoalId> {
         self.base.current_goal(unit, sim_world)
     }
     fn edit_unit(&mut self, unit: impl Into<crate::units::rec::UnitRef>, edit: UnitEdit, sim_world: &mut crate::World) {
@@ -63,11 +68,11 @@ impl CitizenHost for Citizen {
         self.completed.push(tech);
     }
     fn removal_media(&mut self, unit: u64, sim_world: &crate::World) -> Option<([f32; 3], RemovalMedia)> {
-        if self.living(unit, sim_world) {
+        if self.living(UnitHandle::from_u64(unit), sim_world) {
             return None;
         }
         Some((
-            self.world_position(unit, sim_world),
+            self.world_position(UnitHandle::from_u64(unit), sim_world),
             RemovalMedia {
                 media: ee_data::generated::rules_gen::EpochMedia {
                     removal_effects: vec![8, 9],
@@ -107,9 +112,9 @@ impl CitizenHost for Citizen {
             CitizenStage::Start => {
                 if self.research == TECH_NONE
                     || !research_due(
-                        self.base.production_time(unit, sim_world),
+                        self.base.production_time(UnitHandle::from_u64(unit), sim_world),
                         self.base.clock.ms,
-                        self.instant_build(unit, sim_world),
+                        self.instant_build(UnitHandle::from_u64(unit), sim_world),
                     )
                 {
                     return CitizenAction::Done;
@@ -124,7 +129,7 @@ impl CitizenHost for Citizen {
             }
             _ => unreachable!(),
         };
-        let stop = self.living(unit, sim_world).then(|| {
+        let stop = self.living(UnitHandle::from_u64(unit), sim_world).then(|| {
             let stop = self.goals.iter().copied().rev().any(idle_for_goal);
             self.edit_unit(unit, UnitEdit::ClearResourceAmount, sim_world);
             stop
@@ -289,26 +294,31 @@ impl UcHost for Priest {
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
     }
-    fn start_unit_action(&mut self, u: u64, a: u32, sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, u: Option<UnitHandle>, a: u32, sim_world: &mut crate::World) {
         self.base.start_unit_action(u, a, sim_world)
     }
-    fn unit_action_changed(&mut self, u: u64, sim_world: &mut crate::World) {
+    fn unit_action_changed(&mut self, u: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.base.unit_action_changed(u, sim_world)
     }
-    fn class_action_changed(&mut self, c: Option<UnitClassHandle>, u: u64, sim_world: &mut crate::World) {
+    fn class_action_changed(
+        &mut self,
+        c: Option<UnitClassHandle>,
+        u: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         self.base.class_action_changed(c, u, sim_world)
     }
 
-    fn world_position(&mut self, unit: u64, sim_world: &crate::World) -> [f32; 3] {
+    fn world_position(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [f32; 3] {
         self.base.world_position(unit, sim_world)
     }
-    fn physical_position(&mut self, unit: u64, sim_world: &crate::World) -> [f32; 3] {
+    fn physical_position(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [f32; 3] {
         self.base.physical_position(unit, sim_world)
     }
-    fn current_goal(&mut self, unit: u64, sim_world: &crate::World) -> Option<GoalId> {
+    fn current_goal(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<GoalId> {
         self.base.current_goal(unit, sim_world)
     }
-    fn complex_handle(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
+    fn complex_handle(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<UnitHandle> {
         self.base.complex_handle(unit, sim_world)
     }
     fn edit_unit(&mut self, unit: impl Into<crate::units::rec::UnitRef>, edit: UnitEdit, sim_world: &mut crate::World) {
@@ -412,9 +422,9 @@ impl ConversionHost for Priest {
                         assert_eq!((area.stats, area.old_player), (Some(60), 3));
                         return ConversionProgress::Break(Some(crate::units::audio::Cue::mock(70)));
                     };
-                    let complex = self.base.complex_handle(other, sim_world);
-                    if complex != 0 {
-                        break (other, complex);
+                    let complex = self.base.complex_handle(UnitHandle::from_u64(other), sim_world);
+                    if complex.is_some() {
+                        break (other, UnitHandle::opt_u64(complex));
                     }
                 }
             }
@@ -557,7 +567,7 @@ fn a_conversion_not_due_advances_the_work_timer() {
     let sim_world = &mut crate::World::new();
     let mut h = Priest { enemy: true, late: true, base: Mock::default().with_seconds(0.125), ..Default::default() };
     update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), 2, convert, sim_world);
-    assert!(h.base.edited(2, UnitEdit::WorkTimer(185)));
+    assert!(h.base.edited(UnitHandle::from_raw(2), UnitEdit::WorkTimer(185)));
     assert_eq!(h.events, [Timer]);
 }
 #[test]
@@ -570,7 +580,8 @@ fn a_conversion_converts_and_spends_the_faith() {
 #[test]
 fn area_conversion_walks_the_seen_units_backwards() {
     let sim_world = &mut crate::World::new();
-    let mut h = Priest { area: true, base: Mock::default().with_complex(13), ..Default::default() };
+    let mut h =
+        Priest { area: true, base: Mock::default().with_complex(UnitHandle::from_raw(13)), ..Default::default() };
     convert_target(&mut h, Some(UnitClassHandle::fixture(1)), 2, 7, convert, sim_world);
     assert_eq!(h.base.conversion_records.len(), 2);
     assert_eq!(h.base.complex_reads, [12, 11]);
@@ -579,7 +590,7 @@ fn area_conversion_walks_the_seen_units_backwards() {
 #[test]
 fn area_conversion_skips_missing_complexes_before_formula_capture() {
     let sim_world = &mut crate::World::new();
-    let mut h = Priest { area: true, base: Mock::default().with_complex(0), ..Default::default() };
+    let mut h = Priest { area: true, base: Mock::default().with_complex(None), ..Default::default() };
     convert_target(&mut h, Some(UnitClassHandle::fixture(1)), 2, 7, convert, sim_world);
     assert_eq!(h.base.complex_reads, [12, 11]);
     assert!(h.conversion_checks.is_empty());

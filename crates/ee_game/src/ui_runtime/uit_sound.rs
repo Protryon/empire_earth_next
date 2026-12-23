@@ -11,7 +11,7 @@ use ee_audio::sound::managerobj::current as manager;
 fn play_object(id: u32) {
     let object = sound_object_get(id);
     let sample = crate::preload_media::sound_sample_id(object);
-    if let Some(m) = manager() {
+    if let (Some(m), Some(sample)) = (manager(), sample) {
         m.play(sample, 1.0, 0.0, 1.0, false);
     }
 }

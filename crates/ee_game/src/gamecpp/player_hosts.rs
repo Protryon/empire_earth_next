@@ -118,7 +118,7 @@ impl AlertChannels {
 #[cfg(not(test))]
 mod game {
     use super::{AlertChannels, AlertSounds};
-    use ee_audio::sound::managerobj::{Node, SoundManagerId};
+    use ee_audio::sound::managerobj::{Node, SampleId, SoundManagerId};
     use ee_audio::sound::objects::{node_dereference, node_reference};
     use ee_sim::app::minimap::Change;
     use ee_sim::world::outputs::PlayerAlert;
@@ -129,7 +129,7 @@ mod game {
     }
 
     /// An `EESoundObject`'s `GetSampleID()`.
-    fn sample_id(sound: SoundObjectHandle) -> u32 {
+    fn sample_id(sound: SoundObjectHandle) -> Option<SampleId> {
         crate::preload_media::sound_sample_id(sound)
     }
 
@@ -155,7 +155,8 @@ mod game {
                         },
                         |sample| {
                             sound_manager()
-                                .and_then(|m| m.play_node(sample_id(sample), 1., 0., 1., false))
+                                .zip(sample_id(sample))
+                                .and_then(|(m, id)| m.play_node(id, 1., 0., 1., false))
                                 .map_or(0, |n| n.0)
                         },
                         node_reference,

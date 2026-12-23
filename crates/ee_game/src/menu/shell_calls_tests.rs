@@ -45,5 +45,5 @@ fn rotates_turning_ghosts_or_selected_units() {
     f.answer("sh_editor_selected_count", &[1]).answer("sh_editor_selected", &[0x70]);
     f.answer("sh_unit_has_complex", &[1]).answer("sh_unit_turns", &[1]);
     owner.command(|sim_world| rotate(&mut f, 0.25, owner, sim_world));
-    assert!(f.calls().ends_with("sh_turn_unit(112, 0.25)"));
+    assert!(f.calls().ends_with("sh_turn_unit(UnitHandle(112), 0.25)"));
 }

@@ -124,7 +124,7 @@ impl ActionReads<'_> {
             crate::units::uc_create::unit_died(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -273,7 +273,9 @@ impl ActionReads<'_> {
                 );
                 let Break(callback) = callback else { continue };
                 let Some(callback) = callback else { break };
-                callback.run(self.owner, crate::ids::UnitHandle::opt_u64(actor.unit), computer.as_mut(), sim_world);
+                if let Some(unit) = actor.unit {
+                    callback.run(self.owner, unit, computer.as_mut(), sim_world);
+                }
                 if computer.is_none() {
                     break;
                 }
@@ -377,7 +379,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::uc_create::move_to_tile_centre(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -433,7 +435,7 @@ impl ActionReads<'_> {
             crate::units::uc_body::heal(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }

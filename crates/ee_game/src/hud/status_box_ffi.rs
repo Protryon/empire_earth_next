@@ -26,7 +26,7 @@ impl Host<'_> {
     fn write_bar(&mut self, bar: BoxBar, write: BarWrite) {
         self.write(BoxControl::Bar(bar), BoxWrite::Bar(write));
     }
-    fn set_portrait(&mut self, unit: usize, world: &World) {
+    fn set_portrait(&mut self, unit: Option<ee_sim::ids::UnitHandle>, world: &World) {
         let portrait = crate::hud::portrait_ffi::hud_portrait(unit, world);
         self.model(|m| m.portrait = portrait);
     }
@@ -165,14 +165,14 @@ impl StatusBoxHost for Host<'_> {
 
     fn show_portrait(&mut self, world: &World) {
         let unit = crate::ui_runtime::uit_direct::status_box_unit(self.call, world);
-        self.set_portrait(unit as usize, world);
+        self.set_portrait(unit, world);
     }
     fn update_portrait(&mut self, world: &World) {
         self.show_portrait(world);
     }
     fn clear_portrait(&mut self, world: &World) {
         self.write(BoxControl::Portrait, BoxWrite::Reset);
-        self.set_portrait(0, world);
+        self.set_portrait(None, world);
     }
     fn show_background(&mut self, id: u32, shown: bool) {
         if self.editor.is_none() {

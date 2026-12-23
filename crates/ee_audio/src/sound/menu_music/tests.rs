@@ -34,7 +34,7 @@ struct World {
     has_sound: bool,
     volume: f32,
     name: Vec<u8>,
-    id: Option<u32>,
+    id: Option<SampleId>,
     start: bool,
     stop: bool,
     instance: Option<Node>,
@@ -47,8 +47,8 @@ fn node(i: Option<Node>) -> i64 {
 }
 
 /// The golden's sample id (-1: none).
-fn id(i: Option<u32>) -> i64 {
-    i.map_or(-1, i64::from)
+fn id(i: Option<SampleId>) -> i64 {
+    i.map_or(-1, |id| i64::from(id.raw()))
 }
 
 impl World {
@@ -87,10 +87,10 @@ impl MusicHost for World {
     fn lower(&self, name: &[u8]) -> Vec<u8> {
         name.to_ascii_lowercase()
     }
-    fn music_id(&self) -> Option<u32> {
+    fn music_id(&self) -> Option<SampleId> {
         self.id
     }
-    fn set_music_id(&mut self, id: Option<u32>) {
+    fn set_music_id(&mut self, id: Option<SampleId>) {
         self.id = id;
     }
     fn start_flag(&self) -> bool {
@@ -120,22 +120,21 @@ impl MusicHost for World {
     fn stop(&mut self, i: Node) {
         self.log.push(format!("  stop {}", node(Some(i))));
     }
-    fn unload(&mut self, id: u32) {
-        self.log.push(format!("  unload {id}"));
+    fn unload(&mut self, sample: SampleId) {
+        self.log.push(format!("  unload {}", sample.raw()));
     }
-    fn load(&mut self, name: &[u8]) -> Option<u32> {
+    fn load(&mut self, name: &[u8]) -> Option<SampleId> {
         let loaded = if name.windows(3).any(|w| w == b"BAD") {
             None
         } else {
             self.sound.next_sample += 1;
-            Some(self.sound.next_sample - 1)
+            SampleId::from_raw(self.sound.next_sample - 1)
         };
         self.log.push(format!("  load [{}] = {}", String::from_utf8_lossy(name), id(loaded)));
         loaded
     }
-    fn play(&mut self, sample: u32, volume: f32) -> Option<Node> {
-        // the engine's none id (no track loaded) prints as the original's -1
-        let sample = id(Some(sample).filter(|&s| s != u32::MAX));
+    fn play(&mut self, sample: Option<SampleId>, volume: f32) -> Option<Node> {
+        let sample = id(sample);
         if self.sound.play_fails || self.sound.nodes.len() == 64 {
             self.log.push(format!("  play {sample} {} = none", h(volume)));
             return None;

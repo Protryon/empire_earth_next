@@ -1,0 +1,35 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4487,8 +4487,7 @@
+             print(string.format("classic_lua army.push back why=%s ms=%d sent=%d alive=%d own=%d foe=%d at=%d,%d", back,
+                 view.time - (g.push_sent or 0), g.push_n or 0, #g.units, own, foe, g.cx, g.cy))
+-            -- Forced moves do not fight pursuers. Aim each short leg
+-            -- home instead of turning back to avoid a known threat.
++            -- Give a stalled return the rally point after three
++            -- minutes. Keep waypoints for normal withdrawals.
+             if view.era >= ERA.copper and not memory.t.deathmatch then
+-                g.route = false
+                 g.direct_home_t = view.time + 3 * 60000
+             end
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -710,5 +710,9 @@
+ local function move(g, cx, cy, x, y, forced)
+     local now = ai.time()
+-    if g.route then
++    -- A stalled group can keep choosing reachable waypoints
++    -- that leave it no closer to home. Give the engine the rally
++    -- point once the caller's deadline has passed.
++    local direct = g.task == "retreat" and g.direct_home_t and now >= g.direct_home_t
++    if g.route and not direct then
+         x, y = routed(g, cx, cy, x, y)
+     end
+@@ -717,8 +721,4 @@
+     -- The straight leg can fall on land between two water or space
+     -- tiles. Give the engine the real destination so it can route around it.
+-    -- A retreat can keep picking intermediate tiles on the far
+-    -- side of an obstacle. If the caller set a deadline, let the
+-    -- engine find a way to the rally point after that time.
+-    local direct = g.task == "retreat" and g.direct_home_t and now >= g.direct_home_t
+     if not direct and not g.sea and dist > M.LEG then
+         lx = cx + (x - cx) * M.LEG // dist

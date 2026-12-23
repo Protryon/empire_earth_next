@@ -125,7 +125,7 @@ impl From<u64> for UnitRef {
 
 impl From<UnitHandle> for UnitRef {
     fn from(handle: UnitHandle) -> Self {
-        handle.raw_u64().into()
+        Self::from(handle.raw_u64())
     }
 }
 

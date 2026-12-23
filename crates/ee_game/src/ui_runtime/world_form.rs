@@ -55,11 +55,9 @@ pub(crate) struct FormKey(NonZeroUsize);
 
 impl FormKey {
     fn fresh() -> Self {
-        // The civilization builder also accepts menu (1) and aligned player
-        // handles. Odd values from 3 keep editor keys distinct from both.
-        static NEXT: AtomicUsize = AtomicUsize::new(3);
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
         let value = NEXT
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(2))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
             .expect("form identity space exhausted");
         Self(NonZeroUsize::new(value).unwrap())
     }
@@ -135,8 +133,8 @@ pub(crate) fn group_owner(key: usize) -> Option<Arc<WorldForm>> {
         .cloned()
 }
 
-pub(crate) fn editor_owner(word: usize) -> Option<EditorCiv> {
-    get_by_key(word)?.editor.clone()
+pub(crate) fn editor_civ(form: FormKey) -> Option<EditorCiv> {
+    get(form)?.editor.clone()
 }
 
 pub(crate) fn register_editor(editor: crate::civilization::EeGameCivFields) -> FormKey {
@@ -277,10 +275,10 @@ mod tests {
     #[test]
     fn retained_editor_survives_unregistration_until_the_builder_closes() {
         let key = register_editor(Default::default());
-        let held = editor_owner(key.get()).unwrap();
+        let held = editor_civ(key).unwrap();
         let weak = Arc::downgrade(&held);
         get(key).unwrap().unregister();
-        assert!(editor_owner(key.get()).is_none());
+        assert!(editor_civ(key).is_none());
         assert!(weak.upgrade().is_some());
         drop(held);
         assert!(weak.upgrade().is_none());

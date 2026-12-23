@@ -27,7 +27,11 @@ pub(crate) fn town_unit_kind(u: &TownUnit, human: impl FnOnce() -> bool) -> bool
 
 /// Search the hull and its tiles in order. A path point can be a part of
 /// a complex unit. Only the first matching owner's patrol receives a reference.
-fn patrol_in(w: &crate::World, town: u64, player: Option<PlayerHandle>) -> Option<crate::ids::PatrolGroupId> {
+fn patrol_in(
+    w: &crate::World,
+    town: Option<TownHandle>,
+    player: Option<PlayerHandle>,
+) -> Option<crate::ids::PatrolGroupId> {
     let map = w.map()?;
     let area = &w.towns().get(town)?.area.area;
     for point in area.hull_points() {
@@ -57,7 +61,7 @@ fn area_tile<'w>(
     (cm, (x as i32, y as i32))
 }
 
-pub(super) fn unit_in(w: &crate::World, handle: u64) -> Option<super::town::EeTownUnit> {
+pub(super) fn unit_in(w: &crate::World, handle: UnitHandle) -> Option<super::town::EeTownUnit> {
     let u = crate::world::UnitView::from_world_handle(w, handle)?;
     let class = u.class_in(w);
     let technology = class.map_or(0, |c| c.technology() as i32);
@@ -120,14 +124,14 @@ fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
 }
 
 #[cfg(not(test))]
-pub(crate) fn town_tile(world: &crate::World, unit: u64) -> Option<(i32, i32)> {
+pub(crate) fn town_tile(world: &crate::World, unit: UnitHandle) -> Option<(i32, i32)> {
     // FindAreaTile runs again after the eligibility check, including its hull captures.
     crate::cp::read_unit_in(world, unit, |w, u| is_town_unit(w, u).then(|| area_tile(w, u).1)).flatten()
 }
 
 use super::town::{EeTownFields, EeTownUnit, Point, TownHost};
 use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects, world_view::search_terrain};
-use crate::ids::{PatrolGroupId, PlayerHandle};
+use crate::ids::{PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::units::patrol_group::{RetainRoute, TownPatrol};
 use crate::units::player::PlayerMutation;
 
@@ -148,15 +152,15 @@ pub struct PatrolPoints {
 }
 
 impl PatrolPoints {
-    pub(crate) fn plan(world: &mut crate::World, town: u64) -> Option<(crate::ids::AreaId, Self)> {
+    pub(crate) fn plan(world: &mut crate::World, town: TownHandle) -> Option<(crate::ids::AreaId, Self)> {
         use crate::astar::objects::PlayerArea;
-        let (id, fields) = EeTownFields::lookup(world, crate::ids::TownHandle::from_u64(town))?;
+        let (id, fields) = EeTownFields::lookup(world, Some(town))?;
         if fields.mPatrolGroup.is_some() {
             return None;
         }
         let mut fields = *fields;
         // RefreshPatrolGroup only consults the hull and patrol membership.
-        let mut phase = TownPhase { world, town, transition: (false, false), patrol: None };
+        let mut phase = TownPhase { world, town: Some(town), transition: (false, false), patrol: None };
         super::town::Town::new(&mut phase, &mut fields).refresh_patrol_group();
         let PatrolAction::Set { group, player, points } = phase.patrol? else {
             unreachable!("refresh cannot release a patrol")
@@ -182,9 +186,9 @@ impl PatrolPoints {
 
 /// Restart only recomputes geometry flags. Unlike a patrol refresh it cannot
 /// create or retire units, so the player roster can retain the same world.
-pub(crate) fn update_near_water_in(world: &mut crate::World, town: u64) {
+pub(crate) fn update_near_water_in(world: &mut crate::World, town: TownHandle) {
     let Some(mut fields) = world.towns().get(town).map(|t| t.town) else { return };
-    let mut phase = TownPhase { world, town, transition: (false, false), patrol: None };
+    let mut phase = TownPhase { world, town: Some(town), transition: (false, false), patrol: None };
     super::town::Town::new(&mut phase, &mut fields).update_near_water();
     if let Some(town) = world.towns_mut().get_mut(town) {
         town.town.mNearWater = fields.mNearWater;
@@ -195,7 +199,7 @@ pub(crate) fn update_near_water_in(world: &mut crate::World, town: u64) {
 pub(super) struct TownPhase<'w> {
     pub world: &'w mut crate::World,
     pub transition: (bool, bool),
-    pub town: u64,
+    pub town: Option<TownHandle>,
     pub patrol: Option<PatrolAction>,
 }
 
@@ -206,10 +210,10 @@ impl TownPhase<'_> {
 }
 
 impl TownHost for TownPhase<'_> {
-    fn unit(&self, unit: u64) -> EeTownUnit {
+    fn unit(&self, unit: UnitHandle) -> EeTownUnit {
         unit_in(self.world, unit).unwrap_or_default()
     }
-    fn is_town_unit(&self, unit: u64) -> bool {
+    fn is_town_unit(&self, unit: UnitHandle) -> bool {
         crate::cp::read_unit_in(self.world, unit, is_town_unit).unwrap_or(false)
     }
     fn has_tiles(&self) -> bool {
@@ -230,8 +234,8 @@ impl TownHost for TownPhase<'_> {
     fn remove_tile(&mut self, (x, y): Point) {
         objects::with_area_in(self.world, self.town, |_, tiles| tiles.set.remove(TilePoint { x, y }));
     }
-    fn tiles(&self, other: Option<u64>) -> Vec<Point> {
-        let target = other.filter(|&h| h != 0).unwrap_or(self.town);
+    fn tiles(&self, other: Option<TownHandle>) -> Vec<Point> {
+        let target = other.or(self.town);
         let mut points = Vec::new();
         if let Some(area) = objects::area_ref_in(self.world.areas(), self.world.towns(), target) {
             area.tiles.set.points(ee_base::sparse::set::PointList::All(1), &mut points);
@@ -356,12 +360,7 @@ mod tests {
                 owner,
                 |_| AreaEdit::Create(Some(player)),
                 |world, town, f, _| {
-                    let mut phase = TownPhase {
-                        world,
-                        transition: (false, false),
-                        town: crate::ids::TownHandle::opt_u64(town),
-                        patrol: None,
-                    };
+                    let mut phase = TownPhase { world, transition: (false, false), town, patrol: None };
                     Town::new(&mut phase, f).reset();
                     assert!(phase.patrol.is_none());
                     Break(town)
@@ -378,12 +377,7 @@ mod tests {
                     let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
                     hull.push(EeHullPoint::new(2, 3));
                     hull.push(EeHullPoint::new(7, 5));
-                    let mut phase = TownPhase {
-                        world,
-                        transition: runtime.transition,
-                        town: crate::ids::TownHandle::opt_u64(town),
-                        patrol: None,
-                    };
+                    let mut phase = TownPhase { world, transition: runtime.transition, town, patrol: None };
                     Town::new(&mut phase, f).refresh_patrol_group();
                     Continue(phase.patrol.unwrap())
                 },
@@ -420,7 +414,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         unit.unit.mUnitClass = Some(class);
-        let (id, handle) = world.units_mut().insert(unit, false);
+        let (id, handle) = world.units_mut().insert_unit(unit, false);
         assert!(!crate::cp::read_unit_in(&world, handle, is_town_unit).unwrap_or(false));
         world.units_mut().remove(id);
         assert!(!crate::cp::read_unit_in(&world, handle, is_town_unit).unwrap_or(false));
@@ -464,12 +458,9 @@ mod tests {
         }
         tile.add_unit_raw(0);
         w.install_map(map);
-        assert_eq!(
-            patrol_in(&w, town.raw_u64(), PlayerHandle::from_u64(player)),
-            Some(PatrolGroupId::from_parts(1, 1))
-        );
-        assert_eq!(patrol_in(&w, town.raw_u64(), None), None);
-        assert_eq!(patrol_in(&w, 0, PlayerHandle::from_u64(player)), None);
+        assert_eq!(patrol_in(&w, Some(town), PlayerHandle::from_u64(player)), Some(PatrolGroupId::from_parts(1, 1)));
+        assert_eq!(patrol_in(&w, Some(town), None), None);
+        assert_eq!(patrol_in(&w, None, PlayerHandle::from_u64(player)), None);
     }
 
     #[test]

@@ -329,7 +329,7 @@ enum Work {
     Unit(super::UnitWork),
     Cheat(crate::app::cheats::CheatPlan),
     Grant(crate::ids::PlayerId, Civilization, GrantRules),
-    Group(Option<PlayerHandle>, u64, super::Order),
+    Group(Option<PlayerHandle>, Option<crate::ids::GroupId>, super::Order),
 }
 
 impl Work {
@@ -362,8 +362,14 @@ impl Work {
             }
             Self::Group(player, group, order) => {
                 let mut record = Record::new(message.kind, &mut message.fields);
-                crate::units::ffi::unit_order(store, PlayerHandle::opt_u64(player), group, order, sim_world)
-                    .write_back(&mut record);
+                crate::units::ffi::unit_order(
+                    store,
+                    PlayerHandle::opt_u64(player),
+                    group.map_or(0, crate::ids::GroupId::to_raw),
+                    order,
+                    sim_world,
+                )
+                .write_back(&mut record);
             }
         }
         None
@@ -453,10 +459,10 @@ impl Message<'_> {
 impl OrderRoute {
     /// Published players take precedence during load. Copy the handles
     /// before the order can run scripts or change selection membership.
-    fn resolve(self, world: &crate::World, slot: u8) -> Option<(Option<PlayerHandle>, u64)> {
+    fn resolve(self, world: &crate::World, slot: u8) -> Option<(Option<PlayerHandle>, Option<crate::ids::GroupId>)> {
         let player = match self {
-            Self::Independent => return Some((None, 0)),
-            Self::Sender => return Some((Some(command_sender(world, slot)?.handle()), 0)),
+            Self::Independent => return Some((None, None)),
+            Self::Sender => return Some((Some(command_sender(world, slot)?.handle()), None)),
             Self::SenderGroup => command_sender(world, slot)?,
             Self::NamedGroup(index) => {
                 let index = usize::try_from(index).ok()?;
@@ -467,7 +473,7 @@ impl OrderRoute {
                 }
             }
         };
-        Some((Some(player.handle()), player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)))
+        Some((Some(player.handle()), player.objects.mActiveGroup))
     }
 }
 
@@ -531,7 +537,7 @@ fn apply_player(
         t::SELECT_CUSTOM_PLAYER_FOR_CHAT => PlayerOrder::ChatTarget { sender },
         t::SELECT_PLAYER_CHAT_TYPE => PlayerOrder::ChatType { sender },
         t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE => {
-            if group == 0 {
+            if group.is_none() {
                 return Ok(None);
             }
             let Supplement::CollisionMode(mode) = extra else { return Err(()) };

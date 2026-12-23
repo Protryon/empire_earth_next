@@ -13,7 +13,7 @@ use crate::app::ambient::{
     self, AmbientHost, EeAppAmbientCounts, EeAppAmbientFields, EeAppAmbientRecord, EeAppAmbientSoundFields,
 };
 
-use ee_audio::sound::managerobj::{Node, SoundManagerId};
+use ee_audio::sound::managerobj::{Node, SampleId, SoundManagerId};
 use ee_audio::sound::objects::node_dereference;
 use ee_base::fs::{FileHandle, FsFile};
 use ee_base::random::LcgRandom;
@@ -57,7 +57,7 @@ fn instance(node: usize) -> Option<(SoundManagerId, Node)> {
 }
 
 /// A sound object's `GetSampleID()`.
-fn sample_id(object: SoundObjectHandle) -> u32 {
+fn sample_id(object: SoundObjectHandle) -> Option<SampleId> {
     crate::preload_media::sound_sample_id(object)
 }
 
@@ -111,8 +111,8 @@ impl AmbientHost for AmbientIoHost<'_> {
     }
     fn play(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
         let s = &mut self.0.mSounds[slot];
-        if let Some(m) = sound_manager() {
-            m.play(sample_id(s.mSound), volume, pan, pitch, false);
+        if let (Some(m), Some(id)) = (sound_manager(), sample_id(s.mSound)) {
+            m.play(id, volume, pan, pitch, false);
         }
     }
     fn has_instance(&mut self, slot: usize) -> bool {
@@ -120,8 +120,9 @@ impl AmbientHost for AmbientIoHost<'_> {
     }
     fn start(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32, looping: bool) {
         let s = &mut self.0.mSounds[slot];
-        let id = sample_id(s.mSound);
-        s.mInstance = sound_manager().and_then(|m| m.play_node(id, volume, pan, pitch, looping)).map_or(0, |n| n.0);
+        let node =
+            sound_manager().zip(sample_id(s.mSound)).and_then(|(m, id)| m.play_node(id, volume, pan, pitch, looping));
+        s.mInstance = node.map_or(0, |n| n.0);
     }
     fn set_parameters(&mut self, slot: usize, volume: f32, pan: f32, pitch: f32) {
         let s = &mut self.0.mSounds[slot];

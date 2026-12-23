@@ -1,7 +1,7 @@
 //! The placement's unit tests over a fake world ([`Fake`]: land tiles, units, one continent, the threats and area
 //! effects a test sets), shared with `resource_center_tests`.
 
-use crate::ids::PlayerHandle;
+use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use std::collections::BTreeSet;
 
 use super::place_host::{
@@ -10,7 +10,6 @@ use super::place_host::{
     SiteAccess, SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
-use crate::ids::AreaHandle;
 
 /// The era of an epoch of the game's own.
 pub(crate) fn era(epoch: i32) -> Option<ee_data::era::Era> {
@@ -25,7 +24,7 @@ pub(crate) const WATER: i32 = 1;
 pub(crate) struct Fake {
     pub terrain: Vec<i32>,
     pub units: Vec<EeCpUnitInfo>,
-    pub own: Vec<u64>,
+    pub own: Vec<UnitHandle>,
     pub town: Tile,
     pub epoch: i32,
     pub threats: BTreeSet<Tile>,
@@ -81,16 +80,16 @@ impl Fake {
         t[0] >= 0 && t[1] >= 0 && t[0] < SIZE && t[1] < SIZE
     }
     /// A unit of the player (or not): its handle.
-    pub fn add(&mut self, unit_type: i32, t: Tile, own: bool) -> u64 {
-        let handle = self.units.len() as u64 + 1;
+    pub fn add(&mut self, unit_type: i32, t: Tile, own: bool) -> UnitHandle {
+        let handle = UnitHandle::fixture(self.units.len() + 1);
         self.units.push(EeCpUnitInfo {
             tile: t,
-            id: handle as u32 + 100,
+            id: handle.raw() as u32 + 100,
             unit_type,
             tile_size: 1,
             hit_points: 10,
             resource_amount: 100,
-            complex: handle,
+            complex: Some(handle),
             complex_tile: t,
             complex_hit_points: 10,
             valid: 1,
@@ -104,7 +103,11 @@ impl Fake {
         }
         handle
     }
-    fn unit_continent(&mut self, unit: u64) -> u16 {
+    /// The record of a unit, to change it.
+    pub fn record(&mut self, unit: UnitHandle) -> &mut EeCpUnitInfo {
+        &mut self.units[unit.raw() - 1]
+    }
+    fn unit_continent(&mut self, unit: impl Into<Option<UnitHandle>>) -> u16 {
         let t = self.unit(unit).tile;
         self.tile_continent(t)
     }
@@ -134,7 +137,7 @@ impl PlaceHost for Fake {
         let range = self.ranges.iter().find(|r| r.0 == class).map_or(4.0, |r| r.1);
         Building { size: Some(self.class_size), range, kind: None }
     }
-    fn wonders(&mut self) -> Vec<u64> {
+    fn wonders(&mut self) -> Vec<UnitHandle> {
         Vec::new()
     }
     fn claim_range_on(&mut self) -> bool {
@@ -147,13 +150,13 @@ impl PlaceHost for Fake {
         self.own
             .iter()
             .map(|&handle| {
-                let u = self.units[handle as usize - 1];
+                let u = self.units[handle.raw() - 1];
                 OwnedPlacement {
                     unit_type: u.unit_type,
                     tile: u.tile,
                     hit_points: u.hit_points,
                     complex: u.complex,
-                    foundation: (u.complex != 0 && u.complex_built == 0 && u.complex_hit_points == 1)
+                    foundation: (u.complex.is_some() && u.complex_built == 0 && u.complex_hit_points == 1)
                         .then_some(u.complex_tile),
                     land_building: u.land_building != 0,
                     wall: u.wall != 0,
@@ -161,17 +164,17 @@ impl PlaceHost for Fake {
             })
             .collect()
     }
-    fn units_of_type(&mut self, unit_type: i32, _player_id: u32, units: &mut Vec<u64>) {
+    fn units_of_type(&mut self, unit_type: i32, _player_id: u32, units: &mut Vec<UnitHandle>) {
         units.clear();
         for &u in &self.own {
-            if self.units[u as usize - 1].unit_type == unit_type {
+            if self.units[u.raw() - 1].unit_type == unit_type {
                 units.push(u);
             }
         }
     }
     fn dock_inputs(&mut self, class: i32) -> Option<DockInputs> {
         let size = self.building(class).size?;
-        let nature = (1..=self.units.len() as u64).filter(|u| !self.own.contains(u)).collect();
+        let nature = (1..=self.units.len()).map(UnitHandle::fixture).filter(|u| !self.own.contains(u)).collect();
         let docks = existing_docks(class, self.owned_placements());
         Some(DockInputs { nature, docks, size })
     }
@@ -181,31 +184,28 @@ impl PlaceHost for Fake {
     ) -> Option<(Tile, Vec<Tile>)> {
         None
     }
-    fn centers(&mut self) -> Vec<u64> {
-        (0..self.centers.len() as u64).map(|i| 0x1000 + i).collect()
+    fn centers(&mut self) -> Vec<CenterHandle> {
+        (0..self.centers.len()).map(|i| CenterHandle::fixture(0x1000 + i)).collect()
     }
-    fn center_units(&mut self, center: u64) -> Vec<u32> {
-        self.centers[(center - 0x1000) as usize].0.clone()
+    fn center_units(&mut self, center: CenterHandle) -> Vec<u32> {
+        self.centers[center.raw() - 0x1000].0.clone()
     }
-    fn center_unit(&mut self, center: u64) -> u32 {
-        self.centers[(center - 0x1000) as usize].1
+    fn center_unit(&mut self, center: CenterHandle) -> u32 {
+        self.centers[center.raw() - 0x1000].1
     }
-    fn center_active(&mut self, center: u64) -> bool {
-        self.centers[(center - 0x1000) as usize].2
+    fn center_active(&mut self, center: CenterHandle) -> bool {
+        self.centers[center.raw() - 0x1000].2
     }
-    fn center_set_order(&mut self, center: u64, ids: &[u32]) {
-        self.centers[(center - 0x1000) as usize].0 = ids.to_vec();
+    fn center_set_order(&mut self, center: CenterHandle, ids: &[u32]) {
+        self.centers[center.raw() - 0x1000].0 = ids.to_vec();
     }
-    fn resolve(&mut self, id: u32) -> u64 {
-        self.units.iter().position(|u| u.id == id).map_or(0, |i| i as u64 + 1)
+    fn resolve(&mut self, id: u32) -> Option<UnitHandle> {
+        self.units.iter().position(|u| u.id == id).map(|i| UnitHandle::fixture(i + 1))
     }
-    fn unit(&mut self, unit: u64) -> EeCpUnitInfo {
-        if unit == 0 {
-            return EeCpUnitInfo::default();
-        }
-        self.units[unit as usize - 1]
+    fn unit(&mut self, unit: impl Into<Option<UnitHandle>>) -> EeCpUnitInfo {
+        unit.into().map(|unit| self.units[unit.raw() - 1]).unwrap_or_default()
     }
-    fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool {
+    fn within_drop_distance(&mut self, site: UnitHandle, ids: &[u32], area: f32) -> bool {
         let a = self.unit(site).tile;
         ids.iter().any(|&id| {
             let b = self.resolve(id);
@@ -215,8 +215,8 @@ impl PlaceHost for Fake {
     fn border_open(&mut self, _builder: i32, tiles: &[Tile], site: bool) -> bool {
         border_passes(tiles, site, |t| self.tile_terrain(t) == Some(0))
     }
-    fn center_tile(&mut self, center: u64) -> Option<Tile> {
-        let (units, main, _) = &self.centers[(center - 0x1000) as usize];
+    fn center_tile(&mut self, center: CenterHandle) -> Option<Tile> {
+        let (units, main, _) = &self.centers[center.raw() - 0x1000];
         super::resource_center::center_tile(
             units,
             *main,
@@ -278,7 +278,7 @@ impl PlaceHost for Fake {
         &mut self,
         _chokes: &mut CandidateAreas<Option<AreaHandle>>,
         _class: i32,
-        _units: &mut Vec<u64>,
+        _units: &mut Vec<UnitHandle>,
     ) -> Option<Vec<Tile>> {
         None
     }
@@ -352,7 +352,7 @@ impl PlaceHost for Fake {
         };
         super::place_host::effect_in_square(tile, size, |x, y| self.effects.contains(&(kind, x, y)))
     }
-    fn housing(&mut self, main: u64, anchor: Option<u64>) -> super::resource_center::Housing {
+    fn housing(&mut self, main: UnitHandle, anchor: Option<Option<UnitHandle>>) -> super::resource_center::Housing {
         let anchor = anchor.map(|a| (self.unit_continent(a), self.unit(a).tile));
         super::resource_center::Housing::collect(
             self.unit(main),
@@ -364,10 +364,10 @@ impl PlaceHost for Fake {
                     .iter()
                     .enumerate()
                     .filter(|(_, u)| rect.contains(u.tile))
-                    .map(|(i, _)| i as u64 + 1)
+                    .map(|(i, _)| UnitHandle::fixture(i + 1))
                     .collect()
             },
-            |handle| self.units[handle as usize - 1].tile,
+            |handle| self.units[handle.raw() - 1].tile,
         )
     }
     fn effect_radii(&mut self, _class: i32) -> [Option<f32>; 4] {
@@ -502,8 +502,7 @@ fn can_build_at_open_land_and_border() {
     // not strict: the border is not asked
     assert!(can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [10, 10], 2, false, false, [-1, -1]));
     // the margin needs the grown footprint free
-    let blocker = h.add(CP_TYPE_HOUSE, [15, 15], false);
-    assert!(blocker != 0);
+    h.add(CP_TYPE_HOUSE, [15, 15], false);
     assert!(!can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [16, 16], 2, true, false, [-1, -1]));
     assert!(can_build_at(&mut h, 1, CP_TYPE_BARRACKS, [17, 17], 2, true, false, [-1, -1]));
 }
@@ -513,7 +512,7 @@ fn town_center_and_units_near() {
     let mut h = Fake::default();
     let mut place = EeCpPlacementObj::new(PlayerHandle::fixture(42));
     let house = h.add(CP_TYPE_HOUSE, [3, 3], true);
-    h.units[house as usize - 1].land_building = 1;
+    h.record(house).land_building = 1;
     place.unit_added(h.unit(house), Some(0));
     assert_eq!(place.town, [CP_NO_TILE, CP_NO_TILE]);
     let citizen = h.add(CP_TYPE_CITIZEN, [8, 9], true);
@@ -527,11 +526,9 @@ fn town_center_and_units_near() {
     place.reset();
     assert_eq!(place.town, [CP_NO_TILE, CP_NO_TILE]);
     assert!(place.rust.types_seen.is_empty());
-    let tower = h.add(tower_class(era(1)), [5, 5], true);
-    assert!(tower != 0);
+    h.add(tower_class(era(1)), [5, 5], true);
     assert!(has_tower_near(&mut h, [5, 8], 9.0) && !has_tower_near(&mut h, [5, 8], 8.9));
-    let tc = h.add(CP_TYPE_TOWN_CENTER, [30, 30], true);
-    assert!(tc != 0);
+    h.add(CP_TYPE_TOWN_CENTER, [30, 30], true);
     assert!(has_town_center_near(&mut h, [33, 30], 3.0) && !has_town_center_near(&mut h, [34, 30], 3.0));
     assert_eq!(count_own(&mut h, CP_TYPE_CITIZEN), 1);
 }
@@ -798,7 +795,7 @@ fn farm_uses_first_unbuilt_complex_foundation_in_roster_order() {
     h.units[1].complex_tile = [11, 12];
     assert!(find_site(&mut h, &sites, CP_TYPE_FARM, &mut at));
     assert_eq!(at, [11, 12]);
-    h.units[1].complex = 0;
+    h.units[1].complex = None;
     assert!(!find_site(&mut h, &sites, CP_TYPE_FARM, &mut at));
     assert_eq!(at, [11, 12]);
     assert!(find_site(&mut h, &sites, CP_TYPE_ROBOTIC_FARM, &mut at));

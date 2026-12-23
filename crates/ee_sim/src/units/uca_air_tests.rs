@@ -63,13 +63,18 @@ impl UcHost for Flight {
     fn class_profile(&mut self, _: Option<UnitClassHandle>, _sim_world: &crate::World) -> ClassProfile {
         ClassProfile { cruise: self.cruise, ..Default::default() }
     }
-    fn start_unit_action(&mut self, u: u64, a: u32, sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, u: Option<crate::ids::UnitHandle>, a: u32, sim_world: &mut crate::World) {
         self.base.start_unit_action(u, a, sim_world)
     }
-    fn unit_action_changed(&mut self, u: u64, sim_world: &mut crate::World) {
+    fn unit_action_changed(&mut self, u: Option<crate::ids::UnitHandle>, sim_world: &mut crate::World) {
         self.base.unit_action_changed(u, sim_world)
     }
-    fn class_action_changed(&mut self, c: Option<UnitClassHandle>, u: u64, sim_world: &mut crate::World) {
+    fn class_action_changed(
+        &mut self,
+        c: Option<UnitClassHandle>,
+        u: Option<crate::ids::UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         self.base.class_action_changed(c, u, sim_world)
     }
 
