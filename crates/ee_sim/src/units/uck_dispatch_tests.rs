@@ -256,6 +256,67 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
 }
 
 #[test]
+fn a_destroyed_airport_frees_its_ground_unless_the_published_map_is_no_longer_active() {
+    use crate::units::unit_queries::UnitQueries;
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, WorldView};
+    fn ground() -> Box<Map> {
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 4;
+        map.reserve_tiles(16);
+        map.reset_grid(16);
+        for (x, y) in (0..4).flat_map(|x| (0..4).map(move |y| (x, y))) {
+            let (slot, _) = map.take_next_tile(1.).unwrap();
+            map.set_grid_slot(x, y, Some(slot));
+        }
+        map
+    }
+    fn occupied(map: &Map, unit: Option<UnitHandle>) -> usize {
+        let tiles = (0..4).flat_map(|x| (0..4).map(move |y| (x, y)));
+        tiles.filter(|&(x, y)| map.tile(x, y).unwrap().units().iter().any(|&u| Some(u) == unit)).count()
+    }
+    let mut world = crate::World::new();
+    let published = world.install_map(ground());
+    let mut header = Box::new(FakeWorld::default());
+    header.rts.mMap = crate::ids::MapHandle::opt_raw(Some(published));
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    let id = crate::ids::ClassId::new(2);
+    let mut airport = crate::world::UnitClass::new();
+    airport.fields.mCategory = 2;
+    airport.fields.mUnitType = ee_data::known::unit::B_AIRPORT as u32;
+    airport.fields.mTileSize = 3;
+    let class = world.unit_classes_mut().insert(id, airport);
+    let build = |world: &mut crate::World| {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mUnitClass = Some(id);
+        let (key, unit) = world.units_mut().insert(u, true);
+        let actor = UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) };
+        add_to_tiles(world, actor);
+        assert_eq!((occupied(world.map().unwrap(), actor.unit), world.units().holders(key)), (9, Some(10)));
+        (key, actor)
+    };
+
+    let (key, actor) = build(&mut world);
+    assert_eq!(world.units_mut().release_holder(key), Some(9));
+    let mut capture = None;
+    let TileWork::Release { last, mut remaining, .. } = begin_tiles(&mut world, actor, false, &mut capture) else {
+        panic!("expected final release")
+    };
+    capture.unwrap().end(&world);
+    assert_eq!((last.unit, remaining.next()), (actor.unit, None));
+    assert_eq!(occupied(world.map().unwrap(), actor.unit), 0);
+
+    // The next one gets the whole of the freed ground.
+    let (key, actor) = build(&mut world);
+    world.install_map(ground());
+    let mut capture = None;
+    assert!(matches!(begin_tiles(&mut world, actor, false, &mut capture), TileWork::Done));
+    capture.unwrap().end(&world);
+    assert_eq!(occupied(world.map_by_handle(published).unwrap(), actor.unit), 9);
+    assert_eq!(world.units().holders(key), Some(10));
+}
+
+#[test]
 fn region_removal_follows_the_live_placement_after_tile_release() {
     let mut world = crate::World::new();
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
