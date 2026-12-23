@@ -230,11 +230,7 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics) {
 /// Waits for the graphics thread to pause after asking it to.
 pub(crate) fn pause_graphics() {
     super::gfx_resume_pause(false);
-    let mut started = crate::rts::graphics::is_paused();
-    while !started {
-        ee_base::plat_core::time::sleep(1);
-        started = crate::rts::graphics::is_paused();
-    }
+    crate::rts::graphics::wait_paused(true);
 }
 
 /// Stops the physics' timer (message 0x402) and waits for it.

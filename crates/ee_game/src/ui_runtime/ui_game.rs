@@ -309,11 +309,11 @@ pub(crate) trait LoopHost: StartHost {
     fn quitting(&mut self) -> bool;
     /// `mIsUpdating`.
     fn updating(&mut self) -> bool;
-    /// The headless simulation runs.
-    fn headless(&mut self) -> bool;
-    /// The headless simulation's pause: until a signal is posted, or for the time after which the loop looks at the
-    /// rest again.
-    fn wait_signal(&mut self);
+    /// The pause after a signal is taken: 1 ms, none in the headless simulation.
+    fn pause_after_signal(&mut self);
+    /// The pause between two passes: 1 ms. The headless simulation waits for a signal, or for the time after which the
+    /// loop looks at the rest again.
+    fn pause_after_pass(&mut self);
     /// The oldest signal of the queue.
     fn receive(&mut self) -> Option<UiSignal>;
     /// One window event handled. It also runs the interface's own pass, without which no screen has a widget.
@@ -369,7 +369,7 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
             h.round_to_nearest();
             let Some(signal) = signal else { break };
             signals.push(signal);
-            h.sleep(1);
+            h.pause_after_signal();
         }
         for signal in signals.drain(..) {
             // Hold local sends until the command has released both the world
@@ -394,11 +394,7 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
             owner.command(|world| h.update_camera(seconds, world));
             last = time;
         }
-        if h.headless() {
-            h.wait_signal();
-        } else {
-            h.sleep(1);
-        }
+        h.pause_after_pass();
     }
     0
 }
