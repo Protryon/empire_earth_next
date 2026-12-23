@@ -164,7 +164,7 @@ pub(crate) fn ga_new_with(kind: ActionKind, configure: impl FnOnce(&mut EeScreen
 
 /// One independently owned reference. A default value denotes an empty HUD slot.
 #[derive(Default, Debug, PartialEq, Eq)]
-pub(crate) struct GameAction(usize);
+pub struct GameAction(usize);
 
 impl GameAction {
     pub(crate) fn new(kind: ActionKind) -> Self {

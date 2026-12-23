@@ -338,4 +338,8 @@ December 23, on `rust-editor-keys`.
 
 - In `editor/`, parameters and fields named `form`, `shell`, `tab`, `group` or `unit` with a plain integer type went from 162 to 8.
 - One test went with the slot table it read and wrote number by number. The test that released the seven actions by number now checks that closing the tab lets an open gesture go.
-- What is left in `editor/`: the Players tab (`PlayersHost`) and the load thread's jobs (`LoadJob`) still take a player as a slot number, and unit classes are plain type numbers.
+- On `rust-editor-players`: the Players tab (`PlayersHost`, `CivHost`), the load thread's jobs and the reset of all players take a `PlayerId`. The load thread's host answers with a `PlayerHandle`, and a job for a slot without a player does nothing.
+- On the same branch: the queued load, the queued quick save and the form own the file action (`GameAction`). Four places that gave a hold back by its number are gone.
+- What is left in `editor/`: unit classes and terrains are plain type numbers, and the edge scroll's action is held by number.
+
+The Units tab ran live on `04ab73a31a`, with real button presses: placing, lasso, click selection, moving, turning, a wall, leaving the tab while placing, another player's unit and a second editor.
