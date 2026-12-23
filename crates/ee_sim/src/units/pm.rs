@@ -831,7 +831,7 @@ pub trait PmHost {
     }
     /// Collision radius and contact handles in prepend order, detached from the world before collision callbacks.
     /// Near misses may be left out in front.
-    fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, Vec<u64>);
+    fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, ContactList);
     /// The rest of a snapshot, near misses left out in front.
     fn next_contacts<'c>(&mut self, _obj: UnitHandle, contacts: &'c [u64], _sim_world: &crate::World) -> &'c [u64] {
         contacts
@@ -2234,7 +2234,7 @@ impl AfterMotion {
 /// else `Push`) until one is handled; closed gates and citizens working elsewhere skipped.
 pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     let (radius, contacts) = c.h.contact_snapshot(u.obj, sim_world);
-    let mut rest = contacts.as_slice();
+    let mut rest = &contacts[..];
     while let [other, after @ ..] = rest {
         let gave_up = UnitHandle::from_u64(*other)
             .is_some_and(|other| Contact::run(c, u.obj, other, ContactStage::Walk(k, radius), sim_world));
@@ -2243,6 +2243,36 @@ pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &m
         }
         // The contact can move any of the units, so look at the rest only now.
         rest = c.h.next_contacts(u.obj, after, sim_world);
+    }
+}
+
+/// A copy of a unit's contacts for one collision pass. A few of them, the usual case, need no memory of their own.
+pub enum ContactList {
+    Few([u64; 8], usize),
+    Many(Vec<u64>),
+}
+
+impl From<&[u64]> for ContactList {
+    fn from(contacts: &[u64]) -> Self {
+        let mut few = [0; 8];
+        match few.get_mut(..contacts.len()) {
+            Some(place) => {
+                place.copy_from_slice(contacts);
+                Self::Few(few, contacts.len())
+            }
+            None => Self::Many(contacts.to_vec()),
+        }
+    }
+}
+
+impl std::ops::Deref for ContactList {
+    type Target = [u64];
+
+    fn deref(&self) -> &[u64] {
+        match self {
+            Self::Few(contacts, count) => &contacts[..*count],
+            Self::Many(contacts) => contacts,
+        }
     }
 }
 
@@ -3233,7 +3263,7 @@ impl StepOrigin {
 #[cfg(not(test))]
 enum PhysicsStep {
     First(Kind),
-    Class(Option<UnitClassHandle>),
+    Class(Kind, StepInputs),
     Collapse { origin: StepOrigin, part: Option<super::pm_ground::FallenPart> },
     Flight { origin: StepOrigin, resume: super::pm_flight::FlightResume },
     After { origin: StepOrigin, tick: EeUnitsPmTick, roll: bool },
@@ -3256,10 +3286,7 @@ impl PhysicsStep {
         let mut step = super::step::UnitStep::for_tick(world, unit);
         let (kind, input) = match self {
             Self::First(kind) => (kind, None),
-            Self::Class(class) => {
-                let (kind, input) = StepInputs::for_class(step.world, class, step.unit())?;
-                (kind, Some(input))
-            }
+            Self::Class(kind, input) => (kind, Some(input)),
             Self::Collapse { origin, part } => {
                 if let Some(next) = part?.commit(step.world) {
                     return Some(ControlFlow::Continue((StepStart::Collapse(next), origin)));
@@ -3403,5 +3430,12 @@ pub(crate) fn step_of_class_in(
     unit: impl Into<UnitRef>,
     sim_world: &mut crate::World,
 ) {
-    PhysicsStep::Class(class).run(owner, unit.into(), sim_world);
+    let unit = unit.into();
+    // Most units stand still and touch nothing. They end here, before the full step sets itself up.
+    let step = StepInputs::for_class(sim_world, class, unit)
+        .filter(|(kind, input)| input.work(*kind) != ModelWork::Done || sim_world.shared.recording.active());
+    match step {
+        Some((kind, input)) => PhysicsStep::Class(kind, input).run(owner, unit, sim_world),
+        None => owner.flush_outputs_in(sim_world),
+    }
 }

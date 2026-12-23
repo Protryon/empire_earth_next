@@ -9,6 +9,7 @@
 // the C++'s negated tests (NaN goes their way)
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
+use crate::combat::captured::CaptureBytes;
 use crate::combat::flight::{
     missile_accelerate, missile_home, projectile_launch, projectile_step, EeCombatFlightIn, EeCombatFlightOut,
 };
@@ -31,21 +32,8 @@ pub trait FlightHost {
     fn drop_target(&mut self, obj: UnitHandle, sim_world: &mut crate::World) -> [f32; 3];
     /// `EEUpdateUnitTile(&matrix, unit, &x, &y)`
     fn update_tile(&mut self, obj: UnitHandle, m: &[f32; 16], sim_world: &mut crate::World);
-    /// `EECombatCapture(tag, in, out)`: a record of the two byte ranges while the capture runs
-    fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]);
-}
-
-fn capture<
-    H: FlightHost + ?Sized,
-    I: crate::combat::captured::CaptureBytes,
-    O: crate::combat::captured::CaptureBytes,
->(
-    h: &mut H,
-    tag: u32,
-    input: &I,
-    output: &O,
-) {
-    h.capture(tag, &crate::combat::captured::bytes_of(input), &crate::combat::captured::bytes_of(output));
+    /// `EECombatCapture(tag, in, out)`: a record of the two's bytes while the capture runs
+    fn capture(&mut self, tag: u32, input: &dyn CaptureBytes, output: &dyn CaptureBytes);
 }
 
 fn position(m: &[f32; 16]) -> [f32; 3] {
@@ -85,7 +73,7 @@ impl FlightQuery {
         match self {
             Self::Arc(input) => {
                 let out = arc(&input);
-                capture(h, TAG_ARC, &input, &out);
+                h.capture(TAG_ARC, &input, &out);
                 FlightResume::Launch(out)
             }
             Self::Drop => FlightResume::Home(h.drop_target(obj, sim_world)),
@@ -140,7 +128,7 @@ impl FlightRecord {
     }
 
     pub(super) fn publish(self, h: &mut impl FlightHost, obj: UnitHandle, sim_world: &mut crate::World) {
-        capture(h, self.tag, &self.input, &self.output);
+        h.capture(self.tag, &self.input, &self.output);
         h.update_tile(obj, &self.output.matrix, sim_world);
     }
 }
@@ -162,7 +150,7 @@ pub(super) fn projectile_step2<H: FlightHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let out: EeCombatFlightOut = projectile_step(&input);
-    capture(h, TAG_PROJECTILE_STEP, &input, &out);
+    h.capture(TAG_PROJECTILE_STEP, &input, &out);
     if out.moved == 0 {
         return;
     }
@@ -354,6 +342,7 @@ pub(super) fn speed_input_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::combat::captured::bytes_of;
 
     /// A unit whose reads are fields and whose calls are logged.
     #[derive(Default)]
@@ -425,9 +414,9 @@ mod tests {
             self.log.push("tile".into());
             self.tile = Some(*m);
         }
-        fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]) {
+        fn capture(&mut self, tag: u32, input: &dyn CaptureBytes, output: &dyn CaptureBytes) {
             self.log.push(String::from_utf8_lossy(&tag.to_le_bytes()).into_owned());
-            self.captures.push((tag, input.len(), output.len()));
+            self.captures.push((tag, bytes_of(input).len(), bytes_of(output).len()));
         }
     }
 
