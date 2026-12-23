@@ -49,14 +49,14 @@ impl Mock {
 }
 
 impl BuildingHost for Mock {
-    fn unit(&mut self, obj: u64, _sim_world: &crate::World) -> EeUnitsUuUnit {
-        let u = self.u(obj);
+    fn unit(&mut self, obj: Option<crate::ids::UnitHandle>, _sim_world: &crate::World) -> EeUnitsUuUnit {
+        let u = self.u(crate::ids::UnitHandle::opt_u64(obj));
         EeUnitsUuUnit {
-            obj: crate::ids::UnitHandle::from_u64(obj),
+            obj,
             rts: *u.rts,
             unit: *u.unit,
             class_fields: Some(*u.class),
-            complex: crate::ids::UnitHandle::from_u64(obj),
+            complex: obj,
             player: crate::ids::PlayerHandle::from_u64(u.player),
             player_id: u.player_id,
             location: u.location,
@@ -64,23 +64,23 @@ impl BuildingHost for Mock {
             ..Default::default()
         }
     }
-    fn gate_unit(&mut self, obj: u64, sim_world: &crate::World) -> (EeUnitsUuUnit, bool) {
+    fn gate_unit(&mut self, obj: Option<crate::ids::UnitHandle>, sim_world: &crate::World) -> (EeUnitsUuUnit, bool) {
         let unit = self.unit(obj, sim_world);
         let member = self.set.contains(&unit.class_fields.unwrap().mUnitType);
         (unit, member)
     }
-    fn position(&mut self, unit: u64) -> [f32; 3] {
-        self.u(unit).location
+    fn position(&mut self, unit: Option<crate::ids::UnitHandle>) -> [f32; 3] {
+        self.u(crate::ids::UnitHandle::opt_u64(unit)).location
     }
     fn units_near(&mut self, _point: [f32; 3], _radius: f32) -> Vec<u64> {
         (1..=self.units.len() as u64).map(|i| i * 0x100).collect()
     }
-    fn enemy(&mut self, player: u64, other_id: i32, _sim_world: &crate::World) -> bool {
-        self.enemies.contains(&(player, other_id))
+    fn enemy(&mut self, player: Option<crate::ids::PlayerHandle>, other_id: i32, _sim_world: &crate::World) -> bool {
+        self.enemies.contains(&(crate::ids::PlayerHandle::opt_u64(player), other_id))
     }
-    fn gate_pieces(&mut self, unit: u64) -> [u64; 3] {
-        let next = self.u(unit).next;
-        [unit, next, self.u(next).next]
+    fn gate_pieces(&mut self, unit: Option<crate::ids::UnitHandle>) -> [Option<crate::ids::UnitHandle>; 3] {
+        let next = self.u(crate::ids::UnitHandle::opt_u64(unit)).next;
+        [unit, crate::ids::UnitHandle::from_u64(next), crate::ids::UnitHandle::from_u64(self.u(next).next)]
     }
 }
 
@@ -220,20 +220,20 @@ fn a_gate_opens_for_friends_and_against_enemies_near_it() {
     }
     // a friendly soldier 1.2 from the post (range (0.25 + 1)^2 = 1.5625)
     let soldier = m.add(8.2, 5.0, 1, 0x10, 0.5);
-    assert!(passer_near(&mut m, gate, sim_world));
-    assert!(!enemies_near(&mut m, gate, sim_world));
+    assert!(passer_near(&mut m, crate::ids::UnitHandle::from_u64(gate), sim_world));
+    assert!(!enemies_near(&mut m, crate::ids::UnitHandle::from_u64(gate), sim_world));
     // standing still it does not pass; an enemy of the set does, for both tests
     m.u(soldier).max_velocity = 0.0;
-    assert!(!passer_near(&mut m, gate, sim_world));
+    assert!(!passer_near(&mut m, crate::ids::UnitHandle::from_u64(gate), sim_world));
     m.u(soldier).player = 102;
     m.u(soldier).player_id = 2;
     m.enemies.push((101, 2));
     m.enemies.push((102, 1));
-    assert!(!passer_near(&mut m, gate, sim_world));
+    assert!(!passer_near(&mut m, crate::ids::UnitHandle::from_u64(gate), sim_world));
     m.set.push(0x10);
-    assert!(passer_near(&mut m, gate, sim_world));
-    assert!(enemies_near(&mut m, gate, sim_world));
+    assert!(passer_near(&mut m, crate::ids::UnitHandle::from_u64(gate), sim_world));
+    assert!(enemies_near(&mut m, crate::ids::UnitHandle::from_u64(gate), sim_world));
     // too far
     m.u(soldier).location = [9.5, 5.0, 0.0];
-    assert!(!enemies_near(&mut m, gate, sim_world));
+    assert!(!enemies_near(&mut m, crate::ids::UnitHandle::from_u64(gate), sim_world));
 }

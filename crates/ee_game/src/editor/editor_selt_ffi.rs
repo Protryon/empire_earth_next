@@ -6,19 +6,8 @@ use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::sim_world::WorldScope;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
+use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
-use ee_sim::units::player_objects::HumanPlayerHandle;
-use ee_sim::units::player_rest::EditorClassMedia;
-use ee_sim::units::upgrade_media::{Request, EE_UNITS_UPGRADE_MEDIA_LOAD};
-
-fn sync_class_media(owner: &crate::sim_world::WorldCell, mut media: EditorClassMedia, sim_world: &mut ee_sim::World) {
-    while let Some(work) = {
-        let world = &mut *sim_world;
-        media.advance(world)
-    } {
-        work.apply(owner, sim_world);
-    }
-}
 
 /// Acquires [`crate::gamecpp::world_write_lock`] when the calling thread holds no [`crate::sim_world`] guard yet.
 pub(crate) struct WorldWriteIfUnlocked {
@@ -75,8 +64,8 @@ impl TextFiles<'_> {
 }
 
 impl TextHost for TextFiles<'_> {
-    fn typed_name(&mut self, form: usize) -> Vec<u8> {
-        crate::editor::editor_instructions_ffi::draft(form).localization.clone()
+    fn typed_name(&mut self, form: Option<FormKey>) -> Vec<u8> {
+        crate::editor::editor_form_ffi::instructions(form).localization.clone()
     }
 
     fn new_file(&mut self, name: &[u8]) -> FileHandle {
@@ -211,43 +200,13 @@ impl LoadHost for Worker<'_> {
 
     fn terrain(&mut self, index: u32) -> Option<TerrainMedia> {
         self.owner.command(|_| {
-            let (terrain, name_id, classes) = crate::gamecpp::db_media::editor_terrain_media(index as i32)?;
-            (terrain != 0).then_some(TerrainMedia { terrain, name_id, classes })
+            let (terrain, name_id) = crate::gamecpp::db_media::editor_terrain_media(index as i32)?;
+            (terrain != 0).then_some(TerrainMedia { terrain, name_id })
         })
     }
 
     fn has_map(&mut self) -> bool {
         self.owner.command(|world| world.rts_record.mMap != 0)
-    }
-
-    fn epoch_titles(&mut self) -> ee_sim::tech::tech_ids::EpochTitles {
-        let _world = crate::gamecpp::WorldReadGuard::acquire();
-        self.owner.inspect(std::panic::Location::caller(), |world| world.tech().epoch_titles())
-    }
-
-    fn all_media(&mut self, player: usize, load: bool) {
-        let media = if load { EditorClassMedia::load } else { EditorClassMedia::unload };
-        if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) {
-            self.owner.command(|world| sync_class_media(self.owner, media(player), world));
-        }
-    }
-
-    fn epoch_media(&mut self, player: usize, epoch: u32, load: bool) {
-        use crate::tech_tree::objects::{ee_gamecpp_tech_obj_media, get, player_tree};
-        self.owner.command(|world| {
-            let node = get(player_tree(player, world), epoch as i32, world).expect("the tree's tech node");
-            ee_gamecpp_tech_obj_media(self.owner, node, HumanPlayerHandle::from_raw(player), load, world);
-        });
-    }
-
-    fn class_media(&mut self, player: usize, class: i32, load: bool) {
-        let request = if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { Request::Unload };
-        self.owner.command(|world| crate::gamecpp::player_class_media(self.owner, player, class, request, world));
-    }
-
-    fn class_buttons(&mut self, player: usize, class: i32, load: bool) {
-        let request = if load { Request::LoadButtons } else { Request::UnloadButtons };
-        self.owner.command(|world| crate::gamecpp::player_class_media(self.owner, player, class, request, world));
     }
 
     fn terrain_mesh(&mut self, terrain: usize, load: bool) {
@@ -260,15 +219,7 @@ impl LoadHost for Worker<'_> {
 
     fn make_ghost(&mut self, player: usize, unit_type: i32, turned: bool) {
         self.owner.command(|world| {
-            let angle = if turned {
-                let group = crate::editor::editor_form_ffi::active_handle(
-                    crate::editor::editor_form::EE_SCREENS_SEFM_GROUP
-                        + crate::editor::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
-                );
-                crate::editor::editor_unit_ffi::ee_screens_seun_angle(group)
-            } else {
-                0.0
-            };
+            let angle = if turned { crate::editor::editor_unit_ffi::placement_angle() } else { 0.0 };
             let ghosts = &mut crate::gamecpp::ghost_preview::footprint(self.owner, self.preview);
             ee_sim::units::ghost_make::create(ghosts, i64::from(unit_type), player as u64, angle, false, world);
         });
@@ -383,10 +334,10 @@ pub(crate) fn run_localization(
     job.run(&mut TextFiles { owner, world });
 }
 
-pub(crate) fn import_localization(form: usize, world: &mut ee_sim::World) {
+pub(crate) fn import_localization(form: Option<FormKey>, world: &mut ee_sim::World) {
     import_event(&mut TextFiles { owner: None, world }, form);
 }
 
-pub(crate) fn export_localization(form: usize, world: &mut ee_sim::World) {
+pub(crate) fn export_localization(form: Option<FormKey>, world: &mut ee_sim::World) {
     export_event(&mut TextFiles { owner: None, world }, form);
 }

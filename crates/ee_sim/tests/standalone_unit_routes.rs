@@ -1086,7 +1086,15 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
     use ee_sim::{
         game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam,
         ids::ActionHandle,
-        units::{cu_body, cu_body::game::Game, cu_misc, goal_calls::goal_call3_in, rust_goal::GoalAction, script},
+        tech_tree_ids::EETechTreeTechID,
+        units::{
+            cu_body,
+            cu_body::game::Game,
+            cu_misc,
+            goal_calls::goal_call3_in,
+            rust_goal::{GoalAction, GoalArgs},
+            script,
+        },
         world::{graphic_effects::EffectRow, outputs::Output},
     };
     const NANO: i32 = 13;
@@ -1111,6 +1119,11 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
             store.shared().graphic_effects.replace((0..beam).map(|_| None).chain([Some(row)]).collect());
             let (worker, resource, goal) = store.update(|w| {
                 let tree = w.tech_mut().new_tree();
+                // The player asks the citizen's technology when a unit dies.
+                let first = w.tech_mut().prepare_epoch(tree, 0);
+                let node = w.tech_mut().prepare_node(first);
+                w.tech_mut().node_data_mut(node).unwrap().fields.mID = EETechTreeTechID::kTechCitizen as i32;
+                w.tech_mut().index_database_node(first, 0, node);
                 w.tech_mut().tree_mut(tree).unwrap().mCurrentEpoch = epoch;
                 w.player_mut(owner()).unwrap().objects.mTechnologies = Some(tree);
                 let mut ore = UnitClass::new();
@@ -1122,6 +1135,9 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                 let resource = resource.as_handle();
                 let worker = w.units().get_by_saved(saved()).unwrap();
                 let found = (worker.as_handle(), resource, worker.complex.mActiveGoal.unwrap());
+                // No heal and no conversion, as a game's units start.
+                let effects = &mut w.units_mut().get_by_handle_mut(found.0).unwrap().complex;
+                (effects.mHealEffect.mValue, effects.mConversionEffect.mValue) = (u32::MAX, u32::MAX);
                 drop(w.take_outputs());
                 found
             });
@@ -1136,7 +1152,9 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                                 let handle = reserved.expect("nobody can end a beam without a handle");
                                 assert!(beams.insert(handle.0));
                             }
-                            Output::DestroyEffect(handle) => assert!(beams.remove(&handle.0)),
+                            Output::DestroyEffect(handle) => {
+                                assert!(beams.remove(&handle.0), "{handle:?} is not one of {beams:?}")
+                            }
                             _ => {}
                         }
                     }
@@ -1150,7 +1168,8 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                     let action = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(name));
                     w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand =
                         Some(ActionHandle::from_u64(action).unwrap());
-                    goal_call3_in(&store, GoalAction::Step, goal, (worker, 0), [0; 3], w);
+                    let unit = GoalArgs::Unit(UnitHandle::from_u64(worker));
+                    goal_call3_in(&store, GoalAction::Step, goal, unit, [0; 3], w);
                 });
             };
             let mut last = 0;
@@ -1180,7 +1199,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
 }
 
 fn building_content(w: &mut World, time: i32) {
-    use ee_sim::{ids::StatsHandle, world::UnitClassUpgrade};
+    use ee_sim::world::UnitClassUpgrade;
     worker_content(w, true);
     let mut site = UnitClass::new();
     site.fields.mIsComplex = 1;
@@ -1205,11 +1224,11 @@ fn building_content(w: &mut World, time: i32) {
         let handle = w.register_upgrade(stats);
         let upgrades = &mut w.player_mut(unit.player().unwrap()).unwrap().objects.upgrades;
         upgrades.resize(20, 0);
-        upgrades[kind as usize] = handle;
+        upgrades[kind as usize] = handle.raw_u64();
         if let Some(id) = w.units().id_by_saved(unit) {
             let row = w.units_mut().get_mut(id).unwrap();
             row.unit.mUnitClass = Some(class);
-            row.unit.mStats = StatsHandle::from_u64(handle);
+            row.unit.mStats = Some(handle);
         }
     }
 }
@@ -1259,7 +1278,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
             &source,
             goal,
             GoalAction::Work,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(UnitHandle::from_u64(worker)),
             sim_world,
         )
     });
@@ -1307,7 +1326,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
             &source,
             goal,
             GoalAction::Work,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(UnitHandle::from_u64(worker)),
             sim_world,
         )
     });
@@ -2033,7 +2052,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         link_in(&mut source, original, HEAD);
         source.units_mut().add_holder(key);
         let map = source.map_mut().unwrap();
-        map.tile_mut(3, 3).unwrap().add_unit_raw(original);
+        map.tile_mut(3, 3).unwrap().add_unit_raw(UnitHandle::from_u64(original).unwrap());
         map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(original));
         let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
         cx.mCommand = ActionHandle::from_u64(command);
@@ -2065,7 +2084,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         let rebound = ship.as_handle();
         assert_ne!(original, rebound);
         let map = target.map().unwrap();
-        assert_eq!(map.tile(3, 3).unwrap().units(), &[rebound]);
+        assert_eq!(map.tile(3, 3).unwrap().units(), ee_sim::ids::UnitHandle::list(vec![rebound]));
         assert_eq!(
             map.unit_regions_ref().unwrap().region(0, 0).unwrap(),
             &[ee_sim::ids::UnitHandle::from_u64(rebound)]
@@ -2239,8 +2258,8 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
         let stats = world.register_upgrade(stats);
         let upgrades = &mut world.player_mut(owner()).unwrap().objects.upgrades;
         upgrades.resize(19, 0);
-        upgrades[18] = stats;
-        StatsHandle::from_u64(stats).unwrap()
+        upgrades[18] = stats.raw_u64();
+        stats
     }
     let mut source = prepared_after(0);
     let stats = equip(&mut source, 2);

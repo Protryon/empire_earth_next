@@ -30,21 +30,6 @@ pub(crate) fn high_tech_tools(world: &crate::World, unit: u64) -> bool {
     world.data.rules.epoch(epoch).is_some_and(|media| media.high_tech_tools)
 }
 
-/// `EEPlayer::SetUnitClassMedia` / `UnloadUnitClassMedia` / `LoadUnitClassButtons` / `UnloadUnitClassButtons`:
-/// looks up `player->mUnitClassUpgrades[unit_type]` (if in bounds) and calls `EEUnitClassUpgrade::Media`.
-pub fn player_class_media(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    unit_type: i32,
-    media_op: crate::units::upgrade_media::Request,
-    sim_world: &mut crate::World,
-) {
-    crate::units::upgrade_media::UpgradeRequest::slot(player, unit_type as u32 as usize, media_op)
-        .submit(owner, sim_world);
-}
-
-use crate::units::upgrade_media::game::unit_class_media;
-
 pub(crate) fn class_of_kind_in(
     world: &crate::World,
     class: Option<UnitClassHandle>,
@@ -142,7 +127,15 @@ pub(crate) fn unit_request(
     keeps_unit: bool,
 ) -> crate::world::effects::EffectRequest<'static> {
     use crate::world::effects::{EffectPlace, EffectRequest};
-    EffectRequest { graphic_effect, place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 } }
+    EffectRequest {
+        graphic_effect,
+        place: EffectPlace::Unit {
+            unit: crate::ids::UnitHandle::from_u64(unit),
+            keeps_unit,
+            tag_point: 0,
+            goal_index: 0,
+        },
+    }
 }
 
 pub(crate) fn emit_unit_effect(
@@ -262,7 +255,7 @@ impl super::cu_records::RecordQuery for ModelSource {
     }
 }
 impl ModelSource {
-    pub(super) fn load_media(
+    pub(super) fn install(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         foundation: bool,
@@ -497,22 +490,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             unit,
             crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
             false,
-            sim_world,
-        );
-    }
-    fn unload_buttons(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        unit_class_media(
-            crate::units::cu_body::CuHost::world_owner(self),
-            UnitHandle::opt_u64(unit),
-            crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
-            sim_world,
-        );
-    }
-    fn load_buttons(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        unit_class_media(
-            crate::units::cu_body::CuHost::world_owner(self),
-            UnitHandle::opt_u64(unit),
-            crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
             sim_world,
         );
     }

@@ -1,0 +1,15 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -697,5 +697,5 @@
+ -- Test a second pass for one immediate land defender at a free producer.
+ local function relief(view, memory, um)
+-    if view.era < ERA.copper or not memory.civ or not memory.civ.advancing or not M.hire_for_jobs(memory)
++    if view.era < ERA.bronze or not memory.civ or not memory.civ.advancing or not M.hire_for_jobs(memory)
+         or view.army_count >= 12 or view.threat_strength <= view.army_strength
+         or M.workers(view, memory) < RECOVERY then return end
+@@ -726,4 +726,5 @@
+     local book = um.relief
+     local spent = book and book.epoch == view.epoch and book.n or 0
++    if spent >= 8 then return end
+     local function allow(cost)
+         for _, r in ipairs(RES) do

@@ -23,11 +23,7 @@ impl UnitStep<'_> {
             }
             self.world.dop_contacts_loaded.push((crate::ids::UnitHandle::opt_u64(self.handle), self.id, contacts));
         }
-        self.world.fixups.queue(WorldFixup::Unit {
-            unit: crate::ids::UnitHandle::opt_u64(self.handle),
-            saved_id: self.id,
-            state: Box::new(state),
-        });
+        self.world.fixups.queue(WorldFixup::Unit { unit: self.handle, saved_id: self.id, state: Box::new(state) });
     }
 }
 
@@ -51,7 +47,7 @@ fn contact_restore_begins_with_the_first_present_list_and_preserves_loaded_ids()
     LoadQueue::run_with(&mut world, |_, task| match task {
         WorldFixup::ReleaseContacts => seen.push(None),
         WorldFixup::Unit { unit: handle, saved_id, state } => {
-            assert_eq!(handle, unit);
+            assert_eq!(handle, crate::ids::UnitHandle::from_u64(unit));
             assert!(state.contacts.is_none());
             seen.push(Some(saved_id));
         }

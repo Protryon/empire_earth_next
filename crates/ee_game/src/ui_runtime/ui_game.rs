@@ -311,14 +311,18 @@ pub(crate) trait LoopHost: StartHost {
     fn updating(&mut self) -> bool;
     /// The headless simulation runs.
     fn headless(&mut self) -> bool;
+    /// The headless simulation's pause: until a signal is posted, or for the time after which the loop looks at the
+    /// rest again.
+    fn wait_signal(&mut self);
     /// The oldest signal of the queue.
     fn receive(&mut self) -> Option<UiSignal>;
     /// One window event handled. It also runs the interface's own pass, without which no screen has a widget.
-    fn pump_window(&mut self);
+    /// Whether there was an event.
+    fn pump_window(&mut self) -> bool;
     /// The next signal starts: the session's presentation clock moves to now.
     fn begin_message(&mut self);
     /// The screen capture, waited for here: the graphics thread enters the World to draw it.
-    fn take_capture(&mut self, capture: usize, plain: bool, world: &mut ReleasedWorld<'_>);
+    fn take_capture(&mut self, width: i32, plain: bool, world: &mut ReleasedWorld<'_>);
     /// The signal handled by the interface it was posted to.
     fn dispatch(&mut self, signal: UiSignal, world: &mut World);
     fn update_interface(&mut self, world: &mut ReleasedWorld<'_>);
@@ -335,7 +339,7 @@ fn dispatch_queued(h: &mut impl LoopHost, signal: UiSignal, world: &mut Released
         UiSignal::CloseEditor => close_scenario_editor(h, world),
         UiSignal::EnterEditor { already_open } => enter_editor_request(h, already_open, world),
         UiSignal::CancelGame => cancel_game(h, world),
-        UiSignal::Capture { request, plain } => h.take_capture(request, plain, world),
+        UiSignal::Capture { width, plain } => h.take_capture(width, plain, world),
         UiSignal::Restart => restart_game(h, world),
         signal => world.command(|world| h.dispatch(signal, world)),
     }
@@ -343,7 +347,8 @@ fn dispatch_queued(h: &mut impl LoopHost, signal: UiSignal, world: &mut Released
 
 /// `EEUserInterface::Run` (0x2779b8): the UI thread until it quits (its result 0). Each pass takes every queued
 /// signal, handles them in order, updates the interface (when updating and not quitting)
-/// and the free camera (by the real time since the last pass), then sleeps 1 ms (20 under the headless simulation).
+/// and the free camera (by the real time since the last pass), then sleeps 1 ms (the headless
+/// simulation waits for a signal).
 pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) -> i64 {
     // (the original's function static, set on its first call: the thread runs once)
     let mut last = h.time();
@@ -356,9 +361,10 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
     let mut signals = Vec::new();
     while !h.quitting() {
         loop {
-            let signal = h.receive();
-            if signal.is_none() {
-                h.pump_window();
+            let mut signal = h.receive();
+            // what the event's handling asked for is done in this pass, before the interface's update
+            if signal.is_none() && h.pump_window() {
+                signal = h.receive();
             }
             h.round_to_nearest();
             let Some(signal) = signal else { break };
@@ -388,8 +394,11 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
             owner.command(|world| h.update_camera(seconds, world));
             last = time;
         }
-        let pause = if h.headless() { 20 } else { 1 };
-        h.sleep(pause);
+        if h.headless() {
+            h.wait_signal();
+        } else {
+            h.sleep(1);
+        }
     }
     0
 }

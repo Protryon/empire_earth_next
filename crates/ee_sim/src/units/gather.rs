@@ -1910,14 +1910,7 @@ mod tests {
         assert_eq!(&io.i[..3], &[B.raw_u64() as i64, 0, 0]);
         assert_eq!(&io.f[..3], &get(g, sim_world).destination);
         assert_eq!(
-            body(
-                GoalAction::Evaluate,
-                g,
-                GoalArgs::Event(Some(W), TRIGGER_STORAGE_FOUND),
-                &mut io,
-                &mut w,
-                sim_world
-            ),
+            body(GoalAction::Evaluate, g, GoalArgs::Event(Some(W), TRIGGER_STORAGE_FOUND), &mut io, &mut w, sim_world),
             1
         );
         for action in [GoalAction::Step, GoalAction::PathTaken, GoalAction::Load, GoalAction::Save] {

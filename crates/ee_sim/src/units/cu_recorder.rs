@@ -895,12 +895,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         self.reference_other(unit, resource, sim_world);
         self.record(Trace::SetGathering, unit, 0, 1, 0, &mut [0.0; 4], sim_world);
     }
-    fn unload_buttons(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        self.record(Trace::UnloadButtons, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
-    }
-    fn load_buttons(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        self.record(Trace::LoadButtons, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
-    }
     fn set_animation_model(&mut self, unit: Option<UnitHandle>, frame: u32, sim_world: &mut crate::World) {
         self.record(Trace::SetAnimationModel, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
         self.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame), sim_world);

@@ -29,15 +29,6 @@ pub fn fade_in(value: u32) {
     ro::post_fade_in(value);
 }
 
-/// `gGraphics->PostScreenShot(capture)` (message 0x505).
-pub fn capture_post(capture: usize) {
-    let Some(request) = crate::gamecpp::render_to::ScreenCapture::get(capture) else { return };
-    let graphics = crate::rts::graphics::GraphicsId::current();
-    if !graphics.is_some_and(|g| crate::rts::graphics::post_direct(g, 0x505, (capture, 0)).is_ok()) {
-        request.complete();
-    }
-}
-
 /// `gGraphics->PostPause()` (its result ignored).
 pub fn post_pause() {
     uim_post_pause();
@@ -57,9 +48,4 @@ pub fn post_resume() {
 /// so the graphics queue never waits for the caller's own lock.
 pub fn release_scene(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     crate::gamecpp::render_object::release_scene(owner, sim_world);
-}
-
-/// `EEGraphics::PostMessage50AAndWait` on gGraphics.
-pub fn wait_50a() {
-    crate::gamecpp::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
 }

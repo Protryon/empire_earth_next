@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -581,5 +581,5 @@
+     nearest_first(available, target.x, target.y)
+     for _, u in ipairs(available) do
+-        if #ids >= 8 then break end
++        if #ids >= 8 or #ids >= #available - 3 then break end
+         if ai.reach(u.x, u.y, target.x, target.y) then ids[#ids+1] = u.id end
+     end

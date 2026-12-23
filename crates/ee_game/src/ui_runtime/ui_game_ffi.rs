@@ -80,17 +80,22 @@ impl LoopHost for GameHost<'_, Ffi> {
     fn headless(&mut self) -> bool {
         self.c.ug_sim_run()
     }
+    fn wait_signal(&mut self) {
+        // The lobby needs its rounds. In a game nobody watches, each round only takes the World from the simulation.
+        let limit = if crate::lobby::shell::driving() { 20 } else { 100 };
+        self.ui.posts.wait(std::time::Duration::from_millis(limit));
+    }
     fn receive(&mut self) -> Option<UiSignal> {
         self.ui.posts.next()
     }
-    fn pump_window(&mut self) {
-        ee_base::ts::SCHEDULER.pump_here();
+    fn pump_window(&mut self) -> bool {
+        ee_base::ts::SCHEDULER.pump_here()
     }
     fn begin_message(&mut self) {
         self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());
     }
-    fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
-        crate::ui_runtime::ui_message_calls::take_capture(self.c, capture, plain);
+    fn take_capture(&mut self, width: i32, plain: bool, _: &mut ReleasedWorld<'_>) {
+        crate::ui_runtime::ui_message_calls::take_capture(self.c, width, plain);
     }
     fn dispatch(&mut self, signal: UiSignal, world: &mut World) {
         crate::ui_runtime::ui_thread_ffi::handle(self.ui, signal, world);

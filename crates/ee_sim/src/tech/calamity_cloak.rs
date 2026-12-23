@@ -55,7 +55,7 @@ pub(super) fn activate(
 ) -> Option<super::cloak_group::Event> {
     let visual = EffectRequest {
         graphic_effect: class.effects[0],
-        place: EffectPlace::Unit { unit: UnitHandle::opt_u64(caster), keeps_unit: false, tag_point: 0, goal_index: 0 },
+        place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
     };
     wave.advance(UnitStep::for_tick(world, caster), area, class.cost, visual)
 }
@@ -248,7 +248,7 @@ mod tests {
             [Output::Effect {
                 request: EffectRequest {
                     graphic_effect: 39,
-                    place: EffectPlace::Unit { unit: caster.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 },
+                    place: EffectPlace::Unit { unit: Some(caster), keeps_unit: false, tag_point: 0, goal_index: 0 },
                 },
                 reserved: None,
             }]
@@ -278,7 +278,7 @@ mod tests {
             ))
             .is_none());
         assert!(matches!(owner.update(crate::World::take_outputs).unwrap().as_slice(),
-            [Output::Effect { request: EffectRequest { graphic_effect:39, place:EffectPlace::Unit{unit,..}}, reserved:None }] if *unit == caster.raw_u64()
+            [Output::Effect { request: EffectRequest { graphic_effect:39, place:EffectPlace::Unit{unit,..}}, reserved:None }] if *unit == Some(caster)
         ));
         owner.update(|sim_world| stop(owner, caster, CastHandle::fixture(7), sim_world));
         assert_eq!(state(), (2, 0, vec![second]));

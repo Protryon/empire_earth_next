@@ -977,14 +977,33 @@ local function exposed_fish(u)
     return false
 end
 
+-- A gather order can be accepted even when a coast separates
+-- the boat from the fish. Keep unknown water open to exploration.
+local function fishing_sea(u)
+    local seas = M.memo("fishing_seas", function() return {} end)
+    if seas[u.id] == nil then
+        local tile = ai.tile(u.x, u.y)
+        seas[u.id] = (tile and tile.sea) or 0
+    end
+    return seas[u.id]
+end
+
+local function same_sea(sea, u)
+    if sea == 0 then return true end
+    local other = fishing_sea(u)
+    return other == 0 or sea == other
+end
+
 -- The spear opening minimizes the return trip. Other openings prefer
 -- fish outside the eight-tile radius of all docks, then any with room.
-function M.find_fish(memory, dock)
+function M.find_fish(memory, dock, boat)
+    local sea = boat and fishing_sea(boat) or 0
     local rm = M.state(memory)
     local list = {}
     for _, id in ipairs(rm.fish) do
         local u = M.unit(id)
-        if u ~= nil and (u.amount or 0) > 0 and not (memory.spears and exposed_fish(u)) then
+        if u ~= nil and (u.amount or 0) > 0 and same_sea(sea, u)
+            and not (memory.spears and exposed_fish(u)) then
             list[#list + 1] = u
         end
     end

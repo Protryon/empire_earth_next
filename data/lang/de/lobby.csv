@@ -235,6 +235,7 @@ resource,key,text
 "EELobbyGame","StartGameError","Fehler beim Spielstart"
 "EELobbyGameStatus","CorruptBinaries","Eine oder mehrere Ihrer EMPIRE EARTH-Dateien sind entweder beschädigt oder haben nicht die richtige Version."
 "EELobbyGameStatus","InvalidVersion","Ihre Version des Spiels stimmt nicht mit der des Spielleiters überein."
+"EELobbyGameStatus","ModsMismatch","Ihre Mods stimmen nicht mit denen des Spielleiters überein. Verwenden Sie dieselben Mods in derselben Reihenfolge."
 "EELobbyGameStatus","NotInSavedGame","Sie sind kein Mitspieler des gespeicherten Spiels."
 "EELobbyInterface","ErrorReadingFile","Beim Lesen der Datei ist ein Fehler aufgetreten."
 "EELobbyInterface","LoadGameError","Fehler beim Laden des Spiels"

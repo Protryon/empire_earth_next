@@ -346,10 +346,9 @@ pub trait EditorHost {
     fn improve(&mut self, unit: UnitHandle, improvement: i32, lower: bool, world: &mut World);
     fn button_sound(&mut self, sound: EESoundID);
 
-    /// The player's civilization file applied, its starting epochs loaded.
+    /// The player's civilization file applied.
     fn apply_civilization(&mut self, player: u32, world: &mut World);
     fn reload_technologies(&mut self, player: u32, world: &mut World);
-    fn unload_epochs(&mut self, player: u32, world: &mut World);
 
     /// The message of a selecting click or lasso applied to the editor's selection and released.
     fn editor_click(&mut self, message: MessageRef, world: &mut World);

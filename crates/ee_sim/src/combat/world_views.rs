@@ -96,7 +96,12 @@ impl AreaSnapshot {
 
 fn at_unit(world: &mut crate::World, unit: Option<UnitHandle>, graphic_effect: u64) {
     let unit = UnitHandle::opt_u64(unit);
-    let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+    let place = EffectPlace::Unit {
+        unit: crate::ids::UnitHandle::from_u64(unit),
+        keeps_unit: false,
+        tag_point: 0,
+        goal_index: 0,
+    };
     world.emit_effect(EffectRequest { graphic_effect, place });
 }
 
@@ -128,7 +133,13 @@ pub(super) fn special_effect(
     let [from, to] = [from, to].map(UnitHandle::opt_u64);
     let Some(class) = world.unit_classes().by_handle(class) else { return };
     let graphic_effect = class.links.mSpecialAttackEffect.raw() as u64;
-    world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from, to } });
+    world.emit_effect(EffectRequest {
+        graphic_effect,
+        place: EffectPlace::BetweenUnits {
+            from: crate::ids::UnitHandle::from_u64(from),
+            to: crate::ids::UnitHandle::from_u64(to),
+        },
+    });
 }
 
 pub(super) fn flash(world: &mut crate::World, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) {
@@ -147,8 +158,14 @@ pub(super) fn shot_effect(
     let class = world.unit_classes().by_handle(class);
     let unit = UnitHandle::opt_u64(unit);
     let place = match target {
-        None => EffectPlace::UnitToPoint { unit, at: Ge3DPoint { x, y, z }, goal_index: 0 },
-        Some(target) if class.is_some() => EffectPlace::BetweenUnits { from: unit, to: target.raw_u64() },
+        None => EffectPlace::UnitToPoint {
+            unit: crate::ids::UnitHandle::from_u64(unit),
+            at: Ge3DPoint { x, y, z },
+            goal_index: 0,
+        },
+        Some(target) if class.is_some() => {
+            EffectPlace::BetweenUnits { from: crate::ids::UnitHandle::from_u64(unit), to: Some(target) }
+        }
         Some(_) => return,
     };
     let graphic_effect = class.map_or(0, |c| c.links.mShotEffect.raw() as u64);
@@ -190,9 +207,21 @@ mod tests {
         shot_effect(&mut w, Some(class), unit, target, [0.; 3]);
         special_effect(&mut w, Some(class), unit, target);
         shot_effect(&mut w, Some(class), unit, None, [3., 4., 5.]);
-        let at_unit = EffectPlace::Unit { unit: handle, keeps_unit: false, tag_point: 0, goal_index: 0 };
-        let between = EffectPlace::BetweenUnits { from: handle, to: 456 };
-        let at_point = EffectPlace::UnitToPoint { unit: handle, at: Ge3DPoint::new(3., 4., 5.), goal_index: 0 };
+        let at_unit = EffectPlace::Unit {
+            unit: crate::ids::UnitHandle::from_u64(handle),
+            keeps_unit: false,
+            tag_point: 0,
+            goal_index: 0,
+        };
+        let between = EffectPlace::BetweenUnits {
+            from: crate::ids::UnitHandle::from_u64(handle),
+            to: crate::ids::UnitHandle::from_u64(456),
+        };
+        let at_point = EffectPlace::UnitToPoint {
+            unit: crate::ids::UnitHandle::from_u64(handle),
+            at: Ge3DPoint::new(3., 4., 5.),
+            goal_index: 0,
+        };
         assert_eq!(
             w.take_outputs().unwrap(),
             [effect(31, at_unit), effect(32, at_unit), effect(33, between), effect(34, between), effect(33, at_point)]
@@ -223,7 +252,11 @@ mod tests {
         shot_effect(&mut w, None, UnitHandle::from_raw(1), UnitHandle::from_raw(2), [0.; 3]);
         assert!(w.take_outputs().is_none());
         shot_effect(&mut w, None, UnitHandle::from_raw(1), None, [1., 2., 3.]);
-        let place = EffectPlace::UnitToPoint { unit: 1, at: Ge3DPoint::new(1., 2., 3.), goal_index: 0 };
+        let place = EffectPlace::UnitToPoint {
+            unit: crate::ids::UnitHandle::from_u64(1),
+            at: Ge3DPoint::new(1., 2., 3.),
+            goal_index: 0,
+        };
         assert_eq!(w.take_outputs().unwrap(), [effect(0, place)]);
     }
 }

@@ -131,6 +131,9 @@ fn joins_are_refused_in_order() {
     assert_eq!(code(games.join(&game, guest.clone(), &wrong, &mut out)), ProblemCode::WrongPassword);
     let right = JoinGame { password: Some("secret".into()), ..wrong.clone() };
     assert_eq!(code(games.join(&game, guest.clone(), &right, &mut out)), ProblemCode::IdentityMismatch);
+    let modded = Identity { mods: Some("m".into()), ..identity() };
+    let right = JoinGame { identity: modded, ..right };
+    assert_eq!(code(games.join(&game, guest.clone(), &right, &mut out)), ProblemCode::ModsMismatch);
     for index in 1..4 {
         games.find_mut(&game).unwrap().slots[index].occupant = ee_lobby_rooms::Occupant::Closed;
     }

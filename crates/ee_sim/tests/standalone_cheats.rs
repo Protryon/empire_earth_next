@@ -1,6 +1,6 @@
 //! Exercise accepted cheat actions without the application or a published roster.
 use ee_sim::app::cheats::CheatAction;
-use ee_sim::ids::{PlayerId, StatsHandle};
+use ee_sim::ids::PlayerId;
 use ee_sim::units::player_objects::UnitPtrHandle;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::world::{Player, Unit, UnitClassUpgrade};
@@ -13,7 +13,7 @@ fn repairs_follow_the_players_chain_and_skip_dead_units() {
         stats.fields.mMaxHitPoints = 47;
         stats.fields.mPower = 31;
         stats.fields.mFlightTime = 22;
-        let stats = StatsHandle::from_u64(w.register_upgrade(stats));
+        let stats = Some(w.register_upgrade(stats));
         let mut add = |hp, regen, next| {
             let mut u = Box::new(Unit::new(true));
             u.unit.mStats = stats;

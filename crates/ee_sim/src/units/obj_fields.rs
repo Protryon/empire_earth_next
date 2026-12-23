@@ -28,7 +28,6 @@ pub struct EeUnitsGhostFields {
     /// per footprint tile: placeable (UpdateFootprint fills it with mCanPlace; Reset clears it)
     pub mFootprint: [[bool; 12]; 12],
     pub mCanPlace: bool,
-    pub mNoMedia: bool,
     pub mU332: i16,
 }
 
@@ -79,7 +78,6 @@ impl Default for EeUnitsGhostFields {
             mUnitSet: 0,
             mFootprint: [[false; 12]; 12],
             mCanPlace: false,
-            mNoMedia: false,
             mU332: 0,
         }
     }

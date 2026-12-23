@@ -105,7 +105,7 @@ pub(crate) mod live {
         ) {
             let target = match self {
                 Self::Hud(form) => form.0,
-                Self::Editor(editor) => editor.shell(),
+                Self::Editor(editor) => editor.shell().get(),
             };
             let key = crate::ui_runtime::game_event::shortcuts::bind(target, hotkey::ScanCode(scan));
             let h = lookup(key).expect("freshly registered hot key");

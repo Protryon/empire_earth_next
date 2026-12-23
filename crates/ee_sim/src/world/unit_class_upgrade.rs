@@ -25,9 +25,6 @@ pub struct UnitClassUpgrade {
     pub total_cost: i32,
     /// `mName`: the upgraded class's name (a civilization's or a scenario's rename).
     name: WideText,
-    /// A load of its media or buttons has begun and not finished.
-    pub(crate) loading_media: bool,
-    pub(crate) loading_buttons: bool,
     /// The world's handle for this record while it is registered.
     pub(super) key: Option<crate::ids::StatsHandle>,
 }
@@ -55,8 +52,6 @@ impl UnitClassUpgrade {
             levels: [1; 16],
             total_cost: 0,
             name: WideText::new(),
-            loading_media: false,
-            loading_buttons: false,
             key: None,
         })
     }
@@ -155,7 +150,6 @@ mod tests {
         assert!(w.remove_upgrade(0).is_none());
 
         let h = w.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(7))));
-        assert_ne!(h, 0);
         assert!(w.is_live_upgrade(h));
         assert_eq!(w.upgrade(h).map(|u| u.class_id()), Some(Some(ClassId::new(7))));
         if let Some(u) = w.upgrade_mut(h) {

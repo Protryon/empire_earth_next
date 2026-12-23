@@ -101,23 +101,10 @@ pub enum BuildOp {
         name: String,
         polygons: u32,
         vertices: u32,
-        sub_models: u32,
         flags: u32,
-    },
-    CreateSub {
-        model: EeGfxModel,
-        polygons: u32,
-        vertices: u32,
-        parent: EeGfxModel,
     },
     Reference(EeGfxModel),
     Dereference(EeGfxModel),
-    Radius(EeGfxModel),
-    Copy {
-        from: EeGfxModel,
-        to: EeGfxModel,
-        normals: bool,
-    },
     Point {
         model: EeGfxModel,
         index: u32,
@@ -147,11 +134,8 @@ impl std::fmt::Display for BuildOp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use crate::gfx::raster::log_id;
         match self {
-            BuildOp::Create { name, polygons, vertices, sub_models, flags, .. } => {
-                write!(f, "create {name} {polygons} {vertices} {sub_models} {flags}")
-            }
-            BuildOp::CreateSub { polygons, vertices, parent, .. } => {
-                write!(f, "create sub {polygons} {vertices} of {}", log_id(*parent))
+            BuildOp::Create { name, polygons, vertices, flags, .. } => {
+                write!(f, "create {name} {polygons} {vertices} {flags}")
             }
             BuildOp::Reference(m) => write!(f, "reference {}", log_id(*m)),
             BuildOp::Dereference(m) => write!(f, "dereference {}", log_id(*m)),
@@ -163,8 +147,6 @@ impl std::fmt::Display for BuildOp {
             }
             BuildOp::Bounds => write!(f, "bounds"),
             BuildOp::Normals => write!(f, "normals"),
-            BuildOp::Radius(m) => write!(f, "radius {}", log_id(*m)),
-            BuildOp::Copy { from, to, normals } => write!(f, "copy {} {} {normals}", log_id(*from), log_id(*to)),
             BuildOp::Point { index, point: p, .. } => write!(f, "point {index} {} {} {}", p.x, p.y, p.z),
             BuildOp::LoadTexture { name, load } => write!(
                 f,
@@ -365,21 +347,18 @@ pub enum DrawItem {
     },
 }
 
-/// An effect's draw: its items in order and the reads it answers. A list made in a held graphics system
-/// ([`DrawList::held`]) builds and reads models in it; any other locks the system for each build or read.
+/// An effect's draw: its items in order and the reads it answers. Only a list made in a held graphics system
+/// ([`DrawList::held`]) builds and reads models: none locks the system.
 #[derive(Debug)]
 pub struct DrawList<'s> {
     resources: Resources,
     reads: Option<SceneReads>,
     items: Vec<DrawItem>,
+    /// The graphics system the list is made in, lent for each build or read.
     held: Option<Held<'s>>,
 }
 
-/// The graphics system a list is made in, lent for each build or read.
-enum Held<'s> {
-    Frame(std::cell::RefCell<&'s mut System>),
-    Outside(&'s crate::gfx::raster::Graphics),
-}
+struct Held<'s>(std::cell::RefCell<&'s mut System>);
 
 impl std::fmt::Debug for Held<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -400,23 +379,15 @@ impl DrawList<'static> {
 }
 
 impl<'s> DrawList<'s> {
-    pub(crate) fn outside_frame(
-        resources: Resources,
-        reads: Option<SceneReads>,
-        graphics: &'s crate::gfx::raster::Graphics,
-    ) -> Self {
-        Self { resources, reads, items: Vec::new(), held: Some(Held::Outside(graphics)) }
-    }
-
     /// A list made in the graphics system the caller holds (`reads`: a draw's answers, none for an operation that
     /// draws nothing): its builds and reads go to the system's renderer, and [`DrawList::replay_held`] replays it there.
     pub fn held(resources: Resources, reads: Option<SceneReads>, system: &'s mut System) -> DrawList<'s> {
-        DrawList { resources, reads, items: Vec::new(), held: Some(Held::Frame(std::cell::RefCell::new(system))) }
+        DrawList { resources, reads, items: Vec::new(), held: Some(Held(std::cell::RefCell::new(system))) }
     }
 
     /// Consume the same borrow used for the list's reads and builds.
     pub(crate) fn replay_held(mut self, table: &EeGfxRaster) {
-        let Some(Held::Frame(system)) = self.held.take() else { unreachable!("held list") };
+        let Some(Held(system)) = self.held.take() else { unreachable!("held list") };
         self.replay(table, system.into_inner());
     }
 }
@@ -433,20 +404,12 @@ impl DrawList<'_> {
 
     // ---- model building and texture loads (done at once: their answers are read)
 
-    /// `CreateModel(polygons, vertices, 1, 0, 1, sub_models, name, flags)` as a model built in Rust.
+    /// `CreateModel(polygons, vertices, 1, 0, 1, 0, name, flags)` as a model built in Rust.
     pub fn create_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel {
-        let ModelCounts { polygons, vertices, sub_models } = counts;
+        let ModelCounts { polygons, vertices } = counts;
         let model = self.tables(|t| t.create_model(counts, name, flags));
-        self.build(BuildOp::Create { model, name: name.to_owned(), polygons, vertices, sub_models, flags });
+        self.build(BuildOp::Create { model, name: name.to_owned(), polygons, vertices, flags });
         model
-    }
-    pub fn create_sub_model(&mut self, polygons: u32, vertices: u32, parent: EeGfxModel) -> EeGfxModel {
-        let model = self.tables(|t| t.create_sub_model(polygons, vertices, parent));
-        self.build(BuildOp::CreateSub { model, polygons, vertices, parent });
-        model
-    }
-    pub fn sub_model(&mut self, model: EeGfxModel, index: u32) -> EeGfxModel {
-        self.tables(|t| t.sub_model(model, index))
     }
     pub fn model_reference(&mut self, model: EeGfxModel) {
         if self.live() {
@@ -486,21 +449,6 @@ impl DrawList<'_> {
         }
         self.build(BuildOp::Normals);
     }
-    pub fn bounding_radius(&mut self, model: EeGfxModel) -> f32 {
-        self.build(BuildOp::Radius(model));
-        match self.resources {
-            Resources::Live { .. } => self.tables(|t| t.bounding_radius(model)),
-            #[cfg(test)]
-            Resources::Log { .. } => 2.0,
-        }
-    }
-    pub fn bounding_volumes(&mut self, model: EeGfxModel) -> Option<crate::gfx::raster::ModelVolumes> {
-        self.tables(|t| t.bounding_volumes(model))
-    }
-    pub fn copy_vertices(&mut self, from: EeGfxModel, to: EeGfxModel, normals: bool) {
-        self.tables(|t| t.copy_vertices(from, to, normals));
-        self.build(BuildOp::Copy { from, to, normals });
-    }
     /// A built model's vertex count (0 for any other).
     pub fn vertex_count(&mut self, model: EeGfxModel) -> u32 {
         match (&self.resources, model) {
@@ -539,10 +487,8 @@ impl DrawList<'_> {
         self.build(BuildOp::LoadTexture { name: name.to_owned(), load: *load });
         match self.resources {
             Resources::Live { load_texture, .. } => {
-                let library = match self.held.as_ref().expect("live textures require a renderer") {
-                    Held::Frame(system) => system.borrow_mut().renderer().media().textures.clone(),
-                    Held::Outside(graphics) => graphics.media().textures.clone(),
-                };
+                let Held(system) = self.held.as_ref().expect("live textures require a renderer");
+                let library = system.borrow_mut().renderer().media().textures.clone();
                 load_texture(&library, name, load)
             }
             #[cfg(test)]
@@ -570,14 +516,12 @@ impl DrawList<'_> {
         self.items.push(item);
     }
 
-    /// `f` on the tables the list builds models in: the renderer's (live: in the held system, else locking it), the
-    /// log's (tests).
+    /// `f` on the tables the list builds models in: the held system's renderer's, the log's (tests).
     fn tables<R>(&self, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
         match &self.resources {
             Resources::Live { .. } => match &self.held {
-                Some(Held::Frame(system)) => f(&mut system.borrow_mut().renderer().raster_tables()),
-                None => unreachable!("live list needs a graphics owner"),
-                Some(Held::Outside(graphics)) => graphics.access(|g| f(&mut g.renderer().raster_tables())),
+                Some(Held(system)) => f(&mut system.borrow_mut().renderer().raster_tables()),
+                None => unreachable!("a list outside the frame builds and reads no model"),
             },
             #[cfg(test)]
             Resources::Log { tables, .. } => f(&mut tables.borrow_mut().tables()),
@@ -1106,10 +1050,8 @@ impl DrawList<'_> {
                         x.vertices[*index as usize] = *point;
                     }
                     // the models made (only the ones made, as a sub-model of a built one)
-                    match op {
-                        BuildOp::Create { model, .. } => x.made.push(*model),
-                        BuildOp::CreateSub { model, parent: EeGfxModel::Built(_), .. } => x.made.push(*model),
-                        _ => {}
+                    if let BuildOp::Create { model, .. } = op {
+                        x.made.push(*model);
                     }
                 }
                 DrawItem::StoreMesh { model, vertices, triangles } => {

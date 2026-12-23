@@ -1,0 +1,41 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -88,11 +88,11 @@
+     -- New (AI_RESEARCH 8.97): on island and planets maps the fish within 30 tiles of a built dock count too (a second
+     -- dock at fresh fishing grounds, island_dock below)
+-    local docks = {}
+-    if F().water_map(memory) then
+-        for _, id in ipairs(ai.units{type = C.dock, built = true}) do
+-            local d = R.unit(id)
+-            if d ~= nil then
+-                docks[#docks + 1] = d
+-            end
++    local docks, seas, built = {}, {}, false
++    local island = F().water_map(memory)
++    for _, id in ipairs(ai.units{type = C.dock, built = true}) do
++        local d = R.unit(id)
++        if d then
++            if island then docks[#docks + 1] = d end
++            seas[R.fishing_sea(d)], built = true, true
+         end
+     end
+@@ -107,4 +107,10 @@
+                 end
+                 ok = R.d2(u.x, u.y, docks[k].x, docks[k].y) <= 900
++            end
++            -- Before the first dock, any known fish can justify one.
++            -- Once built, count work on water the docks can serve.
++            if ok and built and not seas[0] then
++                local sea = R.fishing_sea(u)
++                ok = sea == 0 or seas[sea]
+             end
+             if ok then
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -989,4 +989,6 @@
+ end
+
++M.fishing_sea = fishing_sea
++
+ local function same_sea(sea, u)
+     if sea == 0 then return true end

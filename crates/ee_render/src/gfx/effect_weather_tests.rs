@@ -71,9 +71,6 @@ impl Effect3DHost for Host {
     fn storm_ripple(&mut self, x: f32, y: f32) {
         self.calls.push(format!("ripple {x} {y}"));
     }
-    fn rain_media(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
-        self.calls.push("rain media".into());
-    }
     fn rain_sounds(&mut self, _r: &crate::gfx::effect_state::EeGfxEffectRecord, start: bool, rumble: i32) {
         self.calls.push(format!("sounds {start} {rumble}"));
     }
@@ -138,7 +135,7 @@ fn a_rain_stands_at_its_tiles_mean_and_waits_for_its_first_thunder() {
 }
 
 #[test]
-fn the_set_up_reads_the_settings_and_builds_the_raindrop_once() {
+fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
     let mut h = Host::default();
     let mut r = storm(EE_GFX_EFFECT_KIND_RAIN, &mut h);
     h.calls.clear();
@@ -147,14 +144,16 @@ fn the_set_up_reads_the_settings_and_builds_the_raindrop_once() {
     let s = r.storm.clone();
     assert_eq!((s.fall_speed, s.spawn_height, s.density, s.duration), (2.0, 8.0, 1.0, 1000));
     assert_eq!(s.sounds, [11, 12, 13]);
-    assert_eq!(crate::gfx::raster::log_id(s.model), 1);
+    assert!(s.model.is_null() && x.calls.is_empty(), "the simulation builds no model");
     assert_eq!(r.bounding_radius, 1.5);
-    assert_eq!(h.calls, vec!["rain media", "move"]);
+    assert_eq!(h.calls, vec!["move"]);
+    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x), 0);
+    assert_eq!(crate::gfx::raster::log_id(r.storm.model), 1);
     assert_eq!(
         x.calls,
         vec![
             "texture textures\\raindrop 16 true 1 1 0",
-            "create EEE3DRainDropModel 1 3 0 1",
+            "create EEE3DRainDropModel 1 3 1",
             "store 1 3 1",
             "ranges 1 1 3",
             "material opacity 0.47",
@@ -166,9 +165,10 @@ fn the_set_up_reads_the_settings_and_builds_the_raindrop_once() {
     );
     assert_eq!(x.model(x.made[0]).points[2], Ge3DPoint { x: 0.0, y: 0.0, z: 0.6 });
     assert_eq!(x.model(x.made[0]).triangles[0], [0, 1, 2]);
-    let mut x = LogRaster::default();
-    call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x);
-    assert!(!x.calls.iter().any(|c| c.starts_with("create")));
+    x.calls.clear();
+    call(EeGfxEffect3DOp::Repair, &mut r, &facts(), &mut h, &mut x);
+    call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x);
+    assert!(x.calls.is_empty(), "{:?}", x.calls);
 }
 
 #[test]
@@ -179,7 +179,8 @@ fn the_snowflake_is_a_quad_without_a_tint_or_sounds() {
     let mut x = LogRaster::default();
     call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x);
     assert_eq!(h.calls, vec!["move"]);
-    assert!(x.calls.contains(&"create EEE3DSnowFlakeModel 2 4 0 1".to_string()));
+    call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x);
+    assert!(x.calls.contains(&"create EEE3DSnowFlakeModel 2 4 1".to_string()));
     assert!(x.calls.contains(&"material opacity 0.8".to_string()));
     assert!(!x.calls.iter().any(|c| c.starts_with("color")));
     assert_eq!(x.model(x.made[0]).triangles, vec![[0, 1, 2], [0, 2, 3]]);
