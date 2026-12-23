@@ -1,5 +1,16 @@
 # Classic AI campaign
 
+## An emergency defender while saving for an age
+
+Classic can [spend on one defender](CLASSIC_DEFENDER_INCOME.md)
+from fast-recovering resources while it waits for a slow one.
+Across ten targeted games, Bronze went from eight to ten towns,
+citizen deaths fell by 145 and deposits rose by 17,033. The worst
+map cost 106 extra citizens. Only one of 16 fresh games changed
+and the record stayed at one win, two defeats and 13 unfinished.
+The longer games showed both a town still alive at minute 300
+and a defeat 16 minutes earlier. Watch `relief.train` in playtests.
+
 ## Repairing the wall during a raid
 
 [Keeping distant workers away from attacked walls](CLASSIC_REPAIR_CREWS.md)
