@@ -1321,7 +1321,7 @@ pub fn fill_render_lists(
         let editor = None::<ee_base::math::types::GeRectangle>;
         (editor, super::picker::PickScope::Pickable)
     };
-    lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, 0, sim_world));
+    lists.picked = rectangle.map_or_else(Vec::new, |r| super::picker::pick_ids(owner, &r, scope, None, sim_world));
     info.fighting = 0.0;
     if !free_camera && super::ambient_io::game_count_frame() {
         info.ambient = Some(Default::default());

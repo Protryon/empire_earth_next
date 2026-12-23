@@ -8,7 +8,8 @@
 #[cfg(not(test))]
 use crate::editor::editor_groups::EditorPage;
 use crate::gamecpp as gc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use crate::gamecpp::game_actions_cpp_host::GameAction;
+use std::sync::Mutex;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
@@ -33,16 +34,23 @@ use crate::hud::hud_ctl::EeScreensPoint;
 use crate::input::placement_ffi;
 
 // the editor's long-lived actions (the tabs keep one of each and post it again)
-static ROTATE: AtomicUsize = AtomicUsize::new(0);
-static MOVE: AtomicUsize = AtomicUsize::new(0);
-static PLACE: AtomicUsize = AtomicUsize::new(0);
+static ROTATE: Mutex<Option<GameAction>> = Mutex::new(None);
+static MOVE: Mutex<Option<GameAction>> = Mutex::new(None);
+static PLACE: Mutex<Option<GameAction>> = Mutex::new(None);
 
 /// The action in `slot`, made of `kind` the first time.
-fn kept(slot: &AtomicUsize, kind: SewKind, sim_world: &mut ee_sim::World) -> usize {
-    if slot.load(Ordering::Relaxed) == 0 {
-        slot.store(sea_new(kind, sim_world), Ordering::Relaxed);
+fn kept(slot: &Mutex<Option<GameAction>>, kind: SewKind, sim_world: &mut ee_sim::World) -> GameAction {
+    if let Some(action) = made(slot) {
+        return action;
     }
-    slot.load(Ordering::Relaxed)
+    let action = sea_new(kind, sim_world);
+    *slot.lock().unwrap() = Some(action.share());
+    action
+}
+
+/// The action in `slot`, when there is one yet.
+fn made(slot: &Mutex<Option<GameAction>>) -> Option<GameAction> {
+    slot.lock().unwrap().as_ref().map(GameAction::share)
 }
 
 // the paints (kSEAPaint*)
@@ -552,13 +560,11 @@ fn with_command(
         "blank" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
             crate::editor::editor_map_ffi::capture_blank_map_inputs();
-            x::deref(
-                sea_new(SewKind::BlankMap { width: l(1) as u32, height: l(2) as u32, terrain: l(3) }, sim_world),
-                sim_world,
-            );
+            let kind = SewKind::BlankMap { width: l(1) as u32, height: l(2) as u32, terrain: l(3) };
+            sea_new(kind, sim_world).release(sim_world);
         }),
         "random" => Box::new(|_, sim_world| {
-            x::deref(sea_new(SewKind::RandomMap { size: l(1) as u32, style: l(2) as u32 }, sim_world), sim_world)
+            sea_new(SewKind::RandomMap { size: l(1) as u32, style: l(2) as u32 }, sim_world).release(sim_world)
         }),
         "terrain" => Box::new(|_, sim_world| {
             let color = h(target().0, O::TerrainColorType, 0, &[l(1) as i64], sim_world);
@@ -583,10 +589,10 @@ fn with_command(
         "area" => Box::new(|_, sim_world| {
             let a = sea_new(SewKind::paint_area(l(1), l(2)), sim_world);
             #[cfg(not(test))]
-            if let Some(action) = x::action_ref(a) {
+            if let Some(action) = x::action_ref(&a) {
                 action.area_corner([l(3), l(4)]);
             }
-            x::deref(a, sim_world);
+            a.release(sim_world);
         }),
         "place" => Box::new(|_, sim_world| {
             // place PLAYER TYPE X Y YAW [ANIMATION]
@@ -594,7 +600,7 @@ fn with_command(
             let t = placed(f(5), f(3), f(4), tile_height(f(3) as i32, f(4) as i32, sim_world));
             let animation = if w.len() > 6 { l(6) } else { 7 };
             #[cfg(not(test))]
-            if let Some(action) = x::action_ref(a) {
+            if let Some(action) = x::action_ref(&a) {
                 action.place_push(crate::editor::editor_place::SepPlaced {
                     container: None,
                     t,
@@ -603,8 +609,7 @@ fn with_command(
                     animation,
                 });
             }
-            x::post_action(target().0, a, sim_world);
-            x::deref(a, sim_world);
+            x::post(a);
         }),
         "select" | "toggle" | "add" | "clear" => Box::new(|_, sim_world| {
             let a = h(target().0, O::ClickNew, 0, &[], sim_world) as usize;
@@ -673,7 +678,7 @@ fn with_command(
         "rotate" => Box::new(|_, sim_world| {
             let a = kept(&ROTATE, SewKind::Rotate { yaw: 0. }, sim_world);
             #[cfg(not(test))]
-            if let Some(action) = x::action_ref(a) {
+            if let Some(action) = x::action_ref(&a) {
                 action.rotate(f(1));
             }
         }),
@@ -683,22 +688,19 @@ fn with_command(
             } else {
                 SewKind::delete_unit(unit_ref(target().0, w1, sim_world))
             };
-            x::deref(sea_new(kind, sim_world), sim_world);
+            sea_new(kind, sim_world).release(sim_world);
         }),
         "pickup" => Box::new(|_, sim_world| {
             // pickup UNIT: the move's first half (lifted off the map, a ghost at the mouse)
             let a = kept(&MOVE, SewKind::MoveUnit(Default::default()), sim_world);
             #[cfg(not(test))]
-            if let Some(action) = x::action_ref(a) {
+            if let Some(action) = x::action_ref(&a) {
                 action.pick_up(SavedUnitId::new(unit_ref(target().0, w1, sim_world)), placement(), sim_world);
             }
         }),
         "putdown" => Box::new(|_, sim_world| {
             // putdown X Y YAW: the picked-up unit's ghosts on the tile, turned, then PutDown
-            let a = MOVE.load(Ordering::Relaxed);
-            if a == 0 {
-                return;
-            }
+            let Some(a) = made(&MOVE) else { return };
             let guard = target().0.ghost_section.lock();
             let _world = target().0;
             let count = ee_sim::app::ghosts::count_in(sim_world);
@@ -720,7 +722,7 @@ fn with_command(
             drop(guard);
             sim_world.editor.unit_under_mouse = None;
             #[cfg(not(test))]
-            if let Some(action) = x::action_ref(a) {
+            if let Some(action) = x::action_ref(&a) {
                 action.put_down(placement(), sim_world);
             }
         }),
@@ -728,7 +730,7 @@ fn with_command(
             // wall PLAYER TECHNOLOGY X0 Y0 X1 Y1
             let a = sea_new(SewKind::PlaceWall { walls: Vec::new() }, sim_world);
             #[cfg(not(test))]
-            if let Some(action) = x::action_ref(a) {
+            if let Some(action) = x::action_ref(&a) {
                 action.place_wall(SewWall {
                     start: (f(3), f(4)),
                     end: (f(5), f(6)),
@@ -736,28 +738,27 @@ fn with_command(
                     technology: l(2),
                 });
             }
-            x::deref(a, sim_world);
+            a.release(sim_world);
         }),
         "gate" => Box::new(|_, sim_world| {
             // gate PLAYER TECHNOLOGY X Y DIRECTION
             let a = sea_new(SewKind::PlaceGate { gates: Vec::new() }, sim_world);
             #[cfg(not(test))]
-            if let Some(action) = x::action_ref(a) {
+            if let Some(action) = x::action_ref(&a) {
                 action.place_gate(
                     SewGate { x: l(3), y: l(4), player: player_slot(l(1)), technology: l(2), direction: l(5) },
                     placement(),
                     sim_world,
                 );
             }
-            x::deref(a, sim_world);
+            a.release(sim_world);
         }),
         "quicksave" => Box::new(|_, sim_world| {
             // quicksave NAME: the toolbar's quick save (written to data\Scenarios)
             let save = hs(target().0, O::QuickSaveNew, 0, w1, sim_world) as usize;
             let kind = SewKind::QuickSave { save: gc::game_actions_cpp_host::GameAction::held(save) };
             let a = sea_new(kind, sim_world);
-            x::post_action(target().0, a, sim_world);
-            x::deref(a, sim_world);
+            x::post(a);
             x::deref(save, sim_world);
         }),
         "savefile" => Box::new(|out, sim_world| {
@@ -808,19 +809,16 @@ fn with_command(
             sim_world.editor.unit_under_mouse = under.filter(|&unit| unit != u32::MAX).map(SavedUnitId::new);
             let mut placed = true;
             if c == "drop" {
-                let a = MOVE.load(Ordering::Relaxed);
-                if a != 0 {
-                    #[cfg(not(test))]
-                    if let Some(action) = x::action_ref(a) {
-                        action.put_down(placement(), sim_world);
-                    }
+                #[cfg(not(test))]
+                if let Some(action) = made(&MOVE).and_then(|a| x::action_ref(&a)) {
+                    action.put_down(placement(), sim_world);
                 }
             } else {
                 let a = kept(&PLACE, SewKind::PlaceUnit(Default::default()), sim_world);
                 #[cfg(not(test))]
                 {
                     let player = player_slot(l(1));
-                    placed = x::action_ref(a).is_some_and(|action| action.place_unit(player, placement(), sim_world));
+                    placed = x::action_ref(&a).is_some_and(|action| action.place_unit(player, placement(), sim_world));
                 }
             }
             sim_world.editor.unit_under_mouse = None;
@@ -828,12 +826,9 @@ fn with_command(
             out.push(format!("  placed {}", if placed { "1" } else { "0" }));
         }),
         "cancelmove" => Box::new(|_, sim_world| {
-            let a = MOVE.load(Ordering::Relaxed);
-            if a != 0 {
-                #[cfg(not(test))]
-                if let Some(action) = x::action_ref(a) {
-                    action.cancel(sim_world);
-                }
+            #[cfg(not(test))]
+            if let Some(action) = made(&MOVE).and_then(|a| x::action_ref(&a)) {
+                action.cancel(sim_world);
             }
             clear_ghosts(target().0, sim_world);
         }),

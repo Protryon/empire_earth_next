@@ -233,9 +233,10 @@ impl Fixture {
                     .map_err(|_| io::Error::other("local input rejected"))
             };
             ids.sort_unstable();
+            let class = u16::try_from(self.kind).ok().map(ee_sim::ids::ClassId::new);
             let packets = crate::gamecpp::msg_objs::selection_packets(&ids, 1, M::kMessageSelectUnits as u8);
             for (kind, data) in packets {
-                send(crate::gamecpp::msg_objs::selection_record(kind, &data, self.kind as i32))?;
+                send(crate::gamecpp::msg_objs::selection_record(kind, &data, class))?;
             }
             send(new_record(
                 M::kMessagePathTo as u8,
