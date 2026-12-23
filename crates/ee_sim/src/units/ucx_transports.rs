@@ -163,7 +163,7 @@ pub fn transport_created<H: UcHost + ?Sized>(
     unit: u64,
     sim_world: &mut crate::World,
 ) {
-    base_unit_created(&mut *h, class, unit, sim_world);
+    base_unit_created(&mut *h, class, crate::ids::UnitHandle::from_u64(unit), sim_world);
     h.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
 }
 
@@ -214,7 +214,7 @@ impl Lift {
         #[cfg(test)] height: impl FnOnce(&mut H) -> f32,
         sim_world: &mut crate::World,
     ) {
-        base_unit_created(h, class, unit, sim_world);
+        base_unit_created(h, class, crate::ids::UnitHandle::from_u64(unit), sim_world);
         let transport = matches!(self, Self::HelicopterTransport);
         #[cfg(not(test))]
         let z = h.action_owner().update_in(sim_world, |world| {
@@ -232,7 +232,7 @@ impl Lift {
             height(h)
         };
         pose.m[2][3] = z;
-        h.apply_transform(unit, &pose.m, sim_world);
+        h.apply_transform(crate::ids::UnitHandle::from_u64(unit), &pose.m, sim_world);
         h.edit_unit(unit, UnitEdit::Height(z), sim_world);
         if matches!(self, Self::SpaceTransport) {
             h.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
@@ -250,11 +250,11 @@ pub fn space_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
     add: bool,
     sim_world: &crate::World,
 ) {
-    let complex = h.complex_handle(unit, sim_world);
+    let complex = h.complex_handle(crate::ids::UnitHandle::from_u64(unit), sim_world);
     let ([x, y], _) = h.tile_status(unit);
     let tile = h.tile_at([x, y]);
     if tile != 0 {
-        h.tile_membership(tile, complex, add);
+        h.tile_membership(tile, crate::ids::UnitHandle::opt_u64(complex), add);
     }
 }
 
@@ -274,10 +274,13 @@ pub fn helicopter_path<H: HelicopterPath + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::uc_rest::Helicopter::Transport.approach(h, class, unit, sim_world);
+    super::uc_rest::Helicopter::Transport.approach(h, class, crate::ids::UnitHandle::from_u64(unit), sim_world);
     #[cfg(test)]
     let (position, target) = {
-        let (position, goal) = (h.physical_position(unit, sim_world), h.current_goal(unit, sim_world));
+        let (position, goal) = (
+            h.physical_position(crate::ids::UnitHandle::from_u64(unit), sim_world),
+            h.current_goal(crate::ids::UnitHandle::from_u64(unit), sim_world),
+        );
         let mut target = h.destination(unit, goal);
         super::uc_rest::explore_altitude(h, class, goal, &mut target, sim_world);
         h.landing_point(unit, &mut target);
@@ -295,7 +298,7 @@ pub fn fortress_created<H: UcxRust + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     h.clear_built(unit, sim_world);
-    base_unit_created(&mut *h, class, unit, sim_world);
+    base_unit_created(&mut *h, class, crate::ids::UnitHandle::from_u64(unit), sim_world);
     h.edit_unit(unit, UnitEdit::RegenerationTimer(1000), sim_world);
 }
 

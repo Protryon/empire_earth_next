@@ -143,7 +143,7 @@ mod live {
             Class::resolve(self, crate::units::tech_cases::wall_class_in(self, player, tech))
         }
         fn farm_type(&self, player: u64) -> i64 {
-            i64::from(crate::units::uc_create::farm_type_in(self, player))
+            i64::from(crate::units::uc_create::farm_type_in(self, crate::ids::PlayerHandle::from_u64(player)))
         }
         fn orient_wall(&mut self, g: u64, corner: i32) {
             self.pose(g, |_, t| crate::units::uu_ffi::orient_wall_piece(t, corner));

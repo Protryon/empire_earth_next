@@ -124,7 +124,7 @@ impl ActionReads<'_> {
             crate::units::uc_create::unit_died(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -379,7 +379,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::uc_create::move_to_tile_centre(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -435,7 +435,7 @@ impl ActionReads<'_> {
             crate::units::uc_body::heal(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                crate::ids::UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
