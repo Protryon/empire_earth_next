@@ -1,5 +1,13 @@
 # Classic AI campaign
 
+## Temple orders after a mine evacuation
+
+The [training receipts](CLASSIC_MINE_QUEUES.md) show how easily
+other buildings can spend the money. Delaying Temple orders on
+1140 saved 450 gold on the first update. A minute later the town
+had spent ten more than before. The soldier mix changed, but
+Bronze came no earlier. Keep the current queue policy.
+
 ## An emergency defender while saving for an age
 
 Classic can [spend on one defender](CLASSIC_DEFENDER_INCOME.md)
