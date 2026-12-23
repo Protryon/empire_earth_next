@@ -309,7 +309,7 @@ mod tests {
         let mut fake = Fake::default();
         with_fake(&mut fake, |h, world| {
             assert_eq!(h.first(world), FirstUnit::None);
-            assert_eq!(h.target_kind(world), 0);
+            assert_eq!(h.target_kind(world), UnitKinds(0));
             assert_eq!(h.target_hit_points(world), 0);
             assert!(!h.target_attacks(world));
             assert_eq!(h.unit_count(world), 0);
