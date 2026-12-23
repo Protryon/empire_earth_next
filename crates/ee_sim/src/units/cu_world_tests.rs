@@ -373,7 +373,6 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
     let sim_world = &mut crate::World::new();
     use crate::astar::hull::EeHullPoint;
     use crate::units::host::GameHost;
-    use crate::units::player_lists::PlayerList;
 
     let mut world = Box::new(crate::World::new());
     let id = crate::ids::PlayerId::new(1).unwrap();
@@ -388,7 +387,7 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
     });
     player.rts.mPlayerID = 1;
     player.lists = Some(Box::default());
-    player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns.map(crate::ids::TownHandle::raw_u64));
+    player.lists.as_mut().unwrap().towns.extend(towns.map(Some));
     world.set_player(id, player);
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mPlayer = Some(id);
@@ -1058,7 +1057,7 @@ fn held_and_build_drains_only_suspend_at_destructors() {
 
 #[test]
 fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
-    use super::super::{cu_records::RecordQuery, player_lists::PlayerList};
+    use super::super::cu_records::RecordQuery;
     use crate::astar::{area_ops::GeometryCapture, hull::EeHullPoint};
     let mut world = crate::World::new();
     let id = crate::ids::PlayerId::new(1).unwrap();
@@ -1071,9 +1070,9 @@ fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
         world.towns_mut().get_mut(handle).unwrap().area.area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]);
         handle
     };
-    let (first, second) = (town(1).raw_u64(), town(9).raw_u64());
+    let (first, second, stale) = (town(1), town(9), crate::ids::TownHandle::fixture(999));
     player.lists = Some(Box::default());
-    player.lists.as_mut().unwrap()[PlayerList::Towns].extend([first, second, 999]);
+    player.lists.as_mut().unwrap().towns.extend([first, second, stale].map(Some));
     world.set_player(id, player);
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mPlayer = Some(id);
@@ -1086,15 +1085,12 @@ fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
         world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![UnitHandle::from_u64(point).unwrap()]));
     world.towns_mut().get_mut(first).unwrap().town.mPatrolGroup = Some(route);
     world.unit_ids.register(5, handle as usize);
-    for (x, y, expected) in [(7, 2, first), (8, 2, second), (11, 2, second), (0, 0, 999)] {
+    for (x, y, expected) in [(7, 2, first), (8, 2, second), (11, 2, second), (0, 0, stale)] {
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.rts.mTileX = x;
         unit.rts.mTileY = y;
         for capture in [GeometryCapture::Suppressed, GeometryCapture::TopLevel] {
-            assert_eq!(
-                NearestTown(capture).resolve(&world, UnitHandle::from_u64(handle)),
-                crate::ids::TownHandle::from_u64(expected)
-            );
+            assert_eq!(NearestTown(capture).resolve(&world, UnitHandle::from_u64(handle)), Some(expected));
             assert_eq!(
                 UnitQueries::order(5).resolve(&world).town_patrol_point(capture),
                 (expected == first).then_some(77)

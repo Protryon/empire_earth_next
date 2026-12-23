@@ -9,7 +9,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitClassHandle, UnitHandle};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
@@ -17,7 +17,7 @@ use std::marker::PhantomData;
 use crate::app::options_fields::EeAppOptionsFields;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 use crate::units::physics_save::EeUnitsPhysicsSaved;
-use crate::units::player_lists::PlayerList;
+use crate::units::player_lists::EeUnitsPlayerLists;
 use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
@@ -1318,46 +1318,37 @@ impl<'t> PlayerView<'t> {
     pub fn save_vis_map(&self) -> bool {
         self.player().rts.mSaveVisMap
     }
-    /// The player's Rust list `list` (`mLists`, ee_units player_lists.rs; empty without one)
-    pub fn list(&self, list: PlayerList) -> &[u64] {
-        self.player().lists.as_deref().map_or(&[], |lists| lists[list].as_slice())
+    fn list<T>(&self, list: impl FnOnce(&EeUnitsPlayerLists) -> &Vec<T>) -> &[T] {
+        self.player().lists.as_deref().map_or(&[], |lists| list(lists))
     }
-    fn list_at(&self, list: PlayerList, i: usize) -> u64 {
-        self.list(list).get(i).copied().unwrap_or(0)
+    pub fn allies(&self) -> &[PlayerHandle] {
+        self.list(|l| &l.allies)
     }
-    /// `mAllies.size()`, `mAllies[i]`'s handle (0 past the end)
-    pub fn allies_len(&self) -> usize {
-        self.list(PlayerList::Allies).len()
+    pub fn sight_sharers(&self) -> &[PlayerHandle] {
+        self.list(|l| &l.sight_sharers)
     }
-    pub fn ally_handle(&self, i: usize) -> u64 {
-        self.list_at(PlayerList::Allies, i)
+    pub fn pending_units(&self) -> &[UnitHandle] {
+        self.list(|l| &l.pending)
     }
-    /// `mSightSharers.size()`, `mSightSharers[i]`'s handle
-    pub fn sight_sharers_len(&self) -> usize {
-        self.list(PlayerList::SightSharers).len()
-    }
-    pub fn sight_sharer_handle(&self, i: usize) -> u64 {
-        self.list_at(PlayerList::SightSharers, i)
-    }
-    /// `mPendingUnits.size()`, `mPendingUnits[i]`'s handle
     pub fn pending_units_len(&self) -> usize {
-        self.list(PlayerList::Pending).len()
+        self.pending_units().len()
     }
     pub fn pending_unit_key(&self, i: usize) -> Option<UnitHandle> {
-        UnitHandle::from_u64(self.list_at(PlayerList::Pending, i))
+        self.pending_units().get(i).copied()
     }
-    /// `mTowns`, `mHerds`: their sizes and entries' handles (`EETown*`, `EEHerd*`)
-    pub fn towns_len(&self) -> usize {
-        self.list(PlayerList::Towns).len()
+    /// The town slots, holes included
+    pub fn towns(&self) -> &[Option<TownHandle>] {
+        self.list(|l| &l.towns)
     }
-    pub fn town_handle(&self, i: usize) -> u64 {
-        self.list_at(PlayerList::Towns, i)
+    /// The herd slots, holes included
+    pub fn herds(&self) -> &[Option<HerdHandle>] {
+        self.list(|l| &l.herds)
     }
-    pub fn herds_len(&self) -> usize {
-        self.list(PlayerList::Herds).len()
+    pub fn wonders(&self) -> &[UnitHandle] {
+        self.list(|l| &l.wonders)
     }
-    pub fn herd_handle(&self, i: usize) -> u64 {
-        self.list_at(PlayerList::Herds, i)
+    pub fn patrols(&self) -> &[PatrolGroupId] {
+        self.list(|l| &l.patrols)
     }
 }
 

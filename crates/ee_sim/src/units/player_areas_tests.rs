@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::ids::{GoalId, HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::units::player_units::EeUnitsPlayerUnit;
 /// The player's areas: towns and herds by address (towns 100.., herds 200..) with the units they hold or can take
 /// and their tile counts; the units (1..) as the bookkeeping's records; the random draw's answer; the log of the
@@ -39,6 +39,20 @@ struct World {
     log: Vec<String>,
 }
 
+fn town(n: u64) -> TownHandle {
+    TownHandle::from_u64(n).unwrap()
+}
+fn herd(n: u64) -> HerdHandle {
+    HerdHandle::from_u64(n).unwrap()
+}
+/// The kind and the number of an area in the tables below.
+fn number(area: OwnedArea) -> (AreaKind, u64) {
+    match area {
+        OwnedArea::Town(town) => (Town, town.raw_u64()),
+        OwnedArea::Herd(herd) => (Herd, herd.raw_u64()),
+    }
+}
+
 impl World {
     fn list(&self, kind: AreaKind) -> &[u64] {
         match kind {
@@ -55,14 +69,17 @@ impl World {
 }
 impl AreaRoster for World {
     type Patrol = u64;
-    fn publish(&mut self, area: u64) {
+    fn publish(&mut self, area: OwnedArea) {
+        let (_, area) = number(area);
         self.log.push(format!("publish {area}"));
     }
-    fn append(&mut self, kind: AreaKind, area: u64) {
+    fn append(&mut self, area: OwnedArea) {
+        let (kind, area) = number(area);
         self.log.push(format!("append {area}"));
         self.list_mut(kind).push(area);
     }
-    fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool {
+    fn erase(&mut self, area: OwnedArea, index: Option<usize>) -> bool {
+        let (kind, area) = number(area);
         self.log.push(format!("unregister {area}"));
         let Some(index) = index.or_else(|| self.list(kind).iter().position(|&a| a == area)) else { return false };
         self.log.push(format!("erase {kind:?} {index}"));
@@ -78,9 +95,9 @@ impl AreaRoster for World {
         self.log.push(format!("remove {group} {point}"));
         UnitHandle::from_u64(point)
     }
-    fn new_town(&mut self, unit: UnitHandle) -> u64 {
+    fn new_town(&mut self, unit: UnitHandle) -> Option<TownHandle> {
         self.log.push(format!("new Town {unit}"));
-        150
+        Some(town(150))
     }
     fn unassigned(&self, kind: AreaKind) -> Vec<UnitHandle> {
         self.units
@@ -94,22 +111,21 @@ impl AreaRoster for World {
                         let x = (i as i32 + 1) * 10;
                         (cu.land_building
                             && cu.container.is_none()
-                            && self.previous_area(Town, usize::MAX, Some((x, x + 1))).is_none())
+                            && self.previous_town(usize::MAX, Some((x, x + 1))).is_none())
                         .then_some(c)
                     }
-                    Herd => (self.animal(c) && !self.herds.iter().any(|&herd| self.herd_has(herd, c))).then_some(c),
+                    Herd => (self.animal(c) && !self.herds.iter().any(|&n| self.herd_has(herd(n), c))).then_some(c),
                 }
             })
             .collect()
     }
-    fn previous_area(&self, kind: AreaKind, before: usize, tile: Option<(i32, i32)>) -> Option<(usize, u64)> {
-        self.list(kind)
-            .iter()
-            .copied()
-            .enumerate()
-            .take(before)
-            .rev()
-            .find(|&(_, area)| tile.is_none_or(|t| self.contains.contains(&(area, t))))
+    fn previous_town(&self, before: usize, tile: Option<(i32, i32)>) -> Option<(usize, TownHandle)> {
+        let mut towns = self.towns.iter().enumerate().take(before).rev();
+        let (index, &n) = towns.find(|&(_, &n)| tile.is_none_or(|t| self.contains.contains(&(n, t))))?;
+        Some((index, town(n)))
+    }
+    fn previous_herd(&self, before: usize) -> Option<(usize, HerdHandle)> {
+        self.herds.iter().enumerate().take(before).next_back().map(|(index, &n)| (index, herd(n)))
     }
     fn town_tile(&self, unit: UnitHandle) -> Option<(i32, i32)> {
         let x = unit.raw() as i32 * 10;
@@ -118,25 +134,25 @@ impl AreaRoster for World {
     fn animal(&self, unit: UnitHandle) -> bool {
         self.animals.contains(&unit.raw_u64())
     }
-    fn town_accepts(&mut self, area: u64, unit: UnitHandle) -> bool {
-        self.takes.contains(&(area, unit.raw_u64()))
+    fn town_accepts(&mut self, town: TownHandle, unit: UnitHandle) -> bool {
+        self.takes.contains(&(town.raw_u64(), unit.raw_u64()))
     }
-    fn herd_has(&self, herd: u64, unit: UnitHandle) -> bool {
-        self.holds.contains(&(herd, unit.raw_u64()))
+    fn herd_has(&self, herd: HerdHandle, unit: UnitHandle) -> bool {
+        self.holds.contains(&(herd.raw_u64(), unit.raw_u64()))
     }
-    fn tiles(&self, area: u64) -> i32 {
+    fn tiles(&self, area: OwnedArea) -> i32 {
+        let (_, area) = number(area);
         self.tiles.iter().find(|t| t.0 == area).map_or(1, |t| t.1)
     }
-    fn group(&self, town: u64) -> Option<PatrolGroupId> {
-        self.groups.iter().find(|g| g.0 == town).map(|g| route(g.1))
+    fn group(&self, town: TownHandle) -> Option<PatrolGroupId> {
+        self.groups.iter().find(|g| g.0 == town.raw_u64()).map(|g| route(g.1))
     }
     fn missing_patrol(&mut self, _mode: TownRefresh, scan: &mut super::super::player_rest::PatrolScan) -> Option<u64> {
         let cursor = scan.remaining.get_or_insert(self.towns.len());
         while *cursor != 0 {
             *cursor -= 1;
-            let town = self.towns.get(*cursor).copied().unwrap_or(0);
-            if town != 0 && self.group(town).is_none() {
-                return Some(town);
+            if let Some(&n) = self.towns.get(*cursor).filter(|&&n| self.group(town(n)).is_none()) {
+                return Some(n);
             }
         }
         None
@@ -150,10 +166,10 @@ impl AreaRoster for World {
             return Break(Membership::Rejected);
         }
         herd_choice(
-            &self.herds,
+            &self.herds.iter().map(|&n| Some(herd(n))).collect::<Vec<_>>(),
             unit,
             UnitHandle::from_u64(self.holder),
-            |herd| self.takes.contains(&(herd, unit.raw_u64())),
+            |herd| self.takes.contains(&(herd.raw_u64(), unit.raw_u64())),
             |herd, u| self.herd_has(herd, u),
         )
         .unwrap_or_else(|| {
@@ -174,7 +190,7 @@ impl Areas for World {
         &mut self,
         kind: AreaKind,
         unit: UnitHandle,
-        pending: Option<u64>,
+        pending: Option<OwnedArea>,
         sim_world: &mut crate::World,
     ) -> Membership {
         use std::ops::ControlFlow::{Break, Continue};
@@ -186,24 +202,27 @@ impl Areas for World {
             }),
         }
     }
-    fn add(&mut self, kind: AreaKind, area: u64, unit: UnitHandle, _sim_world: &mut crate::World) -> bool {
+    fn add(&mut self, area: OwnedArea, unit: UnitHandle, _sim_world: &mut crate::World) -> bool {
+        let (kind, area) = number(area);
         self.log.push(format!("add {kind:?} {area} {unit}"));
         !self.reject
     }
-    fn remove(&mut self, kind: AreaKind, area: u64, unit: UnitHandle, _sim_world: &mut crate::World) {
+    fn remove(&mut self, area: OwnedArea, unit: UnitHandle, _sim_world: &mut crate::World) {
+        let (kind, area) = number(area);
         self.log.push(format!("remove {kind:?} {area} {unit}"));
         if let Some(entry) = self.after_removal.take() {
             self.contains.push(entry);
         }
     }
-    fn create_herd(&mut self, _animal: i32, _id: u16, _sim_world: &mut crate::World) -> u64 {
-        250
+    fn create_herd(&mut self, _animal: i32, _id: u16, _sim_world: &mut crate::World) -> HerdHandle {
+        herd(250)
     }
-    fn delete(&mut self, _: AreaKind, area: u64, _sim_world: &mut crate::World) {
+    fn delete(&mut self, area: OwnedArea, _sim_world: &mut crate::World) {
+        let (_, area) = number(area);
         self.log.push(format!("delete {area}"));
     }
-    fn merge_members(&mut self, town: u64, old: u64, _sim_world: &mut crate::World) {
-        self.log.push(format!("merge {town} {old}"));
+    fn merge_members(&mut self, town: TownHandle, old: TownHandle, _sim_world: &mut crate::World) {
+        self.log.push(format!("merge {} {}", town.raw(), old.raw()));
     }
     fn refresh(&mut self, town: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("refresh {town}"));
@@ -296,7 +315,7 @@ fn herd_tie_draw_uses_the_pre_callback_order() {
         world.herds.clear();
         1
     });
-    assert!(matches!(target, Membership::Join(201)));
+    assert!(matches!(target, Membership::Join(area) if number(area) == (Herd, 201)));
     assert!(world.herds.is_empty());
 }
 
@@ -410,7 +429,7 @@ fn a_rejected_herd_is_deleted_without_listing() {
 fn patrol_points_die_before_retaining_the_group_and_deleting_the_town() {
     let sim_world = &mut crate::World::new();
     let mut w = World { towns: vec![10, 20], groups: vec![(20, 77)], points: vec![55], ..Default::default() };
-    assert_eq!(w.merge(10, 20, sim_world), Some(route(77)));
+    assert_eq!(w.merge(town(10), town(20), sim_world), Some(route(77)));
     assert_eq!(
         w.log,
         [
@@ -426,7 +445,7 @@ fn patrol_points_die_before_retaining_the_group_and_deleting_the_town() {
         ]
     );
     w.log.clear();
-    assert_eq!(w.merge(10, 20, sim_world), None);
+    assert_eq!(w.merge(town(10), town(20), sim_world), None);
     assert_eq!(w.log, ["merge 10 20", "unregister 20"]);
 }
 #[test]
@@ -526,7 +545,7 @@ fn registration_and_retirement_complete_before_their_next_callback() {
     assert_eq!(w.log, ["publish 20", "publish 10", "publish 40", "publish 30"]);
     assert_eq!(w.scans, 2);
     w.log.clear();
-    assert_eq!(w.merge(10, 20, sim_world), Some(route(77)));
+    assert_eq!(w.merge(town(10), town(20), sim_world), Some(route(77)));
     assert_eq!(w.scans, 3);
     assert_eq!(w.log, ["merge 10 20", "unregister 20", "erase Town 2", "retain 77", "delete 20"]);
 }

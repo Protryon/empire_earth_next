@@ -202,7 +202,7 @@ fn add_pending(
 ) {
     let lists =
         world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player for mLists");
-    lists[crate::units::player_lists::PlayerList::Pending].push(UnitHandle::opt_u64(unit));
+    lists.pending.extend(unit);
     if let Some(id) = world.units().id_of_handle(unit) {
         world.units_mut().add_holder(id);
     }

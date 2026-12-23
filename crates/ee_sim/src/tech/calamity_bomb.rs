@@ -229,7 +229,6 @@ mod tests {
 
     #[test]
     fn restoration_registers_the_relinked_wonder_and_disable_releases_only_its_holder() {
-        use crate::units::player_lists::PlayerList;
         use crate::world::Player;
 
         let mut world = crate::World::new();
@@ -294,7 +293,7 @@ mod tests {
             assert_eq!(world.units().holders(original), Some(1));
             assert_eq!(world.units().holders(replacement), Some(2));
             let player = world.player(seat).unwrap();
-            assert_eq!(player.lists.as_ref().unwrap()[PlayerList::Wonders], [handle.raw_u64()]);
+            assert_eq!(player.lists.as_ref().unwrap().wonders, [handle]);
             assert!(player.fields.mAreaConversion);
             assert_eq!(player.fields.mWonderState.counts[&77], 1);
         }
@@ -304,7 +303,7 @@ mod tests {
         assert_eq!(world.units().holders(original), Some(1));
         assert_eq!(world.units().holders(replacement), Some(1));
         let player = world.player(seat).unwrap();
-        assert!(player.lists.as_ref().unwrap()[PlayerList::Wonders].is_empty());
+        assert!(player.lists.as_ref().unwrap().wonders.is_empty());
         assert!(!player.fields.mAreaConversion);
         assert!(player.fields.mWonderState.counts.is_empty());
     }

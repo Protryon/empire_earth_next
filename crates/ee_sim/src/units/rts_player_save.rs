@@ -140,7 +140,7 @@ impl UnitPlan {
                     .player_by_handle_mut(player)
                     .and_then(|p| p.lists.as_deref_mut())
                     .expect("live player for mLists");
-                lists[super::player_lists::PlayerList::LoadedIds].push(u64::from(id));
+                lists.loaded_ids.push(id);
                 Some(unit)
             }
         }
@@ -855,7 +855,6 @@ mod tests {
 
     #[test]
     fn a_partial_stand_in_is_recorded_and_repaired_before_pending_units() {
-        use crate::units::player_lists::PlayerList;
         let mut f = File { stand_in: true, ..Default::default() };
         save(&mut f, &sample());
         f.log.clear();
@@ -875,7 +874,7 @@ mod tests {
         assert!(f.log.ends_with(&[LoadUnit, Repair, AddPending]));
         session.inspect(|world| {
             let pl = world.player_by_handle(player).unwrap();
-            assert_eq!(pl.lists.as_deref().unwrap()[PlayerList::LoadedIds], [45]);
+            assert_eq!(pl.lists.as_deref().unwrap().loaded_ids, [45]);
             assert!(!pl.rts.mObserverMode);
         });
     }

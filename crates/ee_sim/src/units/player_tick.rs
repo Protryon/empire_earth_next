@@ -16,7 +16,7 @@
 //! `(epoch / step) * factor * amount` in `float`, truncated as `cvttss2si`), its `long` sums wrapping, no random
 //! draw.
 
-use crate::ids::PlayerHandle;
+use crate::ids::{HerdHandle, PlayerHandle};
 use crate::units::player_save::EeUnitsPlayerSaved;
 use std::ops::Bound::{Excluded, Unbounded};
 
@@ -390,7 +390,7 @@ impl PlayerSweep {
         position: Option<(usize, bool)>,
     ) -> PlayerAction {
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
-        let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
+        let herds = lists.map(|l| l.herds.as_slice());
         let (end, recheck) = position.unwrap_or_else(|| (herds.expect("live player for mLists").len(), false));
         match self.herds(world, herds.unwrap_or_default(), end, recheck) {
             Some(PlayerAction::UpdateHerd { index, herd }) => self.grow(world, index, herd),
@@ -413,12 +413,17 @@ impl PlayerSweep {
 
     /// Process the original slots backwards. A due herd can change its
     /// membership or be replaced, so inspect its slot again before killing.
-    fn herds(&self, world: &crate::World, herds: &[u64], end: usize, recheck: bool) -> Option<PlayerAction> {
+    fn herds(
+        &self,
+        world: &crate::World,
+        herds: &[Option<HerdHandle>],
+        end: usize,
+        recheck: bool,
+    ) -> Option<PlayerAction> {
         let current = recheck.then_some(end);
         for index in current.into_iter().chain((0..end).rev()) {
-            let Some(&handle) = herds.get(index) else { continue };
+            let Some(&herd) = herds.get(index) else { continue };
             let time = (Some(index) != current).then_some(self.tick.game_time);
-            let herd = crate::ids::HerdHandle::from_u64(handle);
             let Some(entry) = crate::astar::objects::HerdSnapshot::inspect(world, herd, time) else { continue };
             if let Some(herd) = entry.due {
                 return Some(PlayerAction::UpdateHerd { index, herd: Box::new(herd) });

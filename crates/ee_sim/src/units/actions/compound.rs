@@ -455,7 +455,7 @@ mod tests {
 
     #[test]
     fn kill_chain_queues_each_link_once_with_the_original_player() {
-        use crate::units::{player_lists::PlayerList, step::UnitStep};
+        use crate::units::step::UnitStep;
         let mut world = crate::World::new();
         let player = crate::ids::PlayerId::new(1).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
@@ -472,7 +472,7 @@ mod tests {
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
         assert_eq!(
-            world.player(player).unwrap().lists.as_deref().unwrap()[PlayerList::Killed],
+            world.player(player).unwrap().lists.as_deref().unwrap().killed,
             [a.raw_u64(), b.raw_u64(), c.raw_u64()]
         );
         assert!([root, part, tail].iter().all(|&id| world.units().get(id).unwrap().rts.mIsQueuedForDelete));

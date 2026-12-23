@@ -709,13 +709,11 @@ impl Query {
             }
             #[cfg(test)]
             Self::TownCount => lists().map_or(0, |l| {
-                use crate::units::player_lists::PlayerList;
-                i64::from(l[PlayerList::Towns].len() as u32)
+                i64::from(l.towns.len() as u32)
             }),
             #[cfg(test)]
             Self::TownAt(index) => lists().map_or(0, |l| {
-                use crate::units::player_lists::PlayerList;
-                l[PlayerList::Towns].get(index).copied().unwrap_or(0) as i64
+                l.towns.get(index).copied().flatten().map_or(0, |town| Some(town) as i64)
             }),
             Self::SamePlayer(other) => {
                 i64::from(player(other) == x.rts.mPlayer.map_or(0, |id| world.player_handle(id)))

@@ -874,7 +874,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     let scene = arena.scene();
 
     use super::lists::ScenarioElementKind::Objects;
-    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::units::player_lists::EeUnitsPlayerLists;
     use crate::world::view_tests::FakeWorld;
     let mut header = FakeWorld::default();
     let slot = crate::ids::PlayerId::new(1).unwrap();
@@ -983,7 +983,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(calls, 3);
     arena.update(|world| {
-        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [held]);
+        assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap().killed, [held]);
         world.take_player(slot);
     });
 }

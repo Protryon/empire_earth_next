@@ -320,7 +320,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let player = setup.player(id).unwrap();
             assert_eq!(player.player_id(), Some(id));
             assert_eq!(player.rts.mSlot, if id == setup.pending().seats.local { 0xfe } else { 0xff });
-            assert!(player.lists.as_deref().unwrap()[ee_sim::units::player_lists::PlayerList::Media].is_empty());
+            assert!(player.lists.as_deref().unwrap().media.is_empty());
             assert_eq!(player.is_computer(), controller.is_some());
             if let Some(ai) = controller {
                 let cp = player.computer().unwrap();
@@ -435,7 +435,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         }
         for (state, _) in &linked.pending().players {
             let player = linked.player(state.staged.player.player).unwrap();
-            let patrols = &player.lists.as_deref().unwrap()[ee_sim::units::player_lists::PlayerList::Patrols];
+            let patrols = &player.lists.as_deref().unwrap().patrols;
             assert_eq!(patrols.len(), state.patrols.len());
             for (&group, saved) in patrols.iter().zip(&state.patrols) {
                 for &point in &saved.ids {
@@ -445,8 +445,8 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             }
             let id = state.staged.player.player;
             let player = ee_sim::world::PlayerView::from_player(player);
-            assert_eq!(player.herds_len(), state.herds.len());
-            assert_eq!(player.towns_len(), roster.towns.players.get(&u32::from(id.raw())).map_or(0, Vec::len));
+            assert_eq!(player.herds().len(), state.herds.len());
+            assert_eq!(player.towns().len(), roster.towns.players.get(&u32::from(id.raw())).map_or(0, Vec::len));
             for (base, complex) in &state.staged.units {
                 let Some(cx) = complex else { continue };
                 let unit = linked.unit(base.id).unwrap();

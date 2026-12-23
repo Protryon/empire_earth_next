@@ -264,7 +264,6 @@ impl ClassTarget {
             let animal = world.data.find_animal_id(ty as i32)?;
             let player = world.player_by_handle(self.player)?;
             let herds = crate::units::player_lists::matching_herds(world, player, animal as u32);
-            let herds: Vec<_> = herds.into_iter().filter_map(HerdHandle::from_raw).collect();
             set_herd_activity(world, &herds, active);
         }
         None

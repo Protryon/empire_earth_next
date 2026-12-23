@@ -401,6 +401,7 @@ impl UnitArchive {
                 return Err("inconsistent unit ID");
             }
             let handle = u.as_handle();
+            let unit = u.key();
             let live = crate::units::ffi::UnitLookup::Live.resolve_in(world, id.raw());
             // A retained native ghost has only the lookup registration.
             // Its detached tile node is allocated, never in the x chain.
@@ -414,10 +415,7 @@ impl UnitArchive {
                 };
                 if !detached_node
                     || r.mTile.is_none()
-                    || seat
-                        .lists
-                        .as_deref()
-                        .is_some_and(|lists| lists[crate::units::player_lists::PlayerList::Killed].contains(&handle))
+                    || seat.lists.as_deref().is_some_and(|lists| unit.is_some_and(|unit| lists.killed.contains(&unit)))
                 {
                     return Err("invalid retired unit");
                 }

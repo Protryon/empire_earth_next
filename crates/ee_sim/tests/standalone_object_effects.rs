@@ -909,11 +909,11 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
             }
             assert!(source.complex.mIsDetachedFromAI && source.complex.mIsDeletable);
             if task == 1 {
-                use ee_sim::units::{patrol, player_lists::PlayerList};
+                use ee_sim::units::patrol;
                 let route = patrol::group_in(world, group.goal);
                 assert_eq!(patrol::group_in(world, queued), route);
                 let owner = world.player(slot).unwrap();
-                assert_eq!(owner.lists.as_deref().unwrap()[PlayerList::Patrols], [route.unwrap().to_raw()]);
+                assert_eq!(owner.lists.as_deref().unwrap().patrols, [route.unwrap()]);
                 let points = world.patrol_groups().get(route.unwrap()).unwrap().points();
                 let tiles: Vec<_> = points
                     .iter()
@@ -1570,7 +1570,6 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         ids::{ClassId, TilePos},
         scenario::lists::ScenarioElementKind::Areas,
         unit_ids::{EEUnitCategory, EEUnitMovementFlag},
-        units::player_lists::PlayerList,
         world::{UnitClass, UnitClassUpgrade},
     };
     let slot = PlayerId::new(1).unwrap();
@@ -1859,7 +1858,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         assert!(WorldView::from_world(world).is_none());
         let player = world.player(slot).unwrap();
         assert_eq!(player.rts.mNextUniqueID, 7);
-        assert!(player.lists.as_deref().unwrap()[PlayerList::Pending].is_empty());
+        assert!(player.lists.as_deref().unwrap().pending.is_empty());
         assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
         let unit = ee_sim::units::player_units::player_unit_in(world, player.handle(), saved).unwrap();
         assert_eq!(unit.unit.mUnitClass, Some(class_id));
@@ -2871,7 +2870,6 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
         astar::hull::EeHullPoint,
         units::{
             player_kind::refresh_town_groups_in,
-            player_lists::PlayerList,
             tick_driver::offline::{Roster, Seat, UnitArchive},
         },
     };
@@ -2889,7 +2887,7 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
         let town = world.towns_mut().get_mut(handle).unwrap();
         town.town.mTownID = id;
         town.area.area.set_hull(&[EeHullPoint::new(3, 4), EeHullPoint::new(3, 2), EeHullPoint::new(5, 3)]);
-        world.player_mut(slot).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, handle.raw_u64()]);
+        world.player_mut(slot).unwrap().lists.as_mut().unwrap().towns.extend([None, Some(handle)]);
         (world, handle)
     };
     let (mut source, original) = make(3);
@@ -2922,7 +2920,7 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
     destination.towns_mut().get_mut(town).unwrap().town.mTownID = 3;
     archive.install(&mut destination).unwrap();
     let route = destination.towns().get(town).unwrap().town.mPatrolGroup.unwrap();
-    assert_eq!(destination.player(slot).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [route.to_raw()]);
+    assert_eq!(destination.player(slot).unwrap().lists.as_ref().unwrap().patrols, [route]);
     assert_eq!(UnitArchive::capture(&destination).unwrap().encode().unwrap(), bytes);
     // Dropping only the link must not turn the unmatched hold into a valid archive.
     destination.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = None;
@@ -2950,9 +2948,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         units::{
             cu_body::{game::Game, start_action},
             goal_obj::invoke_in,
-            patrol,
-            player_lists::PlayerList,
-            pm,
+            patrol, pm,
             rust_goal::GoalAction,
             script,
             tick_driver::offline::{Roster, Seat, UnitArchive},
@@ -3072,8 +3068,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     s.owner
         .update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world).unwrap());
     // A third point makes direction observable at the middle marker.
-    let route = s.owner.inspect(|w| w.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Patrols][0]);
-    let route = ee_sim::ids::PatrolGroupId::from_raw(route).unwrap();
+    let route = s.owner.inspect(|w| w.player(slot).unwrap().lists.as_deref().unwrap().patrols[0]);
     s.owner.update(|sim_world| {
         ee_sim::units::patrol_group::game_add_point(&s.owner, route, 5., 3., u32::from(slot.raw()), sim_world)
     });
@@ -3102,7 +3097,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         assert_eq!(group.units, [unit.key().unwrap()]);
         let route = patrol::group_in(w, group.goal);
         assert_eq!(patrol::group_in(w, member), route);
-        assert_eq!(player.lists.as_deref().unwrap()[PlayerList::Patrols], [route.unwrap().to_raw()]);
+        assert_eq!(player.lists.as_deref().unwrap().patrols, [route.unwrap()]);
         let points = w.patrol_groups().get(route.unwrap()).unwrap().points();
         let actual: Vec<_> = points
             .iter()

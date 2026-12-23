@@ -146,7 +146,6 @@ fn reciprocal_stance_is_rechecked_after_sharing() {
 
 #[test]
 fn removing_a_duplicate_sight_sharer_keeps_the_later_entry() {
-    use crate::units::player_lists::PlayerList;
     let mut w = crate::World::new();
     let mut p = Box::new(crate::world::Player::new());
     p.lists = Some(Box::default());
@@ -178,7 +177,7 @@ fn removing_a_duplicate_sight_sharer_keeps_the_later_entry() {
     assert_eq!(owner.1.into_inner(), 4);
     let w = owner.0.into_inner().unwrap();
     let lists = w.player_by_handle(me).unwrap().lists.as_deref().unwrap();
-    assert_eq!(lists[PlayerList::SightSharers], [8, 7]);
+    assert_eq!(lists.sight_sharers, [8, 7].map(PlayerHandle::fixture));
 }
 
 struct Records {
@@ -422,7 +421,7 @@ fn only_mutual_stance_transitions_change_teams() {
 
 #[test]
 fn load_uses_each_staged_players_own_sight_setting_and_archive_order() {
-    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::units::player_lists::EeUnitsPlayerLists;
     let mut w = crate::World::new();
     let mut add = |id, shares| {
         let mut p = Box::new(crate::world::Player::new());
@@ -438,7 +437,7 @@ fn load_uses_each_staged_players_own_sight_setting_and_archive_order() {
     w.set_player(crate::ids::PlayerId::new(1).unwrap(), old);
     w.player_by_handle_mut(c).unwrap().saved.mEnemies[2] = 1;
     super::restore_shared_sight(&mut w, &[c, a, b]);
-    let allies = |p| &w.player_by_handle(p).unwrap().lists.as_deref().unwrap()[PlayerList::Allies];
+    let allies = |p| &w.player_by_handle(p).unwrap().lists.as_deref().unwrap().allies;
     assert_eq!(allies(a), &[c.raw_u64(), b.raw_u64()]);
     assert!(allies(b).is_empty());
     assert_eq!(allies(c), &[a.raw_u64()]);

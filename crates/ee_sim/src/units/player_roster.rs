@@ -671,7 +671,6 @@ mod tests {
 
     #[test]
     fn pending_registration_observes_sight_changes_and_releases_the_retained_roster_together() {
-        use super::super::player_lists::PlayerList;
         let mut w = World::new();
         let mut pl = Box::new(crate::world::Player::new());
         pl.rts.mPlayerID = 2;
@@ -684,7 +683,7 @@ mod tests {
             (id, unit)
         });
         w.units_mut().get_mut(a).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(a.to_raw());
-        w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending].push(first.raw_u64());
+        w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().pending.push(first);
         let mut walk =
             RosterWalk::single(player, Pending(PendingCursor::new(PendingPass::Add { release: true }, false)));
         assert!(walk.advance(&mut w));
@@ -695,19 +694,18 @@ mod tests {
         assert!(matches!(walk.current, Some((_, PendingAdded{unit,..})) if unit==first));
         assert_eq!(w.units().holders(a), Some(2));
         assert_eq!(w.player_by_handle(player).unwrap().buckets[0x42].first, Some(first));
-        w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending].push(second.raw_u64());
+        w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().pending.push(second);
         assert!(walk.advance(&mut w));
         assert!(matches!(walk.current,Some((_,PendingAdded{unit,..})) if unit==second));
         assert_eq!(w.units().holders(b), Some(2));
         assert!(!walk.advance(&mut w));
         assert_eq!(w.units().holders(a), Some(1));
         assert_eq!(w.units().holders(b), Some(1));
-        assert!(w.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Pending].is_empty());
+        assert!(w.player_by_handle(player).unwrap().lists.as_ref().unwrap().pending.is_empty());
     }
 
     #[test]
     fn pending_placement_waits_for_the_original_technology_to_be_restored() {
-        use super::super::player_lists::PlayerList;
         let mut world = World::new();
         let store = world.tech_mut();
         let global = store.global_tree();
@@ -733,7 +731,7 @@ mod tests {
         pl.objects.mTechnologies = Some(tree);
         pl.rts.mPlayerID = 2;
         pl.lists = Some(Box::default());
-        pl.lists.as_mut().unwrap()[PlayerList::Pending].push(unit.raw_u64());
+        pl.lists.as_mut().unwrap().pending.push(unit);
         let player = world.register_unplaced_player(pl);
         let mut walk =
             RosterWalk::single(player, Pending(PendingCursor::new(PendingPass::Add { release: true }, false)));
@@ -754,13 +752,12 @@ mod tests {
 
     #[test]
     fn a_final_release_can_append_to_the_pending_queue_before_it_is_cleared() {
-        use super::super::player_lists::PlayerList;
         let mut w = World::new();
         let mut pl = Box::new(crate::world::Player::new());
         let [(a, first), (b, last)] =
             [0, 1].map(|_| w.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false));
         pl.lists = Some(Box::default());
-        pl.lists.as_mut().unwrap()[PlayerList::Pending].push(first.raw_u64());
+        pl.lists.as_mut().unwrap().pending.push(first);
         let player = w.register_unplaced_player(pl);
         let action = Pending(PendingCursor::new(PendingPass::Release, false)).advance(&mut w, Some(player));
         let PendingRelease { cursor, release } = action else { panic!("missing final release") };
@@ -768,23 +765,22 @@ mod tests {
         assert_eq!(release.release, super::super::cu_records::Release::Simple);
         w.units_mut().remove(a).unwrap();
         w.units_mut().add_holder(b);
-        let pending = &mut w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending];
+        let pending = &mut w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().pending;
         assert_eq!(pending.as_slice(), &[first.raw_u64()]);
-        pending.push(last.raw_u64());
+        pending.push(last);
         assert_eq!(Pending(cursor).advance(&mut w, Some(player)), Done);
         assert_eq!(w.units().holders(b), Some(1));
-        assert!(w.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Pending].is_empty());
+        assert!(w.player_by_handle(player).unwrap().lists.as_ref().unwrap().pending.is_empty());
     }
 
     #[test]
     fn only_kill_all_drains_pending_holders_after_group_cleanup() {
-        use super::super::player_lists::PlayerList;
         let mut world = World::new();
         let mut pl = Box::new(crate::world::Player::new());
         pl.lists = Some(Box::default());
         pl.group_lists = Some(Default::default());
         let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
-        pl.lists.as_mut().unwrap()[PlayerList::Pending].push(unit.raw_u64());
+        pl.lists.as_mut().unwrap().pending.push(unit);
         let player = world.register_unplaced_player(pl);
         assert!(!RosterWalk::single(player, Next(0)).advance(&mut world));
         let mut walk = RosterWalk::single(player, BeginKills);
@@ -794,7 +790,7 @@ mod tests {
         world.units_mut().remove(key);
         walk.current = Some((Some(player), Pending(cursor)));
         assert!(!walk.advance(&mut world));
-        assert!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Pending].is_empty());
+        assert!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap().pending.is_empty());
     }
 
     #[test]

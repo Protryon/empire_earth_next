@@ -1779,7 +1779,6 @@ fn sample_player(
     epoch: i32,
     sim_world: &ee_sim::World,
 ) -> PlayerSample {
-    use ee_sim::units::player_lists::PlayerList;
     let saved = &player.player().saved;
     let tree = player.tech_tree_id();
     let caps: [i32; 7] = saved.mResourceCaps;
@@ -1790,7 +1789,7 @@ fn sample_player(
         population: saved.mPopulationCount,
         victory_units: saved.mEndOfGameCount,
         result: saved.mGameResult,
-        wonders: player.list(PlayerList::Wonders).len() as i32,
+        wonders: player.wonders().len() as i32,
         resources: [caps[2], caps[3], caps[4], caps[5], caps[6]],
         ..PlayerSample::default()
     };

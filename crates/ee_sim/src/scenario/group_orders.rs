@@ -930,7 +930,7 @@ mod tests {
 
     #[test]
     fn patrol_rechecks_the_route_and_leader_between_points() {
-        use crate::units::{goal_calls, patrol, player_lists::PlayerList};
+        use crate::units::{goal_calls, patrol};
         use crate::world::{group::GroupKind, Player};
         let session = super::super::world_views::TestOwner::new();
         let a = crate::ids::PlayerId::new(1).unwrap();
@@ -987,8 +987,8 @@ mod tests {
         });
         assert!(step(next, &mut state).is_none());
         session.inspect(|world| {
-            assert!(world.player(a).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols].is_empty());
-            assert_eq!(world.player(b).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [replacement.to_raw()]);
+            assert!(world.player(a).unwrap().lists.as_ref().unwrap().patrols.is_empty());
+            assert_eq!(world.player(b).unwrap().lists.as_ref().unwrap().patrols, [replacement]);
         });
     }
 

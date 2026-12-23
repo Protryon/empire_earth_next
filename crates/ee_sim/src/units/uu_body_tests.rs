@@ -781,7 +781,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
 #[test]
 fn recompute_area_effects_skips_the_pending_list() {
     use crate::tech::area_effect::{EeAreaEffectFields, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
-    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::units::player_lists::EeUnitsPlayerLists;
     let mut world = crate::World::new();
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let pending = world.units_mut().get_mut(id).unwrap();
@@ -794,7 +794,7 @@ fn recompute_area_effects_skips_the_pending_list() {
     crate::units::uc_body::UnitEdit::AddGeneratedEffect(effect).apply_in(&mut world, handle).unwrap();
     let mut owner = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
-    lists[PlayerList::Pending].push(handle);
+    lists.pending.push(handle);
     owner.lists = Some(lists);
     let player = world.register_unplaced_player(owner);
     mark_generated(&mut world, Some(player));
@@ -803,7 +803,7 @@ fn recompute_area_effects_skips_the_pending_list() {
 
     // The same effect becomes eligible on the owner's active chain.
     let owner = world.player_by_handle_mut(player).unwrap();
-    owner.lists.as_mut().unwrap()[PlayerList::Pending].clear();
+    owner.lists.as_mut().unwrap().pending.clear();
     owner.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(handle);
     owner.objects.mLastUnit = owner.objects.mFirstUnit;
     mark_generated(&mut world, Some(player));
@@ -860,7 +860,7 @@ fn citizen_health_is_independent_of_research_replay_order() {
 #[test]
 fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_types() {
     use crate::ids::ClassId;
-    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::units::player_lists::EeUnitsPlayerLists;
     use crate::world::{Player, Unit};
     let (mut world, upgrade) = health_world();
     let mut insert = |hp, class, foundation| {
@@ -883,7 +883,7 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     let mut player = Box::new(Player::new());
     player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(head);
     let mut lists = Box::<EeUnitsPlayerLists>::default();
-    lists[PlayerList::Pending].extend([0, a, b, c, d, head]);
+    lists.pending.extend(UnitHandle::known([a, b, c, d, head]));
     player.lists = Some(lists);
     let player = world.register_unplaced_player(player);
     assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, Some(player)).is_none());
@@ -891,10 +891,10 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     // Head is intentionally also pending. Round each visit independently.
     assert_eq!([first, second, dead, site, other, pending].map(hp), [12, 2, 0, 8, 8, 5]);
 
-    // A notification on the preceding pending entry resumes at index four.
+    // A notification on the preceding pending entry resumes at index three.
     // Re-resolve the tail after the notification, without walking live links again.
     let post = HealthUpgrade {
-        walk: HealthWalk { player, unit_type: 3, ratio: 2., previous: UnitHandle::from_u64(head), pending: Some(4) },
+        walk: HealthWalk { player, unit_type: 3, ratio: 2., previous: UnitHandle::from_u64(head), pending: Some(3) },
         ui: crate::world::ui_posts::IconRefresh::new(),
     };
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));

@@ -956,7 +956,6 @@ fn player_view_validates_staged_slots_before_install() {
 #[test]
 fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     use crate::astar::cm::EeAStarCmRecord;
-    use crate::units::player_lists::PlayerList;
     let mut owner = crate::World::new();
     let mut record = FakeWorld::default();
     let (_, h1) = owner.areas_mut().alloc_herd(1);
@@ -966,10 +965,10 @@ fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     let (_, h3) = owner.areas_mut().alloc_herd(1);
     let mut first = Box::new(crate::world::Player::new());
     let lists = first.lists.get_or_insert_with(Default::default);
-    lists[PlayerList::Herds] = vec![h1.raw_u64(), 0, h2.raw_u64()];
-    lists[PlayerList::Towns] = vec![t1.raw_u64(), t2.raw_u64()];
+    lists.herds = vec![Some(h1), None, Some(h2)];
+    lists.towns = vec![Some(t1), Some(t2)];
     let mut second = Box::new(crate::world::Player::new());
-    second.lists.get_or_insert_with(Default::default)[PlayerList::Herds] = vec![h3.raw_u64()];
+    second.lists.get_or_insert_with(Default::default).herds = vec![Some(h3)];
     record.rts.mPlayers[2] = owner.register_unplaced_player(second).raw();
     record.rts.mPlayers[0] = owner.register_unplaced_player(first).raw();
     record.rts.mNumPlayers = 3;

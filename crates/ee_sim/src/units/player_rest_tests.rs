@@ -20,8 +20,6 @@ enum Call {
 }
 use Call::*;
 
-use crate::units::player_lists::PlayerList;
-
 /// Model game state separately from the trace. Queries read typed values, including
 /// full-width handles, regardless of the representation used to log their arguments.
 #[derive(Default)]
@@ -128,8 +126,15 @@ impl TownSearch for World {
         self.observe(ContinentId, 0, x as i64, y as i64);
         self.continent
     }
-    fn nearest_town(&mut self, _player: PlayerHandle, (x, y): (i32, i32), continent: Option<u16>) -> u64 {
-        closest_in_order((x, y), &self.towns.clone(), |town| {
+    fn nearest_town(
+        &mut self,
+        _player: PlayerHandle,
+        (x, y): (i32, i32),
+        continent: Option<u16>,
+    ) -> Option<TownHandle> {
+        let towns: Vec<_> = self.towns.iter().map(|&town| TownHandle::from_u64(town)).collect();
+        closest_in_order((x, y), &towns, |town| {
+            let town = town.raw_u64();
             if let Some(expected) = continent {
                 self.observe(TownContinent, town, 0, 0);
                 if self.town_continents.iter().find(|v| v.0 == town).map_or(0, |v| v.1) != expected {
@@ -157,11 +162,11 @@ fn the_nearest_town_is_the_last_of_equals_from_the_end() {
         ..Default::default()
     };
     // town 11 (distance 4) is found before town 10 (also 4): the strict compare keeps 11
-    assert_eq!(nearest_area(&mut w, PlayerHandle::fixture(1), 0, 0, false), 11);
+    assert_eq!(nearest_area(&mut w, PlayerHandle::fixture(1), 0, 0, false), Some(TownHandle::fixture(11)));
     // on continent 7 only town 11
     w.continent = 7;
-    assert_eq!(nearest_area(&mut w, PlayerHandle::fixture(1), 0, 0, true), 11);
-    assert_eq!(nearest_area(&mut World::default(), PlayerHandle::fixture(1), 0, 0, false), 0);
+    assert_eq!(nearest_area(&mut w, PlayerHandle::fixture(1), 0, 0, true), Some(TownHandle::fixture(11)));
+    assert_eq!(nearest_area(&mut World::default(), PlayerHandle::fixture(1), 0, 0, false), None);
 }
 
 #[test]
@@ -200,12 +205,12 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
         herd
     });
     let mut lists = EeUnitsPlayerLists::default();
-    lists[PlayerList::Herds] = [first, other, last].map(crate::ids::HerdHandle::raw_u64).to_vec();
+    lists.herds = [first, other, last].map(Some).to_vec();
     player.lists = Some(Box::new(lists));
-    assert_eq!(matching_herds(&world, &player, 3), vec![last.raw(), first.raw()]);
+    assert_eq!(matching_herds(&world, &player, 3), vec![last, first]);
     assert!(matching_herds(&world, &player, 9).is_empty());
     world.areas_mut().remove_herd(first);
-    assert_eq!(matching_herds(&world, &player, 3), vec![last.raw()]);
+    assert_eq!(matching_herds(&world, &player, 3), vec![last]);
 }
 
 #[test]
@@ -213,16 +218,16 @@ fn restore_removes_only_the_first_matching_ally_from_each_retained_player() {
     let mut world = crate::World::new();
     let players = [1, 2, 3].map(|id| {
         let mut player = Box::new(crate::world::Player::new());
-        player.lists.get_or_insert_with(Default::default)[PlayerList::Allies].extend([4, 5, 5]);
+        player.lists.get_or_insert_with(Default::default).allies.extend([4, 5, 5].map(PlayerHandle::fixture));
         let handle = world.name_player(&mut player);
         world.set_player(crate::ids::PlayerId::new(id).unwrap(), player);
         handle
     });
-    remove_ally(&mut world, &players[..2].iter().map(|p| p.raw_u64()).collect::<Vec<_>>(), PlayerHandle::fixture(5));
-    let allies = |p| &world.player_by_handle(p).unwrap().lists.as_ref().unwrap()[PlayerList::Allies];
-    assert_eq!(allies(players[0]), &[4, 5]);
-    assert_eq!(allies(players[1]), &[4, 5]);
-    assert_eq!(allies(players[2]), &[4, 5, 5]);
+    remove_ally(&mut world, &players[..2], PlayerHandle::fixture(5));
+    let allies = |p| &world.player_by_handle(p).unwrap().lists.as_ref().unwrap().allies;
+    assert_eq!(allies(players[0]), &[4, 5].map(PlayerHandle::fixture));
+    assert_eq!(allies(players[1]), &[4, 5].map(PlayerHandle::fixture));
+    assert_eq!(allies(players[2]), &[4, 5, 5].map(PlayerHandle::fixture));
 }
 
 #[test]
@@ -270,8 +275,7 @@ fn class_media_load_and_unload() {
     assert!(work.load);
     assert!(std::sync::Arc::ptr_eq(&work.catalog, &w.shared.areas));
     assert!(work.links.mModel.is_null());
-    let slots =
-        |w: &crate::World| w.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::SoundClasses].clone();
+    let slots = |w: &crate::World| w.player_by_handle(owner).unwrap().lists.as_ref().unwrap().sound_classes.clone();
     assert!(slots(&w).is_empty());
     let handle = w.class(id).unwrap().as_handle();
     w.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mUnitType = 3;
@@ -281,7 +285,7 @@ fn class_media_load_and_unload() {
     let mut unload = EditorClassMedia::unload(owner);
     assert!(!unload.advance(&mut w).unwrap().load);
     assert_eq!(slots(&w), [3]);
-    w.player_by_handle_mut(owner).unwrap().lists.as_mut().unwrap()[PlayerList::SoundClasses].extend([999, 3]);
+    w.player_by_handle_mut(owner).unwrap().lists.as_mut().unwrap().sound_classes.extend([999, 3]);
     assert!(!unload.advance(&mut w).unwrap().load);
     assert!(unload.advance(&mut w).is_none());
     assert!(slots(&w).is_empty());
@@ -311,7 +315,7 @@ fn delay_visits_repeated_wonders_and_wraps_time() {
     let (id, wonder) = world.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(true)), false);
     let mut p = Box::new(crate::world::Player::new());
     p.lists = Some(Box::default());
-    p.lists.as_mut().unwrap()[PlayerList::Wonders].extend([wonder.raw_u64(), 0, wonder.raw_u64()]);
+    p.lists.as_mut().unwrap().wonders.extend([wonder, wonder]);
     let player = world.register_unplaced_player(p);
     WonderChange::Delay(-1).update(&mut world, player);
     assert_eq!(world.units().get(id).unwrap().complex.mCloaked, u32::MAX - 1);
@@ -325,7 +329,7 @@ fn alliance_resets_both_wonder_lists() {
         u.complex.mCloaked = 77;
         let (_, handle) = world.units_mut().insert_unit(u, false);
         let mut pl = Box::new(crate::world::Player::new());
-        pl.lists.get_or_insert_with(Default::default)[PlayerList::Wonders].push(handle.raw_u64());
+        pl.lists.get_or_insert_with(Default::default).wonders.push(handle);
         world.register_unplaced_player(pl)
     });
     WonderChange::Restart { other: b }.update(&mut world, a);
@@ -693,7 +697,7 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
     }
     for slot in [first, second] {
         let pl = world.player_by_handle(world.player_handle(slot)).unwrap();
-        assert_eq!(pl.lists.as_ref().unwrap()[PlayerList::Repatrol], [unit.raw_u64()]);
+        assert_eq!(pl.lists.as_ref().unwrap().repatrol, [unit]);
     }
     assert_eq!(world.units().holders(id), Some(3));
 }
@@ -805,15 +809,15 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
         let record = world.towns_mut().get_mut(town).unwrap();
         record.area.tiles.set.insert(ee_base::sparse::TilePoint { x, y: 1 });
         record.town.mContinent = continent;
-        slots.push(town.raw_u64());
+        slots.push(town);
     }
     owner.lists = Some(Box::default());
-    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([slots[0], 0, slots[1]]);
+    owner.lists.as_mut().unwrap().towns.extend([Some(slots[0]), None, Some(slots[1])]);
     let handle = world.register_unplaced_player(owner);
     let nearest = |continent| NearestTown { point: (3, 1), continent }.read(&world, Some(handle));
-    assert_eq!(nearest(None), slots[1]);
-    assert_eq!(nearest(Some(5)), slots[0]);
-    assert_eq!(nearest(Some(8)), 0);
+    assert_eq!(nearest(None), Some(slots[1]));
+    assert_eq!(nearest(Some(5)), Some(slots[0]));
+    assert_eq!(nearest(Some(8)), None);
 }
 
 #[test]
@@ -823,11 +827,11 @@ fn patrol_adoption_rechecks_the_towns_live_link() {
     let owner_handle = world.name_player(&mut owner);
     let town = world.towns_mut().alloc_town(owner_handle).1;
     owner.lists = Some(Box::default());
-    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town.raw_u64()]);
+    owner.lists.as_mut().unwrap().towns.extend([None, Some(town)]);
     let player = world.register_unplaced_player(owner);
     let route = world.patrol_groups_mut().alloc(Default::default());
     assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);
-    assert_eq!(town_needing_refresh(&mut world, player, 1, true), Some(town.raw_u64()));
+    assert_eq!(town_needing_refresh(&mut world, player, 1, true), Some(town));
     world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(route);
     assert_eq!(town_needing_refresh(&mut world, player, 1, true), None);
 }
@@ -839,8 +843,8 @@ fn repair_refresh_rechecks_live_slots_within_the_original_length() {
     owner.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     owner.lists = Some(Box::default());
     let owner_handle = world.name_player(&mut owner);
-    let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner_handle).1.raw_u64());
-    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([towns[0], 0, towns[1]]);
+    let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner_handle).1);
+    owner.lists.as_mut().unwrap().towns.extend([Some(towns[0]), None, Some(towns[1])]);
     let player = world.register_unplaced_player(owner);
     assert_eq!(TownRefresh::Normal.next(&mut world, player, &mut None), None);
     assert_eq!(TownRefresh::Assigned.next(&mut world, player, &mut None), Some(towns[1]));
@@ -848,8 +852,8 @@ fn repair_refresh_rechecks_live_slots_within_the_original_length() {
     let mut remaining = None;
     assert_eq!(repair.next(&mut world, player, &mut remaining), Some(towns[1]));
     let lists = world.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap();
-    lists[PlayerList::Towns][0] = towns[2];
-    lists[PlayerList::Towns].push(towns[0]);
+    lists.towns[0] = Some(towns[2]);
+    lists.towns.push(Some(towns[0]));
     assert_eq!(repair.next(&mut world, player, &mut remaining), Some(towns[2]));
     assert_eq!(repair.next(&mut world, player, &mut remaining), None);
 }

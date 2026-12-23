@@ -424,7 +424,6 @@ mod tests {
     #[test]
     fn installed_sight_wonder_walk_resumes_across_sparse_seats_and_live_stances() {
         use crate::ids::PlayerId;
-        use crate::units::player_lists::PlayerList;
         use crate::world::game_hooks::WorldStore;
         let mut world = crate::World::new();
         let [owner, first, last] = [1, 4, 16].map(|i| PlayerId::new(i).unwrap());
@@ -449,7 +448,7 @@ mod tests {
         let next = (&store as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| first_pause.resume(&store, sim_world));
         store.update(|w| {
-            assert_eq!(w.player(first).unwrap().lists.as_ref().unwrap()[PlayerList::SightSharers], [player]);
+            assert_eq!(w.player(first).unwrap().lists.as_ref().unwrap().sight_sharers, [player]);
             w.player_mut(owner).unwrap().saved.mEnemies[last.index()] = 0;
             assert!(next.advance(w).is_none());
             assert!(w.player(last).unwrap().lists.is_none());
@@ -461,7 +460,7 @@ mod tests {
                 .update(|sim_world| pause.resume(&store, sim_world));
         }
         store.inspect(|w| {
-            assert!(w.player(first).unwrap().lists.as_ref().unwrap()[PlayerList::SightSharers].is_empty());
+            assert!(w.player(first).unwrap().lists.as_ref().unwrap().sight_sharers.is_empty());
             assert!(w.player(last).unwrap().lists.is_none());
         });
     }
@@ -484,12 +483,11 @@ mod tests {
 
     #[test]
     fn removing_a_final_wonder_holder_pauses_before_changing_its_power() {
-        use crate::units::player_lists::PlayerList;
         let mut world = crate::World::new();
         let (_, unit) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
         let mut p = Box::new(Player::new());
         p.lists = Some(Box::default());
-        p.lists.as_mut().unwrap()[PlayerList::Wonders].push(unit.raw_u64());
+        p.lists.as_mut().unwrap().wonders.push(unit);
         p.fields.mWonderState.counts.insert(42, 1);
         let player = world.register_unplaced_player(p);
         let pause = Pending::removed(player, unit).advance(&mut world).expect("last holder");
@@ -497,7 +495,7 @@ mod tests {
         assert_eq!(release.unit, Some(unit));
         assert!(matches!(pause.active.walk, Walk::Power(Change { unit: pending, add: false, .. }) if pending == unit));
         let owner = world.player_by_handle(player).unwrap();
-        assert!(owner.lists.as_ref().unwrap()[PlayerList::Wonders].is_empty());
+        assert!(owner.lists.as_ref().unwrap().wonders.is_empty());
         assert_eq!(owner.fields.mWonderState.counts[&42], 1);
     }
 

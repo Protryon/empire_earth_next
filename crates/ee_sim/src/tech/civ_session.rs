@@ -424,11 +424,12 @@ impl<'a> CivilizationEdit<'a> {
     }
 
     fn add_media(self, media: usize) {
-        use crate::units::player_lists::PlayerList;
         let Some(player) = self.world.player_by_handle_mut(self.player) else { return };
         // Media entries do not retain unit or patrol references.
         let lists = player.lists.as_deref_mut().expect("live player lists");
-        lists.add(&mut Vec::new(), PlayerList::Media, media as u64);
+        if media != 0 {
+            lists.media.push(media as u64);
+        }
     }
 
     /// Advance until a callback. Each step observes the previous write,
@@ -745,7 +746,7 @@ mod tests {
         }
         let player = world.player_by_handle(buyer).unwrap();
         assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[1]);
-        assert_eq!(player.lists.as_deref().unwrap()[PlayerList::Media], [5, 5]);
+        assert_eq!(player.lists.as_deref().unwrap().media, [5, 5]);
     }
 
     #[test]

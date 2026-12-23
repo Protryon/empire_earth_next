@@ -174,13 +174,11 @@ pub(super) fn human_players_in(world: &crate::World, count: u32) -> Vec<PlayerHa
 /// unresolvable town record. The latter use the original zero defaults.
 pub(super) fn towns_in(w: &crate::World, owner: &crate::world::Player) -> Vec<Option<(u16, [i32; 2])>> {
     let player = crate::world::PlayerView::from_player(owner);
-    (0..player.towns_len())
-        .map(|i| {
-            let handle = player.town_handle(i);
-            if handle == 0 {
-                return None;
-            }
-            let Some(row) = w.towns().get(handle) else { return Some((0, [0, 0])) };
+    player
+        .towns()
+        .iter()
+        .map(|&town| {
+            let Some(row) = w.towns().get(town?) else { return Some((0, [0, 0])) };
             let center = row.area.area.hull_center;
             Some((row.town.mContinent, [center.x, center.y]))
         })
@@ -514,7 +512,6 @@ mod tests {
 
     #[test]
     fn chokes_are_ranked_by_center_but_tiles_are_read_after_build_callbacks() {
-        use crate::units::player_lists::PlayerList;
         let mut w = crate::World::new();
         let mut cm = EeAStarCmRecord::new();
         let mut player = Box::new(crate::world::Player::new_computer());
@@ -524,7 +521,7 @@ mod tests {
         row.town.mContinent = 1;
         row.area.area.hull_center.x = 2;
         player.lists = Some(Box::default());
-        player.lists.as_mut().unwrap()[PlayerList::Towns].push(town.raw_u64());
+        player.lists.as_mut().unwrap().towns.push(Some(town));
         assert_eq!(town_continents_in(&w, Some(&cm), &player, [0, 0]), [(None, [2, 0])]);
         let chokes = [1, 20, 3].map(|x| {
             let (_, handle) = w.areas_mut().alloc(EeAStarCmTable::ChokePoints);
@@ -792,7 +789,6 @@ mod tests {
 
     #[test]
     fn town_slots_keep_missing_entries_and_signed_centers() {
-        use crate::units::player_lists::PlayerList;
         let mut w = crate::World::new();
         let mut player = Box::new(crate::world::Player::new());
         let owner_handle = w.name_player(&mut player);
@@ -804,7 +800,7 @@ mod tests {
         row.area.area.hull_center.x = -7;
         row.area.area.hull_center.y = -11;
         player.lists = Some(Box::default());
-        player.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, stale.raw_u64(), town.raw_u64()]);
+        player.lists.as_mut().unwrap().towns.extend([None, Some(stale), Some(town)]);
         assert_eq!(towns_in(&w, &player), [None, Some((0, [0, 0])), Some((13, [-7, -11]))]);
     }
 

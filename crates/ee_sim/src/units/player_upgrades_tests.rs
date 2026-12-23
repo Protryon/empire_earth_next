@@ -256,7 +256,7 @@ fn loaded_media_skips_holes_and_rechecks_counts_after_a_load() {
     let next = next_loaded_media(&mut w, Some(owner), Some(media)).unwrap();
     assert_eq!(next.index, 3);
     let lists = w.player_by_handle(owner).unwrap().lists.as_ref().unwrap();
-    assert_eq!(lists[crate::units::player_lists::PlayerList::SoundClasses], [42]);
+    assert_eq!(lists.sound_classes, [42]);
     assert_eq!(MissingMedia { class: 2, buttons: false }.read(&w, Some(owner)), None);
     assert!(MissingMedia { class: 2, buttons: true }.read(&w, Some(owner)).is_some());
     w.upgrade_mut(up).unwrap().fields.mMediaCount = 0;

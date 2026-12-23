@@ -9,7 +9,6 @@ use crate::{
     },
     cp::herd::{EeHerdFields, NO_UNIT},
     ids::{AreaRef, HerdHandle, StatsHandle},
-    units::player_lists::PlayerList,
 };
 use ee_base::fs::{self, Error::Failed};
 use ee_data::tables::EeDataAnimalFields;
@@ -75,8 +74,8 @@ fn animal(a: EeDataAnimalFields) -> [u32; 23] {
     ]
 }
 
-fn handles(world: &World, owner: PlayerId) -> &[u64] {
-    world.player(owner).and_then(|p| p.lists.as_deref()).map_or(&[], |l| &l[PlayerList::Herds])
+fn handles(world: &World, owner: PlayerId) -> &[Option<HerdHandle>] {
+    world.player(owner).and_then(|p| p.lists.as_deref()).map_or(&[], |l| &l.herds)
 }
 
 impl Group {
@@ -312,7 +311,12 @@ impl Herds {
                     };
                 }
                 *world.areas_mut().herd_fields_mut(handle).unwrap() = fields;
-                world.player_mut(owner).unwrap().lists.get_or_insert_with(Default::default)[PlayerList::Herds]
+                world
+                    .player_mut(owner)
+                    .unwrap()
+                    .lists
+                    .get_or_insert_with(Default::default)
+                    .herds
                     .push(handle.raw_u64());
                 for id in group.targets() {
                     world.units_mut().add_holder(ids.resolve(id).unwrap()).unwrap();

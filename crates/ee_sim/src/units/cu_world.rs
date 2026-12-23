@@ -729,13 +729,12 @@ fn closest_town(
 impl super::cu_records::RecordQuery for NearestTown {
     type Value = Option<TownHandle>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Option<TownHandle> {
-        use crate::units::player_lists::PlayerList;
         let unit = world.units().get_by_handle(unit)?;
         let id = unit.rts.mPlayer?;
         let owner = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)));
         let lists = owner?.lists.as_deref()?;
         let point = crate::astar::hull::EeHullPoint::new(unit.rts.mTileX as i32, unit.rts.mTileY as i32);
-        closest_town(point, lists[PlayerList::Towns].iter().map(|&town| TownHandle::from_u64(town)), |town| {
+        closest_town(point, lists.towns.iter().copied(), |town| {
             crate::astar::area_ops::town_outline(world, town, point, self.0)
         })
     }

@@ -2,10 +2,7 @@
 //! available. A point retains its route, while the route borrows the point.
 use crate::{
     ids::{ClassId, PlayerId, SavedUnitId},
-    units::{
-        patrol_group::PatrolSave, player_lists::PlayerList, player_units::player_unit_in,
-        select::EE_UNIT_TYPE_PATH_POINT,
-    },
+    units::{patrol_group::PatrolSave, player_units::player_unit_in, select::EE_UNIT_TYPE_PATH_POINT},
     World,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,7 +26,7 @@ fn install(
 ) -> Result<(), &'static str> {
     let player = world.player(seat).ok_or("missing native patrol player")?;
     let lists = player.lists.as_deref().ok_or("missing native patrol lists")?;
-    if !lists[PlayerList::Patrols].is_empty() {
+    if !lists.patrols.is_empty() {
         return Err("native patrols already installed");
     }
 
@@ -72,7 +69,7 @@ fn install(
         let groups = world.patrol_groups_mut();
         groups.reserve_loaded_id(route.next_id);
         let group = groups.restore_listed(route.fields, handles);
-        world.player_mut(seat).unwrap().lists.as_deref_mut().unwrap()[PlayerList::Patrols].push(group.to_raw());
+        world.player_mut(seat).unwrap().lists.as_deref_mut().unwrap().patrols.push(group);
         for &point in &route.ids {
             let key = world.units().id_by_saved(SavedUnitId::new(point)).unwrap();
             world.units_mut().get_mut(key).unwrap().complex.mPatrolGroup = Some(group);
@@ -139,7 +136,7 @@ mod tests {
         install(&mut world, seat, &routes, links.into_iter()).unwrap();
         assert!(install(&mut world, seat, &routes, links.into_iter()).is_err());
         assert_eq!(world.patrol_groups().cursor(), 12);
-        let groups = &world.player(seat).unwrap().lists.as_deref().unwrap()[PlayerList::Patrols];
+        let groups = &world.player(seat).unwrap().lists.as_deref().unwrap().patrols;
         assert_eq!(groups.len(), 2);
         for (&raw, mut expected) in groups.iter().zip(routes) {
             let route = world.patrol_groups().get(crate::ids::PatrolGroupId::from_raw(raw).unwrap()).unwrap();

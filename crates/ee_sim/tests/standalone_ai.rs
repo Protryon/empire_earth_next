@@ -2191,7 +2191,6 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
     use ee_sim::{
         ids::{ClassId, TilePos},
         unit_ids::{EEUnitCategory, EEUnitTypeID},
-        units::player_lists::PlayerList,
         world::{UnitClass, UnitClassUpgrade},
     };
     let seat = PlayerId::new(1).unwrap();
@@ -2227,7 +2226,7 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
         run_order_probe(&store, player, accepted);
         store.inspect(|world| {
             let owner = world.player(seat).unwrap();
-            let routes = &owner.lists.as_deref().unwrap()[PlayerList::Patrols];
+            let routes = &owner.lists.as_deref().unwrap().patrols;
             if !accepted {
                 assert!(routes.is_empty());
                 assert!(world.patrol_groups().is_empty());
@@ -3452,7 +3451,6 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
         units::{
             game_over::OfflineVictory,
             kinds::EE_OBJECT_COMPLEX_UNIT,
-            player_lists::PlayerList,
             tick_driver::offline::{advance, Inputs as TickInputs, Scripts},
         },
         world::{Map, Unit, UnitClass},
@@ -3507,7 +3505,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             // An offline round ends the match when no active human remains.
             owner.kind.mKind = ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human;
             owner.lists = Some(Box::default());
-            owner.lists.as_deref_mut().unwrap()[PlayerList::Wonders].push(handle);
+            owner.lists.as_deref_mut().unwrap().wonders.push(handle);
             owner.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
             owner.objects.mLastUnit = owner.objects.mFirstUnit;
             owner.objects.mTechnologies = Some(tree);
@@ -3634,10 +3632,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
 
 #[test]
 fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
-    use ee_sim::units::{
-        player_body::game::{LoadedPlayerRepair, RepairProgress},
-        player_lists::PlayerList,
-    };
+    use ee_sim::units::player_body::game::{LoadedPlayerRepair, RepairProgress};
 
     for points in [0, 1] {
         let mut world = World::new();
@@ -3649,8 +3644,8 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         player.fields.mNumHeroes = 3;
         player.lists = Some(Box::default());
         let lists = player.lists.as_deref_mut().unwrap();
-        lists[PlayerList::LoadedIds].push(9);
-        lists[PlayerList::SiteIds].push(10);
+        lists.loaded_ids.push(9);
+        lists.site_ids.push(10);
         let handle = world.name_player(&mut player);
         let slot = PlayerId::new(1).unwrap();
         world.set_player(slot, player);
@@ -3671,8 +3666,8 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
                     store.inspect(|world| {
                         let p = world.player_by_handle(handle).unwrap();
                         let lists = p.lists.as_deref().unwrap();
-                        assert!(lists[PlayerList::LoadedIds].is_empty());
-                        assert_eq!(lists[PlayerList::SiteIds], [10]);
+                        assert!(lists.loaded_ids.is_empty());
+                        assert_eq!(lists.site_ids, [10]);
                         assert_eq!(p.saved.mPopulationCount, 8);
                         assert_eq!(world.groups().get_raw(active).unwrap().saved_group, 2);
                     });
@@ -3686,7 +3681,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         assert_eq!(blinks, points);
         store.inspect(|world| {
             let p = world.player_by_handle(handle).unwrap();
-            assert!(p.lists.as_deref().unwrap()[PlayerList::SiteIds].is_empty());
+            assert!(p.lists.as_deref().unwrap().site_ids.is_empty());
             assert_eq!(p.saved.mPopulationCount, 0);
             assert_eq!(p.fields.mNumHeroes, 0);
             assert_eq!(world.groups().get_raw(active).unwrap().saved_group, saved);

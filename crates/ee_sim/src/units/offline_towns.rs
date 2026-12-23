@@ -4,7 +4,7 @@ use super::sections::{put_bytes, Reader};
 use crate::{
     astar::cm_io,
     ids::PlayerId,
-    units::{player_lists::PlayerList, town_save::SavedTown, town_split},
+    units::{town_save::SavedTown, town_split},
     World,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,17 +28,17 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
     out.extend(world.area_ids.town.to_le_bytes());
     for (seat, owner) in world.players() {
         let Some(lists) = owner.lists.as_deref() else { continue };
-        let slots = &lists[PlayerList::Towns];
+        let slots = &lists.towns;
         if slots.is_empty() {
             continue;
         }
         out.push(seat.raw());
         out.extend(u32::try_from(slots.len()).map_err(|_| "oversized town list")?.to_le_bytes());
         for &handle in slots {
-            if handle == 0 {
+            let Some(handle) = handle else {
                 out.extend(0i32.to_le_bytes());
                 continue;
-            }
+            };
             let town = &world.towns().get(handle).ok_or("missing town")?.town;
             // The full unit archive retains the patrol by this town's ID
             // and binds it after all player towns have been allocated.
@@ -127,7 +127,7 @@ pub(super) fn validate(bytes: &[u8]) -> Result<(), &'static str> {
 
 pub(super) fn install(world: &mut World, bytes: &[u8]) -> Result<(), &'static str> {
     let saved = decode(bytes)?;
-    if world.players().any(|(_, p)| p.lists.as_ref().is_some_and(|lists| !lists[PlayerList::Towns].is_empty())) {
+    if world.players().any(|(_, p)| p.lists.as_ref().is_some_and(|lists| !lists.towns.is_empty())) {
         return Err("occupied town destination");
     }
     for &id in saved.seats.keys() {
@@ -138,7 +138,7 @@ pub(super) fn install(world: &mut World, bytes: &[u8]) -> Result<(), &'static st
     for (id, seat) in saved.seats {
         let owner = world.player_key(id).ok_or("missing town player")?;
         town_split::stage_native(world, owner, &seat.rows)?;
-        let slots = &mut world.player_mut(id).unwrap().lists.as_mut().unwrap()[PlayerList::Towns];
+        let slots = &mut world.player_mut(id).unwrap().lists.as_mut().unwrap().towns;
         let mut handles = std::mem::take(slots).into_iter();
         slots.extend(seat.occupied.into_iter().map(|live| if live { handles.next().unwrap() } else { 0 }));
     }
@@ -171,7 +171,7 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
         town.town.mContinent = 4;
         town.area.area.serial = id as u32 + 4;
         town.area.area.area_type = 5;
-        source.player_mut(seat).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, h.raw_u64()]);
+        source.player_mut(seat).unwrap().lists.as_mut().unwrap().towns.extend([None, Some(h)]);
     }
     let bytes = capture(&source).unwrap();
     let mut target = roster(seat, 9);
@@ -181,7 +181,7 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
     install(&mut target, &bytes).unwrap();
     assert_eq!(capture(&target).unwrap(), bytes);
     assert!(install(&mut target, &bytes).is_err());
-    let slots = &target.player(seat).unwrap().lists.as_ref().unwrap()[PlayerList::Towns];
+    let slots = &target.player(seat).unwrap().lists.as_ref().unwrap().towns;
     assert_eq!([slots[0], slots[2]], [0, 0]);
     let town = target.towns().get(slots[1]).unwrap();
     assert_eq!(town.town.mPlayer.raw() as u64, target.player_handle(seat));

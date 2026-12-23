@@ -114,7 +114,7 @@ pub(super) fn next_loaded_media(
             .map_or(0, |class| class.fields.mUnitType as u64);
         let lists =
             world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player for mLists");
-        lists[super::player_lists::PlayerList::SoundClasses].push(kind);
+        lists.sound_classes.push(kind);
         media.index + 1
     } else {
         0

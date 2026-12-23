@@ -1490,7 +1490,6 @@ fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
 
 #[test]
 fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
-    use ee_sim::units::player_lists::PlayerList;
     let (session, id) = hurricane_fixture(true);
     let seat = PlayerId::new(1).unwrap();
     session.cast_disaster();
@@ -1500,7 +1499,7 @@ fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
     session.store.inspect(|world| assert_eq!(world.unit_count(), 3));
     session.advance_casts(1.);
     let storm = session.store.inspect(|world| {
-        let pending = &world.player(seat).unwrap().lists.as_deref().unwrap()[PlayerList::Pending];
+        let pending = &world.player(seat).unwrap().lists.as_deref().unwrap().pending;
         assert_eq!(pending.len(), 1);
         let (key, unit) =
             world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(id)).expect("spawned hurricane");

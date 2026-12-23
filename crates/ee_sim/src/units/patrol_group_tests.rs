@@ -86,7 +86,6 @@ fn a_broken_patrol_archive_preserves_read_ids_and_reserves_its_number() {
 
 #[test]
 fn a_town_patrol_has_a_reference_for_each_owner_and_is_appended_in_order() {
-    use crate::units::player_lists::PlayerList;
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
     player.lists = Some(Box::default());
@@ -94,7 +93,7 @@ fn a_town_patrol_has_a_reference_for_each_owner_and_is_appended_in_order() {
     let first = TownPatrol(handle).attach(&mut world);
     let second = TownPatrol(handle).attach(&mut world);
     let lists = world.player_by_handle(handle).unwrap().lists.as_deref().unwrap();
-    assert_eq!(lists[PlayerList::Patrols], [first.to_raw(), second.to_raw()]);
+    assert_eq!(lists.patrols, [first, second]);
     let route = world.patrol_groups().get(second).unwrap();
     assert_eq!(route.id(), 1);
     assert!(route.is_town_patrol());
@@ -272,7 +271,6 @@ fn route_edits_stay_with_their_own_arena_even_when_handles_match() {
 #[test]
 fn repairing_patrol_ids_uses_the_units_player_and_retains_only_the_match() {
     use crate::units::dop_records::{RecordUpdate, RestorePatrol};
-    use crate::units::player_lists::PlayerList;
     use crate::units::rec;
     use crate::world::Unit;
     use crate::World;
@@ -282,7 +280,9 @@ fn repairing_patrol_ids_uses_the_units_player_and_retains_only_the_match() {
     owner.lists = Some(Box::default());
     let first = new_group_in(world.patrol_groups_mut());
     let second = new_group_in(world.patrol_groups_mut());
-    owner.lists.as_mut().unwrap()[PlayerList::Patrols].extend([0, first.to_raw(), second.to_raw()]);
+    let stale = new_group_in(world.patrol_groups_mut());
+    world.patrol_groups_mut().remove(stale).unwrap();
+    owner.lists.as_mut().unwrap().patrols.extend([stale, first, second]);
     world.set_player(id, owner);
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mPlayer = Some(id);
@@ -304,7 +304,7 @@ fn repairing_patrol_ids_uses_the_units_player_and_retains_only_the_match() {
 #[test]
 fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
     use crate::astar::hull::EeHullPoint;
-    use crate::units::{player_lists::PlayerList, player_rest::town_needing_refresh};
+    use crate::units::player_rest::town_needing_refresh;
 
     let mut world = crate::World::new();
     let mut pl = Box::new(crate::world::Player::new());
@@ -326,8 +326,8 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
     });
     world.towns_mut().get_mut(other).unwrap().town.mPatrolGroup = Some(routes[1]);
     let lists = pl.lists.get_or_insert_with(Default::default);
-    lists[PlayerList::Towns].extend([town.raw_u64(), other.raw_u64()]);
-    lists[PlayerList::Patrols].extend(routes.map(|id| id.to_raw()));
+    lists.towns.extend([Some(town), Some(other)]);
+    lists.patrols.extend(routes.map(|id| id));
     let player = world.register_unplaced_player(pl);
     assert_eq!(town_needing_refresh(&mut world, player, 0, false), Some(town.raw_u64()));
     assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);
@@ -351,7 +351,6 @@ fn point(world: &mut crate::World, x: i32, y: i32) -> UnitHandle {
 
 #[test]
 fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
-    use crate::units::player_lists::PlayerList;
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
@@ -384,7 +383,7 @@ fn town_edits_restore_the_survivors_after_deletion_and_order_new_points() {
     assert_eq!(route.neighbor(world.units(), Some(c), Direction::Previous), Some(c));
     assert!(remove_point(&mut world, group, c));
     assert_eq!(world.patrol_groups().get(group).unwrap().refs, 2);
-    assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols].is_empty());
+    assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap().patrols.is_empty());
 }
 
 #[test]
@@ -496,7 +495,6 @@ fn relinking_waits_for_release_and_inserts_against_the_changed_route() {
 
 #[test]
 fn archive_transfers_one_reference_and_drops_a_partial_route_on_error() {
-    use crate::units::player_lists::PlayerList;
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
     let player = owner.update(|world| {
         let mut player = Box::new(crate::world::Player::new());
@@ -517,8 +515,8 @@ fn archive_transfers_one_reference_and_drops_a_partial_route_on_error() {
     assert!(host.log.is_empty());
     owner.inspect(|world| {
         let lists = world.player_by_handle(player).unwrap().lists.as_deref().unwrap();
-        assert_eq!(lists[PlayerList::Patrols].len(), 1);
-        let live = world.patrol_groups().get(PatrolGroupId::from_raw(lists[PlayerList::Patrols][0]).unwrap()).unwrap();
+        assert_eq!(lists.patrols.len(), 1);
+        let live = world.patrol_groups().get(lists.patrols[0]).unwrap();
         assert_eq!(live.refs, 1);
         assert_eq!(live.saved, [23, 44]);
         assert!(live.points.is_empty());
@@ -528,7 +526,6 @@ fn archive_transfers_one_reference_and_drops_a_partial_route_on_error() {
 
 #[test]
 fn removing_the_final_patrol_point_releases_its_link_and_the_list_reference() {
-    use crate::units::player_lists::PlayerList;
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
@@ -546,7 +543,7 @@ fn removing_the_final_patrol_point_releases_its_link_and_the_list_reference() {
     route.points.push(unit);
     assert!(matches!(Release::Point(unit).prepare_in(&mut world), std::ops::ControlFlow::Break(false)));
     assert_eq!(world.units().get(id).unwrap().complex.mPatrolGroup, None);
-    assert!(world.player_by_handle(owner).unwrap().lists.as_deref().unwrap()[PlayerList::Patrols].is_empty());
+    assert!(world.player_by_handle(owner).unwrap().lists.as_deref().unwrap().patrols.is_empty());
     assert_eq!(world.patrol_groups().get(group).unwrap().refs, 1);
     assert_eq!(take_last_or_retain(&mut world, group), None);
     assert_eq!(world.patrol_groups().get(group).unwrap().refs, 2);
@@ -624,7 +621,7 @@ fn ordered_points_resolve_the_saved_target_and_sender_before_creation() {
 
 #[test]
 fn point_creation_registers_the_goals_current_route_after_the_callback() {
-    use crate::units::{goal_obj::goal_new_in, patrol::Patrol, player_lists::PlayerList, rust_goal::GOAL_PATROL};
+    use crate::units::{goal_obj::goal_new_in, patrol::Patrol, rust_goal::GOAL_PATROL};
     use crate::world::GoalKind;
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
@@ -642,12 +639,12 @@ fn point_creation_registers_the_goals_current_route_after_the_callback() {
         (first, &mut edit).prepare_in(&mut world),
         (Some(old), Some(RouteAction::Create { at, after: None, player: 7 }))
     );
-    assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols].is_empty());
+    assert!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap().patrols.is_empty());
     let unit = point(&mut world, 3, 4);
     world.goals_mut().set_kind_state(goal, GoalKind::Patrol(Patrol::empty(new)));
     let resume = RouteCursor::Existing(old, Resume::Created { after: None, unit: Some(unit) });
     assert_eq!((resume, &mut edit).prepare_in(&mut world), (Some(old), None));
     assert_eq!(world.patrol_groups().get(old).unwrap().points(), &[unit]);
-    assert_eq!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [new.to_raw()]);
+    assert_eq!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap().patrols, [new]);
     assert_eq!(world.patrol_groups().get(new).unwrap().refs, 2);
 }

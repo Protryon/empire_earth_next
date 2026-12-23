@@ -405,7 +405,7 @@ pub fn player_unit_in(world: &crate::World, player: PlayerHandle, id: u32) -> Op
 }
 
 fn pending_at(player: &crate::world::Player, index: usize) -> Option<UnitHandle> {
-    UnitHandle::from_u64(*player.lists.as_deref()?[crate::units::player_lists::PlayerList::Pending].get(index)?)
+    player.lists.as_deref()?.pending.get(index).copied()
 }
 
 pub fn pending_unit(world: &crate::World, player: PlayerHandle, index: usize) -> Option<UnitHandle> {
@@ -500,7 +500,7 @@ impl PendingPlacements {
     fn next_in(&mut self, w: &mut crate::World, map: u64) -> Option<PendingPlacement> {
         use crate::units::player_lists::PlayerList;
         let lists = w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
-        let unit = UnitHandle::from_u64(*lists[PlayerList::Pending].get(self.index)?)?;
+        let unit = *lists.pending.get(self.index)?;
         let linked = update_tile_in(w, unit, map);
         self.index += 1;
         Some(PendingPlacement { unit, linked })
@@ -580,14 +580,13 @@ pub(super) fn queue_kill_key(
     key: crate::ids::UnitId,
     force: bool,
 ) -> Option<()> {
-    use super::player_lists::PlayerList;
     let player = player.into().resolve_key(world);
     world.player_by_handle(player)?.lists.as_deref()?;
     let unit = world.units_mut().get_mut(key)?;
     if !unit.rts.mIsQueuedForDelete || force {
         unit.rts.mIsQueuedForDelete = true;
-        let handle = unit.as_handle();
-        world.player_by_handle_mut(player)?.lists.as_deref_mut()?[PlayerList::Killed].push(handle);
+        let handle = unit.key()?;
+        world.player_by_handle_mut(player)?.lists.as_deref_mut()?.killed.push(handle);
     }
     Some(())
 }
@@ -611,7 +610,6 @@ impl StrandedCleanup {
     }
 
     pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<StrandedAction> {
-        use super::player_lists::PlayerList;
         if let Some(unit) = self.killed.take() {
             queue_kill_in(world, self.player, unit, false);
             if let Some(last) = super::cu_records::FinalRelease::take(world, Some(unit)) {
@@ -622,17 +620,13 @@ impl StrandedCleanup {
             .player_by_handle_mut(self.player)
             .and_then(|p| p.lists.as_deref_mut())
             .expect("live player for mLists");
-        while let Some(unit) = self.walk.next(&lists[PlayerList::Stranded]) {
-            if let Some(unit) = UnitHandle::from_u64(unit) {
-                self.killed = Some(unit);
-                return Some(StrandedAction::Kill(super::unit_calls::LifecycleUnit::read(
-                    unit,
-                    world.units().get_by_handle(unit),
-                )));
-            }
+        if let Some(unit) = self.walk.next(&lists.stranded) {
+            self.killed = Some(unit);
+            let unit = super::unit_calls::LifecycleUnit::read(unit, world.units().get_by_handle(unit));
+            return Some(StrandedAction::Kill(unit));
         }
         // The individual releases above already consumed the list's holders.
-        lists.clear(&mut Vec::new(), PlayerList::Stranded, false);
+        lists.stranded.clear();
         None
     }
 }
@@ -687,7 +681,7 @@ impl PendingCursor {
                 PendingPass::Add { release: false } => return None,
                 PendingPass::Release => {
                     if let Some(lists) = pl.lists.as_deref_mut() {
-                        lists[super::player_lists::PlayerList::Pending].clear();
+                        lists.pending.clear();
                     }
                     return None;
                 }

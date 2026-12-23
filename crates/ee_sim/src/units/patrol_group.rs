@@ -167,7 +167,7 @@ impl RestoredRoute {
             .lists
             .as_deref_mut()
             .expect("live player lists");
-        lists[super::player_lists::PlayerList::Patrols].push(group.to_raw());
+        lists.patrols.push(group);
         Ok(())
     }
 }
@@ -499,7 +499,7 @@ fn remove_point(world: &mut crate::World, group: PatrolGroupId, unit: UnitHandle
         return false;
     }
     super::player::with_player_mut_in(world, super::player_units::Roster::OwnerOf(Some(unit)), |player| {
-        player.lists.as_deref_mut().expect("live player lists").remove(PlayerList::Patrols, group.to_raw());
+        remove_first(&mut player.lists.as_deref_mut().expect("live player lists").patrols, group);
     })
     .expect("live patrol owner");
     let released = ReleaseRoute(group).apply_in(world);
@@ -888,7 +888,7 @@ pub(crate) fn register_route(world: &mut crate::World, leader: UnitHandle, route
 fn register_player_route(world: &mut crate::World, player: PlayerHandle, route: PatrolGroupId) {
     use super::player_lists::PlayerList;
     let owner = world.player_by_handle_mut(player).expect("live patrol owner");
-    owner.lists.as_deref_mut().expect("live player lists")[PlayerList::Patrols].push(route.to_raw());
+    owner.lists.as_deref_mut().expect("live player lists").patrols.push(route);
     world.patrol_groups_mut().get_mut(route).expect("live patrol group handle").retain();
 }
 
@@ -904,7 +904,7 @@ impl TownPatrol {
         let route = groups.alloc(EeUnitsPatrolGroup { refs: 2, fields, ..Default::default() });
         let owner = world.player_by_handle_mut(self.0).expect("live town owner");
         let lists = owner.lists.as_deref_mut().expect("live player lists");
-        lists[PlayerList::Patrols].push(route.to_raw());
+        lists.patrols.push(route);
         route
     }
 }

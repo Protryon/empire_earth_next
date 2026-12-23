@@ -785,7 +785,6 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
         astar::{cm_host, cm_io, continent_grid::TilePoint, world_view::install_manager},
         cp::herd::NO_UNIT,
         ids::HerdHandle,
-        units::player_lists::PlayerList,
     };
     fn habitat(radius: i32) -> World {
         let mut world = empty();
@@ -828,7 +827,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
             world.units_mut().add_holder(key);
             world.units_mut().add_holder(key);
         }
-        world.player_mut(slot()).unwrap().lists.get_or_insert_with(Default::default)[PlayerList::Herds] =
+        world.player_mut(slot()).unwrap().lists.get_or_insert_with(Default::default).herds =
             vec![first.raw_u64(), other.raw_u64()];
         cm_host::area_create_in(
             world,
@@ -874,7 +873,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
         target.update(|w| archive.restore(w)).unwrap();
         check(target, [vec![], vec![A, B], vec![]], [4, 4]);
         target.inspect(|world| {
-            let handles = &world.player(slot()).unwrap().lists.as_deref().unwrap()[PlayerList::Herds];
+            let handles = &world.player(slot()).unwrap().lists.as_deref().unwrap().herds;
             assert_eq!(handles.len(), 2);
             assert_ne!(handles[0], old);
             assert_eq!(world.area_ids.herd, 37);
