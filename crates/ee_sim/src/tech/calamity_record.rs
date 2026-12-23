@@ -1979,8 +1979,8 @@ impl RepairedCasts {
         };
         let live = player
             .and_then(|player| crate::units::player_units::player_unit_in(world, player, id))
-            .map(|unit| unit.as_handle());
-        let unit = UnitHandle::from_u64(live.unwrap_or_else(|| crate::units::world_save::held_ghost(world, id)))?;
+            .and_then(|unit| unit.key());
+        let unit = live.or_else(|| crate::units::world_save::held_ghost(world, id))?;
         let key = world.units().id_of_handle(unit)?;
         world.units_mut().add_holder(key).expect("saved unit holder");
         Some(unit)

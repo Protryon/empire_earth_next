@@ -4,7 +4,6 @@ use super::{
     super::{restore_regions, NativeRoster, Pending, TileLists},
     NativeSetup,
 };
-use crate::ids::UnitHandle;
 use crate::units::{player_units, uck_dispatch, unit_queries::UnitQueries};
 
 impl NativeSetup {
@@ -19,16 +18,17 @@ impl NativeSetup {
         let map = world.map().ok_or("missing native placement map")?.as_handle();
         for (state, _) in &self.pending.players {
             for (base, _) in &state.staged.units {
-                let unit = world.units().get_by_saved(base.id).ok_or("missing native placement unit")?.as_handle();
+                let unit = world.units().get_by_saved(base.id).and_then(|unit| unit.key());
+                let unit = unit.ok_or("missing native placement unit")?;
                 let linked = player_units::update_tile_in(world, unit, map);
                 let row = world.units().get_by_handle(unit).ok_or("stale native placement unit")?;
                 if !row.rts.mIsValid || row.rts.mTile.is_none() {
                     continue;
                 }
                 let class = world.class(base.class).ok_or("unknown native placement class")?.as_handle();
-                uck_dispatch::add_to_tiles(world, UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) });
+                uck_dispatch::add_to_tiles(world, UnitQueries { unit: Some(unit), class: Some(class) });
                 if linked {
-                    uck_dispatch::game::stage_region(world, Some(class), unit);
+                    uck_dispatch::game::stage_region(world, Some(class), Some(unit));
                 }
             }
         }

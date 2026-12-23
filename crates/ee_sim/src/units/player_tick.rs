@@ -395,7 +395,7 @@ impl PlayerSweep {
         match self.herds(world, herds.unwrap_or_default(), end, recheck) {
             Some(PlayerAction::UpdateHerd { index, herd }) => self.grow(world, index, herd),
             Some(action) => action,
-            None => PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player.raw_u64())),
+            None => PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player)),
         }
     }
 
@@ -447,7 +447,12 @@ impl PlayerTick {
                 PlayerResume::Unviewed(player)
             }
             PlayerAction::Unselect => {
-                super::player_body::set_selected_viewed_unit(&mut GameGroups::for_owner(owner), player, 0, sim_world);
+                super::player_body::set_selected_viewed_unit(
+                    &mut GameGroups::for_owner(owner),
+                    player,
+                    None,
+                    sim_world,
+                );
                 PlayerResume::Validate(player)
             }
             PlayerAction::Group(action) => {

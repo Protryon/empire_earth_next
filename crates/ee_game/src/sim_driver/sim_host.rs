@@ -729,15 +729,15 @@ fn missile_sweep(
                 let owner = crate::gamecpp::records::unit_player(a, sim_world);
                 let tile = crate::gamecpp::records::with_unit(a, |unit| [unit.rts.mTileX, unit.rts.mTileY], sim_world);
                 let player = gc::player_id(owner, sim_world) as i32;
-                let created = ee_sim::units::uck_dispatch::game::create_unit(
+                let created = ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::uck_dispatch::game::create_unit(
                     arena,
                     ee_sim::ids::UnitClassHandle::from_raw(class),
-                    a as u64,
+                    ee_sim::ids::UnitHandle::from_raw(a),
                     tile,
                     player,
                     false,
                     sim_world,
-                ) as usize;
+                ));
                 let m = if created != 0 { crate::gamecpp::records::complex_of(created, sim_world) } else { 0 };
                 if m == 0 {
                     continue;
@@ -752,8 +752,8 @@ fn missile_sweep(
                 );
                 ee_sim::units::u12a_small::set_owner(
                     &mut ee_sim::units::cu_body::game::Game::for_owner(arena),
-                    m as u64,
-                    a as u64,
+                    ee_sim::ids::UnitHandle::from_raw(m),
+                    ee_sim::ids::UnitHandle::from_raw(a),
                     sim_world,
                 );
                 let point = crate::gamecpp::gameops_direct::unit_position(target, sim_world);
@@ -785,7 +785,7 @@ fn missile_sweep(
                 ee_sim::units::uck_dispatch::game::launch_projectile(
                     arena,
                     ee_sim::ids::UnitClassHandle::from_raw(class),
-                    m as u64,
+                    ee_sim::ids::UnitHandle::from_raw(m),
                     at,
                     sim_world,
                 );
@@ -816,13 +816,13 @@ fn missile_sweep(
                     if ee_sim::units::uck_dispatch::game::check_impact(
                         arena,
                         ee_sim::ids::UnitClassHandle::from_raw(class),
-                        m as u64,
+                        ee_sim::ids::UnitHandle::from_raw(m),
                         true,
                         sim_world,
                     ) || ee_sim::units::uck_dispatch::game::check_impact(
                         arena,
                         ee_sim::ids::UnitClassHandle::from_raw(class),
-                        m as u64,
+                        ee_sim::ids::UnitHandle::from_raw(m),
                         false,
                         sim_world,
                     ) {

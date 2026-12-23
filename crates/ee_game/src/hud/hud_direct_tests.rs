@@ -114,7 +114,7 @@ fn the_controls_answer_nothing_without_a_form() {
     use crate::hud::main_form::{FormHost, HudControl};
     use crate::input::mouse_modes::MouseHost;
     let h = &mut crate::hud::main_form_calls::Host { c: &mut fake, rec: &mut call };
-    assert_eq!(h.label_number(HudControl::Resource(0)), 0);
+    assert_eq!(h.label_number(HudControl::Resource(crate::hud::resource::Resource::Food)), 0);
     assert!(!h.label_differs(HudControl::Population));
     assert!(!h.has_message_text() && !h.has_message_portrait());
     assert!(!h.mouse_captured() && !h.mode_captured());
@@ -136,7 +136,8 @@ fn the_status_box_starts_with_no_assigned_attribute_slots() {
 #[test]
 fn replacing_a_group_preserves_only_in_flight_status_updates() {
     use crate::hud::main_form_fields::EEUIFMGMainGroup;
-    let make_group = || Box::new(EEUIFMGMainGroup { fields: Default::default(), owner: 0, status: Default::default() });
+    let owner = crate::ui_runtime::world_form::FormKey::from_word(1).unwrap();
+    let make_group = || Box::new(EEUIFMGMainGroup { fields: Default::default(), owner, status: Default::default() });
     let mut group = make_group();
     let previous = std::sync::Arc::downgrade(&group.status);
     let mut fill = BoxCallHead::default();
@@ -166,25 +167,26 @@ fn the_status_box_keeps_its_two_counts() {
 
 #[test]
 fn the_main_game_events_use_the_form_record() {
+    use crate::hud::main_form::MainPanel;
     use crate::hud::main_form_fields::*;
     let form = crate::ui_runtime::world_form::register_hud(
         crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
         crate::sim_world::cell(),
         Default::default(),
     );
-    let key = form.get();
+    let key = Some(form);
     with_fields(key, |fields| fields.mUIState = MouseMode::Wall);
     assert_eq!(ui_state(key), MouseMode::Wall);
     lock_cursor(key, true);
-    set_current_group(key, 3);
-    assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((true, 3)));
+    set_main_panel(key, MainPanel::Statistics);
+    assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((true, MainPanel::Statistics)));
     lock_cursor(key, false);
     assert_eq!(with_fields(key, |f| f.mIsCursorLocked), Some(false));
     // no form: nothing is read or written
-    assert_eq!(ui_state(0), MouseMode::Normal);
-    lock_cursor(0, true);
-    set_current_group(0, 9);
-    assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((false, 3)));
+    assert_eq!(ui_state(None), MouseMode::Normal);
+    lock_cursor(None, true);
+    set_main_panel(None, MainPanel::Unit);
+    assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((false, MainPanel::Statistics)));
     crate::ui_runtime::world_form::get(form).unwrap().unregister();
     assert_eq!(ui_state(key), MouseMode::Normal);
 }

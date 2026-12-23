@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 
 use crate::units::player::EeUnitsPlayerFields;
 use crate::units::player_save::EeUnitsPlayerSaved;
@@ -121,15 +121,15 @@ impl Relations for World {
 #[test]
 fn sight_links_are_rechecked_after_each_callback() {
     let flipped = std::cell::Cell::new(false);
-    let step = |previous| match previous {
-        0 => Some((10, false)),
-        10 => Some((20, true)),
-        20 if !flipped.get() => Some((30, true)),
+    let step = |previous| match UnitHandle::opt_u64(previous) {
+        0 => Some((UnitHandle::fixture(10), false)),
+        10 => Some((UnitHandle::fixture(20), true)),
+        20 if !flipped.get() => Some((UnitHandle::fixture(30), true)),
         _ => None,
     };
-    assert_eq!(next_affected(0, step), Some(20));
+    assert_eq!(next_affected(None, step), Some(UnitHandle::fixture(20)));
     flipped.set(true);
-    assert_eq!(next_affected(20, step), None);
+    assert_eq!(next_affected(Some(UnitHandle::fixture(20)), step), None);
 }
 
 #[test]

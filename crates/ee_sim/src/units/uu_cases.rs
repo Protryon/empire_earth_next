@@ -122,7 +122,7 @@ pub(crate) fn world_unit_in_view(w: &World, view: crate::world::WorldView<'_>, i
     }
     let player = view.in_arena(w).player(index)?;
     let bucket = player.player().buckets[id as usize & 0x7f];
-    UnitHandle::from_u64(crate::units::player_units::find_bucket_unit(w.units(), bucket, id) as u64)
+    crate::units::player_units::find_bucket_unit(w.units(), bucket, id)
 }
 
 impl View<'_> {
@@ -254,7 +254,7 @@ impl Records for View<'_> {
         unit_in(self.0, unit).map_or(0, |u| u.rts.mUnitID as i32)
     }
     fn space_wall_available(&mut self, player: Option<PlayerHandle>) -> bool {
-        crate::units::tech_cases::space_wall_available(self.0, PlayerHandle::opt_u64(player))
+        crate::units::tech_cases::space_wall_available(self.0, player)
     }
     fn class_type(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.class(unit).map_or(0, |c| c.fields.mUnitType as i32)
@@ -469,8 +469,8 @@ impl Installation {
                 }
             }
             if let Self::Wall { completed_by } = self {
-                if completed_by.is_none() && View(world).is_wall_not_tower(unit) {
-                    crate::units::player_lists::register_site(world, UnitHandle::opt_u64(unit));
+                if let Some(unit) = unit.filter(|_| completed_by.is_none() && View(world).is_wall_not_tower(unit)) {
+                    crate::units::player_lists::register_site(world, unit);
                 }
                 UnitStep::for_tick(world, unit).ensure_paid();
             }
@@ -499,13 +499,7 @@ impl Attachment {
         keep: bool,
         sim_world: &mut crate::World,
     ) {
-        super::host_fwd::emit_unit_effect(
-            owner,
-            UnitHandle::opt_u64(self.unit),
-            self.effects.get(id as u32) as u64,
-            keep,
-            sim_world,
-        );
+        super::host_fwd::emit_unit_effect(owner, self.unit, self.effects.get(id as u32) as u64, keep, sim_world);
     }
 
     #[cfg(not(test))]
@@ -515,11 +509,7 @@ impl Attachment {
     ) -> (Self, crate::world::effects::EffectCreated) {
         let target =
             Self { unit: step.handle, generation: step.key, effects: step.world.shared.graphic_effects.clone() };
-        let request = super::host_fwd::unit_request(
-            UnitHandle::opt_u64(step.handle),
-            target.effects.get(id as u32) as u64,
-            false,
-        );
+        let request = super::host_fwd::unit_request(step.handle, target.effects.get(id as u32) as u64, false);
         (target, step.world.create_effect(request))
     }
 
@@ -545,11 +535,7 @@ impl super::uu_world::DepositReader for View<'_> {
         (UnitHandle::from_u64(resource), Attachment::capture(self.0, unit))
     }
     fn distance_squared_to_unit(&mut self, complex: Option<UnitHandle>, other: Option<UnitHandle>) -> f32 {
-        super::unit_geom::distance_squared_to_unit_of_in(
-            self.0,
-            UnitHandle::opt_u64(complex),
-            UnitHandle::opt_u64(other),
-        )
+        super::unit_geom::distance_squared_to_unit_of_in(self.0, complex, other)
     }
 }
 
@@ -594,19 +580,16 @@ mod game {
             );
         }
         fn action_changed(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-            crate::units::uck_kinds::game::current_action(self.0, UnitHandle::opt_u64(unit), false, sim_world);
+            crate::units::uck_kinds::game::current_action(self.0, unit, false, sim_world);
         }
         fn kill(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-            crate::units::unit_calls::game::kill_for(self.0, UnitHandle::opt_u64(unit), false, false, false, sim_world);
+            crate::units::unit_calls::game::kill_for(self.0, unit, false, false, false, sim_world);
         }
         fn player_kill(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-            crate::units::player_units::kill_unit(
-                self.0,
-                crate::units::player_units::Roster::OwnerOf(UnitHandle::opt_u64(unit)),
-                UnitHandle::opt_u64(unit),
-                false,
-                sim_world,
-            );
+            if let Some(dead) = unit {
+                let player = crate::units::player_units::Roster::OwnerOf(unit);
+                crate::units::player_units::kill_unit(self.0, player, dead, false, sim_world);
+            }
         }
         fn step_aside(&mut self, movement: crate::units::uu_world::SiteMove, sim_world: &mut crate::World) {
             crate::units::cu_life::game::ee_units_cu_step_aside(
@@ -627,14 +610,7 @@ mod game {
             foundation: bool,
             sim_world: &mut crate::World,
         ) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uck_dispatch::game::create_wall(
-                self.0,
-                class,
-                PlayerHandle::opt_u64(player),
-                [x, y],
-                foundation,
-                sim_world,
-            ))
+            crate::units::uck_dispatch::game::create_wall(self.0, class, player, [x, y], foundation, sim_world)
         }
         fn set_hit_points(&mut self, unit: Option<UnitHandle>, amount: i32, sim_world: &mut crate::World) {
             crate::units::eu_body::game::set_hit_points_in(
@@ -713,20 +689,17 @@ mod tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.rts.mPlayer = Some(id);
         unit.complex.mSight = 3.0;
-        let (uid, handle) = w.units_mut().insert(unit, true);
-        assert_eq!(
-            View(&w).sight_source(UnitHandle::from_u64(handle)),
-            Some((PlayerHandle::from_u64(w.player_handle(id)), 3.))
-        );
+        let (uid, handle) = w.units_mut().insert_unit(unit, true);
+        assert_eq!(View(&w).sight_source(Some(handle)), Some((PlayerHandle::from_u64(w.player_handle(id)), 3.)));
         w.enable_sight(false, sim_world);
-        assert_eq!(View(&w).sight_source(UnitHandle::from_u64(handle)), None);
+        assert_eq!(View(&w).sight_source(Some(handle)), None);
         assert!(World::new().sight_updates_enabled);
         w.enable_sight(true, sim_world);
         w.player_mut(id).unwrap().rts.mSaveVisMap = false;
-        assert_eq!(View(&w).sight_source(UnitHandle::from_u64(handle)), None);
+        assert_eq!(View(&w).sight_source(Some(handle)), None);
         w.player_mut(id).unwrap().rts.mSaveVisMap = true;
         w.units_mut().get_mut(uid).unwrap().complex.mSight = 0.0;
-        assert_eq!(View(&w).sight_source(UnitHandle::from_u64(handle)), None);
+        assert_eq!(View(&w).sight_source(Some(handle)), None);
     }
 
     #[test]
@@ -739,37 +712,37 @@ mod tests {
         c.fields.mIsDeletable = false;
         c.fields.mUnitType = 0;
         w.unit_classes_mut().insert(class, c);
-        let (source, a) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-        let (site, b) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (source, a) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (site, b) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
         let u = w.units_mut().get_mut(source).unwrap();
         u.unit.mUnitClass = Some(class);
         u.unit.mComplexUnit = Some(site);
         u.unit.mResourceAmount = 27;
         UnitStep::new(&mut w, a, false).pay_placed_site();
-        assert!(!View(&w).paid(UnitHandle::from_u64(b)));
+        assert!(!View(&w).paid(Some(b)));
         w.units_mut().get_mut(source).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(source.to_raw());
         let mut pending = crate::units::player_units::PendingCursor::construction(Some(a));
         assert_eq!(pending.next(&mut w, PlayerHandle::fixture(999)), None);
-        assert!(View(&w).paid(UnitHandle::from_u64(b)));
+        assert!(View(&w).paid(Some(b)));
         w.units_mut().get_mut(site).unwrap().complex.mIsPaidFor = false;
         assert_eq!(pending.next(&mut w, PlayerHandle::fixture(999)), None);
-        assert!(!View(&w).paid(UnitHandle::from_u64(b)));
+        assert!(!View(&w).paid(Some(b)));
         w.units_mut().remove(site);
-        let (_, replacement) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (_, replacement) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
         UnitStep::new(&mut w, a, false).pay_placed_site();
-        assert!(!View(&w).paid(UnitHandle::from_u64(replacement)));
+        assert!(!View(&w).paid(Some(replacement)));
         assert!(!UnitStep::new(&mut w, a, false).prepare_ambient_removal());
-        assert_eq!(View(&w).resource_amount(UnitHandle::from_u64(a)), 27);
+        assert_eq!(View(&w).resource_amount(Some(a)), 27);
         w.class_mut(class).unwrap().fields.mIsDeletable = true;
         assert!(UnitStep::new(&mut w, a, false).prepare_ambient_removal());
-        assert_eq!(View(&w).resource_amount(UnitHandle::from_u64(a)), 0);
+        assert_eq!(View(&w).resource_amount(Some(a)), 0);
     }
 
     #[test]
     fn gate_spots_and_attack_distances_resolve_the_same_live_parts() {
         let mut w = World::new();
-        let (a, carrier) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-        let (b, tail) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (a, carrier) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (b, tail) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
         let u = w.units_mut().get_mut(a).unwrap();
         u.complex.mNextPart = Some(b);
         u.unit.mComplexUnit = Some(a);
@@ -779,15 +752,15 @@ mod tests {
         v.unit.mComplexUnit = Some(b);
         v.physical_model.location.m[0][3] = 8.;
         v.physical_model.location.m[1][3] = 4.;
-        assert_eq!(View(&w).gate_positions(UnitHandle::from_u64(tail)), [[5., 0., 0.], [8., 4., 0.]]);
+        assert_eq!(View(&w).gate_positions(Some(tail)), [[5., 0., 0.], [8., 4., 0.]]);
         assert_eq!(
-            gate_candidates(&w, w.units().get(b).unwrap(), UnitHandle::from_u64(carrier)),
-            [(UnitHandle::from_u64(carrier), 0.), (UnitHandle::from_u64(tail), 25.)]
+            gate_candidates(&w, w.units().get(b).unwrap(), Some(carrier)),
+            [(Some(carrier), 0.), (Some(tail), 25.)]
         );
         w.units_mut().remove(a);
         w.units_mut().insert(Box::new(Unit::new(true)), true);
-        assert_eq!(View(&w).gate_positions(UnitHandle::from_u64(tail)), [[0.; 3], [8., 4., 0.]]);
-        assert_eq!(gate_candidates(&w, w.units().get(b).unwrap(), UnitHandle::from_u64(tail)), [(None, 80.); 2]);
+        assert_eq!(View(&w).gate_positions(Some(tail)), [[0.; 3], [8., 4., 0.]]);
+        assert_eq!(gate_candidates(&w, w.units().get(b).unwrap(), Some(tail)), [(None, 80.); 2]);
     }
 
     #[test]
@@ -810,11 +783,11 @@ mod tests {
     fn attachment_result_cannot_write_into_a_reused_unit_address() {
         use crate::units::uc_body::UnitEdit;
         let mut world = World::new();
-        let (first, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        Attachment::capture(&world, UnitHandle::from_u64(unit)).commit(&mut world, UnitEdit::Cloaked(14));
-        let target = Attachment::capture(&world, UnitHandle::from_u64(unit));
+        let (first, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        Attachment::capture(&world, Some(unit)).commit(&mut world, UnitEdit::Cloaked(14));
+        let target = Attachment::capture(&world, Some(unit));
         let retired = world.units_mut().remove(first).unwrap();
-        let (second, address) = world.units_mut().insert(retired.unit, true);
+        let (second, address) = world.units_mut().insert_unit(retired.unit, true);
         assert_eq!(address, unit);
         assert_ne!(first, second);
         target.commit(&mut world, UnitEdit::Cloaked(31));
@@ -833,8 +806,8 @@ mod tests {
         c.fields.mIsTower = false;
         w.unit_classes_mut().insert(class, c);
         let stats = w.register_upgrade(UnitClassUpgrade::new(Some(class)));
-        let (first, a) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-        let (second, b) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (first, a) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (second, b) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
         let u = w.units_mut().get_mut(first).unwrap();
         u.unit.mUnitClass = Some(class);
         u.unit.mComplexUnit = Some(second);
@@ -853,14 +826,14 @@ mod tests {
         assert_eq!(w.upgrade_max_hp(0, 0.5), None);
         assert_eq!(w.upgrade_max_hp(stats.raw_u64(), 0.5), Some(1.2));
         assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 60);
-        assert!(!w.change_footprint([2, 3], 1, UnitHandle::from_u64(b), false));
-        assert!(w.change_footprint([2, 3], 1, UnitHandle::from_u64(b), true));
+        assert!(!w.change_footprint([2, 3], 1, Some(b), false));
+        assert!(w.change_footprint([2, 3], 1, Some(b), true));
         UnitStep::new(&mut w, b, false).ensure_paid();
         use crate::units::cu_records::{Change, Field as UnitField};
-        Change::Field(UnitField::ClearGarrison).apply(&mut w, UnitHandle::from_u64(b));
+        Change::Field(UnitField::ClearGarrison).apply(&mut w, Some(b));
         let garrison = &w.units().get(second).unwrap().complex;
         assert_eq!((garrison.mGarrisonCount, garrison.mGarrisonPopulation), (0, 0));
-        assert!(View(&w).paid(UnitHandle::from_u64(b)));
+        assert!(View(&w).paid(Some(b)));
         use super::super::uu_body::ClassSummary;
         let profile = ClassSummary::read(ClassSummary::slot(4).unwrap().resolve(&w).unwrap());
         assert_eq!(
@@ -873,47 +846,44 @@ mod tests {
             super::super::uu_search::search_stats(&w, searcher, w.class(searcher.unit.mUnitClass.unwrap())).min_range,
             12.5
         );
-        assert!(View(&w).is_wall_not_tower(UnitHandle::from_u64(a)));
+        assert!(View(&w).is_wall_not_tower(Some(a)));
         assert_eq!(unit_in(&w, a).unwrap().rts.mUnitID, u32::MAX);
-        assert_eq!(View(&w).unit_id(UnitHandle::from_u64(a)), -1);
+        assert_eq!(View(&w).unit_id(Some(a)), -1);
         assert_eq!(View(&w).unit_id(None), -2);
-        assert!(!View(&w).gate_side_part(UnitHandle::from_u64(a)));
-        assert!(View(&w).gate_side_part(UnitHandle::from_u64(b)));
-        assert_eq!(Placement::read(&w, UnitHandle::from_u64(a)).next, UnitHandle::from_u64(b));
-        assert_eq!(Placement::read(&w, UnitHandle::from_u64(b)).previous, UnitHandle::from_u64(a));
-        assert!(View(&w).complex_built(UnitHandle::from_u64(a)));
-        assert_eq!(View(&w).complex_hp(UnitHandle::from_u64(a)), 15.);
+        assert!(!View(&w).gate_side_part(Some(a)));
+        assert!(View(&w).gate_side_part(Some(b)));
+        assert_eq!(Placement::read(&w, Some(a)).next, Some(b));
+        assert_eq!(Placement::read(&w, Some(b)).previous, Some(a));
+        assert!(View(&w).complex_built(Some(a)));
+        assert_eq!(View(&w).complex_hp(Some(a)), 15.);
         use super::super::uu_body::{wall_state, WallState};
         let mut gate = UnitClass::new();
         gate.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryGate as u32;
         assert_eq!(wall_state(&w, searcher, w.class(class).unwrap()), Some(WallState::Animation(7)));
         assert_eq!(wall_state(&w, searcher, &gate), Some(WallState::GateCommand(0)));
-        assert_eq!(View(&w).complex_max_hp(UnitHandle::from_u64(a)), 60.);
-        assert_eq!(crate::units::uu_body::Health::read(&w, UnitHandle::from_u64(b)).fraction(), 0.25);
+        assert_eq!(View(&w).complex_max_hp(Some(a)), 60.);
+        assert_eq!(crate::units::uu_body::Health::read(&w, Some(b)).fraction(), 0.25);
         w.units_mut().remove(second);
         UnitStep::new(&mut w, b, false).ensure_paid();
-        assert!(View(&w).has_complex(UnitHandle::from_u64(a)));
-        assert_eq!(View(&w).complex(UnitHandle::from_u64(a)), None);
-        assert_eq!(View(&w).complex_max_hp(UnitHandle::from_u64(a)), 0.);
+        assert!(View(&w).has_complex(Some(a)));
+        assert_eq!(View(&w).complex(Some(a)), None);
+        assert_eq!(View(&w).complex_max_hp(Some(a)), 0.);
         assert_eq!(wall_state(&w, unit_in(&w, a).unwrap(), w.class(class).unwrap()), Some(WallState::Animation(0)));
-        assert!(!View(&w).paid(UnitHandle::from_u64(b)));
+        assert!(!View(&w).paid(Some(b)));
         assert!(super::super::uu_body::ClassSummary::slot(-1).is_none());
     }
 
     #[test]
     fn search_follows_tile_node_links_in_both_directions() {
         let mut w = World::new();
-        let (id, unit) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-        assert_eq!(super::super::uu_search::neighbors(w.units(), UnitHandle::from_u64(unit)), [None; 2]);
+        let (id, unit) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), [None; 2]);
         let u = w.units_mut().get_mut(id).unwrap();
         u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
         u.tile_node = Some(crate::world::unit::RtsUnitLink { next: 0x100, prev: 0x200 });
-        assert_eq!(
-            super::super::uu_search::neighbors(w.units(), UnitHandle::from_u64(unit)),
-            [0x200, 0x100].map(UnitHandle::from_raw)
-        );
+        assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), [0x200, 0x100].map(UnitHandle::from_raw));
         w.units_mut().remove(id);
-        assert_eq!(super::super::uu_search::neighbors(w.units(), UnitHandle::from_u64(unit)), [None; 2]);
+        assert_eq!(super::super::uu_search::neighbors(w.units(), Some(unit)), [None; 2]);
     }
 
     #[test]

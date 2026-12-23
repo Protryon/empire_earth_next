@@ -9,7 +9,7 @@ use std::cell::RefCell;
 
 use crate::menu::menu_event::MenuEvent;
 use crate::menu::menus::*;
-use crate::menu::single_player::EeScreensSinglePlayerSlot;
+use crate::menu::single_player::StartSlot;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, game_texts, game_view};
 
@@ -57,10 +57,6 @@ impl Form {
     /// Host for menu events whose controls and state live on the navigation stack.
     pub(crate) fn model() -> Self {
         Self(None)
-    }
-
-    pub(crate) fn word(&self) -> usize {
-        FormKey::word(self.0)
     }
 
     /// `f` on the top screen's model, for a host without a form.
@@ -254,13 +250,7 @@ impl MenuHost for Form {
             MenuEffect::UnlockScenarios(all) => game.rc_campaign_all_open(all),
         }
     }
-    fn lobby_fill(
-        &mut self,
-        slots: &[EeScreensSinglePlayerSlot; 16],
-        human: &[u8],
-        computer: &[u8],
-        sim_world: &ee_sim::World,
-    ) {
+    fn lobby_fill(&mut self, slots: &[StartSlot; 16], human: &[u8], computer: &[u8], sim_world: &ee_sim::World) {
         crate::lobby::lobby_calls::fill(&mut crate::ui_host::game_cpp::Ffi, slots, human, computer, sim_world)
     }
     fn start_local_server(&mut self, human: &[u8], _: &mut ee_sim::World) {

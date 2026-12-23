@@ -783,7 +783,7 @@ fn with_command(
                 ee_sim::units::ghost_make::create(
                     &mut gc::ghost_preview::footprint(target().0, &owner().ghost_units),
                     i64::from(l(2) as i32),
-                    player as u64,
+                    ee_sim::ids::PlayerHandle::from_raw(player),
                     f(5),
                     false,
                     sim_world,

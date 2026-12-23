@@ -1055,7 +1055,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         crate::units::ucs_shots::launch_stored(
             &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
             self.combat_class(),
-            UnitHandle::opt_u64(unit),
+            unit,
             sim_world,
         );
     }
@@ -1169,7 +1169,7 @@ impl ShotEvent {
                 Self::Trail { .. }
                     if super::store::unit_of_in(step.world, unit)
                         .is_some_and(|r| r.category == W_CATEGORY_LAND_CITIZEN)
-                        && !crate::units::host_fwd::high_tech_tools(step.world, UnitHandle::opt_u64(unit)) => {}
+                        && !unit.is_some_and(|unit| crate::units::host_fwd::high_tech_tools(step.world, unit)) => {}
                 Self::Trail { target, point } => world_views::shot_effect(step.world, class, unit, target, point),
                 Self::Finish(end) => {
                     if let (Some(key), Some(end)) = (step.key, end) {

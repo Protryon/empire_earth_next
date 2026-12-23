@@ -169,7 +169,7 @@ impl VoicePhase<'_> {
             Self::Start(VoiceChange::Frame(sound)) => {
                 let params = super::uck_dispatch::SpatialSound::read(
                     step.world,
-                    crate::ids::UnitHandle::opt_u64(step.handle),
+                    step.handle,
                     super::unit_queries::DispatchClass::Own,
                 )
                 .parameters(step.world, sound);

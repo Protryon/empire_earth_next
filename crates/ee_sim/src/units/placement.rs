@@ -443,7 +443,13 @@ pub(crate) fn place_entry(
                 dot.apply(Movement::Show, sim_world);
             }
             if let Some(class) = region {
-                game::region_membership(owner, class, unit, crate::cp::influence::InfluenceChange::Place, sim_world);
+                game::region_membership(
+                    owner,
+                    class,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    crate::cp::influence::InfluenceChange::Place,
+                    sim_world,
+                );
             }
         }
         PlacementCall::Contacts { unit, drain } => {

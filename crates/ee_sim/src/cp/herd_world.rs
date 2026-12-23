@@ -488,7 +488,7 @@ impl Selection for RestoredMember {
             let slot = crate::ids::PlayerId::from_index((self.0 >> 24) as usize)?;
             let bucket = world.player(slot)?.buckets[self.0 as usize & 0x7f];
             let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, self.0);
-            let unit = world.units().get_by_handle(handle as u64)?;
+            let unit = world.units().get_by_handle(handle)?;
             return (unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT).then_some(self.0);
         }
         let handle = crate::units::player_units::UnitQuery::WorldComplex(self.0).resolve(world)?;
@@ -1159,11 +1159,9 @@ pub mod game {
                 |world, mover| {
                     stand_nodes(world, mover, pos, members).is_some_and(|mut nodes| {
                         nodes.all(|(unit, blocked)| {
-                            crate::units::unit_calls::game::is_passable_by_in(
-                                world,
-                                UnitHandle::opt_u64(unit),
-                                handle.raw_u64(),
-                            ) && !blocked
+                            unit.is_some_and(|unit| {
+                                crate::units::unit_calls::game::is_passable_by_in(world, unit, Some(handle))
+                            }) && !blocked
                         })
                     })
                 },
@@ -1206,7 +1204,7 @@ pub mod game {
                     action,
                     sim_world,
                 );
-                crate::units::uck_kinds::game::current_action(owner, handle, false, sim_world);
+                crate::units::uck_kinds::game::current_action(owner, UnitHandle::from_u64(handle), false, sim_world);
                 return true;
             }
             if goal.is_some() {
@@ -1497,13 +1495,12 @@ pub mod game {
             let created = crate::units::uck_dispatch::game::create_unit(
                 self.owner,
                 plan.class,
-                0,
+                None,
                 plan.tile,
                 plan.player,
                 false,
                 sim_world,
-            ) as u64;
-            let created = UnitHandle::from_u64(created);
+            );
             // Creation can reenter AssignHerds. Validate the resulting object
             // and initialize its scale and timers in one world edit.
             let young = self.notify(Newborn { class: plan.class, created, growth: plan.growth, now }, sim_world);

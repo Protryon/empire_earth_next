@@ -153,7 +153,7 @@ pub(super) fn reroute(owner: &dyn GameWorld, plane: UnitId, target: UnitId, sim_
         sim_world,
     );
     // The action change can enqueue the plane at its new airport.
-    crate::units::uck_kinds::game::current_action(owner, u, false, sim_world);
+    crate::units::uck_kinds::game::current_action(owner, crate::ids::UnitHandle::from_u64(u), false, sim_world);
 }
 
 #[cfg(test)]
@@ -238,7 +238,7 @@ mod tests {
     fn every_traffic_type_gets_its_own_live_controller() {
         let mut world = crate::World::new();
         let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-        initialize_player(&mut world, player.raw_u64());
+        initialize_player(&mut world, player);
         let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
         for (index, id) in controls.iter().enumerate() {
             assert!(!controls[..index].contains(id));
@@ -268,7 +268,7 @@ mod tests {
         });
         (&Fixture as &dyn GameWorld).update(|world| add_airport_in(world, p, airport));
         assert_eq!(holders(), Some(2));
-        let mut traffic = RetireTraffic::new(player.raw_u64());
+        let mut traffic = RetireTraffic::new(player);
         while let Some(airport) = crate::world::game_hooks::with_world_mut(|world| traffic.advance(world)) {
             (&Fixture as &dyn GameWorld).update(|sim_world| airport.release(&Fixture, sim_world));
         }

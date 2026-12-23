@@ -877,7 +877,8 @@ pub mod game {
                 UnitHandle::from_u64(complex),
                 Some(crate::ids::PlayerHandle::from_u64(player)),
                 true,
-            ) && (mode == TargetMode::Region || !uck_dispatch::part_left_out_in(w, Some(class), complex)))
+            ) && (mode == TargetMode::Region
+                || !uck_dispatch::part_left_out_in(w, Some(class), UnitHandle::from_u64(complex))))
             .then_some(class)
         }
         fn stats(&self, unit: Option<UnitHandle>) -> EeCombatSearchIn {
@@ -899,7 +900,7 @@ pub mod game {
             (x as i32, y as i32)
         }
         fn pursuing(&mut self, t: Option<UnitHandle>, unit: Option<UnitHandle>, include_gather: bool) -> bool {
-            host_fwd::pursuing_in(self.0, UnitHandle::opt_u64(t), UnitHandle::opt_u64(unit), include_gather)
+            t.zip(unit).is_some_and(|(t, unit)| host_fwd::pursuing_in(self.0, t, unit, include_gather))
         }
         fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
             rec::complex_of(self.0, unit)
@@ -940,10 +941,7 @@ pub mod game {
         ) -> bool {
             // Flight reachability may change the gate before the part test.
             !cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t, sim_world)
-                && self.read(
-                    |data| !uck_dispatch::part_left_out_in(data.0, Some(class), UnitHandle::opt_u64(t)),
-                    sim_world,
-                )
+                && self.read(|data| !uck_dispatch::part_left_out_in(data.0, Some(class), t), sim_world)
         }
         fn can_convert(
             &mut self,

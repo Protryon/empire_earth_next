@@ -26,7 +26,7 @@ use ee_base::math::{
     transform::RotationOrder,
     types::{GeTransformation, GeVector},
 };
-use ee_sim::ids::{CalamityHelperHandle, PlayerHandle};
+use ee_sim::ids::{CalamityHelperHandle, PlayerHandle, UnitHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 
@@ -171,8 +171,8 @@ fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut
 /// Give the player's units their models.
 fn install_unit_models(owner: &crate::sim_world::WorldCell, player: P, sim_world: &mut ee_sim::World) {
     let mut unit = super::records::with_player(player, |p| p.objects.mFirstUnit, sim_world).raw();
-    while unit != 0 {
-        ee_sim::units::unit_calls::game::restore_model(owner, unit as u64, sim_world);
+    while let Some(handle) = UnitHandle::from_raw(unit) {
+        ee_sim::units::unit_calls::game::restore_model(owner, handle, sim_world);
         unit = crate::gamecpp::records::unit_next(unit, sim_world);
     }
 }
@@ -332,8 +332,8 @@ pub fn sight_all(owner: &crate::sim_world::WorldCell, on: bool, sim_world: &mut 
         sim_world,
     )
     .unwrap_or_default();
-    while u != 0 {
-        ee_sim::units::unit_calls::game::sight_here_in(owner, u as u64, on, sim_world);
+    while let Some(unit) = UnitHandle::from_raw(u) {
+        ee_sim::units::unit_calls::game::sight_here_in(owner, unit, on, sim_world);
         u = tile_next(u, sim_world);
     }
     if let Some(player) = PlayerHandle::from_raw(super::records::current_player_in(sim_world)) {
@@ -1033,7 +1033,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
             let Some(unit) = next else { break };
             ee_sim::units::cu_world::make_area_effects(
                 &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                ee_sim::ids::UnitHandle::from_u64(unit),
+                Some(unit),
                 sim_world,
             );
         }

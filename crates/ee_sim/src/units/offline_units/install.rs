@@ -142,7 +142,8 @@ impl UnitArchive {
             row.apply(&mut u, command);
             models.apply(id, &mut u);
             let units = world.units_mut();
-            let (key, handle) = units.insert(u, false);
+            let (key, _) = units.insert(u, false);
+            let handle = units.key_of(key).expect("a new unit has a handle");
             if complex {
                 units.get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             }
@@ -155,7 +156,7 @@ impl UnitArchive {
                     unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
                     unit.tile_node = Some(Default::default());
                 }
-                world.unit_ids.register(id.raw(), handle as usize);
+                world.unit_ids.register(id.raw(), handle.raw());
                 continue;
             }
             if b.registered {
@@ -167,15 +168,15 @@ impl UnitArchive {
             previous = (!b.last).then_some(key);
             let seat = world.player_mut(b.owner).unwrap();
             if b.first {
-                seat.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+                seat.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
             }
             if b.last {
-                seat.objects.mLastUnit = UnitPtrHandle::from_raw(handle as usize);
+                seat.objects.mLastUnit = UnitPtrHandle::from_raw(handle.raw());
             }
             seat.rts.mUnitCount += 1;
             let bucket = &mut seat.buckets[id.sequence() as usize & 0x7f];
             if bucket.count == 0 {
-                bucket.first = handle as usize;
+                bucket.first = handle.raw();
             }
             bucket.count += 1;
         }
@@ -225,10 +226,10 @@ impl UnitArchive {
                 continue;
             }
             let handle =
-                world.units().id_by_saved(id).and_then(|key| world.units().handle_of(key)).expect("registered unit");
+                world.units().id_by_saved(id).and_then(|key| world.units().key_of(key)).expect("registered unit");
             let owner = row.binding.owner;
-            let player = world.player_handle(owner);
-            world.unit_ids.register(id.raw(), handle as usize);
+            let player = world.player_key(owner);
+            world.unit_ids.register(id.raw(), handle.raw());
             crate::units::us_fill::insert(world, handle, Some((u32::from(owner.raw()), player)));
         }
     }

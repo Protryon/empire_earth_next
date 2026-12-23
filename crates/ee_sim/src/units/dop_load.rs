@@ -1,6 +1,7 @@
 //! Complex unit load sections. Slot indices and build flags belong to one
 //! entry at a time. File transfers may synchronously load another unit.
 
+use crate::ids::UnitHandle;
 use crate::units::dop_records::UnitEdit;
 use crate::units::save_prim::SaveIo;
 use crate::world::unit_fields::{EeUnitsIgnoredTarget, EeUnitsProductionEntry, EeUnitsTilePoint};
@@ -249,11 +250,11 @@ pub(super) fn live_state<H: SaveIo + ?Sized>(
 /// The unit saved by the loader may have been removed or its ID reused.
 pub(crate) fn live_apply(
     world: &mut crate::World,
-    unit: u64,
-    current: u64,
+    unit: UnitHandle,
+    current: Option<UnitHandle>,
     s: EeUnitsLiveState,
 ) -> Option<LoadedTurrets> {
-    if unit != current {
+    if current != Some(unit) {
         return None;
     }
     let id = world.units().id_of_handle(unit)?;

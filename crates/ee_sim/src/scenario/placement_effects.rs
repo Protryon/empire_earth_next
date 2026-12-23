@@ -408,7 +408,7 @@ impl Departure {
                 if let Some(info) = player
                     .and_then(|p| world.player_mut(p))
                     .and_then(|p| p.lists.as_deref_mut())
-                    .and_then(|l| l.off_map_find(UnitHandle::opt_u64(complex)))
+                    .and_then(|l| l.off_map_find(complex?))
                 {
                     info.mReason = 2;
                 }
@@ -418,11 +418,12 @@ impl Departure {
             Self::Refreshed => return Some(DepartureAction::TakeOff(complex)),
         };
         if !matches!(self, Self::Detached { .. }) {
-            if let Some(airport) = Airport::resolve(world, UnitHandle::opt_u64(handle)) {
+            if let Some(airport) = handle.and_then(|unit| Airport::resolve(world, unit)) {
                 return Some(DepartureAction::Remove(airport, mobile));
             }
         }
-        if let Some(notice) = crate::units::player_units::selected_panel_in(world, UnitHandle::opt_u64(complex), 0) {
+        if let Some(notice) = complex.and_then(|unit| crate::units::player_units::selected_panel_in(world, unit, None))
+        {
             return Some(DepartureAction::Refresh(notice, mobile));
         }
         mobile.then_some(DepartureAction::TakeOff(complex))
@@ -511,7 +512,7 @@ fn finish_move(
             }
         }
     }
-    if let Some(airport) = Airport::resolve(world, UnitHandle::opt_u64(handle)) {
+    if let Some(airport) = handle.and_then(|unit| Airport::resolve(world, unit)) {
         airport.register(world);
     }
     let Some(unit) = crate::world::UnitView::from_world_handle(world, handle) else { return (None, 5000) };
@@ -607,7 +608,7 @@ impl PlacementPhase {
             Self::Started(area) => {
                 return Some(PlacementAction::Notify(
                     area,
-                    crate::units::uck_kinds::ActionChange::for_part(world, UnitHandle::opt_u64(handle)),
+                    crate::units::uck_kinds::ActionChange::for_part(world, handle),
                 ));
             }
             Self::Restore(area) => {
@@ -721,7 +722,7 @@ mod live {
                             }
                             Destination::SetTransform(unit) => units::u12a_small::set_transformation(
                                 &mut units::cu_body::game::Game::for_owner(scene.owner()),
-                                UnitHandle::opt_u64(unit),
+                                unit,
                                 &state.mTransformation.m,
                                 true,
                                 sim_world,
@@ -917,15 +918,15 @@ mod live {
                         create_wall(scene, run, class, owner, sim_world)
                     } else {
                         let point = &run.state.mCreateLocation;
-                        UnitHandle::from_u64(units::uck_dispatch::game::create_unit(
+                        units::uck_dispatch::game::create_unit(
                             scene.owner(),
                             class,
-                            0,
+                            None,
                             [point.x as i32, point.y as i32],
                             request.player,
                             false,
                             sim_world,
-                        ) as u64)
+                        )
                     };
                     Spawn::Prepare(request, unit, Creation::New)
                 }
@@ -942,7 +943,7 @@ mod live {
                     s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
                     units::u12a_small::game::set_transformation_of(
                         scene.owner(),
-                        UnitHandle::opt_u64(handle),
+                        handle,
                         &s.mCreateTransform.m,
                         true,
                         sim_world,
@@ -1033,7 +1034,7 @@ mod tests {
         let owner = crate::scenario::world_views::TestOwner::new();
         owner.update(|world| {
             let (handle, control) = airport(world);
-            let old = Airport::resolve(world, UnitHandle::opt_u64(UnitHandle::from_u64(handle))).unwrap();
+            let old = Airport::resolve(world, UnitHandle::from_u64(handle).unwrap()).unwrap();
             world.units_mut().remove_by_handle(handle).unwrap();
             world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             old.register(world);
@@ -1065,7 +1066,13 @@ mod tests {
                             assert_eq!((u.complex.mU0DC.x, u.complex.mU0DC.y), (8., 9.));
                             let p = world.player_mut(slot).unwrap();
                             p.objects.mAirTraffic[0] = Some(second);
-                            p.lists.as_mut().unwrap().off_map_add(&mut Vec::new(), handle, 8, 9, 0);
+                            p.lists.as_mut().unwrap().off_map_add(
+                                &mut Vec::new(),
+                                UnitHandle::from_u64(handle).unwrap(),
+                                8,
+                                9,
+                                0,
+                            );
                         }
                     },
                 )

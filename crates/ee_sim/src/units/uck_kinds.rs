@@ -1,7 +1,7 @@
 //! Choose the most specific unit class behavior before invoking any simulation callbacks.
 #[cfg(not(test))]
 use super::unit_queries::DispatchClass;
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::{actions::ActionSequence, kinds::*, rec::UnitRef, update::UpdateSequence};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -15,7 +15,7 @@ enum Action {
 #[cfg_attr(test, derive(Debug, Copy, Clone, PartialEq, Eq))]
 pub(crate) struct ActionChange {
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     action: Action,
     #[cfg(not(test))]
     entry: super::upd_entry::ActionEntry,
@@ -24,8 +24,8 @@ pub(crate) struct ActionChange {
 }
 
 impl ActionChange {
-    pub(crate) fn for_part(world: &crate::World, part: u64) -> Self {
-        Self::for_unit(world, crate::units::rec::complex_handle_in(world, part))
+    pub(crate) fn for_part(world: &crate::World, part: Option<UnitHandle>) -> Self {
+        Self::for_unit(world, crate::units::rec::complex_of(world, part))
     }
 
     pub(crate) fn for_unit(world: &crate::World, unit: impl Into<UnitRef>) -> Self {
@@ -40,7 +40,7 @@ impl ActionChange {
         let entry = super::upd_entry::ActionEntry::read(&target);
         Self {
             class,
-            unit: UnitHandle::opt_u64(target.handle),
+            unit: target.handle,
             action,
             #[cfg(not(test))]
             shot: matches!(action, Action::Missile | Action::Projectile)
@@ -63,11 +63,14 @@ fn action_change_resolves_the_current_class_of_the_complex_unit() {
     let mut part = Box::new(crate::world::Unit::new(false));
     part.unit.mComplexUnit = Some(cid);
     let (_, part) = world.units_mut().insert(part, false);
-    let change = ActionChange::for_part(&world, part);
-    assert_eq!((change.unit, change.class, change.action), (complex, Some(handle), action_for(class_kinds_of(3))));
+    let change = ActionChange::for_part(&world, UnitHandle::from_u64(part));
+    assert_eq!(
+        (change.unit, change.class, change.action),
+        (UnitHandle::from_u64(complex), Some(handle), action_for(class_kinds_of(3)))
+    );
     world.units_mut().remove(cid);
-    let stale = ActionChange::for_part(&world, part);
-    assert_eq!((stale.unit, stale.class, stale.action), (0, None, action_for(0)));
+    let stale = ActionChange::for_part(&world, UnitHandle::from_u64(part));
+    assert_eq!((stale.unit, stale.class, stale.action), (None, None, action_for(0)));
 }
 
 fn action_for(k: u64) -> Action {
@@ -335,18 +338,22 @@ fn water_arrival(world: &crate::World, u: &crate::world::Unit, kind: Arrival, va
 #[derive(Clone, Copy)]
 pub(super) enum Room {
     Decided(bool),
-    Fortress { player: u64, weight: i32 },
+    Fortress { player: Option<PlayerHandle>, weight: i32 },
 }
 
 impl Room {
-    pub(super) fn read(world: &crate::World, transport: super::unit_queries::UnitQueries, cargo: u64) -> Self {
+    pub(super) fn read(
+        world: &crate::World,
+        transport: super::unit_queries::UnitQueries,
+        cargo: Option<UnitHandle>,
+    ) -> Self {
         let k = super::uck_dispatch::class_kinds(world, transport.class);
         if k & EE_CLASS_KIND_FORTRESS != 0 {
             let player =
                 super::rec::player_handle_in(world, transport.resolve(world).unit().and_then(|u| u.rts.mPlayer));
             let weight =
                 super::rec::unit_and_class_in(world, cargo).and_then(|(_, c)| c).map_or(0, |c| c.fields.mWeight);
-            return Self::Fortress { player, weight };
+            return Self::Fortress { player: PlayerHandle::from_u64(player), weight };
         }
         Self::Decided(
             k & (EE_CLASS_KIND_HELICOPTER_TRANSPORT
@@ -361,8 +368,8 @@ impl Room {
     pub(super) fn fits(
         self,
         world: &mut crate::World,
-        population: impl FnOnce(&crate::World, u64) -> i32,
-        limit: impl FnOnce(&mut crate::World, u64) -> i32,
+        population: impl FnOnce(&crate::World, Option<PlayerHandle>) -> i32,
+        limit: impl FnOnce(&mut crate::World, Option<PlayerHandle>) -> i32,
     ) -> bool {
         match self {
             Self::Decided(result) => result,
@@ -379,7 +386,7 @@ pub mod game {
 
     pub(crate) fn collect_surrounding(
         world: &crate::World,
-        objects: (Option<UnitClassHandle>, u64),
+        objects: (Option<UnitClassHandle>, Option<UnitHandle>),
         corners: i32,
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
@@ -390,14 +397,14 @@ pub mod game {
         } else if k & EE_CLASS_KIND_BUILDING != 0 {
             ucb_release::game::collect_surrounding(world, objects, corners, append, tiles);
         } else {
-            let objects = (objects.0, UnitHandle::from_u64(objects.1));
+            let objects = (objects.0, objects.1);
             crate::units::uc_rest::game::base_ring(world, objects, corners, append, tiles);
         }
     }
     pub fn action_changed_in(
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
         action_in_scope_in(owner, CaptureScope::default(), class, unit, sim_world);
@@ -406,7 +413,7 @@ pub mod game {
         owner: &dyn crate::world::game_hooks::GameWorld,
         scope: CaptureScope,
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
         change_for(owner, unit, DispatchClass::Given(class), sim_world).deliver_in(owner, scope, sim_world);
@@ -415,7 +422,7 @@ pub mod game {
     /// A supplied dispatch class may differ from the unit's current class.
     fn change_for(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         class: DispatchClass,
         sim_world: &crate::World,
     ) -> ActionChange {
@@ -439,7 +446,7 @@ pub mod game {
     /// still dispatch the base action when their class has disappeared.
     pub(crate) fn current_action(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         require_class: bool,
         sim_world: &mut crate::World,
     ) {
@@ -464,22 +471,14 @@ pub mod game {
                 Action::Missile => shots::Action::Missile,
                 Action::Projectile => shots::Action::Projectile,
             };
-            self.shot.expect("shot action").run(
-                owner,
-                scope,
-                self.class,
-                crate::ids::UnitHandle::from_u64(self.unit),
-                &self.entry,
-                kind,
-                sim_world,
-            );
+            self.shot.expect("shot action").run(owner, scope, self.class, self.unit, &self.entry, kind, sim_world);
         }
     }
 
     pub(crate) fn action_for_owner(
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
         action_changed_in(owner, class, unit, sim_world);
@@ -504,8 +503,18 @@ pub mod game {
                 });
             }
             Update::Priest => {
-                if ucb_release::priest_update(&mut Game::for_owner(owner), Some(class), unit, sim_world) {
-                    crate::units::ucp_people::game::convert_due(owner, Some(class), unit, sim_world);
+                if ucb_release::priest_update(
+                    &mut Game::for_owner(owner),
+                    Some(class),
+                    UnitHandle::from_u64(unit),
+                    sim_world,
+                ) {
+                    crate::units::ucp_people::game::convert_due(
+                        owner,
+                        Some(class),
+                        UnitHandle::from_u64(unit),
+                        sim_world,
+                    );
                 }
             }
             kind @ (Update::Torpedo | Update::Missile | Update::Bomb | Update::Projectile) => {
@@ -517,7 +526,7 @@ pub mod game {
                 update.shot.expect("shot update").run(
                     owner,
                     Some(class),
-                    crate::ids::UnitHandle::from_u64(unit),
+                    UnitHandle::from_u64(unit),
                     update.capture.as_deref(),
                     tick,
                     sim_world,
@@ -595,7 +604,9 @@ pub mod game {
             sim_world,
         );
         match effect {
-            Some(Emission::Projectile(step)) => step.emit(&mut Game::for_owner(owner), class, unit, sim_world),
+            Some(Emission::Projectile(step)) => {
+                step.emit(&mut Game::for_owner(owner), class, UnitHandle::from_u64(unit), sim_world)
+            }
             Some(Emission::Trail(link)) if link.detailed() => crate::units::uc_anim::update_trail(
                 &mut Game::for_owner(owner),
                 class,
@@ -612,12 +623,12 @@ pub mod game {
     /// Resolve arrival from the same class, path and goal as the capture inputs.
     pub(crate) fn has_arrived(
         world: &crate::World,
-        unit: u64,
+        unit: Option<UnitHandle>,
         value: f32,
         note: &mut crate::units::ucbd_note::Note,
     ) -> bool {
         let Some((u, c)) = crate::units::rec::unit_and_class_in(world, unit) else {
-            note.i(-2).i(if unit == 0 { -2 } else { 0 }).f(value);
+            note.i(-2).i(if unit.is_none() { -2 } else { 0 }).f(value);
             return false;
         };
         let class = c.map(|c| c.as_handle());
@@ -626,7 +637,7 @@ pub mod game {
         use super::super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
         if value <= 2.5
             && c.is_some_and(|c| matches!(c.fields.mDomains, EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE))
-            && crate::units::waypoints::near_fleet_waypoint(world, unit, u, value)
+            && u.key().is_some_and(|key| crate::units::waypoints::near_fleet_waypoint(world, key, u, value))
         {
             return true;
         }
@@ -644,14 +655,14 @@ pub mod game {
         );
         match check {
             Arrival::Decided(result) => result,
-            Arrival::Transport => cls_host::naval_transport_arrived(world, UnitHandle::from_u64(unit), value),
+            Arrival::Transport => cls_host::naval_transport_arrived(world, unit, value),
             Arrival::OffshoreBuilding | Arrival::Naval | Arrival::Submerged => water_arrival(world, u, check, value),
         }
     }
     pub(crate) fn select_to_release(
         world: &mut crate::World,
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
     ) -> Option<ucb_release::Departure> {
         let flags = world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory));
         let naval = flags & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0;

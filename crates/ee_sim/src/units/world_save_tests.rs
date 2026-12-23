@@ -1,7 +1,7 @@
 //! The save protocol over mock I/O and first-tick repairs on live simulation records.
 
 use super::*;
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::save_prim::Primitive;
 use std::collections::VecDeque;
 
@@ -263,7 +263,7 @@ fn complex_ghost_scale_survives_a_round_trip_without_shifting_legacy_or_simple_r
         assert!(loaded.ghost_find(41).unwrap().model_scale.is_none());
         let mut animal = Box::new(crate::world::Unit::new(true));
         animal.physical_model.scale = 1.;
-        let (id, handle) = loaded.destination.units_mut().insert(animal, false);
+        let (id, handle) = loaded.destination.units_mut().insert_unit(animal, false);
         ghost.apply(&mut loaded.destination, handle);
         let scale = loaded.destination.units().get(id).unwrap().physical_model.scale;
         assert_eq!(scale, if feature == SaveFeature::GhostScale { 1.228_499_3 } else { 1. });
@@ -416,22 +416,22 @@ fn loaded(ids: &[u32]) -> crate::World {
         u.rts.mIsValid = true;
         u.tile_node = Some(Default::default());
         u.rts.mPrevious = previous;
-        let (key, h) = w.units_mut().insert(u, false);
-        w.unit_ids.register(id, h as usize);
+        let (key, h) = w.units_mut().insert_unit(u, false);
+        w.unit_ids.register(id, h.raw());
         if let Some(k) = previous {
             w.units_mut().get_mut(k).unwrap().rts.mNext = Some(key)
         } else {
-            player.objects.mFirstUnit = UnitPtrHandle::from_raw(h as usize);
+            player.objects.mFirstUnit = UnitPtrHandle::from_raw(h.raw());
         }
-        player.objects.mLastUnit = UnitPtrHandle::from_raw(h as usize);
+        player.objects.mLastUnit = UnitPtrHandle::from_raw(h.raw());
         previous = Some(key);
         let b = &mut player.buckets[id as usize & 127];
         if b.count == 0 {
-            b.first = h as usize;
+            b.first = h.raw();
         }
         b.count += 1;
-        crate::units::placement::link_in(&mut w, h, after);
-        after = h as usize;
+        crate::units::placement::link_in(&mut w, h.raw_u64(), after);
+        after = h.raw();
     }
     player.rts.mUnitCount = ids.len() as u32;
     w.set_player(seat, player);
@@ -444,7 +444,7 @@ fn native_unit_order_rejects_bad_rows_before_acquiring_holders() {
     let keys = [2, 5, 9, 12].map(|id| {
         let handle = restored_unit(&w, id);
         let key = w.unit_id_of_handle(handle).unwrap();
-        crate::units::placement::Change::Unlink.apply_in(&mut w, handle);
+        crate::units::placement::Change::Unlink.apply_in(&mut w, UnitHandle::opt_u64(handle));
         w.units_mut().get_mut(key).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
         key
     });
@@ -484,7 +484,10 @@ fn the_unit_order_relinks_the_chain_and_sets_the_stepped_lists() {
     assert_eq!(chain_ids(&w), [2, 5, 9]);
     assert_eq!(StepList::SAVE_ORDER.map(|list| active_ffi::active_list_in(&w, list)), [vec![5, 9], vec![], vec![2]]);
     assert_eq!(
-        [5, 2, 9].map(|id| w.units().holders(w.unit_id_of_handle(restored_unit(&w, id)).unwrap()).unwrap()),
+        [5, 2, 9].map(|id| w
+            .units()
+            .holders(w.unit_id_of_handle(UnitHandle::opt_u64(restored_unit(&w, id))).unwrap())
+            .unwrap()),
         [3, 2, 3]
     );
     assert!(w.active_lists.active.contains(&9));
@@ -505,7 +508,7 @@ fn last_release_pauses_before_deactivation_and_list_publication() {
     active_ffi::set_active_in(&mut w, 2, true);
     let pause = Pending::UnitOrder(vec![2, 5], [vec![5], vec![], vec![]]).apply(&mut w).unwrap();
     let (release, resume) = pause.resume.unwrap();
-    assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(handle));
+    assert_eq!(release.unit, handle);
     assert!(w.active_lists.active.contains(&2));
     assert_eq!(active_ffi::active_list_in(&w, StepList::Update), [2]);
     assert!(resume.advance(&mut w, String::new()).is_none());
@@ -519,7 +522,7 @@ fn restore_players_without_a_published_header_preserves_bucket_neighbors_and_lon
     assert!(Pending::PlayerUnitOrder(vec![vec![5, 2]]).apply(&mut w).is_none());
     assert_eq!(crate::units::player_roster::unit_ids(&w, 0), [5, 2, 0x82]);
     for id in [2, 5] {
-        assert_ne!(restored_unit(&w, id), 0);
+        assert!(restored_unit(&w, id).is_some());
     }
     let order: Vec<_> = (1..=70).collect();
     let mut w = loaded(&order);
@@ -531,20 +534,26 @@ fn restore_players_without_a_published_header_preserves_bucket_neighbors_and_lon
 #[test]
 fn ghost_creation_requires_a_live_class_and_player() {
     let record = EeUnitsWorldGhost { id: 42, ..Default::default() };
-    assert!(GhostInit::new(record, None, 7).is_none());
-    assert!(GhostInit::new(record, Some(UnitClassHandle::fixture(12)), 0).is_none());
-    let init = GhostInit::new(record, Some(UnitClassHandle::fixture(12)), 7).unwrap();
-    assert_eq!((init.record, init.class, init.player), (record, Some(UnitClassHandle::fixture(12)), 7));
+    assert!(GhostInit::new(record, None, Some(PlayerHandle::fixture(7))).is_none());
+    assert!(GhostInit::new(record, Some(UnitClassHandle::fixture(12)), None).is_none());
+    let init = GhostInit::new(record, Some(UnitClassHandle::fixture(12)), Some(PlayerHandle::fixture(7))).unwrap();
+    assert_eq!(
+        (init.record, init.class, init.player),
+        (record, Some(UnitClassHandle::fixture(12)), PlayerHandle::fixture(7))
+    );
     let mut world = crate::World::new();
     let GhostRequest::Ready(simple) = init.begin(&mut world) else { panic!("simple ctor reentered") };
-    assert_eq!(simple.complex, 0);
-    assert_ne!(simple.unit, 0);
+    assert_eq!(simple.complex, None);
+    assert!(simple.unit.is_some());
     assert!(matches!(request_ghost(&mut world,42),GhostRequest::Ready(ghost) if ghost==simple));
-    let complex =
-        GhostInit::new(EeUnitsWorldGhost { is_complex: true, ..record }, Some(UnitClassHandle::fixture(12)), 7)
-            .unwrap();
+    let complex = GhostInit::new(
+        EeUnitsWorldGhost { is_complex: true, ..record },
+        Some(UnitClassHandle::fixture(12)),
+        Some(PlayerHandle::fixture(7)),
+    )
+    .unwrap();
     assert!(matches!(complex.begin(&mut world), GhostRequest::Create(_)));
-    assert_eq!(world.world_save_ghosts.made, [simple.unit as usize]);
+    assert_eq!(world.world_save_ghosts.made, [UnitHandle::opt_raw(simple.unit)]);
 }
 
 #[test]
@@ -564,7 +573,7 @@ fn ghost_keeps_its_last_tile_for_sight_without_occupying_it() {
         let u = Box::new(crate::world::Unit::new(is_complex));
         let (_, handle) = world.units_mut().insert(u, false);
         let record = EeUnitsWorldGhost { id, is_complex, tile_x, tile_y, ..Default::default() };
-        record.apply(&mut world, handle);
+        record.apply(&mut world, UnitHandle::from_u64(handle).unwrap());
         let u = world.units().get_by_handle(handle).unwrap();
         assert_eq!(u.rts.mTile, expected, "ghost {id}");
         assert!(!u.rts.mIsValid);
@@ -578,23 +587,23 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     let mut u = Box::new(crate::world::unit::Unit::new(true));
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     u.unit.mResourceAmount = 128;
-    let (_, h) = world.units_mut().insert(u, false);
+    let (_, h) = world.units_mut().insert_unit(u, false);
     let mut g =
         EeUnitsWorldGhost { id: 42, is_complex: true, is_built: true, resource_type: u32::MAX, ..Default::default() };
     g.placement[1][3] = 42.0;
     let restored = g.apply(&mut world, h);
-    assert_eq!(restored, GhostHandle { unit: h, complex: h });
+    assert_eq!(restored, GhostHandle { unit: Some(h), complex: Some(h) });
     assert!(matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost == restored));
     assert!(matches!(request_ghost(&mut world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
     let u = crate::units::ffi::resolve_unit_in(&world, 42).unwrap();
-    assert_eq!(u.as_handle(), h);
+    assert_eq!(u.as_handle(), h.raw_u64());
     assert!(!u.rts.mIsValid);
     assert!(u.complex.mIsBuilt);
     assert_eq!(u.physical_model.location.m[1][3], 42.0);
     assert_eq!(u.unit.mResourceAmount, 128);
     world.units_mut().get_by_handle_mut(h).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
     assert!(
-        matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost.unit == h && ghost.complex == 0)
+        matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost.unit == Some(h) && ghost.complex.is_none())
     );
 }
 
@@ -606,30 +615,33 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = 42;
         unit.rts.mObjectKind.mValue = kind;
-        world.units_mut().insert(unit, false).1
+        world.units_mut().insert_unit(unit, false).1
     };
     let ghost = add(EE_OBJECT_COMPLEX_UNIT);
     let simple = add(EE_OBJECT_UNIT);
     let complex = add(EE_OBJECT_COMPLEX_UNIT);
-    world.world_save_ghosts.made.push(ghost as usize);
-    for (live, need_complex, expected) in
-        [(0, false, ghost), (simple, false, simple), (simple, true, ghost), (complex, true, complex)]
-    {
+    world.world_save_ghosts.made.push(ghost.raw());
+    for (live, need_complex, expected) in [
+        (None, false, ghost),
+        (Some(simple), false, simple),
+        (Some(simple), true, ghost),
+        (Some(complex), true, complex),
+    ] {
         assert!(
-            matches!(saved_goal_target(&mut world,42,live,need_complex),GhostRequest::Ready(h) if h.unit==expected)
+            matches!(saved_goal_target(&mut world,42,live,need_complex),GhostRequest::Ready(h) if h.unit==Some(expected))
         );
     }
     use crate::units::{gather, goal_obj::GoalMutation};
     let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0);
     for target in [SavedTarget::Resource(42), SavedTarget::Storage(42)] {
         assert!(
-            matches!(RestoreTarget{goal: Some(goal),target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==UnitHandle::from_u64(ghost))
+            matches!(RestoreTarget{goal: Some(goal),target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==Some(ghost))
         );
     }
-    assert_eq!(gather::gather_units_in(&world, goal), (UnitHandle::from_u64(ghost), UnitHandle::from_u64(ghost)));
+    assert_eq!(gather::gather_units_in(&world, goal), (Some(ghost), Some(ghost)));
     let clear = RestoreTarget { goal: Some(goal), target: SavedTarget::Storage(41) };
     assert!(matches!(clear.prepare_in(&mut world), TargetRestore::Installed(None)));
-    assert_eq!(gather::gather_units_in(&world, goal), (UnitHandle::from_u64(ghost), None));
+    assert_eq!(gather::gather_units_in(&world, goal), (Some(ghost), None));
 }
 
 #[test]
@@ -639,7 +651,7 @@ fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
     let old = formation_new_in(&mut world, 1);
     world.executing_local_selection = true;
     world.sight_updates_enabled = false;
-    world.dop_contacts_loaded.push((12, 42, vec![34]));
+    world.dop_contacts_loaded.push((UnitHandle::fixture(12), 42, vec![34]));
     world.world_save_ghosts.records.push(EeUnitsWorldGhost { id: 42, ..Default::default() });
     world.world_save_ghosts.made.push(12);
     world.clear();
@@ -676,7 +688,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     let [first, second] = [11, 12].map(|id| {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = id;
-        world.units_mut().insert(unit, false).1
+        world.units_mut().insert_unit(unit, false).1
     });
     let mut map = Map::new(1.0);
     map.rts.mSize = 2;
@@ -687,13 +699,12 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
         map.set_grid_slot(x, y, Some(index));
     }
     let tile = map.tile_by_grid_index_mut(1).unwrap();
-    for unit in [second, first] {
-        tile.add_unit_raw(UnitHandle::from_u64(unit).unwrap());
-    }
+    tile.add_unit_raw(second);
+    tile.add_unit_raw(first);
     map.init_unit_regions(2, 1);
     let table = map.unit_regions_mut().unwrap();
-    table.add(0, 0, crate::ids::UnitHandle::from_u64(first));
-    table.add(0, 0, crate::ids::UnitHandle::from_u64(second));
+    table.add(0, 0, Some(first));
+    table.add(0, 0, Some(second));
     let saved = world.install_map(Box::new(map));
     let other = world.install_map(Box::new(Map::new(1.0)));
     restore_terrain(&mut world, saved, &[3, 3, 7, 4]);
@@ -714,7 +725,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     assert!(Pending::RegionOrder(vec![(0, vec![12, 11]), (4, vec![]), (0, vec![11, 12])]).apply(&mut world).is_none());
     assert_eq!(
         world.map_by_handle(saved).unwrap().unit_regions_ref().unwrap().at(0).unwrap().as_slice(),
-        [second, first].map(crate::ids::UnitHandle::from_u64)
+        [second, first].map(Some)
     );
     assert_eq!(TileLists::save(&world, saved), [(1, vec![12, 11])]);
     world.remove_map(other);
@@ -801,7 +812,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     let mut tree = Box::new(crate::world::Unit::new(false));
     tree.rts.mTileX = 2;
     tree.rts.mTileY = 2;
-    let (id, tree) = world.units_mut().insert(tree, false);
+    let (id, tree) = world.units_mut().insert_unit(tree, false);
     world.restore_gameplay_seed(1);
     assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), Some(forest));
     for time in [87, 88] {
@@ -809,10 +820,10 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
             mGameTime: time,
             ..world.saved_physics()
         });
-        assert_eq!(Regrowth::begin(&mut world, crate::ids::UnitHandle::from_u64(tree), None).is_some(), time == 88);
+        assert_eq!(Regrowth::begin(&mut world, Some(tree), None).is_some(), time == 88);
         assert_eq!(world.gameplay_seed() == 1, time == 87);
     }
-    cm_passes::remove_player_forest_tile(&mut world, crate::ids::UnitHandle::from_u64(tree));
+    cm_passes::remove_player_forest_tile(&mut world, Some(tree));
     assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), None);
     assert_eq!(cm_io::area_tile_count_in(&world, forest), 4);
     assert_eq!(crate::astar::cm_host::ai_value(&world, 2, 2), 10);

@@ -8,23 +8,16 @@ use crate::gamecpp::gameops_direct::sound_object_get;
 use ee_audio::sound::managerobj::current as manager;
 
 /// `gSoundManager->Play(EESoundObject::Get(id)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
-fn play_object(id: u32) {
-    let object = sound_object_get(id);
+pub(crate) fn mf_play_sound(sound: EESoundID) {
+    let object = sound_object_get(sound as u32);
     let sample = crate::preload_media::sound_sample_id(object);
     if let (Some(m), Some(sample)) = (manager(), sample) {
         m.play(sample, 1.0, 0.0, 1.0, false);
     }
 }
 
-pub(crate) fn mf_play_sound(sound: i64) {
-    play_object(sound as u32)
-}
-/// The improvement button's sound `which` (0 `kSoundButton2`, 1 `kSoundButton1`).
-pub(crate) fn up_sound(which: u32) {
-    play_object(if which == 0 { EESoundID::kSoundButton2 } else { EESoundID::kSoundButton1 } as u32)
-}
 pub(crate) fn pt_sound() {
-    play_object(EESoundID::kSoundButton1 as u32)
+    mf_play_sound(EESoundID::kSoundButton1)
 }
 pub(crate) fn ug_stop_one_shots() {
     if let Some(m) = manager() {

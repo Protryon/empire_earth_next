@@ -32,13 +32,7 @@ impl EeCalamityLinks {
         let (target, at) = crate::combat::leaves::DropPlan::explicit_in(world, self.mTargetUnit?);
         let class = ClassRef::at(usize::try_from(index).ok()?)?;
         let player = world.player(world.units().get_by_handle(creator)?.rts.mPlayer?)?;
-        Some(DropSite {
-            creator: creator.raw_u64(),
-            target: UnitHandle::opt_u64(target),
-            at,
-            class,
-            player: player.raw_id() as i32,
-        })
+        Some(DropSite { creator: Some(creator), target, at, class, player: player.raw_id() as i32 })
     }
 }
 
@@ -192,7 +186,7 @@ impl Launch {
                     }
                     #[cfg(not(test))]
                     {
-                        u12a_small::set_owner(&mut Game::for_owner(owner), actor.raw_u64(), actor.raw_u64(), sim_world);
+                        u12a_small::set_owner(&mut Game::for_owner(owner), actor, Some(actor), sim_world);
                         Self::Install(order)
                     }
                 }
@@ -202,13 +196,7 @@ impl Launch {
                 }
                 #[cfg(not(test))]
                 Event::Launched(order @ ProjectileOrder::Meteor { actor, .. }) => {
-                    u12a_small::set_location(
-                        &mut Game::for_owner(owner),
-                        actor.raw_u64(),
-                        [at.x, at.y, at.z],
-                        true,
-                        sim_world,
-                    );
+                    u12a_small::set_location(&mut Game::for_owner(owner), actor, [at.x, at.y, at.z], true, sim_world);
                     Self::Orient(order)
                 }
                 Event::Launched(order) => return Some(order),
@@ -235,8 +223,8 @@ pub(super) fn perform(
     let Some((created, drop)) = uck_dispatch::game::create_drop(owner, links, class.unit_class, sim_world) else {
         return;
     };
-    let Some(unit) = UnitHandle::from_u64(created.unit) else { return };
-    let target = UnitHandle::from_u64(drop.target);
+    let Some(unit) = created.unit else { return };
+    let target = drop.target;
     let _ = Launch::Drop { unit, class: created.class, target }.run(owner, drop.at, sim_world);
 }
 
@@ -268,8 +256,8 @@ mod tests {
         world.units_mut().get_mut(complex).unwrap().rts.mPlayer = Some(seat);
         let (victim, at) = crate::combat::leaves::DropPlan::explicit_in(&world, target);
         let drop = links.drop_site(&world, 1).unwrap();
-        assert_eq!((drop.creator, drop.player), (dropper.raw_u64(), 2));
-        assert_eq!((crate::ids::UnitHandle::from_u64(drop.target), drop.at), (victim, at));
+        assert_eq!((drop.creator, drop.player), (Some(dropper), 2));
+        assert_eq!((drop.target, drop.at), (victim, at));
         assert!(matches!(drop.class,crate::units::rec::ClassRef::Slot(id) if id == crate::ids::ClassId::new(1)));
         assert!(links.drop_site(&world, -1).is_none());
         world.units_mut().remove(target_id);

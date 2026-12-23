@@ -224,7 +224,7 @@ impl Shot<'_> {
         if sound != 0 {
             let at = crate::units::uck_dispatch::SpatialSound::read(
                 world,
-                UnitHandle::opt_u64(step.handle),
+                step.handle,
                 crate::units::unit_queries::DispatchClass::Given(class),
             )
             .parameters(world, sound);
@@ -449,8 +449,7 @@ impl UnitStep<'_> {
                 u.tile_in(w).map_or(0., |t| t.height())
             }
         }) {
-            crate::units::player_rest::CloakChange::Opacity(opacity)
-                .apply_in(w.units_mut(), UnitHandle::opt_u64(self.handle));
+            crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(w.units_mut(), self.handle);
         }
         let clock = w.unit_clock();
         let elapsed = clock.map_or(1, |p| if p.mTickTimeMs == 0 { 1 } else { p.mTickTimeMs });
@@ -500,13 +499,7 @@ impl Shot<'_> {
         cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(action), sim_world);
     }
     pub(super) fn action_changed(&self, sim_world: &mut crate::World) {
-        crate::units::uck_kinds::game::action_in_scope_in(
-            self.owner,
-            self.capture,
-            self.class,
-            UnitHandle::opt_u64(self.unit),
-            sim_world,
-        );
+        crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit, sim_world);
     }
     pub(super) fn create_remains(&self, sim_world: &mut crate::World) {
         self.remains().spawn(self.owner, sim_world);

@@ -59,10 +59,8 @@ impl UnitCommand {
     ) -> Option<Replaced> {
         let mut game = Game::for_owner(owner);
         match self {
-            Self::Kill => unit_calls::game::kill_for(owner, UnitHandle::opt_u64(unit), true, false, false, sim_world),
-            Self::Disband { .. } => {
-                unit_calls::game::kill_for(owner, UnitHandle::opt_u64(unit), false, false, false, sim_world)
-            }
+            Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false, sim_world),
+            Self::Disband { .. } => unit_calls::game::kill_for(owner, unit, false, false, false, sim_world),
             Self::Halt => {
                 cu_life::clear_goals(&mut game, unit, 0, sim_world);
                 crate::units::cu_body::start_action(
@@ -71,7 +69,7 @@ impl UnitCommand {
                     crate::unit_ids::EEUnitActionID::kActionIdle as i64,
                     sim_world,
                 );
-                crate::units::uck_kinds::game::current_action(owner, UnitHandle::opt_u64(unit), false, sim_world);
+                crate::units::uck_kinds::game::current_action(owner, unit, false, sim_world);
             }
             Self::Jit => {
                 cu_cargo::toggle_jit(&mut game, unit, sim_world);

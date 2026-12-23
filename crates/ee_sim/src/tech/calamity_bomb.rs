@@ -56,9 +56,9 @@ impl Disable {
                 if let Some(change) = UnitStep::retained(world, key).disable(LOGIC_BOMB) {
                     return Some(Callback::Disabled(head, change));
                 }
-                (head, wonders::Pending::disabled(world, head.unit.raw_u64()))
+                (head, wonders::Pending::disabled(world, head.unit))
             }
-            Disable::Remove(head) => (head, wonders::Pending::disabled(world, head.unit.raw_u64())),
+            Disable::Remove(head) => (head, wonders::Pending::disabled(world, head.unit)),
             Disable::Resume(head, pending) => (head, Some(pending)),
             Disable::Open(head) => {
                 // The gate action can relink both moving sections.
@@ -110,7 +110,7 @@ impl Callback {
                         crate::unit_ids::EEUnitActionID::kActionOpen as i64,
                         sim_world,
                     );
-                    uck_kinds::game::current_action(owner, head.unit.raw_u64(), false, sim_world);
+                    uck_kinds::game::current_action(owner, Some(head.unit), false, sim_world);
                 }
                 Disable::Open(head)
             }
@@ -139,7 +139,7 @@ impl Restore {
                 let unit = part.unit.mComplexUnit.and_then(|id| world.units().key_of(id));
                 return Some(RestorePause::Action(class, unit));
             }
-            Restore::Wonder => wonders::Pending::restored(world, target.raw_u64())?,
+            Restore::Wonder => wonders::Pending::restored(world, target)?,
             Restore::Resume(pending) => pending,
         };
         pending.advance(world).map(RestorePause::Wonder)
@@ -153,7 +153,7 @@ impl RestorePause {
                 #[cfg(test)]
                 owner.observe_phase(sim_world);
                 #[cfg(not(test))]
-                uck_kinds::game::action_changed_in(owner, class, UnitHandle::opt_u64(unit), sim_world);
+                uck_kinds::game::action_changed_in(owner, class, unit, sim_world);
                 #[cfg(test)]
                 let _ = (owner, class, unit);
                 Restore::Wonder

@@ -43,7 +43,7 @@ impl Sequence {
                 LiveUpdate { owner, queries: self.queries(), capture: self.capture, conversion_due: false };
             let next = action.run(self.kind, self.target.frame, &mut effects, sim_world);
             if effects.conversion_due {
-                people::convert_due(owner, Some(self.class), self.target.unit.handle, sim_world);
+                people::convert_due(owner, Some(self.class), UnitHandle::from_u64(self.target.unit.handle), sim_world);
             }
             match next {
                 Some(next) => read = next,
@@ -256,7 +256,7 @@ impl TickData for LiveTick<'_> {
     }
     fn record_farm_food(&mut self) {
         self.timer_note(56);
-        let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit.handle);
+        let player = crate::units::player_units::Roster::OwnerOf(UnitHandle::from_u64(self.queries.unit.handle));
         crate::units::player_stats::series(player, 7).raise_in(self.world, 1);
     }
     fn mine_resource_type(&self) -> i32 {
@@ -339,7 +339,8 @@ impl TickData for LiveTick<'_> {
         if self.capture {
             self.world.unit_notes().update(52, i64::from(opacity.to_bits()), 0);
         }
-        super::player_rest::CloakChange::Opacity(opacity).apply_in(self.world.units_mut(), self.queries.unit.handle);
+        super::player_rest::CloakChange::Opacity(opacity)
+            .apply_in(self.world.units_mut(), crate::ids::UnitHandle::from_u64(self.queries.unit.handle));
     }
 }
 
@@ -357,7 +358,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         people::hide_effects(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -406,7 +407,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         self.note(23, 0, 0, sim_world);
         update_wheels(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -489,7 +490,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         update_resource_unit(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
@@ -502,7 +503,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         ucb_release::update_armed(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }

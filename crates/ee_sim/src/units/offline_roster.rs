@@ -304,8 +304,14 @@ impl Roster {
             if catalog.is_none() {
                 world.initialize_player_groups(seat.id);
             } else {
-                let handle = world.player_handle(seat.id);
-                crate::units::players::load_stances(world, handle, seat.saved.mEnemies, seat.saved.mSendChatMessage);
+                if let Some(player) = world.player_key(seat.id) {
+                    crate::units::players::load_stances(
+                        world,
+                        player,
+                        seat.saved.mEnemies,
+                        seat.saved.mSendChatMessage,
+                    );
+                }
             }
         }
         for (index, team) in self.teams.iter().enumerate() {

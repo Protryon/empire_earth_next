@@ -4,7 +4,7 @@
 //! The members here are the game's view of its current network session, which may be absent or already closed. Both read as no network session: the getters answer 0 and the setters do nothing, the
 //! answers these members have always given without one.
 
-use super::session_objs::{self, SessionId};
+use super::session_objs;
 use ee_net::msgid::NEMessageID;
 use ee_net::net::comms::Comms;
 use ee_net::net::ffi_client::ClientHandle;
@@ -158,12 +158,6 @@ pub(crate) fn before_local_delivery<R>(edit: impl FnOnce() -> R) -> R {
         }
     }
     result
-}
-
-/// The network objects of session `key` (none for 0 or a closed session), held apart from the session: no session
-/// guard is held across callbacks.
-pub(crate) fn for_session(key: usize) -> Net {
-    SessionId::from_raw(key).map(session_objs::handles).unwrap_or_default()
 }
 
 /// Whether the game has a current network session.

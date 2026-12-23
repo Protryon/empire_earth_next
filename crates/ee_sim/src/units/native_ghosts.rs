@@ -3,7 +3,7 @@
 //! They never join the roster, tile chains or the saved ID index.
 use super::{made_ghost, GhostHandle, GhostInit, GhostRequest};
 use crate::{
-    ids::{PlayerId, SavedUnitId},
+    ids::{PlayerId, SavedUnitId, UnitHandle},
     units::{dop_records::RecordUpdate, eu_more, player_save},
     World,
 };
@@ -20,24 +20,27 @@ pub(super) fn install(world: &mut World, roster: &super::NativeRoster) -> Result
 
 /// Return a borrowed target. The caller adds its own reference only after
 /// validating the rest of the order or contact.
-pub(in crate::units) fn native_target(world: &mut World, id: SavedUnitId, complex: bool) -> Result<u64, &'static str> {
+pub(in crate::units) fn native_target(
+    world: &mut World,
+    id: SavedUnitId,
+    complex: bool,
+) -> Result<UnitHandle, &'static str> {
     if id.raw() == u32::MAX {
         return Err("missing native target ID");
     }
-    if let Some(unit) = world.units().get_by_saved(id) {
-        let live = GhostHandle::new(unit.as_handle(), unit);
-        if !complex || live.complex != 0 {
-            return Ok(live.unit);
+    if let Some((handle, unit)) = world.units().get_by_saved(id).and_then(|unit| Some((unit.key()?, unit))) {
+        if !complex || GhostHandle::new(handle, unit).complex.is_some() {
+            return Ok(handle);
         }
     }
     let ghost = match made_ghost(world, id.raw()) {
         Some(ghost) => ghost,
         None => restore(world, id, complex)?,
     };
-    if complex && ghost.complex == 0 {
+    if complex && ghost.complex.is_none() {
         return Err("expected complex native ghost");
     }
-    Ok(ghost.unit)
+    ghost.unit.ok_or("missing native ghost")
 }
 
 fn restore(world: &mut World, id: SavedUnitId, complex: bool) -> Result<GhostHandle, &'static str> {
@@ -55,7 +58,7 @@ fn restore(world: &mut World, id: SavedUnitId, complex: bool) -> Result<GhostHan
     {
         return Err("incompatible native ghost class");
     }
-    let init = GhostInit::new(record, Some(class.as_handle()), owner.as_handle()).ok_or("unbound native ghost")?;
+    let init = GhostInit::new(record, Some(class.as_handle()), Some(owner.handle())).ok_or("unbound native ghost")?;
     Ok(match init.begin(world) {
         GhostRequest::Ready(ghost) => ghost,
         GhostRequest::Create(init) => {
@@ -128,7 +131,7 @@ mod tests {
         assert!(world.units().is_empty());
         let handle = native_target(&mut world, attacker, true).unwrap();
         assert_eq!(native_target(&mut world, attacker, false), Ok(handle));
-        assert_eq!(UnitLookup::Live.resolve_in(&world, attacker.raw()), handle as usize);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, attacker.raw()), handle.raw());
         assert!(world.units().get_by_saved(attacker).is_none());
         let key = world.units().id_of_handle(handle).unwrap();
         let ghost = world.units().get(key).unwrap();
@@ -140,7 +143,7 @@ mod tests {
         assert_eq!(ghost.physical_model.location.m[1][3], 2.75);
         assert_eq!(ghost.physical_model.scale, 1.25);
         assert_eq!(world.units_mut().add_holder(key), Some(2));
-        assert_eq!(take_ghost_references(&mut world), [handle as usize]);
+        assert_eq!(take_ghost_references(&mut world), [handle.raw()]);
         assert_eq!(world.units_mut().release_holder(key), Some(1));
         assert!(take_ghost_references(&mut world).is_empty());
     }
@@ -163,7 +166,7 @@ mod tests {
         assert_eq!((tree.unit.mResourceType, tree.unit.mResourceAmount), (7, 12));
         assert!(world.map().unwrap().tile(2, 1).unwrap().is_units_empty());
         assert!(native_target(&mut world, resource, true).is_err());
-        assert_eq!(take_ghost_references(&mut world), [handle as usize]);
+        assert_eq!(take_ghost_references(&mut world), [handle.raw()]);
     }
 
     /// The drop site's bonus asks for the resource a citizen gathered from last, also after it was used up.
@@ -174,7 +177,7 @@ mod tests {
         world.player_mut(resource.player().unwrap()).unwrap().rts.mNextUniqueID = 10;
         let mut citizen = Box::new(Unit::new(true));
         citizen.pending_load_refs_mut().last_resource = resource.raw();
-        let (id, _) = world.units_mut().insert(citizen, false);
+        let (id, _) = world.units_mut().insert_unit(citizen, false);
         Resource::Last.stage(&mut world, id).unwrap();
         let last = world.units().get(id).unwrap().complex.mLastResource.expect("the exhausted resource");
         let tree = world.units().get(last).unwrap();
@@ -197,7 +200,7 @@ mod tests {
         let mut live = Box::new(Unit::new(true));
         live.rts.mUnitID = attacker.raw();
         live.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (key, handle) = world.units_mut().insert(live, false);
+        let (key, handle) = world.units_mut().insert_unit(live, false);
         world.units_mut().register_saved_id(attacker, key);
         assert_eq!(native_target(&mut world, attacker, true), Ok(handle));
         assert!(take_ghost_references(&mut world).is_empty());
