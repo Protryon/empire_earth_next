@@ -6,7 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::num::NonZeroUsize;
-use ee_sim::ids::{PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey};
+use ee_sim::ids::{CalamityClassHandle, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey};
 
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;

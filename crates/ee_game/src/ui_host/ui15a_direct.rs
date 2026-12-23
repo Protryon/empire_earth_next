@@ -1172,10 +1172,9 @@ pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
 }
 
 pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world: &ee_sim::World) {
-    call.o.mCalamity = core::num::NonZeroUsize::new(crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(
-        &sim_world.calamity_classes,
-        calamity as u32,
-    ));
+    let class =
+        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity as u32);
+    call.o.mCalamity = class.and_then(|class| core::num::NonZeroUsize::new(class.raw()));
 }
 
 pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {

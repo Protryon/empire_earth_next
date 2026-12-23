@@ -119,7 +119,7 @@ impl ReplantPass {
             Self::Selected(orders) => orders,
         };
         while let Some(farm) = orders.next_member(world) {
-            if let Some(plot) = FarmPlot::resolve(world, Some(farm), PlayerHandle::opt_u64(orders.player)) {
+            if let Some(plot) = FarmPlot::resolve(world, Some(farm), orders.player) {
                 return Some((orders, Some(plot)));
             }
         }

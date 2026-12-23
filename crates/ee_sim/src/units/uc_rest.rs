@@ -369,7 +369,7 @@ impl ResourceOrigin {
         Self {
             class: class.map(crate::world::UnitClass::as_handle),
             category: class.map_or(0, |c| c.fields.mCategory),
-            storage,
+            storage: UnitHandle::opt_u64(storage),
             range: lrintf(sight_range(world, record.key()) * 5.),
         }
     }
