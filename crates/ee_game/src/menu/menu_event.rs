@@ -1,5 +1,7 @@
 //! The menus' events. The fixture, the simulation driver and the recorded calls know them by number.
 
+use crate::civilization::civ_builder::CivBuilderEvent;
+use crate::civilization::civ_choice::CivChoiceEvent;
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
 use crate::menu::debug_sound;
 use crate::menu::diplomacy::DiplomacyEvent;
@@ -43,6 +45,8 @@ pub enum MenuEvent {
     Diplomacy(DiplomacyEvent),
     PostGame(PostGameEvent),
     DebugSound(debug_sound::Command),
+    CivBuilder(CivBuilderEvent),
+    CivChoice(CivChoiceEvent),
     /// Of a screen that still numbers its events, or of the main game form. 0 is none.
     Numbered(u32),
 }
@@ -57,6 +61,8 @@ impl MenuEvent {
             Self::Diplomacy(event) => event.number(),
             Self::PostGame(event) => event.number(),
             Self::DebugSound(command) => command.number(),
+            Self::CivBuilder(event) => event.number(),
+            Self::CivChoice(event) => event.number(),
             Self::Numbered(number) => number,
         }
     }
@@ -72,6 +78,9 @@ impl From<u32> for MenuEvent {
         let post_game = || PostGameEvent::from_number(number).map(Self::PostGame);
         let debug_sound = || debug_sound::Command::from_number(number).map(Self::DebugSound);
         let named = options.or_else(chat).or_else(chat_log).or_else(diplomacy).or_else(post_game).or_else(debug_sound);
+        let civ_builder = || CivBuilderEvent::from_number(number).map(Self::CivBuilder);
+        let civ_choice = || CivChoiceEvent::from_number(number).map(Self::CivChoice);
+        let named = named.or_else(civ_builder).or_else(civ_choice);
         named.or_else(menu).unwrap_or(Self::Numbered(number))
     }
 }
@@ -92,7 +101,9 @@ from_screen!(
     ChatLog(ChatLogEvent),
     Diplomacy(DiplomacyEvent),
     PostGame(PostGameEvent),
-    DebugSound(debug_sound::Command)
+    DebugSound(debug_sound::Command),
+    CivBuilder(CivBuilderEvent),
+    CivChoice(CivChoiceEvent)
 );
 
 #[cfg(test)]
@@ -125,6 +136,10 @@ mod tests {
             (0x1932, PostGameEvent::NextGraph.into()),
             (0x1602, debug_sound::Command::Adjust { slider: Slider::AcknowledgeTwo, range: None }.into()),
             (0x160b, debug_sound::Command::Close.into()),
+            (0x0701, CivBuilderEvent::ShowChangeName.into()),
+            (0x0712, CivBuilderEvent::Delete.into()),
+            (0x2301, CivChoiceEvent::Open.into()),
+            (0x0003_2307, CivChoiceEvent::Load(3).into()),
             (0, MenuEvent::Numbered(0)),
             (0x1c00, MenuEvent::Numbered(0x1c00)),
             (0x1c15, MenuEvent::Numbered(0x1c15)),

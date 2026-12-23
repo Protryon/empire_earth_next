@@ -1,7 +1,7 @@
 //! The original lookup order used by the C++ golden and model parity tests.
 
 use super::{main_game_event_for, save_load_event_for, WON_STATS_OPEN};
-use crate::civilization::civ_builder::*;
+use crate::civilization::civ_builder::CivBuilderEvent;
 use crate::menu::campaign_editor::{EE_SCREENS_CE_CLOSE, EE_SCREENS_CE_OPEN};
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
 use crate::menu::debug_sound;
@@ -24,27 +24,28 @@ fn chat_log_event_for(id: u32) -> u32 {
 
 /// The civilization builder's (`EECreateCivilizationBuilderEvent`).
 fn civ_builder_event_for(id: u32) -> u32 {
-    match id {
-        52 => EE_SCREENS_CB_SAVE_NAME_SELECTED,
-        62 => EE_SCREENS_CB_CANCEL_NAME,
-        65 => EE_SCREENS_CB_SHOW_LOAD,
-        66 => EE_SCREENS_CB_CANCEL_LOAD,
-        63 => EE_SCREENS_CB_SHOW_SAVE,
-        64 => EE_SCREENS_CB_CANCEL_SAVE,
-        55 => EE_SCREENS_CB_PURCHASED_SELECTED,
-        56 => EE_SCREENS_CB_POTENTIAL_SELECTED,
-        57 => EE_SCREENS_CB_PURCHASE,
-        58 => EE_SCREENS_CB_RETURNED,
-        59 => EE_SCREENS_CB_UPDATE_CONTROLS,
-        61 => EE_SCREENS_CB_CANCEL_CHANGES,
-        60 => EE_SCREENS_CB_ACCEPT_CHANGES,
-        123 => EE_SCREENS_CB_SHOW_CHANGE_NAME,
-        54 | 121 => EE_SCREENS_CB_ACCEPT_SAVE,
-        53 | 120 => EE_SCREENS_CB_ACCEPT_LOAD,
-        51 | 119 => EE_SCREENS_CB_ACCEPT_CHANGE_NAME,
-        105 | 118 => EE_SCREENS_CB_DELETE,
-        _ => 0,
-    }
+    let event = match id {
+        52 => CivBuilderEvent::SaveNameSelected,
+        62 => CivBuilderEvent::CancelName,
+        65 => CivBuilderEvent::ShowLoad,
+        66 => CivBuilderEvent::CancelLoad,
+        63 => CivBuilderEvent::ShowSave,
+        64 => CivBuilderEvent::CancelSave,
+        55 => CivBuilderEvent::PurchasedSelected,
+        56 => CivBuilderEvent::PotentialSelected,
+        57 => CivBuilderEvent::Purchase,
+        58 => CivBuilderEvent::Returned,
+        59 => CivBuilderEvent::UpdateControls,
+        61 => CivBuilderEvent::CancelChanges,
+        60 => CivBuilderEvent::AcceptChanges,
+        123 => CivBuilderEvent::ShowChangeName,
+        54 | 121 => CivBuilderEvent::AcceptSave,
+        53 | 120 => CivBuilderEvent::AcceptLoad,
+        51 | 119 => CivBuilderEvent::AcceptChangeName,
+        105 | 118 => CivBuilderEvent::Delete,
+        _ => return 0,
+    };
+    event.number()
 }
 
 /// The control-event factories in `EEUIManager`'s registration order (the campaign editor's, the chat log's, the

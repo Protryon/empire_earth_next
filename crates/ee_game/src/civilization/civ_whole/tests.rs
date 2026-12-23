@@ -380,7 +380,8 @@ fn builder_flow() {
     assert_eq!(h.label(0xd2), b"20");
     assert_eq!(h.label(0xce), b"0");
     // no accept button's flag without the purchase option: accept and exit
-    assert_eq!(h.model.events[&FORM_BUILDER], (EVENT_BUTTONS + 3, EVENT_CLEAN_UP));
+    let buttons = OpenButtons { accept: true, exit: true, ..OpenButtons::default() };
+    assert_eq!(h.model.open_buttons, Some(buttons));
     // the available list: three categories' headers and their upgrades (level 3 of the first has no value)
     assert_eq!(
         names(&h.model.available.lines),
