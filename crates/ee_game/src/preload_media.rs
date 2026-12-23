@@ -532,38 +532,35 @@ impl Sound {
     }
     fn referenced(&self, [volume, pan, pitch]: [f32; 3], looping: bool) -> Option<Arc<Playing>> {
         let node = sound_manager()?.play_node(self.sample()?, volume, pan, pitch, looping)?;
-        std::num::NonZeroUsize::new(node.0).map(|node| Arc::new(Playing(node)))
+        Some(Arc::new(Playing(node)))
     }
 }
 
 #[derive(Debug)]
-struct Playing(std::num::NonZeroUsize);
+struct Playing(Node);
 
 impl Playing {
-    fn node(&self) -> Node {
-        Node(self.0.get())
-    }
     fn active(&self) -> bool {
-        sound_manager().and_then(|m| m.node_instance_id(self.node())).is_some()
+        sound_manager().and_then(|m| m.node_instance_id(self.0)).is_some()
     }
     fn looping(&self) -> bool {
-        sound_manager().and_then(|m| m.node_is_looping(self.node())).unwrap_or(false)
+        sound_manager().and_then(|m| m.node_is_looping(self.0)).unwrap_or(false)
     }
     fn stop(&self, immediate: bool) {
         if let Some(m) = sound_manager() {
-            m.stop_node(self.node(), immediate);
+            m.stop_node(self.0, immediate);
         }
     }
     fn parameters(&self, [volume, pan, pitch]: [f32; 3]) {
         if let Some(m) = sound_manager() {
-            let _ = m.node_set_parameters(self.node(), volume, pan, pitch);
+            let _ = m.node_set_parameters(self.0, volume, pan, pitch);
         }
     }
 }
 
 impl Drop for Playing {
     fn drop(&mut self) {
-        ee_audio::sound::objects::node_dereference(self.0.get());
+        self.0.dereference();
     }
 }
 

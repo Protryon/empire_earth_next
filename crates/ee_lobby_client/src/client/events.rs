@@ -36,6 +36,9 @@ const BUFFER: usize = 256;
 pub enum EventItem {
     /// A pushed event and its sequence number (the SSE `id`; resumes start after it).
     Event { seq: u64, event: Event },
+    /// The stream is open for the first time. What happened before is in no event: a state loaded earlier may have
+    /// missed changes, and is loaded again.
+    Opened,
     /// The stream is open again after a drop (not sent for the first connection). Missed events follow, replayed,
     /// unless [`EventItem::ResyncNeeded`] comes instead.
     Reconnected,
@@ -98,13 +101,13 @@ async fn run(client: LobbyClient, items: mpsc::Sender<EventItem>) {
         match client.open_events(last_id.as_deref()).await {
             Ok(response) => {
                 failures = 0;
-                if connected_before {
-                    if items.send(EventItem::Reconnected).await.is_err() {
-                        return;
-                    }
-                    if last_id.is_none() && items.send(EventItem::ResyncNeeded).await.is_err() {
-                        return;
-                    }
+                let opened = if connected_before { EventItem::Reconnected } else { EventItem::Opened };
+                if items.send(opened).await.is_err() {
+                    return;
+                }
+                let lost = connected_before && last_id.is_none();
+                if lost && items.send(EventItem::ResyncNeeded).await.is_err() {
+                    return;
                 }
                 connected_before = true;
                 match read(response, &items, &mut last_id, &mut retry).await {

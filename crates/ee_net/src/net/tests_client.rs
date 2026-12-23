@@ -145,7 +145,7 @@ impl QHost for Replay {
     fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
         recorded::wait(self.num(format!("8 e{e} {timeout}")))
     }
-    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<usize> {
+    fn thread_new(&self, kind: u32, _name: &str, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);

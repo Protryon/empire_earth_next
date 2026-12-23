@@ -9,9 +9,9 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 33 | 44 | 30 | 45 |
+| All of ee_game | 27 | 43 | 30 | 47 |
 | `gamecpp` | 13 | 3 | 7 | 4 |
-| The first seven directories below | 5 | 14 | 8 | 24 |
+| The first seven directories below | 4 | 12 | 9 | 24 |
 
 Until 2026-12-23 the script called a type it did not know a lock (a table of functions, the allocator, a struct of
 atomics). The old way the same tree has 45, 41, 27 and 47: eight of those locks were none.
@@ -24,7 +24,6 @@ The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (no
 |---|---|---|
 | gate | the World's read/write gate; `WorldCell::command` takes it to write, then the store | `sim_world.rs` |
 | store | the mutex around the World's data; `inspect` and `update` take only this one | `ee_sim` `WorldStore` |
-| frame | the UI's and the renderer's shared frame lock, recursive | `frame.rs` |
 | graphics system | the renderer, for a whole rendered frame | `Graphics::access` |
 | tick lock | the server's `sct_lock`: one communications tick | `ee_net` `server.rs` |
 
@@ -104,9 +103,9 @@ deadlock, only cost time.
 
 | Static | File | Owner; others | Way out |
 |---|---|---|---|
-| `FORMS`, `STATE` | `ui_runtime/world_form.rs`, `world_stack.rs` | UI; G asks which form is up, Lo rebuilds a shortcut | owned by UI; what the others ask is published, what they change is a signal. A HUD's own locks (nine a form) go with them |
-| `LIVE`, `HOT_KEYS` | `input/hotkeyobj.rs` | UI; Lo binds the dock's key | owned by UI; the dock's key is a signal |
-| `EDITORS` | `editor/editor_form_ffi.rs` | UI; the editor's loader, G | owned by UI, after `FORMS` |
+| (gone) `FORMS`, `STATE` | `ui_runtime/world_form.rs`, `world_stack.rs` | UI | done: thread locals of the UI thread. The ids of the open forms are published in the screens' mailbox, and what another thread wants of a form is a `UiSignal` |
+| (gone) `LIVE`, `HOT_KEYS` | `input/hotkeyobj.rs` | UI | done: one registry in a thread local |
+| (gone) `EDITORS` | `editor/editor_form_ffi.rs` | UI | done: a thread local. What the renderer and the fixture need of the open editor is `EditorView`, published at the end of each UI pass; its selection and the angle of the next unit are in the World's `EditorInput` |
 | `MANAGER`, `UI` | `ui_runtime/ui_objects.rs` | UI; all post to it | copy. One lock for the two later: the signals' queue belongs to the session's `WorldCell` |
 | `MAILBOX` | `iced_ui/mailbox.rs` | UI and G | stays: it is the message box between the two |
 | `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | UI; P and Lo make actions | an action is a value, moved from its maker to the queue. The ids go |
@@ -122,7 +121,8 @@ deadlock, only cost time.
 | `DATA_PATH`, `GAME_WINDOW` | `gamecpp/startup.rs`, `gamecpp/mod.rs` | UI; all read | copy. Stay |
 | `SENDER` | `rts/graphics.rs` | all post to G | one post. A field of the `WorldCell` beside `graphics_run` |
 | `STATE` | `preload.rs` | Lo; UI posts | Lo owns the queue: `queueing` is a message already |
-| `GATE`, `COPY` | `sim_world.rs`, `frame.rs` | all; UI and G | stay until G draws from snapshots only and nobody but P reads the World |
+| `GATE` | `sim_world.rs` | all | stays until nobody but P reads the World |
+| (gone) `COPY` | `frame.rs` | UI and G | done: see "The interface's picture" |
 | `NONE` | `mods.rs` | any | no lock in use: the empty set of mods |
 | `SINK` | `ui_host/sgvw.rs` | any | stays: a trace, off unless asked for |
 | `SHARED`, `ORDER`, `HOLD_AT`, `STATE` | `fixture/` | UI and F | tests only; one mailbox between F and UI for the four |
@@ -135,7 +135,6 @@ deadlock, only cost time.
 | `NEXT` (six) | `hud`, `ui_runtime` (two), `gamecpp/slots.rs`, `global_objects.rs`, `LAST` in `preload_media.rs` | any | stay: a number never given twice. `slots.rs` goes with `MANAGERS`, `global_objects.rs` with the records' keys |
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | fields of the scroll action |
 | `SAVED_MAIN_FORM` | `editor/es_direct.rs` | UI | a field of the editor's session |
-| `REDRAW` | `frame.rs` | UI, G | stays: one flag |
 | `MUTE_IN_BACKGROUND` | `gamecpp/preferences.rs` | UI, main | stays: the main thread's copy of one setting |
 | `CONNECTION` | `iced_ui/lobby_screens/lobby_launch.rs` | UI, N | an answer by the launch's channel |
 | `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | `OPEN` a field of the shell; `SHOWN` stays |
@@ -159,7 +158,7 @@ deadlock, only cost time.
 | `CONTENT`, `TEXT_DIRECTORY` | `gamecpp/db_text.rs` | fields of the database's load |
 | `CLOCK` | `sim_driver/sed_run.rs` | a field of the scripted editor |
 | `RUNTIME` | `iced_ui/runtime.rs` | a field of `GraphicsWorker` |
-| `DEPTH` (two), `IN_RENDER_DRAW_PASS`, `COUNTS`, `GATED_EDITS`, `SIMULATING`, `THREAD` | `frame.rs`, `app`, `sim_world.rs`, `mods`, `sgvw.rs` | stay: what this thread is doing now |
+| `DEPTH`, `IN_RENDER_DRAW_PASS`, `COUNTS`, `GATED_EDITS`, `SIMULATING`, `THREAD` | `app`, `sim_world.rs`, `mods`, `sgvw.rs` | stay: what this thread is doing now |
 | `TEST_WORLD` | `hud` | stays: tests (two more in `sim_world.rs` are under `cfg(test)`) |
 
 ### Order
@@ -169,6 +168,24 @@ deadlock, only cost time.
 2. The sound and the renderer: `ambient_io`, `music_io`, `SENDER`, `MANAGERS`, `GAME_VIEWPORT`, the loader's queue.
 3. The actions as values, then the messages as values, then the sessions.
 4. The settings' records; after them the screens' thread locals.
+
+## The interface's picture
+
+The UI thread and the graphics thread had one recursive lock, the frame lock, because the renderer read the forms. It is
+gone. Who draws, and from what:
+
+- The graphics thread draws the interface with `iced_ui::draw_frame`, from its own copies of the screens
+  (`iced_ui/runtime.rs`, a thread local). It never reads a form: the forms, the stack of forms, the hot keys and the
+  editors are thread locals of the UI thread, with `Rc` and `RefCell` in them, so the compiler refuses to hand one to
+  another thread. A use of one on the wrong thread writes `ERROR: ... was used on thread ...` to the game's log.
+- The copies change only by whole snapshots, one a screen. `iced_ui::pump_pass` reads each open screen into a snapshot, and puts
+  the snapshot in the mailbox when it differs from the last one. A screen that opens is put there with the stack that shows it, under one
+  hold of the mailbox (`Mailbox::publish_stack`).
+- While the UI thread is busy (a file list, a save, a load) there is no new snapshot. The graphics thread goes on
+  drawing the last whole one, with the pointer over it. Before, a frame waited for the frame lock while the UI thread held it.
+- A form may be half changed at a pass only where the UI thread receives window events inside a change. The pump refuses
+  that while the World is borrowed (`WorldCell::can_pump_events`), as it is for most changes of a form. This was
+  so with the lock as well: it was recursive, and the pass ran under it.
 
 ## The statics of this lane
 
@@ -229,7 +246,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | Statics | Where | Threads | Verdict |
 |---|---|---|---|
 | `GATE`, `LOCK_READY` | `sim_world.rs` | all | the gate stays until nobody but P reads the World; `COUNTS` with it |
-| `COPY` (frame), `REDRAW` | `frame.rs` | UI, G | goes when G draws only from snapshots |
+| (gone) `COPY` (frame), `REDRAW` | `frame.rs` | - | done: the graphics thread draws the interface from the mailbox alone. Nothing read `REDRAW`: every frame draws the whole interface |
 | `SETTINGS`, `TEXTS`, `OPTIONS` | `gamecpp/global_objects.rs` | UI, P, network | done: one lock for a family of records, not a lock beside a guarded table; readers get copies |
 | `WORLD_RTS`, `WORLD_FIELDS` | same | UI, P, network | done (sim-no-locks): plain fields of the `World`, and `RecordLock` is gone |
 | `WEATHER`, `NAMES`, `RECORDS` | same | UI, P, network | fields of the session |

@@ -12,7 +12,7 @@ use crate::iced_ui::hud::{CTL_CONTROL_GROUP_FIRST, CTL_TITLE};
 use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
-use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL};
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::{self, FormKey};
 use crate::ui_runtime::{ui_objects, world_stack};
@@ -35,6 +35,9 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     }
     fn write(&mut self, write: impl FnOnce(&mut EeScreensMainFormFields)) {
         self.rec.with_fields(write);
+    }
+    fn blinking(&self) -> Option<&'static crate::ui_runtime::ui_posts::Blinking> {
+        self.rec.owner.map(|owner| &owner.ui.blinking)
     }
     fn targets<'b>(&'b self, world: &'b World) -> Targets<'b, 'scope> {
         Targets { call: self.rec, world }
@@ -160,6 +163,9 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn set_ui_state_field(&mut self, mode: MouseMode) {
         self.write(|r| r.mUIState = mode);
+        if let Some(owner) = self.rec.owner {
+            owner.ui.set_cinematic_mode(mode == MouseMode::Cinematic);
+        }
     }
     fn clock_mode(&mut self) -> ClockMode {
         hud_model::clock_mode(None)
@@ -174,16 +180,16 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.write(|r| r.mIsCursorLocked = locked);
     }
     fn info_blinking(&mut self) -> bool {
-        self.read(|r| r.mInfoBlinking)
+        self.blinking().is_some_and(|blinking| blinking.get().0)
     }
     fn set_info_blinking(&mut self, blinking: bool) {
-        self.write(|r| r.mInfoBlinking = blinking);
+        self.blinking().inspect(|flags| flags.set_info(blinking));
     }
     fn button_blinking(&mut self) -> bool {
-        self.read(|r| r.mIsButtonBlinking)
+        self.blinking().is_some_and(|blinking| blinking.get().1)
     }
     fn set_button_blinking(&mut self, blinking: bool) {
-        self.write(|r| r.mIsButtonBlinking = blinking);
+        self.blinking().inspect(|flags| flags.set_button(blinking));
     }
     fn set_tooltip_shadow(&mut self, shadow: bool) {
         self.c.mf_set_tooltip_shadow(self.rec, shadow);
@@ -239,14 +245,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn is_visible(&mut self) -> bool {
         world_stack::is_visible(self.form())
     }
-    fn redraw_controls(&mut self) {
-        crate::frame::request_redraw();
-    }
-    fn redraw_all(&mut self) {
-        crate::frame::request_redraw();
-    }
     fn force_ui_update(&mut self) {
-        world_stack::request_input_update();
+        ui_objects::request_input_update();
     }
     fn update_jit(&mut self) {
         ui_objects::UiSignal::RefreshGroup.post();
@@ -423,9 +423,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn play_sound(&mut self, sound: ee_sim::game_ids::EESoundID) {
         self.c.mf_play_sound(sound);
     }
-    fn play_time(&mut self, sample: u32) -> i32 {
-        let Some(m) = sound_manager() else { return -1 };
-        SampleId::from_raw(sample).map_or(0, |sample| m.total_play_time(sample).unwrap_or(-1))
+    fn play_time(&mut self, sample: SampleId) -> i32 {
+        sound_manager().and_then(|m| m.total_play_time(sample)).unwrap_or(-1)
     }
 
     // ---- the dialog message
@@ -446,10 +445,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn show_message_portrait(&mut self, world: &mut World) {
         hud_model::record_dialog_portrait(self.c.mf_info_portrait_id(self.rec, world));
     }
-    fn load_message_sound(&mut self) -> MessageSound {
-        let mut sound = MessageSound { sample: 0, length: 0 };
-        self.c.mf_info_load_sound(self.rec, OutUL::of(&mut sound.sample), OutUL::of(&mut sound.length));
-        sound
+    fn load_message_sound(&mut self) -> Option<SampleId> {
+        self.c.mf_info_load_sound(self.rec)
     }
     fn message_duration(&mut self) -> u32 {
         self.c.mf_info_duration(self.rec) as u32

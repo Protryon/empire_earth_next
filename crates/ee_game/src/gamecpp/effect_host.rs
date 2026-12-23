@@ -1,7 +1,6 @@
 //! The game around the effects ([`EffectGame`]): its sound manager, the player's settings and view, the terrain's
 //! picture and colours, and the effect manager of the game that is played.
 
-use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use ee_audio::sound::managerobj::{self as sound_manager, Node};
@@ -16,8 +15,14 @@ use super::{db_media, global_objects, rast};
 
 pub(super) struct GameAroundEffects;
 
+/// The sound engine's node an effect holds.
 fn node(sound: SoundNode) -> Node {
-    Node(sound.0.get())
+    Node::new(sound.0)
+}
+
+/// The node as an effect's record holds it.
+fn held_by_effect(node: Node) -> SoundNode {
+    SoundNode(node.number())
 }
 
 impl EffectGame for GameAroundEffects {
@@ -30,9 +35,8 @@ impl EffectGame for GameAroundEffects {
         start: bool,
         world: &ee_sim::World,
     ) -> Option<SoundNode> {
-        let held = held.map_or(0, |node| node.0.get());
-        let node = super::utilities::play_animation_sound(at, object.raw(), 0, held, frame, start, world);
-        NonZeroUsize::new(node).map(SoundNode)
+        super::utilities::play_animation_sound(at, object.raw(), 0, held.map(node), frame, start, world)
+            .map(held_by_effect)
     }
 
     fn play_sound(&self, id: u32) -> Result<Option<SoundNode>, NoMedia> {
@@ -41,7 +45,7 @@ impl EffectGame for GameAroundEffects {
         let node = sound_manager::current()
             .zip(row.sample())
             .and_then(|(manager, sample)| manager.play_node(sample, fields.mVolume, 0.0, 1.0, fields.mLooping));
-        Ok(node.and_then(|node| NonZeroUsize::new(node.0)).map(SoundNode))
+        Ok(node.map(held_by_effect))
     }
 
     fn set_sound_level(&self, sound: SoundNode, volume: f32, pan: f32, pitch: f32) {

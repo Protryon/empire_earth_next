@@ -34,9 +34,6 @@ pub(crate) trait StartHost {
     fn pause_graphics(&mut self);
     fn resume_graphics(&mut self);
     fn graphics_paused(&mut self) -> bool;
-    /// The UI's copy lock.
-    fn lock_copy(&mut self);
-    fn unlock_copy(&mut self);
     /// The lobby options' write lock.
     fn lock_options(&mut self, world: &mut World);
     fn unlock_options(&mut self, world: &mut World);
@@ -587,13 +584,12 @@ pub(crate) enum BuilderRequest {
     Create(CivSource),
 }
 
-/// `EEUserInterface::ShowCivilizationBuilder` (0x277c1f): under the copy and world locks, the builder's music off for
+/// `EEUserInterface::ShowCivilizationBuilder` (0x277c1f): the builder's music off for
 /// the player's and the editor's; the player's is the predefined civilization's choice when one can be bought, custom
 /// ones are not allowed and none was chosen, else the edit of the player's. The music put back.
 pub(crate) fn show_civilization_builder(h: &mut impl StartHost, request: BuilderRequest, world: &mut World) {
     let music = h.builder_music();
     h.pause_graphics();
-    h.lock_copy();
     if request != BuilderRequest::Create(CivSource::Menu) {
         h.set_builder_music(b"");
     }
@@ -608,7 +604,6 @@ pub(crate) fn show_civilization_builder(h: &mut impl StartHost, request: Builder
         BuilderRequest::Create(civ) => h.create_civilization(civ, world),
     }
     h.set_builder_music(&music);
-    h.unlock_copy();
     h.resume_graphics();
 }
 
@@ -625,7 +620,7 @@ pub enum LagStatus {
     BlinkButton,
 }
 
-/// `EEUserInterface::ShowLagStatus`'s decision (under the UI copy lock): in the game a waiting message when lagging;
+/// `EEUserInterface::ShowLagStatus`'s decision: in the game a waiting message when lagging;
 /// in the lobby the lag button hidden for player 0, else shown and blinking.
 pub fn lag_status(on_main_game: bool, on_lobby: bool, player: u32, lagging: bool) -> LagStatus {
     if on_main_game {

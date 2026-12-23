@@ -78,12 +78,12 @@ fn the_briefing_sound() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.text("intro_get_sound", b"brief");
-    f.out("load_sound", 12).out("load_sound", 77);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_SI_PLAY_SOUND, 5, 0, 0, sim_world), Some(77));
+    f.answer("play_file_once", &[77]);
+    assert_eq!(run(&mut f, EE_SCREENS_GAME_SI_PLAY_SOUND, 0, 0, 0, sim_world), Some(77));
     assert_eq!(
         f.calls(),
         "intro_get_sound(out)\nsound_set_latency(500)\n\
-         load_sound(\"Sounds\\\\brief\", out, out)\nsound_register_one_shot(12, 77)"
+         play_file_once(\"Sounds\\\\brief\")"
     );
 }
 

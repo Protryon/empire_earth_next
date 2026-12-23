@@ -498,7 +498,6 @@ mod game {
         let window = game_window();
         let (pointer, size) = if window.is_some() { (plat::mouse_state().0, client_size()) } else { ([0; 2], [0; 2]) };
         SHOWN.store(false, Ordering::Release);
-        crate::frame::request_redraw();
         input::keyboard().inspect(|k| k.resume());
         input::mouse().inspect(|m| m.resume());
         plat::reset_cursor();

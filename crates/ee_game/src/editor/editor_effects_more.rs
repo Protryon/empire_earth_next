@@ -662,7 +662,7 @@ impl AiTypes {
                 c.fields.mIsAttack = attack;
                 let favorites = c.effect_check(1);
                 c.fields.mUsesFavorites = favorites;
-                let added = c.model.lock().trigger_draft.military.added.clone();
+                let added = c.model.edit().trigger_draft.military.added.clone();
                 c.set_objects(&added, sim_world);
             }
             DetailEvent::Hide => {
@@ -675,7 +675,7 @@ impl AiTypes {
                 c.hide(Caption, 4);
                 c.hide(Caption, 5);
                 c.align(5, TextAlignment::Left);
-                c.model.lock().trigger_draft.military.visible = false;
+                c.model.edit().trigger_draft.military.visible = false;
             }
             DetailEvent::Load => {
                 let e = c.fields;
@@ -687,7 +687,7 @@ impl AiTypes {
                 c.set_checked(1, e.mUsesFavorites);
                 let added = c.objects(sim_world);
                 let names = c.names(NameList::Objects, sim_world);
-                c.model.lock().trigger_draft.military.load(names, added);
+                c.model.edit().trigger_draft.military.load(names, added);
                 c.bind_pair(0, RadioAction::Scenario);
             }
             DetailEvent::Show => {
@@ -709,7 +709,7 @@ impl AiTypes {
                 c.text_id(5, IDS_OBJECTS_ADDED, sim_world);
                 c.align(5, TextAlignment::Right);
                 c.show(Caption, 5);
-                c.model.lock().trigger_draft.military.visible = true;
+                c.model.edit().trigger_draft.military.visible = true;
             }
             _ => {}
         }
@@ -759,7 +759,7 @@ impl AiTypes {
                 for k in 0..3 {
                     c.set_role(k, SliderRole::None);
                 }
-                c.model.lock().trigger_draft.effect_help = EffectHelp::default();
+                c.model.edit().trigger_draft.effect_help = EffectHelp::default();
             }
             DetailEvent::Load => {
                 let e = c.fields;
@@ -843,7 +843,7 @@ impl AiTypes {
             let k = k as u32;
             let (title, range, value) = (4 + 3 * k, 5 + 3 * k, 6 + 3 * k);
             let controls = [(Caption, title), (Caption, value), (Slider, k), (Caption, range)];
-            c.model.lock().trigger_draft.effect_help.show(k as usize, help, lo != hi);
+            c.model.edit().trigger_draft.effect_help.show(k as usize, help, lo != hi);
             if lo == hi {
                 for (a, i) in controls {
                     c.hide(a, i);

@@ -65,15 +65,16 @@ def score(root, seed, offsets, short, prior, policy="passage", *, inactive=False
             yield row
 
 
-def screen(parts, policy="passage"):
+def screen(parts, policy="passage", *, opposite=False):
     """Check paired opening evidence and retain all inactive maps in the incidence report."""
     games = {}
     for row in parts:
         key = int(row["seed"])
         arm = row["policy"]
         p = games.setdefault(key, {})
+        seat = 1 + key % 4 // 2
         if (arm in p or arm not in ("home", policy) or int(row["offset"])
-                or int(row["seat"]) != 1+key % 4//2):
+                or int(row["seat"]) != (3 - seat if opposite else seat)):
             raise ValueError(f"duplicate or unexpected opening on {key}")
         p[arm] = row
     if not games:
@@ -98,6 +99,7 @@ def main():
     join.add_argument("output", type=Path)
     join.add_argument("parts", type=Path, nargs="+")
     join.add_argument("--policy", choices=WAITS, default="passage")
+    join.add_argument("--opposite", action="store_true", help="require the other seat on every map")
     for key in ("verify", "screen", "full"):
         sub = cli.add_parser(key)
         sub.add_argument("root", type=Path)
@@ -107,12 +109,13 @@ def main():
         if key == "full":
             sub.add_argument("--prior", type=Path)
             sub.add_argument("--zero", action="store_true", help="check a targeted opening, including no change")
+            sub.add_argument("--all-caps", action="store_true", help="extend even when both games timed out")
             mode = sub.add_mutually_exclusive_group()
             mode.add_argument("--longer", type=Path)
             mode.add_argument("--plan", action="store_true")
     args = p.parse_args()
     if args.mode == "join":
-        rows = list(screen(panel.stats.read(args.parts), args.policy))
+        rows = list(screen(panel.stats.read(args.parts), args.policy, opposite=args.opposite))
         panel.write(args.output, rows)
         for r in rows:
             if r["policy"] == args.policy and r["order_ms"]:
@@ -132,7 +135,8 @@ def main():
             for r in score(args.root, n, [0] if short or zero else [0, 1, 5, 10], short,
                            getattr(args, "prior", None), args.policy, inactive=zero)]
     opening.output(data, dict.fromkeys(("home", args.policy), args.root),
-                   plan=getattr(args, "plan", False), longer=getattr(args, "longer", None))
+                   plan=getattr(args, "plan", False), longer=getattr(args, "longer", None),
+                   all_caps=getattr(args, "all_caps", False))
 
 
 if __name__ == "__main__":

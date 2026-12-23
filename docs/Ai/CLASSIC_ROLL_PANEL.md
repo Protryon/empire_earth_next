@@ -7,6 +7,11 @@ maps still had a worse score on average. The two other ideas
 had real benefits for the workers doing the job. Both also
 had substantial costs elsewhere.
 
+We [rechecked the training receipts](CLASSIC_DOCK_COSTS.md#other-counts)
+after finding a second Bowman ID. Four values for 1235 P2
+at zero extra draws changed from zero to four. Neither
+the scores nor any ranking changed.
+
 We repeated the [registered comparison](CLASSIC_ROLL_DEVELOPMENT.md#second-independent-comparison)
 with hospital Classic on both sides, changing one seat.
 The 16 consecutive maps, 1225–1240, each use offsets 0,
