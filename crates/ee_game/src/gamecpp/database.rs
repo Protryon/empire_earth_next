@@ -3,6 +3,7 @@
 //! The tables are a published snapshot. A reader takes the current one and holds no lock while it uses it; a loader
 //! replaces what it changes. The simulation gets its own reference at the load ([`ee_sim::World::install_data`]).
 
+use crate::preload_media::{SongTable, SoundTable};
 use ee_data::db_tables::{Button, ButtonKey};
 use ee_data::keys::KeyIssuer;
 use ee_data::rules::Overrides;
@@ -14,6 +15,8 @@ use std::sync::{Arc, LazyLock};
 struct Database {
     tables: Arc<SimulationData>,
     terrains: Arc<super::db_media::TerrainTables>,
+    sounds: Arc<SoundTable>,
+    songs: Arc<SongTable>,
     /// The command images `tables` names weakly.
     buttons: Vec<Arc<dyn Button>>,
     button_keys: KeyIssuer<ButtonKey>,
@@ -43,6 +46,27 @@ pub(super) fn terrains() -> Arc<super::db_media::TerrainTables> {
 /// Changes the published terrain tables. `change` must not read them itself.
 pub(super) fn edit_terrains<R>(change: impl FnOnce(&mut super::db_media::TerrainTables) -> R) -> R {
     change(Arc::make_mut(&mut DATABASE.write().terrains))
+}
+
+/// The sounds as the last load left them.
+pub(crate) fn sounds() -> Arc<SoundTable> {
+    DATABASE.read().sounds.clone()
+}
+
+/// Replaces the sounds. The old rows unload their samples after the lock is released.
+pub(crate) fn set_sounds(table: SoundTable) {
+    let old = std::mem::replace(&mut DATABASE.write().sounds, Arc::new(table));
+    drop(old);
+}
+
+/// The songs as the last load left them.
+pub(crate) fn songs() -> Arc<SongTable> {
+    DATABASE.read().songs.clone()
+}
+
+pub(crate) fn set_songs(table: SongTable) {
+    let old = std::mem::replace(&mut DATABASE.write().songs, Arc::new(table));
+    drop(old);
 }
 
 /// Replaces the command images. An old one gives its texture back after the lock is released.
