@@ -114,7 +114,7 @@ impl PlacementHost for Host<'_> {
         let Some(preview) = &self.0 else { return };
         let source = (|w: &World| {
             let unit = resolve_unit_in(w, unit.raw())?;
-            let player = unit.rts.mPlayer.map_or(0, |id| w.player_handle(id));
+            let player = unit.rts.mPlayer.and_then(|id| w.player_key(id));
             Some((player, w.class(unit.unit.mUnitClass?)?.fields.mUnitType))
         })(world);
         if let Some((player, kind)) = source {

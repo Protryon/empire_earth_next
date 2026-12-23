@@ -43,7 +43,7 @@ impl crate::app::ghosts::GhostMedia {
         self,
         world: &dyn crate::world::game_hooks::GameWorld,
         class: super::ghost_body::Class,
-        player: u64,
+        player: Option<PlayerHandle>,
         no_media: bool,
         sim_world: &mut crate::World,
     ) -> u64 {
@@ -57,7 +57,7 @@ impl crate::app::ghosts::GhostMedia {
                     upgrade_media::game::player_media(
                         world,
                         upgrade,
-                        player,
+                        PlayerHandle::opt_u64(player),
                         upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                         sim_world,
                     );
@@ -84,7 +84,7 @@ impl crate::app::ghosts::GhostMedia {
                     upgrade_media::game::player_media(
                         world,
                         upgrade,
-                        p.player,
+                        PlayerHandle::opt_u64(p.player),
                         upgrade_media::Request::Unload,
                         sim_world,
                     );

@@ -3,7 +3,7 @@
 
 use ee_base::math::types::Ge2DPoint;
 use ee_sim::app::ghosts::{GhostPreview, MediaStep};
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{PlayerHandle, UnitHandle};
 use ee_sim::units::ghost_body::{fill_square, Class, GhostHost, Placement};
 #[cfg(not(test))]
 use ee_sim::units::ghost_body::{preview_gate, preview_placement};
@@ -67,11 +67,17 @@ impl GhostHost for Preview<'_> {
         // Creation holds the preview section across clearing and publication.
         clear_locked(self.owner, sim_world);
     }
-    fn create(&mut self, class: Class, player: u64, no_media: bool, sim_world: &mut ee_sim::World) -> u64 {
+    fn create(
+        &mut self,
+        class: Class,
+        player: Option<PlayerHandle>,
+        no_media: bool,
+        sim_world: &mut ee_sim::World,
+    ) -> u64 {
         if class.handle.is_none() {
             return 0;
         }
-        let step = MediaStep::Create { kind: class.kind as u32 as usize, player: PlayerHandle::from_u64(player) };
+        let step = MediaStep::Create { kind: class.kind as u32 as usize, player };
         self.edit_ghosts(|world| step.prepare(world), sim_world)
             .expect("newly registered placement")
             .load(self.owner, class, player, no_media, sim_world)
@@ -86,7 +92,7 @@ impl GhostHost for Preview<'_> {
                 ee_sim::units::uu_adapt::can_place_at(
                     world,
                     p.free_camera,
-                    (PlayerHandle::from_u64(p.player), p.class.kind as i32),
+                    (p.player, p.class.kind as i32),
                     at,
                     [x, y],
                     false,
@@ -105,8 +111,8 @@ impl GhostHost for Preview<'_> {
     fn facing(&self, tile: [i32; 2], airport: bool, sim_world: &ee_sim::World) -> usize {
         self.read_ghosts(|world| Placement::facing_in(world, tile, airport), sim_world)
     }
-    fn release(&mut self, unit: u64, sim_world: &mut ee_sim::World) {
-        ee_sim::units::cu_fwd_view::release_unit_ref_in(self.owner, ee_sim::ids::UnitHandle::from_u64(unit), sim_world);
+    fn release(&mut self, unit: UnitHandle, sim_world: &mut ee_sim::World) {
+        ee_sim::units::cu_fwd_view::release_unit_ref_in(self.owner, Some(unit), sim_world);
     }
     fn in_view(&self) -> bool {
         let r = super::rast::game_viewport().view_rectangle;
@@ -121,8 +127,14 @@ impl GhostHost for Preview<'_> {
         (pick.hit, [point.x, point.y, point.z])
     }
 
-    fn pick(&self, sim_world: &mut ee_sim::World) -> u64 {
-        super::picker::pick_default_at(self.owner, [self.screen.x, self.screen.y], 0, true, sim_world) as u64
+    fn pick(&self, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
+        UnitHandle::from_raw(super::picker::pick_default_at(
+            self.owner,
+            [self.screen.x, self.screen.y],
+            0,
+            true,
+            sim_world,
+        ))
     }
 
     fn cursor_tile(&self, sim_world: &ee_sim::World) -> [i32; 2] {

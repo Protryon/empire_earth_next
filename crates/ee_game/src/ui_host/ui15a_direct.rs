@@ -241,7 +241,7 @@ pub(crate) fn preview_wall_rust(
         &long_tiles,
         &corners,
         i64::from(technology),
-        world_player as usize as u64,
+        ee_sim::ids::PlayerHandle::from_raw(world_player as usize),
         0.0,
         sim_world,
     );
@@ -1046,7 +1046,7 @@ pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::Worl
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
     let node = call.o.mNode.expect("the form's tech node");
     let unit_class = crate::tech_tree::objects::nd(node, sim_world).mUnitClass as i64;
-    let pl = es_direct::current_player(sim_world) as u64;
+    let pl = ee_sim::ids::PlayerHandle::from_raw(es_direct::current_player(sim_world));
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         unit_class,
@@ -1061,7 +1061,7 @@ pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead, sim_world: &mut ee_sim::
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
     let kl = call.o.mCalamity.map_or(0, core::num::NonZeroUsize::get);
     let unit_class = crate::gamecpp::records::calamity_class(kl).mUnitClassIndex as i64;
-    let pl = es_direct::current_player(sim_world) as u64;
+    let pl = ee_sim::ids::PlayerHandle::from_raw(es_direct::current_player(sim_world));
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         unit_class,
