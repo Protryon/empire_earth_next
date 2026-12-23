@@ -211,7 +211,7 @@ impl Action {
         let registered = u.mUnitID;
         u.mPlayer = crate::ids::PlayerId::new(owner as u8);
         if registered != u32::MAX {
-            w.unit_ids.register(registered, unit.raw());
+            w.unit_ids.register(registered, unit);
         }
         super::us_fill::insert(w, unit, Some((owner, Some(player))));
         insert(w, player, unit, SavedUnitId::new(registered));

@@ -79,7 +79,7 @@ pub(super) fn release_node(
     }
     let key = record.rts.mUnitID;
     if key != u32::MAX {
-        w.unit_ids.unregister(key, unit.raw());
+        w.unit_ids.unregister(key, unit);
     }
     w.remove_stored_unit(unit);
     let u = w.units_mut().get_mut(id).expect("live unit");

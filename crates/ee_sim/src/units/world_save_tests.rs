@@ -416,7 +416,7 @@ fn loaded(ids: &[u32]) -> crate::World {
         u.tile_node = Some(Default::default());
         u.rts.mPrevious = previous;
         let (key, h) = w.units_mut().insert_unit(u, false);
-        w.unit_ids.register(id, h.raw());
+        w.unit_ids.register(id, h);
         if let Some(k) = previous {
             w.units_mut().get_mut(k).unwrap().rts.mNext = Some(key)
         } else {

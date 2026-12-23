@@ -193,7 +193,7 @@ fn farm_sort_resolves_every_id_before_reordering_and_preserves_duplicates() {
         farm.rts.mTileX = x;
         farm.rts.mTileY = y;
         let (_, handle) = world.units_mut().insert(farm, false);
-        world.unit_ids.register(id, handle as usize);
+        world.unit_ids.register(id, UnitHandle::from_u64(handle));
     }
     let mut farms = [1, 2, 1, 7];
     sort_farms(&world, &mut farms, 3, 4, true);
@@ -580,7 +580,7 @@ fn a_visible_rally_target_uses_the_saved_class_even_while_ids_are_shadowed() {
     fresh.unit.mUnitClass = Some(class);
     let (key, _) = w.units_mut().insert(fresh, true);
     w.units_mut().register_saved_id(SavedUnitId::new(42), key);
-    w.unit_ids.register(42, old.raw());
+    w.unit_ids.register(42, old);
     let order = UnitQueries::order(42).resolve(&w);
     assert_eq!(order.handle, Some(old));
     assert!(order.rally_attack(42, None, None));
@@ -638,7 +638,7 @@ fn live_actor_stops_at_the_first_blocking_footprint() {
     actor.rts.mTileX = 7;
     actor.rts.mTileY = 6;
     let (_, actor) = world.units_mut().insert(actor, false);
-    world.unit_ids.register(3, actor as usize);
+    world.unit_ids.register(3, UnitHandle::from_u64(actor));
     let mut building = Box::new(crate::world::Unit::new(true));
     building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     building.rts.mTileX = 4;
@@ -674,7 +674,7 @@ fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
     unit.complex.mGoalState = Some(queued);
     unit.complex.mActiveGoal = Some(active);
     let (_, handle) = world.units_mut().insert(unit, false);
-    world.unit_ids.register(3, handle as usize);
+    world.unit_ids.register(3, UnitHandle::from_u64(handle));
     let order = UnitQueries::order(3).resolve(&world);
     assert_eq!(order.load_traits(), EE_UNITS_LOAD_TRANSPORT | EE_UNITS_LOAD_CAN_GARRISON | EE_UNITS_LOAD_MOVES);
     assert_eq!(order.load_goal(GOAL_LOAD_GARRISON), Some(queued));
@@ -699,7 +699,7 @@ fn attack_order_uses_the_live_targets_family_and_flare_flag() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(class_id);
     let (_, handle) = world.units_mut().insert(unit, false);
-    world.unit_ids.register(3, handle as usize);
+    world.unit_ids.register(3, UnitHandle::from_u64(handle));
     assert!(UnitQueries::order(3).resolve(&world).attackable(1));
     assert!(!UnitQueries::order(3).resolve(&world).attackable(0));
     world.unit_classes_mut().get_mut(class_id).unwrap().fields.mIsFlare = true;
@@ -712,7 +712,7 @@ fn transport_registry_preserves_order_duplicates_and_missing_units() {
     let mut passenger = Box::new(crate::world::Unit::new(true));
     passenger.rts.mUnitID = 17;
     let (_, handle) = world.units_mut().insert(passenger, false);
-    world.unit_ids.register(17, handle as usize);
+    world.unit_ids.register(17, UnitHandle::from_u64(handle));
     let units = units_in(&world, &[17, 8, 17]);
     assert_eq!(units, [handle, 0, handle].map(UnitHandle::from_u64));
     assert_eq!(ids_of(&world, &units), [17, 0, 17]);
@@ -724,17 +724,17 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     let mut first = Box::new(crate::world::Unit::new(true));
     first.rts.mUnitID = 23;
     let (_, original) = world.units_mut().insert_unit(first, true);
-    world.unit_ids.register(23, original.raw());
+    world.unit_ids.register(23, original);
     let direct = UnitQueries { unit: original, class: None };
     let order = UnitQueries::order(23);
     assert_eq!(order.resolve(&world).handle, Some(original));
-    world.unit_ids.unregister(23, original.raw());
+    world.unit_ids.unregister(23, original);
     assert!(order.resolve(&world).unit().is_none());
     assert_eq!(direct.resolve(&world).unit().unwrap().rts.mUnitID, 23);
     let mut second = Box::new(crate::world::Unit::new(true));
     second.rts.mUnitID = 23;
     let (_, replacement) = world.units_mut().insert(second, true);
-    world.unit_ids.register(23, replacement as usize);
+    world.unit_ids.register(23, UnitHandle::from_u64(replacement));
     assert_eq!(order.resolve(&world).unit().unwrap().as_handle(), replacement);
     assert_eq!(direct.resolve(&world).unit().unwrap().as_handle(), original.raw_u64());
     assert_eq!(ids_of(&world, &[Some(original), UnitHandle::from_u64(replacement), Some(original)]), [23, 23, 23]);

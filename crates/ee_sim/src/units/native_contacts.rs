@@ -57,7 +57,7 @@ mod tests {
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         let (key, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
-        world.unit_ids.register(id, handle.raw());
+        world.unit_ids.register(id, handle);
         (key, handle)
     }
 
@@ -104,7 +104,7 @@ mod tests {
         let (peer, handle) = register(&mut world, 2);
         assert!(repair_contacts(&mut world, unit, &record(2, vec![2, 77])).is_err());
         assert!(repair_contacts(&mut world, unit, &record(77, vec![2])).is_err());
-        assert!(world.unit_ids.unregister(2, handle.raw()));
+        assert!(world.unit_ids.unregister(2, handle));
         assert!(repair_contacts(&mut world, unit, &record(u32::MAX, vec![2])).is_err());
         assert_eq!(world.units().holders(peer), Some(1));
         assert!(world.units().get(unit).unwrap().contacts().is_empty());

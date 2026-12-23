@@ -132,7 +132,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         let ended = herd(TICK.game_time + 1, true, 0xb);
         let inactive = herd(0, false, 0);
         let replacement = herd(0, true, after);
-        world.unit_ids.register(17, 91);
+        world.unit_ids.register(17, UnitHandle::from_raw(91));
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds =
             vec![Some(due), Some(ended), Some(inactive), None];
         let mut sweep = PlayerSweep::new(TICK, None, &world);
@@ -493,8 +493,8 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     fields.mLists.units = vec![7, 8];
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds = vec![Some(handle)];
     let (parent, p) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (other, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (child, a) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (other, b) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (child, a) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
     world.units_mut().set_holders(parent, 1);
     world.units_mut().set_holders(child, 2);
     world.units_mut().get_mut(parent).unwrap().complex.mHeldUnits.push(Some(child));
@@ -547,8 +547,8 @@ fn installed_herd_growth_waits_for_the_simulation_deadline() {
     fields.mAnimal = 1;
     fields.mLists.units = vec![7];
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds = vec![Some(handle)];
-    let (child, raw) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, raw)], false);
+    let (child, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
     let cx = &mut world.units_mut().get_mut(child).unwrap().complex;
     cx.mGrowth = 0.5;
     cx.mGrowTime = 0;

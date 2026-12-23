@@ -2442,7 +2442,7 @@ pub(crate) mod tests {
         site.rts.mTileY = 6;
         site.unit.mUnitClass = Some(class);
         let (key, target) = world.units_mut().insert(site, false);
-        world.unit_ids.register(10, target as usize);
+        world.unit_ids.register(10, UnitHandle::from_u64(target));
         let goal = GoalSeed::Build { player: None, target: UnitHandle::from_u64(target) }
             .insert_in(&mut world, false)
             .unwrap();
@@ -2450,7 +2450,7 @@ pub(crate) mod tests {
         assert_eq!((b.target, b.technology, b.scale), (Held::of(UnitHandle::from_u64(target)), 71, 4));
         assert_eq!(b.location, [3.5, 6.5, 0.]);
         assert_eq!(world.units().holders(key), Some(2));
-        assert!(world.unit_ids.unregister(10, target as usize));
+        assert!(world.unit_ids.unregister(10, UnitHandle::from_u64(target)));
         for minor in [76, 254] {
             let goal = GoalSeed::Bare(GOAL_BUILD_REPAIR).insert_in(&mut world, false).unwrap();
             let saved =

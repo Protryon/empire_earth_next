@@ -88,7 +88,7 @@ mod tests {
         }
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
-        world.unit_ids.register(id, handle as usize);
+        world.unit_ids.register(id, crate::ids::UnitHandle::from_u64(handle));
         key
     }
 
@@ -125,7 +125,7 @@ mod tests {
         assert!(world.player(seat).unwrap().computer().unwrap().fields.lists().centers.is_empty());
 
         ai.centers[1].units.pop();
-        let handle = world.units().key_of(main).unwrap().raw();
+        let handle = world.units().key_of(main).unwrap();
         assert!(world.unit_ids.unregister(building, handle));
         assert!(ai.stage_centers(&mut world, seat).is_err());
         assert_eq!(world.units().holders(main), Some(1));

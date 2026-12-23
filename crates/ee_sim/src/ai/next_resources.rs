@@ -96,8 +96,8 @@ mod tests {
         lists.centers.push(CpCenter { main: 7, active: true, units: vec![9, 8, 7] });
         player.computer_mut().unwrap().fields.mLists = Some(Box::new(lists));
         let me = CpHandle(world.register_unplaced_player(player));
-        world.unit_ids.register(7, unit);
-        world.unit_ids.register(9, unit + 1);
+        world.unit_ids.register(7, UnitHandle::from_raw(unit));
+        world.unit_ids.register(9, UnitHandle::from_raw(unit + 1));
         (world, me)
     }
 
@@ -109,7 +109,7 @@ mod tests {
         assert!(center.active);
         assert_eq!(center.main, Some(UnitHandle::fixture(100)));
         assert_eq!(center.units, [101, 100].map(UnitHandle::fixture));
-        first.unit_ids.unregister(9, 101);
+        first.unit_ids.unregister(9, UnitHandle::from_raw(101));
         assert_eq!(a.centers(&first).next().unwrap().units, [100].map(UnitHandle::fixture));
         assert_eq!(b.centers(&second).next().unwrap().units, [201, 200].map(UnitHandle::fixture));
     }

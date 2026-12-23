@@ -1220,7 +1220,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mPlayer = Some(pid);
         let (key, handle) = world.units_mut().insert_unit(unit, true);
-        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(12, handle.raw_u64())], false);
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(12, handle)], false);
         let group = super::super::patrol_group::new_group_in(world.patrol_groups_mut());
         let route = world.patrol_groups().get(group).unwrap().id();
         let mut player = Box::new(crate::world::Player::new());

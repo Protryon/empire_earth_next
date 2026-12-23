@@ -10,9 +10,9 @@ fn order_action_follows_the_registration_after_camouflage() {
     let (id, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let recipient = ActionRecipient::Order { id: 7, linked: false };
     assert_eq!(recipient.change(&world), None);
-    world.unit_ids.register(7, actor as usize);
+    world.unit_ids.register(7, UnitHandle::from_u64(actor));
     assert_eq!(recipient.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
-    world.unit_ids.register(7, replacement as usize);
+    world.unit_ids.register(7, UnitHandle::from_u64(replacement));
     let key = world.units().id_of_handle(actor);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = key;
     assert_eq!(recipient.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, replacement)));

@@ -1123,7 +1123,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     owner.update(|world| {
         use crate::units::unit_queries::{SavedComplex, UnitAddress};
         let part = world.units().key_of(id).unwrap();
-        world.unit_ids.register(saved, part.raw());
+        world.unit_ids.register(saved, part);
         let unit = SavedComplex(saved).handle(world);
         assert_eq!(unit, Some(world.units().key_of(root).unwrap()));
         assert_ne!(unit, Some(part));

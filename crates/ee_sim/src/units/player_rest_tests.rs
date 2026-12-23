@@ -548,7 +548,7 @@ fn the_cloak_chains_walk_the_parts_until_one_is_so() {
 fn a_herd_dies_from_its_last_unit() {
     let sim_world = &mut crate::World::new();
     let mut w = World::default();
-    kill_herd_units(&mut w, &[0x41, 0x42], false, sim_world);
+    kill_herd_units(&mut w, &[0x41, 0x42].map(UnitHandle::fixture), false, sim_world);
     let kills: Vec<u64> = w.calls.iter().filter(|c| c.0 == KillKilled).map(|c| c.1).collect();
     assert_eq!(kills, vec![0x42, 0x41]);
 }

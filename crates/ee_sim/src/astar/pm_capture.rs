@@ -456,8 +456,8 @@ mod tests {
             path.push_back(EeUnitsWaypoint { location: [1.25, -2., 0.], distance: 1., start_distance: 0. });
             u.waypoints = Some(path);
             let (_, handle) = world.units_mut().insert_unit(u, false);
-            world.unit_ids.register(7, handle.raw());
-            assert!(world.unit_ids.unregister(7, handle.raw()));
+            world.unit_ids.register(7, handle);
+            assert!(world.unit_ids.unregister(7, handle));
             handle
         });
         let m = PathManager::default();

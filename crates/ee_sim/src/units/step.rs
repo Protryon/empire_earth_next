@@ -484,7 +484,7 @@ mod tests {
     fn saved_effect_cannot_retain_a_live_id_outside_the_player_bucket() {
         let mut world = crate::World::new();
         let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-        world.unit_ids.register(10, handle as usize);
+        world.unit_ids.register(10, UnitHandle::from_u64(handle));
         let holders = world.units().holders(key);
         {
             let mut step = UnitStep::resolve(&mut world, StepUnit::Saved(10));

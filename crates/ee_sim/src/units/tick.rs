@@ -125,7 +125,7 @@ fn disabled_units_skip_ai_but_still_receive_their_class_update() {
     record.unit.mUnitClass = Some(class);
     let (key, unit) = world.units_mut().insert(record, false);
     let id = 0xf1000001;
-    world.unit_ids.register(id, unit as usize);
+    world.unit_ids.register(id, UnitHandle::from_u64(unit));
     world.update_order.reset(&[id]);
     assert!(matches!(step_target(&mut world, 0).2, UnitTurn::Ai));
     world.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
@@ -205,7 +205,7 @@ mod tests {
     #[test]
     fn scheduled_units_resolve_after_player_updates_and_each_step() {
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(World::new()));
-        let (a, b, replacement) = (1usize, 2usize, 3usize);
+        let [a, b, replacement] = [1, 2, 3].map(UnitHandle::fixture);
         let first = 0xf1000001;
         let second = 0xf1000002;
         {
@@ -221,7 +221,7 @@ mod tests {
         let mut sweep = UnitSweep::default();
         while !sweep.finished() {
             let (id, unit, _) = sweep.next(&mut owner.0.try_lock().unwrap()).unwrap();
-            seen.push((id, UnitHandle::opt_raw(unit.handle)));
+            seen.push((id, unit.handle));
             if id == second {
                 let mut world = owner.0.try_lock().unwrap();
                 world.unit_ids.register(first, replacement);
@@ -233,7 +233,7 @@ mod tests {
         begin_unit_tick(&mut world);
         // Growth is deferred for this sweep, then counted at the start of the next tick.
         assert_eq!(world.collision_period, 3);
-        assert_eq!(seen, [(second, b), (first, replacement)]);
+        assert_eq!(seen, [(second, Some(b)), (first, Some(replacement))]);
     }
 
     #[test]

@@ -263,7 +263,7 @@ fn camera_releases_keep_the_last_target_visible_until_teardown() {
     use crate::units::{cu_records::Release, step::UnitStep};
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
-    world.unit_ids.register(23, unit as usize);
+    world.unit_ids.register(23, UnitHandle::from_u64(unit));
     world.units_mut().add_holder(id);
     let session = std::sync::Arc::downgrade(&world.shared);
     let camera = world.shared.camera.clone();

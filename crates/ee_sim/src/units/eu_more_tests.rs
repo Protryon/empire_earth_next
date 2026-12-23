@@ -202,7 +202,7 @@ fn base_release_resets_holders_and_detaches_the_deferred_id_in_the_same_edit() {
     let record = h.world.units_mut().get_mut(id).unwrap();
     record.rts.mUnitID = 123;
     record.rts.mIsValid = false;
-    h.world.unit_ids.register(123, unit.raw());
+    h.world.unit_ids.register(123, unit);
     release_node(&mut h.world, unit, None).unwrap();
     let Ok(Some(detached)) = Retirement::AfterFree(unit).advance(&mut h.world) else {
         panic!("invalidated unit should detach without verification");
@@ -270,7 +270,7 @@ fn rts_link_and_deferred_id_are_retired_together() {
     let record = h.world.units_mut().get_mut(id).unwrap();
     record.rts.mUnitID = key;
     record.rts.mIsValid = false;
-    h.world.unit_ids.register(key, unit.raw());
+    h.world.unit_ids.register(key, unit);
     crate::units::us_fill::insert(&mut h.world, unit, Some((0, None)));
     assert!(h.world.unit_store.contains(key));
     release_node(&mut h.world, unit, None).unwrap();
@@ -375,7 +375,7 @@ fn last_simple_release_runs_both_unregisters_before_dropping_the_record() {
     row.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
     row.rts.mUnitID = key;
     row.rts.mIsValid = false;
-    h.world.unit_ids.register(key, unit.raw());
+    h.world.unit_ids.register(key, unit);
     crate::units::us_fill::insert(&mut h.world, unit, Some((0, None)));
     assert!(h.world.unit_store.contains(key));
     let NodeRelease::Base(base) = NodeRelease::begin(UnitStep::for_tick(&mut h.world, unit), true) else {

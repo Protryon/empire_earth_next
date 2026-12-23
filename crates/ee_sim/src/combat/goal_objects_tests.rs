@@ -155,8 +155,8 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
         part.rts.mTileY = 7;
         part.unit.mComplexUnit = Some(key);
         let (_, part) = w.units_mut().insert(part, false);
-        w.unit_ids.register(91, part as usize);
-        assert!(w.unit_ids.unregister(91, part as usize));
+        w.unit_ids.register(91, crate::ids::UnitHandle::from_u64(part));
+        assert!(w.unit_ids.unregister(91, crate::ids::UnitHandle::from_u64(part)));
         (key, parent, part)
     });
     let before = host.session().inspect(|w| w.units().holders(key).unwrap());

@@ -156,7 +156,7 @@ impl UnitArchive {
                     unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
                     unit.tile_node = Some(Default::default());
                 }
-                world.unit_ids.register(id.raw(), handle.raw());
+                world.unit_ids.register(id.raw(), handle);
                 continue;
             }
             if b.registered {
@@ -229,7 +229,7 @@ impl UnitArchive {
                 world.units().id_by_saved(id).and_then(|key| world.units().key_of(key)).expect("registered unit");
             let owner = row.binding.owner;
             let player = world.player_key(owner);
-            world.unit_ids.register(id.raw(), handle.raw());
+            world.unit_ids.register(id.raw(), handle);
             crate::units::us_fill::insert(world, handle, Some((u32::from(owner.raw()), player)));
         }
     }

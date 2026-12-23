@@ -3133,8 +3133,8 @@ mod work_site_tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (key, handle) = world.units_mut().insert_unit(unit, false);
         let before = world.units().holders(key).unwrap();
-        world.unit_ids.register(9, handle.raw());
-        assert!(world.unit_ids.unregister(9, handle.raw()));
+        world.unit_ids.register(9, handle);
+        assert!(world.unit_ids.unregister(9, handle));
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
@@ -3484,7 +3484,7 @@ mod work_site_tests {
         ship.complex.mCargo.push(Some(first));
         let (key, unit) = world.units_mut().insert_unit(ship, true);
         world.units_mut().get_mut(first).unwrap().unit.mComplexUnit = Some(key);
-        world.unit_ids.register(11, passenger.raw());
+        world.unit_ids.register(11, passenger);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);

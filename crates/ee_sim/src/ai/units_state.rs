@@ -1704,24 +1704,24 @@ mod tests {
         f.mLists = Some(Box::default());
         f.lists_mut().kill.extend([1, 2, u32::MAX]);
         let player = crate::ai::CpHandle(world.register_unplaced_player(p));
-        world.unit_ids.register(1, 101);
-        world.unit_ids.register(2, 202);
+        world.unit_ids.register(1, UnitHandle::from_raw(101));
+        world.unit_ids.register(2, UnitHandle::from_raw(202));
         let mut cursor = RetirePlayer::Delete;
         let mut release = |world: &mut crate::World| match cursor.advance(world, player)?.continue_value()? {
             Pause::ReleaseUnit(unit) => Some(unit),
             Pause::Close(_) => panic!("no interpreter"),
         };
         assert_eq!(release(&mut world), Some(UnitHandle::from_raw(202)));
-        world.unit_ids.unregister(1, 101);
-        world.unit_ids.register(1, 111);
+        world.unit_ids.unregister(1, UnitHandle::from_raw(101));
+        world.unit_ids.register(1, UnitHandle::from_raw(111));
         let f = &mut world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields;
         let mut center = crate::cp::lists::new_center();
         center.units.extend([2, 1]);
         f.lists_mut().centers.push(center);
         assert_eq!(release(&mut world), Some(UnitHandle::from_raw(111)));
         assert_eq!(release(&mut world), Some(UnitHandle::from_raw(202)));
-        world.unit_ids.unregister(1, 111);
-        world.unit_ids.register(1, 121);
+        world.unit_ids.unregister(1, UnitHandle::from_raw(111));
+        world.unit_ids.register(1, UnitHandle::from_raw(121));
         assert_eq!(release(&mut world), Some(UnitHandle::from_raw(121)));
         assert_eq!(release(&mut world), None);
         assert!(!world.player_by_handle(player.0).unwrap().is_computer());

@@ -1681,7 +1681,7 @@ impl RecordUpdate for EeUnitsWorldGhost {
         u.rts.mIsValid = false;
         let restored = GhostHandle::new(unit, u);
         if g.id != u32::MAX {
-            world.unit_ids.register(g.id, unit.raw());
+            world.unit_ids.register(g.id, unit);
         }
         world.world_save_ghosts.made.push(unit);
         restored

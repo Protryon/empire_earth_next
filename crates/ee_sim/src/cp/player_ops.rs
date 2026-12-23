@@ -891,7 +891,7 @@ mod tests {
         let fields = &mut w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields;
         fields.mNextPopulationTime = 7;
         fields.lists_mut().kill.push(2);
-        w.unit_ids.register(2, 202);
+        w.unit_ids.register(2, UnitHandle::from_raw(202));
         assert!(cursor.begin_in(&mut w, player, None).is_none());
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine { population: true }));
         // Movement and capture can resume the engine multiple times. A
@@ -901,7 +901,7 @@ mod tests {
             assert!(cursor.begin_in(&mut w, player, None).is_none());
         }
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);
-        w.unit_ids.register(3, 303);
+        w.unit_ids.register(3, UnitHandle::from_raw(303));
         cursor.finish_engine();
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(Some(UnitHandle::fixture(303)))));
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(Some(UnitHandle::fixture(303)))));
@@ -919,11 +919,11 @@ mod tests {
         let mut cursor = TurnCursor::default();
         assert!(cursor.begin_in(&mut w, player, None).is_some());
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.extend([1, 2]);
-        w.unit_ids.register(1, 101);
-        w.unit_ids.register(2, 202);
+        w.unit_ids.register(1, UnitHandle::from_raw(101));
+        w.unit_ids.register(2, UnitHandle::from_raw(202));
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(Some(UnitHandle::fixture(202)))));
-        w.unit_ids.unregister(2, 202);
-        w.unit_ids.register(2, 222);
+        w.unit_ids.unregister(2, UnitHandle::from_raw(202));
+        w.unit_ids.register(2, UnitHandle::from_raw(222));
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(Some(UnitHandle::fixture(222)))));
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(Some(UnitHandle::fixture(101)))));

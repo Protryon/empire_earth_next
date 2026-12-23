@@ -836,7 +836,7 @@ mod tests {
         let mut members = vec![7, 8, 7];
         assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 2);
         assert_eq!(members, [7, 7]);
-        world.unit_ids.register(7, handle.raw());
+        world.unit_ids.register(7, handle);
         assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 0);
         // A unit that is gone is in neither lookup.
         world.units_mut().remove(key);

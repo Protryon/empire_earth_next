@@ -1015,7 +1015,7 @@ mod swap_tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = id;
         let (key, handle) = world.units_mut().insert(unit, false);
-        world.unit_ids.register(id, handle as usize);
+        world.unit_ids.register(id, UnitHandle::from_u64(handle));
         assert!(world.units_mut().set_holders(key, holders));
         key
     }
