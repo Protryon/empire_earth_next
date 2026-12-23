@@ -1,13 +1,49 @@
 # Classic AI campaign
 
+## A late save and the faster simulator
+
+The [minute 121 reload on 804](CLASSIC_SAVE_REPLAY.md)
+changed bow damage 16 minutes later. Save 0.300 preserves
+the values of improved classes through research replay.
+All four replays on 795 and 804 now match through minute
+150. With identical saves and checksums, the latest
+performance batch through `60307e5944` ran the simulation
+26.2% faster in the two late battles. The new
+[town search](CLASSIC_TOWN_SEARCH.md) also replayed
+through victory from a save made while pairs were looking
+for the last opponent.
+
+## Sixteen more towns
+
+The [fresh games on 793–808](CLASSIC_TOWN_DEFENSE.md)
+tested four ideas from earlier replays. Delaying a second
+distant helper on unfinished buildings cut land combat
+deaths from 747 to 639. Deaths after a distant repair order
+fell from 113 to 51. The towns lost 21 fewer completed
+buildings overall but 13 more completed wall pieces or gates.
+Food deposits and military strength fell. Limiting only
+[wall and gate helpers](CLASSIC_TOWN_DEFENSE.md#restricting-the-second-helper-to-walls-and-gates)
+saved 42 combat deaths on three selected maps. It changed
+two of the next eight windows and led to 30 more deaths
+and an earlier defeat. Keep the current repair pass.
+
+Removing Prophet requests saved 79 land combat deaths but
+left 291 fewer troops and lost the win at the 150-minute
+limit. Keep training while testing how to use those units.
+
+An [extra attack from Dark](CLASSIC_TOWN_DEFENSE.md#playing-803-to-victory)
+slowed two wins and brought a third forward by 36 minutes
+48 seconds. On 803 five extra parties lost more military
+value than they killed, yet took out 37 workers and 67
+completed buildings before the final attack.
+
 ## Repair assignments
 
 [Tracking distant helpers](CLASSIC_REPAIR_WALKS.md) saved
 204 worker combat deaths in ten selected situations. On
 16 fresh maps the same policy lost an extra town. Both
 narrower rules saved workers in the earlier problem areas.
-The next candidate only defers a second long walk while
-the building is still under construction.
+That led to the test on unfinished buildings above.
 
 [One farm](CLASSIC_FARM_HELPERS.md) received 56 orders to
 build. On 49 of those orders the town lacked enough wood
@@ -16,6 +52,13 @@ across six follow-up games with little change to staffing.
 Food delivered fell by 989. We kept the current farm rule.
 
 ## Town attacks
+
+Classic now [searches for the last enemy](CLASSIC_TOWN_SEARCH.md)
+when an intact attack party reaches an empty destination
+and has no visible or remembered target. On 763 it sent
+24 pairs to check explored land outside current vision
+and won 72 seconds later. Two other arrivals kept their
+original orders.
 
 On 32 full maps the [second attack rule](CLASSIC_TOWN_ATTACKS.md)
 sent 39 parties against towns instead of 27. The enemy lost
