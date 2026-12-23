@@ -12,7 +12,7 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 
 use crate::mixer::{ChannelState, MixerCode, MixerPlugin, Sample, SampleState};
 use crate::sound::engine::engine;
@@ -49,6 +49,8 @@ impl SoundManagerId {
 pub(crate) struct Manager {
     state: sys::Lock<SoundManager>,
     menu_music: Mutex<super::menu_music::State>,
+    /// A track is wanted, or the manager goes ([`Manager::serve_music`]).
+    music_wanted: Condvar,
     path: Mutex<SoundPath>,
     mixer: Arc<dyn MixerPlugin>,
     /// The scavenger thread, once started.
@@ -131,7 +133,11 @@ impl SoundManagerId {
     /// The manager's screen music, under its own mutex (nothing for a missing manager).
     pub(super) fn with_menu_music(self, f: impl FnOnce(&mut super::menu_music::State)) {
         if let Some(manager) = self.get() {
-            f(&mut manager.menu_music.lock());
+            let mut state = manager.menu_music.lock();
+            f(&mut state);
+            if state.wanted().is_some() {
+                manager.music_wanted.notify_one();
+            }
         }
     }
 }
@@ -140,6 +146,8 @@ impl SoundManagerId {
 struct Objects<'a> {
     mixer: &'a dyn MixerPlugin,
     path: &'a Mutex<SoundPath>,
+    /// The sample of the file that is being loaded, when it was decoded before.
+    decoded: Option<Sample>,
 }
 
 impl Objects<'_> {
@@ -202,7 +210,7 @@ impl Host for Objects<'_> {
         self.sample(s, 0, |s| s.rate)
     }
     fn sample_load(&mut self, file: &FileSpec) -> Sample {
-        self.mixer.load_sample(file)
+        self.decoded.take().unwrap_or_else(|| self.mixer.load_sample(file))
     }
     fn sample_duplicate(&mut self, s: Sample) -> Option<Sample> {
         self.mixer.duplicate_sample(s)
@@ -254,7 +262,7 @@ impl Manager {
     /// The decisions under the manager's lock.
     fn locked<R>(&self, f: impl FnOnce(&mut SoundManager, &mut Objects) -> R) -> R {
         let mut state = self.state.lock();
-        f(&mut state, &mut Objects { mixer: &*self.mixer, path: &self.path })
+        f(&mut state, &mut Objects { mixer: &*self.mixer, path: &self.path, decoded: None })
     }
 
     /// The scavenger's pass, once a second: it retires finished or silent channels, detaches the samples of silent
@@ -264,6 +272,21 @@ impl Manager {
         self.locked(|s, h| s.scavenge(h, muted));
         if self.stats {
             self.log_stats();
+        }
+    }
+
+    /// Decodes and loads the track that a screen wants, if any. Nobody waits for the decoding: neither the music's
+    /// mutex nor the manager's lock is held meanwhile.
+    fn load_music(&self, me: SoundManagerId) {
+        let Some(name) = self.menu_music.lock().wanted().map(<[u8]>::to_vec) else { return };
+        let mut objects = Objects { mixer: &*self.mixer, path: &self.path, decoded: None };
+        objects.decoded = objects.find_file(&name).map(|file| self.mixer.load_sample(&file));
+        super::menu_music::loaded(&mut self.menu_music.lock(), me, &name, || {
+            self.locked(|s, _| s.load(&mut objects, &name, CategoryId(0), 1))
+        });
+        // the screen changed its mind, or the track was there already
+        if let Some(sample) = objects.decoded {
+            self.mixer.delete_sample(sample);
         }
     }
 
@@ -304,6 +327,7 @@ fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: u
     let manager = Arc::new(Manager {
         state,
         menu_music: Mutex::default(),
+        music_wanted: Condvar::new(),
         path: Mutex::new(path),
         mixer,
         thread: Mutex::new(None),
@@ -331,6 +355,10 @@ fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: u
 /// `SESoundManager::Destroy` (the destructor): the scavenger stopped, the thread and events gone, every paused
 /// instance dropped, every sample and category deleted, the mixer's channels stopped and destroyed.
 fn destroy(m: SoundManagerId) {
+    if let Some(me) = m.get() {
+        me.menu_music.lock().close();
+        me.music_wanted.notify_all();
+    }
     // No new sound may find the manager while its music and samples go.
     engine().managers.lock().current.take_if(|current| *current == m);
     super::menu_music::release(m);
@@ -424,6 +452,31 @@ impl SoundManagerId {
     /// The decisions under the manager's lock (`None`: no such manager).
     fn locked<R>(self, f: impl FnOnce(&mut SoundManager, &mut Objects) -> R) -> Option<R> {
         self.get().map(|me| me.locked(f))
+    }
+
+    /// Loads the screens' tracks on this thread until the manager goes. One thread does it: another one returns.
+    pub fn serve_music(self) {
+        let Some(me) = self.get() else { return };
+        if !me.menu_music.lock().take_loader() {
+            return;
+        }
+        loop {
+            me.load_music(self);
+            let mut state = me.menu_music.lock();
+            while !state.closed() && state.wanted().is_none() {
+                me.music_wanted.wait(&mut state);
+            }
+            if state.closed() {
+                return;
+            }
+        }
+    }
+
+    /// Loads the track a screen wants now, if any.
+    pub fn load_music(self) {
+        if let Some(me) = self.get() {
+            me.load_music(self);
+        }
     }
 
     /// The manager's mixer (`None`: no such manager).

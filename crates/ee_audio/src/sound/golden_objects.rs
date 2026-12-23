@@ -1344,6 +1344,10 @@ fn menu_music_playback() {
     w(|w| w.line.clear());
     menu_music::select(m, b"Song.wav");
     menu_music::update(m);
+    // the screens go on while the loading thread decodes the track
+    assert_eq!(w(|w| (std::mem::take(&mut w.line), w.samples.len())), (String::new(), 0));
+    m.load_music();
+    menu_music::update(m);
     assert!(w(|w| std::mem::take(&mut w.line)).contains("playch"));
     assert_eq!(w(|w| w.samples.len()), 1);
     let finds = w(|w| w.finds);
@@ -1356,6 +1360,7 @@ fn menu_music_playback() {
     assert!(w(|w| std::mem::take(&mut w.line)).contains("stopch"));
     assert!(w(|w| w.samples.is_empty()));
     menu_music::set_volume(m, 0.75);
+    m.load_music();
     menu_music::update(m);
     assert!(w(|w| std::mem::take(&mut w.line)).contains("playch"));
     assert_eq!(w(|w| w.samples.len()), 1);
@@ -1363,7 +1368,13 @@ fn menu_music_playback() {
     menu_music::update(m);
     assert!(w(|w| std::mem::take(&mut w.line)).contains("stopch"));
     assert!(w(|w| w.samples.is_empty()));
+    // silence wanted before the track is there
     menu_music::select(m, b"Outro.wav");
+    menu_music::select(m, b"none");
+    m.load_music();
+    assert!(w(|w| w.samples.is_empty()));
+    menu_music::select(m, b"Outro.wav");
+    m.load_music();
     r.run("delmgr", "");
     r.run("shutdown", "");
     r.run("cleanup", "");

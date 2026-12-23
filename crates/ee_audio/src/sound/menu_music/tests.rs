@@ -123,7 +123,7 @@ impl MusicHost for World {
     fn unload(&mut self, sample: SampleId) {
         self.log.push(format!("  unload {}", sample.raw()));
     }
-    fn load(&mut self, name: &[u8]) -> Option<SampleId> {
+    fn request(&mut self, name: &[u8]) {
         let loaded = if name.windows(3).any(|w| w == b"BAD") {
             None
         } else {
@@ -131,8 +131,9 @@ impl MusicHost for World {
             SampleId::from_raw(self.sound.next_sample - 1)
         };
         self.log.push(format!("  load [{}] = {}", String::from_utf8_lossy(name), id(loaded)));
-        loaded
+        track_loaded(self, name, loaded);
     }
+    fn forget_request(&mut self) {}
     fn play(&mut self, sample: Option<SampleId>, volume: f32) -> Option<Node> {
         let sample = id(sample);
         if self.sound.play_fails || self.sound.nodes.len() == 64 {
