@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 use ee_base::input::hotkey::key_count;
+use ee_base::fs::Result;
 use ee_base::input::hotkey::{ScanCode, KEY_NONE};
 
 /// The calls the original's event setters made on an event.
@@ -44,9 +45,6 @@ pub fn set_event<H: EventSlotHost>(h: &mut H, event: Option<H::Event>) {
     }
 }
 
-/// `kErrorOK`.
-const ERROR_OK: i32 = 0;
-
 /// One UIDbDataHotKeys wire record. The four unused bytes and 100-byte label are skipped.
 pub type HotKeyRecord = [u8; 124];
 const _: () = assert!(core::mem::size_of::<HotKeyRecord>() == 124);
@@ -71,8 +69,9 @@ pub const KEY_SLOT: usize = 3;
 pub trait KeysHost {
     /// What names a hot key.
     type Key: Copy;
-    /// `gISKeyboard->GetEntity(code, member)`, `member` a modifier slot or [`KEY_SLOT`]; its result.
-    fn get_entity(&mut self, key: Self::Key, code: ScanCode, member: usize) -> i32;
+    /// `gISKeyboard->GetEntity(code, member)`, `member` a modifier slot or [`KEY_SLOT`]. A code past
+    /// the keyboard's table is an error, and leaves the member without a key.
+    fn get_entity(&mut self, key: Self::Key, code: ScanCode, member: usize) -> Result<()>;
     /// `ISKeyboard::ComputeModifierState(code)`.
     fn modifier_state(&mut self, code: ScanCode) -> u32;
     /// `mModifierState`.
@@ -88,15 +87,16 @@ pub trait KeysHost {
 pub fn set_modifier<H: KeysHost>(h: &mut H, key: H::Key, code: ScanCode, slot: usize) {
     let s = h.state(key) | h.modifier_state(code);
     h.set_state(key, s);
-    h.get_entity(key, code, slot);
+    // (a code without a key leaves the slot empty)
+    let _ = h.get_entity(key, code, slot);
     h.count_keys(key);
 }
 
 /// `CreateHotKeys`' file and table.
 pub trait CreateHost: KeysHost {
     fn open(&mut self);
-    fn read_count(&mut self, count: &mut u32) -> i32;
-    fn read_record(&mut self, record: &mut HotKeyRecord) -> i32;
+    fn read_count(&mut self) -> Result<u32>;
+    fn read_record(&mut self, record: &mut HotKeyRecord) -> Result<()>;
     /// `new UIHotKey`.
     fn create(&mut self) -> Self::Key;
     /// `sHotKey.push_back(key)` (none for an unused record).
@@ -108,14 +108,12 @@ pub trait CreateHost: KeysHost {
 /// modifiers' entities and states, then its key's), none for the others. A record whose read fails keeps the
 /// previous record's bytes (zeros before the first). The result is the count's read when it fails, else the last
 /// record's read or key lookup, as the C++ left it.
-pub fn create(h: &mut impl CreateHost) -> i32 {
+pub fn create(h: &mut impl CreateHost) -> Result<()> {
     h.open();
-    let mut count: u32 = 0;
-    let mut result = h.read_count(&mut count);
-    if result == ERROR_OK {
+    let result = h.read_count().and_then(|count| {
+        let mut result = Ok(());
         let mut bytes: HotKeyRecord = [0; 124];
-        let mut i: u32 = 0;
-        while i < count {
+        for _ in 0..count {
             result = h.read_record(&mut bytes);
             let record = DbHotKey::from(&bytes);
             let key = if record.id >= 0 {
@@ -123,7 +121,7 @@ pub fn create(h: &mut impl CreateHost) -> i32 {
                 for m in 0..3 {
                     let code = record.modifiers[m];
                     if code != KEY_NONE {
-                        h.get_entity(k, ScanCode(code), m);
+                        let _ = h.get_entity(k, ScanCode(code), m);
                         let s = h.state(k) | h.modifier_state(ScanCode(code));
                         h.set_state(k, s);
                     } else {
@@ -137,9 +135,9 @@ pub fn create(h: &mut impl CreateHost) -> i32 {
                 None
             };
             h.push(key);
-            i += 1;
         }
-    }
+        result
+    });
     h.close();
     result
 }

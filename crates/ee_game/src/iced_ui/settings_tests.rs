@@ -155,16 +155,16 @@ impl SettingsHost for FakeSettingsHost {
     fn entity_range(&mut self) -> i32 {
         0
     }
-    fn combo_selection(&mut self, c: Id) -> (i32, u32) {
-        match c {
-            Id::WindowMode => (0, 1),
-            Id::Quality => (0, 4),
-            Id::OutputDevice => (0, 1),
-            _ => (0, 0),
-        }
+    fn combo_selection(&mut self, c: Id) -> Option<u32> {
+        Some(match c {
+            Id::WindowMode => 1,
+            Id::Quality => 4,
+            Id::OutputDevice => 1,
+            _ => 0,
+        })
     }
-    fn list_selection(&mut self, _: Id) -> (i32, u32) {
-        (0, 0)
+    fn list_selection(&mut self, _: Id) -> Option<u32> {
+        Some(0)
     }
     fn combo_select(&mut self, _: Id, _: u32) {
         self.mutations += 1;

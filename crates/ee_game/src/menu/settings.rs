@@ -254,8 +254,8 @@ pub struct EeScreensApplyControls {
     pub unit_lighting: bool,
     pub full_textures: bool,
     /// 111, the port's texture resolution combo box: whether it is there with a selection, and the selection.
-    pub texture_selected: bool,
-    pub texture_line: u32,
+    /// The texture resolution box's line.
+    pub texture_line: Option<u32>,
     /// 86, 87, 110, 88: shadows, clouds, battlefield ambients, weather effects.
     pub shadows: bool,
     pub clouds: bool,
@@ -351,11 +351,9 @@ pub fn apply(c: &EeScreensApplyControls, io: &mut EeScreensApplied) {
     io.mip_levels_to_drop = drop;
     io.terrain_mip_levels_to_drop = drop;
     io.set_texture_resolution = false;
-    if c.texture_selected {
-        if let Some(r) = texture_resolution_of_line(c.texture_line) {
-            io.set_texture_resolution = true;
-            io.texture_resolution = r;
-        }
+    if let Some(r) = c.texture_line.and_then(texture_resolution_of_line) {
+        io.set_texture_resolution = true;
+        io.texture_resolution = r;
     }
     io.shadows = c.shadows;
     io.clouds = c.clouds;

@@ -1448,7 +1448,7 @@ pub(crate) fn um_load_database(manager: crate::ui_runtime::ui_objects::ManagerKe
                     0
                 }
                 Ok(None) => 0,
-                Err(status) => status,
+                Err(error) => error.code(),
             },
             database::Table::Hotkeys => {
                 file.with(crate::ui_runtime::game_event::shortcuts::load);

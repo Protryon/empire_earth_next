@@ -158,11 +158,11 @@ impl SettingsHost for SettingsSession {
     fn entity_range(&mut self) -> i32 {
         with_settings(|m| m.entity_range())
     }
-    fn combo_selection(&mut self, control: SettingsId) -> (i32, u32) {
-        with_settings(|m| m.selection(control, false))
+    fn combo_selection(&mut self, control: SettingsId) -> Option<u32> {
+        with_settings(|m| m.combo_selection(control))
     }
-    fn list_selection(&mut self, control: SettingsId) -> (i32, u32) {
-        with_settings(|m| m.selection(control, true))
+    fn list_selection(&mut self, control: SettingsId) -> Option<u32> {
+        with_settings(|m| m.list_selection(control))
     }
     fn combo_select(&mut self, control: SettingsId, line: u32) {
         with_settings(|m| m.pick(control, line));

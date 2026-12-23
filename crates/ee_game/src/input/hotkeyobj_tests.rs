@@ -57,8 +57,10 @@ impl HotKeyHost for Trace {
     fn process(&self, key: HotKey, event: &UiEvent, _sim_world: &mut ee_sim::World) {
         self.0(Some(key), Op::Process, event.number() as isize, 0);
     }
-    fn binding(&self, scan: ScanCode) -> (usize, i32) {
-        (self.read(Op::Entity, scan.0 as usize) as usize, self.read(Op::EntityResult, scan.0 as usize) as i32)
+    fn binding(&self, scan: ScanCode) -> Result<usize, InputError> {
+        let entity = self.read(Op::Entity, scan.0 as usize) as usize;
+        assert_eq!(self.read(Op::EntityResult, scan.0 as usize), 0);
+        Ok(entity)
     }
     fn modifier_state(&self, scan: ScanCode) -> u32 {
         self.read(Op::ModifierState, scan.0 as usize) as u32
@@ -250,11 +252,10 @@ fn database_slots_and_copies_have_separate_lifetimes() {
     struct File(u32);
     impl HotKeyFile for File {
         fn open(&mut self) {}
-        fn read_count(&mut self, count: &mut u32) -> i32 {
-            *count = 3;
-            0
+        fn read_count(&mut self) -> fs::Result<u32> {
+            Ok(3)
         }
-        fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> i32 {
+        fn read_record(&mut self, record: &mut hotkey::HotKeyRecord) -> fs::Result<()> {
             let id = if self.0 < 2 { self.0 as i32 } else { -1 };
             record[4..8].copy_from_slice(&id.to_le_bytes());
             if self.0 == 0 {
@@ -265,11 +266,7 @@ fn database_slots_and_copies_have_separate_lifetimes() {
             }
             // A short second read updates only the ID. The previous binding must survive.
             self.0 += 1;
-            if self.0 == 2 {
-                9
-            } else {
-                0
-            }
+            fs::Error::check(if self.0 == 2 { 9 } else { 0 })
         }
         fn close(&mut self) {
             assert_eq!(self.0, 3);
@@ -285,7 +282,7 @@ fn database_slots_and_copies_have_separate_lifetimes() {
     }
 
     assert!(with(|keys| keys.table.is_empty()));
-    assert_eq!(create_all(&mut File(0), &Trace(keyboard)), 0);
+    assert_eq!(create_all(&mut File(0), &Trace(keyboard)), Ok(()));
     assert_eq!(with(|keys| keys.table.len()), 3);
     assert!(with(|keys| keys.table[0].is_some()), "slot zero is populated but reserved");
     for i in [-1, 0, 2, 3, i32::MAX] {

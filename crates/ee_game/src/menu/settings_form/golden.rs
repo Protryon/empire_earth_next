@@ -297,15 +297,13 @@ impl SettingsHost for Driver {
     fn entity_range(&mut self) -> i32 {
         self.sliders[&self.entity]
     }
-    fn combo_selection(&mut self, control: SettingsId) -> (i32, u32) {
-        let control = control.number();
-        let s = self.combos[&control].0;
-        (if s != u32::MAX { 0 } else { 9 }, s)
+    fn combo_selection(&mut self, control: SettingsId) -> Option<u32> {
+        let line = self.combos[&control.number()].0;
+        (line != u32::MAX).then_some(line)
     }
-    fn list_selection(&mut self, control: SettingsId) -> (i32, u32) {
-        let control = control.number();
-        let l = &self.lists[&control];
-        (if !l.data.is_empty() && l.has { 0 } else { 13 }, l.selection)
+    fn list_selection(&mut self, control: SettingsId) -> Option<u32> {
+        let list = &self.lists[&control.number()];
+        (!list.data.is_empty() && list.has).then_some(list.selection)
     }
     fn combo_select(&mut self, control: SettingsId, line: u32) {
         let control = control.number();

@@ -59,10 +59,6 @@ impl Trigger {
     }
 }
 
-/// `GetCurrentSelection`'s failures: a combo box without a selection, a list box without lines or a selection.
-pub const COMBO_NO_SELECTION: i32 = 9;
-pub const LIST_NO_SELECTION: i32 = 0xd;
-
 /// A control's class, as far as the form's ops tell them apart.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -102,9 +98,8 @@ pub struct SettingsControl {
     pub checked: bool,
     pub range: i32,
     pub lines: Vec<Vec<u8>>,
-    /// The list's `mCurrentSelection`, `mHasSelection`.
-    pub selection: u32,
-    pub has_selection: bool,
+    /// The selected line of a combo or list box.
+    pub selection: Option<u32>,
     /// A label's text.
     pub text: Vec<u8>,
     pub triggers: BTreeMap<Trigger, SettingsEvent>,
@@ -114,16 +109,15 @@ impl SettingsControl {
     /// `ChangeSelectionIndex(index)` without its event: past the end, the last line.
     fn select(&mut self, index: u32) {
         let count = self.lines.len() as u32;
-        self.selection = if count > 0 && index >= count { count - 1 } else { index };
-        self.has_selection = true;
+        self.selection = Some(if count > 0 && index >= count { count - 1 } else { index });
     }
 
     /// `InsertLine(text, i)`: the selection kept on its line.
     pub fn insert(&mut self, i: u32, text: &[u8]) {
         let at = (i as usize).min(self.lines.len());
         self.lines.insert(at, text.to_vec());
-        if self.has_selection && self.selection >= at as u32 && self.lines.len() > 1 {
-            self.selection += 1;
+        if self.lines.len() > 1 {
+            self.selection = self.selection.map(|line| if line >= at as u32 { line + 1 } else { line });
         }
     }
 
@@ -135,8 +129,7 @@ impl SettingsControl {
     /// `DeleteAllEntries`.
     fn clear(&mut self) {
         self.lines.clear();
-        self.selection = 0;
-        self.has_selection = false;
+        self.selection = None;
     }
 }
 
@@ -285,12 +278,15 @@ impl SettingsControls {
         self.control(index).clear();
     }
 
-    /// `GetCurrentSelection`: its result and the selection (a combo box's or a list box's).
-    pub fn selection(&mut self, index: SettingsId, list: bool) -> (i32, u32) {
-        let c = self.control(index);
-        let ok = if list { !c.lines.is_empty() && c.has_selection } else { c.has_selection };
-        let failure = if list { LIST_NO_SELECTION } else { COMBO_NO_SELECTION };
-        (if ok { 0 } else { failure }, c.selection)
+    /// The selected line of a combo box.
+    pub fn combo_selection(&mut self, index: SettingsId) -> Option<u32> {
+        self.control(index).selection
+    }
+
+    /// The selected line of a list box. One without lines has none.
+    pub fn list_selection(&mut self, index: SettingsId) -> Option<u32> {
+        let list = self.control(index);
+        list.selection.filter(|_| !list.lines.is_empty())
     }
 
     /// The event's entity's slider value (0 without one).
@@ -321,7 +317,7 @@ impl SettingsControls {
         for (&i, c) in &self.controls {
             match c.kind {
                 Kind::Combo | Kind::List => {
-                    view.combos.push((i, c.has_selection.then_some(c.selection), c.lines.clone()))
+                    view.combos.push((i, c.selection, c.lines.clone()))
                 }
                 Kind::Check | Kind::Radio => view.checks.push((i, c.checked)),
                 Kind::Slider { .. } => view.ranges.push((i, c.range)),

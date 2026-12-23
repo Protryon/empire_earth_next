@@ -364,12 +364,7 @@ fn read_range(host: &mut impl SettingsHost, first: u32, last: u32, sim_world: &m
 }
 
 fn combo_sel(host: &mut impl SettingsHost, ctl: Id, max_len: usize) -> usize {
-    let (rc, sel) = host.combo_selection(ctl);
-    if rc == 0 && (sel as usize) < max_len {
-        sel as usize
-    } else {
-        0
-    }
+    host.combo_selection(ctl).map(|line| line as usize).filter(|&line| line < max_len).unwrap_or(0)
 }
 
 impl Texts {

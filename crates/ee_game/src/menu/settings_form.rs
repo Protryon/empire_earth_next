@@ -145,8 +145,6 @@ pub const EE_SCREENS_TEXT_COMBO_INSERT: u32 = 0x2b; // put (control << 16 | line
 
 const GS_QUALITY_RADIOS: [Id; 6] =
     [Id::QualityLowest, Id::QualityLow, Id::QualityMiddle, Id::QualityHigh, Id::QualityHighest, Id::QualityCustom];
-const GS_ERROR_OK: i32 = 0;
-const GS_ERROR_NOT_SUPPORTED: i32 = 0xd;
 /// The test sound's four samples (`EEUIEGSETestSoundVolume`).
 const GS_TEST_SOUNDS: [u32; 4] = [0x34, 0x47, 0xa0, 0x17a];
 
@@ -211,9 +209,9 @@ pub trait SettingsHost {
     fn range(&mut self, control: SettingsId) -> i32;
     fn set_range(&mut self, control: SettingsId, value: i32);
     fn entity_range(&mut self) -> i32;
-    /// `GetCurrentSelection`: its result and the selection it wrote (a combo box's, a list box's).
-    fn combo_selection(&mut self, control: SettingsId) -> (i32, u32);
-    fn list_selection(&mut self, control: SettingsId) -> (i32, u32);
+    /// The selected line of a combo box, of a list box.
+    fn combo_selection(&mut self, control: SettingsId) -> Option<u32>;
+    fn list_selection(&mut self, control: SettingsId) -> Option<u32>;
     fn combo_select(&mut self, control: SettingsId, line: u32);
     fn list_select(&mut self, control: SettingsId, line: u32);
     fn combo_clear(&mut self, control: SettingsId);
@@ -440,8 +438,7 @@ fn port_show_quality<H: SettingsHost>(host: &mut H, state: &RefCell<SettingsForm
         return;
     }
     let quality = graphics_quality_of(host);
-    let (result, selection) = host.combo_selection(Id::Quality);
-    if result == GS_ERROR_OK && selection == quality {
+    if host.combo_selection(Id::Quality) == Some(quality) {
         return;
     }
     state.borrow_mut().quality_guard = true;
@@ -454,11 +451,8 @@ fn port_select<H: SettingsHost>(host: &mut H, control: SettingsId, list: ValueLi
 }
 
 fn port_read<H: SettingsHost>(host: &mut H, control: SettingsId, list: ValueList, value: &mut i32) {
-    let (result, selection) = host.combo_selection(control);
-    if result == GS_ERROR_OK {
-        if let Some(v) = line_value(list.values(), selection) {
-            *value = v;
-        }
+    if let Some(v) = host.combo_selection(control).and_then(|line| line_value(list.values(), line)) {
+        *value = v;
     }
 }
 
@@ -551,8 +545,7 @@ fn port_apply<H: SettingsActions>(
     port_read(host, Id::ZoomOut, ValueList::ZoomOut, &mut s.maximum_zoom_out);
     s.master_volume = host.range(Id::MasterVolume);
     s.mute_in_background = host.checkbox(Id::MuteInBackground);
-    let (result, device) = host.combo_selection(Id::OutputDevice);
-    if result == GS_ERROR_OK {
+    if let Some(device) = host.combo_selection(Id::OutputDevice) {
         let name = {
             let st = state.borrow();
             let n = st.output_devices.len() as u32;
@@ -584,15 +577,9 @@ fn apply_settings<H: SettingsActions>(
 ) -> (i32, u32) {
     let mut s = host.settings(false);
     s.anti_aliasing = false;
-    let (result, mut rasterizer) = host.list_selection(Id::RenderingList);
-    if result == GS_ERROR_NOT_SUPPORTED {
-        rasterizer = 0;
-    }
-    let (result, mut screen) = host.combo_selection(Id::VideoCard);
-    if result != GS_ERROR_OK {
-        screen = 0;
-    }
-    let (_, adapter) = host.combo_selection(Id::Adapter);
+    let rasterizer = host.list_selection(Id::RenderingList).unwrap_or(0);
+    let screen = host.combo_selection(Id::VideoCard).unwrap_or(0);
+    let adapter = host.combo_selection(Id::Adapter).unwrap_or(0);
     s.network_adapter = adapter as i32;
     let name = host.rasterizer_name(rasterizer);
     if host.rasterizer_setting(false) != name || s.screen_id as u32 != screen {
@@ -612,8 +599,7 @@ fn apply_settings<H: SettingsActions>(
         trilinear: host.checkbox(Id::TrilinearFilter),
         unit_lighting: host.checkbox(Id::UnitLighting),
         full_textures: host.checkbox(Id::FullTextures),
-        texture_selected: false,
-        texture_line: 0,
+        texture_line: None,
         shadows: host.checkbox(Id::Shadows),
         clouds: host.checkbox(Id::Clouds),
         battlefield_ambients: host.checkbox(Id::BattlefieldAmbients),
@@ -633,8 +619,7 @@ fn apply_settings<H: SettingsActions>(
         autosave_minutes: host.range(Id::AutosaveMinutes),
         autosave_count: host.range(Id::AutosaveCount),
     };
-    let (texture_result, texture_line) = host.combo_selection(Id::TextureResolution);
-    let c = EeScreensApplyControls { texture_selected: texture_result == GS_ERROR_OK, texture_line, ..c };
+    let c = EeScreensApplyControls { texture_line: host.combo_selection(Id::TextureResolution), ..c };
     let mut a = EeScreensApplied {
         texture_resolution: s.texture_resolution,
         model_detail: s.model_detail,
@@ -695,7 +680,7 @@ fn show_rasterizers<H: SettingsActions>(host: &mut H, defaults: bool, sim_world:
 fn show_screens<H: SettingsActions>(host: &mut H, s: &EeScreensSettingsRecord) {
     host.release_mouse(Id::VideoCard);
     host.combo_clear(Id::VideoCard);
-    let (_, rasterizer) = host.list_selection(Id::RenderingList);
+    let rasterizer = host.list_selection(Id::RenderingList).unwrap_or(0);
     let count = host.screen_count(rasterizer);
     let line = screen_line(count as u32, s.screen_id as u32);
     for i in 0..count {
@@ -709,8 +694,8 @@ fn show_screens<H: SettingsActions>(host: &mut H, s: &EeScreensSettingsRecord) {
 
 fn show_resolutions<H: SettingsHost>(host: &mut H, s: &EeScreensSettingsRecord) {
     let defaults = host.settings(true);
-    let (_, rasterizer) = host.list_selection(Id::RenderingList);
-    let (_, screen) = host.combo_selection(Id::VideoCard);
+    let rasterizer = host.list_selection(Id::RenderingList).unwrap_or(0);
+    let screen = host.combo_selection(Id::VideoCard).unwrap_or(0);
     let modes = fill_modes(host, rasterizer, screen);
     let line = resolution_line(&modes, &settings_mode(s), &settings_mode(&defaults));
     host.list_clear(Id::ResolutionList);
@@ -905,14 +890,8 @@ pub fn dispatch<H: SettingsActions>(
             let before = host.settings(false);
             let old_rasterizer = host.current_rasterizer(sim_world);
             let (result, mode_index) = apply_settings(host, state, sim_world);
-            let (code, mut rasterizer) = host.list_selection(Id::RenderingList);
-            if code == GS_ERROR_NOT_SUPPORTED {
-                rasterizer = 0;
-            }
-            let (code, mut screen) = host.combo_selection(Id::VideoCard);
-            if code != GS_ERROR_OK {
-                screen = 0;
-            }
+            let rasterizer = host.list_selection(Id::RenderingList).unwrap_or(0);
+            let screen = host.combo_selection(Id::VideoCard).unwrap_or(0);
             let modes = fill_modes(host, rasterizer, screen);
             let old = host.current_mode(before.screen_id as u32);
             // (the original read past an empty list; none here: a zero mode)
@@ -999,7 +978,7 @@ pub fn dispatch<H: SettingsActions>(
         }
         SettingsEvent::RenderingSystem => {
             // refills the screen list when another rendering system is selected
-            let (_, selection) = host.list_selection(Id::RenderingList);
+            let selection = host.list_selection(Id::RenderingList).unwrap_or(0);
             let name = host.list_data(Id::RenderingList, selection);
             if state.borrow().last_rasterizer != name {
                 let s = host.settings(false);
@@ -1026,7 +1005,7 @@ pub fn dispatch<H: SettingsActions>(
         }
         SettingsEvent::VideoCard => {
             // refills the resolution list when another video card is selected
-            let (_, selection) = host.combo_selection(Id::VideoCard);
+            let selection = host.combo_selection(Id::VideoCard).unwrap_or(0);
             let name = host.combo_data(Id::VideoCard, selection);
             if state.borrow().last_screen != name {
                 let s = host.settings(false);
@@ -1058,8 +1037,8 @@ pub fn dispatch<H: SettingsActions>(
             if state.borrow().quality_guard {
                 return 0;
             }
-            let (result, quality) = host.combo_selection(Id::Quality);
-            if result != GS_ERROR_OK || quality >= 5 || graphics_quality_of(host) == quality {
+            let Some(quality) = host.combo_selection(Id::Quality).filter(|&quality| quality < 5) else { return 0 };
+            if graphics_quality_of(host) == quality {
                 return 0;
             }
             state.borrow_mut().quality_guard = true;

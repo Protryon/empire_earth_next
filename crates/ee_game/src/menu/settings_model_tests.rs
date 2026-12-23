@@ -51,8 +51,8 @@ fn controls_start_as_their_rows_make_them() {
         (m.control(Id::MusicVolume).range, m.control(Id::AutosaveMinutesLabel).text.clone()),
         (100, b"Off".to_vec())
     );
-    assert_eq!(m.selection(Id::Quality, false), (COMBO_NO_SELECTION, 0));
-    assert_eq!(m.selection(Id::RenderingList, true), (LIST_NO_SELECTION, 0));
+    assert_eq!(m.combo_selection(Id::Quality), None);
+    assert_eq!(m.list_selection(Id::RenderingList), None);
 }
 
 #[test]
@@ -118,21 +118,21 @@ fn combo_and_list_selections_as_the_toolkit() {
     m.pick(Id::Quality, 1);
     m.pick(Id::Quality, 1);
     assert_eq!(
-        (m.selection(Id::Quality, false), fired(&mut m)),
-        ((0, 1), vec![(SettingsEvent::QualityPicked, Id::Quality), (SettingsEvent::QualityPicked, Id::Quality)])
+        (m.combo_selection(Id::Quality), fired(&mut m)),
+        (Some(1), vec![(SettingsEvent::QualityPicked, Id::Quality), (SettingsEvent::QualityPicked, Id::Quality)])
     );
     // a list's select: past the end the last line, no event; no lines: no selection to report
     m.list_select(Id::RenderingList, 3);
-    assert_eq!(m.selection(Id::RenderingList, true), (LIST_NO_SELECTION, 3));
+    assert_eq!(m.list_selection(Id::RenderingList), None);
     m.control(Id::RenderingList).append(b"x");
     m.control(Id::RenderingList).append(b"y");
     m.list_select(Id::RenderingList, 9);
-    assert_eq!((m.selection(Id::RenderingList, true), m.fired.len()), ((0, 1), 0));
+    assert_eq!((m.list_selection(Id::RenderingList), m.fired.len()), (Some(1), 0));
     // an insert before the selection keeps it on its line; clearing loses it
     m.control(Id::RenderingList).insert(0, b"w");
-    assert_eq!(m.selection(Id::RenderingList, true), (0, 2));
+    assert_eq!(m.list_selection(Id::RenderingList), Some(2));
     m.clear(Id::RenderingList);
-    assert_eq!(m.selection(Id::RenderingList, true), (LIST_NO_SELECTION, 0));
+    assert_eq!(m.list_selection(Id::RenderingList), None);
 }
 
 #[test]
