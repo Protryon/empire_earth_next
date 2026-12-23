@@ -16,8 +16,9 @@ pub use ffi::{
 };
 pub use stack::Scalar;
 use std::{
-    any::Any,
+    any::{Any, TypeId},
     ffi::{c_char, c_void, CStr},
+    marker::PhantomData,
     ptr::{self, NonNull},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -50,13 +51,29 @@ struct Data {
     // Copies survive a stack pop, a collection and reentrant callbacks.
     // Reset only through an exclusive borrow between protected jobs.
     strings: bumpalo::Bump,
-    job: std::cell::Cell<Option<NonNull<dyn Any>>>,
+    job: std::cell::Cell<Option<LentJob>>,
+}
+
+/// The type of what a protected call lends to the functions that Lua calls in it. The value may borrow (`Of<'a>`): the
+/// functions see it for a lifetime they cannot name, and only while the call lasts.
+pub trait JobType: 'static {
+    type Of<'a>;
+}
+/// A job that borrows nothing.
+struct Owned<T>(PhantomData<T>);
+impl<T: 'static> JobType for Owned<T> {
+    type Of<'a> = T;
+}
+#[derive(Clone, Copy)]
+struct LentJob {
+    kind: TypeId,
+    job: NonNull<()>,
 }
 
 pub struct Vm<T: Send + 'static> {
     state: Option<NonNull<lua_State>>,
     data: Box<Data>,
-    _type: std::marker::PhantomData<T>,
+    _type: PhantomData<T>,
 }
 
 // SAFETY: no state pointer escapes. All userdata moves with the VM and
@@ -80,7 +97,7 @@ impl<T: Send> Vm<T> {
         });
         // SAFETY: the stable allocation outlives the state, including close.
         let state = NonNull::new(unsafe { lua_newstate(lua_allocate, ptr::from_ref(&*data).cast_mut().cast(), seed) });
-        Self { state, data, _type: std::marker::PhantomData }
+        Self { state, data, _type: PhantomData }
     }
     pub fn memory(&self) -> &Arc<Memory> {
         &self.data.memory
@@ -97,15 +114,23 @@ impl<T: Send> Vm<T> {
     }
     /// Lend job-local data to nested callbacks. Keep the owner and the
     /// restoration guard above the protected call, even for Lua errors.
-    pub fn pcall_with(&self, job: &dyn Any, args: i32, results: i32, handler: i32) -> i32 {
-        struct Restore<'a>(&'a Data, Option<NonNull<dyn Any>>);
+    pub fn pcall_with<J: 'static>(&self, job: &J, args: i32, results: i32, handler: i32) -> i32 {
+        self.lend::<Owned<J>>(job, |l| l.pcall(args, results, handler))
+    }
+    /// The same with a job that borrows from the caller.
+    pub fn pcall_lending<J: JobType>(&self, job: &J::Of<'_>, args: i32, results: i32) -> i32 {
+        self.lend::<J>(job, |l| l.pcall(args, results, 0))
+    }
+    fn lend<J: JobType>(&self, job: &J::Of<'_>, call: impl FnOnce(Context<'_>) -> i32) -> i32 {
+        struct Restore<'a>(&'a Data, Option<LentJob>);
         impl Drop for Restore<'_> {
             fn drop(&mut self) {
                 self.0.job.set(self.1);
             }
         }
-        let _restore = Restore(&self.data, self.data.job.replace(Some(NonNull::from(job))));
-        self.context().pcall(args, results, handler)
+        let lent = LentJob { kind: TypeId::of::<J>(), job: NonNull::from(job).cast() };
+        let _restore = Restore(&self.data, self.data.job.replace(Some(lent)));
+        call(self.context())
     }
 
     pub fn close(&mut self) {
@@ -128,11 +153,15 @@ pub struct Context<'a> {
 }
 impl<'a> Context<'a> {
     pub fn with_job_data<T: 'static, R>(self, read: impl FnOnce(&T) -> R) -> R {
-        let ptr = self.data.job.get().expect("callback outside a protected job");
-        // SAFETY: pcall_with installs this shared reference only while the
-        // thread-bound VM is borrowed. The closure cannot return its borrow.
-        let job = unsafe { ptr.as_ref() };
-        read(job.downcast_ref().expect("Lua job type"))
+        self.with_lent_job::<Owned<T>, R>(read)
+    }
+    pub fn with_lent_job<J: JobType, R>(self, read: impl for<'x> FnOnce(&J::Of<'x>) -> R) -> R {
+        let lent = self.data.job.get().expect("callback outside a protected job");
+        assert!(lent.kind == TypeId::of::<J>(), "Lua job type");
+        // SAFETY: lend installs this shared reference only while the thread-bound VM is borrowed, with the
+        // type its J names. The closure takes both lifetimes as they come: it cannot return the borrow, nor put one
+        // of its own into the job.
+        read(unsafe { lent.job.cast::<J::Of<'_>>().as_ref() })
     }
 
     pub fn host<T: 'static>(self) -> &'a T {

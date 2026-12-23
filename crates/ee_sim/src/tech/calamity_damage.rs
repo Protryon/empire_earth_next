@@ -197,7 +197,7 @@ mod live {
                 }
             }
             while let Some(unit) = self.units.pop() {
-                let member = UnitMembership { unit: unit.raw_u64(), index: class.unit_set as usize };
+                let member = UnitMembership { unit: Some(unit), index: class.unit_set as usize };
                 let Some(target) = StormTarget::select(world, storm, member) else { continue };
                 let distance = uu_ffi::distance_squared_in(world, unit.raw_u64(), target.complex.raw_u64());
                 let radius = uu_ffi::unit_radius_in(world, unit.raw_u64(), target.complex.raw_u64());
@@ -383,7 +383,7 @@ mod tests {
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(key);
         let (_, nature) = insert(&mut world, 0, 3);
         let (enemy, unit) = insert(&mut world, 2, 4);
-        let member = |unit: UnitHandle, index| UnitMembership { unit: unit.raw_u64(), index };
+        let member = |unit: UnitHandle, index| UnitMembership { unit: Some(unit), index };
         let select = |w: &World, unit| StormTarget::select(w, Some(storm), member(unit, 0));
         assert_eq!(select(&world, storm), None);
         assert_eq!(select(&world, complex), None);

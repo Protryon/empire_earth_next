@@ -114,7 +114,7 @@ pub(super) fn stop(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
     .emit(step.owner, sim_world);
     if let Some(target) = step.links.mTargetUnit {
         super::calamity_volcano::kill_target(step.owner, target, sim_world);
-        crate::units::cu_fwd_view::release_unit_ref_in(step.owner, target.raw_u64(), sim_world);
+        crate::units::cu_fwd_view::release_unit_ref_in(step.owner, Some(target), sim_world);
         step.fields.mTargetUnitID = u32::MAX;
         step.fields.mHasTargetUnit = false;
         step.links.mTargetUnit = None;

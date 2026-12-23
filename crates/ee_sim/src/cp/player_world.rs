@@ -31,7 +31,7 @@ pub(crate) fn start_action(
 ) {
     crate::units::cu_body::start_action(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
-        unit.raw_u64(),
+        Some(unit),
         action as i32 as i64,
         sim_world,
     );

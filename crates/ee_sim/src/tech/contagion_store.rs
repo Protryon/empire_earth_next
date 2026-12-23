@@ -183,7 +183,7 @@ impl<'a, W: ContagionRuntime> ContagionSession<'a, W> {
 
     fn release(&self, unit: UnitHandle, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit.raw_u64(), sim_world);
+        crate::units::cu_fwd_view::release_unit_ref_in(self.owner, Some(unit), sim_world);
         #[cfg(test)]
         {
             let world = &mut *sim_world;

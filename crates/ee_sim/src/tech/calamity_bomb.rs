@@ -40,7 +40,7 @@ pub(super) enum Disable {
     Open(Head),
 }
 pub(super) enum Callback {
-    Disabled(Head, (u64, i64)),
+    Disabled(Head, (Option<UnitHandle>, i64)),
     Wonder(Head, wonders::Pause),
     Action(Head, bool),
 }
@@ -99,14 +99,14 @@ impl Callback {
             Callback::Action(head, gate) => {
                 if !gate {
                     #[cfg(not(test))]
-                    cu_misc::halt(&mut Game::for_owner(owner), head.unit.raw_u64(), sim_world);
+                    cu_misc::halt(&mut Game::for_owner(owner), Some(head.unit), sim_world);
                     return None;
                 }
                 #[cfg(not(test))]
                 {
                     cu_body::start_action(
                         &mut Game::for_owner(owner),
-                        head.unit.raw_u64(),
+                        Some(head.unit),
                         crate::unit_ids::EEUnitActionID::kActionOpen as i64,
                         sim_world,
                     );

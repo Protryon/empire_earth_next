@@ -182,6 +182,11 @@ pub(in crate::units) enum Advance {
 
 impl PlayerEdit<'_> {
     pub(super) fn settle(&mut self, price: Price, payment: Payment) {
+        if let Payment::Technology(fraction) = payment {
+            if price.paid_by_mod(self.world, Some(self.player), fraction) {
+                return;
+            }
+        }
         payment.apply(&mut Account::new(&mut *self.world, Some(self.player), price));
     }
     #[cfg(not(test))]

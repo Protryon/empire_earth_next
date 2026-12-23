@@ -6,6 +6,7 @@
 #![deny(unreachable_patterns, non_snake_case)]
 
 use crate::combat::captured::FormulaTrace;
+use crate::ids::UnitHandle;
 
 pub(super) fn erupt_at(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -13,7 +14,11 @@ pub(super) fn erupt_at(
     position: [f32; 3],
     sim_world: &mut crate::World,
 ) {
-    crate::units::goals::CombatOrder::Ground { point: position, flag: false }.assign(owner, unit, sim_world);
+    crate::units::goals::CombatOrder::Ground { point: position, flag: false }.assign(
+        owner,
+        UnitHandle::from_u64(unit),
+        sim_world,
+    );
 }
 
 /// `EEUGRust::NewUnloadTransport(transport, x, y, false)`

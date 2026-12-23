@@ -48,10 +48,17 @@ impl PlacementHost for UnitSweepHost<'_> {
         ee_sim::units::placement::flush_in(self.0, sim_world);
     }
     fn finish(&mut self, unit: u64, sim_world: &mut ee_sim::World) {
-        ee_sim::units::cu_body::game::set_built(self.0, unit, true, false, true, sim_world);
+        ee_sim::units::cu_body::game::set_built(
+            self.0,
+            ee_sim::ids::UnitHandle::from_u64(unit),
+            true,
+            false,
+            true,
+            sim_world,
+        );
     }
     fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: u64) {
-        ee_sim::units::cu_more::game::place_unit_on_ground(world, unit);
+        ee_sim::units::cu_more::game::place_unit_on_ground(world, ee_sim::ids::UnitHandle::from_u64(unit));
     }
 }
 /// Class `class`'s new unit at (x, y) for `player`: its id first (the player's insert gives it: finishing it

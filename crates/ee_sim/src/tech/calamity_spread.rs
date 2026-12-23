@@ -47,7 +47,7 @@ fn next(
     candidates: &mut Vec<UnitHandle>,
 ) -> Option<Action> {
     while let Some(unit) = candidates.pop() {
-        let membership = UnitMembership { unit: unit.raw_u64(), index: class.unit_set as usize };
+        let membership = UnitMembership { unit: Some(unit), index: class.unit_set as usize };
         if !membership.resolve(world) {
             continue;
         }

@@ -82,15 +82,12 @@ pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackd
 
 // ---- the platform: the C runtime's locale, the FPU, the game window, the mixer's mute, the mouse's lock
 
-use ee_base::plat_winit::GameWindow;
-
 pub(crate) fn set_locale_all(name: EeScreensShimText) {
     crate::native_runtime::set_startup_locale(name.bytes());
 }
 
 pub(crate) fn ui_minimize() {
-    let window = crate::ui_host::obj_direct::game_window_os(crate::ui_host::obj_direct::game_window());
-    if let Some(window) = GameWindow::from_raw(window) {
+    if let Some(window) = crate::ui_host::obj_direct::game_window() {
         window.minimize();
     }
 }

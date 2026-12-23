@@ -486,7 +486,7 @@ impl GroupCue {
                 }
                 (unit, true)
             }
-            Self::ScenarioOrder(group) => (*world.groups().get_raw(group)?.units.first()?, false),
+            Self::ScenarioOrder(group) => ((*world.groups().get_raw(group)?.units.first()?).raw_u64(), false),
         };
         // Missing upgrades in saved groups and scenario orders do not consume a turn.
         let stats = world.units().get_by_handle(unit)?.unit.mStats;
@@ -1302,7 +1302,8 @@ mod tests {
         use crate::world::{Group, Unit, UnitClassUpgrade};
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let group = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
+        let group =
+            world.groups_mut().alloc(Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
         assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(0));
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(None));
         let links = &mut world.upgrade_mut(upgrade).unwrap().links;

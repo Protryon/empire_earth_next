@@ -461,7 +461,7 @@ pub(super) fn stage_effects(
     while let Some(work) = tail.advance(world, unit, version, auto) {
         match work {
             TailWork::Effects(EffectWork::Install(owner, template)) => {
-                let owner = crate::ids::UnitHandle::from_u64(owner).ok_or("missing native effect owner")?;
+                let owner = owner.ok_or("missing native effect owner")?;
                 crate::tech::area_records::AreaRecords::stage_generated(world, owner, template.variant)?;
             }
             TailWork::Effects(EffectWork::Release(_)) => return Err("occupied native generated list"),
@@ -481,7 +481,7 @@ impl RepairTail {
         }
         let saved = crate::save_versions::EESaveHasRunningState(version.major, version.minor)
             .then_some(record.complex.mNumAreaEffects);
-        Self::Live(crate::units::cu_world::UnitEffects::rebuild(unit), saved)
+        Self::Live(crate::units::cu_world::UnitEffects::rebuild(UnitHandle::from_u64(unit)), saved)
     }
 
     fn advance(&mut self, world: &mut crate::World, unit: u64, version: Version, auto: bool) -> Option<TailWork> {

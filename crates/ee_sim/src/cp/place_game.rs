@@ -759,7 +759,7 @@ pub(super) fn clear_centers_and_placement(cp: &Cp<'_>, sim_world: &mut crate::Wo
             while let Some(&id) = center.units.get(index) {
                 index += 1;
                 let unit = game.resolve(id);
-                if let Some(last) = crate::units::FinalRelease::take(game.world, UnitHandle::opt_u64(unit)) {
+                if let Some(last) = crate::units::FinalRelease::take(game.world, unit) {
                     return Some(last);
                 }
             }
@@ -820,7 +820,7 @@ impl CenterReleases {
                 let id = game.center_unit(center);
                 let clear = game.resolve(id) == Some(unit);
                 if clear {
-                    if let Some(last) = crate::units::FinalRelease::take(game.world, unit.raw_u64()) {
+                    if let Some(last) = crate::units::FinalRelease::take(game.world, Some(unit)) {
                         self.pending = Some((center, scope));
                         return Some(last);
                     }

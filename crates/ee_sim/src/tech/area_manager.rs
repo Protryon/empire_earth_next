@@ -178,7 +178,11 @@ mod live {
                     Self::Apply(pass, cursor) => {
                         loop {
                             if let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) {
-                                world.emit_effect(host_fwd::unit_request(target, graphic.raw() as u64, false));
+                                world.emit_effect(host_fwd::unit_request(
+                                    crate::ids::UnitHandle::opt_u64(target),
+                                    graphic.raw() as u64,
+                                    false,
+                                ));
                                 return Some(Callback::Publish);
                             }
                             let Some(unit) = pass.next(world) else { break };
@@ -260,6 +264,7 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit};
 
@@ -283,7 +288,7 @@ mod tests {
         unit.rts.mPlayer = Some(slot);
         let (id, handle) = world.units_mut().insert_unit(unit, false);
         let group = world.groups_mut().alloc(Default::default());
-        world.groups_mut().get_mut(group).unwrap().units.push(handle.raw_u64());
+        world.groups_mut().get_mut(group).unwrap().units.push(handle);
         let mut player = Box::new(Player::new());
         player.objects.mSelectedGroup = Some(group);
         player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());

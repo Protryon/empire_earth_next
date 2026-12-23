@@ -103,7 +103,7 @@ impl Move {
     pub(super) fn idle(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
         cu_body::start_action(
             &mut cu_body::game::Game::for_owner(owner),
-            unit.raw_u64(),
+            Some(unit),
             crate::unit_ids::EEUnitActionID::kActionIdle as i64,
             sim_world,
         );
@@ -134,8 +134,8 @@ fn emit_smoke(world: &mut crate::World, smoke: EffectRequest<'static>) -> i32 {
 
 #[cfg(not(test))]
 pub(super) fn kill_target(owner: &dyn GameWorld, target: UnitHandle, sim_world: &mut crate::World) {
-    unit_calls::game::kill_for(owner, target.raw_u64(), false, false, false, sim_world);
-    selection::deselect_owned_unit(&mut GameGroups::for_owner(owner), target.raw_u64(), sim_world);
+    unit_calls::game::kill_for(owner, Some(target), false, false, false, sim_world);
+    selection::deselect_owned_unit(&mut GameGroups::for_owner(owner), target, sim_world);
 }
 
 #[cfg(test)]

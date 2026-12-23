@@ -68,7 +68,7 @@ fn id_of(unit: usize, sim_world: &ee_sim::World) -> V<'static> {
 }
 /// The cursor's selected unit `i` (`ee_units_group_unit(mGroup, i)`, an `EEComplexUnit*`).
 fn selected(ctx: &CursorRead, i: u32, sim_world: &ee_sim::World) -> usize {
-    ctx.members(sim_world).get(i as usize).copied().unwrap_or(0) as usize
+    ctx.members(sim_world).get(i as usize).map_or(0, |unit| unit.raw())
 }
 /// A `(long)` message value of a 64-bit argument.
 fn long(v: i64) -> V<'static> {
@@ -1042,7 +1042,11 @@ pub(crate) fn mg_queue_key(unit: usize, index: u32, sim_world: &ee_sim::World) -
 }
 pub(crate) fn mg_remove_cloak(unit: usize, sim_world: &mut ee_sim::World) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ee_sim::units::uu_cloak::remove_cloak_effect(ui.owner, unit as u64, sim_world)
+        ee_sim::units::uu_cloak::remove_cloak_effect(
+            ui.owner,
+            ee_sim::ids::UnitHandle::from_u64(unit as u64),
+            sim_world,
+        )
     }
 }
 pub(crate) fn mg_add_cloak(unit: usize, sim_world: &mut ee_sim::World) {

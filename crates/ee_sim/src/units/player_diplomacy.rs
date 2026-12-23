@@ -327,8 +327,8 @@ impl Diplomacy for EeUnitsPlayerRefs<'_> {
         #[cfg(not(test))]
         crate::units::selection::update_selection(
             &mut crate::units::group_host::GameGroups::for_owner(self.owner),
-            self.resolve(None).raw_u64(),
-            0,
+            self.resolve(None),
+            None,
             true,
             sim_world,
         );

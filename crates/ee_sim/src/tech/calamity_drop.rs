@@ -76,13 +76,13 @@ impl ProjectileOrder {
         let (actor, order) = match self {
             Self::Drop { part, target } => {
                 let actor = world.units().key_of(Dropped(part).complex(world)?)?;
-                (actor, CombatOrder::Attack { target: UnitHandle::opt_u64(target), flag: false })
+                (actor, CombatOrder::Attack { target, flag: false })
             }
             Self::Meteor { actor, point, .. } => {
                 (actor, CombatOrder::Ground { point: [point.x, point.y, point.z], flag: false })
             }
         };
-        Some(order.begin(world, actor.raw_u64()))
+        Some(order.begin(world, Some(actor)))
     }
 }
 
@@ -120,10 +120,10 @@ impl Launch {
         let order = match self {
             Self::Meteor { part, class, point, retained } => {
                 use crate::world::effects::{EffectPlace, EffectRequest};
-                let source = retained.map_or(StepUnit::ComplexOf(part.raw_u64()), StepUnit::Retained);
+                let source = retained.map_or(StepUnit::ComplexOf(Some(part)), StepUnit::Retained);
                 let step = UnitStep::resolve(world, source);
                 let key = step.key?;
-                let actor = UnitHandle::from_u64(step.handle)?;
+                let actor = step.handle?;
                 if retained.is_none() {
                     let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect.raw() as u64;
                     if graphic_effect != 0 {
@@ -137,7 +137,10 @@ impl Launch {
                 }
                 let launcher = step.world.unit_classes().id_of_handle(class);
                 step.world.units_mut().get_mut(key)?.complex.mLauncherClass = launcher;
-                return Some(Event::Attached(ProjectileOrder::Meteor { key, actor, point }, actor));
+                return Some(Event::Attached(
+                    ProjectileOrder::Meteor { key, actor: crate::ids::UnitHandle::opt_u64(actor), point },
+                    crate::ids::UnitHandle::opt_u64(actor),
+                ));
             }
             Self::Drop { unit, class, target } => {
                 let part = UnitStep::for_tick(world, unit).key?;

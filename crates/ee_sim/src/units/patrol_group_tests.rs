@@ -112,7 +112,7 @@ fn a_unit_holds_the_lone_patrol_allocated_for_its_staged_owner() {
         (RouteCursor::Lone { owner: player.raw_u64(), at }, &mut RouteEdit::Single).prepare_in(&mut world);
     assert_eq!(action, Some(RouteAction::Create { at, after: 0, player: 7 }));
     let (unit, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    Change::PatrolGroup(group).apply(&mut world, handle);
+    Change::PatrolGroup(group).apply(&mut world, crate::ids::UnitHandle::from_u64(handle));
     assert_eq!(world.units().get(unit).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(group));
     assert_eq!(world.patrol_groups().get_raw(group).unwrap().refs, 2);
 }
@@ -448,7 +448,7 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
     let mut repair = Repair::default();
     assert_eq!(repair.advance(&mut world, group, None), Ok(Some(b)));
     assert_eq!(world.patrol_groups().get_raw(group).unwrap().points(), [a]);
-    super::super::cu_records::Change::PatrolGroup(group).apply(&mut world, b);
+    super::super::cu_records::Change::PatrolGroup(group).apply(&mut world, crate::ids::UnitHandle::from_u64(b));
     assert_eq!(repair.advance(&mut world, group, Some(b)), Ok(None));
     let route = world.patrol_groups().get_raw(group).unwrap();
     assert_eq!(route.points(), [a, b]);
@@ -602,7 +602,7 @@ fn ordered_points_resolve_the_saved_target_and_sender_before_creation() {
     let a = point(&mut w, 0, 0);
     let b = point(&mut w, 3, 7);
     set_group_points(&mut w, group, &[a]);
-    super::super::cu_records::Change::PatrolGroup(group).apply(&mut w, a);
+    super::super::cu_records::Change::PatrolGroup(group).apply(&mut w, crate::ids::UnitHandle::from_u64(a));
     for (saved, unit) in [(13, a), (17, b)] {
         let id = w.units().id_of_handle(unit).unwrap();
         w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(saved), id);

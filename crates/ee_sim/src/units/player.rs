@@ -445,7 +445,7 @@ pub struct PlayerEdit<'w> {
 impl PlayerEdit<'_> {
     pub(super) fn repair_selection(&mut self) -> Option<super::group_obj::SelectionCopy> {
         self.requeue();
-        super::group_obj::SelectionCopy::for_player(self.world, self.world, self.player.raw_u64())
+        super::group_obj::SelectionCopy::for_player(self.world, self.world, self.player)
     }
 
     /// Computer players may initialize their population cap during a check.
@@ -1470,7 +1470,7 @@ struct NodeAvailable(crate::ids::TechNodeId);
 impl PlayerQuery for NodeAvailable {
     type Output = bool;
     fn read(self, w: &crate::World, _: Option<PlayerHandle>) -> bool {
-        w.tech().is_available(self.0)
+        w.tech_available(self.0)
     }
 }
 

@@ -63,7 +63,7 @@ fn replace_target(
     target: UnitHandle,
 ) -> Option<crate::units::FinalRelease> {
     if let Some(unit) = previous.take() {
-        if let Some(last) = crate::units::FinalRelease::take(world, unit.raw_u64()) {
+        if let Some(last) = crate::units::FinalRelease::take(world, Some(unit)) {
             return Some(last);
         }
     }
@@ -140,7 +140,7 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
             Pause::Spawn => {
                 state = match spawn(step, step.fields.mHeight - 0.9, sim_world) {
                     Some((class, unit)) => {
-                        cu_body::game::complete_spawned(step.owner, unit.raw_u64(), sim_world);
+                        cu_body::game::complete_spawned(step.owner, Some(unit), sim_world);
                         clearance = Some(volcano::Clearance::new(class));
                         Target::Created(unit)
                     }
@@ -169,7 +169,7 @@ pub(super) fn create(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) 
     let Some((_, unit)) = spawn(step, step.fields.mHeight, sim_world) else { return false };
     MediaRequest::effect(EffectRequest { graphic_effect: step.class.effects[1], place: attached(unit) })
         .submit(step.owner, sim_world);
-    cu_body::game::complete_spawned(step.owner, unit.raw_u64(), sim_world);
+    cu_body::game::complete_spawned(step.owner, Some(unit), sim_world);
     bind_target(step, Target::Created(unit), sim_world);
     true
 }

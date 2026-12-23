@@ -423,7 +423,12 @@ impl MoveHost for ClsGame<'_> {
     }
     fn clear_last_attacker(&mut self, unit: u64, sim_world: &mut crate::World) {
         use super::cu_body::{game::Game, release_links, LinkSlot};
-        release_links(&mut Game::for_owner(self.owner), unit, &[LinkSlot::LastAttacker], sim_world);
+        release_links(
+            &mut Game::for_owner(self.owner),
+            crate::ids::UnitHandle::from_u64(unit),
+            &[LinkSlot::LastAttacker],
+            sim_world,
+        );
     }
     fn goal_location(&mut self, goal: Option<GoalId>, sim_world: &mut crate::World) -> Ge3DPoint {
         let mut p = [0.; 3];
@@ -472,8 +477,8 @@ impl MoveHost for ClsGame<'_> {
     fn ignore_target(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) {
         crate::units::cu_small::ignore_target(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
-            target,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(target),
             sim_world,
         );
     }
@@ -505,8 +510,8 @@ impl MoveHost for ClsGame<'_> {
     fn set_blocking_unit(&mut self, unit: u64, blocker: u64, sim_world: &mut crate::World) {
         crate::units::cu_world::set_blocking_unit(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
-            blocker,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(blocker),
             sim_world,
         );
     }
@@ -541,7 +546,7 @@ impl MoveHost for ClsGame<'_> {
     fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             i64::from(action),
             sim_world,
         );

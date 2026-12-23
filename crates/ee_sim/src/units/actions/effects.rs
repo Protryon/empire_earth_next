@@ -24,7 +24,7 @@ impl UnitStep<'_> {
 
     fn start_action_goal(mut self) {
         self.note_action(ActionNote::GoalStartTime);
-        crate::units::goal_obj::start_current(self.world, self.handle);
+        crate::units::goal_obj::start_current(self.world, crate::ids::UnitHandle::opt_u64(self.handle));
     }
 
     // Fetch both inputs before releasing the world for graphics and the RNG.
@@ -43,9 +43,9 @@ impl UnitStep<'_> {
         use crate::units::player_rest::CloakChange;
         // Each chain stops at its own first unchanged part.
         self.note_action(ActionNote::CloakChain);
-        CloakChange::Cloaked(true).apply_in(self.world.units_mut(), self.handle);
+        CloakChange::Cloaked(true).apply_in(self.world.units_mut(), crate::ids::UnitHandle::opt_u64(self.handle));
         self.note_action(ActionNote::OpaqueChain);
-        CloakChange::Opacity(1.0).apply_in(self.world.units_mut(), self.handle);
+        CloakChange::Opacity(1.0).apply_in(self.world.units_mut(), crate::ids::UnitHandle::opt_u64(self.handle));
     }
 
     pub(super) fn finish_path(&mut self, hold: Option<u32>) {
@@ -122,7 +122,7 @@ impl ActionReads<'_> {
             crate::units::uc_create::unit_died(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                unit,
+                crate::ids::UnitHandle::opt_u64(unit),
                 sim_world,
             );
         }
@@ -130,7 +130,11 @@ impl ActionReads<'_> {
     pub(super) fn find_safe_location(&mut self, sim_world: &mut crate::World) {
         self.note(ActionNote::FindSafeLocation, 0, 0, sim_world);
         #[cfg(not(test))]
-        crate::units::cls_move_host::RoutePlan::Escape.apply(self.owner, self.host.unit, sim_world);
+        crate::units::cls_move_host::RoutePlan::Escape.apply(
+            self.owner,
+            crate::ids::UnitHandle::opt_u64(self.host.unit),
+            sim_world,
+        );
     }
     pub(super) fn release_unit(&mut self, sim_world: &mut crate::World) {
         self.note(ActionNote::ReleaseUnit, 0, 0, sim_world);
@@ -141,7 +145,7 @@ impl ActionReads<'_> {
             ucb_release::release_unit(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                unit,
+                crate::ids::UnitHandle::opt_u64(unit),
                 sim_world,
             );
         }
@@ -150,7 +154,7 @@ impl ActionReads<'_> {
         self.note(ActionNote::Attacked, 0, 0, sim_world);
         #[cfg(not(test))]
         {
-            crate::combat::world::attacked(self.owner, crate::ids::UnitHandle::from_u64(self.host.unit), sim_world);
+            crate::combat::world::attacked(self.owner, self.host.unit, sim_world);
         }
     }
     pub(super) fn flee_attacker(&mut self, sim_world: &mut crate::World) {
@@ -159,7 +163,12 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_flee_attacker(self.owner, class, unit, sim_world);
+            crate::units::cls_move_host::ee_units_mv_flee_attacker(
+                self.owner,
+                class,
+                crate::ids::UnitHandle::opt_u64(unit),
+                sim_world,
+            );
         }
     }
     pub(super) fn path_to_goal(&mut self, sim_world: &mut crate::World) {
@@ -168,7 +177,12 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_path_to_goal(self.owner, class, unit, sim_world);
+            crate::units::cls_move_host::ee_units_mv_path_to_goal(
+                self.owner,
+                class,
+                crate::ids::UnitHandle::opt_u64(unit),
+                sim_world,
+            );
         }
     }
     pub(super) fn call_paratroop_plane(&mut self, sim_world: &mut crate::World) {
@@ -177,7 +191,12 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::uck_dispatch::game::call_paratroop_plane(self.owner, class, unit, sim_world);
+            crate::units::uck_dispatch::game::call_paratroop_plane(
+                self.owner,
+                class,
+                crate::ids::UnitHandle::opt_u64(unit),
+                sim_world,
+            );
         }
     }
     pub(super) fn return_to_airport(&mut self, sim_world: &mut crate::World) {
@@ -189,7 +208,7 @@ impl ActionReads<'_> {
             uca_air::air_animal_return(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                unit,
+                crate::ids::UnitHandle::opt_u64(unit),
                 sim_world,
             );
         }
@@ -203,7 +222,7 @@ impl ActionReads<'_> {
             uca_air::air_animal_path(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                unit,
+                crate::ids::UnitHandle::opt_u64(unit),
                 sim_world,
             );
         }
@@ -218,7 +237,11 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::cls_carrier_host::ee_units_cr_circle_side(self.owner, unit, sim_world);
+            crate::units::cls_carrier_host::ee_units_cr_circle_side(
+                self.owner,
+                crate::ids::UnitHandle::opt_u64(unit),
+                sim_world,
+            );
         }
     }
     pub(super) fn finish_idle(&mut self, hold: Option<u32>, sim_world: &mut crate::World) {
@@ -248,7 +271,7 @@ impl ActionReads<'_> {
                 );
                 let Break(callback) = callback else { continue };
                 let Some(callback) = callback else { break };
-                if let Some(unit) = crate::ids::UnitHandle::from_u64(actor.unit) {
+                if let Some(unit) = actor.unit {
                     callback.run(self.owner, unit, computer.as_mut(), sim_world);
                 }
                 if computer.is_none() {
@@ -262,9 +285,9 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            let player = self
-                .host
-                .inspect_link(|w, u| crate::units::rec::player_handle_in(w, u.and_then(|u| u.rts.mPlayer)), sim_world);
+            let player =
+                self.host.inspect_link(|w, u| u.and_then(|u| u.rts.mPlayer).and_then(|id| w.player_key(id)), sim_world);
+            let Some(player) = player else { return };
             crate::units::selection::deselect_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(self.owner),
                 player,
@@ -278,7 +301,14 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::unit_calls::game::kill_for(self.owner, unit, visible, false, false, sim_world);
+            crate::units::unit_calls::game::kill_for(
+                self.owner,
+                crate::ids::UnitHandle::opt_u64(unit),
+                visible,
+                false,
+                false,
+                sim_world,
+            );
         }
     }
     pub(super) fn place_track_decal(&mut self, sim_world: &mut crate::World) {
@@ -347,7 +377,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::uc_create::move_to_tile_centre(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                unit,
+                crate::ids::UnitHandle::opt_u64(unit),
                 sim_world,
             );
         }
@@ -358,7 +388,12 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, unit, sim_world);
+            crate::units::cls_move_host::ee_units_mv_flee(
+                self.owner,
+                class,
+                crate::ids::UnitHandle::opt_u64(unit),
+                sim_world,
+            );
         }
     }
     pub(super) fn find_path(&mut self, sim_world: &mut crate::World) {
@@ -367,7 +402,12 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_find_path(self.owner, class, unit, sim_world);
+            crate::units::cls_move_host::ee_units_mv_find_path(
+                self.owner,
+                class,
+                crate::ids::UnitHandle::opt_u64(unit),
+                sim_world,
+            );
         }
     }
     pub(super) fn next_waypoint(&mut self, sim_world: &mut crate::World) {
@@ -376,7 +416,12 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_next_waypoint(self.owner, class, unit, sim_world);
+            crate::units::cls_move_host::ee_units_mv_next_waypoint(
+                self.owner,
+                class,
+                crate::ids::UnitHandle::opt_u64(unit),
+                sim_world,
+            );
         }
     }
     pub(super) fn heal(&mut self, sim_world: &mut crate::World) {
@@ -388,7 +433,7 @@ impl ActionReads<'_> {
             crate::units::uc_body::heal(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                unit,
+                crate::ids::UnitHandle::opt_u64(unit),
                 sim_world,
             );
         }
@@ -402,7 +447,7 @@ impl ActionReads<'_> {
             crate::units::ucp_people::game::hide_effects(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
                 class,
-                unit,
+                crate::ids::UnitHandle::opt_u64(unit),
                 sim_world,
             );
         }
@@ -410,7 +455,12 @@ impl ActionReads<'_> {
     pub(super) fn class_action_changed(&mut self, sim_world: &mut crate::World) {
         self.note(ActionNote::ClassActionChanged, 0, 0, sim_world);
         #[cfg(not(test))]
-        crate::units::uck_kinds::game::action_changed_in(self.owner, self.host.class, self.host.unit, sim_world);
+        crate::units::uck_kinds::game::action_changed_in(
+            self.owner,
+            self.host.class,
+            crate::ids::UnitHandle::opt_u64(self.host.unit),
+            sim_world,
+        );
     }
     #[cfg(not(test))]
     fn prepare_goal(
@@ -428,7 +478,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let call = self.prepare_goal(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step, sim_world);
-            call.invoke_in(self.owner, (unit, 0), sim_world);
+            call.invoke_in(self.owner, (crate::ids::UnitHandle::opt_u64(unit), 0), sim_world);
         }
     }
     pub(super) fn face_yaw(&mut self, sim_world: &mut crate::World) -> bool {
@@ -441,7 +491,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let call = self.prepare_goal(ActionNote::FaceYaw, crate::units::rust_goal::GoalAction::FaceYaw, sim_world);
-            call.invoke_in(self.owner, (unit, 0), sim_world) != 0
+            call.invoke_in(self.owner, (crate::ids::UnitHandle::opt_u64(unit), 0), sim_world) != 0
         }
     }
     pub(super) fn goal_start_time(&mut self, sim_world: &mut crate::World) {

@@ -50,7 +50,7 @@ pub(super) fn set_transformation(
 /// player's off-map record only once those callbacks have finished.
 pub(super) fn off_map(owner: &dyn GameWorld, unit: UnitHandle, reason: i32, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    crate::units::cu_misc::suspend_for_spell(owner, unit.raw_u64(), reason, sim_world);
+    crate::units::cu_misc::suspend_for_spell(owner, Some(unit), reason, sim_world);
     #[cfg(test)]
     owner.update(|world| {
         crate::units::player_lists::set_reason_in(world, unit.raw_u64(), reason);

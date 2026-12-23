@@ -299,7 +299,7 @@ impl<'a> PlayerMutation for TargetSearch<'a> {
                     return Break((Targets::Keep, Measurements::default()));
                 }
                 let old = old.as_handle();
-                (region, crate::units::FinalRelease::take(world, old))
+                (region, crate::units::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(old)))
             }
             Self::Resume(region) => (region, None),
         };
@@ -621,7 +621,7 @@ impl Growth {
             if let Some(child) = self.clearing.take() {
                 let holder = world.units_mut().get_mut(child).and_then(|unit| unit.complex.mHolder.take());
                 if let Some(handle) = holder.and_then(|id| world.units().handle_of(id)) {
-                    if let Some(release) = FinalRelease::take(world, handle) {
+                    if let Some(release) = FinalRelease::take(world, crate::ids::UnitHandle::from_u64(handle)) {
                         return Some(release);
                     }
                 }
@@ -654,7 +654,9 @@ impl Growth {
                 if let Some(parent) = holder.and_then(|id| world.units().handle_of(id)) {
                     self.young = self.young.wrapping_sub(1);
                     self.clearing = Some(child);
-                    if let Some(release) = UnitStep::retained(world, child).detach_held(Some(parent)).1 {
+                    if let Some(release) =
+                        UnitStep::retained(world, child).detach_held(Some(crate::ids::UnitHandle::from_u64(parent))).1
+                    {
                         return Some(release);
                     }
                 }
@@ -782,7 +784,7 @@ fn destination(world: &crate::World, [x, y]: [i32; 2], continent: u16) -> Option
 }
 
 struct Circle {
-    handle: u64,
+    handle: Option<crate::ids::FormationHandle>,
     retain: bool,
     members: Vec<Option<UnitHandle>>,
 }
@@ -856,7 +858,8 @@ impl PlayerMutation for CirclePlacement<'_> {
             Self::Resume(circle, radius) => (circle, radius),
         };
         formations::formation_fields_mut_in(w, circle.handle).mMinRadius = radius;
-        let slots = formations::formation_place_in(w, circle.handle, &circle.members);
+        let members: Vec<_> = circle.members.iter().flatten().copied().collect();
+        let slots = formations::formation_place_in(w, circle.handle, &members);
         if !circle.retain {
             formations::formation_dereference_in(w, circle.handle);
         }
@@ -1201,7 +1204,7 @@ pub mod game {
                 );
                 crate::units::cu_body::start_action(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    handle,
+                    crate::ids::UnitHandle::from_u64(handle),
                     action,
                     sim_world,
                 );
@@ -1237,10 +1240,10 @@ pub mod game {
             SavedMember(id).read_for(self.owner, |_, u| Member::from(u), sim_world).unwrap_or_default()
         }
         fn reference(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
-            crate::units::cu_fwd_view::add_unit_ref_in(self.owner, u.raw_u64(), sim_world);
+            crate::units::cu_fwd_view::add_unit_ref_in(self.owner, Some(u), sim_world);
         }
         fn dereference(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
-            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, u.raw_u64(), sim_world);
+            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, Some(u), sim_world);
         }
         fn set_herd(&mut self, u: UnitHandle, herd: Option<HerdHandle>, sim_world: &mut crate::World) {
             self.edit_unit(u, |u| u.complex.mHerd = herd, sim_world)
@@ -1515,8 +1518,8 @@ pub mod game {
             let young = self.notify(Newborn { class: plan.class, created, growth: plan.growth, now }, sim_world);
             crate::units::cu_small::hold_unit(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                parent.raw_u64(),
-                UnitHandle::opt_u64(young),
+                Some(parent),
+                young,
                 sim_world,
             );
         }

@@ -92,7 +92,7 @@ impl<'a> SavedUnit<'a> {
     ) -> (Option<crate::ids::UnitClassHandle>, u64) {
         let Self { world, handle } = *self;
         if let Some(group) = world.groups().get_raw(group) {
-            load.extend(group.units.iter().copied().filter(|&unit| unit != handle));
+            load.extend(group.units.iter().map(|unit| unit.raw_u64()).filter(|&unit| unit != handle));
         }
         let Some(unit) = world.units().get_by_handle(handle) else { return (None, 0) };
         let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {

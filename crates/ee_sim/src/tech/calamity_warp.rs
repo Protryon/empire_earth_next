@@ -25,7 +25,7 @@ const TIME_WARP: i32 = 0x0f;
 pub(super) enum Launch {
     Missing,
     Dead,
-    Disabled(Option<(u64, i64)>),
+    Disabled(Option<(Option<UnitHandle>, i64)>),
 }
 
 impl Launch {
@@ -58,8 +58,7 @@ pub(super) fn start(step: &mut UnitSpell<'_>, launch: Launch, sim_world: &mut cr
         if let Some(recipient) = change {
             cu_misc::finish_disabled(game, recipient, TIME_WARP, sim_world);
         }
-        let target = UnitHandle::opt_u64(step.links.mTargetUnit);
-        if !cu_misc::halt_complex(game, target, sim_world) {
+        if !cu_misc::halt_complex(game, step.links.mTargetUnit, sim_world) {
             return false;
         }
     }
@@ -312,8 +311,7 @@ pub(super) fn stop(step: &mut UnitSpell<'_>, complex: UnitHandle, sim_world: &mu
         },
         sim_world,
     );
-    if let Some((Some(unit), action)) = next {
-        let unit = unit.raw_u64();
+    if let Some((unit @ Some(_), action)) = next {
         cu_body::start_action(&mut Game::for_owner(owner), unit, action as i64, sim_world);
         uck_kinds::game::current_action(owner, unit, false, sim_world);
     }

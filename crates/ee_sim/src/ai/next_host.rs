@@ -79,13 +79,13 @@ fn order_common(
 ) {
     let Some(key) = UnitHandle::from_u64(unit) else { return };
     if reference {
-        crate::units::cu_fwd_view::add_unit_ref_in(owner, unit, sim_world);
+        crate::units::cu_fwd_view::add_unit_ref_in(owner, Some(key), sim_world);
     }
     pw::clear_goals(owner, key, sim_world);
-    order.assign(owner, unit, sim_world);
+    order.assign(owner, Some(key), sim_world);
     pw::start_action(owner, key, ACTION_PREPARE_TO_MOVE, sim_world);
     if reference {
-        crate::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
+        crate::units::cu_fwd_view::release_unit_ref_in(owner, Some(key), sim_world);
     }
 }
 
@@ -96,7 +96,13 @@ pub(super) fn order_attack(
     reference: bool,
     sim_world: &mut crate::World,
 ) {
-    order_common(owner, unit, reference, CombatOrder::Attack { target, flag: false }, sim_world);
+    order_common(
+        owner,
+        unit,
+        reference,
+        CombatOrder::Attack { target: UnitHandle::from_u64(target), flag: false },
+        sim_world,
+    );
 }
 
 pub(super) fn order_move(

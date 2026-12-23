@@ -904,7 +904,7 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
             let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
             assert_eq!(groups.pending.len(), 1);
             let group = world.groups().get(groups.pending[0]).unwrap();
-            assert_eq!(group.units, [world.units().handle_of(s.key).unwrap()]);
+            assert_eq!(group.units, [world.units().key_of(s.key).unwrap()]);
             let plan = &world.goals().get(group.goal).unwrap().state;
             if action == 7 {
                 assert!(matches!(plan, GoalKind::Explore(_)));
@@ -2732,12 +2732,12 @@ fn cinematic_entry_clears_both_live_selections_and_preserves_saved_groups() {
         world.initialize_player_groups(slot);
         world.units_mut().get_mut(s.key).unwrap().rts.mIsValid = true;
         let p = world.player(slot).unwrap();
-        (p.as_handle(), p.objects.mActiveGroup, p.objects.mGroups[3], world.units().handle_of(s.key).unwrap())
+        (p.handle(), p.objects.mActiveGroup, p.objects.mGroups[3], world.units().key_of(s.key).unwrap())
     });
     let mut groups = GameGroups::for_owner(&s.owner);
     s.owner.update(|sim_world| group_obj::add(&mut groups, active.unwrap(), member, sim_world));
     s.owner.update(|sim_world| group_obj::add(&mut groups, saved.unwrap(), member, sim_world));
-    s.owner.update(|sim_world| selection::update_selection(&mut groups, player, member, false, sim_world));
+    s.owner.update(|sim_world| selection::update_selection(&mut groups, player, Some(member), false, sim_world));
     s.owner.update(|sim_world| group_obj::copy_player_selection(&mut groups, player, sim_world));
     let verify = |empty| {
         s.owner.inspect(|world| {
@@ -3102,7 +3102,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         assert!(groups.pending.is_empty());
         assert_eq!(groups.running.len(), 1);
         let group = w.groups().get(groups.running[0]).unwrap();
-        assert_eq!(group.units, [unit.as_handle()]);
+        assert_eq!(group.units, [unit.key().unwrap()]);
         let route = patrol::group_in(w, group.goal);
         assert_eq!(patrol::group_in(w, member), route);
         assert_eq!(player.lists.as_deref().unwrap()[PlayerList::Patrols], [route]);
@@ -3131,7 +3131,12 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     // On arrival at the first point the patrol step reads the active script
     // command to decide whether to advance. Save before that step runs.
     s.owner.update(|sim_world| {
-        start_action(&mut Game::for_owner(&s.owner), actor, kActionGetNextPatrolPoint as i64, sim_world)
+        start_action(
+            &mut Game::for_owner(&s.owner),
+            ee_sim::ids::UnitHandle::from_u64(actor),
+            kActionGetNextPatrolPoint as i64,
+            sim_world,
+        )
     });
     assert_eq!(s.owner.inspect(command), Some(kActionGetNextPatrolPoint as u32));
     let bytes = s.owner.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
