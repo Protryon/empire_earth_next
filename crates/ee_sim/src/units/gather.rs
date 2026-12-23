@@ -2194,6 +2194,7 @@ mod tests {
         let resource = UnitHandle::from_u64(handle).unwrap();
         map.tile_mut(6, 6).unwrap().add_unit_raw(resource);
         world.install_map(map);
+        world.set_standalone_rate(1, 1.);
         let gather = Gather { resource: Held::Object(resource), ..Gather::empty() };
         let known = |world: &crate::World, gather: Gather| {
             gather.known_answer(world, world.units().get(worker).unwrap(), TRIGGER_RESOURCE_IN_RANGE)
