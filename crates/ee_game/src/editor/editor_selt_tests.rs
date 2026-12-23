@@ -20,7 +20,7 @@ enum Step {
     WriteLock,
     WriteUnlock,
     Player(PlayerId),
-    TerrainMesh(usize, bool),
+    TerrainMesh(TerrainIndex, bool),
     Ghost(PlayerHandle, i32, bool),
     ReloadTech(PlayerHandle, bool),
     FlushPlacements,
@@ -71,7 +71,7 @@ impl LoadHost for Loader {
     fn has_map(&mut self) -> bool {
         true
     }
-    fn terrain_mesh(&mut self, terrain: usize, load: bool) {
+    fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool) {
         self.log.push(TerrainMesh(terrain, load));
     }
     fn make_ghost(&mut self, player: PlayerHandle, unit_type: i32, turned: bool) {
@@ -197,13 +197,14 @@ fn a_terrain_loads_and_unloads_its_meshes() {
     let mut h = Loader::default();
     run_job(&mut h, LoadJob::LoadTerrain(3));
     assert_eq!(h.log, [], "no such terrain");
-    h.terrain = Some(TerrainMedia { terrain: 20, name_id: 0 });
+    let terrain = TerrainIndex::unloaded(20);
+    h.terrain = Some(TerrainMedia { terrain, name_id: 0 });
     run_job(&mut h, LoadJob::LoadTerrain(3));
     assert!(matches!(h.log.remove(0), Progress(text) if !text.is_empty()));
-    assert_eq!(h.log, [TerrainMesh(20, true), Progress(Vec::new())]);
+    assert_eq!(h.log, [TerrainMesh(terrain, true), Progress(Vec::new())]);
     h.log.clear();
     run_job(&mut h, LoadJob::UnloadTerrain(3));
-    assert_eq!(h.log, [TerrainMesh(20, false)]);
+    assert_eq!(h.log, [TerrainMesh(terrain, false)]);
 }
 
 #[test]

@@ -201,6 +201,12 @@ impl GameAction {
         self.0
     }
 
+    /// Give the reference back now. The last one frees what the action holds in the world, which a drop leaves to
+    /// the next world command.
+    pub(crate) fn release(self, sim_world: &mut ee_sim::World) {
+        release(self.into_handle(), sim_world);
+    }
+
     /// Another reference to the same action (an empty slot stays empty): the slot can be released or replaced
     /// meanwhile, the action lives until both are gone.
     pub(crate) fn share(&self) -> Self {

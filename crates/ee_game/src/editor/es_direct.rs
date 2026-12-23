@@ -6,6 +6,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -186,15 +187,13 @@ pub fn window_set_size(window: GameWindow, [width, height]: [i32; 2]) {
     window.set_size(width, height);
 }
 
-/// The size of the game's window when it is not full screen, in logical units (0: no display).
-pub fn window_client_size(
+/// Read the primary display in logical units.
+pub fn display_logical_size(
     width: crate::ui_host::game_cpp::EeScreensShimI32Out,
     height: crate::ui_host::game_cpp::EeScreensShimI32Out,
 ) -> i32 {
-    let display = plat::primary_display_logical_size();
-    let size = records::with_settings(|s| crate::app::settings::window_client_size(s, display));
-    let Some((w, h)) = size else { return 0 };
-    (*width.0, *height.0) = (w as i32, h as i32);
+    let Some(size) = plat::primary_display_logical_size() else { return 0 };
+    (*width.0, *height.0) = size;
     1
 }
 
@@ -212,18 +211,18 @@ pub fn post_pause_information(paused: bool) {
 
 /// `gUserInterface->SwitchToForm(GetFormByID(id))`, by the form's id (a model-backed screen goes to the screen
 /// stack).
-pub fn uh_switch_to_form(id: u32, _world: &mut ee_sim::World) {
-    crate::ui_runtime::ui_objects_ffi::switch_to(id);
+pub fn uh_switch_to_form(screen: ScreenId, _world: &mut ee_sim::World) {
+    crate::ui_runtime::ui_objects_ffi::switch_to(screen);
 }
 
 /// `gUserInterface->OpenForm(GetFormByID(id))`, by the form's id, as [`uh_switch_to_form`].
-pub fn uh_open_form(id: u32, sim_world: &mut ee_sim::World) {
-    crate::ui_runtime::ui_objects_ffi::open_form(id, sim_world);
+pub fn uh_open_form(screen: ScreenId, sim_world: &mut ee_sim::World) {
+    crate::ui_runtime::ui_objects_ffi::open_form(screen, sim_world);
 }
 
 /// Whether the specified screen is on top of both the game and menu layers.
-pub fn uh_current_form_is(id: u32) -> bool {
-    crate::iced_ui::current_form_is(id)
+pub fn uh_current_form_is(screen: ScreenId) -> bool {
+    crate::iced_ui::current_form_is(screen)
 }
 
 /// `gUserInterface->PostAction(action)`.

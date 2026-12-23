@@ -16,12 +16,13 @@
 
 use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::floor_unsigned;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -29,8 +30,6 @@ use crate::gfx::lighting::EeGfxLighting;
 pub const EE_GFX_EFFECT_KIND_NUCLEAR_EXPLOSION: EffectKind = EffectKind(0x28);
 pub const EE_GFX_EFFECT_KIND_ENERGY_WAVE: EffectKind = EffectKind(0x47);
 
-/// `kErrorOK`.
-const OK: i32 = 0;
 /// The graphic's parts: the cloud and the stem (their texture is the graphic's texture 9).
 const CLOUD: u32 = 11;
 const STEM: u32 = 9;
@@ -318,35 +317,28 @@ fn wave<H: Effect3DHost>(
 ///
 /// # Safety
 /// `r` is a live record.
-pub(crate) fn load_blast<H: Effect3DHost, F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
+pub(crate) fn load_blast<H: Effect3DHost, F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> Result<()> {
     h.load_media();
-    // SAFETY (every access below): the function's contract
-    {
-        if r.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
-            f.read_f32(&mut r.aged.age);
-            return f.read_f32(&mut r.blast.phase);
-        }
-        let b = &mut r.blast;
-        let mut res = f.read_f32(&mut b.flash);
-        if res == OK {
-            res = f.read_f32(&mut b.rise);
-        }
-        res
+    if r.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
+        r.aged.age = f.read_f32()?;
+        r.blast.phase = f.read_f32()?;
+    } else {
+        r.blast.flash = f.read_f32()?;
+        r.blast.rise = f.read_f32()?;
     }
+    Ok(())
 }
 
 /// `Save` after the base's (ignored): the explosion's flash and rise (the first write error) or the wave's age and
 /// phase (the phase write's result).
-pub(crate) fn save_blast<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
+pub(crate) fn save_blast<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     if r.kind == EE_GFX_EFFECT_KIND_ENERGY_WAVE {
-        f.write_f32(r.aged.age);
-        return f.write_f32(r.blast.phase);
+        f.write_f32(r.aged.age)?;
+        f.write_f32(r.blast.phase)
+    } else {
+        f.write_f32(r.blast.flash)?;
+        f.write_f32(r.blast.rise)
     }
-    let mut res = f.write_f32(r.blast.flash);
-    if res == OK {
-        res = f.write_f32(r.blast.rise);
-    }
-    res
 }
 
 #[cfg(test)]

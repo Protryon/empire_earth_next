@@ -177,7 +177,7 @@ trait ImpactWalk {
 
 pub(super) fn targetable_in(world: &crate::World, attacker: Option<UnitHandle>, object: Option<UnitHandle>) -> bool {
     crate::world::UnitView::from_world_handle(world, object).and_then(|u| u.class_in(world)).is_some_and(|class| {
-        super::leaves::targetable(&crate::units::uh_body::targetable_input(world, UnitHandle::opt_u64(attacker), class))
+        super::leaves::targetable(&crate::units::uh_body::targetable_input(world, attacker, class))
     })
 }
 
@@ -230,7 +230,7 @@ impl ImpactWalk for crate::World {
         targetable_in(self, None, candidate)
     }
     fn passable(&self, candidate: Option<UnitHandle>, unit: Option<UnitHandle>) -> bool {
-        crate::units::rec::unit_and_class_in(self, UnitHandle::opt_u64(candidate))
+        crate::units::rec::unit_and_class_in(self, candidate)
             .is_some_and(|(u, c)| crate::units::unit_calls::unit_is_passable_by(self, u, c, unit))
     }
     fn carrier(&self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
@@ -695,10 +695,7 @@ impl EnemyWalk for crate::World {
         super::leaves::seen_by_in(self, seen, Some(player), true)
     }
     fn footprint(&self, unit: Option<UnitHandle>, candidate: Option<UnitHandle>) -> (i32, i32) {
-        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(
-            self,
-            (UnitHandle::opt_u64(unit), UnitHandle::opt_u64(candidate)),
-        );
+        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self, (unit, candidate));
         (x as i32, y as i32)
     }
 }

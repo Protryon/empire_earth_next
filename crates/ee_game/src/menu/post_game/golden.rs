@@ -175,9 +175,10 @@ impl PostGameHost for Replay {
     fn clear_campaign(&mut self) {
         self.call(EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, 0, 0, 0, 0);
     }
-    fn open_screen(&mut self, id: u32, _: &mut ee_sim::World) {
+    fn open_screen(&mut self, screen: ScreenId, _: &mut ee_sim::World) {
         // The recorded C++ driver had a real form 33: its events were hung first. The screen runs its own now.
-        assert_eq!(id, PGS_FORM_CAMPAIGN_SELECT);
+        assert_eq!(screen, ScreenId::CampaignScenario);
+        let id = screen.number();
         self.call(EE_SCREENS_OP_OPEN_EVENT, id, CampaignEvent::Open.number(), 0, 0);
         self.call(EE_SCREENS_OP_CLOSE_EVENT, id, CampaignEvent::Close.number(), 0, 0);
         self.call(EE_SCREENS_OP_OPEN_FORM, id, 0, 0, 0);

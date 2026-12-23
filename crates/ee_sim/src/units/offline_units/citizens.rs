@@ -19,7 +19,7 @@ impl Citizens {
             return Ok(());
         }
         let saved = |key| {
-            let handle = world.units().handle_of(key).ok_or("stale citizen target")?;
+            let handle = world.units().key_of(key).ok_or("stale citizen target")?;
             ids.saved(world, handle).map_err(|_| "unregistered citizen target")
         };
         let targets = queue.iter().map(|slot| slot.map(saved).transpose()).collect::<Result<_, _>>()?;

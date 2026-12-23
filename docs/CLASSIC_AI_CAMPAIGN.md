@@ -1,5 +1,80 @@
 # Classic AI campaign
 
+## Where guards can heal
+
+In 16 Prehistoric starts, guards used two of 110 hospitals
+started by their towns. [Checking the footprint near home](CLASSIC_HOSPITAL_SITES.md)
+and asking for one hospital put 102 guards into treatment.
+There were 65 visits ending at 90% health or higher, up from
+12. The result of every game stayed the same. Only eight towns
+deposited more, so the next check uses a fresh set of maps.
+
+## The first step after a raid
+
+Of 929 soldiers lost on 251 raids, 165 died after orders to
+withdraw. They killed only 19 soldiers during the escape.
+[Taking the first step toward home](CLASSIC_RAID_EXITS.md)
+from Copper onward left 123 extra soldiers in 16 games and
+won one more game. Deaths after recall rose by five and the raids
+killed 47 fewer metal workers. This order needs a second test.
+
+## Large armies outside fortified towns
+
+In six [unfinished rematches](CLASSIC_LATE_ASSAULTS.md) there
+were 1,321 checks with at least 20 candidates for a town attack.
+None met the strength requirement including all known defenses.
+Counting the strongest building alone let more parties leave.
+One rule cut the opponent on 1161 down to five workers, but 1160
+lost 73 more citizens at home. No additional game finished and
+the changes remain experimental.
+
+## The game 3 rematch through four hours
+
+Classic through `a0f71d8ec4` reached Dark as Rome on the High
+map where playtest Classic stalled in Copper. With the seats
+reversed on 16 Low maps it won five, lost four and left 23 games
+unfinished. In the [same-seat comparisons](CLASSIC_GAME3_REMATCH.md)
+citizen combat deaths fell 34% and deposits fell 17%. Wood
+accounted for 85% of the drop in deposits. The playtest version
+still led in strength in 14 of the 23 unfinished games.
+
+## Temple orders after a mine evacuation
+
+The [training receipts](CLASSIC_MINE_QUEUES.md) show how easily
+other buildings can spend the money. Delaying Temple orders on
+1140 saved 450 gold on the first update. A minute later the town
+had spent ten more than before. The soldier mix changed, but
+Bronze came no earlier. Keep the current queue policy.
+
+## An emergency defender while saving for an age
+
+Classic can [spend on one defender](CLASSIC_DEFENDER_INCOME.md)
+from fast-recovering resources while it waits for a slow one.
+Across ten targeted games, Bronze went from eight to ten towns,
+citizen deaths fell by 145 and deposits rose by 17,033. The worst
+map cost 106 extra citizens. Only one of 16 fresh games changed
+and the record stayed at one win, two defeats and 13 unfinished.
+The longer games showed both a town still alive at minute 300
+and a defeat 16 minutes earlier. Watch `relief.train` in playtests.
+
+## Repairing the wall during a raid
+
+[Keeping distant workers away from attacked walls](CLASSIC_REPAIR_CREWS.md)
+reduced the deaths linked to those dispatches from 80 to 16.
+The towns lost six more citizens overall and ended with 42 fewer
+soldiers. One section fell 25 minutes sooner. Changing the approach
+or trying to build a tower mid-attack also failed to protect the
+towns consistently. Keep current repairs.
+
+## Repeated trips to a blocked town
+
+Classic now [paces attempts to fill an upgrade](CLASSIC_UPGRADE_TRIPS.md)
+when citizens keep starting near the entrance and occupancy stalls.
+On two blocked sites, accepted orders after the first pause fell from
+779 to 37. The same 34 workers deposited 1,081 resources in ten
+minutes versus 274, with one extra death. Both sites remained blocked.
+All 16 further Pre games kept the original ticks.
+
 ## Guards at striking distance
 
 The [guard targeting experiment](CLASSIC_GUARD_TARGETS.md) increased

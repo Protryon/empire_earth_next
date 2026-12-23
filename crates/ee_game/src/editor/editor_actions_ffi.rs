@@ -1,7 +1,7 @@
 //! Apply queued editor paint and selection actions to the live world.
 
 use ee_base::math::types::GeRectangle;
-use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle, UnitId};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::units::cu_body::game::Game;
 use ee_sim::units::player_units;
@@ -17,7 +17,7 @@ use crate::editor::editor_form_ffi;
 use crate::editor::editor_unit_ffi::{send_to_unit_tab, UnitEvent};
 use crate::gamecpp::map::terrain_in;
 use crate::gamecpp::mrecord::{self, EeGamecppMrValue};
-use crate::gamecpp::records::{player_at, uc_at_in, unit_handle_opt_in, with_unit_in};
+use crate::gamecpp::records::{player_at, unit_handle_opt_in, with_unit_in};
 use crate::lle::nemsg;
 use crate::sim_world::WorldCell;
 
@@ -72,8 +72,8 @@ impl SeaHost for Host<'_> {
             chance: terrain.chance,
         })
     }
-    fn ambient_class(&self, terrain: i32, index: i32) -> i32 {
-        crate::gamecpp::db_media::editor_terrain(terrain).and_then(|t| t.class(index)).unwrap_or(0)
+    fn ambient_class(&self, terrain: i32, index: i32) -> Option<ClassId> {
+        crate::gamecpp::db_media::editor_terrain(terrain)?.class(index)
     }
     fn seed(&self) -> u32 {
         ee_base::time::current_time() as u32
@@ -97,18 +97,18 @@ impl SeaHost for Host<'_> {
         let area = [r.left, r.right, r.top, r.bottom];
         crate::gamecpp::map_more::paint_rect(self.owner(), map(world), area, t, x, world);
     }
-    fn plant(&mut self, class: i32, tile: [i32; 2], world: &mut World) {
+    fn plant(&mut self, class: ClassId, tile: [i32; 2], world: &mut World) {
         let player = player_at(world, 0);
         if ee_sim::units::uu_ffi::can_build_at(
             self.owner(),
             ee_sim::ids::PlayerHandle::from_u64(player as u64),
-            class,
+            class.raw().into(),
             tile,
             false,
             world,
         ) {
             let player = crate::gamecpp::player_id(player, world) as i32;
-            let class = ee_sim::ids::UnitClassHandle::from_raw(uc_at_in(world, class as usize));
+            let class = world.unit_classes().handle_at(class.index());
             ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, None, tile, player, false, world);
         }
     }
@@ -203,9 +203,9 @@ impl SelectionHost for Selection<'_> {
         let unit = player_units::player_unit_in(world, ee_sim::ids::PlayerHandle::from_raw(player)?, id.raw())?;
         world.units().id_of_handle(unit.as_handle())
     }
-    fn pick(&mut self, rectangle: GeRectangle, unit_type: i32, world: &World) -> Vec<SavedUnitId> {
+    fn pick(&mut self, rectangle: GeRectangle, class: Option<ClassId>, world: &World) -> Vec<SavedUnitId> {
         use crate::gamecpp::picker::{pick_ids, PickScope};
-        pick_ids(self.0, &rectangle, PickScope::Pickable, unit_type, world).into_iter().map(SavedUnitId::new).collect()
+        pick_ids(self.0, &rectangle, PickScope::Pickable, class, world).into_iter().map(SavedUnitId::new).collect()
     }
     fn pick_at_mouse(&mut self, world: &mut World) -> Option<UnitId> {
         crate::gamecpp::editor_actions_host::pick_at_mouse(self.0, world)
@@ -306,7 +306,8 @@ fn lasso(message: usize) -> Option<Lasso> {
     } else {
         return None;
     };
-    Some(Lasso { mode, rectangle: mrecord::rectangle(message), unit_type: mrecord::word(message, 4) as i32 })
+    let class = u16::try_from(mrecord::word(message, 4)).ok().filter(|&class| class != 0).map(ClassId::new);
+    Some(Lasso { mode, rectangle: mrecord::rectangle(message), class })
 }
 
 impl Selection<'_> {
@@ -341,7 +342,7 @@ impl Selection<'_> {
     /// `EESEALasso::SelectInRectangle`: the selected units in the rectangle deselected, the action posted (the
     /// original's second argument is unused).
     pub(crate) fn deselect_in(&mut self, rectangle: GeRectangle, action: usize, world: &mut World) {
-        lasso_select(self, Lasso { mode: LassoMode::Remove, rectangle, unit_type: 0 }, world);
+        lasso_select(self, Lasso { mode: LassoMode::Remove, rectangle, class: None }, world);
         crate::commands::runtime::post(action);
     }
 }

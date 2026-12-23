@@ -227,7 +227,7 @@ fn carrier_death_resumes_after_contacts_and_kills_before_clearing_the_garrison()
     let (passenger, cargo) = add();
     let u = world.units_mut().get_mut(key).unwrap();
     u.complex.mGarrisonCount = 3;
-    u.add_contact_head(peer);
+    u.add_contact_head(UnitHandle::from_u64(peer).unwrap());
     let mut pass = UnitRelease::Death;
     let Continue(ReleasePause::Last(_, last)) = pass.advance(UnitStep::for_tick(&mut world, unit), &[]) else {
         panic!("the last contact must be released before inspecting cargo");
@@ -368,10 +368,10 @@ fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
     let (actor, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (linked, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.units_mut().get_mut(actor).unwrap().unit.mComplexUnit = Some(linked);
-    world.unit_ids.register(10, handle as usize);
+    world.unit_ids.register(10, UnitHandle::from_u64(handle));
     let mut site = |id| {
         let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.unit_ids.register(id, handle as usize);
+        world.unit_ids.register(id, UnitHandle::from_u64(handle));
         (key, handle)
     };
     let (first, _) = site(11);

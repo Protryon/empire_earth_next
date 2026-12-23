@@ -1,0 +1,9 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -448,5 +448,5 @@
+                     end
+                     print(string.format("classic_lua repair.road id=%d original=%d other=%d", b.id, best.id, other and other.id or 0))
+-                    if other then best, bd, bk = other, dist, index end
++                    if other then best, bd, bk = other, dist, index else hold = true end
+                 end
+                 print(string.format("classic_lua repair.wall id=%d cls=%s at=%d,%d hp=%d max=%d worker=%d from=%d,%d fire=%d enemy=%s guards=%d nearby=%d wait=%d",

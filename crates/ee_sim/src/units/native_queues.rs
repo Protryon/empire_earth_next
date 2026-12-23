@@ -292,7 +292,7 @@ mod tests {
         unit.rts.mTileY = 3;
         let (key, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
-        world.unit_ids.register(id, handle.raw());
+        world.unit_ids.register(id, handle);
         (key, handle.raw_u64())
     }
 

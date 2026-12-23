@@ -40,6 +40,13 @@ pub mod sim_ops;
 pub mod stdio;
 mod unit_sweep;
 
+/// The headless interface finished a pass: the driver waits for what it brings.
+pub(crate) fn interface_passed() {
+    if let Some(driver) = driver::driver() {
+        driver.interface_passed();
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

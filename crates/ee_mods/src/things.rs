@@ -84,7 +84,7 @@ const STATS_OF: &str = "stats_of";
 const COSTS_OF: &str = "costs_of";
 
 impl Arg {
-    fn type_name(&self) -> &'static str {
+    pub fn type_name(&self) -> &'static str {
         match self {
             Arg::Nil => "nil",
             Arg::Bool(_) => "boolean",
@@ -116,7 +116,7 @@ impl Arg {
 }
 
 /// The entries of a list given whole, `{ a, b, ... }`, in order; None when it has other entries.
-fn whole_list(entries: &[(Key, Arg)]) -> Option<Vec<&Arg>> {
+pub fn whole_list(entries: &[(Key, Arg)]) -> Option<Vec<&Arg>> {
     let mut placed: Vec<(i64, &Arg)> = Vec::with_capacity(entries.len());
     for (key, value) in entries {
         let Key::Place(at) = key else { return None };

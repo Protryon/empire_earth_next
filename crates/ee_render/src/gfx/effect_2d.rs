@@ -11,6 +11,7 @@
 //! the host calls, so no Rust reference to it lives across one.
 
 use crate::gfx::effect_state::SaveVersion;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
@@ -30,7 +31,7 @@ use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_shockwave::{shockwave, shockwave_file};
 use crate::gfx::effect_sprite::{sprite, sprite_file, EeGfx2DPoint};
 use crate::gfx::effect_state::{
-    EeGfxEffectRecord, EeGfxParticleTick, EffectFile, EE_GFX_EFFECT_KIND_CIRCULAR_ICONS, EE_GFX_EFFECT_KIND_SHOCKWAVE,
+    EeGfxEffectRecord, EeGfxParticleTick, EE_GFX_EFFECT_KIND_CIRCULAR_ICONS, EE_GFX_EFFECT_KIND_SHOCKWAVE,
     EE_GFX_EFFECT_KIND_SQUARE_ICONS,
 };
 use crate::gfx::effect_trail::{is_trail, trail, trail_file};
@@ -424,25 +425,22 @@ pub fn effect2d<H: Effect2DHost>(
 }
 
 /// `Load` (`op` Load) or `Save` of an `EEE2DRust` after `EEEffect2D`'s (the confirmation has none: its `Call`'s 0).
-pub fn effect2d_file<H: Effect2DHost, F: EffectFile>(
+pub fn effect2d_file<H: Effect2DHost, F: FileIo>(
     op: EeGfxEffect3DOp,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     version: SaveVersion,
     h: &mut H,
-) -> i32 {
+) -> Result<()> {
+    let load = op == EeGfxEffect3DOp::Load;
     match r.kind {
-        EE_GFX_EFFECT_KIND_SHOCKWAVE => shockwave_file(op == EeGfxEffect3DOp::Load, r, f, h),
-        k if is_parts(k) => parts_file(op == EeGfxEffect3DOp::Load, r, f, h),
-        k if is_trail(k) => trail_file(op == EeGfxEffect3DOp::Load, r, f, h),
-        EE_GFX_EFFECT_KIND_VORTEX => vortex_file(op == EeGfxEffect3DOp::Load, r, f, h),
-        EE_GFX_EFFECT_KIND_SQUARE_ICONS | EE_GFX_EFFECT_KIND_CIRCULAR_ICONS => {
-            marching_file(op == EeGfxEffect3DOp::Load, r, f, h)
-        }
-        EE_GFX_EFFECT_KIND_LIGHT_GLOW => glow_file(op == EeGfxEffect3DOp::Load, r, f),
-        EE_GFX_EFFECT_KIND_DECAL | EE_GFX_EFFECT_KIND_PARTICLE_2D => {
-            decal_file(op == EeGfxEffect3DOp::Load, r, f, version, h)
-        }
-        _ => sprite_file(op == EeGfxEffect3DOp::Load, r, f, version, h),
+        EE_GFX_EFFECT_KIND_SHOCKWAVE => shockwave_file(load, r, f, h),
+        k if is_parts(k) => parts_file(load, r, f, h),
+        k if is_trail(k) => trail_file(load, r, f, h),
+        EE_GFX_EFFECT_KIND_VORTEX => vortex_file(load, r, f, h),
+        EE_GFX_EFFECT_KIND_SQUARE_ICONS | EE_GFX_EFFECT_KIND_CIRCULAR_ICONS => marching_file(load, r, f, h),
+        EE_GFX_EFFECT_KIND_LIGHT_GLOW => glow_file(load, r, f),
+        EE_GFX_EFFECT_KIND_DECAL | EE_GFX_EFFECT_KIND_PARTICLE_2D => decal_file(load, r, f, version, h),
+        _ => sprite_file(load, r, f, version, h),
     }
 }

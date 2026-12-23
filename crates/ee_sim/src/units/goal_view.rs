@@ -110,7 +110,7 @@ impl super::build::Foundation {
                 let next =
                     rec::unit_in(world, part).and_then(|u| u.complex.mNextPart).and_then(|id| world.units().key_of(id));
                 let Some(unit) = next else { return FoundationEffect::Finished };
-                if let Some(ui) = super::eu_body::set_points_in(world, unit.raw_u64(), 2) {
+                if let Some(ui) = super::eu_body::set_points_in(world, Some(unit), 2) {
                     return FoundationEffect::Selected(unit, ui);
                 }
                 (Some(unit), true)

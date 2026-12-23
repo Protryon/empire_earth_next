@@ -303,7 +303,7 @@ mod tests {
         assert_ne!(first, active);
         let mut player = Box::new(Player::new());
         let player_id = world.name_player(&mut player);
-        let mut rts = EeRtsWorldFields { mMap: first as usize, mNumPlayers: 2, ..Default::default() };
+        let mut rts = EeRtsWorldFields { mMap: first.raw(), mNumPlayers: 2, ..Default::default() };
         rts.mPlayers[1] = player_id.raw();
         let fields = EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
         world.publish(PublishedWorld::standalone(rts, fields, Default::default(), Default::default()));
@@ -311,11 +311,11 @@ mod tests {
         let token = WorldRead::borrowed(&world);
         let live = token.arena_view().unwrap();
         assert_eq!(live.current_player().unwrap().key(), player_id);
-        assert_eq!(live.map().unwrap().handle(), first);
+        assert_eq!(live.map().unwrap().as_map().key(), Some(first));
         let header = WorldView::header_of(&world).unwrap();
         assert_eq!(header.current_player_handle(), Some(player_id.raw_u64()));
         assert_eq!(header.map_handle(), Some(first));
-        assert_eq!(header.in_arena(&world).map().unwrap().handle(), first);
+        assert_eq!(header.in_arena(&world).map().unwrap().as_map().key(), Some(first));
         let other = World::new();
         assert!(header.in_arena(&other).current_player().is_none());
         assert!(header.in_arena(&other).map().is_none());

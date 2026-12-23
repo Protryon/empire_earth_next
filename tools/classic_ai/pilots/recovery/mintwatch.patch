@@ -1,0 +1,41 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -649,4 +649,31 @@
+ end
+
++-- A mine can lose its entire crew during a withdrawal. Use the
++-- missing metal for orders that can start now. Avoid paying
++-- the whole queue before the next job assignment.
++local function open_slots(view, memory, q, units, count)
++    if view.era ~= ERA.copper or not memory.civ or not memory.civ.advancing or not M.hire_for_jobs(memory)
++        or not memory.t.personality.claim_needed or q.class == C.citizen or q.class == C.female_citizen then return count end
++    local cost = M.cost(q.class)
++    if (cost.gold or 0) == 0 and (cost.iron or 0) == 0 then return count end
++    local share, target = M.reserve_share(view, memory)
++    if not target or share ~= 1000 then return count end
++    local lists = R.state(memory).lists
++    for _, r in ipairs({"gold","iron"}) do
++        if (cost[r] or 0) > 0 and view.stock[r] < (target[r] or 0) and #lists[r] == 0 then
++            local free = 0
++            for _, u in ipairs(units) do
++                if u.queue == 0 then free = free + 1 end
++            end
++            if count > free then
++                print(string.format("classic_lua reserve.slots kind=%s class=%s n=%d free=%d stock=%d price=%d need=%d",
++                    r, q.class, count, free, view.stock[r], cost[r], target[r]-view.stock[r]))
++                return count
++            end
++        end
++    end
++    return count
++end
++
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+@@ -662,4 +689,6 @@
+         return a.id < b.id
+     end)
++    count = open_slots(view, memory, q, units, count)
++    if count == 0 then return 0 end
+     local made, j = 0, 1
+     for _ = 1, count do

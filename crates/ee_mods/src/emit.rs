@@ -8,10 +8,13 @@
 
 use crate::database::{failure_text, listed, reader, Database, Source, TECH_TREE};
 use crate::kinds::word_of;
+use crate::rules::REFERENCES;
 use crate::table::{read_number, text_of, write_number, FieldId, ModTable, Slot};
 use ee_data::content::{Content, Index};
+use ee_data::generated::rules_gen::DOCUMENTS;
 use ee_data::generated::specs_gen::{FORMAT_VERSION, TABLES};
 use ee_data::node::{Bytes, Kind, Node};
+use ee_data::rules::Rules;
 use ee_data::spec::{table, Container, Field, Ref, Table, Type};
 use ee_data::text::{is_id, quote_text};
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,8 +22,6 @@ use std::sync::Arc;
 
 const EPOCHS: &str = "epochs";
 const MUSIC: &str = "dbmusic";
-/// The rules documents that name rows a mod may take out.
-const RULES: [&str; 2] = ["civbuilder", "civpowers"];
 
 /// The tables' texts by name.
 pub type Texts = BTreeMap<&'static str, Vec<u8>>;
@@ -43,16 +44,31 @@ fn next_id(name: &str, word: &str, used: &mut BTreeSet<Bytes>) -> Bytes {
     id
 }
 
-/// Gives every listed row without an id one, made from its name.
+fn used_ids(t: &ModTable) -> BTreeSet<Bytes> {
+    t.rows.iter().filter_map(|r| r.id.clone()).collect()
+}
+
+/// The row's id: made from its name when it has none; None for a row that is not listed.
+fn name_among(t: &mut ModTable, i: usize, used: &mut BTreeSet<Bytes>) -> Option<Bytes> {
+    if !listed(t, i) {
+        t.rows[i].id = None;
+    } else if t.rows[i].id.is_none() {
+        let name = t.row_name(i);
+        t.rows[i].id = Some(next_id(name.trim_start_matches('#'), word_of(t.spec.name), used));
+    }
+    t.rows[i].id.clone()
+}
+
+pub fn name_row(t: &mut ModTable, i: usize) -> Option<Bytes> {
+    let mut used = used_ids(t);
+    name_among(t, i, &mut used)
+}
+
+/// Gives every listed row without an id one.
 fn name_rows(t: &mut ModTable) {
-    let mut used: BTreeSet<Bytes> = t.rows.iter().filter_map(|r| r.id.clone()).collect();
+    let mut used = used_ids(t);
     for i in 0..t.rows.len() {
-        if !listed(t, i) {
-            t.rows[i].id = None;
-        } else if t.rows[i].id.is_none() {
-            let name = t.row_name(i);
-            t.rows[i].id = Some(next_id(name.trim_start_matches('#'), word_of(t.spec.name), &mut used));
-        }
+        name_among(t, i, &mut used);
     }
 }
 
@@ -63,7 +79,7 @@ fn rows_moved(t: &ModTable, base: &Index) -> bool {
 }
 
 /// A table's ids by key, as `Content` indexes them; `epochs_only`: the tech tree's epochs alone.
-fn keys_of(t: &ModTable, epochs_only: bool) -> BTreeMap<i64, Bytes> {
+pub fn keys_of(t: &ModTable, epochs_only: bool) -> BTreeMap<i64, Bytes> {
     let mut keys = BTreeMap::new();
     for (i, row) in t.rows.iter().enumerate() {
         let key = if t.is_tech_tree() { t.number(i, "mID") } else { i as i64 };
@@ -494,7 +510,9 @@ fn write_entry(key: &[u8], value: &Node, indent: usize, out: &mut Vec<u8>) {
     let pad = |out: &mut Vec<u8>, n: usize| out.extend(std::iter::repeat_n(b' ', n));
     out.extend_from_slice(key);
     out.push(b':');
-    if value.kind == Kind::Map {
+    if value.kind == Kind::Map && value.items.is_empty() {
+        out.extend_from_slice(b" {}\n");
+    } else if value.kind == Kind::Map {
         out.push(b'\n');
         for (k, v) in value.keys.iter().zip(&value.items) {
             pad(out, indent + 2);
@@ -518,34 +536,28 @@ fn write_entry(key: &[u8], value: &Node, indent: usize, out: &mut Vec<u8>) {
 
 // ---- the rules documents
 
-/// The entries of the rules documents' lists that name a table's row: the document, the list, the entry's key and the
-/// table. An entry goes with the row it names.
-const NAMED: [(&str, &str, &str, &str); 6] = [
-    ("civbuilder", "applies", "power", "dbcivpowers"),
-    ("civpowers", "powers", "power", "dbcivpowers"),
-    ("civpowers", "effects", "tech", TECH_TREE),
-    ("civpowers", "effects", "if_researched", TECH_TREE),
-    ("civpowers", "effects", "sound", "dbsounds"),
-    ("civpowers", "effects", "effect", "dbgfxeffects"),
-];
-
-/// Takes the entries that name one of `gone` (a table and a row's id) out of the document's lists -> whether any was.
+/// Takes what names one of `gone` (a table and a row's id) out of the document's lists -> whether anything was.
 fn prune(document: &str, node: &mut Node, gone: &BTreeSet<(&str, Bytes)>) -> bool {
-    let named = |list: &[u8], entry: &Node| {
-        let of = NAMED.iter().filter(|n| n.0 == document && n.1.as_bytes() == list);
-        let is_gone = |n: &(&str, &str, &'static str, &'static str)| {
-            entry.find(n.2.as_bytes()).is_some_and(|id| gone.contains(&(n.3, id.text.clone())))
-        };
-        of.copied().any(|n| is_gone(&n))
+    let is_gone = |key: &[u8], id: &Node| {
+        let mut of = REFERENCES.iter().filter(|r| r.0 == document && r.1.as_bytes() == key);
+        of.any(|r| gone.contains(&(r.2, id.text.clone())))
     };
     let mut changed = false;
-    for (key, value) in node.keys.iter().zip(&mut node.items).filter(|(_, v)| v.kind == Kind::List) {
+    for (list, value) in node.keys.iter().zip(&mut node.items) {
+        if value.kind == Kind::Map {
+            changed |= prune(document, value, gone);
+        }
         value.items.retain_mut(|entry| {
+            if entry.kind != Kind::Map {
+                let goes = value.kind == Kind::List && is_gone(list, entry);
+                changed |= goes;
+                return !goes;
+            }
             // (an attribute without what it applies would be an upgrade that does nothing)
             let had = entry.find(b"applies").map(|a| a.items.len());
-            let inside = entry.kind == Kind::Map && prune(document, entry, gone);
+            let inside = prune(document, entry, gone);
             let emptied = had.is_some_and(|n| n > 0) && entry.find(b"applies").is_some_and(|a| a.items.is_empty());
-            let goes = emptied || named(key, entry);
+            let goes = emptied || entry.keys.iter().zip(&entry.items).any(|(key, id)| is_gone(key, id));
             changed |= inside || goes;
             !goes
         });
@@ -553,26 +565,26 @@ fn prune(document: &str, node: &mut Node, gone: &BTreeSet<(&str, Bytes)>) -> boo
     changed
 }
 
-/// The rules documents without what named the rows that the mods took out, for those that had such entries.
+/// The rules documents that scripts changed, and those that named rows the mods took out, without these.
 fn documents(db: &mut Database, moved: &BTreeSet<&str>) -> Result<Texts, String> {
     let mut gone = BTreeSet::new();
-    for (_, _, _, name) in NAMED.iter().filter(|n| moved.contains(n.3)) {
+    for (_, _, name) in REFERENCES.iter().filter(|r| moved.contains(r.2)) {
         let base = db.ids(name)?;
         let ids: BTreeSet<&Bytes> = db.tables[name].rows.iter().filter_map(|r| r.id.as_ref()).collect();
         gone.extend(base.ids.values().filter(|id| !ids.contains(id)).map(|id| (*name, id.clone())));
     }
-    let mut texts = Texts::new();
-    for name in RULES.iter().filter(|_| !gone.is_empty()) {
-        let Some(mut doc) = db.document(name)? else { continue };
-        if prune(name, &mut doc, &gone) {
-            let mut out = Vec::new();
-            for (key, value) in doc.keys.iter().zip(&doc.items) {
-                write_entry(key, value, 0, &mut out);
-            }
-            texts.insert(name, out);
-        }
+    for name in DOCUMENTS.iter().filter(|name| !gone.is_empty() && REFERENCES.iter().any(|r| r.0 == **name)) {
+        let document = db.rules(name)?;
+        document.changed |= prune(name, &mut document.node, &gone);
     }
-    Ok(texts)
+    let write = |document: &Node| {
+        let mut out = Vec::new();
+        for (key, value) in document.keys.iter().zip(&document.items) {
+            write_entry(key, value, 0, &mut out);
+        }
+        out
+    };
+    Ok(db.rules.iter().filter(|(_, d)| d.changed).map(|(name, d)| (*name, write(&d.node))).collect())
 }
 
 // ---- all of it
@@ -586,7 +598,7 @@ fn refers_to(spec: &Table, targets: &BTreeSet<&str>) -> bool {
 /// give them.
 pub fn emit(db: &mut Database) -> Result<Texts, String> {
     if !db.tables.values().any(|t| t.changed) {
-        return Ok(Texts::new());
+        return documents(db, &BTreeSet::new());
     }
     db.tech_tree()?; // (epochs.yaml's songs name dbmusic's rows)
     let mut written: BTreeSet<&'static str> = db.tables.values().filter(|t| t.changed).map(|t| t.spec.name).collect();
@@ -658,13 +670,13 @@ pub fn merged(source: &Source, texts: Arc<Texts>) -> Source {
     Arc::new(move |name| texts.get(name).cloned().or_else(|| source(name)))
 }
 
-/// Compiles the written tables and compares them with the rows the scripts left. A difference is a fault of `emit`'s
+/// Compiles the written tables and compares them with the rows the scripts left, and reads the rules documents. A difference is a fault of `emit`'s
 /// or a row the text cannot say.
 pub fn verify(db: &Database, source: &Source, texts: &Arc<Texts>) -> Result<(), String> {
     let mut content = Content::new(reader(&merged(source, texts.clone())));
     let compiled = texts
         .keys()
-        .filter(|n| !RULES.contains(n))
+        .filter(|n| !DOCUMENTS.contains(n))
         .map(|n| if *n == EPOCHS { TECH_TREE } else { n })
         .collect::<BTreeSet<_>>();
     for name in compiled {
@@ -675,7 +687,10 @@ pub fn verify(db: &Database, source: &Source, texts: &Arc<Texts>) -> Result<(), 
             return Err(format!("{name}: {}", describe(&db.tables[name], &got, at)));
         }
     }
-    Ok(())
+    if texts.is_empty() {
+        return Ok(());
+    }
+    Rules::default().load(&mut content).map_err(|e| failure_text(&e))
 }
 
 /// The first row and field in which compiled bytes differ from a table's.

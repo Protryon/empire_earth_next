@@ -110,7 +110,7 @@ pub struct WeatherChange {
 impl WeatherChange {
     /// Only route cancellation needs to leave the borrowed scenario phase.
     pub(crate) fn try_project(self) -> Result<WeatherProjection, Self> {
-        if self.retired.iter().any(|entry| entry.state.request != 0) {
+        if self.retired.iter().any(|entry| entry.state.request.is_some()) {
             return Err(self);
         }
         Ok(self.project())
@@ -316,7 +316,7 @@ impl Storms {
                         if let StormAction::Complete(output) = action {
                             world.storms.publish(manager, index, &snapshot);
                             let expired = snapshot.state.is_over();
-                            if recording.active() || (expired && snapshot.state.request != 0) {
+                            if recording.active() || (expired && snapshot.state.request.is_some()) {
                                 return Some((snapshot, moved, StormAction::Complete(output)));
                             }
                             if expired {
@@ -439,7 +439,7 @@ fn resetting_the_match_discards_staged_weather_and_pending_routes() {
     world.storms.install_manager(weather_key(1));
     for manager in [weather_key(1), weather_key(2)] {
         let request = crate::astar::request::from_record_in(&mut world, Default::default());
-        world.storms.add_state(manager, 11, StormState { request, ..Default::default() });
+        world.storms.add_state(manager, 11, StormState { request: Some(request), ..Default::default() });
     }
     let change = world.storms.set_weather(false).unwrap();
     assert!(change.try_project().is_err());

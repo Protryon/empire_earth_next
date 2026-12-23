@@ -325,7 +325,7 @@ impl HealthChange {
         for unit in self.units.by_ref() {
             let u = crate::units::player_views::unit_info(world, unit);
             let Some(value) = u.rescaled_health(self.old, self.new) else { continue };
-            if let Some(ui) = crate::units::eu_body::set_points_in(world, unit.raw_u64(), i64::from(value)) {
+            if let Some(ui) = crate::units::eu_body::set_points_in(world, Some(unit), i64::from(value)) {
                 return Some(LevelNotice::Selected(ui));
             }
         }

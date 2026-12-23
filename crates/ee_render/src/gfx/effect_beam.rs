@@ -6,21 +6,19 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{um_arccos, um_arctan2};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_shot::{load_line, save_line};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
 /// The citizen beam.
 pub const EE_GFX_EFFECT_KIND_CITIZEN_BEAM: EffectKind = EffectKind(0x33);
-
-/// `kErrorOK`.
-const OK: i32 = 0;
 
 /// The beam's unit as its step reads it (`EEE3DCitizenBeam::Step`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,47 +155,24 @@ fn aim<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) {
 
 /// The beam's own Load after the base's (ignored) and the media load (whose result stops it): the unused float,
 /// the end, the line, the middle and the active flag; the first error.
-pub fn load_beam<F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, media: i32) -> i32 {
+pub fn load_beam<F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let s = &mut r.shot;
-    let mut res = media;
-    if res == OK {
-        res = f.read_f32(&mut s.unused);
-    }
-    if res == OK {
-        res = load_point(f, &mut s.end);
-    }
-    if res == OK {
-        res = load_line(f, &mut s.path);
-    }
-    if res == OK {
-        res = load_point(f, &mut s.middle);
-    }
-    if res == OK {
-        res = f.read_bool(&mut s.active);
-    }
-    res
+    s.unused = f.read_f32()?;
+    s.end = load_point(f)?;
+    load_line(f, &mut s.path)?;
+    s.middle = load_point(f)?;
+    s.active = f.read_bool()?;
+    Ok(())
 }
 
 /// The beam's own Save after the base's (whose result stops it).
-pub fn save_beam<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F, base: i32) -> i32 {
+pub fn save_beam<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     let s = &r.shot;
-    let mut res = base;
-    if res == OK {
-        res = f.write_f32(s.unused);
-    }
-    if res == OK {
-        res = save_point(f, &s.end);
-    }
-    if res == OK {
-        res = save_line(f, &s.path);
-    }
-    if res == OK {
-        res = save_point(f, &s.middle);
-    }
-    if res == OK {
-        res = f.write_bool(s.active);
-    }
-    res
+    f.write_f32(s.unused)?;
+    save_point(f, &s.end)?;
+    save_line(f, &s.path)?;
+    save_point(f, &s.middle)?;
+    f.write_bool(s.active)
 }
 
 #[cfg(test)]

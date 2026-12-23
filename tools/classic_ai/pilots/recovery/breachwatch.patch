@@ -1,0 +1,29 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -411,6 +411,24 @@
+         end
+         if best ~= nil then
+-            table.remove(workers, bk)
+-            ai.repair({best.id}, b.id)
++            local hold = false
++            local kind = b.type:sub(1, 7)
++            if view.era >= ERA.copper and not memory.t.deathmatch and b.built
++                    and (kind == "b_wall_" or kind == "b_gate_") then
++                local a = b.attacker and ai.unit(b.attacker)
++                local reach = a and (a.range or 0) + 300 or 0
++                local firing = a and (a.player or 0) > 0 and a.player ~= memory.me and not (memory.allies or {})[a.player]
++                    and not a.inside and (a.hp or 0) > 0 and a.action == "attack"
++                    and R.d2(a.x, a.y, b.x, b.y) * 10000 <= reach * reach
++                local watch = #ai.units{category="soldier", near={b.x,b.y,8}, limit=6}
++                local near = #ai.seen{enemy=true, armed=true, near={b.x,b.y,8}, limit=6}
++                hold = false
++                print(string.format("classic_lua repair.wall id=%d cls=%s at=%d,%d hp=%d max=%d worker=%d from=%d,%d fire=%d enemy=%s guards=%d nearby=%d wait=%d",
++                    b.id, b.type, b.x, b.y, b.hp, b.hp_max, best.id, best.x, best.y, firing and a.id or 0,
++                    firing and a.type or "-", watch, near, hold and 1 or 0))
++            end
++            if not hold then
++                table.remove(workers, bk)
++                ai.repair({best.id}, b.id)
++            end
+         end
+     end

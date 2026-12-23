@@ -189,8 +189,8 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
         let (mut width, mut height) = (0i32, 0i32);
         c.window_set_fullscreen(window, 0);
         c.window_set_fixed_size(window, 0);
-        if c.window_client_size(OutI32::of(&mut width), OutI32::of(&mut height)) != 0 {
-            c.window_set_size(window, [width, height]);
+        if c.display_logical_size(OutI32::of(&mut width), OutI32::of(&mut height)) != 0 && width > 0 {
+            c.window_set_size(window, [width * 4 / 5, height * 4 / 5]);
         }
         c.window_set_fixed_size(window, 1);
     }
@@ -343,7 +343,7 @@ pub(crate) fn go_to_scenario_load<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee
     c.form_music(SCENARIO_LOAD, Out::of(&mut music));
     c.form_set_music(SCENARIO_LOAD, Text::of(b""));
     c.manager_pop(sim_world);
-    c.manager_swap(SCENARIO_LOAD, sim_world);
+    c.manager_swap(crate::iced_ui::ScreenId::ScenarioPicker, sim_world);
     c.form_set_music(SCENARIO_LOAD, Text::of(&music));
     c.server_pause();
     c.post_pause_information(true);

@@ -5,6 +5,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_base::math::types::GeVector;
+use ee_sim::ids::{PlayerHandle, TileHandle};
 
 use crate::app::minimap::{CellVisibility, EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, TileSight};
 #[cfg(not(test))]
@@ -86,12 +87,14 @@ impl MiniMapHost for MiniMapIoHost<'_> {
         if images.is_empty() && units.peek().is_none() {
             return;
         }
+        let shown = TileHandle::from_raw(tile).zip(PlayerHandle::from_raw(player));
         // Resolve palette colours with each dot, keeping remembered buildings first.
         {
             let world: &ee_sim::World = sim_world;
             let buildings = images.into_iter().filter_map(|id| {
-                let unit = DoppelgangerView::new(world, id)?.minimap_unit(tile as u64, player)?;
-                item(world, unit, Dot::Building(None), player, [x, y])
+                let (tile, viewer) = shown?;
+                let unit = DoppelgangerView::new(world, id)?.minimap_unit(tile, viewer)?;
+                item(world, unit.raw(), Dot::Building(None), player, [x, y])
             });
             let live = units.filter_map(|unit| item(world, unit, Dot::Unit, player, [x, y]));
             out.extend(buildings.chain(live));

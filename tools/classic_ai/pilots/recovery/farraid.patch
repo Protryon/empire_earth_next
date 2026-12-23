@@ -1,0 +1,33 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -942,11 +942,26 @@
+     -- a raid that meets more than it can fight goes home
+     if g.task == "raid" and home_x >= 0 then
+-        local foes = ai.seen{enemy = true, armed = true, near = {cx, cy, 10}}
+-        local enemy = 0
++        -- Check the whole engagement area before walking into a stronger defense.
++        local approach = full_post and g.role == "raid" and g.same_land and g.state == "moving"
++        local foes = ai.seen{enemy = true, armed = true, near = {cx, cy, approach and M.ENGAGE or 10}}
++        local enemy, troops, buildings = 0, 0, 0
+         for _, id in ipairs(foes) do
+             local u = ai.unit(id)
+             if u ~= nil and (u.category == "soldier" or u.category == "building") then
+-                enemy = enemy + u.hp * (u.attack or 0)
+-            end
++                local value = u.hp * (u.attack or 0)
++                if not approach or near(u.x, u.y, cx, cy, 10) then
++                    enemy = enemy + value
++                elseif u.category == "soldier" then
++                    troops = troops + value
++                else
++                    buildings = buildings + value
++                end
++            end
++        end
++        local extra = troops + buildings
++        if enemy * 2 <= str * 3 and (enemy + extra) * 2 > str * 3 then
++            print(string.format("raid.detect id=%d own=%d enemy=%d troops=%d buildings=%d at=%d,%d",
++                g.id, str, enemy, troops, buildings, cx, cy))
++            enemy = enemy + extra
+         end
+         if enemy * 2 > str * 3 then

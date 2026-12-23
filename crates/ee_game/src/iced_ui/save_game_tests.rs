@@ -81,7 +81,10 @@ fn selecting_file_updates_edit_box_and_second_click_saves() {
     let first = dlg.update(Message::SelectFile(2));
     assert_eq!(dlg.selected(), Some(2));
     assert_eq!(dlg.file_name(), "Roman_Epoch4");
-    assert_eq!(first, vec![Action::SelectLine { form: FORM_SAVE_GAME, control: CONTROL_FILE_LIST, line: 2 },]);
+    assert_eq!(
+        first,
+        vec![Action::SelectLine { screen: crate::iced_ui::ScreenId::SaveGame, control: CONTROL_FILE_LIST, line: 2 },]
+    );
     // Second click on the same file also dispatches Save.
     let second = dlg.update(Message::SelectFile(2));
     assert_eq!(second.last(), Some(&Action::Event(SaveLoadEvent::Save(FileKind::SavedGame))));

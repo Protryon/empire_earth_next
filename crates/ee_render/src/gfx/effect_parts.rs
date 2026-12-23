@@ -6,6 +6,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
@@ -15,7 +16,7 @@ use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
     load_plume, load_point, plume_new, plume_step, save_plume, save_point, EeGfxEffectRecord, EeGfxPlumeTick,
-    EffectFile, EE_GFX_EFFECT_KIND_SMOKE_PLUME, EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE, OK,
+    EE_GFX_EFFECT_KIND_SMOKE_PLUME, EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE,
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -592,68 +593,53 @@ fn plume<H: Effect2DHost>(
 
 /// `Load` (`load`) or `Save` of the parts' kinds after `EEEffect2D`'s: the fire's shown parts, the trail's angle and
 /// direction, the muzzle blast's direction, age and rotation (the explosion has none: its C++ returns the base's).
-pub fn parts_file<H: Effect2DHost, F: EffectFile>(load: bool, r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
-    let kind = r.kind;
+pub fn parts_file<H: Effect2DHost, F: FileIo>(
+    load: bool,
+    r: &mut EeGfxEffectRecord,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
     let s = &mut r.sprite;
-    match kind {
+    match r.kind {
         EE_GFX_EFFECT_KIND_FIRE => {
             if load {
-                f.read_i32(&mut s.last_part)
+                s.last_part = f.read_i32()?;
             } else {
-                f.write_i32(s.last_part)
+                f.write_i32(s.last_part)?;
             }
         }
         EE_GFX_EFFECT_KIND_EXHAUST_TRAIL => {
             if load {
-                let res = f.read_f32(&mut s.angle);
-                if res == OK {
-                    f.read_bool(&mut s.flag)
-                } else {
-                    res
-                }
+                s.angle = f.read_f32()?;
+                s.flag = f.read_bool()?;
             } else {
-                let res = f.write_f32(s.angle);
-                if res == OK {
-                    f.write_bool(s.flag)
-                } else {
-                    res
-                }
+                f.write_f32(s.angle)?;
+                f.write_bool(s.flag)?;
             }
         }
         EE_GFX_EFFECT_KIND_SMOKE_PLUME | EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE => {
             if load {
                 h.object_media();
-                load_plume(r, f)
+                load_plume(r, f)?;
             } else {
-                save_plume(r, f)
+                save_plume(r, f)?;
             }
         }
         EE_GFX_EFFECT_KIND_SMOKE_MUZZLE_BLAST => {
             if load {
                 h.object_media();
-                let mut res = load_point(f, &mut s.velocity);
-                if res != OK {
-                    return res;
-                }
-                res = f.read_f32(&mut s.age);
-                if res == OK {
-                    res = f.read_f32(&mut s.rotation);
-                }
-                res
+                s.velocity = load_point(f)?;
+                s.age = f.read_f32()?;
+                s.rotation = f.read_f32()?;
             } else {
-                let mut res = save_point(f, &s.velocity);
-                if res != OK {
-                    return res;
-                }
-                res = f.write_f32(s.age);
-                if res == OK {
-                    res = f.write_f32(s.rotation);
-                }
-                res
+                save_point(f, &s.velocity)?;
+                f.write_f32(s.age)?;
+                f.write_f32(s.rotation)?;
             }
         }
-        _ => 0,
+        _ => {}
     }
+    Ok(())
 }
 
 #[cfg(test)]

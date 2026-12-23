@@ -38,7 +38,7 @@
     clippy::unnecessary_cast
 )]
 
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
@@ -218,12 +218,12 @@ impl AircraftFall {
     pub(super) fn resolve(
         &self,
         at: &mut Ge3DPoint,
-        mut tile: impl FnMut(i32, i32) -> u64,
-        unit_tile: impl FnOnce(UnitHandle) -> u64,
-    ) -> u64 {
+        mut tile: impl FnMut(i32, i32) -> Option<TileHandle>,
+        unit_tile: impl FnOnce(UnitHandle) -> Option<TileHandle>,
+    ) -> Option<TileHandle> {
         if self.moved {
             let dest = tile(floor(at.x), floor(at.y));
-            if dest != 0 {
+            if dest.is_some() {
                 return dest;
             }
             at.x = self.from.x;
@@ -240,7 +240,7 @@ impl AircraftFall {
 /// surface and velocity must then be resolved together on the live map.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AircraftContact {
-    pub tile: u64,
+    pub tile: Option<TileHandle>,
     pub at: Ge3DPoint,
     pub plane: bool,
     pub splash: bool,
@@ -554,10 +554,10 @@ impl PushInputs {
     pub(super) fn after_near_misses<'c>(
         world: &crate::World,
         own: &crate::world::Unit,
-        contacts: &'c [u64],
-    ) -> &'c [u64] {
+        contacts: &'c [UnitHandle],
+    ) -> &'c [UnitHandle] {
         let units = world.units();
-        let near = |&peer: &u64| units.get_by_handle(peer).is_some_and(|peer| Self::near_miss(own, peer));
+        let near = |&peer: &UnitHandle| units.get_by_handle(peer).is_some_and(|peer| Self::near_miss(own, peer));
         &contacts[contacts.iter().take_while(|&peer| near(peer)).count()..]
     }
 
@@ -807,7 +807,7 @@ pub trait PmHost {
     fn waypoint_leg(&mut self, obj: UnitHandle, sim_world: &crate::World) -> Option<RouteLeg>;
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: UnitHandle, sim_world: &crate::World) -> u32;
-    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint, sim_world: &crate::World) -> u64;
+    fn fall_tile(&mut self, fall: AircraftFall, at: &mut Ge3DPoint, sim_world: &crate::World) -> Option<TileHandle>;
     fn sample_goal(&mut self, obj: UnitHandle, aim: MotionAim, sim_world: &mut crate::World) -> MotionGoal;
     fn motion_goal(&mut self, obj: UnitHandle, sim_world: &mut crate::World) -> MotionGoal {
         self.sample_goal(obj, MotionAim::Inspect, sim_world)
@@ -831,14 +831,19 @@ pub trait PmHost {
     }
     /// Collision radius and contact handles in prepend order, detached from the world before collision callbacks.
     /// Near misses may be left out in front.
-    fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, Vec<u64>);
+    fn contact_snapshot(&mut self, obj: UnitHandle, sim_world: &crate::World) -> (f32, ContactList);
     /// The rest of a snapshot, near misses left out in front.
-    fn next_contacts<'c>(&mut self, _obj: UnitHandle, contacts: &'c [u64], _sim_world: &crate::World) -> &'c [u64] {
+    fn next_contacts<'c>(
+        &mut self,
+        _obj: UnitHandle,
+        contacts: &'c [UnitHandle],
+        _sim_world: &crate::World,
+    ) -> &'c [UnitHandle] {
         contacts
     }
     fn step_tile(&mut self, obj: UnitHandle, tile: [i32; 2], sim_world: &crate::World) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
-    fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<u64>;
+    fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<UnitHandle>;
     /// `unit->IsPassableBy(obj)`; `unit->mUnitClass->IsLandBuilding() && !unit->mComplexUnit->mIsBuilt`
     fn passable_by(&mut self, unit: UnitHandle, obj: UnitHandle, sim_world: &crate::World) -> bool;
     fn unbuilt_land_building(&mut self, unit: UnitHandle, sim_world: &crate::World) -> bool;
@@ -2234,15 +2239,46 @@ impl AfterMotion {
 /// else `Push`) until one is handled; closed gates and citizens working elsewhere skipped.
 pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, sim_world: &mut crate::World) {
     let (radius, contacts) = c.h.contact_snapshot(u.obj, sim_world);
-    let mut rest = contacts.as_slice();
+    let mut rest = &contacts[..];
     while let [other, after @ ..] = rest {
-        let gave_up = UnitHandle::from_u64(*other)
-            .is_some_and(|other| Contact::run(c, u.obj, other, ContactStage::Walk(k, radius), sim_world));
-        if gave_up {
+        if Contact::run(c, u.obj, *other, ContactStage::Walk(k, radius), sim_world) {
             return;
         }
         // The contact can move any of the units, so look at the rest only now.
         rest = c.h.next_contacts(u.obj, after, sim_world);
+    }
+}
+
+/// A copy of a unit's contacts for one collision pass. A few of them, the usual case, need no memory of their own.
+pub enum ContactList {
+    /// The first so many are the contacts. The others only fill the array.
+    Few([UnitHandle; 8], usize),
+    Many(Vec<UnitHandle>),
+}
+
+impl From<&[UnitHandle]> for ContactList {
+    fn from(contacts: &[UnitHandle]) -> Self {
+        // An empty vector has no memory of its own either.
+        let Some(&first) = contacts.first() else { return Self::Many(Vec::new()) };
+        let mut few = [first; 8];
+        match few.get_mut(..contacts.len()) {
+            Some(place) => {
+                place.copy_from_slice(contacts);
+                Self::Few(few, contacts.len())
+            }
+            None => Self::Many(contacts.to_vec()),
+        }
+    }
+}
+
+impl std::ops::Deref for ContactList {
+    type Target = [UnitHandle];
+
+    fn deref(&self) -> &[UnitHandle] {
+        match self {
+            Self::Few(contacts, count) => &contacts[..*count],
+            Self::Many(contacts) => contacts,
+        }
     }
 }
 
@@ -3233,7 +3269,7 @@ impl StepOrigin {
 #[cfg(not(test))]
 enum PhysicsStep {
     First(Kind),
-    Class(Option<UnitClassHandle>),
+    Class(Kind, StepInputs),
     Collapse { origin: StepOrigin, part: Option<super::pm_ground::FallenPart> },
     Flight { origin: StepOrigin, resume: super::pm_flight::FlightResume },
     After { origin: StepOrigin, tick: EeUnitsPmTick, roll: bool },
@@ -3256,10 +3292,7 @@ impl PhysicsStep {
         let mut step = super::step::UnitStep::for_tick(world, unit);
         let (kind, input) = match self {
             Self::First(kind) => (kind, None),
-            Self::Class(class) => {
-                let (kind, input) = StepInputs::for_class(step.world, class, step.unit())?;
-                (kind, Some(input))
-            }
+            Self::Class(kind, input) => (kind, Some(input)),
             Self::Collapse { origin, part } => {
                 if let Some(next) = part?.commit(step.world) {
                     return Some(ControlFlow::Continue((StepStart::Collapse(next), origin)));
@@ -3403,5 +3436,12 @@ pub(crate) fn step_of_class_in(
     unit: impl Into<UnitRef>,
     sim_world: &mut crate::World,
 ) {
-    PhysicsStep::Class(class).run(owner, unit.into(), sim_world);
+    let unit = unit.into();
+    // Most units stand still and touch nothing. They end here, before the full step sets itself up.
+    let step = StepInputs::for_class(sim_world, class, unit)
+        .filter(|(kind, input)| input.work(*kind) != ModelWork::Done || sim_world.shared.recording.active());
+    match step {
+        Some((kind, input)) => PhysicsStep::Class(kind, input).run(owner, unit, sim_world),
+        None => owner.flush_outputs_in(sim_world),
+    }
 }

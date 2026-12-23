@@ -1,0 +1,6 @@
+seed,seat,policy,from_ms,through_ms,at_ms,group,phase,aim,sent,members,swaps,first_ms,contacts,hits,incoming,flee_ms,duration_ms,why,back,citizens,iron,gold,boats,buildings,foundations,killed,lost,killed_value,lost_value,by_tile,retreat,alive,own,foe,lost_10s,lost_moving,lost_to_towers,after_incoming,after_hits,after_lost,after_lost_value,after_killed,after_killed_value,after_citizens,after_buildings
+1161,1,pushcolumn,11400116,14400026,12363758,98,8,ordinary,48,48,0,8094,55,13830,44,902880,964440,home,39,28,0,0,0,9,3,0,9,0,600,0,time,39,600580,164045,0,0,0,0,22,0,0,0,0,7,0
+1161,1,pushcolumn,11400116,14400026,13734494,104,8,ordinary,48,48,0,26391,44,7314,44,,578664,nowhere,42,21,0,0,0,9,9,1,6,120,400,0,,,,,0,0,0,0,0,0,0,0,0,0,0
+1158,1,pushcolumn,11400116,14400026,12849056,56,8,ordinary,48,48,0,41952,64,12645,47,902880,1005480,home,40,43,0,0,0,6,2,2,8,320,500,0,time,40,575505,0,0,0,0,0,1,0,0,0,0,0,0
+1158,1,pushcolumn,11400116,14400026,14281352,63,8,ordinary,48,48,0,86982,1,192,0,,118674,cutoff,,0,0,0,0,0,0,0,0,0,0,0,,,,,0,0,0,0,0,0,0,0,0,0,0
+1153,1,pushcolumn,11400116,14400026,11630168,53,8,ordinary,48,48,0,4275,54,1305,87,902880,948024,home,39,9,0,0,0,1,4,5,9,615,620,0,time,39,659453,0,0,0,0,0,1,0,0,0,0,0,0

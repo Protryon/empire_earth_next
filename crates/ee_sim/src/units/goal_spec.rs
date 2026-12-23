@@ -139,7 +139,7 @@ pub fn plan(
 /// through the host here would re-enter the world for each goal argument.
 fn plan_in(w: &crate::World, spec: &EeGoalSpec) -> Option<GoalPlan> {
     let units = w.units();
-    let unit = |id| UnitHandle::from_raw(w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live));
+    let unit = |id| w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
     let complex_of = |u: UnitHandle| units.get_by_handle(u).and_then(|unit| units.key_of(unit.unit.mComplexUnit?));
     let player_of = |u: UnitHandle| units.get_by_handle(u).and_then(|unit| w.player_key(unit.rts.mPlayer?));
     plan(spec, &unit, &complex_of, &player_of)

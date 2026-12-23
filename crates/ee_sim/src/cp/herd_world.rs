@@ -617,8 +617,8 @@ impl Growth {
         loop {
             if let Some(child) = self.clearing.take() {
                 let holder = world.units_mut().get_mut(child).and_then(|unit| unit.complex.mHolder.take());
-                if let Some(handle) = holder.and_then(|id| world.units().handle_of(id)) {
-                    if let Some(release) = FinalRelease::take(world, crate::ids::UnitHandle::from_u64(handle)) {
+                if let Some(handle) = holder.and_then(|id| world.units().key_of(id)) {
+                    if let Some(release) = FinalRelease::take(world, Some(handle)) {
                         return Some(release);
                     }
                 }
@@ -648,12 +648,10 @@ impl Growth {
             cx.mGrowTime = (clock.unwrap_or(-1) as u32).wrapping_add(animal.mGrowInterval as u32);
             let holder = cx.mHolder;
             if scale >= 1.0 {
-                if let Some(parent) = holder.and_then(|id| world.units().handle_of(id)) {
+                if let Some(parent) = holder.and_then(|id| world.units().key_of(id)) {
                     self.young = self.young.wrapping_sub(1);
                     self.clearing = Some(child);
-                    if let Some(release) =
-                        UnitStep::retained(world, child).detach_held(Some(crate::ids::UnitHandle::from_u64(parent))).1
-                    {
+                    if let Some(release) = UnitStep::retained(world, child).detach_held(Some(Some(parent))).1 {
                         return Some(release);
                     }
                 }
@@ -1217,7 +1215,7 @@ pub mod game {
         fn random_long(&mut self, min: i32, max: i32, sim_world: &mut crate::World) -> i32 {
             ee_base::random::RandomStream::integer_from_draw(self.draw(sim_world), min, max)
         }
-        fn cancel_request(&mut self, request: u64, sim_world: &mut crate::World) {
+        fn cancel_request(&mut self, request: crate::ids::PathRequestId, sim_world: &mut crate::World) {
             crate::astar::request::cancel_and_release(self.owner, request, sim_world);
         }
         fn this(&self) -> Option<HerdHandle> {
@@ -1739,7 +1737,7 @@ mod tests {
         let (a, first) = animal();
         let (b, second) = animal();
         world.units_mut().set_holders(id, 1);
-        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, old.raw_u64()), (8, first.raw_u64())], false);
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, old), (8, first)], false);
         let mut fields = crate::cp::herd::EeHerdFields { mTarget: 7, ..Default::default() };
         fields.mLists.units = vec![8, 9];
         let data = world.data().clone();
@@ -1751,12 +1749,12 @@ mod tests {
         let Continue((_, resume)) = start(TargetQuery::Disengage).apply_in(&mut world) else {
             panic!("pursuit drops target")
         };
-        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(8, second.raw_u64())], false);
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(8, second)], false);
         let Break((Targets::Grazers(units), _)) = TargetSearch::Resume(resume).apply_in(&mut world) else {
             panic!("resume")
         };
         assert_eq!(units, [Some(second), None]);
-        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(8, first.raw_u64())], false);
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(8, first)], false);
         assert!(GrazeTimers::Set { units: &units, time: 0 }.apply_in(&mut world).is_none());
         assert_eq!(world.units().get(a).unwrap().complex.mGrazeTime, 51);
         assert_eq!(world.units().get(b).unwrap().complex.mGrazeTime, 0);
@@ -1775,10 +1773,7 @@ mod tests {
         let (_, leader) = animal(1.);
         let (_, near) = animal(3.);
         let (_, far) = animal(12.);
-        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(
-            &[(7, old.raw_u64()), (8, leader.raw_u64()), (9, near.raw_u64()), (10, far.raw_u64())],
-            false,
-        );
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, old), (8, leader), (9, near), (10, far)], false);
         let (_, hunter) = w.areas_mut().alloc_herd(9);
         let (_, prey) = w.areas_mut().alloc_herd(9);
         let record = w.areas_mut().herd_fields_mut(prey).unwrap();
@@ -1806,10 +1801,7 @@ mod tests {
         assert_eq!(first, Targets::Prey(Some(far)));
         let Continue((release, region)) = start().apply_in(&mut w) else { panic!("last holder") };
         drop(release);
-        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(
-            &[(8, far.raw_u64()), (9, near.raw_u64()), (10, far.raw_u64())],
-            false,
-        );
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(8, far), (9, near), (10, far)], false);
         w.areas_mut().herd_fields_mut(prey).unwrap().mLists.units = vec![10, 9];
         let Break((second, notes)) = TargetSearch::Resume(region).apply_in(&mut w) else { panic!("resume once") };
         notes.commit();
@@ -1843,7 +1835,7 @@ mod tests {
         animal.rts.mTileX = 4;
         animal.rts.mTileY = 5;
         let (_, unit) = w.units_mut().insert_unit(animal, false);
-        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit.raw_u64())], false);
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
         let ids = &[7, 8];
         let (tiles, mut member) = GrazeTimers::Joined { unit, time: 456, ids }.apply_in(&mut w).unwrap();
         assert_eq!((member.graze_time, member.last_attacker), (456, Some(target)));
@@ -1917,7 +1909,7 @@ mod tests {
         }));
         let (id, unit) = w.units_mut().insert_unit(animal, false);
         assert_eq!(exit_state_in(&w, Some(unit)), ExitState::NeedsGoal);
-        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit.raw_u64())], false);
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
         let mut walk = crate::cp::herd::ExitWalk::new(&[7, 7]);
         assert_eq!(walk.next_unit(&w), Some(Some(unit)));
         let location = EeUnitsLocationGoal { location: [-0.25, 0.5, 0.], ..Default::default() };
@@ -1989,7 +1981,7 @@ mod tests {
         assert_eq!(w.units().holders(id), Some(holders + 1));
         assert_eq!(w.units().get(id).unwrap().complex.mHerd, Some(HerdHandle::fixture(42)));
         assert_eq!(w.gameplay_seed(), seed);
-        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, target.raw_u64())], false);
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, target)], false);
         let quiet = CirclePlacement::Start(Formation::Surround { target }, &[7], &session);
         let (members, slots) = quiet.apply_in(&mut w).break_value().unwrap();
         assert_eq!(members, [Some(target)]);
@@ -2005,7 +1997,7 @@ mod tests {
         formation_dereference_in(&mut w, deferred.handle);
         w.observe_draws(|_, _| panic!("draw inside placement"));
         for (plan, keep) in [(Formation::Surround { target }, false), (Formation::Chase { target_id: 7 }, true)] {
-            w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, target.raw_u64())], false);
+            w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, target)], false);
             let start = CirclePlacement::Start(plan, &[7], &session);
             let pending = start.apply_in(&mut w).continue_value().unwrap();
             let circle = pending.handle;
@@ -2042,7 +2034,7 @@ mod tests {
             member.unit.mHitPoints = fraction.to_bits() as i32;
             crate::units::unit_load::finish_hit_points(&mut member.unit, max);
             let (key, handle) = world.units_mut().insert_unit(member, false);
-            world.unit_ids.register(id, handle.raw());
+            world.unit_ids.register(id, handle);
             key
         });
         let before = world.units().holders(first).unwrap();
@@ -2065,7 +2057,7 @@ mod tests {
         member.rts.mUnitID = 17;
         member.complex.mGrowth = 0.5;
         let (key, handle) = world.units_mut().insert_unit(member, false);
-        world.unit_ids.register(17, handle.raw());
+        world.unit_ids.register(17, handle);
         let mut player = Box::new(crate::world::Player::new());
         player.buckets[17].first = Some(handle);
         player.buckets[17].count = 1;
@@ -2108,7 +2100,7 @@ mod tests {
         let (_, prior) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let (_, current) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         assert_eq!(RestoredMember(42).select_in(&w), None);
-        let generations = [(42, prior.raw_u64()), (42, current.raw_u64())];
+        let generations = [(42, prior), (42, current)];
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, false);
         let mut fields = crate::cp::herd::EeHerdFields { mLeader: u32::MAX, ..Default::default() };
         fields.mLists.units = vec![42, 7];
@@ -2160,7 +2152,7 @@ mod tests {
         tile.add_unit_raw(member);
         w.install_map(map);
         let pos = crate::ids::TilePos::new(0, 0);
-        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(42, member.raw_u64())], false);
+        w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(42, member)], false);
         assert_eq!(
             stand_nodes(&w, w.units().get(id).unwrap(), pos, &[42]).map(|nodes| nodes.collect::<Vec<_>>()),
             Some(vec![(Some(member), true), (None, false)])

@@ -221,7 +221,7 @@ pub(crate) struct SpatialSound {
     point: [f32; 3],
     camera: Option<[f32; 3]>,
     motion: Option<Motion>,
-    visibility: Option<u64>,
+    visibility: Option<Option<UnitHandle>>,
 }
 
 struct Motion {
@@ -269,9 +269,9 @@ impl SpatialSound {
             }
         };
         let visibility = match kind {
-            SoundKind::LandPriest => linked.map(|u| u.as_handle()),
+            SoundKind::LandPriest => linked.map(crate::world::Unit::key),
             SoundKind::HelicopterPriest if source.is_some_and(|u| u.rts.mTileNode.is_some()) => {
-                Some(linked.map_or(0, |u| u.as_handle()))
+                Some(linked.and_then(crate::world::Unit::key))
             }
             _ => None,
         };
@@ -280,10 +280,7 @@ impl SpatialSound {
 
     pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
         let mut params = self.render(world, sound);
-        if self
-            .visibility
-            .is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, UnitHandle::from_u64(unit), None, true))
-        {
+        if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
             params[0] = 0.;
         }
         params
@@ -428,7 +425,7 @@ fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
     // map after teardown. A base unit's mTile uses the active map (0).
     let map = fixed_map.unwrap_or_else(|| super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle()));
     let step = super::step::UnitStep::for_tick(world, unit);
-    if let Some(last) = super::uu_world::link_footprint(step, map, &mut tiles, add) {
+    if let Some(last) = super::uu_world::link_footprint(step, crate::ids::MapHandle::from_u64(map), &mut tiles, add) {
         TileWork::Release { last, remaining: tiles, fixed_map }
     } else {
         TileWork::Done
@@ -742,7 +739,7 @@ pub mod game {
         } else {
             target.stats().map(|stats| i64::from(stats.mMaxHitPoints))
         };
-        let panel = maximum.and_then(|max| crate::units::eu_body::set_points_in(world, UnitHandle::opt_u64(unit), max));
+        let panel = maximum.and_then(|max| crate::units::eu_body::set_points_in(world, unit, max));
         if let Some(panel) = panel {
             return Some((panel, resource));
         }

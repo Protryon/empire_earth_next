@@ -6,7 +6,7 @@
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
-use crate::ids::{GoalId, GroupId, ScenarioElementId};
+use crate::ids::{GoalId, GroupId, ScenarioElementId, UnitHandle};
 
 /// The run's values (`EESMEffectRun`'s second base): the calamity's point, the camera move's end and start, the task
 /// placement's point, the unit's transformation and the terrain's roll and pitch, the facing's transformation and
@@ -42,8 +42,8 @@ pub struct EeScenarioRunState {
 #[derive(Debug, Default, PartialEq)]
 pub struct EeScenarioRunLists {
     pub created: Vec<u32>,
-    pub load: Vec<u64>,
-    pub rejected: Vec<u64>,
+    pub load: Vec<Option<UnitHandle>>,
+    pub rejected: Vec<Option<UnitHandle>>,
     pub node_ids: Vec<i32>,
     pub calamities: Vec<i32>,
 }
@@ -97,7 +97,7 @@ pub struct EeScenarioRun {
     pub object: Option<ScenarioElementId>,
     pub state: EeScenarioRunState,
     pub text: crate::wide_text::WideText,
-    pub wall_pieces: Vec<u64>,
+    pub wall_pieces: Vec<Option<UnitHandle>>,
 }
 
 impl EeScenarioRun {
