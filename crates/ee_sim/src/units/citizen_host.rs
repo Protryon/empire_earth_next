@@ -49,7 +49,7 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
         self.0.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())
     }
     fn tile_units(&mut self, tile: u64) -> Vec<u64> {
-        self.tile_record(tile).map(|t| t.units().to_vec()).unwrap_or_default()
+        self.tile_record(tile).map(|t| t.units().iter().map(|unit| unit.raw_u64()).collect()).unwrap_or_default()
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
         self.tile_record(tile).map(|v| v.terrain_type()).unwrap_or(0)

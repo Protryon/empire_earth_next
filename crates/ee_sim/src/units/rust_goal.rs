@@ -2529,7 +2529,7 @@ impl GatherHost for OpHost<'_> {
                     super::rec::MapSource::Order
                         .select(world)
                         .and_then(|map| map.tile(x, y))
-                        .is_some_and(|tile| tile.has_unit(resource.handle()))
+                        .is_some_and(|tile| tile.has_unit(resource.key()))
                 });
                 let reached = occupied.unwrap_or_else(|| {
                     super::uu_direct::within_reach_in(world, Some(unit), UnitHandle::from_u64(resource.handle()), None)
@@ -3295,7 +3295,7 @@ mod work_site_tests {
             let (tile, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(3, y, Some(tile));
         }
-        map.tile_mut(3, 4).unwrap().add_unit_raw(farm);
+        map.tile_mut(3, 4).unwrap().add_unit_raw(crate::ids::UnitHandle::from_u64(farm).unwrap());
         world.install_map(map);
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
@@ -3492,7 +3492,7 @@ mod work_site_tests {
                 assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 3);
                 let mut stats = crate::world::UnitClassUpgrade::new(None);
                 stats.fields.mCanFireOverWalls = true;
-                let handle = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+                let handle = Some(world.register_upgrade(stats));
                 world.units_mut().get_mut(key).unwrap().unit.mStats = handle;
             });
         });

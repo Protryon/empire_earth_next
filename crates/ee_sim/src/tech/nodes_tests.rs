@@ -1105,7 +1105,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
             pl.rts.mPlayerID = 1;
             pl.fields.mJITManufacturing = false;
             pl.civilization.mAvailablePoints = points;
-            pl.objects.upgrades = vec![0, up_handle];
+            pl.objects.upgrades = vec![0, up_handle.raw_u64()];
             pl.objects.mTechnologies = Some(tree);
             (pl, tree)
         };

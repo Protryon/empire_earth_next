@@ -618,7 +618,7 @@ fn live_actor_stops_at_the_first_blocking_footprint() {
     building.unit.mUnitClass = Some(class_id);
     building.unit.mHitPoints = 100;
     let (id, building) = world.units_mut().insert(building, false);
-    map.tile_mut(4, 5).unwrap().add_unit_raw(building);
+    map.tile_mut(4, 5).unwrap().add_unit_raw(UnitHandle::from_u64(building).unwrap());
     map.tile_mut(4, 5).unwrap().set_height(-1.);
     world.install_map(map);
     assert_eq!(UnitQueries::order(3).resolve(&world).path_to_point(4.2, 5.9), (6.5, 6.5, 2.));
@@ -639,7 +639,7 @@ fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mMaxVelocity = 1.;
     let mut unit = Box::new(crate::world::Unit::new(true));
-    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mStats = Some(world.register_upgrade(stats));
     unit.unit.mUnitClass = Some(class_id);
     let queued = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
     let active = world.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);

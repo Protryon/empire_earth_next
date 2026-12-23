@@ -688,7 +688,7 @@ mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::{ClassId, PlayerId, StatsHandle};
+    use crate::ids::{ClassId, PlayerId};
     use crate::world::{player::Player, unit::Unit, unit_class::UnitClass, unit_class_upgrade::UnitClassUpgrade};
 
     #[test]
@@ -842,7 +842,7 @@ mod tests {
         u.rts.mUnitID = u32::MAX;
         let v = w.units_mut().get_mut(second).unwrap();
         v.unit.mHitPoints = 15;
-        v.unit.mStats = StatsHandle::from_u64(stats);
+        v.unit.mStats = Some(stats);
         v.complex.mPreviousPart = Some(first);
         v.complex.mIsBuilt = true;
         v.complex.mAnimation = 7;
@@ -851,7 +851,7 @@ mod tests {
         let hp = &mut w.upgrade_mut(stats).unwrap().fields.mMaxHitPoints;
         *hp = 50;
         assert_eq!(w.upgrade_max_hp(0, 0.5), None);
-        assert_eq!(w.upgrade_max_hp(stats, 0.5), Some(1.2));
+        assert_eq!(w.upgrade_max_hp(stats.raw_u64(), 0.5), Some(1.2));
         assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 60);
         assert!(!w.change_footprint([2, 3], 1, UnitHandle::from_u64(b), false));
         assert!(w.change_footprint([2, 3], 1, UnitHandle::from_u64(b), true));

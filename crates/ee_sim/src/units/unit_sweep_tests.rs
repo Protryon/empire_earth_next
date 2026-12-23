@@ -50,7 +50,7 @@ fn targets_fall_back_to_the_town() {
 
 #[test]
 fn production_uses_list_order_and_rechecks_the_current_arena() {
-    use crate::ids::{ClassId, StatsHandle};
+    use crate::ids::ClassId;
     use crate::world::{unit::Unit, unit_class::UnitClass, unit_class_upgrade::UnitClassUpgrade};
     let mut world = crate::World::new();
     let class_id = ClassId::new(4);
@@ -73,7 +73,7 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
     let unit = world.units_mut().get_mut(second).unwrap();
     unit.rts.mNext = Some(last);
-    unit.unit.mStats = StatsHandle::from_u64(stats);
+    unit.unit.mStats = Some(stats);
     let mut player = crate::world::Player::new();
     player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
     let p = PlayerView::from_player(&player);

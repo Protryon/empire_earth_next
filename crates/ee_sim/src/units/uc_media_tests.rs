@@ -184,14 +184,14 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
 #[test]
 fn priest_media_rechecks_the_original_class_after_conversion_graphics() {
     use super::super::player::PlayerQuery;
-    use crate::ids::{ClassId, StatsHandle};
+    use crate::ids::ClassId;
     use crate::world::{UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
     let id = ClassId::new(3);
     let mut class = UnitClass::new();
     class.fields.mCategory = 0xd;
     let original = world.unit_classes_mut().insert(id, class);
-    let handle = StatsHandle::from_u64(world.register_upgrade(UnitClassUpgrade::new(Some(id)))).unwrap();
+    let handle = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let query = || ClassAssets::Upgrade { handle, buttons: false };
     let Some(ClassMedia::Priest { class }) = query().read(&world, None) else { panic!() };
     assert_eq!(class, original);

@@ -234,7 +234,7 @@ mod live {
         }
         fn current_selection(&self) -> Option<(PlayerHandle, u64)> {
             let p = WorldView::from_world(self)?.current_player()?;
-            Some((p.key(), p.selected_group_handle()))
+            Some((p.key(), p.selected_group_id().map_or(0, crate::ids::GroupId::to_raw)))
         }
     }
 

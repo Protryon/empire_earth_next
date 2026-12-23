@@ -116,7 +116,7 @@ impl Move {
 pub(super) fn erupt(world: &mut crate::World, unit: Option<UnitHandle>, effects: [u64; 4]) -> i32 {
     let request = |graphic_effect| EffectRequest {
         graphic_effect,
-        place: EffectPlace::Unit { unit: UnitHandle::opt_u64(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
+        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
     };
     world.emit_effect(request(effects[2]));
     emit_smoke(world, request(effects[1]))
@@ -214,7 +214,12 @@ mod tests {
         let request = |unit, graphic_effect| Output::Effect {
             request: EffectRequest {
                 graphic_effect,
-                place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+                place: EffectPlace::Unit {
+                    unit: crate::ids::UnitHandle::from_u64(unit),
+                    keeps_unit: false,
+                    tag_point: 0,
+                    goal_index: 0,
+                },
             },
             reserved: None,
         };
@@ -231,7 +236,7 @@ mod tests {
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0x2b, mDetailLevel: 1, ..Default::default() };
         let smoke = EffectRequest {
             graphic_effect: table.fixture(fields, 0) as u64,
-            place: EffectPlace::Unit { unit: 0, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            place: EffectPlace::Unit { unit: None, keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         assert_eq!(emit_smoke(&mut world, smoke), 0);
         table.set_detail(1);

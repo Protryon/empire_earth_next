@@ -408,7 +408,7 @@ impl OrderHost for CommandContext<'_> {
             .is_some_and(|tile| tile.visibility(player.id() as usize) > 0 || player.sees_all())
     }
     fn tile_unit(&mut self, tile: TileKey, index: usize, world: &World) -> Option<UnitHandle> {
-        handle(TileView::from_world_handle(world, tile.get() as u64)?.as_tile().units().get(index).copied()?)
+        TileView::from_world_handle(world, tile.get() as u64)?.as_tile().units().get(index).copied()
     }
     fn remembered_count(&mut self, tile: TileKey, world: &World) -> usize {
         game_actions_host::remembered(tile, world).len()

@@ -382,9 +382,10 @@ pub(super) fn nearest_target_building(world: &crate::World, unit: u64) -> u64 {
         let tiles = super::uu_ffi::square_ring_tiles(world, x, y, radius);
         tiles.into_iter().find_map(|[i, j]| {
             map?.tile(i.into(), j.into())?
-                .unit_snapshot()
-                .into_iter()
-                .find(|&u| u != 0 && targetable_building(world, u))
+                .units()
+                .iter()
+                .map(|unit| unit.raw_u64())
+                .find(|&unit| targetable_building(world, unit))
         })
     })
 }

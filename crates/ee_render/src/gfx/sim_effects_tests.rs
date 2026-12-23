@@ -38,7 +38,12 @@ const Q: Ge3DPoint = Ge3DPoint { x: 7.0, y: 8.0, z: 9.0 };
 
 #[test]
 fn on_a_unit() {
-    let a = args(EffectPlace::Unit { unit: 0x10, keeps_unit: true, tag_point: 4, goal_index: 2 });
+    let a = args(EffectPlace::Unit {
+        unit: ee_sim::ids::UnitHandle::from_u64(0x10),
+        keeps_unit: true,
+        tag_point: 4,
+        goal_index: 2,
+    });
     same(
         &a,
         &EeGfxEffectArgs {
@@ -53,7 +58,10 @@ fn on_a_unit() {
 
 #[test]
 fn between_units_and_to_a_point() {
-    let a = args(EffectPlace::BetweenUnits { from: 0x10, to: 0x20 });
+    let a = args(EffectPlace::BetweenUnits {
+        from: ee_sim::ids::UnitHandle::from_u64(0x10),
+        to: ee_sim::ids::UnitHandle::from_u64(0x20),
+    });
     same(
         &a,
         &EeGfxEffectArgs {
@@ -62,7 +70,7 @@ fn between_units_and_to_a_point() {
             ..base(EffectEntry::BetweenUnits)
         },
     );
-    let a = args(EffectPlace::UnitToPoint { unit: 0x30, at: P, goal_index: 1 });
+    let a = args(EffectPlace::UnitToPoint { unit: ee_sim::ids::UnitHandle::from_u64(0x30), at: P, goal_index: 1 });
     same(
         &a,
         &EeGfxEffectArgs { unit: UnitHandle::from_raw(0x30), at: P, goal_index: 1, ..base(EffectEntry::UnitToPoint) },

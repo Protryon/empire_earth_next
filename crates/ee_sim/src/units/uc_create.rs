@@ -172,12 +172,7 @@ impl Publication {
                     use crate::world::effects::{EffectPlace, EffectRequest};
                     world.emit_effect(EffectRequest {
                         graphic_effect: effect,
-                        place: EffectPlace::Unit {
-                            unit: UnitHandle::opt_u64(unit),
-                            keeps_unit: keep,
-                            tag_point: 0,
-                            goal_index: 0,
-                        },
+                        place: EffectPlace::Unit { unit, keeps_unit: keep, tag_point: 0, goal_index: 0 },
                     });
                 }
                 return None;
