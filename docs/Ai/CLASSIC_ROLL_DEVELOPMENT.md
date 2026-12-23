@@ -1336,3 +1336,32 @@ minutes, troop strength, citizen losses on both sides,
 mine staffing, enemy pressure, advance payments, age
 timing and adjusted deposit lead. Another fresh test is
 needed for any promising change.
+
+## Separate ordinary attacks from raids under towers
+
+The [loss ledger](CLASSIC_TOWER_LOSSES.md) suggests two
+different questions. A released attack group may follow
+civilians past a tower even when it could fight that tower.
+A small group may also chase soldiers through that position.
+An order aimed at the tower can already be the right play,
+especially with siege or a large force.
+
+On ordinary land attacks, compare leaving covered workers
+and boats alone with looking for an exposed tower before a
+protected target. Keep soldiers within fighting range,
+ordinary open targets, siege, raids, defense groups, fleets
+and the dedicated town assault on their existing rules.
+Use the ordinary economy. First check 1548, 1549, 1551 and
+1552, draws 0, 5 and 10. The first three are selected for
+heavy losses. Include all offsets on the full eight maps
+before extrapolating a result. Track tower loss, kills,
+enemy economy, buildings destroyed, living troops, training
+and outcomes. A rule that avoids fighting altogether can
+improve the exchange rate while making the opponent stronger.
+
+Independently check the unconfirmed defense moves on
+1551, second seat, five draws. Instrument the actual return
+value, target and intermediate point. If the town rectangle
+can name a missing tile, keep both random draws and replace
+only such destinations. Repeat the original case, search
+for independent occurrences and check the guard's arrival.
