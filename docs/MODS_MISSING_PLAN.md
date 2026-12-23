@@ -1,6 +1,6 @@
 # The mod features still missing: plan
 
-Status (2026-12-23): stages 8 to 12 are done, the others are a plan. Stages 1 to 7 are done too
+Status (2026-12-23): stages 8 to 14 are done (of 13, what it says below), 15 is a plan. Stages 1 to 7 are done too
 ([OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md) section 5); what works today is in [MODS.md](MODS.md). Compared
 with OpenEE64 `develop` 3bbb546d (2026-12-18).
 
@@ -10,9 +10,7 @@ A mod that uses one of these is refused by name, so nothing here fails silently.
 
 | Missing | What it is for | Public mods that use it |
 |---|---|---|
-| 2 set-up events: `can_buy_civ_attribute`, `unit_limit_step` | Rules of the set-up screens | none |
-| `ee.civ_builder`, a unit's `roles` | A mod's upgrades in the civilization builder | none |
-| `ee.ui` (about 35 functions), `ee.command` | A mod's own screens, and orders from them to the game | none |
+| `ee.ui`'s functions for the interface's own bar | Changes of the game's own screens | none |
 | 20 `editor_*` events, `ee.editor_actions`, `ee.ui.editor_*` | Scenario editor tools | none |
 | `ee.net`, `ee.machine` | NeoEE's CD key service | NeoEE |
 | Native modules, function overrides | Replacing the engine's C++ | none of the script mods |
@@ -36,7 +34,7 @@ message, M about stage 3 (media), L about stage 5 (events), XL more than any sta
 | 10 (done) | **API version and drift check** | S | - | `eedata.py check` fails when a field, string key or original row number changes |
 | 11 (done) | **Presentation**: a third script state, the 9 events, camera, retexture, sound counts, `ee.store` | L | - | A cosmetic mod with every event leaves the simulation's checksum trace unchanged |
 | 12 (done) | **Texture layers** | M | - | One model shows two colours for two civilizations, at the original and the 4x size |
-| 13 | **Commands and screens**: `ee.command`, then a first part of `ee.ui` | XL | 11 | A mod's screen spends a player's resources in a LAN game without a desync |
+| 13 (done) | **Commands and screens**: `ee.command`, then a first part of `ee.ui` | XL | 11 | A mod's screen spends a player's resources in a LAN game without a desync |
 | 14 (done) | **Set-up and civilization builder**: 2 events, `ee.civ_builder`, `roles` | M | 9 | A mod's upgrade can be bought, saved in a civilization and used by a computer player |
 | 15 | **Scenario editor**: 20 events and its controls | XL | 13 | - |
 
@@ -99,6 +97,15 @@ toolkit is gone here; the screens are iced. Three ways:
    buttons, pictures, lists, groups, plus alerts and top buttons. Changing the game's own screens stays refused.
 2. **All of `ee.ui`.** Every screen of the game would need the original's control names again. Not worth it.
 3. **Our own API.** Better suited to iced, but it splits the mods between the two games.
+
+### Stage 14: set-up and civilization builder
+
+Done ([MODS.md](MODS.md) "The civilization builder", "A unit's roles").
+
+- A mod's upgrade is an attribute of `civbuilder.yaml` that raises nothing, at a level of its own, and the trait that a
+  player with it has. A civilization's file and a saved game name it, so both are refused by name without the mod.
+- `ee_data::unit_roles` says which units have a role where no mod says otherwise. The rules that ask for a role in
+  OpenEE64 ask for it here, in place of unit types and categories.
 
 ### Stage 15: scenario editor
 
