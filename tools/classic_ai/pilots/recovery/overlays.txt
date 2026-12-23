@@ -803,3 +803,10 @@ doorplan crewtrip +
 doorview doorplan +
 doorcycle doorplan +
 doornear doorplan +
+breachwatch crewtrip +
+breachfire breachwatch +
+breachpost breachwatch +
+breachgun breachwatch +
+gatecover plotfixed +
+wallpass breachwatch +
+wallpause wallpass +

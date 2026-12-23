@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Repairing the wall during a raid
+
+[Keeping distant workers away from attacked walls](CLASSIC_REPAIR_CREWS.md)
+reduced the deaths linked to those dispatches from 80 to 16.
+The towns lost six more citizens overall and ended with 42 fewer
+soldiers. One section fell 25 minutes sooner. Changing the approach
+or trying to build a tower mid-attack also failed to protect the
+towns consistently. Keep current repairs.
+
 ## Repeated trips to a blocked town
 
 Classic now [paces attempts to fill an upgrade](CLASSIC_UPGRADE_TRIPS.md)
