@@ -1528,7 +1528,7 @@ fn stranded_cleanup_queues_before_release_and_resumes_at_the_previous_live_slot(
     assert!(matches!(cleanup.advance(&mut world), Some(StrandedAction::Kill(target)) if target.handle == last));
     assert!(!world.units().get_by_handle(last).unwrap().rts.mIsQueuedForDelete);
     let Some(StrandedAction::Release(release)) = cleanup.advance(&mut world) else { panic!("last reference") };
-    assert_eq!(release.unit, last);
+    assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(last));
     assert!(world.units().get_by_handle(last).unwrap().rts.mIsQueuedForDelete);
     let lists = world.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap();
     assert_eq!(lists[PlayerList::Killed], [last]);

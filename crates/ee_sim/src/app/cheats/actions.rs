@@ -161,7 +161,7 @@ fn next(world: &World, unit: u64) -> Option<u64> {
 
 fn edit_unit(world: &mut World, action: CheatAction, unit: u64, local: Option<PlayerHandle>) -> Option<Pause> {
     let u = world.units().get_by_handle(unit)?;
-    let complex = u.unit.mComplexUnit.and_then(|id| world.units().handle_of(id));
+    let complex = u.unit.mComplexUnit.and_then(|id| world.units().key_of(id));
     if let CheatAction::Kill { all } = action {
         if !all {
             if let Some(p) = local.and_then(|h| world.player_by_handle(h)) {
@@ -174,7 +174,7 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: u64, local: Option<Pl
             }
         }
         if let Some(target) = complex {
-            return Some(Pause::KillComplex(target));
+            return Some(Pause::KillComplex(target.raw_u64()));
         }
         world.units_mut().get_by_handle_mut(unit)?.unit.mResourceAmount = 0;
         return Some(Pause::KillSimple);

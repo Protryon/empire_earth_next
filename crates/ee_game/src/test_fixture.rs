@@ -108,7 +108,7 @@ pub fn fixture_direct(
             }
             {
                 let world: &ee_sim::World = sim_world;
-                i64::from(ee_sim::units::cu_world::can_delete(world, c.h))
+                i64::from(ee_sim::units::cu_world::can_delete(world, ee_sim::ids::UnitHandle::from_u64(c.h)))
             }
         }
         Op::Distance => {
@@ -146,16 +146,16 @@ pub fn fixture_direct(
             .map_or(0, |group| ee_sim::units::group_obj::members(sim_world, group).len() as i64),
         Op::FxGroupUnit => ee_sim::ids::GroupId::from_raw(c.h)
             .and_then(|group| ee_sim::units::group_obj::members(sim_world, group).get(i[0] as i32 as usize))
-            .map_or(0, |&unit| unit as i64),
+            .map_or(0, |&unit| unit.raw_u64() as i64),
         Op::FxNearestTown => {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::cu_world::find_nearest_town(
+                ee_sim::ids::TownHandle::opt_u64(ee_sim::units::cu_world::find_nearest_town(
                     &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                    c.h,
+                    ee_sim::ids::UnitHandle::from_u64(c.h),
                     sim_world,
-                ) as i64
+                )) as i64
             }
         }
         Op::FxGoalAttackTarget => {

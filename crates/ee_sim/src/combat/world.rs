@@ -7,6 +7,7 @@ use crate::combat::ceil;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
 use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
+use ee_data::mod_events::SimEvent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackPath {
@@ -78,8 +79,8 @@ pub trait WorldHost: QueryHost {
         {
             crate::units::cu_world::is_on_other_continent_than(
                 &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
-                UnitHandle::opt_u64(unit),
-                UnitHandle::opt_u64(target),
+                unit,
+                target,
                 sim_world,
             )
         }
@@ -524,7 +525,7 @@ impl Destination {
         if super::store::unit_of_in(world, target).is_some_and(|r| r.tile_x == W_OFF_MAP) {
             return Self::Unavailable;
         }
-        match Continent::target(world, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target)) {
+        match Continent::target(world, unit, target) {
             Continent::Different(true) => Self::Unavailable,
             Continent::Different(false) => Self::Ready(Approach::read(world, unit, target)),
             Continent::Flight(tile) => Self::Flight(tile),
@@ -729,11 +730,7 @@ impl AttackRoute {
             Destination::Ready(approach) => approach,
             Destination::Flight((x, y)) => {
                 if !crate::astar::cm_unit::can_get_to_in(world, Some(walker), (x as i32, y as i32))
-                    && crate::units::cu_world::different_planet(
-                        world,
-                        UnitHandle::opt_u64(unit),
-                        UnitHandle::opt_u64(target),
-                    )
+                    && crate::units::cu_world::different_planet(world, unit, target)
                 {
                     return Break(unavailable);
                 }
@@ -943,8 +940,8 @@ impl ShotTrigger {
                 (frame, Some(class.handle()))
             }
         };
-        let (tags, _) = weapon_tags(step.world, UnitHandle::from_u64(step.handle));
-        if super::store::unit_of_in(step.world, UnitHandle::from_u64(step.handle))
+        let (tags, _) = weapon_tags(step.world, step.handle);
+        if super::store::unit_of_in(step.world, step.handle)
             .is_some_and(|r| r.unit_type == Some(W_TYPE_CP_MISSILE_BASE))
         {
             return (frame, ShotStart::Stored { class });
@@ -1096,7 +1093,7 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         const ACTION_IDLE: i64 = 5000;
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
-            UnitHandle::opt_u64(unit),
+            unit,
             ACTION_IDLE,
             sim_world,
         );
@@ -1174,24 +1171,22 @@ impl ShotEvent {
             match event {
                 Self::Impact(obstacle) => world_views::impact_sparks(step.world, obstacle),
                 Self::Special { target } => {
-                    let (count, tag) = weapon_tags(step.world, UnitHandle::from_u64(unit));
+                    let (count, tag) = weapon_tags(step.world, unit);
                     let last = count.wrapping_sub(1);
                     if tag != last {
                         if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                             u.complex.mWeaponTagPoint = last;
                         }
                     }
-                    world_views::special_effect(step.world, class, UnitHandle::from_u64(unit), target);
+                    world_views::special_effect(step.world, class, unit, target);
                 }
-                Self::Muzzle => world_views::flash(step.world, class, UnitHandle::from_u64(unit)),
+                Self::Muzzle => world_views::flash(step.world, class, unit),
                 #[cfg(not(test))]
                 Self::Trail { .. }
-                    if super::store::unit_of_in(step.world, UnitHandle::from_u64(unit))
+                    if super::store::unit_of_in(step.world, unit)
                         .is_some_and(|r| r.category == W_CATEGORY_LAND_CITIZEN)
-                        && !crate::units::host_fwd::high_tech_tools(step.world, unit) => {}
-                Self::Trail { target, point } => {
-                    world_views::shot_effect(step.world, class, UnitHandle::from_u64(unit), target, point)
-                }
+                        && !crate::units::host_fwd::high_tech_tools(step.world, UnitHandle::opt_u64(unit)) => {}
+                Self::Trail { target, point } => world_views::shot_effect(step.world, class, unit, target, point),
                 Self::Finish(end) => {
                     if let (Some(key), Some(end)) = (step.key, end) {
                         end.commit(step.world, key);
@@ -1249,6 +1244,10 @@ fn fire_shot<H: ShotHost>(h: &mut H, unit: Option<UnitHandle>, tags: Option<u32>
         done = true;
     } else {
         h.apply_hit(unit, target, HitKind::Direct, sim_world);
+    }
+    if sim_world.hears(SimEvent::ShotFired) {
+        let target = sim_world.script_unit(target);
+        sim_world.announce_unit(SimEvent::ShotFired, unit, &[target]);
     }
     let flash = (count != 0 && class.muzzle_flash).then_some(ShotEvent::Muzzle);
     let trail = (count != 0 && class.shot_effect && !done).then_some(ShotEvent::Trail { target, point });

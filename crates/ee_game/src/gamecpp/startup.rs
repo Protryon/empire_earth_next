@@ -546,7 +546,7 @@ pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::W
     crate::gamecpp::app_direct::world_write_lock(w, true);
     super::world::clear_g_world(owner, sim_world);
     crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
-    owner.physics().post_init();
+    owner.physics().init(sim_world);
     sim_world.world_record.mGameScreenActive = false;
     crate::gamecpp::app_direct::world_write_lock(w, false);
 }
@@ -1190,7 +1190,7 @@ fn load_database(
     // Complete all gameplay inputs before premade civilizations and units.
     publish_data(sim_world);
     load_table(k, |f, sim_world| load_civ_table(f, CivFile::Premade, sim_world), 1138, sim_world);
-    if !crate::mods::active().civilizations.is_empty() {
+    if crate::mods::active().needs_premades() {
         // (again, with the premade civilizations' files)
         publish_data(sim_world);
     }

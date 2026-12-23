@@ -293,7 +293,7 @@ pub struct World<'a> {
 impl World<'_> {
     fn complete_building(&self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::cu_body::game::complete_building(self.owner, UnitHandle::opt_u64(unit), false, false, sim_world);
+        crate::units::cu_body::game::complete_building(self.owner, unit, false, false, sim_world);
         #[cfg(test)]
         unreachable!("no live buildings in map tests: {unit:?}");
     }
@@ -610,8 +610,13 @@ fn create_unit(
         heading,
         sim_world,
     );
-    crate::units::cu_fwd_view::release_and_read_in(world.owner, unit, views::Placement::read, sim_world)
-        .unwrap_or_default()
+    crate::units::cu_fwd_view::release_and_read_in(
+        world.owner,
+        UnitHandle::from_u64(unit),
+        views::Placement::read,
+        sim_world,
+    )
+    .unwrap_or_default()
 }
 
 #[cfg(test)]

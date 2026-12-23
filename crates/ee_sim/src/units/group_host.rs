@@ -32,6 +32,7 @@ mod live {
     #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
+    use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
     #[cfg(not(test))]
     use crate::units::group_obj::SavedPaths;
     use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit};
@@ -51,8 +52,8 @@ mod live {
             resource_amount: if v.is_unit() { v.resource_amount() } else { 0 },
             tile_x: x,
             tile_y: y,
-            player: v.player_in(world).map_or(0, |p| p.handle()),
-            complex: if v.is_unit() { v.complex_unit_handle_in(world) } else { 0 },
+            player: v.player_in(world).map(|p| p.key()),
+            complex: UnitHandle::from_u64(if v.is_unit() { v.complex_unit_handle_in(world) } else { 0 }),
             ..GroupUnit::default()
         };
         if v.is_complex() {
@@ -60,7 +61,7 @@ mod live {
             u.location = v.location();
             u.disabled = c.mIsDisabled;
             u.built = v.is_built();
-            u.container = world.units().handle_of_opt(v.container_id());
+            u.container = UnitHandle::from_u64(world.units().handle_of_opt(v.container_id()));
             u.active_group = v.active_group_id();
         }
         if let Some(c) = v.class_in(world) {
@@ -89,36 +90,33 @@ mod live {
     }
 
     impl go::GroupRecords for crate::World {
-        fn player_id(&self, player: u64) -> u32 {
+        fn player_id(&self, player: impl PlayerKey) -> u32 {
             self.player_by_handle(player).map_or(0, crate::world::Player::raw_id)
         }
-        fn fill_members(&self, player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
-            crate::units::ffi::Selection::Fill { player: Some(player), slot }.read(self, ids)
+        fn fill_members(&self, player: impl PlayerKey, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
+            crate::units::ffi::Selection::Fill { player: player.key().map(PlayerHandle::raw_u64), slot }.read(self, ids)
         }
-        type Layout = crate::formations::units::PathFormation;
-        fn path_layout(&self, formation: u64, units: &[u64]) -> Self::Layout {
-            use crate::formations::units::{members_of, PathFormation};
-            PathFormation::new(self, formation, members_of(units))
-        }
-
-        fn member_by_id(&self, id: u32) -> u64 {
-            crate::units::uu_cases::saved_order_unit(self, id)
+        type Layout<'a> = crate::formations::units::PathFormation<'a>;
+        fn path_layout<'a>(&self, formation: crate::ids::FormationHandle, units: &'a [UnitHandle]) -> Self::Layout<'a> {
+            crate::formations::units::PathFormation::new(self, formation, units)
         }
 
-        fn player_unit(&self, player: u64, id: u32) -> u64 {
-            crate::ids::PlayerHandle::from_u64(player)
-                .and_then(|player| crate::units::player_units::player_unit_in(self, player, id))
-                .map_or(0, |unit| unit.as_handle())
+        fn member_by_id(&self, id: u32) -> Option<UnitHandle> {
+            UnitHandle::from_u64(crate::units::uu_cases::saved_order_unit(self, id))
         }
 
-        fn is_complex(&self, unit: u64) -> bool {
+        fn player_unit(&self, player: impl PlayerKey, id: u32) -> Option<UnitHandle> {
+            crate::units::player_units::player_unit_in(self, player.key()?, id).and_then(|unit| unit.key())
+        }
+
+        fn is_complex(&self, unit: impl UnitHandleKey) -> bool {
             self.units()
                 .get_by_handle(unit)
                 .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
         }
 
-        fn path_member(&self, id: u32) -> Option<u64> {
-            let handle = self.member_by_id(id);
+        fn path_member(&self, id: u32) -> Option<UnitHandle> {
+            let handle = self.member_by_id(id)?;
             let unit = UnitView::from_world_handle(self, handle)?;
             (unit.is_complex()
                 && unit.hit_points() > 0
@@ -127,7 +125,7 @@ mod live {
             .then_some(handle)
         }
 
-        fn keeps(&self, test: u32, unit: u64) -> bool {
+        fn keeps(&self, test: u32, unit: impl UnitHandleKey) -> bool {
             use crate::units::group::{keeps_citizen, keeps_ground_attacker, keeps_non_citizen};
             let id = UnitView::from_world_handle(self, unit).map_or(0, |u| u.id());
             let record = self.unit_record(id);
@@ -137,11 +135,11 @@ mod live {
                 _ => keeps_citizen(record.as_ref()),
             }
         }
-        fn snapshot(&self, unit: u64) -> GroupUnit {
+        fn snapshot(&self, unit: impl UnitHandleKey) -> GroupUnit {
             UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
         }
 
-        fn player_group_slots(&self, player: u64) -> go::PlayerGroupSlots {
+        fn player_group_slots(&self, player: impl PlayerKey) -> go::PlayerGroupSlots {
             self.player_by_handle(player)
                 .map(|pl| go::PlayerGroupSlots {
                     active: pl.objects.mActiveGroup,
@@ -150,12 +148,12 @@ mod live {
                 })
                 .unwrap_or_default()
         }
-        fn world_players(&self) -> Vec<u64> {
+        fn world_players(&self) -> Vec<Option<PlayerHandle>> {
             if crate::units::rec::standalone_orders(self) {
                 let mut slots = Vec::new();
                 for (seat, player) in self.players() {
-                    slots.resize(seat.index() + 1, 0);
-                    slots[seat.index()] = player.as_handle();
+                    slots.resize(seat.index() + 1, None);
+                    slots[seat.index()] = Some(player.handle());
                 }
                 return slots;
             }
@@ -163,18 +161,20 @@ mod live {
             let header = *view.rts().get();
             // During reload the published slots can differ from the installed
             // arena. Keep empty slots, which also have two saved list lengths.
-            (0..header.mNumPlayers as usize).map(|i| header.mPlayers.get(i).map_or(0, |&p| p as usize as u64)).collect()
+            (0..header.mNumPlayers as usize)
+                .map(|i| header.mPlayers.get(i).and_then(|&p| PlayerHandle::from_raw(p as usize)))
+                .collect()
         }
-        fn player_groups(&self, player: u64, list: go::GroupList) -> &[crate::ids::GroupId] {
+        fn player_groups(&self, player: impl PlayerKey, list: go::GroupList) -> &[crate::ids::GroupId] {
             self.player_by_handle(player)
                 .and_then(|p| p.group_lists.as_ref())
                 .expect("live player for group lists")
                 .get(list)
         }
-        fn terrain_flags(&self, unit: u64) -> [u8; 17] {
+        fn terrain_flags(&self, unit: impl UnitHandleKey) -> [u8; 17] {
             #[cfg(not(test))]
             {
-                crate::units::gather_spot::unit_terrain_flags_in(self, unit).map(u8::from)
+                crate::units::gather_spot::unit_terrain_flags_in(self, UnitHandle::opt_u64(unit.key())).map(u8::from)
             }
             #[cfg(test)]
             {
@@ -182,8 +182,8 @@ mod live {
                 [1; 17]
             }
         }
-        fn continent_of(&self, unit: u64) -> u16 {
-            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(self, crate::ids::UnitHandle::from_u64(unit));
+        fn continent_of(&self, unit: impl UnitHandleKey) -> u16 {
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(self, unit.key());
             crate::units::rec::order_terrain(self)
                 .map_or(0, |r| r.continent_id_at_in(self, crate::astar::continent_grid::TilePoint { x, y }))
         }
@@ -206,29 +206,35 @@ mod live {
             let map = crate::astar::world_view::search_terrain(self)?;
             ((x as u32) < map.width as u32 && (y as u32) < map.height as u32).then(|| self.path_area_at(x, y))
         }
-        fn player_units(&self, player: u64) -> Vec<u64> {
-            crate::units::player_units::Roster::from(player).handles_in(self, false)
+        fn player_units(&self, player: impl PlayerKey) -> Vec<UnitHandle> {
+            crate::units::player_units::Roster::from(player.key())
+                .handles_in(self, false)
+                .into_iter()
+                .filter_map(UnitHandle::from_u64)
+                .collect()
         }
-        fn viewed_unit(&self, player: u64) -> u64 {
-            self.player_by_handle(player).map_or(0, |p| p.objects.mViewedUnit.raw() as u64)
+        fn viewed_unit(&self, player: impl PlayerKey) -> Option<UnitHandle> {
+            self.player_by_handle(player).and_then(|p| UnitHandle::from_raw(p.objects.mViewedUnit.raw()))
         }
-        fn selection_pair(&self, player: u64) -> go::SelectionPair {
-            crate::units::player::with_player_in(self, player, |pl| go::SelectionPair {
+        fn selection_pair(&self, player: impl PlayerKey) -> go::SelectionPair {
+            crate::units::player::with_player_in(self, player.key(), |pl| go::SelectionPair {
                 active: pl.objects.mActiveGroup,
                 selected: pl.objects.mSelectedGroup,
             })
             .unwrap_or_default()
         }
-        fn saved_group_at(&self, player: u64, index: i64) -> Option<crate::ids::GroupId> {
+        fn saved_group_at(&self, player: impl PlayerKey, index: i64) -> Option<crate::ids::GroupId> {
             let index = usize::try_from(index).ok()?;
-            crate::units::player::with_player_in(self, player, |pl| pl.objects.mGroups.get(index).copied().flatten())?
+            crate::units::player::with_player_in(self, player.key(), |pl| {
+                pl.objects.mGroups.get(index).copied().flatten()
+            })?
         }
         fn area_effect_radius(&self, template: i64) -> f32 {
             self.area_template(template as u32).expect("live area template").fields.mRadius
         }
-        fn current_selection(&self) -> Option<(u64, u64)> {
+        fn current_selection(&self) -> Option<(PlayerHandle, u64)> {
             let p = WorldView::from_world(self)?.current_player()?;
-            Some((p.handle(), p.selected_group_handle()))
+            Some((p.key(), p.selected_group_handle()))
         }
     }
 
@@ -245,7 +251,11 @@ mod live {
         ) -> Option<usize> {
             go::RemovePass::new(group, source).run(self, sim_world)
         }
-        fn transfer_selection(&mut self, source: go::SelectionSource, sim_world: &mut crate::World) -> u64 {
+        fn transfer_selection(
+            &mut self,
+            source: go::SelectionSource,
+            sim_world: &mut crate::World,
+        ) -> Option<UnitHandle> {
             let mut pending = None;
             loop {
                 let release = {
@@ -262,15 +272,15 @@ mod live {
                 let _ = last;
             }
         }
-        fn reference_unit(&mut self, unit: u64, sim_world: &mut crate::World) {
+        fn reference_unit(&mut self, unit: UnitHandle, sim_world: &mut crate::World) {
             #[cfg(not(test))]
-            crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), unit, sim_world);
+            crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), Some(unit), sim_world);
             #[cfg(test)]
             crate::units::step::UnitStep::for_tick(sim_world, unit).retain();
         }
-        fn dereference_unit(&mut self, unit: u64, sim_world: &mut crate::World) {
+        fn dereference_unit(&mut self, unit: UnitHandle, sim_world: &mut crate::World) {
             #[cfg(not(test))]
-            crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit, sim_world);
+            crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), Some(unit), sim_world);
             #[cfg(test)]
             let _ = crate::units::step::UnitStep::for_tick(sim_world, unit).release(|_, _| ());
         }
@@ -297,14 +307,14 @@ mod live {
         fn cancel_and_release(&mut self, path: u64, sim_world: &mut crate::World) {
             request::cancel_and_release(self.world_owner(), path, sim_world);
         }
-        fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]], sim_world: &mut crate::World) {
+        fn set_group_path(&mut self, unit: UnitHandle, points: &[[f32; 3]], sim_world: &mut crate::World) {
             // `unit->SetGroupPathGoals(points)` (waypoints.rs)
             #[cfg(not(test))]
-            crate::units::waypoints::group_path_goals(self.world_owner(), unit, points, sim_world);
+            crate::units::waypoints::group_path_goals(self.world_owner(), unit.raw_u64(), points, sim_world);
             #[cfg(test)]
             let _ = (unit, points);
         }
-        fn release_groups(&mut self, player: u64, which: go::GroupTeardown, sim_world: &mut crate::World) {
+        fn release_groups(&mut self, player: PlayerHandle, which: go::GroupTeardown, sim_world: &mut crate::World) {
             let mut release = None;
             while let Some(callback) = {
                 let world = &mut *sim_world;
@@ -338,7 +348,11 @@ mod live {
         }
     }
 
-    pub(crate) fn refresh_outlines_in(world: &mut crate::World, group: crate::ids::GroupId, changed: Option<u64>) {
+    pub(crate) fn refresh_outlines_in(
+        world: &mut crate::World,
+        group: crate::ids::GroupId,
+        changed: Option<UnitHandle>,
+    ) {
         use crate::units::rec::{MapSource, MapWrite};
         let (areas, continents) = match go::selection_outlines(world, world, group, changed) {
             go::Outlines::Keep => return,
@@ -372,7 +386,7 @@ mod live {
 
     #[cfg(not(test))]
     impl crate::units::selection::SelectionRecords for crate::World {
-        fn selection_candidate(&self, unit: u64) -> Option<GroupUnit> {
+        fn selection_candidate(&self, unit: impl UnitHandleKey) -> Option<GroupUnit> {
             if let Some(class) = crate::units::rec::unit_in(self, unit).and_then(|u| self.class(u.unit.mUnitClass?)) {
                 let f = &class.fields;
                 if !crate::units::cls_dispatch::selectable(f.mCategory as usize, f.mUnitType, f.mIsFlare) {
@@ -381,13 +395,13 @@ mod live {
             }
             Some(go::GroupRecords::snapshot(self, unit))
         }
-        fn has_doppelganger(&self, player: u64, unit: u64) -> bool {
+        fn has_doppelganger(&self, player: PlayerHandle, unit: UnitHandle) -> bool {
             let position = self.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
             let tile = crate::units::rec::tile_handle_in(self, position);
             let id = self.player_by_handle(player).map_or(0, |p| p.raw_id());
-            tile != 0 && crate::units::dm_body::get_doppelganger(self, tile, unit, i64::from(id)).is_some()
+            tile != 0 && crate::units::dm_body::get_doppelganger(self, tile, unit.raw_u64(), i64::from(id)).is_some()
         }
-        fn sees_all(&self, player: u64) -> bool {
+        fn sees_all(&self, player: impl PlayerKey) -> bool {
             self.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll)
         }
     }
@@ -396,8 +410,8 @@ mod live {
     impl crate::units::selection::SelectionHost for OwnedGroups<'_> {
         fn replace_view(
             &mut self,
-            player: u64,
-            unit: u64,
+            player: PlayerHandle,
+            unit: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) -> Option<crate::ids::GroupId> {
             let mut change = crate::units::selection::ViewReplacement::new(player, unit);
@@ -410,7 +424,7 @@ mod live {
         }
         fn play_sound(
             &mut self,
-            player: u64,
+            player: PlayerHandle,
             speaker: crate::units::selection::Speaker,
             cue: crate::units::selection::Sound,
             sim_world: &mut crate::World,
@@ -517,7 +531,6 @@ mod live {
     pub use entry_points::*;
 }
 
-#[cfg(test)]
 pub(super) use live::refresh_outlines_in;
 #[cfg(not(test))]
 pub use live::*;
@@ -525,7 +538,7 @@ pub use live::*;
 #[cfg(test)]
 mod tests {
     use super::GameGroups;
-    use crate::ids::{ClassId, GroupId, PlayerId};
+    use crate::ids::{ClassId, GroupId, PlayerId, UnitHandle};
     use crate::units::group_obj;
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::world::game_hooks::GameWorld;
@@ -566,8 +579,8 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let (slot, selection, expected) = owner.update(|world| {
             let player = world.register_unplaced_player(Box::new(Player::new()));
-            let slot = group_obj::new_in(world, GroupKind::Saved, player.raw_u64(), 4);
-            let selection = group_obj::new_in(world, GroupKind::Selected, player.raw_u64(), 0);
+            let slot = group_obj::new_in(world, GroupKind::Saved, player, 4);
+            let selection = group_obj::new_in(world, GroupKind::Selected, player, 0);
             let expected = [1, 2, 3].map(|id| {
                 let mut unit = Box::new(Unit::new(true));
                 unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
@@ -577,6 +590,7 @@ mod tests {
                 unit.rts.mTileY = 3;
                 world.units_mut().insert(unit, true).1
             });
+            let expected = UnitHandle::known(expected);
             world.groups_mut().get_mut(slot).unwrap().units.extend(expected);
             (slot, selection, expected)
         });
@@ -603,32 +617,28 @@ mod tests {
             pl.group_lists = Some(Default::default());
             let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
-            (player, group_obj::new_in(world, GroupKind::Selected, player.raw_u64(), 0))
+            (player, group_obj::new_in(world, GroupKind::Selected, player, 0))
         });
         let mut host = GameGroups::for_owner(owner);
         let slot = Formation::Slot { slot: 1, by_speed: true };
         assert_eq!(
-            owner.update(|sim_world| group_obj::form_group(&mut host, player.raw_u64(), selection, slot, sim_world)),
+            owner.update(|sim_world| group_obj::form_group(&mut host, player, selection, slot, sim_world)),
             None
         );
         owner.inspect(|w| assert_eq!(w.groups().len(), 1));
         let attack = Formation::Attack { slot: 1, queued: true };
         assert_eq!(
-            owner.update(|sim_world| group_obj::form_group(&mut host, player.raw_u64(), selection, attack, sim_world)),
+            owner.update(|sim_world| group_obj::form_group(&mut host, player, selection, attack, sim_world)),
             None
         );
         let accesses = || cell.1.load(std::sync::atomic::Ordering::Relaxed);
         let start = accesses();
         let (detached, _) = owner
-            .update(|sim_world| {
-                group_obj::form_group(&mut host, player.raw_u64(), selection, Formation::Whole, sim_world)
-            })
+            .update(|sim_world| group_obj::form_group(&mut host, player, selection, Formation::Whole, sim_world))
             .unwrap();
         assert_eq!(accesses() - start, 1);
         let (pending, _) = owner
-            .update(|sim_world| {
-                group_obj::form_group(&mut host, player.raw_u64(), selection, Formation::Pending, sim_world)
-            })
+            .update(|sim_world| group_obj::form_group(&mut host, player, selection, Formation::Pending, sim_world))
             .unwrap();
         assert_eq!(accesses() - start, 2, "membership and publication share the allocation borrow");
         owner.inspect(|w| {
@@ -655,14 +665,14 @@ mod tests {
             cx.mCitizenBuildQueue.push(Some(held));
         }
         world.units_mut().get_mut(a).unwrap().complex.mCitizenBuildQueue.insert(0, Some(target));
-        let group = group_obj::new_in(&mut world, GroupKind::Active, 0, 0);
-        world.groups_mut().get_mut(group).unwrap().units = vec![first, 0, second];
+        let group = group_obj::new_active_group(&mut world, None);
+        world.groups_mut().get_mut(group).unwrap().units = UnitHandle::known([first, 999, second]).to_vec();
         let mut reset = ResetPaths::begin(&world, group);
         let last = reset.advance(&mut world).unwrap();
-        assert_eq!(last.unit, handle);
+        assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(handle));
         assert_eq!(world.units().get(a).unwrap().complex.mCitizenBuildQueue[0], Some(target));
         // Simulate a destructor replacing the group roster and the live queue tail.
-        world.groups_mut().get_mut(group).unwrap().units = vec![late];
+        world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(late).unwrap()];
         world.units_mut().get_mut(a).unwrap().complex.mCitizenBuildQueue.push(None);
         assert!(reset.advance(&mut world).is_none());
         for key in [a, b] {
@@ -683,7 +693,7 @@ mod tests {
         let cell = IsolatedOwner::new();
         let owner: &dyn GameWorld = &cell;
         let (group, goal, pending) = owner.update(|world| {
-            let group = group_obj::new_in(world, GroupKind::Active, 0, 0);
+            let group = group_obj::new_active_group(world, None);
             world.goals_mut().enable_fixture_orders();
             let goal = world.goals_mut().alloc(GOAL_GATHER, true, 0);
             world.goals_mut().set_kind_state(goal, GoalKind::Gather(Gather::empty()));
@@ -698,7 +708,7 @@ mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = 117;
             let (_, handle) = world.units_mut().insert(unit, true);
-            world.groups_mut().get_mut(group).unwrap().units = vec![handle];
+            world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(handle).unwrap()];
             assert!(OrderEnd::Clear.retire(world, group, Some(released)).is_none());
             assert!(world.goals().get(goal).is_none());
             assert_eq!(group_obj::goal_of(world, group), None);
@@ -718,11 +728,11 @@ mod tests {
             pl.group_lists = Some(Default::default());
             let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
-            (player, group_obj::new_in(world, GroupKind::Active, player.raw_u64(), 0))
+            (player, group_obj::new_in(world, GroupKind::Active, player, 0))
         });
         let before = cell.1.load(Ordering::Relaxed);
         owner.update(|sim_world| {
-            GameGroups::for_owner(owner).end_order(group, OrderEnd::FinishPending(player.raw_u64()), sim_world)
+            GameGroups::for_owner(owner).end_order(group, OrderEnd::FinishPending(player), sim_world)
         });
         assert_eq!(cell.1.load(Ordering::Relaxed), before + 1);
         owner.inspect(|world| {
@@ -744,7 +754,7 @@ mod tests {
             pl.group_lists = Some(Default::default());
             let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
-            let group = group_obj::new_in(world, GroupKind::Active, player.raw_u64(), 0);
+            let group = group_obj::new_in(world, GroupKind::Active, player, 0);
             world.goals_mut().enable_fixture_orders();
             let goal = world.goals_mut().alloc(GOAL_GATHER, true, 0);
             world.goals_mut().set_kind_state(goal, GoalKind::Gather(Gather::empty()));
@@ -777,13 +787,20 @@ mod tests {
             unit.unit.mUnitClass = Some(class);
             let (id, unit) = world.units_mut().insert(unit, true);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-            let parent = group_obj::new_in(world, GroupKind::Active, 0, 0);
+            let parent = group_obj::new_active_group(world, None);
             (parent, unit, id)
         });
         let join = |split| {
-            let (group, pending) = owner.update(|world| group_obj::join_split(world, (parent, split), unit));
+            let (group, pending) = owner
+                .update(|world| group_obj::join_split(world, (parent, split), UnitHandle::from_u64(unit).unwrap()));
             owner.update(|sim_world| {
-                group_obj::finish_admission(&mut GameGroups::for_owner(owner), group, unit, pending, sim_world)
+                group_obj::finish_admission(
+                    &mut GameGroups::for_owner(owner),
+                    group,
+                    UnitHandle::from_u64(unit).unwrap(),
+                    pending,
+                    sim_world,
+                )
             });
             group
         };
@@ -798,18 +815,24 @@ mod tests {
             assert_eq!(group_obj::references(world, parent), 1);
             let group = world.groups().get(split).unwrap();
             assert_eq!(group.references, 2);
-            assert_eq!(group.units, [unit]);
+            assert_eq!(group.units, UnitHandle::known([unit]));
             assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, Some(split));
         });
         // Repeating AddMember appends and retains the unit, but must not
         // take another reference to a group it already belongs to.
         owner.update(|sim_world| {
-            group_obj::add_member(&mut GameGroups::for_owner(owner), split, unit, false, sim_world)
+            group_obj::add_member(
+                &mut GameGroups::for_owner(owner),
+                split,
+                UnitHandle::from_u64(unit).unwrap(),
+                false,
+                sim_world,
+            )
         });
         owner.inspect(|world| {
             let group = world.groups().get(split).unwrap();
             assert_eq!(group.references, 2);
-            assert_eq!(group.units, [unit, unit]);
+            assert_eq!(group.units, UnitHandle::known([unit, unit]));
             assert_eq!(world.units().holders(id), Some(3));
         });
     }
@@ -869,32 +892,34 @@ mod tests {
         let mut host_a = GameGroups::for_owner(owner_a);
         let mut host_b = GameGroups::for_owner(owner_b);
 
-        let sel_a = owner_a
-            .update(|sim_world| group_obj::new(&mut host_a, GroupKind::Selected, player_a.raw_u64(), 0, sim_world));
-        let sel_b = owner_b
-            .update(|sim_world| group_obj::new(&mut host_b, GroupKind::Selected, player_b.raw_u64(), 0, sim_world));
-        let act_a = owner_a
-            .update(|sim_world| group_obj::new(&mut host_a, GroupKind::Active, player_a.raw_u64(), 0, sim_world));
-        let act_b = owner_b
-            .update(|sim_world| group_obj::new(&mut host_b, GroupKind::Active, player_b.raw_u64(), 0, sim_world));
+        let sel_a =
+            owner_a.update(|sim_world| group_obj::new(&mut host_a, GroupKind::Selected, Some(player_a), 0, sim_world));
+        let sel_b =
+            owner_b.update(|sim_world| group_obj::new(&mut host_b, GroupKind::Selected, Some(player_b), 0, sim_world));
+        let act_a =
+            owner_a.update(|sim_world| group_obj::new(&mut host_a, GroupKind::Active, Some(player_a), 0, sim_world));
+        let act_b =
+            owner_b.update(|sim_world| group_obj::new(&mut host_b, GroupKind::Active, Some(player_b), 0, sim_world));
         let saved_a =
-            owner_a.update(|sim_world| group_obj::new(&mut host_a, GroupKind::Saved, player_a.raw_u64(), 1, sim_world));
+            owner_a.update(|sim_world| group_obj::new(&mut host_a, GroupKind::Saved, Some(player_a), 1, sim_world));
         let saved_b =
-            owner_b.update(|sim_world| group_obj::new(&mut host_b, GroupKind::Saved, player_b.raw_u64(), 1, sim_world));
+            owner_b.update(|sim_world| group_obj::new(&mut host_b, GroupKind::Saved, Some(player_b), 1, sim_world));
         assert_eq!(sel_a, sel_b);
         assert_eq!(act_a, act_b);
         assert_eq!(saved_a, saved_b);
 
         owner_a.update(|sim_world| group_obj::set_saved_group_in(&host_a, sel_a, saved_a.to_raw(), sim_world));
-        owner_a.update(|sim_world| group_obj::add(&mut host_a, sel_a, u1_a, sim_world));
-        owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, u1_b, sim_world));
-        owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, u2_b, sim_world));
-        owner_a.update(|sim_world| group_obj::add(&mut host_a, saved_a, u1_a, sim_world));
-        owner_b.update(|sim_world| group_obj::add(&mut host_b, saved_b, u2_b, sim_world));
+        owner_a.update(|sim_world| group_obj::add(&mut host_a, sel_a, UnitHandle::from_u64(u1_a).unwrap(), sim_world));
+        owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, UnitHandle::from_u64(u1_b).unwrap(), sim_world));
+        owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, UnitHandle::from_u64(u2_b).unwrap(), sim_world));
+        owner_a
+            .update(|sim_world| group_obj::add(&mut host_a, saved_a, UnitHandle::from_u64(u1_a).unwrap(), sim_world));
+        owner_b
+            .update(|sim_world| group_obj::add(&mut host_b, saved_b, UnitHandle::from_u64(u2_b).unwrap(), sim_world));
 
-        assert_eq!(owner_a.inspect(|w| group_obj::units(w, sel_a)), vec![u1_a]);
+        assert_eq!(owner_a.inspect(|w| group_obj::units(w, sel_a)), UnitHandle::known([u1_a]));
         assert_eq!(owner_a.inspect(|w| group_obj::saved_group_of(w, sel_a)), 0);
-        assert_eq!(owner_b.inspect(|w| group_obj::units(w, sel_b)), vec![u1_b, u2_b]);
+        assert_eq!(owner_b.inspect(|w| group_obj::units(w, sel_b)), UnitHandle::known([u1_b, u2_b]));
         assert_eq!(owner_a.inspect(|w| group_obj::type_counts(w, sel_a)), vec![(10, 1)]);
         assert_eq!(owner_b.inspect(|w| group_obj::type_counts(w, sel_b)), vec![(20, 2)]);
         assert_eq!(owner_a.inspect(|w| group_obj::kind_flags_of(w, sel_a)), 0x4);
@@ -902,8 +927,8 @@ mod tests {
 
         let holders = || owner_a.inspect(|world| world.units().holders(id1_a).unwrap());
         let before = holders();
-        let copy = owner_a
-            .update(|sim_world| group_obj::new(&mut host_a, GroupKind::Selected, player_a.raw_u64(), 0, sim_world));
+        let copy =
+            owner_a.update(|sim_world| group_obj::new(&mut host_a, GroupKind::Selected, Some(player_a), 0, sim_world));
         owner_a.update(|sim_world| group_obj::copy_selection(&mut host_a, copy, sel_a, sim_world));
         assert_eq!(holders(), before + 1);
         let accesses = || cell_a.1.load(std::sync::atomic::Ordering::Relaxed);
@@ -914,9 +939,9 @@ mod tests {
         owner_a.update(|sim_world| group_obj::dereference(&mut host_a, copy, sim_world));
         assert_eq!(holders(), before);
 
-        owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, u1_a, sim_world));
-        owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, u2_a, sim_world));
-        owner_b.update(|sim_world| group_obj::add(&mut host_b, act_b, u1_b, sim_world));
+        owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, UnitHandle::from_u64(u1_a).unwrap(), sim_world));
+        owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, UnitHandle::from_u64(u2_a).unwrap(), sim_world));
+        owner_b.update(|sim_world| group_obj::add(&mut host_b, act_b, UnitHandle::from_u64(u1_b).unwrap(), sim_world));
         assert_eq!(
             owner_a.inspect(|w| w.units().get(id2_a).unwrap().complex.mActiveGroup),
             GroupId::from_raw(act_a.to_raw())
@@ -943,10 +968,12 @@ mod tests {
             (Some(goal_b), 88, false, false)
         );
 
-        owner_a.update(|sim_world| group_obj::remove_unit(&mut host_a, act_a, u1_a, sim_world));
-        assert_eq!(owner_a.inspect(|w| group_obj::units(w, act_a)), vec![u2_a]);
+        owner_a.update(|sim_world| {
+            group_obj::remove_unit(&mut host_a, act_a, UnitHandle::from_u64(u1_a).unwrap(), sim_world)
+        });
+        assert_eq!(owner_a.inspect(|w| group_obj::units(w, act_a)), UnitHandle::known([u2_a]));
         assert_eq!(owner_a.inspect(|w| w.units().get(id1_a).unwrap().complex.mActiveGroup), None);
-        assert_eq!(owner_b.inspect(|w| group_obj::units(w, act_b)), vec![u1_b]);
+        assert_eq!(owner_b.inspect(|w| group_obj::units(w, act_b)), UnitHandle::known([u1_b]));
 
         owner_a.update(|sim_world| group_obj::clear(&mut host_a, sel_a, sim_world));
         owner_a.update(|sim_world| group_obj::clear(&mut host_a, act_a, sim_world));

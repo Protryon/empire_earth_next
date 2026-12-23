@@ -148,7 +148,8 @@ fn launch_projectile(
         ProjectileLaunch::Beam { .. } => {
             attach(token, e, from, g, kind, false, sim_world);
             if args.entry == EffectEntry::BetweenUnits {
-                let target_id = obj::effect_units(e).retain_effect_unit(to, sim_world);
+                let target_id =
+                    obj::effect_units(e).retain_effect_unit(ee_sim::ids::UnitHandle::from_u64(to), sim_world);
                 crate::gfx::effect_arena::with(e, |fx| fx.head.target = obj::EffectUnitSlot::held(to, target_id));
             }
         }

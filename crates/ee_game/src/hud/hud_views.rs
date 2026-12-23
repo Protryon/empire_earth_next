@@ -557,7 +557,7 @@ pub(crate) fn hot_key_units(
                             .and_then(|id| world.upgrade(id.raw() as u64))
                             .map_or(0.0, |s| s.fields.mMaxVelocity);
                     }
-                    r.selected = selected.contains(&c.handle());
+                    r.selected = selected.contains(&c.key());
                     // the aircraft's fields (of the complex unit)
                     let cc = c.class();
                     r.c_category = cc.map_or(0, |k| k.category() as u32);

@@ -143,7 +143,11 @@ pub(crate) fn restore_loaded_contacts(world: &mut crate::World, saved: Vec<(u64,
         }
         for id in ids.into_iter().rev() {
             if let Some(peer) = UnitQuery::WorldComplex(id).resolve(world) {
-                super::cu_cargo::add_contact_in(world, unit, peer);
+                super::cu_cargo::add_contact_in(
+                    world,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    crate::ids::UnitHandle::from_u64(peer),
+                );
             }
         }
     }

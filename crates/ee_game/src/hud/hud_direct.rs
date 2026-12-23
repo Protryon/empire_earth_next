@@ -191,7 +191,7 @@ pub struct EeScreensCursorRead<'a> {
 }
 
 impl<'a> EeScreensCursorRead<'a> {
-    pub(crate) fn members<'w>(&self, world: &'w ee_sim::World) -> &'w [u64] {
+    pub(crate) fn members<'w>(&self, world: &'w ee_sim::World) -> &'w [ee_sim::ids::UnitHandle] {
         self.group.map_or(&[], |group| ee_sim::units::group_obj::members(world, group))
     }
 
