@@ -879,19 +879,19 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
         }
-        fn edit_text(&mut self, _control: u32) -> String {
+        fn edit_text(&mut self, _control: crate::menu::campaign_editor::Control) -> String {
             String::new()
         }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+        fn list_lines(&mut self, _control: crate::menu::campaign_editor::Control) -> Vec<String> {
             Vec::new()
         }
-        fn list_selected(&mut self, _control: u32) -> Option<usize> {
+        fn list_selected(&mut self, _control: crate::menu::campaign_editor::Control) -> Option<usize> {
             None
         }
-        fn combo_lines(&mut self, _control: u32) -> Vec<String> {
+        fn combo_lines(&mut self, _control: crate::menu::campaign_editor::Control) -> Vec<String> {
             Vec::new()
         }
-        fn combo_selected(&mut self, _control: u32) -> Option<usize> {
+        fn combo_selected(&mut self, _control: crate::menu::campaign_editor::Control) -> Option<usize> {
             None
         }
         fn is_unlocked(&mut self, _sim_world: &mut ee_sim::World) -> bool {

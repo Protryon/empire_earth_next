@@ -489,19 +489,19 @@ impl campaign_editor::CampaignEditorUiHost for RealAuditHost {
     fn string(&mut self, id: u32) -> String {
         self.real_str(id)
     }
-    fn edit_text(&mut self, _control: u32) -> String {
+    fn edit_text(&mut self, _control: crate::menu::campaign_editor::Control) -> String {
         "Greek Odyssey".into()
     }
-    fn list_lines(&mut self, _control: u32) -> Vec<String> {
+    fn list_lines(&mut self, _control: crate::menu::campaign_editor::Control) -> Vec<String> {
         vec!["Troy.scn".into(), "Marathon.scn".into()]
     }
-    fn list_selected(&mut self, _control: u32) -> Option<usize> {
+    fn list_selected(&mut self, _control: crate::menu::campaign_editor::Control) -> Option<usize> {
         Some(0)
     }
-    fn combo_lines(&mut self, _control: u32) -> Vec<String> {
+    fn combo_lines(&mut self, _control: crate::menu::campaign_editor::Control) -> Vec<String> {
         vec!["(None)".into()]
     }
-    fn combo_selected(&mut self, _control: u32) -> Option<usize> {
+    fn combo_selected(&mut self, _control: crate::menu::campaign_editor::Control) -> Option<usize> {
         Some(0)
     }
     fn is_unlocked(&mut self, _sim_world: &mut ee_sim::World) -> bool {
