@@ -537,8 +537,8 @@ mod tests {
         let mut insert = |id| {
             let mut record = Box::new(crate::world::Unit::new(true));
             record.rts.mUnitID = id;
-            let (_, handle) = world.units_mut().insert(record, true);
-            world.unit_ids.register(id, handle as usize);
+            let (_, handle) = world.units_mut().insert_unit(record, true);
+            world.unit_ids.register(id, handle.raw());
             handle
         };
         let carrier = insert(40);
@@ -590,7 +590,7 @@ mod tests {
         let mut insert = |id| {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.rts.mUnitID = id;
-            units.insert(unit, false).1
+            units.insert_unit(unit, false).1
         };
         let late = insert(99);
         let early = insert(3);
@@ -709,11 +709,10 @@ mod tests {
         use super::super::load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
         let mut world = crate::World::new();
         world.goals_mut().enable_fixture_orders();
-        let (unit, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (unit, container) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         for (kind, expected) in [(GOAL_LOAD_GARRISON, Some(unit)), (GOAL_LOAD_TRANSPORT, None)] {
-            let manifest =
-                LoadOrder { kind, arg: false, container: UnitHandle::from_u64(container), handles: &mut Vec::new() }
-                    .prepare_in(&mut world);
+            let manifest = LoadOrder { kind, arg: false, container: Some(container), handles: &mut Vec::new() }
+                .prepare_in(&mut world);
             let holders = world.units().holders(unit);
             assert_eq!(visual_target_in(&world, manifest.goal), expected);
             assert_eq!(world.units().holders(unit), holders);
@@ -724,14 +723,11 @@ mod tests {
     fn visual_attack_target_follows_the_live_unit_without_taking_a_holder() {
         use crate::combat::{goal_attack::EeCombatAttackGoal, goal_dispatch::GOAL_ATTACK_UNIT};
         let mut world = crate::World::new();
-        let (unit, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (unit, target) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
         world.goals_mut().set_kind_state(
             goal,
-            crate::world::GoalKind::AttackUnit(EeCombatAttackGoal {
-                target: UnitHandle::from_u64(target),
-                ..Default::default()
-            }),
+            crate::world::GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(target), ..Default::default() }),
         );
         let holders = world.units().holders(unit);
         assert_eq!(visual_target_in(&world, goal), Some(unit));

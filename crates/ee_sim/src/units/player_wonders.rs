@@ -486,7 +486,7 @@ mod tests {
     fn removing_a_final_wonder_holder_pauses_before_changing_its_power() {
         use crate::units::player_lists::PlayerList;
         let mut world = crate::World::new();
-        let (_, unit) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (_, unit) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
         let mut p = Box::new(Player::new());
         p.lists = Some(Box::default());
         p.lists.as_mut().unwrap()[PlayerList::Wonders].push(unit);
@@ -494,7 +494,7 @@ mod tests {
         let player = world.register_unplaced_player(p);
         let pause = Pending::removed(player, unit).advance(&mut world).expect("last holder");
         let Callback::FinalRelease(release) = pause.call else { panic!("expected teardown") };
-        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(unit));
+        assert_eq!(release.unit, Some(unit));
         assert!(matches!(pause.active.walk, Walk::Power(Change { unit: pending, add: false, .. }) if pending == unit));
         let owner = world.player_by_handle(player).unwrap();
         assert!(owner.lists.as_ref().unwrap()[PlayerList::Wonders].is_empty());
@@ -513,7 +513,7 @@ mod tests {
         unit.complex.mCloaked = 123;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(id);
-        let (id, unit) = world.units_mut().insert(unit, false);
+        let (id, unit) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut p = Box::new(Player::new());
         p.stats_store.clear();

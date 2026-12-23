@@ -111,8 +111,8 @@ fn a_unit_holds_the_lone_patrol_allocated_for_its_staged_owner() {
     let (group, action) = (RouteCursor::Lone { owner: player, at }, &mut RouteEdit::Single).prepare_in(&mut world);
     let group = group.unwrap();
     assert_eq!(action, Some(RouteAction::Create { at, after: None, player: 7 }));
-    let (unit, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    Change::PatrolGroup(Some(group)).apply(&mut world, crate::ids::UnitHandle::from_u64(handle));
+    let (unit, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    Change::PatrolGroup(Some(group)).apply(&mut world, Some(handle));
     assert_eq!(world.units().get(unit).unwrap().complex.mPatrolGroup, Some(group));
     assert_eq!(world.patrol_groups().get(group).unwrap().refs, 2);
 }
@@ -123,9 +123,8 @@ fn a_patrol_save_resolves_all_ids_and_the_counter_in_its_own_world() {
     let group = new_group_in(world.patrol_groups_mut());
     let mut unit = Box::new(crate::world::Unit::new(false));
     unit.rts.mUnitID = 99;
-    let (_, handle) = world.units_mut().insert(unit, false);
-    world.patrol_groups_mut().get_mut(group).unwrap().points =
-        vec![UnitHandle::from_u64(handle).unwrap(), UnitHandle::fixture(9_999), UnitHandle::from_u64(handle).unwrap()];
+    let (_, handle) = world.units_mut().insert_unit(unit, false);
+    world.patrol_groups_mut().get_mut(group).unwrap().points = vec![handle, UnitHandle::fixture(9_999), handle];
     let route = world.patrol_groups().get(group).unwrap();
     let saved = route.snapshot(&world);
     assert_eq!(saved.ids, [99, 0, 99]);
@@ -172,7 +171,7 @@ fn closest_world_point_keeps_the_first_equal_distance() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.physical_model.location.m[0][3] = x;
         unit.physical_model.location.m[1][3] = -3.0;
-        UnitHandle::from_u64(world.units_mut().insert(unit, true).1).unwrap()
+        UnitHandle::from_u64(world.units_mut().insert_unit(unit, true).1).unwrap()
     };
     let (a, b) = (point(3.0), point(5.0));
     let mut route = EeUnitsPatrolGroup::default();
@@ -183,7 +182,7 @@ fn closest_world_point_keeps_the_first_equal_distance() {
     let mut off_route = Box::new(crate::world::Unit::new(true));
     off_route.rts.mTileX = 4;
     off_route.rts.mTileY = -3;
-    let off_route = UnitHandle::from_u64(world.units_mut().insert(off_route, true).1);
+    let off_route = UnitHandle::from_u64(world.units_mut().insert_unit(off_route, true).1);
     assert_eq!(route.neighbor(world.units(), off_route, Direction::Next), Some(b));
     assert_eq!(route.neighbor(world.units(), off_route, Direction::Previous), None);
     route.fields.is_loop = true;
@@ -287,7 +286,7 @@ fn repairing_patrol_ids_uses_the_units_player_and_retains_only_the_match() {
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mPlayer = Some(id);
     unit.pending_load_refs_mut().patrol_group = 1;
-    let (_, target) = world.units_mut().insert(unit, false);
+    let (_, target) = world.units_mut().insert_unit(unit, false);
     assert_eq!(RestorePatrol(7).apply(&mut world, target), 7);
     assert_eq!(rec::unit_in(&world, target).unwrap().complex.mPatrolGroup, Some(second));
 
@@ -315,12 +314,12 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
     let mut u = Box::new(crate::world::Unit::new(true));
     u.rts.mTileX = 3;
     u.rts.mTileY = 4;
-    let (_, point) = world.units_mut().insert(u, false);
+    let (_, point) = world.units_mut().insert_unit(u, false);
     let routes = [false, true, true, true].map(|is_town_patrol| {
         world.patrol_groups_mut().alloc(EeUnitsPatrolGroup {
             fields: GroupFields { is_town_patrol, ..Default::default() },
             refs: 1,
-            points: vec![UnitHandle::from_u64(point).unwrap()],
+            points: vec![point],
             saved: Vec::new(),
         })
     });
@@ -344,9 +343,9 @@ fn point(world: &mut crate::World, x: i32, y: i32) -> UnitHandle {
     unit.rts.mPlayer = crate::ids::PlayerId::new(1);
     unit.physical_model.location.m[0][3] = x as f32;
     unit.physical_model.location.m[1][3] = y as f32;
-    let (id, handle) = world.units_mut().insert(unit, true);
+    let (id, handle) = world.units_mut().insert_unit(unit, true);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    UnitHandle::from_u64(handle).unwrap()
+    handle
 }
 
 #[test]
@@ -539,8 +538,8 @@ fn removing_the_final_patrol_point_releases_its_link_and_the_list_reference() {
     let mut point = Box::new(crate::world::Unit::new(true));
     point.rts.mPlayer = Some(slot);
     point.complex.mPatrolGroup = Some(group);
-    let (id, unit) = world.units_mut().insert(point, false);
-    let unit = UnitHandle::from_u64(unit).unwrap();
+    let (id, unit) = world.units_mut().insert_unit(point, false);
+    let unit = unit;
     let route = world.patrol_groups_mut().get_mut(group).unwrap();
     route.retain();
     route.points.push(unit);
@@ -559,8 +558,8 @@ fn invalidation_keeps_other_points_visible_during_reentrant_release() {
         let group = new_group_in(w.patrol_groups_mut());
         let mut point = Box::new(crate::world::Unit::new(true));
         point.complex.mPatrolGroup = Some(group);
-        let (_, unit) = w.units_mut().insert(point, false);
-        let unit = UnitHandle::from_u64(unit).unwrap();
+        let (_, unit) = w.units_mut().insert_unit(point, false);
+        let unit = unit;
         set_group_points(w, group, &[unit, UnitHandle::fixture(13)]);
         (group, unit)
     });

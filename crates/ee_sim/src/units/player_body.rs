@@ -2486,15 +2486,15 @@ mod selection_transaction_tests {
     #[test]
     fn a_network_selection_holds_the_original_view_and_keeps_the_updated_network_group() {
         let mut world = crate::World::new();
-        let (id, unit) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
+        let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(false)), false);
         let mut player = Box::new(crate::world::Player::new());
         player.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
         player.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(11, 1));
-        player.objects.mViewedUnit = RtsUnitHandle::from_raw(unit as usize);
+        player.objects.mViewedUnit = RtsUnitHandle::from_raw(unit.raw());
         let p = world.register_unplaced_player(player);
         let before = world.units().holders(id).unwrap();
         let (saved, group) = begin_selection(&mut world, p);
-        assert_eq!((saved, group), (UnitHandle::from_u64(unit), Some(crate::ids::GroupId::from_parts(7, 1))));
+        assert_eq!((saved, group), (Some(unit), Some(crate::ids::GroupId::from_parts(7, 1))));
         assert_eq!(world.units().holders(id), Some(before + 1));
         assert!(world.executing_local_selection);
         let live = &mut world.player_by_handle_mut(p).unwrap().objects;
@@ -2746,8 +2746,8 @@ fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filter
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let group = go::new_active_group(&mut world, Some(player));
     let route = world.patrol_groups_mut().alloc(Default::default());
-    let (id, point) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    let point = UnitHandle::from_u64(point).unwrap();
+    let (id, point) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    let point = point;
     let held = world.units().holders(id).unwrap();
     let old = world.goals_mut().alloc(1, true, 0);
     world.groups_mut().get_mut(group).unwrap().goal = Some(old);
@@ -2776,9 +2776,9 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     let mut owner = Box::new(crate::world::Player::new());
     let owner_handle = world.name_player(&mut owner);
     let town = world.towns_mut().alloc_town(owner_handle).1;
-    let (id, member) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let (point_id, point) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let (member_key, point) = (UnitHandle::from_u64(member).unwrap(), UnitHandle::from_u64(point).unwrap());
+    let (id, member) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (point_id, point) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+    let (member_key, point) = (member, point);
     let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
     let point_route = world.patrol_groups_mut().alloc(Default::default());
     world.units_mut().get_mut(point_id).unwrap().complex.mPatrolGroup = Some(point_route);
@@ -2942,7 +2942,7 @@ fn legacy_off_map_repair_retains_only_the_units_with_an_off_map_x() {
         let mut u = Box::new(Unit::new(false));
         u.rts.mTileX = x;
         u.rts.mTileY = y;
-        world.units_mut().insert(u, false)
+        world.units_mut().insert_unit(u, false)
     });
     world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
     player.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
@@ -2967,11 +2967,11 @@ mod borrowed_player_tests {
     #[test]
     fn client_selection_keeps_the_active_group_and_does_not_restore_the_old_view() {
         let mut world = crate::World::new();
-        let (id, local) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (id, local) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
         let mut pl = Box::new(Player::new());
         pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
         pl.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(11, 1));
-        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(local as usize);
+        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(local.raw());
         let player = world.register_unplaced_player(pl);
         let store = WorldStore::new(world);
         let mut groups = OwnedGroups::for_owner(&store);
@@ -3021,12 +3021,12 @@ mod borrowed_player_tests {
     fn network_restore_observes_a_view_changed_during_release() {
         let mut world = crate::World::new();
         let [(local_id, local), (_, old), (next_id, next), (_, changed)] =
-            [(); 4].map(|_| world.units_mut().insert(Box::new(Unit::new(false)), false));
+            [(); 4].map(|_| world.units_mut().insert_unit(Box::new(Unit::new(false)), false));
         let mut pl = Box::new(Player::new());
         pl.objects.mViewedUnit = RtsUnitHandle::from_raw(next as usize);
         pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(old as usize);
         let player = world.register_unplaced_player(pl);
-        let end = ViewChange::EndMessage(Some((player, UnitHandle::from_u64(local), None)));
+        let end = ViewChange::EndMessage(Some((player, Some(local), None)));
         let (released, install) = end.advance(&mut world).unwrap();
         assert!(matches!(released,ViewCallback::Release(unit) if unit.raw_u64() == old));
         assert_eq!(world.units().holders(next_id), Some(1));
@@ -3037,7 +3037,7 @@ mod borrowed_player_tests {
         assert!(restore.advance(&mut world).is_none());
         let pl = world.player_by_handle(player).unwrap();
         assert_eq!(pl.objects.mSelectedViewedUnit.raw(), next as usize);
-        assert_eq!(pl.objects.mViewedUnit.raw(), local as usize);
+        assert_eq!(pl.objects.mViewedUnit.raw(), local.raw());
         assert_eq!(world.units().holders(local_id), Some(1));
     }
 
@@ -3045,11 +3045,11 @@ mod borrowed_player_tests {
     fn network_message_restores_local_view_and_moves_the_network_holder() {
         let mut world = crate::World::new();
         let [(local_id, local), (old_id, old), (next_id, next)] =
-            [(); 3].map(|_| world.units_mut().insert(Box::new(Unit::new(false)), false));
+            [(); 3].map(|_| world.units_mut().insert_unit(Box::new(Unit::new(false)), false));
         let mut pl = Box::new(Player::new());
         pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
         pl.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(11, 1));
-        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(local as usize);
+        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(local.raw());
         world.units_mut().add_holder(local_id);
         let player = world.register_unplaced_player(pl);
         let store = WorldStore::new(world);
@@ -3076,7 +3076,7 @@ mod borrowed_player_tests {
             assert!(!world.executing_local_selection);
             let objects = &world.player_by_handle(player).unwrap().objects;
             assert_eq!((objects.mActiveGroup.unwrap().index(), objects.mSelectedGroup.unwrap().index()), (7, 12));
-            assert_eq!((objects.mViewedUnit.raw(), objects.mSelectedViewedUnit.raw()), (local as usize, next as usize));
+            assert_eq!((objects.mViewedUnit.raw(), objects.mSelectedViewedUnit.raw()), (local.raw(), next as usize));
             assert_eq!(world.units().holders(local_id), Some(2));
             assert_eq!(world.units().holders(old_id), Some(1));
             assert_eq!(world.units().holders(next_id), Some(2));
@@ -3095,11 +3095,11 @@ mod borrowed_player_tests {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mUnitClass = Some(class);
         unit.complex.mIsBuilt = false;
-        let (id, new) = world.units_mut().insert(unit, false);
+        let (id, new) = world.units_mut().insert_unit(unit, false);
         let player = RegisterPlayer(Box::new(Player::new())).install(&mut world);
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Wonders].extend([21, 21]);
         let [old, missing] = [21, 22].map(UnitHandle::fixture);
-        let unit = UnitHandle::from_u64(new).unwrap();
+        let unit = new;
         assert!(swap_player_lists(&mut world, PlayerListSwap { player, old, new: unit }));
         assert!(!swap_player_lists(&mut world, PlayerListSwap { player, old: missing, new: unit }));
         let lists = world.player_by_handle(player).unwrap().lists.as_deref().unwrap();
@@ -3115,7 +3115,7 @@ mod borrowed_player_tests {
             let mut u = Box::new(Unit::new(false));
             u.rts.mTileX = x;
             u.rts.mTileY = y;
-            UnitHandle::from_u64(world.units_mut().insert(u, false).1).unwrap()
+            UnitHandle::from_u64(world.units_mut().insert_unit(u, false).1).unwrap()
         });
         let player = RegisterPlayer(Box::new(Player::new())).install(&mut world);
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Sites]
@@ -3146,19 +3146,19 @@ mod borrowed_player_tests {
     #[test]
     fn complex_walk_follows_the_live_links_and_respects_an_empty_tail() {
         let mut world = crate::World::new();
-        let (first_id, first) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-        let (last_id, last) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (first_id, first) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (last_id, last) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(first_id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         world.units_mut().get_mut(last_id).unwrap().rts.mObjectKind.mValue =
             crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         world.units_mut().get_mut(first_id).unwrap().rts.mNext = Some(last_id);
         world.units_mut().get_mut(last_id).unwrap().unit.mComplexUnit = Some(last_id);
         let mut pl = Box::new(Player::new());
-        pl.objects.mFirstUnit = UnitPtrHandle::from_raw(first as usize);
-        pl.objects.mLastUnit = UnitPtrHandle::from_raw(last as usize);
+        pl.objects.mFirstUnit = UnitPtrHandle::from_raw(first.raw());
+        pl.objects.mLastUnit = UnitPtrHandle::from_raw(last.raw());
         let player = world.register_unplaced_player(pl);
-        assert_eq!(next_complex_unit(&world, player, None), UnitHandle::from_u64(last));
-        assert_eq!(next_complex_unit(&world, player, UnitHandle::from_u64(last)), None);
+        assert_eq!(next_complex_unit(&world, player, None), Some(last));
+        assert_eq!(next_complex_unit(&world, player, Some(last)), None);
         world.player_by_handle_mut(player).unwrap().objects.mLastUnit = UnitPtrHandle::NONE;
         assert_eq!(next_complex_unit(&world, player, None), None);
     }
@@ -3247,10 +3247,10 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mUnitID = 0x01000007;
     unit.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;
-    let (id, source) = world.units_mut().insert(unit, false);
+    let (id, source) = world.units_mut().insert_unit(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let mut player = Box::new(crate::world::Player::new());
-    player.buckets[7].first = source as usize;
+    player.buckets[7].first = source.raw();
     player.buckets[7].count = 1;
     let handle = world.register_unplaced_player(player);
     header.rts.mPlayers[1] = handle.raw();
@@ -3259,7 +3259,7 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
         &mut world,
         crate::world::WorldView::fixture(&header).fixture_records(),
     );
-    let targets = PulseTargets::Exploration { player: handle, unit: UnitHandle::from_u64(source).unwrap() };
+    let targets = PulseTargets::Exploration { player: handle, unit: source };
     assert!(targets.collect(&world).advance(&mut world).is_none());
     super::player_civ::grant_for_test(&mut world, handle, super::player_units::POWER_EXPLORATION);
     assert!(targets.collect(&world).advance(&mut world).is_none());
@@ -3287,7 +3287,7 @@ fn sight_pulse_rereads_the_part_and_tile_after_each_callback() {
         u.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.rts.mTileX = x;
         u.rts.mTileY = 1;
-        world.units_mut().insert(u, false)
+        world.units_mut().insert_unit(u, false)
     });
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let (raise, off) = SightPulse::Begin(9.).advance(&mut world, source);
@@ -3330,7 +3330,7 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     // Simulate slots installed by the deletion callback.
     super::atc::initialize_player(&mut world, player);
     let control = world.player_by_handle(player).unwrap().objects.mAirTraffic[0].unwrap();
-    let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (id, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     world.units_mut().add_holder(id);
     world.atcs_mut().get_mut(control).unwrap().slots.push(super::atc::Slot::new(id));
     let Some(ReleaseAsset::Airport(airport)) = phase.advance(&mut world, player) else { panic!("airport release") };

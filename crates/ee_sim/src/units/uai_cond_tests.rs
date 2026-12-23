@@ -370,7 +370,7 @@ fn obstacle_wait_rounds_motion_and_keeps_the_original_goal() {
     cls.fields.mIsMelee = true;
     world.unit_classes_mut().insert(class, cls);
     let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
-    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
     u.unit.mUnitClass = Some(class);
     u.complex.mVelocity = 1.;
@@ -415,7 +415,7 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
     let id = crate::ids::PlayerId::new(3).unwrap();
     let mut item = Box::new(crate::world::Unit::new(true));
     item.rts.mPlayer = Some(id);
-    let (_, unit) = world.units_mut().insert(item, true);
+    let (_, unit) = world.units_mut().insert_unit(item, true);
     assert_eq!(OwnerState::read(&world, world.units().get_by_handle(unit)).flags, Owner::default());
     let mut cp = Box::new(crate::world::Player::new_computer());
     cp.rts.mPlayerID = 3;
@@ -479,18 +479,18 @@ fn a_launch_drops_a_vanished_exiting_unit() {
     airport.unit.mUnitClass = Some(class);
     airport.rts.mPlayer = Some(pid);
     airport.complex.mExitingUnitID = 0x0100_0001;
-    let (key, unit) = world.units_mut().insert(airport, true);
+    let (key, unit) = world.units_mut().insert_unit(airport, true);
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     plane.rts.mUnitID = 0x0100_0001;
-    let (id, plane) = world.units_mut().insert(plane, true);
+    let (id, plane) = world.units_mut().insert_unit(plane, true);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let slot = atc::Slot { airport: key.into(), landing: Default::default(), takeoff: [atc::Item::new(id, 0)].into() };
     let controller = world.atcs_mut().insert(atc::EeUnitsAtc { slots: vec![slot], ..Default::default() });
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
     player.objects.mAirTraffic[0] = Some(controller);
-    player.buckets[1].first = plane as usize;
+    player.buckets[1].first = plane.raw();
     player.buckets[1].count = 1;
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
@@ -511,11 +511,11 @@ fn launch_preserves_high_passenger_ids_and_short_circuits_empty_traffic() {
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.rts.mUnitID = u32::MAX - 1;
     plane.complex.mIsClearanceGranted = true;
-    let (id, _) = world.units_mut().insert(plane, true);
+    let (id, _) = world.units_mut().insert_unit(plane, true);
     let mut airport = Box::new(crate::world::Unit::new(true));
     airport.complex.mCargo.push(Some(id));
     airport.complex.mExitingUnitID = -2;
-    let (key, unit) = world.units_mut().insert(airport, true);
+    let (key, unit) = world.units_mut().insert_unit(airport, true);
     assert_eq!(UnitStep::new(&mut world, unit, false).departure(true), Departure::Ready(true));
     world.units_mut().get_mut(id).unwrap().complex.mIsClearanceGranted = false;
     assert_eq!(UnitStep::new(&mut world, unit, false).departure(true), Departure::Ready(false));
@@ -533,7 +533,7 @@ fn a_spotted_enemy_bypasses_targeting_but_an_idle_search_requires_a_live_order()
     unit.complex.mTargetSearchTimer = 0;
     unit.complex.mInitialContactHeading = NO_HEADING;
     unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(order)], ..Default::default() }));
-    let (key, _) = world.units_mut().insert(unit, false);
+    let (key, _) = world.units_mut().insert_unit(unit, false);
     let permitted = |world: &crate::World, check_targeting| {
         NearbyRequest { goal: None, check_targeting }.plan(world, world.units().get(key)).is_some()
     };
@@ -554,7 +554,7 @@ fn a_forced_move_waits_and_search_reset_reads_the_post_callback_class() {
     let mut u = Box::new(crate::world::Unit::new(true));
     u.complex.mTargetSearchTimer = 42;
     u.complex.mInitialContactHeading = NO_HEADING;
-    let (id, unit) = world.units_mut().insert(u, true);
+    let (id, unit) = world.units_mut().insert_unit(u, true);
     let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
     let movement = |forced_move| GoalKind::Location(EeUnitsLocationGoal { forced_move, ..Default::default() });
     let request = crate::units::cls_condition::NearbyRequest { goal: Some(goal), check_targeting: false };
@@ -572,10 +572,10 @@ fn a_forced_move_waits_and_search_reset_reads_the_post_callback_class() {
     let key = crate::ids::ClassId::new(3);
     world.unit_classes_mut().insert(key, class);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(key);
-    Change::RestartSearch.apply(&mut world, crate::ids::UnitHandle::from_u64(unit));
+    Change::RestartSearch.apply(&mut world, Some(unit));
     assert_eq!(world.units().get(id).unwrap().complex.mTargetSearchTimer, 777);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
-    Change::RestartSearch.apply(&mut world, crate::ids::UnitHandle::from_u64(unit));
+    Change::RestartSearch.apply(&mut world, Some(unit));
     assert_eq!(world.units().get(id).unwrap().complex.mTargetSearchTimer, 0);
 }
 
@@ -599,10 +599,10 @@ fn a_priest_defers_goal_allocation_until_after_conversion() {
     world.unit_classes_mut().insert(class, priest);
     let mut actor = Box::new(crate::world::Unit::new(true));
     actor.unit.mUnitClass = Some(class);
-    let (id, unit) = world.units_mut().insert(actor, true);
+    let (id, unit) = world.units_mut().insert_unit(actor, true);
     let mut candidate = Box::new(crate::world::Unit::new(true));
     candidate.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    let (_, target) = world.units_mut().insert(candidate, true);
+    let (_, target) = world.units_mut().insert_unit(candidate, true);
     world.goals_mut().set_counter(17);
     assert!(matches!(NearbyTarget{unit,target}.prepare_in(&mut world),TargetDecision::Convert(other) if other==target));
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
@@ -623,7 +623,7 @@ fn notice_foreign_uses_the_current_owners_and_keeps_active_combat_state() {
         world.set_player(pid, player);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mPlayer = Some(pid);
-        (pid, world.units_mut().insert(unit, true))
+        (pid, world.units_mut().insert_unit(unit, true))
     };
     let (observer, (_, actor)) = add(1);
     let (other, (key, target)) = add(2);

@@ -408,7 +408,7 @@ mod tests {
             refs.next_part = u32::MAX;
             refs.previous_part = u32::MAX;
             refs.home_base = u32::MAX;
-            let (key, _) = world.units_mut().insert(unit, false);
+            let (key, _) = world.units_mut().insert_unit(unit, false);
             world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(saved), key);
             key
         };
@@ -455,7 +455,7 @@ mod tests {
         source.rts.mPlayer = Some(player);
         source.pending_load_refs_mut().cargo.extend([57, 57]);
         source.complex.mCargo.push(None);
-        let (id, handle) = world.units_mut().insert(source, false);
+        let (id, handle) = world.units_mut().insert_unit(source, false);
         CitizensAndCargo.apply(&mut world, handle);
         let restored = world.units().get(id).unwrap();
         assert!(restored.complex.mCargo.is_empty());
@@ -465,13 +465,13 @@ mod tests {
     #[test]
     fn a_carrier_needs_capacity_and_a_live_or_pending_passenger() {
         let mut world = World::new();
-        let (passenger, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (passenger, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(passenger).unwrap().rts.mUnitID = 17;
         let mut transport = Box::new(Unit::new(true));
         let class = crate::ids::ClassId::new(2);
         transport.unit.mUnitClass = Some(class);
         transport.pending_load_refs_mut().cargo.push(17);
-        let (carrier, _) = world.units_mut().insert(transport, false);
+        let (carrier, _) = world.units_mut().insert_unit(transport, false);
         let count = world.units().holders(carrier).unwrap();
         assert!(!restore_container(&mut world, passenger, None));
         assert!(restore_container(&mut world, passenger, Some(carrier)));
@@ -498,12 +498,12 @@ mod tests {
         source.rts.mUnitID = 0;
         source.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
         source.unit.mResourceType = 2;
-        let (resource, _) = world.units_mut().insert(source, false);
+        let (resource, _) = world.units_mut().insert_unit(source, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0), resource);
         let mut owner = Box::new(Unit::new(true));
         owner.rts.mUnitID = 1;
         owner.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (building, _) = world.units_mut().insert(owner, false);
+        let (building, _) = world.units_mut().insert_unit(owner, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(1), building);
         let mut worker = Box::new(Unit::new(true));
         worker.unit.mUnitClass = Some(crate::ids::ClassId::new(32));
@@ -512,7 +512,7 @@ mod tests {
         refs.mine = 0;
         refs.gathered_resource = 0;
         refs.last_resource = 99;
-        let (id, _) = world.units_mut().insert(worker, false);
+        let (id, _) = world.units_mut().insert_unit(worker, false);
         assert!(Resource::Last.stage(&mut world, id).is_err());
         let mut gaia = Box::new(crate::world::Player::new());
         gaia.rts.mNextUniqueID = 99;
@@ -544,12 +544,12 @@ mod tests {
             actor.rts.mUnitID = 0x0100_0042;
             actor.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
             Link::BlockingUnit.save_id(&mut actor, saved);
-            let (id, target) = world.units_mut().insert(actor, true);
+            let (id, target) = world.units_mut().insert_unit(actor, true);
             world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0x0100_0042), id);
             let mut other = Box::new(Unit::new(true));
             other.rts.mUnitID = 0x0200_00ed;
             other.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
-            let (peer, _) = world.units_mut().insert(other, true);
+            let (peer, _) = world.units_mut().insert_unit(other, true);
             world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0x0200_00ed), peer);
             let count = world.units().holders(peer).unwrap();
             assert!(!owner_and_mine(&mut world, target));
@@ -572,8 +572,8 @@ mod tests {
         let mut resource = Box::new(Unit::new(true));
         resource.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
         resource.rts.mUnitID = saved;
-        let (id, handle) = world.units_mut().insert(resource, true);
-        player.buckets[1].first = handle as usize;
+        let (id, handle) = world.units_mut().insert_unit(resource, true);
+        player.buckets[1].first = handle.raw();
         player.buckets[1].count = 1;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
@@ -583,7 +583,7 @@ mod tests {
         links.gathered_resource = saved;
         links.last_resource = saved;
         links.owner = 42;
-        let (_, target) = world.units_mut().insert(worker, true);
+        let (_, target) = world.units_mut().insert_unit(worker, true);
         let count = world.units().holders(id).unwrap();
         let repair = super::super::AfterGoals { status: 0, allow_ghosts: false };
         assert!(matches!(repair.apply(&mut world, target), (false, ControlFlow::Continue(true))));
@@ -598,7 +598,7 @@ mod tests {
     #[test]
     fn missing_attacker_clears_old_link_before_reporting_missing_owner() {
         let mut world = World::new();
-        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (id, target) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(id).unwrap();
         unit.complex.mLastAttacker = Some(id);
         unit.pending_load_refs_mut().last_attacker = 81;
@@ -610,8 +610,8 @@ mod tests {
     #[test]
     fn projectile_keeps_its_removed_launcher_alive_across_restore() {
         let mut world = World::new();
-        let (owner, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (owner, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (id, target) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(owner).unwrap().rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
         let record = world_save::EeUnitsWorldGhost { id: 42, is_complex: true, ..Default::default() };
         GhostInit::new(
@@ -631,8 +631,8 @@ mod tests {
     #[test]
     fn ghost_attacker_acquires_one_reference_and_late_repairs_ignore_stale_targets() {
         let mut world = World::new();
-        let (attacker, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (attacker, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (id, target) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let count = world.units().holders(attacker).unwrap();
         world.units_mut().get_mut(attacker).unwrap().rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
         let record = world_save::EeUnitsWorldGhost { id: 42, is_complex: true, ..Default::default() };

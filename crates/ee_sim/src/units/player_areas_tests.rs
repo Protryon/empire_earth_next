@@ -476,9 +476,9 @@ fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(crate::world::unit::Unit::new(false));
     unit.unit.mUnitClass = Some(class_id);
-    let (_, handle) = world.units_mut().insert(unit, false);
+    let (_, handle) = world.units_mut().insert_unit(unit, false);
     assert_eq!(
-        reserve(&mut world, Herd, PlayerHandle::fixture(77), UnitHandle::from_u64(handle).unwrap()),
+        reserve(&mut world, Herd, PlayerHandle::fixture(77), handle),
         Some(Reservation::Herd { animal: 32, id: 0 })
     );
     assert_eq!(other.area_ids, AreaIds::default());

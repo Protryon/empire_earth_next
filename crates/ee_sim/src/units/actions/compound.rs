@@ -389,7 +389,7 @@ mod tests {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.complex.mInitialContactLocation = Ge3DPoint { x: 2., y: 3., z: 4. };
         u.complex.mInitialContactHeading = -0.0;
-        let (id, unit) = w.units_mut().insert(u, false);
+        let (id, unit) = w.units_mut().insert_unit(u, false);
         let goal = UnitStep::for_tick(&mut w, unit).return_goal().unwrap();
         w.units_mut().remove(id).unwrap();
         let order = crate::units::goal_calls::location_goal_of_in(&w, goal);
@@ -408,7 +408,7 @@ mod tests {
         u.complex.mHeight = -0.;
         u.complex.mInitialContactHeading = 3.;
         u.physical_model.location.m[0][3] = 4.;
-        let (id, handle) = w.units_mut().insert(u, true);
+        let (id, handle) = w.units_mut().insert_unit(u, true);
         let mut expected = crate::units::notes::Notes::default();
         expected.action_begin(10);
         w.unit_notes().action_begin(10);
@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn starting_one_door_can_remove_or_replace_its_neighbor() {
         let mut world = crate::World::new();
-        let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let mut insert = || world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
         let (head, _) = insert();
         let (first, a) = insert();
         let (next, _) = insert();
@@ -463,7 +463,7 @@ mod tests {
         let mut owner = Box::new(crate::world::Player::new());
         owner.lists = Some(Box::default());
         world.set_player(player, owner);
-        let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let mut insert = || world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
         let (root, a) = insert();
         let (part, b) = insert();
         let (tail, c) = insert();
@@ -488,7 +488,7 @@ mod tests {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.rts.mPlayer = Some(player);
         u.rts.mUnitID = 0xffff_1234;
-        let (id, _) = world.units_mut().insert(u, true);
+        let (id, _) = world.units_mut().insert_unit(u, true);
         let mut carrier = crate::world::Unit::new(true);
         carrier.complex.mExitingUnitID = 0xffff_1234u32 as _;
         carrier.complex.mCargo.push(Some(id));

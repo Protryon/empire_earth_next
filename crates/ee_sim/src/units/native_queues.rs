@@ -238,7 +238,7 @@ mod tests {
     #[test]
     fn staging_preserves_order_and_counter_without_resolving_or_activating() {
         let mut world = World::new();
-        let (owner, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (owner, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.goals_mut().set_counter(u32::MAX);
         let saved = orders();
         saved.stage_queues(&mut world, owner).unwrap();
@@ -249,7 +249,7 @@ mod tests {
         assert!(worker.complex.mGoalState.is_none() && worker.complex.mActiveGoal.is_none());
         for (index, q) in saved.queues.iter().enumerate() {
             let restored = worker.owned_goal_queue(index).unwrap();
-            assert_eq!(restored.unit, UnitHandle::from_u64(handle));
+            assert_eq!(restored.unit, Some(handle));
             assert_eq!(restored.timer, q.timer);
             assert_eq!(restored.goals.len(), q.goals.len());
             for (&raw, (base, body)) in restored.goals.iter().zip(&q.goals) {
@@ -271,10 +271,10 @@ mod tests {
     #[test]
     fn foreign_order_in_last_queue_rejects_entire_unit() {
         let mut world = World::new();
-        let (owner, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (owner, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let mut saved = orders();
         let NativeOrder::Gather(g) = &mut saved.queues[2].goals[1].1 else { panic!() };
-        g.resource = Held::Object(UnitHandle::from_u64(handle).unwrap());
+        g.resource = Held::Object(handle);
         assert_eq!(saved.stage_queues(&mut world, owner), Err("invalid saved goal links"));
         assert!(world.goals().is_empty());
         assert_eq!(world.units().get(owner).unwrap().goal_queue_count(), 0);
@@ -287,9 +287,9 @@ mod tests {
         unit.rts.mUnitID = id;
         unit.rts.mTileX = 8;
         unit.rts.mTileY = 3;
-        let (key, handle) = world.units_mut().insert(unit, false);
+        let (key, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().register_saved_id(SavedUnitId::new(id), key);
-        world.unit_ids.register(id, handle as usize);
+        world.unit_ids.register(id, handle.raw());
         (key, handle)
     }
 

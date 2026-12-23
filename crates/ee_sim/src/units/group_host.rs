@@ -585,7 +585,7 @@ mod tests {
                 unit.rts.mUnitID = id;
                 unit.rts.mTileX = 2;
                 unit.rts.mTileY = 3;
-                world.units_mut().insert(unit, true).1
+                world.units_mut().insert_unit(unit, true).1
             });
             let expected = UnitHandle::known(expected);
             world.groups_mut().get_mut(slot).unwrap().units.extend(expected);
@@ -650,11 +650,11 @@ mod tests {
     fn reset_paths_keeps_the_original_builders_but_resumes_the_current_queue() {
         use crate::units::group_obj::ResetPaths;
         let mut world = World::new();
-        let (a, first) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let (b, second) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let (c, late) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let (held, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (a, first) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (b, second) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (c, late) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (target, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let (held, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
         world.units_mut().set_holders(held, 3);
         for key in [a, b, c] {
             let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
@@ -666,10 +666,10 @@ mod tests {
         world.groups_mut().get_mut(group).unwrap().units = UnitHandle::known([first, 999, second]).to_vec();
         let mut reset = ResetPaths::begin(&world, group);
         let last = reset.advance(&mut world).unwrap();
-        assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(handle));
+        assert_eq!(last.unit, Some(handle));
         assert_eq!(world.units().get(a).unwrap().complex.mCitizenBuildQueue[0], Some(target));
         // Simulate a destructor replacing the group roster and the live queue tail.
-        world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(late).unwrap()];
+        world.groups_mut().get_mut(group).unwrap().units = vec![late];
         world.units_mut().get_mut(a).unwrap().complex.mCitizenBuildQueue.push(None);
         assert!(reset.advance(&mut world).is_none());
         for key in [a, b] {
@@ -704,8 +704,8 @@ mod tests {
         owner.update(|world| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = 117;
-            let (_, handle) = world.units_mut().insert(unit, true);
-            world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(handle).unwrap()];
+            let (_, handle) = world.units_mut().insert_unit(unit, true);
+            world.groups_mut().get_mut(group).unwrap().units = vec![handle];
             assert!(OrderEnd::Clear.retire(world, group, Some(released)).is_none());
             assert!(world.goals().get(goal).is_none());
             assert_eq!(group_obj::goal_of(world, group), None);
@@ -782,22 +782,15 @@ mod tests {
             unit.rts.mIsValid = true;
             unit.unit.mHitPoints = 0;
             unit.unit.mUnitClass = Some(class);
-            let (id, unit) = world.units_mut().insert(unit, true);
+            let (id, unit) = world.units_mut().insert_unit(unit, true);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let parent = group_obj::new_active_group(world, None);
             (parent, unit, id)
         });
         let join = |split| {
-            let (group, pending) = owner
-                .update(|world| group_obj::join_split(world, (parent, split), UnitHandle::from_u64(unit).unwrap()));
+            let (group, pending) = owner.update(|world| group_obj::join_split(world, (parent, split), unit));
             owner.update(|sim_world| {
-                group_obj::finish_admission(
-                    &mut GameGroups::for_owner(owner),
-                    group,
-                    UnitHandle::from_u64(unit).unwrap(),
-                    pending,
-                    sim_world,
-                )
+                group_obj::finish_admission(&mut GameGroups::for_owner(owner), group, unit, pending, sim_world)
             });
             group
         };
@@ -818,13 +811,7 @@ mod tests {
         // Repeating AddMember appends and retains the unit, but must not
         // take another reference to a group it already belongs to.
         owner.update(|sim_world| {
-            group_obj::add_member(
-                &mut GameGroups::for_owner(owner),
-                split,
-                UnitHandle::from_u64(unit).unwrap(),
-                false,
-                sim_world,
-            )
+            group_obj::add_member(&mut GameGroups::for_owner(owner), split, unit, false, sim_world)
         });
         owner.inspect(|world| {
             let group = world.groups().get(split).unwrap();
@@ -864,7 +851,7 @@ mod tests {
                     u.rts.mPlayer = Some(slot);
                     u.unit.mHitPoints = 50;
                     u.unit.mUnitClass = Some(cid);
-                    let (id, handle) = w.units_mut().insert(u, true);
+                    let (id, handle) = w.units_mut().insert_unit(u, true);
                     w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
                     (id, handle)
                 };

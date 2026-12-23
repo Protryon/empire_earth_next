@@ -516,7 +516,7 @@ mod tests {
     fn removing_a_replaced_unit_keeps_its_replacement() {
         let mut w = crate::World::new();
         let old = stage(&mut w, complex(7));
-        let (unit, object) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (unit, object) = w.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         w.units_mut().get_mut(unit).unwrap().rts.mUnitID = 7;
         w.insert_listing(7, Listing { unit, object, owner: 2, player: 22 });
         w.remove_stored_unit(old);
@@ -538,7 +538,7 @@ mod tests {
             u.unit.mHitPoints = 40;
         }
         let part = |w: &crate::World, object| crate::units::cu_life::tile_physics_parts(w, object);
-        let [first, second] = [on, shot].map(|object| part(&w, crate::ids::UnitHandle::from_u64(object)));
+        let [first, second] = [on, shot].map(|object| part(&w, Some(object)));
         let sum: [u32; 2] = std::array::from_fn(|i| u32::wrapping_add(first[i], second[i]));
         assert_eq!(w.listed_checksums(), sum);
         assert_eq!(w.checksum_inputs(1).0, sum[0]);

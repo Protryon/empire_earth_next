@@ -168,13 +168,13 @@ mod tests {
     #[test]
     fn complex_key_rejects_a_reused_part_slot() {
         let mut world = crate::World::new();
-        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-        let (part, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+        let (part, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
         let key = UnitKey::ComplexOf(handle);
         assert_eq!(key.resolve(&world).unwrap().0, part);
         world.units_mut().remove(part);
-        let (replacement, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (replacement, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         assert_ne!(part, replacement);
         assert!(key.resolve(&world).is_none());
     }
@@ -182,16 +182,16 @@ mod tests {
     #[test]
     fn linked_position_reads_the_complex_part_and_rejects_its_replacement() {
         let mut w = crate::World::new();
-        let (id, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let (id, handle) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.physical_model.location.m[0][3] = 7.25;
-        let (part, _) = w.units_mut().insert(unit, false);
+        let (part, _) = w.units_mut().insert_unit(unit, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
         let key = UnitKey::ComplexOf(handle);
         assert_eq!(position_of_in(&w, key)[0], 7.25);
         w.units_mut().remove(part);
-        let _ = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).0;
+        let _ = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false).0;
         assert!(geometry_in(&w, key, |_, source| Some(position(source))).is_none());
     }
 
@@ -200,7 +200,7 @@ mod tests {
         let mut w = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (_, handle) = w.units_mut().insert(unit, false);
+        let (_, handle) = w.units_mut().insert_unit(unit, false);
         let [handle, missing] = [handle, u64::MAX].map(|unit| UnitHandle::from_u64(unit).unwrap());
         assert_eq!(complex_distance_in(&w, handle, handle), Some(0.0));
         assert_eq!(complex_distance_in(&w, handle, missing), None);
@@ -214,12 +214,12 @@ mod tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.physical_model.location.m[0][3] = 1.0;
         unit.physical_model.location.m[1][3] = 2.0;
-        let (id, _) = world.units_mut().insert(unit, false);
+        let (id, _) = world.units_mut().insert_unit(unit, false);
         let mut part = Box::new(crate::world::Unit::new(false));
         part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         part.rts.mTileX = 4;
         part.rts.mTileY = 6;
-        let (part_id, _) = world.units_mut().insert(part, false);
+        let (part_id, _) = world.units_mut().insert_unit(part, false);
         let measure = |w: &crate::World| {
             let first = UnitView::from_world_id(w, id).unwrap();
             let second = UnitView::from_world_id(w, part_id).unwrap();
@@ -269,21 +269,21 @@ mod tests {
                 complex.physical_model.location.m[0][3] = origin[0];
                 complex.physical_model.location.m[1][3] = origin[1];
                 complex.physical_model.location.m[2][3] = origin[2];
-                let (cid, chandle) = w.units_mut().insert(complex, false);
+                let (cid, chandle) = w.units_mut().insert_unit(complex, false);
                 w.units_mut().get_mut(cid).unwrap().unit.mComplexUnit = Some(cid);
 
                 let mut simple = Box::new(crate::world::Unit::new(false));
                 simple.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
                 simple.rts.mTileX = target_tile.0;
                 simple.rts.mTileY = target_tile.1;
-                let (_, shandle) = w.units_mut().insert(simple, false);
+                let (_, shandle) = w.units_mut().insert_unit(simple, false);
 
                 let mut peer = Box::new(crate::world::Unit::new(true));
                 peer.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
                 peer.physical_model.location.m[0][3] = second_complex[0];
                 peer.physical_model.location.m[1][3] = second_complex[1];
                 peer.physical_model.location.m[2][3] = second_complex[2];
-                let (pid, phandle) = w.units_mut().insert(peer, false);
+                let (pid, phandle) = w.units_mut().insert_unit(peer, false);
                 w.units_mut().get_mut(pid).unwrap().unit.mComplexUnit = Some(pid);
 
                 [chandle, shandle, phandle].map(|unit| UnitHandle::from_u64(unit).unwrap())

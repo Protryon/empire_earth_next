@@ -51,7 +51,7 @@ impl Mock {
             ..Default::default()
         };
         f(&mut u);
-        self.units.insert(obj, u);
+        self.units.insert_unit(obj, u);
     }
 }
 
