@@ -207,9 +207,6 @@ impl TabHost for Rec {
 }
 
 impl EditorFormHost for Rec {
-    fn release_action(&mut self, action: usize, _: &mut ee_sim::World) {
-        self.number(819, action, 1);
-    }
     fn make_tab(&mut self, tab: TabKey, index: &mut u32, _: &mut ee_sim::World) {
         self.log.push(format!("Tab {} at {}", tab.page.index(), *index));
         *index += 3;
@@ -259,8 +256,8 @@ impl EditorFormHost for Rec {
         self.number(839, 0, 0);
     }
 
-    fn edge_scroll(&mut self, scroll: usize, _: &mut ee_sim::World) {
-        self.number(842, scroll, 0);
+    fn edge_scroll(&mut self, scroll: &GameAction, _: &mut ee_sim::World) {
+        self.number(842, scroll.handle(), 0);
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
         self.keys.iter().find(|k| k.0 == key).map_or(KeyState::default(), |k| k.1)
@@ -289,14 +286,14 @@ impl EditorFormHost for Rec {
         &mut self,
         _camera: &ee_sim::world::camera_targets::CameraTargets,
         _players: TabKey,
-        _scroll: usize,
+        _scroll: Option<&GameAction>,
         _sim_world: &mut ee_sim::World,
     ) -> [f32; 4] {
         [0.0, 25.0, 1382.0, 783.0]
     }
-    fn new_scroll(&mut self, _sim_world: &mut ee_sim::World) -> usize {
+    fn new_scroll(&mut self) -> GameAction {
         self.log.push("basics".into());
-        0x100
+        GameAction::new(crate::commands::game_actions::ActionKind::Scroll)
     }
 
     fn preview_placement(&mut self, _session: &ee_sim::world::game_hooks::SharedWorld, _sim_world: &mut ee_sim::World) {
@@ -369,7 +366,7 @@ fn build_makes_the_controls_in_order() {
     assert_eq!(ToolbarRow::at(start, start + TOOLBAR_ROWS), None);
     assert_eq!((form.snapshot().entity_group, form.snapshot().current_tab), (1, EditorPage::Map));
     assert!(form.quick_action().is_some());
-    assert_eq!(form.edge_scroll(), 0x100);
+    assert!(form.edge_scroll().is_some());
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
     // Nine shortcuts, including Ctrl+S on release and the three-phase rotate gesture.
@@ -398,13 +395,14 @@ fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
     let form = EditorForm::alone();
     let mut host = Rec::default();
     form.model().ui_hidden = true;
-    form.edge_scroll.store(0x44, Ordering::Relaxed);
+    let scroll = GameAction::new(crate::commands::game_actions::ActionKind::Scroll);
+    *form.edge_scroll.lock().unwrap() = Some(scroll.share());
     form.copy_data(&mut host, sim_world);
     assert!(form.snapshot().was_ui_hidden);
     assert_eq!(host.log.len(), 3);
     assert_eq!(host.log[0], "preview placement");
     assert!(host.log[1].starts_with("821 0x300"));
-    assert!(host.log[2].starts_with("842 0x44"));
+    assert!(host.log[2].starts_with(&format!("842 {:#x}", scroll.handle())));
     form.model().current_tab = EditorPage::Players;
     host.log.clear();
     form.copy_data(&mut host, sim_world);

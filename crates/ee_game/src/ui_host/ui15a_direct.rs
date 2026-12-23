@@ -493,17 +493,25 @@ fn sea_new_and_release(kind: SewKind, sim_world: &mut ee_sim::World) {
 
 /// Live camera bounds in editor coordinate order.
 pub(crate) fn editor_scroll_edges() -> [f32; 4] {
-    let scroll = crate::editor::editor_form_ffi::shown_edge_scroll();
-    crate::gamecpp::game_actions_cpp_host::with_fields(scroll, |r| {
-        let e = r.data.edges;
-        [e.left, e.top, e.right, e.bottom]
-    })
-    .unwrap_or_default()
+    crate::editor::editor_form_ffi::shown_edge_scroll()
+        .and_then(|scroll| {
+            crate::gamecpp::game_actions_cpp_host::with_fields(scroll.handle(), |r| {
+                let e = r.data.edges;
+                [e.left, e.top, e.right, e.bottom]
+            })
+        })
+        .unwrap_or_default()
 }
 
 /// `EEARust::mEdges = GERectangle(left, top, right, bottom)`.
-pub(crate) fn ga_set_edges(action: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    crate::gamecpp::game_actions_cpp_host::with_fields(action, |r| {
+pub(crate) fn ga_set_edges(
+    scroll: &crate::gamecpp::game_actions_cpp_host::GameAction,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+) {
+    crate::gamecpp::game_actions_cpp_host::with_fields(scroll.handle(), |r| {
         r.data.edges = ee_base::math::types::GeRectangle { bottom, left, right, top };
     });
 }
@@ -1028,9 +1036,8 @@ pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULong
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {
     let form = call.o.mForm;
-    let Some(scroll) = crate::hud::main_form_fields::with_scroll(form, |slot| slot.handle()) else { return };
-    if scroll != 0 {
-        ga_set_edges(scroll, left, top, right, bottom);
+    if let Some(scroll) = crate::hud::main_form_fields::with_scroll(form, |slot| slot.share()) {
+        ga_set_edges(&scroll, left, top, right, bottom);
     }
 }
 
