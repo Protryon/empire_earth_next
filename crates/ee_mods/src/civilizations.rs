@@ -30,6 +30,8 @@ pub struct Declarations {
     civilizations: Vec<Civilization>,
     /// The premade civilizations scripts have a handle of, by their files' names.
     named: Vec<String>,
+    /// The random maps that are not offered, by their scripts' names.
+    pub maps_left_out: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -167,6 +169,16 @@ impl Things {
         Ok(self.premade_handle(file))
     }
 
+    /// `ee.leave_out_maps { "Mars", ... }`: random maps by their scripts' names.
+    pub fn leave_out_maps(&mut self, m: &Mod, maps: &Arg) -> Done<()> {
+        let what = "ee.leave_out_maps { \"a random map's name\", ... }";
+        simulation_only(m, "ee.leave_out_maps()")?;
+        table(maps, what)?;
+        let names: Option<Vec<String>> = places(maps).into_iter().map(Arg::text).collect();
+        self.declared.maps_left_out.extend(names.ok_or(what)?);
+        Ok(())
+    }
+
     /// `civilization:tag("england")`
     pub fn add_tag(&mut self, civilization: Premade, value: &Arg) -> Done<()> {
         let given = (tag_key(&self.declared.named[civilization.0]), tag(value, "civilization:tag()")?);
@@ -237,7 +249,10 @@ impl Things {
         let numbers = |field: &str| (0..t.rows.len()).map(|i| t.number(i, field)).collect::<Vec<_>>();
         let (eras, index) = (numbers("mEraNameID"), numbers("mIndex").into_iter().max().map_or(0, |last| last + 1));
         // (its sum is made when its upgrades are found: `resolve_civilizations`)
-        let row = t.add_row(eras.iter().rposition(|e| *e == era).unwrap_or(eras.len().saturating_sub(1)));
+        let row = match eras.iter().rposition(|e| *e == era).or(eras.len().checked_sub(1)) {
+            Some(from) => t.add_row(from),
+            None => t.add_first_row(),
+        };
         let (at, _) = t.find_name("mFileName").ok_or("a premade civilization has no file name")?;
         t.set(row, at, 0, &Value::Text(file.as_bytes().to_vec()))?;
         for (field, value) in [("mIndex", index), ("mNameID", name), ("mEraNameID", era), ("mChecksum", 0)] {

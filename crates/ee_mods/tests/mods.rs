@@ -56,11 +56,13 @@ fn text(loaded: &Loaded, name: &str) -> String {
 fn compiles(loaded: &Loaded) {
     let source = loaded.source(&game_data());
     let mut content = Content::new(Box::new(move |name| source(name)));
-    for name in loaded.texts.keys().filter(|n| **n != "epochs") {
+    for name in loaded.texts.keys().filter(|n| !["epochs", "civbuilder", "civpowers"].contains(n)) {
         if let Err(e) = content.compile(table(name)) {
             panic!("{name}: {}", String::from_utf8_lossy(&e.text));
         }
     }
+    let loads = ee_data::rules::Rules::default().load(&mut content);
+    assert!(loads.is_ok(), "{:?}", loads.err().map(|e| String::from_utf8_lossy(&e.text).into_owned()));
 }
 
 #[test]
@@ -472,6 +474,33 @@ fn an_added_civilization_is_a_premade_one() {
     assert_eq!(loaded.civilizations.tags_of("Napaj"), ["napaj", "far_east"]);
     let said = |part: &str| loaded.log.iter().any(|l| l.contains(part));
     assert!(said("No Such Category") && said("Japan is left out: the game has it"), "{:?}", loaded.log);
+}
+
+/// What names a row that a mod took out goes with it from the rules documents, and a table may be emptied and filled
+/// again.
+#[test]
+fn rules_and_civilizations_follow_the_rows_that_are_left_out() {
+    let lua = r#"
+        civ_power("Slavery"):remove()
+        technology("LongSword Upgrade (Crusaders)"):remove()
+        for c in premade_civ:rows() do c:remove() end
+        assert(not ee.has_civilization("Japan"))
+        ee.add_civilization("Babylon", {
+            name = "babylon", era = "prehistoric_to_dark_ages", upgrades = { { "Civ - Economy", "farming" } },
+        })
+        ee.leave_out_maps { "Mars", "Earth" }
+        assert(not pcall(ee.leave_out_maps, "Mars"))
+    "#;
+    let loaded = run_one("rules_follow", lua);
+    compiles(&loaded);
+    let (powers, builder) = (text(&loaded, "civpowers"), text(&loaded, "civbuilder"));
+    assert!(!powers.contains("slavery") && powers.contains("power: crusaders"));
+    assert!(!powers.contains("longsword_upgrade") && powers.contains("knight_upgrade_crusaders"));
+    assert!(!builder.contains("power: slavery") && builder.contains("power: crusaders"));
+    let civilizations = text(&loaded, "dbpremadecivs");
+    let rows: Vec<&str> = civilizations.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_digit())).collect();
+    assert!(rows.len() == 1 && rows[0].contains("Babylon"), "{rows:?}");
+    assert_eq!(loaded.maps_left_out, ["Mars", "Earth"]);
 }
 
 #[test]
