@@ -1,5 +1,18 @@
 # Classic AI campaign
 
+## Fishing across a coast
+
+Classic now checks that the boat and its fish are on
+the same sea when both regions are known. In [six traced
+games](CLASSIC_FISHING_SEAS.md), orders across separate
+waters fell from 3,813 to zero. Fishing food rose 5.0%
+on four deliberately chosen starts and 1.1% on 16 new
+starts. Only two of the 16 changed. Wins and losses held
+steady. The four lost 19 extra boats and deposited 33,571
+less overall. On 988 a Granary with eight plots received
+no food for the rest of the game. The newer 16 lost five
+extra boats and deposited 7,528 more.
+
 ## Woodcutters who change jobs
 
 Classic now forgets a trip to a tree when the entire crew

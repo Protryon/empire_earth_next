@@ -678,3 +678,10 @@ earlysevere earlyanchor +
 earlyspace earlyanchor +
 earlyhold earlyanchor +
 earlycover earlyanchor +
+fishspot - econ@47154a0c78 +
+fishsea - econ@47154a0c78 resource@47154a0c78 +
+fishverify fishsea +fishspot
+fishdocks fishsea +
+fishnearby fishsea +
+fishport fishsea +
+fishguard fishsea militia@855379d01a +earlycall +earlyanchor +earlysevere
