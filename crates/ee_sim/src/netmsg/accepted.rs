@@ -96,6 +96,10 @@ impl AcceptedCommand {
                 return Some(PlayerNotice::ShiftMode { sender, enabled });
             }
             Order::Visibility => {
+                // A cheat code sends this: without cheats nobody does.
+                if WorldView::from_world(world).is_some_and(|view| !view.cheats_enabled()) {
+                    return None;
+                }
                 let sender = sender(world, self.slot)?.handle();
                 let player = world.player_by_handle_mut(sender)?;
                 player.rts.mSeesAll = !player.rts.mSeesAll;
@@ -118,6 +122,10 @@ impl AcceptedCommand {
                 } else {
                     PlayerId::from_index(index).and_then(|id| world.player(id)).map(Player::handle)
                 };
+                // The diplomacy form sends this for its own player's store.
+                if player != sender(world, self.slot).map(Player::handle) {
+                    return None;
+                }
                 // The take's test compares unsigned, as on Windows. An add reads nothing.
                 let have = if add != 0 {
                     0

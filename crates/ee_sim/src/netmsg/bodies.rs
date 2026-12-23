@@ -2645,6 +2645,47 @@ mod tests {
         });
     }
 
+    /// Player 2 sends as slot 3.
+    #[test]
+    fn a_player_changes_only_the_own_store() {
+        let mut world = crate::World::new();
+        for (index, slot) in [(1, 0xfe), (2, 3)] {
+            let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = slot;
+            player.saved.mResourceCaps[2] = 300;
+            assert!(world.set_player(crate::ids::PlayerId::new(index).unwrap(), player).is_none());
+        }
+        let stores = |world: &crate::World| {
+            [1, 2].map(|i| world.player(crate::ids::PlayerId::new(i).unwrap()).unwrap().saved.mResourceCaps[2])
+        };
+        for (index, add, left) in [(1i32, 1, [300, 300]), (1, 0, [300, 300]), (2, 0, [300, 100]), (2, 1, [300, 300])] {
+            let fields: [(u32, &[u8]); 4] =
+                [(1, &200u32.to_le_bytes()), (2, &index.to_le_bytes()), (3, &2i32.to_le_bytes()), (4, &[add])];
+            let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
+            AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(&mut world);
+            assert_eq!(stores(&world), left, "player {index}, add {add}");
+        }
+    }
+
+    #[test]
+    fn the_whole_map_is_shown_only_with_cheats() {
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, WorldView};
+        let mut world = crate::World::new();
+        let mut header = FakeWorld::default();
+        let mut player = Box::new(Player::new());
+        (player.rts.mPlayerID, player.rts.mSlot, player.rts.mSeesAll) = (1, 3, false);
+        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
+        let player = world.register_unplaced_player(player);
+        header.rts.mNumPlayers = 2;
+        for (cheats, sees_all) in [(false, false), (true, true)] {
+            header.fields.mCheatsEnabled = cheats;
+            GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+            let mut r = record(t::MAKE_WORLD_VISIBLE, &[]);
+            AcceptedCommand::decode(3, t::MAKE_WORLD_VISIBLE, &mut r).unwrap().apply_in(&mut world);
+            assert_eq!(world.player_by_handle(player).unwrap().rts.mSeesAll, sees_all);
+        }
+    }
+
     #[test]
     fn single_purchase_buys_one_lot_and_tallies_food() {
         let sim_world = &mut crate::World::new();
