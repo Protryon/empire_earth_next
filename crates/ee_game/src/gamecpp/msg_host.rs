@@ -237,7 +237,7 @@ impl Network<'_> {
                     input.begin(world)
                 } {
                     if let Some((id, player)) = result.departed {
-                        super::world::publish_departure(owner, id, player.raw_u64(), sim_world);
+                        super::world::publish_departure(owner, id, player, sim_world);
                     }
                     let (player, loss) = result.result();
                     let player = Some(player);

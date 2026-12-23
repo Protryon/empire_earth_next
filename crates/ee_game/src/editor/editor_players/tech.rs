@@ -226,8 +226,14 @@ pub(crate) mod live {
 
     /// The action mutates the world's technology tree and can re-enter the editor via MarkChanged.
     /// Only hold a form lock when reading or publishing the two lists.
-    pub fn transfer(shell: usize, side: Side, range: std::ops::RangeInclusive<usize>, sim_world: &mut ee_sim::World) {
-        let Some((lists, player, filter, by_epoch)) = form::technologies(shell) else { return };
+    pub fn transfer(
+        shell: Option<crate::ui_runtime::world_form::FormKey>,
+        side: Side,
+        range: std::ops::RangeInclusive<usize>,
+        sim_world: &mut ee_sim::World,
+    ) {
+        let Some(shell) = shell else { return };
+        let Some((lists, player, filter, by_epoch)) = form::technologies(Some(shell)) else { return };
         let (_, owner, _) = form::building_tab(shell);
         let source = &lists[side as usize];
         let Some(moving) = source.ids.get(range.clone()).filter(|ids| !ids.is_empty()) else { return };
@@ -248,7 +254,7 @@ pub(crate) mod live {
         let mut rebuilt = fill(owner, filter, player + 1, by_epoch, sim_world);
         rebuilt[side as usize].restore(next);
         rebuilt[other].restore(saved);
-        form::update_model(shell, |state| state.tech_lists = rebuilt);
+        form::update_model(Some(shell), |state| state.tech_lists = rebuilt);
     }
 }
 

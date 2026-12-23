@@ -2,6 +2,7 @@
 //! lines to the game's queue. The game opens the file, writes it and decides when to
 //! sample, so neither a counter nor a line can wait for the file.
 
+use crate::ids::{PlayerKey, UnitHandleKey};
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{mpsc, OnceLock};
@@ -207,8 +208,8 @@ impl GameLog {
     }
 
     /// Resolve the unit and attacker before removal. Neither handle survives the read.
-    pub(crate) fn unit_lost(&self, world: &crate::World, owner: u64, unit: u64) {
-        if !self.is_open() || owner == 0 || unit == 0 {
+    pub(crate) fn unit_lost(&self, world: &crate::World, owner: impl PlayerKey, unit: impl UnitHandleKey) {
+        if !self.is_open() {
             return;
         }
         let Some(player) = world.player_by_handle(owner) else { return };

@@ -326,7 +326,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         super::world_stats::record_statistics(w, sim_world);
         crate::gamecpp::sim_calls::picker_reset(owner);
     }
-    if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form() != 0 {
+    if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form().is_some() {
         super::ui_editor_clear_selection(sim_world);
     }
     if super::wstr::len(
@@ -409,7 +409,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.set_muted(false);
     }
-    crate::civilization::civ_whole::free_editable();
+    crate::iced_ui::set_edited_civilization(None);
     ({
         let world = &mut *sim_world;
         ee_sim::units::ffi::set_clearing_in(world, false)
@@ -664,11 +664,11 @@ pub fn ee_gamecpp_world_remove_player(
 pub(crate) fn publish_departure(
     owner: &crate::sim_world::WorldCell,
     id: u32,
-    player: u64,
+    player: ee_sim::ids::PlayerHandle,
     sim_world: &mut ee_sim::World,
 ) {
     mark_options_out(id, sim_world);
-    notify_departure(owner, player as P, sim_world);
+    notify_departure(owner, player.raw() as P, sim_world);
 }
 
 fn notify_departure(owner: &crate::sim_world::WorldCell, pl: P, sim_world: &mut ee_sim::World) {

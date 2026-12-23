@@ -1,7 +1,7 @@
 //! Civilization builder and database file operations.
 
 use std::ffi::CString;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 use ee_base::fs::spec::FileSpec;
 use ee_base::fs::{self, FileHandle};
@@ -13,42 +13,28 @@ use ee_base::fs::ResultCode as _;
 
 // ---- the civilization manager's db file (civ_manager_obj.rs)
 
-struct Chunk {
-    bytes: [u8; 0x1000],
-    byte: u8,
-}
-
-static CHUNK: Mutex<Chunk> = Mutex::new(Chunk { bytes: [0; 0x1000], byte: 0 });
-
-fn chunk<R>(f: impl FnOnce(&mut Chunk) -> R) -> R {
-    f(&mut CHUNK.lock().unwrap_or_else(|e| e.into_inner()))
-}
+/// How much of the db file is read at once.
+const CHUNK: usize = 0x1000;
 
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn civm_file_open(file: FileHandle) -> fs::Result<()> {
     file.open(1)
 }
 
-/// `file->Read(chunk, 0x1000, read)` (the count is not used: the chunk's bytes are taken whole).
-pub(crate) fn civm_read_chunk(file: FileHandle) -> fs::Result<()> {
-    chunk(|c| file.with(|f| f.as_file_mut().read(&mut c.bytes)).map(drop))
-}
-
-/// The chunk's 0x1000 bytes.
-pub(crate) fn civm_chunk_bytes(o: EeScreensShimOut) {
-    chunk(|c| shim_out(o, &c.bytes))
-}
-
-/// `file->Read(byte)`.
-pub(crate) fn civm_read_byte(file: FileHandle) -> fs::Result<()> {
-    let byte = ee_base::fs::FsFile::read_u8(&mut { file })?;
-    chunk(|c| c.byte = byte);
+/// `file->Read(chunk, 0x1000, read)`: a read that succeeds adds the chunk's 0x1000 bytes to `out` (the count is not
+/// used: they are taken whole).
+pub(crate) fn civm_read_chunk(file: FileHandle, out: EeScreensShimOut) -> fs::Result<()> {
+    let mut chunk = [0; CHUNK];
+    file.with(|f| f.as_file_mut().read(&mut chunk))?;
+    shim_out(out, &chunk);
     Ok(())
 }
 
-/// The byte `civm_read_byte` read.
-pub(crate) fn civm_byte() -> u8 {
-    chunk(|c| c.byte)
+/// `file->Read(byte)`: the byte added to `out`.
+pub(crate) fn civm_read_byte(file: FileHandle, out: EeScreensShimOut) -> fs::Result<()> {
+    let byte = ee_base::fs::FsFile::read_u8(&mut { file })?;
+    shim_out(out, &[byte]);
+    Ok(())
 }
 
 /// `file->Close()`.
@@ -139,8 +125,6 @@ pub(crate) fn civl_spec_assign_global(s: FileHandle) {
 
 // ---- EELoadCivilization's file (civ_load.rs): a C++ spec of the data path's or the global's copy
 
-static BYTES: Mutex<Vec<u8>> = Mutex::new(Vec::new());
-
 /// `gDataPath->FindFile(path, *out)` (EEScreens.cpp's data_find_file).
 pub(crate) fn civl_find(t: EeScreensShimText, out: EeScreensShimFileOut) -> fs::Result<()> {
     Ffi.data_find_file(t, out)
@@ -160,20 +144,14 @@ pub(crate) fn civl_length(s: FileHandle) -> fs::Result<u32> {
     s.length()
 }
 
-pub(crate) fn civl_buffer_resize(size: u64) {
-    BYTES.lock().unwrap_or_else(|e| e.into_inner()).resize(size as usize, 0);
-}
-
-/// `spec->Read(buffer, size, read)`.
-pub(crate) fn civl_read(s: FileHandle, size: u64) -> fs::Result<()> {
-    let mut b = BYTES.lock().unwrap_or_else(|e| e.into_inner());
-    let length = size as u32 as usize;
-    s.with(|f| f.as_file_mut().read(&mut b[..length])).map(drop)
-}
-
-pub(crate) fn civl_buffer(o: EeScreensShimOut) {
-    let b = BYTES.lock().unwrap_or_else(|e| e.into_inner());
-    shim_out(o, &b);
+/// `spec->Read(buffer, size, read)`: the file's `size` bytes added to `out` (an empty file is not read).
+pub(crate) fn civl_read(s: FileHandle, size: u32, out: EeScreensShimOut) -> fs::Result<()> {
+    let mut bytes = vec![0; size as usize];
+    if size != 0 {
+        s.with(|f| f.as_file_mut().read(&mut bytes)).map(drop)?;
+    }
+    shim_out(out, &bytes);
+    Ok(())
 }
 
 /// `PlatMessageShow("Empire Earth: civilization", text, PLAT_MESSAGE_ERROR)`.
@@ -254,7 +232,7 @@ pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText, sim_w
 // `std::vector<EECivUpgrade>` scratch slots and a C++ context's member behind EECivilizationBuilder.cpp's and
 // EEScreens.cpp's shims; they are Rust lists, the messages made from them Rust's)
 
-use crate::civilization::civ_load::{load_civilization, upgrades_of};
+use crate::civilization::civ_load::upgrades_of;
 
 /// `EEGetCivilizationDirectory(user)`: the user's full path (`gStartupDirectory + "Users\\default\\Civilizations\\"`)
 /// or the relative one (`"Civilizations\\"`).
@@ -303,45 +281,11 @@ pub(crate) fn cbh_request_new(player: u8, name: EeScreensShimText, upgrades: EeS
     civ_upgrades_message(kind, player, 0, &list, name.bytes())
 }
 
-/// The predefined civilizations' form's loaded upgrades (was EEScreens.cpp's sPdcsUpgrades).
-static PDCS_UPGRADES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
-
-fn pdcs_upgrades() -> std::sync::MutexGuard<'static, Vec<u32>> {
-    PDCS_UPGRADES.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-pub(crate) fn pdcs_upgrades_clear() {
-    pdcs_upgrades().clear();
-}
-
-/// `EELoadCivilization(file, EEGetCivilizationDirectory(false), the form's name, the form's upgrades)`.
-pub(crate) fn pdcs_load(file: EeScreensShimText, sim_world: &ee_sim::World) -> u32 {
-    let mut list = std::mem::take(&mut *pdcs_upgrades());
-    let name = crate::ui_host::str_direct::pdcs_name_at();
-    let result = load_civilization(
-        &mut Ffi,
-        &ee_sim::tech::capture_rec::CivilizationFiles::from_world(sim_world),
-        raw_bytes(&file),
-        false,
-        name,
-        &mut list,
-    );
-    *pdcs_upgrades() = list;
-    result as u32
-}
-
-/// `new EEMRecord(kMessageCivUpgradesRequested, {gWorld.mCurrentPlayer, 0, the form's upgrades, the form's name})`.
-pub(crate) fn civ_request_new(sim_world: &ee_sim::World) -> usize {
-    let list = pdcs_upgrades().clone();
+/// `new EEMRecord(kMessageCivUpgradesRequested, {gWorld.mCurrentPlayer, 0, the upgrades, the name})`.
+pub(crate) fn civ_request_new(name: EeScreensShimText, upgrades: &[u32], sim_world: &ee_sim::World) -> usize {
     let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
     let player = crate::civilization::civ_direct::cbh_player_id(sim_world);
-    let name = crate::gamecpp::wstr::bytes(crate::ui_host::str_direct::pdcs_name_at());
-    civ_upgrades_message(kind, player, 0, &list, &name)
-}
-
-/// The upgrades of the civilization last loaded for the choice form (its statistics list shows them).
-pub(crate) fn pdcs_loaded_upgrades() -> Vec<u32> {
-    pdcs_upgrades().clone()
+    civ_upgrades_message(kind, player, 0, upgrades, name.bytes())
 }
 
 // ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's
@@ -354,8 +298,6 @@ pub(crate) fn cbh_campaign_name(sim_world: &ee_sim::World) -> bool {
 }
 
 // ---- the remaining shims of EECivilizationBuilder.cpp (deleted in sim round 2)
-
-static CB_PLAYERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 pub(crate) fn cbh_close_form() -> i32 {
     crate::gamecpp::msg_direct::ui_close_form();
@@ -402,17 +344,8 @@ pub(crate) fn cbh_set_blink_flag(value: bool) {
     });
 }
 
-pub(crate) fn cbh_players_clear() {
-    CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-}
-
-pub(crate) fn cbh_players_push(player: u32) {
-    CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner()).push(player);
-}
-
-pub(crate) fn cbh_reset_players_new() -> usize {
-    let players = CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner());
-    crate::gamecpp::game_actions_cpp_host::reset_players_new(&players)
+pub(crate) fn cbh_reset_players_new(players: &[u32]) -> usize {
+    crate::gamecpp::game_actions_cpp_host::reset_players_new(players)
 }
 
 pub(crate) fn civf_send(message: usize) {

@@ -28,16 +28,19 @@ pub(crate) fn new_editor_quick_load() -> usize {
 }
 
 /// Read one selection into a private status model. The call record lives only through Fill.
-pub(crate) fn unit_status(unit: usize, sim_world: &ee_sim::World) -> crate::editor::editor_unit::status::UnitStatus {
+pub(crate) fn unit_status(
+    unit: Option<ee_sim::ids::UnitHandle>,
+    sim_world: &ee_sim::World,
+) -> crate::editor::editor_unit::status::UnitStatus {
     let mut model = crate::iced_ui::hud_model::HudModel::default();
     let mut call = crate::hud::hud_direct::BoxCallHead {
         o: crate::hud::hud_fields::EeScreensStatusBoxCallObjects {
             mBox: Default::default(),
-            mUnit: crate::gamecpp::records::arena_unit_id_in(unit as u64, sim_world),
+            mUnit: unit.and_then(|unit| sim_world.units().id_of_handle(unit.raw_u64())),
             mComplex: None,
         },
         text: Default::default(),
     };
-    crate::hud::status_box_ffi::fill_editor(&mut call, unit != 0, &mut model, sim_world);
+    crate::hud::status_box_ffi::fill_editor(&mut call, unit.is_some(), &mut model, sim_world);
     crate::editor::editor_unit::status::UnitStatus::read(&model)
 }

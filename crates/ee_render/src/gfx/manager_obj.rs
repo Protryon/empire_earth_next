@@ -553,7 +553,7 @@ impl EeGfxEffectManager {
         icon: ee_sim::world::effects::AreaIcon,
         sim_world: &mut ee_sim::World,
     ) {
-        let unit = EffectUnit { token, handle: UnitHandle::from_u64(icon.unit), id: Some(icon.source) };
+        let unit = EffectUnit { token, handle: Some(icon.unit), id: Some(icon.source) };
         if !unit.with_views(sim_world, |views| views.source().and_then(|u| u.unit_id()) == Some(icon.source)) {
             return;
         }

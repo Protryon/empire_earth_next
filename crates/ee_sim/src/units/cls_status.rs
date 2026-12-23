@@ -12,7 +12,7 @@
 // written (they differ from the flipped comparison and `clamp` for a NaN).
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp)]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::tech::area_records::ModifierPass;
 use crate::units::step::{self, CamouflageEvent, EeUnitsPowerIn, UnitStep};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
@@ -48,22 +48,22 @@ pub struct Clock {
 /// Preserve the source player and position across the cloak and graphic callbacks.
 #[derive(Clone, Copy)]
 pub struct CloakSource {
-    pub unit: u64,
-    pub player: u64,
+    pub unit: Option<UnitHandle>,
+    pub player: Option<PlayerHandle>,
     pub position: [f32; 3],
     pub concealed: bool,
     pub hidden_from_viewer: bool,
 }
 
 impl CloakSource {
-    pub(super) fn detector(&self, world: &crate::World, other: u64) -> Option<i32> {
+    pub(super) fn detector(&self, world: &crate::World, other: Option<UnitHandle>) -> Option<i32> {
         let (u, cls) = super::rec::unit_and_class_in(world, other)?;
         if other == self.unit || u.unit.mHitPoints <= 0 || cls.is_some_and(|c| c.fields.mIsProjectile) {
             return None;
         }
         let player = world.player(u.rts.mPlayer?)?;
         let id = player.raw_id() as i32;
-        (id != 0 && player.as_handle() != self.player).then_some(id)
+        (id != 0 && Some(player.handle()) != self.player).then_some(id)
     }
 }
 
@@ -278,10 +278,10 @@ impl UnitStep<'_> {
         for &event in events {
             match event {
                 CamouflageEvent::Cloakable(on) => {
-                    CloakChange::Cloakable(on).apply_in(units, crate::ids::UnitHandle::opt_u64(self.handle))
+                    CloakChange::Cloakable(on).apply_in(units, UnitHandle::opt_u64(self.handle))
                 }
                 CamouflageEvent::Cloaked(on) => {
-                    CloakChange::Cloaked(on).apply_in(units, crate::ids::UnitHandle::opt_u64(self.handle))
+                    CloakChange::Cloaked(on).apply_in(units, UnitHandle::opt_u64(self.handle))
                 }
                 _ => set_timer(&mut units.get_mut(key).expect("camouflage source").complex, event),
             }
@@ -573,8 +573,8 @@ mod tests {
         }
         fn cloak_source(&self) -> Option<CloakSource> {
             (self.unit.mHitPoints > 0).then_some(CloakSource {
-                unit: 1,
-                player: 0,
+                unit: UnitHandle::from_raw(1),
+                player: None,
                 position: [1., 1., 0.],
                 concealed: self.cx.mIsCloakable && self.cx.mIsCloaked,
                 hidden_from_viewer: self.enemy,
@@ -781,7 +781,7 @@ mod tests {
         let stats = world.register_upgrade(stats);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = 13;
-        unit.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+        unit.unit.mStats = Some(stats);
         unit.complex.mPower = 4;
         unit.complex.mPowerRegenTimer = 100;
         unit.complex.mIsBuilt = true;
@@ -808,17 +808,17 @@ mod tests {
         unit.rts.mPlayer = Some(pid);
         let (id, other) = world.units_mut().insert(unit, true);
         let mut source = CloakSource {
-            unit: 0,
-            player: handle.raw_u64(),
+            unit: None,
+            player: Some(handle),
             position: [0.; 3],
             concealed: true,
             hidden_from_viewer: false,
         };
-        assert_eq!(source.detector(&world, other), None);
-        source.player = 0;
-        assert_eq!(source.detector(&world, other), Some(2));
+        assert_eq!(source.detector(&world, UnitHandle::from_u64(other)), None);
+        source.player = None;
+        assert_eq!(source.detector(&world, UnitHandle::from_u64(other)), Some(2));
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
-        assert_eq!(source.detector(&world, other), None);
+        assert_eq!(source.detector(&world, UnitHandle::from_u64(other)), None);
     }
 
     #[test]
@@ -862,7 +862,7 @@ mod tests {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mMaxVelocity = 1.;
         let mut moving = Box::new(crate::world::Unit::new(true));
-        moving.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        moving.unit.mStats = Some(world.register_upgrade(stats));
         moving.unit.mHitPoints = 1;
         moving.complex.mRoll = 0.1;
         let (complex, _) = world.units_mut().insert(moving, false);

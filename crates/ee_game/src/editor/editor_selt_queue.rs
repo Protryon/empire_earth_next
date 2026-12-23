@@ -5,6 +5,10 @@ use std::sync::{mpsc, Mutex};
 
 use super::LoadJob;
 
+/// One load worker's queue, never used again after the worker ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct LoaderId(usize);
+
 #[derive(Debug)]
 pub(crate) enum Command {
     Job(LoadJob),
@@ -13,13 +17,13 @@ pub(crate) enum Command {
 
 struct Registry {
     last: usize,
-    senders: BTreeMap<usize, mpsc::Sender<Command>>,
+    senders: BTreeMap<LoaderId, mpsc::Sender<Command>>,
 }
 
 static REGISTRY: Mutex<Registry> = Mutex::new(Registry { last: 0, senders: BTreeMap::new() });
 
 pub(crate) struct Inbox {
-    id: usize,
+    id: LoaderId,
     messages: mpsc::Receiver<Command>,
 }
 
@@ -27,13 +31,13 @@ impl Inbox {
     pub(crate) fn new() -> Self {
         let (sender, messages) = mpsc::channel();
         let mut registry = REGISTRY.lock().unwrap();
-        let id = registry.last.checked_add(1).expect("editor loader id exhausted");
-        registry.last = id;
+        registry.last = registry.last.checked_add(1).expect("editor loader id exhausted");
+        let id = LoaderId(registry.last);
         registry.senders.insert(id, sender);
         Self { id, messages }
     }
 
-    pub(crate) fn id(&self) -> usize {
+    pub(crate) fn id(&self) -> LoaderId {
         self.id
     }
 
@@ -59,13 +63,13 @@ impl Drop for Inbox {
     }
 }
 
-pub(crate) fn send(id: usize, item: Command) -> Result<(), Command> {
+pub(crate) fn send(id: LoaderId, item: Command) -> Result<(), Command> {
     let registry = REGISTRY.lock().unwrap();
     let Some(sender) = registry.senders.get(&id) else { return Err(item) };
     sender.send(item).map_err(|err| err.0)
 }
 
-pub(crate) fn drain(id: usize) {
+pub(crate) fn drain(id: LoaderId) {
     let (reply, wait) = mpsc::channel();
     if send(id, Command::Barrier(reply)).is_ok() {
         // Dropping the inbox cancels any outstanding waits, including one

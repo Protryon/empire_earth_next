@@ -243,6 +243,7 @@ impl MediaStep {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use crate::world::game_hooks::{with_world, with_world_mut};
 
     fn clear() {
@@ -335,7 +336,7 @@ mod tests {
         map.reset_grid(4);
         let (index, tile) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(0, 0, Some(index));
-        map.tile_mut(0, 0).unwrap().add_unit_raw(handle);
+        map.tile_mut(0, 0).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
         world.install_map(map);
         let mut set = [0u8; 184];
         set[0x68] = 1;
@@ -350,7 +351,12 @@ mod tests {
         assert!(list.mining_site().1);
         assert_eq!(list.blocking_inputs([0, 0]), Some((0, tile, 1)));
         assert_eq!(list.blocking_inputs([0, 1]), Some((0, 0, 1)));
-        assert!(world.map_mut().unwrap().tile_mut(0, 0).unwrap().remove_unit_raw(handle));
+        assert!(world
+            .map_mut()
+            .unwrap()
+            .tile_mut(0, 0)
+            .unwrap()
+            .remove_unit_raw(UnitHandle::from_u64(handle).unwrap()));
         world.ghost_mut(id).unwrap().fields.mUnitClass = None;
         finish_location(&mut world, id, [0.; 3]);
         assert!(!world.ghost(id).unwrap().fields.mCanPlace);

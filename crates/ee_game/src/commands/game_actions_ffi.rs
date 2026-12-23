@@ -23,7 +23,9 @@ use crate::commands::game_actions::{ActionKind, ActionValue, Click, EeScreensGaF
 use crate::commands::game_actions_host::{self, *};
 use crate::editor::editor_actions_ffi::Selection;
 use crate::editor::{editor_actions::PaintRef, editor_whole::SewActionRef};
-use crate::editor::{editor_form, editor_form_ffi, editor_ids, editor_selt::LoadJob, editor_selt_direct};
+use crate::editor::{
+    editor_form, editor_form_ffi, editor_groups::EditorPage, editor_selt::LoadJob, editor_selt_direct,
+};
 use crate::gamecpp::camera_io::CameraIoHost;
 use crate::gamecpp::global_objects::{self, NetworkName};
 use crate::gamecpp::{map, msg_direct, net, persist_save, records, session_objs, wstr::add_chat_text};
@@ -408,7 +410,7 @@ impl OrderHost for CommandContext<'_> {
             .is_some_and(|tile| tile.visibility(player.id() as usize) > 0 || player.sees_all())
     }
     fn tile_unit(&mut self, tile: TileKey, index: usize, world: &World) -> Option<UnitHandle> {
-        handle(TileView::from_world_handle(world, tile.get() as u64)?.as_tile().units().get(index).copied()?)
+        TileView::from_world_handle(world, tile.get() as u64)?.as_tile().units().get(index).copied()
     }
     fn remembered_count(&mut self, tile: TileKey, world: &World) -> usize {
         game_actions_host::remembered(tile, world).len()
@@ -842,11 +844,6 @@ fn scenario_file(file: &[u8]) -> FileHandle {
     spec
 }
 
-/// An editor tab's handle, while the editor is open.
-fn editor_tab(tab: i64) -> usize {
-    editor_form_ffi::active_handle(editor_form::EE_SCREENS_SEFM_GROUP + tab as u32)
-}
-
 /// How many epochs player `index` starts with.
 fn starting_epochs(index: u32, world: &World) -> u32 {
     use crate::tech_tree::objects::{player_tree, with_tree};
@@ -930,8 +927,8 @@ impl EditorHost for CommandContext<'_> {
         if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), PlayerHandle::from_u64(player as u64)) {
             refs.apply_improvement(unit_type as i32, improvement, lower, world);
         }
-        let tab = editor_tab(editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as i64);
-        send_unit_event(tab, UnitEvent::ShowUnit(unit.raw()), world);
+        let tab = editor_form_ffi::current_tab(EditorPage::Units);
+        send_unit_event(tab, UnitEvent::ShowUnit(Some(unit)), world);
     }
     fn button_sound(&mut self, sound: EESoundID) {
         let sample = crate::preload_media::sound_sample_id(crate::preload_media::sound_get(sound as u32));
@@ -967,8 +964,8 @@ impl EditorHost for CommandContext<'_> {
         Selection(self.action_owner()).deselect_in(rectangle, action, world);
     }
     fn update_object_selection(&mut self, world: &mut World) {
-        let tab = editor_tab(editor_ids::EE_SCREENS_SE_EDITOR_TAB_TRIGGERS as i64);
-        if let Some(tab) = crate::editor::editor_groups_ffi::trigger_tab(tab) {
+        let tab = editor_form_ffi::current_tab(EditorPage::Triggers);
+        if let Some(tab) = tab.and_then(crate::editor::editor_groups_ffi::trigger_tab) {
             tab.update_object_selection(world);
         }
     }

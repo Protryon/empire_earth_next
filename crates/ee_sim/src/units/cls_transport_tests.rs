@@ -95,7 +95,7 @@ impl Mock {
 }
 
 impl TransportMap for Mock {
-    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
+    fn surrounding_tiles(&mut self, unit: Option<crate::ids::UnitHandle>) -> Vec<Tile> {
         let t = Un(self.unit(unit)).tile();
         ring_tiles(t[0], t[1]).to_vec()
     }
@@ -103,14 +103,14 @@ impl TransportMap for Mock {
         self.checks.push(("line", to));
         false
     }
-    fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture) {
+    fn unload_origin(&mut self, unit: Option<crate::ids::UnitHandle>) -> (Tile, crate::units::uu_line::CombatCapture) {
         (self.unit(unit).tile, Default::default())
     }
-    fn unit(&mut self, obj: u64) -> TrUnit {
-        let u = self.u(obj);
+    fn unit(&mut self, obj: Option<crate::ids::UnitHandle>) -> TrUnit {
+        let u = self.u(crate::ids::UnitHandle::opt_u64(obj));
         TrUnit {
             uu: EeUnitsUuUnit {
-                obj: crate::ids::UnitHandle::from_u64(obj),
+                obj,
                 player: crate::ids::PlayerHandle::from_u64(u.player),
                 location: u.location,
                 ..Default::default()
@@ -134,8 +134,8 @@ impl TransportMap for Mock {
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         x == 0 || y == 0
     }
-    fn tile_visible_to(&mut self, _tile: u64, player: u64) -> bool {
-        player == 5
+    fn tile_visible_to(&mut self, _tile: u64, player: Option<crate::ids::PlayerHandle>) -> bool {
+        player == crate::ids::PlayerHandle::from_raw(5)
     }
     fn tile_location(&mut self, x: i32, y: i32) -> Ge3DPoint {
         Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: 0.0 }
@@ -185,7 +185,13 @@ impl TransportMap for Mock {
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile> {
         self.shores.get(&((continent - CONT) as u16, id)).cloned().unwrap_or_default()
     }
-    fn blocked(&mut self, _player: u64, _unit_type: u32, tile: u64, _sim_world: &crate::World) -> bool {
+    fn blocked(
+        &mut self,
+        _player: Option<crate::ids::PlayerHandle>,
+        _unit_type: u32,
+        tile: u64,
+        _sim_world: &crate::World,
+    ) -> bool {
         let (x, y) = (((tile - 0x10_0000) / 0x100) as i32, ((tile - 0x10_0000) % 0x100) as i32);
         self.checks.push(("standing", [x, y]));
         self.blocked.contains(&[x, y])
@@ -208,31 +214,32 @@ impl TransportMap for Mock {
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
         self.tile_line(&Default::default(), from, to)
     }
-    fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
-        self.u(unit).load_goal
+    fn load_goal_tile(&mut self, unit: Option<crate::ids::UnitHandle>) -> Option<Tile> {
+        self.u(crate::ids::UnitHandle::opt_u64(unit)).load_goal
     }
-    fn cargo(&mut self, unit: u64, index: i32) -> u64 {
-        self.u(unit).cargo[index as usize]
+    fn cargo(&mut self, unit: Option<crate::ids::UnitHandle>, index: i32) -> Option<crate::ids::UnitHandle> {
+        crate::ids::UnitHandle::from_u64(self.u(crate::ids::UnitHandle::opt_u64(unit)).cargo[index as usize])
     }
-    fn container(&mut self, unit: u64) -> u64 {
-        self.u(unit).container
+    fn container(&mut self, unit: Option<crate::ids::UnitHandle>) -> Option<crate::ids::UnitHandle> {
+        crate::ids::UnitHandle::from_u64(self.u(crate::ids::UnitHandle::opt_u64(unit)).container)
     }
-    fn waypoints(&mut self, unit: u64) -> i32 {
-        self.u(unit).waypoints.len() as i32
+    fn waypoints(&mut self, unit: Option<crate::ids::UnitHandle>) -> i32 {
+        self.u(crate::ids::UnitHandle::opt_u64(unit)).waypoints.len() as i32
     }
-    fn next_waypoint(&mut self, unit: u64) -> Ge3DPoint {
-        self.u(unit).waypoints.first().copied().unwrap_or_default()
+    fn next_waypoint(&mut self, unit: Option<crate::ids::UnitHandle>) -> Ge3DPoint {
+        self.u(crate::ids::UnitHandle::opt_u64(unit)).waypoints.first().copied().unwrap_or_default()
     }
-    fn queue_goals(&mut self, unit: u64, _index: i32) -> i32 {
-        self.u(unit).queued
+    fn queue_goals(&mut self, unit: Option<crate::ids::UnitHandle>, _index: i32) -> i32 {
+        self.u(crate::ids::UnitHandle::opt_u64(unit)).queued
     }
-    fn goal_kind(&mut self, unit: u64, _sim_world: &crate::World) -> i32 {
-        self.u(unit).goal
+    fn goal_kind(&mut self, unit: Option<crate::ids::UnitHandle>, _sim_world: &crate::World) -> i32 {
+        self.u(crate::ids::UnitHandle::opt_u64(unit)).goal
     }
 }
 
 fn can_load(m: &mut Mock, cls: Cls, t: u64, u: u64, sim_world: &mut crate::World) -> bool {
-    Boarding::read(m, cls, t, u, sim_world).finish(m, sim_world)
+    Boarding::read(m, cls, crate::ids::UnitHandle::from_u64(t), crate::ids::UnitHandle::from_u64(u), sim_world)
+        .finish(m, sim_world)
 }
 #[allow(clippy::too_many_arguments)]
 fn can_unload_near(
@@ -245,10 +252,21 @@ fn can_unload_near(
     destination: Tile,
     sim_world: &mut crate::World,
 ) -> bool {
-    Trial::read(m, cls, t, u, unload, first, destination).is_some_and(|trial| trial.run(m, sim_world))
+    Trial::read(
+        m,
+        cls,
+        crate::ids::UnitHandle::from_u64(t),
+        crate::ids::UnitHandle::from_u64(u),
+        unload,
+        first,
+        destination,
+    )
+    .is_some_and(|trial| trial.run(m, sim_world))
 }
 fn unload_tiles(m: &mut Mock, cls: Cls, t: u64, dest: Tile, out: &mut [Tile; 3], sim_world: &mut crate::World) -> bool {
-    let Some(plan) = Unload::read(m, cls, t, dest, out, sim_world) else { return false };
+    let Some(plan) = Unload::read(m, cls, crate::ids::UnitHandle::from_u64(t), dest, out, sim_world) else {
+        return false;
+    };
     plan.finish(m, out, sim_world);
     true
 }
@@ -263,14 +281,20 @@ impl TrHost for Mock {
         route.trial(self, line, sim_world)
     }
 
-    fn path_length(&mut self, unit: u64, _tile: &mut Tile, _walls: bool, _sim_world: &mut crate::World) -> f32 {
+    fn path_length(
+        &mut self,
+        unit: Option<crate::ids::UnitHandle>,
+        _tile: &mut Tile,
+        _walls: bool,
+        _sim_world: &mut crate::World,
+    ) -> f32 {
         if let Some(position) = self.move_after_path.take() {
-            self.u(unit).location = position;
+            self.u(crate::ids::UnitHandle::opt_u64(unit)).location = position;
         }
         self.path
     }
-    fn set_location(&mut self, unit: u64, point: Ge3DPoint, _sim_world: &mut crate::World) {
-        self.log.push(format!("set {unit:x} {} {}", point.x, point.y));
+    fn set_location(&mut self, unit: Option<crate::ids::UnitHandle>, point: Ge3DPoint, _sim_world: &mut crate::World) {
+        self.log.push(format!("set {:x} {} {}", crate::ids::UnitHandle::opt_u64(unit), point.x, point.y));
     }
 }
 
@@ -330,14 +354,14 @@ fn the_carry_tests_read_the_cargo_class_and_the_continents() {
     let t = land_transport(&mut m, 3, 3);
     let s = soldier(&mut m, 4, 4);
     let cls = m.cls(t);
-    assert!(can_carry(&mut m, cls, t, s));
+    assert!(can_carry(&mut m, cls, crate::ids::UnitHandle::from_u64(t), crate::ids::UnitHandle::from_u64(s)));
     m.set(4, 4, 0, 2);
-    assert!(!can_carry(&mut m, cls, t, s));
+    assert!(!can_carry(&mut m, cls, crate::ids::UnitHandle::from_u64(t), crate::ids::UnitHandle::from_u64(s)));
     m.u(s).rts.mTileX = TR_NONE as _;
-    assert!(!can_carry(&mut m, cls, t, s));
+    assert!(!can_carry(&mut m, cls, crate::ids::UnitHandle::from_u64(t), crate::ids::UnitHandle::from_u64(s)));
     // a plain class carries nothing
     let plain = Cls(*Mock::class(8, 0x10, |_| {}));
-    assert!(!can_carry(&mut m, plain, t, s));
+    assert!(!can_carry(&mut m, plain, crate::ids::UnitHandle::from_u64(t), crate::ids::UnitHandle::from_u64(s)));
 }
 
 #[test]
@@ -349,14 +373,14 @@ fn naval_carry_needs_connected_continents() {
     m.categories.insert(2, TR_CONTINENT_LAND);
     m.categories.insert(3, TR_CONTINENT_WATER);
     let cls = m.cls(ship);
-    assert!(!can_carry(&mut m, cls, ship, s));
+    assert!(!can_carry(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), crate::ids::UnitHandle::from_u64(s)));
     // continent 1 borders water 3, which links to continent 2 (mTileFlags[to * w + neighbour])
     m.adjacent.insert(1, vec![3]);
     m.links.push((2, 3));
-    assert!(can_carry(&mut m, cls, ship, s));
+    assert!(can_carry(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), crate::ids::UnitHandle::from_u64(s)));
     // a cliff neighbour does not connect
     m.categories.insert(3, TR_CONTINENT_CLIFF);
-    assert!(!can_carry(&mut m, cls, ship, s));
+    assert!(!can_carry(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), crate::ids::UnitHandle::from_u64(s)));
 }
 
 #[test]
@@ -367,28 +391,28 @@ fn unload_tests_by_kind() {
     m.set(6, 6, 0, 2);
     let t = land_transport(&mut m, 3, 3);
     let cls = m.cls(t);
-    assert!(can_unload_at(&mut m, cls, t, 4, 4, sim_world));
-    assert!(!can_unload_at(&mut m, cls, t, 5, 5, sim_world), "a cliff");
-    assert!(!can_unload_at(&mut m, cls, t, 0, 4, sim_world), "a map edge");
-    assert!(!can_unload_at(&mut m, cls, t, 6, 6, sim_world), "another continent");
-    assert!(!can_unload_at(&mut m, cls, t, 20, 4, sim_world), "off the map");
+    assert!(can_unload_at(&mut m, cls, crate::ids::UnitHandle::from_u64(t), 4, 4, sim_world));
+    assert!(!can_unload_at(&mut m, cls, crate::ids::UnitHandle::from_u64(t), 5, 5, sim_world), "a cliff");
+    assert!(!can_unload_at(&mut m, cls, crate::ids::UnitHandle::from_u64(t), 0, 4, sim_world), "a map edge");
+    assert!(!can_unload_at(&mut m, cls, crate::ids::UnitHandle::from_u64(t), 6, 6, sim_world), "another continent");
+    assert!(!can_unload_at(&mut m, cls, crate::ids::UnitHandle::from_u64(t), 20, 4, sim_world), "off the map");
     // the fortress: within its unload range (3) of the transport's location
     let f = m.add(3, 3, Mock::class(TR_CATEGORY_FORTRESS, 0x70, |c| c.mUnloadRange = 3.0));
     let fc = m.cls(f);
-    assert!(can_unload_at(&mut m, fc, f, 5, 3, sim_world));
-    assert!(!can_unload_at(&mut m, fc, f, 7, 3, sim_world));
+    assert!(can_unload_at(&mut m, fc, crate::ids::UnitHandle::from_u64(f), 5, 3, sim_world));
+    assert!(!can_unload_at(&mut m, fc, crate::ids::UnitHandle::from_u64(f), 7, 3, sim_world));
     // a teleporter: any visible tile
     let tp = m.add(3, 3, Mock::class(TR_CATEGORY_FORTRESS, TR_TYPE_TELEPORTER, |_| {}));
     let tc = m.cls(tp);
-    assert!(can_unload_at(&mut m, tc, tp, 6, 6, sim_world));
+    assert!(can_unload_at(&mut m, tc, crate::ids::UnitHandle::from_u64(tp), 6, 6, sim_world));
     m.u(tp).player = 6;
-    assert!(!can_unload_at(&mut m, tc, tp, 6, 6, sim_world));
+    assert!(!can_unload_at(&mut m, tc, crate::ids::UnitHandle::from_u64(tp), 6, 6, sim_world));
     // the helicopter: not deep water
     let h = m.add(3, 3, Mock::class(TR_CATEGORY_HELICOPTER_TRANSPORT, 0x71, |_| {}));
     let hc = m.cls(h);
     m.set(7, 7, TR_TERRAIN_DEEP_WATER, 3);
-    assert!(!can_unload_at(&mut m, hc, h, 7, 7, sim_world));
-    assert!(can_unload_at(&mut m, hc, h, 6, 6, sim_world));
+    assert!(!can_unload_at(&mut m, hc, crate::ids::UnitHandle::from_u64(h), 7, 7, sim_world));
+    assert!(can_unload_at(&mut m, hc, crate::ids::UnitHandle::from_u64(h), 6, 6, sim_world));
 }
 
 #[test]
@@ -407,10 +431,10 @@ fn a_naval_transport_unloads_where_its_water_links() {
     }
     let ship = m.add(5, 4, Mock::class(TR_CATEGORY_NAVAL_TRANSPORT, 0x60, |_| {}));
     let cls = m.cls(ship);
-    assert!(!can_unload_at(&mut m, cls, ship, 7, 4, sim_world));
+    assert!(!can_unload_at(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), 7, 4, sim_world));
     m.links.push((3, 2));
-    assert!(can_unload_at(&mut m, cls, ship, 7, 4, sim_world));
-    assert!(!can_unload_at(&mut m, cls, ship, 5, 3, sim_world), "deep water");
+    assert!(can_unload_at(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), 7, 4, sim_world));
+    assert!(!can_unload_at(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), 5, 3, sim_world), "deep water");
 }
 
 #[test]
@@ -481,17 +505,29 @@ fn the_landing_tile_from_deep_water_is_the_free_ring_tile_nearest_the_target() {
     let ship = m.add(4, 4, Mock::class(TR_CATEGORY_NAVAL_TRANSPORT, 0x60, |_| {}));
     let cls = m.cls(ship);
     // the ring tiles next to the water continent 3: x 3 and 5
-    assert_eq!(landing_tile(&mut m, cls, ship, [4, 4], [8, 4], sim_world), Some([5, 4]));
+    assert_eq!(
+        landing_tile(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), [4, 4], [8, 4], sim_world),
+        Some([5, 4])
+    );
     m.blocked.push([5, 4]);
     m.checks.clear();
     // (5, 5) and (5, 3) are equally near: a tie goes to the later ring tile (`<=`)
-    assert_eq!(landing_tile(&mut m, cls, ship, [4, 4], [8, 4], sim_world), Some([5, 3]));
+    assert_eq!(
+        landing_tile(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), [4, 4], [8, 4], sim_world),
+        Some([5, 3])
+    );
     assert_eq!(&m.checks[..3], &[("standing", [5, 4]), ("standing", [3, 4]), ("line", [3, 4])]);
     // shallow water and land: the unload tile itself; a cliff: the transport's tile; off the map: nothing
-    assert_eq!(landing_tile(&mut m, cls, ship, [2, 2], [8, 4], sim_world), Some([2, 2]));
+    assert_eq!(
+        landing_tile(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), [2, 2], [8, 4], sim_world),
+        Some([2, 2])
+    );
     m.set(2, 2, TR_TERRAIN_CLIFF, 1);
-    assert_eq!(landing_tile(&mut m, cls, ship, [2, 2], [8, 4], sim_world), Some([4, 4]));
-    assert_eq!(landing_tile(&mut m, cls, ship, [20, 2], [8, 4], sim_world), None);
+    assert_eq!(
+        landing_tile(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), [2, 2], [8, 4], sim_world),
+        Some([4, 4])
+    );
+    assert_eq!(landing_tile(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), [20, 2], [8, 4], sim_world), None);
 }
 
 #[test]
@@ -513,13 +549,34 @@ fn the_best_shore_tile_scans_from_the_last_tile_down() {
     // runs from the last down and keeps ties)
     m.shores.insert((2, 3), vec![[6, 4], [6, 6]]);
     let mut out = [0, 0];
-    let d = best_shore_tile(&mut m, ship, [5, 2], [8, 5], [8, 5], false, &mut out, sim_world);
+    let d = best_shore_tile(
+        &mut m,
+        crate::ids::UnitHandle::from_u64(ship),
+        [5, 2],
+        [8, 5],
+        [8, 5],
+        false,
+        &mut out,
+        sim_world,
+    );
     assert_eq!(out, [6, 4]);
     assert_eq!(d, ee_base::math::um::sqrt(5.0));
     // none: -10000 and 0
     m.shores.clear();
     let mut out = [0, 0];
-    assert_eq!(best_shore_tile(&mut m, ship, [5, 2], [8, 5], [8, 5], false, &mut out, sim_world), 0.0);
+    assert_eq!(
+        best_shore_tile(
+            &mut m,
+            crate::ids::UnitHandle::from_u64(ship),
+            [5, 2],
+            [8, 5],
+            [8, 5],
+            false,
+            &mut out,
+            sim_world
+        ),
+        0.0
+    );
     assert_eq!(out, [TR_NONE, TR_NONE]);
 }
 
@@ -536,7 +593,7 @@ fn filtering_keeps_the_order_of_both_lists() {
     m.u(d).container = t;
     let cls = m.cls(t);
     let (mut units, mut rejected) = (vec![a, b, c, d], vec![99]);
-    filter_loadable(&mut m, cls, &mut units, t, &mut rejected, sim_world);
+    filter_loadable(&mut m, cls, &mut units, crate::ids::UnitHandle::from_u64(t), &mut rejected, sim_world);
     assert_eq!(units, vec![a, c]);
     assert_eq!(rejected, vec![99, b, d]);
 }
@@ -549,7 +606,7 @@ fn the_land_rendezvous_splits_the_line_by_speed() {
     let s = soldier(&mut m, 11, 5);
     let cls = m.cls(t);
     let (mut a, mut b) = ([0, 0], [0, 0]);
-    rendezvous_tiles(&mut m, cls, &[s], t, &mut a, &mut b, sim_world);
+    rendezvous_tiles(&mut m, cls, &[s], crate::ids::UnitHandle::from_u64(t), &mut a, &mut b, sim_world);
     assert_eq!(m.resumes, 0, "the entire land rendezvous shares a single borrow");
     // ten line tiles, the transport's share 2 / 3: index 6
     assert_eq!(a, [8, 5]);
@@ -565,7 +622,15 @@ fn meeting_tiles_fall_back_to_the_nearest_open_tile() {
     let cls = m.cls(t);
     m.set(6, 6, 0, 2);
     let (mut io_t, mut io_u) = ([2, 2], [6, 6]);
-    meeting_tiles(&mut m, cls, t, s, &mut io_t, &mut io_u, sim_world);
+    meeting_tiles(
+        &mut m,
+        cls,
+        crate::ids::UnitHandle::from_u64(t),
+        crate::ids::UnitHandle::from_u64(s),
+        &mut io_t,
+        &mut io_u,
+        sim_world,
+    );
     // the nearest tile on the transport's continent within two: (5, 5)... the sort's first at distance 1 is (5, 6)
     assert_eq!(io_u, [5, 6]);
 }
@@ -595,13 +660,13 @@ fn a_naval_transport_arrives_at_its_last_tile_at_speed_or_slow() {
     let mut m = Mock::map(10, 10, TR_TERRAIN_DEEP_WATER, 3);
     let ship = m.add(4, 4, Mock::class(TR_CATEGORY_NAVAL_TRANSPORT, 0x60, |_| {}));
     m.u(ship).cx.mCollisionRadius = 0.5;
-    assert!(naval_has_arrived(&mut m, ship, 0.01, sim_world), "slow");
-    assert!(!naval_has_arrived(&mut m, ship, 0.3, sim_world));
+    assert!(naval_has_arrived(&mut m, crate::ids::UnitHandle::from_u64(ship), 0.01, sim_world), "slow");
+    assert!(!naval_has_arrived(&mut m, crate::ids::UnitHandle::from_u64(ship), 0.3, sim_world));
     m.u(ship).waypoints = vec![Ge3DPoint { x: 4.2, y: 4.7, z: 0.0 }, Ge3DPoint::default()];
-    assert!(naval_has_arrived(&mut m, ship, 0.3, sim_world));
-    assert!(!naval_has_arrived(&mut m, ship, 0.6, sim_world));
+    assert!(naval_has_arrived(&mut m, crate::ids::UnitHandle::from_u64(ship), 0.3, sim_world));
+    assert!(!naval_has_arrived(&mut m, crate::ids::UnitHandle::from_u64(ship), 0.6, sim_world));
     m.u(ship).cx.mCollisionState = 8;
-    assert!(naval_has_arrived(&mut m, ship, 0.6, sim_world), "sinking");
+    assert!(naval_has_arrived(&mut m, crate::ids::UnitHandle::from_u64(ship), 0.6, sim_world), "sinking");
 }
 
 #[test]
@@ -610,7 +675,10 @@ fn a_deep_water_ring_without_a_shore_needs_no_continuation() {
     let mut m = Mock::map(10, 10, TR_TERRAIN_DEEP_WATER, 3);
     let ship = m.add(4, 4, Mock::class(TR_CATEGORY_NAVAL_TRANSPORT, 0x60, |_| {}));
     let cls = m.cls(ship);
-    assert_eq!(landing_tile(&mut m, cls, ship, [4, 4], [8, 4], sim_world), Some([4, 4]));
+    assert_eq!(
+        landing_tile(&mut m, cls, crate::ids::UnitHandle::from_u64(ship), [4, 4], [8, 4], sim_world),
+        Some([4, 4])
+    );
     assert_eq!(m.resumes, 0);
     assert!(m.checks.is_empty());
 }
@@ -644,7 +712,15 @@ fn naval_rendezvous_checks_the_shore_in_one_borrow() {
     let passenger = soldier(&mut m, 8, 4);
     let cls = m.cls(ship);
     let (mut berth, mut shore) = ([0, 0], [0, 0]);
-    rendezvous_tiles(&mut m, cls, &[passenger], ship, &mut berth, &mut shore, sim_world);
+    rendezvous_tiles(
+        &mut m,
+        cls,
+        &[passenger],
+        crate::ids::UnitHandle::from_u64(ship),
+        &mut berth,
+        &mut shore,
+        sim_world,
+    );
     assert_eq!(berth, [4, 4]);
     assert_eq!(m.resumes, 0);
     assert!(m.checks.contains(&("line", [5, 4])));

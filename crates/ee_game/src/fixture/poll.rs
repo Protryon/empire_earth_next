@@ -351,7 +351,7 @@ fn poll(
         #[cfg(not(test))]
         if form_id == crate::iced_ui::FORM_SCENARIO_EDITOR {
             let state = crate::editor::editor_form_ffi::editor_snapshot();
-            let tab = state.current_tab;
+            let tab = state.current_tab.index();
             let sub = state.trigger_screen.map_or(-1, |idx| idx as i32);
             let players_page = if tab == 5 { state.player_page as i32 } else { -1 };
             let ui_hidden = i32::from(state.ui_hidden);

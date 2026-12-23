@@ -11,6 +11,7 @@ use crate::gamecpp::database;
 use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
 use ee_audio::sound::managerobj::{CategoryId, Node, SampleId, SoundManagerId};
 use ee_base::fs::{FileHandle, FsFile};
+use ee_base::random::LcgRandom;
 use ee_base::ustring::ByteText;
 use ee_data::keys::KeyIssuer;
 use ee_data::media::MediaUse;
@@ -276,18 +277,28 @@ struct EpochSongs {
     shuffled: Vec<usize>,
 }
 
-#[derive(Default)]
 struct MusicCatalog {
     songs: BTreeMap<usize, Arc<EeGameMusicObject>>,
     epochs: Vec<EpochSongs>,
     /// The music thread can still name a song of an earlier catalog.
     keys: KeyIssuer<SongKey>,
+    /// `gMusicRandom` (EEMusicObject.cpp's song shuffle generator): goes on from catalog to catalog, reseeded by the
+    /// music table's load.
+    random: LcgRandom,
+}
+
+impl Default for MusicCatalog {
+    fn default() -> Self {
+        // `URandomIntegers()`
+        let random = LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+        Self { songs: BTreeMap::new(), epochs: Vec::new(), keys: KeyIssuer::new(), random }
+    }
 }
 
 impl MusicCatalog {
     /// An empty catalog to replace this one.
     fn next(&self) -> Self {
-        Self { keys: self.keys.continued(), ..Self::default() }
+        Self { keys: self.keys.continued(), random: self.random, ..Self::default() }
     }
 
     fn add_epoch(&mut self, songs: impl IntoIterator<Item = Arc<EeGameMusicObject>>) {
@@ -304,9 +315,16 @@ impl MusicCatalog {
         self.add_epoch(rows.iter().filter_map(|&row| songs.get(usize::try_from(row).ok()?).cloned()));
     }
 
-    fn pick(&mut self, epoch: i32, draw: impl FnMut(i32, i32) -> i32) -> Option<Arc<EeGameMusicObject>> {
+    /// A song of the epoch's shuffled list, drawn by `draw` when that is empty.
+    fn pick(
+        &mut self,
+        epoch: i32,
+        mut draw: impl FnMut(&mut LcgRandom, i32, i32) -> i32,
+    ) -> Option<Arc<EeGameMusicObject>> {
         let epoch = self.epochs.get_mut(usize::try_from(epoch).ok()?)?;
-        let handle = ee_data::tables::pick_song(&epoch.songs, &mut epoch.shuffled, draw)?;
+        let handle = ee_data::tables::pick_song(&epoch.songs, &mut epoch.shuffled, |low, high| {
+            draw(&mut self.random, low, high)
+        })?;
         self.songs.get(&handle).cloned()
     }
 }
@@ -1046,7 +1064,7 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
 pub fn load_music(file: FileHandle) -> i32 {
     let size = ee_data::tables::DbMusic::SIZE;
     let mut next = catalog().next();
-    music_random().seed = ee_base::time::current_time();
+    next.random.seed = ee_base::time::current_time();
     let override_song = read_new_music();
     let mut result = 0;
     if let Ok(record) = &override_song {
@@ -1098,21 +1116,9 @@ pub(crate) fn sound_use(sound: SoundObjectHandle, load: bool) {
     }
 }
 
-/// `gMusicRandom` (EEMusicObject.cpp's song shuffle generator; `URandomIntegers()`: seed 1, reseeded by the
-/// music table's load).
-fn music_random() -> std::sync::MutexGuard<'static, ee_base::random::LcgRandom> {
-    static RANDOM: std::sync::Mutex<ee_base::random::LcgRandom> = std::sync::Mutex::new(ee_base::random::LcgRandom {
-        seed: 1,
-        multiplier: 0x343fd,
-        modulus: 0x8000_0000,
-        increment: 0x269ec3,
-    });
-    RANDOM.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// Draw from the epoch's shuffled list. The caller owns the selected song.
 pub(crate) fn random_song(epoch: i32) -> Option<Arc<EeGameMusicObject>> {
-    catalog().pick(epoch, |minimum, maximum| music_random().generate_int(minimum, maximum))
+    catalog().pick(epoch, LcgRandom::generate_int)
 }
 
 // ---- the C++ forwards
@@ -1304,14 +1310,14 @@ mod tests {
         drop(songs);
         assert!(unused.upgrade().is_none());
         assert_eq!(library.songs.len(), 2);
-        assert!(library.pick(-1, |_, _| unreachable!()).is_none());
-        assert!(library.pick(2, |_, _| unreachable!()).is_none());
-        let selected = library.pick(0, |lo, _| lo).unwrap();
+        assert!(library.pick(-1, |_, _, _| unreachable!()).is_none());
+        assert!(library.pick(2, |_, _, _| unreachable!()).is_none());
+        let selected = library.pick(0, |_, low, _| low).unwrap();
         assert_eq!(&*selected.filename, b"second.sgt");
         assert_eq!(selected.fields.mReverbGain, 0.25);
-        assert_eq!(&*library.pick(0, |_, _| unreachable!()).unwrap().filename, b"first.sgt");
-        assert!(Arc::ptr_eq(&selected, &library.pick(1, |lo, _| lo).unwrap()));
-        assert!(Arc::ptr_eq(&selected, &library.pick(1, |_, _| unreachable!()).unwrap()));
+        assert_eq!(&*library.pick(0, |_, _, _| unreachable!()).unwrap().filename, b"first.sgt");
+        assert!(Arc::ptr_eq(&selected, &library.pick(1, |_, low, _| low).unwrap()));
+        assert!(Arc::ptr_eq(&selected, &library.pick(1, |_, _, _| unreachable!()).unwrap()));
         let weak = Arc::downgrade(&selected);
         drop(library);
         assert_eq!(Arc::strong_count(&selected), 1);

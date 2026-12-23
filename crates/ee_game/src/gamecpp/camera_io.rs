@@ -803,7 +803,7 @@ mod reading_tests {
                     unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
                     unit.unit.mHitPoints = hp;
                     unit.unit.mUnitClass = Some(class_id);
-                    unit.unit.mStats = ee_sim::ids::StatsHandle::from_u64(stats_handle);
+                    unit.unit.mStats = Some(stats_handle);
                     unit.physical_model.scale = 1.0;
                     unit.physical_model.location.m[0][3] = pos_x;
                     unit.physical_model.built = Some(ee_sim::world::unit::BuiltModel {

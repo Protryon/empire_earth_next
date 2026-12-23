@@ -190,7 +190,7 @@ mod tests {
         let mut stats = UnitClassUpgrade::new(None);
         stats.fields.mMaxVelocity = 17.;
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.unit.mStats = Some(world.register_upgrade(stats));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         world.units_mut().name(&mut unit);
         grow_unit_goal_queues(&mut unit, 1);
@@ -222,7 +222,7 @@ mod tests {
         stats.fields.mBC = 6.;
         stats.fields.mMaxVelocity = 12.;
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.unit.mStats = Some(world.register_upgrade(stats));
         unit.complex.mFlightTime = 11;
         let (key, _) = world.units_mut().insert_unit(unit, false);
         let unit = set_speed(UnitStep::retained(&mut world, key), 1.).unwrap();

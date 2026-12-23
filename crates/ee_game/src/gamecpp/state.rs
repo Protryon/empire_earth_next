@@ -85,7 +85,7 @@ fn campaign_file_name(dst: P, opt: P) {
 }
 
 fn campaign_load(l: &Locals, err: P, sim_world: &mut ee_sim::World) -> bool {
-    super::campaign_load_file(l.campaign.0, l.campaign_file.0, err, sim_world)
+    super::campaign_loads(l.campaign_file.0, err, sim_world)
 }
 
 /// The campaign's archive added to the data path (`theArchive.SetArchive(file)`, `AddArchive`, `EESetDataPaths`).
@@ -697,7 +697,6 @@ struct Locals {
     campaign_file: super::OwnedPtr,
     map_name: super::OwnedPtr,
     computer_name: super::OwnedPtr,
-    campaign: super::OwnedPtr<crate::campaign::CampaignKey>,
 }
 
 #[derive(Clone, Copy)]
@@ -729,7 +728,6 @@ pub(crate) fn create(
         campaign_file: super::OwnedPtr::new(super::str_new(), super::str_free),
         map_name: super::OwnedPtr::new(super::str_new(), super::str_free),
         computer_name: super::OwnedPtr::new(super::str_new(), super::str_free),
-        campaign: super::OwnedPtr::new(super::campaign_new(), super::campaign_delete),
     };
     let mut file = super::file_spec_new();
     initialize(sim_world);

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, SavedUnitId, UnitClassHandle, UnitHandle};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -130,11 +130,14 @@ impl Records for Mock {
     fn complex_built(&mut self, unit: Option<UnitHandle>) -> bool {
         self.record(ComplexBuilt, UnitHandle::opt_u64(unit), 0) != 0
     }
-    fn unit_under_mouse(&mut self) -> i32 {
-        self.record(UnitUnderMouse, 0, 0) as i32
+    fn unit_under_mouse(&mut self) -> Option<SavedUnitId> {
+        match self.record(UnitUnderMouse, 0, 0) {
+            0 => None,
+            id => Some(SavedUnitId::new(id as u32)),
+        }
     }
-    fn world_unit(&mut self, id: i32) -> Option<UnitHandle> {
-        UnitHandle::from_u64(self.record(WorldUnit, 0, id))
+    fn world_unit(&mut self, id: SavedUnitId) -> Option<UnitHandle> {
+        UnitHandle::from_u64(self.record(WorldUnit, 0, id.raw() as i32))
     }
     fn type_weight(&mut self, kind: i32) -> i32 {
         self.record(TypeWeight, 0, kind) as i32
@@ -321,7 +324,6 @@ fn clear_ambient_only_a_deletable_ambient() {
 #[test]
 fn editor_transport_checks_in_order() {
     let mut m = Mock::default();
-    m.world_any.insert(UnitUnderMouse, (-1i64) as u64);
     assert!(!editor_transport_takes(&mut m, PlayerHandle::from_raw(9), 3));
     assert_eq!(m.which(), vec![UnitUnderMouse]);
     let mut m = Mock::default();

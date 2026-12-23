@@ -108,7 +108,7 @@ fn area_effect_uses_water_level_and_the_cast_target() {
         [Output::Effect {
             request: EffectRequest {
                 graphic_effect: 22,
-                place: EffectPlace::UnitToPoint { unit: unit.raw_u64(), at: cast.target, goal_index: 0 },
+                place: EffectPlace::UnitToPoint { unit: Some(unit), at: cast.target, goal_index: 0 },
             },
             reserved: None,
         }]
@@ -139,7 +139,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
                 match output {
                     Output::Effect { request, reserved: Some(handle) } => {
                         assert_eq!(request.graphic_effect, self.store.shared().graphic_effects.get(0) as u64);
-                        assert!(matches!(request.place, EffectPlace::Unit { unit, .. } if unit == self.unit.raw_u64()));
+                        assert!(matches!(request.place, EffectPlace::Unit { unit, .. } if unit == Some(self.unit)));
                         assert_eq!(state_in(world, self.unit), (100, false, 0));
                         self.events.lock().unwrap().push(handle);
                         if handle == EffectHandle(1) {

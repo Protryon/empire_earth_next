@@ -137,7 +137,7 @@ mod traced {
         fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
             let Some(unit) = self else { return -1 };
             ints[1] = i32::from(unit.gate);
-            unit.id
+            unit.id.raw() as i32
         }
     }
     impl Traced for Option<crate::editor::editor_unit::ClassEntry> {
@@ -151,7 +151,7 @@ mod traced {
         fn write(&self, ints: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
             ints[1] = i32::from(self.placeable);
             ints[2] = self.kind as i32;
-            self.player_id
+            self.player.map_or(-1, |player| player.index() as i32)
         }
     }
     impl Traced for crate::editor::editor_players::UnitLimits {
