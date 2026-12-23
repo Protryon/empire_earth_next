@@ -17,8 +17,12 @@ pub(crate) enum Slot {
     Close,
     Activate,
     Deactivate,
+    /// The form's work of one frame.
     #[cfg(not(test))]
-    CopyData,
+    Frame,
+    /// What is to be placed follows the pointer.
+    #[cfg(not(test))]
+    PointerMoved,
     #[cfg(not(test))]
     Destroy,
 }

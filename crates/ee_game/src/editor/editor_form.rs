@@ -756,16 +756,21 @@ impl EditorForm {
             let mut state = self.model();
             state.was_ui_hidden = state.ui_hidden;
         }
+        self.preview_placement(h, sim_world);
+        self.group_call(h, GroupCall::Update, sim_world);
+        if !self.current_tab().full_view {
+            h.edge_scroll(self.edge_scroll(), sim_world);
+        }
+    }
+
+    /// The chosen unit's ghost at the pointer.
+    pub(crate) fn preview_placement<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         h.preview_placement(
             #[cfg(not(test))]
             self.owner,
             &self.session,
             sim_world,
         );
-        self.group_call(h, GroupCall::Update, sim_world);
-        if !self.current_tab().full_view {
-            h.edge_scroll(self.edge_scroll(), sim_world);
-        }
     }
 
     /// `UpdateKeyboard` before the form's own: `;` quick saves, `/` quick loads, T / Shift+T step the grid, 1-8 and

@@ -631,13 +631,18 @@ pub(crate) fn copy_data(h: &mut impl StatusHost, world: &mut World) -> i64 {
     if !h.mouse_captured() && h.ui_state() != MouseMode::Cinematic {
         h.scroll_at_edges(world);
     }
+    preview(h, world);
+    h.base_copy_data()
+}
+
+/// What is to be placed, shown at the pointer.
+pub(crate) fn preview(h: &mut impl FormHost, world: &mut World) {
     match h.ui_state() {
         MouseMode::Gate => preview_gate(h, world),
         MouseMode::Wall => preview_wall(h, world),
         // every other mode, the calamity's included
         _ => h.preview_placement(world),
     }
-    h.base_copy_data()
 }
 
 /// The ghosts cleared under their lock.

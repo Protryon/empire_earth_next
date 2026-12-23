@@ -23,7 +23,6 @@ mod stubs {
     pub(crate) fn glow_rows() -> u32 {
         0
     }
-    pub(crate) fn show_all_backgrounds(_: bool, _: &mut ee_sim::World) {}
     pub(crate) fn brush_rectangle() -> GeRectangle {
         GeRectangle { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
     }
@@ -50,14 +49,6 @@ mod stubs {
 mod imp {
     use super::super::rast;
     use ee_base::math::types::GeRectangle;
-
-    pub(crate) fn show_all_backgrounds(show: bool, sim_world: &mut ee_sim::World) {
-        crate::hud::main_form_ffi::apply_update(
-            crate::ui_runtime::ui_objects::main_game_form(),
-            crate::hud::main_form::HudUpdate::BackgroundVisibility(show),
-            sim_world,
-        );
-    }
 
     pub(crate) fn brush_rectangle() -> GeRectangle {
         let [left, top, right, bottom] = crate::editor::editor_form_ffi::editor_snapshot().brush.rect;

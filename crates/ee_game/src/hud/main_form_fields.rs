@@ -17,9 +17,7 @@ pub(crate) struct RustMainGameForm {
     fields: Mutex<EeScreensMainFormFields>,
     // The UI thread's, which releases them when the form goes (`retire`).
     actions: Mutex<EeScreensMainFormObjects>,
-    // The UI starts the status timer. CopyData polls it from the graphics thread.
     poll: Mutex<Option<ee_base::time::TimePoll>>,
-    // The UI makes the edge scroll and sets its edges. CopyData updates it from the graphics thread.
     scroll: Mutex<crate::gamecpp::game_actions_cpp_host::GameAction>,
     shortcuts: Mutex<Option<Box<crate::input::hud_shortcuts::Groups>>>,
     // The UI creates the developer tool. World activation fills its lists on another thread.
@@ -56,6 +54,7 @@ impl RustMainGameForm {
 
     /// Release the actions now, on the UI thread: another thread may hold the form a little longer.
     pub(crate) fn retire(&self) {
+        self.owner.ui.set_cinematic_mode(false);
         let actions = core::mem::take(&mut *self.actions.lock().unwrap_or_else(|e| e.into_inner()));
         drop(actions);
     }
@@ -98,8 +97,7 @@ pub(crate) fn with_poll<R>(
     Some(f(&mut poll))
 }
 
-/// The edge scroll's slot (`mScroll`), shared by the UI thread that makes it and the graphics thread whose CopyData
-/// updates it. Keep `f` short: it runs under the slot's lock.
+/// The edge scroll's slot (`mScroll`). Keep `f` short: it runs under the slot's lock.
 pub(crate) fn with_scroll<R>(
     form: Option<FormKey>,
     f: impl FnOnce(&mut crate::gamecpp::game_actions_cpp_host::GameAction) -> R,

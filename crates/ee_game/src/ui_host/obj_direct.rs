@@ -162,7 +162,7 @@ macro_rules! mfb_release {
         }
     )*};
 }
-/// The edge scroll's slot is shared with the graphics thread (`main_form_fields::with_scroll`).
+/// The edge scroll's slot (`main_form_fields::with_scroll`).
 pub(crate) fn mfb_scroll_dereference(form: Option<FormKey>) {
     drop(crate::hud::main_form_fields::with_scroll(form, core::mem::take))
 }

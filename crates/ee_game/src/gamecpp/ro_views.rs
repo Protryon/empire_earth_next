@@ -36,10 +36,15 @@ const GS_SUBMERGED_NAVAL: i32 = 0xa;
 
 // ---- EEROUserInterface
 
-/// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
-/// player has a selected unit or a viewed unit).
-pub fn ui_frame_starting(s: &mut Snapshot, sim_world: &mut ee_sim::World) {
-    crate::ui_runtime::ui_objects::copy_forms(sim_world);
+/// EEROUserInterface::FrameStarting: the UI thread is told that a frame begins, for its forms' work of a frame, and
+/// whether the unit panel is shown (the current player has a selected unit or a viewed unit).
+pub fn ui_frame_starting(
+    s: &mut Snapshot,
+    ui: &crate::ui_runtime::ui_posts::UiRegistration,
+    sim_world: &ee_sim::World,
+) {
+    ui.frame_begins();
+    s.cinematic = ui.in_cinematic_mode();
     let player = crate::gamecpp::map::local_player(sim_world);
     s.unit_panel = player != 0
         && (super::message::with_selected_members(player, |members| !members.is_empty(), sim_world)
@@ -56,9 +61,7 @@ pub fn ui_frame_starting(s: &mut Snapshot, sim_world: &mut ee_sim::World) {
 /// it is shown, so the world draws behind them (not with the free camera or in a cinematic).
 pub fn ui_scene_starting(g: &mut System, s: &Snapshot, camera: &ee_render::camera::GameCamera) {
     let zero = frame_viewport(g).view_rectangle;
-    if camera.free()
-        || super::records::with_main_form(|m| m.mUIState) == Some(crate::input::mouse_modes::MouseMode::Cinematic)
-    {
+    if camera.free() || s.cinematic {
         return;
     }
     let width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as u32 as f32;
@@ -630,6 +633,8 @@ pub struct Snapshot {
     grid_runs: Vec<[i32; 4]>,
     /// `gUnitPanelActive`: the current player has a selection or a viewed unit, so the unit panel is shown
     pub(crate) unit_panel: bool,
+    /// the HUD is in its cinematic mode
+    cinematic: bool,
 }
 
 /// `gOrthographicView`.

@@ -504,7 +504,11 @@ pub(crate) fn editor_slot(
             stage::close(&mut Stage, &editor.owner.camera, sim_world);
             0
         }),
-        Slot::CopyData => EDITORS.dispatch(world.key(), |editor| {
+        Slot::PointerMoved => EDITORS.dispatch(world.key(), |editor| {
+            editor.preview_placement(&mut Host, sim_world);
+            0
+        }),
+        Slot::Frame => EDITORS.dispatch(world.key(), |editor| {
             editor.copy_data(&mut Host, sim_world);
             0
         }),

@@ -34,6 +34,7 @@ use super::rast::game_viewport;
 use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{FrameLists, Layer};
 use super::{set_position, P};
+use crate::ui_runtime::ui_objects::UiSignal;
 use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
@@ -323,12 +324,10 @@ pub fn frame_clocks_and_camera(
         clear(0.0, bars.top_bar_end + 1.0);
         clear(bars.bottom_bar_start, height);
         if step.show_backgrounds {
-            super::gfxops_direct::show_all_backgrounds(true, sim_world);
-            crate::frame::request_redraw();
+            UiSignal::HudBackgrounds(true).post();
         }
         if step.hide_backgrounds {
-            super::gfxops_direct::show_all_backgrounds(false, sim_world);
-            crate::frame::request_redraw();
+            UiSignal::HudBackgrounds(false).post();
         }
     }
     g.renderer().game_scene_mut().clocks.letterbox_zoom = step.zoom;

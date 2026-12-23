@@ -68,6 +68,7 @@ pub(crate) enum Op {
     HudMode = 85,
     ShowSelection = 86,
     BindDock = 87,
+    ShowBackgrounds = 88,
 }
 
 /// A host that knows the calls by the records' numbers.
@@ -156,6 +157,9 @@ impl<R: RecordHost> MessageHost for R {
     }
     fn set_hud_mode(&mut self, mode: MouseMode, cursor_locked: Option<bool>, _: &mut World) {
         self.ask(Op::HudMode, &[mode as i64, cursor_locked.map_or(-1, i64::from)]);
+    }
+    fn show_backgrounds(&mut self, show: bool, _: &mut World) {
+        self.ask(Op::ShowBackgrounds, &[show.into()]);
     }
     fn show_selection(&mut self, _: &mut World) {
         self.ask(Op::ShowSelection, &[]);

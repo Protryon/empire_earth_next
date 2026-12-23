@@ -65,6 +65,10 @@ pub struct UiRegistration {
     group: RwLock<Weak<PanelReset>>,
     /// The percentage of the running load that was told last.
     load_percent: AtomicU32,
+    /// The graphics thread has begun a frame since the forms last did their work of a frame.
+    frame_begun: AtomicBool,
+    /// The HUD is in its cinematic mode: the world is drawn behind the panels too.
+    cinematic: AtomicBool,
     /// What blinks on the HUD, saved with the game.
     pub(crate) blinking: Blinking,
     /// The volumes from before the game window was minimised.
@@ -118,6 +122,23 @@ impl Blinking {
 }
 
 impl UiRegistration {
+    pub(crate) fn frame_begins(&self) {
+        self.frame_begun.store(true, Ordering::Release);
+    }
+
+    /// Whether a frame has begun since the last call.
+    pub(crate) fn take_frame(&self) -> bool {
+        self.frame_begun.swap(false, Ordering::Acquire)
+    }
+
+    pub(crate) fn set_cinematic_mode(&self, on: bool) {
+        self.cinematic.store(on, Ordering::Relaxed);
+    }
+
+    pub(crate) fn in_cinematic_mode(&self) -> bool {
+        self.cinematic.load(Ordering::Relaxed)
+    }
+
     /// `fraction` of a load done: the percentage, cut to a whole number, and whether the other players are told (at a
     /// new step of 20 percent).
     pub(crate) fn load_progress(&self, fraction: f32) -> (u32, bool) {
@@ -246,6 +267,16 @@ impl UiPosts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_begun_while_the_ui_was_busy_are_one() {
+        let ui = UiRegistration::default();
+        assert!(!ui.take_frame());
+        ui.frame_begins();
+        ui.frame_begins();
+        assert!(ui.take_frame());
+        assert!(!ui.take_frame());
+    }
 
     #[test]
     fn reset_follows_the_panel_and_never_keeps_it_alive() {

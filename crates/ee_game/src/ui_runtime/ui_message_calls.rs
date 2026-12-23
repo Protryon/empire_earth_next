@@ -149,6 +149,9 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
             crate::hud::main_form_fields::with_fields(form, |r| r.mIsCursorLocked = locked);
         }
     }
+    fn show_backgrounds(&mut self, show: bool, world: &mut World) {
+        self.update_hud(HudUpdate::BackgroundVisibility(show), world);
+    }
     fn show_selection(&mut self, world: &mut World) {
         let Some(panel) = crate::hud::main_form_fields::main_group_key(ui_objects::main_game_form()) else { return };
         #[cfg(not(test))]

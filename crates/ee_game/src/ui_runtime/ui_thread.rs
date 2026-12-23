@@ -71,6 +71,7 @@ pub(crate) trait MessageHost {
     /// The HUD (`game`) or the editor in the loading screen's place.
     fn show_main_screen(&mut self, game: bool, world: &mut World);
     fn set_hud_mode(&mut self, mode: MouseMode, cursor_locked: Option<bool>, world: &mut World);
+    fn show_backgrounds(&mut self, show: bool, world: &mut World);
     fn show_selection(&mut self, world: &mut World);
     fn bind_dock(&mut self, dock: Option<i32>);
     /// Close the top screen.
@@ -230,6 +231,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
                 locked(h, &[UiLock::Frame], |h| h.set_hud_mode(mode, cursor_locked, world));
             }
         }
+        UiSignal::HudBackgrounds(show) => locked(h, &[UiLock::Frame], |h| h.show_backgrounds(show, world)),
         UiSignal::SelectionRecalled => {
             if has_main(h) {
                 locked(h, &[UiLock::Frame], |h| h.show_selection(world));

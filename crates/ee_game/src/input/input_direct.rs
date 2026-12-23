@@ -119,8 +119,9 @@ pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
     use crate::ui_runtime::world_stack;
     use ee_base::plat_ui::rect::UiPoint;
 
-    if crate::ui_runtime::ui_objects::manager().is_some() {
+    if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
         let p = msg_direct::mouse_position();
+        let mut pointer_moved = false;
         // A model-owned drag has no captured toolkit control. Keep sampling it even on
         // frames without a device notification so movement and release are delivered.
         if crate::iced_ui::hud_model::world_capture() {
@@ -141,6 +142,7 @@ pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
                 Keyboard => system::keyboard().is_some_and(|k| k.should_update()),
                 Mouse => system::mouse().is_some_and(|m| m.should_update()),
             };
+            pointer_moved |= pass == Mouse && changed;
             if !pass.due(world_stack::top_covered(), world_stack::input_requested(), changed) {
                 continue;
             }
@@ -162,6 +164,18 @@ pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
                 crate::ui_runtime::cpp_events::dispatch_nav_event(event, sim_world)
             });
         }
+        // The forms' clocks, buttons and edge scroll once a frame. What is placed follows the pointer at once.
+        #[cfg(not(test))]
+        {
+            use crate::ui_runtime::world_form::Slot;
+            let slot = if manager.owner.ui.take_frame() { Some(Slot::Frame) } else { None };
+            if let Some(slot) = slot.or(pointer_moved.then_some(Slot::PointerMoved)) {
+                let _frame = FrameGuard::hold();
+                crate::ui_runtime::ui_objects::call_visible_forms(slot, sim_world);
+            }
+        }
+        #[cfg(test)]
+        let _ = (manager, pointer_moved);
         if let Some(m) = ee_audio::sound::managerobj::current() {
             ee_audio::sound::menu_music::update(m);
         }

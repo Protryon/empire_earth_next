@@ -41,6 +41,8 @@ pub(crate) enum UiSignal {
         mode: MouseMode,
         cursor_locked: Option<bool>,
     },
+    /// The letterbox is gone, or covers the screen: the HUD's backgrounds shown or hidden.
+    HudBackgrounds(bool),
     /// The player's own hot key chose another selection: its commands are shown.
     SelectionRecalled,
     /// The local player's dock, for its hot key (`None`: no dock on this map).

@@ -163,6 +163,9 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn set_ui_state_field(&mut self, mode: MouseMode) {
         self.write(|r| r.mUIState = mode);
+        if let Some(owner) = self.rec.owner {
+            owner.ui.set_cinematic_mode(mode == MouseMode::Cinematic);
+        }
     }
     fn clock_mode(&mut self) -> ClockMode {
         hud_model::clock_mode(None)
