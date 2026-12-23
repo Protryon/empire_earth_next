@@ -78,7 +78,7 @@ pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo
         fields.mTransformation = t;
     }
     let _ = read_tail(file, &mut fields, major, minor);
-    ImageEdit::Model(super::dop_records::ModelView::Decoded(fields)).apply(world, image);
+    ImageEdit::Model(fields).apply(world, image);
 }
 
 /// Read in file order, keeping every partial read. Even a failed model read
@@ -150,14 +150,14 @@ pub(crate) fn restore_loaded_contacts(world: &mut crate::World, saved: Vec<(Unit
     }
 }
 
-/// Resolve the image, including terrain placement, before delivering media.
+/// Resolve the image, including terrain placement.
 struct ObserveUnit {
     unit: Option<UnitHandle>,
     complex: Option<UnitHandle>,
 }
 
 impl RecordUpdate<u64> for ObserveUnit {
-    type Output = (std::sync::Arc<crate::tech::area_records::AreaRecords>, Option<GraphicObjectHandle>);
+    type Output = Option<GraphicObjectHandle>;
     fn apply(self, world: &mut crate::World, dop: u64) -> Self::Output {
         let Self { unit, complex } = self;
         ImageEdit::PackAmount(unit).apply(world, dop);
@@ -182,49 +182,24 @@ impl RecordUpdate<u64> for ObserveUnit {
             let position = tile_center(tile, half, |x, y| map.terrain.mesh_z(x, y));
             Appearance::Simple { scale, position }
         };
-        (world.shared.areas.clone(), Observation { unit, model, appearance }.apply(world, dop))
+        Observation { unit, model, appearance }.apply(world, dop)
     }
-}
-
-/// A simple image retains its source and sets the tile after media delivery.
-pub(super) struct PlaceImage {
-    unit: Option<UnitHandle>,
-    tile: u64,
-}
-
-impl RecordUpdate<u64> for PlaceImage {
-    type Output = ();
-    fn apply(self, world: &mut crate::World, image: u64) {
-        let _ = super::step::UnitStep::for_tick(world, self.unit).retain();
-        super::dm_dop::Links { tile: Some(self.tile), ..Default::default() }.apply(world, image);
-    }
-}
-
-pub(super) enum PreparedImage {
-    Simple(super::dm_dop::ImageMedia, PlaceImage),
-    Complex((std::sync::Arc<crate::tech::area_records::AreaRecords>, Option<GraphicObjectHandle>)),
 }
 
 impl super::dop_records::CreatedImage {
-    pub(super) fn initialize(
-        self,
-        world: &mut crate::World,
-        unit: Option<UnitHandle>,
-        player: Option<PlayerHandle>,
-    ) -> PreparedImage {
+    /// The image retains its source.
+    pub(super) fn initialize(self, world: &mut crate::World, unit: Option<UnitHandle>, player: Option<PlayerHandle>) {
         let image = self.id;
-        let bound = super::dm_dop::Links {
+        let links = super::dm_dop::Links {
             unit: Some(UnitHandle::opt_u64(unit)),
             player: Some(PlayerHandle::opt_u64(player)),
-            tile: None,
+            tile: Some(self.tile),
+        };
+        let bound = links.apply(world, image);
+        let _ = super::step::UnitStep::for_tick(world, unit).retain();
+        if bound.complex.is_some() {
+            ObserveUnit { unit, complex: self.complex }.apply(world, image);
         }
-        .apply(world, image);
-        let place = PlaceImage { unit, tile: self.tile };
-        if bound.complex.is_none() {
-            return PreparedImage::Simple(super::dm_dop::ImageMedia::read(world, bound.unit, false), place);
-        }
-        place.apply(world, image);
-        PreparedImage::Complex(ObserveUnit { unit, complex: self.complex }.apply(world, image))
     }
 }
 

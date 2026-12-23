@@ -142,7 +142,7 @@ pub mod game {
             if self.complex {
                 cu_body::invalidate(&mut Complex::for_owner(owner), Some(self.handle), sim_world)
             } else {
-                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, false, sim_world)
+                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, sim_world)
             }
         }
 
@@ -205,32 +205,22 @@ pub mod game {
         let complex = is_complex(owner, unit, sim_world);
         LifecycleUnit { handle: unit, complex }.kill(owner, killed, keep_research, other, sim_world);
     }
-    pub fn load_media(owner: &dyn GameWorld, unit: UnitHandle, foundation: bool, sim_world: &mut crate::World) {
-        use crate::units::upgrade_media;
-        use crate::world::preload::PreloadPost;
+    /// Give the unit the model of its class or of its foundation, with the turning parts. A unit without a model is not
+    /// drawn and nothing hits it.
+    pub fn install_model(owner: &dyn GameWorld, unit: UnitHandle, foundation: bool, sim_world: &mut crate::World) {
         let source = crate::units::unit_queries::UnitQueries { unit: Some(unit), class: None };
-        let (complex, background) = source.inspect_link_for(
+        let complex = source.inspect_link_for(
             owner,
-            |world, row| {
-                (
-                    row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT),
-                    foundation.then(|| PreloadPost::class(world, Some(unit), true)),
-                )
-            },
+            |_, row| row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT),
             sim_world,
         );
-        if let Some(post) = background {
-            post.post(sim_world);
-        } else if !foundation {
-            upgrade_media::game::unit_class_media(
-                owner,
-                unit.raw_u64(),
-                upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
-                sim_world,
-            );
-        }
         if complex {
-            cu_misc::finish_media(&mut Complex::for_owner(owner), Some(unit), foundation, sim_world);
+            cu_misc::install_model(&mut Complex::for_owner(owner), Some(unit), foundation, sim_world);
         }
+    }
+    /// Give a unit that a map, a saved game or the editor brings the model it has none of yet.
+    pub fn restore_model(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
+        let foundation = sim_world.units().get_by_handle(unit).is_some_and(|u| u.complex.mIsFoundation);
+        install_model(owner, unit, foundation, sim_world);
     }
 }

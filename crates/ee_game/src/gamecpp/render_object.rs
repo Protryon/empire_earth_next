@@ -232,26 +232,16 @@ fn clear_lists() {
     super::ro_lists::clear();
 }
 
-/// UnloadRenderShadows: every pooled map object's media unloaded, the pool emptied.
+/// UnloadRenderShadows: the pool of map objects emptied.
 fn unload_render_objects() {
-    let count = object_count();
-    for i in 0..count {
-        let object = with_pools(|p| p.objects[i as usize].object);
-        super::media_load(object, false);
-    }
     set_object_count(0);
 }
 
-/// UnloadRenderUnits: every pooled render unit's media unloaded, its bars and turning parts reset; the pointed-at
+/// UnloadRenderUnits: every pooled render unit's bars and turning parts reset; the pointed-at
 /// unit and object cleared, the pool emptied.
 fn unload_render_units() {
     let count = unit_count();
     for i in 0..count {
-        let head = with_pools(|p| p.units[i as usize].head);
-        super::media_load(head.source, false);
-        if !head.source2.is_null() {
-            super::media_load(head.source2, false);
-        }
         with_pools(|p| {
             let u = &mut p.units[i as usize];
             u.health_bars.resize(1, 0.0);
@@ -267,11 +257,9 @@ fn unload_render_units() {
     set_unit_count(0);
 }
 
-/// UnloadGhostRecords: the ghost records emptied from the back, each one's media unloaded.
+/// UnloadGhostRecords: the ghost records emptied.
 fn unload_ghost_records() {
-    while let Some(g) = with_pools(|p| p.ghosts.pop()) {
-        super::media_load(g.unit.head.source, false);
-    }
+    with_pools(|p| p.ghosts.clear());
 }
 
 /// EEStartLetterboxOut / EEStartLetterboxIn over a number of frames (at once for 0).
@@ -731,7 +719,7 @@ impl FillHost for GameFill<'_> {
         object.with_parts(|parts| {
             let orbital = |id| {
                 let index = models?.orbitals.iter().position(|part| part.model == id)?;
-                parts.orbitals.get(index)?.mModel
+                parts.orbitals.get(index).copied()
             };
             let wheel = |id| {
                 let index = models?.wheels.iter().position(|part| part.model == id)?;
@@ -874,12 +862,15 @@ fn fill_live(
     }
     let source = crate::gamecpp::gameops_direct::unit_model_in(unit, sim_world);
     let Some(graphic) = Gobj::of(owner.shared().graphics.active(), source) else { return };
+    // It appears in the first frame after its load.
+    if !graphic.is_loaded() {
+        return;
+    }
     if candidate.tree {
         with_pools(|p| p.objects[pool_index as usize].object = source);
     } else {
         with_pools(|p| p.units[pool_index as usize].head.source = source);
     }
-    super::media_load(source, true);
     let frame = fill_frame(&session_scene(owner), sim_world, camera, info);
     let filled = read_unit_in(
         UnitKey::Id(candidate.id),
@@ -959,11 +950,7 @@ fn fill_live(
                 );
             }
             let head = with_pools(|p| p.units[pool_index as usize].head);
-            let (source2, opacity, animation, transformation) =
-                (head.source2, head.opacity, head.animation, head.transformation);
-            if !source2.is_null() {
-                super::media_load(source2, true);
-            }
+            let (opacity, animation, transformation) = (head.opacity, head.animation, head.transformation);
             super::picker::add_unit(camera, unit, &transformation, opacity, sim_world);
             let slot = UnitSlot(pool_index);
             insert_unit(layer, graphic.texture(animation as usize), slot);
@@ -1002,6 +989,9 @@ fn fill_doppelganger_object(
     let z = terrain_in(sim_world).mesh_z(place.0, place.1);
     let t = placed(info.yaw, place.0, place.1, z);
     let Some(graphic) = Gobj::of(owner.shared().graphics.active(), image.model) else { return };
+    if !graphic.is_loaded() {
+        return;
+    }
     let model = owner.shared().graphics.active().model(image.model.raw() as u64, image.animation() as usize);
     if object_count() >= RO_OBJECT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
@@ -1019,7 +1009,6 @@ fn fill_doppelganger_object(
         head.model_scale = capture::object_scale(super::unit_id(unit, sim_world) as i32) * scale;
         head.object = object;
     });
-    super::media_load(object, true);
     let shadowed = !tile_has_tree(
         crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x as i64 - 1, y as i64 - 1, sim_world),
         sim_world,
@@ -1092,6 +1081,9 @@ fn fill_doppelganger_unit(
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
     let Some(graphic) = Gobj::of(owner.shared().graphics.active(), image.model) else { return };
+    if !graphic.is_loaded() {
+        return;
+    }
     let model = owner.shared().graphics.active().model(image.model.raw() as u64, image.animation() as usize);
     if unit_count() >= RO_UNIT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
@@ -1131,11 +1123,7 @@ fn fill_doppelganger_unit(
         let player_id = with_pools(|p| p.units[p.unit_count as usize].head.player_id);
         let source2 = scaffolding_model(class.handle, player_id as usize, sim_world);
         with_pools(|p| p.units[p.unit_count as usize].head.source2 = source2);
-        if !source2.is_null() {
-            super::media_load(source2, true);
-        }
     }
-    super::media_load(source, true);
     let water = terrain_in(sim_world).is_water_tile(um::floor(t.x()) as u32, um::floor(t.y()) as u32);
     let ground = if water && t.z() >= 0.0 { 0.0 } else { ground_z(sim_world, [t.x(), t.y(), t.z()]) };
     if !image.object.is_built() && image.object.hit_points() != 1 {
@@ -1180,7 +1168,6 @@ fn fill_ghost_records(
         let upgrade = obj.upgrade as P;
         let source = sim_world.upgrade(upgrade as u64).expect("ghost stats").links.mModel;
         record.unit.head.source = source;
-        super::media_load(source, true);
         let player_color = player_color(g.mPlayer.raw(), sim_world);
         let mut t = obj.transformation;
         t.m[2][3] += 0.001;

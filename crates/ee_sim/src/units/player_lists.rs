@@ -98,13 +98,7 @@ pub struct EeUnitsPlayerLists {
     /// The saved sites and wonders, until their units exist.
     pub site_ids: Vec<u32>,
     pub wonder_ids: Vec<u32>,
-    /// The unit classes whose sounds are loaded.
-    pub sound_classes: Vec<u64>,
-    /// The graphic effects loaded for the player.
-    pub media: Vec<u64>,
     pub off_map: Vec<EeUnitsOffMapInfo>,
-    /// `mMediaWarnings` (`DumpMedia`'s lines)
-    pub warnings: Vec<std::ffi::CString>,
 }
 
 /// An edit of one of the [`HeldUnits`].

@@ -1,4 +1,4 @@
-use super::super::dm_body::{Image, Source, Viewer};
+use super::super::dm_body::{Image, Records, Source, Viewer};
 use super::*;
 use ee_base::fs::field_io::BufferIo;
 use ee_base::fs::Error;
@@ -6,7 +6,6 @@ use ee_base::fs::Error;
 #[derive(Debug, PartialEq, Eq)]
 enum Event {
     Reference(u64),
-    Media(u64, bool),
     Change(Links),
     Link(u64, u64),
     Dispose(u64),
@@ -25,8 +24,8 @@ struct Rec {
 impl Rec {
     fn repair(&mut self, d: u64, sim_world: &mut crate::World) -> i64 {
         let image = self.image(d);
-        let (linked, image, media) = self.restore_links(d, image.unit as u32, image.player as i32);
-        repair_pointers(self, d, RestoredImage { linked, complex: image.complex, media }, sim_world)
+        let (linked, image) = self.restore_links(d, image.unit as u32, image.player as i32);
+        repair_pointers(self, d, RestoredImage { linked, complex: image.complex }, sim_world)
     }
 }
 impl SaveView for Rec {
@@ -112,13 +111,8 @@ impl Rec {
         LinkedImage { unit: self.image.unit, complex: self.image.complex.then(Default::default) }
     }
 }
-impl ImageRecord for Rec {
-    fn media(&mut self, media: ImageMedia, load: bool, _sim_world: &mut crate::World) {
-        self.log.push(Media(media.unit, load))
-    }
-}
 impl Rec {
-    fn restore_links(&mut self, image: u64, id: u32, index: i32) -> (bool, Image, ImageMedia) {
+    fn restore_links(&mut self, image: u64, id: u32, index: i32) -> (bool, Image) {
         assert_eq!(id, self.image.unit as u32);
         self.update(image, Links { unit: Some(self.unit), ..Default::default() });
         if self.unit != 0 {
@@ -130,31 +124,8 @@ impl Rec {
         if linked && !self.image.complex {
             self.log.push(Link(self.image.tile, image));
         }
-        (linked, self.image, ImageMedia { unit: self.image.unit, model: None })
+        (linked, self.image)
     }
-}
-
-#[test]
-fn copy_retains_source_once_and_preserves_target_kind() {
-    use crate::units::dop_records::{NewImage, RecordUpdate};
-    let mut world = crate::World::new();
-    let mut map = Box::new(crate::world::Map::new(1.0));
-    world.name_map(&mut map);
-    map.reserve_tiles(1);
-    let (_, tile) = map.take_next_tile(0.0).unwrap();
-    world.install_map(map);
-    let target = NewImage::Saved(true).apply(&mut world, None).id;
-    let other = NewImage::Saved(false).apply(&mut world, None).id;
-    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    let before = world.units().holders(id).unwrap();
-    Links { unit: Some(unit), tile: Some(tile), player: None }.apply(&mut world, other);
-    assert!(CopyImage { other, player: 0x300 }.initialize(&mut world, target).is_none());
-    let image = world.image(target);
-    assert_eq!((image.player, image.unit, image.tile), (0x300, unit, tile));
-    assert_eq!(world.units().holders(id), Some(before + 1));
-    let media = CopyImage { other: target, player: 0x500 }.initialize(&mut world, other).unwrap();
-    assert_eq!(media.unit, unit);
-    assert_eq!(world.units().holders(id), Some(before + 2));
 }
 
 #[test]
@@ -180,7 +151,6 @@ fn repair_pointers_puts_a_found_simple_doppelganger_back_on_its_tile() {
             Reference(0x200),
             Change(Links { player: Some(0x300), ..Default::default() }),
             Link(0x400, D),
-            Media(0x200, true)
         ]
     );
 }
@@ -190,19 +160,18 @@ fn repair_pointers_frees_a_simple_one_whose_unit_is_gone_and_fails_a_complex_one
     let mut r = Rec { player: 0x300, ..Default::default() };
     assert_eq!(r.repair(D, sim_world), 0);
     assert!(r.log.ends_with(&[Dispose(D)]));
-    assert!(!r.log.iter().any(|e| matches!(e, Media(..))));
     let mut r = Rec { unit: 0x200, ..Default::default() };
     r.image.complex = true;
     assert_eq!(r.repair(D, sim_world), 9);
     assert!(!r.log.contains(&Dispose(D)));
 }
 #[test]
-fn missing_viewer_loads_media_before_disposal() {
+fn a_missing_viewer_disposes_of_the_image() {
     let sim_world = &mut crate::World::new();
     let mut r = Rec { unit: 0x200, ..Default::default() };
     assert_eq!(r.repair(D, sim_world), 0);
     assert_eq!(r.log[1], Reference(0x200));
-    assert!(r.log.ends_with(&[Media(0x200, true), Dispose(D)]));
+    assert!(r.log.ends_with(&[Dispose(D)]));
 }
 #[test]
 fn save_writes_flag_unit_and_player_while_each_succeeds() {
@@ -236,7 +205,8 @@ fn linked_complex_images_preserve_the_model_tail_through_load_and_clear() {
     assert_eq!(after.unit, 17);
     assert_eq!(after.complex.unwrap().mFrame, 112);
     use crate::units::dop_records::RecordUpdate;
-    assert_eq!(Links::CLEAR.apply(&mut world, id.to_raw()).complex.unwrap().mFrame, 112);
+    let clear = || Links { unit: Some(0), player: Some(0), tile: Some(0) };
+    assert_eq!(clear().apply(&mut world, id.to_raw()).complex.unwrap().mFrame, 112);
     world.doppelganger_mut(id).unwrap().base.mIsComplex = false;
-    assert!(Links::CLEAR.apply(&mut world, id.to_raw()).complex.is_none());
+    assert!(clear().apply(&mut world, id.to_raw()).complex.is_none());
 }

@@ -1,5 +1,5 @@
-//! Ownership of image links, unit references and media during load and repair.
-use super::dm_body::{free, DmHost, Records};
+//! Ownership of image links and unit references during load and repair.
+use super::dm_body::{free, DmHost};
 use ee_base::fs::field_io::FieldIo;
 
 /// Only supplied links are changed. A supplied zero clears a link.
@@ -16,59 +16,6 @@ pub struct Links {
 pub struct LinkedImage {
     pub unit: u64,
     pub complex: Option<super::obj_fields::EeUnitsComplexDopFields>,
-}
-
-/// Snapshot a simple image's model in the same phase that resolves its unit.
-/// Keep the session alive through media delivery, never the arena borrow.
-pub struct ImageMedia {
-    pub unit: u64,
-    pub(super) model: Option<(std::sync::Arc<crate::tech::area_records::AreaRecords>, usize)>,
-}
-
-impl ImageMedia {
-    pub(super) fn read(world: &crate::World, unit: u64, complex: bool) -> Self {
-        let model = if complex {
-            None
-        } else {
-            super::rec::unit_in(world, unit)
-                .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                .map(|stats| (world.shared.areas.clone(), stats.model_handle() as usize))
-        };
-        Self { unit, model }
-    }
-}
-
-pub trait ImageRecord: DmHost {
-    fn media(&mut self, media: ImageMedia, load: bool, sim_world: &mut crate::World);
-}
-
-impl Links {
-    pub(super) const CLEAR: Self = Self { unit: Some(0), player: Some(0), tile: Some(0) };
-}
-
-/// The target receives the viewer before retaining the source. Retention
-/// only increments the arena count, so the copy remains one borrowed edit.
-pub struct CopyImage {
-    pub other: u64,
-    pub player: u64,
-}
-
-impl CopyImage {
-    /// Load the returned simple image media after releasing the world.
-    #[must_use = "deliver the source media after releasing the world"]
-    pub fn initialize(self, world: &mut crate::World, target: u64) -> Option<ImageMedia> {
-        use super::dop_records::{ImageEdit, ModelView, RecordUpdate};
-        let linked = Links { player: Some(self.player), ..Default::default() }.apply(world, target);
-        let source = world.image(self.other);
-        let _ = super::step::UnitStep::for_tick(world, source.unit).retain();
-        let bound = Links { unit: Some(source.unit), tile: Some(source.tile), player: None }.apply(world, target);
-        if linked.complex.is_some() {
-            ImageEdit::Model(ModelView::Copy(self.other)).apply(world, target);
-            None
-        } else {
-            Some(ImageMedia::read(world, bound.unit, false))
-        }
-    }
 }
 
 /// The saved unit ID is transferred even on a short read. Only the
@@ -97,27 +44,20 @@ pub(super) struct SavedImage {
 pub(super) struct RestoredImage {
     pub linked: bool,
     pub complex: bool,
-    pub media: ImageMedia,
 }
 
-pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(
+pub(super) fn repair_pointers<H: DmHost + ?Sized>(
     h: &mut H,
     d: u64,
     restored: RestoredImage,
     sim_world: &mut crate::World,
 ) -> i64 {
-    let RestoredImage { linked, complex, media } = restored;
+    let RestoredImage { linked, complex } = restored;
     if !linked {
         if complex {
             return 9;
         }
-        // A surviving unit's media must balance the unload performed by clear.
-        if media.unit != 0 {
-            h.media(media, true, sim_world)
-        }
         free(h, d, sim_world);
-    } else if !complex {
-        h.media(media, true, sim_world);
     }
     0
 }

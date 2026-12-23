@@ -318,7 +318,6 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let player = setup.player(id).unwrap();
             assert_eq!(player.player_id(), Some(id));
             assert_eq!(player.rts.mSlot, if id == setup.pending().seats.local { 0xfe } else { 0xff });
-            assert!(player.lists.as_deref().unwrap().media.is_empty());
             assert_eq!(player.is_computer(), controller.is_some());
             if let Some(ai) = controller {
                 let cp = player.computer().unwrap();

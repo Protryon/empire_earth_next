@@ -102,12 +102,6 @@ pub enum CreationEvent {
     Settle {
         complex: Option<UnitHandle>,
         orientation: Option<GeOrientation>,
-        check_player: Option<PlayerHandle>,
-    },
-    #[cfg(test)]
-    ClassMedia {
-        player: Option<PlayerHandle>,
-        buttons: bool,
     },
     UnitMedia {
         unit: Option<UnitHandle>,
@@ -238,26 +232,14 @@ impl CreationEvent {
                     host.attach_effect(unit, effect, keep, sim_world);
                 }
             }
-            Self::Settle { complex, orientation, check_player } => {
-                records.records(
-                    |world| {
-                        // UnitCreated can replace the class. Re-read it before assigning
-                        // the planet, applying tile orientation and checking preload.
-                        if complex.is_some() {
-                            settle_complex(world, class, complex, orientation);
-                        }
-                        if let Some(player) = check_player {
-                            let Some(source) = world.unit_classes().by_handle(class) else { return };
-                            let unit_type = source.fields.mUnitType as i32;
-                            crate::units::player_rest::media_check(world, player, unit_type, false);
-                        }
-                    },
-                    sim_world,
-                );
+            // UnitCreated can replace the class. Re-read it before assigning
+            // the planet and applying tile orientation.
+            Self::Settle { complex, orientation } => {
+                records.records(|world| settle_complex(world, class, complex, orientation), sim_world)
             }
             Self::UnitMedia { unit, foundation } => {
                 if let Some(unit) = unit {
-                    crate::units::unit_calls::game::load_media(records.owner, unit, foundation, sim_world)
+                    crate::units::unit_calls::game::install_model(records.owner, unit, foundation, sim_world)
                 }
             }
             Self::Release(unit) => cu_fwd_view::release_unit_ref_in(records.owner, unit, sim_world),
@@ -524,12 +506,8 @@ fn add_created<H: PlacementHost + ?Sized>(
         CreatedAt::Matrix => (None, true),
         CreatedAt::Tile(angles) => (Some(angles), false),
     };
-    if complex.is_some() || !foundation {
-        h.created(
-            class,
-            CreationEvent::Settle { complex, orientation, check_player: player.filter(|_| !foundation) },
-            sim_world,
-        );
+    if complex.is_some() {
+        h.created(class, CreationEvent::Settle { complex, orientation }, sim_world);
     }
     h.created(class, CreationEvent::UnitMedia { unit, foundation }, sim_world);
     h.created(

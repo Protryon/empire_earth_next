@@ -8,10 +8,6 @@ enum Step {
     WriteLock,
     WriteUnlock,
     Player(u32),
-    AllMedia(usize, bool),
-    EpochMedia(usize, u32, bool),
-    ClassMedia(usize, i32, bool),
-    ClassButtons(usize, i32, bool),
     TerrainMesh(usize, bool),
     Ghost(usize, i32, bool),
     ReloadTech(usize, bool),
@@ -36,7 +32,6 @@ struct Loader {
     player: usize,
     classes: Vec<(u32, PlacementClass)>,
     terrain: Option<TerrainMedia>,
-    title_reads: usize,
 }
 
 impl LoadHost for Loader {
@@ -60,26 +55,10 @@ impl LoadHost for Loader {
         self.classes.iter().find(|(id, _)| *id == index).map(|(_, class)| *class)
     }
     fn terrain(&mut self, _: u32) -> Option<TerrainMedia> {
-        self.terrain.clone()
+        self.terrain
     }
     fn has_map(&mut self) -> bool {
         true
-    }
-    fn epoch_titles(&mut self) -> ee_sim::tech::tech_ids::EpochTitles {
-        self.title_reads += 1;
-        ee_sim::tech::tech_ids::EpochTitles::sequential(15, 30145)
-    }
-    fn all_media(&mut self, player: usize, load: bool) {
-        self.log.push(AllMedia(player, load));
-    }
-    fn epoch_media(&mut self, player: usize, epoch: u32, load: bool) {
-        self.log.push(EpochMedia(player, epoch, load));
-    }
-    fn class_media(&mut self, player: usize, class: i32, load: bool) {
-        self.log.push(ClassMedia(player, class, load));
-    }
-    fn class_buttons(&mut self, player: usize, class: i32, load: bool) {
-        self.log.push(ClassButtons(player, class, load));
     }
     fn terrain_mesh(&mut self, terrain: usize, load: bool) {
         self.log.push(TerrainMesh(terrain, load));
@@ -205,77 +184,26 @@ fn the_jobs_dispatch() {
 }
 
 #[test]
-fn loading_epochs_shows_each_title() {
-    let mut h = Loader { player: 77, ..Default::default() };
-    run_job(&mut h, LoadJob::LoadEpochs { player: 2, count: 2 });
-    assert_eq!(h.title_reads, 1);
-    let format = resource_string(EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER).unwrap();
-    assert!(format.windows(2).any(|w| w == b"%s"));
-    let line = |epoch: i64| {
-        let title = resource_string(30145 + epoch).unwrap();
-        Progress(c_format(format, &[EeScreensSeltArg::Text(title), EeScreensSeltArg::Number(2)]))
-    };
-    assert_eq!(
-        h.log,
-        [
-            ReadLock,
-            Player(2),
-            ReadUnlock,
-            line(0),
-            AllMedia(77, true),
-            line(0),
-            EpochMedia(77, 0, true),
-            line(1),
-            EpochMedia(77, 1, true),
-            Progress(Vec::new()),
-        ]
-    );
-}
-
-#[test]
-fn a_terrain_loads_and_unloads_its_classes() {
-    let class = PlacementClass::default();
-    let mut h = Loader { player: 10, classes: vec![(5, class), (7, class)], ..Default::default() };
-    // no terrain: nothing past the reads
+fn a_terrain_loads_and_unloads_its_meshes() {
+    let mut h = Loader::default();
     run_job(&mut h, LoadJob::LoadTerrain(3));
-    assert_eq!(h.log, [Player(0)]);
-    h.log.clear();
-    // class 6 does not exist
-    h.terrain = Some(TerrainMedia { terrain: 20, name_id: 0, classes: [5, 6, 5, 7].into() });
+    assert_eq!(h.log, [], "no such terrain");
+    h.terrain = Some(TerrainMedia { terrain: 20, name_id: 0 });
     run_job(&mut h, LoadJob::LoadTerrain(3));
-    assert!(matches!(h.log.remove(1), Progress(text) if !text.is_empty()));
-    let media = |load| {
-        [5, 5, 7].into_iter().flat_map(move |class| [ClassMedia(10, class, load), ClassButtons(10, class, load)])
-    };
-    let mut want = vec![Player(0), TerrainMesh(20, true)];
-    want.extend(media(true));
-    want.push(Progress(Vec::new()));
-    assert_eq!(h.log, want);
+    assert!(matches!(h.log.remove(0), Progress(text) if !text.is_empty()));
+    assert_eq!(h.log, [TerrainMesh(20, true), Progress(Vec::new())]);
     h.log.clear();
     run_job(&mut h, LoadJob::UnloadTerrain(3));
-    let mut want = vec![Player(0), TerrainMesh(20, false)];
-    want.extend(media(false));
-    assert_eq!(h.log, want);
+    assert_eq!(h.log, [TerrainMesh(20, false)]);
 }
 
 #[test]
-fn a_ghost_is_made_between_loading_and_unloading_its_media() {
+fn a_ghost_is_made_while_its_name_is_shown() {
     let mut class = PlacementClass { unit_type: 12, ..Default::default() };
     let mut h = Loader { player: 10, classes: vec![(4, class)], ..Default::default() };
     run_job(&mut h, LoadJob::Ghost { class: 4, player: 1 });
     assert!(matches!(h.log.remove(3), Progress(text) if text.ends_with(b"(1)")));
-    assert_eq!(
-        h.log,
-        [
-            ReadLock,
-            Player(1),
-            ReadUnlock,
-            ClassMedia(10, 12, true),
-            Ghost(10, 12, true),
-            ClassMedia(10, 12, false),
-            Progress(Vec::new()),
-        ]
-    );
+    assert_eq!(h.log, [ReadLock, Player(1), ReadUnlock, Ghost(10, 12, true), Progress(Vec::new()),]);
     // a land building is not turned
     class.land_building = true;
     h.classes = vec![(4, class)];
@@ -305,10 +233,6 @@ fn a_tech_reload_settles_the_units_under_one_lock() {
             WriteUnlock,
         ]
     );
-    h.log.clear();
-    run_job(&mut h, LoadJob::UnloadEpochs { player: 2, count: 3 });
-    assert_eq!(h.log[..4], [ReadLock, Player(2), ReadUnlock, AllMedia(10, false)]);
-    assert_eq!(h.log[4..], [EpochMedia(10, 0, false), EpochMedia(10, 1, false), EpochMedia(10, 2, false)]);
 }
 
 #[derive(Clone, Debug, PartialEq)]

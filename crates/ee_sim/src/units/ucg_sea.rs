@@ -6,7 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::UnitClassHandle;
 use crate::units::uc_body::*;
 #[cfg(test)]
 use crate::units::ucg_ground::UcgRust;
@@ -414,6 +414,7 @@ pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut c
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
+    use crate::ids::UnitHandle;
 
     impl SeaPlacement for crate::units::uc_body::game::SessionGame<'_> {
         fn create_at(

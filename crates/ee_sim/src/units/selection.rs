@@ -799,7 +799,6 @@ impl MemberUpgrade {
 }
 
 pub(super) enum UpgradeAction {
-    Media(crate::ids::StatsHandle, [(super::upgrade_media::MediaSlot, usize); 7]),
     Panel(crate::world::ui_posts::IconRefresh),
     AreaEffects(super::cu_world::EffectWork),
 }
@@ -839,48 +838,31 @@ impl UpgradeBatch {
 }
 
 /// Keep the class bound fixed, but resolve the next slot only after all
-/// media, panel and area-effect callbacks for the preceding class.
+/// panel and area-effect callbacks for the preceding class.
 #[derive(Default)]
 pub(super) struct UpgradeRefresh {
     cursor: UpgradeCursor,
-    pending: Option<super::uc_rest::PreparedUpgrade>,
     members: Option<UpgradeBatch>,
 }
 
 impl UpgradeRefresh {
     pub(super) fn advance(&mut self, world: &mut crate::World, player: PlayerHandle) -> Option<UpgradeAction> {
-        if let Some(next) = self.pending.take() {
-            let before = next.before;
-            let after = next.finish(world);
-            self.members = UpgradeBatch::prepare(world, player, before, after);
-        }
-        if let Some(batch) = &mut self.members {
-            if let Some(action) = batch.advance(world) {
-                return Some(action);
-            }
-            self.members = None;
-        }
         loop {
-            let next = super::uc_rest::PreparedUpgrade::next(world, Some(player), &mut self.cursor)?;
-            if let Some(slots) = next.media {
-                let handle = next.handle;
-                self.pending = Some(next);
-                return Some(UpgradeAction::Media(handle, slots));
+            if let Some(batch) = &mut self.members {
+                if let Some(action) = batch.advance(world) {
+                    return Some(action);
+                }
             }
+            let (before, after) = super::uc_rest::next_upgrade_reset(world, player, &mut self.cursor)?;
+            self.members = UpgradeBatch::prepare(world, player, before, after);
         }
     }
 }
 
-/// Media replacements run in slot order outside the player's arena borrow.
 #[cfg(not(test))]
 impl UpgradeAction {
     pub(super) fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         match self {
-            UpgradeAction::Media(handle, slots) => {
-                for (slot, value) in slots {
-                    super::upgrade_media::game::set_slot(owner, handle, slot, value as u64, sim_world);
-                }
-            }
             UpgradeAction::Panel(panel) => panel.deliver(sim_world),
             UpgradeAction::AreaEffects(work) => work.deliver(owner, sim_world),
         }

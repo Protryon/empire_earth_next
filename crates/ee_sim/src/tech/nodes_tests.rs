@@ -48,7 +48,6 @@ pub(in crate::tech) struct World {
     replace_on_range_read: bool,
     unresearch_after_count: Option<i32>,
     delay_on_trigger: Option<(TechNodeId, i32)>,
-    clear_media_on_trigger: Option<TechNodeId>,
     grant_on_research: Option<TechNodeId>,
     obsolete_on_trigger: Option<TechNodeId>,
     grant_after_verify: Option<TechNodeId>,
@@ -77,7 +76,6 @@ impl World {
             replace_on_range_read: false,
             unresearch_after_count: None,
             delay_on_trigger: None,
-            clear_media_on_trigger: None,
             grant_on_research: None,
             obsolete_on_trigger: None,
             grant_after_verify: None,
@@ -288,16 +286,6 @@ impl TechHost for World {
                 sim_world,
             );
         }
-        if let Some(node) = self.clear_media_on_trigger.take() {
-            self.update_node(
-                node,
-                |fields| {
-                    assert!(fields.mIsObsolete);
-                    fields.mIsUnitMediaLoaded = false;
-                },
-                sim_world,
-            );
-        }
         self.log.push(format!("trigger {event} {id}"));
         result
     }
@@ -318,18 +306,8 @@ impl TechHost for World {
             self.update_node(node, |f| f.mResearchDelay = tree::research_delay_after(f.mResearchDelay), sim_world);
         }
     }
-    fn finish_obsolete(&mut self, node: TechNodeId, check_media: bool, sim_world: &mut crate::World) -> bool {
+    fn finish_obsolete(&mut self, sim_world: &mut crate::World) {
         self.refresh(TechRefresh::Group, sim_world);
-        if !check_media {
-            return false;
-        }
-        let class = self.node_data(node, sim_world).mUnitClass;
-        if class != 77 || !self.node_fields(node, sim_world).mIsUnitMediaLoaded {
-            return false;
-        }
-        self.log.push(format!("unload {class}"));
-        self.update_node(node, |f| f.mIsUnitMediaLoaded = false, sim_world);
-        true
     }
 }
 impl TechFile for World {
@@ -481,28 +459,19 @@ fn epoch_walk_batches_skips_but_resamples_members_after_an_obsolete_event() {
 }
 
 #[test]
-fn obsolete_nodes_unload_their_media_unless_kept() {
+fn an_obsolete_node_fires_its_event_once() {
     let sim_world = &mut crate::World::new();
     let mut w = game(sim_world);
     let t = w.t();
-    w.rec(1001, sim_world).d.mUnitClass = 77;
-    w.rec(1001, sim_world).f.mIsUnitMediaLoaded = true;
     tree_make_obsolete(&mut w, t, 1001, sim_world);
-    assert!(w.rec(1001, sim_world).f.mIsObsolete && !w.rec(1001, sim_world).f.mIsUnitMediaLoaded);
-    assert!(w.log.contains(&"unload 77".to_string()));
-    assert!(w.log.contains(&"walk 5 1 0 3 1 1001".to_string()));
+    assert!(w.rec(1001, sim_world).f.mIsObsolete);
+    assert!(w.log.contains(&"walk 5 1 0 1 1 1001".to_string()));
     assert_eq!(w.log.last().unwrap(), "walk 4 1001 0 1 1 0");
     // again: already obsolete, nothing fires
     w.log.clear();
     let n = w.nodes[0][&1001];
-    node_set_obsolete(&mut w, n, true, false, sim_world);
+    node_set_obsolete(&mut w, n, true, sim_world);
     assert_eq!(w.log, vec!["begin", "walk 5 1 0 0 1 1001"]);
-    // kept media
-    w.rec(1000, sim_world).d.mUnitClass = 77;
-    w.rec(1000, sim_world).f.mIsUnitMediaLoaded = true;
-    let n = w.nodes[0][&1000];
-    node_set_obsolete(&mut w, n, true, true, sim_world);
-    assert!(w.rec(1000, sim_world).f.mIsUnitMediaLoaded);
     // the epoch itself while ahead: its obsolete event; once reached: nothing
     w.log.clear();
     tree_make_obsolete(&mut w, t, 2, sim_world);
@@ -767,20 +736,6 @@ fn epochs_set_advance_and_nodes_wait_for_their_delay() {
 }
 
 #[test]
-fn obsolete_event_observes_the_commit_and_can_release_media_before_refresh() {
-    let sim_world = &mut crate::World::new();
-    let mut host = game(sim_world);
-    let node = host.find(1000);
-    host.rec(1000, sim_world).d.mUnitClass = 77;
-    host.rec(1000, sim_world).f.mIsUnitMediaLoaded = true;
-    host.clear_media_on_trigger = Some(node);
-    host.log.clear();
-    node_set_obsolete(&mut host, node, true, false, sim_world);
-    assert!(!host.node_fields(node, sim_world).mIsUnitMediaLoaded);
-    assert_eq!(host.log, ["begin", "trigger 1006 1000", "ui 0", "walk 5 1 0 1 1 1000"]);
-}
-
-#[test]
 fn research_commits_before_events_and_counts_down_the_delay_left_by_the_event() {
     let sim_world = &mut crate::World::new();
     let mut host = game(sim_world);
@@ -932,7 +887,6 @@ fn assignment_copies_each_kinds_fields() {
         mPrerequisiteFlags: 6,
         mIsAllowed: false,
         mScenEditorObsoleted: true,
-        mIsUnitMediaLoaded: true,
         mIsCountingSOL: true,
         mEpoch: 3,
         mObsoleteEpoch: 9,
@@ -949,7 +903,7 @@ fn assignment_copies_each_kinds_fields() {
     assign(&mut node, &src, false);
     assert_eq!((node.mEpoch, node.mObsoleteEpoch, node.mResearchDelay, node.mPrerequisiteFlags), (3, 9, 2, 6));
     assert!(node.mIsResearched && node.mIsObsolete && node.mIsAvailable && !node.mIsAllowed);
-    assert!(node.mScenEditorObsoleted && node.mIsUnitMediaLoaded && node.mIsCountingSOL);
+    assert!(node.mScenEditorObsoleted && node.mIsCountingSOL);
     assert_eq!(
         (node.mRequiredSOL, node.mFirstNodeID, node.mCurrentSOL, node.mNextEpoch, node.mTitleID),
         (0, 0, 0, 0, 5)
@@ -957,7 +911,7 @@ fn assignment_copies_each_kinds_fields() {
     let mut epoch = base;
     assign(&mut epoch, &src, true);
     assert_eq!((epoch.mRequiredSOL, epoch.mFirstNodeID, epoch.mCurrentSOL, epoch.mNextEpoch), (4, 3001, 1, 4));
-    assert!(!epoch.mIsCountingSOL && !epoch.mScenEditorObsoleted && !epoch.mIsUnitMediaLoaded);
+    assert!(!epoch.mIsCountingSOL && !epoch.mScenEditorObsoleted);
     assert_eq!((epoch.mResearchDelay, epoch.mTitleID), (0, 5));
 }
 
@@ -1495,100 +1449,19 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
 }
 
 #[test]
-fn a_walk_updates_its_epoch_title_before_publishing_media_in_order() {
+fn a_walk_updates_its_epoch_title_before_publishing_it() {
     use crate::world::game_hooks::{GameWorld, TestOwner};
     use crate::world::outputs::Output;
     let cell = TestOwner::default();
     let owner: &dyn GameWorld = &cell;
     let tree = owner.update(|world| world.tech_mut().new_tree());
     let mut walk = owner.inspect(|w| BoundTree::resolve(w, tree).unwrap()).walk_in(owner);
-    owner.update(|sim_world| UpgradeRequest::slot(7, 14, Request::Load(0x7f)).submit(owner, sim_world));
     owner.update(|sim_world| walk.refresh(TechRefresh::Title(2), sim_world));
-    owner.update(|sim_world| UpgradeRequest::slot(7, 14, Request::UnloadButtons).submit(owner, sim_world));
     owner.update(|world| {
         assert_eq!(world.tech().tree_fields(tree).mEpochNameID, world.tech().epoch_title_id(2));
         world.tech_mut().remove_tree(tree).unwrap();
-        assert_eq!(
-            world.take_outputs().unwrap(),
-            vec![
-                Output::UpgradeMedia(UpgradeRequest::slot(7, 14, Request::Load(0x7f))),
-                Output::ShowEpochName,
-                Output::UpgradeMedia(UpgradeRequest::slot(7, 14, Request::UnloadButtons)),
-            ]
-        );
+        assert_eq!(world.take_outputs().unwrap(), vec![Output::ShowEpochName]);
     });
-}
-
-#[test]
-fn obsolete_media_rechecks_the_live_tree_after_the_event_and_before_clearing_the_flag() {
-    use crate::world::game_hooks::{Access, GameWorld, LocalHost, WorldStore};
-    use crate::world::outputs::Output;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    struct Probe {
-        store: WorldStore,
-        node: TechNodeId,
-        unloads: AtomicUsize,
-    }
-    impl GameWorld for Probe {
-        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected(self)
-        }
-    }
-    impl LocalHost for Probe {
-        fn store(&self) -> &WorldStore {
-            &self.store
-        }
-        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
-            for output in batch {
-                {
-                    let world = &mut *sim_world;
-                    {
-                        let fields = world.tech_mut().fields_mut(self.node);
-                        assert!(fields.mIsUnitMediaLoaded);
-                        if output == Output::ShowEpochName {
-                            fields.mIsUnitMediaLoaded = false;
-                        } else {
-                            assert_eq!(output, Output::UpgradeMedia(UpgradeRequest::slot(0, 1, Request::Unload)));
-                            self.unloads.fetch_add(1, Ordering::SeqCst);
-                        }
-                    }
-                };
-            }
-        }
-    }
-    let session = WorldStore::default();
-    let (tree, node) = session.update(|world| {
-        let mut class = crate::world::UnitClass::new();
-        class.fields.mFamily = 3;
-        world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
-        let store = world.tech_mut();
-        let tree = store.new_tree();
-        let epoch = store.prepare_epoch(tree, 0);
-        let node = store.prepare_node(epoch);
-        store.node_data_mut(node).unwrap().fields.mUnitClass = 1;
-        store.fields_mut(node).mObsoleteEpoch = 4;
-        store.fields_mut(node).mIsUnitMediaLoaded = true;
-        store.fields_mut(node).mScenEditorObsoleted = false;
-        (tree, node)
-    });
-    let bound = session.inspect(|world| BoundTree::resolve(world, tree).unwrap());
-    let owner = Probe { store: session, node, unloads: Default::default() };
-    let mut walk = bound.walk_in(&owner);
-    let _event = (&owner as &dyn GameWorld).update(|world| TreeMutation::new(world, tree).event(0, 1000, None));
-    assert!((&owner as &dyn GameWorld)
-        .update(|sim_world| walk.progress(EpochProgress::Reset { start: 5, end: 6 }, sim_world)));
-    assert!(!(&owner as &dyn GameWorld).update(|sim_world| walk.finish_obsolete(node, true, sim_world)));
-    assert!((&owner as &dyn GameWorld)
-        .update(|sim_world| walk.progress(EpochProgress::Reset { start: 1, end: 6 }, sim_world)));
-    assert!(!(&owner as &dyn GameWorld).update(|sim_world| walk.finish_obsolete(node, false, sim_world)));
-    owner.store.update(|world| world.show_epoch_name(tree, 1));
-    assert!(!(&owner as &dyn GameWorld).update(|sim_world| walk.finish_obsolete(node, true, sim_world)));
-    assert_eq!(owner.unloads.load(Ordering::SeqCst), 0);
-    owner.store.update(|world| world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = true);
-    assert!((&owner as &dyn GameWorld).update(|sim_world| walk.finish_obsolete(node, true, sim_world)));
-    assert_eq!(owner.unloads.load(Ordering::SeqCst), 1);
-    assert!(!owner.store.inspect(|world| world.tech().fields(node).mIsUnitMediaLoaded));
-    assert!(!(&owner as &dyn GameWorld).update(|sim_world| walk.finish_obsolete(node, true, sim_world)));
 }
 
 #[test]

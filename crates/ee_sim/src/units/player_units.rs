@@ -408,6 +408,13 @@ fn pending_at(player: &crate::world::Player, index: usize) -> Option<UnitHandle>
     player.lists.as_deref()?.pending.get(index).copied()
 }
 
+/// The pending unit at `index`, which moves behind it.
+pub(super) fn next_pending(player: &crate::world::Player, index: &mut usize) -> Option<UnitHandle> {
+    let unit = pending_at(player, *index)?;
+    *index += 1;
+    Some(unit)
+}
+
 pub fn pending_unit(world: &crate::World, player: PlayerHandle, index: usize) -> Option<UnitHandle> {
     UnitQuery::Pending { player: Some(player), index }.resolve(world)
 }
@@ -498,10 +505,9 @@ impl PendingPlacements {
     }
 
     fn next_in(&mut self, w: &mut crate::World, map: u64) -> Option<PendingPlacement> {
-        let lists = w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
-        let unit = *lists.pending.get(self.index)?;
+        let player = w.player_by_handle(self.player).filter(|p| p.lists.is_some()).expect("live player for mLists");
+        let unit = next_pending(player, &mut self.index)?;
         let linked = update_tile_in(w, unit, map);
-        self.index += 1;
         Some(PendingPlacement { unit, linked })
     }
 }
@@ -668,8 +674,7 @@ impl PendingCursor {
                     }
                 }
             }
-            if let Some(unit) = pending_at(pl, self.index) {
-                self.index += 1;
+            if let Some(unit) = next_pending(pl, &mut self.index) {
                 return Some((self.pass, unit));
             }
             match self.pass {

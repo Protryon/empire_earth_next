@@ -101,13 +101,12 @@ fn the_unit_lists_add_once_with_a_reference_and_release_from_the_last() {
 
 #[test]
 fn plain_lists_lose_only_the_first_match() {
-    let mut l = EeUnitsPlayerLists::default();
-    l.media.extend([0x50, 0x60, 0x50]);
-    assert!(remove_first(&mut l.media, 0x50));
-    assert_eq!(l.media, [0x60, 0x50]);
-    assert!(remove_first(&mut l.media, 0x50));
-    assert!(!remove_first(&mut l.media, 0x50));
-    assert_eq!(l.media, [0x60]);
+    let mut ids = vec![0x50, 0x60, 0x50];
+    assert!(remove_first(&mut ids, 0x50));
+    assert_eq!(ids, [0x60, 0x50]);
+    assert!(remove_first(&mut ids, 0x50));
+    assert!(!remove_first(&mut ids, 0x50));
+    assert_eq!(ids, [0x60]);
 }
 
 #[test]

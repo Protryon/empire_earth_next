@@ -109,7 +109,7 @@ fn upgrades_precede_health_and_stats_binding_and_survive_turn_restore() {
 }
 
 #[test]
-fn upgrade_records_rebind_shared_slots_and_keep_destination_media_counts() {
+fn upgrade_records_rebind_shared_slots() {
     let (mut source, [first, last]) = fixture();
     let upgrade = source.upgrade_mut(first).unwrap();
     upgrade.levels[15] = 3;
@@ -126,7 +126,6 @@ fn upgrade_records_rebind_shared_slots_and_keep_destination_media_counts() {
         mAreaEffectTemplates: [-1, 5, 3, -1],
         mIsInitialized: true,
         mCanFireOverWalls: true,
-        mMediaCount: 4,
         ..Fields::default()
     };
     *source.upgrade_mut(last).unwrap().name_mut() = WideText::null();
@@ -137,12 +136,9 @@ fn upgrade_records_rebind_shared_slots_and_keep_destination_media_counts() {
     assert_ne!(first, a);
     let upgrade = dest.upgrade_mut(a).unwrap();
     upgrade.links.set_media_slot(MediaSlot::Model, 97);
-    upgrade.fields.mMediaCount = 2;
-    upgrade.fields.mButtonLoadCount = 1;
     archive.install_progress(&mut dest).unwrap();
     let upgrade = dest.upgrade(a).unwrap();
     assert_eq!(upgrade.model_handle(), 0);
-    assert_eq!((upgrade.fields.mMediaCount, upgrade.fields.mButtonLoadCount), (2, 1));
     assert_eq!(upgrade.fields.mAttack.to_bits(), 0x7fc01234);
     assert_eq!(upgrade.fields.mRange.to_bits(), (-0f32).to_bits());
     assert_eq!(upgrade.fields.mInverseMaxVelocity, f32::INFINITY);

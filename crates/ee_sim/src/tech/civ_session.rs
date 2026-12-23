@@ -65,14 +65,13 @@ pub(crate) struct PreparedUpgrade {
     target: i32,
     plan: UpgradePlan,
     before: Option<UpgradeRecord>,
-    assets: Option<std::sync::Arc<crate::tech::area_records::AreaRecords>>,
 }
 
 impl PreparedUpgrade {
     fn snapshot(world: &crate::World, buyer: Option<PlayerHandle>, target: i32, upgrade: u32) -> Self {
         let plan = UpgradePlan::in_world(world, upgrade);
         let before = plan.capture.as_ref().map(|_| UpgradeRecord::begin(world, upgrade, target, plan.unit_types()));
-        Self { buyer, target, plan, before, assets: (!world.native_restore).then(|| world.shared.areas.clone()) }
+        Self { buyer, target, plan, before }
     }
 
     fn capture(&self) -> Option<&CivilizationFiles> {
@@ -93,8 +92,8 @@ impl PreparedUpgrade {
         owner: &dyn GameWorld,
         sim_world: &mut crate::World,
     ) -> (bool, Option<PlayerHandle>) {
-        let PreparedUpgrade { target, plan, before, assets, buyer } = self;
-        let mut session = Session { owner, assets };
+        let PreparedUpgrade { target, plan, before, buyer } = self;
+        let mut session = Session { owner };
         let result = plan.apply(&mut session, target, sim_world);
         if let Some((files, before)) = plan.capture.as_ref().zip(before) {
             let bytes = session.finish_record(target, before, result, sim_world);
@@ -327,8 +326,6 @@ impl Application<'_> {
 
 struct Session<'a> {
     owner: &'a dyn GameWorld,
-    #[cfg(not(test))]
-    assets: Option<std::sync::Arc<crate::tech::area_records::AreaRecords>>,
 }
 
 fn research_target(
@@ -423,15 +420,6 @@ impl<'a> CivilizationEdit<'a> {
         Some(PreparedUpgrade::snapshot(self.world, self.player, target.unwrap_or(id as i32), upgrade))
     }
 
-    fn add_media(self, media: usize) {
-        let Some(player) = self.world.player_by_handle_mut(self.player) else { return };
-        // Media entries do not retain unit or patrol references.
-        let lists = player.lists.as_deref_mut().expect("live player lists");
-        if media != 0 {
-            lists.media.push(media as u64);
-        }
-    }
-
     /// Advance until a callback. Each step observes the previous write,
     /// even when two rules update the same field.
     fn advance(&mut self, unit: i64, value: f32, changes: &mut std::slice::Iter<'_, CivApply>) -> Option<Resume> {
@@ -495,7 +483,6 @@ impl<'a> CivilizationEdit<'a> {
     /// tree while changing its flag, then leave the arena before the walk.
     fn change(self, change: PlayerChange) -> Option<(BoundTree, TechNodeId)> {
         match change {
-            PlayerChange::Media(media) => self.add_media(media),
             PlayerChange::Technology { technology, allow } => {
                 let Self { world, player: handle } = self;
                 let tree = active_tree(world, handle)?;
@@ -627,27 +614,6 @@ impl CivHost for Session<'_> {
             tree.walk_in(self.owner).research_node_now(node, sim_world);
         }
     }
-    fn load_sound(&mut self, player: i32, id: i64, sim_world: &mut crate::World) {
-        let Some(assets) = &self.assets else {
-            return;
-        };
-        let sounds = &assets.sounds;
-        let sound = sounds.handle(id as u32);
-        if sound != 0 {
-            sounds.load_media(self.owner, sound, true, sim_world);
-            self.change_player(player, PlayerChange::Media(sound), sim_world);
-        }
-    }
-    fn load_effect(&mut self, player: i32, id: i64, sim_world: &mut crate::World) {
-        let Some(assets) = &self.assets else {
-            return;
-        };
-        let effect = assets.graphic_effects.get(id as u32);
-        if effect != 0 {
-            assets.graphic_effects.load(self.owner, effect, true, false, sim_world);
-            self.change_player(player, PlayerChange::Media(effect), sim_world);
-        }
-    }
     fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, sim_world: &mut crate::World) {
         crate::units::player_body::PulseTargets::Placed { player: player as usize, kind: unit as i32, radius }
             .run(&GameGroups::for_owner(self.owner), sim_world);
@@ -729,37 +695,17 @@ mod tests {
     }
 
     #[test]
-    fn staged_purchase_and_loaded_media_need_only_the_borrowed_world() {
+    fn staged_purchase_needs_only_the_borrowed_world() {
         let mut world = crate::World::new();
         let mut player = Box::new(Player::new());
         player.rts.mPlayerID = 4;
-        player.lists = Some(Box::default());
         let buyer = world.register_unplaced_player(player);
         let ready = CivilizationEdit::new(&mut world, buyer.into())
             .purchase(1, None, Charge::Accepted { fallback_custom: true })
             .unwrap();
         assert_eq!((ready.target, ready.buyer), (4, Some(buyer)));
-        CivilizationEdit::new(&mut world, Roster::Slot(4)).add_media(3);
-        for media in [0, 5, 5] {
-            CivilizationEdit::new(&mut world, buyer.into()).add_media(media);
-        }
         let player = world.player_by_handle(buyer).unwrap();
         assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[1]);
-        assert_eq!(player.lists.as_deref().unwrap().media, [5, 5]);
-    }
-
-    #[test]
-    fn prepared_upgrades_keep_only_the_live_media_catalogs() {
-        use std::sync::Arc;
-        let mut world = crate::World::new();
-        let session = Arc::downgrade(&world.shared);
-        let live = PreparedUpgrade::snapshot(&world, None, 20, 0x10002);
-        assert!(Arc::ptr_eq(live.assets.as_ref().unwrap(), &world.shared.areas));
-        world.native_restore = true;
-        assert!(PreparedUpgrade::snapshot(&world, None, 20, 0x10002).assets.is_none());
-        drop(world);
-        assert!(session.upgrade().is_none());
-        drop(live);
     }
 
     #[test]

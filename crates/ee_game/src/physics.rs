@@ -11,7 +11,6 @@
     clippy::neg_cmp_op_on_partial_ord
 )]
 
-use ee_sim::ids::PlayerHandle;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;

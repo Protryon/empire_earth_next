@@ -139,12 +139,9 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     source.rts.mTileY = 16;
     let (_, unit) = w.units_mut().insert_unit(source, false);
     let image = w.register_doppelganger(Default::default());
-    let (assets, Some(model)) =
-        (ObserveUnit { unit: Some(unit), complex: Some(complex) }).apply(&mut w, image.to_raw())
-    else {
+    let Some(model) = (ObserveUnit { unit: Some(unit), complex: Some(complex) }).apply(&mut w, image.to_raw()) else {
         panic!("missing complex image")
     };
-    assert!(std::sync::Arc::ptr_eq(&assets, &w.shared.areas));
     assert_eq!(model.raw(), 37);
     let view = &w.doppelganger(image).unwrap().complex;
     assert_eq!((view.mModel.raw(), view.mFrame, view.mPackedHitPoints), (37, 11, 7));
@@ -163,10 +160,10 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     // Its simple image must sample the installed mesh at the centre.
     w.set_standalone_rate(2, 1.);
     let offline = w.register_doppelganger(Default::default());
-    let (_, model) = (ObserveUnit { unit: Some(unit), complex: None }).apply(&mut w, offline.to_raw());
+    let model = (ObserveUnit { unit: Some(unit), complex: None }).apply(&mut w, offline.to_raw());
     assert!(model.unwrap().is_null());
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
-    let (_, model) = (ObserveUnit { unit: Some(unit), complex: None }).apply(&mut w, image.to_raw());
+    let model = (ObserveUnit { unit: Some(unit), complex: None }).apply(&mut w, image.to_raw());
     assert!(model.unwrap().is_null());
     let view = &w.doppelganger(image).unwrap().complex;
     assert_eq!(view, &w.doppelganger(offline).unwrap().complex);
@@ -176,7 +173,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
 }
 
 #[test]
-fn simple_image_waits_for_media_before_reference_and_tile() {
+fn a_simple_image_retains_its_source_on_its_tile() {
     use crate::units::dm_body::Records;
     use crate::units::dop_records::NewImage;
     let mut world = crate::World::new();
@@ -190,16 +187,9 @@ fn simple_image_waits_for_media_before_reference_and_tile() {
     let target = allocated.id;
     let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let before = world.units().holders(id).unwrap();
-    let PreparedImage::Simple(media, place) =
-        allocated.initialize(&mut world, Some(unit), Some(PlayerHandle::fixture(0x300)))
-    else {
-        panic!("simple image")
-    };
-    assert_eq!(media.unit, unit.raw_u64());
+    allocated.initialize(&mut world, Some(unit), Some(PlayerHandle::fixture(0x300)));
     let image = world.image(target);
-    assert_eq!((image.player, image.unit, image.tile), (0x300, unit.raw_u64(), 0));
-    assert_eq!(world.units().holders(id), Some(before));
-    place.apply(&mut world, target);
+    assert_eq!((image.player, image.unit), (0x300, unit.raw_u64()));
     assert_eq!(world.image(target).tile, tile);
     assert_eq!(world.units().holders(id), Some(before + 1));
 }

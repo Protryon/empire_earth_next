@@ -692,14 +692,12 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
     h.block_ring(corners, [x, y, size, size], tiles, append);
 }
 
-fn initial_media(
-    u: &mut crate::world::UnitClassUpgrade,
-    base: &crate::world::UnitClass,
-) -> [(crate::units::upgrade_media::MediaSlot, usize); 7] {
+/// The class's button, model and sounds, before any upgrade.
+fn reset_media(u: &mut crate::world::UnitClassUpgrade, base: &crate::world::UnitClass) {
     use crate::units::upgrade_media::MediaSlot;
     let links = &base.links;
     u.links.mButton = links.mButton;
-    [
+    for (slot, value) in [
         (MediaSlot::Model, links.mModel.raw()),
         (MediaSlot::AcknowledgeFirst, links.mAcknowledgeSounds[0].raw()),
         (MediaSlot::AcknowledgeSecond, links.mAcknowledgeSounds[1].raw()),
@@ -707,7 +705,9 @@ fn initial_media(
         (MediaSlot::Death, links.mDeathSound.raw()),
         (MediaSlot::SelectionFirst, links.mSelectionSounds[0].raw()),
         (MediaSlot::SelectionSecond, links.mSelectionSounds[1].raw()),
-    ]
+    ] {
+        u.links.set_media_slot(slot, value as u64);
+    }
 }
 
 fn reset_stats(
@@ -733,15 +733,10 @@ fn reset_stats(
     crate::units::stats::init_finish(&mut u.fields, class);
 }
 
-/// A new upgrade is private until registration. Its load counts are zero,
-/// so setting media just copies links and cannot call a loader. Existing
-/// upgrades, in contrast, must refresh each slot through the host.
 pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> u64 {
     let Some(base) = world.class(id) else { return 0 };
     let mut upgrade = crate::world::UnitClassUpgrade::new(Some(id));
-    for (slot, value) in initial_media(&mut upgrade, base) {
-        upgrade.links.set_media_slot(slot, value as u64);
-    }
+    reset_media(&mut upgrade, base);
     let projectile = base.links.mProjectileClass.and_then(|id| world.class(id));
     reset_stats(&world.data, &mut upgrade, base, projectile);
     world.register_upgrade(upgrade).raw_u64()
@@ -755,40 +750,21 @@ fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate:
     UpgradeValues { flight: f.mFlightTime, hit_points: f.mMaxHitPoints, kind: f.mAreaEffectTemplates[0], unit_type }
 }
 
-/// Resolve the current upgrade before releasing the borrow for media changes.
-pub(super) struct PreparedUpgrade {
-    pub(super) before: UpgradeValues,
-    pub(super) handle: crate::ids::StatsHandle,
-    pub(super) media: Option<[(super::upgrade_media::MediaSlot, usize); 7]>,
-}
-
-impl PreparedUpgrade {
-    pub(super) fn next(
-        world: &mut crate::World,
-        player: Option<PlayerHandle>,
-        cursor: &mut UpgradeCursor,
-    ) -> Option<Self> {
+/// Reset the next live upgrade of the player to its class, and return its values before and after.
+pub(super) fn next_upgrade_reset(
+    world: &mut crate::World,
+    player: PlayerHandle,
+    cursor: &mut UpgradeCursor,
+) -> Option<(UpgradeValues, UpgradeValues)> {
+    loop {
         let slots = world.player_by_handle(player)?.objects.upgrades.as_slice();
         let handle = cursor.advance(world.unit_classes().len(), slots)?;
-        let Some((u, classes)) = world.upgrade_and_class_table_mut(handle.raw_u64()) else {
-            return Some(PreparedUpgrade { before: UpgradeValues::default(), handle, media: None });
-        };
-        let base = u.class_id().and_then(|id| classes.get(id));
-        let before = upgrade_values(u, base);
-        let media = base.map(|class| initial_media(u, class));
-        Some(PreparedUpgrade { before, handle, media })
-    }
-
-    /// Re-resolve links after media callbacks, including removal of this upgrade.
-    pub(super) fn finish(self, world: &mut crate::World) -> UpgradeValues {
-        let Some((u, classes, data)) = world.upgrade_with_data_mut(self.handle.raw_u64()) else {
-            return UpgradeValues::default();
-        };
-        let (base, projectile) = u.linked_classes(classes);
-        if let Some(base) = base {
-            reset_stats(data, u, base, projectile);
-        }
-        upgrade_values(u, base)
+        let Some((u, classes, data)) = world.upgrade_with_data_mut(handle.raw_u64()) else { continue };
+        let (Some(base), projectile) = u.linked_classes(classes) else { continue };
+        let before = upgrade_values(u, Some(base));
+        reset_media(u, base);
+        reset_stats(data, u, base, projectile);
+        return Some((before, upgrade_values(u, Some(base))));
     }
 }
 

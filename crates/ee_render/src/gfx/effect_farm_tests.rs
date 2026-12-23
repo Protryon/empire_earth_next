@@ -32,6 +32,8 @@ struct Host {
     doppelganger: i32,
     loops: bool,
     terrain: Slope,
+    /// The graphic's media is not loaded yet.
+    loading: bool,
 }
 
 impl Default for Host {
@@ -46,6 +48,7 @@ impl Default for Host {
             doppelganger: -1,
             loops: false,
             terrain: Slope::default(),
+            loading: false,
         }
     }
 }
@@ -70,6 +73,9 @@ impl Effect3DHost for Host {
     fn load_media(&mut self) -> i32 {
         self.calls.push("media".into());
         0
+    }
+    fn media_loaded(&mut self) -> bool {
+        !self.loading
     }
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
@@ -206,6 +212,11 @@ fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut Lo
     x.drawn(op.draws(), |l| effect3d(op, r, &facts(), h, l))
 }
 
+/// The farm shown in a frame: its two models as the display has them.
+fn shown(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) {
+    assert_eq!(call(EeGfxEffect3DOp::Queue, r, h, x), OK);
+}
+
 /// A farm made on its unit and set up.
 fn made() -> (EeGfxEffectRecord, Host, LogRaster) {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
@@ -218,23 +229,45 @@ fn made() -> (EeGfxEffectRecord, Host, LogRaster) {
 
 #[test]
 fn the_field_covers_the_units_tiles() {
-    let (r, _, x) = made();
-    let a = r.farm;
+    let (mut r, mut h, mut x) = made();
+    assert!(x.made.is_empty(), "the simulation builds no model");
+    shown(&mut r, &mut h, &mut x);
+    let a = &r.farm;
     assert_eq!((a.area.left, a.area.top, a.area.right, a.area.bottom), (10.0, 20.0, 11.0, 21.0));
     assert_eq!((a.area.center.x, a.area.center.y), (11.0, 21.0));
     assert_eq!(a.row_length, 3);
     assert!(a.rebuild);
-    // the two copies first, then the ground with its placeholder sub-model
-    assert_eq!(x.model(a.ground_copy).name, "graphics farm ground model");
-    assert_eq!(x.model(a.crops_copy).name, "graphics farm stalk model");
-    assert_eq!(x.model(a.ground).name, "farm ground model");
-    assert_eq!(x.made.len(), 4);
-    // the copy's placeholders: polygon 0 is the last triple; the 9 vertices invisible
-    assert_eq!(x.model(a.crops_copy).triangles[0], [21, 22, 23]);
-    // the ground copy's vertices were overwritten by the mesh
-    let (ground, copy) = (x.model(a.ground).points.clone(), x.model(a.ground_copy).points.clone());
-    assert_eq!(ground, copy);
+    // The field has no crops yet.
+    assert_eq!(x.made, [a.ground]);
+    assert!(a.crops.is_null());
+    assert_eq!(x.model(a.ground).name, "graphics farm ground model");
+    assert_eq!(x.model(a.ground).points.len(), 9);
+    assert_eq!(x.model(a.ground).triangles.len(), 8);
     assert_eq!(r.bounding_radius, 2.0 * ee_base::math::um::sqrt(0.5));
+}
+
+#[test]
+fn a_field_is_shown_once_its_textures_can_be_read() {
+    let (mut r, mut h, mut x) = made();
+    h.unit.built = true;
+    h.loading = true;
+    call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
+    h.calls.clear();
+    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), NOT_SHOWN);
+    assert!(h.calls.is_empty() && x.made.is_empty());
+    h.loading = false;
+    shown(&mut r, &mut h, &mut x);
+    assert_eq!(x.made, [r.farm.ground, r.farm.crops]);
+    assert!(["texture 0", "texture 13", "queue 0"].iter().all(|call| h.calls.iter().any(|c| c == call)));
+    // Nothing changes until the crops sway again.
+    x.calls.clear();
+    shown(&mut r, &mut h, &mut x);
+    assert!(x.calls.is_empty(), "{:?}", x.calls);
+    call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
+    shown(&mut r, &mut h, &mut x);
+    // The model keeps its triangles, and only its points move.
+    assert_eq!(x.calls.iter().filter(|c| c.starts_with("store")).count(), 0);
+    assert!(!x.calls.is_empty());
 }
 
 #[test]
@@ -252,6 +285,7 @@ fn the_variant_comes_from_the_first_drop_site() {
     h.drop_site = Some((0, 2));
     call(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut x);
     assert_eq!(h.unit.cloaked, 1);
+    shown(&mut r, &mut h, &mut x);
     assert!(h.calls.contains(&"texture 10".to_string()));
 }
 
@@ -262,32 +296,30 @@ fn a_built_farm_grows_and_sways_its_crops() {
     assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x), 0);
     assert!(!r.farm.rebuild);
     assert!(r.farm.has_crops);
-    let crops = x.sub(r.farm.ground, 0);
+    shown(&mut r, &mut h, &mut x);
+    let crops = r.farm.crops;
     // 2 tiles x 3 vertices x 2 rows x 2
     assert_eq!(x.model(crops).points.len(), 24);
-    let before = x.model(crops).points.clone();
     // 125 / 100 per tick: past 1 on the first step
     assert_eq!(r.farm.sway.frame, Some(1));
     let after = x.model(crops).points.clone();
-    assert_eq!(before, after);
     call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
     // only a drawn field shows the simulation's pose
     assert_eq!(x.model(crops).points, after);
-    call(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
+    shown(&mut r, &mut h, &mut x);
     let moved = x.model(crops).points.clone();
-    assert_eq!(x.model(r.farm.crops_copy).points, moved);
     // the tops (the first row of each pair) move, the feet stay
     assert_ne!(moved[0], after[0]);
     assert_eq!(moved[3], after[3]);
     h.calls.retain(|call| !call.starts_with("queue"));
     let mesh = h.field();
-    assert_eq!(mesh.crops.vertex_arrays[0], moved);
+    assert_eq!(mesh.crops().vertex_arrays[0], moved);
     // LogRaster records Bounds without executing it. Check the submitted
     // vertices directly and the radius of this flat unit square.
     let ground = &x.model(r.farm.ground).points;
     assert_eq!(&mesh.ground.vertex_arrays[0], ground);
     let radius = ee_base::math::um::sqrt(0.5);
-    assert_eq!(h.calls.last().unwrap(), &format!("scaled {:?}", Some(radius)));
+    assert!(h.calls.contains(&format!("scaled {:?}", Some(radius))));
 }
 
 #[test]
@@ -299,7 +331,7 @@ fn a_dead_farm_ends_without_a_doppelganger() {
 }
 
 #[test]
-fn the_queue_refreshes_the_copies_and_the_draw_follows_it() {
+fn the_queue_stores_the_field_and_the_draw_follows_it() {
     let (mut r, mut h, mut x) = made();
     h.unit.built = true;
     call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
@@ -308,7 +340,7 @@ fn the_queue_refreshes_the_copies_and_the_draw_follows_it() {
     assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), 0);
     assert!(r.farm.doppelganger && !r.farm.draw_crops && r.farm.draw_shown);
     assert_eq!(r.farm.draw_opacity, 0.5);
-    assert!(x.calls.iter().any(|c| c.starts_with("copy") && c.ends_with("false")));
+    assert_eq!(x.calls.iter().filter(|c| c.starts_with("store")).count(), 2);
     x.calls.clear();
     call(EeGfxEffect3DOp::DrawPass2, &mut r, &mut h, &mut x);
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 1);
@@ -334,7 +366,8 @@ fn a_saved_farm_loads_and_repairs() {
     h.unit.built = true;
     assert_eq!(call(EeGfxEffect3DOp::Repair, &mut l, &mut h, &mut x), 0);
     assert!(!l.farm.rebuild && l.farm.has_crops);
-    assert!(!l.farm.ground.is_null() && !l.farm.crops_copy.is_null());
+    shown(&mut l, &mut h, &mut x);
+    assert!(!l.farm.ground.is_null() && !l.farm.crops.is_null());
 }
 
 #[test]
@@ -346,6 +379,7 @@ fn repair_keeps_the_saved_crop_when_the_nearest_drop_site_changed() {
     h.calls.clear();
     assert_eq!(call(EeGfxEffect3DOp::Repair, &mut r, &mut h, &mut x), OK);
     assert_eq!(h.unit.cloaked, 4);
+    shown(&mut r, &mut h, &mut x);
     assert!(h.calls.iter().any(|call| call == "texture 1"));
     assert!(h.calls.iter().any(|call| call == "texture 9"));
     h.unit.cloaked = -1;
@@ -361,9 +395,9 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
         assert_eq!(x.drawn(op.draws(), |l| effect3d(op, r, &g, h, l)), OK);
     }
     fn points(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> Vec<Ge3DPoint> {
-        assert_eq!(call(EeGfxEffect3DOp::Queue, r, h, x), OK);
-        let collision = h.field().crops.vertex_arrays[0].clone();
-        assert_eq!(collision, x.model(x.sub(r.farm.ground, 0)).points);
+        let collision = h.field().crops().vertex_arrays[0].clone();
+        shown(r, h, x);
+        assert_eq!(collision, x.model(r.farm.crops).points);
         collision
     }
     let version = SaveVersion::minor(289);
@@ -397,7 +431,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
 fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
     fn models(h: &Host) -> [Vec<Ge3DPoint>; 2] {
         let field = h.field();
-        [&field.ground, &field.crops].map(|m| m.vertex_arrays[0].clone())
+        [&*field.ground, field.crops()].map(|m| m.vertex_arrays[0].clone())
     }
     for built in [false, true] {
         let (mut r, mut h, mut x) = made();
@@ -427,11 +461,10 @@ fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
                 continue;
             }
             assert_eq!(before, models(&other));
+            shown(&mut back, &mut other, &mut y);
             assert_eq!(before[0], y.model(back.farm.ground).points);
-            assert_eq!(before[0], y.model(back.farm.ground_copy).points);
             if built {
-                assert_eq!(call(EeGfxEffect3DOp::Queue, &mut back, &mut other, &mut y), OK);
-                assert_eq!(before[1], y.model(y.sub(back.farm.ground, 0)).points);
+                assert_eq!(before[1], y.model(back.farm.crops).points);
             }
             // Finishing the field after a reload must use the new terrain.
             h.unit.built = true;
@@ -517,6 +550,7 @@ fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
         call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
         let before = saved(&mut r, &mut h);
         let original = r.transformation;
+        shown(&mut r, &mut h, &mut x);
         h.unit.tile_x = 14;
         h.drop_site = Some((0, 2));
         h.calls.clear();
@@ -541,4 +575,26 @@ fn previewing_a_move_cannot_change_the_saved_field_or_the_next_step() {
     }
 
     assert_eq!(moved(3), moved(0));
+}
+
+#[test]
+fn a_field_moved_back_is_shown_as_before_the_preview() {
+    let (mut r, mut h, mut x) = made();
+    h.terrain.0 = 0.25;
+    h.unit.built = true;
+    call(EeGfxEffect3DOp::Rebuild, &mut r, &mut h, &mut x);
+    let mut frame = |h: &mut Host| {
+        let g = EeGfxGraphicFacts { free_camera: true, ..facts() };
+        let op = EeGfxEffect3DOp::Queue;
+        assert_eq!(x.drawn(op.draws(), |l| effect3d(op, &mut r, &g, h, l)), OK);
+        [r.farm.ground, r.farm.crops].map(|model| x.model(model).points)
+    };
+    let field = frame(&mut h);
+    h.terrain.0 = 0.5;
+    h.unit.tile_x += 4;
+    let preview = frame(&mut h);
+    assert_ne!(field, preview);
+    assert_eq!(frame(&mut h), preview);
+    h.unit.tile_x -= 4;
+    assert_eq!(frame(&mut h), field);
 }

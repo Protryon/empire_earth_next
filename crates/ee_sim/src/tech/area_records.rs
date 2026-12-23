@@ -4,7 +4,7 @@
 
 #[path = "area_checkpoint.rs"]
 mod checkpoint;
-pub use checkpoint::{AreaCheckpoint, AreaCheckpointError, AreaLoads};
+pub use checkpoint::{AreaCheckpoint, AreaCheckpointError};
 
 use crate::astar::cm_query::PathRegion;
 use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle, UnitHandle};
@@ -231,20 +231,16 @@ impl EffectRecords {
         &[]
     }
 
-    fn begin_release(
-        &mut self,
-        id: AreaEffectHandle,
-    ) -> Option<(ae::EeAreaEffectTemplateLinks, Option<AreaOwnerHandle>)> {
+    /// The owner to let go of when this was the last reference.
+    fn begin_release(&mut self, id: AreaEffectHandle) -> Option<Option<AreaOwnerHandle>> {
         let record = self.objects.get_mut(&id).expect("live area record");
         let count = &mut record.count.mReferenceCount;
         *count = count.checked_sub(1).expect("area reference underflow");
         if *count != 0 {
             return None;
         }
-        let template = record.template.as_mut().expect("live area template").take();
-        let links = template.links;
-        drop(template);
-        Some((links, record.fields.mUnit))
+        drop(record.template.as_mut().expect("live area template").take());
+        Some(record.fields.mUnit)
     }
 
     fn finish_release(&mut self, id: AreaEffectHandle) {
@@ -262,10 +258,7 @@ struct Releases<'a> {
 }
 
 impl Releases<'_> {
-    fn advance(
-        &mut self,
-        effects: &mut EffectRecords,
-    ) -> Option<(ae::EeAreaEffectTemplateLinks, Option<AreaOwnerHandle>)> {
+    fn advance(&mut self, effects: &mut EffectRecords) -> Option<Option<AreaOwnerHandle>> {
         if let Some(handle) = self.dying.take() {
             effects.finish_release(handle);
         }
@@ -443,45 +436,6 @@ impl ae::AreaEffectHost for CoverageView<'_> {
     }
 }
 
-/// Releasing a template's reference is distinct from unloading its media.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AreaMedia {
-    Effect(AreaGraphicHandle, bool),
-    Object(crate::ids::AreaMediaHandle, bool),
-}
-
-impl AreaMedia {
-    fn apply(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        records: &AreaRecords,
-        sim_world: &mut crate::World,
-    ) {
-        match self {
-            Self::Effect(effect, load) => records.graphic_effects.load(owner, effect.raw(), load, false, sim_world),
-            Self::Object(object, load) => {
-                crate::units::upgrade_media::load_object(
-                    owner,
-                    &records.graphic_effects,
-                    &records.sounds,
-                    object.raw(),
-                    load,
-                    sim_world,
-                );
-            }
-        }
-    }
-}
-
-fn media(links: ae::EeAreaEffectTemplateLinks, load: bool, mut emit: impl FnMut(AreaMedia)) {
-    for graphic in [links.mGraphicEffect, links.mGraphicEffect18].into_iter().flatten() {
-        emit(AreaMedia::Effect(graphic, load));
-    }
-    if let Some(m) = links.mMedia {
-        emit(AreaMedia::Object(m, load));
-    }
-}
-
 impl ae::EeAreaEffectData {
     /// The game resolves this optional media row before handing the template
     /// to the simulation. Empty slots never request media.
@@ -627,25 +581,10 @@ impl AreaEffects {
         world.area_effects.effects.update(effect, |r| r.fields = e);
     }
 }
-impl AreaRecords {
-    pub(crate) fn template_media(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        links: ae::EeAreaEffectTemplateLinks,
-        load: bool,
-        sim_world: &mut crate::World,
-    ) {
-        media(links, load, |asset| asset.apply(owner, self, sim_world));
-    }
-}
 impl AreaEffects {
-    fn prepare(
-        template: Option<AreaTemplate>,
-        bonus: impl FnOnce() -> i32,
-        emit: impl FnMut(AreaMedia),
-    ) -> Option<AreaEffectHead> {
+    fn prepare(template: Option<AreaTemplate>, bonus: impl FnOnce() -> i32) -> Option<AreaEffectHead> {
         let t = template?;
-        let (fields, links) = (t.fields, t.links);
+        let fields = t.fields;
         if !ae::known_kind(fields.mKind) {
             return None;
         }
@@ -655,23 +594,16 @@ impl AreaEffects {
             fields: ae::init(fields.mKind, fields.mMaxLevel, bonus),
             template: Some(t.into()),
         };
-        media(links, true, emit);
         Some(head)
     }
 
-    fn construct(
-        &mut self,
-        template: Option<AreaTemplate>,
-        bonus: impl FnOnce() -> i32,
-        emit: impl FnMut(AreaMedia),
-    ) -> Option<AreaEffectHandle> {
-        let head = Self::prepare(template, bonus, emit)?;
+    fn construct(&mut self, template: Option<AreaTemplate>, bonus: impl FnOnce() -> i32) -> Option<AreaEffectHandle> {
+        let head = Self::prepare(template, bonus)?;
         Some(self.effects.insert(head))
     }
 }
 impl AreaRecords {
-    /// Attach to a private native-load candidate. No media is loaded
-    /// during staging. As in live construction a disabled slot or an
+    /// Attach to a private native-load candidate. As in live construction a disabled slot or an
     /// unknown effect kind simply contributes no generated reference.
     pub(crate) fn stage_generated(
         world: &mut crate::World,
@@ -688,7 +620,7 @@ impl AreaRecords {
         }
         let key = world.units().id_of_handle(unit).ok_or("missing native effect owner")?;
         let Some(effect) =
-            world.area_effects.construct(variant.template, || variant.morale.expect("checked morale variant"), |_| {})
+            world.area_effects.construct(variant.template, || variant.morale.expect("checked morale variant"))
         else {
             return Ok(());
         };
@@ -697,7 +629,7 @@ impl AreaRecords {
         Ok(())
     }
 
-    /// Load media before resolving the live owner. Transfer the constructor's
+    /// Transfer the constructor's
     /// single reference to the generated list and return its non-owning handle.
     pub fn install_generated(
         &self,
@@ -710,7 +642,7 @@ impl AreaRecords {
             .map(|(_, effect)| effect)
     }
 
-    /// Resolve a retained caster after media delivery. Read its position in
+    /// Resolve a retained caster. Read its position in
     /// the same edit as the attachment so a replacement cannot inherit it.
     pub(super) fn install_at(
         &self,
@@ -719,11 +651,7 @@ impl AreaRecords {
         mut variant: AreaVariant,
         sim_world: &mut crate::World,
     ) -> Option<(ee_base::math::types::Ge3DPoint, AreaEffectHandle)> {
-        let head = AreaEffects::prepare(
-            variant.template.take(),
-            || variant.morale_bonus(),
-            |asset| asset.apply(session, self, sim_world),
-        )?;
+        let head = AreaEffects::prepare(variant.template.take(), || variant.morale_bonus())?;
         self.transfer_generated(session, &[], &[], Some((unit, head)), sim_world)
     }
 
@@ -791,7 +719,7 @@ impl AreaRecords {
         enum Pause {
             Outputs,
             Installed((ee_base::math::types::Ge3DPoint, AreaEffectHandle)),
-            Destructor(ae::EeAreaEffectTemplateLinks, Option<crate::units::FinalRelease>),
+            Destructor(Option<crate::units::FinalRelease>),
         }
         let mut cursor = Releases { items, keep, dying: None };
         let mut pending = None;
@@ -812,29 +740,29 @@ impl AreaRecords {
             }
             // A callback queued by the caller can observe the dying record
             // after its template is released but before it loses its owner.
-            let (links, unit) = if let Some(pair) = pending.take() {
-                pair
+            let unit = if let Some(unit) = pending.take() {
+                unit
             } else {
-                let pair = cursor.advance(&mut world.area_effects.effects)?;
+                let unit = cursor.advance(&mut world.area_effects.effects)?;
                 if world.has_outputs() {
-                    pending = Some(pair);
+                    pending = Some(unit);
                     return Some(Pause::Outputs);
                 }
-                pair
+                unit
             };
             let last = unit.and_then(|u| {
                 crate::units::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(u.raw() as u64))
             });
-            if last.is_some() || links != Default::default() || world.has_outputs() {
-                return Some(Pause::Destructor(links, last));
+            if last.is_some() || world.has_outputs() {
+                return Some(Pause::Destructor(last));
             }
         })(sim_world)
         {
             owner.flush_outputs_in(sim_world);
-            let (links, last) = match pause {
+            let last = match pause {
                 Pause::Installed(result) => return Some(result),
                 Pause::Outputs => continue,
-                Pause::Destructor(links, last) => (links, last),
+                Pause::Destructor(last) => last,
             };
             if let Some(last) = last {
                 #[cfg(not(test))]
@@ -842,7 +770,6 @@ impl AreaRecords {
                 #[cfg(test)]
                 panic!("fixture must retain its own unit holder: {last:?}");
             }
-            media(links, false, |asset| asset.apply(owner, self, sim_world));
         }
         None
     }
@@ -975,7 +902,7 @@ impl AreaEffects {
         ae::EeAreaEffectList { items: kept }
     }
 
-    /// Compare the list and its owners in one read. No media callback runs during selection.
+    /// Compare the list and its owners in one read. No callback runs during selection.
     pub fn strongest_in(
         &self,
         world: &crate::World,
@@ -999,7 +926,7 @@ impl AreaEffects {
             EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_HEALING, mLevel: level, ..Default::default() },
             Default::default(),
         );
-        self.construct(Some(template), || unreachable!(), |_| unreachable!()).unwrap()
+        self.construct(Some(template), || unreachable!()).unwrap()
     }
 
     #[cfg(test)]
@@ -1026,7 +953,7 @@ impl AreaEffects {
 }
 
 /// The handles are meaningful only in their original area table. Copy them
-/// in list order so media callbacks can re-enter the unit arena.
+/// in list order so callbacks can re-enter the unit arena.
 #[derive(Default)]
 pub struct AreaLinks {
     pub records: std::sync::Arc<AreaRecords>,
@@ -1299,7 +1226,7 @@ mod tests {
             },
             Default::default(),
         ));
-        let effect = world.area_effects.construct(template, || 0, |_| panic!("no template media")).unwrap();
+        let effect = world.area_effects.construct(template, || 0).unwrap();
         let (id, unit) = {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -1336,8 +1263,8 @@ mod tests {
             EeAreaEffectTemplateFields { mKind: immunity, mMode: 1, ..Default::default() },
             Default::default(),
         ));
-        let a = world.area_effects.construct(t.clone(), || 0, |_| panic!("no template media")).unwrap();
-        let b = world.area_effects.construct(t, || 0, |_| panic!("no template media")).unwrap();
+        let a = world.area_effects.construct(t.clone(), || 0).unwrap();
+        let b = world.area_effects.construct(t, || 0).unwrap();
         world.active_area_effects.items = vec![a, b];
         let (id, unit) = {
             let mut owner = Box::new(crate::world::Unit::new(true));
@@ -1373,8 +1300,7 @@ mod tests {
             EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_CLOAKING, mMode: 4, ..Default::default() },
             Default::default(),
         ));
-        let mut create =
-            || world.area_effects.construct(template.clone(), || 0, |_| panic!("no template media")).unwrap();
+        let mut create = || world.area_effects.construct(template.clone(), || 0).unwrap();
         let first = create();
         let second = create();
         world.active_area_effects.items = vec![first, second];
@@ -1437,7 +1363,7 @@ mod tests {
                     EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_HEALING, ..Default::default() },
                     Default::default(),
                 );
-                let effect = world.area_effects.construct(Some(template), || 0, |_| panic!()).unwrap();
+                let effect = world.area_effects.construct(Some(template), || 0).unwrap();
                 world.area_effects.effects.update(effect, |r| r.fields.mUnit = AreaOwnerHandle::from_raw(unit.raw()));
                 effect
             });
@@ -1463,8 +1389,7 @@ mod tests {
     }
 
     #[test]
-    fn template_lifetime_spans_the_last_effect_and_unloads_after_owner_release() {
-        use std::cell::RefCell;
+    fn template_lifetime_spans_the_last_effect() {
         let mut world = crate::World::new();
         let records = world.shared.areas.clone();
         let make = |kind, links| {
@@ -1476,16 +1401,14 @@ mod tests {
         world.area_templates = vec![Some(make(99, Default::default())), None];
         for i in 0..3 {
             let template = world.area_template(i).cloned();
-            assert!(world.area_effects.construct(template, || panic!(), |_| panic!("no media")).is_none());
+            assert!(world.area_effects.construct(template, || panic!()).is_none());
         }
         let healing = world
             .area_effects
-            .construct(Some(make(ae::EE_AREA_EFFECT_HEALING, Default::default())), || panic!("no bonus"), |_| panic!())
+            .construct(Some(make(ae::EE_AREA_EFFECT_HEALING, Default::default())), || panic!("no bonus"))
             .unwrap();
         let mut cursor = Releases { keep: &[], items: &[healing], dying: None };
-        let (links, unit) = cursor.advance(&mut world.area_effects.effects).unwrap();
-        assert!(unit.is_none());
-        media(links, false, |_| panic!());
+        assert_eq!(cursor.advance(&mut world.area_effects.effects), Some(None));
         assert!(cursor.advance(&mut world.area_effects.effects).is_none());
         records.graphic_effects.replace(vec![
             None,
@@ -1500,17 +1423,8 @@ mod tests {
         let (_, indices, media_id) = records.capture_template(template);
         assert_eq!((indices, media_id), ([-1, 1], 8));
         records.graphic_effects.replace(Vec::new());
-        let events = RefCell::new(Vec::new());
-        let record = |op| events.borrow_mut().push(Some(op));
-        let head = AreaEffects::prepare(
-            world.area_template(0).cloned(),
-            || 2,
-            |request| {
-                world.release_area_templates();
-                record(request);
-            },
-        )
-        .unwrap();
+        let head = AreaEffects::prepare(world.area_template(0).cloned(), || 2).unwrap();
+        world.release_area_templates();
         let effect = world.area_effects.effects.insert(head);
         assert_eq!(weak.strong_count(), 1);
         assert!(records.graphic_effects.read(g.raw(), |_| ()).is_some());
@@ -1520,26 +1434,13 @@ mod tests {
         let owner = AreaOwnerHandle::from_raw(1).unwrap();
         world.area_effects.effects.update(effect, |r| r.fields.mUnit = Some(owner));
         let mut cursor = Releases { keep: &[], items: &[effect], dying: None };
-        let (links, unit) = cursor.advance(&mut world.area_effects.effects).unwrap();
-        assert_eq!(unit, Some(owner));
+        assert_eq!(cursor.advance(&mut world.area_effects.effects), Some(Some(owner)));
         assert_eq!(world.area_effects.fields(effect).mUnit, Some(owner));
         assert!(weak.upgrade().is_none());
-        events.borrow_mut().push(None);
-        media(links, false, record);
         assert!(cursor.advance(&mut world.area_effects.effects).is_none());
         assert_eq!(before_attachment.fields.mUnit, None);
         assert_eq!(before_attachment.template.mMaxLevel, 4);
         assert_eq!(before_attachment.template.mKind, ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
-        assert_eq!(
-            events.into_inner(),
-            [
-                Some(AreaMedia::Effect(g, true)),
-                Some(AreaMedia::Object(sound, true)),
-                None,
-                Some(AreaMedia::Effect(g, false)),
-                Some(AreaMedia::Object(sound, false))
-            ]
-        );
     }
 
     #[test]
@@ -1659,7 +1560,7 @@ mod tests {
         assert_eq!(counts(&world), [1, 1, 2]);
         world.area_effects.effects.update(loser, |e| e.fields.mUnit = AreaOwnerHandle::from_u64(unit.raw_u64()));
         let mut releases = Releases { items: &links.items, keep: &[], dying: None };
-        let (_, owner) = releases.advance(&mut world.area_effects.effects).unwrap();
+        let owner = releases.advance(&mut world.area_effects.effects).unwrap();
         assert_eq!(owner.unwrap().raw(), unit.raw());
         assert_eq!(world.units().get(key).unwrap().complex.mAffectingAreaEffects.items, original);
         assert_eq!(counts(&world), [1, 0, 2]);
@@ -1790,7 +1691,7 @@ mod tests {
             Default::default(),
         );
         let mut world = crate::World::new();
-        let effect = world.area_effects.construct(Some(template.clone()), || 0, |_| panic!()).unwrap();
+        let effect = world.area_effects.construct(Some(template.clone()), || 0).unwrap();
         world.area_effects.effects.retain(effect);
         world.area_effects.effects.update(effect, |e| {
             e.fields.mLocation.x = 12.5;
@@ -1800,7 +1701,7 @@ mod tests {
         assert!(first.advance(&mut world.area_effects.effects).is_none());
         assert_eq!(world.area_effects.effects.read(effect, |e| e.count.mReferenceCount), 1);
         let mut last = Releases { items: &[effect], keep: &[], dying: None };
-        let (_, owner) = last.advance(&mut world.area_effects.effects).unwrap();
+        let owner = last.advance(&mut world.area_effects.effects).unwrap();
         assert_eq!(owner, AreaOwnerHandle::from_raw(1));
         assert_eq!(std::sync::Arc::strong_count(&template), 1);
         let nested = world.area_effects.fixture_healing(4);

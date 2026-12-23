@@ -53,7 +53,6 @@ impl PlacementHost for UnitSweepHost<'_> {
             ee_sim::ids::UnitHandle::from_u64(unit),
             true,
             false,
-            true,
             sim_world,
         );
     }

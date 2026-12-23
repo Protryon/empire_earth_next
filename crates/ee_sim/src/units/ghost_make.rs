@@ -34,8 +34,7 @@ fn new_ghost<H: GhostHost + ?Sized>(
     rotation: f32,
     sim_world: &mut crate::World,
 ) -> u64 {
-    let no_media = matches!(piece, Piece::GateOrWall);
-    let g = h.create(class, player, no_media, sim_world);
+    let g = h.create(class, player, sim_world);
     // Special pieces still need their part-dependent pose before publication.
     let target = match piece {
         Piece::Ordinary => GhostEdit::Publish(g),
@@ -43,10 +42,7 @@ fn new_ghost<H: GhostHost + ?Sized>(
     };
     h.edit_ghosts(
         |r| {
-            r.edit(target, |o| {
-                o.fields.mNoMedia = no_media;
-                o.yaw(if class.fixed { 0. } else { rotation });
-            })
+            r.edit(target, |o| o.yaw(if class.fixed { 0. } else { rotation }));
         },
         sim_world,
     );

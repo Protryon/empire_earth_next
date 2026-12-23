@@ -292,6 +292,7 @@ pub fn unit_order(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::PlayerHandle;
     use crate::units::store::{stage, EeUnitRecord};
     use crate::world::game_hooks::with_world_mut;
 

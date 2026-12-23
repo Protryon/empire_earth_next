@@ -8,7 +8,7 @@ use crate::{
         world_view::{search_terrain, search_terrain_mut},
     },
     cp::herd::{EeHerdFields, NO_UNIT},
-    ids::{AreaRef, HerdHandle, StatsHandle},
+    ids::{AreaRef, HerdHandle},
 };
 use ee_base::fs::{self, Error::Failed};
 use ee_data::tables::EeDataAnimalFields;
@@ -98,18 +98,6 @@ impl Group {
             if class.fields.mAnimalID as u32 != self.fields.mAnimalID {
                 return Err("different herd class");
             }
-            match self.fields.mLists.media.get(&raw) {
-                Some(1)
-                    if row
-                        .stats(world)?
-                        .and_then(|s| world.upgrade(s.raw_u64()))
-                        .is_none_or(|s| s.model_handle() == 0) =>
-                {
-                    return Err("missing herd model")
-                }
-                Some(2) if world.data().animal_media(h).unwrap_or(0) == 0 => return Err("missing animal media"),
-                _ => {}
-            }
         }
         Ok(())
     }
@@ -165,21 +153,6 @@ impl Herds {
                     {
                         return Err("wrong herd animal");
                     }
-                }
-                for (&id, media) in &mut f.mLists.media {
-                    let u = crate::units::ffi::resolve_unit_in(world, id).ok_or("missing herd media owner")?;
-                    *media = if *media == 0 {
-                        0
-                    } else if world
-                        .upgrade(StatsHandle::opt_u64(u.unit.mStats))
-                        .is_some_and(|s| s.model_handle() == *media)
-                    {
-                        1
-                    } else if world.data().animal_media(f.mAnimal) == Some(*media as usize) {
-                        2
-                    } else {
-                        return Err("unknown herd media");
-                    };
                 }
                 let area = cm_io::area_bytes(world, handle);
                 let serial = cm_io::herd_serial(&area).ok_or("invalid herd territory")?;
@@ -244,9 +217,6 @@ impl Herds {
                     return Err("invalid herd member");
                 }
             }
-            if f.mLists.media.keys().any(|id| !f.mLists.units.contains(id)) {
-                return Err("invalid herd media owner");
-            }
         }
         Ok(())
     }
@@ -300,16 +270,6 @@ impl Herds {
                 let mut fields = group.fields.clone();
                 fields.mPlayer = world.player_handle(owner);
                 fields.mAnimal = world.data().animal_handle(fields.mAnimalID as i32);
-                for (&raw, media) in &mut fields.mLists.media {
-                    *media = match *media {
-                        0 => 0,
-                        1 => {
-                            let u = world.units().get(ids.resolve(SavedUnitId::new(raw)).unwrap()).unwrap();
-                            world.upgrade(StatsHandle::opt_u64(u.unit.mStats)).unwrap().model_handle()
-                        }
-                        _ => world.data().animal_media(fields.mAnimal).unwrap() as u64,
-                    };
-                }
                 *world.areas_mut().herd_fields_mut(handle).unwrap() = fields;
                 world
                     .player_mut(owner)
@@ -386,7 +346,7 @@ impl Herds {
             file.write_u32(f.mLists.units.len() as u32)?;
             for &raw in &f.mLists.units {
                 file.write_u32(raw)?;
-                file.write_u8(f.mLists.media.get(&raw).map_or(0, |source| *source as u8 + 1))?;
+                file.write_u8(0)?;
             }
             file.write_u32(u32::try_from(group.area.len()).map_err(|_| Failed)?)?;
             file.write_value(&group.area)?;
@@ -452,12 +412,9 @@ impl Herds {
             for _ in 0..n {
                 let id = file.read_u32()?;
                 f.mLists.units.push(id);
-                match file.read_u8()? {
-                    0 => {}
-                    tag @ 1..=3 => {
-                        f.mLists.media.insert(id, u64::from(tag - 1));
-                    }
-                    _ => return Err(Failed),
+                // Older checkpoints name the media that the animal held here.
+                if file.read_u8()? > 3 {
+                    return Err(Failed);
                 }
             }
             let size = file.read_u32()? as usize;

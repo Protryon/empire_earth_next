@@ -112,11 +112,8 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
 
     owner.update(|world| world.storms.install_manager(1));
     let mut startup = Startup::new(published(&owner), &owner, &shared);
-    let mut release = owner.inspect(|world| startup.prepare_media(world));
     let first = owner.update(|world| {
-        let store = world.scenario_mut();
-        assert!(release.resume(store).is_none());
-        let step = startup.resume(world).expect("empty media scan starts replay");
+        let step = startup.resume(world).expect("a pending effect");
         assert_eq!(world.scenario().manager(id).unwrap().fields.mTriggerTimer, TRIGGER_INTERVAL);
         step
     });
