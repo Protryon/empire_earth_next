@@ -229,7 +229,7 @@ impl super::step::UnitStep<'_> {
             }
             None => return,
         };
-        let mut point = project_in(self.world, 0, at);
+        let mut point = project_in(self.world, None, at);
         if let Some(c) = class {
             let f = &c.fields;
             super::uck_dispatch::project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, &mut point, |x, y| {
@@ -245,7 +245,7 @@ impl super::step::UnitStep<'_> {
             if Query::Class(field).get(self.world, self.unit()) == 0 {
                 return 0.;
             }
-            let (slope, stream) = sample_tilt(self.world, super::rec::MapSource::Active(0), t, axis);
+            let (slope, stream) = sample_tilt(self.world, super::rec::MapSource::Active(None), t, axis);
             record_tilt(stream, slope, t, axis)
         });
         super::uc_body::UnitEdit::Transform(pose.m).apply_in(self.world, self.unit());
@@ -317,6 +317,11 @@ fn turn_in_place(world: &crate::World, unit: &crate::world::Unit, target: Option
         tile.map(|corner| corner + 0.5)
     };
     Some([point[0] - at[0], point[1] - at[1]])
+}
+
+/// Whether [`face_target`] would change nothing.
+pub(super) fn faces_target(world: &crate::World, unit: &crate::world::Unit, target: UnitHandle) -> bool {
+    turn_in_place(world, unit, Some(target)).is_some_and(|way| unit.faces(way))
 }
 
 /// `FaceTarget(target)`: a large target's footprint centre, else its scaled top point (or its position).

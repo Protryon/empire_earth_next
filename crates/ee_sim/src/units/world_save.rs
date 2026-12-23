@@ -19,7 +19,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::app::{active::StepList, active_ffi};
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
+use crate::ids::{MapHandle, PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
@@ -150,8 +150,8 @@ pub trait WorldHost: SaveIo {
     fn timers(&self, sim_world: &crate::World) -> SavedTimers;
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule, sim_world: &mut crate::World);
     /// Complex ghosts precede simple ghosts. Return their count with the list.
-    fn ghosts(&self, sim_world: &crate::World) -> (Vec<u64>, usize);
-    fn ghost_fields(&self, unit: u64, complex: bool, sim_world: &crate::World) -> EeUnitsWorldGhost;
+    fn ghosts(&self, sim_world: &crate::World) -> (Vec<UnitHandle>, usize);
+    fn ghost_fields(&self, unit: UnitHandle, complex: bool, sim_world: &crate::World) -> EeUnitsWorldGhost;
     /// Publish the complete block immediately, then schedule first-tick cleanup.
     fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>, sim_world: &mut crate::World);
 }
@@ -447,7 +447,7 @@ impl PlayerRules {
 #[derive(Debug, Default)]
 pub(crate) struct Ghosts {
     records: Vec<EeUnitsWorldGhost>,
-    made: Vec<usize>,
+    made: Vec<UnitHandle>,
 }
 
 /// Store successfully decoded records in the destination world. Do not
@@ -1080,7 +1080,7 @@ impl TileLists {
         tiles
     }
 
-    fn capture(world: &crate::World, map: u64, saved: Option<&[(u32, Vec<u32>)]>) -> Self {
+    fn capture(world: &crate::World, map: Option<MapHandle>, saved: Option<&[(u32, Vec<u32>)]>) -> Self {
         let Some(map) = world.map_by_handle(map) else { return Self::default() };
         Self::snapshot((map.size() * map.size()) as u32, saved, |index| {
             map.tile_by_grid_index(index as usize).map_or(&[], |tile| tile.units())
@@ -1119,13 +1119,13 @@ impl TileLists {
     }
 
     /// Resolve each node in the world that supplied its tile, before file writes.
-    pub fn save(world: &crate::World, map: u64) -> Vec<(u32, Vec<u32>)> {
+    pub fn save(world: &crate::World, map: Option<MapHandle>) -> Vec<(u32, Vec<u32>)> {
         Self::capture(world, map, None).ids(|u| world.units().get_by_handle(u).expect("saved unit").rts.mUnitID)
     }
 
     /// Stage the requested slots before replacing their order. Repeated indices
     /// compare against the order produced by the previous entry.
-    pub fn restore(world: &mut crate::World, map: u64, saved: &[(u32, Vec<u32>)]) -> u32 {
+    pub fn restore(world: &mut crate::World, map: Option<MapHandle>, saved: &[(u32, Vec<u32>)]) -> u32 {
         let (changes, other) = Self::capture(world, map, Some(saved))
             .changes(saved, |u| world.units().get_by_handle(u).expect("saved unit").rts.mUnitID);
         if let Some(map) = world.map_by_handle_mut(map) {
@@ -1143,7 +1143,7 @@ impl TileLists {
 
 /// Version 0.283 saves the entire grid, including holes, in row-major runs.
 /// The published map can be different from the most recently installed one.
-pub fn terrain_runs(world: &crate::World, map: u64) -> (i32, Vec<(u32, i32)>) {
+pub fn terrain_runs(world: &crate::World, map: Option<MapHandle>) -> (i32, Vec<(u32, i32)>) {
     let Some(map) = world.map_by_handle(map) else { return (0, Vec::new()) };
     let size = map.size() as i32;
     let mut runs = Vec::new();
@@ -1157,7 +1157,7 @@ pub fn terrain_runs(world: &crate::World, map: u64) -> (i32, Vec<(u32, i32)>) {
     (size, runs)
 }
 
-pub fn restore_terrain(world: &mut crate::World, map: u64, types: &[i32]) {
+pub fn restore_terrain(world: &mut crate::World, map: Option<MapHandle>, types: &[i32]) {
     let Some(map) = world.map_by_handle_mut(map) else { return };
     let size = map.size() as i32;
     if types.len() as i32 != size.wrapping_mul(size) {
@@ -1263,10 +1263,10 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
 
 /// A live load can publish a staged map before it replaces the installed
 /// one. Only a session with no RTS header uses the installed map directly.
-pub(crate) fn restore_map(world: &crate::World) -> u64 {
+pub(crate) fn restore_map(world: &crate::World) -> Option<MapHandle> {
     match crate::world::WorldView::from_world(world) {
-        Some(view) => view.map_handle().unwrap_or(0),
-        None => world.map().map_or(0, |map| map.as_handle()),
+        Some(view) => view.map_handle(),
+        None => world.map()?.key(),
     }
 }
 
@@ -1287,15 +1287,15 @@ fn restored_unit(world: &crate::World, id: u32) -> Option<UnitHandle> {
 /// A standalone load can have installed owner buckets before registering
 /// live IDs. Resolve the previous holders the same way when reloading an
 /// already restored list, or each load would retain those entries again.
-fn stepped_handles(world: &crate::World, list: StepList) -> Vec<u64> {
+fn stepped_handles(world: &crate::World, list: StepList) -> Vec<Option<UnitHandle>> {
     if crate::world::WorldView::from_world(world).is_some() {
         return active_ffi::active_handles_in(world, list);
     }
     active_ffi::active_list_in(world, list)
         .into_iter()
-        .map(|id| match super::ffi::UnitLookup::Live.resolve_in(world, id) {
-            0 => UnitHandle::opt_u64(restored_unit(world, id)),
-            handle => handle as u64,
+        .map(|id| {
+            let live = super::ffi::UnitLookup::Live.resolve_in(world, id);
+            live.or_else(|| restored_unit(world, id))
         })
         .collect()
 }
@@ -1372,7 +1372,7 @@ impl ListChange {
             }
         }
         let previous: Vec<_> =
-            stepped_handles(world, list).into_iter().filter_map(|unit| world.unit_id_of_handle(unit)).collect();
+            stepped_handles(world, list).into_iter().filter_map(|unit| world.units().id_of_handle(unit?)).collect();
         let removed = previous.iter().copied().filter(|key| !order.contains(key)).collect::<Vec<_>>().into_iter();
         Self { list, order, previous, removed, deactivate: None }
     }
@@ -1385,10 +1385,10 @@ impl ListChange {
             }
             let Some(key) = self.removed.next() else { break };
             let Some(unit) = world.units().get(key) else { continue };
-            let handle = unit.as_handle();
+            let handle = unit.key();
             self.deactivate = stepped.then_some(unit.rts.mUnitID);
             for _ in 0..=usize::from(stepped) {
-                if let Some(release) = FinalRelease::take(world, crate::ids::UnitHandle::from_u64(handle)) {
+                if let Some(release) = FinalRelease::take(world, handle) {
                     return Some(release);
                 }
             }
@@ -1426,7 +1426,7 @@ impl StepRestore {
         for (kind, ids) in StepList::SAVE_ORDER.into_iter().zip(lists) {
             let mut warnings = String::new();
             let mut change = ListChange::resolved(world, kind, ids, &mut warnings, |w, id| {
-                UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(w, id) as u64)
+                super::ffi::UnitLookup::Live.resolve_in(w, id)
             });
             assert!(warnings.is_empty() && change.advance(world).is_none(), "validated portable unit activity");
         }
@@ -1624,7 +1624,7 @@ fn restore_regions(world: &mut crate::World, regions: &[(u32, Vec<u32>)]) -> u32
 
 /// Transfer temporary references to the first-tick owner. Releasing each unit
 /// can re-enter the simulation, so the records must stay available until then.
-pub fn take_ghost_references(world: &mut crate::World) -> Vec<usize> {
+pub fn take_ghost_references(world: &mut crate::World) -> Vec<UnitHandle> {
     std::mem::take(&mut world.world_save_ghosts.made)
 }
 
@@ -1681,9 +1681,9 @@ impl RecordUpdate for EeUnitsWorldGhost {
         u.rts.mIsValid = false;
         let restored = GhostHandle::new(unit, u);
         if g.id != u32::MAX {
-            world.unit_ids.register(g.id, unit.raw());
+            world.unit_ids.register(g.id, unit);
         }
-        world.world_save_ghosts.made.push(unit.raw());
+        world.world_save_ghosts.made.push(unit);
         restored
     }
 }
@@ -1741,7 +1741,6 @@ pub(crate) enum GhostRequest {
 
 pub(super) fn made_ghost(world: &crate::World, id: u32) -> Option<GhostHandle> {
     world.world_save_ghosts.made.iter().find_map(|&handle| {
-        let handle = UnitHandle::from_raw(handle)?;
         let unit = world.units().get_by_handle(handle)?;
         (unit.rts.mUnitID == id).then(|| GhostHandle::new(handle, unit))
     })
@@ -1798,7 +1797,7 @@ pub(crate) fn attack_target_in(world: &mut crate::World, id: u32) -> GhostReques
     #[cfg(not(test))]
     let live = super::uu_cases::world_unit_in(world, id);
     #[cfg(test)]
-    let live = UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id));
+    let live = super::ffi::UnitLookup::Live.resolve_in(world, id);
     saved_goal_target(world, id, live, false)
 }
 

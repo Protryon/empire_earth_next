@@ -98,7 +98,7 @@ impl UnitArchive {
                 }
                 prior = Some(bucket);
                 if world.unit_store.contains(id.raw())
-                    || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()) != 0
+                    || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()).is_some()
                 {
                     return Err("conflicting live registration");
                 }
@@ -111,7 +111,7 @@ impl UnitArchive {
         }
         for (&id, row) in self.rows.iter().filter(|(_, row)| row.is_ghost()) {
             if world.unit_store.contains(id.raw())
-                || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()) != 0
+                || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()).is_some()
                 || world.units().id_by_saved(id).is_some()
             {
                 return Err("conflicting ghost registration");
@@ -156,7 +156,7 @@ impl UnitArchive {
                     unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
                     unit.tile_node = Some(Default::default());
                 }
-                world.unit_ids.register(id.raw(), handle.raw());
+                world.unit_ids.register(id.raw(), handle);
                 continue;
             }
             if b.registered {
@@ -229,7 +229,7 @@ impl UnitArchive {
                 world.units().id_by_saved(id).and_then(|key| world.units().key_of(key)).expect("registered unit");
             let owner = row.binding.owner;
             let player = world.player_key(owner);
-            world.unit_ids.register(id.raw(), handle.raw());
+            world.unit_ids.register(id.raw(), handle);
             crate::units::us_fill::insert(world, handle, Some((u32::from(owner.raw()), player)));
         }
     }

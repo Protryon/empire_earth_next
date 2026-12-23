@@ -82,6 +82,8 @@
 "g_cheats_bad": "refuse",
 "g_defeat_bad": "refuse",
 "g_defeat_false": "accept",
+"g_maps": "accept",
+"g_maps_bad": "refuse",
 "g_dup_id": "refuse",
 "g_name_bad": "refuse",
 "g_no_id": "refuse",

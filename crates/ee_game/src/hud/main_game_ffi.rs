@@ -93,8 +93,8 @@ impl MainGameHost for Form {
     fn copy_button_look(&mut self, slot: u32, source: u32) {
         hud_model::copy_command_sprites(slot, source);
     }
-    fn switch_screen(&mut self, id: u32) {
-        crate::ui_runtime::ui_objects_ffi::switch_to(id);
+    fn switch_screen(&mut self, screen: crate::iced_ui::ScreenId) {
+        crate::ui_runtime::ui_objects_ffi::switch_to(screen);
     }
     fn dialog_shown(&mut self, world: &ee_sim::World) -> bool {
         hud_model::dialog::shown() || WorldView::from_world(world).is_some_and(|w| w.in_cinematic())

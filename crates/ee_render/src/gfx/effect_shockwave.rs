@@ -5,6 +5,7 @@
 //! host places it (`spawn_point`), loads the media (`object_media`) and keeps `EEEffect2D`'s queue, Load and Save.
 
 use crate::gestate::{BlendFactor, ZBufferMode};
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -12,7 +13,7 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EeGfxEffectRecord};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -103,12 +104,12 @@ pub fn shockwave<H: Effect2DHost>(
 
 /// `Load` (0xe6585: the media again, its result ignored) and `Save` (0xe65bc) after `EEEffect2D`'s, whose result both
 /// ignore: the age.
-pub fn shockwave_file<H: Effect2DHost, F: EffectFile>(
+pub fn shockwave_file<H: Effect2DHost, F: FileIo>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     h: &mut H,
-) -> i32 {
+) -> Result<()> {
     if load {
         h.object_media();
         load_aged(r, f)

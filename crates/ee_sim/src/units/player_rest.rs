@@ -47,7 +47,7 @@ trait FootprintRecords {
     fn movable_complex(&mut self, u: Option<UnitHandle>, building: UnitHandle) -> Option<UnitHandle>;
     /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`
-    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
+    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<UnitHandle>);
     fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
 }
 
@@ -488,7 +488,7 @@ struct Clearance {
     building: UnitHandle,
     footprint: Footprint,
     bounds: [f32; 4],
-    units: std::vec::IntoIter<u64>,
+    units: std::vec::IntoIter<UnitHandle>,
     tiles: Vec<[i32; 2]>,
     ring: Option<(UnitHandle, usize)>,
 }
@@ -517,7 +517,7 @@ impl Clearance {
                 }
             }
             let occupant = self.units.next()?;
-            let Some(unit) = records.movable_complex(UnitHandle::from_u64(occupant), self.building) else { continue };
+            let Some(unit) = records.movable_complex(Some(occupant), self.building) else { continue };
             if let Some(point) = records.advance_outside(unit, self.bounds) {
                 return Some((unit, FootprintTarget::Waypoint(point)));
             }
@@ -790,8 +790,13 @@ pub(super) fn camouflage_timer(units: &mut crate::world::unit::Units, target: Un
 }
 
 /// `KillHerdUnits(herd, killed)`: the herd's units, the last first, killed.
-pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, members: &[u64], killed: bool, sim_world: &mut crate::World) {
-    for u in members.iter().rev().filter_map(|&u| UnitHandle::from_u64(u)) {
+pub fn kill_herd_units<H: RestHost + ?Sized>(
+    h: &mut H,
+    members: &[UnitHandle],
+    killed: bool,
+    sim_world: &mut crate::World,
+) {
+    for &u in members.iter().rev() {
         h.kill_herd_unit(u, killed, sim_world);
     }
 }
@@ -922,7 +927,7 @@ mod clearance {
             }
             let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
             let active = self.map().is_some_and(|m| m.as_handle() == map.handle());
-            let tile = if active { tile.handle() } else { 0 };
+            let tile = if active { tile.as_tile().key() } else { None };
             crate::units::uu_note::stand_check(
                 &mut crate::units::uu_cases::View(self),
                 [x, y],
@@ -957,7 +962,7 @@ mod clearance {
             )
             .then_some(handle)
         }
-        fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
+        fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<UnitHandle>) {
             crate::units::uu_note::units_in_rectangle_in(&mut crate::units::uu_cases::View(self), bounds, units);
         }
         fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {

@@ -286,8 +286,8 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
         );
     }
 
-    fn unit_tile(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> u64 {
-        self.record(Trace::UnitTile, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as u64
+    fn unit_tile(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<crate::ids::TileHandle> {
+        crate::ids::TileHandle::from_u64(self.record(Trace::UnitTile, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as u64)
     }
     fn goal_queue_count(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> usize {
         self.record(Trace::GoalQueueCount, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as usize
@@ -994,7 +994,12 @@ impl<H: CuHost + ?Sized> UnitActions for H {
         };
         self.record(op, None, UnitHandle::opt_u64(unit), 0, 0, &mut [0.; 4], sim_world);
     }
-    fn follow_waypoint(&mut self, unit: Option<UnitHandle>, old_tile: u64, sim_world: &crate::World) {
+    fn follow_waypoint(
+        &mut self,
+        unit: Option<UnitHandle>,
+        old_tile: Option<crate::ids::TileHandle>,
+        sim_world: &crate::World,
+    ) {
         use crate::units::cu_records::Query;
         if old_tile != self.unit_tile(unit, sim_world)
             && self.record(Trace::WaypointCount, unit, 0, 0, 0, &mut [0.; 4], sim_world) != 0

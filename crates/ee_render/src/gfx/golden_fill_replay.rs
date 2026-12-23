@@ -356,7 +356,7 @@ struct World {
     classes: Vec<u64>,
     stats: Vec<u64>,
     players: Vec<u64>,
-    map: u64,
+    map: Option<ee_sim::ids::MapHandle>,
     by_id: BTreeMap<u32, usize>,
 }
 
@@ -368,7 +368,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         classes: vec![],
         stats: vec![],
         players: vec![],
-        map: 0,
+        map: None,
         by_id: BTreeMap::new(),
     };
     for (i, k) in g.classes.iter().enumerate() {
@@ -421,7 +421,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         tile.set_visibility_word(0, count | count << 16);
         tile.set_visibility_word(1, count | count << 16);
     }
-    w.map = w.sim_world.install_map(map);
+    w.map = Some(w.sim_world.install_map(map));
     for k in &f.units {
         let mut u = Box::new(Unit::new(k.complex.is_some()));
         u.rts.mUnitID = k.id;

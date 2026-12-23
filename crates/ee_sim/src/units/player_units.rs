@@ -28,7 +28,7 @@
 #[path = "player_wonders.rs"]
 pub(crate) mod wonders;
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 #[cfg(not(test))]
@@ -451,7 +451,7 @@ impl PlayerStartup {
 
     /// Run area effects for the returned unit before resuming. Those
     /// callbacks can append pending units or change the player's epoch.
-    pub fn resume_in(&mut self, world: &mut crate::World, map: u64, effects: bool) -> Option<UnitHandle> {
+    pub fn resume_in(&mut self, world: &mut crate::World, map: Option<MapHandle>, effects: bool) -> Option<UnitHandle> {
         if let Some((start, end)) = self.epochs.take() {
             self.tree.initialize_range(world, start, end);
         }
@@ -494,7 +494,7 @@ impl PendingPlacements {
     /// Update tiles on the supplied map and retain each queued unit. Stop
     /// before queuing any linked unit that needs area effects. The caller
     /// runs those effects and queues that unit before resuming the walk.
-    pub fn queue_in(&mut self, w: &mut crate::World, map: u64, effects: bool) -> Option<UnitHandle> {
+    pub fn queue_in(&mut self, w: &mut crate::World, map: Option<MapHandle>, effects: bool) -> Option<UnitHandle> {
         while let Some(next) = self.next_in(w, map) {
             if effects && next.linked {
                 return Some(next.unit);
@@ -504,7 +504,7 @@ impl PendingPlacements {
         None
     }
 
-    fn next_in(&mut self, w: &mut crate::World, map: u64) -> Option<PendingPlacement> {
+    fn next_in(&mut self, w: &mut crate::World, map: Option<MapHandle>) -> Option<PendingPlacement> {
         let player = w.player_by_handle(self.player).filter(|p| p.lists.is_some()).expect("live player for mLists");
         let unit = next_pending(player, &mut self.index)?;
         let linked = update_tile_in(w, unit, map);
@@ -516,7 +516,7 @@ impl PendingPlacements {
 /// same map. The camera object never needs the editor's scratch registers.
 struct CameraPlacement {
     unit: UnitHandle,
-    map: u64,
+    map: Option<MapHandle>,
     point: ee_base::math::types::Ge3DPoint,
 }
 
@@ -534,13 +534,13 @@ impl CameraPlacement {
 pub fn place_editor_camera(
     world: &mut crate::World,
     unit: UnitHandle,
-    map: u64,
+    map: Option<MapHandle>,
     point: ee_base::math::types::Ge3DPoint,
 ) {
     CameraPlacement { unit, map, point }.place(world);
 }
 
-pub(super) fn update_tile_in(w: &mut crate::World, unit: UnitHandle, map: u64) -> bool {
+pub(super) fn update_tile_in(w: &mut crate::World, unit: UnitHandle, map: Option<MapHandle>) -> bool {
     const OFF_MAP: i32 = -10000;
     let u = w.units().get_by_handle(unit).expect("live unit");
     let (x, y) = (u.rts.mTileX, u.rts.mTileY);

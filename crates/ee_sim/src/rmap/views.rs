@@ -146,7 +146,7 @@ mod tests {
         let map = f.map_addr;
         let mut names = Vec::new();
         let slots = crate::world::game_hooks::with_world_mut(|world| {
-            let installed = MapSource::Installed(map as u64).select(world);
+            let installed = MapSource::Installed(crate::ids::MapHandle::from_raw(map)).select(world);
             let grid = installed.unwrap();
             let dims = dimensions(grid);
             assert_eq!((dims.l195610, dims.l195614, dims.size), (7, 8, 2));
@@ -157,7 +157,10 @@ mod tests {
             assert_eq!(start_location(installed, None), [1.5, 1.5, 1.0]);
             assert_eq!(start_location(installed, Some([0.6, 0.6])), [1.1, 1.1, 1.0]);
             assert_eq!(start_location(installed, Some([1.0, 0.0])), [1.5, 0.5, 0.0]);
-            assert!(MapSource::Installed(u64::MAX).select(world).map(dimensions).is_none());
+            assert!(MapSource::Installed(Some(crate::ids::MapHandle::fixture(usize::MAX)))
+                .select(world)
+                .map(dimensions)
+                .is_none());
             assert_eq!(
                 crate::units::uc_create::ClassProfile::in_world(world, rec::ClassRef::at(0).unwrap()).unwrap().handle,
                 crate::ids::UnitClassHandle::from_u64(f.class_addr as u64)

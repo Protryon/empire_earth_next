@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn dialog_file_deletion_only_on_yes() {
-        use crate::iced_ui::{nav::FileSource, nav::Nav, ScreenId, FORM_SAVE_GAME};
+        use crate::iced_ui::{nav::FileSource, nav::Nav, ScreenId};
         let mut nav = Nav::default();
         nav.push(ScreenId::SaveGame, &[]);
         let model = nav.model_mut().unwrap();
@@ -244,7 +244,7 @@ mod tests {
         );
         model.list_select(4, 0, false);
         for button in [None, Some(CTL_NO), Some(CTL_OK)] {
-            let file = nav.delete_question(FORM_SAVE_GAME, 4).unwrap();
+            let file = nav.delete_question(crate::iced_ui::ScreenId::SaveGame, 4).unwrap();
             let r = Request::new(Vec::new(), [Some(Answer::Delete(file)), None]);
             match r.finish(Display::Question.reply(button), || unreachable!()) {
                 Some(Answer::Delete(target)) => {

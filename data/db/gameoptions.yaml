@@ -73,3 +73,4 @@ wonders_for_victory:
   maximum: wonders_for_victory_max.L
   default: 3
 defeat_without_recovery: true      # out with no citizens, no other units and no built town centre or capitol to train one (false: every vital unit and building gone, the original)
+maps_left_out: []                  # random maps that are not offered, by their scripts' names ("Large Planets")

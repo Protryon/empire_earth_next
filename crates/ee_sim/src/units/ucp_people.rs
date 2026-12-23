@@ -380,7 +380,7 @@ struct ConversionArea {
     converted: Option<UnitHandle>,
     old_player: Option<PlayerHandle>,
     stats: Option<u64>,
-    near: Vec<u64>,
+    near: Vec<UnitHandle>,
 }
 
 enum ConversionQuery<'a> {
@@ -437,7 +437,7 @@ impl ConversionArea {
         use crate::units::rec;
         let pid = player.map_or(0, |p| p.id() as usize);
         while let Some(other) = self.near.pop() {
-            let other = UnitHandle::from_u64(other);
+            let other = Some(other);
             let complex = rec::complex_of(world, other);
             if complex.is_none() {
                 continue;

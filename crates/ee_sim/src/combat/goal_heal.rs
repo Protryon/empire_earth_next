@@ -103,8 +103,8 @@ impl GoalMutation for (Option<GoalId>, Patient) {
             }
             Patient::Saved => {
                 let Some(id) = state.saved.take() else { return 0 };
-                let handle = crate::units::ffi::UnitLookup::Held.resolve_in(w, id.get());
-                state.target = crate::units::rec::complex_of(w, UnitHandle::from_raw(handle));
+                let target = crate::units::ffi::UnitLookup::Held.resolve_in(w, id.get());
+                state.target = crate::units::rec::complex_of(w, target);
                 if state.target.is_none() {
                     status = 3;
                 }

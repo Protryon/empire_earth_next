@@ -132,7 +132,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         let ended = herd(TICK.game_time + 1, true, 0xb);
         let inactive = herd(0, false, 0);
         let replacement = herd(0, true, after);
-        world.unit_ids.register(17, 91);
+        world.unit_ids.register(17, UnitHandle::from_raw(91));
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds =
             vec![Some(due), Some(ended), Some(inactive), None];
         let mut sweep = PlayerSweep::new(TICK, None, &world);
@@ -142,7 +142,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
             panic!("ended herd")
         };
         assert_eq!(index, 1);
-        assert_eq!(members, [91]);
+        assert_eq!(members, [UnitHandle::fixture(91)]);
         let Some((_, PlayerAction::UpdateHerd { index, herd })) = sweep
             .advance(&mut world, PlayerResume::HerdKilled { player: PlayerHandle::from_u64(player).unwrap(), index })
         else {
@@ -320,9 +320,9 @@ fn healing(amount: i32) -> (World, u64, [UnitId; 4]) {
     for pair in ids.windows(2) {
         w.units_mut().get_mut(pair[0]).unwrap().rts.mNext = Some(pair[1]);
     }
-    let head = w.units().handle_of(ids[0]).unwrap();
+    let head = w.units().key_of(ids[0]).unwrap();
     let player = w.player_by_handle_mut(p).unwrap();
-    player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(head);
+    player.objects.mFirstUnit = Some(head);
     player.objects.mHealedUnitSet = UnitSetHandle::from_raw(1);
     player.fields.mHealsUnits = true;
     player.saved.mHealTimer = 50.0;
@@ -350,9 +350,9 @@ fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
     header.rts.mNumPlayers = 2;
     header.rts.mPlayers[1] = p as usize;
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
-    let member = w.units().handle_of(ids[0]).unwrap();
+    let member = w.units().key_of(ids[0]).unwrap();
     let group = w.groups_mut().alloc(Default::default());
-    w.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
+    w.groups_mut().get_mut(group).unwrap().units.push(member);
     w.player_by_handle_mut(p).unwrap().objects.mSelectedGroup = Some(group);
     let u = w.units_mut().get_mut(ids[0]).unwrap();
     u.rts.mPlayer = PlayerId::new(1);
@@ -493,8 +493,8 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     fields.mLists.units = vec![7, 8];
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds = vec![Some(handle)];
     let (parent, p) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (other, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (child, a) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (other, b) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (child, a) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
     world.units_mut().set_holders(parent, 1);
     world.units_mut().set_holders(child, 2);
     world.units_mut().get_mut(parent).unwrap().complex.mHeldUnits.push(Some(child));
@@ -547,8 +547,8 @@ fn installed_herd_growth_waits_for_the_simulation_deadline() {
     fields.mAnimal = 1;
     fields.mLists.units = vec![7];
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().herds = vec![Some(handle)];
-    let (child, raw) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, raw)], false);
+    let (child, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, unit)], false);
     let cx = &mut world.units_mut().get_mut(child).unwrap().complex;
     cx.mGrowth = 0.5;
     cx.mGrowTime = 0;

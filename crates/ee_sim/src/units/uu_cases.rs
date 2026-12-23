@@ -511,7 +511,7 @@ impl Attachment {
     }
 
     pub(super) fn commit(self, world: &mut crate::World, change: super::uc_body::UnitEdit) {
-        if let Some(unit) = self.generation.and_then(|id| world.units().handle_of(id)) {
+        if let Some(unit) = self.generation.and_then(|id| world.units().key_of(id)) {
             change.apply_in(world, unit);
         }
     }
@@ -528,8 +528,8 @@ impl super::uu_world::DepositReader for View<'_> {
         super::uu_world::DepositSite { factor, unit: super::uu::unit_record(self.0, container) }
     }
     fn last_resource(&mut self, unit: Option<UnitHandle>) -> (Option<UnitHandle>, Self::Target) {
-        let resource = unit_in(self.0, unit).map_or(0, |u| self.0.units().handle_of_opt(u.complex.mLastResource));
-        (UnitHandle::from_u64(resource), Attachment::capture(self.0, unit))
+        let resource = unit_in(self.0, unit).and_then(|u| self.0.units().key_of_opt(u.complex.mLastResource));
+        (resource, Attachment::capture(self.0, unit))
     }
     fn distance_squared_to_unit(&mut self, complex: Option<UnitHandle>, other: Option<UnitHandle>) -> f32 {
         super::unit_geom::distance_squared_to_unit_of_in(self.0, complex, other)
@@ -610,19 +610,13 @@ mod game {
             crate::units::uck_dispatch::game::create_wall(self.0, class, player, [x, y], foundation, sim_world)
         }
         fn set_hit_points(&mut self, unit: Option<UnitHandle>, amount: i32, sim_world: &mut crate::World) {
-            crate::units::eu_body::game::set_hit_points_in(
-                self.0,
-                UnitHandle::opt_u64(unit),
-                i64::from(amount),
-                sim_world,
-            );
+            crate::units::eu_body::game::set_hit_points_in(self.0, unit, i64::from(amount), sim_world);
         }
         fn add_unseen(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-            crate::units::dm_body::add_for_unseen_unit(
-                &mut crate::units::dm_body::game::Game::for_owner(self.0),
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            use crate::units::dm_body;
+            if let Some(unit) = unit {
+                dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_owner(self.0), unit, sim_world);
+            }
         }
         fn pay(
             &mut self,

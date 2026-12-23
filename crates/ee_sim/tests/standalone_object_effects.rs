@@ -313,10 +313,10 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         world.units_mut().get_mut(s.key).unwrap().rts.mNext = Some(key);
-        let first = world.units().handle_of(s.key).unwrap();
+        let first = world.units().key_of(s.key).unwrap();
         let p = world.player_mut(slot).unwrap();
         p.rts.mUnitCount = 2;
-        p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(first);
+        p.objects.mFirstUnit = Some(first);
         p.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(handle);
         p.buckets[6].first = ee_sim::ids::UnitHandle::from_u64(handle);
         p.buckets[6].count = 1;
@@ -474,10 +474,10 @@ fn rejected_members_need_no_class_upgrade_and_observer_choices_draw_exactly_once
     let stats = install_upgrades(&s);
     let slot = PlayerId::new(1).unwrap();
     s.owner.update(|world| {
-        let first = world.units().handle_of(s.key).unwrap();
+        let first = world.units().key_of(s.key).unwrap();
         let p = world.player_mut(slot).unwrap();
         p.rts.mUnitCount = 1;
-        p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(first);
+        p.objects.mFirstUnit = Some(first);
         p.objects.mLastUnit = p.objects.mFirstUnit;
         p.objects.upgrades.clear();
         let unit = world.units_mut().get_mut(s.key).unwrap();

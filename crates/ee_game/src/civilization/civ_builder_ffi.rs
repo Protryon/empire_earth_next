@@ -24,7 +24,9 @@ fn open_buttons(form: i64) -> Option<OpenButtons> {
 /// One of the builder's forms pushed (`CivBuilderPushForm`): its screen on the screen stack, its music, then the
 /// builder's buttons.
 pub(crate) fn push(form: i64, sim_world: &mut ee_sim::World) {
-    crate::iced_ui::nav_push(form as u32, sim_world);
+    if let Some(screen) = crate::iced_ui::nav::model_backed(form as u32) {
+        crate::iced_ui::nav_push(screen, sim_world);
+    }
     if let Some(buttons) = open_buttons(form) {
         if let Some(mut builder) = builder(form as u32, sim_world) {
             civ_builder::opened(&mut builder, buttons);

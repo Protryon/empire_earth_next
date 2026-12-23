@@ -120,8 +120,8 @@ impl OptionsHost for World {
         self.line("  postrestart".into());
     }
 
-    fn open_screen(&mut self, id: u32, _world: &mut ee_sim::World) -> i32 {
-        self.line(format!("  openform {id} -> {}", self.open_result));
+    fn open_screen(&mut self, screen: ScreenId, _world: &mut ee_sim::World) -> i32 {
+        self.line(format!("  openform {} -> {}", screen.number(), self.open_result));
         self.open_result
     }
     fn close_screen(&mut self, _world: &mut ee_sim::World) -> i32 {
@@ -130,7 +130,7 @@ impl OptionsHost for World {
     }
     fn open_settings(&mut self, world: &mut ee_sim::World) -> i32 {
         self.line(format!("  openevent 5 {}", event_name(crate::menu::settings_form::SettingsEvent::OpenInGame)));
-        self.open_screen(GO_FORM_SETTINGS, world)
+        self.open_screen(ScreenId::Settings, world)
     }
 
     fn is_server(&mut self, _world: &ee_sim::World) -> bool {

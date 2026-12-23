@@ -88,7 +88,7 @@ fn a_load_clears_the_old_games_lists_without_taking_a_loaded_units_holder() {
         unit.unit.mUnitClass = Some(cid);
         unit.rts.mUnitID = id;
         let (key, handle) = world.units_mut().insert(unit, false);
-        world.unit_ids.register(id, handle as usize);
+        world.unit_ids.register(id, UnitHandle::from_u64(handle));
         (key, handle)
     });
     let holders = |world: &crate::World| [old, loaded, other].map(|(key, _)| world.units().holders(key).unwrap());

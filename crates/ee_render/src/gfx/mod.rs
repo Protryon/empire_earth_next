@@ -40,6 +40,8 @@ pub mod effect_confirm;
 pub mod effect_ctor;
 pub mod effect_decal;
 pub mod effect_farm;
+#[cfg(test)]
+mod effect_file_mock;
 pub mod effect_follow;
 pub mod effect_glow;
 pub mod effect_hurricane;

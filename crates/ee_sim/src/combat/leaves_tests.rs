@@ -1,4 +1,5 @@
 use super::*;
+use crate::combat::captured::CaptureBytes;
 use crate::combat::query_views::{Field, FixtureReads, ReadKey};
 use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
@@ -119,11 +120,11 @@ impl WorldHost for World {
         self.log.push(Line);
         self.blocked.then_some(Obstruction::Unit(TARGET.unwrap()))
     }
-    fn capture_bytes(&mut self, tag: u32, first: &[u8], second: &[u8]) {
+    fn capture_bytes(&mut self, tag: u32, input: &dyn CaptureBytes, output: &dyn CaptureBytes) {
         self.log.push(Capture);
-        let mut bytes = Vec::with_capacity(first.len() + second.len());
-        bytes.extend_from_slice(first);
-        bytes.extend_from_slice(second);
+        let mut bytes = Vec::new();
+        input.write_capture_bytes(&mut bytes);
+        output.write_capture_bytes(&mut bytes);
         self.captures.push((tag, bytes));
     }
 }

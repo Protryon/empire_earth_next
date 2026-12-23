@@ -10,7 +10,7 @@
 // the original's tests read as it wrote them (`!(a < b)` is not `a >= b` for a NaN)
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::field_reassign_with_default)]
 
-use crate::ids::{AreaRef, HerdHandle, PlayerHandle, UnitHandle};
+use crate::ids::{AreaRef, HerdHandle, PathRequestId, PlayerHandle, UnitHandle};
 
 use ee_base::math::types::Ge3DPoint;
 use ee_data::tables::EeDataAnimalFields;
@@ -72,7 +72,7 @@ pub struct EeHerdFields {
     /// +0xa4 one-based animal table handle (a load's saved index until RepairPointers)
     pub mAnimal: u64,
     /// +0xa8 `UReferenceCounter*`: a path request (cancelled through the path manager)
-    pub mPathRequest: u64,
+    pub mPathRequest: Option<PathRequestId>,
     /// +0xac `EEPlayer*` (a load's saved id until RepairPointers)
     pub mPlayer: u64,
     /// +0xb0 the leader (a unit handle: its id)
@@ -350,7 +350,7 @@ impl Default for EeHerdFields {
             mP94: EeHerdPoint::default(),
             mCenter: EeHerdPoint::default(),
             mAnimal: 0,
-            mPathRequest: 0,
+            mPathRequest: None,
             mPlayer: 0,
             mLeader: 0,
             mTarget: 0,
@@ -602,7 +602,7 @@ impl Member {
 
 pub trait HerdHost {
     fn random_long(&mut self, min: i32, max: i32, sim_world: &mut crate::World) -> i32;
-    fn cancel_request(&mut self, request: u64, sim_world: &mut crate::World);
+    fn cancel_request(&mut self, request: PathRequestId, sim_world: &mut crate::World);
     /// The `EEHerd*` the herd is.
     fn this(&self) -> Option<HerdHandle>;
     /// All zero without a unit, as for one that is gone.
@@ -826,7 +826,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// The constructor's body (`EEHerd(player, animal, id)` after `Clear`).
     pub fn construct(&mut self, player: PlayerHandle, animal_index: i32, id: u16, sim_world: &mut crate::World) {
         self.f().mLeader = NO_UNIT;
-        self.f().mPathRequest = 0;
+        self.f().mPathRequest = None;
         self.f().mTarget = NO_UNIT;
         self.clear(sim_world);
         self.f().mPlayer = player.raw_u64();
@@ -834,7 +834,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.f().mAnimalID = animal_index as u32;
         let animal = self.h.animal(animal_index);
         self.f().mAnimal = animal;
-        self.f().mPathRequest = 0;
+        self.f().mPathRequest = None;
         let a = self.animal();
         self.f().mRadiusSquared = a.mHerdRadius.wrapping_mul(a.mHerdRadius);
         self.f().mBreeds = a.mBreeds;
@@ -854,12 +854,11 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         self.f().mCenter = EeHerdPoint::default();
         self.f().mAnimal = 0;
         self.f().mPlayer = 0;
-        let request = self.f().mPathRequest;
-        if request != 0 {
+        if let Some(request) = self.f().mPathRequest {
             // `gPathManager.CancelAutoPathRequest(request)`, then `request->Dereference()` (request.rs)
             // SAFETY: the herd's reference to its live request
             self.h.cancel_request(request, sim_world);
-            self.f().mPathRequest = 0;
+            self.f().mPathRequest = None;
         }
         self.release_leader(sim_world);
         self.release_target(sim_world);

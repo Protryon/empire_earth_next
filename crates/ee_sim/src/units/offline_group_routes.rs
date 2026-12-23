@@ -2,10 +2,16 @@
 //! Request handles and manager IDs can change. The group map key controls
 //! polling order and survives reload, as in the normal group save.
 use super::sections::Reader;
-use crate::{astar::request, ids::SavedUnitId, units::group_obj::PathRequest, world::unit::UnitsById, World};
+use crate::{
+    astar::request,
+    ids::{PathRequestId, SavedUnitId},
+    units::group_obj::PathRequest,
+    world::unit::UnitsById,
+    World,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
-type LiveRequests = Vec<(u32, u64)>;
+type LiveRequests = Vec<(u32, PathRequestId)>;
 
 #[derive(Default)]
 pub(crate) struct GroupRoutes {
@@ -36,11 +42,14 @@ impl GroupRoutes {
                     {
                         return Err("unsupported group path metadata");
                     }
-                    let record = request::get_in(w, path.path).ok_or("missing live group path")?;
+                    let (id, record) = path
+                        .path
+                        .and_then(|id| Some((id, request::get_in(w, id)?)))
+                        .ok_or("missing live group path")?;
                     if record.r.flags_player != 0 || record.r.player != p.rts.mPlayerID as i32 {
                         return Err("invalid group path owner");
                     }
-                    handles.push((key, path.path));
+                    handles.push((key, id));
                 }
             }
         }
@@ -124,7 +133,7 @@ impl GroupRoutes {
         self.owners.keys().eq(keys) && self.bindings(world, true).is_ok()
     }
 
-    pub fn install(self, w: &mut World, handles: &BTreeMap<u32, u64>) -> Result<(), &'static str> {
+    pub fn install(self, w: &mut World, handles: &BTreeMap<u32, PathRequestId>) -> Result<(), &'static str> {
         if self.owners.keys().ne(handles.keys()) {
             return Err("group path set mismatch");
         }
@@ -141,7 +150,8 @@ impl GroupRoutes {
         }
         for (key, unit_ids) in self.owners {
             let g = w.groups_mut().get_raw_mut(groups[&key]).unwrap();
-            g.requests.insert(i64::from(key), PathRequest { path: handles[&key], unit_ids, ..Default::default() });
+            g.requests
+                .insert(i64::from(key), PathRequest { path: Some(handles[&key]), unit_ids, ..Default::default() });
         }
         Ok(())
     }

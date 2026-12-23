@@ -216,17 +216,8 @@ fn projectile_input(
         .and_then(|p| p.objects.upgrades.get(launcher.fields.mUnitType as usize))
         .copied()
         .unwrap_or(0);
-    let source = world.units().handle_of_opt(u.complex.mOwner);
-    (
-        transform,
-        Some(crate::units::uu_fill::ballistic_input(
-            world,
-            UnitHandle::from_u64(source),
-            stats,
-            position(&transform),
-            to,
-        )),
-    )
+    let source = world.units().key_of_opt(u.complex.mOwner);
+    (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
 }
 
 pub(crate) trait ShotHost: PlacementHost {
@@ -383,12 +374,12 @@ impl BombBlink {
         let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
             return None;
         };
-        let target = UnitHandle::opt_u64(attack.target);
+        let target = attack.target;
         let victim = world.units().get_by_handle(target)?;
         if victim.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
-        Some(Self { target: UnitHandle::from_u64(target), tinted: (unit.complex.mFlightTime as u32) % 1000 > 500 })
+        Some(Self { target, tinted: (unit.complex.mFlightTime as u32) % 1000 > 500 })
     }
 
     pub(super) fn apply(self, world: &mut crate::World) {

@@ -279,12 +279,12 @@ pub(super) fn retarget_candidate(
     goal: Option<GoalId>,
 ) -> Option<Option<UnitHandle>> {
     let target = match world.goals().kind_state(attack) {
-        Some(crate::world::GoalKind::AttackUnit(a)) => UnitHandle::opt_u64(a.target),
-        _ => 0,
+        Some(crate::world::GoalKind::AttackUnit(a)) => a.target,
+        _ => None,
     };
-    let target = super::rec::complex_handle_in(world, target);
+    let target = super::rec::complex_of(world, target);
     let wall = super::rec::unit_and_class_in(world, target).and_then(|(_, c)| c).is_some_and(|c| c.fields.mIsWall);
-    (wall || !world.goals().get(goal).is_some_and(|g| g.b1c)).then_some(UnitHandle::from_u64(target))
+    (wall || !world.goals().get(goal).is_some_and(|g| g.b1c)).then_some(target)
 }
 
 /// Capture the two goal handles with the actor's current collision geometry.
@@ -427,7 +427,7 @@ pub trait MoveHost {
     /// the unit's `mPhysicalModel.GetLocation()`
     fn location(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> GeTransformation;
     /// None denotes an off-map tile. A valid tile may have no occupants.
-    fn occupants(&mut self, tile: Tile, sim_world: &crate::World) -> Option<Vec<u64>>;
+    fn occupants(&mut self, tile: Tile, sim_world: &crate::World) -> Option<Vec<Option<UnitHandle>>>;
     /// `obj->IsPassableBy(by)`
     fn passable_by(&mut self, obj: Option<UnitHandle>, by: Option<UnitHandle>, sim_world: &crate::World) -> bool;
     /// the unit utilities (their UUTL notes): `EECanStandOn`, `EEIsTileTopAbove(x, y, 0, &wall, true)`,
@@ -850,14 +850,14 @@ fn sidestep<H: MoveHost + ?Sized>(
 /// not let the walker pass stops the walk (the C++'s `for (node; node && !flag; ...)`).
 fn blocked_on<H: MoveHost + ?Sized>(
     h: &mut H,
-    units: Vec<u64>,
+    units: Vec<Option<UnitHandle>>,
     unit: Option<UnitHandle>,
     blocker: &mut Option<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
     for other in units {
-        *blocker = UnitHandle::from_u64(other);
-        if other != 0 && !h.passable_by(UnitHandle::from_u64(other), unit, sim_world) {
+        *blocker = other;
+        if other.is_some() && !h.passable_by(other, unit, sim_world) {
             return true;
         }
     }

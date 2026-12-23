@@ -1,0 +1,11 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -435,5 +435,7 @@
+         civ[key] = trip
+     end
+-    if trip.orders < 20 or view.time - trip.first < 120000 then return trip end
++    -- Crews can reach an outlying site after more than two minutes.
++    -- Allow five full minutes at the same vacancy count before slowing down.
++    if trip.orders < 20 or view.time - trip.first < 300000 then return trip end
+     -- Even a long walk to the only possible town takes priority.
+     if u.type ~= C.town_center and #ai.units{type = C.town_center, built = true, limit = 1} == 0

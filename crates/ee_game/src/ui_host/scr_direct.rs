@@ -41,8 +41,8 @@ pub(crate) fn manager_pop(sim_world: &mut ee_sim::World) {
     crate::iced_ui::close_top(sim_world);
 }
 
-pub(crate) fn manager_swap(form: u32, sim_world: &mut ee_sim::World) {
-    crate::iced_ui::navigate(form, true, sim_world);
+pub(crate) fn manager_swap(screen: crate::iced_ui::ScreenId, sim_world: &mut ee_sim::World) {
+    crate::iced_ui::navigate(screen, true, sim_world);
 }
 
 /// `gUIManager->SetMusicVolume(volume)`.

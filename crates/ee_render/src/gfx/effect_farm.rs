@@ -5,12 +5,13 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, NOT_SHOWN};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile, SaveVersion};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, SaveVersion};
 use crate::gfx::effect_volcano::{load_area, save_area};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
@@ -586,58 +587,44 @@ pub fn farm_effect<H: Effect3DHost>(
 
 // A zero count denotes an absent mesh. Each present surface has a
 // world-space origin followed by one local height per vertex.
-fn read_surface(f: &mut impl EffectFile) -> Result<Option<farm::SurfaceHeights>, i32> {
-    let mut count = 0;
-    let status = f.read_u32(&mut count);
-    if status != OK {
-        return Err(status);
-    }
+fn read_surface(f: &mut impl FileIo) -> Result<Option<farm::SurfaceHeights>> {
+    let count = f.read_u32()?;
     if count == 0 {
         return Ok(None);
     }
     if count > farm::MAX_SURFACE_VERTICES {
-        return Err(ee_base::fs::Error::Failed.code());
+        return Err(Error::Failed);
     }
-    let mut read = || {
-        let mut value = 0.0;
-        let status = f.read_f32(&mut value);
-        if status != OK {
-            return Err(status);
-        }
-        value.is_finite().then_some(value).ok_or(ee_base::fs::Error::Failed.code())
-    };
+    let mut read = || Some(f.read_f32()?).filter(|value| value.is_finite()).ok_or(Error::Failed);
     let base_z = read()?;
-    let vertices = (0..count).map(|_| read()).collect::<Result<_, _>>()?;
+    let vertices = (0..count).map(|_| read()).collect::<Result<_>>()?;
     Ok(Some(farm::SurfaceHeights { base_z, vertices }))
 }
 
-fn write_surface(f: &mut impl EffectFile, surface: Option<&farm::SurfaceHeights>) -> i32 {
+fn write_surface(f: &mut impl FileIo, surface: Option<&farm::SurfaceHeights>) -> Result<()> {
     let Some(surface) = surface else { return f.write_u32(0) };
     if surface.vertices.is_empty() || surface.vertices.len() > farm::MAX_SURFACE_VERTICES as usize {
-        return ee_base::fs::Error::Failed.code();
+        return Err(Error::Failed);
     }
-    let mut status = f.write_u32(surface.vertices.len() as u32);
+    f.write_u32(surface.vertices.len() as u32)?;
     for z in std::iter::once(&surface.base_z).chain(&surface.vertices) {
-        if status != OK {
-            break;
-        }
         if !z.is_finite() {
-            return ee_base::fs::Error::Failed.code();
+            return Err(Error::Failed);
         }
-        status = f.write_f32(*z);
+        f.write_f32(*z)?;
     }
-    status
+    Ok(())
 }
 
 /// `Load` (0x4f0c71; the graphic reloaded, the area, centre and flags; one flag cleared) or `Save` (0x4f0fe9) after
 /// the base's, whose result both ignore.
-pub fn farm_file<H: Effect3DHost, F: EffectFile>(
+pub fn farm_file<H: Effect3DHost, F: FileIo>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     version: SaveVersion,
     h: &mut H,
-) -> i32 {
+) -> Result<()> {
     let a = &mut r.farm;
     let has_sway = ee_sim::save_versions::EESaveHasFarmSway(version.major, version.minor);
     let has_heights = ee_sim::save_versions::EESaveHasFarmHeights(version.major, version.minor);
@@ -645,69 +632,39 @@ pub fn farm_file<H: Effect3DHost, F: EffectFile>(
         h.load_media();
         a.sway = farm::Sway::default();
         a.pending_heights = None;
-        let mut res = load_area(f, &mut a.area);
-        if res == OK {
-            res = load_point(f, &mut a.area.center);
+        load_area(f, &mut a.area)?;
+        a.area.center = load_point(f)?;
+        a.rebuild = f.read_bool()?;
+        a.bb4 = false;
+        f.read_bool()?;
+        if has_sway {
+            a.sway = farm::Sway::from_saved(f.read_f32()?, f.read_i32()?).ok_or(Error::Failed)?;
         }
-        if res == OK {
-            res = f.read_bool(&mut a.rebuild);
-        }
-        if res == OK {
-            res = f.read_bool(&mut a.bb4);
-            a.bb4 = false;
-        }
-        if res == OK && has_sway {
-            let mut phase = 0.0;
-            res = f.read_f32(&mut phase);
-            if res == OK {
-                let mut frame = -1;
-                res = f.read_i32(&mut frame);
-                if res == OK {
-                    let Some(sway) = farm::Sway::from_saved(phase, frame) else {
-                        return ee_base::fs::Error::Failed.code();
-                    };
-                    a.sway = sway;
-                }
+        if has_heights {
+            if let Some(ground) = read_surface(f)? {
+                let crops = read_surface(f)?;
+                a.pending_heights = Some(Box::new(farm::FarmHeights { ground, crops }));
             }
         }
-        if res == OK && has_heights {
-            match read_surface(f) {
-                Ok(Some(ground)) => match read_surface(f) {
-                    Ok(crops) => a.pending_heights = Some(Box::new(farm::FarmHeights { ground, crops })),
-                    Err(code) => return code,
-                },
-                Ok(None) => {}
-                Err(code) => return code,
-            }
-        }
-        res
     } else {
-        let mut res = save_area(f, &a.area);
-        if res == OK {
-            res = save_point(f, &a.area.center);
+        save_area(f, &a.area)?;
+        save_point(f, &a.area.center)?;
+        f.write_bool(a.rebuild)?;
+        f.write_bool(a.bb4)?;
+        if has_sway {
+            f.write_f32(a.sway.phase)?;
+            f.write_i32(a.sway.saved_frame())?;
         }
-        if res == OK {
-            res = f.write_bool(a.rebuild);
-        }
-        if res == OK {
-            res = f.write_bool(a.bb4);
-        }
-        if res == OK && has_sway {
-            res = f.write_f32(a.sway.phase);
-            if res == OK {
-                res = f.write_i32(a.sway.saved_frame());
-            }
-        }
-        if res == OK && has_heights {
+        if has_heights {
             let heights = h.with_farm(|geometry, _| geometry.as_ref().map(|g| g.heights()));
             let heights = a.pending_heights.as_deref().or(heights.as_ref());
-            res = write_surface(f, heights.map(|h| &h.ground));
-            if let Some(h) = heights.filter(|_| res == OK) {
-                res = write_surface(f, h.crops.as_ref());
+            write_surface(f, heights.map(|h| &h.ground))?;
+            if let Some(h) = heights {
+                write_surface(f, h.crops.as_ref())?;
             }
         }
-        res
     }
+    Ok(())
 }
 
 #[cfg(test)]

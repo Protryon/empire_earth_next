@@ -388,8 +388,8 @@ impl RecordUpdate<i64> for crate::units::uh_body::Creation {
     type Output = ();
 
     fn apply(self, world: &mut crate::World, player: i64) {
-        if let Self::Unit { handle, .. } = self {
-            crate::units::uc_body::ready_placed_unit(world, UnitHandle::from_u64(handle));
+        if let Self::Unit { unit, .. } = self {
+            crate::units::uc_body::ready_placed_unit(world, unit);
         }
         let cue = placement_upgrade(world, player, Placement::Finish(self)).creation_sound.expect("live player");
         if cue.handle != 0 {

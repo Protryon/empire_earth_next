@@ -30,11 +30,19 @@ pub enum FilePickerKind {
 }
 
 impl FilePickerKind {
+    pub const fn screen(self) -> super::ScreenId {
+        match self {
+            FilePickerKind::LoadGame => super::ScreenId::LoadSave,
+            FilePickerKind::InGameLoad => super::ScreenId::InGameLoad,
+            FilePickerKind::Scenario => super::ScreenId::ScenarioPicker,
+        }
+    }
+
     pub const fn form_id(self) -> u32 {
         match self {
-            FilePickerKind::LoadGame => 13,
-            FilePickerKind::InGameLoad => 4,
-            FilePickerKind::Scenario => 20,
+            FilePickerKind::LoadGame => super::FORM_SP_LOAD,
+            FilePickerKind::InGameLoad => super::FORM_IN_GAME_LOAD,
+            FilePickerKind::Scenario => super::FORM_SCENARIO_LOAD,
         }
     }
 
@@ -137,7 +145,7 @@ pub enum Message {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Select a row on the file picker's model.
-    SelectLine { form: u32, control: u32, line: u32 },
+    SelectLine { screen: super::ScreenId, control: u32, line: u32 },
     /// Button `control` pressed: its event run (the one its opener hung on it, else its form's factory's).
     Press(u32),
 }
@@ -268,14 +276,14 @@ impl FilePicker {
                 if idx >= self.snapshot.files.len() {
                     return Vec::new();
                 }
-                let form = self.kind.form_id();
+                let screen = self.kind.screen();
                 let control = self.kind.list_control();
                 if self.snapshot.selected == Some(idx) {
                     // Second click on the already-selected file loads it (matching double-click).
-                    vec![Action::SelectLine { form, control, line: idx as u32 }, Action::Press(load)]
+                    vec![Action::SelectLine { screen, control, line: idx as u32 }, Action::Press(load)]
                 } else {
                     self.snapshot.selected = Some(idx);
-                    vec![Action::SelectLine { form, control, line: idx as u32 }]
+                    vec![Action::SelectLine { screen, control, line: idx as u32 }]
                 }
             }
         }
