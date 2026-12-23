@@ -53,9 +53,6 @@ pub struct EeUnitsUnitClassUpgradeFields {
     pub mPower: i32,
     pub mCarryAmount: i32,
     pub mHealingPoints: i32,
-    /// the media loads (`EEPlayer::LoadUnitClassMedia`; signed: the `> 0` tests)
-    pub mMediaCount: i32,
-    pub mButtonLoadCount: i32,
     pub mRegeneration: i32,
     /// the terrains the unit crosses, a bit per terrain type (0x4000: forest)
     pub mTerrainMask: u32,

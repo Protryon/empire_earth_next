@@ -489,14 +489,13 @@ fn lag_as_posted(recorded: &mut [[i64; 5]]) {
 /// 16 the redraw) as `take_capture` makes them now.
 fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
     let mut fake = crate::ui_host::game_cpp::Fake::default();
-    fake.answer("uim_capture_event", &[1]);
-    crate::ui_runtime::ui_message_calls::take_capture(&mut fake, capture as usize, plain);
+    crate::ui_runtime::ui_message_calls::take_capture(&mut fake, capture as i32, plain);
     let calls = fake.calls();
     let made: Vec<[i64; 5]> = calls
         .lines()
         .filter_map(|call| match call.split_once('(').unwrap().0 {
             "uim_reset_gfx_values" => Some([35, 0, 0, 0, 0]),
-            "uim_capture_post" => Some([36, capture, 0, 0, 0]),
+            "uim_save_screenshot" => Some([36, capture, 0, 0, 0]),
             "uim_post_gfx_all" => Some([37, 0, 0, 0, 0]),
             "request_redraw" => Some([16, 0, 0, 0, 0]),
             _ => None,
@@ -617,7 +616,7 @@ fn the_loops_own_signals_do_nothing_inside_the_world() {
         UiSignal::CloseEditor,
         UiSignal::EnterEditor { already_open: true },
         UiSignal::CancelGame,
-        UiSignal::Capture { request: 1, plain: true },
+        UiSignal::Capture { width: 1024, plain: true },
         UiSignal::Restart,
     ] {
         let mut h = Log::default();

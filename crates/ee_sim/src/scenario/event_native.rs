@@ -50,7 +50,9 @@ impl EventEffects for EeScenarioEvGame<'_> {
         value: NonZeroUsize,
         sim_world: &mut crate::World,
     ) {
-        crate::units::upgrade_media::game::set_slot(self.scene.owner(), upgrade, slot, value.get() as u64, sim_world);
+        if let Some(upgrade) = sim_world.upgrade_mut(upgrade.raw_u64()) {
+            upgrade.links.set_media_slot(slot, value.get() as u64);
+        }
     }
     fn refresh_group(&mut self, group: usize, sim_world: &mut crate::World) {
         UiPost::SavedGroup(group as i64).queue(sim_world);

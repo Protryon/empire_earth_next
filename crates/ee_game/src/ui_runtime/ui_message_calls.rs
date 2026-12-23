@@ -17,9 +17,6 @@ use crate::ui_runtime::world_stack;
 use ee_sim::World;
 use std::sync::atomic::Ordering;
 
-/// The original's line of the capture event's check (`ESVERIFY_AT`).
-const CAPTURE_VERIFY_LINE: u32 = 1956;
-
 /// The messages of the UI that received them.
 pub(crate) struct Messages<'a, C: Cpp>(pub(crate) GameHost<'a, C>);
 
@@ -43,20 +40,14 @@ impl<'a, C: Cpp> Messages<'a, C> {
     }
 }
 
-/// The screen capture `capture`, drawn by the graphics thread and waited for, then freed. `plain`: the
-/// screen as it is shown; otherwise the user interface is left out of the picture. Call it with no World held: the
-/// graphics thread enters the World for the capture's frames.
-pub(crate) fn take_capture<C: Cpp + ?Sized>(c: &mut C, capture: usize, plain: bool) {
+/// A screenshot, drawn and saved by the graphics thread and waited for: `width` pixels for the whole map, -1 for the
+/// view as it is. `plain`: the screen as it is shown; otherwise the user interface is left out of the picture. Call it
+/// with no World held: the graphics thread enters the World for the capture's frames.
+pub(crate) fn take_capture<C: Cpp + ?Sized>(c: &mut C, width: i32, plain: bool) {
     if !plain {
         c.uim_reset_gfx_values();
     }
-    if !c.uim_capture_event(capture) {
-        c.uim_verify(CAPTURE_VERIFY_LINE);
-    }
-    c.uim_capture_post(capture);
-    c.uim_capture_wait(capture);
-    c.uim_capture_event_free(capture);
-    c.uim_capture_delete(capture);
+    c.uim_save_screenshot(width, plain);
     if !plain {
         c.uim_post_gfx_all();
     }
@@ -281,18 +272,16 @@ mod tests {
     }
 
     #[test]
-    fn the_capture_waits_then_is_freed() {
+    fn a_capture_without_the_interface_takes_it_off_and_posts_it_again() {
         let mut fake = Fake::default();
-        fake.answer("uim_capture_event", &[1]);
-        take_capture(&mut fake, 5, true);
+        take_capture(&mut fake, 1024, true);
+        assert_eq!(fake.calls(), "uim_save_screenshot(1024, true)\nrequest_redraw()");
+        let mut fake = Fake::default();
+        take_capture(&mut fake, -1, false);
         assert_eq!(
             fake.calls(),
-            "uim_capture_event(5)\nuim_capture_post(5)\nuim_capture_wait(5)\nuim_capture_event_free(5)\n\
-             uim_capture_delete(5)\nrequest_redraw()"
+            "uim_reset_gfx_values()\nuim_save_screenshot(-1, false)\nuim_post_gfx_all()\nrequest_redraw()"
         );
-        let mut fake = Fake::default();
-        take_capture(&mut fake, 5, true);
-        assert!(fake.calls().starts_with("uim_capture_event(5)\nuim_verify(1956)"));
     }
 
     #[test]

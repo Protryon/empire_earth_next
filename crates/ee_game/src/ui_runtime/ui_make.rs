@@ -7,19 +7,12 @@ use crate::ui_runtime::world_form::{self, FormKey, FormSpec, Slot};
 
 // ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----
 
-pub(crate) fn uh_post_screen_shot(size: i32, plain: bool) {
-    if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        let id = crate::gamecpp::render_to::ScreenCapture::request(size, plain);
-        crate::ui_runtime::ui_objects::UiSignal::Capture { request: id, plain }.post_to(&ui);
-    }
+pub(crate) fn uh_post_screen_shot(width: i32, plain: bool) {
+    crate::ui_runtime::ui_objects::UiSignal::Capture { width, plain }.post();
 }
 
 pub(crate) fn post_cinematic_screen_shot() {
     uh_post_screen_shot(-1, true);
-}
-
-pub(crate) fn uim_capture_delete(capture: usize) {
-    crate::gamecpp::render_to::ScreenCapture::remove(capture);
 }
 
 // ---- Rust-allocated UIForm family, UIManager, and EECBUIListBox (UI round 23) ----

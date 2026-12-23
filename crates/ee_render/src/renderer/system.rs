@@ -47,6 +47,7 @@ impl Graphics {
 
     pub fn access<R>(&self, f: impl FnOnce(&mut System) -> R) -> R {
         self.holder.check("the graphics system is locked again on this thread");
+        crate::media::not_in_a_tick("the graphics system");
         let mut slot = self.system.lock();
         let _held = self.holder.mark();
         f(slot.get_or_insert_with(|| System {

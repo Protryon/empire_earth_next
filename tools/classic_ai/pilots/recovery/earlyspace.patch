@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -587,5 +587,5 @@
+     local code, _, n = ai.attack(ids, target.id)
+     if code ~= "ok" or (n or 0) == 0 then return end
+-    memory.next_watch = view.time + 9000
++    memory.next_watch = view.time + 30000
+     memory.militia = mi
+     mi.fight = mi.fight or {}

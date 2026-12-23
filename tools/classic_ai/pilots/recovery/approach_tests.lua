@@ -1,4 +1,4 @@
--- Run with earlyanchor or its production version.
+-- Run with earlyanchor, or pass a variant name as the second argument.
 package.path = "data/ai/?.lua;" .. package.path
 local ERA = require("lib.era")
 local R = require("classic_lua.resource")
@@ -50,6 +50,75 @@ end
 local function quiet()
     step()
     assert(#orders == 0 and not next(memory.militia.fight))
+end
+
+local variant = arg[2]
+if variant then
+    if variant == "earlyready" then
+        start(10)
+        for i = 1, 7 do known[i].action = "move" end
+        quiet() -- three idle, only one in the eight nearest
+        known[1].action = "idle"
+        step(3000)
+        assert(#orders == 1 and #orders[1].ids == 8)
+    elseif variant == "earlyreserve" then
+        start(4)
+        known[1].action, known[2].action = "move", "move"
+        quiet()
+        known[2].action = "idle"
+        step(3000)
+        assert(#orders == 1 and table.concat(orders[1].ids, ",") == "2,3,4")
+    elseif variant == "earlyenough" then
+        start(10)
+        step()
+        assert(#orders == 1 and table.concat(orders[1].ids, ",") == "1,2,3")
+    elseif variant == "earlythin" then
+        start(4)
+        quiet()
+        known[4].action = "attack"
+        step(3000)
+        assert(#orders == 1 and #orders[1].ids == 3)
+    elseif variant == "earlyhalf" or variant == "earlykeep" or variant == "earlyfair" then
+        for _, n in ipairs({5, 6, 8, 11, 21}) do
+            start(n)
+            for id = 103, 105 do
+                known[id] = {id=id, x=50, y=40, category="soldier", type="raider", hp=70}
+                raiders[#raiders + 1] = id
+            end
+            step()
+            if n == 5 then
+                assert(#orders == 0)
+            else
+                local cap = variant == "earlyhalf" and n // 2 or variant == "earlykeep" and n - 3 or n
+                assert(#orders == 1 and #orders[1].ids == math.min(8, cap))
+            end
+        end
+    elseif variant == "earlysevere" then
+        start(10)
+        for id = 103, 105 do
+            known[id] = {id=id, x=50, y=40, category="soldier", type="raider", hp=70}
+            raiders[#raiders + 1] = id
+            step(3000)
+            assert(#orders == (id == 105 and 1 or 0))
+        end
+        assert(#orders[1].ids == 8)
+        start(6)
+        known[102].type = "catapult"
+        step()
+        assert(#orders == 1 and orders[1].target == 102 and #orders[1].ids == 2)
+    else
+        assert(variant == "earlyspace" or variant == "earlycover" or variant == "earlyhold")
+        start(12)
+        step()
+        local delay = variant == "earlyspace" and 9000 or 30000
+        assert(memory.militia.fight[1] == view.time + delay)
+        step(9000)
+        assert(#orders == (variant == "earlycover" and 2 or 1))
+        step(21000)
+        assert(#orders == (variant == "earlycover" and 3 or 2))
+    end
+    print("Checked approach rule " .. variant)
+    return
 end
 
 -- An early response takes the nearest free troops. Equal distances

@@ -14,7 +14,7 @@ fn teardown_releases_the_manager_and_its_elements_only() {
         store.manager_mut(active).unwrap().lists.list_mut(kind).push(id);
     }
     store.manager_mut(active).unwrap().timed.add(1, 10, false);
-    destroy(&mut store, active);
+    retire(&mut store, active);
     assert!(store.manager(active).is_none());
     assert!(ids.iter().all(|&id| store.element(id).is_none()));
     assert!(store.manager(other).is_some());
@@ -118,33 +118,12 @@ fn pending_replay_reads_the_next_live_slot_and_arms_the_timer_once() {
 }
 
 #[test]
-fn release_rereads_replaced_media_before_clearing_or_retiring() {
-    let mut store = ScenarioStore::new();
-    let id = store.new_manager();
-    for mut release in [MediaRelease::prepare(id), MediaRelease::retire(id)] {
-        let entries = &mut store.manager_mut(id).unwrap().data.mUnitClassMedia.items;
-        assert!(entries.is_empty());
-        entries.resize(2, Default::default());
-        assert_eq!(release.resume(&mut store).unwrap().mUnitClass, 0);
-        let entries = &mut store.manager_mut(id).unwrap().data.mUnitClassMedia.items;
-        entries[1].mUnitClass = 3;
-        entries.push(Default::default());
-        assert_eq!(release.resume(&mut store).unwrap().mUnitClass, 3);
-        assert!(release.resume(&mut store).is_none());
-    }
-    assert!(store.manager(id).is_none());
-}
-
-#[test]
 fn retiring_a_stale_generation_leaves_the_replacement_intact() {
     let mut store = ScenarioStore::new();
     let id = store.new_manager();
-    store.manager_mut(id).unwrap().data.mUnitClassMedia.items.resize(2, Default::default());
-    let mut release = MediaRelease::retire(id);
-    assert!(release.resume(&mut store).is_some());
     store.remove_manager(id);
     let replacement = store.new_manager();
-    assert!(release.resume(&mut store).is_none());
+    retire(&mut store, id);
     assert!(store.manager(replacement).is_some());
 }
 
