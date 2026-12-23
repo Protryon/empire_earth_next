@@ -92,7 +92,7 @@ fn a_model_is_recorded_into_the_block_in_progress() {
         for target in [RecordTarget::Shadows, RecordTarget::Models, RecordTarget::Effects] {
             g.begin_block(target);
             assert_eq!(g.renderer().recording(), target);
-            g.draw_model(model, 1.0);
+            g.draw_model(model, 1.0, ModelState::default());
             let f = frame(g);
             let blocks = [
                 (RecordTarget::Shadows, &f.shadows.draws, f.shadows.sampler),
@@ -120,9 +120,9 @@ fn a_model_is_recorded_into_the_block_in_progress() {
 fn a_model_outside_a_block_is_one_of_the_models() {
     in_a_frame(|g| {
         let model = triangle(g);
-        g.draw_model(EeGfxModel::None, 1.0);
+        g.draw_model(EeGfxModel::None, 1.0, ModelState::default());
         assert!(frame(g).models.pieces.is_empty());
-        g.draw_model(model, 1.0);
+        g.draw_model(model, 1.0, ModelState::default());
         let f = frame(g);
         assert_eq!((f.models.pieces.len(), f.models.viewport), (1, [10, 20, 100, 50]));
         assert_eq!(f.model_sampler, view().sampler);
@@ -135,7 +135,7 @@ fn a_model_s_own_state_gives_way_to_the_caller_s() {
     in_a_frame(|g| {
         let model = triangle(g);
         let draw = ModelDrawState { scale: 1.5, ..ModelDrawState::default() };
-        g.draw_model_with_state(model, draw, EeGfxTexture::NONE, 1.0);
+        g.draw_model_with_state(model, draw, EeGfxTexture::NONE, 1.0, ModelState::default());
         assert_eq!(frame(g).models.pieces.len(), 1);
         let EeGfxModel::Built(id) = model else { unreachable!() };
         let set = g.renderer().built_models_mut().draw_state(id).expect("the model");
@@ -178,7 +178,7 @@ fn bars_lines_labels_and_the_selection_box_are_the_2d_over_the_world() {
             EeGfxScreenLine { color: RED, start: Ge2DPoint { x: 1.0, y: 2.0 }, end: Ge2DPoint { x: 3.0, y: 4.0 } };
         g.draw_placement_lines(&[line; 2], 0.25, 0.75);
         g.draw_selection_box(&[[1.0, 2.0, 3.0, 4.0]; 8]);
-        g.draw_effect_line([5.0, 6.0], [7.0, 8.0], (1.0, 0.5));
+        g.draw_effect_line([5.0, 6.0], [7.0, 8.0], (1.0, 0.5), None);
         let lines = &frame(g).world2d.lines;
         assert_eq!(lines.len(), 2 + 8 + 1);
         assert_eq!((lines[0].start, lines[0].end, lines[0].start_color), ([1.0, 2.0], [3.0, 4.0], red));
@@ -242,11 +242,11 @@ fn without_a_frame_nothing_is_recorded() {
         let model = triangle(g);
         g.begin_block(RecordTarget::Effects);
         assert_eq!(g.renderer().recording(), RecordTarget::None);
-        g.draw_model(model, 1.0);
+        g.draw_model(model, 1.0, ModelState::default());
         g.record_batch(EffectBatchKind::CameraAdditive, &[EffectVertex::default(); 4], EeGfxTexture::NONE);
         g.record_bar(BarSlot::Back);
         g.draw_placement_lines(&[], 0.0, 1.0);
-        g.draw_effect_line([0.0; 2], [1.0; 2], (1.0, 1.0));
+        g.draw_effect_line([0.0; 2], [1.0; 2], (1.0, 1.0), None);
         g.record_label(b"goal", (0.0, 0.0), RED, LabelFont::Tahoma10, &[]);
         g.draw_selection_box(&[[0.0; 4]; 8]);
         g.end_block(RecordTarget::Effects);

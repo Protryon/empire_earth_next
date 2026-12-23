@@ -9,8 +9,8 @@
 //! kinds' pins read it.
 //!
 //! The scene's states the list answers are the renderer's `SceneState` as the draw found it, changed by every state
-//! change the list holds (a lighting set-up's too: `lighting::lighting`'s ops), as the rasterizer's record was when the
-//! effects called it directly.
+//! change the list holds (a lighting set-up's too), as the rasterizer's record was when the effects called it directly.
+//! A draw takes them with it, so what it is drawn in is settled when it is recorded.
 //!
 //! Drawn only (the renderer's thread).
 
@@ -30,6 +30,7 @@ use crate::gfx::raster::{
 use crate::gfx::raster_direct;
 use crate::gfx::raster_direct::RasterTables;
 use crate::renderer::built_models::{EffectPlane, ModelCounts};
+use crate::renderer::models::ModelState;
 use crate::renderer::scene_state::{FogAttributes, SceneState, ShadingSource};
 use crate::renderer::system::System;
 use crate::renderer::textures::MaterialTexture;
@@ -185,10 +186,6 @@ pub enum ModelOp {
     Unstretch,
     /// its materials' textures framed as `texture`'s frames (`frame_textures`)
     FrameTextures(EeGfxTexture),
-    /// the model drawn at `opacity` (`Draw(model, screen, opacity, ...)`)
-    Draw {
-        opacity: f32,
-    },
 }
 
 /// Which effect batch a sprite goes to (`AddGlowSprite`: the camera batch, `AddGroundSprite`, `AddBlendedSprite`).
@@ -275,6 +272,12 @@ pub enum DrawItem {
         far: f32,
     },
     Model(EeGfxModel, ModelOp),
+    /// the model drawn with `detail` (`Draw(model, screen, detail, ...)`) in `state`, the scene's as the list left it
+    Draw {
+        model: EeGfxModel,
+        detail: f32,
+        state: Box<ModelState>,
+    },
     TextureFrame(EeGfxTexture, u32),
     TextureWrap(EeGfxTexture),
     Sprite(Sprite),
@@ -282,11 +285,13 @@ pub enum DrawItem {
     GroundStrip(GroundStrip),
     /// `GetScreenPoint` of a point: its answer was the list's (kept for the log)
     ScreenPoint(Ge3DPoint),
-    /// a line between two screen points, its opacity from `opacity.0` to `opacity.1` (the marching order lines)
+    /// a line between two screen points, its opacity from `opacity.0` to `opacity.1` (the marching order lines), in the
+    /// alpha test the list had set
     ScreenLine {
         from: (f32, f32),
         to: (f32, f32),
         opacity: (f32, f32),
+        alpha_test: Option<(CompareFunction, f32)>,
     },
     FogType(u32),
     FogColor(EeGfxColor),
@@ -742,7 +747,8 @@ impl DrawList<'_> {
     }
     /// A line between two screen points, its opacity per end.
     pub fn screen_line(&mut self, from: (f32, f32), to: (f32, f32), opacity0: f32, opacity1: f32) {
-        self.push(DrawItem::ScreenLine { from, to, opacity: (opacity0, opacity1) });
+        let alpha_test = self.reads().state.alpha_test();
+        self.push(DrawItem::ScreenLine { from, to, opacity: (opacity0, opacity1), alpha_test });
     }
     /// A centred transparent text in Tahoma 10 at a screen point, clipped to the view.
     pub fn draw_text(&mut self, x: f32, y: f32, text: &str, color: EeGfxColor) {
@@ -767,6 +773,7 @@ impl DrawList<'_> {
         self.reads().standing_plane
     }
     pub fn depth_range(&mut self, near: f32, far: f32) {
+        self.track(|s| s.depth_range = (near, far));
         self.push(DrawItem::DepthRange { near, far });
     }
 
@@ -844,9 +851,10 @@ impl DrawList<'_> {
     pub fn model_unstretch(&mut self, model: EeGfxModel) {
         self.model(model, ModelOp::Unstretch);
     }
-    /// The model drawn.
-    pub fn model_draw(&mut self, model: EeGfxModel, opacity: f32) {
-        self.model(model, ModelOp::Draw { opacity });
+    /// The model drawn, in the states as they are now.
+    pub fn model_draw(&mut self, model: EeGfxModel, detail: f32) {
+        let state = Box::new(self.reads().state.model_state());
+        self.push(DrawItem::Draw { model, detail, state });
     }
 
     // ---- the textures
@@ -991,16 +999,14 @@ fn replay_item(system: &mut System, item: DrawItem) {
             ModelOp::Stretch { length, width, scroll } => live(system, |r| r.stretch(m, length, width, scroll)),
             ModelOp::Unstretch => live(system, |r| r.unstretch(m)),
             ModelOp::FrameTextures(t) => live(system, |r| r.frame_textures(m, t)),
-            ModelOp::Draw { opacity } => {
-                system.draw_model(m, opacity);
-            }
         },
+        DrawItem::Draw { model, detail, state } => system.draw_model(model, detail, *state),
         DrawItem::TextureFrame(t, f) => live(system, |r| r.texture_frame(t, f)),
         DrawItem::TextureWrap(t) => live(system, |r| r.texture_wrap(t)),
         // answered by the list, done when recorded: nothing left to hand on
         DrawItem::ScreenPoint(_) | DrawItem::SubModelOffset { .. } | DrawItem::Built(_) => {}
-        DrawItem::ScreenLine { from, to, opacity } => {
-            system.draw_effect_line(from.into(), to.into(), opacity);
+        DrawItem::ScreenLine { from, to, opacity, alpha_test } => {
+            system.draw_effect_line(from.into(), to.into(), opacity, alpha_test);
         }
         DrawItem::Text { x, y, text, color } => system.record_scene_text(visible_text(text.as_bytes()), (x, y), color),
         DrawItem::StoreMesh { model, vertices, triangles } => {
@@ -1093,12 +1099,12 @@ impl DrawItem {
                 ModelOp::Stretch { length, width, scroll } => format!("stretch {length} {width} {scroll}"),
                 ModelOp::Unstretch => "unstretch".into(),
                 ModelOp::FrameTextures(t) => format!("frame textures {} {}", log_id(*m), t.log_value()),
-                ModelOp::Draw { opacity } => format!("draw {opacity}"),
             },
+            DrawItem::Draw { detail, .. } => format!("draw {detail}"),
             DrawItem::TextureFrame(_, f) => format!("frame {f}"),
             DrawItem::TextureWrap(_) => "wrap".into(),
             DrawItem::ScreenPoint(p) => format!("screen {} {} {}", p.x, p.y, p.z),
-            DrawItem::ScreenLine { from, to, opacity } => {
+            DrawItem::ScreenLine { from, to, opacity, .. } => {
                 format!("line {} {} {} {} {} {}", from.0, from.1, to.0, to.1, opacity.0, opacity.1)
             }
             DrawItem::Text { x, y, text, color: k } => {

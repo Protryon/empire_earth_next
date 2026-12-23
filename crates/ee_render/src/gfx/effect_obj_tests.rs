@@ -132,7 +132,7 @@ fn effects(graphics: &crate::renderer::system::Graphics) -> &LiveEffects {
     &graphics.media().effects
 }
 /// A game that logs the sounds it stops, and plays none.
-struct LoggedGame;
+pub(crate) struct LoggedGame;
 
 impl EffectGame for LoggedGame {
     fn play_animation(
