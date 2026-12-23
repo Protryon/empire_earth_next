@@ -155,6 +155,9 @@ impl Cls {
             0
         }
     }
+    fn unloads_anywhere(&self) -> bool {
+        self.0.has_role(ee_data::unit_roles::Role::UnloadsAnywhere)
+    }
     fn flag(&self, field: &bool) -> bool {
         *field
     }
@@ -432,7 +435,7 @@ pub fn can_unload_at<H: TransportMap + ?Sized>(
 ) -> bool {
     let kinds = cls.kinds();
     if kinds & EE_CLASS_KIND_FORTRESS != 0 {
-        if cls.unit_type() != TR_TYPE_TELEPORTER {
+        if !cls.unloads_anywhere() {
             let t = Un(h.unit(transport));
             let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
             let range = t.class().f().mUnloadRange;
@@ -989,7 +992,7 @@ impl Unload {
     ) -> Option<Self> {
         let kinds = cls.kinds();
         if kinds & EE_CLASS_KIND_FORTRESS != 0 {
-            let at = if cls.unit_type() != TR_TYPE_TELEPORTER { Un(map.unit(transport)).tile() } else { destination };
+            let at = if !cls.unloads_anywhere() { Un(map.unit(transport)).tile() } else { destination };
             *out = [at; 3];
         } else if kinds & EE_CLASS_KIND_AIRPLANE != 0 {
             *out = [destination; 3];

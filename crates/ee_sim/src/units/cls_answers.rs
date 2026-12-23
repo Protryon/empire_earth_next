@@ -4,12 +4,12 @@
 
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
+use ee_data::unit_roles::Role;
 
 /// The C++ enums the answers test.
 /// cbindgen:ignore
 mod k {
     pub const CAT_BUILDING: u64 = 2;
-    pub const CAT_AIRPLANE: u64 = 3;
     pub const CAT_LAND_TRANSPORT: u64 = 0x10;
     pub const CAT_HELICOPTER_TRANSPORT: u64 = 0x11;
     pub const CAT_NAVAL_TRANSPORT: u64 = 0x12;
@@ -17,6 +17,7 @@ mod k {
     pub const CAT_FORTRESS: u64 = 0x1d;
     pub const CAT_SPACE_BUILDING: u64 = 0x20;
     pub const CAT_SPACE_TRANSPORT: u64 = 0x21;
+    #[cfg(test)]
     pub const CAT_PLANET_SPACESHIP: u64 = 0x22;
     pub const AI_AIRCRAFT_CARRIER: u64 = 0xf;
     pub const T_CITIZEN: u64 = ee_data::known::unit::CITIZEN as u64;
@@ -48,7 +49,7 @@ pub fn can_enter(c: &EeUnitsUnitClassFields, other: &EeUnitsUnitClassFields) -> 
         || (c.mCanEnterFortresses && cat == CAT_FORTRESS)
         || (c.mCanEnterCarriers && ai == AI_AIRCRAFT_CARRIER)
         || (c.mCanEnterAirports && ty == T_AIRPORT)
-        || (c.mCanEnterNavyYards && ty == T_NAVY_YARD)
+        || (c.has_role(Role::EntersNavyYards) && ty == T_NAVY_YARD)
         || (c.mUnitType as u64 == T_SP15_SPACE_FIGHTER && ty == T_SP15_SPACE_CARRIER)
 }
 
@@ -64,8 +65,7 @@ pub fn num_goal_queues(c: &EeUnitsUnitClassFields) -> i32 {
     }
     if ((cat == CAT_NAVAL_BUILDING || cat == CAT_SPACE_BUILDING) && c.mAirTrafficType != 0)
         || cat == CAT_BUILDING
-        || cat == CAT_AIRPLANE
-        || cat == CAT_PLANET_SPACESHIP
+        || c.has_role(Role::Airplane)
     {
         return 2;
     }

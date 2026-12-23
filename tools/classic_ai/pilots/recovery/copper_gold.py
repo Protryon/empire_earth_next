@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_openings as opening
 import copper_scores as audit
 
-GATE = re.compile(r"next next\.print classic_lua reserve\.slots kind=gold class=(\w+) "
+GATE = re.compile(r"next next\.print classic_lua reserve\.slots kind=(?:gold|iron) class=(\w+) "
                   r"n=(\d+) free=(\d+) stock=(\d+) price=(\d+) need=(\d+) ")
 HOLD = re.compile(r"next next\.print classic_lua reserve\.shelter gap=(-?\d+) gold=(\d+) "
                   r"until=(\d+) army=(\d+) item=(\w+) ")

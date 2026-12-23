@@ -34,6 +34,7 @@ pub mod game_tools;
 mod golden;
 pub mod hud;
 pub(crate) mod hud_model;
+pub(crate) mod hud_mods;
 pub mod lan_lobby;
 mod lobby_screens;
 pub mod main_menu;

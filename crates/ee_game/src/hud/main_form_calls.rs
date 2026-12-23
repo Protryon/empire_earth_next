@@ -904,8 +904,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn ghost_can_place(&mut self, ghost: u32, world: &mut World) -> bool {
         self.c.ghost_can_place(self.rec, ghost, world)
     }
-    fn ghost_type(&mut self, ghost: u32, world: &mut World) -> u32 {
-        self.c.ghost_type(self.rec, ghost, world)
+    fn ghost_is_farm(&mut self, ghost: u32, world: &mut World) -> bool {
+        self.c.ghost_is_farm(self.rec, ghost, world)
     }
     fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i64; 2] {
         [self.c.ghost_tile_x(self.rec, ghost, world), self.c.ghost_tile_y(self.rec, ghost, world)]

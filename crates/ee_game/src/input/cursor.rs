@@ -136,6 +136,8 @@ pub trait CursorHost {
     fn unit_on_map(&mut self, unit: u32, world: &World) -> bool;
     fn unit_cargo_count(&mut self, unit: u32, world: &World) -> u32;
     fn unit_type(&mut self, unit: u32, world: &World) -> i32;
+    /// Its cargo is missiles, with which it attacks.
+    fn unit_stores_missiles(&mut self, unit: u32, world: &World) -> bool;
     fn unit_is_air_base(&mut self, unit: u32, world: &World) -> bool;
     fn unit_is_crusader(&mut self, unit: u32, world: &World) -> bool;
     fn unit_is_priest(&mut self, unit: u32, world: &World) -> bool;
@@ -319,10 +321,8 @@ fn attack_range_kind(
         if can_attack && in_range {
             break;
         }
-        if h.unit_on_map(i, world)
-            && (h.unit_cargo_count(i, world) == 0 || h.unit_type(i, world) == TYPE_CP_MISSILE_BASE)
-        {
-            if h.unit_can_attack(i, world) || h.unit_type(i, world) == TYPE_CP_MISSILE_BASE {
+        if h.unit_on_map(i, world) && (h.unit_cargo_count(i, world) == 0 || h.unit_stores_missiles(i, world)) {
+            if h.unit_can_attack(i, world) || h.unit_stores_missiles(i, world) {
                 can_attack = true;
                 if h.unit_attacks(i, world) {
                     healthy = true;

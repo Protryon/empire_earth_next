@@ -1,0 +1,21 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4824,5 +4824,18 @@
+     a.step_max = GROUPS_A_STEP
+     a.step_used_k = GROUPS_USED_K
++    local trace
++    if view.era == ERA.copper and memory.ex then
++        local pool = G.role(a, "pool")
++        if pool then
++            for _, id in ipairs(memory.ex.ids or {}) do
++                for _, member in ipairs(pool.units) do
++                    if id == member then trace = id end
++                end
++            end
++        end
++    end
++    if trace then print(string.format("classic_lua scout.army begin=%d", trace)) end
+     G.step(view, a, U.tree_work(view), view.era >= ERA.copper and not memory.t.deathmatch)
++    if trace then print(string.format("classic_lua scout.army end=%d", trace)) end
+     if tactics then
+         local all = G.all(a)

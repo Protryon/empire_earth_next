@@ -124,3 +124,34 @@ consecutive blocks for additional tests. Use a second seat check for
 a promising strategy before shipping. Record any attrition, including
 games that ended before the intervention. If extra development is
 needed, log the new plan before opening another block.
+
+## Frozen defense confirmation on 1241–1256
+
+[The 16-map comparison](CLASSIC_ROLL_PANEL.md) selected one
+candidate. Use `earlycall`, `earlyanchor` and `earlysevere`
+together, exactly as tested there, on top of `ccd7dcb191`.
+Leave the opponent on that revision. Change neither costs
+nor thresholds after opening a game. Test both seats on
+all 16 consecutive maps, both policies, offsets 0, 1, 5 and
+10. Use the same pinned simulator and 150-minute limit. Follow
+every one-sided timeout through 300 minutes and verify the prefix.
+
+Require the opening through the first Copper draw to match.
+For an unchanged case require all ticks and gameplay events to
+match. Score each seat at its last sample common to all eight
+games. First average the four offsets, then the two seats, then
+the 16 maps. For a worst case take the minimum of the four
+offsets separately by seat and policy before averaging. Use
+maxima for casualties and losses. Report whole-map intervals and
+the range on omitting one map.
+
+The development set showed fewer lost buildings, a smaller worst
+citizen toll and some very large swings between rolls. Check
+citizen deaths two and ten minutes after the first order, citizen
+and building losses through the common sample, the weakest
+workforce, military exchange and the usual advantage in deposits
+after losses. Look for reversals by seat and offset. Reconstruct
+the largest civilian regressions and distinguish types of
+buildings lost. A change to walls alone does not establish
+better home defense. Keep 1273–1288 separate for the scout
+handoff, with the same seats, offsets and clocks.

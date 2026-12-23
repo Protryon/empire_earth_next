@@ -27,6 +27,8 @@ pub struct SimulationData {
     pub buttons: Vec<Option<ButtonRef>>,
     /// What the running mods say of civilizations.
     pub civilizations: std::sync::Arc<crate::traits::CivilizationMods>,
+    /// The unit types that running mods gave a list of roles.
+    pub set_roles: std::sync::Arc<crate::unit_roles::SetRoles>,
 }
 
 impl Default for SimulationData {
@@ -47,6 +49,7 @@ impl Default for SimulationData {
             media: Vec::new(),
             buttons: Vec::new(),
             civilizations: Default::default(),
+            set_roles: Default::default(),
         }
     }
 }

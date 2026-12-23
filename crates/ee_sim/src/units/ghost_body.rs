@@ -13,6 +13,13 @@ pub struct Class {
     pub fixed: bool,
     pub complex: bool,
     pub overlap: i32,
+    pub set_roles: Option<ee_data::unit_roles::Roles>,
+}
+
+impl Class {
+    pub fn has_role(&self, role: ee_data::unit_roles::Role) -> bool {
+        role.is_of(self.set_roles, self.kind as i32, self.category as u32)
+    }
 }
 
 #[derive(Default, Clone, Copy, Debug)]
@@ -68,6 +75,13 @@ pub trait GhostHost {
     fn pick(&self, sim_world: &mut crate::World) -> Option<UnitHandle>;
     fn release(&mut self, unit: UnitHandle, sim_world: &mut crate::World);
     fn cursor_tile(&self, sim_world: &crate::World) -> [i32; 2];
+    /// Whether somebody judges each placed ghost after the game ([`GhostHost::judge`]).
+    fn has_judge(&self, _: &crate::World) -> bool {
+        false
+    }
+    fn judge(&mut self, p: Placement, _: &crate::World) -> bool {
+        p.placeable
+    }
 }
 
 /// A placement operation may borrow the live list, class table and terrain
@@ -140,6 +154,7 @@ impl GhostObj {
 const CATEGORY_MINING_BUILDING: i64 = 0x18;
 /// the unit types with their own fills and previews
 const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
+#[cfg(test)]
 const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
@@ -149,6 +164,7 @@ const UNIT_TYPE_VOLCANO: i64 = ee_data::known::unit::VOLCANO as i64;
 const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
 const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
+#[cfg(test)]
 const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
 /// `kTerrainDeepWater`, `kTerrainShallowWater`, `kTerrainSpace`
 const TERRAIN_DEEP_WATER: i32 = 1;
@@ -412,7 +428,7 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
                             _ => {}
                         });
                     }
-                    UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if count != 1 => {
+                    _ if initial.class.has_role(ee_data::unit_roles::Role::Farm) && count != 1 => {
                         let [tx, ty] = h.farm_slot(initial.tile, i as i32);
                         h.edit(g, |o| o.tile(tx, ty));
                     }
@@ -478,9 +494,34 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate
                 },
                 sim_world,
             );
+            if h.has_judge(sim_world) {
+                judge_ghost(h, g, i, sim_world);
+            }
         }
         i += 1;
     }
+}
+
+/// Takes the host's word on the ghost `g`, the `i`th. A runway that is refused refuses the airport's other parts, and
+/// one off the map stays refused.
+fn judge_ghost<H: GhostHost + ?Sized>(h: &mut H, g: GhostId, i: usize, sim_world: &mut crate::World) {
+    let placement = h.read_ghosts(|r| r.placement(g), sim_world);
+    let placeable = h.judge(placement, sim_world);
+    h.edit_ghosts(
+        |r| {
+            let Placement { class, tile: [x, y], .. } = r.placement(g);
+            if !placeable && class.kind == UNIT_TYPE_AIRPORT_RUNWAY {
+                for k in 0..i {
+                    if let Some(other) = r.at(k) {
+                        r.edit(other, |o| o.fields.mCanPlace = false);
+                    }
+                }
+            }
+            let is_on_map = r.terrain(x.into(), y.into()).is_some();
+            r.edit(g, |o| o.fields.mCanPlace = placeable && is_on_map);
+        },
+        sim_world,
+    );
 }
 
 /// Turn and place the three pieces in centre, left, right order. The centre
