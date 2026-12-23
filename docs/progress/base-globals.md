@@ -65,3 +65,9 @@ to be passed, one owner at a time, and the table goes with the last one:
 2. `ui_host/fs_direct.rs`: the files kept for the whole process, with their owner.
 3. The saves: `SaveCtx` (`units/player_save.rs`) and the `file` fields of the save hosts take `&mut GameFile`. That is most
    of the 98 files outside `ee_base`, and belongs with the saves' lane.
+
+## The shutdown list
+
+The entry (`gamecpp/entry.rs`) owns it as a `Shutdown` and runs it, last registered first. With the `update_saved_games`
+command the list never runs, as before: its closures are dropped at the end, where the process-wide list kept them until the
+process was gone.
