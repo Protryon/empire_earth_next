@@ -690,7 +690,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P, sim_wo
     let name = super::str_new();
     let mut used = [false; 17];
     let mut i: u32 = 0;
-    while (i as usize) < super::state::players_len() {
+    while (i as usize) < sim_world.staged_roster.players.len() {
         for c in 0..=16usize {
             let col = crate::gamecpp::database::data().player_color(c as usize, 0);
             let pl_c = super::records::with_player(player(i, sim_world), |p| p.objects.mColor, sim_world);
@@ -701,7 +701,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P, sim_wo
         }
         i += 1;
     }
-    let mut i = super::state::players_len() as u32;
+    let mut i = sim_world.staged_roster.players.len() as u32;
     while i <= 16 {
         if player(i, sim_world) != 0 {
             i += 1;
@@ -849,8 +849,8 @@ pub(crate) fn start_game(
     progress(17);
     if crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) > 1 {
         let mut i: u32 = 0;
-        while (i as usize) < super::state::players_len() {
-            if !super::app_direct_ops::st_player_is_local_name(super::state::player(i as usize), sim_world) {
+        while (i as usize) < sim_world.staged_roster.players.len() {
+            if !super::app_direct_ops::st_player_is_local_name(super::state::player(i as usize, sim_world), sim_world) {
                 i += 1;
                 continue;
             }
@@ -1130,8 +1130,8 @@ pub(crate) fn apply_standing_traits(owner: &crate::sim_world::WorldCell, sim_wor
         return;
     }
     #[cfg(not(test))]
-    for i in 1..super::state::players_len() {
-        if let Some(player) = ee_sim::ids::PlayerHandle::from_u64(super::state::player(i) as u64) {
+    for i in 1..sim_world.staged_roster.players.len() {
+        if let Some(player) = sim_world.staged_roster.players[i] {
             ee_sim::tech::traits::apply(owner, player, false, sim_world);
         }
     }
@@ -1144,8 +1144,8 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     let major = crate::gamecpp::records::state_record(st).mMajorVersion as i64;
     let minor = crate::gamecpp::records::state_record(st).mMinorVersion as i64;
     let mut i: i64 = 0;
-    while (i as usize) < super::state::players_len() {
-        let pl = super::state::player(i as usize);
+    while (i as usize) < sim_world.staged_roster.players.len() {
+        let pl = super::state::player(i as usize, sim_world);
         let player = PlayerHandle::from_raw(pl).expect("loaded player");
         let tree = set_player(owner, w, i as i32, pl, pb::TreeBinding::Bind, sim_world);
         let tree = ee_sim::tech::nodes::BoundTree::live(&owner.shared(), tree.expect("installed technology tree"));
@@ -1203,15 +1203,14 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     super::app_direct_ops::pl_add_pending_units(owner, player(0, sim_world), false, false, sim_world);
     let version = (major as u32, minor as u32);
     if loaded {
-        let players: Vec<_> =
-            (0..super::state::players_len()).filter_map(|i| PlayerHandle::from_raw(super::state::player(i))).collect();
+        let players: Vec<_> = sim_world.staged_roster.players.iter().flatten().copied().collect();
         let mut roster = {
             let world = &*sim_world;
             pb::RosterRepair::new(world, version, &players)
         };
         let mut i = 0;
-        while i < super::state::players_len() {
-            let player = PlayerHandle::from_raw(super::state::player(i)).expect("loaded player");
+        while i < sim_world.staged_roster.players.len() {
+            let player = sim_world.staged_roster.players[i].expect("loaded player");
             repair_loaded_player(owner, player, &mut roster, sim_world);
             if pb::RosterRepair::needs_replacement(sim_world, player) {
                 world_replace_player(
@@ -1233,14 +1232,9 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     } else {
         apply_standing_traits(owner, sim_world);
     }
-    let mut i: i64 = 0;
-    while (i as usize) < super::state::loaded_len() {
-        let pl = super::state::loaded(i as usize);
-        if let Some(player) = PlayerHandle::from_raw(pl) {
-            repair_loaded_player(owner, player, &mut pb::RosterRepair::individual(version), sim_world);
-        }
-        super::player_alloc::delete(owner, super::state::loaded(i as usize), sim_world);
-        i += 1;
+    for player in std::mem::take(&mut sim_world.staged_roster.closed) {
+        repair_loaded_player(owner, player, &mut pb::RosterRepair::individual(version), sim_world);
+        super::player_alloc::delete(owner, player.raw(), sim_world);
     }
 }
 
@@ -1394,8 +1388,11 @@ pub(crate) fn set_population_limit(
 }
 
 fn install_roster_size(owner: &crate::sim_world::WorldCell, state: P, world: &mut ee_sim::World) {
-    let count =
-        if super::records::state_record(state).mInScenarioEditor { 17 } else { super::state::players_len() as u32 };
+    let count = if super::records::state_record(state).mInScenarioEditor {
+        17
+    } else {
+        world.staged_roster.players.len() as u32
+    };
     set_player_count(owner, count, world);
 }
 

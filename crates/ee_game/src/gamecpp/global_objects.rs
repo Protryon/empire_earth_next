@@ -871,7 +871,7 @@ pub(crate) fn init_globals(owner: &crate::sim_world::WorldCell, sim_world: &mut 
     ee_sim::astar::pm::install(sim_world);
     ee_sim::astar::world_view::install_manager(sim_world);
     super::options::init(epochs, state() + STATE_OPTIONS);
-    super::state::initialize(super::state::StagedGame::current());
+    super::state::initialize(super::state::StagedGame::current(), sim_world);
     super::ambient_io::init_game();
 }
 

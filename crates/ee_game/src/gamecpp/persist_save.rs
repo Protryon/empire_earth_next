@@ -577,7 +577,7 @@ fn reload_saved_game(
         crate::preload::ee_preload_wait_for_queue(&owner.preload);
         super::world::clear_g_world(owner, sim_world);
         super::world::start_game(owner, state, launch, sim_world);
-        super::state::reset(state);
+        super::state::reset(state, sim_world);
     }
     PF_OK
 }
@@ -828,7 +828,7 @@ fn load_game(
     // The destination owns every restored chunk and, on a reload,
     // the subsequent teardown and installation of the new game.
     let mut result = None;
-    super::state::initialize(state);
+    super::state::initialize(state, sim_world);
     if crate::ui_runtime::ui_objects::in_scenario_editor() {
         crate::gamecpp::records::edit_state(st, |r| r.mInScenarioEditor = true);
     }
@@ -1070,19 +1070,19 @@ fn restore_players(state: StagedGame, helper: P, sim_world: &mut ee_sim::World) 
         // GetPlayers: the same test GetLocalPlayerIndex passed, so its players
         players = super::persist_parts::players(helper);
         if crate::gamecpp::records::state_record(st).mInScenarioEditor == true {
-            super::state::players_resize(players.len());
+            sim_world.staged_roster.players.resize(players.len(), None);
             crate::gamecpp::records::edit_state(st, |r| r.mNumPlayersMade = max as i32);
         } else {
-            super::state::players_resize(max as usize);
+            sim_world.staged_roster.players.resize(max as usize, None);
             crate::gamecpp::records::edit_state(st, |r| r.mNumPlayersMade = max as i32);
         }
         if r == PF_OK {
             for (i, &pl) in players.iter().enumerate() {
                 if crate::gamecpp::records::state_record(st).mInScenarioEditor == false && i as u32 >= max {
-                    super::state::loaded_push(pl);
-                    let retained: Vec<_> =
-                        (0..super::state::players_len()).map(|j| super::state::player(j) as u64).collect();
                     if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+                        let staged = &mut sim_world.staged_roster;
+                        staged.closed.push(player);
+                        let retained: Vec<_> = staged.players.iter().flatten().map(|p| p.raw_u64()).collect();
                         ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
                     }
                     let options = crate::gamecpp::records::state_options_ptr(st);
@@ -1091,7 +1091,7 @@ fn restore_players(state: StagedGame, helper: P, sim_world: &mut ee_sim::World) 
                         |r| r.mType = 4,
                     );
                 } else {
-                    super::state::player_set(i, pl, sim_world);
+                    super::state::player_set(i, pl, None, sim_world);
                 }
             }
         }
