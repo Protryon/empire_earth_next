@@ -100,9 +100,7 @@ pub fn plan(
             GoalPlan::new(GOAL_HEAL_UNIT, b1c, GoalAction::NewHeal, GoalArgs::Unit(Some(unit(target)?)))
         }
         Patrol { b1c } => GoalPlan::new(GOAL_PATROL, b1c, GoalAction::PatrolNewEmpty, GoalArgs::None),
-        PatrolRoute { route, target, b1c } => {
-            GoalPlan::patrol_route(b1c, PatrolGroupId::from_raw(route.0), unit(target))
-        }
+        PatrolRoute { route, target, b1c } => GoalPlan::patrol_route(b1c, route, unit(target)),
         Location { point, forced, rotating, facing, group_movement } => {
             let mut p = location(true, forced, rotating, point, facing);
             p.group_movement = Some(group_movement);

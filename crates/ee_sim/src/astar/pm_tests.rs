@@ -633,7 +633,7 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
             u.rts.mUnitID = id;
             let (key, handle) = world.units_mut().insert_unit(u, false);
             let bucket = &mut ai.buckets[id as usize & 127];
-            bucket.first = handle.raw();
+            bucket.first = Some(handle);
             bucket.count = 1;
             key
         });
@@ -1730,7 +1730,7 @@ fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_ord
     host.load_graph_ok = true;
     let owner = host.owner.clone();
     let mut manager = PathManager::default();
-    let got: Arc<Mutex<Vec<(i64, Option<PathRequestId>)>>> = Arc::default();
+    let got = Arc::new(Mutex::new(Vec::<(i64, Option<PathRequestId>)>::new()));
     for id in [7, 3, 1] {
         let got = got.clone();
         (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {

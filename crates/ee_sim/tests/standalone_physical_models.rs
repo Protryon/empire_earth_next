@@ -9,7 +9,7 @@ use ee_sim::{
         model_tree::ModelTree,
     },
     ids::{PlayerId, SavedUnitId, UnitId},
-    units::{kinds::EE_OBJECT_UNIT, player_objects::UnitPtrHandle, tick_driver::offline::UnitArchive},
+    units::{kinds::EE_OBJECT_UNIT, tick_driver::offline::UnitArchive},
     world::{Player, Unit},
     World,
 };
@@ -62,10 +62,10 @@ fn populate(world: &mut World, model: Option<ModelId>) -> UnitId {
     let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().register_saved_id(id, key);
     let player = world.player_mut(seat()).unwrap();
-    player.buckets[1].first = handle as usize;
+    player.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
     player.buckets[1].count = 1;
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-    player.objects.mLastUnit = UnitPtrHandle::from_raw(handle as usize);
+    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+    player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(handle);
     player.rts.mUnitCount = 1;
     key
 }

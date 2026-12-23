@@ -39,7 +39,7 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
             let (key, handle) = world.units_mut().insert(u, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             let bucket = &mut player.buckets[n as usize];
-            bucket.first = handle as usize;
+            bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
             bucket.count = 1;
             (key, handle)
         };

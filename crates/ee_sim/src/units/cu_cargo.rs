@@ -2220,10 +2220,9 @@ impl Manifest {
                 if first.is_some() {
                     return UnloadAction::Done;
                 }
-                let cargo = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.cargo_handle(0));
-                *first = Some(UnitHandle::from_u64(cargo));
-                Passenger::aboard(world, unit, UnitHandle::from_u64(cargo))
-                    .map_or(UnloadAction::Done, UnloadAction::Passenger)
+                let cargo = crate::world::UnitView::from_world_handle(world, unit).and_then(|u| u.cargo_key(0));
+                *first = Some(cargo);
+                Passenger::aboard(world, unit, cargo).map_or(UnloadAction::Done, UnloadAction::Passenger)
             }
             #[cfg(not(test))]
             Self::NoPower(_) => UnloadAction::Done,

@@ -6,8 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::ids::{PatrolGroupId, PlayerHandle, UnitHandle, UnitHandleKey};
-use crate::units::player_lists::PlayerList;
+use crate::ids::{PlayerHandle, TownHandle, UnitHandle, UnitHandleKey};
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
@@ -45,7 +44,7 @@ trait FootprintRecords {
     /// The building tile and extent, unless its class needs no footprint clearance.
     fn footprint(&mut self, building: UnitHandle) -> Option<Footprint>;
     /// Resolve the complex unit and check its movement class together. Exclude the building itself.
-    fn movable_complex(&mut self, u: u64, building: UnitHandle) -> Option<UnitHandle>;
+    fn movable_complex(&mut self, u: Option<UnitHandle>, building: UnitHandle) -> Option<UnitHandle>;
     /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`
     fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
@@ -54,7 +53,7 @@ trait FootprintRecords {
 
 pub trait TownSearch {
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
-    fn nearest_town(&mut self, player: PlayerHandle, point: (i32, i32), continent: Option<u16>) -> u64;
+    fn nearest_town(&mut self, player: PlayerHandle, point: (i32, i32), continent: Option<u16>) -> Option<TownHandle>;
 }
 
 /// Test runs may keep the idle local player in the game. Only a world
@@ -117,22 +116,32 @@ pub trait RestHost {
 }
 
 /// `GetNearestArea(tile, same continent)`: the town nearest to the tile (the last of equals in the towns' order,
-/// walked from the end), 0 for none.
-pub fn nearest_area<H: TownSearch + ?Sized>(h: &mut H, p: PlayerHandle, x: i32, y: i32, same: bool) -> u64 {
+/// walked from the end).
+pub fn nearest_area<H: TownSearch + ?Sized>(
+    h: &mut H,
+    p: PlayerHandle,
+    x: i32,
+    y: i32,
+    same: bool,
+) -> Option<TownHandle> {
     let continent = h.continent_id(x, y);
     h.nearest_town(p, (x, y), same.then_some(continent))
 }
 
-fn closest_in_order((x, y): (i32, i32), towns: &[u64], mut tile: impl FnMut(u64) -> Option<(i32, i32)>) -> u64 {
+fn closest_in_order(
+    (x, y): (i32, i32),
+    towns: &[Option<TownHandle>],
+    mut tile: impl FnMut(TownHandle) -> Option<(i32, i32)>,
+) -> Option<TownHandle> {
     let mut best: i32 = 0;
-    let mut area = 0u64;
-    for &town in towns.iter().rev().filter(|&&t| t != 0) {
+    let mut area = None;
+    for &town in towns.iter().rev().flatten() {
         let Some((cx, cy)) = tile(town) else { continue };
         let (dy, dx) = (cy.wrapping_sub(y), cx.wrapping_sub(x));
         let distance = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
-        if area == 0 || distance < best {
+        if area.is_none() || distance < best {
             best = distance;
-            area = town;
+            area = Some(town);
         }
     }
     area
@@ -145,14 +154,13 @@ struct NearestTown {
     continent: Option<u16>,
 }
 impl crate::units::player::PlayerQuery for NearestTown {
-    type Output = u64;
-    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> u64 {
+    type Output = Option<TownHandle>;
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Option<TownHandle> {
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
         let (x, y) = self.point;
         let point = ee_base::sparse::TilePoint { x, y };
-        closest_in_order(self.point, &lists[PlayerList::Towns], |town| {
-            crate::astar::cm_io::closest_town_tile(world, crate::ids::TownHandle::from_u64(town), point, self.continent)
-                .map(|p| (p.x, p.y))
+        closest_in_order(self.point, &lists.towns, |town| {
+            crate::astar::cm_io::closest_town_tile(world, Some(town), point, self.continent).map(|p| (p.x, p.y))
         })
     }
 }
@@ -189,10 +197,10 @@ pub fn checksum(world: &crate::World, player: PlayerHandle, out: &mut ErrorCheck
 }
 
 /// Remove the first matching ally for each player retained by the load.
-pub fn remove_ally(world: &mut crate::World, players: &[u64], other: PlayerHandle) {
+pub fn remove_ally(world: &mut crate::World, players: &[PlayerHandle], other: PlayerHandle) {
     for &player in players {
         let lists = world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player lists");
-        lists.remove(PlayerList::Allies, other.raw_u64());
+        super::player_lists::remove_first(&mut lists.allies, other);
     }
 }
 
@@ -263,10 +271,10 @@ pub(super) fn town_needing_refresh(
     player: PlayerHandle,
     index: usize,
     adopt: bool,
-) -> Option<u64> {
+) -> Option<TownHandle> {
     let lists = world.player_by_handle(player)?.lists.as_deref()?;
-    let &town = lists[PlayerList::Towns].get(index)?;
-    if town == 0 || world.towns().get(town).and_then(|t| t.town.mPatrolGroup).is_some() {
+    let town = (*lists.towns.get(index)?)?;
+    if world.towns().get(town).and_then(|t| t.town.mPatrolGroup).is_some() {
         return None;
     }
     if !adopt {
@@ -274,11 +282,13 @@ pub(super) fn town_needing_refresh(
     }
     let Some(record) = world.towns().get(town) else { return Some(town) };
     let hull = record.area.area.hull_points();
-    let candidate = lists[PlayerList::Patrols].iter().copied().filter_map(PatrolGroupId::from_raw).find(|&group| {
+    let candidate = lists.patrols.iter().copied().find(|&group| {
         let Some(route) = world.patrol_groups().get(group) else { return false };
         if !route.is_town_patrol()
-            || lists[PlayerList::Towns]
+            || lists
+                .towns
                 .iter()
+                .flatten()
                 .filter_map(|&t| world.towns().get(t)?.town.mPatrolGroup)
                 .any(|id| id == group)
         {
@@ -323,9 +333,7 @@ impl PatrolScan {
             world.towns_mut().assign_patrol(town, group);
         }
         while let Some(town) = mode.next(world, player, &mut self.remaining) {
-            let plan = crate::ids::TownHandle::from_u64(town)
-                .and_then(|town| crate::cp::town_world::PatrolPoints::plan(world, town));
-            if let Some((id, route)) = plan {
+            if let Some((id, route)) = crate::cp::town_world::PatrolPoints::plan(world, town) {
                 self.pending = Some((id, route.group()));
                 return Some(route);
             }
@@ -340,13 +348,13 @@ impl TownRefresh {
         world: &mut crate::World,
         player: PlayerHandle,
         remaining: &mut Option<usize>,
-    ) -> Option<u64> {
+    ) -> Option<TownHandle> {
         if remaining.is_none() {
             let pl = world.player_by_handle(player)?;
             if matches!(self, Self::Normal) && pl.kind.mKind == super::player_kind::EeUnitsPlayerKindTag::Computer {
                 return None;
             }
-            *remaining = Some(pl.lists.as_deref().expect("live player for mLists")[PlayerList::Towns].len());
+            *remaining = Some(pl.lists.as_deref().expect("live player for mLists").towns.len());
         }
         let adopt = matches!(self, Self::Repair { adopt: true });
         let cursor = remaining.as_mut()?;
@@ -380,7 +388,7 @@ impl WonderChange {
     }
     fn apply(world: &mut crate::World, player: PlayerHandle, change: impl Fn(u32) -> u32) {
         let Some(lists) = world.player_by_handle(player).and_then(|p| p.lists.as_deref()) else { return };
-        for unit in lists[PlayerList::Wonders].clone() {
+        for unit in lists.wonders.clone() {
             if let Some(wonder) = world.units_mut().get_by_handle_mut(unit) {
                 let start = &mut wonder.complex.mCloaked;
                 *start = change(*start);
@@ -509,7 +517,7 @@ impl Clearance {
                 }
             }
             let occupant = self.units.next()?;
-            let Some(unit) = records.movable_complex(occupant, self.building) else { continue };
+            let Some(unit) = records.movable_complex(UnitHandle::from_u64(occupant), self.building) else { continue };
             if let Some(point) = records.advance_outside(unit, self.bounds) {
                 return Some((unit, FootprintTarget::Waypoint(point)));
             }
@@ -827,8 +835,8 @@ pub(super) fn add_to_repatrol(world: &mut crate::World, unit: UnitHandle) {
     // while a game loads, the owner is only staged for its slot
     let player = world.player_key(owner);
     let Some(lists) = world.player_by_handle_mut(player).and_then(|pl| pl.lists.as_deref_mut()) else { return };
-    if !lists[PlayerList::Repatrol].contains(&unit.raw_u64()) {
-        lists[PlayerList::Repatrol].push(unit.raw_u64());
+    if !lists.repatrol.contains(&unit) {
+        lists.repatrol.push(unit);
         world.units_mut().add_holder(id);
     }
 }
@@ -892,7 +900,7 @@ pub fn wonder_time(world: &crate::World, player: PlayerHandle, index: usize) -> 
     world
         .player_by_handle(player)
         .and_then(|p| p.lists.as_deref())
-        .and_then(|lists| lists[PlayerList::Wonders].get(index))
+        .and_then(|lists| lists.wonders.get(index))
         .and_then(|&wonder| world.units().get_by_handle(wonder))
         .map_or(0, |u| u.complex.mCloaked as i32)
 }
@@ -935,7 +943,7 @@ mod clearance {
             }
             Some(Footprint { x: unit.rts.mTileX, y: unit.rts.mTileY, size: class.fields.mTileSize })
         }
-        fn movable_complex(&mut self, u: u64, building: UnitHandle) -> Option<UnitHandle> {
+        fn movable_complex(&mut self, u: Option<UnitHandle>, building: UnitHandle) -> Option<UnitHandle> {
             let (_, unit) = rec::UnitKey::ComplexOf(u).resolve(self)?;
             let handle = unit.key()?;
             if handle == building {
@@ -1098,7 +1106,12 @@ pub mod game {
                 .expect("continent terrain must be installed")
                 .continent_id_at_in(self.0, ee_base::sparse::TilePoint { x, y })
         }
-        fn nearest_town(&mut self, player: PlayerHandle, point: (i32, i32), continent: Option<u16>) -> u64 {
+        fn nearest_town(
+            &mut self,
+            player: PlayerHandle,
+            point: (i32, i32),
+            continent: Option<u16>,
+        ) -> Option<TownHandle> {
             use crate::units::player::PlayerQuery;
             NearestTown { point, continent }.query_in(self.0, player)
         }

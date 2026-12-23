@@ -265,7 +265,7 @@ impl StormRoute {
             choice = match draw {
                 Draw::Ready(plan) => return plan,
                 Draw::Slot(count) => Choice::Town(sim_world.draw_int(1, count - 1) as usize),
-                Draw::Town(towns) => Choice::Destination(TownHandle::from_u64(towns.draw(sim_world))),
+                Draw::Town(towns) => Choice::Destination(towns.draw(sim_world)),
                 Draw::Point(point) => match point.draw(sim_world) {
                     Continue(next) => Choice::Sample(next),
                     Break(None) => Choice::Fallback,
@@ -551,7 +551,7 @@ fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
 #[test]
 fn standalone_routes_use_installed_towns_and_borrowed_continents_without_registration() {
     use crate::astar::continent_grid::TilePoint;
-    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::units::player_lists::EeUnitsPlayerLists;
     use crate::world::{game_hooks::WorldStore, Player};
 
     let mut world = crate::World::new();
@@ -574,7 +574,7 @@ fn standalone_routes_use_installed_towns_and_borrowed_continents_without_registr
     let (_, town) = world.towns_mut().alloc_town(owner_handle);
     world.towns_mut().get_mut(town).unwrap().area.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);
     let mut lists = Box::<EeUnitsPlayerLists>::default();
-    lists[PlayerList::Towns].push(town.raw_u64());
+    lists.towns.push(Some(town));
     human.lists = Some(lists);
     world.set_player(slot, human);
     let owner = WorldStore::new(world);

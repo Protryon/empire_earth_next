@@ -157,6 +157,7 @@ for n in (1110,1115):
         check=json.loads((repeated/'resume-3437000/verified.json').read_text())
         assert check['at_ms']==3437415 and check['ticks']==121
 print("Checked the active recall save and the extended match")
+PY
 for name in coastboats coastshot coastfirst shoreline shorefirst beachcrew{,_spend} beachfirst; do
     cmp "$work/$name.csv" "docs/classic_pressure_$name.csv"
 done

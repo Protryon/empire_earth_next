@@ -53,7 +53,7 @@ mod live {
             tile_x: x,
             tile_y: y,
             player: v.player_in(world).map(|p| p.key()),
-            complex: UnitHandle::from_u64(if v.is_unit() { v.complex_unit_handle_in(world) } else { 0 }),
+            complex: if v.is_unit() { v.complex_key_in(world) } else { None },
             ..GroupUnit::default()
         };
         if v.is_complex() {
@@ -61,7 +61,7 @@ mod live {
             u.location = v.location();
             u.disabled = c.mIsDisabled;
             u.built = v.is_built();
-            u.container = UnitHandle::from_u64(world.units().handle_of_opt(v.container_id()));
+            u.container = world.units().key_of_opt(v.container_id());
             u.active_group = v.active_group_id();
         }
         if let Some(c) = v.class_in(world) {
@@ -94,7 +94,7 @@ mod live {
             self.player_by_handle(player).map_or(0, crate::world::Player::raw_id)
         }
         fn fill_members(&self, player: impl PlayerKey, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
-            crate::units::ffi::Selection::Fill { player: player.key().map(PlayerHandle::raw_u64), slot }.read(self, ids)
+            crate::units::ffi::Selection::Fill { player: player.key(), slot }.read(self, ids)
         }
         type Layout<'a> = crate::formations::units::PathFormation<'a>;
         fn path_layout<'a>(&self, formation: crate::ids::FormationHandle, units: &'a [UnitHandle]) -> Self::Layout<'a> {
@@ -210,7 +210,7 @@ mod live {
             crate::units::player_units::Roster::from(player.key()).handles_in(self, false)
         }
         fn viewed_unit(&self, player: impl PlayerKey) -> Option<UnitHandle> {
-            self.player_by_handle(player).and_then(|p| UnitHandle::from_raw(p.objects.mViewedUnit.raw()))
+            self.player_by_handle(player).and_then(|p| p.objects.mViewedUnit)
         }
         fn selection_pair(&self, player: impl PlayerKey) -> go::SelectionPair {
             crate::units::player::with_player_in(self, player.key(), |pl| go::SelectionPair {

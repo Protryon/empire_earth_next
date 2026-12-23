@@ -760,10 +760,10 @@ impl UcHost for Mock {
         if projectile || self.current_tile == 0 || !RippleStep::water(self.terrain) {
             return None;
         }
-        self.wake_reads.push(unit.handle);
+        self.wake_reads.push(UnitHandle::opt_u64(unit.handle));
         Some(RippleStep {
             timer: self.wake,
-            rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(UnitHandle::from_u64(unit.handle), sim_world),
+            rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(unit.handle, sim_world),
             interval: self.ripple_interval,
             tick: self.clock.ms,
         })
@@ -1025,7 +1025,7 @@ impl UcHost for Mock {
         _sim_world: &mut crate::World,
     ) {
         let unit = unit.into().handle;
-        self.edits.push((self.log.len(), unit, edit));
+        self.edits.push((self.log.len(), UnitHandle::opt_u64(unit), edit));
     }
 
     fn snapshot_units(&mut self, tile: u64) -> Vec<UnitHandle> {

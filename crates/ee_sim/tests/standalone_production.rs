@@ -8,7 +8,6 @@ use ee_sim::{
         cu_body::{game::Game, start_production},
         cu_cargo::{queue_research, remove_research},
         kinds::EE_OBJECT_COMPLEX_UNIT,
-        player_objects::UnitPtrHandle,
         tick_driver::offline::{Roster, Seat, UnitArchive},
     },
     world::{game_hooks::WorldStore, Unit, UnitClass},
@@ -75,9 +74,9 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     owner.saved.mResourceCaps[3] = 20;
     owner.rts.mUnitCount = 1;
     owner.rts.mNextUniqueID = 8;
-    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+    owner.objects.mFirstUnit = Some(handle);
     owner.objects.mLastUnit = owner.objects.mFirstUnit;
-    owner.buckets[7].first = handle.raw();
+    owner.buckets[7].first = Some(handle);
     owner.buckets[7].count = 1;
     let store = WorldStore::new(source);
     let mut host = Game::for_owner(&store);
