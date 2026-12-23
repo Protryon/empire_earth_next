@@ -132,7 +132,6 @@ mod tests {
 
     fn check_effect_heights(geometry: Option<crate::geom::graphic::GraphicGeometry>) {
         use crate::geom::graphic_store::{GraphicDefinition, GraphicTable};
-        use crate::ids::GraphicObjectHandle;
         use crate::world::UnitClassUpgrade;
         let mut world = World::new();
         let height = geometry.as_ref().and_then(|g| g.initial_radius).unwrap_or_default();
@@ -159,7 +158,7 @@ mod tests {
                 world
                     .shared
                     .graphic_effects
-                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0),
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
             )
         };
         let class = ClassSnapshot { effects: [graphic(0x14), graphic(0x3b), graphic(2), None], ..Default::default() };

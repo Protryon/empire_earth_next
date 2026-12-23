@@ -1694,7 +1694,7 @@ pub trait UnitActionHost: UcHost {
         unit: Option<UnitHandle>,
         _model: &ee_base::math::types::GeTransformation,
         _tag: crate::geom::graphic::Tag,
-    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
+    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, GraphicEffectId)> {
         panic!("unexpected ripple sample for {unit:?}")
     }
     #[cfg(test)]

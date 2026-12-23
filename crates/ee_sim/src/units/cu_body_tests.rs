@@ -816,19 +816,19 @@ fn area_templates_keep_their_owner_but_recheck_each_upgrade_slot() {
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.fields.mAreaEffectTemplates = [-1, 0, 2, 3];
     let key = world.register_upgrade(stats);
-    assert!(AreaTemplate::read(&world, key.raw_u64(), 0).is_none());
-    assert!(AreaTemplate::read(&world, key.raw_u64(), 1).is_none());
-    let first = AreaTemplate::read(&world, key.raw_u64(), 2).unwrap();
+    assert!(AreaTemplate::read(&world, Some(key), 0).is_none());
+    assert!(AreaTemplate::read(&world, Some(key), 1).is_none());
+    let first = AreaTemplate::read(&world, Some(key), 2).unwrap();
     world.install_data(data(5));
     world.upgrade_mut(key).unwrap().fields.mAreaEffectTemplates[3] = 9;
-    let second = AreaTemplate::read(&world, key.raw_u64(), 3).unwrap();
+    let second = AreaTemplate::read(&world, Some(key), 3).unwrap();
     world.set_game_variant(0);
     assert_eq!((first.index, second.index), (2, 9));
     assert_eq!((first.variant.morale_bonus(), second.variant.morale_bonus()), (2, 5));
     assert!(std::sync::Arc::ptr_eq(&first.records, &world.shared.areas));
     assert!(std::sync::Arc::ptr_eq(&first.records, &second.records));
     world.remove_upgrade(key);
-    assert!(AreaTemplate::read(&world, key.raw_u64(), 3).is_none());
+    assert!(AreaTemplate::read(&world, Some(key), 3).is_none());
 }
 
 #[test]

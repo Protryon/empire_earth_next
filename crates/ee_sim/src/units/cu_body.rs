@@ -638,7 +638,7 @@ pub trait UnitActions {
     fn set_part_model(
         &mut self,
         unit: Option<UnitHandle>,
-        graphic_part: (u64, i64),
+        graphic_part: (Option<GraphicObjectHandle>, i64),
         frame: u32,
         paused: bool,
         sim_world: &mut crate::World,

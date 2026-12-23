@@ -108,7 +108,7 @@ fn terrain_mesh_visibility_and_column_major_ai_data_survive_fresh_handles() {
         for i in 0..144 {
             let a = from.tile_by_grid_index(i).unwrap();
             let b = map.tile_by_grid_index(i).unwrap();
-            assert_ne!(a.as_handle(), b.as_handle());
+            assert_ne!(a.key(), b.key());
             assert_eq!((a.height(), a.ai_value(), a.terrain_type()), (b.height(), b.ai_value(), b.terrain_type()));
             assert_eq!(a.visibility_words(), b.visibility_words());
         }
@@ -374,7 +374,7 @@ fn native_diamond_restores_reserved_array_grid_positions_and_column_major_ai() {
                 match (old.tile_by_grid_index(i), map.tile_by_grid_index(i)) {
                     (None, None) => continue,
                     (Some(a), Some(b)) => {
-                        assert_eq!(old.array_index_of_handle(a.as_handle()), map.array_index_of_handle(b.as_handle()));
+                        assert_eq!(old.array_index_of_handle(a.key()), map.array_index_of_handle(b.key()));
                         assert_eq!(a.ai_value(), b.ai_value());
                         assert_eq!(a.terrain_type(), b.terrain_type());
                         assert_eq!(a.visibility_words(), b.visibility_words());

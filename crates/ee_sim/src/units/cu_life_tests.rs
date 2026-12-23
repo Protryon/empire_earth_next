@@ -93,7 +93,7 @@ impl CuHost for Mock {
     }
 
     fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
-        assert_eq!(graphic.handle, 30);
+        assert_eq!(graphic.handle, crate::ids::GraphicObjectHandle::from_raw(30));
         GraphicComponents {
             turrets: 3,
             orbitals: vec![EeUnitsOrbital { speed: 8.0, ..Default::default() }],
@@ -920,9 +920,9 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = 2;
     world.unit_classes_mut().insert(key, class);
-    let mut insert = |slot: u8, upgrade: u64| {
+    let mut insert = |slot: u8, upgrade: usize| {
         let mut owner = Box::new(crate::world::Player::new());
-        owner.objects.upgrades = vec![None, None, upgrade];
+        owner.objects.upgrades = vec![None, None, crate::ids::StatsHandle::from_raw(upgrade)];
         let player = crate::ids::PlayerId::new(slot).unwrap();
         world.set_player(player, owner);
         let mut unit = Box::new(crate::world::Unit::new(true));

@@ -336,15 +336,24 @@ fn hit_graphics_follow_the_live_gate_tail_and_current_class() {
     record.unit.mUnitClass = Some(id);
     record.complex.mNextPart = Some(tail);
     world.units_mut().get_mut(tail).unwrap().complex.mPreviousPart = Some(head);
-    assert_eq!(Impact::Surface { sparks: true }.read(&world, unit), Some((Some(unit), 21)));
-    assert_eq!(Impact::GateTail.read(&world, unit), Some((Some(unit), 22)));
+    assert_eq!(
+        Impact::Surface { sparks: true }.read(&world, unit),
+        Some((Some(unit), GraphicEffectId::from_handle(21)))
+    );
+    assert_eq!(Impact::GateTail.read(&world, unit), Some((Some(unit), GraphicEffectId::from_handle(22))));
     world.units_mut().get_mut(tail).unwrap().complex.mPreviousPart = Some(other);
     let links = &mut world.unit_classes_mut().by_handle_mut(class).unwrap().links;
     links.mDamageEffect = GraphicEffectId::from_handle(23);
     links.mImpactSparksEffect = GraphicEffectId::from_handle(24);
-    assert_eq!(Impact::Surface { sparks: true }.read(&world, unit), Some((Some(unit), 24)));
-    assert_eq!(Impact::Surface { sparks: false }.read(&world, unit), Some((Some(unit), 21)));
-    assert_eq!(Impact::GateTail.read(&world, unit), Some((Some(replacement), 23)));
+    assert_eq!(
+        Impact::Surface { sparks: true }.read(&world, unit),
+        Some((Some(unit), GraphicEffectId::from_handle(24)))
+    );
+    assert_eq!(
+        Impact::Surface { sparks: false }.read(&world, unit),
+        Some((Some(unit), GraphicEffectId::from_handle(21)))
+    );
+    assert_eq!(Impact::GateTail.read(&world, unit), Some((Some(replacement), GraphicEffectId::from_handle(23))));
     world.units_mut().remove(other);
-    assert_eq!(Impact::GateTail.read(&world, unit), Some((None, 23)));
+    assert_eq!(Impact::GateTail.read(&world, unit), Some((None, GraphicEffectId::from_handle(23))));
 }

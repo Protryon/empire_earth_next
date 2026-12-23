@@ -129,8 +129,8 @@ impl PlayerHost for World {
     fn player_id(&mut self) -> u32 {
         self.me
     }
-    fn player_at(&mut self, index: u32) -> u64 {
-        100 + u64::from(index)
+    fn player_at(&mut self, index: u32) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(100 + index as usize)
     }
     fn pending_population(&mut self) -> i32 {
         self.pending.iter().copied().fold(0, i32::wrapping_add)
@@ -740,7 +740,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
         else {
             panic!("missing order")
         };
-        assert_eq!(order.producer, producer.raw_u64());
+        assert_eq!(order.producer, Some(producer));
         assert_eq!(order.product_class, world.unit_classes().handle_at(made as usize));
         phase = if producer == capitol.1 { FreeUnitPower::Search(cursor) } else { FreeUnitPower::Created };
     }

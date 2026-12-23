@@ -776,7 +776,6 @@ fn shot_rotation_uses_the_installed_animation_even_with_no_renderer_tags() {
         graphic_store::{GraphicDefinition, GraphicTable},
         model_info::{self, ModelInfo},
     };
-    use crate::ids::GraphicObjectHandle;
     use crate::world::UnitClassUpgrade;
     let mut world = crate::World::new();
     let (mut source, shared) = model_info::tests::sample();

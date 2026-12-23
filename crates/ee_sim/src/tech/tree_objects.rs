@@ -268,7 +268,6 @@ mod tests {
 
     #[test]
     fn two_world_owners_isolate_store_and_tree_object_queries_without_global_hooks() {
-        use crate::ids::ButtonHandle;
         use crate::tech::{nodes::EeTechTreeRecord, tech_ids};
 
         let first = TestOwner::new();

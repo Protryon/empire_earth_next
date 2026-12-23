@@ -37,7 +37,7 @@ impl PlayerHost for World {
         if let Some(stance) = self.stance_after_sharing.take() {
             self.other_stance = stance;
         }
-        self.log.push(format!("request {other} {add}"));
+        self.log.push(format!("request {} {add}", other.raw()));
     }
 }
 

@@ -2853,7 +2853,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
         archive.install(&mut dest).unwrap();
         archive.restore(&mut dest).unwrap();
         let unit = player_unit_in(&dest, dest.player_key(slot).unwrap(), saved).unwrap();
-        assert_eq!(dest.units().pooled_handles().contains(&unit.as_handle()), !heap);
+        assert_eq!(dest.units().pooled_handles().contains(&unit.key().unwrap()), !heap);
         assert_eq!(unit.complex, expected);
         assert_eq!(unit.physical_model.location, pose);
         assert!(dest.map().unwrap().tile(3, 4).unwrap().has_unit(UnitHandle::from_u64(unit.as_handle()).unwrap()));

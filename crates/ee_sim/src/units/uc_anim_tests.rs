@@ -76,7 +76,6 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
         graphic_store::{GraphicDefinition, GraphicTable},
         model_info::{self, ModelInfo},
     };
-    use crate::ids::GraphicObjectHandle;
     use crate::units::step::UnitStep;
     use crate::world::{Unit, UnitClassUpgrade};
     let mut world = crate::World::new();
@@ -292,7 +291,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
     for paused in [false, true] {
         u.complex.mIsAnimationPaused = paused;
         let snapshot = AnimationSnapshot::read(&world, Some(&u), Some(class), Some(100));
-        assert_eq!(snapshot.model, Some(47));
+        assert_eq!(snapshot.model, GraphicObjectHandle::from_raw(47));
         u.complex.mIsAnimationPaused = !paused;
         let mut h = Mock::default().with_ms(100).with_frame(7).with_velocity(4.5);
         h.animation_state = 8;
@@ -437,9 +436,12 @@ fn foundation_graphic_uses_actual_class_while_clock_follows_late_dispatch_state(
     u.complex.mAnimation = 3;
     let snapshot = AnimationSnapshot::read(&w, Some(&u), Some(dispatch), Some(10));
     assert_eq!(snapshot.model, None);
-    assert_eq!(snapshot.fallback_model, 81);
+    assert_eq!(snapshot.fallback_model, GraphicObjectHandle::from_raw(81));
     let graphic = UnitGraphic::read(&w, &u);
-    assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (81, None, 0));
+    assert_eq!(
+        (graphic.model(), graphic.scale(), graphic.attack_state()),
+        (GraphicObjectHandle::from_raw(81), None, 0)
+    );
     let mut input = EeUnitsAnimateIn { state: snapshot.input.state, speed_scaled: true, ..Default::default() };
     u.complex.mAnimation = 4;
     u.complex.mAnimationTime = 92;
@@ -467,7 +469,10 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     assert_eq!(UnitGraphic::read(&world, &unit).attack_state(), 0);
     unit.unit.mUnitClass = Some(class);
     let graphic = UnitGraphic::read(&world, &unit);
-    assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (83, Some(1.5), 8));
+    assert_eq!(
+        (graphic.model(), graphic.scale(), graphic.attack_state()),
+        (GraphicObjectHandle::from_raw(83), Some(1.5), 8)
+    );
     assert_eq!(graphic.attack_progress(), None);
     unit.complex.mAnimation = 8;
     unit.physical_model.frame = 17;
@@ -480,7 +485,7 @@ fn attack_animation_and_picker_use_the_live_upgrade_and_actual_class() {
     assert_eq!(UnitGraphic::read(&world, &unit).attack_progress(), None);
     unit.unit.mStats = None;
     let graphic = UnitGraphic::read(&world, &unit);
-    assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (0, None, 0));
+    assert_eq!((graphic.model(), graphic.scale(), graphic.attack_state()), (None, None, 0));
 }
 
 #[test]
@@ -547,7 +552,7 @@ fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
         unit.physical_model.frame = reads + 5;
         let mut sample = AnimationSnapshot::read(&world, Some(&unit), None, Some(reads * 10));
         if reads == 1 {
-            sample.model = Some(0);
+            sample.model = Some(crate::ids::GraphicObjectHandle::fixture(1));
         }
         sample
     });

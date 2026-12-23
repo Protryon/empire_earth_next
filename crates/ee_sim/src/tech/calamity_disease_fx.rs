@@ -326,7 +326,7 @@ mod tests {
                 world
                     .shared
                     .graphic_effects
-                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0),
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
             )
         };
         let class = ClassSnapshot {
@@ -449,7 +449,7 @@ mod tests {
             world
                 .shared
                 .graphic_effects
-                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x23, ..Default::default() }, 0),
+                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x23, ..Default::default() }, None),
         );
         world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
             handle: Some(CalamityClassHandle::fixture(17)),
@@ -536,7 +536,7 @@ mod tests {
                 world
                     .shared
                     .graphic_effects
-                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0),
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, None),
             )
         };
         let disease =

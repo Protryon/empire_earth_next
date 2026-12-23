@@ -237,7 +237,7 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
             assert_eq!(unit.complex.mContainer, Some(carrier));
             let records = &world.player(slot()).unwrap().lists.as_ref().unwrap().off_map;
             assert_eq!(records.len(), 1);
-            assert_eq!(records[0].mUnit.raw() as u64, unit.as_handle());
+            assert_eq!(records[0].mUnit.live(), unit.key());
             assert_eq!(records[0].mLocation, [1, 1]);
             assert_eq!(records[0].mReason, 6);
         });
@@ -802,7 +802,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
     let source = registered_pair(habitat(5), CLASS);
     let (old, territory) = source.update(|world| {
         world.area_ids.herd = 37;
-        let owner = world.player_handle(slot());
+        let owner = ee_sim::units::obj_fields::ImageLink::to(world.player_key(slot()));
         let (_, first) = world.areas_mut().alloc_herd(9);
         let (_, other) = world.areas_mut().alloc_herd(9);
         for (h, number) in [(first, 21), (other, 13)] {
@@ -883,7 +883,7 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
             assert_eq!(cm_io::area_bytes(world, handles[0]), territory);
             let first = world.areas().herd_fields(handles[0]).unwrap();
             assert_eq!((first.mID, world.areas().herd_fields(handles[1]).unwrap().mID), (21, 13));
-            assert_eq!(first.mPlayer, world.player_handle(slot()));
+            assert_eq!(first.mPlayer.live(), world.player_key(slot()));
             assert_eq!((first.mLeader, first.mTarget), (B, A));
             assert_eq!(first.mLists.units, [A, B]);
             for id in [A, B] {

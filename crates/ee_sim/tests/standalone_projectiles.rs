@@ -3,7 +3,6 @@
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::random::RandomStream;
 use ee_data::tables::EeDataGraphicEffectFields;
-use ee_sim::ids::GraphicObjectHandle;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     geom::{

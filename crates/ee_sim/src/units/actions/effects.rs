@@ -556,7 +556,7 @@ fn local_actions_record_even_when_the_unit_is_gone() {
         .prepare_goal_action(ActionNote::GoalStep, crate::units::rust_goal::GoalAction::Step);
     UnitStep::new(&mut world, handle, true).start_action_goal();
     assert_eq!(goal_obj::goal_start_time_in(&world, goal), 0);
-    assert_eq!(UnitStep::new(&mut world, handle, true).animation_source(), (0, 3));
+    assert_eq!(UnitStep::new(&mut world, handle, true).animation_source(), (None, 3));
     assert!(world.units().get(key).unwrap().complex.mIsAnimationPaused);
     UnitStep::new(&mut world, handle, true).finish_path(Some(19));
     UnitStep::new(&mut world, handle, false).finish_path(None);

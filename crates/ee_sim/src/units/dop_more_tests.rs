@@ -56,7 +56,7 @@ fn saved_links_are_unsigned_unit_and_signed_player_before_airport_placement() {
     let (_, handle) = world.units_mut().insert_unit(unit, false);
     world.doppelganger_mut(id).unwrap().base.mUnit = ImageLink::Live(handle);
     let model = GraphicObjectHandle::fixture(12);
-    assert_eq!(PlaceModel { model, last: 4 }.apply(&mut world, id), Some((true, 0, 0)));
+    assert_eq!(PlaceModel { model: ImageLink::Live(model), last: 4 }.apply(&mut world, id), Some((true, 0, 0)));
     for y in 0..4 {
         assert_eq!(world.map().unwrap().tile(0, y).unwrap().doppelgangers(), &[id]);
     }

@@ -105,7 +105,7 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
     class.fields.mAIKind = 0x1b;
     let handle = w.unit_classes_mut().insert(id, class);
     let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
-    let p = w.register_unplaced_player(player(up.raw_u64()));
+    let p = w.register_unplaced_player(player(Some(up)));
     for missing in [1, 3, usize::MAX] {
         assert!(ClassAt(missing).read(&w, Some(p)).is_none());
         assert!(Quote(missing as u32, 3).read(&w, Some(p)).is_none());
@@ -145,11 +145,11 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
     upgrade.fields.mPower = 15;
     upgrade.fields.mMaxHitPoints = 18;
     let up = w.register_upgrade(upgrade);
-    let p = w.register_unplaced_player(player(up.raw_u64()));
+    let p = w.register_unplaced_player(player(Some(up)));
     assert_eq!(UpgradeStats(2).read(&w, Some(p)), Some([11, 13, 15, 18]));
     assert_eq!(UpgradeLevel(2, 1).read(&w, Some(p)), Some(3));
     let (address, q) = Quote(2, 1).read(&w, Some(p)).unwrap();
-    assert_eq!(address, 0);
+    assert_eq!(address, None);
     let mut table = ee_data::tables::upgrade_default();
     table.mMaxLevel = 5;
     table.mFactors[1].mOffset = 0.5;
@@ -181,13 +181,13 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
 fn production_and_node_queries_copy_inputs_before_reentry() {
     let mut world = crate::World::new();
     let pid = PlayerId::new(1).unwrap();
-    world.set_player(pid, player(0));
+    world.set_player(pid, player(None));
     let mut source = UnitClass::new();
     source.fields.mTechnology = 1025;
     let source_id = ClassId::new(3);
     let class = world.unit_classes_mut().insert(source_id, source);
     let made = world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
-    let (uid, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (uid, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
     let unit = world.units_mut().get_mut(uid).unwrap();
     unit.rts.mPlayer = Some(pid);
     unit.unit.mUnitClass = Some(source_id);
@@ -196,7 +196,10 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
     let production = source.resolve(&world).production(4);
     let node = UnitTechnology(handle).read(&world, None);
     world.units_mut().remove(uid);
-    assert_eq!(production, Some(Production { producer_class: class, producer: handle, product_class: Some(made) }));
+    assert_eq!(
+        production,
+        Some(Production { producer_class: class, producer: Some(handle), product_class: Some(made) })
+    );
     assert_eq!(source.resolve(&world).production(4), None);
     assert_eq!(node, Some((None, 1025)));
 }

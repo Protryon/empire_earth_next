@@ -36,7 +36,7 @@ impl Mock {
 
 impl CuHost for Mock {
     fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
-        assert_eq!(graphic.handle, 30);
+        assert_eq!(graphic.handle, crate::ids::GraphicObjectHandle::from_raw(30));
         assert_eq!(self.ops().last(), Some(&Trace::SetGraphicModel));
         self.components.take().expect("one media snapshot")
     }

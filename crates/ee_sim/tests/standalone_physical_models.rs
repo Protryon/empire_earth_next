@@ -44,7 +44,7 @@ fn setup(x: f32, shift: bool) -> (World, ModelId) {
     world.install_graphics(table);
     let root = world.graphics().model(handle, 3).unwrap();
     let mut data = (**world.data()).clone();
-    data.media = vec![handle];
+    data.media = vec![GraphicObjectHandle::opt_raw(handle)];
     world.install_data(data.into());
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 2;

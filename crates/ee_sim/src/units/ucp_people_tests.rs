@@ -406,7 +406,7 @@ impl ConversionHost for Priest {
         Some(crate::ids::PlayerHandle::from_raw(3))
     }
     fn play_full(&mut self, sound: crate::units::audio::Cue, _sim_world: &mut crate::World) {
-        self.events.push(Play(sound.handle))
+        self.events.push(Play(sound.handle.raw_u64()))
     }
     fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds, _sim_world: &mut crate::World) {
         unreachable!()

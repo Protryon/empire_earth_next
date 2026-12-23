@@ -1153,7 +1153,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         drop(w.take_outputs());
         w.shared.graphic_effects.fixture(
             ee_data::tables::EeDataGraphicEffectFields { mKind: 0x10, mDetailLevel: 2, ..Default::default() },
-            0,
+            None,
         )
     });
     assert_eq!(GraphicKind::from_id(0x10), GraphicKind::AreaIcon);

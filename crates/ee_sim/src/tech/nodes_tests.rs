@@ -954,7 +954,7 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
 
 #[test]
 fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_isolated() {
-    use crate::ids::{ButtonHandle, ClassId, PlayerId};
+    use crate::ids::{ClassId, PlayerId};
     use crate::tech::civ::{EeTechCivCategory, EeTechCivLevel, UpgradePlan};
     use crate::tech::civilization::UpgradeBudget;
     use crate::tech::pricing::PreparedCost;
@@ -1167,7 +1167,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
 
 #[test]
 fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_across_worlds() {
-    use crate::ids::{ButtonHandle, ClassId, PlayerId};
+    use crate::ids::{ClassId, PlayerId};
     use crate::tech::civ::{EeTechCivCategory, EeTechCivEntry, EeTechCivLevel, UpgradePlan};
     use crate::tech::tech_ids::DatabaseEntry;
     use crate::units::tech_cases::{technology_available, Completion};

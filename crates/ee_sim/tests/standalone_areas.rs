@@ -451,7 +451,7 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
             goal_index: 0,
         },
     };
-    assert_ne!(request.graphic_effect, 0);
+    assert!(request.graphic_effect.is_some());
     let effects = |game: &Match| {
         game.store
             .update(World::take_outputs)

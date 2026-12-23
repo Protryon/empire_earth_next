@@ -1236,7 +1236,7 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
         world
             .shared
             .graphic_effects
-            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x14, ..Default::default() }, 0),
+            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x14, ..Default::default() }, None),
     );
     let db = world.shared.environment.calamities.clone();
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
@@ -1338,7 +1338,7 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
         world
             .shared
             .graphic_effects
-            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() }, 0),
+            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() }, None),
     );
     let db = world.shared.environment.calamities.clone();
     let class = ClassSnapshot {

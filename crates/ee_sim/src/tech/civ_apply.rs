@@ -575,7 +575,7 @@ mod class_upgrade_tests {
         player.objects.upgrades = vec![None; 8];
         player.objects.upgrades[7] = Some(handle);
         let player = w.register_unplaced_player(player);
-        (w, player, handle.raw_u64())
+        (w, player, handle)
     }
 
     #[test]

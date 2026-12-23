@@ -1945,6 +1945,12 @@ impl World {
         self.body_answers.get_mut(name).and_then(|q| q.pop_front()).unwrap_or_default()
     }
 }
+fn typed((old, new): (u64, u64)) -> (UnitHandle, UnitHandle) {
+    (UnitHandle::from_u64(old).unwrap(), UnitHandle::from_u64(new).unwrap())
+}
+fn raw_pairs(swaps: &[(UnitHandle, UnitHandle)]) -> Vec<(usize, usize)> {
+    swaps.iter().map(|(old, new)| (old.raw(), new.raw())).collect()
+}
 impl World {
     fn reset_groups(&mut self, player: u64) {
         use crate::units::player::PlayerMutation;
@@ -2062,11 +2068,16 @@ impl crate::units::player_body::PlayerBodyHost for World {
             }
         }
     }
-    fn replace_complex(&mut self, unit: UnitHandle, swaps: &[(u64, u64)]) {
-        self.log.push(format!("swaps complex {:#x} {swaps:x?}", unit.raw()));
+    fn replace_complex(&mut self, unit: UnitHandle, swaps: &[(UnitHandle, UnitHandle)]) {
+        self.log.push(format!("swaps complex {:#x} {:x?}", unit.raw(), raw_pairs(swaps)));
     }
-    fn replace_air_traffic(&mut self, player: PlayerHandle, swaps: &[(u64, u64)], _sim_world: &mut crate::World) {
-        self.log.push(format!("swaps traffic {:#x} {swaps:x?}", player.raw()));
+    fn replace_air_traffic(
+        &mut self,
+        player: PlayerHandle,
+        swaps: &[(UnitHandle, UnitHandle)],
+        _sim_world: &mut crate::World,
+    ) {
+        self.log.push(format!("swaps traffic {:#x} {:x?}", player.raw(), raw_pairs(swaps)));
     }
     fn clear_units(&mut self, _player: PlayerHandle, list: HeldUnits, _sim_world: &mut crate::World) {
         self.edit_units(list, ListOp::Clear);
@@ -2288,7 +2299,7 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     w.current = PLAYER;
     w.log.clear();
     w.arena.clone().edit(|sim_world| {
-        units_swapped(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), &[(0, new_unit), (old, new_unit)], sim_world)
+        units_swapped(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), &[(old, new_unit)].map(typed), sim_world)
     });
     {
         assert!(
@@ -2306,15 +2317,15 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
         b[..6],
         [
             "body next_complex 0x0 0 0".to_owned(),
-            "swaps complex 0x10 [(0, 20), (10, 20)]".to_string(),
+            "swaps complex 0x10 [(10, 20)]".to_string(),
             "body next_complex 0x10 0 0".to_owned(),
-            "swaps complex 0x20 [(0, 20), (10, 20)]".to_string(),
+            "swaps complex 0x20 [(10, 20)]".to_string(),
             "body next_complex 0x20 0 0".to_owned(),
-            format!("swaps traffic {PLAYER:#x} [(0, 20), (10, 20)]"),
+            format!("swaps traffic {PLAYER:#x} [(10, 20)]"),
         ]
     );
-    // the pair without an old unit skipped (the groups' own posts: the selection's removal and add, the two hot-key
-    // groups'); the local player's post; the wall test answered 0: no site
+    // the groups' own posts: the selection's removal and add, the two hot-key
+    // groups); the local player's post; the wall test answered 0: no site
     let tail = b[6..].to_vec();
     assert_eq!(
         tail,
@@ -2338,7 +2349,7 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     w.body_answers.insert("unbuilt_wall", [1].into());
     w.log.clear();
     w.arena.clone().edit(|sim_world| {
-        units_swapped(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), &[(new_unit, foreign)], sim_world)
+        units_swapped(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), &[(new_unit, foreign)].map(typed), sim_world)
     });
     {
         assert!(
@@ -2368,8 +2379,8 @@ fn reset_releases_the_viewed_unit_after_registration() {
     assert_eq!(
         ops,
         vec![
-            format!("body set_active {a:#x} 0 0"),
-            format!("body set_selected {s:#x} 0 0"),
+            format!("body set_active {:#x} 0 0", a.unwrap().to_raw()),
+            format!("body set_selected {:#x} 0 0", s.unwrap().to_raw()),
             "body unit_dereference 0x10 0 0".to_owned(),
             "body set_viewed 0x0 0 0".to_owned(),
         ]

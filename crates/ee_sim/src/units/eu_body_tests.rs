@@ -654,7 +654,7 @@ fn death_effect_keeps_resources_until_the_sound_decision() {
     u.rts.mTileX = OFF_MAP as i32;
     let (id, unit) = world.units_mut().insert_unit(u, false);
     let mut step = crate::units::step::UnitStep::for_tick(&mut world, unit);
-    assert!(matches!(step.mark_dead(true), DeathPhase::Effect(41)));
+    assert!(matches!(step.mark_dead(true), DeathPhase::Effect(effect) if effect.handle() == 41));
     assert_eq!(step.world.units().get(id).unwrap().unit.mResourceAmount, 8);
     assert!(matches!(step.death_sound(), DeathPhase::Ready { complex: false, sight: None }));
     assert_eq!(step.world.units().get(id).unwrap().unit.mResourceAmount, 0);

@@ -776,11 +776,6 @@ impl From<PlayerHandle> for Roster {
 }
 
 impl Roster {
-    /// [`Self::resolve_key`] as an integer, 0 for no player.
-    pub(crate) fn resolve(self, world: &crate::World) -> u64 {
-        PlayerHandle::opt_u64(self.resolve_key(world))
-    }
-
     /// Resolve the published header first. A staged player can occupy the
     /// header slot while the installed arena still refers to another player.
     pub(crate) fn resolve_key(self, world: &crate::World) -> Option<PlayerHandle> {

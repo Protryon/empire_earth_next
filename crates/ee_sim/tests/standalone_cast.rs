@@ -1106,7 +1106,7 @@ fn teleport_remembers_the_departure_point_and_holds_the_caster_once() {
             assert_eq!(records.len(), 1);
             assert_eq!(records[0].mReason, 4);
             assert_eq!(records[0].mLocation, [3, 4]);
-            assert_eq!(records[0].mUnit.raw() as u64, caster.as_handle());
+            assert_eq!(records[0].mUnit.live(), caster.key());
         });
     }
     session
@@ -1267,7 +1267,7 @@ fn time_warp_holds_the_parent_off_map_and_skips_return_if_it_dies() {
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].mReason, 3);
         assert_eq!(records[0].mLocation, [3, 4]);
-        assert_eq!(records[0].mUnit.raw(), world.units().key_of(session.ids[1]).unwrap().raw());
+        assert_eq!(records[0].mUnit.live(), world.units().key_of(session.ids[1]));
         let target = world.units_mut().get_mut(session.ids[1]).unwrap();
         assert_eq!((target.rts.mTileX, target.rts.mTileY), (-10000, -10000));
         assert!(!target.complex.mIsTinted);

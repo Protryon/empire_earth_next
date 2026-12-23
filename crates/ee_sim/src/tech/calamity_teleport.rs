@@ -396,8 +396,11 @@ mod tests {
             unit.complex.mIsDisabled = true;
             let (key, handle) = world.units_mut().insert_unit(unit, true);
             let session = Session { store: WorldStore::new(world), key, recycle };
-            let mut arrival =
-                Arrival { key, share: 0.5, phase: Landing::Visual([1., 2., 0.], visual(Some(handle), 91)) };
+            let mut arrival = Arrival {
+                key,
+                share: 0.5,
+                phase: Landing::Visual([1., 2., 0.], visual(Some(handle), GraphicEffectId::from_handle(91))),
+            };
             let owner: &dyn GameWorld = &session;
             while !arrival.done() {
                 assert!(owner.update(|world| arrival.advance(world)).is_none());

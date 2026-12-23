@@ -1332,9 +1332,9 @@ mod tests {
     #[test]
     fn leak_reporting_keeps_heap_units_and_clears_both_reference_counts() {
         let mut units = Units::new();
-        let (first, first_handle) = units.insert(Box::new(Unit::new(true)), true);
+        let (first, first_handle) = units.insert_unit(Box::new(Unit::new(true)), true);
         let (heap, _) = units.insert(Box::new(Unit::new(true)), false);
-        let (last, last_handle) = units.insert(Box::new(Unit::new(true)), true);
+        let (last, last_handle) = units.insert_unit(Box::new(Unit::new(true)), true);
         units.add_holder(last);
         assert_eq!(units.pooled_handles(), [first_handle, last_handle]);
         units.clear_pooled_holders();

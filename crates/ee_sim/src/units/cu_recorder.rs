@@ -1030,13 +1030,21 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn set_part_model(
         &mut self,
         unit: Option<UnitHandle>,
-        graphic_part: (u64, i64),
+        graphic_part: (Option<GraphicObjectHandle>, i64),
         frame: u32,
         paused: bool,
         sim_world: &mut crate::World,
     ) {
         let (graphic, part) = graphic_part;
-        self.record(Trace::SetPartModel, unit, graphic, part, 0, &mut [0.0; 4], sim_world);
+        self.record(
+            Trace::SetPartModel,
+            unit,
+            GraphicObjectHandle::opt_u64(graphic),
+            part,
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        );
         self.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame), sim_world);
         use crate::units::cu_records::{Change, Field};
         self.write_record(unit, Change::Field(Field::ClearAnimationTime), sim_world);

@@ -32,7 +32,7 @@ struct Mock {
     goal: Option<GoalId>,
     path_dropped: bool,
     in_range: bool,
-    graphic: Option<(u64, u32)>,
+    graphic: Option<(crate::world::graphic_effects::GraphicEffectId, u32)>,
     created: EffectCreated,
     old_handle: EffectHandle,
     heal_changes: Vec<(u64, EffectHandle)>,
@@ -434,7 +434,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     let base = |kind| Mock {
         goal: Some(GoalId::fixture(7)),
         in_range: true,
-        graphic: Some((30, kind)),
+        graphic: crate::world::graphic_effects::GraphicEffectId::from_handle(30).map(|graphic| (graphic, kind)),
         created: EffectCreated { result: 0, handle: EffectHandle(55) },
         ..Default::default()
     };

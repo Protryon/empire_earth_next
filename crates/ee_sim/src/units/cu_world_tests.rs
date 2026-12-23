@@ -787,8 +787,11 @@ fn absent_effect_is_distinct_from_an_invisible_matching_effect() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     assert_eq!(get_effect(&mut h, UnitHandle::from_u64(U), 2, sim_world), None);
-    assert_eq!(get_effect(&mut h, UnitHandle::from_u64(U), 1, sim_world), Some(42));
-    assert_eq!(get_effect(&mut h, UnitHandle::from_u64(U), 3, sim_world), Some(0));
+    assert_eq!(
+        get_effect(&mut h, UnitHandle::from_u64(U), 1, sim_world),
+        Some(crate::world::graphic_effects::GraphicEffectId::from_handle(42))
+    );
+    assert_eq!(get_effect(&mut h, UnitHandle::from_u64(U), 3, sim_world), Some(None));
     assert_eq!(h.templates, [1, 2, 3, 1, 1, 2]);
 }
 

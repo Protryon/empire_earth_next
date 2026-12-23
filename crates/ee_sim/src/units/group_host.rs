@@ -533,7 +533,7 @@ pub use live::*;
 #[cfg(test)]
 mod tests {
     use super::GameGroups;
-    use crate::ids::{ClassId, GroupId, PlayerId, UnitHandle};
+    use crate::ids::{ClassId, PlayerId, UnitHandle};
     use crate::units::group_obj;
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::world::game_hooks::GameWorld;

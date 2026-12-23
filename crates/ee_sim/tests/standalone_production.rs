@@ -240,10 +240,7 @@ fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() 
 }
 
 fn training_session() -> (std::rc::Rc<WorldStore>, u64) {
-    use ee_sim::{
-        ids::StatsHandle,
-        units::player::{refs_of, with_ref},
-    };
+    use ee_sim::units::player::{refs_of, with_ref};
     let slot = PlayerId::new(1).unwrap();
     let id = SavedUnitId::from_parts(slot, 7);
     let (mut source, _) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });

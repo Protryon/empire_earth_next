@@ -395,7 +395,7 @@ fn recipients_follow_unit_transfers_but_keep_pinned_and_staged_players() {
     let handle = world.register_unplaced_player(ai);
     let mut member = Box::new(crate::world::Unit::new(false));
     member.rts.mPlayer = Some(slot);
-    let (id, unit) = world.units_mut().insert(member, false);
+    let (id, unit) = world.units_mut().insert_unit(member, false);
     let lookup = |world: &crate::World, source: Recipient| {
         source.read_in(world, |_, (player, cp)| (player, cp.map(crate::world::Player::handle)))
     };

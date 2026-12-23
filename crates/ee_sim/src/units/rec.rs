@@ -394,20 +394,20 @@ mod terrain_tests {
         let map = world.install_map(Box::new(Map::new(1.)));
         assert!(MapSource::Order.select(&world).is_none());
         assert!(super::order_player(&world, 1).is_none());
-        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), 0);
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), None);
         assert!(super::order_map(&world).is_none());
         world.set_standalone_rate(2, 1.);
         assert_eq!(MapSource::Order.select(&world).unwrap().key(), Some(map));
         assert_eq!(super::order_player(&world, 1).unwrap().key(), handle);
         assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), Some(handle));
-        assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve(&world), 0);
+        assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve_key(&world), None);
         assert_eq!(super::order_map(&world).unwrap().key(), Some(map));
         assert!(MapSource::Published.select(&world).is_none());
         let header = FakeWorld::default();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert!(MapSource::Order.select(&world).is_none());
         assert!(super::order_player(&world, 1).is_none());
-        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), 0);
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), None);
         assert!(super::order_map(&world).is_none());
     }
 

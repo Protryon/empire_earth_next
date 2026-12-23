@@ -866,7 +866,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(seen, [(2, 22, Ge3DPoint::new(11., 2., 0.)), (2, 11, Ge3DPoint::new(0., 8., 0.))]);
+        let effect = |id| crate::world::graphic_effects::GraphicEffectId::from_handle(id).unwrap();
+        assert_eq!(seen, [(2, effect(22), Ge3DPoint::new(11., 2., 0.)), (2, effect(11), Ge3DPoint::new(0., 8., 0.))]);
     }
 
     #[test]

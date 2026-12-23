@@ -565,7 +565,7 @@ fn upgrade_cursor_keeps_the_initial_bound_but_rechecks_reloaded_slots() {
         cursor.advance(4, &[0, 0x100, 0, 0x200].map(crate::ids::StatsHandle::from_raw)),
         crate::ids::StatsHandle::from_raw(0x100)
     );
-    let reloaded = [0, 0, 0x300, 0, 0x400];
+    let reloaded = [0, 0, 0x300, 0, 0x400].map(crate::ids::StatsHandle::from_raw);
     assert_eq!(cursor.advance(5, &reloaded).unwrap().raw_u64(), 0x300);
     assert!(cursor.advance(5, &reloaded).is_none());
 }
@@ -622,7 +622,7 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     assert!(owner.update(|world| refresh.advance(world, player)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player)));
     let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
-    assert_eq!((u.links.mButton, u.links.mModel), (base.links.mButton, base.links.mModel));
+    assert_eq!((u.links.mButton, u.links.mModel), (ButtonHandle::from_raw(19), GraphicObjectHandle::from_raw(20)));
     assert_eq!(SOUND_SLOTS.map(|slot| u.links.sound(slot)), [23, 24, 21, 22, 25, 26].map(SoundObjectHandle::from_raw));
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);

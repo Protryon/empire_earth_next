@@ -662,7 +662,9 @@ fn a_death_effect_can_replace_the_sound_without_restarting_the_effect() {
     class.links.mDeathEffect = GraphicEffectId::from_handle(41);
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), class);
     let (key, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    assert!(matches!(DeathMedia::read(&world, Some(class), UnitHandle::from_u64(unit), false), DeathMedia::Effect(41)));
+    assert!(
+        matches!(DeathMedia::read(&world, Some(class), UnitHandle::from_u64(unit), false), DeathMedia::Effect(effect) if effect.handle() == 41)
+    );
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.links.mDeathSound = crate::ids::SoundObjectHandle::from_raw(55);
     let handle = world.register_upgrade(stats);

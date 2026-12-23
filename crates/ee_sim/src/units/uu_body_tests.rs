@@ -387,7 +387,7 @@ impl UbHost for Mock {
     }
     fn damage_pair(&self, transfer: DamageTransfer, _sim_world: &crate::World) -> Option<DamageEffect> {
         let (source, target) = transfer.sources(|key| self.unit_class(key), |key| self.health(key).built)?;
-        assert_eq!(source.raw(), 81);
+        assert_eq!(source.handle(), 81);
         Some(DamageEffect { graphic: target, threshold: 0.5 })
     }
     fn create_damage_effect(
@@ -1143,7 +1143,7 @@ fn replacement_uses_old_damage_threshold_and_new_effect_only_when_built() {
         0.49,
         sim_world,
     );
-    assert_eq!(h.effects, [(NEW_UNIT, GraphicEffectId::from_handle(82))]);
+    assert_eq!(h.effects, [(NEW_UNIT, GraphicEffectId::from_handle(82).unwrap())]);
 }
 
 #[test]

@@ -1596,7 +1596,7 @@ fn cargo_rebinds_both_directions_and_off_map_order_then_releases_once() {
         for (i, key) in [first, second].into_iter().enumerate() {
             assert_eq!(dest.units().get(key).unwrap().complex.mContainer, Some(carrier));
             assert_eq!(dest.units().holders(key), Some(3));
-            assert_eq!(records[i].mUnit, ImageLink::Live(handles[i + 1]));
+            assert_eq!(records[i].mUnit, ee_sim::units::obj_fields::ImageLink::Live(handles[i + 1]));
             assert_eq!((records[i].mTime, records[i].mReason), (42 + i as u32, 6));
         }
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
@@ -2180,7 +2180,6 @@ fn worker_restores_ordered_detour_tiles_and_ignored_target_history_without_live_
 
 #[test]
 fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
-    use ee_sim::ids::GraphicObjectHandle;
     use ee_sim::{
         geom::{
             graphic::TurretLayout,

@@ -161,10 +161,10 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     w.set_standalone_rate(2, 1.);
     let offline = w.register_doppelganger(Default::default());
     let model = (ObserveUnit { unit: Some(unit), complex: None }).apply(&mut w, offline);
-    assert!(model.unwrap().is_null());
+    assert_eq!(model, None);
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
     let model = (ObserveUnit { unit: Some(unit), complex: None }).apply(&mut w, image);
-    assert!(model.unwrap().is_null());
+    assert_eq!(model, None);
     let view = &w.doppelganger(image).unwrap().complex;
     assert_eq!(view, &w.doppelganger(offline).unwrap().complex);
     assert_eq!((view.mTileX, view.mTileY, view.mScale), (15, 16, 1.25));

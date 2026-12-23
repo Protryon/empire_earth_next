@@ -587,7 +587,7 @@ mod tests {
         let model = GraphicObjectHandle::from_raw(37);
         assert_eq!(
             Observation { unit: Some(source), model, appearance: Appearance::Complex(Some(source)) }.apply(&mut w, id),
-            Some(model)
+            model
         );
         let d = &w.doppelganger(id).unwrap().complex;
         assert!(d.mIsFoundation);
@@ -598,7 +598,7 @@ mod tests {
         let rts = &mut rec::unit_mut_in(&mut w, source).unwrap().rts;
         (rts.mTileX, rts.mTileY) = (-10000, 8);
         let simple = Appearance::Simple { scale: 0., position: [1., 2., 3.] };
-        assert_eq!(Observation { unit: Some(source), model, appearance: simple }.apply(&mut w, id), Some(model));
+        assert_eq!(Observation { unit: Some(source), model, appearance: simple }.apply(&mut w, id), model);
         let d = &w.doppelganger(id).unwrap().complex;
         assert_eq!((d.mTileX, d.mTileY, d.mScale, d.mPackedHitPoints), (-10000, 8, 0.0, i32::MIN | 9));
         let m = &d.mTransformation.m;

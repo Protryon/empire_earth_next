@@ -90,7 +90,6 @@ pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite)
 mod tests {
     use super::*;
     use crate::geom::graphic_store::{GraphicDefinition, GraphicTable};
-    use crate::ids::GraphicObjectHandle;
     use crate::ids::StatsHandle;
     use crate::world::effect_store::{
         projectile::ProjectileView,

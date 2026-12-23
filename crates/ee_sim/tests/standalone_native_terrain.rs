@@ -18,7 +18,7 @@ use ee_sim::{
         pm,
         request::{take_completed, EePathAsgFlags},
     },
-    units::{map_save::diamond_rows, script, tick_driver::offline::TerrainArchive, world_save},
+    units::{map_save::diamond_rows, obj_fields::ImageLink, script, tick_driver::offline::TerrainArchive, world_save},
     world::{game_hooks::WorldStore, Map},
     World,
 };
@@ -495,11 +495,11 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             let off_map = &player.lists.as_deref().unwrap().off_map;
             let mut entries = off_map.iter();
             for saved in &state.off_map {
-                let raw = u32::try_from(saved.mUnit.raw()).unwrap();
+                let ImageLink::Saved(raw) = saved.mUnit else { continue };
                 if raw != u32::MAX {
                     let unit = linked.unit(ee_sim::ids::SavedUnitId::new(raw)).unwrap();
                     let entry = entries.next().unwrap();
-                    assert_eq!(entry.mUnit.raw() as u64, unit.as_handle());
+                    assert_eq!(entry.mUnit.live(), unit.key());
                     assert_eq!(
                         (entry.mTime, entry.mReason, entry.mLocation),
                         (saved.mTime, saved.mReason, saved.mLocation)

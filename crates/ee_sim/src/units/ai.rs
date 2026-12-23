@@ -596,12 +596,12 @@ mod tests {
         let disabled = Trigger { all_of: false, ..triggered(&[7], Some(command(42))) };
         let missing = Trigger { true_id: 0, ..triggered(&[8], Some(command(42))) };
         let any = Trigger { any_of: true, false_id: 3, false_action: Some(command(19)), ..Default::default() };
-        let command = action(
+        let script = action(
             &mut w,
             EEUnitActionID::kActionTakeoff,
             vec![disabled, missing, any, triggered(&[], Some(command(99)))],
         );
-        let mut cursor = ScriptCursor::new(&w, command);
+        let mut cursor = ScriptCursor::new(&w, script);
         assert_eq!(cursor.advance(None), Continue(8));
         // The second trigger found a finished goal, which the third one's pick does not see.
         assert_eq!(cursor.advance(Some(2)), Break(Evaluation::Command(Some(command(19)))));
@@ -675,10 +675,8 @@ mod tests {
     #[test]
     fn dropping_a_goal_reloads_the_live_script_but_does_not_drop_twice() {
         let mut w = crate::World::new();
-        let command =
-            action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], Some(command(0)))]);
-        let replacement =
-            action(&mut w, EEUnitActionID::kActionFly, vec![triggered(&[i64::from(WAYPOINTS)], Some(command(0)))]);
+        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], None)]);
+        let replacement = action(&mut w, EEUnitActionID::kActionFly, vec![triggered(&[i64::from(WAYPOINTS)], None)]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
         assert_eq!(
@@ -703,8 +701,7 @@ mod tests {
     fn a_replacement_script_can_change_the_command_on_the_second_pass() {
         let mut w = crate::World::new();
         let idle = action(&mut w, EEUnitActionID::kActionIdle, vec![]);
-        let command =
-            action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], Some(command(0)))]);
+        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], None)]);
         let replacement = action(&mut w, EEUnitActionID::kActionFly, vec![triggered(&[], idle)]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
@@ -732,8 +729,7 @@ mod tests {
     #[test]
     fn dropping_the_last_goal_starts_idle_and_checks_the_new_command() {
         let mut w = crate::World::new();
-        let command =
-            action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], Some(command(0)))]);
+        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![triggered(&[i64::from(OBSTACLE)], None)]);
         let idle = action(&mut w, EEUnitActionID::kActionIdle, vec![]);
         let (id, handle) = add_unit(&mut w, command);
         let mut ai = AiStep::new();
@@ -757,7 +753,7 @@ mod tests {
     #[test]
     fn final_ai_phase_resolves_the_class_installed_by_the_action_callback() {
         let mut world = crate::World::new();
-        let (id, unit) = add_unit(&mut world, 0);
+        let (id, unit) = add_unit(&mut world, None);
         let mut ai = AiStep::new();
         ai.phase = Phase::AfterStart { check_idle: false };
         assert!(matches!(ai.tick(&mut world, unit, None), Continue(Effect::Changed(_))));
@@ -770,7 +766,7 @@ mod tests {
     #[test]
     fn no_command_and_gather_restart_both_skip_the_final_idle_read() {
         let mut w = crate::World::new();
-        let (id, handle) = add_unit(&mut w, 0);
+        let (id, handle) = add_unit(&mut w, None);
         let mut ai = AiStep::new();
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!(ai.out.path, 2);

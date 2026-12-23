@@ -2334,7 +2334,7 @@ fn installed_explore_needs_routes_and_stop_clears_the_goal() {
 #[test]
 fn installed_delete_refunds_only_a_paid_foundation() {
     use ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor;
-    use ee_sim::ids::{ClassId, StatsHandle};
+    use ee_sim::ids::ClassId;
     for paid in [false, true] {
         let (store, player, worker) = citizen_with_micro(
             12,
@@ -2610,7 +2610,7 @@ fn installed_cast_links_the_caster_and_only_a_known_target() {
 
 fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2], built: bool) -> u64 {
     use ee_sim::{
-        ids::{ClassId, TilePos, UnitId},
+        ids::{ClassId, TilePos},
         units::{
             kinds::EE_OBJECT_COMPLEX_UNIT,
             player::{refs_of, with_ref},
@@ -4192,7 +4192,7 @@ fn check_replant(ready: bool, robotic: Option<bool>, edge: bool, first: u32, exp
 #[test]
 fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
     use ee_sim::{
-        ids::{ClassId, TilePos, UnitId},
+        ids::{ClassId, TilePos},
         unit_ids::EEUnitCategory,
         units::{group::EE_MOVEMENT_LAND, pm},
         world::UnitClassUpgrade,
@@ -4332,7 +4332,7 @@ fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
 }
 
 fn place_actor(world: &mut World, unit: u64, [x, y]: [i32; 2]) {
-    use ee_sim::ids::{TilePos, UnitId};
+    use ee_sim::ids::TilePos;
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
     let key = u.unit.mComplexUnit.unwrap();
     u.complex.mCurrentPhysicsAction = 3;

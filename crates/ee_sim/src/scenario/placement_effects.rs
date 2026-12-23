@@ -1273,7 +1273,7 @@ mod tests {
             world.units_mut().remove(f.soldier_id);
             assert!(matches!(
                 CreationView::new(world).placed_unit(UnitHandle::from_u64(handle), None),
-                Ok(CreatedUnit { id: 0, sound: 0, owner: None })
+                Ok(CreatedUnit { id: 0, sound: None, owner: None })
             ));
             world.scenario_mut().remove_element(object);
         });

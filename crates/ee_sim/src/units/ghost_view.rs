@@ -1,6 +1,7 @@
 //! Copy only owned placement data before invoking game services.
+use crate::ids::{GhostId, UnitClassHandle};
 #[cfg(not(test))]
-use crate::ids::{GhostId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, UnitHandle};
 
 use super::ghost_body::*;
 use super::obj_fields::{GhostKey, GhostView};

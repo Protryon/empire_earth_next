@@ -333,7 +333,7 @@ fn pool_policy_belongs_to_the_publishing_world() {
     for _ in 0..2 {
         let (_, handle) = publish(&mut pool.world, Box::new(Unit::new(true)), true, false);
         publish(&mut heap.world, Box::new(Unit::new(true)), true, false);
-        assert_eq!(pool.world.units().pooled_handles(), [handle.raw_u64()]);
+        assert_eq!(pool.world.units().pooled_handles(), [handle]);
         assert!(heap.world.units().pooled_handles().is_empty());
         drop(pool.world.units_mut().drain_all());
         drop(heap.world.units_mut().drain_all());

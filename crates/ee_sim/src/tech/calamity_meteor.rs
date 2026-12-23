@@ -135,7 +135,7 @@ mod tests {
             let id = ClassId::new(1);
             let mut template = UnitClass::new();
             if visual {
-                template.links.mCreationEffect = Some(world.shared.graphic_effects.fixture(Default::default(), 0));
+                template.links.mCreationEffect = Some(world.shared.graphic_effects.fixture(Default::default(), None));
             }
             let class = world.unit_classes_mut().insert(id, template);
             let (parent, meteor) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);

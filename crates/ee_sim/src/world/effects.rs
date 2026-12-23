@@ -266,7 +266,7 @@ mod tests {
         let table = owner.inspect(|world| world.shared.graphic_effects.clone());
         let fields =
             ee_data::tables::EeDataGraphicEffectFields { mKind: 2, mDetailLevel: detail, ..Default::default() };
-        EffectRequest { graphic_effect: Some(table.fixture(fields, 0)), ..request(0) }
+        EffectRequest { graphic_effect: Some(table.fixture(fields, None)), ..request(0) }
     }
 
     #[test]
@@ -277,7 +277,7 @@ mod tests {
         let table = owner.inspect(|world| world.shared.graphic_effects.clone());
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 9, ..Default::default() };
         let attachment = EffectRequest {
-            graphic_effect: Some(table.fixture(fields, 0)),
+            graphic_effect: Some(table.fixture(fields, None)),
             place: EffectPlace::Unit { unit: UnitHandle::from_u64(42), keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         assert_eq!(owner.update(|w| w.create_effect(attachment)), missing);
@@ -303,7 +303,7 @@ mod tests {
         let table = world.shared.graphic_effects.clone();
         table.set_detail(0);
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() };
-        let graphic_effect = table.fixture(fields, 0);
+        let graphic_effect = table.fixture(fields, None);
         let request = EffectRequest {
             graphic_effect: Some(graphic_effect),
             place: EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },

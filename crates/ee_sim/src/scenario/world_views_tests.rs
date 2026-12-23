@@ -402,7 +402,7 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
     assert_eq!(graphic_kind(records, row), GraphicKind::Weather);
     records.replace(Vec::new());
     assert_eq!(graphic_kind(records, row), GraphicKind::Single);
-    assert_eq!(records.read(row.handle(), |r| r.fields.mKind), Some(0x3d));
+    assert_eq!(records.read(row, |r| r.fields.mKind), Some(0x3d));
     assert!(records.id(0).is_none());
 }
 

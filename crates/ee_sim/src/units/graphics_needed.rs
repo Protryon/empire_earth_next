@@ -234,7 +234,6 @@ fn upgrade<'w>(world: &'w World, player: &Player, unit_type: i32) -> Option<&'w 
 mod tests {
     use super::*;
     use crate::geom::graphic_store::{GraphicDefinition, GraphicTable};
-    use crate::ids::GraphicObjectHandle;
 
     #[test]
     fn a_match_start_lists_what_an_epoch_offers_but_nothing_hidden_that_is_not_on_the_map() {

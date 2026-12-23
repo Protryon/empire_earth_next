@@ -53,7 +53,7 @@ const BATTLE_POSITION: [f32; 3] = [10.5, 6.5, 0.];
 
 fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids::ClassId) -> u64 {
     use ee_sim::{
-        ids::{StatsHandle, TilePos},
+        ids::TilePos,
         units::{goals::grow_unit_goal_queues, kinds::EE_OBJECT_COMPLEX_UNIT, placement, player},
         world::Unit,
     };
@@ -70,7 +70,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         unit.rts.mTileY = i32::from(y);
         unit.rts.mTile = Some(TilePos::new(x, y));
         unit.unit.mUnitClass = Some(class);
-        unit.unit.mStats = StatsHandle::from_u64(stats);
+        unit.unit.mStats = stats;
         unit.unit.mHitPoints = 50;
         unit.complex.mIsBuilt = true;
         unit.complex.mIsCommandable = true;

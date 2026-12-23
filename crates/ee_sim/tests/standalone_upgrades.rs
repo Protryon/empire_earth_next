@@ -82,7 +82,7 @@ fn upgrades_precede_health_and_stats_binding_and_survive_turn_restore() {
     unit.rts.mPlayer = Some(player(1));
     unit.rts.mUnitID = id.raw();
     unit.unit.mHitPoints = 75;
-    unit.unit.mStats = StatsHandle::from_u64(stats);
+    unit.unit.mStats = Some(stats);
     unit.unit.mUnitClass = Some(ClassId::new(5));
     let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
@@ -105,7 +105,7 @@ fn upgrades_precede_health_and_stats_binding_and_survive_turn_restore() {
     units.install(&mut world).unwrap();
     assert_eq!(world.upgrade(target).unwrap().fields.mMaxHitPoints, 150);
     let restored = world.units().get(world.units().id_by_saved(id).unwrap()).unwrap();
-    assert_eq!(restored.unit.mStats, StatsHandle::from_u64(target));
+    assert_eq!(restored.unit.mStats, Some(target));
     assert_eq!(restored.unit.mHitPoints, 75);
     let destination = WorldStore::new(world);
     let server = archive.restore_turn(&destination, None).unwrap();
