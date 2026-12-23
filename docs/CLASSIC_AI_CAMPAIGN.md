@@ -1,5 +1,17 @@
 # Classic AI campaign
 
+## Repeated losses on the way to wood
+
+Classic now [tries a different stand](CLASSIC_CUTTER_LOSSES.md)
+after losing two recently assigned cutters at the same tree
+or on its approach. Of the same 70 workers in saved-game
+tests, 17 brought wood back before reassignment instead of
+six. Across 24 full Low starts the changed seats lost 193
+fewer citizens in land combat and deposited 28,369 more.
+The last eight starts were worse for both measures, including
+25 extra citizen deaths on 864. A safer route to the
+alternative remains an open question.
+
 ## Replaying the third playtest matchup
 
 The [two-seat comparison](CLASSIC_PLAYTEST_RECHECK.md) puts the
