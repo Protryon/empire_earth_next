@@ -1,0 +1,45 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -547,4 +547,25 @@
+                 end
+             end
++            if home and keep and u.category == "soldier" and (u.attack or 0) > 0 and #cands > 1 then
++                local reach = u.range or 0
++                local distance = d2(u.x, u.y, keep.u.x, keep.u.y)
++                if distance * 10000 > (reach + 200) * (reach + 200) then
++                    local best, ds
++                    local limit = math.max(20000, reach * reach)
++                    for _, c in ipairs(cands) do
++                        if c.u.category == "soldier" and (c.u.attack or 0) > 0 then
++                            local d = d2(u.x, u.y, c.u.x, c.u.y)
++                            if d * 10000 <= limit and (not ds or d < ds) then
++                                best, ds = c, d
++                            end
++                        end
++                    end
++                    if best then
++                        print(string.format("classic_lua guard.near id=%d class=%s action=%s at=%d,%d reach=%d old=%d was=%s far=%d now=%d enemy=%s near=%d",
++                            u.id, u.type, u.action or "none", u.x, u.y, reach, keep.u.id, keep.u.type, distance,
++                            best.u.id, best.u.type, ds))
++                    end
++                end
++            end
+         end
+         if keep == nil then
+@@ -610,8 +631,4 @@
+             taken[keep.u.id] = (taken[keep.u.id] or 0) + 15
+             fire[keep.u.id] = (fire[keep.u.id] or 0) + (u.attack or 0)
+-            if home and aim == keep.u.id and (u.action ~= "attack" or u.target ~= aim) then
+-                print(string.format("classic_lua guard.repeat id=%d group=%d at=%d,%d old=%d action=%s target=%d enemy=%d,%d",
+-                    u.id, g.id, u.x, u.y, aim, tostring(u.action), u.target or -1, keep.u.x, keep.u.y))
+-            end
+             if g.aims[u.id] ~= keep.u.id or u.action ~= "attack" then
+                 by_target[keep.u.id] = by_target[keep.u.id] or {}
+@@ -973,5 +990,6 @@
+     end
+     local cands = candidates(g, cx, cy, radius)
+-    local home = full_post and g.task == "defend" and (g.role == "army" or g.role == "pool") and not g.sea
++    local home = full_post and g.task == "defend" and (g.role == "army" or g.role == "pool")
++        and not g.sea and not g.air and not g.tether and not g.can_hurt
+     local fighting, land = fight(g, recs, cands, home)
+     if fighting > 0 then

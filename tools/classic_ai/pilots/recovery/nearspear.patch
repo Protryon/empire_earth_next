@@ -1,0 +1,9 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -547,5 +547,5 @@
+                 end
+             end
+-            if home and keep and u.category == "soldier" and (u.attack or 0) > 0 and #cands > 1 then
++            if home and keep and not ranged and u.category == "soldier" and (u.attack or 0) > 0 and #cands > 1 then
+                 local reach = u.range or 0
+                 local distance = d2(u.x, u.y, keep.u.x, keep.u.y)
