@@ -177,6 +177,16 @@ impl<F: FnOnce(&crate::World, &mut UnitsState) -> R, R> PlayerMutation for ScanS
     }
 }
 
+pub(super) struct ListUnits<F>(pub UnitsStateId, pub F);
+
+impl<F: FnOnce(&crate::World, &UnitsState, &mut Vec<EeAiUnitsSortEntry>) -> R, R> PlayerMutation for ListUnits<F> {
+    type Output = R;
+
+    fn apply_in(self, w: &mut crate::World) -> R {
+        self.0.list(w, self.1)
+    }
+}
+
 pub(super) struct TakeRoute(pub UnitsStateId, pub i64);
 
 impl PlayerMutation for TakeRoute {
@@ -567,6 +577,21 @@ impl UnitsStateId {
         let mut state = std::mem::take(world.ai_units_states_mut().get_mut(self).expect("live UnitsState"));
         let value = f(world, &mut state);
         *world.ai_units_states_mut().get_mut(self).expect("reserved UnitsState") = state;
+        value
+    }
+
+    /// A script's list of units: `f` reads the World, this state in it, and fills the state's reused list.
+    pub(super) fn list<R>(
+        self,
+        world: &mut crate::World,
+        f: impl FnOnce(&crate::World, &UnitsState, &mut Vec<EeAiUnitsSortEntry>) -> R,
+    ) -> R {
+        let state = world.ai_units_states_mut().get_mut(self).expect("live UnitsState");
+        state.used = true;
+        let mut sorted = std::mem::take(&mut state.sorted);
+        sorted.clear();
+        let value = f(world, world.ai_units_states().get(self).expect("live UnitsState"), &mut sorted);
+        world.ai_units_states_mut().get_mut(self).expect("live UnitsState").sorted = sorted;
         value
     }
 

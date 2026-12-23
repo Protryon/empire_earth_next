@@ -45,7 +45,8 @@ pub trait IssuedKey: Copy {
     fn from_issued(value: NonZeroUsize) -> Self;
 }
 
-const SERIAL_BITS: u32 = 48;
+/// The bits of a key below its kind.
+pub const SERIAL_BITS: u32 = 48;
 const CATALOG_BITS: u32 = 32;
 
 /// Issues the keys of one table: the kind above bit 48 and a serial below it.
