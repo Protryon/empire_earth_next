@@ -147,3 +147,22 @@ pub(crate) fn fill_ghost_square(
 ) {
     fill_square(&mut footprint(owner, &session.ghost_units), ghost, sim_world);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ee_sim::units::{ghost_body::GhostRecords, ghost_make};
+
+    #[test]
+    fn a_class_the_world_does_not_have_gets_no_ghost() {
+        let owner = crate::sim_world::WorldCell::isolated();
+        let preview = GhostPreview::default();
+        let world = &mut World::new();
+        let host = &mut footprint(&owner, &preview);
+        let count = |world: &World| world.parts::<0>(0).0;
+        ghost_make::create(host, i64::from(ee_data::known::unit::B_AIRPORT), None, 0., false, world);
+        assert_eq!(count(world), 0);
+        ghost_make::create_gate(host, 0., None, None, world);
+        assert_eq!(count(world), 0);
+    }
+}

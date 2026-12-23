@@ -594,8 +594,23 @@ mod tests {
         w.units_mut().get_mut(id).unwrap().rts.mTileX = -1;
         Change::Resort.apply_in(&mut w, Some(b));
         assert_eq!(chain(&w), [b, c, a]);
+        // No unit: every change leaves the chain and the queue alone.
+        let placed = [Change::Place { anchor: None, x: 0 }, Change::Place { anchor: Some(a), x: 9 }];
+        let others = [Change::Unlink, Change::Link(Before::Head), Change::Link(Before::Unit(a)), Change::Resort];
+        for change in placed.into_iter().chain(others).chain([Change::Queue(Some(a))]) {
+            change.apply_in(&mut w, None);
+            assert_eq!(chain(&w), [b, c, a]);
+            assert!(w.active_lists.placements.is_empty());
+        }
         Change::Unlink.apply_in(&mut w, Some(b));
         assert_eq!(chain(&w), [c, a]);
+        // A unit out of the chain stays out, wherever its tile would put it.
+        for x in [-1, 0, 1] {
+            w.units_mut().get_mut(id).unwrap().rts.mTileX = x;
+            Change::Resort.apply_in(&mut w, Some(b));
+            assert_eq!(chain(&w), [c, a]);
+            assert_eq!(link_of(w.units(), b), Some(RtsUnitLink::default()));
+        }
         assert_eq!(link_of(w.units(), c).unwrap().prev, Some(Before::Head));
         Change::Unlink.apply_in(&mut w, Some(a));
         assert_eq!(chain(&w), [c]);
