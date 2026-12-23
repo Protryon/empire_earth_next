@@ -72,7 +72,7 @@ impl ModelSource for WalkModels<'_> {
         match id {
             WalkModel::Loaded(id) => self.loaded.with_model(id, f),
             WalkModel::Ground => self.field.map(|field| f(&field.ground)),
-            WalkModel::Crops => self.field.map(|field| f(&field.crops)),
+            WalkModel::Crops => self.field.map(|field| f(field.crops())),
         }
     }
 
@@ -287,7 +287,7 @@ mod tests {
         };
         let mut crops = unit_cube_model(true);
         Arc::make_mut(&mut crops.frames)[0].internal_transform.m[1][3] = 3.0;
-        let field = Arc::new(FieldMesh { ground: mesh, crops });
+        let field = Arc::new(FieldMesh::new(mesh, crops));
         farm.physical_model.built = Some(crate::world::unit::BuiltModel { volumes, mesh: Some(field) });
         assert!(units_scaled_walk(&store, &projectile, &farm, Some(&shot), 2, 1.0));
         // The crops stand three units along y, six at the tile's scale.

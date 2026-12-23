@@ -1089,7 +1089,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
         shot.physical_model.model = ModelId::from_raw(1);
         shot.physical_model.location.m[2][3] = 4.0;
         let (id, handle) = sim_world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let mut farm = FarmGeometry::new(Surface::ground(&area, &terrain, None).0);
+        let farm = FarmGeometry::new(Surface::ground(&area, &terrain, None).0);
         let field = sim_world.units_mut().get_mut(id).unwrap();
         field.unit.mComplexUnit = Some(id);
         field.physical_model.scale = area.tile_size;
