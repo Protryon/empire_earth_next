@@ -2630,6 +2630,26 @@ mod tests {
     }
 
     #[test]
+    fn the_market_trades_only_the_store_s_resources() {
+        let sim_world = &mut crate::World::new();
+        let (mut h, sender) = market(250, 400);
+        let store = |h: &Script| {
+            h.simulation_owner().inspect(|world| {
+                let s = &world.player_by_handle(sender).unwrap().saved;
+                (s.mResourceCaps, s.mResourceTrade)
+            })
+        };
+        let before = store(&h);
+        for resource in [i32::MIN, -1, 0, 1, 7, i32::MAX] {
+            for sell in [0, 1] {
+                let mut r = record(t::EXCHANGE_RESOURCES, &[(1, &[sell]), (2, &resource.to_le_bytes()), (3, &[1])]);
+                run(&mut h, t::EXCHANGE_RESOURCES, &mut r, &[], sim_world);
+                assert_eq!(store(&h), before, "resource {resource}, sell {sell}");
+            }
+        }
+    }
+
+    #[test]
     fn five_sales_reprice_each_lot_and_capture_empty_attempts() {
         let sim_world = &mut crate::World::new();
         let (mut h, sender) = market(250, 0);
