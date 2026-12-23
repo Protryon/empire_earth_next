@@ -21,8 +21,40 @@ def deposit(t, worker=8, res=3):
     return f"EE-AI {t} p1 - deposit unit={worker} cls=32 res={res} amount=15 | f=0"
 
 
+def warning(t, worker, deadline=0, step="-"):
+    return (f"EE-AI {t} p1 {step} next.print classic_lua cutters.loss worker={worker} "
+            f"tree=60 order=5 until_ms={deadline} | f=0")
+
+
 class CutterTests(unittest.TestCase):
     offer = "EE-AI 100 p1 next next.print classic_lua cutters.offer worker=8 tree=60 dest=61 start=1,4 site=5,8"
+
+    def test_off_map_warning_and_order_need_the_same_worker_and_player(self):
+        removed = died(10, 1).replace("x=3 y=4", "x=-10000 y=-10000")
+        log = [removed, warning(12, 1), died(40, 2), warning(50, 2, 120050, "next"), self.offer, gather(100)]
+        self.assertEqual(cutters.warnings(log, 1, 100),
+                         dict(removals=2, off_map=1, off_map_enemy=1, cutter_losses=2, off_map_cutters=1,
+                              warnings=1, extended_by_removal=1, redirects=1, without_combat_pair=1))
+        self.assertFalse(any(cutters.warnings(log, 2, 100).values()))
+        self.assertEqual(cutters.warnings(log, 1, 99)["redirects"], 0)
+        for receipt in (gather(100, result="refused"), gather(100, tree=60)):
+            self.assertEqual(cutters.warnings([*log[:-1], receipt], 1, 100)["redirects"], 0)
+        with self.assertRaisesRegex(ValueError, "no matching removal"):
+            cutters.warnings([removed, warning(12, 2)], 1, 100)
+        with self.assertRaisesRegex(ValueError, "no active warning"):
+            cutters.warnings(log[-2:], 1, 100)
+
+    def test_warning_without_removed_worker_stays_active_until_the_deadline(self):
+        removed = died(25, 3).replace("x=3 y=4", "x=-10000 y=-10000")
+        log = [died(10, 1), warning(20, 1), removed, warning(30, 3, 120030),
+               died(90000, 2), warning(90020, 2, 210020)]
+        for t in (120030, 210019):
+            lines = [*log, self.offer.replace("100 p1", f"{t} p1"), gather(t)]
+            counts = cutters.warnings(lines, 1, t)
+            self.assertEqual(counts["extended_by_removal"], 1)
+            self.assertEqual(counts["without_combat_pair"], 0)
+        with self.assertRaisesRegex(ValueError, "no active warning"):
+            cutters.warnings([*log, self.offer.replace("100 p1", "210020 p1"), gather(210020)], 1, 210020)
 
     def test_previous_losses_measured_at_dispatch(self):
         # Death at 100 counts at the boundary. The two workers already

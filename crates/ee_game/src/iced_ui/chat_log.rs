@@ -1,6 +1,6 @@
 //! The in-game chat log / previous messages dialog (form 29, `chat_log_form`) in iced: the ornate silver panel
 //! (`EEGenericBack`), title label, scrollable message log (formatted identically to `menu::chat::open_log`, or a
-//! centered empty-state message), and Close button (`EE_SCREENS_CL_CLOSE`).
+//! centered empty-state message), and Close button (`ChatLogEvent::Close`).
 
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, UiRenderer};
 use iced_core::{Border, Color, Length, Rectangle, Size};
@@ -9,7 +9,7 @@ use iced_widget::{container, mouse_area, opaque, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::chat::EE_SCREENS_CL_CLOSE;
+use crate::menu::chat::ChatLogEvent;
 
 /// Panel rectangle (`dbuiback.csv` `chat_log_bg`: fractional `[left, top, right, bottom]`).
 pub(super) const PANEL_RECT: [f32; 4] = [0.10012516, 0.08347245, 0.9011264, 0.6761269];
@@ -28,10 +28,10 @@ const IDS_NO_CHAT_MESSAGES: u32 = 31707;
 /// Messages produced by the chat log dialog widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
-    /// Close button pressed (dispatches `EE_SCREENS_CL_CLOSE`).
+    /// Close button pressed (dispatches `ChatLogEvent::Close`).
     Close,
     /// A mouse button pressed outside the dialog (form 29's rectangle): the form's mouse press events (19, 20) ran
-    /// `EE_SCREENS_CL_MOUSE_PRESSED`, which closes the log when the mouse is not inside the form.
+    /// `ChatLogEvent::MousePressed`, which closes the log when the mouse is not inside the form.
     PressedOutside,
 }
 
@@ -65,8 +65,8 @@ impl Texts {
 }
 
 /// The screen event of the dialog's control `control` (its form's control index: the fixture's `click`): Close.
-pub(crate) fn control_event(control: u32) -> Option<u32> {
-    (control == CTL_CLOSE).then_some(EE_SCREENS_CL_CLOSE)
+pub(crate) fn control_event(control: u32) -> Option<ChatLogEvent> {
+    (control == CTL_CLOSE).then_some(ChatLogEvent::Close)
 }
 
 /// Graphics assets for the chat log dialog (`EEGenericBack.png`).
@@ -142,11 +142,11 @@ impl ChatLogDialog {
         self.texts = texts;
     }
 
-    /// Processes a widget message; returns `Some(EE_SCREENS_CL_CLOSE)` when Close is clicked or a mouse button is
+    /// Processes a widget message; returns `Some(ChatLogEvent::Close)` when Close is clicked or a mouse button is
     /// pressed outside the dialog.
-    pub fn update(&mut self, message: Message) -> Option<u32> {
+    pub fn update(&mut self, message: Message) -> Option<ChatLogEvent> {
         match message {
-            Message::Close | Message::PressedOutside => Some(EE_SCREENS_CL_CLOSE),
+            Message::Close | Message::PressedOutside => Some(ChatLogEvent::Close),
         }
     }
 
@@ -157,7 +157,7 @@ impl ChatLogDialog {
         let (psx, psy) = (size.width / 800.0, size.height / 600.0);
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
 
-        // A press outside the form closes the log (`EE_SCREENS_CL_MOUSE_PRESSED`): the whole screen under the dialog
+        // A press outside the form closes the log (`ChatLogEvent::MousePressed`): the whole screen under the dialog
         // takes the presses, and the form's rectangle (the panel's) keeps its own
         let outside = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
             .on_press(Message::PressedOutside)

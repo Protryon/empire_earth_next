@@ -29,6 +29,25 @@ range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
 map but cost 33 more citizen deaths across six starts.
 The pursuit limits remain experimental.
 
+## Meeting a raid before the first hit
+
+[Calling for soldiers in advance](CLASSIC_EARLY_RESPONSE.md)
+saved 124 citizens on the third playtest map and 55 across
+four pressured Low starts. In 16 new starts the tested seats
+already held a substantial advantage. The early response
+gained a win, lost ten more citizens and cut deposits by
+1.8%. These pilots remain experimental.
+
+## How large a town attack?
+
+[Sending up to 64 soldiers](CLASSIC_ATTACK_SIZE.md)
+destroyed 60 buildings against 22 across four saved fights.
+In full games it delayed the two victories by 14 and 17
+minutes. Selecting the strongest 48 by hit points and attack
+also delayed both wins. Keep the existing cap and order.
+The size test left the launch decision and reserve calculation
+unchanged.
+
 ## Returning from town attacks
 
 In [nine matched withdrawals](CLASSIC_ARMY_RETURNS.md),
@@ -58,12 +77,13 @@ Limiting a crew to one accepted dispatch per update
 removed 212 repetitions and five redirects in 16 full
 games. Classic added four more Town Centers and finished
 with ten more workers but lost 59 more citizens in combat
-and deposited 10,577 less. The change is experimental.
+and deposited 10,577 less. We dropped this version.
 A [narrower rule](CLASSIC_CAPITOL_CREWS.md#preserve-the-first-destination)
 prevented all five redirects. It left orders to the same
 building alone. Only four maps changed, with 17 fewer citizen
 deaths and 118 more soldiers at the end. All four belonged
-to the six games used to select the rule.
+to the six games used to select the rule. The
+[default](CLASSIC_HOME_ORDERS.md) uses the narrower version.
 
 ## Simulator timing
 
@@ -74,8 +94,18 @@ from 300 to 182 MiB. The last step from `855379d01a` alone
 improved these games by 15.0% and four late battles by
 17.1%. It cost about 12 MiB more per game. The next batch
 through `2e1a94c3c9` ran 0.60% faster in long games and
-0.33% slower in late battles. All 983,472 communication
-checks matched across 280 timed replays in 12 comparisons.
+0.33% slower in late battles. The subsequent batch through
+`d4b53524c7` added 0.63% in long games. Late battles were
+flat (+0.025%). All 1,171,088 communication checks matched
+across 328 timed replays in 14 comparisons.
+
+## Matching the attacker's visibility on reload
+
+On [968](CLASSIC_ATTACKER_TILE.md) a dead Phalanx was still
+the last attacker of a living citizen. The loaded record
+lacked the tile reference used to check visibility. Restoring
+it fixed all three previously divergent files. All 6,738
+checks across nine reloads matched, without a format change.
 
 ## Attacking a working mine
 

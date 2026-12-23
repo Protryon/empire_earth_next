@@ -9,7 +9,7 @@ use crate::hud::{
 #[cfg(test)]
 use crate::input::hot_keys::IdleUnit;
 #[cfg(test)]
-use crate::menu::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
+use crate::menu::main_game_options::OptionsEvent;
 
 /// The save and load forms' Cancel (`EEUIECancel`: opens the main game form, or the scenario editor's out of a game).
 pub const EE_SCREENS_CPP_CANCEL_LOAD: u32 = 0x0001_0001;
@@ -29,7 +29,7 @@ fn main_game_event_for(id: u32) -> u32 {
         25 => MainGameEvent::Chat.number(),
         26 => MainGameEvent::Options.number(),
         211 | 24 => MainGameEvent::CivBuilder.number(),
-        212 | 122 => EE_SCREENS_GO_DISPLAY_INTRO,
+        212 | 122 => OptionsEvent::DisplayIntro.number(),
         27 => EE_SCREENS_CPP_LOAD_UNIT,
         138 => IdleUnit::Citizen.event(),
         139 => IdleUnit::Military.event(),

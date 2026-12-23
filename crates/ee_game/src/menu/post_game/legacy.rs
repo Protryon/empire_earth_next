@@ -700,21 +700,18 @@ fn close<H: LegacyHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>, sim_world: 
     op(h, EE_SCREENS_GAME_PGS_REJOIN, 0);
 }
 
-/// One of the summary's events; `None` for another form's, else its `ProcessEvent` result (always 0).
+/// One of the summary's events.
 pub(super) fn dispatch<H: LegacyHost + ?Sized>(
     h: &mut H,
     state: &Mutex<PostGame>,
-    event: u32,
+    event: PostGameEvent,
     sim_world: &mut ee_sim::World,
-) -> Option<i32> {
-    if !is_post_game_event(event) {
-        return None;
-    }
+) {
     match event {
-        EE_SCREENS_PGS_EXIT => exit(h, sim_world),
-        EE_SCREENS_PGS_OPEN => open(h, state, sim_world),
-        EE_SCREENS_PGS_CLOSE => close(h, state, sim_world),
-        EE_SCREENS_PGS_NEXT_GRAPH => {
+        PostGameEvent::Exit => exit(h, sim_world),
+        PostGameEvent::Open => open(h, state, sim_world),
+        PostGameEvent::Close => close(h, state, sim_world),
+        PostGameEvent::NextGraph => {
             let index = state.lock().unwrap().graph_index;
             match index {
                 0 => op(h, EE_SCREENS_OP_PGS_SHOW_GRAPH, 0x0d),
@@ -724,11 +721,9 @@ pub(super) fn dispatch<H: LegacyHost + ?Sized>(
             };
             state.lock().unwrap().graph_index = (index + 1) % 3;
         }
-        e if e < EE_SCREENS_PGS_CHECKED => tab(h, e - EE_SCREENS_PGS_TAB + 1, sim_world),
-        e if e < EE_SCREENS_PGS_UNCHECKED => series_enabled(h, e - EE_SCREENS_PGS_CHECKED, true, sim_world),
-        e => series_enabled(h, e - EE_SCREENS_PGS_UNCHECKED, false, sim_world),
+        PostGameEvent::Page(page) => tab(h, page.page(), sim_world),
+        PostGameEvent::Player { row, shown } => series_enabled(h, row as u32, shown, sim_world),
     }
-    Some(0)
 }
 
 /// `EEUIPGSLineGraph::FormatYValues`: a y axis value rounded (`(long)(value + 0.5f)`, x64's `cvttss2si`).

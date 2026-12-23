@@ -29,6 +29,7 @@ pub(crate) mod form_managers;
 pub mod main_game_options;
 #[cfg(not(test))]
 pub(crate) mod main_game_options_ffi;
+pub mod menu_event;
 pub mod menus;
 #[cfg(not(test))]
 pub(crate) mod menus_ffi;

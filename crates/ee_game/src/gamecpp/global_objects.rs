@@ -349,13 +349,6 @@ pub fn default_settings() -> usize {
 /// gGamePreferences.mSettings' plain members.
 static SETTINGS: LazyLock<Record<EeAppSettingsFields>> =
     LazyLock::new(|| Record::new("the settings", Default::default()));
-/// The staged game state's record (gGameState's plain members).
-static STATE: LazyLock<Record<ee_sim::records::EeGameStateFields>> =
-    LazyLock::new(|| Record::new("the game state record", Default::default()));
-/// The staged game state's checksum set (`EEGameState::mChecksum`).
-static STATE_CHECKSUMS: LazyLock<Record<ee_base::error::checksum::ErrorChecksum>> =
-    LazyLock::new(|| Record::new("the game state's checksum set", ee_base::error::checksum::ErrorChecksum::new(true)));
-
 pub(crate) fn with_map<R>(m: usize, read: impl FnOnce(&ee_sim::world::Map) -> R, world: &ee_sim::World) -> R {
     read(world.map_by_handle(m as u64).expect("installed map"))
 }
@@ -516,88 +509,6 @@ pub fn with_settings_mut<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R 
 /// A copy of the live settings' plain members.
 pub fn settings_snapshot() -> EeAppSettingsFields {
     SETTINGS.get()
-}
-
-/// The calamity class records and their contagion functors. The casts themselves belong to the world
-/// (`active_casts`).
-struct Calamities {
-    classes: BTreeMap<usize, ee_sim::tech::calamity_class::EeCalamityClassFields>,
-    functors: BTreeMap<usize, ee_sim::tech::contagion_functor::ContagionFunctor>,
-}
-
-static CALAMITIES: Record<Calamities> =
-    Record::new("the calamity class records", Calamities { classes: BTreeMap::new(), functors: BTreeMap::new() });
-
-pub(super) fn new_calamity_class(class: ee_sim::tech::calamity_class::EeCalamityClassFields) -> usize {
-    let key = next_key();
-    CALAMITIES.edit(|all| all.classes.insert(key, class));
-    key
-}
-pub(super) fn delete_calamity_class(key: usize) {
-    CALAMITIES.edit(|all| all.classes.remove(&key));
-}
-pub(super) fn new_contagion_functor(functor: ee_sim::tech::contagion_functor::ContagionFunctor) -> usize {
-    let key = next_key();
-    CALAMITIES.edit(|all| all.functors.insert(key, functor));
-    key
-}
-pub(super) fn delete_contagion_functor(key: usize) {
-    CALAMITIES.edit(|all| all.functors.remove(&key));
-}
-
-/// A copy of the calamity class record at `kl`.
-pub fn calamity_class(kl: usize) -> ee_sim::tech::calamity_class::EeCalamityClassFields {
-    CALAMITIES.read(|all| *all.classes.get(&kl).expect("live record key"))
-}
-
-/// Change the calamity class record at `kl`.
-pub fn edit_calamity_class<R>(
-    kl: usize,
-    f: impl FnOnce(&mut ee_sim::tech::calamity_class::EeCalamityClassFields) -> R,
-) -> R {
-    CALAMITIES.edit(|all| f(all.classes.get_mut(&kl).expect("live record key")))
-}
-
-/// A copy of the contagion functor at `fu` (a class's, made by `functor_new`).
-pub fn contagion_functor(fu: usize) -> ee_sim::tech::contagion_functor::ContagionFunctor {
-    CALAMITIES.read(|all| *all.functors.get(&fu).expect("live record key"))
-}
-
-/// Change the contagion functor at `fu`.
-pub fn edit_contagion_functor<R>(
-    fu: usize,
-    f: impl FnOnce(&mut ee_sim::tech::contagion_functor::ContagionFunctor) -> R,
-) -> R {
-    CALAMITIES.edit(|all| f(all.functors.get_mut(&fu).expect("live record key")))
-}
-
-/// Read a copy of the plain members of the game state at `st`.
-pub fn with_state<R>(st: usize, f: impl FnOnce(&ee_sim::records::EeGameStateFields) -> R) -> R {
-    assert_eq!(st, state());
-    f(&STATE.get())
-}
-
-/// Change the plain members of the game state at `st`.
-pub fn edit_state<R>(st: usize, f: impl FnOnce(&mut ee_sim::records::EeGameStateFields) -> R) -> R {
-    assert_eq!(st, state());
-    STATE.edit(f)
-}
-
-/// The checksum set of the game state at `st` (its address; made with the state, never replaced).
-pub fn with_state_checksum<R>(st: usize, f: impl FnOnce(&ee_base::error::checksum::ErrorChecksum) -> R) -> R {
-    assert_eq!(st, state());
-    STATE_CHECKSUMS.read(f)
-}
-
-/// Change the checksum set of the game state at `st`.
-pub fn edit_state_checksum<R>(st: usize, f: impl FnOnce(&mut ee_base::error::checksum::ErrorChecksum) -> R) -> R {
-    assert_eq!(st, state());
-    STATE_CHECKSUMS.edit(f)
-}
-
-/// A copy of the plain members of the game state at `st`.
-pub fn state_record(st: usize) -> ee_sim::records::EeGameStateFields {
-    with_state(st, |r| *r)
 }
 
 /// The settings allocation is fixed at startup. Limit this access to the
@@ -809,7 +720,7 @@ pub(crate) fn init_globals(owner: &crate::sim_world::WorldCell, sim_world: &mut 
     ee_sim::astar::pm::install(sim_world);
     ee_sim::astar::world_view::install_manager(sim_world);
     super::options::init(epochs, state() + STATE_OPTIONS);
-    super::state::initialize(super::state::StagedGame::current(), sim_world);
+    super::state::initialize(sim_world);
     super::ambient_io::init_game();
 }
 
@@ -916,11 +827,7 @@ mod tests {
     /// thread got its second one.
     #[test]
     fn a_reader_holds_nothing_while_it_uses_what_it_read() {
-        let st = state();
         with_settings(|_| std::thread::spawn(|| with_settings_mut(|_| ())).join().unwrap());
-        with_state(st, |_| {
-            std::thread::spawn(move || edit_state(st, |_| ())).join().unwrap();
-        });
         let o = new_options();
         with_options(o, |_| std::thread::spawn(move || edit_options(o, |_| ())).join().unwrap());
         delete_game_options(o);
@@ -944,55 +851,6 @@ mod tests {
         assert!(panics(|| {
             options(o);
         }));
-    }
-
-    #[test]
-    fn calamity_classes_and_functors_are_borrowed_one_writer_at_a_time() {
-        let kl = new_calamity_class(Default::default());
-        edit_calamity_class(kl, |k| k.mClassFlags = 5);
-        assert_eq!(calamity_class(kl).mClassFlags, 5);
-        // the class's contagion functor is under the same lock: an access nested in a writer panics
-        let fu = new_contagion_functor(Default::default());
-        edit_contagion_functor(fu, |f| f.fields.mUpdates = 3);
-        assert_eq!(contagion_functor(fu).fields.mUpdates, 3);
-        assert!(std::panic::catch_unwind(|| edit_calamity_class(kl, |_| contagion_functor(fu))).is_err());
-        assert!(std::panic::catch_unwind(|| calamity_class(0)).is_err());
-        delete_calamity_class(kl);
-        delete_contagion_functor(fu);
-        assert!(panics(|| {
-            calamity_class(kl);
-        }));
-    }
-
-    #[test]
-    fn the_state_record_is_borrowed_one_writer_at_a_time() {
-        let st = state();
-        let previous = state_record(st);
-        edit_state(st, |r| r.mNumPlayersMade = 4);
-        assert_eq!(state_record(st).mNumPlayersMade, 4);
-        assert!(with_state(st, |a| with_state(st, |b| a.mNumPlayersMade == b.mNumPlayersMade)));
-        assert!(std::panic::catch_unwind(|| edit_state(st, |_| state_record(st))).is_err());
-        let read = with_state(st, |read| {
-            edit_state(st, |r| r.mNumPlayersMade = 5);
-            read.mNumPlayersMade
-        });
-        assert_eq!((read, state_record(st).mNumPlayersMade), (4, 5));
-        edit_state(st, |r| r.mNumPlayersMade = 4);
-        edit_state(st, |fields| *fields = previous);
-    }
-
-    #[test]
-    fn a_states_checksum_set_is_borrowed_one_writer_at_a_time() {
-        let st = state();
-        let old =
-            edit_state_checksum(st, |c| core::mem::replace(c, ee_base::error::checksum::ErrorChecksum::new(true)));
-        edit_state_checksum(st, |c| c.push(b"one", 7));
-        assert_eq!(with_state_checksum(st, |c| c.total()), 7);
-        assert!(with_state_checksum(st, |a| with_state_checksum(st, |b| a.total() == b.total())));
-        assert!(std::panic::catch_unwind(|| edit_state_checksum(st, |_| with_state_checksum(st, |_| ()))).is_err());
-        // a separate family from the state records
-        assert_eq!(edit_state_checksum(st, |c| with_state(st, |_| c.total())), 7);
-        assert_eq!(edit_state_checksum(st, |c| core::mem::replace(c, old)).entries.len(), 1);
     }
 
     #[test]

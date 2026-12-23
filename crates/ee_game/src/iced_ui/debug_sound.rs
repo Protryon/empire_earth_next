@@ -9,7 +9,7 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use super::FORM_DEBUG_SOUND as FORM;
 use crate::menu::{
-    debug_sound::{event_for_control, Command, Slider},
+    debug_sound::{Command, Slider},
     menus::MenuHost,
 };
 
@@ -70,8 +70,8 @@ pub enum Message {
     Close,
 }
 
-pub(crate) fn control_event(index: u32) -> Option<u32> {
-    (index == 0).then(|| event_for_control(117))
+pub(crate) fn control_event(index: u32) -> Option<Command> {
+    (index == 0).then_some(Command::Close)
 }
 
 impl Message {

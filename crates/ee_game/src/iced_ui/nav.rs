@@ -15,6 +15,7 @@
 //! events' push and pop, [`crate::iced_ui::nav_push`]) and read by its pump and the fixture's poll.
 
 use crate::menu::dialog::model::Model as Modal;
+use crate::menu::menu_event::MenuEvent;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
@@ -57,14 +58,14 @@ pub(crate) struct Model {
     lists: BTreeMap<u32, ListModel>,
     labels: BTreeMap<u32, Vec<u8>>,
     label_start_lines: BTreeMap<u32, u32>,
-    selection_events: BTreeMap<u32, u32>,
+    selection_events: BTreeMap<u32, MenuEvent>,
     combos: BTreeMap<u32, ListModel>,
     shown: BTreeMap<u32, bool>,
     /// the text labels centred (`SetAlignment(kTextAlignCenter)`; the others left aligned)
     centered: BTreeSet<u32>,
     /// the events its open hung on its controls' triggers (`SetTriggerEvent(trigger, event)`: the pause menu's
     /// buttons, which depend on the game; the chat input's radios; diplomacy's buttons and check boxes)
-    triggers: BTreeMap<(u32, Trigger), u32>,
+    triggers: BTreeMap<(u32, Trigger), MenuEvent>,
     /// its controls' help strings set by its open (`SetStringTableID`)
     string_ids: BTreeMap<u32, u32>,
     /// its form's hot keys (`AddHotKey(key, modifier, ..)`: a key with its modifier key, or none, and the event its
@@ -123,7 +124,7 @@ pub(crate) type ListView = Vec<(u32, Option<u32>, Vec<Vec<u8>>)>;
 pub(crate) struct HotKey {
     pub(crate) key: u32,
     pub(crate) modifier: u32,
-    pub(crate) event: u32,
+    pub(crate) event: MenuEvent,
 }
 
 impl HotKey {
@@ -216,7 +217,7 @@ impl Model {
 
     /// `ChangeSelectionIndex(line, fire, ..)`: the line (the last one past the end) selected; the event hung on the
     /// list's selection change when it changed and `fire` (the caller queues it, as the trigger queued its event).
-    pub(crate) fn list_select(&mut self, control: u32, line: u32, fire: bool) -> Option<u32> {
+    pub(crate) fn list_select(&mut self, control: u32, line: u32, fire: bool) -> Option<MenuEvent> {
         let list = self.lists.entry(control).or_default();
         let count = list.lines.len() as u32;
         let line = if count > 0 && line >= count { count - 1 } else { line };
@@ -343,8 +344,8 @@ impl Model {
     }
 
     /// `SetTriggerEvent(kListSelectionChanged, event)` on list or combo box `control`.
-    pub(crate) fn set_selection_event(&mut self, control: u32, event: u32) {
-        self.selection_events.insert(control, event);
+    pub(crate) fn set_selection_event(&mut self, control: u32, event: impl Into<MenuEvent>) {
+        self.selection_events.insert(control, event.into());
     }
 
     /// Combo box `control`'s lines deleted (`DeleteAllEntries`).
@@ -358,7 +359,7 @@ impl Model {
 
     /// `UIComboBox::SetCurrentSelection(line)`: a line past the end is ignored; another is selected and the event hung
     /// on the box's selection change fires (`ChangeSelection`), whether or not the line changed.
-    pub(crate) fn combo_select(&mut self, control: u32, line: u32) -> Option<u32> {
+    pub(crate) fn combo_select(&mut self, control: u32, line: u32) -> Option<MenuEvent> {
         let combo = self.combos.entry(control).or_default();
         if line as usize >= combo.lines.len() {
             return None;
@@ -405,17 +406,17 @@ impl Model {
     }
 
     /// `SetTriggerEvent(trigger, event)` on control `control`.
-    pub(crate) fn set_trigger(&mut self, control: u32, trigger: Trigger, event: u32) {
-        self.triggers.insert((control, trigger), event);
+    pub(crate) fn set_trigger(&mut self, control: u32, trigger: Trigger, event: impl Into<MenuEvent>) {
+        self.triggers.insert((control, trigger), event.into());
     }
 
     /// The event hung on control `control`'s `trigger`, if any.
-    pub(crate) fn trigger(&self, control: u32, trigger: Trigger) -> Option<u32> {
+    pub(crate) fn trigger(&self, control: u32, trigger: Trigger) -> Option<MenuEvent> {
         self.triggers.get(&(control, trigger)).copied()
     }
 
     /// The first button whose release fires `event`.
-    pub(crate) fn control_of_trigger(&self, event: u32) -> Option<u32> {
+    pub(crate) fn control_of_trigger(&self, event: MenuEvent) -> Option<u32> {
         self.triggers.iter().find(|&(&(_, t), &e)| t == Trigger::ButtonUp && e == event).map(|(&(c, _), _)| c)
     }
 
@@ -431,7 +432,7 @@ impl Model {
 
     /// `UIRadioButton::Check` on radio button `control`: the checked one unchecked, this one checked -> the event hung
     /// on its check (`kButtonChecked`: its trigger), when it was not checked already.
-    pub(crate) fn check_radio(&mut self, control: u32) -> Option<u32> {
+    pub(crate) fn check_radio(&mut self, control: u32) -> Option<MenuEvent> {
         if self.radio == Some(control) {
             return None;
         }
@@ -445,7 +446,7 @@ impl Model {
     }
 
     /// `UICheckBox::SetChecked(checked)` on check box `control` -> the event hung on its check or uncheck.
-    pub(crate) fn set_checked(&mut self, control: u32, checked: bool) -> Option<u32> {
+    pub(crate) fn set_checked(&mut self, control: u32, checked: bool) -> Option<MenuEvent> {
         self.checks.insert(control, checked);
         self.trigger(control, if checked { Trigger::Checked } else { Trigger::Unchecked })
     }
@@ -487,7 +488,7 @@ impl Model {
 
     /// The event of the first hot key on `key` with `modifier` (DirectInput scan codes; [`HotKey::NO_MODIFIER`]), if
     /// any.
-    pub(crate) fn hot_key(&self, key: u32, modifier: u32) -> Option<u32> {
+    pub(crate) fn hot_key(&self, key: u32, modifier: u32) -> Option<MenuEvent> {
         self.hot_keys.iter().find(|h| h.key == key && h.modifier == modifier).map(|h| h.event)
     }
 
@@ -659,18 +660,18 @@ pub(crate) struct GameState {
 
 /// The screen event of a model-backed screen's toolkit control `control` (its form's control index: the fixture's
 /// `click`, EE-SIM's), if the control has one, in the game's state `game`.
-pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> Option<u32> {
+pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> Option<MenuEvent> {
     use super::file_picker::FilePickerKind;
-    match screen {
-        ScreenId::MainMenu => super::main_menu::control_event(control),
-        ScreenId::GameTools => super::game_tools::control_event(control),
-        ScreenId::SinglePlayer => super::single_player::control_event(control),
-        ScreenId::Campaign => super::campaign::control_event(control),
+    let number = match screen {
+        ScreenId::MainMenu => return super::main_menu::control_event(control).map(MenuEvent::from),
+        ScreenId::GameTools => return super::game_tools::control_event(control).map(MenuEvent::from),
+        ScreenId::SinglePlayer => return super::single_player::control_event(control).map(MenuEvent::from),
+        ScreenId::Campaign => return super::campaign::control_event(control).map(MenuEvent::from),
+        ScreenId::ChatLog => return super::chat_log::control_event(control).map(MenuEvent::from),
+        ScreenId::PostGame => return super::post_game::control_event(control).map(MenuEvent::from),
+        ScreenId::DebugSound => return super::debug_sound::control_event(control).map(MenuEvent::from),
         ScreenId::CustomCampaign => super::custom_campaign::control_event(control),
         ScreenId::CampaignScenario => super::campaign_scenario::control_event(control),
-        ScreenId::PostGame => super::post_game::control_event(control),
-        ScreenId::ChatLog => super::chat_log::control_event(control),
-        ScreenId::DebugSound => super::debug_sound::control_event(control),
         ScreenId::ScenarioIntro => super::scenario_intro::control_event(control),
         ScreenId::CampaignEditor => super::campaign_editor::control_event(control),
         ScreenId::LoadSave => FilePickerKind::LoadGame.control_event(control, game),
@@ -678,12 +679,13 @@ pub(crate) fn control_event(screen: ScreenId, control: u32, game: GameState) -> 
         ScreenId::ScenarioPicker => FilePickerKind::Scenario.control_event(control, game),
         ScreenId::SaveGame => super::save_game::control_event(control, game),
         _ => None,
-    }
+    };
+    number.map(MenuEvent::from)
 }
 
 /// The first toolkit control of a model-backed screen whose event is `event` (the fixture's `clickevent`, EE-SIM's
 /// control search), as `event_of` names a control's event.
-pub(crate) fn event_control(event: u32, mut event_of: impl FnMut(u32) -> Option<u32>) -> Option<u32> {
+pub(crate) fn event_control(event: MenuEvent, mut event_of: impl FnMut(u32) -> Option<MenuEvent>) -> Option<u32> {
     (0..MAX_CONTROLS).find(|&c| event_of(c) == Some(event))
 }
 
