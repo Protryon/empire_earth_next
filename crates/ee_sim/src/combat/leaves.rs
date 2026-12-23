@@ -666,7 +666,6 @@ pub fn host_is_seen_by(
 
 const TAG_DROP: u32 = u32::from_le_bytes(*b"CBDP");
 const TAG_HIT_DISTANCE: u32 = u32::from_le_bytes(*b"CBHD");
-/// `kGoalAttackUnit`
 
 /// CBDP's output: the point, then the target's id (-1: none).
 struct DropRecord {

@@ -312,8 +312,7 @@ impl Shot<'_> {
                 },
                 sim_world,
             );
-            let Some(next) = next else { return None };
-            phase = match next {
+            phase = match next? {
                 #[cfg(not(test))]
                 Resume::Sight(prepared, point, on) => {
                     prepared.run(self.owner, point, on, sim_world);
