@@ -9,8 +9,8 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 75 | 43 | 25 | 51 |
-| `gamecpp` | 27 | 4 | 5 | 4 |
+| All of ee_game | 72 | 43 | 26 | 52 |
+| `gamecpp` | 25 | 4 | 5 | 4 |
 | The first seven directories below | 8 | 11 | 6 | 24 |
 
 The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
@@ -149,7 +149,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `CLASSES`, `FUNCTORS` | same | P, UI | rows of the session's calamity table |
 | `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | UI, P, ScenEdit | done: one lock for the table, no condition variable. An action that another thread uses is refused, not waited for (hang 9) |
 | `CAPTURES` | `gamecpp/render_to.rs` | UI, G | the request carried by its message (hang 1) |
-| `SESSIONS`, `CHUNKS`, `mrecord::RECORDS`, `netrecord::RECORDS` | `gamecpp`, `lle` | UI, P, network | sessions stay for now; messages owned by their queues |
+| `SESSIONS`, `mrecord::RECORDS`, `netrecord::RECORDS` | `gamecpp`, `lle` | UI, P, network | sessions stay for now; messages owned by their queues |
 | `MANAGER` | `gamecpp/music_io.rs` | UI, P, music | commands by a channel; the epoch sent with the song (hang 5) |
 | `STATE` | `preload.rs` | UI, loader | stays: the loader's queue |
 | `MEDIA_LOCK`, `MEDIA_CATALOGS`, `TABLE`, `MUSIC` | `preload_media.rs` | UI, P, loader | the catalogs belong to the session; the lock stays with the loader |
@@ -159,6 +159,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `LINKS`, `MANAGERS`, `GAME_VIEWPORT`, `CURRENT`, `DISPLAY` | `gamecpp` render objects, `rast.rs` | G, few by UI | owned by the render objects; the viewport published |
 | `PICKER` | `gamecpp/picker.rs` | UI, G | one lock now; later the pick from the frame's published lists |
 | (gone) `LOCKS` | `gamecpp/session_objs.rs` | - | done: the lobby's options have one lock, a field of the `WorldCell`. The World comes first; under the options lock nothing asks for it. The staged game needs none: both its users have the World to write |
+| (gone) `CHUNKS`, `TYPES` | `gamecpp/persistent.rs` | - | done: a save's chunks are plain values, owned by the load that reads them. The calamity helper a load leaves behind is `World::calamity_helpers` |
 | (gone) `LISTS` | `gamecpp/state.rs` | - | done: `World::staged_roster` |
 | (gone) `UPDATE_EVENTS`, `START_EVENTS` | `gamecpp/calamity_capture.rs` | - | done: a field of the session's `OrderCapture` |
 | `HEIGHTS`, `DATA_PATH`, `GAME_WINDOW` | `gamecpp` | mostly UI | stay for now: held for one copy each |
