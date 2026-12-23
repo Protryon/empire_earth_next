@@ -410,7 +410,14 @@ impl<'a> PathStep<'a> {
     pub fn after_weather_connected(self, host: &dyn TickHost) -> AreaCheck<'a> {
         use crate::tech::area_manager::AreaSweep;
         let tick = self.0;
-        host.edit(|world| Self::paths(tick.owner, world));
+        host.edit(|world| {
+            // The host delivers even on an empty path pass. Opening a missing
+            // manager would also deliver inside this edit, consuming notices
+            // queued by that callback before the area clock advances.
+            if world.path_manager.is_some() {
+                Self::paths(tick.owner, world);
+            }
+        });
         let area_due = host.edit(|world| tick.timer(crate::World::area_check_due, world));
         if area_due {
             let mut sweep = AreaSweep::default();

@@ -1,0 +1,9 @@
+seed,seat,policy,from_ms,through_ms,views,no_land_copper_on,exposed,blocked_steps,blocked_empty,first_block,orders,copper,later,first_order,last_order,food,wood,stone,gold,iron,classes
+885,2,control,2700232,8280050,180,61,48,0,0,,0,0,0,,,0,0,0,0,0,
+885,2,payready,2700232,8280050,180,23,23,410,29,4294781,45,45,0,4294781,7368677,1230,490,0,820,810,arch03_simple_bowman=9/cav03_horseman=7/inf02_sampson=2/inf02_spearman=27
+889,1,control,2700232,9000017,206,22,15,0,0,,0,0,0,,,0,0,0,0,0,
+889,1,payready,2700232,9000017,206,30,30,166,55,3711574,29,29,0,3711574,8011466,330,875,0,825,210,arch03_simple_bowman=17/cav03_horseman=2/inf02_sampson=3/inf02_spearman=6/inf03_maceman=1
+890,1,control,2700232,9000017,206,11,9,0,0,,0,0,0,,,0,0,0,0,0,
+890,1,payready,2700232,9000017,206,0,0,10,0,4333256,2,2,0,4333256,4342490,60,40,0,90,0,arch03_simple_bowman=1/cav03_horseman=1
+891,2,control,2700232,8100044,174,54,54,0,0,,0,0,0,,,0,0,0,0,0,
+891,2,payready,2700232,8100044,174,35,35,34,17,5323859,10,10,0,5323859,6224687,390,60,0,360,90,arch02_slinger=2/cav03_horseman=5/inf02_spearman=3
