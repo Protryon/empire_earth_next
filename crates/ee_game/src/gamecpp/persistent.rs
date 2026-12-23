@@ -433,11 +433,7 @@ impl std::fmt::Debug for MemFile {
 
 impl MemFile {
     pub fn new(block_size: usize, block_count: usize) -> MemFile {
-        Self::new_with(block_size, true, block_count)
-    }
-
-    pub fn new_with(block_size: usize, growable: bool, block_count: usize) -> MemFile {
-        let state = ee_base::fs::MemoryBuffer::new(block_size, growable, block_count);
+        let state = ee_base::fs::MemoryBuffer::new(block_size, true, block_count);
         MemFile(MemoryFile::new(state))
     }
 
@@ -462,6 +458,22 @@ impl MemFile {
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
     pub fn save(&mut self, file: &mut dyn FsWrite) -> i64 {
         self.with_state(|state| state.save_prefixed(file)).code() as i64
+    }
+}
+
+/// A file with room for `room` bytes more: a write that does not fit fails and writes nothing.
+#[cfg(test)]
+pub(crate) struct FullFile {
+    pub(crate) room: usize,
+    pub(crate) written: Vec<u8>,
+}
+
+#[cfg(test)]
+impl FsWrite for FullFile {
+    fn write_bytes(&mut self, data: &[u8]) -> ee_base::fs::Result<usize> {
+        self.room = self.room.checked_sub(data.len()).ok_or(ee_base::fs::Error::Failed)?;
+        self.written.extend_from_slice(data);
+        Ok(data.len())
     }
 }
 

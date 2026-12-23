@@ -913,7 +913,7 @@ impl Record for RunningGame {
 fn a_message_that_stops_the_game_lets_the_other_threads_finish() {
     // the signals that stop the game, and how often the session and the loader are waited for
     let signals = [
-        ("a saved game", UiSignal::LoadSavedGame(Default::default()), 1), // the load clears the map itself, later
+        ("a saved game", UiSignal::LoadSavedGame(DataFile::named(b"1").0), 1), // the load clears the map itself, later
         ("the editor's end", UiSignal::CloseEditor, 2),
         ("the editor", UiSignal::EnterEditor { already_open: true }, 1), // its scenario is read again, on the loader
         ("the game's end", UiSignal::CancelGame, 2),

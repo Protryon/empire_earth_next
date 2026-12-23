@@ -11,7 +11,7 @@ use ee_net::net::ffi_server::ServerHandle;
 use crate::physics::{EePhysicsObject, Physics};
 use crate::rts::minimap::WorkingMap;
 use crate::sim_world::WorldScope;
-use ee_base::fs::{FsFile as _, FsWrite as _, GameFile, ResultCode as _};
+use ee_base::fs::{FsFile as _, FsWrite, GameFile, ResultCode as _};
 use ee_base::time::Timer;
 use ee_base::ts::{Event, MessageThread};
 use parking_lot::ReentrantMutex;
@@ -431,7 +431,7 @@ fn read_record(
 }
 
 /// `RTSPhysics::Save`: the seed, the counters and flags; the first write error.
-pub fn save(physics: &EePhysicsObject, file: &mut GameFile, seed: u32) -> i32 {
+pub fn save(physics: &EePhysicsObject, file: &mut dyn FsWrite, seed: u32) -> i32 {
     let f = &physics.rts;
     let (running, stop) = (f.timer_running(), f.mStopThread.load(Ordering::Acquire));
     let mut write = || {
@@ -861,7 +861,7 @@ pub fn physics_handle_message(physics: &EePhysicsObject, message: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gamecpp::persistent::MemFile;
+    use crate::gamecpp::persistent::{FullFile, MemFile};
     use ee_base::seam::Fake;
 
     /// The platform's calls, logged into the same log as the C++ shims' (`plat:` lines).
@@ -1081,9 +1081,9 @@ mod tests {
         assert_eq!(bytes.len(), 7 * 4 + 3);
         assert_eq!(bytes[..13], [99, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 128, 63]);
         // Room for the seed, L28 and the running flag only.
-        let mut short = MemFile::new_with(9, false, 1);
-        assert_ne!(save(&object, short.file(), 99), 0);
-        assert_eq!(short.contents(), bytes[..9]);
+        let mut short = FullFile { room: 9, written: Vec::new() };
+        assert_eq!(save(&object, &mut short, 99), ee_base::fs::Error::Failed.code());
+        assert_eq!(short.written, bytes[..9]);
     }
 
     #[test]

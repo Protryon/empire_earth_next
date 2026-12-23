@@ -155,7 +155,6 @@ fn the_rest() {
     assert!(load_campaign(&mut f, b"Mine", sim_world));
     assert_eq!(f.log[1..], ["campaign_error_reset()", "campaign_load(\"Campaigns\\\\Mine.eec\")"]);
     let mut f = Fake::default();
-    f.answer("open_save_game_file", &[-3]);
     assert_eq!(open_lobby_header(&mut f, 4, b"a\0b", sim_world), 3);
     assert!(f.calls().starts_with("header_new()\nopen_save_game_file(\"a\", \"b\")"));
     assert!(f.calls().contains("lobby_keep_save"));

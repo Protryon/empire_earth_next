@@ -382,7 +382,7 @@ pub fn ee_gamecpp_capture_calamity_save(
     r.u32(index as u32);
     r.i32(class_kind(k, sim_world));
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(super::records::calamity(k, sim_world)) as u32);
-    let mut memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let mut memory = super::persistent::MemFile::new(1000, 1);
     let file = memory.file();
     r.i32(super::calamity_save(k, file, sim_world));
     file_bytes(&mut r, file);
@@ -414,7 +414,7 @@ pub fn ee_gamecpp_capture_contagion_save(
     for helper in m.helpers() {
         r.u32(helper.checksum(&mut io, sim_world) as u32);
     }
-    let mut memory = super::persistent::MemFile::new_with(1000, true, 1);
+    let mut memory = super::persistent::MemFile::new(1000, 1);
     let file = memory.file();
     r.i32(m.save(&mut io, file, true, &casts) as i32);
     file_bytes(&mut r, file);
@@ -437,7 +437,7 @@ pub fn ee_gamecpp_capture_contagion_save(
     }
     // a helper loaded at the oldest version's layout (no update timer) from the first helper's bytes
     if let Some(first) = m.helpers().next() {
-        let mut helper_memory = super::persistent::MemFile::new_with(1000, true, 1);
+        let mut helper_memory = super::persistent::MemFile::new(1000, 1);
         let helper_file = helper_memory.file();
         r.i32(first.save(&mut io, helper_file) as i32);
         super::mem_file_rewind(helper_file);
