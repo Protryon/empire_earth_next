@@ -5,7 +5,7 @@
 use crate::combat::decide::{
     drop_point, EeCombatDropIn, DROP_KIND_GOAL, DROP_KIND_MODEL, DROP_KIND_NONE, DROP_KIND_TILE,
 };
-use crate::combat::reads::{QueryHost, Stored, EE_COMBAT_CLASS_MELEE, EE_COMBAT_CLASS_WALL};
+use crate::combat::reads::{QueryHost, Stored};
 use crate::ids::{PlayerHandle, UnitHandle};
 
 use crate::combat::screen::{hit_distance as screen_hit_distance, EeCombatHitDistanceIn};
@@ -134,8 +134,7 @@ fn contact_input(
     distance: f32,
     radius: f32,
 ) -> EeCombatReachIn {
-    let wall =
-        super::store::unit_of_in(w, target).is_some_and(|r| u32::from(r.class_flags) & EE_COMBAT_CLASS_WALL != 0);
+    let wall = super::store::unit_of_in(w, target).is_some_and(|r| r.wall);
     EeCombatReachIn {
         distance_squared: distance,
         radius: sphere(w, unit),
@@ -162,7 +161,7 @@ pub fn in_contact_range<H: WorldHost>(
         if distance < 0.0 {
             d = hit_distance(h, target, sim_world);
         }
-        if h.class_flags(target) & EE_COMBAT_CLASS_WALL != 0 {
+        if h.is_wall(target) {
             radius = 1.0;
         }
         EeCombatReachIn {
@@ -301,7 +300,7 @@ impl ReachKind {
         {
             return Self::Unavailable;
         }
-        if u32::from(source.class_flags) & EE_COMBAT_CLASS_MELEE != 0 && !special {
+        if source.melee && !special {
             return Self::Melee;
         }
         let category = crate::world::UnitView::from_world_handle(w, unit)
@@ -332,7 +331,7 @@ impl ReachKind {
         if purpose == ReachUse::Check && (reach == 0. || h.hit_points(target) <= 0) {
             return Self::Unavailable;
         }
-        if h.class_flags(unit) & EE_COMBAT_CLASS_MELEE != 0 && !special {
+        if h.is_melee(unit) && !special {
             return Self::Melee;
         }
         if !matches!(h.projectile_category(sim_world, unit) as i32, CATEGORY_PROJECTILE | CATEGORY_BOMB) {
@@ -562,7 +561,7 @@ pub(super) fn sight_in(
     viewer: Option<Option<PlayerHandle>>,
     explored: bool,
 ) -> Sight {
-    use super::store::{player_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
+    use super::store::{player_of_in, unit_of_in, StoredComplex};
     let tracked = || {
         world.map()?;
         let viewer = match viewer {
@@ -573,7 +572,7 @@ pub(super) fn sight_in(
     };
     let Some(player) = tracked() else { return Sight::Visible(true) };
     let record = unit_of_in(world, unit).unwrap_or_default();
-    if record.complex == EE_COMBAT_STORED_COMPLEX_SELF
+    if record.complex == StoredComplex::Itself
         && record.cloakable != 0
         && record.cloaked != 0
         && record.player != Some(player)
@@ -776,11 +775,11 @@ impl DropPlan {
     }
 
     fn target_input(world: &crate::World, target: Option<UnitHandle>) -> (i32, EeCombatDropIn) {
-        use super::store::{unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
+        use super::store::{unit_of_in, StoredComplex};
         let row = unit_of_in(world, target).unwrap_or_default();
         // Stored combat links identify the current model whenever a complex
         // link is present, including units that are parts of another unit.
-        let complex = target.filter(|_| row.complex == EE_COMBAT_STORED_COMPLEX_SELF);
+        let complex = target.filter(|_| row.complex == StoredComplex::Itself);
         #[cfg(not(test))]
         let offset = if complex.is_none() {
             None
@@ -905,8 +904,7 @@ pub(super) enum HitAim {
 fn hit_positions(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> (Ge3DPoint, HitAim) {
     let [x, y, z] =
         crate::world::UnitView::from_world_handle(world, unit).map(|u| u.location_in(world)).unwrap_or_default();
-    let melee =
-        super::store::unit_of_in(world, unit).is_some_and(|r| u32::from(r.class_flags) & EE_COMBAT_CLASS_MELEE != 0);
+    let melee = super::store::unit_of_in(world, unit).is_some_and(|r| r.melee);
     let aim = if melee {
         HitAim::Melee(hit_position(world, target))
     } else {

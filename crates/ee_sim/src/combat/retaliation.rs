@@ -88,7 +88,7 @@ fn eligible_in(world: &World, helper: Option<UnitHandle>, player: Option<PlayerH
     if unit.hit_points <= 0
         || unit.player != player
         || unit.category == super::world::W_CATEGORY_LAND_CITIZEN
-        || u32::from(unit.class_flags) & super::reads::EE_COMBAT_CLASS_PROJECTILE != 0
+        || unit.projectile
     {
         return false;
     }
@@ -237,7 +237,7 @@ pub(crate) fn attacked(
             }
             Next::Done(attacker_id) => {
                 if let Some(sample) = sample {
-                    sample.commit(cg_query::EE_COMBAT_XA_ATTACKED, attacker_id);
+                    sample.commit(cg_query::ActionRecord::Attacked, attacker_id);
                 }
                 break;
             }

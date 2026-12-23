@@ -144,6 +144,36 @@ const fn field_width<R, F: Plain>(_: fn(&R) -> &F) -> usize {
     F::WIRE_SIZE
 }
 
+/// A field that names one of a few cases: the record holds its number. A number of no case reads as `$other`.
+macro_rules! plain_case {
+    ($ty:path: $($case:ident),+; else $other:ident) => {
+        impl Plain for $ty {
+            const WIRE_SIZE: usize = 4;
+
+            fn read_le(r: &mut &[u8]) -> Self {
+                let number = i32::read_le(r);
+                [$(Self::$case),+].into_iter().find(|&case| case as i32 == number).unwrap_or(Self::$other)
+            }
+            fn write_le(&self, out: &mut Vec<u8>) {
+                (*self as i32).write_le(out);
+            }
+        }
+        impl crate::combat::captured::CaptureBytes for $ty {
+            fn write_capture_bytes(&self, out: &mut Vec<u8>) {
+                <Self as Plain>::write_le(self, out);
+            }
+        }
+    };
+}
+
+plain_case!(crate::combat::impact::ImpactKind:
+    ProjectileGround, ProjectileWater, MissileGround, MissileWater, TorpedoGround; else TorpedoGround);
+plain_case!(crate::combat::impact::ImpactGoal: None, Ground, Water; else None);
+plain_case!(crate::combat::launch::LaunchKind: Shot, Turret, AttachPoint; else Shot);
+plain_case!(crate::combat::geometry::WeaponPointKind: Bare, Turret, TagPoint, BoxCorner, ModelDefault; else BoxCorner);
+plain_case!(crate::combat::screen::ScreenKind: Melee, NearOldTarget; else Melee);
+plain_case!(crate::combat::goals::TriggerAction: None, AttackImpactUnit; else None);
+
 macro_rules! impl_plain {
     ($ty:path { $($field:ident),+ $(,)? }) => {
         impl Plain for $ty {
@@ -654,5 +684,94 @@ mod wire_tests {
         assert_eq!(check::<Padded, _>(&payload, |v| v.id + v.values[1] as i32), Ok(true));
         payload.resize(std::mem::size_of::<Padded>() + 4, 0);
         assert!(check::<Padded, _>(&payload, |v| v.id).is_err());
+    }
+
+    /// Every case writes its number and reads back from it.
+    fn round_trip<T: Plain + PartialEq + std::fmt::Debug>(cases: &[(i32, T)], other: T) {
+        for &(number, case) in cases {
+            assert_eq!(bytes_of(&case), number.to_le_bytes(), "{case:?}");
+            assert_eq!(from_bytes::<T>(&number.to_le_bytes()), case);
+        }
+        for number in [-1i32, 99] {
+            assert_eq!(from_bytes::<T>(&number.to_le_bytes()), other);
+        }
+    }
+
+    #[test]
+    fn the_recorded_cases_keep_their_numbers() {
+        use crate::combat::geometry::WeaponPointKind as Point;
+        use crate::combat::goals::TriggerAction;
+        use crate::combat::impact::{ImpactGoal, ImpactKind};
+        use crate::combat::launch::LaunchKind;
+        use crate::combat::screen::ScreenKind;
+        round_trip(
+            &[
+                (0, ImpactKind::ProjectileGround),
+                (1, ImpactKind::ProjectileWater),
+                (2, ImpactKind::MissileGround),
+                (3, ImpactKind::MissileWater),
+                (4, ImpactKind::TorpedoGround),
+            ],
+            ImpactKind::TorpedoGround,
+        );
+        round_trip(&[(0, ImpactGoal::None), (1, ImpactGoal::Ground), (2, ImpactGoal::Water)], ImpactGoal::None);
+        round_trip(&[(0, LaunchKind::Shot), (1, LaunchKind::Turret), (2, LaunchKind::AttachPoint)], LaunchKind::Shot);
+        round_trip(
+            &[
+                (0, Point::Bare),
+                (1, Point::Turret),
+                (2, Point::TagPoint),
+                (3, Point::BoxCorner),
+                (4, Point::ModelDefault),
+            ],
+            Point::BoxCorner,
+        );
+        round_trip(&[(0, ScreenKind::Melee), (1, ScreenKind::NearOldTarget)], ScreenKind::Melee);
+        round_trip(&[(0, TriggerAction::None), (1, TriggerAction::AttackImpactUnit)], TriggerAction::None);
+    }
+
+    /// The numbers that are only written: the reads' and actions' functions and the search's trace.
+    #[test]
+    fn the_recorded_functions_keep_their_numbers() {
+        use crate::combat::cg_query::{ActionRecord, ExtraRead, HostRead, ShotRecord};
+        use crate::combat::search::CandidateOutcome;
+        let host = [
+            HostRead::ImpactUnit,
+            HostRead::StillReachable,
+            HostRead::GateClosed,
+            HostRead::EnemyInRange,
+            HostRead::InReach,
+            HostRead::FacesPoint,
+            HostRead::FacesTarget,
+        ];
+        assert_eq!(host.map(|f| f as u32), [1, 2, 3, 4, 5, 6, 7]);
+        let shot = [
+            ShotRecord::ProjectileAction,
+            ShotRecord::MissileAction,
+            ShotRecord::ProjectileUpdate,
+            ShotRecord::MissileUpdate,
+            ShotRecord::TorpedoUpdate,
+            ShotRecord::HealWork,
+        ];
+        assert_eq!(shot.map(|f| f as u32), [1, 2, 3, 4, 5, 6]);
+        let extra = [
+            ExtraRead::IsIgnored,
+            ExtraRead::Ignore,
+            ExtraRead::CanReachUnit,
+            ExtraRead::AttackReachable,
+            ExtraRead::Bordering,
+        ];
+        assert_eq!(extra.map(|f| f as u32), [1, 2, 3, 4, 5]);
+        let action = [ActionRecord::FireShot, ActionRecord::Attacked, ActionRecord::ApplyHit, ActionRecord::AreaDamage];
+        assert_eq!(action.map(|f| f as u32), [1, 2, 3, 4]);
+        let outcome = [
+            CandidateOutcome::Rejected,
+            CandidateOutcome::AlreadyScored,
+            CandidateOutcome::NotBetter,
+            CandidateOutcome::Best,
+            CandidateOutcome::Ignored,
+            CandidateOutcome::Preferred,
+        ];
+        assert_eq!(outcome.map(|o| o as i32), [0, 1, 2, 3, 4, 5]);
     }
 }

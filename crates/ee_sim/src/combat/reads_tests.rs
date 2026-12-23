@@ -16,7 +16,9 @@ struct Unit {
     built: bool,
     unit_type: u32,
     category: u32,
-    flags: u32,
+    wall: bool,
+    projectile: bool,
+    melee: bool,
     targetable: bool,
     player: Option<PlayerHandle>,
     firing_high: bool,
@@ -85,7 +87,8 @@ impl FixtureReads for World {
             Field::Built => u.built as u32,
             Field::UnitType => u.unit_type,
             Field::Category => u.category,
-            Field::ClassFlags => u.flags,
+            Field::Wall => u.wall as u32,
+            Field::Melee => u.melee as u32,
             Field::Targetable => u.targetable as u32,
             Field::PlayerId => self.players[&player].0,
             Field::Enemy => self.players[&player].1[arg as usize] as u32,
@@ -169,7 +172,9 @@ impl ImpactWalk for World {
             player: u.player,
             category: u.category,
             unit_type: u.unit_type,
-            flags: u.flags,
+            wall: u.wall,
+            projectile: u.projectile,
+            paratrooper_bomber: false,
             model: u.model,
             scale: u.stats_scale,
             built: u.built,
@@ -307,7 +312,7 @@ fn the_region_walk_skips_friends_shots_and_buildings() {
     w.units.get_mut(&TARGET).unwrap().location = [50.0, 0.0, 0.0];
     let [friend, shot, building] = [6, 7, 8].map(UnitHandle::from_raw);
     w.units.insert(friend, Unit { player: P1, ..w.unit(OTHER) });
-    w.units.insert(shot, Unit { flags: EE_COMBAT_CLASS_PROJECTILE, ..w.unit(OTHER) });
+    w.units.insert(shot, Unit { projectile: true, ..w.unit(OTHER) });
     w.units.insert(building, Unit { category: CATEGORY_BUILDING, ..w.unit(OTHER) });
     w.units.insert(UnitHandle::from_raw(9), Unit { targetable: false, ..w.unit(OTHER) });
     w.region = Some(vec![LAUNCHER, UnitHandle::from_raw(9), friend, shot, building, OTHER]);
@@ -347,7 +352,7 @@ fn walls_are_hit_unless_passable_or_fired_over() {
     let sim_world = &mut crate::World::new();
     let mut w = shot_world();
     w.units.get_mut(&TARGET).unwrap().location = [50.0, 0.0, 0.0];
-    w.units.insert(WALL, Unit { flags: EE_COMBAT_CLASS_WALL, player: P1, ..w.unit(OTHER) });
+    w.units.insert(WALL, Unit { wall: true, player: P1, ..w.unit(OTHER) });
     w.region = Some(vec![WALL]);
     w.intersecting = vec![WALL];
     assert_eq!(impact_unit(&mut w, SHOT, sim_world), WALL, "a wall of any player");
@@ -366,7 +371,7 @@ fn reach_by_contact_range_and_ballistics() {
     let sim_world = &mut crate::World::new();
     let mut w = World { range: 4.0, ..Default::default() };
     w.units.insert(TARGET, Unit { hp: 1, hit_distance: 9.0, ..Default::default() });
-    w.units.insert(SHOT, Unit { flags: EE_COMBAT_CLASS_MELEE, ..Default::default() });
+    w.units.insert(SHOT, Unit { melee: true, ..Default::default() });
     w.contact = true;
     assert!(in_reach(&mut w, SHOT, TARGET, sim_world));
     w.range = 0.0;
@@ -376,7 +381,7 @@ fn reach_by_contact_range_and_ballistics() {
     assert!(!in_reach(&mut w, SHOT, TARGET, sim_world), "a dead target");
     w.units.get_mut(&TARGET).unwrap().hp = 1;
     // ranged without a projectile class: the range test
-    w.units.get_mut(&SHOT).unwrap().flags = 0;
+    w.units.get_mut(&SHOT).unwrap().melee = false;
     w.projectile = u32::MAX;
     w.in_range = true;
     assert!(in_reach(&mut w, SHOT, TARGET, sim_world));
@@ -401,7 +406,7 @@ fn reach_by_contact_range_and_ballistics() {
     assert!(in_reach(&mut w, SHOT, TARGET, sim_world));
     // a legionnaire's special attack: its heal range, and not melee
     w.units.get_mut(&SHOT).unwrap().unit_type = TYPE_ROMAN_LEGIONNAIRE;
-    w.units.get_mut(&SHOT).unwrap().flags = EE_COMBAT_CLASS_MELEE;
+    w.units.get_mut(&SHOT).unwrap().melee = true;
     w.special = true;
     w.heal_range = 0.0;
     assert!(!in_reach(&mut w, SHOT, TARGET, sim_world));
@@ -423,7 +428,7 @@ fn still_reachable_or_ignored() {
     // a melee unit must reach the target first
     w.ignored = false;
     w.path_attempts = 0;
-    w.units.insert(SHOT, Unit { flags: EE_COMBAT_CLASS_MELEE, ..Default::default() });
+    w.units.insert(SHOT, Unit { melee: true, ..Default::default() });
     assert!(!still_reachable(&mut w, SHOT, sim_world));
     w.can_reach = true;
     assert!(still_reachable(&mut w, SHOT, sim_world));
@@ -694,12 +699,13 @@ fn plain_reads_come_from_the_unit_store() {
         object: UnitHandle::from_raw(61),
         player: PlayerHandle::from_raw(0x500),
         id: 900_061,
-        object_kind: EE_COMBAT_STORED_COMPLEX_UNIT,
+        object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
         tile_x: 9,
         hit_points: -3,
         location: [7.5f32.to_bits(), 0, 0],
         target_search_timer: 250,
-        class_flags: (EE_COMBAT_CLASS_WALL | EE_COMBAT_CLASS_MELEE) as u8,
+        wall: true,
+        melee: true,
         goal_kind: -1,
         reload_timer: 40,
         domains: 6,
@@ -720,7 +726,7 @@ fn plain_reads_come_from_the_unit_store() {
         assert_eq!(h.position(UnitHandle::from_raw(61), sim_world).x, 7.5);
         assert_eq!(store::unit_of_in(&world, UnitHandle::from_raw(61)).unwrap().target_search_timer, 250);
         assert_eq!(h.unit_id(UnitHandle::from_raw(61)), 900_061);
-        assert_eq!(h.class_flags(UnitHandle::from_raw(61)), EE_COMBAT_CLASS_WALL | EE_COMBAT_CLASS_MELEE);
+        assert!(h.is_wall(UnitHandle::from_raw(61)) && h.is_melee(UnitHandle::from_raw(61)));
         assert_eq!(h.goal_kind(UnitHandle::from_raw(61)), u32::MAX);
         assert_eq!(h.reload_timer(UnitHandle::from_raw(61)) as u32, 40);
         assert_eq!(h.domains(UnitHandle::from_raw(61)), 6);
@@ -758,21 +764,21 @@ fn plain_reads_come_from_the_unit_store() {
 #[test]
 fn the_damage_reads_and_the_complex_unit_come_from_the_unit_store() {
     let sim_world = &mut crate::World::new();
-    use crate::combat::store::{EE_COMBAT_STORED_COMPLEX_OTHER, EE_COMBAT_STORED_COMPLEX_SELF};
+    use crate::combat::store::StoredComplex;
     let mut world = crate::World::new();
     let unit = |object, complex| EeCombatStoredUnit {
         object,
         id: UnitHandle::opt_raw(object) as u32,
-        object_kind: EE_COMBAT_STORED_COMPLEX_UNIT,
+        object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
         complex,
         herd: 1,
         cloak_timer: 0xffff_fff0,
         resource_amount: 175,
         ..Default::default()
     };
-    world.combat_records.put_unit(unit(UnitHandle::from_raw(71), EE_COMBAT_STORED_COMPLEX_SELF));
-    world.combat_records.put_unit(unit(UnitHandle::from_raw(72), EE_COMBAT_STORED_COMPLEX_NONE));
-    world.combat_records.put_unit(unit(UnitHandle::from_raw(73), EE_COMBAT_STORED_COMPLEX_OTHER));
+    world.combat_records.put_unit(unit(UnitHandle::from_raw(71), StoredComplex::Itself));
+    world.combat_records.put_unit(unit(UnitHandle::from_raw(72), StoredComplex::None));
+    world.combat_records.put_unit(unit(UnitHandle::from_raw(73), StoredComplex::Other));
     let mut host = Plain { asked: Vec::new() };
     let mut h = Stored::with_world(&mut host, &world);
     assert_eq!(h.resource_amount(UnitHandle::from_raw(71)) as u32, 175);
@@ -810,7 +816,7 @@ fn the_stats_reads_come_from_the_stats_table() {
     );
     let unit = |object, stats| EeCombatStoredUnit {
         object,
-        object_kind: EE_COMBAT_STORED_COMPLEX_UNIT,
+        object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
         stats,
         ..Default::default()
     };

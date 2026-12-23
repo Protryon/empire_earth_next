@@ -280,26 +280,30 @@ pub fn tile_line(x1: i32, y1: i32, x2: i32, y2: i32, ends: bool, thin: bool) -> 
 
 // ---- the weapon tag point's height (EEIsLineToUnitBlocked's start)
 
-/// The start height's case, as the C++ finds it.
-/// Bare (a melee shooter): its location's z.
-pub const EE_COMBAT_WEAPON_KIND_BARE: i32 = 0;
-/// A model with turret parts: the tag point turned by its part's turret yaw (identity when the point's model is no
-/// turret part), up the model chain, then the scaled location.
-pub const EE_COMBAT_WEAPON_KIND_TURRET: i32 = 1;
-/// The tag point list's point: up the model chain, then the scaled location.
-pub const EE_COMBAT_WEAPON_KIND_POINT: i32 = 2;
-/// No such point: half the height of the model's box's top right back corner, under the (unscaled) location.
-pub const EE_COMBAT_WEAPON_KIND_BOX: i32 = 3;
-/// An effect's start without a tag point list (`EEE2DLinearProjectile`, `EEE3DPulseCannonBall`, `EEE3DTracers`): the
-/// model's default point (in `top`) under the unscaled location.
-pub const EE_COMBAT_WEAPON_KIND_DEFAULT: i32 = 4;
+/// Where the weapon's point comes from, as its record numbers it.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WeaponPointKind {
+    /// Bare (a melee shooter): its location's z.
+    #[default]
+    Bare = 0,
+    /// A model with turret parts: the tag point turned by its part's turret yaw (identity when the point's model is no
+    /// turret part), up the model chain, then the scaled location.
+    Turret = 1,
+    /// The tag point list's point: up the model chain, then the scaled location.
+    TagPoint = 2,
+    /// No such point: half the height of the model's box's top right back corner, under the (unscaled) location.
+    BoxCorner = 3,
+    /// An effect's start without a tag point list (`EEE2DLinearProjectile`, `EEE3DPulseCannonBall`, `EEE3DTracers`):
+    /// the model's default point (in `top`) under the unscaled location.
+    ModelDefault = 4,
+}
 
 /// The weapon tag point's inputs (the shooter's model data at its frame). The model chain's internal transforms (the
 /// point's model first, then each parent) are passed beside it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatWeaponIn {
-    /// `WEAPON_KIND_*`
-    pub kind: i32,
+    pub kind: WeaponPointKind,
     /// the animation's tag point list exists (else the height stays the location's z)
     pub list_present: i32,
     /// the shooter's location (`mMatrix`, row by row)
@@ -311,8 +315,8 @@ pub struct EeCombatWeaponIn {
     pub yaw: f32,
     /// the tag point at the frame, in its model's space
     pub point: [f32; 3],
-    /// the box's top right back corner (`EE_COMBAT_WEAPON_KIND_BOX`), the model's default point
-    /// (`EE_COMBAT_WEAPON_KIND_DEFAULT`)
+    /// the box's top right back corner (`WeaponPointKind::BoxCorner`), the model's default point
+    /// (`WeaponPointKind::ModelDefault`)
     pub top: [f32; 3],
     /// the number of model chain transforms
     pub chain: i32,
@@ -353,8 +357,8 @@ pub fn weapon_point(i: &EeCombatWeaponIn, chain: &[[f32; 16]]) -> Ge3DPoint {
     }
     let local = Ge3DPoint { x: i.point[0], y: i.point[1], z: i.point[2] };
     match i.kind {
-        EE_COMBAT_WEAPON_KIND_BARE => Ge3DPoint { x: location.x(), y: location.y(), z: location.z() },
-        EE_COMBAT_WEAPON_KIND_TURRET => {
+        WeaponPointKind::Bare => Ge3DPoint { x: location.x(), y: location.y(), z: location.z() },
+        WeaponPointKind::Turret => {
             // `GETransformation()`, `MakeIdentity`, then `SetOrientationYPR(angle, 0, 0)` for a turret part
             let mut part = GeTransformation::IDENTITY;
             if i.turret != 0 {
@@ -362,9 +366,9 @@ pub fn weapon_point(i: &EeCombatWeaponIn, chain: &[[f32; 16]]) -> Ge3DPoint {
             }
             scaled.apply_point(up_the_chain(part.apply_point(local), chain))
         }
-        EE_COMBAT_WEAPON_KIND_POINT => scaled.apply_point(up_the_chain(local, chain)),
-        EE_COMBAT_WEAPON_KIND_DEFAULT => location.apply_point(Ge3DPoint { x: i.top[0], y: i.top[1], z: i.top[2] }),
-        _ => location.apply_point(Ge3DPoint { x: i.top[0], y: i.top[1], z: i.top[2] * 0.5 }),
+        WeaponPointKind::TagPoint => scaled.apply_point(up_the_chain(local, chain)),
+        WeaponPointKind::ModelDefault => location.apply_point(Ge3DPoint { x: i.top[0], y: i.top[1], z: i.top[2] }),
+        WeaponPointKind::BoxCorner => location.apply_point(Ge3DPoint { x: i.top[0], y: i.top[1], z: i.top[2] * 0.5 }),
     }
 }
 
@@ -372,7 +376,7 @@ pub fn weapon_point(i: &EeCombatWeaponIn, chain: &[[f32; 16]]) -> Ge3DPoint {
 /// (the location's without a tag point list).
 pub fn weapon_height(i: &EeCombatWeaponIn, chain: &[[f32; 16]]) -> f32 {
     let height = matrix(&i.location).z();
-    if i.kind == EE_COMBAT_WEAPON_KIND_BARE || i.list_present == 0 {
+    if i.kind == WeaponPointKind::Bare || i.list_present == 0 {
         return height;
     }
     weapon_point(i, chain).z
@@ -442,7 +446,7 @@ mod tests {
         assert_eq!((text.len(), h), (8451628, 0x0bb0fc58d51222a5));
     }
 
-    fn weapon(kind: i32) -> EeCombatWeaponIn {
+    fn weapon(kind: WeaponPointKind) -> EeCombatWeaponIn {
         let mut location = [0.0f32; 16];
         // a turn of 90 degrees about z, at (10, 20, 3)
         location[1] = -1.0;
@@ -467,9 +471,9 @@ mod tests {
 
     #[test]
     fn weapon_height_cases() {
-        assert_eq!(weapon_height(&weapon(EE_COMBAT_WEAPON_KIND_BARE), &[]), 3.0);
+        assert_eq!(weapon_height(&weapon(WeaponPointKind::Bare), &[]), 3.0);
         // the point scaled by 2 under the location: z = 0.5 * 2 + 3
-        assert_eq!(weapon_height(&weapon(EE_COMBAT_WEAPON_KIND_POINT), &[]), 4.0);
+        assert_eq!(weapon_height(&weapon(WeaponPointKind::TagPoint), &[]), 4.0);
         // a chain link lifting the point by 1 first
         let mut lift = [0.0f32; 16];
         lift[0] = 1.0;
@@ -477,18 +481,18 @@ mod tests {
         lift[10] = 1.0;
         lift[11] = 1.0;
         lift[15] = 1.0;
-        let mut w = weapon(EE_COMBAT_WEAPON_KIND_POINT);
+        let mut w = weapon(WeaponPointKind::TagPoint);
         w.chain = 1;
         assert_eq!(weapon_height(&w, &[lift]), 6.0);
         // a turret's yaw does not change the height of a point on the axis
-        let mut w = weapon(EE_COMBAT_WEAPON_KIND_TURRET);
+        let mut w = weapon(WeaponPointKind::Turret);
         w.turret = 1;
         w.yaw = 1.0;
         assert_eq!(weapon_height(&w, &[]), 4.0);
         // the box: half the top, unscaled
-        assert_eq!(weapon_height(&weapon(EE_COMBAT_WEAPON_KIND_BOX), &[]), 5.0);
+        assert_eq!(weapon_height(&weapon(WeaponPointKind::BoxCorner), &[]), 5.0);
         // no list: the location's height
-        let mut w = weapon(EE_COMBAT_WEAPON_KIND_BOX);
+        let mut w = weapon(WeaponPointKind::BoxCorner);
         w.list_present = 0;
         assert_eq!(weapon_height(&w, &[]), 3.0);
     }
@@ -496,24 +500,24 @@ mod tests {
     #[test]
     fn weapon_point_cases() {
         // the point (1, 0, 0.5) under the location scaled by 2 (its rows, not its position): (10, 22, 4)
-        let p = weapon_point(&weapon(EE_COMBAT_WEAPON_KIND_POINT), &[]);
+        let p = weapon_point(&weapon(WeaponPointKind::TagPoint), &[]);
         assert_eq!((p.x, p.y, p.z), (10.0, 22.0, 4.0));
         // a turret part turned a quarter (x to y) first: (0, 1, 0.5) -> (8, 20, 4)
-        let mut w = weapon(EE_COMBAT_WEAPON_KIND_TURRET);
+        let mut w = weapon(WeaponPointKind::Turret);
         w.turret = 1;
         w.yaw = std::f32::consts::FRAC_PI_2;
         let p = weapon_point(&w, &[]);
         assert!((p.x - 8.0).abs() < 1e-5 && (p.y - 20.0).abs() < 1e-5 && p.z == 4.0, "{p:?}");
         // a model with parts but no turret part: the identity part
-        let p = weapon_point(&weapon(EE_COMBAT_WEAPON_KIND_TURRET), &[]);
+        let p = weapon_point(&weapon(WeaponPointKind::Turret), &[]);
         assert_eq!((p.x, p.y, p.z), (10.0, 22.0, 4.0));
         // the default point under the unscaled location: (0, 0, 4) -> (10, 20, 7); the bare kind: the position
-        let p = weapon_point(&weapon(EE_COMBAT_WEAPON_KIND_DEFAULT), &[]);
+        let p = weapon_point(&weapon(WeaponPointKind::ModelDefault), &[]);
         assert_eq!((p.x, p.y, p.z), (10.0, 20.0, 7.0));
-        let p = weapon_point(&weapon(EE_COMBAT_WEAPON_KIND_BARE), &[]);
+        let p = weapon_point(&weapon(WeaponPointKind::Bare), &[]);
         assert_eq!((p.x, p.y, p.z), (10.0, 20.0, 3.0));
         // the helper
-        let w = weapon(EE_COMBAT_WEAPON_KIND_POINT);
+        let w = weapon(WeaponPointKind::TagPoint);
         let mut out = [0.0f32; 3];
         ee_combat_weapon_point(&w, &[], &mut out);
         assert_eq!(out, [10.0, 22.0, 4.0]);
@@ -522,7 +526,7 @@ mod tests {
     #[test]
     fn the_capture_replays_effect_points() {
         use crate::combat::capture::{replay, tag, Record};
-        let w = weapon(EE_COMBAT_WEAPON_KIND_POINT);
+        let w = weapon(WeaponPointKind::TagPoint);
         let mut p: Vec<u8> = 3i32.to_le_bytes().to_vec();
         p.extend_from_slice(&crate::combat::captured::bytes_of(&w));
         for v in [10.0f32, 22.0, 4.0] {
@@ -545,7 +549,7 @@ mod tests {
         assert_eq!(replay(&Record { tag: tag(b"CBTL"), payload: &p }), Some(Ok(true)));
         p[28] = 9;
         assert_eq!(replay(&Record { tag: tag(b"CBTL"), payload: &p }), Some(Ok(false)));
-        let w = weapon(EE_COMBAT_WEAPON_KIND_POINT);
+        let w = weapon(WeaponPointKind::TagPoint);
         let mut p = crate::combat::captured::bytes_of(&w);
         p.extend_from_slice(&4.0f32.to_le_bytes());
         assert_eq!(replay(&Record { tag: tag(b"CBWP"), payload: &p }), Some(Ok(true)));

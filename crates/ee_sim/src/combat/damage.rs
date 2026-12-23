@@ -58,7 +58,7 @@ impl DamageSample {
         pair: [Option<UnitHandle>; 2],
         call: &EeCombatDamageCall,
     ) -> Self {
-        use super::store::{player_of_in, stats_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
+        use super::store::{player_of_in, stats_of_in, unit_of_in, StoredComplex};
         let [unit, target] = pair;
         let source = unit_of_in(world, unit).unwrap_or_default();
         let victim = unit_of_in(world, target).unwrap_or_default();
@@ -105,7 +105,7 @@ impl DamageSample {
         let mut elevation = None;
         if call.form != DAMAGE_TRAMPLE && hit_factor(&input) > 0. {
             // Stored queries treat a linked part as its own complex target.
-            let complex = target.filter(|_| victim.complex == EE_COMBAT_STORED_COMPLEX_SELF);
+            let complex = target.filter(|_| victim.complex == StoredComplex::Itself);
             let site = crate::units::uc_rest::ElevationSite::read(world, class.into(), unit, complex);
             let e = site.input(complex.is_some(), rules, |row| data.entry(row as u32).mFloatValue);
             input.elevation = super::elevation(&e);
@@ -265,7 +265,7 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
             }
         }
         if let Some(sample) = sample.action {
-            sample.commit(super::world_views::XA_APPLY_HIT, 0);
+            sample.commit(super::cg_query::ActionRecord::ApplyHit, 0);
         }
         next
     }
