@@ -2909,7 +2909,7 @@ mod tests {
         let mut header = FakeWorld::default();
         let mut player = Box::new(Player::new());
         (player.rts.mPlayerID, player.rts.mSlot, player.rts.mSeesAll) = (1, 3, false);
-        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
+        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
         let player = world.register_unplaced_player(player);
         header.rts.mNumPlayers = 2;
         for (cheats, sees_all) in [(false, false), (true, true)] {

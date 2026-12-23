@@ -1041,6 +1041,8 @@ mod tests {
         second(&[0, ORDER, 0xff, 1]);
         order();
         assert_eq!(hosted.wait(5, 2)[0][3..], [(ORDER, 0); 2]);
+        // the game goes on: a server that still waits for players to come back does not stop
+        assert_eq!(hosted.server.set_event(EeNetSvEvent::StartGame), Ok(()));
         hosted.stop();
     }
 
