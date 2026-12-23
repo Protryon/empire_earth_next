@@ -1562,15 +1562,11 @@ fn check_shift_mode(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
 
 /// Publish the weather before the environment manager advances its storms.
 fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell) -> PathStep<'a> {
-    let fields = owner.inspect(std::panic::Location::caller(), |sim_world| sim_world.world_record);
-    let manager = fields.mEnvironmentManager as usize;
-    let input = if manager == 0 {
-        None
-    } else {
-        let schedule =
-            crate::gamecpp::records::with_environment(manager, |e| ee_sim::app::storm::StormSchedule::from(e));
-        Some(WeatherManager::Installed { manager, schedule })
-    };
+    let (fields, input) = owner.inspect(std::panic::Location::caller(), |sim_world| {
+        let manager = sim_world.world_record.mEnvironmentManager;
+        let schedule = sim_world.environments.get(manager).map(ee_sim::app::storm::StormSchedule::from);
+        (sim_world.world_record, schedule.map(|schedule| WeatherManager::Installed { manager, schedule }))
+    });
     let (storms, weather) = step.weather_connected(fields.mTimeOfDay, fields.mWindYaw, input, owner);
     let (paths, update) = owner.update(std::panic::Location::caller(), |sim_world| {
         if let Some(next) = weather.daylight {
