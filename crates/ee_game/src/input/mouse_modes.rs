@@ -294,7 +294,8 @@ pub struct EeScreensBuildWallFields {
     pub state: u32,
     pub start: EeScreensPoint,
     pub end: EeScreensPoint,
-    pub technology: i32,
+    /// None until one is started.
+    pub technology: Option<i32>,
     pub player: i32,
     pub editor: bool,
 }
@@ -308,7 +309,8 @@ pub struct EeScreensBuildGateFields {
     pub unit_class: usize,
     pub tile_x: i32,
     pub tile_y: i32,
-    pub technology: i32,
+    /// None until one is started.
+    pub technology: Option<i32>,
     pub wall_type: i32,
     pub direction: i32,
     pub player: i32,
@@ -360,14 +362,11 @@ impl UnitTools {
     }
 }
 
-/// `kTechNone`: the placements' technology until one is started.
-pub const EE_SCREENS_PLACEMENT_TECH_NONE: i32 = 100_000;
-
 impl EeScreensBuildWallFields {
     /// `EEUIBuildWall()`: no start, no points (-99, -99), no technology.
     pub const fn new(editor: bool) -> Self {
         let none = EeScreensPoint { x: -99.0, y: -99.0 };
-        Self { state: 0, start: none, end: none, technology: EE_SCREENS_PLACEMENT_TECH_NONE, player: 0, editor }
+        Self { state: 0, start: none, end: none, technology: None, player: 0, editor }
     }
 }
 
@@ -378,7 +377,7 @@ impl EeScreensBuildGateFields {
             unit_class: 0,
             tile_x: -99,
             tile_y: -99,
-            technology: EE_SCREENS_PLACEMENT_TECH_NONE,
+            technology: None,
             wall_type: 0,
             direction: 2,
             player: 0,

@@ -168,12 +168,11 @@ fn snapshot_read_skips_local_and_defeated_players() {
         ..EeScreensDiplomacyPlayer::empty(player(1))
     };
     local.enemies[2] = 0; // allied with player 2
-    let mut opp2 = EeScreensDiplomacyPlayer { human: false, slot: 1, ..EeScreensDiplomacyPlayer::empty(player(2)) };
+    let mut opp2 = EeScreensDiplomacyPlayer { human: false, ..EeScreensDiplomacyPlayer::empty(player(2)) };
     opp2.enemies[1] = 0; // friendly to local
     let defeated = EeScreensDiplomacyPlayer {
         game_result: 2,
         human: false,
-        slot: 2,
         ..EeScreensDiplomacyPlayer::empty(player(3))
     };
 
@@ -520,10 +519,10 @@ impl DiplomacyHost for ModelDiplomacyHost {
 fn the_pending_tributes_are_the_models_numbers() {
     let sim_world = &mut ee_sim::World::new();
     use crate::menu::diplomacy::*;
-    let mut local = EeScreensDiplomacyPlayer { human: true, slot: 0, ..EeScreensDiplomacyPlayer::empty(player(1)) };
+    let mut local = EeScreensDiplomacyPlayer { human: true, ..EeScreensDiplomacyPlayer::empty(player(1)) };
     local.resources = [1000, 1000, 1000, 1000, 1000];
     local.enemies[2] = 1;
-    let other = EeScreensDiplomacyPlayer { human: false, slot: 1, ..EeScreensDiplomacyPlayer::empty(player(2)) };
+    let other = EeScreensDiplomacyPlayer { human: false, ..EeScreensDiplomacyPlayer::empty(player(2)) };
     let mut host = ModelDiplomacyHost {
         players: vec![None, Some(local), Some(other)],
         model: Default::default(),

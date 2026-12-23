@@ -1,4 +1,5 @@
 //! Historical controls and the numeric trace format are test-only.
+use ee_sim::tech_tree_ids::EETechTreeTechID;
 use super::*;
 
 /// The original's "no improvement".
@@ -112,8 +113,9 @@ impl<T: Replay + ?Sized> PortraitHost for T {
     fn production(&mut self, unit: UnitHandle) -> i32 {
         self.op(EE_SCREENS_PT_OP_PRODUCTION, unit.raw() as i64, 0, &mut []) as i32
     }
-    fn research(&mut self, unit: UnitHandle) -> i32 {
-        self.op(EE_SCREENS_PT_OP_RESEARCH, unit.raw() as i64, 0, &mut []) as i32
+    fn research(&mut self, unit: UnitHandle) -> Option<i32> {
+        let technology = self.op(EE_SCREENS_PT_OP_RESEARCH, unit.raw() as i64, 0, &mut []) as i32;
+        (technology != EETechTreeTechID::kTechNone as i32).then_some(technology)
     }
     fn improvement(&mut self, unit: UnitHandle) -> Option<u32> {
         let improvement = self.op(EE_SCREENS_PT_OP_RESEARCHED, unit.raw() as i64, 0, &mut []);
@@ -251,7 +253,7 @@ fn missing_research_node_still_updates_the_improvement_bar() {
                 EE_SCREENS_PT_OP_COMPLEX | EE_SCREENS_PT_OP_LOCAL => 1,
                 EE_SCREENS_PT_OP_PRODUCTION => 10,
                 EE_SCREENS_PT_OP_RESEARCHED => 3,
-                EE_SCREENS_PT_OP_RESEARCH => TECH_NONE.into(),
+                EE_SCREENS_PT_OP_RESEARCH => 5,
                 EE_SCREENS_PT_OP_NODE => 0,
                 EE_SCREENS_PT_OP_SCALE | EE_SCREENS_PT_OP_BUILD_TIME => panic!("missing node lookup"),
                 EE_SCREENS_PT_OP_IMPROVEMENT_TIME => 40,

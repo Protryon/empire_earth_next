@@ -247,14 +247,16 @@ pub(crate) fn preview_wall_rust(
 pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let wall = rec.o.mWall.as_ref().expect("active wall placement").snapshot();
-    preview_wall_rust(owner, session, tiles, wall.technology as i32, wall.player as i32, sim_world);
+    let Some(technology) = wall.technology else { return };
+    preview_wall_rust(owner, session, tiles, technology, wall.player as i32, sim_world);
 }
 
 pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let form = rec.o.mForm;
     let Some(wall) = crate::hud::main_form_fields::wall(form).map(|p| p.snapshot()) else { return };
-    preview_wall_rust(owner, session, tiles, wall.technology as i32, wall.player as i32, sim_world);
+    let Some(technology) = wall.technology else { return };
+    preview_wall_rust(owner, session, tiles, technology, wall.player as i32, sim_world);
 }
 
 /// The header's media strings, for the introduction.

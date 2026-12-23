@@ -267,7 +267,7 @@ fn read_player(line: &str) -> (usize, Option<Player>) {
     let mut record = EeScreensDiplomacyPlayer {
         game_result: t[at("result") + 1].parse().unwrap(),
         observer: t[at("observer") + 1] == "1",
-        slot: t[at("slot") + 1].parse().unwrap(),
+        has_slot: t[at("slot") + 1] != "255",
         human: t[at("human") + 1] == "1",
         tribute_fee: f32::from_bits(hex(&t[at("fee") + 1])),
         ..EeScreensDiplomacyPlayer::empty(PlayerId::new(t[at("id") + 1].parse().unwrap()).unwrap())

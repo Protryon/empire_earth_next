@@ -287,7 +287,7 @@ fn hud_reads_over_the_views() {
     ee_sim::world::game_hooks::with_world(|world| {
         assert!(portrait_local(citizen_unit, world));
         assert_eq!(portrait_production(citizen_unit, world), 1234);
-        assert_eq!(portrait_research(citizen_unit, world), -1);
+        assert_eq!(portrait_research(citizen_unit, world), Some(-1));
     });
     assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).unwrap().0.raw_u64(), citizen_h);
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);

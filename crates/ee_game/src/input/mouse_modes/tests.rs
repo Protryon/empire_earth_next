@@ -27,12 +27,17 @@ fn io(t: &[&str]) -> Io {
     Io { f: [hex(t[0]), hex(t[1]), hex(t[2]), hex(t[3])], n: [t[4].parse().unwrap(), t[5].parse().unwrap()] }
 }
 
+/// A recorded placement's technology: `kTechNone` until one is started.
+fn technology(number: i32) -> Option<i32> {
+    (number != ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32).then_some(number)
+}
+
 fn wall_of(t: &[&str]) -> EeScreensBuildWallFields {
     EeScreensBuildWallFields {
         state: t[0].parse().unwrap(),
         start: EeScreensPoint { x: hex(t[1]), y: hex(t[2]) },
         end: EeScreensPoint { x: hex(t[3]), y: hex(t[4]) },
-        technology: t[5].parse().unwrap(),
+        technology: technology(t[5].parse().unwrap()),
         player: t[6].parse().unwrap(),
         editor: false,
     }
@@ -51,7 +56,7 @@ fn gate_of(g: [i32; 6]) -> EeScreensBuildGateFields {
         unit_class: 0,
         tile_x: g[0],
         tile_y: g[1],
-        technology: g[2],
+        technology: technology(g[2]),
         wall_type: g[3],
         direction: g[4],
         player: g[5],
@@ -62,9 +67,9 @@ fn gate_of(g: [i32; 6]) -> EeScreensBuildGateFields {
 #[test]
 fn the_placements_made() {
     let w = EeScreensBuildWallFields::new(true);
-    assert_eq!((w.state, w.start.x, w.end.y, w.technology, w.editor), (0, -99.0, -99.0, 100_000, true));
+    assert_eq!((w.state, w.start.x, w.end.y, w.technology, w.editor), (0, -99.0, -99.0, None, true));
     let g = EeScreensBuildGateFields::new(false);
-    assert_eq!((g.tile_x, g.tile_y, g.direction, g.technology, g.editor), (-99, -99, 2, 100_000, false));
+    assert_eq!((g.tile_x, g.tile_y, g.direction, g.technology, g.editor), (-99, -99, 2, None, false));
 }
 
 /// The host replaying a mode's logged calls in order.

@@ -39,7 +39,8 @@ pub struct EeScreensDiplomacyPlayer {
     pub game_result: u32,
     pub observer: bool,
     pub human: bool,
-    pub slot: u8,
+    /// It has a lobby slot: a human whose slot is gone has left the game.
+    pub has_slot: bool,
     /// `GetResource(kResourceFood..kResourceIron)`.
     pub resources: [i32; 5],
     pub enemies: [u32; 17],
@@ -58,7 +59,7 @@ impl EeScreensDiplomacyPlayer {
             game_result: 0,
             observer: false,
             human: false,
-            slot: 0,
+            has_slot: true,
             resources: [0; 5],
             enemies: [0; 17],
             send_chat: [false; 17],
@@ -161,8 +162,6 @@ impl Control {
         Some(Self::Row(place / CELLS, Cell::ALL[(place % CELLS) as usize]))
     }
 }
-
-const SLOT_NONE: u8 = 0xff;
 
 /// What the diplomacy form reads and does.
 pub trait DiplomacyHost {
@@ -284,7 +283,7 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
         let other = opponents.next().and_then(|player| Some((player, h.player(player, sim_world)?)));
         let hide = match &other {
             None => true,
-            Some((_, p)) => p.observer || (p.human && p.slot == SLOT_NONE) || p.game_result == 2,
+            Some((_, p)) => p.observer || (p.human && !p.has_slot) || p.game_result == 2,
         };
         match &other {
             None => h.hide(Control::Row(row, Cell::Status)),
@@ -294,7 +293,7 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
                     h.background(control, if p.human { HUMAN_COLOUR } else { COMPUTER_COLOUR });
                     ICON_DEFEATED
                 } else if p.human {
-                    let icon = if p.slot == SLOT_NONE {
+                    let icon = if !p.has_slot {
                         ICON_GONE
                     } else if p.observer {
                         ICON_OBSERVER

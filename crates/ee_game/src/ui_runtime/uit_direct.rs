@@ -631,10 +631,10 @@ pub(crate) fn mf_wall_start_y(rec: &FormCallHead) -> f32 {
     form_wall(call_form(rec)).get(|w| w.start.y)
 }
 pub(crate) fn mf_wall_set_technology(rec: &FormCallHead, technology: i32) {
-    form_wall(call_form(rec)).set(|w| w.technology = technology)
+    form_wall(call_form(rec)).set(|w| w.technology = Some(technology))
 }
 pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) {
-    form_gate(call_form(rec)).set(|g| g.technology = technology)
+    form_gate(call_form(rec)).set(|g| g.technology = Some(technology))
 }
 /// `mBuildGate.mUnitClass = gUnitClassTable[R(rec)->mNode->mData->mUnitClass]` (NULL without a node or a class).
 pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead, sim_world: &ee_sim::World) {

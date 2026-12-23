@@ -64,7 +64,7 @@ impl PortraitHost for HudPortrait<'_> {
     fn production(&mut self, unit: UnitHandle) -> i32 {
         hud_views::portrait_production(unit, self.world)
     }
-    fn research(&mut self, unit: UnitHandle) -> i32 {
+    fn research(&mut self, unit: UnitHandle) -> Option<i32> {
         hud_views::portrait_research(unit, self.world)
     }
     fn improvement(&mut self, unit: UnitHandle) -> Option<u32> {

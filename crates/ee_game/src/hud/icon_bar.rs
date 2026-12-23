@@ -53,9 +53,8 @@ impl Card {
 /// The cards of the selected units: a unit is asked about once, as long as it stays selected.
 pub(crate) type CardsAsked = std::collections::BTreeMap<SavedUnitId, Card>;
 
-/// The most icons shown; the "no icon" index.
+/// The most icons shown.
 const MAX_ICONS: usize = 35;
-const NO_ICON: i32 = 100;
 /// The button (none) and the health of a unit that is gone.
 pub(crate) const UNKNOWN_ICON: (i64, f32) = (0, f32::NAN);
 
@@ -337,9 +336,6 @@ impl IconSelection {
     fn unit<H: IconBarHost + ?Sized>(&self, h: &mut H, index: usize, world: &ee_sim::World) -> Option<IconUnit> {
         if !self.cards.is_empty() {
             return self.on_card(h, index, world)?.first().map(|&(unit, _)| unit);
-        }
-        if index == NO_ICON as usize {
-            return None;
         }
         let count = h.group_count(world);
         if count == 0 {
