@@ -164,7 +164,7 @@ pub trait Game: Send + Sync {
     fn engine_ids(&self) -> Vec<String>;
     fn dup_stderr(&self) -> Option<super::stdio::SavedStderr>;
     fn write(&self, stream: i32, bytes: &[u8], flush: bool);
-    fn tick_hook(&self);
+    fn tick_hook(&self, owner: &crate::sim_world::WorldCell);
     fn quit(&self, code: i32) -> !;
     fn unit_value(
         &self,
@@ -387,9 +387,8 @@ impl Game for CppGame {
     fn write(&self, stream: i32, bytes: &[u8], flush: bool) {
         super::stdio::write(stream, bytes, flush)
     }
-    fn tick_hook(&self) {
-        #[cfg(not(test))]
-        let _ = crate::rts::physics::rust::AFTER_TICK.set(super::ffi::ee_sim_driver_tick_dump);
+    fn tick_hook(&self, owner: &crate::sim_world::WorldCell) {
+        owner.set_tick_hook(Box::new(super::ffi::ee_sim_driver_tick_dump));
     }
     fn quit(&self, code: i32) -> ! {
         crate::game_log::finish();
