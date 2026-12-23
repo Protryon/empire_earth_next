@@ -650,8 +650,8 @@ fn read_file(m: &Mod, value: &Arg) -> Done<Upgrades> {
     let found = find_file(&m.directory, &format!("Data/Civilizations/{name}"));
     let bytes = found.and_then(|p| fs::read(p).ok()).ok_or_else(|| format!("{wrong}: there is no \"{name}\""))?;
     if bytes.starts_with(b"eedata") || bytes.first() == Some(&b'#') {
-        let (_, keys) =
-            ee_data::ffi::civ_read(&bytes, name.as_bytes()).map_err(|e| String::from_utf8_lossy(&e).into_owned())?;
+        let (_, keys) = ee_data::civ_text::civ_read(&bytes, name.as_bytes())
+            .map_err(|e| String::from_utf8_lossy(&e).into_owned())?;
         return Ok(Upgrades::Keyed(keys.iter().map(|(key, _)| String::from_utf8_lossy(key).into_owned()).collect()));
     }
     let word = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));

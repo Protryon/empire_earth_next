@@ -118,13 +118,6 @@ impl<H: QHost> LagLoss<H> {
         self.lag_min.store(minimum, SeqCst);
         self.lag_max.store(maximum, SeqCst);
     }
-    pub fn set_receive_loss_percentage(&self, percentage: f32) {
-        self.receive_loss.store(percentage.to_bits(), SeqCst);
-    }
-    pub fn set_send_loss_percentage(&self, percentage: f32) {
-        self.send_loss.store(percentage.to_bits(), SeqCst);
-    }
-
     /// `EnableLag`: the range set, four events made, the lag thread started (waited for) and named.
     pub fn enable_lag(self: &Arc<Self>, minimum: u32, maximum: u32)
     where
@@ -182,9 +175,8 @@ impl<H: QHost> LagLoss<H> {
         let mut exiting = false;
         let mut running = true;
         self.thread_started.set(&self.host);
-        self.host.fpu_start();
         while running {
-            self.host.fpu_check();
+            self.host.round_to_nearest();
             match self.queue_changed.wait(&self.host, timeout) {
                 Wait::Set => {
                     self.queue_changed.clear(&self.host);

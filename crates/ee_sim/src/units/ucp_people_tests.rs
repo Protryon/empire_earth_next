@@ -203,7 +203,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mTickTimeMs: tick,
             mGameTime: 0,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         world.publish_clock();
         world.fanaticism_colors.time = u32::MAX;
@@ -512,13 +512,13 @@ fn conversion_uses_the_dispatch_class_and_the_owning_world_clock_across_wrap() {
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 1,
         mTickSeconds: 0.25,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     world.publish_clock();
     assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 2,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     let step = ConversionStep::prepare(query.resolve(&world), 0).unwrap();
     assert_eq!(step.input.work_timer, 731);

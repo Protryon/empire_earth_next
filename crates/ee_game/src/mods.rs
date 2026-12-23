@@ -248,6 +248,7 @@ mod tests {
     #[test]
     fn the_model_catalog_has_the_model_a_mod_replaces() {
         use ee_render::openformats::find::{FsPathHost, GraphicDefinitions};
+        use ee_sim::geom::graphic::ModelKey;
         let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("ee_mod_models_{}_{id}", std::process::id()));
         // a triangle with one corner at the height given
@@ -295,12 +296,14 @@ mod tests {
                 definitions.for_row(index, name, Default::default(), &fields);
             }
             let catalog = definitions.finish_catalog();
-            let (cache, store) = (ee_render::model_cache::ModelCache::new(), Default::default());
+            let cache = ee_render::model_cache::ModelCache::new();
             [0, 1].map(|index| {
                 let hit = catalog.model(catalog.row(index).unwrap().shared.unwrap()).collision.as_ref().unwrap();
-                let drawn = cache.load(&store, Some(&path), names[index], &[]).unwrap();
-                store.with_model(cache.collision_id(drawn), |drawn| assert_eq!(drawn, hit)).unwrap();
-                hit.vertex_arrays[0].iter().map(|point| point.z).fold(0.0, f32::max)
+                let drawn = cache.load(Some(&path), &ModelKey::unshared(names[index])).unwrap();
+                let drawn = cache.mesh(drawn).unwrap();
+                let heights: Vec<_> = hit.vertex_arrays[0].iter().map(|point| point.z).collect();
+                assert_eq!(heights, [0, 1, 2].map(|i| drawn.point(0, i).unwrap()[2]));
+                heights.into_iter().fold(0.0, f32::max)
             })
         };
         assert_eq!(heights(&[&data]), [1.0, 2.0]);

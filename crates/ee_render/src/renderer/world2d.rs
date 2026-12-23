@@ -9,7 +9,7 @@ use super::frame::{Rect, Rgba};
 use super::models::Compare;
 use super::textures::TextureId;
 
-/// Line endpoint nudge matching `dx7/draw2d.rs` (`kLineOffset = 0.001`).
+/// Line endpoint nudge (the original's `kLineOffset`).
 pub const LINE_OFFSET: f32 = 0.001;
 
 /// Quad triangle indices in the original bitmap order (TL, TR, BL, BL, TR, BR).
@@ -262,8 +262,8 @@ pub fn screen_to_clip(x: f32, y: f32, size: (u32, u32)) -> [f32; 2] {
     [x / w * 2.0 - 1.0, 1.0 - y / h * 2.0]
 }
 
-/// Converts a viewport-local 2D point `(x, y)` to clip space matching `dx7/raster.rs::set_2d_mode` plus Direct3D 7's
-/// half-pixel centre shift (`gx/shaders.rs`: `clip.x += 1 / w`, `clip.y -= 1 / h`).
+/// Converts a viewport-local 2D point `(x, y)` to clip space with Direct3D 7's pixel centres, half a pixel
+/// off wgpu's (`clip.x += 1 / w`, `clip.y -= 1 / h`).
 pub fn screen_to_clip_d3d7(x: f32, y: f32, size: (u32, u32)) -> [f32; 2] {
     let w = size.0.max(1) as f32;
     let h = size.1.max(1) as f32;

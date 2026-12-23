@@ -48848,6 +48848,18 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - The gate is taken before the World's own mutex, so the wait is at the gate. A caller that holds only the mutex, with the
   gate let go, is not covered.
 
+## Half of the LAN games started without the joiner (2026-12-22)
+
+- **Seen:** a joiner clicked Exit Game and nothing happened. The state files had `player 2 observer 1` from the start, in
+  10 of 19 LAN runs of that day, and `lan_game.py` had passed them: it only looked at the number of players and the ticks.
+- **Cause:** the host's own connection request emptied the server's table of network slots. It is sent after the edit
+  that launches the game, so on the LAN the joiner's request was often handled first, and its seat was lost. Without a
+  network slot a player is dropped when the game starts. The relay held the clients back for this reason; the LAN did not.
+- **Fix:** the request empties the table only where it also resets the lobby's players (`connection_request` in
+  `netmsg/session.rs`). A new server starts with an empty table, so a launched match needs no emptying.
+- **The harness:** `fixture_driver.check_all_play` fails a LAN or Internet game in which a player is an observer, at the
+  start and after the play. A pass must say that both sides *play*, not that both programs run.
+
 ## Leaving a multiplayer match entered the World twice on one thread (2026-12-22)
 
 - **Seen:** `lan_game.py --share-file saved` and `internet_game.py`: "nested World access on same thread", with

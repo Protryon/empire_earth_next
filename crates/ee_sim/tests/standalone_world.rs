@@ -85,7 +85,7 @@ fn optional_probes_do_not_create_an_implicit_world() {
     assert!(read.with_unit(1, |_| ()).is_none());
     assert!(read.with_unit(ee_sim::ids::SavedUnitId::new(7), |_| ()).is_none());
     assert!(ee_sim::world::GroupView::of(&read, 1).is_none());
-    assert!(read.view().is_none());
+    assert!(read.header().is_none());
 }
 
 #[cfg(feature = "test-world")]
@@ -140,7 +140,7 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
             saved.mCurrentTick += 1;
             saved.mGameTime += elapsed;
             world.install_legacy_physics(saved);
-            let clock = world.shared.clock.snapshot().unwrap();
+            let clock = world.published_physics().unwrap();
             let draw = world.draw_int(0, 1000);
             (world.tick_count(), clock.mCurrentTick, clock.mGameTime, draw, world.gameplay_seed())
         })
@@ -159,7 +159,7 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
         });
         step(&other, elapsed * 2);
     }
-    assert_eq!(other.shared().clock.saved().mGameTime, 1250);
+    assert_eq!(other.inspect(|world| world.saved_physics()).mGameTime, 1250);
 }
 
 #[test]
@@ -728,7 +728,6 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
     }
 
     fn advance(owner: &dyn GameWorld, unit: u32) -> (u32, u32) {
-        let shared = support_session::inspect(owner, |w| w.shared.clone());
         restore_simulation(owner);
         support_session::update(owner, |w| {
             let mut saved = w.physics_snapshot(None);
@@ -739,7 +738,7 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
             w.improvement_rejected(draw.to_le_bytes().to_vec());
         });
         support_session::update(owner, |w| w.request_replant(unit + 1));
-        (shared.clock.saved().mCurrentTick, support_session::inspect(owner, |w| w.gameplay_seed()))
+        support_session::inspect(owner, |w| (w.saved_physics().mCurrentTick, w.gameplay_seed()))
     }
 
     let live = Connected::default();
@@ -772,11 +771,10 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
 #[test]
 fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_times() {
     fn run(store: &WorldStore, yaw: f32, start: u32) -> (u32, i32, i32, u32, [u32; 4]) {
-        let shared = store.shared();
         let tick = store
             .update(|world| ee_sim::units::physics_tick::PhysicsTick::begin(world, start))
             .expect("live physics tick");
-        let saved = shared.clock.saved();
+        let saved = store.inspect(|world| world.saved_physics());
         let (angle, direction) = saved.advance_wind(yaw, store.update(|world| world.draw()));
         store.update(|world| world.finish_physics_tick(start.wrapping_add(13)));
         (
@@ -789,18 +787,17 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
     }
 
     let live = WorldStore::default();
-    let shared = live.shared();
     live.update(|world| {
         world.set_physics_rate(16, 1.0);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mTicksToProcess: 9,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         })
     });
     live.update(|world| world.restore_gameplay_seed(755));
     let first = run(&live, 0.0, 5);
     assert_eq!(first.1, 62);
-    let checkpoint = shared.clock.saved();
+    let checkpoint = live.inspect(|world| world.saved_physics());
     let seed = live.inspect(|world| world.gameplay_seed());
     let replay = WorldStore::default();
     let mut yaw = f32::from_bits(first.4[0]);
@@ -815,8 +812,11 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
         assert_eq!(run(&replay, yaw, 5000 + i * 200), tick);
         yaw = f32::from_bits(tick.4[0]);
     }
-    assert_eq!(shared.clock.saved().mNumTicksDone, 9);
-    assert_ne!(shared.clock.saved().mTickStartTime, replay.shared().clock.saved().mTickStartTime);
+    assert_eq!(live.inspect(|world| world.saved_physics()).mNumTicksDone, 9);
+    assert_ne!(
+        live.inspect(|world| world.saved_physics()).mTickStartTime,
+        replay.inspect(|world| world.saved_physics()).mTickStartTime
+    );
     assert_eq!(live.inspect(|world| world.gameplay_seed()), replay.inspect(|world| world.gameplay_seed()));
 }
 

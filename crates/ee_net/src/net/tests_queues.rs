@@ -146,10 +146,7 @@ impl QHost for Replay {
     fn record_cut_short(&self, line: u32) {
         self.verify(1, line);
     }
-    fn fpu_start(&self) {
-        self.num("2".into());
-    }
-    fn fpu_check(&self) {
+    fn round_to_nearest(&self) {
         self.num("3".into());
     }
     fn event_new(&self) -> usize {
@@ -450,8 +447,7 @@ impl QHost for Plain {
     fn verify(&self, _unit: u32, line: u32) {
         self.log(format!("verify {line}"));
     }
-    fn fpu_start(&self) {}
-    fn fpu_check(&self) {}
+    fn round_to_nearest(&self) {}
     fn event_new(&self) -> usize {
         1
     }

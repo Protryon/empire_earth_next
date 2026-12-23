@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4637,5 +4637,5 @@
+     local best, score, nearby
+     for _, t in ipairs(seen) do
+-        if t.action == "attack" and not busy[t.id] and radius > 0
++        if t.action == "attack" and not busy[t.id] and radius > 0 and t.speed <= u.speed
+                 and d2(u.px, u.py, t.px, t.py) <= (100 * radius)^2 then
+             local n = 1

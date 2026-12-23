@@ -50,7 +50,7 @@ impl Image {
     /// The next MIP level: half the size each way (at least 1), filtered as the classic textures' MIP levels were
     /// made (`DX7Surface::Copy32BitWithFilter`: each texel the bilinear sample at its centre, rounded to even).
     pub fn half(&self) -> Image {
-        use crate::dx7::filter::{copy_with_filter, Rect};
+        use crate::renderer::filter::{copy_with_filter, Rect};
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
         let mut out = vec![0u32; (width * height) as usize];
         let rect = |w: u32, h: u32| Rect { left: 0.0, top: 0.0, right: w as f32, bottom: h as f32 };
@@ -58,7 +58,7 @@ impl Image {
         let source: Vec<u32> =
             self.rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| u32::from_le_bytes([b, g, r, a])).collect();
         copy_with_filter(
-            &crate::dx7::surfobj::FormatOps(crate::gestate::PixelFormatId::A8R8G8B8),
+            &crate::renderer::filter::FormatOps(crate::gestate::PixelFormatId::A8R8G8B8),
             rect(self.width, self.height),
             rect(width, height),
             self.width,
@@ -104,17 +104,16 @@ pub fn levels(image: Image, load: TextureLoad) -> Vec<Image> {
 }
 
 /// Like [`levels`], packing the top level and filtering every MIP level in 16-bit `A4R4G4B4` (`DX7Surface` +
-/// `CopyWithFilter` with `kPixelFormatA4R4G4B4`), then expanding each level's 4-bit channels as `nibble * 17`
-/// (`gx/format.rs::to_bgra`) for GPU upload. Matches classic `load_cliff_textures` (`pixel_depth: 16, has_alpha: true`).
+/// `CopyWithFilter` with `kPixelFormatA4R4G4B4`), then expanding each level's 4-bit channels as `nibble * 17` for GPU upload. Matches classic `load_cliff_textures` (`pixel_depth: 16, has_alpha: true`).
 pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
-    use crate::dx7::filter::{copy_with_filter, Rect};
     use crate::ge::pixel;
+    use crate::renderer::filter::{copy_with_filter, Rect};
     const A4R4G4B4: crate::gestate::PixelFormatId = crate::gestate::PixelFormatId::A4R4G4B4;
 
     if load.opaque {
         image.rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
     }
-    let ops = crate::dx7::surfobj::FormatOps(A4R4G4B4);
+    let ops = crate::renderer::filter::FormatOps(A4R4G4B4);
     let mut w = image.width;
     let mut h = image.height;
     let mut buf: Vec<u16> = image
@@ -311,7 +310,7 @@ pub struct TextureStage {
 
 impl TextureStage {
     /// The stage GE's modes ask for (`GETStage`'s colour and alpha operations, addressing and MIP bias; the bias
-    /// clamped as GX clamped it).
+    /// clamped as the original's).
     pub fn from_ge(color_mode: u32, alpha_mode: u32, addressing: u32, mip_map_bias: f32) -> TextureStage {
         TextureStage {
             mip_map_bias: mip_map_bias.clamp(-16.0, 15.99),

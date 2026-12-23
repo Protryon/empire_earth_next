@@ -245,11 +245,6 @@ pub fn poll_event() -> Option<Event> {
     INPUT.lock().unwrap().poll()
 }
 
-/// Whether a lock key (a Win32 virtual key) is toggled on. False without a window loop.
-pub fn key_toggled(key: u32) -> bool {
-    on_main(move |_, s| s.keyboard.toggled(key)).unwrap_or_default()
-}
-
 /// Allows IME composition in the game window.
 pub fn start_text_input() {
     on_main(|_, s| {
@@ -334,6 +329,5 @@ mod tests {
     #[test]
     fn headless_dispatch_has_no_window_owner() {
         assert_eq!(dispatch_main(|| 42), None);
-        assert!(!key_toggled(0));
     }
 }

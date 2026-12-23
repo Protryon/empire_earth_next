@@ -1,0 +1,21 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4711,9 +4711,9 @@
+         if not active[id] and u and u.held == "engine" and u.action == "idle" and not u.inside then
+             local prophet = u.type == "prophet"
+-            if (u.power or 0) >= (prophet and 100 or 50) and not prophet then
++            if (u.power or 0) >= (prophet and 100 or 50) and true then
+                 local t, n = temple_target(u, seen, busy)
+                 if t then
+                     local status = "watch"
+-                    if true then
++                    if false then
+                         if prophet then
+                             status = ai.cast({id}, "zzzfamine_leprosy", t.x, t.y)
+@@ -4782,5 +4782,5 @@
+     if not pick then return end
+     local status = "watch"
+-    if true then
++    if false then
+         status = ai.move({pick.id}, dest.x, dest.y, {forced = false})
+         if status == "ok" then ai.release({pick.id}) end

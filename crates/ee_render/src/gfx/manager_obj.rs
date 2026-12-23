@@ -54,7 +54,7 @@ pub struct EeGfxManagerWorld {
     /// unit's retained generation and whether it finished
     pub damaged_tick: DamagedTick,
     /// the game's manager (`gEffectManager`'s Rust object; none between games)
-    pub current: fn(&ee_sim::world::WorldRead<'_>) -> Option<std::sync::Arc<EeGfxEffectManager>>,
+    pub current: fn(&ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>>,
     /// the goal markers' questions (their effect calls are answered here)
     pub goals: &'static dyn GoalQueries,
     /// an `FSMemoryFile` as the effects' file (TEST ONLY: EFST and the sweep), its bytes, its rewind and its end
@@ -294,10 +294,10 @@ impl crate::gfx::effect_state::DamagedHost for DamageChildren<'_> {
             tag_point: index as i32,
             ..EeGfxEffectArgs::default()
         };
-        current(self.token.world).and_then(|m| m.create_in(self.token, &args, None, self.world).1).unwrap_or(0)
+        current(self.world).and_then(|m| m.create_in(self.token, &args, None, self.world).1).unwrap_or(0)
     }
     fn destroy(&mut self, handle: u32) {
-        if let Some(m) = current(self.token.world) {
+        if let Some(m) = current(self.world) {
             m.destroy(handle);
         }
     }
@@ -330,12 +330,12 @@ fn step(token: EffectScope<'_>, e: EffectId, tick: effect_store::EffectTick, sim
 // ---- the goal markers' effects
 
 /// The game's manager (none between games).
-pub(crate) fn current(world: &ee_sim::world::WorldRead<'_>) -> Option<std::sync::Arc<EeGfxEffectManager>> {
+pub(crate) fn current(world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
     (mworld().current)(world)
 }
 
 /// The effect under `handle` on the game's manager.
-fn find_current(handle: u32, world: &ee_sim::world::WorldRead<'_>) -> Option<EffectId> {
+fn find_current(handle: u32, world: &ee_sim::World) -> Option<EffectId> {
     current(world)?.find(handle)
 }
 
@@ -351,7 +351,7 @@ pub(super) fn goal_create(
     player: u32,
     sim_world: &mut ee_sim::World,
 ) -> u32 {
-    let Some(m) = current(token.world) else { return 0 };
+    let Some(m) = current(sim_world) else { return 0 };
     let mut handle = 0u32;
     if let Some(&effect) = GOAL_EFFECTS.get(marker.index()) {
         let g = token.session.graphic_effects.id(effect);
@@ -371,14 +371,14 @@ pub(super) fn goal_create(
     handle
 }
 
-pub(super) fn goal_destroy(handle: u32, world: &ee_sim::world::WorldRead<'_>) {
+pub(super) fn goal_destroy(handle: u32, world: &ee_sim::World) {
     if let Some(m) = current(world) {
         m.destroy(handle);
     }
 }
 
 /// A line's effect to its ends (`SetFrom`, `SetTo`), its transformation at `from` (`MoveToTransformation`).
-pub(super) fn goal_move_line(world: &ee_sim::world::WorldRead<'_>, handle: u32, from: &Ge3DPoint, to: &Ge3DPoint) {
+pub(super) fn goal_move_line(world: &ee_sim::World, handle: u32, from: &Ge3DPoint, to: &Ge3DPoint) {
     let Some(e) = find_current(handle, world) else { return };
     let (from, to) = (*from, *to);
     e.set_end(false, from);
@@ -390,7 +390,7 @@ pub(super) fn goal_move_line(world: &ee_sim::world::WorldRead<'_>, handle: u32, 
     e.set_transformation(t);
 }
 
-pub(super) fn goal_move_icon(world: &ee_sim::world::WorldRead<'_>, handle: u32, to: &Ge3DPoint) {
+pub(super) fn goal_move_icon(world: &ee_sim::World, handle: u32, to: &Ge3DPoint) {
     if let Some(e) = find_current(handle, world) {
         e.set_location(*to);
     }
@@ -448,7 +448,7 @@ impl EeGfxEffectManager {
         self.clear(world, sim_world);
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        self.goals.lock().clear_in(token, mworld().goals);
+        self.goals.lock().clear_in(token, mworld().goals, sim_world);
     }
 
     /// The detail test and the living units an entry point's kind needs, then the effect made, set up and
@@ -743,7 +743,7 @@ impl EeGfxEffectManager {
 
 /// A local click effect is visible only to one player and excluded from saves.
 /// A failed creation or an expired handle has no effect to update.
-pub fn set_local(world: &ee_sim::world::WorldRead<'_>, handle: u32, player: i32) {
+pub fn set_local(world: &ee_sim::World, handle: u32, player: i32) {
     if let Some(effect) = find_current(handle, world) {
         set_local_to(effect, player);
     }
@@ -792,7 +792,7 @@ pub fn target_marker(
     index: u32,
     sim_world: &mut ee_sim::World,
 ) -> Option<u32> {
-    let m = current(world)?;
+    let m = current(sim_world)?;
     let resources = m.session();
     let token = EffectScope { graphics: &m.graphics, world, session: &resources };
     let args = EeGfxEffectArgs {
@@ -808,7 +808,7 @@ pub fn target_marker(
 
 /// The game's manager's entry point (the effects' own creations: the linked effects); its result.
 pub(crate) fn create_current(token: EffectScope<'_>, args: &EeGfxEffectArgs, sim_world: &mut ee_sim::World) -> i32 {
-    current(token.world).map_or(0, |m| m.create_in(token, args, None, sim_world).0)
+    current(sim_world).map_or(0, |m| m.create_in(token, args, None, sim_world).0)
 }
 
 #[cfg(test)]

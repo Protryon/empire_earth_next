@@ -1,114 +1,19 @@
-//! The graphics thread's and the mouse's calls on the GE objects, answered in Rust (LLE/UI round 12; were
-//! EEGraphics.cpp's `ee_rtsgcpp_*`, `ee_rtsmcpp_*` and `ee_rtsmpcpp_*` shims, one statement each). Every one of those
-//! objects forwards to its Rust object: a `GESurface` is reached as a `cppobj::SurfaceShell` (its `EeDx7Surface` and
-//! logical members), a `GERasterizer` its `EeGeRasterizer` and `EeDx7Rasterizer` (`mRust`, `mDX7`: User Interface.cpp
-//! asserts them), a `GEScreen` a `cppobj::ScreenShell`; the C++ inline member each shim called is the statement here.
-
-use ee_render::dx7::api::Gx;
-use ee_render::dx7::api::SurfaceDescription;
-use ee_render::dx7::gx::RawHost;
-use ee_render::ge::cppobj::{HeldSurface, SurfaceShell};
-use ee_render::ge::rastobj::RasterizerId;
-
-use ee_base::math::types::GeRectangle;
-
-/// The surface a caller holds a counted GE reference to throughout the operation, its common header checked before
-/// any surface-specific field is read.
-/// `surface`, its common header checked before any surface-specific field is read.
-fn checked(surface: SurfaceShell) -> SurfaceShell {
-    assert_eq!(surface.shared().kind(), ee_render::ge::cppobj::CountedKind::Surface);
-    assert!(surface.shared().has_object(), "uninitialized GE surface");
-    surface
-}
-
-pub(crate) fn desc(surface: SurfaceShell) -> SurfaceDescription {
-    checked(surface).surface().desc
-}
-
-/// Select an existing rasterizer screen without handing out a mutable reference
-/// to its whole state across subsequent graphics calls.
-pub(crate) fn rs(rasterizer: Option<RasterizerId>, screen: u32) -> crate::gamecpp::rast::Rast {
-    crate::gamecpp::rast::rast_of(rasterizer, screen)
-}
+//! What the graphics thread and the mouse ask of the renderer, the input system and the window (rts graphics.rs
+//! `GraphicsCpp`): the scene's start, the frame shown, the mouse and its input lock.
 
 // ---- the graphics thread's (rts graphics.rs GraphicsCpp)
 
-/// `inRasterizer->GetScreen(inScreen)` restored.
-pub fn raster_restore_all(mut gx: &mut dyn Gx, rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
-    let dd = rs(rasterizer, screen).with_display(|display| display.display()).expect("screen initialized");
-    ee_render::dx7::screen::restore_all(&mut gx, &mut RawHost, dd)
+/// The scene begins; false when there is no frame to draw into.
+pub fn begin_scene(g: &mut ee_render::renderer::system::System) -> bool {
+    g.begin_scene()
 }
-/// `GetSecondarySurface(inScreen)`.
-pub fn raster_secondary(rasterizer: Option<RasterizerId>, screen: u32) -> Option<SurfaceShell> {
-    rs(rasterizer, screen).secondary_surface()
+/// The frame shown in the window.
+pub fn show_frame(g: &mut ee_render::renderer::system::System) {
+    g.show();
 }
-/// `BeginScene(inSurface, inScreen)`: the graphics' surface is always the screen's secondary one, its target.
-pub fn raster_begin(
-    g: &mut ee_render::renderer::system::System,
-    rasterizer: Option<RasterizerId>,
-    surface: usize,
-    screen: u32,
-) -> i32 {
-    let r = rs(rasterizer, screen);
-    assert_eq!(
-        surface,
-        r.secondary_surface().map_or(0, SurfaceShell::handle),
-        "the graphics draw on the screen's secondary surface"
-    );
-    r.begin_scene(&mut g.gx())
-}
-/// Finish the scene on the selected screen.
-pub fn raster_end(g: &mut ee_render::renderer::system::System, rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
-    rs(rasterizer, screen).end_scene(&mut g.gx())
-}
-/// `ShowScene(inScreen)`.
-pub fn raster_show(g: &mut ee_render::renderer::system::System, rasterizer: Option<RasterizerId>, screen: u32) -> i32 {
-    rs(rasterizer, screen).show_scene_on(&mut g.gx())
-}
-/// The alpha reference 0 before the render objects' scenes: the 3D scene's (the rasterizer's device draws nothing).
-pub fn raster_alpha_ref_zero(
-    g: &mut ee_render::renderer::system::System,
-    _rasterizer: Option<RasterizerId>,
-    _screen: u32,
-) {
+/// The alpha reference 0 before the render objects' scenes: the 3D scene's.
+pub fn reset_alpha_reference(g: &mut ee_render::renderer::system::System) {
     crate::gamecpp::rast::scene_in(g, |s| s.alpha_ref = 0.0);
-}
-/// `GetScreen(inScreen)->CreateSurface(*inDescription, outSurface)`.
-/// The status and the new surface (its one reference, the caller's).
-pub fn raster_create_surface(
-    mut gx: &mut dyn Gx,
-    rasterizer: Option<RasterizerId>,
-    screen: u32,
-    description: &mut SurfaceDescription,
-) -> (i32, Option<HeldSurface>) {
-    let mut surface = None;
-    let result = crate::gamecpp::rast::rast_of(rasterizer, screen)
-        .with_display(|display| display.create_surface(&mut gx, &mut RawHost, description, &mut surface))
-        .expect("screen initialized");
-    (result, surface.map(HeldSurface::adopt))
-}
-/// `GetWidth()` (logical).
-pub fn surf_width(surface: SurfaceShell) -> u32 {
-    checked(surface).logical_size(false)
-}
-/// `GetHeight()` (logical).
-pub fn surf_height(surface: SurfaceShell) -> u32 {
-    checked(surface).logical_size(true)
-}
-/// `GetWidth()` and `GetHeight()` (logical).
-pub(crate) fn surface_size(surface: SurfaceShell) -> [u32; 2] {
-    let surface = checked(surface);
-    [surface.logical_size(false), surface.logical_size(true)]
-}
-/// Copy the requested logical region between two live GE surfaces, through the caller's GX.
-pub fn surf_copy(
-    gx: &mut dyn Gx,
-    from: SurfaceShell,
-    to: SurfaceShell,
-    source: GeRectangle,
-    destination: GeRectangle,
-) -> i32 {
-    checked(from).copy_to(gx, checked(to), source, destination)
 }
 
 // ---- the mouse (its record and input lock, made and deleted here)
@@ -137,22 +42,6 @@ pub fn mouse_input_enter() {
 /// `gMouse->mInputLock->Leave()`.
 pub fn mouse_input_leave() {
     live_mouse_owner().expect("a live mouse").input.leave();
-}
-
-/// The capture retains its surface until completion. Failed render requests
-/// still complete, but there is no surface to write.
-pub(crate) fn save_capture(
-    mut gx: &mut dyn Gx,
-    capture: &mut crate::gamecpp::render_to::ScreenCapture,
-    file: &mut ee_base::fs::GameFile,
-    jpeg: bool,
-) {
-    if let Some(surface) = capture.surface() {
-        use ee_render::openformats::surface_file::{save_screenshot, ScreenshotFormat};
-        let format = if jpeg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
-        // a screenshot that cannot be written is skipped, as the original's
-        let _ = save_screenshot(&mut gx, &mut checked(surface).surface(), file, format);
-    }
 }
 
 pub(crate) fn graphics_thread_name_str() -> &'static str {

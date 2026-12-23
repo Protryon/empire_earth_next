@@ -36,14 +36,6 @@ pub fn read_fields<const N: usize>(io: &mut impl FieldIo) -> Result<[f32; N]> {
     Ok(fields)
 }
 
-/// [`read_fields`], the position read first (its error returned as is) and set back after a failed field.
-pub fn read_fields_restoring<const N: usize>(io: &mut impl FieldIo) -> Result<[f32; N]> {
-    let position = io.position()?;
-    read_fields(io).inspect_err(|_| {
-        let _ = io.set_position(position);
-    })
-}
-
 /// The value types' fields through the file's own float writes, stopping at the first error.
 pub fn write_fields(io: &mut impl FieldIo, fields: &[f32]) -> Result<()> {
     fields.iter().try_for_each(|&field| io.write_f32(field))
@@ -202,13 +194,6 @@ mod tests {
         assert_eq!(point_3d_load(&mut Closed), Err(Error::NotOpen));
         assert_eq!(orientation_save(&GeOrientation::default(), &mut Closed), Err(Error::NotOpen));
         assert_eq!(rect_load(&mut Closed), Err(Error::NotOpen));
-    }
-
-    #[test]
-    fn a_restoring_read_sets_the_position_back_after_a_failed_field() {
-        let mut io = MemIo { floats: vec![1.0, 2.0, 3.0], fail_at: Some(1), pos: 55, ..Default::default() };
-        assert_eq!(read_fields_restoring::<2>(&mut io), Err(Error::Failed));
-        assert_eq!(io.pos, 55);
     }
 }
 

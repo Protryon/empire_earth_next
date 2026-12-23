@@ -7,7 +7,6 @@ use super::ScreenId;
 // the seam's service side (lane J's `LobbyService`) builds the states and notices nothing here makes yet
 #[allow(dead_code)]
 pub(crate) mod backend;
-mod banner;
 pub(crate) mod browser;
 pub(super) mod chat;
 pub(crate) mod fonts;

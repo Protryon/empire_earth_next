@@ -72,8 +72,7 @@ pub(crate) fn install(owner: &'static WorldCell, world: &mut World) {
 
 /// Whether the scenario editor edits the world: a scenario that is tested from it is a game.
 fn is_edited(world: &World) -> bool {
-    crate::ui_runtime::ui_objects::in_scenario_editor()
-        && !crate::gamecpp::records::world_fields(&world.shared).mGameScreenActive
+    crate::ui_runtime::ui_objects::in_scenario_editor() && !world.world_record.mGameScreenActive
 }
 
 /// The game that has begun, once all of it is there. Not one that the scenario editor opens.

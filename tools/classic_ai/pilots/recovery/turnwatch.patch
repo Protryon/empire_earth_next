@@ -1,0 +1,11 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3946,4 +3946,8 @@
+     note_deaths(view, memory, events)
+     for _, e in ipairs(events) do
++        if e.kind == "swapped" then
++            print(string.format("classic_lua temple.swap old=%d new=%d class=%s at=%d",
++                e.unit, e.new, e.type or "-", e.time))
++        end
+         if e.kind == "flare" then
+             -- FlareReceived: an ally's flare, CombatManager::Attack at its tile with every kind and a new group
