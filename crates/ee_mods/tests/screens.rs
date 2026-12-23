@@ -320,3 +320,46 @@ fn a_handler_that_fails_is_told_once_and_the_simulation_opens_nothing() {
     assert!(simulation.take_log()[0].contains("it is for the handlers of what this machine shows"));
     assert_eq!(simulation.open_forms(), 0);
 }
+
+#[test]
+fn forms_that_open_and_close_each_other_come_to_an_end() {
+    let lua = format!(
+        r#"{MARKET}
+        ee.ui.form("Again", {{ based_on = "Diplomacy Screen" }})
+        ee.ui.form("Round", {{ based_on = "Diplomacy Screen" }})
+        local opened = 0
+        ee.ui.on("Market", "open", function() assert(ee.ui.open("Market")) ee.log("itself") end)
+        ee.ui.on("Again", "open", function() opened = opened + 1 ee.ui.close("Again") end)
+        ee.ui.on("Again", "close", function() ee.ui.open("Again") end)
+        ee.ui.on("Market Buy", "click", function() opened = 0 ee.ui.open("Again") ee.log("opened " .. opened) end)
+        ee.ui.on("Market Other", "click", function()
+            while true do pcall(function() ee.ui.open("Round") ee.ui.close("Round") end) end
+        end)
+        ee.ui.on("Market Title", "click", function() ee.ui.group("Market", 1, true) end)
+        ee.on("command_buttons", function() ee.ui.open("Market") end)
+        "#
+    );
+    let loaded = run("round", "", &lua);
+    let handlers = present(&loaded);
+    let click = |name| handlers.did(None, place(&loaded, name), Did::Click((0.0, 0.0)));
+    // a form that opens itself is open once
+    handlers.show(None, ViewEvent::CommandButtons, &[ScriptValue::Nil]);
+    assert_eq!((handlers.take_log(), handlers.open_forms()), (vec!["one: itself".to_string()], 1));
+    click("Market Title");
+    // a form that closes itself, and opens itself again as it closes
+    click("Market Buy");
+    let log = handlers.take_log();
+    assert_eq!(log.len(), 2, "{log:?}");
+    assert!(log[0].ends_with("is not heard: the handlers cause each other without an end"), "{log:?}");
+    assert_eq!(log[1], "one: opened 5");
+    // nothing goes on by itself afterwards
+    let (seen, _) = handlers.shown_forms(None).unwrap();
+    for ticks in 1..4 {
+        handlers.run_screens(None, ticks);
+    }
+    assert!(handlers.shown_forms(Some(seen)).is_none() && handlers.take_log().is_empty());
+    // a handler that never ends is stopped, whatever it catches
+    click("Market Other");
+    let log = handlers.take_log();
+    assert!(log.len() == 1 && log[0].contains("the mod's script does not end"), "{log:?}");
+}
