@@ -11,10 +11,7 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::menu_event::MenuEvent;
-use crate::menu::scenario_screens::{
-    CampaignView, EE_SCREENS_CS_BACK, EE_SCREENS_CS_DIFFICULTY, EE_SCREENS_CS_SELECT_SCENARIO, EE_SCREENS_CS_START,
-    SC_FORM_SELECT,
-};
+use crate::menu::scenario_screens::{CampaignEvent, CampaignView, SC_FORM_SELECT};
 
 /// Form ID (`dbuiforms.csv`, `campaign_scenario_select_form`).
 pub const FORM_CAMPAIGN_SCENARIO: u32 = SC_FORM_SELECT;
@@ -27,10 +24,10 @@ const CTL_START: u32 = 7;
 const CTL_BACK: u32 = 8;
 
 /// The screen event of form 33's control `control` (the fixture's `click 33 n`, EE-SIM's), if it has one.
-pub(crate) fn control_event(control: u32) -> Option<u32> {
+pub(crate) fn control_event(control: u32) -> Option<CampaignEvent> {
     match control {
-        CTL_START => Some(EE_SCREENS_CS_START),
-        CTL_BACK => Some(EE_SCREENS_CS_BACK),
+        CTL_START => Some(CampaignEvent::Start),
+        CTL_BACK => Some(CampaignEvent::Back),
         _ => None,
     }
 }
@@ -79,21 +76,21 @@ pub enum Message {
 /// Actions sent from the graphics thread back to the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// Select scenario `line` on form 33 control 2 and dispatch `EE_SCREENS_CS_SELECT_SCENARIO`.
+    /// Select scenario `line` on form 33 control 2 and send its selection event.
     SelectScenario(u32),
-    /// Select difficulty `level` on form 33 control 6 and dispatch `EE_SCREENS_CS_DIFFICULTY`.
+    /// Select difficulty `level` on form 33 control 6 and send its selection event.
     SelectDifficulty(u32),
-    /// Dispatch a `menu::scenario_screens` event (`EE_SCREENS_CS_START` / `EE_SCREENS_CS_BACK`).
-    Event(u32),
+    /// The Start Game or the Back button.
+    Event(CampaignEvent),
 }
 
 impl Action {
     /// Update the screen model and return the one event to run before the next action in the batch.
-    pub(super) fn apply(self, model: &mut super::nav::Model) -> Option<u32> {
+    pub(super) fn apply(self, model: &mut super::nav::Model) -> Option<MenuEvent> {
         match self {
-            Self::SelectScenario(line) => model.list_select(CTL_SCENARIO_LIST, line, true).map(MenuEvent::number),
-            Self::SelectDifficulty(level) => model.combo_select(CTL_DIFFICULTY_COMBO, level).map(MenuEvent::number),
-            Self::Event(event) => Some(event),
+            Self::SelectScenario(line) => model.list_select(CTL_SCENARIO_LIST, line, true),
+            Self::SelectDifficulty(level) => model.combo_select(CTL_DIFFICULTY_COMBO, level),
+            Self::Event(event) => Some(event.into()),
         }
     }
 }
@@ -335,8 +332,8 @@ impl CampaignScenarioScreen {
                     None
                 }
             }
-            Message::Start => Some(Action::Event(EE_SCREENS_CS_START)),
-            Message::Back => Some(Action::Event(EE_SCREENS_CS_BACK)),
+            Message::Start => Some(Action::Event(CampaignEvent::Start)),
+            Message::Back => Some(Action::Event(CampaignEvent::Back)),
         }
     }
 
@@ -563,10 +560,6 @@ impl CampaignScenarioScreen {
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }
 }
-
-/// Scenario select and difficulty change events (`menu::scenario_screens`).
-pub const EVENT_SELECT_SCENARIO: u32 = EE_SCREENS_CS_SELECT_SCENARIO;
-pub const EVENT_DIFFICULTY: u32 = EE_SCREENS_CS_DIFFICULTY;
 
 #[cfg(test)]
 #[path = "campaign_scenario_tests.rs"]

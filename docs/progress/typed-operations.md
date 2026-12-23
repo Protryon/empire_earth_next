@@ -322,6 +322,13 @@ The ground lies in the same place with the same textures. Single pixels differ, 
 
 **The population 5/1000 instead of 5/250** is a rule. `2259d7aa25` (December 21) raised `unit_limit_default` in `data/db/dbworld.csv` from 500 to 2,000 and the largest choice from 1,200 to 5,000. The limit is shared by the players, here two. It is below the limit in every picture of the HUD (290), and it is also why the editor's options page and the random map page show other numbers.
 
+**Decided on December 23, 2026: the frames stay as they are now, and the frozen pictures are replaced.** The owner keeps the whole pixels of `2a3086b7a2`, with their price at 1024x768. The pictures in `tests/iced_references` are replaced after a run of the gate on Windows. A run from this machine cannot replace them: its software renderer may be what changes the 3D ground. Until then they stay as they are. For that run, the 29 pictures are:
+
+- **19 differ on purpose**, by the first table: `main-menu`, `single-player`, `campaign-picker`, `game-tools`, `settings-interface`, `diplomacy`, `editor-terrain-tab`, `editor-hidden-ui`, and for the frames `load-game`, `scenario-picker`, `in-game-load`, `save-game`, `scenario-intro` and its three tabs, `custom-campaign`, `civ-choice` and `pause-menu`.
+- **10 differ only in the 3D ground**: `editor`, `editor-elevation-tab`, `editor-map-tab`, `editor-units-tab`, `editor-triggers-tab`, `-areas`, `-conditions`, `-effects`, `-objects`, and `chat-input`. On Windows they should equal the frozen ones. If they do not, the renderer has changed, and the cause comes before the new picture.
+- Four of the 19 have a different ground as well: `editor-terrain-tab`, `editor-hidden-ui`, `diplomacy` and `pause-menu`.
+- `diplomacy` needs a look before it is replaced: the texts of the HUD must not shine through the panel any more (`83097cac25`), and its red Capitol is not explained.
+
 ## Ninth round: the scenario editor's keys
 
 December 23, on `rust-editor-keys`.

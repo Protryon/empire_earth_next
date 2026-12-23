@@ -6,44 +6,82 @@ use std::cell::RefCell;
 
 use ee_sim::World;
 
-// ---- the events (EEScreenEvent::mEvent)
+// ---- the events
 
-/// The save form's activate event (clears the saved flag).
-pub const EE_SCREENS_SL_ACTIVATE: u32 = 0x0301;
-/// The save form's Save (its button, Enter in the name box, a double click in the list): a saved game (the saved
-/// games' extension, no directory: the message names the file) or a scenario (the editor's: `data\Scenarios\`).
-pub const EE_SCREENS_SL_SAVE_GAME: u32 = 0x0302;
-pub const EE_SCREENS_SL_SAVE_SCENARIO: u32 = 0x0303;
-/// The save screen's opening (`EEUIESLSaveScreen`, posted by the in-game options and the editor): the saved games of
-/// `data\Saved Games\` or the scenarios of `data\Scenarios\`.
-pub const EE_SCREENS_SL_SAVE_SCREEN_GAME: u32 = 0x0304;
-pub const EE_SCREENS_SL_SAVE_SCREEN_SCENARIO: u32 = 0x0305;
-/// The save list's focused file into the name box.
-pub const EE_SCREENS_SL_DISPLAY_NEW_FILE: u32 = 0x0306;
-/// The save form's Cancel.
-pub const EE_SCREENS_SL_CANCEL_SAVE: u32 = 0x0307;
-/// Delete on the save or load form (their list, control 4): the question, the selected file deleted on yes.
-pub const EE_SCREENS_SL_DELETE: u32 = 0x0308;
-/// The save handed on (the overwrite question's yes and the direct path: the host's callbacks).
-pub const EE_SCREENS_SL_SAVED: u32 = 0x0309;
-/// The load form's Load (its button, a double click): a saved game of `Saved Games\` or a scenario of `Scenarios\`.
-pub const EE_SCREENS_SL_LOAD_GAME: u32 = 0x0401;
-pub const EE_SCREENS_SL_LOAD_SCENARIO: u32 = 0x0402;
-/// The load screen's opening (`EEUIESLLoadScreen`): saved games or scenarios as the save screen's.
-pub const EE_SCREENS_SL_LOAD_SCREEN_GAME: u32 = 0x0403;
-pub const EE_SCREENS_SL_LOAD_SCREEN_SCENARIO: u32 = 0x0404;
-/// The single player load screen: its open event (posts the fill), the fill, Load, Cancel, Delete.
-pub const EE_SCREENS_SPL_OPEN: u32 = 0x0d01;
-pub const EE_SCREENS_SPL_LOAD_SCREEN: u32 = 0x0d02;
-pub const EE_SCREENS_SPL_LOAD: u32 = 0x0d03;
-pub const EE_SCREENS_SPL_CANCEL: u32 = 0x0d04;
-pub const EE_SCREENS_SPL_DELETE: u32 = 0x0d05;
-/// The scenario load screen: its open event, the fill, Load (into the scenario intro), Cancel, Delete.
-pub const EE_SCREENS_SCL_OPEN: u32 = 0x1401;
-pub const EE_SCREENS_SCL_LOAD_SCREEN: u32 = 0x1402;
-pub const EE_SCREENS_SCL_LOAD: u32 = 0x1403;
-pub const EE_SCREENS_SCL_CANCEL: u32 = 0x1404;
-pub const EE_SCREENS_SCL_DELETE: u32 = 0x1405;
+/// An event of the load and save screens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveLoadEvent {
+    /// The save form activated: a save may be handed on again.
+    Activate,
+    /// A save was handed on (the overwrite question's yes and the direct path).
+    Saved,
+    /// The save form's Save: its button, Enter in the name box, a double click in the list.
+    Save(FileKind),
+    /// The save screen's opening, posted by the in-game options and the editor.
+    OpenSave(FileKind),
+    /// The save list's focused file into the name box.
+    ShowSelected,
+    CancelSave,
+    /// Delete on the save or the load form: the question, the selected file deleted on yes.
+    Delete,
+    /// The load form's Load: its button, a double click.
+    Load(FileKind),
+    /// The load screen's opening.
+    OpenLoad(FileKind),
+    CancelLoad,
+    /// Of the single player load screen.
+    SavedGames(PickerEvent),
+    /// Of the scenario load screen, whose Load goes on to the scenario intro.
+    Scenarios(PickerEvent),
+}
+
+/// An event of a screen that loads a file before a game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickerEvent {
+    /// The screen opened: posts `Fill`.
+    Open,
+    Fill,
+    Load,
+    Cancel,
+    Delete,
+}
+
+const NUMBERS: [(u32, SaveLoadEvent); 24] = [
+    (0x0301, SaveLoadEvent::Activate),
+    (0x0302, SaveLoadEvent::Save(FileKind::SavedGame)),
+    (0x0303, SaveLoadEvent::Save(FileKind::Scenario)),
+    (0x0304, SaveLoadEvent::OpenSave(FileKind::SavedGame)),
+    (0x0305, SaveLoadEvent::OpenSave(FileKind::Scenario)),
+    (0x0306, SaveLoadEvent::ShowSelected),
+    (0x0307, SaveLoadEvent::CancelSave),
+    (0x0308, SaveLoadEvent::Delete),
+    (0x0309, SaveLoadEvent::Saved),
+    (0x0401, SaveLoadEvent::Load(FileKind::SavedGame)),
+    (0x0402, SaveLoadEvent::Load(FileKind::Scenario)),
+    (0x0403, SaveLoadEvent::OpenLoad(FileKind::SavedGame)),
+    (0x0404, SaveLoadEvent::OpenLoad(FileKind::Scenario)),
+    (0x0d01, SaveLoadEvent::SavedGames(PickerEvent::Open)),
+    (0x0d02, SaveLoadEvent::SavedGames(PickerEvent::Fill)),
+    (0x0d03, SaveLoadEvent::SavedGames(PickerEvent::Load)),
+    (0x0d04, SaveLoadEvent::SavedGames(PickerEvent::Cancel)),
+    (0x0d05, SaveLoadEvent::SavedGames(PickerEvent::Delete)),
+    (0x1401, SaveLoadEvent::Scenarios(PickerEvent::Open)),
+    (0x1402, SaveLoadEvent::Scenarios(PickerEvent::Fill)),
+    (0x1403, SaveLoadEvent::Scenarios(PickerEvent::Load)),
+    (0x1404, SaveLoadEvent::Scenarios(PickerEvent::Cancel)),
+    (0x1405, SaveLoadEvent::Scenarios(PickerEvent::Delete)),
+    (0x0001_0001, SaveLoadEvent::CancelLoad),
+];
+
+impl SaveLoadEvent {
+    pub(crate) fn from_number(number: u32) -> Option<Self> {
+        NUMBERS.iter().find(|&&(n, _)| n == number).map(|&(_, event)| event)
+    }
+
+    pub(crate) fn number(self) -> u32 {
+        NUMBERS.iter().find(|&&(_, event)| event == self).expect("every event has its number").0
+    }
+}
 
 // ---- the numbers of the screens' shared view, of the lobby's host and of the replays
 
@@ -95,6 +133,7 @@ const SL_EVENT_LOAD_DELETE: u32 = 11;
 const SL_EVENT_SAVE_DELETE: u32 = 12;
 const SL_EVENT_LOAD_GAME: u32 = 13;
 const SL_EVENT_SAVE_GAME: u32 = 14;
+const SL_EVENT_CANCEL_LOAD: u32 = 15;
 const SL_EVENT_CANCEL_SAVE: u32 = 16;
 const SL_EVENT_LOAD_BY_DOUBLE_CLICK: u32 = 17;
 const SL_EVENT_SAVE_BY_ENTER: u32 = 18;
@@ -117,13 +156,14 @@ pub struct SaveLoad {
 
 /// What a screen saves or loads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FileKind {
+pub enum FileKind {
     SavedGame,
     Scenario,
 }
 
 impl FileKind {
-    fn of(scenario: bool) -> Self {
+    /// Scenarios in the editor, else saved games.
+    pub(crate) fn of(scenario: bool) -> Self {
         if scenario {
             Self::Scenario
         } else {
@@ -163,7 +203,9 @@ pub(crate) trait SaveLoadHost {
     fn pop(&mut self, world: &mut World);
     fn current_form_is(&mut self, form: u32) -> bool;
     fn open_saved_main_form(&mut self, world: &mut World);
-    fn post_event(&mut self, event: u32, world: &mut World);
+    /// The form the in-game load was made for: the scenario editor's before the game screen, else the main game form.
+    fn cancel_load(&mut self, world: &World);
+    fn post_event(&mut self, event: SaveLoadEvent, world: &mut World);
     fn string(&mut self, id: u32, world: &mut World) -> Vec<u8>;
     fn message(&mut self, text: &[u8]);
 
@@ -216,57 +258,42 @@ pub(crate) trait SaveLoadHost {
     fn submit_save(&mut self, save: Self::Save, world: &mut World);
 }
 
-/// The save/load form's event (forms 3 and 4) for a control event id; 0 for another (the load form's Cancel,
-/// `EEUIECancel` over a form, stays C++'s). Made when the form is created: the screen and the editor then decide
-/// the saved games' or the scenarios' kind.
-pub fn save_load_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
-    match id {
-        SL_EVENT_LOAD_DELETE | SL_EVENT_SAVE_DELETE => EE_SCREENS_SL_DELETE,
-        SL_EVENT_LOAD_GAME | SL_EVENT_LOAD_BY_DOUBLE_CLICK => {
-            if screen_active || !in_editor {
-                EE_SCREENS_SL_LOAD_GAME
-            } else {
-                EE_SCREENS_SL_LOAD_SCENARIO
+impl SaveLoadEvent {
+    /// The save and in-game load forms' event for a control event id. Made when the form is created: the screen and
+    /// the editor then decide between the saved games and the scenarios.
+    pub(crate) fn of_control(id: u32, screen_active: bool, in_editor: bool) -> Option<Self> {
+        Some(match id {
+            SL_EVENT_LOAD_DELETE | SL_EVENT_SAVE_DELETE => Self::Delete,
+            SL_EVENT_LOAD_GAME | SL_EVENT_LOAD_BY_DOUBLE_CLICK => Self::Load(FileKind::of(in_editor && !screen_active)),
+            SL_EVENT_CANCEL_LOAD => Self::CancelLoad,
+            SL_EVENT_SAVE_GAME | SL_EVENT_SAVE_BY_ENTER | SL_EVENT_SAVE_BY_DOUBLE_CLICK => {
+                Self::Save(FileKind::of(in_editor))
             }
-        }
-        SL_EVENT_SAVE_GAME | SL_EVENT_SAVE_BY_ENTER | SL_EVENT_SAVE_BY_DOUBLE_CLICK => {
-            if in_editor {
-                EE_SCREENS_SL_SAVE_SCENARIO
-            } else {
-                EE_SCREENS_SL_SAVE_GAME
-            }
-        }
-        SL_EVENT_CANCEL_SAVE => EE_SCREENS_SL_CANCEL_SAVE,
-        SL_EVENT_SAVE_FOCUSED_FILE => EE_SCREENS_SL_DISPLAY_NEW_FILE,
-        _ => 0,
+            SL_EVENT_CANCEL_SAVE => Self::CancelSave,
+            SL_EVENT_SAVE_FOCUSED_FILE => Self::ShowSelected,
+            _ => return None,
+        })
     }
-}
 
-/// The single player load form's event for a control event id; 0 for another.
-pub fn sp_load_event_for(id: u32) -> u32 {
-    match id {
-        SL_EVENT_SP_LOAD | SL_EVENT_SP_LOAD_BY_DOUBLE_CLICK => EE_SCREENS_SPL_LOAD,
-        SL_EVENT_SP_CANCEL => EE_SCREENS_SPL_CANCEL,
-        SL_EVENT_SP_DELETE => EE_SCREENS_SPL_DELETE,
-        _ => 0,
+    /// The single player load form's event for a control event id.
+    pub(crate) fn of_saved_games_control(id: u32) -> Option<Self> {
+        Some(Self::SavedGames(match id {
+            SL_EVENT_SP_LOAD | SL_EVENT_SP_LOAD_BY_DOUBLE_CLICK => PickerEvent::Load,
+            SL_EVENT_SP_CANCEL => PickerEvent::Cancel,
+            SL_EVENT_SP_DELETE => PickerEvent::Delete,
+            _ => return None,
+        }))
     }
-}
 
-/// The scenario load form's event for a control event id; 0 for another.
-pub fn scenario_load_event_for(id: u32) -> u32 {
-    match id {
-        SL_EVENT_SCENARIO_LOAD | SL_EVENT_SCENARIO_LOAD_BY_DOUBLE_CLICK => EE_SCREENS_SCL_LOAD,
-        SL_EVENT_SCENARIO_CANCEL => EE_SCREENS_SCL_CANCEL,
-        SL_EVENT_SCENARIO_DELETE => EE_SCREENS_SCL_DELETE,
-        _ => 0,
+    /// The scenario load form's event for a control event id.
+    pub(crate) fn of_scenarios_control(id: u32) -> Option<Self> {
+        Some(Self::Scenarios(match id {
+            SL_EVENT_SCENARIO_LOAD | SL_EVENT_SCENARIO_LOAD_BY_DOUBLE_CLICK => PickerEvent::Load,
+            SL_EVENT_SCENARIO_CANCEL => PickerEvent::Cancel,
+            SL_EVENT_SCENARIO_DELETE => PickerEvent::Delete,
+            _ => return None,
+        }))
     }
-}
-
-pub fn is_save_load_event(event: u32) -> bool {
-    (EE_SCREENS_SL_ACTIVATE..=EE_SCREENS_SL_SAVED).contains(&event)
-        || (EE_SCREENS_SL_LOAD_GAME..=EE_SCREENS_SL_LOAD_SCREEN_SCENARIO).contains(&event)
-        || (EE_SCREENS_SPL_OPEN..=EE_SCREENS_SPL_DELETE).contains(&event)
-        || (EE_SCREENS_SCL_OPEN..=EE_SCREENS_SCL_DELETE).contains(&event)
 }
 
 /// The last loaded name a list preselects: the scenario's in the editor, else the saved game's.
@@ -347,27 +374,28 @@ fn over_options(host: &mut impl SaveLoadHost, world: &World) -> bool {
     !host.free_camera(world) && host.current_form_is(SL_FORM_GAME_OPTIONS)
 }
 
-/// One of the screens' events; false for another code (nothing called). No lock is held across a host call.
-pub(crate) fn dispatch(host: &mut impl SaveLoadHost, state: &RefCell<SaveLoad>, event: u32, world: &mut World) -> bool {
+/// One of the screens' events. No lock is held across a host call.
+pub(crate) fn dispatch(
+    host: &mut impl SaveLoadHost,
+    state: &RefCell<SaveLoad>,
+    event: SaveLoadEvent,
+    world: &mut World,
+) {
     match event {
-        EE_SCREENS_SL_ACTIVATE | EE_SCREENS_SL_SAVED => {
-            state.borrow_mut().saved = event == EE_SCREENS_SL_SAVED;
-        }
-        EE_SCREENS_SL_DELETE | EE_SCREENS_SPL_DELETE => delete(host, SL_LIST, world),
-        EE_SCREENS_SCL_DELETE => delete(host, SL_SCENARIO_LIST, world),
-        EE_SCREENS_SL_LOAD_GAME | EE_SCREENS_SL_LOAD_SCENARIO => {
+        SaveLoadEvent::Activate => state.borrow_mut().saved = false,
+        SaveLoadEvent::Saved => state.borrow_mut().saved = true,
+        SaveLoadEvent::Delete | SaveLoadEvent::SavedGames(PickerEvent::Delete) => delete(host, SL_LIST, world),
+        SaveLoadEvent::Scenarios(PickerEvent::Delete) => delete(host, SL_SCENARIO_LIST, world),
+        SaveLoadEvent::Load(kind) => {
             // the selected file posted for loading, its name the last loaded one
-            let kind = FileKind::of(event == EE_SCREENS_SL_LOAD_SCENARIO);
-            let Some((name, file)) = selected_file(host, SL_LIST, kind, world) else { return true };
+            let Some((name, file)) = selected_file(host, SL_LIST, kind, world) else { return };
             if host.post_load(&file, kind.load_directory()) {
                 let last = FileKind::of(!host.screen_active(world) && host.in_editor());
                 host.set_last_name(last, &name);
             }
         }
-        EE_SCREENS_SL_SAVE_GAME | EE_SCREENS_SL_SAVE_SCENARIO => {
-            save(host, state, FileKind::of(event == EE_SCREENS_SL_SAVE_SCENARIO), world)
-        }
-        EE_SCREENS_SL_LOAD_SCREEN_GAME | EE_SCREENS_SL_LOAD_SCREEN_SCENARIO => {
+        SaveLoadEvent::Save(kind) => save(host, state, kind, world),
+        SaveLoadEvent::OpenLoad(kind) => {
             // single player only: over the in-game options, the game paused
             if !host.is_multiplayer(world) {
                 if over_options(host, world) {
@@ -376,11 +404,10 @@ pub(crate) fn dispatch(host: &mut impl SaveLoadHost, state: &RefCell<SaveLoad>, 
                 host.swap(SL_FORM_LOAD, world);
                 host.pause_server();
                 let name = last_name(host, world);
-                let kind = FileKind::of(event == EE_SCREENS_SL_LOAD_SCREEN_SCENARIO);
                 fill(host, SL_FORM_LOAD, SL_LIST, kind, &name, world);
             }
         }
-        EE_SCREENS_SL_SAVE_SCREEN_GAME | EE_SCREENS_SL_SAVE_SCREEN_SCENARIO => {
+        SaveLoadEvent::OpenSave(kind) => {
             if over_options(host, world) {
                 host.swap(SL_FORM_SAVE, world);
             } else {
@@ -388,53 +415,55 @@ pub(crate) fn dispatch(host: &mut impl SaveLoadHost, state: &RefCell<SaveLoad>, 
             }
             host.pause_server();
             let name = last_name(host, world);
-            let kind = FileKind::of(event == EE_SCREENS_SL_SAVE_SCREEN_SCENARIO);
             fill(host, SL_FORM_SAVE, SL_LIST, kind, &name, world);
             state.borrow_mut().saved = false;
         }
-        EE_SCREENS_SL_DISPLAY_NEW_FILE => {
+        SaveLoadEvent::ShowSelected => {
             if let Some(name) = host.selected(Some(SL_FORM_SAVE), SL_LIST) {
                 host.set_box(SL_FORM_SAVE, SL_NAME_BOX, &name);
             }
         }
-        EE_SCREENS_SL_CANCEL_SAVE => host.close_screen(),
-        EE_SCREENS_SPL_OPEN => host.post_event(EE_SCREENS_SPL_LOAD_SCREEN, world),
-        EE_SCREENS_SCL_OPEN => host.post_event(EE_SCREENS_SCL_LOAD_SCREEN, world),
-        EE_SCREENS_SPL_LOAD_SCREEN => {
+        SaveLoadEvent::CancelSave => host.close_screen(),
+        SaveLoadEvent::SavedGames(PickerEvent::Open) => {
+            host.post_event(SaveLoadEvent::SavedGames(PickerEvent::Fill), world)
+        }
+        SaveLoadEvent::Scenarios(PickerEvent::Open) => {
+            host.post_event(SaveLoadEvent::Scenarios(PickerEvent::Fill), world)
+        }
+        SaveLoadEvent::SavedGames(PickerEvent::Fill) => {
             let name = last_name(host, world);
             fill(host, SL_FORM_SP_LOAD, SL_LIST, FileKind::SavedGame, &name, world);
         }
-        EE_SCREENS_SCL_LOAD_SCREEN => {
+        SaveLoadEvent::Scenarios(PickerEvent::Fill) => {
             let name = host.last_name(FileKind::Scenario, world);
             fill(host, SL_FORM_SCENARIO_LOAD, SL_SCENARIO_LIST, FileKind::Scenario, &name, world);
         }
-        EE_SCREENS_SPL_LOAD => {
+        SaveLoadEvent::SavedGames(PickerEvent::Load) => {
             // the selected saved game validated and loaded in a new local server (the host reports an invalid one)
             let kind = FileKind::SavedGame;
-            let Some((_, file)) = selected_file(host, SL_LIST, kind, world) else { return true };
+            let Some((_, file)) = selected_file(host, SL_LIST, kind, world) else { return };
             host.load_saved_game(&file, kind.load_directory(), world);
         }
-        EE_SCREENS_SCL_LOAD => {
+        SaveLoadEvent::Scenarios(PickerEvent::Load) => {
             // the selected scenario's header into the scenario intro, which opens; an invalid file reported
             let kind = FileKind::Scenario;
-            let Some((_, file)) = selected_file(host, SL_SCENARIO_LIST, kind, world) else { return true };
+            let Some((_, file)) = selected_file(host, SL_SCENARIO_LIST, kind, world) else { return };
             if host.load_intro(&file, kind.load_directory(), world) {
                 host.open_screen(SL_FORM_INTRO, world);
             } else {
                 message(host, SL_IDS_SAVE_GAME_ISNT_VALID, world);
             }
         }
-        EE_SCREENS_SCL_CANCEL => {
+        SaveLoadEvent::Scenarios(PickerEvent::Cancel) => {
             if host.has_saved_main_form(world) {
                 host.open_saved_main_form(world);
             } else {
                 host.pop(world);
             }
         }
-        EE_SCREENS_SPL_CANCEL => host.pop(world),
-        _ => return false,
+        SaveLoadEvent::SavedGames(PickerEvent::Cancel) => host.pop(world),
+        SaveLoadEvent::CancelLoad => host.cancel_load(world),
     }
-    true
 }
 
 #[cfg(test)]
@@ -444,28 +473,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn factories() {
-        assert_eq!(save_load_event_for(11, false, false), EE_SCREENS_SL_DELETE);
-        assert_eq!(save_load_event_for(13, false, true), EE_SCREENS_SL_LOAD_SCENARIO);
-        assert_eq!(save_load_event_for(17, true, true), EE_SCREENS_SL_LOAD_GAME);
-        assert_eq!(save_load_event_for(19, true, true), EE_SCREENS_SL_SAVE_SCENARIO);
-        assert_eq!(save_load_event_for(18, true, false), EE_SCREENS_SL_SAVE_GAME);
-        assert_eq!(save_load_event_for(15, false, false), 0); // the load form's Cancel: C++'s
-        assert_eq!(sp_load_event_for(42), EE_SCREENS_SPL_LOAD);
-        assert_eq!(sp_load_event_for(40), 0);
-        assert_eq!(scenario_load_event_for(104), EE_SCREENS_SCL_DELETE);
-        assert_eq!(scenario_load_event_for(105), 0);
-        for code in [
-            EE_SCREENS_SL_ACTIVATE,
-            EE_SCREENS_SL_SAVED,
-            EE_SCREENS_SL_LOAD_SCREEN_SCENARIO,
-            EE_SCREENS_SPL_DELETE,
-            EE_SCREENS_SCL_OPEN,
-        ] {
-            assert!(is_save_load_event(code));
+    fn the_control_tables() {
+        let of_control = SaveLoadEvent::of_control;
+        assert_eq!(of_control(11, false, false), Some(SaveLoadEvent::Delete));
+        assert_eq!(of_control(13, false, true), Some(SaveLoadEvent::Load(FileKind::Scenario)));
+        assert_eq!(of_control(17, true, true), Some(SaveLoadEvent::Load(FileKind::SavedGame)));
+        assert_eq!(of_control(19, true, true), Some(SaveLoadEvent::Save(FileKind::Scenario)));
+        assert_eq!(of_control(18, true, false), Some(SaveLoadEvent::Save(FileKind::SavedGame)));
+        assert_eq!(of_control(15, false, false), Some(SaveLoadEvent::CancelLoad));
+        assert_eq!(of_control(21, false, false), None);
+        let picked = SaveLoadEvent::of_saved_games_control;
+        assert_eq!(picked(42), Some(SaveLoadEvent::SavedGames(PickerEvent::Load)));
+        assert_eq!(picked(40), None);
+        let picked = SaveLoadEvent::of_scenarios_control;
+        assert_eq!(picked(104), Some(SaveLoadEvent::Scenarios(PickerEvent::Delete)));
+        assert_eq!(picked(105), None);
+    }
+
+    #[test]
+    fn every_event_has_its_own_number() {
+        for (number, event) in NUMBERS {
+            assert_eq!((event.number(), SaveLoadEvent::from_number(number)), (number, Some(event)));
         }
-        for code in [0x0300, 0x030a, 0x0405, 0x0d06, 0x1406] {
-            assert!(!is_save_load_event(code));
+        for number in [0, 0x0300, 0x030a, 0x0405, 0x0d06, 0x1406] {
+            assert_eq!(SaveLoadEvent::from_number(number), None);
         }
     }
 }
