@@ -30,8 +30,12 @@ When [scouting for a third mine](CLASSIC_ROLL_REFINEMENTS.md)
 the idle explorer now checks whether a metal the town needs
 has fewer than three crews assigned. In the pilot this kept
 the gain on the selected shortage maps and left five of six
-well-supplied games unchanged. We are testing this rule,
-earlier defense and wall repair delays on 16 further maps.
+well-supplied games unchanged. In the [16-map comparison](CLASSIC_ROLL_PANEL.md),
+the survey improved iron staffing but the final army was smaller.
+Avoiding long repairs saved workers on those jobs and lost
+more elsewhere. The earlier guard call earned a test on both
+seats. It reduced enemy-attributed losses of farms and
+granaries by 185 over 64 games.
 
 The [scout handoff](CLASSIC_SCOUT_HANDOFF.md) eliminated every
 recorded attack naming the dog first. On 16 fresh maps Classic
