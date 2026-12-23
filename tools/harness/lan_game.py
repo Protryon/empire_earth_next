@@ -1024,7 +1024,7 @@ def check_joiner_orders(out, summary):
     for path in sorted(out.rglob('game-*.log')):
         lines = [line.split(' ', 2)[2] for line in path.read_text(errors='replace').splitlines()
                  if line.startswith('EE-GAME ') and ' order ' in line]
-        given[path.name] = lines
+        given[path.relative_to(out).as_posix()] = lines
     summary['executed_orders'] = given
     logs = [lines for lines in given.values() if lines]   # (nobody gives one in the saved game's second play)
     if len(logs) != 2 or logs[0] != logs[1]:
@@ -1170,7 +1170,7 @@ def exercise_lan(a, info=None):
             summary['game_logs'] = [str(p) for p in (fixture_game.STAGE / 'Logs').glob('game-*.log')]
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
             if joiner_stage is not None:
-                fixture_driver.copy_game_logs(joiner_stage, out)
+                fixture_driver.copy_game_logs(joiner_stage, out / 'joiner')   # (both name a log by the second)
             if a.joiner_orders and summary['result'] == 'PASS':
                 check_joiner_orders(out, summary)
         except OSError as error:
