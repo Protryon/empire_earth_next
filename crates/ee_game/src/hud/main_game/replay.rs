@@ -85,8 +85,9 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
         game_speed(_world: &ee_sim::World) -> f32 = EE_SCREENS_GAME_MG_GAME_SPEED, 0, 0, bits;
         speed_entry(entry: SpeedEntry, _world: &ee_sim::World) -> f32 =
             EE_SCREENS_GAME_MG_SPEED_TABLE, entry as u32, 0, bits;
-        ui_state() -> i32 = EE_SCREENS_GAME_MG_UI_STATE, 0, 0, |r| r as i32;
-        set_ui_state(state: i32, _world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_SET_UI_STATE, state as u32, 0, |_| ();
+        ui_state() -> MouseMode = EE_SCREENS_GAME_MG_UI_STATE, 0, 0, |r: u32| crate::hud::main_form::golden::state_mode(r.into());
+        set_ui_state(mode: MouseMode, _world: &mut ee_sim::World) =
+            EE_SCREENS_GAME_MG_SET_UI_STATE, crate::hud::main_form::golden::mode_state(mode) as u32, 0, |_| ();
         ghosts(_world: &ee_sim::World) -> u32 = EE_SCREENS_GAME_MG_GHOSTS, 0, 0, |r| r;
         clear_ghosts(_world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_CLEAR_GHOSTS, 0, 0, |_| ();
         clear_gate_ghosts(_world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS, 0, 0, |_| ();

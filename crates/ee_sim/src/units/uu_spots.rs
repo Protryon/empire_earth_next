@@ -5,6 +5,7 @@
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
+use crate::ids::UnitHandle;
 use crate::units::uu::k::UU_CATEGORY_NAVAL_CITIZEN;
 use crate::units::uu::k::UU_MOVEMENT_SEA;
 use crate::units::uu::{
@@ -25,8 +26,8 @@ pub fn units_near_tile(h: &mut dyn PlacementReader, center: [f32; 3], radius: f3
     units_on_tiles_in(h, &tiles, &mut units);
     let c = Ge2DPoint { x: center[0], y: center[1] };
     units.retain(|&u| {
-        let unit = h.record(u);
-        let p = if unit.0.complex == 0 {
+        let unit = h.record(UnitHandle::from_u64(u));
+        let p = if unit.0.complex.is_none() {
             Ge2DPoint { x: unit.tile_x() as f32 + 0.5, y: unit.tile_y() as f32 + 0.5 }
         } else {
             let at = h.record(unit.0.complex).0.location;
@@ -47,26 +48,39 @@ fn distance_squared(a: [f32; 3], b: [f32; 3]) -> f32 {
 /// `EEGetAttackPart` (0x246f93): of the target's linked pieces (from the first), the nearest the unit may attack: the
 /// first piece when it is not left out, then any later piece not left out that is nearer (the first later one always
 /// takes it).
-pub fn attack_part<H: UuHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_world: &crate::World) -> u64 {
+pub fn attack_part<H: UuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+    sim_world: &crate::World,
+) -> Option<UnitHandle> {
     h.read_placement(|reader| attack_piece(reader, unit, target), sim_world)
 }
 
-pub(crate) fn attack_part_in(world: &crate::World, unit: u64, target: u64) -> u64 {
+pub(crate) fn attack_part_in(
+    world: &crate::World,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+) -> Option<UnitHandle> {
     attack_piece(&mut super::uu_cases::View(world), unit, target)
 }
 
-fn attack_piece(reader: &mut dyn crate::units::uu::PlacementReader, unit: u64, target: u64) -> u64 {
+fn attack_piece(
+    reader: &mut dyn crate::units::uu::PlacementReader,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+) -> Option<UnitHandle> {
     let me = reader.record(unit);
     let at = reader.record(me.0.complex).0.location;
     let mut piece = target;
     loop {
         let prev = reader.linked_part(piece, false);
-        if prev == 0 {
+        if prev.is_none() {
             break;
         }
         piece = prev;
     }
-    let mut result = 0;
+    let mut result = None;
     let mut best = 0.0f32;
     let mut found = false;
     if !reader.excluded_part(piece) {
@@ -75,7 +89,7 @@ fn attack_piece(reader: &mut dyn crate::units::uu::PlacementReader, unit: u64, t
     }
     loop {
         let next = reader.linked_part(piece, true);
-        if next == 0 {
+        if next.is_none() {
             break;
         }
         piece = next;
@@ -99,8 +113,8 @@ fn attack_piece(reader: &mut dyn crate::units::uu::PlacementReader, unit: u64, t
 /// `out` gets the spot's x and y (the target's point, all three).
 pub fn find_open_spot<H: SearchHost + ?Sized>(
     h: &mut H,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     out: &mut [f32; 3],
     _sim_world: &crate::World,
 ) -> bool {
@@ -143,12 +157,12 @@ pub fn find_open_spot<H: SearchHost + ?Sized>(
                 if !free {
                     break;
                 }
-                let o = h.record(u);
+                let o = h.record(UnitHandle::from_u64(u));
                 let oc = o.class();
                 if oc.is_tree() && o.tile_x() == floor(p[0]) && o.tile_y() == floor(p[1]) {
                     free = false;
                 } else if o.hit_points() > 0 && (oc.blocks_tile() || oc.is_collidable()) {
-                    let q = h.unit_point(u);
+                    let q = h.unit_point(UnitHandle::from_u64(u));
                     let squared = Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(Ge2DPoint { x: q[0], y: q[1] });
                     let reach = (oc.inner() + radius) * 0.5;
                     free = !(squared + 0.1 * radius < reach * reach);
@@ -176,8 +190,8 @@ pub fn find_open_spot<H: SearchHost + ?Sized>(
 /// used when no other is left; not for a naval citizen), the first free one ([`pick_tile_near`]).
 pub fn find_resource_spot<H: SearchHost + ?Sized>(
     h: &mut H,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     other: UuView,
     out: &mut [f32; 3],
     sim_world: &crate::World,
@@ -230,16 +244,20 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
 /// `EEFindNextFreeTile` (0x24899b): a free tile around the target (the nearest piece of a linked target, its own ring
 /// through the vtable for the first piece).
 pub(super) struct FreeTileTarget {
-    piece: u64,
+    piece: Option<UnitHandle>,
     outer: bool,
     record: UuView,
 }
 
 impl FreeTileTarget {
-    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, unit: u64, target: u64) -> Self {
-        let (piece, outer) = if reader.linked_part(target, true) != 0 {
+    pub(super) fn read(
+        reader: &mut dyn crate::units::uu::PlacementReader,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+    ) -> Self {
+        let (piece, outer) = if reader.linked_part(target, true).is_some() {
             let piece = attack_piece(reader, unit, target);
-            (piece, reader.linked_part(piece, false) == 0)
+            (piece, reader.linked_part(piece, false).is_none())
         } else {
             (target, true)
         };
@@ -249,7 +267,7 @@ impl FreeTileTarget {
 
 pub(super) fn find_next_free_tile<H: SearchHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     target: FreeTileTarget,
     out: &mut [f32; 3],
     sim_world: &crate::World,
@@ -264,8 +282,8 @@ pub(super) fn find_next_free_tile<H: SearchHost + ?Sized>(
 /// three tiles).
 pub fn wall_side_tiles<H: SearchHost + ?Sized>(
     h: &mut H,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     tiles: &mut Vec<Tile>,
     sim_world: &crate::World,
 ) {
@@ -310,8 +328,8 @@ pub fn wall_side_tiles<H: SearchHost + ?Sized>(
 /// target's open spot.
 pub fn wall_spot<H: SearchHost + ?Sized>(
     h: &mut H,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     t: UuView,
     out: &mut [f32; 3],
     sim_world: &crate::World,

@@ -201,6 +201,7 @@ def run(a):
         return summary
     finally:
         g.stop()
+        fixture_driver.fail_on_exit(summary, [g])
         summary['log'] = g.log_lines
         (g.out / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
         print(f'{summary["result"]} -> {g.out}', flush=True)

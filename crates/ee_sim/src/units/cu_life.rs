@@ -529,7 +529,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
     let mut other = rts;
     let mut phase = CopyPhase::Frame;
     loop {
-        let call = phase.advance(sim_world, [unit, other], rts);
+        let call = h.world_owner().update_in(sim_world, |world| phase.advance(world, [unit, other], rts));
         phase = match call {
             CopyCall::Replace { source, frame, model } => {
                 other = source;
@@ -1532,7 +1532,7 @@ impl super::goal_obj::GoalMutation for AsideTiles<'_> {
         let map = reader.map_handle();
         let &[x, y] = self.tiles.iter().rev().find(|&&at| {
             let tile = reader.tile_handle(map, at);
-            super::uu_ffi::stand_check(&mut reader, at, UnitHandle::opt_u64(self.unit), tile, world)
+            super::uu_ffi::stand_check(&mut reader, at, self.unit, tile, world)
         })?;
         super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
             location: [x as f32 + 0.5, y as f32 + 0.5, 0.],

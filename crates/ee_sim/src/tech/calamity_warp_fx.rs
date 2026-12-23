@@ -122,7 +122,7 @@ impl Visual {
 
     fn run(mut self, owner: &dyn GameWorld, graphic_effect: u64, sim_world: &mut crate::World) -> Option<u32> {
         loop {
-            match self.advance(sim_world, graphic_effect)? {
+            match owner.update_in(sim_world, |world| self.advance(world, graphic_effect))? {
                 Effect::Resolve(caster, pose) => {
                     let target = pose.resolve();
                     if caster.is_some() && target.capture {

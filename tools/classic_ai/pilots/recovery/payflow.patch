@@ -1,0 +1,26 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -728,6 +728,12 @@
+         for _, r in ipairs(RES) do
+             local price = cost[r] or 0
+-            if price > 0 and view.stock[r] - price < (goal[r] or 0)
+-                and (view.income[r] or 0) < price then return false end
++            if price > 0 and view.stock[r] - price < (goal[r] or 0) then
++                local used = spent > 0 and book.paid[r] or 0
++                local limit = view.income[r] or 0
++                if spent > 0 then
++                    limit = limit + math.max(0, view.income_total[r] - book.start[r]) // 4
++                end
++                if used + price > limit then return false end
++            end
+         end
+         return true
+@@ -750,7 +756,5 @@
+                     end
+                     book.n = spent + 1
+-                    if spent >= 4 then
+-                        for _, r in ipairs(RES) do book.paid[r] = (book.paid[r] or 0) + (cost[r] or 0) end
+-                    end
++                    for _, r in ipairs(RES) do book.paid[r] = (book.paid[r] or 0) + (cost[r] or 0) end
+                     print(string.format("classic_lua relief.order class=%s n=%d age=%d army=%d queued=%d threat=%d cost=%d/%d/%d/%d/%d",
+                         q.class, book.n, view.epoch, view.army_count, queued, view.threat_strength, cost.food or 0,

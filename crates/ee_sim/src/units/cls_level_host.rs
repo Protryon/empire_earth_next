@@ -60,7 +60,7 @@ impl Construction<'_> {
         }
     }
     pub(super) fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
-        while let Some(last) = self.advance(sim_world) {
+        while let Some(last) = owner.update_in(sim_world, |world| self.advance(world)) {
             last.finish(owner, sim_world);
         }
     }

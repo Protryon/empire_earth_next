@@ -139,8 +139,8 @@ impl ClockState {
         Ok(())
     }
 
-    fn simulation_snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
-        (self.live || self.standalone_speed.is_some()).then_some(self.saved)
+    fn simulation_snapshot(&self) -> Option<&EeUnitsPhysicsSaved> {
+        (self.live || self.standalone_speed.is_some()).then_some(&self.saved)
     }
 }
 
@@ -258,8 +258,9 @@ impl crate::World {
         self.standalone_speed().map(|_| self.saved_physics())
     }
 
-    pub(crate) fn simulation_clock(&self) -> Option<EeUnitsPhysicsSaved> {
-        self.sampled_timing().simulation_snapshot()
+    /// The running clock in place, without the daylight input that still waits: only [`Self::saved_physics`] needs it.
+    pub(crate) fn simulation_clock(&self) -> Option<&EeUnitsPhysicsSaved> {
+        self.timing.simulation_snapshot()
     }
 
     pub(crate) fn update_physics<R>(&mut self, edit: impl FnOnce(&mut EeUnitsPhysicsSaved) -> R) -> R {
@@ -594,7 +595,6 @@ mod tests {
                     assert_eq!(live.deliver_daylight(command), replay.apply_daylight(&[command]));
                     let expected = replay.physics_snapshot(None);
                     assert_eq!(source.published_physics(), Some(expected));
-                    assert_eq!(source.simulation_clock(), Some(expected));
                     assert_eq!(source.saved_physics(), expected);
                 }
                 assert_eq!(source.update_physics(|saved| *saved), replay.physics_snapshot(None));

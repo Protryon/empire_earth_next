@@ -3,6 +3,7 @@
 
 use crate::app::capture::Recording;
 use crate::app::capture_record::Record;
+use crate::ids::UnitHandle;
 use std::sync::Arc;
 
 use crate::combat::geometry::{
@@ -109,7 +110,7 @@ pub fn tile_line_recorded(
 fn start_height<H: LfHost + ?Sized>(
     h: &mut H,
     recording: &CombatCapture,
-    unit: u64,
+    unit: Option<UnitHandle>,
     bare: bool,
     sim_world: &crate::World,
 ) -> f32 {
@@ -189,7 +190,11 @@ fn weapon_in_bytes(r: &mut Record, i: &EeCombatWeaponIn) {
 }
 
 /// The target's top (nothing for a target without a complex unit).
-fn target_top<H: LfHost + ?Sized>(h: &mut H, target: u64, sim_world: &crate::World) -> EeCombatTargetTop {
+fn target_top<H: LfHost + ?Sized>(
+    h: &mut H,
+    target: Option<UnitHandle>,
+    sim_world: &crate::World,
+) -> EeCombatTargetTop {
     let Some((model, slot, frame, mut top)) = h.read_line(
         |w| {
             let source = unit_in(w, target)?;
@@ -222,12 +227,14 @@ struct Line<'h, H: LfHost + ?Sized, F> {
     tile_top: F,
     h: &'h mut H,
     capture: &'h CombatCapture,
-    unit: u64,
-    target: u64,
-    blocker: Option<u64>,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+    blocker: Option<Option<UnitHandle>>,
 }
 
-impl<H: LfHost + ?Sized, F: FnMut(&mut H, i32, i32, f32, bool) -> (bool, u64)> LineHost for Line<'_, H, F> {
+impl<H: LfHost + ?Sized, F: FnMut(&mut H, i32, i32, f32, bool) -> (bool, Option<UnitHandle>)> LineHost
+    for Line<'_, H, F>
+{
     fn start_height(&mut self, bare: bool, sim_world: &crate::World) -> f32 {
         start_height(self.h, self.capture, self.unit, bare, sim_world)
     }
@@ -254,19 +261,17 @@ enum LineCheck {
 /// the blocker (when one was asked), the last tile reached. CBLB records it.
 fn line_to_unit_blocked<H: LfHost + ?Sized>(
     h: &mut H,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     check: LineCheck,
-    tile_top: impl FnMut(&mut H, i32, i32, f32, bool) -> (bool, u64),
+    tile_top: impl FnMut(&mut H, i32, i32, f32, bool) -> (bool, Option<UnitHandle>),
     sim_world: &crate::World,
-) -> (bool, Option<u64>, i32, i32) {
+) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
     let Some((i, recording)) = h.read_line(
         |w| {
             // A high shot passes a range check without tracing a line or
             // recording CBLB. Actual shots still check for obstructions.
-            if check == LineCheck::Range
-                && crate::combat::leaves::through_walls(w, crate::ids::UnitHandle::from_u64(unit))
-            {
+            if check == LineCheck::Range && crate::combat::leaves::through_walls(w, unit) {
                 return None;
             }
             let from = unit_in(w, unit);
@@ -294,7 +299,13 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
     if let Some(mut r) = recording.record(TAG_CBLB) {
         let (ids, b) = h.read_line(
             |w| {
-                let id = |handle| if handle == 0 { -1 } else { unit_in(w, handle).map_or(0, |u| u.rts.mUnitID as i32) };
+                let id = |handle: Option<UnitHandle>| {
+                    if handle.is_none() {
+                        -1
+                    } else {
+                        unit_in(w, handle).map_or(0, |u| u.rts.mUnitID as i32)
+                    }
+                };
                 ([id(unit), id(target)], blocker.map_or(-1, id))
             },
             sim_world,
@@ -317,8 +328,8 @@ fn line_to_unit_blocked<H: LfHost + ?Sized>(
 #[cfg(not(test))]
 pub(crate) fn line_blocked_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     sim_world: &crate::World,
 ) -> bool {
     game::line_blocked_with_blocker(owner, unit, target, sim_world).0
@@ -364,24 +375,29 @@ pub(crate) mod game {
 
     pub(crate) fn line_blocked_with_blocker(
         owner: &dyn GameWorld,
-        unit: u64,
-        target: u64,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
         sim_world: &crate::World,
-    ) -> (bool, Option<u64>, i32, i32) {
+    ) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
         line_for(owner, unit, target, LineCheck::Shot, sim_world)
     }
 
-    pub(crate) fn range_blocked(owner: &dyn GameWorld, unit: u64, target: u64, sim_world: &crate::World) -> bool {
+    pub(crate) fn range_blocked(
+        owner: &dyn GameWorld,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        sim_world: &crate::World,
+    ) -> bool {
         line_for(owner, unit, target, LineCheck::Range, sim_world).0
     }
 
     fn line_for(
         owner: &dyn GameWorld,
-        unit: u64,
-        target: u64,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
         check: LineCheck,
         sim_world: &crate::World,
-    ) -> (bool, Option<u64>, i32, i32) {
+    ) -> (bool, Option<Option<UnitHandle>>, i32, i32) {
         line_to_unit_blocked(
             &mut Game::for_owner(owner),
             unit,

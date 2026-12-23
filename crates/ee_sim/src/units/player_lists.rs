@@ -248,7 +248,7 @@ impl EeUnitsPlayerLists {
         h.change(RefChange::Retain(ListReference::Unit(unit)));
         self.off_map.push(EeUnitsOffMapInfo {
             mLocation: [x, y],
-            mUnit: RtsUnitHandle::from_raw(unit as usize),
+            mUnit: RtsUnitHandle::from_raw(crate::ids::UnitHandle::opt_raw(crate::ids::UnitHandle::from_u64(unit))),
             mTime: time,
             mReason: 0,
         });
@@ -285,7 +285,8 @@ impl EeUnitsPlayerLists {
             if unit != 0 {
                 h.change(RefChange::Retain(ListReference::Unit(unit)));
             }
-            self.off_map[i].mUnit = RtsUnitHandle::from_raw(unit as usize);
+            self.off_map[i].mUnit =
+                RtsUnitHandle::from_raw(crate::ids::UnitHandle::opt_raw(crate::ids::UnitHandle::from_u64(unit)));
             if unit == 0 {
                 self.off_map.remove(i);
             }
@@ -736,7 +737,7 @@ pub(super) fn repair_off_map(world: &mut crate::World, player: PlayerHandle) -> 
         let unit = super::uu_cases::world_unit_in(world, record.mUnit.raw() as u32);
         if let Some(id) = world.units().id_of_handle(unit) {
             let mut record = *record;
-            record.mUnit = RtsUnitHandle::from_raw(unit as usize);
+            record.mUnit = RtsUnitHandle::from_raw(crate::ids::UnitHandle::opt_raw(unit));
             repaired.push((id, record));
         }
     }
