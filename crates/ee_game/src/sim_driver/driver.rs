@@ -1686,7 +1686,7 @@ impl Driver {
         self.game.set_switches(owner, &self.switches());
         ee_base::plat_core::sim::set_driver_paths(&self.process.data, &self.process.config);
         if !self.process.tick_dumps.is_empty() || self.assert_finite() {
-            self.game.tick_hook();
+            self.game.tick_hook(owner);
         }
         let port = if o.port_offset >= 0 { (33334 + o.port_offset).to_string() } else { "any free".into() };
         if self.batch {

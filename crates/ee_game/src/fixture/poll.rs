@@ -56,6 +56,15 @@ pub fn configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
         crate::sim_driver::sim_host::configure_defeat_guard(owner, on != 0, None, sim_world);
         host::stderr(&format!("TEST UI no human defeat {on}\n"));
     }
+    if let Some(path) = var("EE_TEST_CHECKSUMS") {
+        let every = var("EE_TEST_CHECKSUMS_EVERY").map_or(Some(1), |n| n.parse().ok().filter(|&n| n > 0));
+        let written = every.ok_or_else(|| std::io::Error::other("EE_TEST_CHECKSUMS_EVERY is not a number above 0"));
+        if let Err(error) = written.and_then(|every| write_checksums(&path, every, owner)) {
+            host::stderr(&format!("TEST UI EE_TEST_CHECKSUMS={path}: {error}\n"));
+            host::exit(3);
+        }
+        host::stderr(&format!("TEST UI checksums {path}\n"));
+    }
     if let Some(offset) = var("EE_TEST_PORT_OFFSET") {
         let (value, whole) = text::strtol10(&offset);
         if offset.is_empty() || !whole || !(0..=4095).contains(&value) {
@@ -70,6 +79,24 @@ pub fn configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
             8888 + value
         ));
     }
+}
+
+/// A line in `path` after every `every`th physics tick, with the fields of EE-SIM's --checksum-trace. Two ends of a
+/// network game write the same lines while they are in step. Each line is written at once: the harness kills the game.
+fn write_checksums(path: &str, every: u32, owner: &crate::sim_world::WorldCell) -> std::io::Result<()> {
+    let file = Mutex::new(std::fs::File::create(path)?);
+    let hook = move |owner: &crate::sim_world::WorldCell, world: &mut ee_sim::World| {
+        if world.saved_physics().mNumTicksDone % every != 0 {
+            return;
+        }
+        if let Some(sums) = crate::sim_driver::dump::checksum(owner, world) {
+            use std::io::Write;
+            let written = file.lock().unwrap().write_all(sums.text.as_bytes());
+            written.expect("the checksum file");
+        }
+    };
+    owner.set_tick_hook(Box::new(hook));
+    Ok(())
 }
 
 /// The fixture's start (EETestFixtureStart): the frame hook, the game's test hooks, the poll thread.
@@ -573,6 +600,13 @@ fn execute(
     } else if cfg!(feature = "test_profile") && op == "chatobserver" && five && on_form && c <= 1 {
         super::force::force_chat_observer(c != 0);
         result = "chat-observer";
+    } else if cfg!(feature = "test_profile") && op == "wound" && five && on_form {
+        // `wound <form> <unit id> <hit points>`: this instance alone changes the unit, so a network game's ends differ
+        let id = u32::try_from(b).ok().and_then(|id| sim_world.units().id_by_saved(ee_sim::ids::SavedUnitId::new(id)));
+        if let Some(unit) = id.and_then(|id| sim_world.units_mut().get_mut(id)).filter(|_| c <= 1_000_000) {
+            unit.unit.mHitPoints = c as i32;
+            result = "wounded";
+        }
     } else if op == "camera" && five && on_form && b <= 10_000_000 && c <= 10_000_000 {
         super::scene::camera(b as f32 / 100.0, c as f32 / 100.0, sim_world);
         result = "camera-moved";

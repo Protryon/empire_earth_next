@@ -114,7 +114,7 @@ pub fn ee_sim_driver_after_tick(
     d.after_tick(owner, shared, map, sim_world);
 }
 
-/// After every physics tick of the headless loop (--dump-tick).
+/// After every physics tick (--dump-tick).
 pub fn ee_sim_driver_tick_dump(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     if let Some(d) = driver::driver() {
         d.tick_dump(owner, sim_world);

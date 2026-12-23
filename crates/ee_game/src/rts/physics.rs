@@ -179,7 +179,6 @@ ee_base::seam! {
     fn message_dereference(message: usize) = rust::message_dereference;
     fn sim_server() -> Option<ServerHandle> = rust::sim_server;
     fn sim_communications_tick(server: ServerHandle) = rust::sim_communications_tick;
-    fn after_tick_hook() -> Option<fn(&crate::sim_world::WorldCell, &mut ee_sim::World)> = rust::after_tick_hook;
     fn cts_processed() -> u32 = rust::cts_processed;
     fn current_ct() -> u32 = rust::current_ct;
     fn read_ulong(file: usize, out: Out<u32>) -> i32 = rust::read_ulong;
@@ -211,13 +210,6 @@ pub(crate) mod rust {
     pub fn sim_communications_tick(server: ServerHandle) {
         // (a freed server has no tick to send)
         server.sim_communications_tick().ok();
-    }
-    // EE-SIM installs this once when dumping ticks or checking finite values.
-    pub(crate) static AFTER_TICK: std::sync::OnceLock<fn(&crate::sim_world::WorldCell, &mut ee_sim::World)> =
-        std::sync::OnceLock::new();
-
-    pub fn after_tick_hook() -> Option<fn(&crate::sim_world::WorldCell, &mut ee_sim::World)> {
-        AFTER_TICK.get().copied()
     }
     pub fn cts_processed() -> u32 {
         crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed) as u32
@@ -628,6 +620,9 @@ fn tick_once<C: TickDriver>(c: &mut C, receiver: &Physics, scope: &WorldScope) {
     c.tick(receiver, scope);
     let count = &receiver.worker().rts.mTicksRun;
     count.set(count.get().wrapping_add(1));
+    if let Some(owner) = scope.owner {
+        owner.after_tick();
+    }
 }
 
 /// `RTSPhysics::Main`: the simulation thread. Handles its messages and, while the timer runs, ticks the game (at
@@ -664,11 +659,6 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
                 let scope = c.tick_scope(physics);
                 tick_once(c, receiver, &scope);
                 c.draw_minimap(physics, &mut map);
-                if let Some(hook) = c.after_tick_hook() {
-                    if let Some(owner) = scope.owner {
-                        owner.command(|world| hook(owner, world));
-                    }
-                }
                 let more = c.ticks_to_process(physics) > 0 && running() && !stop();
                 if !more {
                     p.sim_after_tick(physics, &mut map);
@@ -1307,7 +1297,6 @@ mod tests {
             message_dereference(message: usize);
             sim_server() -> Option<ServerHandle>;
             sim_communications_tick(server: ServerHandle);
-            after_tick_hook() -> Option<fn(&crate::sim_world::WorldCell, &mut ee_sim::World)>;
             cts_processed() -> u32;
             current_ct() -> u32;
             read_ulong(file: usize, out: Out<u32>) -> i32;
