@@ -58,7 +58,7 @@ fn install(
             {
                 return Err("invalid native patrol point");
             }
-            handles.push(point.as_handle());
+            handles.push(point.key().expect("a live patrol point"));
         }
         resolved.push(handles);
     }
@@ -142,7 +142,7 @@ mod tests {
         let groups = &world.player(seat).unwrap().lists.as_deref().unwrap()[PlayerList::Patrols];
         assert_eq!(groups.len(), 2);
         for (&raw, mut expected) in groups.iter().zip(routes) {
-            let route = world.patrol_groups().get_raw(raw).unwrap();
+            let route = world.patrol_groups().get(PatrolGroupId::from_raw(raw).unwrap()).unwrap();
             expected.next_id = 12;
             assert_eq!(route.snapshot(&world), expected);
             assert_eq!(route.references(), 1 + expected.ids.len() as u64);

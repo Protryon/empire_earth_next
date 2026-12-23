@@ -520,7 +520,7 @@ mod goals {
         assert_eq!(route, other_route);
         let previous = add_unit(&first, 101, 3.5);
         let current = add_unit(&first, 102, 7.5);
-        first.update(|w| patrol_group::set_group_points(w, route, &[previous, current]));
+        first.update(|w| patrol_group::set_group_points(w, route, &[previous, current].map(|p| UnitHandle::from_u64(p).unwrap())));
         let order =
             first.update(|sim_world| patrol_in(&first, true, Some(route), UnitHandle::from_u64(current), sim_world));
         let copy = first.update(|sim_world| clone_goal_in(&first, order, sim_world)).unwrap();

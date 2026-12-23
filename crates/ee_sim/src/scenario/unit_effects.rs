@@ -620,7 +620,7 @@ mod live {
                 self.scene,
                 state,
                 Members::Stance(id),
-                |records, _| records.saved(id).town_patrol().filter(|(_, target)| *target != 0),
+                |records, _| records.saved(id).town_patrol().and_then(|(route, target)| Some((route, target?))),
                 sim_world,
             ) else {
                 return;
@@ -631,7 +631,7 @@ mod live {
                 self.scene.owner(),
                 true,
                 Some(patrol),
-                crate::ids::UnitHandle::from_u64(target),
+                Some(target),
                 sim_world,
             ));
             self.plan_group(GroupTask::Patrol, sim_world);

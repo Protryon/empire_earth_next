@@ -15,7 +15,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PatrolGroupId, PlayerHandle};
 use crate::units::player_objects::RtsUnitHandle;
 use crate::units::save_prim::SaveIo;
 
@@ -440,7 +440,7 @@ impl<const N: usize> ListDrain<N> {
 
 pub(super) enum ListRelease {
     Unit(super::cu_records::FinalRelease),
-    Patrol(u64),
+    Patrol(PatrolGroupId),
 }
 
 #[cfg(not(test))]
@@ -466,7 +466,9 @@ fn advance_references(world: &mut crate::World, changes: &mut std::vec::IntoIter
                     return Some(ListRelease::Unit(release));
                 }
             }
-            RefChange::Release(ListReference::Patrol(group)) => return Some(ListRelease::Patrol(group)),
+            RefChange::Release(ListReference::Patrol(group)) => {
+                return PatrolGroupId::from_raw(group).map(ListRelease::Patrol)
+            }
             RefChange::Retain(_) => unreachable!(),
         }
     }
@@ -561,7 +563,8 @@ fn retain_prefix(world: &mut crate::World, changes: &mut std::vec::IntoIter<RefC
                 }
             }
             ListReference::Patrol(group) => {
-                world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group handle").retain();
+                let route = PatrolGroupId::from_raw(group).and_then(|group| world.patrol_groups_mut().get_mut(group));
+                route.expect("live patrol group handle").retain();
             }
         }
     }
@@ -608,7 +611,7 @@ impl<'a> TownSlots<'a> {
         self.live().find_map(|town| {
             let id = town.town.mPatrolGroup?;
             let points = self.world.patrol_groups().get(id)?.points();
-            (*points.last()? != 0).then_some(id)
+            (!points.is_empty()).then_some(id)
         })
     }
 }
@@ -682,15 +685,13 @@ impl PlayerQuery for Areas {
         let patrols = lists[PlayerList::Patrols]
             .iter()
             .copied()
-            .filter(|&handle| handle != 0)
+            .filter_map(PatrolGroupId::from_raw)
             .map(|handle| {
-                let Some(group) = groups.get_raw(handle) else { return PatrolSnapshot::default() };
+                let Some(group) = groups.get(handle) else { return PatrolSnapshot::default() };
                 let points = group
                     .points()
                     .iter()
-                    .copied()
-                    .filter(|&p| p != 0)
-                    .map(|point| {
+                    .map(|&point| {
                         let rts = &world.units().get_by_handle(point).expect("live patrol point").rts;
                         (rts.mUnitID, rts.mTileX, rts.mTileY)
                     })

@@ -462,7 +462,7 @@ pub(super) fn empty_goal(world: &mut crate::World, kind: u8) -> Option<crate::wo
         1 => GoalKind::Location(Default::default()),
         9 => GoalKind::Patrol({
             let route = patrol_group::new_group_in(world.patrol_groups_mut());
-            patrol::Patrol::empty(PatrolGroupId::from_raw(route).expect("a new patrol route"))
+            patrol::Patrol::empty(route)
         }),
         8 => GoalKind::Unload(unload::EMPTY),
         15 => GoalKind::Heal(Default::default()),

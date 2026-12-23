@@ -4,7 +4,7 @@
 //! media's loads and unloads. Group and selection operations share their original sequencing with
 //! the other player actions exposed by [`PlayerBodyHost`].
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PatrolGroupId, PlayerHandle, UnitHandle};
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
 use crate::units::player_lists::{ListOp, PlayerList, PlayerListSwap};
 use crate::units::selection::{self as sel, SelectionHost};
@@ -424,35 +424,34 @@ pub fn kill_stranded_units(h: &mut super::group_host::GameGroups<'_>, p: PlayerH
 /// The point can have its own patrol, distinct from the town's route.
 #[derive(Debug, PartialEq)]
 struct PatrolTarget {
-    pub(super) unit: UnitHandle,
-    pub(super) point: u64,
-    pub(super) patrol: u64,
+    unit: UnitHandle,
+    point: UnitHandle,
+    patrol: PatrolGroupId,
 }
 
 /// The nearest-town search reads geometry and records its outline checks
 /// without leaving the borrow that creates the active group.
 fn repatrol_target(world: &crate::World, player: PlayerHandle, index: usize) -> Option<PatrolTarget> {
     let lists = world.player_by_handle(player)?.lists.as_deref()?;
-    let &unit = lists[PlayerList::Repatrol].get(index)?;
+    let unit = UnitHandle::from_u64(*lists[PlayerList::Repatrol].get(index)?)?;
     let units = world.units();
     let member = units.get_by_handle(unit)?;
     if member.complex.mIsDisabled {
         return None;
     }
-    let (_, point) = nearest_patrol(world, unit)?;
-    let patrol = units.get_by_handle(point)?.complex.mPatrolGroup?.to_raw();
-    Some(PatrolTarget { unit: UnitHandle::from_u64(unit)?, point, patrol })
+    let point = nearest_patrol(world, unit)?.1?;
+    let patrol = units.get_by_handle(point)?.complex.mPatrolGroup?;
+    Some(PatrolTarget { unit, point, patrol })
 }
 
 /// Scenario patrols use the town route, while restoring existing orders
-/// uses the nearest point's own patrol group.
-pub(crate) fn nearest_patrol(world: &crate::World, unit: u64) -> Option<(crate::ids::PatrolGroupId, u64)> {
+/// uses the nearest point's own patrol group. A route can be without points.
+pub(crate) fn nearest_patrol(world: &crate::World, unit: UnitHandle) -> Option<(PatrolGroupId, Option<UnitHandle>)> {
     use super::cu_records::RecordQuery;
     use crate::astar::area_ops::GeometryCapture;
     let units = world.units();
     let member = units.get_by_handle(unit)?;
-    let town = super::cu_world::NearestTown(GeometryCapture::TopLevel)
-        .resolve(world, crate::ids::UnitHandle::from_u64(unit))?;
+    let town = super::cu_world::NearestTown(GeometryCapture::TopLevel).resolve(world, Some(unit))?;
     let id = world.towns().get(town)?.town.mPatrolGroup?;
     let route = world.patrol_groups().get(id)?;
     let point = route.closest(units, [member.rts.mTileX, member.rts.mTileY]);
@@ -521,8 +520,8 @@ impl PatrolRestore {
                 }
                 PatrolPhase::Goal { group, target } => {
                     let goal = super::goal_obj::GoalSeed::PatrolRoute {
-                        group: crate::ids::PatrolGroupId::from_raw(target.patrol),
-                        target: UnitHandle::from_u64(target.point),
+                        group: Some(target.patrol),
+                        target: Some(target.point),
                     }
                     .insert_in(world, true)
                     .expect("a patrol accepts absent targets");
@@ -771,16 +770,17 @@ fn finish_unit_repair(world: &mut crate::World, player: PlayerHandle, legacy: bo
 #[derive(Default)]
 pub(super) struct Routes {
     index: usize,
-    active: Option<(u64, super::patrol_group::Repair, Option<u64>)>,
+    active: Option<(PatrolGroupId, super::patrol_group::Repair, Option<UnitHandle>)>,
 }
 
 impl Routes {
-    fn next(&mut self, world: &mut crate::World, player: PlayerHandle) -> Option<(u64, u64)> {
+    fn next(&mut self, world: &mut crate::World, player: PlayerHandle) -> Option<(UnitHandle, PatrolGroupId)> {
         loop {
             if self.active.is_none() {
                 let lists = world.player_by_handle(player)?.lists.as_deref()?;
                 let &group = lists[PlayerList::Patrols].get(self.index)?;
                 self.index += 1;
+                let group = PatrolGroupId::from_raw(group).expect("live patrol group");
                 self.active = Some((group, Default::default(), None));
             }
             let (group, repair, relinked) = self.active.as_mut()?;
@@ -805,7 +805,7 @@ pub(super) trait RepairRecords: GroupRecords {
         version: (u32, u32),
     ) -> Option<super::dop_repair::PendingRepair>;
     fn restore_placements(&mut self, player: PlayerHandle);
-    fn patrols(&mut self, player: PlayerHandle, routes: &mut Routes) -> Option<(u64, u64)>;
+    fn patrols(&mut self, player: PlayerHandle, routes: &mut Routes) -> Option<(UnitHandle, PatrolGroupId)>;
     fn repair_traffic(&mut self, player: PlayerHandle) -> TrafficRepair;
     fn saved_towns(&mut self, player: PlayerHandle, apply: bool) -> (bool, Option<String>);
     fn next_player_unit(&mut self, player: PlayerHandle, previous: u64) -> u64;
@@ -841,7 +841,7 @@ impl RepairRecords for crate::World {
     fn restore_placements(&mut self, player: PlayerHandle) {
         restore_placements(self, player);
     }
-    fn patrols(&mut self, player: PlayerHandle, routes: &mut Routes) -> Option<(u64, u64)> {
+    fn patrols(&mut self, player: PlayerHandle, routes: &mut Routes) -> Option<(UnitHandle, PatrolGroupId)> {
         routes.next(self, player)
     }
     fn repair_traffic(&mut self, player: PlayerHandle) -> TrafficRepair {
@@ -927,7 +927,7 @@ pub(super) enum RepairCallback<T = crate::cp::town_world::PatrolPoints> {
     Unit(super::dop_repair::PendingRepair),
     Blink,
     Groups,
-    Relink { unit: u64, group: u64 },
+    Relink { unit: UnitHandle, group: PatrolGroupId },
     AddBuilding(u64),
     Diagnostic(String),
     Refresh(T),
@@ -1464,20 +1464,20 @@ pub fn refresh_terrain_visibility(world: &mut crate::World, player: PlayerHandle
     }
 }
 
-/// GetPatrolGroup: the first list entry with the saved ID, including
-/// the original zero fallback for an empty or stale list slot.
+/// GetPatrolGroup: the first list entry with the saved ID. An empty or
+/// stale list slot counts as ID zero and ends the search with no route.
 pub(super) struct PatrolById(pub u32);
 
 impl crate::units::player::PlayerQuery for PatrolById {
-    type Output = u64;
-    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> u64 {
+    type Output = Option<PatrolGroupId>;
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let lists =
             world.player_by_handle(player).and_then(|owner| owner.lists.as_deref()).expect("live player for mLists");
         lists[PlayerList::Patrols]
             .iter()
-            .copied()
-            .find(|&g| world.patrol_groups().get_raw(g).map_or(0, |route| route.id()) == self.0)
-            .unwrap_or(0)
+            .map(|&g| PatrolGroupId::from_raw(g))
+            .find(|&g| g.and_then(|g| world.patrol_groups().get(g)).map_or(0, |route| route.id()) == self.0)
+            .flatten()
     }
 }
 
@@ -1888,8 +1888,8 @@ pub mod game {
                 RepairCallback::Unit(repair) => repair.finish(owner, sim_world),
                 RepairCallback::Relink { unit, group } => crate::units::cu_world::set_patrol_group(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    crate::ids::UnitHandle::from_u64(unit),
-                    group,
+                    Some(unit),
+                    Some(group),
                     sim_world,
                 ),
                 RepairCallback::AddBuilding(unit) => {
@@ -2751,10 +2751,11 @@ fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filter
     let group = go::new_active_group(&mut world, Some(player));
     let route = world.patrol_groups_mut().alloc(Default::default());
     let (id, point) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let point = UnitHandle::from_u64(point).unwrap();
     let held = world.units().holders(id).unwrap();
     let old = world.goals_mut().alloc(1, true, 0);
     world.groups_mut().get_mut(group).unwrap().goal = Some(old);
-    let target = PatrolTarget { unit: UnitHandle::fixture(999), point, patrol: route.to_raw() };
+    let target = PatrolTarget { unit: UnitHandle::fixture(999), point, patrol: route };
     let mut restore = PatrolRestore { remaining: Some(0), phase: PatrolPhase::Goal { group, target } };
     assert!(matches!(restore.advance::<GameGroups>(&mut world,player),Some(PatrolAction::Delete(goal)) if goal==old));
     assert_eq!(go::goal_of(&world, group), Some(old));
@@ -2781,6 +2782,7 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     let town = world.towns_mut().alloc_town(owner_handle).1;
     let (id, member) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (point_id, point) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (member_key, point) = (UnitHandle::from_u64(member).unwrap(), UnitHandle::from_u64(point).unwrap());
     let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
     let point_route = world.patrol_groups_mut().alloc(Default::default());
     world.units_mut().get_mut(point_id).unwrap().complex.mPatrolGroup = Some(point_route);
@@ -2792,18 +2794,18 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     world.set_player(pid, owner);
     let player = world.player_handle(pid);
     world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(pid);
-    assert_eq!(nearest_patrol(&world, member), Some((route, point)));
+    assert_eq!(nearest_patrol(&world, member_key), Some((route, Some(point))));
     assert_eq!(
         repatrol_target(&world, PlayerHandle::from_u64(player).unwrap(), 0),
-        Some(PatrolTarget { unit: UnitHandle::from_u64(member).unwrap(), point, patrol: point_route.to_raw() })
+        Some(PatrolTarget { unit: member_key, point, patrol: point_route })
     );
     world.units_mut().get_mut(id).unwrap().complex.mIsDisabled = true;
     assert_eq!(repatrol_target(&world, PlayerHandle::from_u64(player).unwrap(), 0), None);
     world.units_mut().get_mut(id).unwrap().complex.mIsDisabled = false;
-    world.patrol_groups_mut().remove_raw(route.to_raw()).unwrap();
+    world.patrol_groups_mut().remove(route).unwrap();
     let replacement = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
     assert_ne!(route, replacement);
-    assert_eq!(nearest_patrol(&world, member), None);
+    assert_eq!(nearest_patrol(&world, member_key), None);
     assert_eq!(repatrol_target(&world, PlayerHandle::from_u64(player).unwrap(), 0), None);
 }
 

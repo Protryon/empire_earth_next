@@ -1727,7 +1727,9 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
         release_links(h, unit, &initial, sim_world);
     }
     #[cfg(not(test))]
-    super::patrol_group::invalidate_point(h.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+    if let Some(unit) = unit {
+        super::patrol_group::invalidate_point(h.world_owner(), unit, sim_world);
+    }
     #[cfg(test)]
     {
         let group = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
@@ -1737,7 +1739,7 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
             let remaining = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
             if remaining != 0 {
                 h.patrol_dereference(unit, remaining, sim_world);
-                h.write_record(unit, Change::PatrolGroup(0), sim_world);
+                h.write_record(unit, Change::PatrolGroup(None), sim_world);
             }
         }
     }

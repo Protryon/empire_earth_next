@@ -6,7 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PatrolGroupId, PlayerHandle};
 use crate::units::player_lists::PlayerList;
 use crate::units::player_upgrades::LoadedClass;
 
@@ -366,13 +366,13 @@ pub(super) fn town_needing_refresh(
     }
     let Some(record) = world.towns().get(town) else { return Some(town) };
     let hull = record.area.area.hull_points();
-    let candidate = lists[PlayerList::Patrols].iter().copied().find(|&group| {
-        let Some(route) = world.patrol_groups().get_raw(group) else { return false };
+    let candidate = lists[PlayerList::Patrols].iter().copied().filter_map(PatrolGroupId::from_raw).find(|&group| {
+        let Some(route) = world.patrol_groups().get(group) else { return false };
         if !route.is_town_patrol()
             || lists[PlayerList::Towns]
                 .iter()
                 .filter_map(|&t| world.towns().get(t)?.town.mPatrolGroup)
-                .any(|id| id.to_raw() == group)
+                .any(|id| id == group)
         {
             return false;
         }
@@ -382,8 +382,8 @@ pub(super) fn town_needing_refresh(
         })
     });
     let Some(group) = candidate else { return Some(town) };
-    world.towns_mut().get_mut(town).expect("live town").town.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(group);
-    world.patrol_groups_mut().get_raw_mut(group).expect("live town patrol").retain();
+    world.towns_mut().get_mut(town).expect("live town").town.mPatrolGroup = Some(group);
+    world.patrol_groups_mut().get_mut(group).expect("live town patrol").retain();
     None
 }
 

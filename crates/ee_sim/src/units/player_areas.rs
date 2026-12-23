@@ -3,7 +3,7 @@
 //! simulation RNG only when a holder does not settle a multiple-herd tie.
 
 use super::player_rest::TownRefresh;
-use crate::ids::{GoalId, PlayerHandle};
+use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 use AreaKind::{Herd, Town};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,13 +132,13 @@ pub trait AreaRoster {
     fn animal(&self, unit: u64) -> bool;
     fn herd_has(&self, herd: u64, unit: u64) -> bool;
     fn tiles(&self, area: u64) -> i32;
-    fn group(&self, town: u64) -> u64;
+    fn group(&self, town: u64) -> Option<PatrolGroupId>;
     fn missing_patrol(&mut self, mode: TownRefresh, scan: &mut super::player_rest::PatrolScan) -> Option<Self::Patrol>;
     fn next_patrol(&self, previous: u64) -> Option<(u64, GoalId)>;
 
     /// Unregister first, then remove the original slot or find a merged town by handle.
     fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool;
-    fn take_last_or_retain(&mut self, group: u64) -> Option<u64>;
+    fn take_last_or_retain(&mut self, group: PatrolGroupId) -> Option<UnitHandle>;
     fn publish(&mut self, area: u64);
     fn new_town(&mut self, unit: u64) -> u64;
 
@@ -190,12 +190,12 @@ pub trait Areas {
     fn delete(&mut self, kind: AreaKind, area: u64, sim_world: &mut crate::World);
     fn merge_members(&mut self, town: u64, old: u64, sim_world: &mut crate::World);
     fn refresh(&mut self, route: Self::Patrol, sim_world: &mut crate::World);
-    fn unpatrol(&mut self, point: u64, sim_world: &mut crate::World);
-    fn kill(&mut self, point: u64, sim_world: &mut crate::World);
-    fn queue_kill(&mut self, point: u64, sim_world: &mut crate::World);
-    fn release(&mut self, group: u64, sim_world: &mut crate::World);
-    fn patrol_group(&self, goal: GoalId, sim_world: &mut crate::World) -> u64;
-    fn set_patrol(&mut self, goal: GoalId, group: u64, sim_world: &mut crate::World);
+    fn unpatrol(&mut self, point: UnitHandle, sim_world: &mut crate::World);
+    fn kill(&mut self, point: UnitHandle, sim_world: &mut crate::World);
+    fn queue_kill(&mut self, point: UnitHandle, sim_world: &mut crate::World);
+    fn release(&mut self, group: PatrolGroupId, sim_world: &mut crate::World);
+    fn patrol_group(&self, goal: GoalId, sim_world: &mut crate::World) -> Option<PatrolGroupId>;
+    fn set_patrol(&mut self, goal: GoalId, group: PatrolGroupId, sim_world: &mut crate::World);
 
     /// Rebuild serials from the end of the saved list. Registration
     /// changes the continent tables only, leaving roster order intact.
@@ -233,40 +233,35 @@ pub trait Areas {
         };
         self.delete(kind, area, sim_world);
     }
-    fn merge(&mut self, town: u64, old: u64, sim_world: &mut crate::World) -> u64 {
+    fn merge(&mut self, town: u64, old: u64, sim_world: &mut crate::World) -> Option<PatrolGroupId> {
         self.merge_members(town, old, sim_world);
-        let Some((group, mut next)) = self.roster(
+        let (group, mut next) = self.roster(
             |r| {
                 if !r.erase(Town, old, None) {
                     return None;
                 }
                 let group = r.group(old);
-                let point = if group == 0 { None } else { r.take_last_or_retain(group) };
+                let point = group.and_then(|group| r.take_last_or_retain(group));
                 Some((group, point))
             },
             sim_world,
-        ) else {
-            return 0;
-        };
-        while let Some(point) = next {
+        )?;
+        while let Some((route, point)) = group.zip(next) {
             self.unpatrol(point, sim_world);
             self.kill(point, sim_world);
             self.queue_kill(point, sim_world);
-            next = self.roster(|r| r.take_last_or_retain(group), sim_world);
+            next = self.roster(|r| r.take_last_or_retain(route), sim_world);
         }
         self.delete(Town, old, sim_world);
         group
     }
-    fn repatrol(&mut self, town: u64, old: &[u64], sim_world: &mut crate::World) {
-        let group = self.roster(|r| r.group(town), sim_world);
-        if group == 0 {
-            return;
-        }
+    fn repatrol(&mut self, town: u64, old: &[PatrolGroupId], sim_world: &mut crate::World) {
+        let Some(group) = self.roster(|r| r.group(town), sim_world) else { return };
         let mut previous = 0;
         while let Some((unit, goal)) = self.roster(|r| r.next_patrol(previous), sim_world) {
             previous = unit;
             let current = self.patrol_group(goal, sim_world);
-            if current != 0 && old.contains(&current) {
+            if current.is_some_and(|current| old.contains(&current)) {
                 self.set_patrol(goal, group, sim_world);
             }
         }
@@ -320,10 +315,7 @@ pub trait Areas {
                         if other == town {
                             continue;
                         }
-                        let group = self.merge(town, other, sim_world);
-                        if group != 0 {
-                            old_groups.push(group)
-                        }
+                        old_groups.extend(self.merge(town, other, sim_world));
                     }
                     added = self.add(Town, town, unit, sim_world);
                     if !old_groups.is_empty() {

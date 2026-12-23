@@ -927,7 +927,7 @@ impl PatrolHost for OpHost<'_> {
         #[cfg(test)]
         let _ = group;
         #[cfg(not(test))]
-        pg::game_dereference(self.owner, group.to_raw(), sim_world);
+        pg::game_dereference(self.owner, group, sim_world);
     }
     fn details(
         &mut self,

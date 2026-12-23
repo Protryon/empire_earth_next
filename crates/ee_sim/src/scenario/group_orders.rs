@@ -146,7 +146,7 @@ impl PatrolPhase {
         world: &mut crate::World,
         state: &mut EeScenarioRunState,
         destination: [f32; 2],
-    ) -> Option<(u64, [f32; 2], Self)> {
+    ) -> Option<(crate::ids::PatrolGroupId, [f32; 2], Self)> {
         use crate::units::{goal_calls, patrol, patrol_group};
         match self {
             Self::Begin { require_on_map } => {
@@ -154,17 +154,17 @@ impl PatrolPhase {
                 let first = group_obj::unit_at(world, state.task_group(), 0);
                 let start = world.units().get_by_handle(first).map(|u| [u.rts.mTileX, u.rts.mTileY]);
                 let tile = patrol_start(start, require_on_map)?;
-                let route = patrol::group_in(world, state.mGroupGoal)?.to_raw();
+                let route = patrol::group_in(world, state.mGroupGoal)?;
                 Some((route, tile.map(|v| v as f32), Self::Destination))
             }
             Self::Destination => {
-                let route = patrol::group_in(world, state.mGroupGoal)?.to_raw();
+                let route = patrol::group_in(world, state.mGroupGoal)?;
                 Some((route, destination, Self::Register))
             }
             Self::Register => {
-                let route = patrol::group_in(world, state.mGroupGoal)?.to_raw();
+                let route = patrol::group_in(world, state.mGroupGoal)?;
                 let leader = group_obj::unit_at(world, state.task_group(), 0);
-                patrol_group::register_route(world, UnitHandle::opt_u64(leader), route);
+                patrol_group::register_route(world, leader.expect("live patrol owner"), route);
                 None
             }
         }

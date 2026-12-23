@@ -240,8 +240,9 @@ pub(super) fn run(
                 read_unit_in(
                     UnitKey::Handle(c.h as usize),
                     |world, unit| {
-                        let route = world.patrol_groups().get_raw(route)?;
-                        Some(route.closest(world.units(), [unit.rts.mTileX, unit.rts.mTileY]))
+                        let route = world.patrol_groups().get(ee_sim::ids::PatrolGroupId::from_raw(route)?)?;
+                        let point = route.closest(world.units(), [unit.rts.mTileX, unit.rts.mTileY]);
+                        Some(ee_sim::ids::UnitHandle::opt_u64(point))
                     },
                     sim_world,
                 )

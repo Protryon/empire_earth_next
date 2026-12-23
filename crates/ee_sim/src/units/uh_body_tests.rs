@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{GoalId, UnitHandle};
+use crate::ids::{ArenaKey as _, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -106,21 +106,23 @@ impl UhHost for Mock {
         self.created = Some(ground_transform([x + 1., y + 2., 7.]));
         self.record(Trace::CreateAt, 0, 0, unit_type.into(), player.into()) as u64
     }
-    fn pg_new_with_point(&mut self, player: u64, _: [i32; 2], _sim_world: &mut crate::World) -> u64 {
+    fn pg_new_with_point(&mut self, player: PlayerHandle, _: [i32; 2], _sim_world: &mut crate::World) -> PatrolGroupId {
+        let player = player.raw_u64();
         self.rust.push("new");
         self.record(Trace::PlayerId, player, 0, 0, 0);
         self.rust.push("add");
         self.record(Trace::AddPatrolGroup, player, 70, 0, 0);
-        70
+        PatrolGroupId::from_parts(70, 1)
     }
-    fn pg_goal_point(&mut self, player: u64, goal: Option<GoalId>, _: [i32; 2], _sim_world: &mut crate::World) {
+    fn pg_goal_point(&mut self, player: PlayerHandle, goal: Option<GoalId>, _: [i32; 2], _sim_world: &mut crate::World) {
+        let player = player.raw_u64();
         self.record(Trace::GoalPatrolGroup, 0, GoalId::tag(goal), 0, 0);
         self.record(Trace::PlayerId, player, 0, 0, 0);
         self.rust.push("add");
         let group = self.record(Trace::GoalPatrolGroup, 0, GoalId::tag(goal), 0, 0) as u64;
         self.record(Trace::AddPatrolGroup, player, group, 0, 0);
     }
-    fn pg_dereference(&mut self, _group: u64, _sim_world: &mut crate::World) {
+    fn pg_dereference(&mut self, _group: PatrolGroupId, _sim_world: &mut crate::World) {
         self.rust.push("deref");
     }
     fn new_load(
@@ -151,7 +153,7 @@ fn orders_run_their_statements_in_order() {
     unit_add_build_target(&mut h, 1, 2, sim_world);
     assert_eq!(h.ops(), vec![Trace::AddBuildTarget, Trace::SetShiftQueued]);
     let mut h = Mock::default();
-    patrol_new_lone(&mut h, 9, 1.0, 2.0, sim_world);
+    patrol_new_lone(&mut h, PlayerHandle::fixture(9), 1.0, 2.0, sim_world);
     assert_eq!(h.rust, vec!["new", "add", "deref"]);
     assert_eq!(h.asked(Trace::AddPatrolGroup), vec![(Trace::AddPatrolGroup, 9, 70, 0, 0)]);
 }

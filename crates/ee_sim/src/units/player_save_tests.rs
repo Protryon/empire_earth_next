@@ -811,7 +811,7 @@ fn patrol_records_stay_with_the_saved_player_after_the_arena_changes() {
     let second = new_group_in(world.patrol_groups_mut());
     let mut owner = Box::new(crate::world::Player::new());
     owner.lists = Some(Box::default());
-    owner.lists.as_mut().unwrap()[PlayerList::Patrols].extend([second, 0, first, second]);
+    owner.lists.as_mut().unwrap()[PlayerList::Patrols].extend([second.to_raw(), 0, first.to_raw(), second.to_raw()]);
     let player = world.register_unplaced_player(owner);
     let records = SavedPatrols.read(&world, Some(player));
     world.patrol_groups_mut().clear();

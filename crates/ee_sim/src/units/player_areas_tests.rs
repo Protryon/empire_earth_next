@@ -1,9 +1,17 @@
 use super::*;
-use crate::ids::{GoalId, PlayerHandle};
+use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 use crate::units::player_units::EeUnitsPlayerUnit;
 /// The player's areas: towns and herds by address (towns 100.., herds 200..) with the units they hold or can take
 /// and their tile counts; the units (1..) as the bookkeeping's records; the random draw's answer; the log of the
 /// changes.
+/// Route number `n` of the tables below, as the typed calls name it.
+fn route(n: u64) -> PatrolGroupId {
+    PatrolGroupId::from_raw(1 << 32 | n).unwrap()
+}
+fn route_number(id: PatrolGroupId) -> u64 {
+    id.to_raw() & 0xffff_ffff
+}
+
 #[derive(Default)]
 struct World {
     scans: usize,
@@ -56,13 +64,14 @@ impl AreaRoster for World {
         self.list_mut(kind).remove(index);
         true
     }
-    fn take_last_or_retain(&mut self, group: u64) -> Option<u64> {
+    fn take_last_or_retain(&mut self, group: PatrolGroupId) -> Option<UnitHandle> {
+        let group = route_number(group);
         let Some(point) = self.points.pop() else {
             self.log.push(format!("retain {group}"));
             return None;
         };
         self.log.push(format!("remove {group} {point}"));
-        Some(point)
+        UnitHandle::from_u64(point)
     }
     fn new_town(&mut self, unit: u64) -> u64 {
         self.log.push(format!("new Town {unit}"));
@@ -115,15 +124,15 @@ impl AreaRoster for World {
     fn tiles(&self, area: u64) -> i32 {
         self.tiles.iter().find(|t| t.0 == area).map_or(1, |t| t.1)
     }
-    fn group(&self, town: u64) -> u64 {
-        self.groups.iter().find(|g| g.0 == town).map_or(0, |g| g.1)
+    fn group(&self, town: u64) -> Option<PatrolGroupId> {
+        self.groups.iter().find(|g| g.0 == town).map(|g| route(g.1))
     }
     fn missing_patrol(&mut self, _mode: TownRefresh, scan: &mut super::super::player_rest::PatrolScan) -> Option<u64> {
         let cursor = scan.remaining.get_or_insert(self.towns.len());
         while *cursor != 0 {
             *cursor -= 1;
             let town = self.towns.get(*cursor).copied().unwrap_or(0);
-            if town != 0 && self.group(town) == 0 {
+            if town != 0 && self.group(town).is_none() {
                 return Some(town);
             }
         }
@@ -190,22 +199,23 @@ impl Areas for World {
     fn refresh(&mut self, town: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("refresh {town}"));
     }
-    fn unpatrol(&mut self, point: u64, _sim_world: &mut crate::World) {
+    fn unpatrol(&mut self, point: UnitHandle, _sim_world: &mut crate::World) {
         self.log.push(format!("unpatrol {point}"));
     }
-    fn kill(&mut self, point: u64, _sim_world: &mut crate::World) {
+    fn kill(&mut self, point: UnitHandle, _sim_world: &mut crate::World) {
         self.log.push(format!("kill {point}"));
     }
-    fn queue_kill(&mut self, point: u64, _sim_world: &mut crate::World) {
+    fn queue_kill(&mut self, point: UnitHandle, _sim_world: &mut crate::World) {
         self.log.push(format!("queue {point}"));
     }
-    fn release(&mut self, group: u64, _sim_world: &mut crate::World) {
-        self.log.push(format!("release {group}"));
+    fn release(&mut self, group: PatrolGroupId, _sim_world: &mut crate::World) {
+        self.log.push(format!("release {}", route_number(group)));
     }
-    fn patrol_group(&self, goal: GoalId, _sim_world: &mut crate::World) -> u64 {
-        self.patrols.iter().find(|u| u.1 == goal).unwrap().2
+    fn patrol_group(&self, goal: GoalId, _sim_world: &mut crate::World) -> Option<PatrolGroupId> {
+        Some(route(self.patrols.iter().find(|u| u.1 == goal).unwrap().2))
     }
-    fn set_patrol(&mut self, goal: GoalId, group: u64, _sim_world: &mut crate::World) {
+    fn set_patrol(&mut self, goal: GoalId, group: PatrolGroupId, _sim_world: &mut crate::World) {
+        let group = route_number(group);
         self.log.push(format!("set {goal} {group}", goal = GoalId::tag(goal)));
     }
 }

@@ -2339,11 +2339,13 @@ pub(crate) fn return_to_base<H: CuHost + ?Sized>(
 pub fn set_patrol_group<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
-    group: u64,
+    group: Option<crate::ids::PatrolGroupId>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::patrol_group::relink_point(h.world_owner(), UnitHandle::opt_u64(unit), group, sim_world);
+    if let Some(unit) = unit {
+        super::patrol_group::relink_point(h.world_owner(), unit, group, sim_world);
+    }
     #[cfg(test)]
     {
         let old = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;

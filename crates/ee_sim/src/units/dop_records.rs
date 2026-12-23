@@ -251,11 +251,11 @@ impl RecordUpdate for RestorePatrol {
             None
         } else {
             let player = rec::player_handle_in(world, unit.rts.mPlayer);
-            PatrolGroupId::from_raw(PatrolById(saved).read(world, PlayerHandle::from_u64(player)))
+            PatrolById(saved).read(world, PlayerHandle::from_u64(player))
         };
         UnitEdit::Patrol(id).apply(rec::unit_mut_in(world, target).expect("live patrol unit"));
         if let Some(group) = id {
-            world.patrol_groups_mut().get_raw_mut(group.to_raw()).expect("live patrol group handle").retain();
+            world.patrol_groups_mut().get_mut(group).expect("live patrol group handle").retain();
         } else if saved != u32::MAX {
             return 3;
         }

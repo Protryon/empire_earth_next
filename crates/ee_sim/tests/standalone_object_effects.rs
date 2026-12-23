@@ -3075,6 +3075,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         .update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world).unwrap());
     // A third point makes direction observable at the middle marker.
     let route = s.owner.inspect(|w| w.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Patrols][0]);
+    let route = ee_sim::ids::PatrolGroupId::from_raw(route).unwrap();
     s.owner.update(|sim_world| {
         ee_sim::units::patrol_group::game_add_point(&s.owner, route, 5., 3., u32::from(slot.raw()), sim_world)
     });

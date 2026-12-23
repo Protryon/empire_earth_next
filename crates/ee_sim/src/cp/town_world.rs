@@ -172,9 +172,9 @@ impl PatrolPoints {
     pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         crate::units::patrol_group::game_set_points(
             owner,
-            self.group.to_raw(),
+            self.group,
             &self.points,
-            PlayerHandle::opt_u64(self.player),
+            self.player.expect("live town owner"),
             sim_world,
         );
     }
@@ -282,7 +282,8 @@ impl TownHost for TownPhase<'_> {
         }
     }
     fn new_patrol(&mut self, f: &mut EeTownFields) {
-        f.mPatrolGroup = Some(TownPatrol(f.mPlayer.raw() as u64).apply_in(self.world));
+        f.mPatrolGroup =
+            Some(TownPatrol(PlayerHandle::from_raw(f.mPlayer.raw()).expect("live town owner")).apply_in(self.world));
     }
     fn set_patrol(&mut self, f: &EeTownFields, points: &[Point]) {
         self.patrol = Some(PatrolAction::Set {

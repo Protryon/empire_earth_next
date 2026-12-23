@@ -451,16 +451,14 @@ impl GoalSeed {
                 return Some(goal);
             }
             Self::TownPatrol(group) => {
-                let last = world.patrol_groups().get(group).and_then(|r| r.points().last().copied());
-                let target = last.and_then(UnitHandle::from_u64);
+                let target = world.patrol_groups().get(group).and_then(|r| r.points().last().copied());
                 return Self::PatrolRoute { group: Some(group), target }.insert_in(world, arg);
             }
             Self::CopyPatrol(patrol) => {
                 let group = patrol.group_handle();
-                let target = group.and_then(|group| world.patrol_groups().get(group)).and_then(|route| {
-                    let point = UnitHandle::opt_u64(patrol.target_handle());
-                    UnitHandle::from_u64(route.adjacent_to(world.units(), point, false))
-                });
+                let target = group
+                    .and_then(|group| world.patrol_groups().get(group))
+                    .and_then(|route| route.adjacent_to(world.units(), patrol.target_handle(), false));
                 return Self::PatrolRoute { group, target }.insert_in(world, arg);
             }
             Self::PatrolRoute { group, target } => {

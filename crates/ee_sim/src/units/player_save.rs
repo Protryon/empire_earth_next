@@ -67,9 +67,8 @@ impl crate::units::player::PlayerQuery for SavedPatrols {
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
         lists[PlayerList::Patrols]
             .iter()
-            .copied()
-            .filter(|&handle| handle != 0)
-            .map(|handle| world.patrol_groups().get_raw(handle).map(|g| g.snapshot(world)).unwrap_or_default())
+            .filter_map(|&raw| crate::ids::PatrolGroupId::from_raw(raw))
+            .map(|id| world.patrol_groups().get(id).map(|g| g.snapshot(world)).unwrap_or_default())
             .collect()
     }
 }

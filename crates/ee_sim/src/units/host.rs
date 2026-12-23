@@ -126,8 +126,8 @@ pub enum PatrolTarget {
 
 pub struct PatrolInsert {
     pub unit: u32,
-    pub object: u64,
-    pub route: u64,
+    pub object: Option<crate::ids::UnitHandle>,
+    pub route: Option<crate::ids::PatrolGroupId>,
     pub sender: u32,
 }
 
@@ -1083,7 +1083,9 @@ pub mod game {
             )
         }
         fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: PlayerRef, sim_world: &mut crate::World) {
-            pg::PatrolAppend::Target { unit, target }.issue(self.owner, player.raw(), sim_world)
+            if let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) {
+                pg::PatrolAppend::Target { unit, target }.issue(self.owner, player, sim_world)
+            }
         }
         fn unit_patrol_group(&mut self, unit: u32, sim_world: &crate::World) -> PatrolRef {
             PatrolRef(self.view_of(unit, |_, u| u.patrol_group_handle(), sim_world).unwrap_or(0))
@@ -1110,7 +1112,9 @@ pub mod game {
             go::keep(&mut GameGroups::for_owner(self.owner), group.id(), 0, sim_world)
         }
         fn patrol_new_lone(&mut self, player: PlayerRef, x: f32, y: f32, sim_world: &mut crate::World) {
-            uh::patrol_new_lone(&mut UhGame(self.owner), player.raw(), x, y, sim_world)
+            if let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) {
+                uh::patrol_new_lone(&mut UhGame(self.owner), player, x, y, sim_world)
+            }
         }
         fn patrol_target(
             &mut self,
@@ -1122,10 +1126,10 @@ pub mod game {
                 member,
                 |unit, order| {
                     if order.world.command_unit(unit, None).unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT {
-                        let route = order.world.command_member(unit).map_or(0, |u| u.patrol_group_handle());
+                        let route = order.world.command_member(unit).and_then(|u| u.patrol_group_id());
                         PatrolTarget::Insert(PatrolInsert {
                             unit,
-                            object: crate::ids::UnitHandle::opt_u64(order.handle),
+                            object: order.handle,
                             route,
                             sender: order.sender_id(player.raw()),
                         })
@@ -1144,7 +1148,9 @@ pub mod game {
             _: PlayerRef,
             sim_world: &mut crate::World,
         ) {
-            pg::game_insert_at(self.owner, at.route, x, y, at.sender, at.object, sim_world)
+            if let Some(route) = at.route {
+                pg::game_insert_at(self.owner, route, x, y, at.sender, at.object, sim_world)
+            }
         }
         fn patrol_add_point(
             &mut self,
@@ -1154,11 +1160,10 @@ pub mod game {
             player: PlayerRef,
             sim_world: &mut crate::World,
         ) {
-            pg::PatrolAppend::Tile { group: route.raw(), at: [x as i32, y as i32] }.issue(
-                self.owner,
-                player.raw(),
-                sim_world,
-            )
+            let route = crate::ids::PatrolGroupId::from_raw(route.raw());
+            if let Some((group, player)) = route.zip(crate::ids::PlayerHandle::from_u64(player.raw())) {
+                pg::PatrolAppend::Tile { group, at: [x as i32, y as i32] }.issue(self.owner, player, sim_world)
+            }
         }
         fn goal_patrol_add_point(
             &mut self,
@@ -1169,7 +1174,9 @@ pub mod game {
             sim_world: &mut crate::World,
         ) {
             // a goal the host created and nothing consumed yet
-            uh::goal_patrol_add_point(&mut UhGame(self.owner), Some(goal.id()), x, y, player.raw(), sim_world)
+            if let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) {
+                uh::goal_patrol_add_point(&mut UhGame(self.owner), Some(goal.id()), x, y, player, sim_world)
+            }
         }
         fn group_spread_around_unit(
             &mut self,
@@ -2322,7 +2329,7 @@ pub(crate) mod tests {
         ) -> Option<PatrolTarget> {
             let unit = member.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
             if self.command_unit_type(unit, sim_world) == crate::units::select::EE_UNIT_TYPE_PATH_POINT {
-                return Some(PatrolTarget::Insert(PatrolInsert { unit, object: 0, route: 0, sender: 0 }));
+                return Some(PatrolTarget::Insert(PatrolInsert { unit, object: None, route: None, sender: 0 }));
             }
             self.calls.push(Call::GoalRoute(unit));
             Some(PatrolTarget::Goal(PatrolRef::from(self.goal_routes.get(&unit).copied().unwrap_or(0))))
