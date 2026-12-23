@@ -319,7 +319,6 @@ impl Action {
                 let Some(&unit) = pl.lists.as_ref().unwrap().killed.get(index) else {
                     return Self::RemovalsDone;
                 };
-                let unit = UnitHandle::from_u64(unit).expect("a queued kill names its unit");
                 let u = &w.units().get_by_handle(unit).expect("queued unit").rts;
                 Self::Removing {
                     unit,
