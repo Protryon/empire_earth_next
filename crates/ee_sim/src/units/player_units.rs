@@ -498,7 +498,6 @@ impl PendingPlacements {
     }
 
     fn next_in(&mut self, w: &mut crate::World, map: u64) -> Option<PendingPlacement> {
-        use crate::units::player_lists::PlayerList;
         let lists = w.player_by_handle(self.player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
         let unit = *lists.pending.get(self.index)?;
         let linked = update_tile_in(w, unit, map);

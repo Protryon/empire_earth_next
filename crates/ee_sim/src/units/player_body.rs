@@ -3198,9 +3198,8 @@ fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     assert_eq!(player.saved.mPopulationCount, 0);
     assert_eq!(player.fields.mNumHeroes, 5);
     let lists = player.lists.as_ref().unwrap();
-    for list in [PlayerList::WonderIds, PlayerList::SiteIds, PlayerList::Wonders, PlayerList::Sites] {
-        assert!(lists[list].is_empty());
-    }
+    assert!(lists.wonder_ids.is_empty() && lists.site_ids.is_empty());
+    assert!(lists.wonders.is_empty() && lists.sites.is_empty());
     assert!(matches!(repair.advance(&mut world), RepairCallback::Done));
     assert_eq!(world.player_by_handle(handle).unwrap().fields.mNumHeroes, 0);
 }

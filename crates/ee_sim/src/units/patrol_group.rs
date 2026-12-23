@@ -493,7 +493,6 @@ pub fn set_group_points(world: &mut crate::World, group: PatrolGroupId, points: 
 /// Release the roster reference as soon as its last point is gone. An
 /// empty route can retire immediately without detaching any units.
 fn remove_point(world: &mut crate::World, group: PatrolGroupId, unit: UnitHandle) -> bool {
-    use super::player_lists::PlayerList;
     let route = world.patrol_groups_mut().get_mut(group).expect("live patrol group");
     if !remove_first(&mut route.points, unit) {
         return false;
@@ -886,7 +885,6 @@ pub(crate) fn register_route(world: &mut crate::World, leader: UnitHandle, route
 }
 
 fn register_player_route(world: &mut crate::World, player: PlayerHandle, route: PatrolGroupId) {
-    use super::player_lists::PlayerList;
     let owner = world.player_by_handle_mut(player).expect("live patrol owner");
     owner.lists.as_deref_mut().expect("live player lists").patrols.push(route);
     world.patrol_groups_mut().get_mut(route).expect("live patrol group handle").retain();
@@ -898,7 +896,6 @@ pub(crate) struct TownPatrol(pub PlayerHandle);
 
 impl TownPatrol {
     fn attach(self, world: &mut crate::World) -> PatrolGroupId {
-        use super::player_lists::PlayerList;
         let groups = world.patrol_groups_mut();
         let fields = GroupFields { id: groups.take_id(), is_town_patrol: true, is_loop: false };
         let route = groups.alloc(EeUnitsPatrolGroup { refs: 2, fields, ..Default::default() });

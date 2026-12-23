@@ -730,7 +730,6 @@ mod tests {
 
     #[test]
     fn staged_purchase_and_loaded_media_need_only_the_borrowed_world() {
-        use crate::units::player_lists::PlayerList;
         let mut world = crate::World::new();
         let mut player = Box::new(Player::new());
         player.rts.mPlayerID = 4;
