@@ -474,14 +474,36 @@ impl CameraIoHost<'_> {
         self.apply(|c, h| camera::set_location(c, h, location, immediate, follow_terrain, sim_world));
     }
 
+    /// Whether a press on the map lets go of the unit that the camera follows: a mod may keep it.
+    fn follow_ends(&mut self, sim_world: &ee_sim::World) -> bool {
+        use crate::mods::presentation;
+        use ee_data::mod_events::{ScriptValue, ViewEvent};
+        if !presentation::hears(ViewEvent::CameraFollowEnds) {
+            return true;
+        }
+        match self.unit(EE_APP_CAMERA_UNIT_A, sim_world) {
+            EE_APP_CAMERA_NO_UNIT => true,
+            id => {
+                let unit = [ScriptValue::Whole(id.into())];
+                presentation::ask_yes(sim_world, ViewEvent::CameraFollowEnds, &unit, true)
+            }
+        }
+    }
+
     /// Hack mode releases both targets before the map point is inspected.
     pub(crate) fn clear_targets(&mut self, sim_world: &mut ee_sim::World) {
+        if !self.follow_ends(sim_world) {
+            return;
+        }
         camera::clear_unit_a(self, sim_world);
         self.apply(|c, h| camera::clear_unit_b(c, h, sim_world));
     }
 
     /// Camera mode starts the original one-second transition to no unit.
     pub(crate) fn stop_following(&mut self, sim_world: &mut ee_sim::World) {
+        if !self.follow_ends(sim_world) {
+            return;
+        }
         self.apply(|c, h| camera::follow(c, h, EE_APP_CAMERA_NO_UNIT, false, 1., 0., 0., sim_world));
     }
 
@@ -513,6 +535,12 @@ impl CameraIoHost<'_> {
 }
 
 impl CameraHost for CameraIoHost<'_> {
+    fn shown_pitch(&mut self, zoom: f32, mode: i32, pitch: f32, sim_world: &ee_sim::World) -> f32 {
+        crate::mods::presentation::pitch(sim_world, zoom, mode, pitch)
+    }
+    fn view_distance(&mut self) -> f32 {
+        crate::mods::active().camera.view_distance.unwrap_or(ee_render::gfx::camera::REAR_NORMAL)
+    }
     fn unit(&mut self, slot: u32, sim_world: &ee_sim::World) -> u32 {
         let id = self.targets.unit(slot);
         if self.resolve_live(id, sim_world) != 0 {
