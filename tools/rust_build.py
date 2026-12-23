@@ -178,6 +178,9 @@ def gate():
     print("== sim-locks", flush=True)
     if subprocess.run([sys.executable, "-I", ROOT / "tools" / "port" / "sim_locks.py"]).returncode:
         sys.exit("rust gate: sim-locks failed")
+    print("== sim-globals", flush=True)
+    if subprocess.run([sys.executable, "-I", ROOT / "tools" / "port" / "test_sim_globals.py"]).returncode:
+        sys.exit("rust gate: sim-globals failed")
     print("== iced views", flush=True)
     if subprocess.run([sys.executable, "-I", ROOT / "tools" / "iced_view_coverage.py", "--check"]).returncode:
         sys.exit("rust gate: iced views failed")

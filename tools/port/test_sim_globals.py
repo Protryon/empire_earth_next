@@ -63,10 +63,15 @@ class CensusTests(unittest.TestCase):
         for site in sites:
             if site['scope'] == 'production':
                 self.assertEqual(site['category'], 'immutable', site)
-            if site['category'] in ('mutable', 'ambiguous'):
-                self.assertEqual((site['scope'], site['path'], site['name'], site['type'], site['category']),
-                                 ('test', SRC + 'world/game_hooks.rs', 'TEST_WORLD', 'WorldAccess', 'mutable'),
-                                 site)
+        # The slots of tests, each one a thread's own: the shared fixture, and two tests whose callbacks must find
+        # the store that called them.
+        found = [(s['path'].removeprefix(SRC), s['name'], s['type'], s['category'], 'thread_local' in s['tags'])
+                 for s in sites if s['category'] in ('mutable', 'ambiguous')]
+        self.assertEqual(found, [
+            ('ai/lua_host.rs', 'DRIVER', 'RefCell<Option<Rc<WorldStore>>>', 'mutable', True),
+            ('world/game_hooks.rs', 'TEST_WORLD', 'WorldAccess', 'mutable', True),
+            ('world/load_queue.rs', 'OWNER', 'super::WorldStore', 'mutable', True),
+        ])
 
     def test_process_input_calls_exclude_comments_and_test_helpers(self):
         sites = rows('''
@@ -145,11 +150,21 @@ class CensusTests(unittest.TestCase):
             "fnaccess(&self,caller:&'staticLocation<'static>)->Access<'_>;",
         ])
 
-    def test_output_sink_has_only_header_projection_and_batch_delivery(self):
-        self.assertEqual(self.production_methods('OutputSink'), [
-            "fnscenario_header(&self,_change:ScenarioHeader){",
-            "fndeliver(&self,batch:OutputBatch<'_>);",
-            "fndeliver_in(&self,batch:OutputBatch<'_>,_world:&mutcrate::World){",
+    def test_hosts_only_run_an_edit_and_deliver_outputs(self):
+        # A host locks, runs what the simulation hands it and takes finished outputs. It gets no way to run gameplay.
+        self.assertEqual(self.production_methods('TickHost'), [
+            "fncommit(&self,caller:&'staticLocation<'static>,edit:&mutdynFnMut(&mutcrate::World));",
+        ])
+        self.assertEqual(self.production_methods('Host'), [
+            "fnsession(&self)->&Arc<SharedWorld>;",
+            "fnread(&self,caller:&'staticLocation<'static>,read:&mutdynFnMut(&crate::World));",
+            "fnpresent(&self,outputs:Vec<Output>,world:&mutcrate::World);",
+            "fnpresent_waiting(&self,world:&mutcrate::World);",
+        ])
+        self.assertEqual(self.production_methods('LocalHost'), [
+            "fnstore(&self)->&WorldStore;",
+            "fndeliver(&self,outputs:Vec<Output>){",
+            "fndeliver_in(&self,outputs:Vec<Output>,_world:&mutcrate::World){",
         ])
 
     def test_legacy_combat_folders_hold_mutable_batches(self):
