@@ -49,7 +49,7 @@ fn start_doors(
 pub(super) fn kill_chain(step: &mut crate::units::step::UnitStep<'_>) {
     use crate::units::player_units::{queue_kill_key, Roster};
     let world = &mut *step.world;
-    let player = Roster::OwnerOf(step.handle).resolve(world);
+    let player = Roster::OwnerOf(step.handle).resolve_key(world);
     let mut current = step.key;
     while let Some(key) = current {
         current = world.units().get(key).and_then(|unit| unit.complex.mNextPart);

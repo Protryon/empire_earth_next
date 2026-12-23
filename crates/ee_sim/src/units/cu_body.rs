@@ -7,7 +7,7 @@
 #[cfg(not(test))]
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::units::cu_records::{
     Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query, RecordQuery,
 };
@@ -96,15 +96,31 @@ impl AreaTemplate {
 
 pub trait UnitProperties {
     #[cfg(test)]
-    fn research_node(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World) -> u64;
+    fn research_node(
+        &mut self,
+        unit: Option<UnitHandle>,
+        technology: i64,
+        sim_world: &mut crate::World,
+    ) -> Option<TechNodeId>;
     #[cfg(test)]
-    fn current_node(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> u64;
+    fn current_node(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> Option<TechNodeId>;
     #[cfg(test)]
     fn unload_research_media(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn node_unit_class(&mut self, unit: Option<UnitHandle>, node: u64, sim_world: &mut crate::World) -> i64;
+    fn node_unit_class(
+        &mut self,
+        unit: Option<UnitHandle>,
+        node: Option<TechNodeId>,
+        sim_world: &mut crate::World,
+    ) -> i64;
     #[cfg(test)]
-    fn set_node_allowed(&mut self, unit: Option<UnitHandle>, node: u64, allowed: bool, sim_world: &mut crate::World);
+    fn set_node_allowed(
+        &mut self,
+        unit: Option<UnitHandle>,
+        node: Option<TechNodeId>,
+        allowed: bool,
+        sim_world: &mut crate::World,
+    );
     #[cfg(test)]
     fn unit_upgrade(
         &mut self,
@@ -300,9 +316,19 @@ pub trait UnitProperties {
         sim_world: &mut crate::World,
     );
     #[cfg(test)]
-    fn patrol_remove(&mut self, unit: Option<UnitHandle>, group: u64, sim_world: &mut crate::World);
+    fn patrol_remove(
+        &mut self,
+        unit: Option<UnitHandle>,
+        group: crate::ids::PatrolGroupId,
+        sim_world: &mut crate::World,
+    );
     #[cfg(test)]
-    fn patrol_dereference(&mut self, unit: Option<UnitHandle>, group: u64, sim_world: &mut crate::World);
+    fn patrol_dereference(
+        &mut self,
+        unit: Option<UnitHandle>,
+        group: crate::ids::PatrolGroupId,
+        sim_world: &mut crate::World,
+    );
 
     fn atc_remove_airport(&mut self, unit: Option<UnitHandle>, traffic_type: i64, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -409,7 +435,13 @@ pub trait UnitServices {
     #[cfg(test)]
     fn set_land_planet(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn refund_technology(&mut self, unit: Option<UnitHandle>, node: u64, fraction: f32, sim_world: &mut crate::World);
+    fn refund_technology(
+        &mut self,
+        unit: Option<UnitHandle>,
+        node: Option<TechNodeId>,
+        fraction: f32,
+        sim_world: &mut crate::World,
+    );
     fn player_update_selection(&mut self, part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World);
     fn player_clear_selected_viewed(&mut self, part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -507,9 +539,9 @@ pub trait UnitServices {
     #[cfg(test)]
     fn can_produce(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World) -> bool;
     #[cfg(test)]
-    fn pay(&mut self, unit: Option<UnitHandle>, node: u64, sim_world: &mut crate::World);
+    fn pay(&mut self, unit: Option<UnitHandle>, node: Option<TechNodeId>, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn can_afford(&mut self, unit: Option<UnitHandle>, node: u64, sim_world: &mut crate::World) -> bool;
+    fn can_afford(&mut self, unit: Option<UnitHandle>, node: Option<TechNodeId>, sim_world: &mut crate::World) -> bool;
     #[cfg(test)]
     fn hero_count(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> i32;
     fn deselect(&mut self, unit: Option<UnitHandle>, part: Option<UnitHandle>, sim_world: &mut crate::World);
@@ -1731,12 +1763,13 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_w
     }
     #[cfg(test)]
     {
-        let group = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
-        if group != 0 {
+        let group = crate::ids::PatrolGroupId::tagged(h.read_record(unit, Query::PatrolGroup, sim_world) as u64);
+        if let Some(group) = group {
             h.patrol_remove(unit, group, sim_world);
             // Removal may have changed the unit's route through a callback.
-            let remaining = h.read_record(unit, Query::PatrolGroup, sim_world) as u64;
-            if remaining != 0 {
+            let remaining =
+                crate::ids::PatrolGroupId::tagged(h.read_record(unit, Query::PatrolGroup, sim_world) as u64);
+            if let Some(remaining) = remaining {
                 h.patrol_dereference(unit, remaining, sim_world);
                 h.write_record(unit, Change::PatrolGroup(None), sim_world);
             }
@@ -1788,7 +1821,7 @@ struct Product {
 }
 
 impl Product {
-    fn admit(t: super::unit_queries::Target<'_>, node: u64) -> Option<Self> {
+    fn admit(t: super::unit_queries::Target<'_>, node: TechNodeId) -> Option<Self> {
         let Some((_, class, scale)) = super::tech_cases::ProductStats(node).resolve(t.world, t.handle) else {
             return Some(Self { scale: 1., citizen: false });
         };
@@ -1821,7 +1854,7 @@ impl Product {
     fn recorded(
         h: &mut (impl CuHost + ?Sized),
         unit: Option<UnitHandle>,
-        node: u64,
+        node: TechNodeId,
         sim_world: &mut crate::World,
     ) -> Option<Self> {
         use super::cu_records::Trace;
@@ -1883,16 +1916,21 @@ fn producer(world: &crate::World, handle: Option<UnitHandle>) -> (Option<PlayerH
 }
 
 #[cfg(not(test))]
-pub(super) fn refund_order(world: &mut crate::World, unit: Option<UnitHandle>, node: u64, fraction: f32) {
+pub(super) fn refund_order(
+    world: &mut crate::World,
+    unit: Option<UnitHandle>,
+    node: Option<TechNodeId>,
+    fraction: f32,
+) {
     let (player, kind) = producer(world, unit);
-    super::player_econ::game::refund_in(world, player, super::tech_cases::nd(node), kind, fraction);
+    super::player_econ::game::refund_in(world, player, node, kind, fraction);
 }
 
 trait ProductionRecords {
     fn read<Q: RecordQuery>(&mut self, query: Q) -> Q::Value;
     fn admit(&mut self, front: &Front) -> Option<Product>;
-    fn edit(&mut self, node: u64, field: Field) -> Option<ProductionNotice>;
-    fn refund(&mut self, node: u64);
+    fn edit(&mut self, node: TechNodeId, field: Field) -> Option<ProductionNotice>;
+    fn refund(&mut self, node: TechNodeId);
     fn remove_started(&mut self);
 }
 
@@ -1910,12 +1948,12 @@ impl ProductionRecords for super::step::UnitStep<'_> {
         let target = super::unit_queries::UnitQueries { unit: self.handle, class: None }.resolve(self.world);
         Product::admit(target, front.node)
     }
-    fn edit(&mut self, node: u64, field: Field) -> Option<ProductionNotice> {
+    fn edit(&mut self, node: TechNodeId, field: Field) -> Option<ProductionNotice> {
         self.change(Change::Field(field));
-        (super::tech_cases::node_class(self.world, node) <= 0).then(ProductionNotice::new)
+        (super::tech_cases::node_class(self.world, Some(node)) <= 0).then(ProductionNotice::new)
     }
-    fn refund(&mut self, node: u64) {
-        refund_order(self.world, self.handle, node, 1.);
+    fn refund(&mut self, node: TechNodeId) {
+        refund_order(self.world, self.handle, Some(node), 1.);
     }
     fn remove_started(&mut self) {
         self.change(Change::Field(Field::RemoveProduction(0)));
@@ -1933,12 +1971,12 @@ impl<H: CuHost + ?Sized> ProductionRecords for (&mut H, Option<UnitHandle>, &mut
         }
         Product::recorded(self.0, self.1, front.node, self.2)
     }
-    fn edit(&mut self, node: u64, field: Field) -> Option<ProductionNotice> {
+    fn edit(&mut self, node: TechNodeId, field: Field) -> Option<ProductionNotice> {
         let notice = self.0.production_edit(self.1, field, self.2);
-        (self.0.node_unit_class(self.1, node, self.2) as i32 <= 0).then_some(notice)
+        (self.0.node_unit_class(self.1, Some(node), self.2) as i32 <= 0).then_some(notice)
     }
-    fn refund(&mut self, node: u64) {
-        self.0.refund_technology(self.1, node, 1., self.2);
+    fn refund(&mut self, node: TechNodeId) {
+        self.0.refund_technology(self.1, Some(node), 1., self.2);
     }
     fn remove_started(&mut self) {
         self.0.write_record(self.1, Change::Field(Field::RemoveProduction(0)), self.2);
@@ -1947,7 +1985,7 @@ impl<H: CuHost + ?Sized> ProductionRecords for (&mut H, Option<UnitHandle>, &mut
 
 enum ProductionPhase {
     Start,
-    Refund(u64),
+    Refund(TechNodeId),
     SetTime(ProductionTime),
     RemoveStarted,
 }
@@ -3056,7 +3094,7 @@ impl RecordQuery for NextNotice {
 #[derive(Clone, Copy)]
 struct InsuranceQuote;
 impl RecordQuery for InsuranceQuote {
-    type Value = Option<(Option<PlayerHandle>, u64, Balances)>;
+    type Value = Option<(Option<PlayerHandle>, TechNodeId, Balances)>;
     fn resolve(self, world: &crate::World, handle: Option<UnitHandle>) -> Self::Value {
         use super::player::PlayerQuery;
         let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
@@ -3065,7 +3103,7 @@ impl RecordQuery for InsuranceQuote {
             .read(world, PlayerHandle::from_u64(player))?;
         Some((
             PlayerHandle::from_u64(player),
-            node.to_raw(),
+            node,
             RefundBalances(PlayerHandle::from_u64(player)).resolve(world, handle),
         ))
     }
@@ -3077,8 +3115,8 @@ impl RecordQuery for InsuranceQuote {
     ) -> Self::Value {
         use super::cu_records::Trace;
         let player = PlayerHandle::from_u64(read(Trace::UnitPlayer, 0, 0) as u64);
-        let node = read(Trace::ClassTechNode, PlayerHandle::opt_u64(player), 0) as u64;
-        (node != 0).then(|| (player, node, RefundBalances(player).recorded(peer, read)))
+        let node = TechNodeId::tagged(read(Trace::ClassTechNode, PlayerHandle::opt_u64(player), 0) as u64)?;
+        Some((player, node, RefundBalances(player).recorded(peer, read)))
     }
 }
 
@@ -3089,7 +3127,7 @@ fn pay_insurance_in(
     fraction: f32,
 ) -> Option<(super::uu_cases::Attachment, NextNotice)> {
     let (player, node, before) = InsuranceQuote.resolve(world, unit)?;
-    refund_order(world, unit, node, fraction);
+    refund_order(world, unit, Some(node), fraction);
     before.credit(world, player);
     let owner =
         crate::units::rec::player_handle_in(world, world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer));
@@ -3105,7 +3143,7 @@ fn pay_insurance_in(
 #[cfg(test)]
 fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, fraction: f32, sim_world: &mut crate::World) {
     let Some((player, node, before)) = h.read_record(unit, InsuranceQuote, sim_world) else { return };
-    h.refund_technology(unit, node, fraction, sim_world);
+    h.refund_technology(unit, Some(node), fraction, sim_world);
     for i in 0..5 {
         use super::cu_records::Trace;
         let total =
