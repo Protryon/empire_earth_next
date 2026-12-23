@@ -178,8 +178,8 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
         world.areas_mut().herd_fields_mut(herd).unwrap().mAnimalID = animal;
         herd
     });
-    let mut lists = EeUnitsPlayerLists::default();
-    lists.herds = [first, other, last].map(Some).to_vec();
+    let herds = [first, other, last].map(Some).to_vec();
+    let lists = EeUnitsPlayerLists { herds, ..Default::default() };
     player.lists = Some(Box::new(lists));
     assert_eq!(matching_herds(&world, &player, 3), vec![last, first]);
     assert!(matching_herds(&world, &player, 9).is_empty());
