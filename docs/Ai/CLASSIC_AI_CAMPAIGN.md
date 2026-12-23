@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[The loss audit](CLASSIC_TOWER_LOSSES.md) found that six of
+eight maps lost more military resources to towers later in
+the half-income trial. Soldiers previously sent on ordinary
+land attacks accounted for 13,050 of 22,435 extra tower
+losses. Three selected replays also exposed naval losses
+and a group whose defense moves never got a receipt.
+
 [The replacement trial on eight fresh maps](CLASSIC_EMERGENCY_TRAINING.md)
 saved 66 citizens in the ten minutes after the first order.
 Every map with a payment by the shared cutoff improved in
