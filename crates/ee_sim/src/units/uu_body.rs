@@ -639,7 +639,7 @@ impl SiteData for crate::World {
     }
     fn part_left_out(&self, unit: Option<UnitHandle>) -> bool {
         let class = super::rec::unit_class_handle_in(self, unit);
-        super::uck_dispatch::part_left_out_in(self, class, UnitHandle::opt_u64(unit))
+        super::uck_dispatch::part_left_out_in(self, class, unit)
     }
     fn target_site(&self, unit: Option<UnitHandle>) -> TargetSite {
         TargetSite::read(self, unit)
@@ -1989,8 +1989,7 @@ pub mod game {
                 };
                 if matches!(movement, TileMove::Snapped) {
                     if let Some((class, point)) = TileUpdate::flight_waypoint(step.world, unit) {
-                        let height =
-                            crate::units::ucn_noted::height_at_in(step.world, class, UnitHandle::opt_u64(unit), point);
+                        let height = crate::units::ucn_noted::height_at_in(step.world, class, unit, point);
                         crate::units::eu_more::record::UnitEdit::Height(height).apply_in(step.world, unit);
                     }
                     let tile = update.tile;
@@ -2034,15 +2033,15 @@ pub mod game {
 
     impl ConstructionHost for OwnedGame<'_> {
         fn create(&mut self, request: Creation, sim_world: &mut crate::World) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uck_dispatch::game::create_unit(
+            crate::units::uck_dispatch::game::create_unit(
                 self.owner,
                 request.class,
-                0,
+                None,
                 request.tile,
                 request.player,
                 request.foundation,
                 sim_world,
-            ) as u64)
+            )
         }
 
         fn begin_conversion(
@@ -2125,8 +2124,8 @@ pub mod game {
                 crate::units::ucb_gate::game::on_replaced(
                     self.owner,
                     gate,
-                    UnitHandle::opt_u64(new),
-                    |request, sim_world| UnitHandle::opt_u64(replace(self, request, false, sim_world)),
+                    new,
+                    |request, sim_world| replace(self, request, false, sim_world),
                     sim_world,
                 );
             }
@@ -2298,13 +2297,13 @@ pub mod game {
             unit: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) {
-            crate::units::uck_kinds::game::action_for_owner(self.owner, class, UnitHandle::opt_u64(unit), sim_world)
+            crate::units::uck_kinds::game::action_for_owner(self.owner, class, unit, sim_world)
         }
         fn restart_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
             self.start_action(unit, action, sim_world);
             // Starting the action may change the unit's class. Resolve the
             // class and its notification dispatch from one fresh snapshot.
-            crate::units::uck_kinds::game::current_action(self.owner, UnitHandle::opt_u64(unit), false, sim_world);
+            crate::units::uck_kinds::game::current_action(self.owner, unit, false, sim_world);
         }
         fn assign_farm(
             &mut self,
@@ -2574,7 +2573,7 @@ pub mod game {
                 sim_world,
             )
             .unwrap_or(false)
-            && ucp_people::game::conversion(owner, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target), sim_world).0
+            && ucp_people::game::conversion(owner, unit, target, sim_world).0
     }
 
     /// Pack or unpack a building. Its child replacements must use the same

@@ -34,7 +34,7 @@ pub fn world_stats_suffix(suffix: i32) -> String {
 pub(crate) fn record_context(sim_world: &ee_sim::World) -> RecordContext {
     let world = sim_world.world_record;
     RecordContext {
-        shutdown: ee_base::util::system::shutdown_in_progress(),
+        shutdown: sim_world.shared.shutting_down(),
         loading: world.mLoadingSavedGame,
         editor: crate::ui_runtime::ui_objects::in_scenario_editor(),
         game_screen_active: world.mGameScreenActive,

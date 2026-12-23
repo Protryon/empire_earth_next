@@ -180,7 +180,6 @@ impl BuildIdentity {
 pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &crate::sim_world::WorldCell) {
     let started = ee_net::net::protocol::initialize(net_handle);
     crate::gamecpp::gameops_direct::verify(started.is_ok(), 1578);
-    ee_base::util::system::register_shutdown(empty_shutdown);
     ee_base::time::current_time();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
@@ -470,9 +469,6 @@ use run_sys::*;
 const ENTRY_S_OK: i64 = 0;
 const ENTRY_S_FALSE: i64 = 1;
 
-/// EEEmptyShutdown: the network's shutdown routine does nothing.
-fn empty_shutdown(_shutdown: bool) {}
-
 /// A Rust panic's line (was EERust.cpp's EERustPanicLine): a panic aborts the process and a GUI exe has no stderr,
 /// so the line goes to the debugger's output (the harness logs it), stderr, and the game log when a game is running.
 fn panic_line(line: &str, log: Option<std::sync::Arc<ee_sim::world::game_log::GameLog>>) {
@@ -565,8 +561,16 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             if !sim {
                 splash.start(); // the simulation shows no splash window
             }
-            let mut initialized = world.command(|sim_world| {
-                super::startup::initialize_services(claim, net_rt.net_handle(), world, &session, sim_world)
+            let mut shutdown = ee_base::util::system::Shutdown::default();
+            let initialized = world.command(|sim_world| {
+                super::startup::initialize_services(
+                    claim,
+                    &mut shutdown,
+                    net_rt.net_handle(),
+                    world,
+                    &session,
+                    sim_world,
+                )
             });
             if initialized {
                 let shared = session.shared.clone();
@@ -574,7 +578,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                 if !sim {
                     splash.stop();
                 }
-                world.command(|sim_world| super::startup::initialize_runtime(world, sim_world));
+                world.command(|sim_world| super::startup::initialize_runtime(world, &mut shutdown, sim_world));
                 world.command(|sim_world| crate::fixture::ffi::ee_fixture_start(world, sim_world)); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
                 if sim {
                     crate::sim_driver::ffi::ee_sim_driver_start(world); // TEST ONLY: the simulation driver's thread
@@ -582,16 +586,10 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                 let released = &mut crate::sim_world::ReleasedWorld::new(world);
                 if ee_gamecpp_entry_parse_command_line(world, command_line.as_bytes(), &shared, released) {
                     #[cfg(not(test))]
-                    {
-                        initialized = crate::ui_runtime::ui_game_ffi::ee_screens_ui_run() as i64 == ENTRY_OK;
-                    }
-                    #[cfg(test)]
-                    {
-                        initialized = false;
-                    }
+                    crate::ui_runtime::ui_game_ffi::ee_screens_ui_run();
                     super::startup::clear_game(world, &mut crate::sim_world::ReleasedWorld::new(world));
                     shared.begin_shutdown();
-                    ee_base::util::system::shutdown(initialized);
+                    shutdown.run();
                     super::startup::release_data_path();
                 }
             } else {
@@ -599,7 +597,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                     splash.stop();
                 }
                 session.shared.begin_shutdown();
-                ee_base::util::system::shutdown(initialized);
+                shutdown.run();
                 super::startup::release_data_path();
             }
             #[cfg(all(windows, not(test)))]

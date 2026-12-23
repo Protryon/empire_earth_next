@@ -618,7 +618,9 @@ pub(crate) mod game {
         ) -> u64 {
             let class = crate::units::rec::ClassRef::at(unit_type as usize)
                 .unwrap_or(crate::units::rec::ClassRef::Handle(None));
-            crate::units::uck_dispatch::game::create_on_ground(self.0, class, player, point, sim_world)
+            UnitHandle::opt_u64(crate::units::uck_dispatch::game::create_on_ground(
+                self.0, class, player, point, sim_world,
+            ))
         }
         fn pg_new_with_point(
             &mut self,
