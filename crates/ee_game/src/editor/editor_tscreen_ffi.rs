@@ -33,7 +33,6 @@ impl TriggerHost for Host<'_> {
         self.0.camera.set_scene_current(false);
         self.0.camera.set_following(false);
         self.0.camera.set_lists_current(false);
-        self.redraw();
     }
     fn entry_names(&mut self, page: TriggerSubScreen, sim_world: &mut ee_sim::World) -> Vec<String> {
         use ee_sim::scenario::lists::*;
@@ -63,9 +62,6 @@ impl TriggerHost for Host<'_> {
         crate::editor::editor_world::current_manager(sim_world)
             .and_then(|manager| sim_world.scenario().manager(manager))
             .is_some_and(|manager| manager.fields.mShowDebugIDs)
-    }
-    fn redraw(&mut self) {
-        crate::frame::request_redraw();
     }
 }
 

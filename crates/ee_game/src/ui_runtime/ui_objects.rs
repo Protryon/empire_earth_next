@@ -170,14 +170,12 @@ pub(crate) fn retire_manager() -> Option<Arc<EeScreensUiManagerFields>> {
     manager().filter(|m| m.ready.swap(false, Ordering::AcqRel))
 }
 
-/// The render loop holds the frame lock. Release the stack lock before calling
-/// into a form, since its copy handler may change the active screen.
-pub(crate) fn copy_forms(sim_world: &mut ee_sim::World) {
-    crate::frame::take_redraw();
-    #[cfg(not(test))]
+/// `slot` of every visible form, bottom first.
+#[cfg(not(test))]
+pub(crate) fn call_visible_forms(slot: crate::ui_runtime::world_form::Slot, sim_world: &mut ee_sim::World) {
     for state in crate::ui_runtime::world_stack::visible_forms() {
         if state.registered() {
-            state.dispatch(crate::ui_runtime::world_form::Slot::CopyData, sim_world);
+            state.dispatch(slot, sim_world);
         }
     }
 }
@@ -275,6 +273,20 @@ pub(crate) fn main_game_form() -> Option<FormKey> {
 
 pub(crate) fn editor_form() -> Option<FormKey> {
     manager()?.editor_form()
+}
+
+/// The current form gets the keyboard and the mouse in the next pass, though neither has news. Any thread may ask.
+pub(crate) fn request_input_update() {
+    if let Some(manager) = manager() {
+        manager.owner.ui.request_input();
+    }
+}
+
+/// Change what blinks on the HUD, while there is one.
+pub(crate) fn set_blinking(change: impl FnOnce(&super::ui_posts::Blinking)) {
+    if let Some(manager) = manager().filter(|m| m.mMainGameForm.load(Ordering::Acquire) != 0) {
+        change(&manager.owner.ui.blinking);
+    }
 }
 
 pub(crate) fn in_scenario_editor() -> bool {

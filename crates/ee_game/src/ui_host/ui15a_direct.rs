@@ -613,8 +613,8 @@ pub(crate) fn sh_turn_unit(
     ee_sim::units::u12a_small::game::set_transformation_of(world_cell, complex, &placement.m, true, sim_world);
 }
 
-pub(crate) fn sh_editor_selected_count() -> u32 {
-    crate::editor::editor_form_ffi::selected_unit_count()
+pub(crate) fn sh_editor_selected_count(sim_world: &ee_sim::World) -> u32 {
+    sim_world.editor.selected.len() as u32
 }
 
 pub(crate) fn sh_editor_selected(index: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {

@@ -1,5 +1,5 @@
 //! The UI thread's action queue (`EEUserInterface`'s): the actions other threads and the screens post, run by the UI
-//! thread under the UI copy lock and the world's write lock. The host retains game actions by ID and dispatches
+//! thread under the world's write lock. The host retains game actions by ID and dispatches
 //! them without holding the queue lock. Lobby, minimap and simulation commands are owned by the queue directly.
 
 use crate::sim_world::ReleasedWorld;

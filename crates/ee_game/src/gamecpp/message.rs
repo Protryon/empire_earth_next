@@ -22,6 +22,8 @@ use super::msg_direct as md;
 use super::session_objs::{with_current_client, with_current_server};
 use super::wstr::{self, WStr};
 use super::P;
+use crate::input::mouse_modes::MouseMode;
+use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::math::types::Ge3DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
@@ -273,16 +275,7 @@ fn load_main_screen(
     } else {
         super::gfx_resume_pause(false);
         crate::rts::graphics::wait_paused(true);
-        if sim_world.world_record.mGameScreenActive {
-            md::ui_swap_to_main_game(sim_world);
-            super::records::with_main_form(|f| {
-                f.mInfoBlinking = false;
-                f.mIsButtonBlinking = false;
-            });
-            md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Cinematic, sim_world);
-        } else {
-            md::ui_swap_to_scenario_editor(sim_world);
-        }
+        UiSignal::ShowMainScreen { game: sim_world.world_record.mGameScreenActive }.post();
         super::camera_host::update(owner, session, 1.0, sim_world);
         // gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageLoadMainScreenResponse, {the local
         // player's slot, its index}), kSlotServer)
@@ -364,26 +357,15 @@ pub(super) fn apply_selection(
 ) {
     let local = input.recall().and_then(|recall| {
         let pl = player_by_slot(i64::from(recall.slot), sim_world)?;
-        let form = crate::ui_runtime::ui_objects::main_game_form();
-        let panel = crate::hud::main_form_fields::main_group_key(form);
-        (recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot).then_some((
-            pl,
-            panel,
-            recall.center_camera,
-        ))
+        (recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot)
+            .then_some((pl, recall.center_camera))
     });
     input.apply(owner, sim_world);
-    let Some((pl, panel, center_camera)) = local else { return };
+    let Some((pl, center_camera)) = local else { return };
     if sim_world.executing_local_selection {
         crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
-        if let Some(panel) = panel {
-            md::game_ui_show_commands(panel, sim_world);
-            md::main_group_reset(panel);
-        }
-        md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
-        super::records::with_main_form(|f| {
-            f.mIsCursorLocked = false;
-        });
+        UiSignal::SelectionRecalled.post();
+        UiSignal::HudMode { mode: MouseMode::Normal, cursor_locked: Some(false) }.post();
         let unit = with_selected_members(pl, |members| members.first().copied(), sim_world);
         if let Some(unit) = unit {
             if center_camera {
