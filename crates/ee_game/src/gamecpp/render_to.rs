@@ -1,19 +1,15 @@
 //! EEGraphics::RenderTo (was EEGraphics.cpp): a capture of the current view, or of the whole map top-down tile by
-//! tile into a picture of the asked width (the post-game map), zooming out until a tile fits the window, the
+//! tile into a picture of the asked width, zooming out until a tile fits the window, the
 //! camera restored afterwards. The GE math is ee_base's (the very functions the C++ inlines forward to: the line's
 //! solve, the planes' intersection, the transformation's point apply and orientation, UMCos, UMRint); each C++ call
 //! or member is a case of EEGraphics.cpp's `EECore10OpA`. The doubles and floats are the C++'s, in its order.
 //!
-//! Only a game with a window runs this (a screenshot, the post-game map); no gate reaches the post-game map.
+//! Only a game with a window runs this, for a screenshot; no gate reaches the whole map.
 
 use super::camera_io::CameraIoHost;
 use crate::frame::FrameGuard;
 use crate::rts::graphics::GraphicsWorker;
 use crate::sim_world::{WorldCell, WorldScope};
-use ee_base::ts::Event;
-use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_base::math::um::{lrintf, um_cos};
@@ -57,65 +53,13 @@ fn world_line(owner: &WorldCell) -> Ge3DLine {
     owner.inspect(std::panic::Location::caller(), |world| world.rts_record.mLine)
 }
 
-/// Requests travel through the UI and graphics queues by ID. Rendering works
-/// on a local copy so no queue lock is held while drawing or waiting.
-#[derive(Clone)]
+/// A picture the UI asks the graphics thread for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ScreenCapture {
+    /// The whole map's width in pixels; -1 for the view as it is.
     pub(crate) width: i32,
     /// Whether the picture shows the user interface; its own frames are drawn accordingly, no others.
-    interface: bool,
-    pub(crate) post_game: bool,
-    done: Option<Arc<Event>>,
-}
-
-static CAPTURES: Mutex<BTreeMap<usize, ScreenCapture>> = Mutex::new(BTreeMap::new());
-
-fn captures() -> std::sync::MutexGuard<'static, BTreeMap<usize, ScreenCapture>> {
-    CAPTURES.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-impl ScreenCapture {
-    pub(crate) fn request(width: i32, interface: bool) -> usize {
-        static NEXT: AtomicUsize = AtomicUsize::new(1);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        captures().insert(id, Self { width, interface, post_game: false, done: None });
-        id
-    }
-
-    pub(crate) fn get(id: usize) -> Option<Self> {
-        captures().get(&id).cloned()
-    }
-
-    pub(crate) fn prepare(id: usize) -> bool {
-        let done = Event::new(true);
-        let mut requests = captures();
-        let Some(request) = requests.get_mut(&id) else { return false };
-        request.done = Some(Arc::new(done));
-        true
-    }
-
-    pub(crate) fn wait(id: usize) {
-        if let Some(event) = Self::get(id).and_then(|request| request.done) {
-            event.wait();
-        }
-    }
-
-    /// Wakes the requester.
-    pub(crate) fn complete(self) {
-        if let Some(done) = self.done {
-            done.set();
-        }
-    }
-
-    pub(crate) fn release_event(id: usize) {
-        if let Some(request) = captures().get_mut(&id) {
-            request.done = None;
-        }
-    }
-
-    pub(crate) fn remove(id: usize) {
-        captures().remove(&id);
-    }
+    pub(crate) interface: bool,
 }
 
 fn ortho_rectangle() -> GeRectangle {
@@ -197,7 +141,7 @@ pub(crate) fn render_frame(g: &mut GraphicsWorker, interface: bool) {
 /// the interface ([`render_frame`]). Call it with no World held.
 pub(crate) fn render_to(
     owner: &WorldCell,
-    capture: &mut ScreenCapture,
+    mut capture: ScreenCapture,
     session: &SharedWorld,
     mut frame: impl FnMut(bool),
 ) -> Option<FrameImage> {
@@ -409,10 +353,9 @@ mod tests {
     #[test]
     fn a_capture_draws_with_the_world_free() {
         let owner = WorldCell::isolated();
-        let id = ScreenCapture::request(-1, true);
-        let mut capture = ScreenCapture::get(id).unwrap();
+        let capture = ScreenCapture { width: -1, interface: true };
         let mut frames = 0;
-        let picture = render_to(&owner, &mut capture, &owner.shared(), |_| {
+        let picture = render_to(&owner, capture, &owner.shared(), |_| {
             // a frame's start reads the World: an outer borrow or a held gate here would panic or shut others out
             owner.inspect(std::panic::Location::caller(), |_| ());
             assert!(!crate::sim_world::is_locked_on_current_thread());
@@ -420,7 +363,6 @@ mod tests {
         });
         assert_eq!(frames, 1);
         assert!(picture.is_none(), "no display, so no frame to read back");
-        ScreenCapture::remove(id);
     }
 
     #[test]
@@ -428,12 +370,9 @@ mod tests {
         let _alone = crate::frame::LOCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let owner = WorldCell::isolated();
         for interface in [true, false] {
-            let id = ScreenCapture::request(-1, interface);
-            let mut capture = ScreenCapture::get(id).unwrap();
             let mut frames = Vec::new();
-            render_to(&owner, &mut capture, &owner.shared(), |shown| frames.push(shown));
+            render_to(&owner, ScreenCapture { width: -1, interface }, &owner.shared(), |shown| frames.push(shown));
             assert_eq!(frames, [interface]);
-            ScreenCapture::remove(id);
         }
     }
 
@@ -447,11 +386,9 @@ mod tests {
         super::super::viewport_set_view_rect(&owner.camera, &game);
         assert_ne!(whole_window(), game);
         for (interface, drawn) in [(true, game), (false, whole_window())] {
-            let id = ScreenCapture::request(-1, interface);
             let mut views = Vec::new();
-            render_to(&owner, &mut ScreenCapture::get(id).unwrap(), &owner.shared(), |_| views.push(view()));
+            render_to(&owner, ScreenCapture { width: -1, interface }, &owner.shared(), |_| views.push(view()));
             assert_eq!((views, view()), (vec![drawn], game));
-            ScreenCapture::remove(id);
         }
         super::super::viewport_set_view_rect(&owner.camera, &before);
     }
@@ -469,28 +406,6 @@ mod tests {
         drop(frame);
         drop(guards);
         assert!(!crate::sim_world::is_locked_on_current_thread());
-    }
-
-    #[test]
-    fn a_completed_capture_wakes_the_requester_even_after_its_removal() {
-        for cancel in [false, true] {
-            let id = ScreenCapture::request(1024, true);
-            assert!(ScreenCapture::prepare(id));
-            let render = ScreenCapture::get(id).unwrap();
-            assert_eq!(render.width, 1024);
-            let event = render.done.clone().unwrap();
-            if cancel {
-                ScreenCapture::remove(id);
-            }
-            let worker = std::thread::spawn(move || render.complete());
-            event.wait();
-            worker.join().unwrap();
-            ScreenCapture::wait(id);
-            ScreenCapture::release_event(id);
-            ScreenCapture::remove(id);
-            assert!(ScreenCapture::get(id).is_none());
-            assert_eq!(Arc::strong_count(&event), 1);
-        }
     }
 
     #[test]

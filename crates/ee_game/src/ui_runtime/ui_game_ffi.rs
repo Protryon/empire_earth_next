@@ -89,8 +89,8 @@ impl LoopHost for GameHost<'_, Ffi> {
     fn begin_message(&mut self) {
         self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());
     }
-    fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
-        crate::ui_runtime::ui_message_calls::take_capture(self.c, capture, plain);
+    fn take_capture(&mut self, width: i32, plain: bool, _: &mut ReleasedWorld<'_>) {
+        crate::ui_runtime::ui_message_calls::take_capture(self.c, width, plain);
     }
     fn dispatch(&mut self, signal: UiSignal, world: &mut World) {
         crate::ui_runtime::ui_thread_ffi::handle(self.ui, signal, world);

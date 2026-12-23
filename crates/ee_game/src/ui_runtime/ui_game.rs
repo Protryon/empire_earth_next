@@ -318,7 +318,7 @@ pub(crate) trait LoopHost: StartHost {
     /// The next signal starts: the session's presentation clock moves to now.
     fn begin_message(&mut self);
     /// The screen capture, waited for here: the graphics thread enters the World to draw it.
-    fn take_capture(&mut self, capture: usize, plain: bool, world: &mut ReleasedWorld<'_>);
+    fn take_capture(&mut self, width: i32, plain: bool, world: &mut ReleasedWorld<'_>);
     /// The signal handled by the interface it was posted to.
     fn dispatch(&mut self, signal: UiSignal, world: &mut World);
     fn update_interface(&mut self, world: &mut ReleasedWorld<'_>);
@@ -335,7 +335,7 @@ fn dispatch_queued(h: &mut impl LoopHost, signal: UiSignal, world: &mut Released
         UiSignal::CloseEditor => close_scenario_editor(h, world),
         UiSignal::EnterEditor { already_open } => enter_editor_request(h, already_open, world),
         UiSignal::CancelGame => cancel_game(h, world),
-        UiSignal::Capture { request, plain } => h.take_capture(request, plain, world),
+        UiSignal::Capture { width, plain } => h.take_capture(width, plain, world),
         UiSignal::Restart => restart_game(h, world),
         signal => world.command(|world| h.dispatch(signal, world)),
     }

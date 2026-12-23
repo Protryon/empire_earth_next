@@ -1817,12 +1817,7 @@ shims! {
     fn uim_gfx_paused() -> bool = uit_direct::uim_gfx_paused;
     fn uim_gfx_post_resume() = gfx_direct::post_resume;
     fn uim_reset_gfx_values() = crate::ui_runtime::ui_manager_ffi::ee_screens_reset_graphics_values;
-    fn uim_capture_event(capture: usize) -> bool = ui15a_direct::uim_capture_event;
-    fn uim_capture_post(capture: usize) = gfx_direct::capture_post;
-    fn uim_capture_wait(capture: usize) = ui15a_direct::uim_capture_wait;
-    fn uim_capture_event_free(capture: usize) = ui15a_direct::uim_capture_event_free;
-    fn uim_capture_delete(capture: usize) = ui_make::uim_capture_delete;
-    fn uim_verify(line: u32) = ui15a_direct::uim_verify;
+    fn uim_save_screenshot(width: i32, plain: bool) = crate::gamecpp::graphics::save_screenshot_and_wait;
     fn uim_post_gfx_all() = gfx_direct::post_graphics_all;
     @sim_world: &mut ee_sim::World; fn uim_show_information(main: usize, key: usize, dialog: crate::ui_runtime::ui_objects::QueuedDialog) = ui15a_direct::uim_show_information;
     @sim_world: &ee_sim::World; fn uim_show_epoch_name() = ui_direct::show_epoch_name;
