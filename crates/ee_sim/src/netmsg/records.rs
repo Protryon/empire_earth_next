@@ -61,7 +61,7 @@ const fn select_units(message_type: u8, label: &'static str) -> RecordType {
 
 /// The record types, by codec class (a `rec` row: the class's one message type in `TYPES`; a `rec_type` row names
 /// its type).
-pub static RECORD_TYPES: [RecordType; 109] = [
+pub static RECORD_TYPES: [RecordType; 110] = [
     rec(EE_NETMSG_ADD_REMOVE_RESOURCES, PAUSED, "Add Remove Resources"),
     rec(EE_NETMSG_ATTACK_PLAYERS, 0, "Attack Players"),
     rec(EE_NETMSG_CAMERA_LOCATION_INFO, 0, "Camera Location"),
@@ -188,6 +188,7 @@ pub static RECORD_TYPES: [RecordType; 109] = [
     rec(EE_NETMSG_START_LOADING, PAUSED, "Start Loading"),
     // port
     rec(EE_NETMSG_COMPUTER_AI, 0, "Computer AI"),
+    rec(EE_NETMSG_MOD_COMMAND, 0, "Mod Command"),
 ];
 
 /// The record type of a message type, if it is one: a row naming the type, else the row of the type's class.

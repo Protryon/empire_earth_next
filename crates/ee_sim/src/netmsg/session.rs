@@ -113,6 +113,7 @@ const MSG_LOAD_MAIN_SCREEN_RESPONSE: u8 = 0x98;
 const MSG_LOAD_OR_SAVE_RESPONSE: u8 = 0x9a;
 const MSG_START_LOADING_RESPONSE: u8 = 0x5e;
 const MSG_LAG_STATUS: u8 = 0xa8;
+const MSG_FULL_GAME_OPTIONS: u8 = 0xa9;
 const MSG_PLAYER_INFORMATION: u8 = 0xaa;
 
 /// The selection messages: they take a new selection id and run at once (`PrepareLocalInput`, `HandleUserInput`).
@@ -873,6 +874,11 @@ pub fn filter_input<H: SessHost + ?Sized>(
             s.h.release(m);
             false
         }
+        // The game's options are the host's: no other player's game sends them.
+        MSG_GAME_OPTIONS | MSG_FULL_GAME_OPTIONS if s.h.origin(m) != SLOT_SERVER => {
+            s.h.release(m);
+            false
+        }
         MSG_EDICT_VOTE => run_edit(&mut |sim_world| {
             let r = s.record(m);
             let origin = s.h.origin(m);
@@ -1479,6 +1485,7 @@ mod tests {
         physics_time: u32,
         inputs: Vec<u64>,
         destination: u8,
+        origin: u8,
         message_type: u8,
         values: [usize; 5],
         version_match: bool,
@@ -1636,7 +1643,7 @@ mod tests {
             self.message_type
         }
         fn origin(&mut self, _: u64) -> u8 {
-            0
+            self.origin
         }
         fn destination(&mut self, _: u64) -> u8 {
             self.destination
@@ -1779,6 +1786,7 @@ mod tests {
             tick: None,
             physics_time: 0,
             inputs: Vec::new(),
+            origin: 0,
             destination: 0,
             message_type: 0,
             values: [0; 5],
@@ -1940,6 +1948,19 @@ mod tests {
         let mut h = script();
         h.message_type = NE_DISCONNECTION;
         assert!(filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
+    }
+
+    #[test]
+    fn only_the_host_sets_the_game_s_options() {
+        for message_type in [MSG_GAME_OPTIONS, MSG_FULL_GAME_OPTIONS] {
+            for (origin, passed) in [(SLOT_SERVER, true), (0, false), (1, false)] {
+                let mut h = script();
+                (h.message_type, h.origin) = (message_type, origin);
+                let edit = |_: &mut dyn FnMut(&mut crate::World) -> bool| panic!("unexpected world edit");
+                assert_eq!(filter_input(&mut Session::new(&mut h, true), 77, edit), passed);
+                assert_eq!(h.events.is_empty(), passed);
+            }
+        }
     }
 
     #[test]

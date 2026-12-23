@@ -6,10 +6,9 @@
 //! Queueing samples ground positions while that borrow is live so replay
 //! can draw marching icons without retaining a borrow of the map.
 
-use ee_base::fs::FileHandle;
+use ee_base::fs::{FileHandle, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_render::gfx::effect_arena::LiveEffects;
-use ee_render::gfx::effect_common::EeGfxEffectFile;
 use ee_render::gfx::effect_obj::{EeGfxEffectTick, EeGfxEffectWorld};
 use ee_render::gfx::effect_reads::GraphicEffectId;
 use ee_render::gfx::effect_state::SaveVersion;
@@ -19,7 +18,6 @@ use ee_sim::world::effect_store::EffectEntry;
 use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
 use super::effect_host;
-use super::persistent::Pf;
 use super::P;
 
 use ee_sim::world::game_hooks::GameWorld;
@@ -104,25 +102,12 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P, sim_world: &m
 pub(crate) fn current(sim_world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
     manager_in(sim_world.world_record.mEffectManager as P)
 }
-fn memory_file() -> EeGfxEffectFile {
-    file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::MemoryBuffer::new(1000, true, 1)))
-}
-fn memory_file_rewind(file: FileHandle) {
-    super::cpp_file_rewind(file);
-}
-fn memory_file_free(file: FileHandle) {
-    super::file_spec_delete(file);
-}
 
 fn manager_world() -> EeGfxManagerWorld {
     EeGfxManagerWorld {
         damaged_tick: effect_host::damaged_tick,
         current,
         goals: &effect_host::Markers,
-        memory_file,
-        memory_file_data: |file| super::with_mem_bytes(file, <[u8]>::to_vec),
-        memory_file_rewind,
-        memory_file_free,
         save_version: SaveVersion::new(
             super::global_objects::kSaveGameMajorVersion as u32,
             super::global_objects::kSaveGameMinorVersion as u32,
@@ -135,73 +120,19 @@ pub(crate) fn live_effects() -> LiveEffects {
     LiveEffects::new(world(), manager_world())
 }
 
-// ---- the effects' file over an FSFile (each the FSFile call of that type)
-
-fn file_is_open(file: FileHandle) -> bool {
-    Pf(file).is_open()
-}
-// `FSFile::Read(v, 4)`: the bytes read land in `*v` itself, so a failed or short read leaves the rest of the old value
-// in place (as the C++ and the host op these replaced did).
-fn file_read_u32(file: FileHandle, v: &mut u32) -> i32 {
-    let mut buf = v.to_ne_bytes();
-    let r = super::cpp_file_read_bytes(file, &mut buf);
-    *v = u32::from_ne_bytes(buf);
-    r
-}
-fn file_read_i32(file: FileHandle, v: &mut i32) -> i32 {
-    let mut buf = v.to_ne_bytes();
-    let r = super::cpp_file_read_bytes(file, &mut buf);
-    *v = i32::from_ne_bytes(buf);
-    r
-}
-fn file_read_f32(file: FileHandle, v: &mut f32) -> i32 {
-    Pf(file).read_f32(v) as i32
-}
-fn file_read_bool(file: FileHandle, v: &mut bool) -> i32 {
-    Pf(file).read_bool(v) as i32
-}
-fn file_write_u32(file: FileHandle, v: u32) -> i32 {
-    super::cpp_file_write_bytes(file, &v.to_ne_bytes())
-}
-fn file_write_i32(file: FileHandle, v: i32) -> i32 {
-    super::cpp_file_write_bytes(file, &v.to_ne_bytes())
-}
-fn file_write_f32(file: FileHandle, v: f32) -> i32 {
-    Pf(file).write_f32(v) as i32
-}
-fn file_write_bool(file: FileHandle, v: bool) -> i32 {
-    Pf(file).write_bool(v) as i32
-}
-
-fn file(handle: FileHandle) -> EeGfxEffectFile {
-    EeGfxEffectFile {
-        context: handle,
-        is_open: file_is_open,
-        read_u32: file_read_u32,
-        read_i32: file_read_i32,
-        read_f32: file_read_f32,
-        read_bool: file_read_bool,
-        write_u32: file_write_u32,
-        write_i32: file_write_i32,
-        write_f32: file_write_f32,
-        write_bool: file_write_bool,
-    }
-}
-
 fn manager_io(
     m: Option<&EeGfxEffectManager>,
-    file_: FileHandle,
+    mut file: FileHandle,
     version: SaveVersion,
     save: Option<&dyn ee_sim::world::game_hooks::GameWorld>,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    let Some(m) = m else { return 0 };
-    let f = file(file_);
+) -> Result<()> {
+    let Some(m) = m else { return Ok(()) };
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
         if let Some(owner) = save {
-            m.save(scope.token(), &f, version, super::weather::missing_storms(owner, m, sim_world), sim_world)
+            m.save(scope.token(), &mut file, version, super::weather::missing_storms(owner, m, sim_world), sim_world)
         } else {
-            m.load(scope.token(), &f, version, sim_world)
+            m.load(scope.token(), &mut file, version, sim_world)
         }
     })
 }
@@ -209,22 +140,22 @@ fn manager_io(
 /// EEEffectManager::Load: the manager's effects from the file.
 pub fn load_effects(
     m: Option<&EeGfxEffectManager>,
-    file_: FileHandle,
+    file: FileHandle,
     version: SaveVersion,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    manager_io(m, file_, version, None, sim_world)
+) -> Result<()> {
+    manager_io(m, file, version, None, sim_world)
 }
 
 /// EEEffectManager::Save: the manager's effects to the file.
 pub fn save_effects(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     m: Option<&EeGfxEffectManager>,
-    file_: FileHandle,
+    file: FileHandle,
     version: SaveVersion,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    manager_io(m, file_, version, Some(owner), sim_world)
+) -> Result<()> {
+    manager_io(m, file, version, Some(owner), sim_world)
 }
 
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)
@@ -369,16 +300,5 @@ mod tests {
         assert_eq!(a.graphic_effect, ee_render::gfx::effect_reads::GraphicEffectId::from_handle(0x10));
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
         assert!(a.unit.is_none() && !a.keeps_unit);
-    }
-
-    #[test]
-    fn a_failed_read_keeps_the_old_value() {
-        // wave 7 (877a8bae1) read into a zeroed local and always stored it: a failed read wrote 0 over `*v`
-        let f = memory_file();
-        let (mut u, mut i) = (0xdead_beef_u32, -7_i32);
-        assert_ne!((f.read_u32)(f.context, &mut u), 0);
-        assert_ne!((f.read_i32)(f.context, &mut i), 0);
-        memory_file_free(f.context);
-        assert_eq!((u, i), (0xdead_beef, -7));
     }
 }

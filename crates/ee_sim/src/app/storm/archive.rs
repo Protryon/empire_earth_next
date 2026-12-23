@@ -6,7 +6,7 @@ use super::{new_fields, StormSchedule, StormState, STORM_UNKNOWN};
 use crate::records::EeEnvironmentFields;
 use crate::world::environment::StormRect;
 use crate::world::graphic_effects::GraphicKind;
-use ee_base::fs::{effect_file::EffectFile, FileIo, Result};
+use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::u2d::{point_io_long, rect_io_long};
 
 /// Geometry saved separately from the environment manager in a native
@@ -34,7 +34,7 @@ impl StormRecord {
         let state = &mut self.state;
         let count = file.read_u32()?;
         if count as usize > path_limit {
-            return Err(ee_base::fs::Error::Failed);
+            return Err(Error::Failed);
         }
         state.path.resize(count as usize, [0, 0]);
         for point in &mut state.path {
@@ -171,50 +171,27 @@ impl EeEnvironmentFields {
 
 /// The effect's elapsed time precedes this block. Its presentation
 /// parameters follow. Only the tile list and center drive storm motion.
-pub fn load_footprint(file: &mut impl EffectFile, tiles: &mut Vec<[i32; 2]>, x: &mut i32, y: &mut i32) -> i32 {
-    let mut count = 0;
-    let mut status = file.read_u32(&mut count);
-    if status != 0 {
-        return status;
-    }
-    for _ in 0..count {
-        let mut tile = [0; 2];
-        for value in &mut tile {
-            status = file.read_i32(value);
-            if status != 0 {
-                return status;
-            }
-        }
-        tiles.push(tile);
+pub fn load_footprint(file: &mut impl FileIo, tiles: &mut Vec<[i32; 2]>, x: &mut i32, y: &mut i32) -> Result<()> {
+    for _ in 0..file.read_u32()? {
+        tiles.push([file.read_i32()?, file.read_i32()?]);
     }
     if !file.is_open() {
-        return 4;
+        return Err(Error::NotOpen);
     }
-    status = file.read_i32(x);
-    if status != 0 {
-        return status;
-    }
-    file.read_i32(y)
+    *x = file.read_i32()?;
+    *y = file.read_i32()?;
+    Ok(())
 }
 
-pub fn save_footprint(file: &mut impl EffectFile, tiles: &[[i32; 2]], center: [i32; 2]) -> i32 {
-    let mut status = file.write_u32(tiles.len() as u32);
-    if status != 0 {
-        return status;
-    }
+pub fn save_footprint(file: &mut impl FileIo, tiles: &[[i32; 2]], center: [i32; 2]) -> Result<()> {
+    file.write_u32(tiles.len() as u32)?;
     for &value in tiles.iter().flatten() {
-        status = file.write_i32(value);
-        if status != 0 {
-            return status;
-        }
+        file.write_i32(value)?;
     }
     if !file.is_open() {
-        return 4;
+        return Err(Error::NotOpen);
     }
-    status = file.write_i32(center[0]);
-    if status != 0 {
-        return status;
-    }
+    file.write_i32(center[0])?;
     file.write_i32(center[1])
 }
 
@@ -232,7 +209,7 @@ impl SavedFootprint {
     /// untouched even if the presentation tail is truncated.
     pub(crate) fn read(input: &mut &[u8], effect: u32, kind: GraphicKind) -> Result<Self, &'static str> {
         use crate::units::save_prim::NativeFields;
-        use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
+        use ee_base::fs::MemoryBuffer;
         const RAIN: GraphicKind = GraphicKind(0x2a);
         const SNOW: GraphicKind = GraphicKind(0x3d);
         if !matches!(kind, RAIN | SNOW) || effect == 0 {
@@ -247,7 +224,7 @@ impl SavedFootprint {
         let mut tiles = Vec::new();
         let mut center = [0; 2];
         let [x, y] = &mut center;
-        if load_footprint(&mut FileFieldIo(&mut buffer), &mut tiles, x, y) != 0 {
+        if load_footprint(&mut buffer, &mut tiles, x, y).is_err() {
             return Err("invalid native storm geometry");
         }
         file.0 = rest;
@@ -269,11 +246,11 @@ impl SavedFootprint {
 
 #[test]
 fn saved_rain_and_snow_leave_the_next_effect_aligned() {
-    use ee_base::fs::{field_io::FileFieldIo, MemoryBuffer};
+    use ee_base::fs::MemoryBuffer;
     for kind in [GraphicKind(0x2a), GraphicKind(0x3d)] {
         let mut buffer = MemoryBuffer::new(128, true, 1);
         let tiles = [[3, 4], [8, 7]];
-        assert_eq!(save_footprint(&mut FileFieldIo(&mut buffer), &tiles, [5, 6]), 0);
+        assert_eq!(save_footprint(&mut buffer, &tiles, [5, 6]), Ok(()));
         let mut bytes = 1.5f32.to_le_bytes().to_vec();
         bytes.extend(buffer.contents());
         bytes.extend(0.7f32.to_le_bytes());

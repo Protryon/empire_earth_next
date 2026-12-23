@@ -795,3 +795,31 @@ nearlive liveseenwatch +
 nearwalk nearlive +
 nearciv nearlive +
 postguard nearciv +
+doorwatch crewtrip +
+doorhold doorwatch +
+doorcool doorhold +
+doorleave doorcool +
+doorplan crewtrip +
+doorview doorplan +
+doorcycle doorplan +
+doornear doorplan +
+breachwatch crewtrip +
+breachfire breachwatch +
+breachpost breachwatch +
+breachgun breachwatch +
+gatecover plotfixed +
+wallpass breachwatch +
+wallpause wallpass +
+alarmwatch - army@e3ad66656c +
+alarmforcewatch alarmwatch +forcewatch
+incomeone lastready +
+earncrew incomeone +
+paidguard - units@9f1c0f53a4 +
+payline paidguard +
+mintwatch - units@9f1c0f53a4 +
+mintline mintwatch +
+mintclergy mintline +
+mintarms mintline +
+minthalf mintline +
+mintgate payline +
+mintgap mintgate +

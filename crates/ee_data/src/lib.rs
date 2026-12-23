@@ -15,6 +15,7 @@ pub mod gate;
 pub mod keys;
 pub mod known;
 pub mod media;
+pub mod mod_commands;
 pub mod mod_events;
 pub mod msg;
 pub mod node;

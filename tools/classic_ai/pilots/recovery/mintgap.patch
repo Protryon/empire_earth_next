@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -659,4 +659,6 @@
+     local price = M.cost(q.class).gold or 0
+     if not goal or share ~= 1000 or (goal.gold or 0) <= view.stock.gold or price <= 0 then return count end
++    -- Only intervene when one order would at least double the gold shortfall.
++    if price * count < goal.gold - view.stock.gold then return count end
+     local free = 0
+     for _, u in ipairs(units) do

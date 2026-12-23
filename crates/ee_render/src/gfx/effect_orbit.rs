@@ -19,13 +19,14 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_shot::{load_line, save_line};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::EeGfxModel;
 use ee_base::math::um::lrintf;
@@ -44,8 +45,6 @@ pub struct EeGfxAnimation {
     pub frame_count: u32,
 }
 
-/// `kErrorOK`.
-const OK: i32 = 0;
 use ee_base::math::um::{advance_orbital, TWO_PI};
 
 /// One orbiting part (`EEOrbital`): its speed (radians a second) and its angle. A drawing asks the host for its model.
@@ -312,40 +311,27 @@ fn draw_projectile<H: Effect3DHost>(
 ///
 /// # Safety
 /// `r` is a live record.
-pub(crate) fn load_orbit<H: Effect3DHost, F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
-    // SAFETY (every access below): the function's contract
+pub(crate) fn load_orbit<H: Effect3DHost, F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> Result<()> {
     if r.kind != EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE {
         return load_sick(r, f, h);
     }
     h.load_media();
-    {
-        copy_orbitals(r, h, true);
-        let s = &mut r.shot;
-        let mut res = f.read_f32(&mut s.position);
-        if res == OK {
-            res = f.read_f32(&mut s.speed);
-        }
-        if res == OK {
-            res = load_line(f, &mut s.path);
-        }
-        res
-    }
+    copy_orbitals(r, h, true);
+    let s = &mut r.shot;
+    s.position = f.read_f32()?;
+    s.speed = f.read_f32()?;
+    load_line(f, &mut s.path)
 }
 
 /// `Save` after the base's (ignored): the position, speed and path; the first write error.
-pub(crate) fn save_orbit<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
+pub(crate) fn save_orbit<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
     if r.kind != EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE {
         return save_sick(r, f);
     }
     let s = &r.shot;
-    let mut res = f.write_f32(s.position);
-    if res == OK {
-        res = f.write_f32(s.speed);
-    }
-    if res == OK {
-        res = save_line(f, &s.path);
-    }
-    res
+    f.write_f32(s.position)?;
+    f.write_f32(s.speed)?;
+    save_line(f, &s.path)
 }
 
 /// The disease's and the virus's virtuals: a model on a unit playing the graphic's animation 13 over the effect's
@@ -507,38 +493,27 @@ fn draw_sick<H: Effect3DHost>(
 ///
 /// # Safety
 /// `r` is a live record.
-fn load_sick<H: Effect3DHost, F: EffectFile>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
+fn load_sick<H: Effect3DHost, F: FileIo>(r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> Result<()> {
     h.load_media();
-    // SAFETY (every access below): the function's contract
-    {
-        copy_orbitals(r, h, false);
-        let mut res = f.read_f32(&mut r.orbit.time);
-        if res == OK {
-            res = f.read_u32(&mut r.orbit.frame);
-        }
-        if res == OK {
-            res = f.read_f32(&mut r.aged.age);
-        }
-        if res == OK && r.kind == EE_GFX_EFFECT_KIND_VIRUS {
-            res = f.read_f32(&mut r.orbit.scroll);
-        }
-        res
+    copy_orbitals(r, h, false);
+    r.orbit.time = f.read_f32()?;
+    r.orbit.frame = f.read_u32()?;
+    r.aged.age = f.read_f32()?;
+    if r.kind == EE_GFX_EFFECT_KIND_VIRUS {
+        r.orbit.scroll = f.read_f32()?;
     }
+    Ok(())
 }
 
 /// The disease's and the virus's `Save` after the base's (ignored).
-fn save_sick<F: EffectFile>(r: &EeGfxEffectRecord, f: &mut F) -> i32 {
-    let mut res = f.write_f32(r.orbit.time);
-    if res == OK {
-        res = f.write_u32(r.orbit.frame);
+fn save_sick<F: FileIo>(r: &EeGfxEffectRecord, f: &mut F) -> Result<()> {
+    f.write_f32(r.orbit.time)?;
+    f.write_u32(r.orbit.frame)?;
+    f.write_f32(r.aged.age)?;
+    if r.kind == EE_GFX_EFFECT_KIND_VIRUS {
+        f.write_f32(r.orbit.scroll)?;
     }
-    if res == OK {
-        res = f.write_f32(r.aged.age);
-    }
-    if res == OK && r.kind == EE_GFX_EFFECT_KIND_VIRUS {
-        res = f.write_f32(r.orbit.scroll);
-    }
-    res
+    Ok(())
 }
 
 // ---- EEOrbital's members (EEOrbital.cpp 0x208c9b..0x208e6b, the Graphics + LLE cluster's round 1)

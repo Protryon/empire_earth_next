@@ -9,6 +9,7 @@ use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_state::SaveVersion;
+use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -17,8 +18,7 @@ use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
-    aged_step, load_aged, load_point, save_aged, save_point, EeGfxEffectRecord, EffectFile, EE_GFX_EFFECT_ASK_BLOCKED,
-    OK,
+    aged_step, load_aged, load_point, save_aged, save_point, EeGfxEffectRecord, EE_GFX_EFFECT_ASK_BLOCKED,
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
@@ -156,13 +156,13 @@ pub fn sprite<H: Effect2DHost>(
 
 /// `Load` (`load`) or `Save` of a sprite after `EEEffect2D`'s (whose result each ignores); `version` the file's
 /// version.
-pub fn sprite_file<H: Effect2DHost, F: EffectFile>(
+pub fn sprite_file<H: Effect2DHost, F: FileIo>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
     version: SaveVersion,
     h: &mut H,
-) -> i32 {
+) -> Result<()> {
     let kind = r.kind;
     let s = &mut r.sprite;
     match kind {
@@ -171,130 +171,74 @@ pub fn sprite_file<H: Effect2DHost, F: EffectFile>(
         EE_GFX_EFFECT_KIND_IMPACT | EE_GFX_EFFECT_KIND_IMPACT_BLOOD | EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
             if load {
                 h.object_media();
-                let mut res = load_point(f, &mut s.start);
-                if res != OK {
-                    return res;
+                s.start = load_point(f)?;
+                s.time = f.read_f32()?;
+                s.frame = f.read_u32()?;
+                s.tag_index = 0;
+                s.life = f.read_f32()?;
+                if version >= SaveVersion::minor(0xf5) {
+                    s.tag_index = f.read_u32()?;
                 }
-                res = f.read_f32(&mut s.time);
-                if res != OK {
-                    return res;
-                }
-                res = f.read_u32(&mut s.frame);
-                if res != OK {
-                    return res;
-                }
-                res = f.read_f32(&mut s.life);
-                if res == OK && version >= SaveVersion::minor(0xf5) {
-                    res = f.read_u32(&mut s.tag_index);
-                } else {
-                    s.tag_index = 0;
-                }
-                res
             } else {
-                let mut res = save_point(f, &s.start);
-                if res != OK {
-                    return res;
-                }
-                res = f.write_f32(s.time);
-                if res != OK {
-                    return res;
-                }
-                res = f.write_u32(s.frame);
-                if res != OK {
-                    return res;
-                }
-                res = f.write_f32(s.life);
-                if res == OK {
-                    res = f.write_u32(s.tag_index);
-                }
-                res
+                save_point(f, &s.start)?;
+                f.write_f32(s.time)?;
+                f.write_u32(s.frame)?;
+                f.write_f32(s.life)?;
+                f.write_u32(s.tag_index)?;
             }
         }
         // 0xe2c0f (the media's error stops it) / 0xe2c5b; 0xe5b04 / 0xe5b45: the time and frame
         EE_GFX_EFFECT_KIND_LIGHTNING | EE_GFX_EFFECT_KIND_PLASMA_PULSE => {
             if load {
-                let media = h.object_media();
-                if media != OK && kind == EE_GFX_EFFECT_KIND_LIGHTNING {
-                    return media;
+                let media = Error::check(h.object_media());
+                if kind == EE_GFX_EFFECT_KIND_LIGHTNING {
+                    media?;
                 }
-                let res = f.read_f32(&mut s.time);
-                if res == OK {
-                    f.read_u32(&mut s.frame)
-                } else {
-                    res
-                }
+                s.time = f.read_f32()?;
+                s.frame = f.read_u32()?;
             } else {
-                let res = f.write_f32(s.time);
-                if res == OK {
-                    f.write_u32(s.frame)
-                } else {
-                    res
-                }
+                f.write_f32(s.time)?;
+                f.write_u32(s.frame)?;
             }
         }
         // 0xe5fa0 / 0xe6004: the age, radius, hit points and shrinking flag
         EE_GFX_EFFECT_KIND_PULSE_WAVE => {
             if load {
                 h.object_media();
-                let mut res = f.read_f32(&mut s.age);
-                if res != OK {
-                    return res;
-                }
-                res = f.read_f32(&mut s.radius);
-                if res != OK {
-                    return res;
-                }
-                res = f.read_i32(&mut s.hit_points);
-                if res == OK {
-                    res = f.read_bool(&mut s.shrinking);
-                }
-                res
+                s.age = f.read_f32()?;
+                s.radius = f.read_f32()?;
+                s.hit_points = f.read_i32()?;
+                s.shrinking = f.read_bool()?;
             } else {
-                let mut res = f.write_f32(s.age);
-                if res != OK {
-                    return res;
-                }
-                res = f.write_f32(s.radius);
-                if res != OK {
-                    return res;
-                }
-                res = f.write_i32(s.hit_points);
-                if res == OK {
-                    res = f.write_bool(s.shrinking);
-                }
-                res
+                f.write_f32(s.age)?;
+                f.write_f32(s.radius)?;
+                f.write_i32(s.hit_points)?;
+                f.write_bool(s.shrinking)?;
             }
         }
         // 0xe803e / 0xe8089: the aged record's transformation and age
         crate::gfx::effect_state::EE_GFX_EFFECT_KIND_WATER_RIPPLE => {
             if load {
                 h.object_media();
-                load_aged(r, f)
+                load_aged(r, f)?;
             } else {
-                save_aged(r, f)
+                save_aged(r, f)?;
             }
         }
         // 0xe0ec9 / 0xe0f0f: the age and rotation
         EE_GFX_EFFECT_KIND_FIRE_TRAIL => {
             if load {
                 h.object_media();
-                let res = f.read_f32(&mut s.age);
-                if res == OK {
-                    f.read_f32(&mut s.rotation)
-                } else {
-                    res
-                }
+                s.age = f.read_f32()?;
+                s.rotation = f.read_f32()?;
             } else {
-                let res = f.write_f32(s.age);
-                if res == OK {
-                    f.write_f32(s.rotation)
-                } else {
-                    res
-                }
+                f.write_f32(s.age)?;
+                f.write_f32(s.rotation)?;
             }
         }
-        _ => 0,
+        _ => {}
     }
+    Ok(())
 }
 
 /// The impact's tag point `tag_index` on the unit's current frame (`UpdatePosition`, 0xe15e3: nothing without a

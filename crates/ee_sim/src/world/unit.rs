@@ -342,6 +342,15 @@ impl Unit {
         }
     }
 
+    /// Whether the unit stands as [`Self::turn`] would leave it.
+    pub(crate) fn faces(&self, way: [f32; 2]) -> bool {
+        self.last_turn.is_some_and(|last| {
+            let rows = self.physical_model.location.m.iter().zip(&last.rotation);
+            last.way.map(f32::to_bits) == way.map(f32::to_bits)
+                && rows.flat_map(|(row, turned)| row.iter().zip(turned)).all(|(a, b)| a.to_bits() == b.to_bits())
+        })
+    }
+
     /// Creates a fresh default-initialized `Unit` with `reference_count = 1` and identity physical model.
     pub fn new(is_complex_alloc: bool) -> Self {
         let complex = EeUnitsComplexUnitFields {
