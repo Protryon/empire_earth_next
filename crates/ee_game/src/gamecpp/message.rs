@@ -79,7 +79,10 @@ pub(crate) fn with_selected_members<R>(
     read: impl FnOnce(&[ee_sim::ids::UnitHandle]) -> R,
     world: &ee_sim::World,
 ) -> R {
-    let selected = ee_sim::units::player::with_player_in(world, pl as u64, |p| p.objects.mSelectedGroup).flatten();
+    let selected = ee_sim::units::player::with_player_in(world, ee_sim::ids::PlayerHandle::from_u64(pl as u64), |p| {
+        p.objects.mSelectedGroup
+    })
+    .flatten();
     read(selected.map_or(&[], |id| group_obj::members(world, id)))
 }
 
@@ -406,7 +409,7 @@ pub(super) fn apply_selection(
             ({
                 let world = &mut *sim_world;
                 ee_sim::units::upgrade_media::GroupCue::SavedSelection(ee_sim::ids::UnitHandle::from_u64(unit as u64))
-                    .queue_in(world, pl as u64)
+                    .queue_in(world, ee_sim::ids::PlayerHandle::from_u64(pl as u64))
             });
         }
     }

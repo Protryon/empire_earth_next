@@ -606,7 +606,8 @@ fn editor_restores_epochs_only_for_an_installed_tree() {
     world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), player);
     let (_, owner) = restore_epochs(&mut world, player, (2, 9)).unwrap();
     let fields = world.tech().tree_fields(tree);
-    assert_eq!(owner, fields.mPlayer.raw() as u64);
+    assert_eq!(owner, Some(player));
+    assert_eq!(fields.mPlayer.raw(), player.raw());
     assert_eq!((fields.mCurrentEpoch, fields.mStartEpoch, fields.mEndEpoch), (2, 2, 9));
 }
 

@@ -46,8 +46,9 @@ fn remove(owner: &WorldCell, id: UnitId, world: &mut World) {
     }
     kill(owner, unit, world);
     let player = crate::gamecpp::records::unit_player_in(unit as usize, world);
+    let player = ee_sim::ids::PlayerHandle::from_u64(player as u64);
     if let Some(unit) = ee_sim::ids::UnitHandle::from_u64(unit) {
-        player_units::kill_unit(owner, player as u64, unit, false, world);
+        player_units::kill_unit(owner, player, unit, false, world);
     }
 }
 
@@ -255,7 +256,7 @@ impl SelectionHost for Selection<'_> {
     }
     fn kill_part(&mut self, unit: UnitId, player: Option<PlayerId>, world: &mut World) {
         let unit = unit_handle_opt_in(Some(unit), world) as u64;
-        let player = player.map_or(0, |player| world.player_handle(player));
+        let player = player.and_then(|player| world.player_key(player));
         kill(self.0, unit, world);
         if let Some(unit) = ee_sim::ids::UnitHandle::from_u64(unit) {
             player_units::kill_unit(self.0, player, unit, false, world);

@@ -1564,7 +1564,7 @@ pub fn players_digest(
             (0..n).map(|j| (h(owner, O::PlayerEnemy, q, &[j as i64], sim_world) as i32).to_string()).collect();
         let (upgrades, points, shared_los) = ({
             let world = &*sim_world;
-            ee_sim::units::player::with_player_in(world, q as u64, |player| {
+            ee_sim::units::player::with_player_in(world, ee_sim::ids::PlayerHandle::from_u64(q as u64), |player| {
                 let civ = &player.civilization;
                 (civ.mPurchasedUpgrades.mCount, civ.mAvailablePoints, player.saved.mSharedLOS)
             })

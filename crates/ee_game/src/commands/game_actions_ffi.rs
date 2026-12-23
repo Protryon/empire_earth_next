@@ -540,7 +540,7 @@ impl ViewHost for CommandContext<'_> {
         *map::terrain_in(world).planes()
     }
     fn next_event(&mut self, world: &mut World) -> Option<[i32; 2]> {
-        let player = records::current_player_in(world) as u64;
+        let player = ee_sim::ids::PlayerHandle::from_u64(records::current_player_in(world) as u64);
         let next = ee_sim::units::player::with_player_mut_in(world, player, |player| {
             player.events.events.as_deref_mut().and_then(ee_sim::units::player_events::ee_units_events_next)
         });

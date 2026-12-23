@@ -623,9 +623,8 @@ impl Speaker {
                 p.fields.mLastAcknowledgementTime = now as i32;
             });
         }
-        let unit = UnitHandle::opt_u64(self.resolve(world));
-        crate::units::upgrade_media::GroupCue::Command { unit: UnitHandle::from_u64(unit), cue }
-            .queue_in(world, player.raw_u64());
+        let unit = self.resolve(world);
+        crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player);
     }
 
     pub(super) fn play(self, h: &mut impl SelectionHost, player: PlayerHandle, sim_world: &mut crate::World) {
