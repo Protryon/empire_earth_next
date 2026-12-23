@@ -79,11 +79,11 @@ impl Mock {
 impl UhHost for Mock {
     fn technology_calamity(
         &mut self,
-        player: u64,
+        player: Option<PlayerHandle>,
         technology: i32,
         _sim_world: &crate::World,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
-        let node = self.record(Trace::TechNode, player, 0, i64::from(technology), 0) as u64;
+        let node = self.record(Trace::TechNode, PlayerHandle::opt_u64(player), 0, i64::from(technology), 0) as u64;
         if node == 0 {
             return None;
         }
@@ -351,9 +351,12 @@ fn cheat_completes_the_placed_building() {
 fn calamities_and_ghosts() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::TechNode, 9, 0, 3, 50);
-    assert_eq!(calamity_of(&mut h, 9, 4, sim_world), (0, 0, false));
+    assert_eq!(calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), 4, sim_world), (None, 0, false));
     assert!(h.rust.is_empty());
-    assert_eq!(calamity_of(&mut h, 9, 3, sim_world), (51, 6, true));
+    assert_eq!(
+        calamity_of(&mut h, Some(crate::ids::PlayerHandle::fixture(9)), 3, sim_world),
+        (Some(crate::ids::CalamityClassHandle::fixture(51)), 6, true)
+    );
     assert_eq!(h.rust, ["node_calamity"]);
 }
 
@@ -563,8 +566,8 @@ fn a_visible_rally_target_uses_the_saved_class_even_while_ids_are_shadowed() {
     w.unit_ids.register(42, old.raw());
     let order = UnitQueries::order(42).resolve(&w);
     assert_eq!(order.handle, Some(old));
-    assert!(order.rally_attack(42, 0, None));
-    assert!(!order.rally_attack(42, 0, Some(77)));
+    assert!(order.rally_attack(42, None, None));
+    assert!(!order.rally_attack(42, None, Some(77)));
     assert!(rally_targetable(&w, 42, old.raw_u64(), true));
     assert!(!rally_targetable(&w, 42, old.raw_u64(), false));
     assert!(!rally_targetable(&w, u32::MAX, old.raw_u64(), true));

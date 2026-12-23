@@ -19,8 +19,8 @@ pub trait TownSplitHost {
     fn delete(&mut self, town: u64);
     fn register_area(&mut self, town: u64);
     fn file(&mut self) -> impl FilePrims + SaveIo;
-    fn read_towns<R>(&self, player: PlayerHandle, read: impl FnOnce(&[u64]) -> R) -> R;
-    fn edit_towns(&mut self, player: PlayerHandle, edit: impl FnOnce(&mut Vec<u64>));
+    fn read_towns<R>(&self, player: PlayerHandle, read: impl FnOnce(&[Option<TownHandle>]) -> R) -> R;
+    fn edit_towns(&mut self, player: PlayerHandle, edit: impl FnOnce(&mut Vec<Option<TownHandle>>));
 }
 
 /// Created towns stay private until every saved area has been restored.
@@ -51,7 +51,7 @@ pub(super) fn saved_town(f: &EeTownFields, hull: Vec<(i32, i32)>) -> SavedTown {
     }
 }
 
-fn snapshot(world: &crate::World, handle: u64) -> SavedTown {
+fn snapshot(world: &crate::World, handle: TownHandle) -> SavedTown {
     let town = world.towns().get(handle).expect("live town");
     let hull = town.area.area.hull_points().iter().map(|pt| (pt.x, pt.y)).collect();
     saved_town(&town.town, hull)
@@ -78,7 +78,7 @@ impl<H: TownSplitHost> TownSplit<H> {
 
     fn handle(&mut self, player: u32, index: usize) -> u64 {
         let p = self.h.player(player).expect("a town's player");
-        self.h.read_towns(p, |towns| towns.get(index).copied().unwrap_or(0))
+        self.h.read_towns(p, |towns| towns.get(index).copied().flatten().map_or(0, TownHandle::raw_u64))
     }
 }
 #[cfg(test)]
@@ -100,7 +100,7 @@ impl<H: TownSplitHost> FilePrims for TownSplit<H> {
 impl<H: TownSplitHost> TownHost for TownSplit<H> {
     fn occupied(&mut self, player: u32) -> Vec<usize> {
         let Some(p) = self.h.player(player) else { return Vec::new() };
-        self.h.read_towns(p, |towns| towns.iter().enumerate().filter_map(|(i, &t)| (t != 0).then_some(i)).collect())
+        self.h.read_towns(p, |towns| towns.iter().enumerate().filter_map(|(i, t)| t.map(|_| i)).collect())
     }
     fn snapshot(&mut self, player: u32, index: usize) -> SavedTown {
         self.h.snapshot(self.h.player(player).expect("a town's player"), index)
@@ -127,7 +127,7 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
         let p = self.h.player(player).expect("a town's player");
         for t in self.made.drain(..) {
             self.h.register_area(t);
-            self.h.edit_towns(p, |towns| towns.push(t));
+            self.h.edit_towns(p, |towns| towns.push(TownHandle::from_u64(t)));
         }
     }
     fn restore(&mut self, player: u32, index: usize, saved: &SavedTown) {
@@ -140,7 +140,7 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
     fn reorder(&mut self, player: u32, order: &[usize]) {
         let p = self.h.player(player).expect("a town's player");
         self.h.edit_towns(p, |towns| {
-            *towns = order.iter().map(|&i| towns.get(i).copied().unwrap_or(0)).collect();
+            *towns = order.iter().map(|&i| towns.get(i).copied().flatten()).collect();
         });
     }
     fn debug(&mut self, text: &str) {
@@ -148,25 +148,22 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
     }
 }
 
-use super::player_lists::PlayerList;
-
-fn slots(world: &crate::World, player: PlayerHandle) -> &[u64] {
-    &world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live town owner")[PlayerList::Towns]
+fn slots(world: &crate::World, player: PlayerHandle) -> &[Option<TownHandle>] {
+    &world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live town owner").towns
 }
 
 /// Restart each occupied town after FinishLoad. Near-water checks only
 /// update the town record, so the player's slot order stays fixed.
 pub(super) fn restart(world: &mut crate::World, player: PlayerHandle) {
     for index in (0..slots(world, player).len()).rev() {
-        if let Some(town) = TownHandle::from_u64(slots(world, player)[index]) {
+        if let Some(town) = slots(world, player)[index] {
             crate::cp::town_world::update_near_water_in(world, town);
         }
     }
 }
 
-fn slots_mut(world: &mut crate::World, player: PlayerHandle) -> &mut Vec<u64> {
-    &mut world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live town owner")
-        [PlayerList::Towns]
+fn slots_mut(world: &mut crate::World, player: PlayerHandle) -> &mut Vec<Option<TownHandle>> {
+    &mut world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live town owner").towns
 }
 
 /// Copy fields, hulls and area payloads together. Neither game records nor
@@ -183,11 +180,11 @@ pub(super) fn archive(world: &crate::World) -> (i32, Vec<Vec<SavedTown>>) {
             let Some(lists) = world.player_by_handle(player).and_then(|p| p.lists.as_deref()) else {
                 return Vec::new();
             };
-            lists[PlayerList::Towns]
+            lists
+                .towns
                 .iter()
-                .copied()
-                .filter(|&town| town != 0)
-                .map(|handle| {
+                .flatten()
+                .map(|&handle| {
                     let mut row = snapshot(world, handle);
                     row.area = crate::astar::cm_io::area_bytes(world, handle);
                     row
@@ -228,16 +225,16 @@ pub(super) fn stage_native(
             return Err("invalid native town area");
         }
     }
-    slots_mut(repair.world, owner).extend(repair.made.drain(..).map(TownHandle::raw_u64));
+    slots_mut(repair.world, owner).extend(repair.made.drain(..).map(Some));
     Ok(())
 }
 
 impl TownHost for TownRepair<'_> {
     fn occupied(&mut self, _: u32) -> Vec<usize> {
-        slots(self.world, self.player).iter().enumerate().filter_map(|(i, &h)| (h != 0).then_some(i)).collect()
+        slots(self.world, self.player).iter().enumerate().filter_map(|(i, h)| h.is_some().then_some(i)).collect()
     }
     fn snapshot(&mut self, _: u32, index: usize) -> SavedTown {
-        snapshot(self.world, slots(self.world, self.player)[index])
+        snapshot(self.world, slots(self.world, self.player)[index].expect("an occupied town slot"))
     }
     fn stage(&mut self, _: u32, saved: &SavedTown) -> bool {
         use crate::astar::objects::PlayerArea;
@@ -263,7 +260,7 @@ impl TownHost for TownRepair<'_> {
     fn commit(&mut self, _: u32) {
         for town in self.made.drain(..) {
             crate::astar::cm_passes::register_player_area(self.world, town.into());
-            slots_mut(self.world, self.player).push(town.raw_u64());
+            slots_mut(self.world, self.player).push(Some(town));
         }
     }
     fn restore(&mut self, _: u32, index: usize, saved: &SavedTown) {

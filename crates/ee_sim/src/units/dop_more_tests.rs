@@ -222,7 +222,7 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mUnitID = 0x0100_0001;
     let (key, unit) = world.units_mut().insert(source, true);
-    player.buckets[1].first = unit as usize;
+    player.buckets[1].first = crate::ids::UnitHandle::from_u64(unit);
     player.buckets[1].count = 1;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);

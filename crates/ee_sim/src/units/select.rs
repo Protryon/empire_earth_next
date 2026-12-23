@@ -20,15 +20,12 @@ use crate::units::store::{UnitView, EE_UNIT_COMPLEX_SELF};
 pub const EE_UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
 
 /// The picked ids of `ids` for the player object `player` (the store records' `player`), in order.
-pub fn select_pick(view: &mut impl UnitView, player: u64, ids: &[u32], out: &mut Vec<u32>) {
+pub fn select_pick(view: &mut impl UnitView, player: Option<PlayerHandle>, ids: &[u32], out: &mut Vec<u32>) {
     // the group's units after the clear: the valid ones added so far (EEGroup::Contains is a linear search)
     let mut added: Vec<u32> = Vec::new();
     for &id in ids {
         let Some(unit) = view.unit(id) else { continue };
-        if unit.player != PlayerHandle::from_u64(player)
-            || unit.object_kind != EE_OBJECT_COMPLEX_UNIT
-            || unit.complex != EE_UNIT_COMPLEX_SELF
-        {
+        if unit.player != player || unit.object_kind != EE_OBJECT_COMPLEX_UNIT || unit.complex != EE_UNIT_COMPLEX_SELF {
             continue;
         }
         if !added.contains(&id) && unit.built != 0 && unit.unit_type != EE_UNIT_TYPE_PATH_POINT {
@@ -46,13 +43,13 @@ mod tests {
     use crate::units::store::{EeUnitRecord, EE_UNIT_COMPLEX_NONE};
     use std::collections::BTreeMap;
 
-    const P: u64 = 0x5000;
+    const P: Option<PlayerHandle> = Some(PlayerHandle::fixture(0x5000));
 
     fn unit(id: u32) -> EeUnitRecord {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            player: PlayerHandle::from_u64(P),
+            player: P,
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             complex: EE_UNIT_COMPLEX_SELF,
             valid: 1,

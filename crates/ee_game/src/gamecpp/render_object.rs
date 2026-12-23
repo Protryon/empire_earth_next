@@ -1261,7 +1261,7 @@ fn drawn_unit(
             let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
             let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
             let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
-            let complex = u.complex_unit_handle_in(w) as P;
+            let complex = ee_sim::ids::UnitHandle::opt_raw(u.complex_key_in(w));
             let physical = u.unit_fields().mComplexUnit.and_then(|id| w.units().get(id)).map(|c| {
                 let pm = &c.physical_model;
                 let placed = ee_render::model_cache::PlacedModel {
@@ -1445,16 +1445,12 @@ pub(super) fn world_key(owner: &crate::sim_world::WorldCell, world: &ee_sim::Wor
     let mut key = Fnv::new();
     let player = world.player_by_handle(player).expect("published RFIL player");
     let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
-    let id = |handle: usize| {
-        if handle == 0 {
-            0
-        } else {
-            world.units().get_by_handle(handle as u64).expect("live viewed unit").rts.mUnitID
-        }
+    let id = |unit: Option<ee_sim::ids::UnitHandle>| {
+        unit.map_or(0, |unit| world.units().get_by_handle(unit).expect("live viewed unit").rts.mUnitID)
     };
     key.add(player.raw_id());
-    key.add(id(player.objects.mViewedUnit.raw()));
-    key.add(id(player.objects.mSelectedViewedUnit.raw()));
+    key.add(id(player.objects.mViewedUnit));
+    key.add(id(player.objects.mSelectedViewedUnit));
     let header = ee_sim::world::WorldView::from_world(world).expect("RFIL header");
     let map = world.map_by_handle(header.rts().get().mMap as u64).expect("published RFIL map");
     let terrain = owner.terrain_views.read(header.rts().get().mMap as usize);

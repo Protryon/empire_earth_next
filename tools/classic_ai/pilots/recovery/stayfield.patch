@@ -1,0 +1,9 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1139,5 +1139,5 @@
+                             if u == nil then break end
+                             if not R.tower_risk(memory, u, f) then
+-                                u = table.remove(idle, nearer(f, "plot", true))
++                                u = table.remove(idle, nearer(f, "plot", false))
+                                 ai.repair({u.id}, f.id)
+                                 wanted = wanted - 1

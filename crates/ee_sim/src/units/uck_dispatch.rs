@@ -485,10 +485,9 @@ pub(super) fn part_left_out_in(world: &crate::World, class: Option<UnitClassHand
         return false;
     }
     while let Some(part) = piece {
-        let previous = part.previous_part_handle();
-        if previous == 0 {
+        let Some(previous) = part.previous_part_key() else {
             return part.command_type() != ACTION_CLOSED;
-        }
+        };
         piece = UnitView::from_world_handle(world, previous);
     }
     true

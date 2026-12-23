@@ -84,7 +84,7 @@ impl ag::AgRecords for crate::World {
         attack_class(self, u.raw_u64(), class)
     }
     fn num_cargo(&self, u: UnitHandle) -> u32 {
-        super::rec::UnitKey::ComplexOf(u.raw_u64()).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
+        super::rec::UnitKey::ComplexOf(Some(u)).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
     }
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle> {
         super::rec::MapSource::Active(0)
@@ -95,9 +95,9 @@ impl ag::AgRecords for crate::World {
     fn passable_by(&self, obj: UnitHandle, by: UnitHandle) -> bool {
         super::unit_calls::game::is_passable_by_in(self, obj, Some(by))
     }
-    fn can_cast(&self, u: UnitHandle, (calamity, node): (u64, u64)) -> bool {
+    fn can_cast(&self, u: UnitHandle, (calamity, node): (Option<CalamityClassHandle>, u64)) -> bool {
         let Some((unit, class)) = super::rec::unit_and_class_in(self, u.raw_u64()) else { return false };
-        let calamity = crate::tech::calamity_class::ClassKey::Handle(CalamityClassHandle::from_u64(calamity));
+        let calamity = crate::tech::calamity_class::ClassKey::Handle(calamity);
         let cost = self.calamity_classes.class(calamity).map_or(0, |c| c.cost);
         unit.complex.mPower >= cost
             && class.is_some_and(|ty| {
@@ -272,7 +272,7 @@ impl AgGame<'_> {
         let (phase, pending) = match start {
             GroupStart::Replace => (AssignmentPhase::Retire(None), None),
             GroupStart::ResetPaths => (AssignmentPhase::Reset(None), None),
-            GroupStart::Publish(player) => (AssignmentPhase::Install(None), PlayerHandle::from_u64(player.raw())),
+            GroupStart::Publish(player) => (AssignmentPhase::Install(None), player),
         };
         let mut plan = ag::Plan::new(group);
         self.advance_order(&mut plan, Some(Assignment { goal, action, queued, pending, phase }), sim_world);
@@ -631,7 +631,7 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
     let (x, y) = u.tile_xy();
     let mut o = EeUnitsAgUnit {
         class_obj: class.map(|c| c.handle()),
-        complex: UnitHandle::from_u64(u.complex_unit_handle_in(world)),
+        complex: u.complex_key_in(world),
         player: u.player_in(world).map(|p| p.key()),
         tile_x: x as i32,
         tile_y: y as i32,

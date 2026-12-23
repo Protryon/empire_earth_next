@@ -19,7 +19,7 @@ fn caster(_owner: &crate::sim_world::WorldCell, world: &WorldView, sim_world: &e
     visit_player_units_in(
         &p,
         |_, u| {
-            if first.is_none() && u.complex_unit_handle() != 0 && u.hit_points() > 0 {
+            if first.is_none() && u.complex_key().is_some() && u.hit_points() > 0 {
                 first = Some(u.handle() as usize);
             }
         },
@@ -49,7 +49,7 @@ fn target(
                 let (ux, uy) = u.tile_xy();
                 let (dx, dy) = (ux - x, uy - y);
                 let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
-                if u.complex_unit_handle() != 0 && u.hit_points() > 0 && best.is_none_or(|(_, b)| d < b) {
+                if u.complex_key().is_some() && u.hit_points() > 0 && best.is_none_or(|(_, b)| d < b) {
                     best = Some((u.id(), d));
                 }
             },

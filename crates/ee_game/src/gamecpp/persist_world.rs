@@ -626,8 +626,11 @@ fn gather_ghosts(
     let players = roster.count;
     for p in 0..players as u64 {
         let pl = roster.at(p as i64);
-        let mut u =
-            if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
+        let mut u = if pl != 0 {
+            super::records::with_player(pl, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
+        } else {
+            0
+        };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u, sim_world);
             if cx != 0 {
@@ -643,8 +646,11 @@ fn gather_ghosts(
     }
     for p in 0..players as u64 {
         let pl = roster.at(p as i64);
-        let mut u =
-            if pl != 0 { super::records::with_player(pl, |p| p.objects.mFirstUnit, sim_world).raw() } else { 0 };
+        let mut u = if pl != 0 {
+            super::records::with_player(pl, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
+        } else {
+            0
+        };
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u, sim_world);
             if cx != 0 {

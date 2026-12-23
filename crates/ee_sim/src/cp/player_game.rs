@@ -1774,14 +1774,14 @@ impl PlayerMutation for RestoreRoster {
                 ops::stranded(
                     self.version,
                     x as i32,
-                    u.complex_unit_handle_in(world) != 0,
+                    u.complex_key_in(world).is_some(),
                     terrain,
                     c.map_or(0, |c| c.unit_type()) as u32,
                     c.map_or(0, |c| c.domains()),
                     c.is_some_and(|c| c.unit_class().fields.mIsProjectile),
                     || pw::can_move_on(world, &u, ops::TERRAIN_CLIFF as i32),
                 )
-                .then(|| u.handle())
+                .then(|| u.key())
             })
             .collect();
         crate::units::player_lists::append_stranded(world, self.player, stranded);
@@ -2104,7 +2104,7 @@ pub(crate) fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by
         if by_class
             && unit.class_in(w).is_some_and(|c| {
                 ops::hero_walk_counts(
-                    unit.complex_unit_handle_in(w) != 0,
+                    unit.complex_key_in(w).is_some(),
                     unit.hit_points() as i32,
                     c.category() as u32,
                     c.unit_type() as u32,

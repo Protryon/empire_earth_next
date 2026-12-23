@@ -28,16 +28,11 @@ impl Target<'_> {
             _ => u32::MAX,
         }
     }
-    pub(super) fn patrol_route(&self) -> u64 {
-        let Some(goal) = self.unit().and_then(|u| u.complex.mGoalState).and_then(|id| self.world.goals().get(id))
-        else {
-            return 0;
-        };
+    pub(super) fn patrol_route(&self) -> Option<crate::ids::PatrolGroupId> {
+        let goal = self.unit().and_then(|u| u.complex.mGoalState).and_then(|id| self.world.goals().get(id))?;
         match &goal.state {
-            crate::world::GoalKind::Patrol(p) if goal.kind == 9 => {
-                p.group_handle().map_or(0, crate::ids::PatrolGroupId::to_raw)
-            }
-            _ => 0,
+            crate::world::GoalKind::Patrol(p) if goal.kind == 9 => p.group_handle(),
+            _ => None,
         }
     }
 }

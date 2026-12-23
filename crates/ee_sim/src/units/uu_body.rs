@@ -1841,7 +1841,7 @@ impl HealthWalk {
 /// same arena supplies the next link, complex part and effect table.
 pub(crate) fn mark_generated(world: &mut crate::World, player: Option<PlayerHandle>) {
     let Some(owner) = world.player_by_handle(player) else { return };
-    let first = owner.objects.mFirstUnit.raw() as u64;
+    let first = owner.objects.mFirstUnit;
     let (areas, units) = world.effects_and_units();
     let mut current = units.get_by_handle(first);
     while let Some(unit) = current {
@@ -2425,7 +2425,7 @@ pub mod game {
             use crate::units::rec::UnitKey;
             if let Some(complex) = self.read_site(
                 |w| {
-                    UnitKey::ComplexOf(UnitHandle::opt_u64(unit))
+                    UnitKey::ComplexOf(unit)
                         .resolve(w)
                         .and_then(|(_, u)| (u.unit.mHitPoints > 0).then(|| u.as_handle()))
                 },
