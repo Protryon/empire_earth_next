@@ -120,8 +120,7 @@ impl Loader {
     /// silent.
     fn download_band(&mut self, band: &Band, resolve: Resolve) {
         for instrument in &band.instruments {
-            let mut slot = instrument.collection.lock().expect("no panics while locked");
-            if slot.is_some() {
+            if instrument.collection().is_some() {
                 continue;
             }
             if instrument.options & (INSTRUMENT_VALID_PATCH | INSTRUMENT_VALID_BANKSELECT) == 0 {
@@ -131,7 +130,10 @@ impl Loader {
             if instrument.options & (INSTRUMENT_GENERAL_MIDI | INSTRUMENT_ROLAND_GS | INSTRUMENT_YAMAHA_XG) != 0 {
                 reference.file = Some("gm.dls".into());
             }
-            *slot = self.collection(&reference, resolve).ok();
+            if let Ok(collection) = self.collection(&reference, resolve) {
+                // (empty: checked above, and only the loader sets it)
+                let _ = instrument.collection.set(collection);
+            }
         }
     }
 

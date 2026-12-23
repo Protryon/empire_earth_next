@@ -4,7 +4,7 @@
 //! The instruments' collections are SoundFonts here ([`super::loader::Collection`]), set when a band is downloaded.
 
 use std::sync::atomic::AtomicU32;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use super::loader::Collection;
 use super::riff::{fourcc, Riff, LIST, RIFF};
@@ -88,7 +88,7 @@ pub struct Instrument {
     pub reference: Reference,
     /// The collection, once downloaded (a band's instruments are downloaded on the game's thread, read on the
     /// audio thread's band changes).
-    pub collection: Mutex<Option<Arc<Collection>>>,
+    pub collection: OnceLock<Arc<Collection>>,
 }
 
 impl Instrument {
@@ -114,8 +114,8 @@ impl Instrument {
         s
     }
 
-    pub fn collection(&self) -> Option<Arc<Collection>> {
-        self.collection.lock().expect("no panics while locked").clone()
+    pub fn collection(&self) -> Option<&Arc<Collection>> {
+        self.collection.get()
     }
 
     /// The collection's file as dmusic kept it: a general MIDI, GS or XG instrument with a valid patch is from
