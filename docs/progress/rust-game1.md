@@ -120,7 +120,7 @@ deadlock, only cost time.
 | `DATABASE` | `gamecpp/database.rs` | UI and Lo; all read | copy. Stays: the published tables |
 | `DATA_PATH`, `GAME_WINDOW` | `gamecpp/startup.rs`, `gamecpp/mod.rs` | UI; all read | copy. Stay |
 | `SENDER` | `rts/graphics.rs` | all post to G | one post. A field of the `WorldCell` beside `graphics_run` |
-| `STATE` | `preload.rs` | Lo; UI posts | Lo owns the queue: `queueing` is a message already |
+| `STATE` | `preload.rs` | Lo | next. Nobody sends "hold" or "flush" (only `PreloadQueue::admit` and `shutdown` post to the loader's thread, four kinds of message; the fixture and the tools post none), so the held queue goes, and "quit" ends the loop |
 | `GATE` | `sim_world.rs` | all | stays until nobody but P reads the World |
 | (gone) `COPY` | `frame.rs` | UI and G | done: see "The interface's picture" |
 | `NONE` | `mods.rs` | any | no lock in use: the empty set of mods |
@@ -200,6 +200,63 @@ lock, with a number, a count of its uses and a refusal for a second thread. Now 
   runs are two orders; before, the second replaced the first one's message, and the first was lost.
 - A gesture of the scenario editor (a stroke, a unit being moved) goes on after a post. Its state is shared by the
   tool and the queued run (`PaintRef`, `SewActionRef`), as before.
+
+## Plan: a message is a value
+
+Not started. It waits for the change of `ee_net` that the lane base-globals has in work, and is built on it.
+
+Now: a message is a number. `mrecord::RECORDS` has the game's messages (even numbers) and `netrecord::RECORDS` the
+engine's (odd ones), each table under a lock that the UI, the physics, the network threads and the recorder take for every
+field they read. Each owner counts by hand (`msg_reference`, `msg_dereference`); 0 is "no message".
+
+Then: `ee_net::net::Msg` is a shared pointer to a message, behind the trait that `ee_game` implements for its two kinds.
+Clone takes the place of the reference, drop the place of the release, `Option<Msg>` the place of 0. Both tables, their
+locks and the numbers go. The bytes on the wire, their checks on import and the order of the messages stay.
+
+**Who frees, on which thread.** The last owner, on its own thread, whichever that is. That is safe:
+
+- A game message has fixed bytes, a text and a list. An engine message has the same and its inputs, which are messages.
+  Dropping one frees memory and nothing else: no lock, no call into the session or the World, no file. Today's
+  `release` does the same, and frees outside its table's lock.
+- An input cannot carry inputs (`netrecord::carries_inputs` refuses it), so a drop goes two levels deep at most.
+- It stays so by type: the message has no `Drop` of its own, only fields that are plain data. A test counts the messages
+  that live after a tick with inputs was answered, resent and forgotten.
+
+**Who may change a message.** Its only owner, before it gives the message away. The changes that come later today:
+
+| Change | Where | Then |
+|---|---|---|
+| the sender's and the receiver's slot | `server.rs`, `client.rs` before a send | set before the message goes into the queue |
+| the slot of an answer that is kept for a resend | `client.rs` `process_communications_tick_message` | the kept one is a copy with its own slot. The slot is set at every resend, so the bytes are the same |
+| the tick a pause waits for | `send_communications_tick`, on the first of the waiting messages | the queue owns it. Whoever asked for the pause only drops its own |
+| the number of a fast selection | `prepare_local_input` | before the message goes to the recorder |
+| the inputs of a tick | while it is built | as now |
+| the fields a running message writes back | `mrecord::execute_body` | the test below decides: who reads them after the run must get the new ones |
+
+`Arc::get_mut` makes a change of a shared message a refusal (a verify), not a race. "The same message" in the ring of
+sent messages (`msgmgr.rs` `store`) compares the pointers.
+
+**The numbers in `ee_sim`.** The trait of `netmsg::session` passes a message as `u64`, with `retain` and `release`. It
+gets a type of its own for the message, which `ee_game` names, and loses the two calls.
+
+**What base-globals changes first** (one commit, not there yet): the recorder of messages (`recplay.rs`) goes, and with it
+the file operations of `QHost`, `QueueServices` and `MessageIo`. Who releases a message stays. The goldens of `ee_net` have
+the reference and the release as numbered operations, so their replay must count clones and drops in the same order. A
+server whose publish failed neither uses nor releases a message (`take_in`). With a value it would be released, which is a
+change to name in the commit.
+
+**Slices**, each with the same exports of a recorded game before and after:
+
+1. `ee_net`: the hosts' traits get a type for the message; the queues hold it. The game still names a number behind a
+   small owner that counts, so that this step changes no behaviour and `ee_game` hardly at all.
+2. `ee_sim::netmsg::session` and the queues of `ee_game` (`PendingMessage`, the server's queue, `OwnedMessage`, which then goes).
+3. The two kinds become values, the tables go.
+
+**Tests.** First of all, before any slice, one for the fields that a running message writes back: for every kind, a message
+held by two owners runs, and each later read (the tape, the capture, the export, a second run) must see what it sees
+today. It is written against the tables and passes there. It must fail when the run is given a copy whose result is
+thrown away. The queue tests of `ee_net` count what lives, not only the calls. The LAN game of two instances, with a pause
+and a save. The bytes of a recorded game's messages before and after.
 
 ## The statics of this lane
 
