@@ -82,9 +82,7 @@ impl Act {
                     return;
                 }
                 let done = StepDone { rounds, outcome: Mutex::new(Some((reply, result))) };
-                let event = crate::ui_runtime::game_event::event_new(7, 0, done);
-                crate::gamecpp::msg_direct::ui_post_event(event);
-                crate::ui_runtime::game_event::release(event);
+                crate::gamecpp::msg_direct::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(done));
             }
             Self::Call { code, arg } => code(arg),
         }

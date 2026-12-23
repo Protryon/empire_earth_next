@@ -7,6 +7,7 @@
 
 #[path = "editor_selt_queue.rs"]
 pub(crate) mod queue;
+use crate::ui_runtime::game_event::UiEvent;
 use ee_base::fs::FileHandle;
 use queue::{Command, Inbox};
 
@@ -78,8 +79,8 @@ impl Localization {
     }
 }
 
-/// Work for the load thread. An event or a loaded object stays referenced until the thread has handled it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Work for the load thread. A loaded object stays referenced until the thread has handled it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum LoadJob {
     /// The editor closes. This and the tests end the thread.
     Quit,
@@ -106,7 +107,7 @@ pub(crate) enum LoadJob {
     },
     LoadTerrain(u32),
     UnloadTerrain(u32),
-    PostEvent(usize),
+    PostEvent(UiEvent),
     ShowLoaded(usize),
 }
 
@@ -147,8 +148,7 @@ pub(crate) trait LoadHost {
     fn leave_editor(&mut self);
     fn test_from_editor(&mut self);
     fn test_from_game(&mut self);
-    fn post_event(&mut self, event: usize);
-    fn release_event(&mut self, event: usize);
+    fn post_event(&mut self, event: UiEvent);
     fn show_loaded(&mut self, object: usize);
     fn release_object(&mut self, object: usize);
 }
@@ -249,7 +249,6 @@ pub fn c_format(format: &[u8], args: &[EeScreensSeltArg]) -> Vec<u8> {
 /// Return the references retained by the editor for a job that never ran.
 fn discard<H: LoadHost>(h: &mut H, item: Command) {
     match item {
-        Command::Job(LoadJob::PostEvent(event)) => h.release_event(event),
         Command::Job(LoadJob::ShowLoaded(object)) => h.release_object(object),
         Command::Job(_) | Command::Barrier(_) => {}
     }
@@ -265,8 +264,8 @@ pub(crate) fn main<H: LoadHost>(h: &mut H, inbox: Inbox) {
         let mut done = false;
         match item {
             Some(Command::Job(job)) => {
-                run_job(h, job);
                 done = matches!(job, LoadJob::Quit | LoadJob::TestFromEditor | LoadJob::TestFromGame);
+                run_job(h, job);
             }
             Some(Command::Barrier(reply)) => {
                 let _ = reply.send(());
@@ -296,10 +295,7 @@ fn run_job<H: LoadHost>(h: &mut H, job: LoadJob) {
         LoadJob::UnloadEpochs { player, count } => unload_epochs(h, player, count),
         LoadJob::LoadTerrain(index) => load_terrain(h, index),
         LoadJob::UnloadTerrain(index) => unload_terrain(h, index),
-        LoadJob::PostEvent(event) => {
-            h.post_event(event);
-            h.release_event(event);
-        }
+        LoadJob::PostEvent(event) => h.post_event(event),
         LoadJob::ShowLoaded(object) => {
             h.show_loaded(object);
             h.release_object(object);

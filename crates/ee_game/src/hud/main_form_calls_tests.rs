@@ -122,7 +122,7 @@ fn the_mouse_modes_actions() {
     let mut f = Fake::default();
     f.answer("end_cinematic_event_new", &[9]);
     run(&mut f, |h, _| h.end_cinematic());
-    assert_eq!(f.calls(), "end_cinematic_event_new()\npost_event(EventKey(9))\nevent_dereference(EventKey(9))");
+    assert_eq!(f.calls(), "end_cinematic_event_new()\npost_event(Numbered(9))");
     let mut f = Fake::default();
     f.out("gate_preview", 3);
     assert_eq!(run(&mut f, |h, world| h.preview_gate(AT, 7, world)), 3);
@@ -190,7 +190,7 @@ fn a_hot_key_makes_an_event_for_each_code() {
     assert_eq!(
         f.calls(),
         "screen_event_new(3)\nscreen_event_new(4)\nscreen_event_new(0)\nmf_add_hot_key(form, 1, 2, 3, 4, \
-         [None, Some(EventKey(50)), Some(EventKey(51)), None], 0, true)"
+         [None, Some(Numbered(50)), Some(Numbered(51)), None], 0, true)"
     );
 }
 

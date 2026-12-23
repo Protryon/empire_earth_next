@@ -215,7 +215,6 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
 pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: u32) {
     if let Some(event) = c.screen_event_new(event) {
         c.post_event(event);
-        c.event_dereference(event);
     }
 }
 

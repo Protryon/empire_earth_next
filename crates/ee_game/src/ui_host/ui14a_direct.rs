@@ -547,7 +547,7 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
 
 // ---- the events, the players, the mini map's flare, the texts
 
-pub(crate) fn end_cinematic_event_new() -> Option<crate::ui_runtime::game_event::EventKey> {
+pub(crate) fn end_cinematic_event_new() -> Option<crate::ui_runtime::game_event::UiEvent> {
     crate::ui_host::cpp_direct::screen_event_new(crate::ui_runtime::cpp_events::EE_SCREENS_EV_END_CINEMATIC)
 }
 /// Register the player’s herds or towns with the continent manager.

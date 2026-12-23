@@ -93,7 +93,6 @@ impl ActionHost for Host<'_> {
         let screen = if scenario { EE_SCREENS_SL_SAVE_SCREEN_SCENARIO } else { EE_SCREENS_SL_SAVE_SCREEN_GAME };
         if let Some(event) = crate::ui_runtime::cpp_events::screen_event(screen, 0, 0) {
             crate::ui_runtime::ui_objects::ui_post_event(event);
-            crate::ui_runtime::game_event::release(event);
         }
     }
     fn fill_tech_list(&mut self, left: bool, first: i32, last: i32, world: &mut World) {

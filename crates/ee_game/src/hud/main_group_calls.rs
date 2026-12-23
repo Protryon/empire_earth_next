@@ -63,14 +63,8 @@ pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: HotKey, button: usize
 fn hot_key_events(c: &mut impl Cpp, key: HotKey, button: usize) {
     let event = c.mg_hot_key_event_new(button, true);
     c.mg_hot_key_pressed_event(key, event);
-    if let Some(event) = event {
-        c.event_dereference(event);
-    }
     let event = c.mg_hot_key_event_new(button, false);
     c.mg_hot_key_unpressed_event(key, event);
-    if let Some(event) = event {
-        c.event_dereference(event);
-    }
 }
 
 /// `EEUIEMGHotKeyStatusButton::ProcessEvent` (now the screen event `EE_SCREENS_EV_HOT_KEY`, cpp_events.rs): the

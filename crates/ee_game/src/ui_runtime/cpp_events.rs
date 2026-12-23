@@ -42,7 +42,7 @@ pub(crate) fn event_args<C: Cpp>(
 }
 
 use crate::input::hotkeyobj::HotKey;
-use crate::ui_runtime::game_event::{event_new, Event, EventKey};
+use crate::ui_runtime::game_event::{Event, UiEvent};
 
 #[derive(Debug)]
 struct ScreenEvent {
@@ -51,8 +51,8 @@ struct ScreenEvent {
 }
 
 /// The screen event `code` (none for 0).
-pub(crate) fn screen_event(code: u32, a: usize, b: usize) -> Option<EventKey> {
-    (code != 0).then(|| event_new(3, code, ScreenEvent { code, args: [a, b] }))
+pub(crate) fn screen_event(code: u32, a: usize, b: usize) -> Option<UiEvent> {
+    (code != 0).then(|| UiEvent::new(ScreenEvent { code, args: [a, b] }))
 }
 
 /// Dispatch a model-backed screen event without allocating a native event.
@@ -99,16 +99,12 @@ mod tests {
 
     #[test]
     fn a_screen_event_owns_its_arguments_and_zero_has_no_event() {
-        assert_eq!(screen_event(0, 10, 1), None);
-        let handle = screen_event(EE_SCREENS_EV_HOT_KEY, 10, 1).unwrap();
-        let fields = crate::ui_runtime::game_event::lookup(handle).unwrap();
-        assert_eq!(fields.diagnostics(), (3, EE_SCREENS_EV_HOT_KEY));
-        let event = fields.handler::<ScreenEvent>().unwrap();
+        assert!(screen_event(0, 10, 1).is_none());
+        let posted = screen_event(EE_SCREENS_EV_HOT_KEY, 10, 1).unwrap();
+        let event = posted.handler::<ScreenEvent>().unwrap();
         assert_eq!(event.code, EE_SCREENS_EV_HOT_KEY);
         assert_eq!(event.args, [10, 1]);
-        assert!(fields.handler::<crate::editor::editor_events::EditorEvent>().is_none());
-        crate::ui_runtime::game_event::release(handle);
-        assert!(crate::ui_runtime::game_event::lookup(handle).is_none());
+        assert!(posted.handler::<crate::editor::editor_events::EditorEvent>().is_none());
     }
 
     #[test]

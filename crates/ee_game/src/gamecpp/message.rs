@@ -748,7 +748,6 @@ pub fn msg_world_act(
             let code = crate::ui_runtime::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED;
             if let Some(event) = super::server_direct::new_screen_event(code) {
                 md::ui_post_event(event);
-                crate::ui_runtime::game_event::release(event);
             }
         }
         WorldCommand::StartGame => {

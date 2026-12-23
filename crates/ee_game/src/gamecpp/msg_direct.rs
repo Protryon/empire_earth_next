@@ -11,7 +11,7 @@ use super::P;
 // ---- the user interface (`gUserInterface`'s posts: ee/EEUserInterface.h)
 
 /// `gUserInterface->PostEvent(event, NULL)`.
-pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::EventKey) {
+pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::UiEvent) {
     crate::ui_runtime::ui_objects::ui_post_event(event);
 }
 

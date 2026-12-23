@@ -4,6 +4,7 @@
 
 #![allow(non_snake_case)]
 
+use super::game_event::UiEvent;
 use super::ui_posts::UiPosts;
 use super::world_form::FormKey;
 use crate::menu::dialog::request::Answer;
@@ -85,7 +86,7 @@ pub struct EeScreensUserInterfaceFields {
     saved_games: Mutex<std::collections::VecDeque<ee_base::fs::spec::TempSpec>>,
     answers: Mutex<std::collections::BTreeMap<usize, Answer>>,
     dialogs: Mutex<std::collections::BTreeMap<usize, QueuedDialog>>,
-    events: Mutex<std::collections::BTreeMap<usize, Arc<crate::ui_runtime::game_event::Record>>>,
+    events: Mutex<std::collections::BTreeMap<usize, UiEvent>>,
     /// Script names are immutable for the lifetime of this UI and shared
     /// by its game setup, editor, and multiplayer screens.
     pub(crate) generators: ee_sim::rmap::object::GeneratorCatalog,
@@ -153,18 +154,17 @@ impl EeScreensUserInterfaceFields {
         self.dialogs.lock().unwrap().remove(&key);
     }
 
-    /// Each post owns an independent reference until dispatch or UI shutdown.
-    pub(crate) fn queue_event(&self, event: crate::ui_runtime::game_event::EventKey) -> Option<usize> {
+    /// A post holds its event until dispatch or UI shutdown.
+    pub(crate) fn queue_event(&self, event: UiEvent) -> usize {
         use std::sync::atomic::AtomicUsize;
         static NEXT: AtomicUsize = AtomicUsize::new(1);
-        let event = crate::ui_runtime::game_event::lookup(event)?;
         let key = NEXT.fetch_add(1, Ordering::Relaxed);
         let old = self.events.lock().unwrap_or_else(|e| e.into_inner()).insert(key, event);
         assert!(old.is_none());
-        Some(key)
+        key
     }
 
-    pub(crate) fn take_event(&self, key: usize) -> Option<Arc<crate::ui_runtime::game_event::Record>> {
+    pub(crate) fn take_event(&self, key: usize) -> Option<UiEvent> {
         self.events.lock().unwrap_or_else(|e| e.into_inner()).remove(&key)
     }
 
@@ -316,11 +316,11 @@ pub(crate) fn post_dialog(owner: &crate::sim_world::WorldCell, dialog: EESMDialo
     Some(key)
 }
 
-pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::EventKey) -> i32 {
+pub(crate) fn ui_post_event(event: UiEvent) -> i32 {
     #[cfg(not(test))]
     {
         let Some(ui) = ui().filter(|ui| ui.mThread.is_some()) else { return 0 };
-        let Some(key) = ui.queue_event(event) else { return 0 };
+        let key = ui.queue_event(event);
         UiSignal::Event(key).post_to(&ui);
         0
     }

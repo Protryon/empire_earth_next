@@ -12,7 +12,7 @@ use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
-use crate::ui_runtime::game_event::EventKey;
+use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::{ui_objects, world_form, world_stack};
 use ee_audio::sound::managerobj::current as sound_manager;
 use ee_sim::World;
@@ -44,10 +44,9 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     fn has_session(&self) -> bool {
         self.rec.session.is_some()
     }
-    fn post_event(&mut self, event: Option<EventKey>) {
+    fn post_event(&mut self, event: Option<UiEvent>) {
         if let Some(event) = event {
             self.c.post_event(event);
-            self.c.event_dereference(event);
         }
     }
     fn camera(&self, world: &mut World, act: impl FnOnce(&mut crate::gamecpp::camera_io::CameraIoHost, &mut World)) {

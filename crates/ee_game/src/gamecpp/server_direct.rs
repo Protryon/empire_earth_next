@@ -186,7 +186,7 @@ pub(crate) fn sprintf(out: P, format: &[u8], args: &[Arg]) {
 // ---- the C++ objects the UI thread takes (EEARust actions and EEHumanPlayer's name stay Empire Earth.cpp's cases)
 
 /// `EECreateScreenEvent(code)`.
-pub(crate) fn new_screen_event(code: u32) -> Option<crate::ui_runtime::game_event::EventKey> {
+pub(crate) fn new_screen_event(code: u32) -> Option<crate::ui_runtime::game_event::UiEvent> {
     #[cfg(not(test))]
     return crate::ui_runtime::ui_make::ee_screenscpp_event_new(code);
     #[cfg(test)]

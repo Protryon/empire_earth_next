@@ -17,11 +17,8 @@ fn replay_chat_keys(c: &mut crate::ui_host::game_cpp::Fake, form: usize, a: u32)
     let key = c.hot_key_new();
     let event = c.screen_event_new(a);
     c.hot_key_set_key(key, KEY_RETURN);
-    c.hot_key_set_just_pressed(key, event);
+    c.hot_key_set_just_pressed(key, event.clone());
     c.chat_set_enter_trigger(form, event);
-    if let Some(event) = event {
-        c.event_dereference(event);
-    }
     c.form_add_hot_key(form, key);
     c.hot_key_delete(key);
 }

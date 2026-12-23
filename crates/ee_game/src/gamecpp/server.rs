@@ -572,7 +572,6 @@ impl SessHost for session_objs::Frame {
     fn post_pause(&mut self) {
         if let Some(event) = sd::new_screen_event(crate::hud::main_game::EE_SCREENS_MG_PAUSE) {
             super::msg_direct::ui_post_event(event);
-            crate::ui_runtime::game_event::release(event);
         }
     }
     fn display(&mut self, text: i64, cancel: bool, flag: bool) {

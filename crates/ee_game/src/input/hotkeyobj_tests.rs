@@ -40,8 +40,8 @@ enum Op {
 struct Trace(fn(Option<HotKey>, Op, isize, isize) -> isize);
 
 /// The event the golden numbers `n` (0: none).
-fn event(n: usize) -> Option<EventKey> {
-    EventKey::from_raw(n)
+fn event(n: usize) -> Option<UiEvent> {
+    UiEvent::numbered(n)
 }
 
 impl Trace {
@@ -51,11 +51,11 @@ impl Trace {
 }
 
 impl HotKeyHost for Trace {
-    fn event_call(&self, key: HotKey, event: EventKey, call: EventCall) {
-        self.0(Some(key), Op::EventCall, event.raw() as isize, call as isize);
+    fn event_call(&self, key: HotKey, event: &UiEvent, call: EventCall) {
+        self.0(Some(key), Op::EventCall, event.number() as isize, call as isize);
     }
-    fn process(&self, key: HotKey, event: EventKey, _sim_world: &mut ee_sim::World) {
-        self.0(Some(key), Op::Process, event.raw() as isize, 0);
+    fn process(&self, key: HotKey, event: &UiEvent, _sim_world: &mut ee_sim::World) {
+        self.0(Some(key), Op::Process, event.number() as isize, 0);
     }
     fn binding(&self, scan: ScanCode) -> (usize, i32) {
         (self.read(Op::Entity, scan.0 as usize) as usize, self.read(Op::EntityResult, scan.0 as usize) as i32)
@@ -356,11 +356,10 @@ fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     let _shutdown = Shutdown;
     let k = system::keyboard().unwrap();
     #[derive(Debug)]
-    struct Events(Mutex<Vec<EventKey>>);
+    struct Events(Mutex<Vec<usize>>);
     impl HotKeyHost for Events {
-        fn event_call(&self, _: HotKey, _: EventKey, _: EventCall) {}
-        fn process(&self, _: HotKey, event: EventKey, _sim_world: &mut ee_sim::World) {
-            self.0.lock().unwrap().push(event);
+        fn process(&self, _: HotKey, event: &UiEvent, _sim_world: &mut ee_sim::World) {
+            self.0.lock().unwrap().push(event.number());
         }
     }
     static EVENTS: Events = Events(Mutex::new(Vec::new()));
@@ -392,6 +391,6 @@ fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     assert!(key.fire_events(sim_world));
     k.refresh_at(60);
     assert!(!key.fire_events(sim_world));
-    assert_eq!(EVENTS.0.lock().unwrap().iter().map(|e| e.raw()).collect::<Vec<_>>(), [17, 18, 19]);
+    assert_eq!(*EVENTS.0.lock().unwrap(), [17, 18, 19]);
     key.release();
 }

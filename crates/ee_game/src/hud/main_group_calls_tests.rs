@@ -57,8 +57,8 @@ fn the_hot_keys() {
     assert_eq!(
         f.calls(),
         "mg_hot_key_copy(128, HotKey(40))\nmg_hot_key_shift(HotKey(50))\nmg_hot_key_event_new(30, true)\n\
-         mg_hot_key_pressed_event(HotKey(50), Some(EventKey(61)))\nevent_dereference(EventKey(61))\nmg_hot_key_event_new(30, false)\n\
-         mg_hot_key_unpressed_event(HotKey(50), Some(EventKey(62)))\nevent_dereference(EventKey(62))\nmg_add_hot_key(128, HotKey(50))\nmg_hot_key_delete(HotKey(50))"
+         mg_hot_key_pressed_event(HotKey(50), Some(Numbered(61)))\nmg_hot_key_event_new(30, false)\n\
+         mg_hot_key_unpressed_event(HotKey(50), Some(Numbered(62)))\nmg_add_hot_key(128, HotKey(50))\nmg_hot_key_delete(HotKey(50))"
     );
     let mut f = Fake::default();
     hot_key_event(&mut f, 30, true, sim_world);

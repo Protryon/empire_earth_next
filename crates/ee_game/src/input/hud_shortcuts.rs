@@ -46,7 +46,7 @@ pub(crate) mod live {
     use super::*;
     use crate::editor::editor_form::EditorForm;
     use crate::input::hotkeyobj::{hotkey as lookup, EeUiHotKey};
-    use crate::ui_runtime::game_event::{self, EventKey};
+    use crate::ui_runtime::game_event::UiEvent;
     use ee_base::input::hotkey::{HotKeyEvent, HotKeyGroups};
 
     /// Keep all form-record access scoped to the operation. Firing a shortcut can
@@ -95,13 +95,12 @@ pub(crate) mod live {
             self.with(|keys| keys.add(group, binding));
         }
 
-        /// Retain each event for the binding. The caller owns the original references.
         pub(crate) fn register(
             &self,
             group: u32,
             scan: u32,
             modifiers: [u32; 3],
-            events: [Option<EventKey>; 4],
+            events: [Option<UiEvent>; 4],
             always: bool,
         ) {
             let target = match self {
@@ -137,13 +136,10 @@ pub(crate) mod live {
             group: u32,
             scan: u32,
             modifiers: [u32; 3],
-            events: [Option<EventKey>; 4],
+            events: [Option<UiEvent>; 4],
             always: bool,
         ) {
             Owner::Hud(self).register(group, scan, modifiers, events, always);
-            for event in events.into_iter().flatten() {
-                game_event::release(event);
-            }
         }
     }
 
