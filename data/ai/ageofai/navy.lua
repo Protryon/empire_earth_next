@@ -1,6 +1,6 @@
 -- Age of AI port, the navy (upstream dll/ai/navy.c the water map, the account, docks, the fishing boat, the fleet's
 -- size and mix; dll/ai/landing.c the landing; dll/ai/fleet.c in ageofai.fleet. UPSTREAM has the map and the licence:
--- GPL-3.0, Grille and the Age of AI contributors). require("ageofai.navy"). On lib.navy (docs/AI_LUA_UNITS.md L6).
+-- GPL-3.0, Grille and the Age of AI contributors). require("ageofai.navy"). On lib.navy (docs/Ai/AI_LUA_UNITS.md L6).
 --
 -- WATER MAP (navy_detect): the enemies with buildings known - across the water when none stands on the home
 -- continent; the strength = the share of enemies across (1 islands, 0 land, between: mixed). Upstream reads every

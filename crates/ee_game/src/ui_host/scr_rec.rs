@@ -173,7 +173,7 @@ pub(crate) fn sci_set_info_blinking(form: Option<FormKey>, blinking: bool) {
 /// Resolve the current player and selected unit against the same published session.
 pub(crate) fn current_lead_unit(sim_world: &ee_sim::World) -> Option<UnitHandle> {
     let id = ee_sim::units::uu_reads::current_lead_unit_id(sim_world);
-    UnitHandle::from_raw(crate::rts::world::g_world_unit(id as u32, sim_world))
+    crate::gamecpp::map::unit_by_id(id as u32, sim_world)
 }
 
 #[test]
@@ -189,11 +189,11 @@ fn only_the_units_on_the_map_that_can_hide_are_marked_moved() {
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = complex.then_some(id);
         (id, handle)
     });
-    let mut after = ee_sim::units::placement::HEAD;
+    let mut after = ee_sim::world::unit::Before::Head;
     for &(_, unit) in &units[..3] {
         let unit = ee_sim::ids::UnitHandle::from_u64(unit).unwrap();
         ee_sim::units::placement::link_in(&mut world, unit, after);
-        after = unit.raw();
+        after = ee_sim::world::unit::Before::Unit(unit);
     }
     mark_hidden_moved(&world);
     let flags = units.map(|(id, _)| {

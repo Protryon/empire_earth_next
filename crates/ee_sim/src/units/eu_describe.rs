@@ -73,11 +73,7 @@ impl DescribeFields {
             hit_points: unit.unit.mHitPoints,
             complex,
             unit_type: class.map_or(0, |c| c.fields.mUnitType),
-            max_hit_points: unit
-                .unit
-                .mStats
-                .and_then(|id| w.upgrade(id.raw_u64()))
-                .map_or(0, |s| s.fields.mMaxHitPoints),
+            max_hit_points: unit.unit.mStats.and_then(|id| w.upgrade(id)).map_or(0, |s| s.fields.mMaxHitPoints),
             has_resource: unit.unit.mResourceType != 0,
             class_name: class.filter(|_| long && !complex).map(|c| c.name_str().to_owned()).unwrap_or_default(),
         }

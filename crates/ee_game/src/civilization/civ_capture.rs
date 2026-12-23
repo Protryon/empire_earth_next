@@ -9,6 +9,7 @@
 //!   CVAF  after one `EEApplyCivilizationFile`: the name, the player's fields, the result, its civilization after
 
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut};
+use ee_sim::ids::PlayerHandle;
 use ee_sim::tech::capture_rec::civilization_fields;
 #[cfg(not(test))]
 use ee_sim::tech::capture_rec::CivilizationFiles;
@@ -96,25 +97,22 @@ pub(crate) fn load<C: Cpp + ?Sized>(
 }
 
 /// CVAF after `EEApplyCivilizationFile(name, player)`.
-pub(crate) fn apply_file(world: &ee_sim::World, name: &[u8], player: usize, result: i32) -> Vec<u8> {
+pub(crate) fn apply_file(world: &ee_sim::World, name: &[u8], player: Option<PlayerHandle>, result: i32) -> Vec<u8> {
     let mut r = Record::default();
     r.text(name);
-    let found = player != 0
-        && world.player_by_handle(player as u64).is_some_and(|p| {
-            let (fields, upgrades_purchased) = civilization_fields(Some(p));
-            r.0.extend(fields);
-            r.i32(result.into());
-            let civ = &p.civilization;
-            r.upgrades(civ.mPurchasedUpgrades.as_slice());
-            r.upgrades(civ.mDeferredUpgrades.as_slice());
-            r.text(&civ.mName.bytes_vec());
-            r.u32(civ.mAvailablePoints);
-            r.u32(civ.mMaxPoints);
-            r.u32(civ.mNoPointsAdded as u32 | (civ.mUnchanged as u32) << 1);
-            r.u32(u32::from(upgrades_purchased));
-            true
-        });
-    if !found {
+    if let Some(p) = world.player_by_handle(player) {
+        let (fields, upgrades_purchased) = civilization_fields(Some(p));
+        r.0.extend(fields);
+        r.i32(result.into());
+        let civ = &p.civilization;
+        r.upgrades(civ.mPurchasedUpgrades.as_slice());
+        r.upgrades(civ.mDeferredUpgrades.as_slice());
+        r.text(&civ.mName.bytes_vec());
+        r.u32(civ.mAvailablePoints);
+        r.u32(civ.mMaxPoints);
+        r.u32(civ.mNoPointsAdded as u32 | (civ.mUnchanged as u32) << 1);
+        r.u32(u32::from(upgrades_purchased));
+    } else {
         r.i32(-1);
         r.i32(result.into());
     }
@@ -149,7 +147,7 @@ mod tests {
     #[test]
     fn a_file_without_a_player_has_its_hook_record_only() {
         assert_eq!(
-            apply_file(&ee_sim::World::new(), b"x", 0, -2),
+            apply_file(&ee_sim::World::new(), b"x", None, -2),
             [1, 0, 0, 0, b'x', 0xff, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff]
         );
     }

@@ -529,11 +529,7 @@ fn add_enemy_seat(world: &mut World) {
 fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldStore {
     use ee_sim::{
         ids::TileNodeHandle,
-        units::{
-            placement::{link_in, HEAD},
-            sweep_game::UnitSweepHost,
-            unit_sweep::Order,
-        },
+        units::{placement::link_in, sweep_game::UnitSweepHost, unit_sweep::Order},
         world::game_hooks::WorldStore,
     };
     let (mut source, key) = actor();
@@ -557,7 +553,7 @@ fn attack_order(configure: fn(&mut World)) -> ee_sim::world::game_hooks::WorldSt
     enemy.unit.mComplexUnit = Some(victim);
     enemy.rts.mTileNode = TileNodeHandle::from_u64(victim.to_raw());
     enemy.tile_node = Some(Default::default());
-    link_in(&mut source, UnitHandle::from_u64(target).unwrap(), HEAD);
+    link_in(&mut source, UnitHandle::from_u64(target).unwrap(), ee_sim::world::unit::Before::Head);
     let seat = source.player_mut(victim_id().player().unwrap()).unwrap();
     seat.rts.mUnitCount = 1;
     seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(target);
@@ -2015,12 +2011,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
     use ee_sim::{
         ids::{ActionHandle, TileNodeHandle, TilePos},
         unit_ids::EEUnitCategory,
-        units::{
-            group::EE_MOVEMENT_SEA,
-            placement::{link_in, HEAD},
-            pm, script,
-            uu_ffi::can_stand_on_in,
-        },
+        units::{group::EE_MOVEMENT_SEA, placement::link_in, pm, script, uu_ffi::can_stand_on_in},
     };
     let configure = |world: &mut World| {
         world.set_standalone_rate(2, 1.);
@@ -2056,7 +2047,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         unit.rts.mTileY = 3;
         unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
         unit.tile_node = Some(Default::default());
-        link_in(&mut source, UnitHandle::from_u64(original).unwrap(), HEAD);
+        link_in(&mut source, UnitHandle::from_u64(original).unwrap(), ee_sim::world::unit::Before::Head);
         source.units_mut().add_holder(key);
         let map = source.map_mut().unwrap();
         map.tile_mut(3, 3).unwrap().add_unit_raw(UnitHandle::from_u64(original).unwrap());

@@ -90,8 +90,8 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         actor.unit.mComplexUnit = Some(key);
         actor.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
         actor.tile_node = Some(Default::default());
-        let after = world.units().get_by_saved(SavedUnitId::new(super::physics::AMBIENT[0])).unwrap().as_handle();
-        placement::link_in(world, UnitHandle::from_u64(handle).unwrap(), after as usize);
+        let after = world.units().get_by_saved(SavedUnitId::new(super::physics::AMBIENT[0])).unwrap().key().unwrap();
+        placement::link_in(world, UnitHandle::from_u64(handle).unwrap(), ee_sim::world::unit::Before::Unit(after));
         // Transfer the initial arena hold to the starting tile. The
         // roster and active queues acquire their own holds on registration.
         world
@@ -705,7 +705,7 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
     let (player, group) = replay.driver.store.inspect(|world| {
         let seat = world.player(WORKER.player().unwrap()).unwrap();
         assert!(!world.map().unwrap().terrain.is_valid_tile(9, 9));
-        (Some(seat.handle()), seat.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw))
+        (Some(seat.handle()), seat.objects.mActiveGroup)
     });
     for (x, y) in [(9.5, 9.5), (-0.1, 5.5), (f32::NAN, 6.), (5.5, f32::INFINITY)] {
         ee_sim::units::ffi::unit_order(

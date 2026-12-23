@@ -12,7 +12,7 @@
 //! data (the personality, the cheats, the behaviour table) are host ops. Area queries run on the borrowed world.
 #![allow(clippy::missing_safety_doc)]
 
-use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
+use crate::ids::{MapHandle, PlayerHandle, TechNodeId, TechTreeId, UnitHandle};
 use std::ffi::{c_int, CStr};
 
 use super::*;
@@ -185,30 +185,36 @@ fn push_ints(l: LuaCtx<'_>, values: &[i32]) {
 
 /// Both tables use the same price snapshot. Compute only after creating the
 /// first table, as allocation can fail. Keep no recording handle across Lua calls.
-fn push_cost(l: LuaCtx<'_>, g: &CommandSeat<'_>, node: Option<crate::ids::TechNodeId>, unit_type: i32, fields: c_int) {
+fn push_cost(l: LuaCtx<'_>, g: &CommandSeat<'_>, node: Option<TechNodeId>, unit_type: i32, fields: c_int) -> [i32; 5] {
     l.create_table(0, fields);
-    let (paid, listed) = node
-        .map(|node| {
-            CommandState::new(l.token(), l.owner(), g.me_handle)
-                .query(|sim_world| {
-                    g.me_handle.read_for(
-                        g.world_owner(),
-                        |world, (player, _)| tech_ops::Price::prepare(world, player, node, unit_type),
-                        sim_world,
-                    )
-                })
-                .expect("registered computer player")
-                .amounts()
-        })
-        .unwrap_or_default();
-    let fill = |amounts: [i32; 5]| {
-        l.set_fields(&std::array::from_fn::<_, 5, _>(|i| (RESOURCE_NAMES[i], int(amounts[i]))));
-    };
-    fill(paid);
+    let (paid, listed) = amounts(l, g, node, unit_type);
+    l.set_fields(&priced(paid));
     l.set_field(-2, c"cost");
     l.create_table(0, fields);
-    fill(listed);
+    l.set_fields(&priced(listed));
     l.set_field(-2, c"data_cost");
+    paid
+}
+
+fn priced(amounts: [i32; 5]) -> [(&'static CStr, Scalar<'static>); 5] {
+    std::array::from_fn(|i| (RESOURCE_NAMES[i], int(amounts[i])))
+}
+
+/// What the player pays, and the listed price.
+fn amounts(l: LuaCtx<'_>, g: &CommandSeat<'_>, node: Option<TechNodeId>, unit_type: i32) -> ([i32; 5], [i32; 5]) {
+    node.map(|node| {
+        CommandState::new(l.token(), l.owner(), g.me_handle)
+            .query(|sim_world| {
+                g.me_handle.read_for(
+                    g.world_owner(),
+                    |world, (player, _)| tech_ops::Price::prepare(world, player, node, unit_type),
+                    sim_world,
+                )
+            })
+            .expect("registered computer player")
+            .amounts()
+    })
+    .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -452,14 +458,22 @@ pub(super) fn lua_tech_allowed(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 }
 
 /// `ai.techs{epoch = n, id = tech, name = data id}` -> the player's tech tree nodes of epochs n..0 (default: the
-/// current epoch) in the tree's order, or the one node
+/// current epoch) in the tree's order, or the one node.
+///
+/// With `into = list` (a list of an earlier call) that list is returned: a record of the same technology is brought
+/// up to date in place, any other is made anew. Two more results: the list packed as text ([`pack_tech`]), and
+/// whether every record was kept.
 pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::of(l, me_handle);
+    let into = l.type_of(1) == LUA_TTABLE && l.get_field(1, c"into") == LUA_TTABLE;
     let g = input.command_seat(l);
     let Some((g, tr)) = g.and_then(|g| tree(&g).map(|tr| (g, tr))) else {
         l.create_table(0, 0);
-        return 1;
+        if into {
+            l.push_bytes(b"");
+        }
+        return 1 + i32::from(into);
     };
     let mut epoch = s.read(|world, _| world.tech().tree_fields(tr).mCurrentEpoch);
     let mut only: i32 = -1;
@@ -485,7 +499,15 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         st.ids.len()
     });
     l.charge(COST_CALL + n_ids as i64 * COST_RECORD);
-    l.create_table(n_ids as c_int, 0);
+    if into {
+        l.get_field(1, c"into");
+    } else {
+        l.create_table(n_ids as c_int, 0);
+    }
+    let listed = l.raw_len(-1) as i64;
+    let packed = l.alloc_slice((0..if into { n_ids * PACKED_TECH } else { 0 }).map(|_| 0u8));
+    let mut rest = &mut packed[..];
+    let mut all_kept = true;
     let mut n: i64 = 0;
     let mut buf = [0u8; 1024];
     for k in 0..n_ids {
@@ -518,52 +540,44 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         else {
             continue;
         };
-        l.create_table(0, 18);
         let did: i32 = d.mID;
-        l.set_fields(&[
-            (c"id", int(did)),
-            (c"name", text(tech_name(l, did, &mut buf))),
-            (c"epoch", int(status.mEpoch)),
-            (c"kind", int(d.mKind)),
-        ]);
         let price_type = class.as_ref().map_or(TYPE_CITIZEN, |name| name.id);
-        if let Some(name) = class {
-            set_str(l, c"makes", name.resolve(l, s).as_cstr());
+        let class = class.map(|name| name.resolve(l, s));
+        let kept = into && push_kept(l, n + 1, did, class.as_ref());
+        all_kept &= kept;
+        if kept {
+            l.set_fields(&[(c"epoch", int(status.mEpoch))]);
+        } else {
+            l.create_table(0, 18);
+            l.set_fields(&[
+                (c"id", int(did)),
+                (c"name", text(tech_name(l, did, &mut buf))),
+                (c"epoch", int(status.mEpoch)),
+                (c"kind", int(d.mKind)),
+            ]);
+            if let Some(name) = class {
+                set_str(l, c"makes", name.as_cstr());
+            }
+            set_bool(l, c"counts_toward_epoch", d.mCountsTowardEpoch);
         }
         l.set_fields(&[
-            (c"counts_toward_epoch", Scalar::Bool(d.mCountsTowardEpoch)),
             (c"researched", Scalar::Bool(status.mIsResearched)),
             (c"available", Scalar::Bool(available)),
             (c"obsolete", Scalar::Bool(obsolete)),
             (c"obsolete_epoch", int(status.mObsoleteEpoch)),
         ]);
-        l.create_table(producers as c_int, 0);
-        let mut plain = false;
-        let mut np: i64 = 0;
-        for i in 0..producers {
-            let Some((producer, ordinary)) = s.read(|world, state| {
-                let store = world.tech();
-                let producer = store.node_data(node)?.unit_class(i) as i32;
-                let tech = class_at(world, producer)?.technology();
-                let ordinary = store
-                    .tree_get(tr, tech as i32)
-                    .and_then(|id| store.node_data(id))
-                    .is_some_and(|other| !crate::tech::tree::is_epoch_id(other.fields.mID, store.epoch_count()))
-                    && producer != TYPE_CITIZEN
-                    && producer != TYPE_CITIZEN_2;
-                Some((TypeName::read(state, producer), ordinary))
-            }) else {
-                continue;
-            };
-            let pname = producer.resolve(l, s);
-            l.push_cstr(pname.as_cstr());
-            np += 1;
-            l.raw_seti(-2, np);
-            plain |= ordinary;
-        }
-        l.set_field(-2, c"producers");
-        set_bool(l, c"plain_producer", plain);
-        push_cost(l, &g, Some(node), price_type, 5);
+        let paid = if kept {
+            let (paid, listed) = amounts(l, &g, Some(node), price_type);
+            for (key, amounts) in [(c"cost", paid), (c"data_cost", listed)] {
+                l.get_field(-1, key);
+                l.set_fields(&priced(amounts));
+                l.pop(1);
+            }
+            paid
+        } else {
+            push_producers(l, s, tr, node, producers);
+            push_cost(l, &g, Some(node), price_type, 5)
+        };
         // Keep both decisions in order, including any cap initialized by
         // the first. Return plain booleans before writing the Lua table.
         let [producible, affordable] = s.command().execute(|sim_world| {
@@ -585,15 +599,88 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 sim_world,
             )
         });
-        l.set_fields(&[
-            (c"producible", Scalar::Bool(producible)),
-            (c"affordable", Scalar::Bool(affordable)),
-            (c"citizen_upgrade", Scalar::Bool(citizen_upgrade)),
-        ]);
+        l.set_fields(&[(c"producible", Scalar::Bool(producible)), (c"affordable", Scalar::Bool(affordable))]);
+        if !kept {
+            set_bool(l, c"citizen_upgrade", citizen_upgrade);
+        }
+        if into {
+            let flags = [status.mIsResearched, available, obsolete, producible, affordable];
+            pack_tech(&mut rest, did, flags, status.mObsoleteEpoch, paid);
+        }
         n += 1;
         l.raw_seti(-2, n);
     }
-    1
+    if !into {
+        return 1;
+    }
+    for k in n + 1..=listed {
+        l.push_nil();
+        l.raw_seti(-2, k);
+    }
+    let len = n_ids * PACKED_TECH - rest.len();
+    l.push_bytes(&packed[..len.saturating_sub(1)]); // (no ";" after the last)
+    l.push_boolean(all_kept && n == listed);
+    3
+}
+
+/// Pushes the list's record `k` when it is of this technology and of the class it makes now. A player's technology
+/// can come to make another class; nothing else that only a new record gets changes in a game.
+fn push_kept(l: LuaCtx<'_>, k: i64, tech: i32, makes: Option<&StackCStr>) -> bool {
+    let record = l.get_top() + 1;
+    let kept = l.raw_geti(-1, k) == LUA_TTABLE
+        && l.get_field(record, c"cost") == LUA_TTABLE
+        && l.get_field(record, c"data_cost") == LUA_TTABLE
+        && {
+            l.get_field(record, c"id");
+            l.is_integer(-1) && l.to_integer(-1) == i64::from(tech)
+        }
+        && {
+            l.get_field(record, c"makes");
+            l.to_bytes(-1) == makes.map(|name| name.as_cstr().to_bytes())
+        };
+    l.set_top(if kept { record } else { record - 1 });
+    kept
+}
+
+/// The most bytes a packed technology takes: seven numbers of 11 characters, the flags' two digits, a separator each.
+const PACKED_TECH: usize = 7 * 11 + 2 + 8;
+
+/// One technology of `memory.tree.techs` in classic_lua/units.lua, which `unpack_techs` there reads after a load:
+/// "id,flags,obsolete epoch,food,wood,stone,gold,iron", with ";" after each.
+fn pack_tech(rest: &mut &mut [u8], id: i32, flags: [bool; 5], obsolete_epoch: i32, cost: [i32; 5]) {
+    use std::io::Write as _;
+    let flags = flags.iter().enumerate().fold(0, |all, (bit, &set)| all | i32::from(set) << bit);
+    let [food, wood, stone, gold, iron] = cost;
+    write!(rest, "{id},{flags},{obsolete_epoch},{food},{wood},{stone},{gold},{iron};").expect("room for a technology");
+}
+
+fn push_producers(l: LuaCtx<'_>, s: StateRef, tr: TechTreeId, node: TechNodeId, producers: usize) {
+    l.create_table(producers as c_int, 0);
+    let mut plain = false;
+    let mut np: i64 = 0;
+    for i in 0..producers {
+        let Some((producer, ordinary)) = s.read(|world, state| {
+            let store = world.tech();
+            let producer = store.node_data(node)?.unit_class(i) as i32;
+            let tech = class_at(world, producer)?.technology();
+            let ordinary = store
+                .tree_get(tr, tech as i32)
+                .and_then(|id| store.node_data(id))
+                .is_some_and(|other| !crate::tech::tree::is_epoch_id(other.fields.mID, store.epoch_count()))
+                && producer != TYPE_CITIZEN
+                && producer != TYPE_CITIZEN_2;
+            Some((TypeName::read(state, producer), ordinary))
+        }) else {
+            continue;
+        };
+        let pname = producer.resolve(l, s);
+        l.push_cstr(pname.as_cstr());
+        np += 1;
+        l.raw_seti(-2, np);
+        plain |= ordinary;
+    }
+    l.set_field(-2, c"producers");
+    set_bool(l, c"plain_producer", plain);
 }
 
 /// `ai.epoch(n)` -> epoch n's node: id, name, required_sol, current_sol, cost, available, researched; nil off the

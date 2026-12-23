@@ -1854,20 +1854,20 @@ mod tests {
         let other = WorldCell::isolated();
         let active = map_new_empty(&owner, sim_world);
         let staged = map_new_empty(&owner, sim_world);
-        owner.terrain_views.write(active as usize).set_space_cliff_textures(&[None]);
-        assert_eq!(owner.terrain_views.read(staged as usize).space_cliff_texture_count(), 0);
-        assert!(!other.terrain_views.contains(active as usize));
+        owner.terrain_views.write(active).set_space_cliff_textures(&[None]);
+        assert_eq!(owner.terrain_views.read(staged).space_cliff_texture_count(), 0);
+        assert!(!other.terrain_views.contains(active));
         map_delete(&owner, staged, sim_world);
-        assert!(!owner.terrain_views.contains(staged as usize));
-        assert_eq!(owner.terrain_views.read(active as usize).space_cliff_texture_count(), 1);
+        assert!(!owner.terrain_views.contains(staged));
+        assert_eq!(owner.terrain_views.read(active).space_cliff_texture_count(), 1);
         map_delete(&owner, active, sim_world);
-        assert!(!owner.terrain_views.contains(active as usize));
+        assert!(!owner.terrain_views.contains(active));
     }
 
     #[test]
     fn independent_world_cells_isolate_map_lifecycle_and_class_ref_lookups() {
         use crate::gamecpp::map_more::{map_delete, map_new_empty};
-        use crate::gamecpp::records::{try_with_class_in, uc_at_in, with_class_at_in};
+        use crate::gamecpp::records::with_class_at_in;
         use ee_sim::ids::ClassId;
         use ee_sim::units::rec::ClassRef;
         use ee_sim::world::UnitClass;
@@ -1881,31 +1881,30 @@ mod tests {
         // Map installation and deletion stay strictly isolated per WorldCell owner.
         let map_a = owner_a.command(|sim_world| map_new_empty(&owner_a, sim_world));
         let map_b = owner_b.command(|sim_world| map_new_empty(&owner_b, sim_world));
-        assert!(map_a != 0 && map_b != 0);
         assert_ne!(map_a, map_b);
 
         let caller = Location::caller();
         owner_a.inspect(caller, |world| {
-            assert!(world.map_by_handle(map_a as u64).is_some());
-            assert!(world.map_by_handle(map_b as u64).is_none());
+            assert!(world.map_by_handle(map_a).is_some());
+            assert!(world.map_by_handle(map_b).is_none());
         });
         owner_b.inspect(caller, |world| {
-            assert!(world.map_by_handle(map_b as u64).is_some());
-            assert!(world.map_by_handle(map_a as u64).is_none());
+            assert!(world.map_by_handle(map_b).is_some());
+            assert!(world.map_by_handle(map_a).is_none());
         });
 
         owner_a.command(|sim_world| map_delete(&owner_a, map_a, sim_world));
         owner_a.inspect(caller, |world| {
             assert!(world.map().is_none());
-            assert!(world.map_by_handle(map_a as u64).is_none());
+            assert!(world.map_by_handle(map_a).is_none());
         });
         owner_b.inspect(caller, |world| {
-            assert!(world.map_by_handle(map_b as u64).is_some());
+            assert!(world.map_by_handle(map_b).is_some());
         });
         owner_b.command(|sim_world| map_delete(&owner_b, map_b, sim_world));
         owner_b.inspect(caller, |world| {
             assert!(world.map().is_none());
-            assert!(world.map_by_handle(map_b as u64).is_none());
+            assert!(world.map_by_handle(map_b).is_none());
         });
 
         // Unit-class tables and ClassRef::resolve lookups stay strictly isolated per WorldCell owner.
@@ -1924,24 +1923,32 @@ mod tests {
         });
         assert_ne!(handle_a, handle_b);
 
-        assert_eq!(owner_a.inspect(caller, |world| uc_at_in(world, 3)), handle_a.raw());
-        assert_eq!(owner_b.inspect(caller, |world| uc_at_in(world, 3)), handle_b.raw());
+        assert_eq!(owner_a.inspect(caller, |world| with_class_at_in(world, 3, |c| c.handle())), Some(handle_a));
+        assert_eq!(owner_b.inspect(caller, |world| with_class_at_in(world, 3, |c| c.handle())), Some(handle_b));
         assert_eq!(owner_a.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(101));
         assert_eq!(owner_b.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(202));
         assert_eq!(
-            owner_a.inspect(caller, |world| try_with_class_in(world, handle_a.raw(), |c| c.fields.mNameStringID)),
+            owner_a.inspect(caller, |world| ClassRef::Handle(Some(handle_a))
+                .resolve(world)
+                .map(|c| c.fields.mNameStringID)),
             Some(7001)
         );
         assert_eq!(
-            owner_a.inspect(caller, |world| try_with_class_in(world, handle_b.raw(), |c| c.fields.mNameStringID)),
+            owner_a.inspect(caller, |world| ClassRef::Handle(Some(handle_b))
+                .resolve(world)
+                .map(|c| c.fields.mNameStringID)),
             None
         );
         assert_eq!(
-            owner_b.inspect(caller, |world| try_with_class_in(world, handle_b.raw(), |c| c.fields.mNameStringID)),
+            owner_b.inspect(caller, |world| ClassRef::Handle(Some(handle_b))
+                .resolve(world)
+                .map(|c| c.fields.mNameStringID)),
             Some(8002)
         );
         assert_eq!(
-            owner_b.inspect(caller, |world| try_with_class_in(world, handle_a.raw(), |c| c.fields.mNameStringID)),
+            owner_b.inspect(caller, |world| ClassRef::Handle(Some(handle_a))
+                .resolve(world)
+                .map(|c| c.fields.mNameStringID)),
             None
         );
 

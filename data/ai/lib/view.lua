@@ -1,4 +1,4 @@
--- Helpers over the next engine's view (docs/AI_LUA_PLAN.md §3.2 "S2 gate as built"). require("lib.view").
+-- Helpers over the next engine's view (docs/Ai/AI_LUA_PLAN.md §3.2 "S2 gate as built"). require("lib.view").
 local M = {}
 
 -- the resources in their order (the view's per-resource maps are keyed by these names)

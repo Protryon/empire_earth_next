@@ -25,8 +25,7 @@ pub(super) fn mount_terrain(form: FormKey, index: &mut u32, sim_world: &ee_sim::
     let mut t = TerrainTab::from_tables(crate::editor::editor_setnx::load(), form, model);
     t.mount(index);
     t.load_previews(|table| {
-        let name =
-            crate::gamecpp::db_media::terrain_preview_name(crate::editor::editor_setnx::table(table), sim_world)?;
+        let name = crate::gamecpp::db_media::terrain_preview_name(table, sim_world)?;
         crate::iced_ui::theme::texture(&name).ok()
     });
     t.load_palette(terrain_entry, colour_ramp);
@@ -34,12 +33,12 @@ pub(super) fn mount_terrain(form: FormKey, index: &mut u32, sim_world: &ee_sim::
     Rc::new(t)
 }
 
-fn terrain_entry(table: usize) -> (String, String) {
+fn terrain_entry(table: crate::gamecpp::db_media::TerrainIndex) -> (String, String) {
     let resource = |id: i32| {
         ee_base::util::strings::resource_string_for_get(id as u16)
             .map(|b| String::from_utf8_lossy(&b).trim_end_matches('\0').to_owned())
     };
-    let terrain = crate::gamecpp::records::terrain_record(crate::editor::editor_setnx::table(table));
+    let terrain = crate::gamecpp::records::terrain_record(table);
     let Some(name) = resource(terrain.mNameID) else { return Default::default() };
     let index = terrain.mTerrainType as usize;
     let category =

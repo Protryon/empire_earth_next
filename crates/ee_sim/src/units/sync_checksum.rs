@@ -15,7 +15,7 @@ pub fn placed_units(world: &World) -> (u32, u32) {
     while let Some(unit) = current {
         sum = sum.wrapping_add(super::cu_life::tile_physics_checksum(world, unit.key()));
         count = count.wrapping_add(1);
-        current = unit.tile_node.and_then(|link| world.units().get_by_handle(link.next as u64));
+        current = unit.tile_node.and_then(|link| world.units().get_by_handle(link.next));
     }
     (count, sum)
 }
@@ -50,11 +50,10 @@ impl ChecksumParts {
         // the placed-unit chain, including links through non-complex units.
         let (units, head) = world.checksum_inputs(flags);
         let mut diagnostics = 0u32;
-        let mut handle = head as u64;
-        while handle != 0 {
-            let Some(unit) = world.units().get_by_handle(handle) else { break };
+        let mut handle = head;
+        while let Some(unit) = world.units().get_by_handle(handle) {
             diagnostics = diagnostics.wrapping_add(super::cu_life::diagnostic_checksum(world, unit, flags));
-            handle = unit.tile_node.map_or(0, |link| link.next as u64);
+            handle = unit.tile_node.and_then(|link| link.next);
         }
         // Once published, the RTS slots take priority over staged players.
         // A standalone world can instead own the complete roster directly.
@@ -204,7 +203,7 @@ mod tests {
         world.restore_gameplay_seed(7);
         assert_eq!(ChecksumParts::read(&world, 0x20, 3).finish(0, 0, 0), 10);
         world.units_mut().get_mut(id).unwrap().tile_node =
-            Some(crate::world::unit::RtsUnitLink { next: next as usize, prev: 0 });
+            Some(crate::world::unit::RtsUnitLink { next: crate::ids::UnitHandle::from_u64(next), prev: None });
         let parts = ChecksumParts::read(&world, 0x13c, 3);
         assert!(parts.includes_map() && parts.includes_continents() && parts.includes_calamities());
         let one = 1f32.to_bits().wrapping_add((-1f32).to_bits());

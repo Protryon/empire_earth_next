@@ -477,7 +477,7 @@ impl AttackModifier {
         let range = world
             .units()
             .get_by_handle(unit)
-            .and_then(|u| world.upgrade(u.unit.mStats?.raw_u64()))
+            .and_then(|u| world.upgrade(u.unit.mStats?))
             .map_or(0.0, |s| s.fields.mRange);
         Self { units, plan: TilePlan(Kind::Attackable { unit, range_squared: range * range }) }
     }

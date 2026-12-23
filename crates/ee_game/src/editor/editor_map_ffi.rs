@@ -15,8 +15,7 @@ impl MapHost for Host<'_> {
             }
             MapAction::Random { size, style } => SewKind::RandomMap { size: size as u32, style: style as u32 },
         };
-        let handle = crate::gamecpp::editor_actions_host::sea_new(kind, self.0);
-        crate::gamecpp::game_actions_cpp_host::release(handle, self.0);
+        crate::gamecpp::editor_actions_host::sea_new(kind, self.0).release(self.0);
     }
 
     fn draw_seed(&mut self) -> i32 {

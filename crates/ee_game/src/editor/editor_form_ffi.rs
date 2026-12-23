@@ -8,6 +8,7 @@ use crate::editor::editor_form::*;
 use crate::editor::editor_form_host::{Host, Stage};
 use crate::editor::editor_groups::{EditorPage, TabKey};
 use crate::editor::editor_selt::queue::Loader;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use ee_sim::ids::UnitHandle;
 use std::rc::Rc;
 
@@ -419,8 +420,8 @@ pub(crate) fn shown_tab(page: EditorPage) -> Option<TabKey> {
     editors(|editors| editors.tab(Some(form), page))
 }
 
-pub(crate) fn shown_edge_scroll() -> usize {
-    read_editor(crate::ui_runtime::ui_objects::editor_form(), EditorForm::edge_scroll).unwrap_or_default()
+pub(crate) fn shown_edge_scroll() -> Option<GameAction> {
+    read_editor(crate::ui_runtime::ui_objects::editor_form(), EditorForm::edge_scroll).flatten()
 }
 
 pub(crate) fn shown_load_thread() -> Option<Loader> {
@@ -454,8 +455,7 @@ pub(crate) fn quick_file(command: QuickFile, sim_world: &mut ee_sim::World) {
                 crate::editor::editor_whole::SewKind::QuickSave { save },
                 sim_world,
             );
-            crate::commands::runtime::post(action);
-            crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+            crate::commands::runtime::post_owned(action);
         }
     }
 }
@@ -563,8 +563,8 @@ pub(crate) fn current_tab(page: EditorPage) -> Option<TabKey> {
     editors(|editors| editors.tab(None, page))
 }
 
-pub(crate) fn current_edge_scroll() -> usize {
-    current_editor().map_or(0, |form| form.edge_scroll())
+pub(crate) fn current_edge_scroll() -> Option<GameAction> {
+    current_editor()?.edge_scroll()
 }
 
 pub(crate) fn current_load_thread() -> Option<Loader> {

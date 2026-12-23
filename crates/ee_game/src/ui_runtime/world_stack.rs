@@ -264,4 +264,24 @@ mod tests {
         world_form::get(game).unwrap().unregister();
         assert!(!left, "the game's form is still below the loading screen");
     }
+
+    /// Who changes screens knows nothing of a mod's form over them: a swap would close that one instead.
+    #[test]
+    fn a_mods_form_goes_with_the_menu_under_it() {
+        use crate::iced_ui::{close_top, nav_pop, nav_pop_mod_forms, nav_push, nav_top, navigate, ScreenId};
+        let sim_world = &mut ee_sim::World::new();
+        for screen in [ScreenId::GameTools, ScreenId::ModForm] {
+            assert!(nav_push(screen, sim_world));
+        }
+        navigate(ScreenId::SinglePlayer, true, sim_world);
+        assert_eq!(nav_top(), Some(ScreenId::SinglePlayer));
+        assert!(nav_push(ScreenId::ModForm, sim_world));
+        nav_pop_mod_forms(sim_world);
+        nav_pop_mod_forms(sim_world);
+        assert_eq!(nav_top(), Some(ScreenId::SinglePlayer), "nothing but the mods' forms closes with them");
+        assert!(nav_push(ScreenId::ModForm, sim_world));
+        close_top(sim_world);
+        assert_eq!(nav_top(), None);
+        assert!(!nav_pop(sim_world));
+    }
 }

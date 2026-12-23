@@ -1,0 +1,9 @@
+seed,seat,policy,end_ms,changed_ms,first_ms,orders,units,follow_ms,class,tech,age,army,slow,draw,cost,income,old_citizens,old_deposits,old_views,old_empty,old_peak,old_army,new_citizens,new_deposits,new_views,new_empty,new_peak,new_army
+1176,1,lastfour,9000017,5327051,5326424,11,arch04_chariot_archer:1 cav03_horseman:2 inf04_javelin:1 inf04_short_sword:7,600000,inf04_short_sword,4023,3,0,gold,iron,30,75,3,9343,20,20,0,0,6,8575,20,2,18,17
+1182,2,lastfour,9000017,5478386,5477759,32,arch04_chariot_archer:2 cav04_bronze_spear_cavalry:4 inf04_javelin:1 inf04_phalanx:25,600000,inf04_phalanx,4029,3,1,gold,iron,30,76,10,4798,19,15,6,6,7,5299,19,5,2,2
+1180,2,lastfour,9000017,7455146,7454861,17,arch04_chariot_archer:9 arch05_composite_bow:2 inf05_barbarian:6,600000,arch04_chariot_archer,4052,4,3,gold,gold,45,228,26,5428,20,7,18,18,10,5889,20,2,4,3
+1183,2,lastfour,9000017,6166661,6166205,7,arch03_simple_bowman:2 cav03_horseman:1 inf04_short_sword:3 inf05_barbarian:1,600000,arch03_simple_bowman,3018,3,0,gold,gold,30,90,6,9900,19,10,6,6,9,9650,19,1,7,7
+1181,1,lastfour,9000017,8941136,8941022,2,arch04_chariot_archer:2,58995,arch04_chariot_archer,4052,4,1,gold,gold,45,133,0,747,1,0,1,1,0,747,1,0,1,1
+1175,2,lastfour,9000017,8114351,8113553,5,cav04_bronze_spear_cavalry:1 inf05_barbarian:3 inf05_pilum:1,600000,inf05_barbarian,5091,4,1,gold,iron,35,76,14,8688,20,17,1,1,12,8159,20,0,2,2
+1179,1,lastfour,9000017,7578266,7577468,2,cav04_bronze_spear_cavalry:1 inf04_short_sword:1,600000,cav04_bronze_spear_cavalry,4036,3,2,gold,gold,60,133,9,7597,20,0,13,9,15,6762,20,0,13,7
+1173,1,lastfour,9000017,,,0,,,,,,,,,,,,,,,,,,,,,,

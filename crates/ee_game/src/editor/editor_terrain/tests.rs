@@ -4,7 +4,7 @@ fn form_key() -> FormKey {
     FormKey::from_word(0x50).unwrap()
 }
 
-/// A recording host over a small world: colour types 0x10, 0x20, 0x30 (ids 1, 2, 3), terrains 0x100 .. 0x300 (ids 7,
+/// A recording host over a small world: colour types 0x10, 0x20, 0x30 (ids 1, 2, 3), terrains 0 .. 2 (ids 7,
 /// 8, 9; colour types 2, 9 (no table), 1; the last ambient-only with unit class 44).
 #[derive(Default)]
 struct Rec {
@@ -42,7 +42,7 @@ fn tables() -> Tables {
         terrains: [2, 9, 1]
             .into_iter()
             .enumerate()
-            .map(|(k, colour_type)| Terrain { table: (k + 1) * 0x100, id: 7 + k as i32, colour_type })
+            .map(|(k, colour_type)| Terrain { table: TerrainIndex::unloaded(k as u32), id: 7 + k as i32, colour_type })
             .collect(),
     }
 }
@@ -178,12 +178,15 @@ fn model_picks_publish_terrain_and_colour_without_reading_controls() {
 fn palette_follows_the_paint_tables_instead_of_control_handles() {
     let sim_world = &mut ee_sim::World::new();
     let mut t = tab(&mut Rec::new());
-    t.load_palette(|table| (format!("{table:x}"), String::new()), |index| vec![[(index * 16) as f32; 3]]);
-    assert_eq!(t.entries.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["100", "200", "300"]);
+    t.load_palette(|table| (format!("{table:?}"), String::new()), |index| vec![[(index * 16) as f32; 3]]);
+    assert_eq!(
+        t.entries.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
+        ["TerrainIndex(0)", "TerrainIndex(1)", "TerrainIndex(2)"]
+    );
     assert_eq!(t.ramps, [vec![[16.0; 3]], vec![[32.0; 3]], vec![[48.0; 3]]]);
     t.pick_type(&mut Rec::new(), 0, sim_world);
     let selection = t.model.edit().terrain;
-    assert_eq!(t.entries[selection.kind.unwrap() as usize].0, "100");
+    assert_eq!(t.entries[selection.kind.unwrap() as usize].0, "TerrainIndex(0)");
     assert_eq!(t.ramps[selection.colour.unwrap() as usize], [[32.0; 3]]);
 }
 

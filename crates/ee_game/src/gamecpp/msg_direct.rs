@@ -105,53 +105,6 @@ pub(crate) fn physics_post(owner: &crate::sim_world::WorldCell, message: u32) {
     }
 }
 
-pub(crate) fn physics_set_slow_playback(
-    owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    slow: bool,
-    sim_world: &mut ee_sim::World,
-) {
-    let Some(physics) = owner.try_physics() else { return };
-    let worker = physics.worker();
-    if admit_playback(worker, session, slow) {
-        #[cfg(not(test))]
-        crate::physics::set_frame_rate(worker, owner, session, session.clock.timer_seconds(), sim_world);
-        #[cfg(test)]
-        let _ = sim_world;
-    }
-}
-
-fn admit_playback(
-    worker: &crate::physics::EePhysicsObject,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    slow: bool,
-) -> bool {
-    if !std::ptr::eq(worker.shared.as_ref(), session) {
-        return false;
-    }
-    worker.rts.mSlowPlayback.set(slow);
-    true
-}
-
-#[test]
-fn playback_from_an_old_session_cannot_retime_its_replacement() {
-    let worker = crate::physics::EePhysicsObject::default();
-    let old = ee_sim::World::new();
-    assert!(!admit_playback(&worker, &old.shared, true));
-    assert!(!worker.rts.mSlowPlayback.get());
-    let live = worker.shared.clone();
-    assert!(admit_playback(&worker, &live, true));
-    assert!(worker.rts.mSlowPlayback.get());
-    assert!(admit_playback(&worker, &live, true), "refresh the rate even when unchanged");
-}
-
-/// `gGraphics->PostSetFlag5B(flag)` (0x40a).
-pub(crate) fn graphics_post_flag_5b(flag: bool) {
-    if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
-        let _ = crate::rts::graphics::post_direct(graphics, 0x40a, (flag as usize, 0));
-    }
-}
-
 /// Update the scenario with the received chat text.
 pub(crate) fn scenario_set_last_chat(text: &[u8], sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]

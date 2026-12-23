@@ -28,7 +28,7 @@ use ee_sim::geom::bounds;
 use ee_sim::units::uu_ffi::can_stand_on_in;
 
 use super::fx_world::terrain;
-use super::{position, set_position, P};
+use super::{position, set_position};
 
 pub(super) fn effects_3d() -> EeGfxEffectAnswers3D {
     EeGfxEffectAnswers3D {
@@ -87,7 +87,7 @@ const FX_GOAL_UNLOAD_TRANSPORT: i64 = 8;
 
 // ---- reads
 
-use crate::gamecpp::records::{outer_part_with_id_in, read_unit_in, with_unit_in};
+use crate::gamecpp::records::{outer_part, read_unit_in, with_unit_in};
 
 fn tile(world: &ee_sim::World, x: i32, y: i32) -> Option<ee_sim::world::TileView<'_>> {
     ee_sim::world::WorldView::from_world(world)?.map()?.tile(i64::from(x as u32), i64::from(y as u32))
@@ -180,7 +180,7 @@ impl VolcanoTerrain for MapVolcanoTerrain<'_> {
 /// The frame's sound at the unit, kept as the effect's (EEE3DDisease::Step and SetSound, 0xec6bd).
 fn animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: bool, sim_world: &ee_sim::World) {
     let e = ask;
-    let source = super::records::UnitKey::Handle(UnitHandle::opt_raw(e.head().unit.handle()));
+    let source = super::records::UnitKey::Handle(e.head().unit.handle());
     let at = read_unit_in(
         source,
         |world, unit| Some(position(&world.units().get(unit.unit.mComplexUnit?)?.physical_model.location)),
@@ -197,12 +197,12 @@ fn animation_sound(ask: &EeGfxEffectAsk, frame: u32, changed: bool, sim_world: &
 
 /// The energy wall's posts on a gate: its two end parts (EEE3DEnergyWall::Place, 0xed784).
 fn wall_gate_posts(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoint)> {
-    gate_posts(UnitHandle::opt_u64(ask.head().unit.handle()), sim_world)
+    gate_posts(ask.head().unit.handle(), sim_world)
 }
 
-fn gate_posts(source: u64, sim_world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoint)> {
+fn gate_posts(source: Option<UnitHandle>, sim_world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoint)> {
     read_unit_in(
-        super::records::UnitKey::Handle(source as P),
+        super::records::UnitKey::Handle(source),
         |world, unit| {
             let gate = world.units().get(unit.unit.mComplexUnit?)?;
             let class = world.class(gate.unit.mUnitClass?)?;
@@ -224,11 +224,11 @@ fn gate_posts(source: u64, sim_world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3D
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
 fn wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, sim_world: &ee_sim::World) -> Option<f32> {
-    let source = UnitHandle::opt_raw(ask.head().unit.handle());
+    let source = ask.head().unit.handle();
     let height = {
         let world = sim_world;
         let units = world.units();
-        let wall = units.get_by_handle(source as u64).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.get(id));
+        let wall = units.get_by_handle(source).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.get(id));
         let owner = wall.and_then(|u| u.rts.mPlayer).and_then(|id| world.player(id)).map(|p| p.raw_id());
         let mut height = None;
         for handle in ee_sim::units::uu_ffi::units_on_tile_in(world, [x, y]) {
@@ -408,8 +408,8 @@ fn emitter_sound(
 /// the effect: blocked when the unit cannot stand there and its player sees it; forced; a move), else whether its
 /// active goal unloads a transport (EEE3DCommandConfirmation::SetUp).
 fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world: &ee_sim::World) -> EeGfxConfirmGoal {
-    let unit = UnitHandle::opt_raw(ask.head().unit.handle());
-    if unit == 0 {
+    let unit = ask.head().unit.handle();
+    if unit.is_none() {
         return EeGfxConfirmGoal::NoUnit;
     }
     let selection = read_unit_in(
@@ -424,7 +424,7 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
                 .mActiveGoal
                 .and_then(|id| world.goals().get(id))
                 .is_some_and(|g| i64::from(g.kind) == FX_GOAL_UNLOAD_TRANSPORT);
-            Some((cx.as_handle(), location.then_some(goal), unloading))
+            Some((cx.key(), location.then_some(goal), unloading))
         },
         sim_world,
     );
@@ -432,9 +432,9 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
         return EeGfxConfirmGoal::NoUnit;
     };
     if let Some(goal) = goal {
-        if !can_stand_on_in(ask.owner, [tx, ty], ee_sim::ids::UnitHandle::from_u64(cx), sim_world)
+        if !can_stand_on_in(ask.owner, [tx, ty], cx, sim_world)
             && tile(sim_world, tx, ty).is_some_and(|tile| {
-                ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64)
+                ee_sim::world::UnitView::from_world_handle(sim_world, unit)
                     .and_then(|u| u.player_in(sim_world))
                     .is_some_and(|owner| owner.sees_all() || tile.visibility(owner.id() as usize) > 0)
             })
@@ -474,7 +474,7 @@ fn glow_area(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> EeGfxGlowArea {
     let window = terrain(sim_world).visible_window();
     let (x, y) = window.origin;
     let (width, height) = window.size;
-    let unit = UnitHandle::opt_raw(ask.head().unit.handle());
+    let unit = ask.head().unit.handle();
     let (tile_x, tile_y) = with_unit_in(unit, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32), sim_world);
     EeGfxGlowArea { x, y, width, height, rows: window.rows, tile_x, tile_y }
 }
@@ -504,14 +504,9 @@ pub(super) fn damaged_tick(
             super::records::UnitKey::Id(id),
             |world, u| {
                 let units = world.units();
-                let damaged = if u.rts.mTileNode.is_some() {
-                    let (_, outer) = outer_part_with_id_in(units, id, u.as_handle() as P);
-                    units.get(outer)?
-                } else {
-                    u
-                };
+                let damaged = if u.rts.mTileNode.is_some() { units.get(outer_part(units, id))? } else { u };
                 tick.hit_points = damaged.unit.mHitPoints;
-                let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(damaged.unit.mStats))?;
+                let stats = world.upgrade(damaged.unit.mStats)?;
                 tick.max_hit_points = stats.fields.mMaxHitPoints;
                 let model = if damaged.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
                     && damaged.complex.mIsFoundation
@@ -526,7 +521,7 @@ pub(super) fn damaged_tick(
                 }
                 let complex = units.get(damaged.unit.mComplexUnit?)?;
                 let owner = (complex.complex.mIsCloakable && complex.complex.mIsCloaked)
-                    .then(|| complex.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P));
+                    .then(|| complex.rts.mPlayer.and_then(|id| world.player_key(id)));
                 Some((model, complex.complex.mAnimation, owner))
             },
             sim_world,
@@ -538,7 +533,7 @@ pub(super) fn damaged_tick(
             .and_then(|g| g.tag_points(animation as usize, kind))
             .map_or(1, |list| list.len() as u32);
         if let Some(owner) = cloaked_owner {
-            let viewer = crate::gamecpp::map::local_player(sim_world);
+            let viewer = crate::gamecpp::map::local(sim_world);
             tick.hidden = !super::map::player_is_ally(viewer, owner, sim_world);
         }
     }
@@ -672,11 +667,7 @@ fn goal_step(world: &ee_sim::World, unit: &ee_sim::world::Unit, segment: GoalSeg
 fn goal_target(world: &ee_sim::World, target: ee_sim::ids::UnitId, to: &mut Ge3DPoint) -> Option<ee_sim::ids::UnitId> {
     let units = world.units();
     let unit = units.get(target)?;
-    let outer = if unit.rts.mTileNode.is_some() {
-        outer_part_with_id_in(units, target, unit.as_handle() as P).1
-    } else {
-        target
-    };
+    let outer = if unit.rts.mTileNode.is_some() { outer_part(units, target) } else { target };
     let part = units.get(outer)?;
     if let Some(class) = part
         .unit
@@ -859,7 +850,7 @@ mod tests {
             links[1].1
         });
         assert_eq!(
-            owner.update(|sim_world| gate_posts(source, sim_world)),
+            owner.update(|sim_world| gate_posts(UnitHandle::from_u64(source), sim_world)),
             Some((Ge3DPoint::new(4., 8., 2.), Ge3DPoint::new(5., 8., 2.)))
         );
     }
@@ -913,8 +904,8 @@ mod tests {
             let map = world.install_map(map);
             let player = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
             world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), player);
-            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: map.raw(), mNumPlayers: 2, ..Default::default() };
-            rts.mPlayers[1] = player.raw_u64() as _;
+            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: Some(map), mNumPlayers: 2, ..Default::default() };
+            rts.mPlayers[1] = Some(player);
             let fields = ee_sim::records::EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
             GameSession::publish(
                 world,

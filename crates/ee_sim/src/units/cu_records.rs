@@ -479,7 +479,7 @@ impl RecordQuery for FloatField {
     fn resolve(self, world: &World, unit: Option<UnitHandle>) -> f32 {
         let Some(u) = rec::unit_in(world, unit) else { return 0.0 };
         let class = || world.class(u.unit.mUnitClass?);
-        let stats = || world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map(|s| &s.fields);
+        let stats = || world.upgrade(u.unit.mStats).map(|s| &s.fields);
         match self {
             Self::Scale => stats().map_or(0.0, |s| s.mScale),
             Self::InnerSphere => class().map_or(0.0, |c| c.fields.mInnerCollisionSphere),
@@ -641,7 +641,7 @@ impl Query {
         };
         let cx = &x.complex;
         let complex = || x.unit.mComplexUnit.and_then(|id| units.get(id));
-        let stats = || world.upgrade(crate::ids::StatsHandle::opt_u64(x.unit.mStats)).map(|s| &s.fields);
+        let stats = || world.upgrade(x.unit.mStats).map(|s| &s.fields);
         let owner = || x.rts.mPlayer.and_then(|id| world.player(id));
         let other_owner = |handle| world.player(rec::unit_in(world, handle)?.rts.mPlayer?);
         let explicit = |handle: Option<PlayerHandle>| world.player(world.player_id_of_addr(handle?.raw())?);
@@ -1119,7 +1119,7 @@ impl Change {
             }
             Self::Stop => {
                 let stats = world.units().get(id).and_then(|x| x.unit.mStats);
-                let bc = world.upgrade(crate::ids::StatsHandle::opt_u64(stats)).map_or(0.0, |s| s.fields.mBC);
+                let bc = world.upgrade(stats).map_or(0.0, |s| s.fields.mBC);
                 if let Some(x) = world.units_mut().get_mut(id) {
                     crate::units::cu_inline::set_velocity(&mut x.complex, bc, 0.0);
                 }

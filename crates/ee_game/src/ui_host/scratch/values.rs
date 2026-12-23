@@ -10,13 +10,13 @@ pub(crate) struct Kept {
     /// The random map options' copy of the game options, 0 before the first.
     pub(crate) lobby_copy: usize,
     /// The unit the debug sound panel has selected, 0 for none.
-    pub(crate) debug_unit: usize,
+    pub(crate) debug_unit: Option<ee_sim::ids::UnitHandle>,
     /// The sound of that unit's class or model.
     pub(crate) debug_sound: SoundObjectHandle,
 }
 
 impl Kept {
-    const NONE: Kept = Kept { lobby_copy: 0, debug_unit: 0, debug_sound: SoundObjectHandle::NONE };
+    const NONE: Kept = Kept { lobby_copy: 0, debug_unit: None, debug_sound: SoundObjectHandle::NONE };
 }
 
 thread_local! {
@@ -69,10 +69,10 @@ mod tests {
     #[test]
     fn keeping_a_value_changes_only_that_value() {
         keep(|k| k.lobby_copy = 10);
-        keep(|k| k.debug_unit = 11);
-        assert_eq!((kept().lobby_copy, kept().debug_unit), (10, 11));
+        keep(|k| k.debug_unit = ee_sim::ids::UnitHandle::from_raw(11));
+        assert_eq!((kept().lobby_copy, kept().debug_unit), (10, ee_sim::ids::UnitHandle::from_raw(11)));
         keep(|k| k.lobby_copy = 0);
-        assert_eq!((kept().lobby_copy, kept().debug_unit), (0, 11));
+        assert_eq!((kept().lobby_copy, kept().debug_unit), (0, ee_sim::ids::UnitHandle::from_raw(11)));
         assert!(kept().debug_sound.is_null());
     }
 }

@@ -64,7 +64,7 @@
 -- one nearest the station's place and the next the one nearest its soldiers' middle (upstream: the middle both
 -- times); the patrols are watch.lua's (one watch in this engine: watch.lua runs watch.c's sweep and exposes the three
 -- calls stations.c makes). An enemy wall piece is attacked by its memory record's id (a building in the memory may be
--- attacked, docs/AI_LUA_UNITS §2.4); upstream sends a gate by the player's attack message instead because its
+-- attacked, docs/Ai/AI_LUA_UNITS §2.4); upstream sends a gate by the player's attack message instead because its
 -- wall-family goal lookup crashed on a gate. The orders table and the budget of M.step are not touched: the soldiers
 -- are ordered through the per-unit interface, as army.lua's are.
 --

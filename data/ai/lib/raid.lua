@@ -1,4 +1,4 @@
--- The Stone Age raid of the owner's build order (memory boom-build-order, 2026-11-11; docs/AI_RESEARCH.md §8.50), over
+-- The Stone Age raid of the owner's build order (memory boom-build-order, 2026-11-11; docs/Ai/AI_RESEARCH.md §8.50), over
 -- lib.groups. require("lib.raid"). Generic: any script may use it; the numbers are options.
 --
 --   R.step(view, mem, opts)   every strategy step. opts: guard (the home guard's group), ready (true once the

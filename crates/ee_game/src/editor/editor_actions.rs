@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 
 use ee_base::math::types::GeRectangle;
 use ee_base::random::URandom;
-use ee_sim::ids::{PlayerId, SavedUnitId, UnitId};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
 use ee_sim::unit_ids::EEUnitTypeID::kUnitTypePathPoint;
 use ee_sim::world::unit::Unit;
 use ee_sim::World;
@@ -55,13 +55,13 @@ pub trait SeaHost {
     fn has_tile(&self, tile: [i32; 2], world: &World) -> bool;
     fn point_height(&self, point: [i32; 2], world: &World) -> Option<f32>;
     fn ambient(&self, terrain: i32) -> AmbientUnits;
-    fn ambient_class(&self, terrain: i32, index: i32) -> i32;
+    fn ambient_class(&self, terrain: i32, index: i32) -> Option<ClassId>;
     fn seed(&self) -> u32;
     fn elevation_tool(&self) -> ElevationTool;
     fn raise(&mut self, area: SeaRect, change: ElevationChange, world: &mut World) -> SeaRect;
     fn stop_follow(&mut self, world: &mut World);
     fn paint(&mut self, area: SeaRect, terrain: i32, texture: i32, world: &mut World);
-    fn plant(&mut self, class: i32, tile: [i32; 2], world: &mut World);
+    fn plant(&mut self, class: ClassId, tile: [i32; 2], world: &mut World);
     fn cliffs(&mut self, area: SeaRect, world: &mut World);
     fn remove_flat(&mut self, area: SeaRect, world: &mut World);
     fn redraw(&mut self, area: SeaRect, world: &mut World);
@@ -288,8 +288,9 @@ pub fn plant_terrain_units<H: SeaHost + ?Sized>(h: &mut H, terrain: i32, r: SeaR
                 continue;
             }
             let index = random.generate_int(0, classes.wrapping_sub(1));
-            let class = h.ambient_class(terrain, index);
-            h.plant(class, [x, y], sim_world);
+            if let Some(class) = h.ambient_class(terrain, index) {
+                h.plant(class, [x, y], sim_world);
+            }
         }
     }
 }
@@ -330,12 +331,12 @@ pub enum LassoMode {
     Remove,
 }
 
-/// The units of a type in a rectangle of the screen (type 0: of every type).
+/// The units of a class, or of every class, in a rectangle of the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lasso {
     pub mode: LassoMode,
     pub rectangle: GeRectangle,
-    pub unit_type: i32,
+    pub class: Option<ClassId>,
 }
 
 /// The editor's selection and the ways its actions change the selected units.
@@ -353,8 +354,8 @@ pub trait SelectionHost {
 
     fn unit(&self, id: SavedUnitId, world: &World) -> Option<UnitId>;
     fn player_unit(&self, player: PlayerId, id: SavedUnitId, world: &World) -> Option<UnitId>;
-    /// The units of `unit_type` picked in the screen rectangle.
-    fn pick(&mut self, rectangle: GeRectangle, unit_type: i32, world: &World) -> Vec<SavedUnitId>;
+    /// The units picked in the screen rectangle: those of `class`, or all.
+    fn pick(&mut self, rectangle: GeRectangle, class: Option<ClassId>, world: &World) -> Vec<SavedUnitId>;
     /// The unit under the mouse, referenced.
     fn pick_at_mouse(&mut self, world: &mut World) -> Option<UnitId>;
     fn release(&mut self, unit: UnitId, world: &mut World);
@@ -449,7 +450,7 @@ pub fn click_execute<H: SelectionHost + ?Sized>(h: &mut H, rotating: bool, world
 
 /// `EESEALasso::SelectUnits`: the units of the type picked in the rectangle selected or deselected.
 pub fn lasso_select<H: SelectionHost + ?Sized>(h: &mut H, lasso: Lasso, world: &mut World) {
-    for id in h.pick(lasso.rectangle, lasso.unit_type, world) {
+    for id in h.pick(lasso.rectangle, lasso.class, world) {
         let Some(unit) = h.unit(id, world) else { continue };
         match (lasso.mode, is_selected(world, unit)) {
             (LassoMode::Replace | LassoMode::Add | LassoMode::Toggle, false) => h.select(unit, world),
@@ -601,8 +602,8 @@ mod tests {
         fn ambient(&self, _: i32) -> AmbientUnits {
             AmbientUnits { chance: self.chance, only: self.ambients_only, classes: 3 }
         }
-        fn ambient_class(&self, _: i32, index: i32) -> i32 {
-            100 + index
+        fn ambient_class(&self, _: i32, index: i32) -> Option<ClassId> {
+            Some(ClassId::new(100 + index as u16))
         }
         fn seed(&self) -> u32 {
             self.time as u32
@@ -624,8 +625,8 @@ mod tests {
         fn paint(&mut self, r: SeaRect, t: i32, x: i32, _: &mut World) {
             self.log.push(format!("paint {:?}", [r.left, r.right, r.top, r.bottom, t, x]));
         }
-        fn plant(&mut self, class: i32, [x, y]: [i32; 2], _: &mut World) {
-            self.log.push(format!("plant {:?}", [class, x, y]));
+        fn plant(&mut self, class: ClassId, [x, y]: [i32; 2], _: &mut World) {
+            self.log.push(format!("plant {:?}", [class.raw().into(), x, y]));
         }
         fn cliffs(&mut self, r: SeaRect, _: &mut World) {
             self.log.push(format!("cliffs {:?}", [r.left, r.right, r.bottom, r.top]));
@@ -906,8 +907,8 @@ mod tests {
         fn player_unit(&self, _: PlayerId, id: SavedUnitId, world: &World) -> Option<UnitId> {
             self.unit(id, world)
         }
-        fn pick(&mut self, rectangle: GeRectangle, unit_type: i32, _: &World) -> Vec<SavedUnitId> {
-            self.log.push(format!("pick {} {unit_type}", rectangle.left));
+        fn pick(&mut self, rectangle: GeRectangle, class: Option<ClassId>, _: &World) -> Vec<SavedUnitId> {
+            self.log.push(format!("pick {} {:?}", rectangle.left, class.map(ClassId::raw)));
             self.picked.iter().copied().map(SavedUnitId::new).collect()
         }
         fn pick_at_mouse(&mut self, _: &mut World) -> Option<UnitId> {
@@ -972,11 +973,11 @@ mod tests {
         let units: Vec<_> = (0..4).map(|_| unit(world, SIMPLE, |_| {})).collect();
         let mut h = Sel::new(&units);
         let rectangle = GeRectangle { left: 55.0, ..GeRectangle::default() };
-        let lasso = |mode| Lasso { mode, rectangle, unit_type: 7 };
+        let lasso = |mode| Lasso { mode, rectangle, class: Some(ClassId::new(7)) };
         h.picked = vec![1, 2, 9];
         apply_lasso(&mut h, Some(lasso(LassoMode::Replace)), world);
         assert_eq!(h.chosen(), [1, 2]);
-        assert_eq!(h.log, ["clear", "pick 55 7", "select 1", "select 2", "refresh"]);
+        assert_eq!(h.log, ["clear", "pick 55 Some(7)", "select 1", "select 2", "refresh"]);
         h.picked = vec![2, 3];
         apply_lasso(&mut h, Some(lasso(LassoMode::Add)), world);
         assert_eq!(h.chosen(), [1, 2, 3]);
@@ -986,7 +987,7 @@ mod tests {
         h.log.clear();
         lasso_select(&mut h, lasso(LassoMode::Remove), world);
         // (the original deselects an unselected unit too: DeselectUnit on it does nothing)
-        assert_eq!(h.log, ["pick 55 7", "deselect 1", "deselect 4"]);
+        assert_eq!(h.log, ["pick 55 Some(7)", "deselect 1", "deselect 4"]);
         h.log.clear();
         apply_lasso(&mut h, None, world);
         assert_eq!(h.log, ["refresh"]);

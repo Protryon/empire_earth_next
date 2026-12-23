@@ -553,7 +553,7 @@ impl EpochMedia {
     }
 }
 
-/// A computer player's personality (docs/AI_RESEARCH.md §8.8): the tuning of its decisions that is not in dbcpbehavior.
+/// A computer player's personality (docs/Ai/AI_RESEARCH.md §8.8): the tuning of its decisions that is not in dbcpbehavior.
 /// The defaults are "balanced", the tuning the benchmarks of §8.10-8.11 settled on.
 /// (aipersonalities.yaml)
 #[derive(Clone, Debug, PartialEq)]
@@ -564,10 +564,10 @@ pub struct AIPersonalityRule {
     pub epoch_pressure_start: f32,
     pub epoch_pressure_full: f32,
     /// the Prehistoric's pressure instead: the game time over this many minutes, so the Stone Age is asked for and
-    /// reserved on that schedule (docs/AI_RESEARCH.md §8.27; 30: the Stone Age at about 25 minutes); 0: the epoch timer
+    /// reserved on that schedule (docs/Ai/AI_RESEARCH.md §8.27; 30: the Stone Age at about 25 minutes); 0: the epoch timer
     pub stone_span: f32,
     /// from the Stone Age, while no stronger enemy army is near the town, the epoch pressure is this much higher: the
-    /// advance is asked for sooner and its reserve fills faster; a threat drops it back (docs/AI_RESEARCH.md §8.29)
+    /// advance is asked for sooner and its reserve fills faster; a threat drops it back (docs/Ai/AI_RESEARCH.md §8.29)
     pub safe_bonus: f32,
     /// the economy (EECPResourceManager): the gatherer split's stock correction, the citizen target, rebalancing:
     /// a resource with more in stock ...
@@ -584,28 +584,28 @@ pub struct AIPersonalityRule {
     pub wood_slots: i32,
     /// busy gatherers moved to a short resource per 10 s
     pub moves_per_cycle: i32,
-    /// the gatherer split: by the tiered demand less the stock (EECPResourceManager.cpp EECPRMSplitByDemand; docs/AI_RESEARCH.md
+    /// the gatherer split: by the tiered demand less the stock (EECPResourceManager.cpp EECPRMSplitByDemand; docs/Ai/AI_RESEARCH.md
     /// §8.21), or false: the original's needs ledger with the stock correction above
     pub demand_split: bool,
-    /// fishing off any coast from the Stone Age (EECPResourceManager.cpp EECPRMCoastBoatsWanted; docs/AI_RESEARCH.md
+    /// fishing off any coast from the Stone Age (EECPResourceManager.cpp EECPRMCoastBoatsWanted; docs/Ai/AI_RESEARCH.md
     /// §8.26): a dock, up to 8 boats, at most 2 docks from the build lists; the original fished only on island maps
     pub coast_fishing: bool,
-    /// forage patches (docs/AI_RESEARCH.md §8.27): about mining_limit gatherers a patch (the food capacity no longer
+    /// forage patches (docs/Ai/AI_RESEARCH.md §8.27): about mining_limit gatherers a patch (the food capacity no longer
     /// counts the bush gatherers), a settlement on a patch with no drop site within 4 tiles, hunting slots by the game
     /// near home, 3 patches kept claimed in the Prehistoric and 5 later, up to 16 fishing boats
     pub forage_patches: bool,
     /// a centre claimed for the next epoch's missing stone, gold or iron, and no epoch reserve while an advance cannot
-    /// be reached (docs/AI_RESEARCH.md §8.27)
+    /// be reached (docs/Ai/AI_RESEARCH.md §8.27)
     pub claim_needed: bool,
     /// before the Bronze Age a settlement becomes a town centre only while the player has fewer than this many, and no
     /// town centre becomes a capitol (the owner: "upgrading a settlement to a capitol early game is mostly a waste of
-    /// food"; docs/AI_RESEARCH.md §8.29); 0: the original's timers
+    /// food"; docs/Ai/AI_RESEARCH.md §8.29); 0: the original's timers
     pub early_town_centers: i32,
     /// before the Copper Age at most this many barracks and this many archery ranges (dbcpbehavior asks for 7 and 6;
     /// the owner: "no more than 2 barracks and 2 archery ranges pre-copper"); 0: no cap
     pub early_trainers: i32,
     /// before the Copper Age (no farms yet) the claim range grows when no forage patch is left in it (a playtest AI had
-    /// no food gatherer for 45 minutes and 1399 of the Copper Age's 1584 food; docs/AI_RESEARCH.md §8.29)
+    /// no food gatherer for 45 minutes and 1399 of the Copper Age's 1584 food; docs/Ai/AI_RESEARCH.md §8.29)
     pub patch_expand: bool,
     /// military pressure: the standing army the player keeps, per worker (citizens and fishing boats); up to the
     /// original's military share of the pop cap
@@ -613,18 +613,18 @@ pub struct AIPersonalityRule {
     /// while the standing army is short of its target, the floor share of the gatherers on what its unit costs rises by
     /// up to this much (by the shortfall, split by the unit's cost): more army, less economy
     pub army_floor: f32,
-    /// the town's answer to an attack group on its citizens (EECPResourceManager.cpp EECPRMMilitia; docs/AI_RESEARCH.md
+    /// the town's answer to an attack group on its citizens (EECPResourceManager.cpp EECPRMMilitia; docs/Ai/AI_RESEARCH.md
     /// §8.25): the nearby soldiers and as many of the nearest citizens as the odds need fight, or the citizens run
     pub militia: bool,
     /// the militia counts the built towers near the attack, and citizens that cannot fight run to the nearest tower
-    /// (docs/AI_RESEARCH.md §8.26)
+    /// (docs/Ai/AI_RESEARCH.md §8.26)
     pub militia_towers: bool,
     /// the Prehistoric army is a mobile defence force of at most this many soldiers, unless enemy soldiers near the town
-    /// are stronger than it (EEComputerPlayer.cpp CanAfford; docs/AI_RESEARCH.md §8.26); 0: no cap (the rush)
+    /// are stronger than it (EEComputerPlayer.cpp CanAfford; docs/Ai/AI_RESEARCH.md §8.26); 0: no cap (the rush)
     pub prehistoric_army: i32,
-    /// attack groups against an enemy in the Prehistoric (false: none, the defence still forms; docs/AI_RESEARCH.md §8.27)
+    /// attack groups against an enemy in the Prehistoric (false: none, the defence still forms; docs/Ai/AI_RESEARCH.md §8.27)
     pub prehistoric_attacks: bool,
-    /// attack groups against an enemy in the Stone Age (false: none, the defence still forms; docs/AI_RESEARCH.md §8.29)
+    /// attack groups against an enemy in the Stone Age (false: none, the defence still forms; docs/Ai/AI_RESEARCH.md §8.29)
     pub stone_attacks: bool,
     /// units hit by a warship they cannot answer leave (boats to the farthest dock, citizens and melee inland)
     pub naval_flee: bool,

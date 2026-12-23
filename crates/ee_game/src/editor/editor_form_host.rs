@@ -35,7 +35,6 @@ fn live_unit(id: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
 }
 
 fn mark_unit(owner: &WorldCell, unit: UnitHandle, change: SelectionChange, sim_world: &mut ee_sim::World) {
-    let unit = unit.raw();
     crate::gamecpp::records::with_unit_mut_in(
         unit,
         |u| {
@@ -87,9 +86,6 @@ impl TabHost for Host {
 }
 
 impl EditorFormHost for Host {
-    fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
-    }
     fn make_tab(&mut self, editor: &EditorForm, page: EditorPage, index: &mut u32, sim_world: &mut ee_sim::World) {
         editor_groups_ffi::create(editor, page, index, sim_world);
     }
@@ -169,13 +165,12 @@ impl EditorFormHost for Host {
     }
     fn post_exit(&mut self, sim_world: &mut ee_sim::World) {
         let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::Exit, sim_world);
-        crate::commands::runtime::post(action);
-        crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+        crate::commands::runtime::post_owned(action);
     }
 
-    fn edge_scroll(&mut self, scroll: usize, sim_world: &mut ee_sim::World) {
+    fn edge_scroll(&mut self, scroll: &GameAction, sim_world: &mut ee_sim::World) {
         let [x, y] = self.mouse();
-        crate::gamecpp::game_actions_cpp_host::with_fields(scroll, |fields| {
+        crate::gamecpp::game_actions_cpp_host::with_fields(scroll.handle(), |fields| {
             crate::commands::game_actions_ffi::scroll_update(fields, x, y, sim_world)
         });
     }
@@ -211,8 +206,8 @@ impl EditorFormHost for Host {
         mark_unit(form.owner, unit, change, sim_world);
     }
 
-    fn new_scroll(&mut self, _sim_world: &mut ee_sim::World) -> usize {
-        crate::gamecpp::game_actions_cpp_host::ga_new(ActionKind::Scroll)
+    fn new_scroll(&mut self) -> GameAction {
+        GameAction::new(ActionKind::Scroll)
     }
     fn preview_placement(&mut self, owner: &'static WorldCell, session: &SharedWorld, sim_world: &mut ee_sim::World) {
         crate::gamecpp::ghost_preview::preview_at(owner, session, crate::rts::mouse::position(), sim_world);
@@ -221,7 +216,7 @@ impl EditorFormHost for Host {
         &mut self,
         camera: &CameraTargets,
         players: TabKey,
-        scroll: usize,
+        scroll: Option<&GameAction>,
         sim_world: &mut ee_sim::World,
     ) -> [f32; 4] {
         stage::open_world(&mut Stage, camera, players, scroll, sim_world)
@@ -325,10 +320,10 @@ impl EditorStage for Stage {
         crate::gamecpp::ambient_io::game_stop_sounds();
         crate::gamecpp::ambient_io::game_pause();
     }
-    fn scroll_at_window_edges(&mut self, scroll: usize) {
+    fn scroll_at_window_edges(&mut self, scroll: &GameAction) {
         let right = crate::ui_host::obj_direct::gb_window_width() - 1.0;
         let bottom = crate::ui_host::obj_direct::gb_window_height() - 1.0;
-        crate::gamecpp::game_actions_cpp_host::with_fields(scroll, |fields| {
+        crate::gamecpp::game_actions_cpp_host::with_fields(scroll.handle(), |fields| {
             fields.data.edges = GeRectangle { left: 0.0, top: 0.0, right, bottom };
         });
     }

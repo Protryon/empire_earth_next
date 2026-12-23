@@ -10,7 +10,7 @@
 use crate::rts::graphics::GraphicsWorker;
 
 use super::P;
-use crate::rts::render_objects::RenderPass;
+use crate::rts::render_objects::{RenderObject, RenderPass};
 use ee_render::gfx::game_scene::SceneChange;
 use ee_render::renderer::system::System;
 
@@ -50,7 +50,11 @@ pub fn ee_gamecpp_gfx_frame_starting(
     camera.set_scene_current(false);
     camera.set_lists_current(false);
     owner.inspect(std::panic::Location::caller(), |sim_world| {
-        super::ro_views::take_render_snapshot(system, &mut g.frame, sim_world)
+        super::ro_views::take_render_snapshot(system, &mut g.frame, sim_world);
+        // (a frame with a world in it is told of as its clocks go on)
+        if !g.mRenderObjects.contains(&(RenderObject::GroundShadows as u8)) {
+            crate::mods::presentation::menu_frame(sim_world);
+        }
     });
     engine_pass(system, g, RenderPass::FrameStarting);
     let mode = g.lock_mode;

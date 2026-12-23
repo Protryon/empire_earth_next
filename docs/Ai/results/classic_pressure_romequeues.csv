@@ -1,0 +1,5 @@
+policy,seed,seat,start_ms,end_ms,samples,outmatched,empty,saving,blocked,income,urgent,sea_only,other_queue,unmatched,sea_income,sea_urgent,sea_slots
+benchincome,1323416794,2,9900503,14400026,244,52,35,35,35,0,16,0,17,0,0,0,
+benchincome,1323416794,2,12000000,13500000,78,25,8,8,8,0,3,0,17,0,0,0,
+benchsolo,1323416794,2,9900503,14400026,254,135,1,1,1,0,0,68,66,0,5,28,s07_renaissance_frigate:128 s08_imperial_frigate:6
+benchsolo,1323416794,2,12000000,13500000,98,75,0,0,0,0,0,61,14,0,5,28,s07_renaissance_frigate:122

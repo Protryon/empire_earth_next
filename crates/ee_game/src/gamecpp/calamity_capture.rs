@@ -600,14 +600,10 @@ fn finish_update(
 fn unit_state(r: &mut Record, unit: Option<UnitHandle>, sim_world: &ee_sim::World) {
     r.u32(unit_id(unit, sim_world));
     let Some(unit) = unit else { return };
-    let u = unit.raw();
-    // SAFETY: a live unit's record
-    r.i32(crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i32);
-    let cx = crate::gamecpp::records::complex_of(u, sim_world);
-    r.u32((cx != 0) as u32);
-    if cx == 0 {
-        return;
-    }
+    r.i32(crate::gamecpp::records::with_unit(unit, |rec| rec.unit.mHitPoints, sim_world) as i32);
+    let cx = crate::gamecpp::records::complex_unit(unit, sim_world);
+    r.u32(cx.is_some() as u32);
+    let Some(cx) = cx else { return };
     let f = crate::gamecpp::records::with_unit(cx, |rec| rec.complex.clone(), sim_world);
     r.u32(f.mIsDisabled as u32 | (f.mIsTinted as u32) << 1 | (f.mIsDeletable as u32) << 2);
     r.u32(f.mDisabledReason as u32);

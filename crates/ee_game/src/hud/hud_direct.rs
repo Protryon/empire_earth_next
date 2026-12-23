@@ -59,7 +59,7 @@ pub struct EeScreensFormCallObjects {
     pub mOldMedia: Option<core::num::NonZeroUsize>,
     pub mMedia: Option<core::num::NonZeroUsize>,
     pub mFirst: Option<ee_sim::ids::UnitId>,
-    pub mTile: Option<core::num::NonZeroUsize>,
+    pub mTile: Option<ee_sim::ids::TileHandle>,
     pub mWall: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildWallFields>>,
     pub mGate: Option<crate::input::mouse_modes::Placement<crate::input::mouse_modes::EeScreensBuildGateFields>>,
 }
@@ -200,10 +200,22 @@ impl<'a> EeScreensCursorRead<'a> {
         self.player.map_or(0, |id| world.player_handle(id))
     }
 
+    /// The unit under the pointer.
+    pub(crate) fn target_unit(&self, world: &ee_sim::World) -> Option<ee_sim::ids::UnitHandle> {
+        world.units().key_of_opt(self.target)
+    }
+
+    /// The first unit of the selection.
+    pub(crate) fn first_unit(&self, world: &ee_sim::World) -> Option<ee_sim::ids::UnitHandle> {
+        world.units().key_of_opt(self.first)
+    }
+
+    /// [`Self::target_unit`] as a number, for the callers that other lanes are changing.
     pub(crate) fn target_handle(&self, world: &ee_sim::World) -> usize {
         crate::gamecpp::records::unit_handle_opt_in(self.target, world)
     }
 
+    /// [`Self::first_unit`] as a number, for the callers that other lanes are changing.
     pub(crate) fn first_handle(&self, world: &ee_sim::World) -> u64 {
         crate::gamecpp::records::unit_handle_opt_in(self.first, world) as u64
     }

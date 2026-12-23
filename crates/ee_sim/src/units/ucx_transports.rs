@@ -30,7 +30,7 @@ pub(super) enum Boarding {
 impl Boarding {
     pub(super) fn read(world: &crate::World, transport: Option<UnitHandle>, cargo: Option<UnitHandle>) -> Self {
         let Some((unit, class)) = super::rec::unit_and_class_in(world, cargo) else { return Self::Adjacent };
-        let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+        let stats = unit.unit.mStats;
         if world.upgrade(stats).is_none_or(|s| s.fields.mMaxVelocity <= 0.) {
             return Self::Adjacent;
         }

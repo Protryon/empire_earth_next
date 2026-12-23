@@ -1,6 +1,5 @@
 //! Trigger object selection dispatches a separate action per gesture.
 use ee_base::ustring::until_nul;
-use ee_sim::ids::UnitHandle;
 use ee_sim::scenario::fields::EeScenarioObjectFields;
 use ee_sim::scenario::lists::ScenarioElementKind;
 
@@ -88,10 +87,7 @@ impl ObjectHost for Host {
         sim_world.editor.selected.iter().map(|id| id.raw()).collect()
     }
     fn selected_class_name(&mut self, index: u32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
-        let id = crate::ui_runtime::uit_direct::sh_unit_name_id(
-            UnitHandle::opt_raw(selected_unit(index, sim_world)),
-            sim_world,
-        );
+        let id = crate::ui_runtime::uit_direct::sh_unit_name_id(selected_unit(index, sim_world), sim_world);
         resource_string(i64::from(id as u32)).map(|name| until_nul(name).to_vec())
     }
     fn player_count(&mut self) -> u32 {
@@ -114,7 +110,7 @@ impl ObjectHost for Host {
         })
         .unwrap_or_default();
         for id in ids {
-            if let Some(unit) = UnitHandle::from_raw(crate::rts::world::g_world_unit(id, sim_world)) {
+            if let Some(unit) = crate::gamecpp::map::unit_by_id(id, sim_world) {
                 crate::editor::editor_calls::run_form_command(FormCommand::Select(unit), sim_world);
             }
         }
@@ -155,7 +151,7 @@ impl ObjectHost for Host {
                     if Ffi.unit_has_complex(unit, sim_world) {
                         ui14a_direct::trigger_add_visible_type(self.0, unit, sim_world);
                     }
-                    crate::gamecpp::unit_dereference(self.0, unit.raw(), sim_world);
+                    crate::gamecpp::unit_dereference(self.0, unit, sim_world);
                 }
             }
         }

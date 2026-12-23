@@ -16,6 +16,7 @@ use crate::gfx::capture::{object_place, object_scale, sway_fraction};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::rfil::EeGfxListUnit;
 use crate::gfx::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
+use crate::renderer::textures::AnimatedTextureId;
 
 const EE_GFX_FILL_RESOURCE_FOOD: u64 = 2;
 const EE_GFX_FILL_TECH_NONE: i32 = 100000;
@@ -62,6 +63,8 @@ pub struct EeGfxFillUnit {
     /// the graphic object, set before the fill, and the scaffolding's
     pub source: GraphicObjectHandle,
     pub source2: GraphicObjectHandle,
+    /// Drawn in the place of the graphic object's texture, set after the fill.
+    pub texture: Option<AnimatedTextureId>,
     pub scale: f32,
     pub selection_size: f32,
     pub shadow_scale: f32,

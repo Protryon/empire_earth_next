@@ -12,11 +12,11 @@ use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::wstr;
 
 pub(crate) fn camera_move_to(
-    unit_a: usize,
+    unit_a: Option<ee_sim::ids::UnitHandle>,
     loc_a: Ge3DPoint,
     flag_a: bool,
     duration: f32,
-    unit_b: usize,
+    unit_b: Option<ee_sim::ids::UnitHandle>,
     loc_b: Ge3DPoint,
     flag_b: bool,
     zoom: f32,
@@ -27,12 +27,10 @@ pub(crate) fn camera_move_to(
 ) {
     #[cfg(not(test))]
     {
-        let id = |u: usize| -> u32 {
-            if u == 0 {
-                EE_APP_CAMERA_NO_UNIT
-            } else {
-                crate::rts::units::unit_handle_id(&sim_world.units().get_by_handle(u as u64).expect("live unit").rts)
-            }
+        let id = |unit: Option<ee_sim::ids::UnitHandle>| -> u32 {
+            unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| {
+                crate::rts::units::unit_handle_id(&sim_world.units().get_by_handle(unit).expect("live unit").rts)
+            })
         };
         let m = EeAppCameraMove {
             unit_a: id(unit_a),
@@ -73,7 +71,6 @@ pub(crate) fn present_camera(
             }
             for (unit, duration) in keys {
                 let unit = ee_sim::units::uu_cases::world_unit_in(sim_world, unit.raw());
-                let unit = ee_sim::ids::UnitHandle::opt_raw(unit);
                 let offset = owner.camera.edit_fields(|fields| fields.end_offset);
                 let focus = super::camera_host::unit_point_in(owner, super::records::UnitKey::Handle(unit), sim_world);
                 let key = ee_sim::scenario::media_effects::camera_key(
@@ -183,15 +180,14 @@ pub(crate) fn present_cinematic(cue: CinematicCue) {
 
 fn message_move(
     owner: &crate::sim_world::WorldCell,
-    unit: u64,
+    unit: Option<ee_sim::ids::UnitHandle>,
     scroll_speed: i32,
     facing: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let u = unit as usize;
     let off = Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
-    let (ub, yaw) = if facing { (u, 3.1415927f32) } else { (0, 0.0f32) };
-    camera_move_to(u, off, true, scroll_speed as f32, ub, off, false, 0.1, yaw, 0.0, sim_world, owner);
+    let (ub, yaw) = if facing { (unit, 3.1415927f32) } else { (None, 0.0f32) };
+    camera_move_to(unit, off, true, scroll_speed as f32, ub, off, false, 0.1, yaw, 0.0, sim_world, owner);
 }
 
 /// Consume the identified completion before checking pause, so a paused
@@ -245,9 +241,7 @@ fn present_dialog(
                     camera.clear_dialog_camera(sim_world)
                 }
             }
-            Move { unit, speed, facing } => {
-                message_move(owner, ee_sim::ids::UnitHandle::opt_u64(unit), speed, facing, sim_world)
-            }
+            Move { unit, speed, facing } => message_move(owner, unit, speed, facing, sim_world),
             Hide => {
                 present_cinematic(CinematicCue::HideMessages);
                 present_cinematic(CinematicCue::StopOneShots);

@@ -2,6 +2,7 @@
 //! score calculation, resource changes and the physics random stream.
 
 use ee_sim::app::statistics::{ArchiveSettings, ArchivedPlayer, PlayerScore, ScoreSettings, ScoreSheet, StatsHistory};
+use ee_sim::ids::PlayerHandle;
 use ee_sim::units::player::with_player_in;
 use ee_sim::units::player_stats::RecordContext;
 
@@ -54,8 +55,8 @@ fn record_of(mut player: PlayerScore) -> ArchivedPlayer {
 
 /// Preserve the RTS slot order during world replacement, including any
 /// registered players that are waiting to be installed in the arena.
-fn roster(count: usize, sim_world: &ee_sim::World) -> Vec<u64> {
-    (0..count).map(|i| super::records::player_at(sim_world, i) as u64).collect()
+fn roster(count: usize, sim_world: &ee_sim::World) -> Vec<Option<PlayerHandle>> {
+    (0..count).map(|i| super::records::player_in(sim_world, i)).collect()
 }
 
 /// Publish a complete summary in one replacement. Any open UI reader
@@ -68,7 +69,8 @@ pub(crate) fn record_statistics(w: P, sim_world: &mut ee_sim::World) {
     let scenario = fields.mIsScenarioGame || campaign;
     let world = sim_world.world_record;
     let (start_time, victory_enabled, teams_locked) = (world.mStartTime, world.mVictoryEnabled, world.mTeamsLocked);
-    let tile_count = crate::gamecpp::map::map_tile_count(sim_world.rts_record.mMap as P, sim_world) as i32;
+    let tile_count =
+        crate::gamecpp::map::map_tile_count(sim_world.rts_record.mMap.expect("installed map"), sim_world) as i32;
     let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
     let default_name = super::OwnedPtr::new(super::str_new(), super::str_free);
     super::wstr::resource(default_name.0, ee_base::string_ids::IDS_COMPUTER as i64);

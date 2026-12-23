@@ -2,12 +2,13 @@
 
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_selt::*;
+use crate::gamecpp::db_media::TerrainIndex;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::sim_world::WorldScope;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
 use crate::ui_runtime::world_form::FormKey;
-use ee_base::fs::FileHandle;
+use ee_base::fs::spec::TempSpec;
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId};
 
 /// Acquires [`crate::gamecpp::world_write_lock`] when the calling thread holds no [`crate::sim_world`] guard yet.
@@ -42,15 +43,12 @@ struct TextFiles<'a> {
 }
 
 impl TextFiles<'_> {
-    fn transfer(&mut self, file: FileHandle, action: ee_sim::scenario::text_file::Action) -> bool {
+    fn transfer(&mut self, file: &mut TempSpec, action: ee_sim::scenario::text_file::Action) -> bool {
         let owner = self.owner.expect("editor text session");
         let sim_world = &mut *self.world;
         let _world = WorldWriteIfUnlocked::acquire();
-        let status = file.with(|file| {
-            let (header, file) = (sim_world.published(), file.spec_mut());
-            crate::gamecpp::scenario_text::transfer_text(owner, header, None, file, action, sim_world)
-        });
-        status == 0
+        let header = sim_world.published();
+        crate::gamecpp::scenario_text::transfer_text(owner, header, None, &mut file.0, action, sim_world) == 0
     }
 
     /// The scenario manager's record.
@@ -69,48 +67,43 @@ impl TextHost for TextFiles<'_> {
         crate::editor::editor_form_ffi::instructions(form).localization.clone()
     }
 
-    fn new_file(&mut self, name: &[u8]) -> FileHandle {
-        use crate::ui_host::fs_direct;
-        let file = fs_direct::spec_new();
-        fs_direct::set_volume_startup(file);
-        fs_direct::set_directory_startup(file, b"data\\Scenarios\\");
-        fs_direct::spec_set_file(file, crate::ui_host::game_cpp::EeScreensShimText::of(name));
-        file
+    fn new_file(&mut self, name: &[u8]) -> TempSpec {
+        TempSpec::startup_file(b"data\\Scenarios\\", name)
     }
 
-    fn delete_file(&mut self, file: FileHandle) {
-        crate::ui_host::fs_direct::spec_delete(file);
+    fn delete_file(&mut self, file: TempSpec) {
+        drop(file);
     }
 
-    fn open(&mut self, file: FileHandle, mode: OpenMode) -> bool {
+    fn open(&mut self, file: &mut TempSpec, mode: OpenMode) -> bool {
         let mode = match mode {
             OpenMode::Read => c"r",
             OpenMode::Write => c"w",
         };
-        file.with(|f| f.as_file_mut().fopen(mode)).is_ok()
+        file.0.fopen(mode).is_ok()
     }
 
-    fn close(&mut self, file: FileHandle) {
-        let _ = file.close();
+    fn close(&mut self, file: &mut TempSpec) {
+        let _ = file.0.close();
     }
 
-    fn read_line(&mut self, file: FileHandle) -> Option<Vec<u8>> {
+    fn read_line(&mut self, file: &mut TempSpec) -> Option<Vec<u8>> {
         // `fgets`' buffer
         let mut line = [0u8; 0x200];
-        let read = file.with(|f| f.spec_mut().read_stream_line(&mut line));
+        let read = file.0.read_stream_line(&mut line);
         read.then(|| line.iter().copied().take_while(|&c| c != 0).collect())
     }
 
-    fn write_header(&mut self, file: FileHandle) -> bool {
+    fn write_header(&mut self, file: &mut TempSpec) -> bool {
         let header = format!("{{Version_{EE_SCREENS_SELT_TEXT_VERSION}}}\n\n");
-        file.with(|f| f.spec_mut().write_stream(header.as_bytes())) == header.len()
+        file.0.write_stream(header.as_bytes()) == header.len()
     }
 
-    fn export_text(&mut self, file: FileHandle) -> bool {
+    fn export_text(&mut self, file: &mut TempSpec) -> bool {
         self.transfer(file, ee_sim::scenario::text_file::Action::Export)
     }
 
-    fn import_text(&mut self, file: FileHandle, version: u32, validate: bool) -> bool {
+    fn import_text(&mut self, file: &mut TempSpec, version: u32, validate: bool) -> bool {
         self.transfer(file, ee_sim::scenario::text_file::Action::Import { kind: version, validate })
     }
 
@@ -119,13 +112,13 @@ impl TextHost for TextFiles<'_> {
             .unwrap_or_default()
     }
 
-    fn is_new_export_name(&mut self, file: FileHandle) -> bool {
-        let file = file.file_name();
+    fn is_new_export_name(&mut self, file: &mut TempSpec) -> bool {
+        let file = file.0.file_name_bytes().to_vec();
         self.manager(|data| file.as_slice() != data.mExportFileName.bytes_vec().as_slice()).unwrap_or(false)
     }
 
-    fn set_export_name(&mut self, file: FileHandle) {
-        let file = file.file_name();
+    fn set_export_name(&mut self, file: &mut TempSpec) {
+        let file = file.0.file_name_bytes().to_vec();
         self.manager(|data| data.mExportFileName.assign_bytes(file.as_slice()));
     }
 
@@ -142,7 +135,7 @@ impl TextHost for TextFiles<'_> {
     }
 
     fn post(&mut self, job: Localization) {
-        post_localization(job, self.world);
+        post_localization(job);
     }
 
     fn ask(&mut self, job: Localization, question: &[u8]) {
@@ -153,17 +146,13 @@ impl TextHost for TextFiles<'_> {
 }
 
 /// Post exactly once, either directly for a new file or on confirmation.
-pub(crate) fn post_localization(job: Localization, sim_world: &mut ee_sim::World) {
+pub(crate) fn post_localization(job: Localization) {
     use crate::editor::editor_whole::{SewAction, SewActionRef, SewKind};
-    let action = crate::gamecpp::game_actions_cpp_host::ga_new_with(
-        crate::commands::game_actions::ActionKind::EditorWhole,
-        |owner| {
-            let sew = SewAction { owner: owner.data.owner, kind: SewKind::Text(job) };
-            owner.mAction = Some(SewActionRef::from_action(sew));
-        },
-    );
-    crate::commands::runtime::post(action);
-    crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+    let action = GameAction::new_with(crate::commands::game_actions::ActionKind::EditorWhole, |owner| {
+        let sew = SewAction { owner: owner.data.owner, kind: SewKind::Text(job) };
+        owner.mAction = Some(SewActionRef::from_action(sew));
+    });
+    crate::commands::runtime::post_owned(action);
 }
 
 /// The load thread's host. Each call is one command on the world, which holds the world's lock while it runs.
@@ -186,8 +175,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn player(&mut self, id: PlayerId) -> Option<PlayerHandle> {
-        self.owner
-            .command(|world| PlayerHandle::from_raw(crate::gamecpp::records::player_at(world, id.index()) as usize))
+        self.owner.command(|world| crate::gamecpp::records::player_in(world, id.index()))
     }
 
     fn class(&mut self, class: ClassId) -> Option<PlacementClass> {
@@ -203,19 +191,18 @@ impl LoadHost for Worker<'_> {
     fn terrain(&mut self, index: u32) -> Option<TerrainMedia> {
         self.owner.command(|_| {
             let (terrain, name_id) = crate::gamecpp::db_media::editor_terrain_media(index as i32)?;
-            (terrain != 0).then_some(TerrainMedia { terrain, name_id })
+            Some(TerrainMedia { terrain, name_id })
         })
     }
 
     fn has_map(&mut self) -> bool {
-        self.owner.command(|world| world.rts_record.mMap != 0)
+        self.owner.command(|world| world.rts_record.mMap.is_some())
     }
 
-    fn terrain_mesh(&mut self, terrain: usize, load: bool) {
-        use crate::gamecpp::db_media::{terrain_mesh, TerrainIndex};
+    fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool) {
         self.owner.command(|world| {
             let map = world.rts_record.mMap;
-            terrain_mesh(TerrainIndex::from_handle(terrain), &mut self.owner.terrain_views.write(map), load);
+            crate::gamecpp::db_media::terrain_mesh(Some(terrain), &mut self.owner.terrain_views.write(map), load);
         });
     }
 
@@ -236,7 +223,7 @@ impl LoadHost for Worker<'_> {
                 match reload.apply(self.owner, work, world) {
                     ReloadProgress::Continue => {}
                     ReloadProgress::RefreshPurchased => {
-                        crate::civilization::refresh_purchased(self.owner, player.raw_u64(), world)
+                        crate::civilization::refresh_purchased(self.owner, player, world)
                     }
                     ReloadProgress::Finished => break,
                 }

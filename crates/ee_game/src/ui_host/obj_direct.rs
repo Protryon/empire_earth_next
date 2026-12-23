@@ -265,8 +265,7 @@ mod round13 {
 
     /// The cursor's target.
     pub(crate) fn cur_release(ctx: &crate::hud::hud_direct::EeScreensCursorRead, sim_world: &mut ee_sim::World) {
-        let target = ctx.target_handle(sim_world);
-        if target != 0 {
+        if let Some(target) = ctx.target_unit(sim_world) {
             crate::gamecpp::unit_dereference(ctx.owner.expect("cursor pick requires a world"), target, sim_world);
         }
     }
@@ -274,8 +273,7 @@ mod round13 {
     pub(crate) fn mf_picked_dereference(rec: &crate::hud::hud_direct::FormCallHead, sim_world: &mut ee_sim::World) {
         let Some(id) = rec.o.mPicked else { return };
         let owner = rec.owner.or(rec.scope.owner).expect("HUD pick requires a world");
-        let picked = crate::gamecpp::records::unit_handle_opt_in(Some(id), sim_world);
-        if picked != 0 {
+        if let Some(picked) = sim_world.units().key_of(id) {
             crate::gamecpp::unit_dereference(owner, picked, sim_world);
         }
     }
