@@ -1,7 +1,8 @@
 //! `ee.ui`: the screens that mods make (docs/MODS.md "Screens"). A mod's screen is a row of the interface's tables, a
 //! copy of one of the game's that the script changes, as in OpenEE64: `ee.ui.form` makes a form, `ee.ui.control` puts a
 //! control on it. The game's own forms and controls are no more than what these are copies of: its screens are not made
-//! from the tables any more, so a script cannot change or follow them.
+//! from the tables any more, so a script cannot change them. It can follow a form of the game's: hear when that opens
+//! and closes.
 //!
 //!   ui          the forms and controls that the scripts make, and what the game draws them by
 //!   ui/art      a control that a mod draws from pieces of textures
@@ -123,6 +124,19 @@ pub struct Form {
     pub backgrounds: Vec<Background>,
 }
 
+impl Form {
+    /// Where it lies in the window. A form that covers the screen as it was designed covers the window too, whatever
+    /// the window's shape; any other keeps its own.
+    pub fn area(&self, window: &Window) -> Area {
+        let stretched = Window { designed: (window.width, window.height), ..*window }.area(&self.place);
+        let [left, top, right, bottom] = stretched;
+        if left <= 0.0 && top <= 0.0 && right >= window.width && bottom >= window.height {
+            return stretched;
+        }
+        window.area(&self.place)
+    }
+}
+
 /// What a form is drawn on.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Background {
@@ -147,8 +161,8 @@ pub enum BackgroundKind {
     Grid { columns: u32, rows: u32 },
     /// A part of its texture, so many times across and down.
     Repeated { across: f32, down: f32 },
-    /// The game's framed panel: whether its corners are the small ones.
-    Panel { small_corners: bool },
+    /// The game's framed panel: whether its corners are the large ones.
+    Panel { large_corners: bool },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -266,9 +280,27 @@ pub struct Control {
 pub struct Made {
     pub forms: Vec<Form>,
     pub controls: Vec<Control>,
+    /// The game's own forms whose events the mods hear.
+    pub followed: Vec<GameForm>,
+}
+
+/// One of the game's own forms.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GameForm {
+    pub name: String,
+    /// Its place in dbuiforms, which is what the game knows it by.
+    pub id: u32,
 }
 
 impl Made {
+    pub fn is_empty(&self) -> bool {
+        self.forms.is_empty() && self.followed.is_empty()
+    }
+
+    pub fn game_form(&self, name: &str) -> Option<usize> {
+        self.followed.iter().position(|f| f.name.eq_ignore_ascii_case(name))
+    }
+
     pub fn form(&self, name: &str) -> Option<usize> {
         self.forms.iter().position(|f| f.name.eq_ignore_ascii_case(name))
     }
@@ -448,7 +480,8 @@ impl Things {
         if ControlKind::read(kind).is_none() {
             return Err(format!(
                 "this game draws no control of the type {kind} on a mod's form (it draws pictures 0, buttons 1 and 27, \
-                 check boxes 2, radio buttons 11, labels 15 and 16, edit boxes 6 and 8, sliders 17 and 18, tool tips 24, and art)"
+                 check boxes 2, radio buttons 11, labels 15 and 16, edit boxes 6 and 8, sliders 17 and 18, tool tips \
+                 24, and art)"
             ));
         }
         Ok(())
@@ -496,6 +529,20 @@ impl Record<'_> {
     fn picture(&self, texture: &str, sides: [&str; 4]) -> Picture {
         Picture { texture: self.text(texture), cut: sides.map(|side| self.whole(side)) }
     }
+}
+
+/// The game's own forms among the ones that the handlers name.
+pub(crate) fn follow(db: &mut Database, made: &mut Made, asked: &[ops::Asked]) -> Done<()> {
+    for name in asked.iter().filter(|h| h.word.is_form()).map(|h| &h.target) {
+        if made.form(name).is_some() || made.game_form(name).is_some() {
+            continue;
+        }
+        let forms = db.open(FORMS)?;
+        if let Some(place) = forms.find_row(name).filter(|&place| !forms.rows[place].is_screen) {
+            made.followed.push(GameForm { name: forms.row_name(place), id: place as u32 });
+        }
+    }
+    Ok(())
 }
 
 /// The mods' forms and controls as the scripts left their rows, with the texts of the player's language.
@@ -587,8 +634,12 @@ pub(crate) fn resolve(db: &mut Database, strings: &Strings, rows: &Rows) -> Done
 fn background(b: &Record<'_>) -> Background {
     let sides = ["mTextureLeft", "mTextureTop", "mTextureRight", "mTextureBottom"];
     let Picture { texture, cut } = b.picture("mTextureFile", sides);
+    let has = |flag| b.whole(flag) != 0;
     let kind = match b.whole("mBackgroundType") {
-        101 => BackgroundKind::Panel { small_corners: b.whole("mAttribute1") != 0 },
+        // (the flags are the edges with small corners, large corners in their place, and ornaments at the sides. Only
+        // the WON statistics have the last, and they are not drawn here)
+        101 if has("mAttribute1") || has("mAttribute2") => BackgroundKind::Panel { large_corners: has("mAttribute2") },
+        101 => BackgroundKind::Plain,
         2 => BackgroundKind::Grid {
             columns: b.whole("mNumCols").clamp(1, 16) as u32,
             rows: b.whole("mNumRows").clamp(1, 16) as u32,
