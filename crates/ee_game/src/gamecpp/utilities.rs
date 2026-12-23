@@ -234,13 +234,12 @@ pub fn make_click_effect(
     };
     let made = super::fx_world::create(
         graphic,
-        super::fx_world::EffectSite::UnitToPoint { unit: u as u64, at, goal_index: 0 },
+        super::fx_world::EffectSite::UnitToPoint { unit: ee_sim::ids::UnitHandle::from_raw(u), at, goal_index: 0 },
         sim_world,
     );
-    let flare = super::fx_world::find(made.handle.unwrap_or(0), sim_world);
     let local = crate::gamecpp::map::local_player(sim_world);
     let id = super::records::player_rts(local, sim_world).mPlayerID;
-    super::fx_world::set_local(flare, id as i32);
+    super::fx_world::set_local(made.handle.unwrap_or(0), id as i32, sim_world);
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; None when nothing is selected.

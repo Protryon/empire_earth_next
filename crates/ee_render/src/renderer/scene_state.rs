@@ -140,7 +140,7 @@ impl SceneState {
     /// ambient as the device took it (each channel a byte).
     pub fn model_state(&self, lights: &SceneLights) -> ModelState {
         let lighting = (self.lighting != 0).then(|| {
-            let byte = |v: f32| crate::geval::vertarr::unit_to_byte(v).clamp(0, 255) as f32 / 255.0;
+            let byte = |v: f32| crate::renderer::vertex_color::unit_to_byte(v).clamp(0, 255) as f32 / 255.0;
             Lighting { ambient: self.computed_ambient.map(byte), lights: lights.model_lights() }
         });
         let fog = (self.fog_state == 1).then(|| Fog {

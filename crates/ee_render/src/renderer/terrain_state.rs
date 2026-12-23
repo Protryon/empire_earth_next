@@ -5,17 +5,17 @@
 //! passed in.
 //!
 //! The textures are the renderer's animated textures (`AnimatedTextureId`, loaded by the renderer: R4.5b step 5
-//! part 2). The visible plan keys them by their raw id ([`texture_key`]; 0: none), where the classic compared the
-//! `GETexture*` addresses (a tile's base layer, the material map's draw order): the allocation order either way. The
-//! renderer keeps its textures for the session: the state holds no reference to them.
+//! part 2). The visible plan orders them by their id where the classic compared the `GETexture*` addresses (a tile's
+//! base layer, the material map's draw order): the allocation order either way. The renderer keeps its textures for the
+//! session: the state holds no reference to them.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
-use crate::geval::viewport::GeViewport;
 use crate::renderer::terrain::{PointFacts, PointRect, Ripple, TerrainPoints, WindowUpload};
 use crate::renderer::terrain_visible::{self, GeTextureSetView, GeVisibleInput, TextureOrder, VisiblePlan};
 use crate::renderer::terrain_water::{self, WATER_GRID};
 use crate::renderer::textures::AnimatedTextureId;
+use ee_sim::geom::viewport::GeViewport;
 use ee_sim::terrain::mesh::{self as terrain_mesh, GeTerrainFog};
 use ee_sim::terrain::TerrainField;
 
@@ -29,24 +29,14 @@ pub const VISIBLE_SIDE: usize = 257;
 const SIDE: usize = VISIBLE_SIDE;
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 
-/// A texture's key in the visible plan (`terrain_visible`): its raw id (`Id::to_raw`), 0 for none.
-pub fn texture_key(texture: Option<AnimatedTextureId>) -> usize {
-    texture.map_or(0, |t| t.to_raw() as usize)
-}
-
-/// The texture a plan key is ([`texture_key`]).
-pub fn texture_of_key(key: usize) -> Option<AnimatedTextureId> {
-    AnimatedTextureId::from_raw(key as u64)
-}
-
 /// A registered texture set's id (`RegisterTextureSet`'s: the order of registration).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TextureSetId(pub u32);
 
 /// `GETextureSet`: a width x height grid of a terrain's textures.
 pub struct TerrainTextureSet {
-    /// `mTextures[x][y]` (`x * height + y`), as plan keys ([`texture_key`]); 0: none.
-    textures: Vec<usize>,
+    /// `mTextures[x][y]` (`x * height + y`).
+    textures: Vec<Option<AnimatedTextureId>>,
     width: u32,
     height: u32,
     coverage: u32,
@@ -55,7 +45,7 @@ pub struct TerrainTextureSet {
 impl TerrainTextureSet {
     /// `GETextureSet(width, height, coverage)`: every slot empty.
     pub fn new(width: u32, height: u32, coverage: u32) -> Self {
-        let textures = vec![0; width as usize * height as usize];
+        let textures = vec![None; width as usize * height as usize];
         TerrainTextureSet { textures, width, height, coverage }
     }
 
@@ -66,18 +56,18 @@ impl TerrainTextureSet {
     /// `SetTexture(x, y, texture)` (None: none). The slot is inside the grid.
     pub fn set(&mut self, x: u32, y: u32, texture: Option<AnimatedTextureId>) {
         let i = self.at(x, y);
-        self.textures[i] = texture_key(texture);
+        self.textures[i] = texture;
     }
 
-    /// `GetTexture(x, y)`: tile (x, y)'s texture's plan key (its slot in the grid by the coverage).
-    fn texture(&self, x: u32, y: u32) -> usize {
+    /// `GetTexture(x, y)`: tile (x, y)'s texture (its slot in the grid by the coverage).
+    fn texture(&self, x: u32, y: u32) -> Option<AnimatedTextureId> {
         let (x, y) = texture_set_slot(x, y, self.coverage, self.width, self.height);
         self.textures[self.at(x, y)]
     }
 
     /// `GetTextureAt(column, row)`.
     pub fn texture_at(&self, column: u32, row: u32) -> Option<AnimatedTextureId> {
-        texture_of_key(self.textures[self.at(column, row)])
+        self.textures[self.at(column, row)]
     }
 
     /// `GetNumTexturesInWidth()`, `GetNumTexturesInHeight()`.
@@ -118,23 +108,23 @@ pub struct TerrainRender {
     terrain_visibility: Vec<f32>,
     /// `SetGlobalWaterState`'s 33 x 33 water texture grid (`[i][j]` at `i * WATER_GRID + j`).
     water_texture_indices: Vec<u32>,
-    /// `mTerrainMaterialMap` (texture -> first list index; `std::map` order is the address order) and the textures.
-    terrain_map: BTreeMap<usize, u32>,
-    terrain_materials: Vec<usize>,
+    /// `mTerrainMaterialMap` (texture -> first list index) and the textures.
+    terrain_map: HashMap<Option<AnimatedTextureId>, u32>,
+    terrain_materials: Vec<Option<AnimatedTextureId>>,
     /// `mWaterAnimationMaterialList`'s textures (one per water frame) and `mWaterMaterialList`'s.
-    water_animation: Vec<usize>,
-    water_materials: Vec<usize>,
-    space_cliff_textures: Vec<usize>,
+    water_animation: Vec<Option<AnimatedTextureId>>,
+    water_materials: Vec<Option<AnimatedTextureId>>,
+    space_cliff_textures: Vec<Option<AnimatedTextureId>>,
     visible_water_percentage: f32,
     visible_space_percentage: f32,
     water_animation_frame: u32,
     global_water_set: TextureSetId,
     water_animation_period: u32,
-    /// TEST ONLY (`EE_SIM_CAPTURE` set, as the colour fractal's seed): the textures ordered by rank, not address
+    /// TEST ONLY (`EE_SIM_CAPTURE` set, as the colour fractal's seed): the textures ordered by rank, not id
     /// ([`TextureOrder::Ranked`]), so a tile's base layer and the materials' draw order are the same every run.
     pinned_texture_order: bool,
     /// The ranks of the last frame (empty unless pinned).
-    texture_ranks: HashMap<usize, u32>,
+    texture_ranks: HashMap<AnimatedTextureId, u32>,
     /// The last frame's plan (its rows, window, visible points, polygons and materials).
     plan: VisiblePlan,
 }
@@ -148,7 +138,7 @@ impl TerrainRender {
             water_color: WHITE,
             terrain_visibility: vec![0.0; SIDE * SIDE],
             water_texture_indices: vec![0; WATER_GRID * WATER_GRID],
-            terrain_map: BTreeMap::new(),
+            terrain_map: HashMap::new(),
             terrain_materials: Vec::new(),
             water_animation: Vec::new(),
             water_materials: Vec::new(),
@@ -194,7 +184,7 @@ impl TerrainRender {
 
     /// `SetSpaceCliffTextures(textures)`.
     pub fn set_space_cliff_textures(&mut self, textures: &[Option<AnimatedTextureId>]) {
-        self.space_cliff_textures = textures.iter().map(|&t| texture_key(t)).collect();
+        self.space_cliff_textures = textures.to_vec();
     }
 
     /// `NumSpaceCliffTextures`.
@@ -268,7 +258,7 @@ impl TerrainRender {
         let set = self.texture_sets.get(self.global_water_set.0 as usize).and_then(Option::as_ref);
         for i in 0..frames {
             let index = frame.wrapping_add(i) % frames;
-            let texture = set.map_or(0, |s| s.texture(index, 1));
+            let texture = set.and_then(|s| s.texture(index, 1));
             if let Some(slot) = self.water_materials.get_mut(i as usize) {
                 *slot = texture;
             }
@@ -278,7 +268,7 @@ impl TerrainRender {
 
     /// The water materials' textures, in list order (material i shows the water animation's frame after i).
     pub fn water_textures(&self) -> Vec<Option<AnimatedTextureId>> {
-        self.water_materials.iter().map(|&t| texture_of_key(t)).collect()
+        self.water_materials.clone()
     }
 
     // ---- the frame
@@ -295,7 +285,7 @@ impl TerrainRender {
         } else {
             HashMap::new()
         };
-        let order = if self.pinned_texture_order { TextureOrder::Ranked(&ranks) } else { TextureOrder::Address };
+        let order = if self.pinned_texture_order { TextureOrder::Ranked(&ranks) } else { TextureOrder::Id };
         let edges = terrain.edges();
         let input = GeVisibleInput {
             view: terrain.view(),
@@ -392,15 +382,14 @@ impl TerrainRender {
             .then(|| self.terrain_visibility[i])
     }
 
-    /// `mTerrainMaterialMap` in its order (the draw order): (texture, first material index), by key, or by rank
+    /// `mTerrainMaterialMap` in its order (the draw order): (texture, first material index), by id, or by rank
     /// when the order is pinned.
     pub fn material_map_in_order(&self) -> Vec<(Option<AnimatedTextureId>, u32)> {
-        let mut entries: Vec<(usize, u32)> = self.terrain_map.iter().map(|(&t, &i)| (t, i)).collect();
-        if self.pinned_texture_order {
-            let order = TextureOrder::Ranked(&self.texture_ranks);
-            entries.sort_by_key(|&(texture, _)| (order.key(texture), texture));
-        }
-        entries.into_iter().map(|(t, i)| (texture_of_key(t), i)).collect()
+        let mut entries: Vec<_> = self.terrain_map.iter().map(|(&t, &i)| (t, i)).collect();
+        let order =
+            if self.pinned_texture_order { TextureOrder::Ranked(&self.texture_ranks) } else { TextureOrder::Id };
+        entries.sort_by_key(|&(texture, _)| (order.key(texture), TextureOrder::Id.key(texture)));
+        entries
     }
 
     /// The map's points as the new renderer's terrain reads them.

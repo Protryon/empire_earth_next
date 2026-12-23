@@ -1,4 +1,4 @@
-# ee_render: ee_dx7, ee_ge, ee_gfx, ee_gx, ee_openformats (docs/progress/crate-restructure.md)
+# ee_render: the wgpu renderer (`renderer/`), what the game draws with it (`gfx/`) and the open media files
 [package]
 name = "ee_render"
 version.workspace = true

@@ -10,6 +10,8 @@
 )]
 
 pub mod bbox;
+#[cfg(test)]
+mod golden;
 pub mod hull;
 pub mod line;
 pub mod point;

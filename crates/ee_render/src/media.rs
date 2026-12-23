@@ -17,11 +17,16 @@ pub struct GameMedia {
     pub built_counts: Arc<BuiltCounts>,
     /// What the 3D scene keeps between frames.
     pub scene: Arc<crate::gfx::game_scene::GameScene>,
+    /// The effects alive, their map regions and render queues.
+    pub effects: Arc<crate::gfx::effect_arena::LiveEffects>,
+    /// The render fill's capture (`EE_RENDER_CAPTURE`).
+    pub fill_capture: Arc<crate::gfx::rfil::FillCapture>,
 }
 
 impl GameMedia {
-    pub fn new() -> GameMedia {
-        GameMedia::default()
+    /// Empty media whose effects ask the game that made `effects`.
+    pub fn new(effects: crate::gfx::effect_arena::LiveEffects) -> GameMedia {
+        GameMedia { effects: Arc::new(effects), ..GameMedia::default() }
     }
 }
 
@@ -32,8 +37,8 @@ mod tests {
 
     #[test]
     fn renderer_and_raster_tables_share_only_their_own_sessions_media() {
-        let first = GameMedia::new();
-        let second = GameMedia::new();
+        let first = GameMedia::default();
+        let second = GameMedia::default();
         let mut a = Renderer::with_media(first.clone());
         let mut b = Renderer::with_media(second.clone());
         assert!(Arc::ptr_eq(a.texture_library(), &first.textures));

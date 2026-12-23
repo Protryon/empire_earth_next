@@ -946,6 +946,7 @@ pub(crate) fn group_marker(
         MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, 0, Some(point)),
     };
     let Some(effect) = owner.shared().graphic_effects.id(effect as u32) else { return };
+    let unit = ee_sim::ids::UnitHandle::from_u64(unit);
     let queue = marker.queue;
     let made = if let Some([x, y, z]) = point {
         fx_world::create(
@@ -956,7 +957,7 @@ pub(crate) fn group_marker(
     } else {
         fx_world::create(Some(effect), EffectSite::Unit { unit, keeps_unit: false, goal_index: queue }, sim_world)
     };
-    fx_world::set_local(made.handle.and_then(|handle| fx_world::find(handle, sim_world)), marker.player_id as i32);
+    fx_world::set_local(made.handle.unwrap_or(0), marker.player_id as i32, sim_world);
 }
 
 #[cfg(test)]

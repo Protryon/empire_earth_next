@@ -7,7 +7,7 @@ use super::targets::FrameTargets;
 use super::terrain::*;
 use super::terrain_pass::TerrainPass;
 use super::test_gpu;
-use super::textures::{Image, TextureLoad, Textures};
+use super::textures::{Image, TextureLibrary, TextureLoad, Textures};
 use crate::renderer::terrain_visible::{GeVisiblePolygon, GeVisibleVertex, VisiblePlan};
 use ee_base::math::types::Ge3DPoint;
 
@@ -339,16 +339,16 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
         uv: [x as f32, y as f32],
     };
     // an untextured opaque layer, then a texture (left texel opaque green, right transparent) over it
-    let mut textures = Textures::default();
+    let textures = TextureLibrary::default();
     let image = Image { width: 2, height: 1, rgba: [[0u8, 255, 0, 255], [0, 255, 0, 0]].concat() };
-    let half = textures.insert(image, TextureLoad::default());
+    let half = textures.textures().insert(image, TextureLoad::default());
     t.corners = quad.iter().map(|&p| corner(p, Some(1.0))).chain(quad.iter().map(|&p| corner(p, Some(1.0)))).collect();
     t.draws = vec![
         MaterialDraw { texture: None, corners: 0..6, point_sample: false },
         MaterialDraw { texture: Some(half), corners: 6..12, point_sample: false },
     ];
     let mut pass = TerrainPass::default();
-    assert_eq!(pass.draw(&t, &mut textures, &targets), 2);
+    assert_eq!(pass.draw(&t, &textures, &targets), 2);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     // texture x vertex colour: green x orange = (0, 128, 0) on the left; the right shows the orange below
     assert_eq!(pixel(&pixels, size, 0, 4), [0, 128, 0, 255], "BGRA: the green texel modulated by orange");
@@ -364,7 +364,7 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
         MaterialDraw { texture: None, corners: 0..6, point_sample: false },
         MaterialDraw { texture: None, corners: 6..12, point_sample: false },
     ];
-    assert_eq!(pass.draw(&t, &mut textures, &targets), 2);
+    assert_eq!(pass.draw(&t, &textures, &targets), 2);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     // the layer: orange x 0.25 = (64, 32, 0); then black at alpha 191/255 over it
     let p = pixel(&pixels, size, 3, 3);
@@ -375,7 +375,7 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
     // the depth test: a nearer scene hides the terrain; the linear fog over the view's depth (camera y)
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 0.25);
-    assert_eq!(pass.draw(&t, &mut textures, &targets), 2);
+    assert_eq!(pass.draw(&t, &textures, &targets), 2);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 3, 3), [255, 0, 0, 255], "hidden");
     clear_depth(&gpu, &depth_view, 1.0);
@@ -385,7 +385,7 @@ fn the_terrain_pass_draws_lit_fogged_and_blended_from_its_textures() {
     // the fog from camera y 0.5 to 1, per corner (the vertex fog), interpolated: the top rows (y near 1) mostly
     // fogged towards white, the bottom ones little
     t.fog = Some(Fog { start: 0.5, end: 1.0, color: [255, 255, 255] });
-    assert_eq!(pass.draw(&t, &mut textures, &targets), 1);
+    assert_eq!(pass.draw(&t, &textures, &targets), 1);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     let far = pixel(&pixels, size, 3, 0);
     assert!(far[0] > 200 && far[2] == 255, "camera y near 1: mostly fog {far:?}");
@@ -408,13 +408,13 @@ fn a_new_grid_size_makes_the_textures_again() {
         logical: (4, 4),
     };
     let mut pass = TerrainPass::default();
-    let mut textures = Textures::default();
+    let textures = TextureLibrary::default();
     assert!(!pass.holds((3, 3)));
     let t = TerrainDraw { points: (3, 3), ..TerrainDraw::default() };
-    assert_eq!(pass.draw(&t, &mut textures, &targets), 0, "nothing to draw");
+    assert_eq!(pass.draw(&t, &textures, &targets), 0, "nothing to draw");
     assert!(pass.holds((3, 3)));
     let t = TerrainDraw { points: (5, 2), ..TerrainDraw::default() };
-    pass.draw(&t, &mut textures, &targets);
+    pass.draw(&t, &textures, &targets);
     assert!(pass.holds((5, 2)) && !pass.holds((3, 3)));
 }
 
@@ -478,8 +478,8 @@ fn highlights_are_drawn_over_the_terrain_without_the_depth_test() {
     flat_camera(&mut t, size);
     t.highlights = highlight_corners([0, 0, 0, 0], [0.0, 1.0, 0.0], 1.0, (0, 0, 1, 1), |_, _| true, |_, _| true);
     let mut pass = TerrainPass::default();
-    let mut textures = Textures::default();
-    assert_eq!(pass.draw(&t, &mut textures, &targets), 1);
+    let textures = TextureLibrary::default();
+    assert_eq!(pass.draw(&t, &textures, &targets), 1);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 4, 4), [0, 255, 0, 255], "opaque green over the blue, depth ignored");
 }
@@ -565,8 +565,9 @@ fn terrain_grid_and_grid_lines_draw_with_depth_less_at_zero() {
     t.camera_inverse = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
     t.camera_to_clip = [[1.0, 0.0, 0.0, -1.0], [0.0, 1.0, 0.0, -1.0], [0.0, 0.0, 0.0, 0.5], [0.0, 0.0, 0.0, 1.0]];
     t.viewport = [0, 0, size, size];
-    let mut textures = Textures::default();
-    let cyan_tex = textures.insert(Image { width: 1, height: 1, rgba: vec![0, 255, 255, 255] }, TextureLoad::default());
+    let textures = TextureLibrary::default();
+    let cyan_tex =
+        textures.textures().insert(Image { width: 1, height: 1, rgba: vec![0, 255, 255, 255] }, TextureLoad::default());
     let grid_v = grid_corners((0, 0, 2, 2), |_, _| true);
     let g_end = grid_v.len() as u32;
     let line_v = grid_line_corners(&[[0, 0, 2, 2]], 0.0, true, (0, 0, 3, 3), |_, _| true, |_, _| 0.0);
@@ -580,7 +581,7 @@ fn terrain_grid_and_grid_lines_draw_with_depth_less_at_zero() {
     test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 0.5);
     let mut pass = TerrainPass::default();
-    assert_eq!(pass.draw(&t, &mut textures, &targets), 2);
+    assert_eq!(pass.draw(&t, &textures, &targets), 2);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     let has_red = pixels.as_chunks::<4>().0.iter().any(|p| p[2] > 200 && p[1] == 0 && p[0] == 0);
     let has_cyan = pixels.as_chunks::<4>().0.iter().any(|p| p[0] > 200 && p[1] > 200 && p[2] == 0);
@@ -590,7 +591,7 @@ fn terrain_grid_and_grid_lines_draw_with_depth_less_at_zero() {
     // Depth buffer = 0.0 (UI panel cleared z to 0.0): depth_range 0..0 with LESS fails -> nothing drawn
     test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 0.0);
-    assert_eq!(pass.draw(&t, &mut textures, &targets), 2);
+    assert_eq!(pass.draw(&t, &textures, &targets), 2);
     let clipped = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert!(
         clipped.as_chunks::<4>().0.iter().all(|p| *p == [0, 0, 0, 255]),

@@ -1,6 +1,5 @@
-//! The colour packing of the GE vertex arrays (`GEVertexArray` type 1, `GXVERTEX_STD_COLOR`'s ARGB word) and
-//! `UMFloatToLong`, which the renderer's colour, effect and DirectX 7 paths still use. The arrays themselves went
-//! with their last users (the effect batches and built models keep their own vertices).
+//! A vertex's colour packed into one ARGB word, and the rounding of its channels (`UMFloatToLong`), as the original's
+//! vertex arrays did both. The effect batches and the built models use them.
 
 /// `UMFloatToLong`: round to nearest, ties to even (x87 `fistp` / `lrintf` in the default mode). An unrepresentable
 /// value gives the x87 "integer indefinite", `i32::MIN` (x86-64 `lrintf` too; only garbage colours reach this).

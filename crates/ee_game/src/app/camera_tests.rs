@@ -141,8 +141,8 @@ impl CameraHost for World {
 #[test]
 fn the_constructor_is_the_originals() {
     let c = EeAppCameraFields::default();
-    assert_eq!((c.mZoom, c.mPathIndex, c.mMode, c.mTargetPoint.x), (0.5, -1, 0, -10000.0));
-    assert_eq!((c.mQ014.w, c.mView, c.mLocked), (1.0, GeTransformation::IDENTITY, false));
+    assert_eq!((c.zoom, c.path_index, c.mode, c.target_point.x), (0.5, -1, 0, -10000.0));
+    assert_eq!((c.start_view_turn.w, c.view, c.locked), (1.0, GeTransformation::IDENTITY, false));
     assert_eq!(std::mem::size_of::<EeAppCameraKey>(), 0xa4);
 }
 
@@ -152,17 +152,17 @@ fn set_location_follows_the_terrain_and_jumps_when_immediate() {
     let mut c = EeAppCameraFields::default();
     let mut w = World::new();
     set_location(&mut c, &mut w, Ge3DPoint::new(3.0, 4.0, 9.0), true, true, sim_world);
-    assert_eq!(c.mEndFocus, Ge3DPoint::new(3.0, 4.0, 1.4));
-    assert_eq!(c.mStartFocus, c.mEndFocus);
-    assert_eq!(c.mFraction, 0.0);
+    assert_eq!(c.end_focus, Ge3DPoint::new(3.0, 4.0, 1.4));
+    assert_eq!(c.start_focus, c.end_focus);
+    assert_eq!(c.fraction, 0.0);
     // off the map: the minimum height
     set_location(&mut c, &mut w, Ge3DPoint::new(30.0, 4.0, 9.0), false, true, sim_world);
-    assert_eq!(c.mEndFocus.z, 0.4);
-    assert_ne!(c.mStartFocus, c.mEndFocus);
+    assert_eq!(c.end_focus.z, 0.4);
+    assert_ne!(c.start_focus, c.end_focus);
     // a playing path refuses
-    c.mLocked = true;
+    c.locked = true;
     set_location(&mut c, &mut w, Ge3DPoint::new(1.0, 1.0, 1.0), true, false, sim_world);
-    assert_eq!(c.mEndFocus.x, 30.0);
+    assert_eq!(c.end_focus.x, 30.0);
 }
 
 #[test]
@@ -174,10 +174,10 @@ fn follow_references_the_unit_and_drops_the_old_one() {
     w.add(8, Ge3DPoint::new(6.0, 6.0, 1.0));
     follow(&mut c, &mut w, 7, false, 1.0, 0.0, 0.0, sim_world);
     assert_eq!(w.slots, [7, EE_APP_CAMERA_NO_UNIT]);
-    assert_eq!(c.mEndFocus, Ge3DPoint::new(2.0, 2.0, 1.0));
+    assert_eq!(c.end_focus, Ge3DPoint::new(2.0, 2.0, 1.0));
     follow(&mut c, &mut w, 8, true, 1.0, 0.0, 0.0, sim_world);
     assert_eq!(w.slots, [8, 8]);
-    assert!(c.mIsFollowingUnitB);
+    assert!(c.follows_unit_b);
     assert_eq!((w.refs[&7], w.refs[&8]), (0, 2));
     // a hidden unit is refused
     w.units.get_mut(&7).unwrap().hidden = true;
@@ -195,9 +195,9 @@ fn a_contained_unit_is_followed_through_its_container() {
     w.units.get_mut(&3).unwrap().container = Some(4);
     follow(&mut c, &mut w, 3, false, 0.0, 0.0, 0.0, sim_world);
     assert_eq!(w.slots[0], 4);
-    assert_eq!(c.mEndFocus, Ge3DPoint::new(5.0, 5.0, 1.0));
+    assert_eq!(c.end_focus, Ge3DPoint::new(5.0, 5.0, 1.0));
     // a zero duration jumps
-    assert!(c.mChanged);
+    assert!(c.changed);
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn update_drops_lost_units_and_steps_the_move() {
     let mut size = 0.0;
     let r = update(&mut c, &mut w, 0.01, &mut size, sim_world);
     assert_eq!(r, EE_APP_CAMERA_UPDATE_VIEW);
-    assert!(c.mFraction > 0.0 && c.mFraction <= 1.0);
+    assert!(c.fraction > 0.0 && c.fraction <= 1.0);
     w.units.get_mut(&5).unwrap().alive = false;
     update(&mut c, &mut w, 0.01, &mut size, sim_world);
     assert_eq!(w.slots[0], EE_APP_CAMERA_NO_UNIT);
@@ -232,23 +232,23 @@ fn a_path_plays_its_keys_and_waits_out_each() {
     let mut w = World::new();
     for i in 0..2 {
         w.keys.push(EeAppCameraKey {
-            mFocus: Ge3DPoint::new(i as f32 + 1.0, 1.0, 1.0),
-            mWait: 0.5,
-            mRate: 1.0,
-            mChanged: true,
+            focus: Ge3DPoint::new(i as f32 + 1.0, 1.0, 1.0),
+            wait: 0.5,
+            rate: 1.0,
+            changed: true,
             ..Default::default()
         });
     }
     start_path(&mut c, &mut w, sim_world);
-    assert!(c.mLocked);
-    assert_eq!((c.mPathIndex, c.mEndFocus.x), (0, 1.0));
+    assert!(c.locked);
+    assert_eq!((c.path_index, c.end_focus.x), (0, 1.0));
     let mut size = 0.0;
     update(&mut c, &mut w, 0.1, &mut size, sim_world); // the jump
-    assert_eq!(c.mFraction, 1.0);
+    assert_eq!(c.fraction, 1.0);
     for _ in 0..6 {
         update(&mut c, &mut w, 0.1, &mut size, sim_world);
     }
-    assert_eq!((c.mPathIndex, c.mEndFocus.x), (1, 2.0));
+    assert_eq!((c.path_index, c.end_focus.x), (1, 2.0));
     // a locked camera refuses moves
     let before = c;
     scroll(&mut c, &mut w, 1.0, 0.0, sim_world);
@@ -256,7 +256,7 @@ fn a_path_plays_its_keys_and_waits_out_each() {
     for _ in 0..8 {
         update(&mut c, &mut w, 0.1, &mut size, sim_world);
     }
-    assert!(!c.mLocked);
+    assert!(!c.locked);
     assert!(w.keys.is_empty());
 }
 
@@ -266,17 +266,17 @@ fn scroll_leaves_the_free_camera_and_stays_on_the_map() {
     let mut c = EeAppCameraFields::default();
     let mut w = World::new();
     set_location(&mut c, &mut w, Ge3DPoint::new(9.5, 5.0, 0.0), true, true, sim_world);
-    c.mMode = 3;
-    c.mView.set_orientation(ee_base::math::transform::RotationOrder::Ypr, 1.0, -0.5, 0.0);
+    c.mode = 3;
+    c.view.set_orientation(ee_base::math::transform::RotationOrder::Ypr, 1.0, -0.5, 0.0);
     scroll(&mut c, &mut w, 3.0, 0.0, sim_world);
-    assert_eq!(c.mMode, 0);
-    assert!(c.mEndFocus.x <= 10.0 && c.mEndFocus.x >= 0.0);
-    assert!(c.mChanged);
+    assert_eq!(c.mode, 0);
+    assert!(c.end_focus.x <= 10.0 && c.end_focus.x >= 0.0);
+    assert!(c.changed);
     // in a cinematic the free camera stays
-    c.mMode = 3;
+    c.mode = 3;
     w.flags |= EE_APP_CAMERA_CINEMATIC;
     scroll(&mut c, &mut w, 0.5, 0.0, sim_world);
-    assert_eq!(c.mMode, 3);
+    assert_eq!(c.mode, 3);
 }
 
 #[test]
@@ -298,12 +298,12 @@ fn revolve_and_rotate_turn_one_turn_each() {
     let mut c = EeAppCameraFields::default();
     let mut w = World::new();
     revolve(&mut c, &mut w, 0.5, 0.0, sim_world);
-    assert!(c.mQ04C != c.mQ05C);
-    let view = c.mQ04C;
+    assert!(c.end_view_turn != c.end_offset_turn);
+    let view = c.end_view_turn;
     rotate(&mut c, &mut w, 0.25, 0.0, sim_world);
     // the view turn is the same (through its matrix and back)
-    assert!((c.mQ04C.w - view.w).abs() < 1e-6 && (c.mQ04C.z - view.z).abs() < 1e-6);
-    assert!(c.mQ05C.w < 1.0);
+    assert!((c.end_view_turn.w - view.w).abs() < 1e-6 && (c.end_view_turn.z - view.z).abs() < 1e-6);
+    assert!(c.end_offset_turn.w < 1.0);
 }
 
 #[test]
@@ -312,13 +312,13 @@ fn set_zoom_moves_the_offset_and_set_mode_keeps_the_zoom() {
     let mut c = EeAppCameraFields::default();
     let mut w = World::new();
     set_zoom(&mut c, &mut w, 1.0, sim_world);
-    assert!((c.mEndOffset.y - -20.5).abs() < 1e-5);
+    assert!((c.end_offset.y - -20.5).abs() < 1e-5);
     w.flags |= EE_APP_CAMERA_FAR_REAR;
     set_mode(&mut c, &mut w, 1, sim_world);
-    assert_eq!((c.mMode, c.mZoom), (1, 1.0));
-    assert!((c.mEndOffset.y - -42.0).abs() < 1e-5);
+    assert_eq!((c.mode, c.zoom), (1, 1.0));
+    assert!((c.end_offset.y - -42.0).abs() < 1e-5);
     set_zoom(&mut c, &mut w, -0.5, sim_world);
-    assert_eq!(c.mEndOffset.y, 0.1);
+    assert_eq!(c.end_offset.y, 0.1);
 }
 
 #[test]

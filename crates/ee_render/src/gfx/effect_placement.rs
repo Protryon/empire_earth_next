@@ -7,6 +7,7 @@
 //! are drawn in the original's order and count; the same f32 operations in order.
 
 use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_obj::{with_record, EffectId};
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 
 use ee_base::math::types::Ge3DPoint;
@@ -31,17 +32,17 @@ pub struct EeGfxDecalHost<'a> {
     pub(super) token: EffectScope<'a>,
 }
 
-/// The placement's questions (the tests' log). Graphic effects are their handles; the manager's effects their store
-/// keys (0: none).
+/// The placement's questions (the tests' log).
+///
 pub trait DecalHost {
     fn rng(&self) -> &EffectRandom;
     fn effect(&mut self, effect: Option<GraphicEffectId>) -> EeGfxDecalEffect;
-    /// the manager's list (newest first): the effect after `effect` (0: the head), 0 past the last
-    fn next(&mut self, effect: usize, sim_world: &ee_sim::World) -> usize;
+    /// the manager's list (newest first): the effect after `effect` (none: the head), none past the last
+    fn next(&mut self, effect: Option<EffectId>, sim_world: &ee_sim::World) -> Option<EffectId>;
     /// whether the effect's record passes `test`
-    fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool;
+    fn matches(&mut self, effect: EffectId, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool;
     /// the decal's age back to 0
-    fn renew(&mut self, effect: usize);
+    fn renew(&mut self, effect: EffectId);
     fn height(&mut self, point: &Ge3DPoint, sim_world: &ee_sim::World) -> f32;
     fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint, sim_world: &mut ee_sim::World);
 }
@@ -62,14 +63,14 @@ impl DecalHost for &EeGfxDecalHost<'_> {
             linked: [ge.linked(0), ge.linked(1), ge.linked(2)],
         }
     }
-    fn next(&mut self, effect: usize, sim_world: &ee_sim::World) -> usize {
-        crate::gfx::effect_obj::current_next(effect, sim_world)
+    fn next(&mut self, effect: Option<EffectId>, sim_world: &ee_sim::World) -> Option<EffectId> {
+        crate::gfx::effect_obj::current_next(self.token, effect, sim_world)
     }
-    fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
-        crate::gfx::effect_obj::with_key_record(effect, |r| test(r)).unwrap_or(false)
+    fn matches(&mut self, effect: EffectId, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
+        with_record(self.token.effects().at(effect), |r| test(r)).unwrap_or(false)
     }
-    fn renew(&mut self, effect: usize) {
-        crate::gfx::effect_obj::with_key_record(effect, |r| r.ambient.age = 0.0);
+    fn renew(&mut self, effect: EffectId) {
+        with_record(self.token.effects().at(effect), |r| r.ambient.age = 0.0);
     }
     fn height(&mut self, point: &Ge3DPoint, sim_world: &ee_sim::World) -> f32 {
         crate::gfx::effect_reads::terrain(sim_world).mesh_z(point.x, point.y)
@@ -121,7 +122,7 @@ fn scatter(rng: &EffectRandom, e: &EeGfxDecalEffect, at: &mut Ge3DPoint) -> bool
 
 /// `AmbientFindNear` (0xde5ca): the first battlefield decal (kind 0x32) of type `kind` within 0.05 of `at` in the
 /// manager's list (compared in double, as the original's literals were).
-fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint, sim_world: &ee_sim::World) -> Option<usize> {
+fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint, sim_world: &ee_sim::World) -> Option<EffectId> {
     let near = |d: &EeGfxEffectRecord| {
         if d.kind != BATTLEFIELD_DECAL || d.ambient.kind != kind {
             return false;
@@ -129,12 +130,12 @@ fn find_near<H: DecalHost>(h: &mut H, kind: u32, at: &Ge3DPoint, sim_world: &ee_
         let (x, y) = ((at.x - d.ambient.center.x) as f64, (at.y - d.ambient.center.y) as f64);
         x < 0.05 && x > -0.05 && y < 0.05 && y > -0.05
     };
-    let mut e = h.next(0, sim_world);
-    while e != 0 {
+    let mut effect = h.next(None, sim_world);
+    while let Some(e) = effect {
         if h.matches(e, &near) {
-            return Some(e);
+            return effect;
         }
-        e = h.next(e, sim_world);
+        effect = h.next(effect, sim_world);
     }
     None
 }
@@ -273,19 +274,15 @@ mod tests {
         fn effect(&mut self, effect: Option<GraphicEffectId>) -> EeGfxDecalEffect {
             self.effects[crate::gfx::effect_reads::graphic_handle(effect) - 1]
         }
-        fn next(&mut self, effect: usize, _: &ee_sim::World) -> usize {
-            // 0: the head; i: after decal i - 1
-            if effect < self.decals.len() {
-                effect + 1
-            } else {
-                0
-            }
+        fn next(&mut self, effect: Option<EffectId>, _: &ee_sim::World) -> Option<EffectId> {
+            let next = effect.map_or(0, |e| e.key());
+            EffectId::from_key(if next < self.decals.len() { next + 1 } else { 0 })
         }
-        fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
-            test(&self.decals[effect - 1])
+        fn matches(&mut self, effect: EffectId, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
+            test(&self.decals[effect.key() - 1])
         }
-        fn renew(&mut self, effect: usize) {
-            self.decals[effect - 1].ambient.age = 0.0;
+        fn renew(&mut self, effect: EffectId) {
+            self.decals[effect.key() - 1].ambient.age = 0.0;
         }
         fn height(&mut self, _point: &Ge3DPoint, world: &ee_sim::World) -> f32 {
             world.map().map_or(7.0, |map| map.tile_by_array_index(0).unwrap().height())
