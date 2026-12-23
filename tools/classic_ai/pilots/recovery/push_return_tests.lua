@@ -1,9 +1,11 @@
--- Pass the group's module as a second argument to test stalled returns.
+-- Pass the group's module for the deadline tests and "stall" as
+-- a third argument when normal retreats keep their outward route rule.
 package.path = "data/ai/?.lua;" .. package.path
 local ERA = require("lib.era")
 if arg[2] then package.loaded["lib.groups"] = dofile(arg[2]) end
 local G = require("lib.groups")
 local army = dofile(assert(arg[1]))
+local stall = arg[3] == "stall"
 local function lookup(fn, key)
     for i = 1, math.huge do
         local name, value = debug.getupvalue(fn, i)
@@ -27,7 +29,7 @@ ai = {
     get = dofile("tools/classic_ai/unit_columns.lua"),
     route = function(x, y, tx, ty, opts)
         routes = routes + 1
-        assert(ty == 50 and opts.avoid == 13)
+        assert((ty == 50 or ty == 82) and opts.avoid == 13)
         return {{x, y + 26}}
     end,
     move = function(ids, x, y, opts)
@@ -59,26 +61,32 @@ for _, opts in ipairs({
     {ERA.bronze, false, true},
     {ERA.bronze, true, false},
 }) do
-    local straight = opts[3]
+    local eligible = opts[3]
     mem, g = ready(opts[1], opts[2], 364)
     judge(view, mem)
     assert(g.task == "retreat" and g.x == 20 and g.y == 50)
     G.step(view, mem.army)
     assert(order)
-    if straight then
+    if eligible and not stall then
         assert(routes == 0 and order[1] == 52 and order[2] == 50, "take a short leg toward home")
-        if arg[2] then
-            assert(g.direct_home_t == view.time + 180000)
-            view.time, order = g.direct_home_t - 1, nil
-            G.step(view, mem.army)
-            assert(order and order[1] == 52)
-            view.time, order = g.direct_home_t, nil
-            G.step(view, mem.army)
-            assert(order and order[1] == 20 and order[2] == 50, "pass the final destination")
-        end
     else
-        assert(routes == 1 and order[1] == 66 and order[2] == 64, "preserve route outside scope")
+        assert(routes == 1 and order[1] == 66 and order[2] == 64, "preserve normal return route")
+    end
+    if eligible and arg[2] then
+        assert(g.direct_home_t == view.time + 180000)
+        view.time, order = g.direct_home_t - 1, nil
+        G.step(view, mem.army)
+        assert(order and order[1] == (stall and 66 or 52))
+        local before = routes
+        view.time, order = g.direct_home_t, nil
+        G.step(view, mem.army)
+        assert(order and order[1] == 20 and order[2] == 50, "pass the final destination")
+        assert(routes == before)
+    elseif not eligible then
         assert(not g.direct_home_t)
+        view.time, order = view.time + 180000, nil
+        G.step(view, mem.army)
+        assert(routes == 2 and order[1] == 66 and order[2] == 64)
     end
     view.time, unit.x, order = view.time + G.MOVE_MS, 21, nil
     G.step(view, mem.army)
