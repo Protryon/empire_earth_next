@@ -37,6 +37,30 @@ class Orders(unittest.TestCase):
 
 
 class Matched(unittest.TestCase):
+    def test_sites_distinguish_a_vacant_known_patch_from_a_new_full_crew(self):
+        prefix = ("EE-AI {} p1 next next.print classic_lua supply.mines kind=iron "
+                  "want=18 assigned=6 limit=6 from=10,12 omitted=0 sites=")
+        old = "12:13,12:6:full/13:30,11:1:open"
+        seen = "13:30,11:6:full/14:19,21:2:open"
+        reports = [prefix.format(100)+old, prefix.format(102)+seen,
+                   prefix.format(105)+seen.replace("2:open", "6:full"),
+                   prefix.format(1999999)+"/".join((seen, "16:18,11:6:full"))]
+        row = window(reports, [], 1, 100, 2_000_000, None)
+        self.assertEqual((2, 1, 1, 1), tuple(row["iron_"+k] for k in
+                         ("initial", "initial_full", "new_30", "new_full_30")))
+        self.assertEqual((102, 105), (row["iron_new_ms"], row["iron_new_full_ms"]))
+        self.assertIsNone(row["gold_initial"])
+        reports[0] = reports[0].replace("omitted=0", "omitted=2")
+        self.assertIsNone(window(reports, [], 1, 100, 1_000_000, None)["iron_new_30"])
+
+    def test_first_two_minutes_and_raid_launches(self):
+        death = "EE-AI 120100 p1 next next.death unit=citizen x=6 y=3 d=2 killer=2:type:s "
+        raid = "EE-AI 200000 p2 next next.print classic_lua army.raid sent=23"
+        rows = [death.replace("120100", "120099"), death, raid, raid.replace("p2", "p1")]
+        row = window(rows, [raid], 1, 100, 700000, 100)
+        self.assertEqual((1, 2), (row["after_dead_2"], row["after_dead"]))
+        self.assertEqual((0, 1, 1), (row["before_raids"], row["after_raids"], row["before_enemy_raids"]))
+
     def test_first_order_window(self):
         metal = "EE-AI 150 p1 - deposit unit=23 cls=32 res=6 carried=15 amount=15 bonus=0.000"
         death = "EE-AI 155 p1 next next.death unit=citizen x=45 y=61 d=12 killer=2:type:s "

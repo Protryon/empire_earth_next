@@ -1,0 +1,16 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -126,4 +126,13 @@
+     if view.era < ERA.copper or view.era > ERA.bronze or not U.hire_for_jobs(memory)
+         or ai.class(u.type).domain ~= "land" then return false end
++    -- A thirteenth miner still leaves the third patch short of a crew.
++    -- Let a scout finish its local search while the town needs metal.
++    local rm = memory.rm
++    if not rm or not rm.lists or not rm.needs then return false end
++    local limit = 3 * T.b(memory, "mining_limit")
++    if #rm.lists.iron >= limit or rm.needs.iron <= 0 then
++        if #rm.lists.gold >= limit or rm.needs.gold <= 0 then return false end
++    end
++    -- The explorer must still be on the same land as the town.
+     local tx, ty = R.town(view)
+     if not tx then return false end
