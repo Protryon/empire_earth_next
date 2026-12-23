@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Workers near an attack offshore
+
+Classic now checks [the ship's range](CLASSIC_COASTAL_CREWS.md)
+before recalling a distant worker after a hit on a boat. In 16 maps,
+the first changed orders left 59 workers on the job. Over ten minutes
+they deposited 3,258 resources instead of 2,763 and lost one worker
+instead of two. Full games added 37 workers and 18,292 deposits but
+cost eight more citizens and 65 more soldiers. One win slipped past
+the 150-minute cutoff to 158:02.
+
 ## Buying one substitute defender
 
 In three selected towns, [a cheaper backup unit](CLASSIC_BACKUP_DEFENDERS.md)
