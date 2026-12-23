@@ -281,7 +281,7 @@ fn a_built_farm_grows_and_sways_its_crops() {
     assert_eq!(moved[3], after[3]);
     h.calls.retain(|call| !call.starts_with("queue"));
     let mesh = h.field();
-    assert_eq!(mesh.crops.vertex_arrays[0], moved);
+    assert_eq!(mesh.crops().vertex_arrays[0], moved);
     // LogRaster records Bounds without executing it. Check the submitted
     // vertices directly and the radius of this flat unit square.
     let ground = &x.model(r.farm.ground).points;
@@ -362,7 +362,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
     }
     fn points(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> Vec<Ge3DPoint> {
         assert_eq!(call(EeGfxEffect3DOp::Queue, r, h, x), OK);
-        let collision = h.field().crops.vertex_arrays[0].clone();
+        let collision = h.field().crops().vertex_arrays[0].clone();
         assert_eq!(collision, x.model(x.sub(r.farm.ground, 0)).points);
         collision
     }
@@ -397,7 +397,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
 fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
     fn models(h: &Host) -> [Vec<Ge3DPoint>; 2] {
         let field = h.field();
-        [&field.ground, &field.crops].map(|m| m.vertex_arrays[0].clone())
+        [&*field.ground, field.crops()].map(|m| m.vertex_arrays[0].clone())
     }
     for built in [false, true] {
         let (mut r, mut h, mut x) = made();
