@@ -73,7 +73,6 @@ pub(crate) fn dispatch(event: SettingsEvent, sim_world: &mut ee_sim::World) -> i
     run_fired(&mut host, sim_world);
     if event == SettingsEvent::RestoreYes {
         crate::iced_ui::settings::defaults_restored(&mut host, is_in_game(), sim_world);
-        crate::ui_runtime::uit_direct::mm_redraw_all();
     }
     result
 }

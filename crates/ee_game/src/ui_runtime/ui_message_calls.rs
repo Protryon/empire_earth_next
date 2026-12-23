@@ -3,6 +3,7 @@
 use crate::civilization::CivSource;
 use crate::hud::main_form::HudUpdate;
 use crate::iced_ui;
+use crate::input::mouse_modes::MouseMode;
 use crate::menu::chat_log::ChatLogEntry;
 use crate::menu::dialog::request::Answer;
 use crate::ui_host::game_cpp::Cpp;
@@ -51,7 +52,6 @@ pub(crate) fn take_capture<C: Cpp + ?Sized>(c: &mut C, width: i32, plain: bool) 
     if !plain {
         c.uim_post_gfx_all();
     }
-    c.request_redraw();
 }
 
 impl<C: Cpp> MessageHost for Messages<'_, C> {
@@ -61,14 +61,12 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     }
     fn lock(&mut self, lock: UiLock) {
         match lock {
-            UiLock::Frame => crate::frame::enter(),
             UiLock::WorldRead => self.0.c.world_read_lock(),
             UiLock::WorldWrite => self.0.c.world_write_lock(),
         }
     }
     fn unlock(&mut self, lock: UiLock) {
         match lock {
-            UiLock::Frame => crate::frame::leave(),
             UiLock::WorldRead => self.0.c.world_read_unlock(),
             UiLock::WorldWrite => self.0.c.world_write_unlock(),
         }
@@ -127,6 +125,47 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn push_form(&mut self, form: Option<FormKey>, world: &mut World) {
         world_stack::push(form, world);
     }
+    fn show_main_screen(&mut self, game: bool, world: &mut World) {
+        let form = if game { ui_objects::main_game_form() } else { ui_objects::editor_form() };
+        iced_ui::swap_toolkit_form(form, world);
+        if game {
+            self.0.ui.owner.ui.blinking.set(false, false);
+            self.set_hud_mode(MouseMode::Cinematic, None, world);
+        }
+    }
+    fn set_hud_mode(&mut self, mode: MouseMode, cursor_locked: Option<bool>, world: &mut World) {
+        let form = ui_objects::main_game_form();
+        #[cfg(not(test))]
+        crate::hud::main_form_ffi::set_ui_state_of(form, mode, world);
+        #[cfg(test)]
+        let _ = (mode, world);
+        if let Some(locked) = cursor_locked {
+            crate::hud::main_form_fields::with_fields(form, |r| r.mIsCursorLocked = locked);
+        }
+    }
+    fn show_backgrounds(&mut self, show: bool, world: &mut World) {
+        self.update_hud(HudUpdate::BackgroundVisibility(show), world);
+    }
+    fn clear_editor_selection(&mut self, world: &mut World) {
+        #[cfg(not(test))]
+        crate::editor::editor_form_ffi::clear_selection(world);
+        #[cfg(test)]
+        let _ = world;
+    }
+    fn show_selection(&mut self, world: &mut World) {
+        let Some(panel) = crate::hud::main_form_fields::main_group_key(ui_objects::main_game_form()) else { return };
+        #[cfg(not(test))]
+        crate::hud::main_group_ffi::show_selected_commands(panel, world);
+        #[cfg(test)]
+        let _ = world;
+        crate::hud::main_form_fields::with_group(panel, |g| g.fields.mReset.set(true));
+    }
+    fn bind_dock(&mut self, dock: Option<i32>) {
+        #[cfg(not(test))]
+        crate::input::hud_shortcuts::live::dock(dock);
+        #[cfg(test)]
+        let _ = dock;
+    }
     fn pop(&mut self, world: &mut World) {
         iced_ui::close_top(world);
     }
@@ -137,9 +176,6 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
             iced_ui::nav_pop_over_toolkit(world);
         }
         world_stack::pop_to(Some(form), world);
-    }
-    fn redraw(&mut self) {
-        crate::frame::request_redraw();
     }
     fn resize_to_game(&mut self, world: &mut World) {
         self.0.c.uim_resize_game(world);
@@ -273,13 +309,10 @@ mod tests {
     fn a_capture_without_the_interface_takes_it_off_and_posts_it_again() {
         let mut fake = Fake::default();
         take_capture(&mut fake, 1024, true);
-        assert_eq!(fake.calls(), "uim_save_screenshot(1024, true)\nrequest_redraw()");
+        assert_eq!(fake.calls(), "uim_save_screenshot(1024, true)");
         let mut fake = Fake::default();
         take_capture(&mut fake, -1, false);
-        assert_eq!(
-            fake.calls(),
-            "uim_reset_gfx_values()\nuim_save_screenshot(-1, false)\nuim_post_gfx_all()\nrequest_redraw()"
-        );
+        assert_eq!(fake.calls(), "uim_reset_gfx_values()\nuim_save_screenshot(-1, false)\nuim_post_gfx_all()");
     }
 
     #[test]

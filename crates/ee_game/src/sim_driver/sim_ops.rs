@@ -154,5 +154,3 @@ pub fn hdd(op: O, p: usize, a: &[i64], sim_world: &ee_sim::World) -> f64 {
     ai[..a.len()].copy_from_slice(a);
     direct_float(op, p, &ai, sim_world).unwrap_or(0.0)
 }
-
-pub use crate::frame::FrameGuard as UiLock;

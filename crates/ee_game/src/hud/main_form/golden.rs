@@ -370,6 +370,12 @@ impl<T: Trace> FormHost for T {
                 let [width, height] = self.size(1);
                 self.dirty([0.0, view[3], width as f32, height as f32]);
             }
+            Retired::SetAllControlsDirty => {
+                self.a(Op::AllDirty, 0);
+            }
+            Retired::RedrawAll => {
+                self.a(Op::RedrawAll, 0);
+            }
             Retired::DamageWindow => {
                 let [width, height] = self.size(1);
                 self.dirty([0.0, 0.0, width as f32, height as f32]);
@@ -548,12 +554,6 @@ impl<T: Trace> FormHost for T {
     }
     fn is_visible(&mut self) -> bool {
         self.t(Op::FormVisible)
-    }
-    fn redraw_controls(&mut self) {
-        self.a(Op::AllDirty, 0);
-    }
-    fn redraw_all(&mut self) {
-        self.a(Op::RedrawAll, 0);
     }
     fn force_ui_update(&mut self) {
         self.a(Op::ForceUiUpdate, 0);

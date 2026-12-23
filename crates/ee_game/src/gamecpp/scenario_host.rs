@@ -142,7 +142,7 @@ pub(crate) fn capture_effect(owner: &crate::sim_world::WorldCell, mut payload: V
 
 use ee_sim::world::outputs::CinematicCue;
 
-pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World) {
+pub(crate) fn present_cinematic(cue: CinematicCue) {
     match cue {
         CinematicCue::AudioLatency(ms) => {
             if let Some(m) = ee_audio::sound::managerobj::current() {
@@ -165,16 +165,9 @@ pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World
         }
         CinematicCue::EnterControls | CinematicCue::RestoreControls => {
             let entering = matches!(cue, CinematicCue::EnterControls);
-            crate::hud::main_form_ffi::set_ui_state_of(
-                crate::ui_runtime::ui_objects::main_game_form(),
-                if entering {
-                    crate::input::mouse_modes::MouseMode::Cinematic
-                } else {
-                    crate::input::mouse_modes::MouseMode::Normal
-                },
-                sim_world,
-            );
-            crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = entering);
+            use crate::input::mouse_modes::MouseMode;
+            let mode = if entering { MouseMode::Cinematic } else { MouseMode::Normal };
+            crate::ui_runtime::ui_objects::UiSignal::HudMode { mode, cursor_locked: Some(entering) }.post();
             crate::rts::mouse::set_pointer(if entering { PointerShape::Hidden } else { PointerShape::Normal });
             if !entering {
                 let x = (window_size(false) / 2) as f32;
@@ -241,7 +234,7 @@ fn present_dialog(
             action
         };
         match action {
-            Stop => present_cinematic(CinematicCue::StopOneShots, sim_world),
+            Stop => present_cinematic(CinematicCue::StopOneShots),
             Post(message) => key = crate::ui_runtime::ui_objects::post_dialog(owner, message),
             ClearCamera => {
                 if let Some(camera) = camera_io::scenario_controls(owner) {
@@ -250,8 +243,8 @@ fn present_dialog(
             }
             Move { unit, speed, facing } => message_move(owner, unit, speed, facing, sim_world),
             Hide => {
-                present_cinematic(CinematicCue::HideMessages, sim_world);
-                present_cinematic(CinematicCue::StopOneShots, sim_world);
+                present_cinematic(CinematicCue::HideMessages);
+                present_cinematic(CinematicCue::StopOneShots);
                 break;
             }
             Finish(_) => break,

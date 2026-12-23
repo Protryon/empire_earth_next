@@ -3,7 +3,7 @@
 
 use crate::editor::editor_groups::EditorPage;
 use crate::ui_runtime::world_form::FormKey;
-use std::sync::Arc;
+use std::rc::Rc;
 
 use super::editor_elevation_ffi::CanvasHost;
 use super::editor_selt::LoadJob;
@@ -20,7 +20,7 @@ impl TerrainHost for CanvasHost {
 }
 
 /// Load the terrain palette.
-pub(super) fn mount_terrain(form: FormKey, index: &mut u32, sim_world: &ee_sim::World) -> Arc<TerrainTab> {
+pub(super) fn mount_terrain(form: FormKey, index: &mut u32, sim_world: &ee_sim::World) -> Rc<TerrainTab> {
     let model = super::editor_form_ffi::building_model(form);
     let mut t = TerrainTab::from_tables(crate::editor::editor_setnx::load(), form, model);
     t.mount(index);
@@ -30,7 +30,7 @@ pub(super) fn mount_terrain(form: FormKey, index: &mut u32, sim_world: &ee_sim::
     });
     t.load_palette(terrain_entry, colour_ramp);
 
-    Arc::new(t)
+    Rc::new(t)
 }
 
 fn terrain_entry(table: crate::gamecpp::db_media::TerrainIndex) -> (String, String) {
@@ -51,7 +51,7 @@ fn colour_ramp(index: usize) -> Vec<[f32; 3]> {
     (ty.mFirstColor..=ty.mLastColor).map(|i| crate::gamecpp::db_media::terrain_color_at(i as u32)).collect()
 }
 
-pub(crate) fn active_tab() -> Option<Arc<TerrainTab>> {
+pub(crate) fn active_tab() -> Option<Rc<TerrainTab>> {
     let tab = crate::editor::editor_form_ffi::shown_tab(EditorPage::Terrain)?;
     crate::editor::editor_groups_ffi::terrain_tab(tab)
 }

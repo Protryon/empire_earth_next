@@ -136,13 +136,13 @@ pub(crate) struct BoxCallHead {
     pub(crate) text: CallText,
 }
 
-/// Each call locks the shared status fields once and lets go: the box's other calls may call back into the UI.
+/// Each call borrows the shared status fields once and lets go: the box's other calls may call back into the UI.
 impl BoxCallHead {
     pub(crate) fn fields(&self) -> crate::hud::main_form_fields::EeScreensStatusBoxFields {
-        *self.o.mBox.lock().expect("status fields")
+        *self.o.mBox.borrow()
     }
     pub(crate) fn edit_fields(&self, edit: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensStatusBoxFields)) {
-        edit(&mut self.o.mBox.lock().expect("status fields"))
+        edit(&mut self.o.mBox.borrow_mut())
     }
     pub(crate) fn count(&self, which: IconCount) -> u32 {
         match which {

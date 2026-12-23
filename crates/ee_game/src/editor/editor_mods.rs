@@ -8,14 +8,14 @@ use ee_base::lle_enums::KeyCode;
 use ee_mods::editor::{ControlKind, ControlName, ControlValue, EditorKey, EditorParts, EditorTab, Place, Side};
 use ee_mods::ui::screens::Word;
 
-use super::editor_elevation::{ElevationRow, ElevationTool};
+use super::editor_elevation::{ElevationRow, ElevationState, ElevationTool};
 use super::editor_form::{
     EditorModel, CIV_LEFT, MINIMAP_RECT, TOOLBAR_BUTTONS, TOOLBAR_QUICK_LOAD, TOOLBAR_QUICK_SAVE,
 };
 use super::editor_groups::EditorPage;
-use super::editor_map::{MapChoice, MapEdit, MapLevel, MapMode, MapRow};
-use super::editor_terrain::{TerrainPaintMode, TerrainRow};
-use super::editor_unit::{UnitFilter, UnitPalette, UnitSort};
+use super::editor_map::{MapChoice, MapDraft, MapEdit, MapLevel, MapMode, MapRow};
+use super::editor_terrain::{TerrainPaintMode, TerrainRow, TerrainSelection};
+use super::editor_unit::{UnitFilter, UnitFilters, UnitPalette, UnitSort};
 
 /// The bottom panel's top: the rows stack upwards from it.
 pub(crate) const PANEL_TOP: f32 = 606.0;
@@ -451,44 +451,83 @@ pub(crate) fn role_area(role: &str) -> Option<Area> {
     }
 }
 
-/// What a control of the editor's own shows: None for one that shows no value.
-pub(crate) fn own_value(model: &EditorModel, role: &str) -> Option<ControlValue> {
-    let line = |line: Option<usize>| line.map(|line| ControlValue::Whole(line as i64));
-    let mut none = |_| String::new();
-    if let Some(row) = map_control(role) {
-        return match row {
-            MapRow::Mode(mode) => Some(ControlValue::YesNo(mode == model.map_mode)),
-            MapRow::Choice(_) => line(row.value(&model.map, &mut none).2),
-            MapRow::Edit(_) => Some(ControlValue::Text(row.value(&model.map, &mut none).0)),
+/// What the editor and its mods' controls show: all that a handler can ask for, and cheap to copy.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct EditorValues {
+    map: Arc<MapDraft>,
+    map_mode: MapMode,
+    elevation: ElevationState,
+    terrain: TerrainSelection,
+    unit_filters: UnitFilters,
+    unit_palette: UnitPalette,
+    player: usize,
+    unit_line: Option<usize>,
+    cargo_line: Option<usize>,
+    mods: Arc<ModPanel>,
+}
+
+impl EditorValues {
+    pub(crate) fn of(model: &EditorModel) -> EditorValues {
+        EditorValues {
+            map: model.map.clone(),
+            map_mode: model.map_mode,
+            elevation: model.elevation,
+            terrain: model.terrain,
+            unit_filters: model.unit_filters,
+            unit_palette: model.unit_palette,
+            player: model.player_selector.index(),
+            unit_line: model.unit_classes.selected,
+            cargo_line: model.cargo.selected,
+            mods: model.mods.clone(),
+        }
+    }
+
+    pub(crate) fn value(&self, control: &ControlName) -> Option<ControlValue> {
+        match control {
+            ControlName::Own(role) => self.own_value(role),
+            ControlName::Mods { of, name } => self.mods.value(*of, name),
+        }
+    }
+
+    /// What a control of the editor's own shows: None for one that shows no value.
+    fn own_value(&self, role: &str) -> Option<ControlValue> {
+        let line = |line: Option<usize>| line.map(|line| ControlValue::Whole(line as i64));
+        let mut none = |_| String::new();
+        if let Some(row) = map_control(role) {
+            return match row {
+                MapRow::Mode(mode) => Some(ControlValue::YesNo(mode == self.map_mode)),
+                MapRow::Choice(_) => line(row.value(&self.map, &mut none).2),
+                MapRow::Edit(_) => Some(ControlValue::Text(row.value(&self.map, &mut none).0)),
+                _ => None,
+            };
+        }
+        if let Some(row) = elevation_control(role) {
+            return match row {
+                ElevationRow::Radio(tool) => Some(ControlValue::YesNo(self.elevation.tool == tool)),
+                ElevationRow::Slider(tool) => Some(ControlValue::Whole(self.elevation.position(tool).into())),
+                _ => None,
+            };
+        }
+        if let Some(row) = terrain_control(role) {
+            return match row {
+                TerrainRow::Radio(mode) => Some(ControlValue::YesNo(self.terrain.mode == mode)),
+                TerrainRow::Types => line(self.terrain.kind.map(|kind| kind as usize)),
+                TerrainRow::Colours => line(self.terrain.colour.map(|colour| colour as usize)),
+                _ => None,
+            };
+        }
+        if let Some(filter) = unit_filter(role) {
+            return Some(ControlValue::YesNo(filter.checked(self.unit_filters)));
+        }
+        if let Some(palette) = unit_palette(role) {
+            return Some(ControlValue::YesNo(self.unit_palette == palette));
+        }
+        match role {
+            "editor.player_list" => line(Some(self.player)),
+            "units.unit_list" => line(self.unit_line),
+            "units.cargo_list" => line(self.cargo_line),
             _ => None,
-        };
-    }
-    if let Some(row) = elevation_control(role) {
-        return match row {
-            ElevationRow::Radio(tool) => Some(ControlValue::YesNo(model.elevation.tool == tool)),
-            ElevationRow::Slider(tool) => Some(ControlValue::Whole(model.elevation.position(tool).into())),
-            _ => None,
-        };
-    }
-    if let Some(row) = terrain_control(role) {
-        return match row {
-            TerrainRow::Radio(mode) => Some(ControlValue::YesNo(model.terrain.mode == mode)),
-            TerrainRow::Types => line(model.terrain.kind.map(|kind| kind as usize)),
-            TerrainRow::Colours => line(model.terrain.colour.map(|colour| colour as usize)),
-            _ => None,
-        };
-    }
-    if let Some(filter) = unit_filter(role) {
-        return Some(ControlValue::YesNo(filter.checked(model.unit_filters)));
-    }
-    if let Some(palette) = unit_palette(role) {
-        return Some(ControlValue::YesNo(model.unit_palette == palette));
-    }
-    match role {
-        "editor.player_list" => line(Some(model.player_selector.index())),
-        "units.unit_list" => line(model.unit_classes.selected),
-        "units.cargo_list" => line(model.cargo.selected),
-        _ => None,
+        }
     }
 }
 
