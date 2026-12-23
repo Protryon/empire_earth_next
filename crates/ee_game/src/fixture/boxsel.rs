@@ -1,5 +1,5 @@
 //! The box selection (TEST ONLY). "<seq> boxselect <form> <mode> <x0> <y0> <x1> <y1>" drags a box in the game view
-//! through the real input path, on a thread of its own (not under the UI lock): the pointer to (x0, y0), a left
+//! through the real input path, on a thread of its own (without the World): the pointer to (x0, y0), a left
 //! button press as the platform delivers it, the pointer in 12 steps to (x1, y1), the release. Modes: 0 select (the
 //! selected group becomes the box's units), 1 add (Shift held from before the press to after the release), 2 dead
 //! (as 0, but one unit of the current selection is selected alone and deleted through the game's own messages,
@@ -119,8 +119,7 @@ pub fn view_rect(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee
     GeRectangle { left: a.f(0), top: a.f(1), right: a.f(2), bottom: a.f(3) }
 }
 
-/// The selection lines (under the world's read lock, never under the UI lock: the UI thread takes the two the other
-/// way round) -> the text for the ui-state file.
+/// The selection lines (under the world's read lock) -> the text for the ui-state file.
 pub fn snapshot(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> String {
     let need = host::EE_FIXTURE_STATE_PHYSICS | host::EE_FIXTURE_STATE_MAP | host::EE_FIXTURE_STATE_LOCK;
     if host::state(fixture_owner, sim_world) & need != need {
@@ -236,21 +235,19 @@ pub(super) fn supports(screen: u32) -> bool {
     matches!(screen, crate::iced_ui::FORM_MAIN_GAME | crate::iced_ui::FORM_SCENARIO_EDITOR)
 }
 
-/// Read the live model under the UI lock. No form address crosses a worker thread.
+/// The box of the screen, as its thread last showed it.
 fn selection(screen: u32) -> Option<crate::editor::editor_object::selection::Selection> {
     match screen {
         crate::iced_ui::FORM_MAIN_GAME => Some(crate::iced_ui::hud_model::world_selection()),
         #[cfg(not(test))]
-        crate::iced_ui::FORM_SCENARIO_EDITOR => crate::editor::editor_form_ffi::unit_selection(),
+        crate::iced_ui::FORM_SCENARIO_EDITOR => crate::iced_ui::editor_view().map(|view| view.selection),
         _ => None,
     }
 }
 
 fn drag_state(screen: u32) -> (bool, bool, Ge2DPoint) {
-    host::with_ui_lock(|| {
-        let state = selection(screen).unwrap_or_default();
-        (state.active(), state.outline().is_some(), state.end)
-    })
+    let state = selection(screen).unwrap_or_default();
+    (state.active(), state.outline().is_some(), state.end)
 }
 
 /// Polls `reached` until it holds -> true; false (and a note on stderr) when it does not within 20 s. `waits` gets
@@ -354,7 +351,7 @@ fn drag(
     ));
 }
 
-/// The boxselect command (under the UI lock, from the poll) -> its verdict.
+/// The boxselect command (from the poll) -> its verdict.
 pub fn start(
     seq: u64,
     line: &[u8],

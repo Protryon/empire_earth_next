@@ -288,7 +288,7 @@ pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
 pub struct GraphicsWorker {
     /// message 0x401: the thread ends
     pub mIsQuitting: bool,
-    /// message 0x502: the frame lock mode ([`crate::gamecpp::graphics`])
+    /// message 0x502: the mode of the World's lock in a frame ([`crate::gamecpp::graphics`])
     pub(crate) lock_mode: i32,
     /// the changes asked of the scene since the last frame, in their order
     pub(crate) scene_changes: Vec<ee_render::gfx::game_scene::SceneChange>,

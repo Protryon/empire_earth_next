@@ -497,7 +497,7 @@ fn reload_into_game(
             );
             sim_world.world_record.mLoadingSavedGame = false;
         } else if sim_world.staged_game.fields.mIsLoadedGame && crate::ui_runtime::ui_objects::editor_form().is_some() {
-            super::ui_editor_clear_selection(sim_world);
+            super::ui_editor_clear_selection(owner, sim_world);
         }
         launch
     });

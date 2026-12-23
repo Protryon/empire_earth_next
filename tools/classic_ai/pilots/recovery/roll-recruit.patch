@@ -1,0 +1,92 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -711,5 +711,31 @@
+ end
+
+-local function try_defender(view, memory, q, goal, slow)
++-- Pay one existing request when the army is idle while saving for an age.
++-- Compare waits as fractions of Classic's recent income period.
++local function fits_income(view, goal, cost)
++    if view.stock.food - (cost.food or 0) < 2 * (M.cost(C.citizen).food or 0) then return false end
++    local need, rate = 0, 1
++    for _, r in ipairs(RES) do
++        local gap = (goal[r] or 0) - view.stock[r]
++        if gap > 0 then
++            local income = view.income[r] or 0
++            if income <= 0 then return false end
++            if gap * rate > need * income then need, rate = gap, income end
++        end
++    end
++    if need == 0 then return false end
++    for _, r in ipairs(RES) do
++        local price, income = cost[r] or 0, view.income[r] or 0
++        local left = view.stock[r] - price
++        if left < 0 then return false end
++        local short = (goal[r] or 0) - left
++        if price > 0 and short > 0 then
++            if short * rate > need * income then return false end
++        end
++    end
++    return true
++end
++
++local function try_defender(view, memory, q, goal, slow, refill)
+     -- A siege specialist such as a Samson is classified as a soldier.
+     -- Keep the extra training slot for ordinary land combatants.
+@@ -720,14 +746,44 @@
+     local cost = M.cost(q.class)
+     local spend = draws_on(view.stock, cost, 1, goal, 1000)
+-    if not spend or not relief_price(view, goal, cost) or M.can_afford(view, memory, cost, 1, q.class) then
++    if not spend then return false end
++    if refill then
++        if not fits_income(view, goal, cost) then return false end
++    elseif not relief_price(view, goal, cost) then
+         return false
+     end
++    if M.can_afford(view, memory, cost, 1, q.class) then return false end
+     local t = M.class_tech(view, q.class)
+     local now = t and ai.techs{id = t.id}[1]
+     if not now or not now.producible or not now.affordable then return false end
+     if start_production(view, memory, q, 1, true) == 0 then return false end
++    if refill then return true end
+     print(string.format("classic_lua relief.train class=%s tech=%d army=%d age=%d slow=%s draw=%s cost=%d income=%d",
+         q.class, t.id, view.army_count, view.epoch, slow, spend, cost[spend], view.income[spend]))
+     return true
++end
++
++local function account(t)
++    return string.format("%d/%d/%d/%d/%d", t.food or 0, t.wood or 0, t.stone or 0, t.gold or 0, t.iron or 0)
++end
++
++local function reinforce(view, memory, um)
++    if view.era < ERA.bronze or view.era > ERA.middle or not M.hire_for_jobs(memory)
++        or not memory.civ or not memory.civ.advancing or M.workers(view, memory) < RECOVERY then return end
++    local share, goal = M.reserve_share(view, memory)
++    if not goal or share ~= 1000 or M.military_in_production_now(view) > 0 then return end
++    for e = 1, view.epoch + 1 do
++        local list = um.req[e]
++        for k, q in ipairs(list) do
++            if try_defender(view, memory, q, goal, nil, true) then
++                local price = M.cost(q.class)
++                print(string.format("classic_lua army.replace class=%s army=%d age=%d stock=%s cost=%s rate=%s goal=%s",
++                    q.class, view.army_count, view.epoch, account(view.stock), account(price), account(view.income),
++                    account(goal)))
++                q.n = q.n - 1
++                if q.n == 0 then table.remove(list, k) end
++                return
++            end
++        end
++    end
+ end
+
+@@ -857,6 +913,9 @@
+         end
+     end
+-    if room > 0 then relief(view, memory, um) end
++    if room > 0 then
++        relief(view, memory, um)
++        reinforce(view, memory, um)
++    end
+ end
+
+ return M

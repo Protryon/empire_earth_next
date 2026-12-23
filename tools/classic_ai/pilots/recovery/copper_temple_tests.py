@@ -14,6 +14,11 @@ def buy(ms, unit, gold, n=1, outcome="ok"):
 
 
 class TestPayments(unittest.TestCase):
+    def test_both_bowman_variants_share_the_troop_total(self):
+        paid = [(15, 3018, 400, 370, 1), (15, 3019, 370, 310, 2), (16, 3019, 310, 280, 1)]
+        result = temple.purchases(paid, 15, 20)
+        self.assertEqual((result["troop_orders"], result["batch_bow"]), (4, 3))
+
     def test_same_update_and_followup(self):
         first = "EE-AI 10 p2 next next.print classic_lua reserve.release kind=gold | f=5 w=0 s=0 g=640 i=400"
         age = "EE-AI 11 p2 next next.cmd research n=1 a=3 b=1 first=8 result=ok reason=none"

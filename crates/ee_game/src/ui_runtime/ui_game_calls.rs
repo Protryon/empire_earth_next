@@ -50,12 +50,6 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn graphics_paused(&mut self) -> bool {
         self.c.ug_graphics_paused()
     }
-    fn lock_copy(&mut self) {
-        crate::frame::enter();
-    }
-    fn unlock_copy(&mut self) {
-        crate::frame::leave();
-    }
     fn lock_options(&mut self, world: &mut World) {
         self.c.options_write_lock(world);
     }

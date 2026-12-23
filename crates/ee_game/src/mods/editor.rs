@@ -19,7 +19,8 @@ use crate::commands::game_actions::{ActionKind, GaState};
 use crate::editor::editor_actions::SePaintKind;
 use crate::editor::editor_form_ffi as form;
 use crate::editor::editor_map::MapMode;
-use crate::editor::editor_mods::{self, ControlChange, ModPanel};
+use crate::editor::editor_mods::{ControlChange, ModPanel};
+use crate::editor::editor_open;
 use crate::editor::editor_unit::ListLine;
 use crate::editor::editor_whole::SewKind;
 use crate::input::camera::{CameraEvent, ScrollDirection};
@@ -38,16 +39,11 @@ struct OpenEditor<'a>(&'a World);
 
 impl Editor for OpenEditor<'_> {
     fn value(&self, control: &ControlName) -> Option<ControlValue> {
-        let model = form::current_model()?;
-        match control {
-            ControlName::Own(role) => editor_mods::own_value(&model, role),
-            ControlName::Mods { of, name } => model.mods.value(*of, name),
-        }
+        editor_open::values()?.value(control)
     }
 
     fn selection(&self) -> Option<Vec<u32>> {
-        let units = 0..form::selected_unit_count();
-        is_edited(self.0).then(|| units.map(form::selected_unit_id).filter(|id| *id != u32::MAX).collect())
+        is_edited(self.0).then(|| self.0.editor.selected.iter().map(|id| id.raw()).collect())
     }
 
     fn unit(&self, id: u32) -> Option<EditorUnit> {
@@ -92,7 +88,7 @@ impl Editor for OpenEditor<'_> {
 
 /// The editor with its world, also while it is made and while it goes.
 pub(super) fn open(world: &World) -> Option<Box<dyn Editor + '_>> {
-    form::is_open().then(|| Box::new(OpenEditor(world)) as Box<dyn Editor>)
+    editor_open::is_open().then(|| Box::new(OpenEditor(world)) as Box<dyn Editor>)
 }
 
 fn whole(n: impl Into<i64>) -> ScriptValue {

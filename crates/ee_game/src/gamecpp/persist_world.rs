@@ -143,7 +143,7 @@ pub(super) fn load(
         saved.tile_types = ctx.tile_types;
     }
     chat_log_io(destination.owner, file, false);
-    main_form_io(file, major, minor, false)
+    main_form_io(&destination.owner.ui.blinking, file, major, minor, false)
 }
 
 fn save_fields(f: EePWorldHelperFields, file: &mut Pf<'_>) {
@@ -192,23 +192,27 @@ fn chat_log_io(owner: &crate::sim_world::WorldCell, file: &mut Pf<'_>, save: boo
 fn chat_log_io(_owner: &crate::sim_world::WorldCell, _file: &mut Pf<'_>, _save: bool) {}
 
 /// `gUIManager->GetMainGameForm()->Load` / `Save`: its two blinking flags (hud_more.rs).
-fn main_form_io(file: &mut Pf<'_>, major: u32, minor: u32, save: bool) -> i32 {
+fn main_form_io(
+    blinking: &crate::ui_runtime::ui_posts::Blinking,
+    file: &mut Pf<'_>,
+    major: u32,
+    minor: u32,
+    save: bool,
+) -> i32 {
     #[cfg(not(test))]
     {
-        let (mut info, mut button) =
-            crate::gamecpp::records::with_main_form(|f| (f.mInfoBlinking, f.mIsButtonBlinking))
-                .expect("the main game form");
+        let (mut info, mut button) = blinking.get();
         if save {
             crate::hud::hud_more::main_save(info, button, file.0)
         } else {
             let result = crate::hud::hud_more::main_load(&mut info, &mut button, major, minor, file.0);
-            crate::gamecpp::records::with_main_form(|f| (f.mInfoBlinking, f.mIsButtonBlinking) = (info, button));
+            blinking.set(info, button);
             result
         }
     }
     #[cfg(test)]
     {
-        let _ = (file, major, minor, save);
+        let _ = (blinking, file, major, minor, save);
         0
     }
 }
@@ -243,7 +247,7 @@ pub(super) fn save(
         return super::persistent::PF_FAILED as i32;
     };
     chat_log_io(source, file, true);
-    main_form_io(file, major, minor, true)
+    main_form_io(&source.ui.blinking, file, major, minor, true)
 }
 
 /// Install world settings now. Teams travel with the launch until startup

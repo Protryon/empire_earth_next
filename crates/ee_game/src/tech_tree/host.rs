@@ -12,16 +12,9 @@ use ee_sim::tech::cost_text::cost_string;
 const TK_OK: i64 = 0;
 
 pub(crate) fn show_epoch_name() {
-    // gUserInterface->PostShowEpochName()
-    crate::ui_runtime::ui_objects::UiSignal::ShowEpochName.post();
-    refresh_group();
-}
-
-/// `if (gUIManager->GetMainGameForm()) ...->mRefreshGroup = true`.
-fn refresh_group() {
-    crate::gamecpp::records::with_main_form(|m| {
-        m.mRefreshGroup = true;
-    });
+    use crate::ui_runtime::ui_objects::UiSignal;
+    UiSignal::ShowEpochName.post();
+    UiSignal::RefreshGroup.post();
 }
 
 pub(crate) fn tree(cell: &crate::sim_world::WorldCell, tree: P) -> ee_sim::tech::nodes::TreeWalk<'_> {

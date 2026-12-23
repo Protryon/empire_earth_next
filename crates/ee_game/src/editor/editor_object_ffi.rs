@@ -5,9 +5,7 @@ use ee_sim::scenario::lists::ScenarioElementKind;
 
 use crate::editor::editor_effects::ListEdit;
 use crate::editor::editor_form::{FormCommand, SharedEditorModel};
-use crate::editor::editor_form_ffi::{
-    editor_snapshot, selected_unit, selected_unit_count, selected_unit_id, set_trigger_text,
-};
+use crate::editor::editor_form_ffi::{editor_snapshot, selected_unit, set_trigger_text};
 use crate::editor::editor_hosts::trigger_command;
 use crate::editor::editor_object::selection::{Button, Gesture, Pointer};
 use crate::editor::editor_object::*;
@@ -85,8 +83,8 @@ impl ObjectHost for Host {
     fn clear_selection(&mut self, sim_world: &mut ee_sim::World) {
         crate::editor::editor_calls::run_form_command(FormCommand::ClearSelection, sim_world);
     }
-    fn selected_ids(&mut self) -> Vec<u32> {
-        (0..selected_unit_count()).map(selected_unit_id).collect()
+    fn selected_ids(&mut self, sim_world: &ee_sim::World) -> Vec<u32> {
+        sim_world.editor.selected.iter().map(|id| id.raw()).collect()
     }
     fn selected_class_name(&mut self, index: u32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
         let id = crate::ui_runtime::uit_direct::sh_unit_name_id(selected_unit(index, sim_world), sim_world);

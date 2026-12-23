@@ -119,7 +119,9 @@ pub fn pass(
             crate::gamecpp::rast::scene_in(g, |s| s.terrain_water = clock);
         }
         (Water, RenderScene) => ro_views::water_render_scene(g, frame, owner),
-        (UserInterface, FrameStarting) => owner.command(|sim_world| ro_views::ui_frame_starting(frame, sim_world)),
+        (UserInterface, FrameStarting) => owner.inspect(std::panic::Location::caller(), |sim_world| {
+            ro_views::ui_frame_starting(frame, &owner.ui, sim_world)
+        }),
         (UserInterface, SceneStarting) => ro_views::ui_scene_starting(g, frame, &owner.camera),
         _ => {}
     }

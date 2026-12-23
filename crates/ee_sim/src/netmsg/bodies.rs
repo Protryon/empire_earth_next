@@ -597,6 +597,9 @@ pub fn execute<'r>(
         m: Record::new(message_type, record),
     };
     if let Some(edit) = accepted_edit(slot, &b.m, list, || b.h.executing_selection()) {
+        if matches!(edit, AcceptedEdit::Speed(_)) && speed_locked(sim_world) {
+            return None;
+        }
         return Some(edit);
     }
     if orders(&mut b, message_type, sim_world) || unit_walk::live(&mut b, sim_world) {
@@ -604,6 +607,11 @@ pub fn execute<'r>(
     }
     let order = players(&mut b, message_type, sim_world)?;
     Some(AcceptedEdit::Player(PlayerEdit::Record(PlayerRecord { order, record: b.m })))
+}
+
+/// The game was started with its speed locked: the players' speed keys send nothing then.
+fn speed_locked(world: &crate::World) -> bool {
+    crate::world::WorldView::from_world(world).is_some_and(|view| view.game_options().get().mLockSpeed)
 }
 
 /// Resolve the same immediate edits for the live queue and standalone
@@ -743,7 +751,7 @@ pub(super) enum OrderRoute {
 /// The farthest tile an order may name. The largest map ends far before it, and a click beside the map stays near it.
 const FARTHEST: i32 = 0x4000;
 
-fn is_near_tile(at: [i64; 2]) -> bool {
+pub fn is_near_tile(at: [i64; 2]) -> bool {
     at.iter().all(|v| v.unsigned_abs() <= FARTHEST.unsigned_abs().into())
 }
 
@@ -860,10 +868,13 @@ impl SelectionEdit {
 
 #[path = "accepted.rs"]
 mod accepted;
+#[path = "named.rs"]
+mod named;
 #[cfg(not(test))]
 pub(crate) use accepted::linked_unit;
 pub(crate) use accepted::sender as command_sender;
 pub use accepted::AcceptedCommand;
+pub use named::is_for_its_sender;
 #[cfg(not(test))]
 #[path = "replay.rs"]
 pub mod replay;
@@ -2388,6 +2399,20 @@ mod tests {
     }
 
     #[test]
+    fn a_locked_speed_stays() {
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+        let mut world = crate::World::new();
+        let mut header = FakeWorld::default();
+        for locked in [false, true] {
+            header.options.mLockSpeed = locked;
+            GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+            let mut bytes = record(t::GAME_SPEED, &[(1, &2f32.to_le_bytes())]);
+            let edit = execute(&mut Script::default(), 1, t::GAME_SPEED, 3, &mut bytes, &[], &mut world);
+            assert_eq!(matches!(edit, Some(AcceptedEdit::Speed(_))), !locked);
+        }
+    }
+
+    #[test]
     fn speed_message_updates_header_and_matches_standalone_clock_at_the_supplied_rate() {
         let sim_world = &mut crate::World::new();
         let mut host = Script::default();
@@ -2896,6 +2921,25 @@ mod tests {
         stock(&mut world, 2, 50, 0);
         assert!(pay(&mut world, u32::MAX));
         assert_eq!(food(&world), [166, 410]);
+    }
+
+    #[test]
+    fn the_whole_map_is_shown_only_with_cheats() {
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, WorldView};
+        let mut world = crate::World::new();
+        let mut header = FakeWorld::default();
+        let mut player = Box::new(Player::new());
+        (player.rts.mPlayerID, player.rts.mSlot, player.rts.mSeesAll) = (1, 3, false);
+        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
+        let player = world.register_unplaced_player(player);
+        header.rts.mNumPlayers = 2;
+        for (cheats, sees_all) in [(false, false), (true, true)] {
+            header.fields.mCheatsEnabled = cheats;
+            GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+            let mut r = record(t::MAKE_WORLD_VISIBLE, &[]);
+            AcceptedCommand::decode(3, t::MAKE_WORLD_VISIBLE, &mut r).unwrap().apply_in(&mut world);
+            assert_eq!(world.player_by_handle(player).unwrap().rts.mSeesAll, sees_all);
+        }
     }
 
     #[test]

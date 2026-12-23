@@ -317,6 +317,11 @@ impl<H: Host> MsgMgr<H> {
         true
     }
 
+    /// Whether the slot has its seat: it asked for one or came back, and was not removed since.
+    pub fn is_registered(&self, slot: u8) -> bool {
+        self.with_s(|s| s.clients.contains_key(&slot))
+    }
+
     /// `Resend`: the stored message again to every slot that has not answered it; false once it is gone
     pub fn resend(&self, number: u32) -> bool {
         let Some(i) = self.with_s(|s| s.sent_index(number)) else { return false };

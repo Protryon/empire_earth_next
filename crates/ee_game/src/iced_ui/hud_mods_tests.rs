@@ -1,6 +1,7 @@
 //! Where the mods' buttons lie in the HUD, and the bar of the resources without the hidden ones.
 
 use super::*;
+use ee_mods::ui::hud::ButtonNow;
 use ee_mods::ui::Picture;
 
 const SIZES: [(f32, f32); 4] = [(800.0, 600.0), (1024.0, 768.0), (1920.0, 1080.0), (3440.0, 1440.0)];
@@ -123,4 +124,27 @@ fn the_bar_closes_up_over_hidden_resources() {
             assert!(gaps <= 2, "{gaps} columns are bare at {size:?} with {hidden:b}");
         }
     }
+}
+
+/// A cinematic turns off the group of the standing controls (`hide_all_backgrounds`), and the mods' buttons with it.
+#[test]
+fn a_cinematic_hides_the_buttons_and_leaves_how_they_are() {
+    use crate::hud::main_form::ControlGroup;
+    use crate::iced_ui::hud_model::HudModel;
+
+    let mut db = Form11Db::builtin();
+    let buttons = [button(Line::Alerts, "Raid"), button(Line::TopBar, "Trade"), button(Line::Alerts, "Lowered")];
+    db.add_buttons(&buttons);
+    let buttons = [true, true, false].map(|shown| ButtonNow { shown, blinking: shown }).to_vec();
+    let now = HudNow { buttons, ..HudNow::default() };
+    let mut model = HudModel::default();
+    let seen = |model: &HudModel| {
+        let of = |at: usize| db.controls.iter().find(|c| button_of(c.index) == Some(at)).unwrap();
+        now.buttons.iter().enumerate().map(|(at, b)| model.button_visible(of(at), b.shown)).collect::<Vec<_>>()
+    };
+    assert_eq!(seen(&model), [true, true, false]);
+    model.groups.insert(ControlGroup::Always as u32, false);
+    assert_eq!(seen(&model), [false; 3]);
+    model.groups.insert(ControlGroup::Always as u32, true);
+    assert_eq!(seen(&model), [true, true, false]);
 }

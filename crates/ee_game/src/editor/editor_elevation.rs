@@ -235,7 +235,7 @@ pub struct ElevationTab {
 impl ElevationTab {
     /// Reserve the historical canvas slot before the model-backed toolbar.
     pub(crate) fn mount(form: FormKey, model: &crate::editor::editor_form::SharedEditorModel, index: &mut u32) -> Self {
-        model.lock().elevation_start = Some(*index + 1);
+        model.edit().elevation_start = Some(*index + 1);
         *index += 1 + ElevationRow::ALL.len() as u32;
         Self {
             form,

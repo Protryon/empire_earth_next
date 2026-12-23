@@ -101,7 +101,6 @@ mod entry_tests {
     #[derive(Default)]
     struct Dispatch {
         hud: bool,
-        locked: bool,
         shown: Vec<ChatLogEntry>,
         log: ChatLog,
     }
@@ -109,31 +108,21 @@ mod entry_tests {
     impl RecordHost for Dispatch {
         fn record(&mut self, op: Op, _: [i64; 3]) -> i64 {
             match op {
-                Op::HasManager | Op::MainForm => return self.hud as i64,
-                Op::Lock => {
-                    assert!(!self.locked);
-                    self.locked = true;
-                }
-                Op::Unlock => {
-                    assert!(self.locked);
-                    self.locked = false;
-                }
+                Op::HasManager | Op::MainForm => self.hud as i64,
                 _ => panic!("unexpected op {op:?}"),
             }
-            0
         }
         fn shown(&mut self, line: &ChatLogEntry) {
-            assert!(self.locked);
             self.shown.push(line.clone());
         }
         fn logged(&mut self, line: ChatLogEntry) {
-            assert!(!self.locked);
+            assert_eq!(self.shown.last(), Some(&line));
             self.log.add(line)
         }
     }
 
     #[test]
-    fn one_delivery_shows_under_the_ui_lock_then_logs_once_unless_transient() {
+    fn one_delivery_shows_then_logs_once_unless_transient() {
         let sim_world = &mut ee_sim::World::new();
         for kind in [0, 1, 2, 3] {
             let entry = std::thread::spawn(move || {
@@ -153,7 +142,6 @@ mod entry_tests {
             assert_eq!(host.shown, std::slice::from_ref(&entry));
             assert_eq!(host.log.entries.len(), usize::from(kind != 2));
             assert_eq!(host.log.entries.front(), (kind != 2).then_some(&entry));
-            assert!(!host.locked);
         }
     }
 

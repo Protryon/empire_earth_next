@@ -3,7 +3,10 @@
 //! or typed), staging changes and chat reach both, a launch is direct, and leaving or dissolving ends the LAN
 //! sessions. Discovery unicasts between two loopback ports instead of broadcasting.
 
-use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ee_lobby_api::event::RemovalReason;
@@ -134,6 +137,57 @@ fn hosted(runtime: &NetRuntime, announce: Option<DiscoveryConfig>, password: Opt
     assert!(host.hosted_lobby().is_some());
     until_live(&mut host);
     host
+}
+
+/// A way to the lobby at `to` that lets no event stream through until `open` holds -> its address.
+fn slow_streams(to: SocketAddr, open: Arc<AtomicBool>) -> SocketAddr {
+    let listener = TcpListener::bind((LOOPBACK, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for client in listener.incoming().map_while(Result::ok) {
+            let (mut client, mut server) = (client, TcpStream::connect(to).unwrap());
+            let (mut answers, mut back) = (server.try_clone().unwrap(), client.try_clone().unwrap());
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut answers, &mut back);
+                let _ = back.shutdown(Shutdown::Both);
+            });
+            let open = open.clone();
+            std::thread::spawn(move || {
+                let mut request = [0; 16384];
+                while let Some(size) = client.read(&mut request).ok().filter(|&size| size > 0) {
+                    while request.starts_with(b"GET /v1/events") && !open.load(Ordering::Acquire) {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    if server.write_all(&request[..size]).is_err() {
+                        break;
+                    }
+                }
+                let _ = server.shutdown(Shutdown::Both);
+            });
+        }
+    });
+    address
+}
+
+/// A player's room is loaded before the event stream opens: who comes in between is in no event.
+#[test]
+fn a_change_before_the_stream_opens_is_seen() {
+    let runtime = NetRuntime::new().unwrap();
+    let mut host = hosted(&runtime, None, None);
+    let lobby = host.hosted_lobby().unwrap();
+    let open = Arc::new(AtomicBool::new(false));
+    let slow = slow_streams(lobby, open.clone());
+
+    let mut bob = LobbyService::lan(VERSION, &runtime.net_handle(), setup(None));
+    bob.act(LobbyAction::JoinLan(join_request(found_lobby_url(slow), "Bob", None)));
+    wait(&mut [&mut host, &mut bob], "Bob in the game", |s| in_lan(s[1]));
+    let mut eve = LobbyService::lan(VERSION, &runtime.net_handle(), setup(None));
+    eve.act(LobbyAction::JoinLan(join_request(found_lobby_url(lobby), "Eve", None)));
+    wait(&mut [&mut host, &mut bob, &mut eve], "Eve at the host", |s| players(s[0]) == 3);
+    assert_eq!(players(&bob), 2, "Bob hears nothing yet");
+
+    open.store(true, Ordering::Release);
+    wait(&mut [&mut host, &mut bob, &mut eve], "Eve at Bob", |s| players(s[1]) == 3);
 }
 
 #[test]
