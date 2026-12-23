@@ -122,9 +122,6 @@ deadlock, only cost time.
 | `DATA_PATH`, `GAME_WINDOW` | `gamecpp/startup.rs`, `gamecpp/mod.rs` | UI; all read | copy. Stay |
 | `SENDER` | `rts/graphics.rs` | all post to G | one post. A field of the `WorldCell` beside `graphics_run` |
 | `STATE` | `preload.rs` | Lo; UI posts | Lo owns the queue: `queueing` is a message already |
-| `LOAD` | `lobby/launch.rs` | UI | owned by UI: only its thread uses it |
-| `KEYS` | `menu/file_archive.rs` | any | an archive belongs to its thread, and so does its number |
-| two `STATE`s | `native_runtime.rs` | UI | owned by UI, as on Windows |
 | `GATE`, `COPY` | `sim_world.rs`, `frame.rs` | all; UI and G | stay until G draws from snapshots only and nobody but P reads the World |
 | `NONE` | `mods.rs` | any | no lock in use: the empty set of mods |
 | `SINK` | `ui_host/sgvw.rs` | any | stays: a trace, off unless asked for |
@@ -136,7 +133,7 @@ deadlock, only cost time.
 |---|---|---|---|
 | the 21 of `fixture/` | `fixture/` | UI, G, F | tests only: with the four locks above, one mailbox |
 | `NEXT` (six) | `hud`, `ui_runtime` (two), `gamecpp/slots.rs`, `global_objects.rs`, `LAST` in `preload_media.rs` | any | stay: a number never given twice. `slots.rs` goes with `MANAGERS`, `global_objects.rs` with the records' keys |
-| `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI, G | fields of the scroll action |
+| `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | fields of the scroll action |
 | `SAVED_MAIN_FORM` | `editor/es_direct.rs` | UI | a field of the editor's session |
 | `REDRAW` | `frame.rs` | UI, G | stays: one flag |
 | `MUTE_IN_BACKGROUND` | `gamecpp/preferences.rs` | UI, main | stays: the main thread's copy of one setting |
@@ -155,7 +152,7 @@ deadlock, only cost time.
 |---|---|---|
 | `MENUS`, `SETTINGS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | one value for the state of the UI's screens, made by the UI thread and handed down with the World |
 | `ARCHIVES` | `menu/file_archive.rs` | an archive is a value of the load that reads it |
-| the 6 of `geometry.rs`, `EDITOR_PATHS`, `PICKER_PATH`, `CAMPAIGN_FILES`, `EDITOR_FILES` | `ui_host` | return values and arguments |
+| the 7 of `geometry.rs`, `EDITOR_PATHS`, `PICKER_PATH`, `CAMPAIGN_FILES`, `EDITOR_FILES` | `ui_host` | return values and arguments |
 | `GRABS`, `AIRPORT_SHIFT`, `RALLY_SHIFT` | `input` | the same value, or fields of the HUD |
 | `TECHS` | `editor/editor_seplx.rs` | a field of the editor |
 | `PENDING_INPUTS`, `NESTED_WRITES` | `gamecpp` | arguments of the network callback |
@@ -163,7 +160,7 @@ deadlock, only cost time.
 | `CLOCK` | `sim_driver/sed_run.rs` | a field of the scripted editor |
 | `RUNTIME` | `iced_ui/runtime.rs` | a field of `GraphicsWorker` |
 | `DEPTH` (two), `IN_RENDER_DRAW_PASS`, `COUNTS`, `GATED_EDITS`, `SIMULATING`, `THREAD` | `frame.rs`, `app`, `sim_world.rs`, `mods`, `sgvw.rs` | stay: what this thread is doing now |
-| `TEST_WORLD`, `TEST_ENFORCE_OVERRIDE`, `TEST_READY` | `hud`, `sim_world.rs` | stay: tests |
+| `TEST_WORLD` | `hud` | stays: tests (two more in `sim_world.rs` are under `cfg(test)`) |
 
 ### Order
 
