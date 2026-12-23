@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Paid ships and an undefended town
+
+In [eight endangered towns](CLASSIC_EMERGENCY_QUEUES.md) a
+second price check below four troops prevented long stretches
+with nobody on defense. Citizens killed in combat fell from
+618 to 533 and deposits rose 16,429. In 16 fresh games only
+1198 changed. On the High map a pair of frigates at one dock
+also held up land replacements. Ignoring ships for that check
+allowed eight extra orders in the one-hospital replay.
+
 ## Independent hospital and raid tests
 
 In [16 new games and six extensions](CLASSIC_HOME_HOSPITALS.md)
