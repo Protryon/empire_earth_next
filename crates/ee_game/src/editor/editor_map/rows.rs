@@ -1,5 +1,6 @@
 //! Logical panel controls, in form index order. Their bounds are inclusive design pixels.
 use super::*;
+use ee_base::string_ids;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MapKind {
@@ -60,10 +61,10 @@ impl MapRow {
     pub fn help_id(self) -> u32 {
         match self.id {
             ID_ELEVATION_FILE => 11006,
-            ID_WATER_DEPTH => IDS_THIS_IS_MAXIMUM_DEPTH_THAT_WATER,
-            ID_WATER_CUTOFF => IDS_THIS_IS_DEPTH_IN_METERS,
-            ID_LAND_HEIGHT => IDS_THIS_IS_MAXIMUM_HEIGHT_THAT_LAND,
-            ID_LAND_CUTOFF => IDS_THIS_IS_HEIGHT_IN_METERS,
+            ID_WATER_DEPTH => string_ids::IDS_THIS_IS_MAXIMUM_DEPTH_THAT_WATER,
+            ID_WATER_CUTOFF => string_ids::IDS_THIS_IS_DEPTH_IN_METERS,
+            ID_LAND_HEIGHT => string_ids::IDS_THIS_IS_MAXIMUM_HEIGHT_THAT_LAND,
+            ID_LAND_CUTOFF => string_ids::IDS_THIS_IS_HEIGHT_IN_METERS,
             _ => 0,
         }
     }

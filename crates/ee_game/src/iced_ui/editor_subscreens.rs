@@ -16,6 +16,7 @@
 //! dispatching strictly through `editor::scenario_editor_ffi` and safe toolkit control triggers (never `with_world_mut`).
 
 use crate::editor::editor_area::{AreaMode, TriggerArea};
+use ee_base::string_ids;
 use std::collections::BTreeMap;
 
 use ee_iced::{
@@ -29,13 +30,7 @@ use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, ToolbarCom
 use super::theme;
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use crate::editor::editor_groups::EditorPage;
-use crate::editor::editor_players::{
-    PlayerPage, TechArrow, TechFilter, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES,
-    EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_END_EPOCH,
-    EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, EE_SCREENS_SEPL_IDS_MAX_PLAYERS, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST,
-    EE_SCREENS_SEPL_IDS_SE_ACTIVE, EE_SCREENS_SEPL_IDS_SE_CIVILIZATION, EE_SCREENS_SEPL_IDS_SE_HUMAN,
-    EE_SCREENS_SEPL_IDS_SE_PLAYER, EE_SCREENS_SEPL_IDS_START_EPOCH, EE_SCREENS_SEPL_IDS_UNIT_TYPES,
-};
+use crate::editor::editor_players::{PlayerPage, TechArrow, TechFilter};
 use crate::editor::scenario_editor::ScenarioEvent;
 use crate::gamecpp::startup::{FONT_ARIAL18, FONT_U531930, FONT_U531934, FONT_U531938};
 use help::HelpPopup;
@@ -649,14 +644,13 @@ impl Snapshot {
         ];
 
         let players_tab_labels = core::array::from_fn(|i| tr(host, PlayerPage::ALL[i].string()));
-        let max_players_label = tr(host, EE_SCREENS_SEPL_IDS_MAX_PLAYERS);
-        let all_players_label = tr(host, EE_SCREENS_SEPL_IDS_ALL_PLAYERS);
+        let max_players_label = tr(host, string_ids::IDS_MAX_PLAYERS);
+        let all_players_label = tr(host, string_ids::IDS_ALL_PLAYERS);
         let set_all_players_label = tr(host, IDS_SET_ALL_PLAYERS);
-        let resources_label = tr(host, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES);
-        let resource_col_labels =
-            core::array::from_fn(|i| tr(host, EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST + i as u32));
-        let start_epoch_label = tr(host, EE_SCREENS_SEPL_IDS_START_EPOCH);
-        let end_epoch_label = tr(host, EE_SCREENS_SEPL_IDS_END_EPOCH);
+        let resources_label = tr(host, string_ids::IDS_LOBBY_RESOURCES);
+        let resource_col_labels = core::array::from_fn(|i| tr(host, string_ids::IDS_RESOURCE_NAME_FIRST + i as u32));
+        let start_epoch_label = tr(host, string_ids::IDS_START_EPOCH);
+        let end_epoch_label = tr(host, string_ids::IDS_END_EPOCH);
 
         let max_players_text = selected_list_text(host, CTL_PLAYERS_MAX_COMBO);
         let all_players_resources = core::array::from_fn(|i| host.label_text(CTL_PLAYERS_ALL_RES_BASE + i as u32));
@@ -692,8 +686,8 @@ impl Snapshot {
                 text
             }
         };
-        let page2_player_label = heading(EE_SCREENS_SEPL_IDS_SE_PLAYER, "Player");
-        let page2_civ_label = heading(EE_SCREENS_SEPL_IDS_SE_CIVILIZATION, "Civilization");
+        let page2_player_label = heading(string_ids::IDS_SE_PLAYER, "Player");
+        let page2_civ_label = heading(string_ids::IDS_SE_CIVILIZATION, "Civilization");
         let page2_los_labels =
             core::array::from_fn(|k| heading(IDS_CPU + k as u32, ["CPU", "Only", "Shared", "LOS"][k]));
         const AI_FALLBACKS: [&str; 9] = [
@@ -707,10 +701,10 @@ impl Snapshot {
             "Gather",
             "Citizen Percentage",
         ];
-        let ai_headers = core::array::from_fn(|k| heading(EE_SCREENS_SEPL_IDS_SE_ACTIVE + k as u32, AI_FALLBACKS[k]));
+        let ai_headers = core::array::from_fn(|k| heading(string_ids::IDS_SE_ACTIVE + k as u32, AI_FALLBACKS[k]));
 
-        let human_str = tr(host, EE_SCREENS_SEPL_IDS_SE_HUMAN);
-        let player_str = tr(host, EE_SCREENS_SEPL_IDS_SE_PLAYER);
+        let human_str = tr(host, string_ids::IDS_SE_HUMAN);
+        let player_str = tr(host, string_ids::IDS_SE_PLAYER);
         let mut player_rows = Vec::new();
         for p in 0..16u32 {
             let base = CTL_PLAYERS_ROW_BASE + p * CTL_PLAYERS_ROW_STRIDE;
@@ -796,14 +790,10 @@ impl Snapshot {
         let game_options_page = GameOptionsPageSnapshot {
             diplomacy_title: opt_ctl_or_str(
                 host,
-                crate::editor::editor_players::EE_SCREENS_SEPL_IDS_MUTUAL_DIPLOMACY_SETTINGS,
+                string_ids::IDS_MUTUAL_DIPLOMACY_SETTINGS,
                 "Mutual Diplomacy Settings",
             ),
-            options_title: opt_ctl_or_str(
-                host,
-                crate::editor::editor_players::EE_SCREENS_SEPL_IDS_GAME_OPTIONS,
-                "Game Options",
-            ),
+            options_title: opt_ctl_or_str(host, string_ids::IDS_GAME_OPTIONS, "Game Options"),
             player_count: opt_player_count,
             player_names: opt_player_names,
             unit_limit_label: opt_ctl_or_str(host, 30448, "Game Unit Limit"),
@@ -954,10 +944,10 @@ impl Snapshot {
         let selected_group =
             host.list_selection(CTL_UNIT_LIST).filter(|&i| i < groups_tree.len()).map(|i| i as u32 + 1);
 
-        let tech_player_label = tr(host, EE_SCREENS_SEPL_IDS_SE_PLAYER);
-        let tech_unit_types_label = tr(host, EE_SCREENS_SEPL_IDS_UNIT_TYPES);
-        let tech_enable_label = tr(host, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES);
-        let tech_disable_label = tr(host, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES);
+        let tech_player_label = tr(host, string_ids::IDS_SE_PLAYER);
+        let tech_unit_types_label = tr(host, string_ids::IDS_UNIT_TYPES);
+        let tech_enable_label = tr(host, string_ids::IDS_ENABLE_TECHNOLOGIES);
+        let tech_disable_label = tr(host, string_ids::IDS_DISABLE_TECHNOLOGIES);
         let tech_type_labels = TechFilter::ALL.map(|filter| tr(host, filter.string()));
         let tech_active_type = host.tech_filter() as usize;
         let tech_enabled_items = host.list_lines(CTL_TECH_ENABLED_LIST);
@@ -966,7 +956,7 @@ impl Snapshot {
         let tech_disabled_items = host.list_lines(CTL_TECH_DISABLED_LIST);
         let tech_disabled_selection =
             host.list_selection(CTL_TECH_DISABLED_LIST).filter(|&i| i < tech_disabled_items.len());
-        let tech_display_epochs_label = tr(host, EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS);
+        let tech_display_epochs_label = tr(host, string_ids::IDS_DISPLAY_EPOCHS);
         let tech_display_epochs = host.display_epochs();
 
         // the drop-downs' lines, for the tabs that show combo boxes

@@ -34,10 +34,6 @@ pub(crate) enum TriggerCommand {
     ChooseEntry(u32),
 }
 
-/// Language resource IDs (New, Duplicate, Delete, Name are consecutive).
-pub const EE_SCREENS_SETS_IDS_NEW: u32 = 30304;
-pub const EE_SCREENS_SETS_IDS_DESCRIPTION: u32 = 30376;
-
 /// The trigger tab (`EESETriggerScreen`).
 #[derive(Debug, Default)]
 pub struct TriggerTab {

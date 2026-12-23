@@ -1,5 +1,6 @@
 //! Terrain controls in the editor's design coordinates. Slot six remains the game canvas.
 use super::*;
+use ee_base::string_ids;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TerrainRow {
     Radio(TerrainPaintMode),
@@ -42,10 +43,10 @@ impl TerrainRow {
     }
     pub fn text(self, tr: impl FnOnce(u32) -> String) -> String {
         tr(match self {
-            Self::Radio(TerrainPaintMode::Terrain) => IDS_SE_TERRAIN as u32,
-            Self::Radio(TerrainPaintMode::Bulldozer) => IDS_BULLDOZER as u32,
-            Self::TypeLabel => IDS_TERRAIN_TYPE,
-            Self::ColourLabel => IDS_TERRAIN_COLOR,
+            Self::Radio(TerrainPaintMode::Terrain) => string_ids::IDS_SE_TERRAIN,
+            Self::Radio(TerrainPaintMode::Bulldozer) => string_ids::IDS_BULLDOZER,
+            Self::TypeLabel => string_ids::IDS_TERRAIN_TYPE,
+            Self::ColourLabel => string_ids::IDS_TERRAIN_COLOR,
             _ => return String::new(),
         })
     }

@@ -9,10 +9,7 @@ pub(crate) mod editor_area_ffi;
 pub mod editor_brush;
 pub(crate) mod editor_calls;
 pub mod editor_conditions;
-#[cfg(test)]
-mod editor_cpp_consts_tests;
 pub mod editor_effects;
-mod editor_effects_ids;
 pub mod editor_effects_more;
 pub mod editor_effects_object;
 pub mod editor_effects_player;

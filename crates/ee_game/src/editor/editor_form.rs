@@ -70,9 +70,6 @@ pub(crate) enum FormCommand {
     },
 }
 
-/// `<NONE>`, the music file name the constructor gives the form.
-pub const EE_SCREENS_SEFM_IDS_SE_MAP_NONE: u32 = 20009;
-
 /// What the form asks of a tab group. Each tab answers the ones its class overrode (`editor_groups.rs`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum GroupCall {
@@ -257,7 +254,6 @@ pub(crate) fn editor_width() -> f32 {
 
 /// The civilization builder's button's id and help string, its normal and pressed sources.
 pub(crate) const CIV_BUILDER_ID: u32 = 17;
-pub const EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL: u32 = 8537;
 /// Numbered groups from the shared toolbar (0) through the trigger tab (14).
 pub(crate) const EDITOR_GROUP_COUNT: u32 = 15;
 

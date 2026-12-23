@@ -1,5 +1,6 @@
 //! Map choices and edits retained by the editor. Tables follow the game's list order.
 use super::*;
+use ee_base::string_ids;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MapDraft {
@@ -129,19 +130,19 @@ impl MapDraft {
 
     pub(crate) fn text(&self, id: u32, tr: &mut impl FnMut(u32) -> String) -> String {
         tr(match id {
-            ID_WIDTH_LABEL => IDS_MAP_WIDTH,
-            ID_HEIGHT_LABEL => IDS_SE_MAP_MAP_HEIGHT,
-            ID_BLANK_RADIO => IDS_BLANK,
-            ID_SEED_RADIO => IDS_SEED,
-            ID_RANDOM_RADIO => IDS_RANDOM,
-            ID_DEFAULT_TERRAIN_LABEL => IDS_DEFAULT_TERRAIN,
-            ID_MAP_STYLE_LABEL => IDS_SE_MAP_MAP_TYPE,
-            ID_RANDOM_SIZE_LABEL => IDS_INGAME_MAP_SIZE,
-            ID_ELEVATION_FILE_LABEL => IDS_ELEVATION_FILE,
-            ID_LAND_CUTOFF_LABEL => IDS_LAND_CUTOFF,
-            ID_LAND_HEIGHT_LABEL => IDS_LAND_HEIGHT,
-            ID_WATER_DEPTH_LABEL => IDS_WATER_DEPTH,
-            ID_WATER_CUTOFF_LABEL => IDS_WATER_CUTOFF,
+            ID_WIDTH_LABEL => string_ids::IDS_MAP_WIDTH,
+            ID_HEIGHT_LABEL => string_ids::IDS_SE_MAP_MAP_HEIGHT,
+            ID_BLANK_RADIO => string_ids::IDS_BLANK,
+            ID_SEED_RADIO => string_ids::IDS_SEED,
+            ID_RANDOM_RADIO => string_ids::IDS_RANDOM,
+            ID_DEFAULT_TERRAIN_LABEL => string_ids::IDS_DEFAULT_TERRAIN,
+            ID_MAP_STYLE_LABEL => string_ids::IDS_SE_MAP_MAP_TYPE,
+            ID_RANDOM_SIZE_LABEL => string_ids::IDS_INGAME_MAP_SIZE,
+            ID_ELEVATION_FILE_LABEL => string_ids::IDS_ELEVATION_FILE,
+            ID_LAND_CUTOFF_LABEL => string_ids::IDS_LAND_CUTOFF,
+            ID_LAND_HEIGHT_LABEL => string_ids::IDS_LAND_HEIGHT,
+            ID_WATER_DEPTH_LABEL => string_ids::IDS_WATER_DEPTH,
+            ID_WATER_CUTOFF_LABEL => string_ids::IDS_WATER_CUTOFF,
             ID_SEED_EDIT => return self.seed.clone(),
             ID_SEED_LABEL => return self.drawn_seed.to_string(),
             ID_WATER_DEPTH => return self.water_depth.clone(),

@@ -3,6 +3,7 @@
 use crate::ui_runtime::{cpp_events::ScreenEvent, game_event::UiEvent, world_form::FormKey};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
+use ee_base::string_ids;
 
 use crate::commands::game_actions::ActionKind;
 use crate::commands::game_actions_ffi::{set_camera_unit, set_location};
@@ -17,8 +18,6 @@ use crate::editor::editor_whole::SewKind;
 use crate::editor::scenario_editor::{EditorAction, ScenarioEvent, SeHost};
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::menu::save_load::SaveLoadEvent;
-
-const IDS_SAVE_SCENARIO_BEFORE_EXITING: i64 = 10014;
 
 /// The editor form, or the current one without a form.
 struct Editor(Option<FormKey>);
@@ -133,7 +132,7 @@ impl SeHost for Editor {
     }
     fn ask_exit(&mut self) {
         use crate::menu::dialog::request::{Answer, Request};
-        let text = crate::hud::hud_direct::resource_string(IDS_SAVE_SCENARIO_BEFORE_EXITING);
+        let text = crate::hud::hud_direct::resource_string(string_ids::IDS_SAVE_SCENARIO_BEFORE_EXITING.into());
         let choices = crate::menu::question_answers_ffi::scenario_exit().map(|q| q.map(Answer::Question));
         crate::menu::dialog_inputs_ffi::show(
             crate::menu::dialog::Display::YesNoCancel,

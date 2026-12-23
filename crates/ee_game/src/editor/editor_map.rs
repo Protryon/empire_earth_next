@@ -19,25 +19,6 @@ pub(super) trait MapHost {
     fn set_seed(&mut self, seed: i32);
 }
 
-// the language's strings (`ee/EEStringIDs.h`; a unit test reads them)
-const IDS_MAP_WIDTH: u32 = 20013;
-const IDS_SE_MAP_MAP_HEIGHT: u32 = 20001;
-const IDS_DEFAULT_TERRAIN: u32 = 20008;
-const IDS_SE_MAP_MAP_TYPE: u32 = 20002;
-const IDS_BLANK: u32 = 20005;
-const IDS_RANDOM: u32 = 20006;
-const IDS_SEED: u32 = 20007;
-const IDS_INGAME_MAP_SIZE: u32 = 30613;
-const IDS_ELEVATION_FILE: u32 = 30482;
-const IDS_WATER_DEPTH: u32 = 30484;
-const IDS_WATER_CUTOFF: u32 = 30483;
-const IDS_LAND_HEIGHT: u32 = 30485;
-const IDS_LAND_CUTOFF: u32 = 30486;
-const IDS_THIS_IS_MAXIMUM_DEPTH_THAT_WATER: u32 = 11010;
-const IDS_THIS_IS_DEPTH_IN_METERS: u32 = 11007;
-const IDS_THIS_IS_MAXIMUM_HEIGHT_THAT_LAND: u32 = 11008;
-const IDS_THIS_IS_HEIGHT_IN_METERS: u32 = 11009;
-
 // the controls' ids (`kSEMap*`)
 const ID_CREATE_MAP: u32 = 0x65;
 const ID_DEFAULT_TERRAIN_LABEL: u32 = 0x64;
@@ -192,32 +173,6 @@ impl MapTab {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_strings_match_the_language_header() {
-        let value = |name: &str| -> u32 { ee_base::string_ids::by_name(name).unwrap_or_else(|| panic!("{name}")) };
-        for (name, v) in [
-            ("IDS_MAP_WIDTH", IDS_MAP_WIDTH),
-            ("IDS_SE_MAP_MAP_HEIGHT", IDS_SE_MAP_MAP_HEIGHT),
-            ("IDS_DEFAULT_TERRAIN", IDS_DEFAULT_TERRAIN),
-            ("IDS_SE_MAP_MAP_TYPE", IDS_SE_MAP_MAP_TYPE),
-            ("IDS_BLANK", IDS_BLANK),
-            ("IDS_RANDOM", IDS_RANDOM),
-            ("IDS_SEED", IDS_SEED),
-            ("IDS_INGAME_MAP_SIZE", IDS_INGAME_MAP_SIZE),
-            ("IDS_ELEVATION_FILE", IDS_ELEVATION_FILE),
-            ("IDS_WATER_DEPTH", IDS_WATER_DEPTH),
-            ("IDS_WATER_CUTOFF", IDS_WATER_CUTOFF),
-            ("IDS_LAND_HEIGHT", IDS_LAND_HEIGHT),
-            ("IDS_LAND_CUTOFF", IDS_LAND_CUTOFF),
-            ("IDS_THIS_IS_MAXIMUM_DEPTH_THAT_WATER", IDS_THIS_IS_MAXIMUM_DEPTH_THAT_WATER),
-            ("IDS_THIS_IS_DEPTH_IN_METERS", IDS_THIS_IS_DEPTH_IN_METERS),
-            ("IDS_THIS_IS_MAXIMUM_HEIGHT_THAT_LAND", IDS_THIS_IS_MAXIMUM_HEIGHT_THAT_LAND),
-            ("IDS_THIS_IS_HEIGHT_IN_METERS", IDS_THIS_IS_HEIGHT_IN_METERS),
-        ] {
-            assert_eq!(value(name), v, "{name}");
-        }
-    }
 
     #[test]
     fn kinds_show_their_controls() {

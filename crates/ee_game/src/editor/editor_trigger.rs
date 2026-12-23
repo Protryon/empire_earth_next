@@ -80,16 +80,6 @@ pub trait TriggerPageHost {
     fn delete_clause(&mut self, trigger: u32, clause: (TriggerList, usize), sim_world: &mut ee_sim::World);
 }
 
-// ---- the language's strings (`ee/EEStringIDs.h`; the host `static_assert`s them)
-
-pub const EE_SCREENS_SETR_IDS_SE_REMOVE: u32 = 20539;
-pub const EE_SCREENS_SETR_IDS_CONDITION: u32 = 30300;
-pub const EE_SCREENS_SETR_IDS_EFFECT: u32 = 30301;
-pub const EE_SCREENS_SETR_IDS_SECONDS: u32 = 30379;
-/// If, Then, not, Delay, And, Or, Trigger Statement, Trigger Is On, Conditions True For, Looping: 30386..30395.
-pub const EE_SCREENS_SETR_IDS_IF: u32 = 30386;
-pub const EE_SCREENS_SETR_IDS_INCLUDE_IN_CINEMATIC: u32 = 31701;
-
 /// One of the two rows the page shows of a trigger's conditions or effects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClauseRow {

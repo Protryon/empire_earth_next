@@ -6,6 +6,7 @@
 //!
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
+use ee_base::string_ids;
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
 use std::sync::Arc;
 
@@ -19,15 +20,6 @@ use crate::editor::editor_object::selection::{Button, Gesture, Pointer, Selectio
 use crate::ui_runtime::world_form::FormKey;
 
 use crate::editor::editor_players::*;
-
-// ---- the language's strings (`ee/EEStringIDs.h`; the host `static_assert`s them)
-
-pub const EE_SCREENS_SEUN_IDS_ALPHA: u32 = 20536;
-pub const EE_SCREENS_SEUN_IDS_CARGO: u32 = 20540;
-pub const EE_SCREENS_SEUN_IDS_SORT: u32 = 20541;
-pub const EE_SCREENS_SEUN_IDS_WORLD_PLAYER: u32 = 20553;
-const IDS_SE_EPOCH: u32 = EE_SCREENS_SEUN_IDS_ALPHA + 1;
-const IDS_FAMILY: u32 = EE_SCREENS_SEUN_IDS_ALPHA + 2;
 
 /// The tab's control group.
 pub(crate) const GROUP: u32 = 6;
@@ -78,11 +70,11 @@ impl UnitFilter {
 
     pub fn string(self) -> u32 {
         match self {
-            Self::World => EE_SCREENS_SEUN_IDS_WORLD_PLAYER,
-            Self::Players => EE_SCREENS_SEPL_IDS_SE_PLAYERS,
-            Self::Sort(UnitSort::Alpha) => EE_SCREENS_SEUN_IDS_ALPHA,
-            Self::Sort(UnitSort::Epoch) => IDS_SE_EPOCH,
-            Self::Sort(UnitSort::Family) => IDS_FAMILY,
+            Self::World => string_ids::IDS_WORLD_PLAYER,
+            Self::Players => string_ids::IDS_SE_PLAYERS,
+            Self::Sort(UnitSort::Alpha) => string_ids::IDS_ALPHA,
+            Self::Sort(UnitSort::Epoch) => string_ids::IDS_SE_EPOCH,
+            Self::Sort(UnitSort::Family) => string_ids::IDS_FAMILY,
         }
     }
 

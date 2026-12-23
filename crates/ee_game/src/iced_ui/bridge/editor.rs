@@ -1,6 +1,5 @@
 //! Live model and action adapters for the scenario editor shell, sub-screens, and triggers editor.
 
-#[cfg(not(test))]
 use super::super::{editor_subscreens, hud};
 use super::super::{editor_triggers, scenario_editor};
 #[cfg(not(test))]
@@ -9,6 +8,8 @@ use super::hud::live_minimap;
 use crate::editor::editor_groups::EditorPage;
 #[cfg(not(test))]
 use crate::ui_runtime::world_form::FormKey;
+#[cfg(not(test))]
+use ee_base::string_ids;
 
 use scenario_editor::ToolbarCommand;
 
@@ -421,10 +422,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
             return crate::editor::editor_form_ffi::instructions(self.0).files[i].lines(none);
         }
         if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
-            let players = <Self as scenario_editor::ScenarioEditorHost>::string(
-                self,
-                crate::editor::editor_players::EE_SCREENS_SEPL_IDS_SE_PLAYERS,
-            );
+            let players = <Self as scenario_editor::ScenarioEditorHost>::string(self, string_ids::IDS_SE_PLAYERS);
             return crate::editor::editor_form_ffi::player_counts(self.0).labels(&players);
         }
         if let Some(side) = crate::editor::editor_players::tech::Side::from_id(control) {

@@ -8,6 +8,7 @@ pub(crate) mod epochs;
 pub mod options;
 mod player_list;
 pub mod tech;
+use ee_base::string_ids;
 use options::GameOptions;
 pub(crate) use player_list::PlayerList;
 
@@ -52,9 +53,9 @@ impl PlayerSelector {
     }
 
     pub(crate) fn labels(self, mut string: impl FnMut(u32) -> String) -> Vec<String> {
-        let prefix = string(EE_SCREENS_SEPL_IDS_SE_PLAYER);
+        let prefix = string(string_ids::IDS_SE_PLAYER);
         (1..=self.count)
-            .map(|n| if n == 1 { string(EE_SCREENS_SEPL_IDS_SE_HUMAN) } else { format!("{prefix} {n}") })
+            .map(|n| if n == 1 { string(string_ids::IDS_SE_HUMAN) } else { format!("{prefix} {n}") })
             .collect()
     }
 }
@@ -145,7 +146,7 @@ impl TechFilter {
     }
 
     pub(crate) fn string(self) -> u32 {
-        EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST + self as u32
+        string_ids::IDS_SE_UNIT_GROUP_FIRST + self as u32
     }
 }
 
@@ -292,40 +293,6 @@ pub trait PlayersHost {
     fn redraw_minimap(&mut self, sim_world: &mut ee_sim::World);
     fn recolor_minimap(&mut self, sim_world: &mut ee_sim::World);
 }
-
-// ---- the language's strings (`ee/EEStringIDs.h`; the host `static_assert`s them)
-
-pub const EE_SCREENS_SEPL_IDS_MAX_PLAYERS: u32 = 20512;
-pub const EE_SCREENS_SEPL_IDS_START_EPOCH: u32 = 20515;
-pub const EE_SCREENS_SEPL_IDS_ALL_PLAYERS: u32 = 20517;
-pub const EE_SCREENS_SEPL_IDS_SE_PLAYERS: u32 = 20518;
-pub const EE_SCREENS_SEPL_IDS_SE_PLAYER: u32 = 20523;
-pub const EE_SCREENS_SEPL_IDS_SE_CIVILIZATION: u32 = 20524;
-pub const EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES: u32 = 20528;
-pub const EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES: u32 = 20529;
-pub const EE_SCREENS_SEPL_IDS_UNIT_TYPES: u32 = 20530;
-pub const EE_SCREENS_SEPL_IDS_SE_UNIT_GROUP_FIRST: u32 = 20531;
-pub const EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS: u32 = 20547;
-pub const EE_SCREENS_SEPL_IDS_END_EPOCH: u32 = 20548;
-pub const EE_SCREENS_SEPL_IDS_SE_HUMAN: u32 = 20552;
-/// Active, Cheat, Attack, Defend, Build/Repair, Explore, Ignore, Gather, Citizen Percentage: 20556..20564.
-pub const EE_SCREENS_SEPL_IDS_SE_ACTIVE: u32 = 20556;
-pub const EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST: u32 = 30116;
-pub const EE_SCREENS_SEPL_IDS_GAME_OPTIONS: u32 = 30237;
-pub const EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES: u32 = 30252;
-/// Game Unit Limit, Per Player, Wonders For Victory, Victory Allowed, Teams Locked, Cheat Codes, Unit Improvements,
-/// CPU, Only, Shared, LOS: 30448..30458.
-pub const EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT: u32 = 30448;
-pub const EE_SCREENS_SEPL_IDS_MUTUAL_DIPLOMACY_SETTINGS: u32 = 30480;
-pub const EE_SCREENS_SEPL_IDS_USE_CARBON_RESOURCE: u32 = 30493;
-
-const IDS_PER_PLAYER: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 1;
-const IDS_WONDERS_FOR_VICTORY: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 2;
-const IDS_GAME_VICTORY_ALLOWED: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 3;
-const IDS_TEAMS_LOCKED: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 4;
-const IDS_GAME_CHEAT_CODES: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 5;
-const IDS_UNIT_IMPROVEMENTS: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 6;
-const IDS_CPU: u32 = EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT + 7;
 
 // ---- the object
 
@@ -502,9 +469,9 @@ impl PlayerIdentity {
 
     pub(crate) fn title(player: usize, mut string: impl FnMut(u32) -> String) -> String {
         if player == 1 {
-            string(EE_SCREENS_SEPL_IDS_SE_HUMAN)
+            string(string_ids::IDS_SE_HUMAN)
         } else {
-            format!("{} {player}", string(EE_SCREENS_SEPL_IDS_SE_PLAYER))
+            format!("{} {player}", string(string_ids::IDS_SE_PLAYER))
         }
     }
 
@@ -538,12 +505,11 @@ pub(crate) struct PairStance {
 }
 
 impl PairStance {
-    pub(crate) fn help(self) -> i32 {
-        use crate::editor::editor_seplx::*;
+    pub(crate) fn help(self) -> u32 {
         if self.allies {
-            EE_SCREENS_SEPX_IDS_PLAYERS_CURRENTLY_ALLIES
+            string_ids::IDS_PLAYERS_CURRENTLY_ALLIES
         } else {
-            EE_SCREENS_SEPX_IDS_PLAYERS_CURRENTLY_ENEMIES
+            string_ids::IDS_PLAYERS_CURRENTLY_ENEMIES
         }
     }
 }
@@ -720,20 +686,20 @@ impl PlayerHeadings {
     pub(crate) fn at(self, slot: u32) -> Option<PlayerHeading> {
         if let Some(offset @ 0..=1) = self.game.and_then(|first| slot.checked_sub(first)) {
             let (id, string, rect) = if offset == 0 {
-                (0x17a, EE_SCREENS_SEPL_IDS_MUTUAL_DIPLOMACY_SETTINGS, [7, 50, 561, 74])
+                (0x17a, string_ids::IDS_MUTUAL_DIPLOMACY_SETTINGS, [7, 50, 561, 74])
             } else {
-                (0x17b, EE_SCREENS_SEPL_IDS_GAME_OPTIONS, [600, 50, 774, 74])
+                (0x17b, string_ids::IDS_GAME_OPTIONS, [600, 50, 774, 74])
             };
             return Some(PlayerHeading { id, string, rect, group: 8, shown: true, font_height: 20 });
         }
         let (id, string, x, y, width, group, shown) = match slot.checked_sub(self.players?)? {
-            0 => (0x12e, EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, 145, 25, 290, 4, self.page == PlayerPage::Resources),
-            1 => (0x15b, EE_SCREENS_SEPL_IDS_MAX_PLAYERS, 5, 25, 125, 4, true),
+            0 => (0x12e, string_ids::IDS_LOBBY_RESOURCES, 145, 25, 290, 4, self.page == PlayerPage::Resources),
+            1 => (0x15b, string_ids::IDS_MAX_PLAYERS, 5, 25, 125, 4, true),
             n @ 2..=6 => {
                 let i = n - 2;
                 (
                     0x12f + i,
-                    EE_SCREENS_SEPL_IDS_RESOURCE_NAME_FIRST + i,
+                    string_ids::IDS_RESOURCE_NAME_FIRST + i,
                     145 + i * 55,
                     50,
                     55,
@@ -741,25 +707,33 @@ impl PlayerHeadings {
                     self.page == PlayerPage::Resources,
                 )
             }
-            7 => (0x13b, EE_SCREENS_SEPL_IDS_START_EPOCH, 440, 50, 175, 4, self.page == PlayerPage::Resources),
-            8 => (0x16b, EE_SCREENS_SEPL_IDS_END_EPOCH, 620, 50, 175, 4, self.page == PlayerPage::Resources),
+            7 => (0x13b, string_ids::IDS_START_EPOCH, 440, 50, 175, 4, self.page == PlayerPage::Resources),
+            8 => (0x16b, string_ids::IDS_END_EPOCH, 620, 50, 175, 4, self.page == PlayerPage::Resources),
             n @ 9..=12 => {
                 let i = n - 9;
-                (0x16c + i, IDS_CPU + i, 505 + i / 2 * 55, 25 + i % 2 * 25, 48, 4, self.page == PlayerPage::Players)
+                (
+                    0x16c + i,
+                    string_ids::IDS_CPU + i,
+                    505 + i / 2 * 55,
+                    25 + i % 2 * 25,
+                    48,
+                    4,
+                    self.page == PlayerPage::Players,
+                )
             }
-            13 => (0x13e, EE_SCREENS_SEPL_IDS_SE_CIVILIZATION, 325, 50, 175, 4, self.page == PlayerPage::Players),
-            14 => (0x13f, EE_SCREENS_SEPL_IDS_SE_PLAYER, 145, 50, 175, 4, self.page == PlayerPage::Players),
+            13 => (0x13e, string_ids::IDS_SE_CIVILIZATION, 325, 50, 175, 4, self.page == PlayerPage::Players),
+            14 => (0x13f, string_ids::IDS_SE_PLAYER, 145, 50, 175, 4, self.page == PlayerPage::Players),
             n @ 15..=23 => {
                 let i = n - 15;
                 let (x, y, width) = if i == 8 { (570, 50, 175) } else { (158 + 50 * i, 50 - i % 2 * 25, 75) };
-                (0x171 + i, EE_SCREENS_SEPL_IDS_SE_ACTIVE + i, x, y, width, 4, self.page == PlayerPage::Ai)
+                (0x171 + i, string_ids::IDS_SE_ACTIVE + i, x, y, width, 4, self.page == PlayerPage::Ai)
             }
-            24 => (0x143, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, 5, 74, 100, 4, true),
+            24 => (0x143, string_ids::IDS_ALL_PLAYERS, 5, 74, 100, 4, true),
             _ => match slot.checked_sub(self.tech?)? {
-                0 => (0x145, EE_SCREENS_SEPL_IDS_SE_PLAYER, 5, 50, 140, 5, true),
-                1 => (0x146, EE_SCREENS_SEPL_IDS_UNIT_TYPES, 5, 200, 140, 5, true),
-                2 => (0x147, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES, 245, 50, 250, 5, true),
-                3 => (0x148, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES, 545, 50, 250, 5, true),
+                0 => (0x145, string_ids::IDS_SE_PLAYER, 5, 50, 140, 5, true),
+                1 => (0x146, string_ids::IDS_UNIT_TYPES, 5, 200, 140, 5, true),
+                2 => (0x147, string_ids::IDS_ENABLE_TECHNOLOGIES, 245, 50, 250, 5, true),
+                3 => (0x148, string_ids::IDS_DISABLE_TECHNOLOGIES, 545, 50, 250, 5, true),
                 _ => return None,
             },
         };
@@ -1616,7 +1590,7 @@ mod tests {
         tab.refresh(&mut host, sim_world);
         let selector = tab.model.lock().player_selector;
         assert_eq!(
-            selector.labels(|id| if id == EE_SCREENS_SEPL_IDS_SE_HUMAN { "Human".into() } else { "Player".into() }),
+            selector.labels(|id| if id == string_ids::IDS_SE_HUMAN { "Human".into() } else { "Player".into() }),
             ["Human", "Player 2", "Player 3"]
         );
         assert_eq!(selector.selected, None);

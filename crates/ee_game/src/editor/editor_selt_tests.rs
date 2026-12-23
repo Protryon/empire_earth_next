@@ -1,4 +1,5 @@
 use super::*;
+use ee_base::string_ids;
 
 fn player(slot: u8) -> PlayerId {
     PlayerId::new(slot).unwrap()
@@ -342,8 +343,8 @@ fn camp() -> Vec<u8> {
     b"camp.lcl".to_vec()
 }
 
-fn message(id: i64) -> Text {
-    Text::Message(resource_string(id).unwrap().to_vec())
+fn message(id: u32) -> Text {
+    Text::Message(resource_string(i64::from(id)).unwrap().to_vec())
 }
 
 /// A job's steps between making its file and deleting it.
@@ -357,8 +358,8 @@ fn job_steps(h: &mut Files, job: Localization) -> Vec<Text> {
 #[test]
 fn export_reports_success_or_error() {
     let mut h = Files { new_name: true, ..Default::default() };
-    let ok = resource_string(EE_SCREENS_SELTX_IDS_FILE_EXPORTED_SUCCESSFULLY).unwrap();
-    let changed = resource_string(EE_SCREENS_SELTX_IDS_EXPORTED_FILE_NAME_HAS_CHANGED).unwrap();
+    let ok = resource_string(i64::from(string_ids::IDS_FILE_EXPORTED_SUCCESSFULLY)).unwrap();
+    let changed = resource_string(i64::from(string_ids::IDS_EXPORTED_FILE_NAME_HAS_CHANGED)).unwrap();
     assert_eq!(
         job_steps(&mut h, Localization::Export(camp())),
         [
@@ -371,7 +372,7 @@ fn export_reports_success_or_error() {
             Text::Close,
         ]
     );
-    let error = || message(EE_SCREENS_SELTX_IDS_FILE_ERROR);
+    let error = || message(string_ids::IDS_FILE_ERROR);
     h.fails = vec![Text::Export];
     let steps = job_steps(&mut h, Localization::Export(camp()));
     assert!(steps.ends_with(&[Text::Export, error(), Text::Close]));
@@ -390,7 +391,7 @@ fn the_clicks_check_the_file_first() {
     // no name: the message, no file
     let mut h = Files::default();
     export_event(&mut h, FormKey::from_word(9));
-    assert_eq!(h.log, [message(EE_SCREENS_SELTX_IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE)]);
+    assert_eq!(h.log, [message(string_ids::IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE)]);
     // a new file: posted at once
     let mut h = Files { name: b"camp".to_vec(), fails: vec![Text::Open(OpenMode::Read)], ..Default::default() };
     export_event(&mut h, FormKey::from_word(9));
@@ -399,16 +400,16 @@ fn the_clicks_check_the_file_first() {
     // a missing file cannot be imported
     h.log.clear();
     import_event(&mut h, FormKey::from_word(9));
-    assert_eq!(h.log[2..], [message(EE_SCREENS_SELTX_IDS_FILE_NAME_NOT_FOUND), Text::Delete]);
+    assert_eq!(h.log[2..], [message(string_ids::IDS_FILE_NAME_NOT_FOUND), Text::Delete]);
     // an existing one asks, and the job keeps the name the question was about
     h.fails.clear();
     h.log.clear();
     export_event(&mut h, FormKey::from_word(9));
-    let question = resource_string(EE_SCREENS_SELTX_IDS_REPLACE_FILE_ON_DISK).unwrap().to_vec();
+    let question = resource_string(i64::from(string_ids::IDS_REPLACE_FILE_ON_DISK)).unwrap().to_vec();
     assert_eq!(h.log[2..], [Text::Close, Text::Ask(export, question), Text::Delete]);
     h.log.clear();
     import_event(&mut h, FormKey::from_word(9));
-    let question = resource_string(EE_SCREENS_SELTX_IDS_IMPORTING_FILE_REPLACES_ALL_TEXT).unwrap().to_vec();
+    let question = resource_string(i64::from(string_ids::IDS_IMPORTING_FILE_REPLACES_ALL_TEXT)).unwrap().to_vec();
     let import = Localization::Import { file: camp(), validate: true };
     assert_eq!(h.log[2..], [Text::Ask(import, question), Text::Close, Text::Delete]);
 }
@@ -422,7 +423,7 @@ fn import_checks_the_version() {
         [
             Text::Open(OpenMode::Read),
             Text::Import(1, true),
-            message(EE_SCREENS_SELTX_IDS_FILE_IMPORTED_SUCCESSFULLY),
+            message(string_ids::IDS_FILE_IMPORTED_SUCCESSFULLY),
             Text::ResumeGroup,
             Text::Close,
         ]
@@ -431,7 +432,7 @@ fn import_checks_the_version() {
     let error = "\u{e9}chec\0\u{30a8}\u{30e9}\u{30fc}".repeat(80).into_bytes();
     h.errors = vec![error.clone(), b"line 2".to_vec()];
     h.fails = vec![Text::Import(1, true), Text::Import(1, false)];
-    let head = resource_string(EE_SCREENS_SELTX_IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING).unwrap();
+    let head = resource_string(i64::from(string_ids::IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING)).unwrap();
     let list = [head, b"\n\n", &error, b"\n\nline 2\n\n"].concat();
     let steps = job_steps(&mut h, job(true));
     assert_eq!(steps[2..], [Text::Ask(job(false), list), Text::ResumeGroup, Text::Close]);
@@ -442,7 +443,7 @@ fn import_checks_the_version() {
     for line in [Some(b"{Version_2}".to_vec()), None] {
         h.line = line;
         let steps = job_steps(&mut h, job(true));
-        assert_eq!(steps[1..], [Text::Close, message(EE_SCREENS_SELTX_IDS_LCL_FILE_HAS_INVALID_VERSION)]);
+        assert_eq!(steps[1..], [Text::Close, message(string_ids::IDS_LCL_FILE_HAS_INVALID_VERSION)]);
     }
 }
 

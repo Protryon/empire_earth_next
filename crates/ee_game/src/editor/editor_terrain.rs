@@ -22,11 +22,6 @@ pub(super) trait TerrainHost {
     fn post(&mut self, change: TerrainChange, world: &mut ee_sim::World);
 }
 
-const IDS_SE_TERRAIN: i32 = 20508;
-const IDS_BULLDOZER: i32 = 20510;
-const IDS_TERRAIN_TYPE: u32 = 20511;
-const IDS_TERRAIN_COLOR: u32 = 20542;
-
 const ID_TERRAIN_BUTTON: u32 = 0xc8;
 const ID_BITMAP: u32 = 0xc9;
 const ID_MOUNTAINS_BUTTON: u32 = 0xca;

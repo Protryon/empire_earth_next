@@ -1,5 +1,6 @@
 //! Unit tests (Levels 1–3) for the iced Scenario Editor Sub-Dialogs (`editor_subscreens.rs`).
 
+use ee_base::string_ids;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
@@ -87,10 +88,10 @@ impl FakeSubscreensHost {
             (30485, "Land Height"),
             (30700, "Select Rectangular Area"),
             (30702, "Select Town Tile"),
-            (EE_SCREENS_SEPL_IDS_MAX_PLAYERS, "Max Players"),
-            (EE_SCREENS_SEPL_IDS_ALL_PLAYERS, "All Players"),
-            (EE_SCREENS_SEPL_IDS_LOBBY_RESOURCES, "Resources"),
-            (EE_SCREENS_SEPL_IDS_START_EPOCH, "Start Epoch"),
+            (string_ids::IDS_MAX_PLAYERS, "Max Players"),
+            (string_ids::IDS_ALL_PLAYERS, "All Players"),
+            (string_ids::IDS_LOBBY_RESOURCES, "Resources"),
+            (string_ids::IDS_START_EPOCH, "Start Epoch"),
         ] {
             h.strings.insert(id, text.into());
         }
@@ -269,9 +270,9 @@ fn snapshot_reads_live_diplomacy_colors_area_epochs_and_tech_selection() {
     h.selections.insert(row0 + 7, 2);
     h.selections.insert(row0 + 6, 9);
     // Localized string table labels
-    h.strings.insert(EE_SCREENS_SEPL_IDS_SE_HUMAN, "Mensch".into());
-    h.strings.insert(EE_SCREENS_SEPL_IDS_SE_PLAYER, "Spieler".into());
-    h.strings.insert(EE_SCREENS_SEPL_IDS_START_EPOCH, "Startepoche".into());
+    h.strings.insert(string_ids::IDS_SE_HUMAN, "Mensch".into());
+    h.strings.insert(string_ids::IDS_SE_PLAYER, "Spieler".into());
+    h.strings.insert(string_ids::IDS_START_EPOCH, "Startepoche".into());
 
     let snap = Snapshot::read(&mut h, sim_world);
     assert_eq!(snap.diplomacy[0][1], DiplomaticStance::Enemy);

@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
+use ee_base::string_ids;
 
 use ee_sim::scenario::lists::ScenarioElementKind;
 
@@ -946,13 +947,9 @@ fn toolbar_control(
             let checked = u8::from(state.current_tab == page);
             ("EEUIFSEMainButton", page as u32 * 44, 735, tab.help, format!(" k={checked} label=none btn fg=none"))
         }
-        ToolbarRow::CivBuilder => (
-            "UIButton",
-            CIV_LEFT,
-            735,
-            EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL,
-            " fg=none e8=EEScreenEvent".into(),
-        ),
+        ToolbarRow::CivBuilder => {
+            ("UIButton", CIV_LEFT, 735, string_ids::IDS_CIVILIZATION_BUILDER_TOOL, " fg=none e8=EEScreenEvent".into())
+        }
         ToolbarRow::Button(i) => {
             let button = TOOLBAR_BUTTONS[i];
             let event = if matches!(button.id, TOOLBAR_QUICK_LOAD | TOOLBAR_QUICK_SAVE) {
@@ -1033,7 +1030,7 @@ fn unit_status_control(
 
 /// Project the model-backed Units panel into the editor replay's original control format.
 fn unit_control(i: u32, group: &str, model: &crate::editor::editor_form::EditorModel) -> Option<String> {
-    use crate::editor::editor_unit::{UnitFilter, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
+    use crate::editor::editor_unit::{UnitFilter, UnitPalette};
     let first = model.unit_start?;
     let panel = first + 19;
     if (panel..panel + crate::editor::editor_unit::status::SLOTS).contains(&i) {
@@ -1042,7 +1039,7 @@ fn unit_control(i: u32, group: &str, model: &crate::editor::editor_form::EditorM
     let cargo = &model.cargo;
     let mode = u8::from(cargo.shown);
     if i == first {
-        let caption = editor_string(crate::editor::editor_unit::EE_SCREENS_SEUN_IDS_CARGO);
+        let caption = editor_string(string_ids::IDS_CARGO);
         return Some(format!("  c{i} UITextLabel id=0x3f3 ix={i} g={group} r=260,613,484,628 m={mode} bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{caption}'"));
     }
     if i == first + 14 {
@@ -1083,7 +1080,7 @@ fn unit_control(i: u32, group: &str, model: &crate::editor::editor_form::EditorM
         ));
     }
     if i.checked_sub(first)? == 3 {
-        let text = editor_string(EE_SCREENS_SEUN_IDS_SORT);
+        let text = editor_string(string_ids::IDS_SORT);
         return Some(format!("  c{i} UITextLabel id=0x3ed ix={i} g={group} r=145,30,211,45 m=1 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{text}'"));
     }
     if i.checked_sub(first)? == 16 {
@@ -1136,12 +1133,10 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        let selection = [
-            (snapshot.object_selection, crate::editor::editor_object::EE_SCREENS_SEOB_SELECT_UNITS),
-            (snapshot.unit_selection, 0x3f6),
-        ]
-        .into_iter()
-        .find(|(selection, _)| selection.slot == Some(i));
+        let selection =
+            [(snapshot.object_selection, crate::editor::editor_object::SELECT_UNITS), (snapshot.unit_selection, 0x3f6)]
+                .into_iter()
+                .find(|(selection, _)| selection.slot == Some(i));
         if let Some((selection, id)) = selection {
             if group <= 0 {
                 let r = selection.rect;
@@ -1408,7 +1403,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 out.push(format!(
                     "  c{i} UICheckBox id=0x15e ix={i} g={} r=5,370,154,389 m=1 bg=0.4,0,0,0 b=0 h=0 k={} fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{}' e1=EEScreenEvent e2=EEScreenEvent",
                     player_groups[1], u8::from(snapshot.display_epochs),
-                    editor_string(crate::editor::editor_players::EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS)
+                    editor_string(string_ids::IDS_DISPLAY_EPOCHS)
                 ));
             }
             continue;
@@ -1416,8 +1411,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         if snapshot.player_headings.is_max_players(i) {
             if group < 0 || group == 4 {
                 let counts = snapshot.player_counts;
-                let labels =
-                    counts.labels(&editor_string(crate::editor::editor_players::EE_SCREENS_SEPL_IDS_SE_PLAYERS));
+                let labels = counts.labels(&editor_string(string_ids::IDS_SE_PLAYERS));
                 let selected = counts.selection().map_or_else(|| "none".to_owned(), |i| i.to_string());
                 let visible = labels.iter().take(6).cloned().collect::<Vec<_>>().join("'|'");
                 out.push(format!(

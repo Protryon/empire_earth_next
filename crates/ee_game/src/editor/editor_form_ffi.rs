@@ -2,6 +2,7 @@
 //! Posted actions retain the current editor for the duration of each callback.
 
 use crate::ui_runtime::world_form::FormKey;
+use ee_base::string_ids;
 
 use crate::editor::editor_events::{EditorEvent, QuickFile};
 use crate::editor::editor_form::*;
@@ -38,7 +39,7 @@ pub(crate) fn construct_editor(
     }
     if let Some(form) = &form {
         form.set_music(
-            crate::hud::hud_direct::resource_string(i64::from(EE_SCREENS_SEFM_IDS_SE_MAP_NONE)).unwrap_or_default(),
+            crate::hud::hud_direct::resource_string(i64::from(string_ids::IDS_SE_MAP_NONE)).unwrap_or_default(),
         );
     }
 }

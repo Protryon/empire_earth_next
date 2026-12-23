@@ -5,10 +5,11 @@
 //! [`super::editor`]'s; the C++ objects are reached through [`super::sed_host`].
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-#[cfg(not(test))]
 use crate::editor::editor_groups::EditorPage;
 use crate::gamecpp as gc;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
+#[cfg(not(test))]
+use ee_base::string_ids;
 use std::sync::Mutex;
 
 use ee_base::math::transform::RotationOrder;
@@ -1346,7 +1347,7 @@ fn with_command(
                 use crate::editor::editor_players::PlayerIdentity;
                 if let Some(slot) = editor.object_selection.slot {
                     if word.strip_prefix('%').map_or_else(
-                        || strtoul_0(word) == crate::editor::editor_object::EE_SCREENS_SEOB_SELECT_UNITS,
+                        || strtoul_0(word) == crate::editor::editor_object::SELECT_UNITS,
                         |i| strtoul_0(i) == slot,
                     ) {
                         out.push(format!("  {word} mode={}", u8::from(editor.object_selection.active())));
@@ -1426,8 +1427,7 @@ fn with_command(
                     let shown = id == 0x3f1 || editor.cargo.shown;
                     let mut line = format!("  {word} mode={}", u8::from(shown));
                     if id == 0x3f3 {
-                        line +=
-                            &format!(" '{}'", d::editor_string(crate::editor::editor_unit::EE_SCREENS_SEUN_IDS_CARGO));
+                        line += &format!(" '{}'", d::editor_string(string_ids::IDS_CARGO));
                     }
                     out.push(line);
                     continue;

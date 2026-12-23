@@ -1,6 +1,7 @@
 //! Scenario editor elevation controls and the world painting canvas.
 
 use crate::ui_runtime::world_form::FormKey;
+use ee_base::string_ids;
 /// Elevation snaps to the selected tile. The terrain palette follows the
 /// actual ground point and centers the brush except when bulldozing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,12 +33,6 @@ pub(super) trait BrushHost {
     fn highlight(&mut self, form: FormKey, at: [f32; 2], pick: BrushPick, world: &ee_sim::World);
 }
 
-const IDS_PAINT_HILLS: u32 = 30465;
-const IDS_PAINT_CLIFFS: u32 = 30466;
-const IDS_PAINT_CLIFF_PATHS: u32 = 30467;
-const IDS_SE_MAP_TERRAIN: u32 = 20018;
-const IDS_SE_MAP_ELEVATION: u32 = 20019;
-
 const ID_RAISE: u32 = 0x96;
 const ID_LOWER: u32 = 0x97;
 const ID_LEVEL: u32 = 0xa0;
@@ -59,9 +54,9 @@ impl ElevationTool {
 
     pub const fn string_id(self) -> u32 {
         match self {
-            ElevationTool::Hills => IDS_PAINT_HILLS,
-            ElevationTool::Cliffs => IDS_PAINT_CLIFFS,
-            ElevationTool::CliffPaths => IDS_PAINT_CLIFF_PATHS,
+            ElevationTool::Hills => string_ids::IDS_PAINT_HILLS,
+            ElevationTool::Cliffs => string_ids::IDS_PAINT_CLIFFS,
+            ElevationTool::CliffPaths => string_ids::IDS_PAINT_CLIFF_PATHS,
         }
     }
 
@@ -227,8 +222,8 @@ impl ElevationRow {
     pub fn text(self, state: ElevationState, tr: impl FnOnce(u32) -> String) -> String {
         match self {
             Self::Radio(tool) => tr(tool.string_id()),
-            Self::Terrain => tr(IDS_SE_MAP_TERRAIN),
-            Self::Elevation => tr(IDS_SE_MAP_ELEVATION),
+            Self::Terrain => tr(string_ids::IDS_SE_MAP_TERRAIN),
+            Self::Elevation => tr(string_ids::IDS_SE_MAP_ELEVATION),
             Self::Value => state.label().to_string(),
             Self::Slider(_) => String::new(),
         }

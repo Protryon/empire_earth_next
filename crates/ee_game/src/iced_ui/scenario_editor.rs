@@ -18,6 +18,7 @@ pub(crate) mod terrain_scroll;
 use crate::editor::editor_events::QuickFile;
 use crate::editor::editor_form::MINIMAP_SIZE;
 use crate::editor::editor_groups::EditorPage;
+use ee_base::string_ids;
 use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, HudMinimap, PaletteItem, ProbeWrap,
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, Rgba, TreeNode, TreeView, UiRenderer,
@@ -33,7 +34,7 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use crate::editor::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::editor::editor_map::MapMode;
-use crate::editor::editor_unit::{UnitFilter, UnitFilters, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
+use crate::editor::editor_unit::{UnitFilter, UnitFilters, UnitPalette};
 use crate::editor::scenario_editor::ScenarioEvent;
 use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
 
@@ -268,7 +269,7 @@ impl EditorTab {
     pub const fn help_string_id(self) -> u32 {
         match self.form_page() {
             Some(page) => EDITOR_TABS[page.index()].help,
-            None => crate::editor::editor_form::EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL,
+            None => string_ids::IDS_CIVILIZATION_BUILDER_TOOL,
         }
     }
 }
@@ -612,7 +613,7 @@ impl Snapshot {
         };
         let unit_world_label = unit_label(UnitFilter::World.string(), "World Player");
         let unit_players_label = unit_label(UnitFilter::Players.string(), "Players");
-        let unit_sort_label = unit_label(EE_SCREENS_SEUN_IDS_SORT, "Sort");
+        let unit_sort_label = unit_label(string_ids::IDS_SORT, "Sort");
         let unit_sort_labels =
             std::array::from_fn(|i| unit_label(UnitFilter::SORTS[i].string(), ["Alpha", "Epoch", "Family"][i]));
         let unit_filters = host.unit_filters();
@@ -691,7 +692,7 @@ impl Snapshot {
             unit_status: host.unit_status(),
             armor_title: host.string(crate::editor::editor_unit::status::ARMOR),
             cargo: host.cargo(),
-            cargo_title: host.string(crate::editor::editor_unit::EE_SCREENS_SEUN_IDS_CARGO),
+            cargo_title: host.string(string_ids::IDS_CARGO),
             cargo_remove: host.string(ee_base::string_ids::IDS_SE_REMOVE),
             unit_sort_label,
             unit_sort_labels,

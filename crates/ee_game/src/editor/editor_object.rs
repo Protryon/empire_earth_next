@@ -6,6 +6,7 @@
 //! Selection callbacks may re-enter the screen. Release the model lock before calling the host.
 
 pub mod selection;
+use ee_base::string_ids;
 use ee_sim::scenario::fields::EeScenarioObjectFields;
 
 use crate::editor::editor_effects::ListEdit;
@@ -13,48 +14,17 @@ use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_players::NONE;
 use selection::{Gesture, Pointer};
 
-// ---- the language's strings (`ee/EEStringIDs.h`; the host `static_assert`s them)
-
-pub const EE_SCREENS_SEOB_IDS_ANY_CLASS: u32 = 13000;
-pub const EE_SCREENS_SEOB_IDS_NONE: u32 = 13001;
-pub const EE_SCREENS_SEOB_IDS_SE_UNIT_GROUP_UNITS: u32 = 20531;
-pub const EE_SCREENS_SEOB_IDS_FAMILY: u32 = 20538;
-/// Select On Map, Object Specification, Owner, Class, -, Min, Max, Dynamic, In Area, Visible By, Has State,
-/// Selected By, Has Attribute: 30308..30320.
-pub const EE_SCREENS_SEOB_IDS_SELECT_ON_MAP: u32 = 30308;
-pub const EE_SCREENS_SEOB_IDS_UNIT_SELECTED_LIST: u32 = 30322;
-pub const EE_SCREENS_SEOB_IDS_TRIGGER_EDITOR_USE_OBJECT: u32 = 30375;
-pub const EE_SCREENS_SEOB_IDS_TRIGGER_PROXIMITY_FIRST: u32 = 29001;
-pub const EE_SCREENS_SEOB_IDS_TRIGGER_ATTRIBUTE_FIRST: u32 = 29100;
-
-pub(crate) const IDS_OWNER: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 2;
-pub(crate) const IDS_CLASS: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 3;
-pub(crate) const IDS_MIN: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 5;
-pub(crate) const IDS_MAX: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 6;
-pub(crate) const IDS_DYNAMIC: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 7;
-const IDS_IN_AREA: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 8;
-const IDS_VISIBLE_BY: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 9;
-const IDS_HAS_STATE: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 10;
-const IDS_SELECTED_BY: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 11;
-const IDS_HAS_ATTRIBUTE: u32 = EE_SCREENS_SEOB_IDS_SELECT_ON_MAP + 12;
-
 /// The unit groups listed before the unit sets in the family combo box.
-pub const EE_SCREENS_SEOB_FAMILIES: u32 = 0x75;
+pub const FAMILIES: u32 = 0x75;
 
 /// The unit actions the state combo box lists (those with a name), in id order.
-pub const EE_SCREENS_SEOB_ACTIONS: [i32; 24] = [
+pub const ACTIONS: [i32; 24] = [
     1000, 1002, 1003, 1006, 1008, 1009, 1012, 1013, 1017, 2001, 2004, 2011, 2017, 2021, 4002, 4004, 4012, 4026, 5000,
     6001, 6002, 10003, 15000, 15001,
 ];
 
-/// The control ids (`kSETSObject*`; the ones the check boxes are told apart by).
-pub const EE_SCREENS_SEOB_AREA_CHECK: u32 = 0x846;
-pub const EE_SCREENS_SEOB_NEAR_CHECK: u32 = 0x848;
-pub const EE_SCREENS_SEOB_ATTRIBUTE_CHECK: u32 = 0x84a;
-pub const EE_SCREENS_SEOB_VISIBLE_BY_CHECK: u32 = 0x84e;
-pub const EE_SCREENS_SEOB_HAS_STATE_CHECK: u32 = 0x850;
-pub const EE_SCREENS_SEOB_SELECTED_BY_CHECK: u32 = 0x852;
-pub const EE_SCREENS_SEOB_SELECT_UNITS: u32 = 0x855;
+/// The control id of the button that picks units on the map (`kSETSObject*`).
+pub const SELECT_UNITS: u32 = 0x855;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ObjectMode {
@@ -103,14 +73,15 @@ impl ObjectFilter {
     pub const ALL: [Self; 6] =
         [Self::Area, Self::Near, Self::Attribute, Self::VisibleBy, Self::HasState, Self::SelectedBy];
 
+    /// The check box's control id.
     pub fn id(self) -> u32 {
         match self {
-            Self::Area => EE_SCREENS_SEOB_AREA_CHECK,
-            Self::Near => EE_SCREENS_SEOB_NEAR_CHECK,
-            Self::Attribute => EE_SCREENS_SEOB_ATTRIBUTE_CHECK,
-            Self::VisibleBy => EE_SCREENS_SEOB_VISIBLE_BY_CHECK,
-            Self::HasState => EE_SCREENS_SEOB_HAS_STATE_CHECK,
-            Self::SelectedBy => EE_SCREENS_SEOB_SELECTED_BY_CHECK,
+            Self::Area => 0x846,
+            Self::Near => 0x848,
+            Self::Attribute => 0x84a,
+            Self::VisibleBy => 0x84e,
+            Self::HasState => 0x850,
+            Self::SelectedBy => 0x852,
         }
     }
 
@@ -120,12 +91,12 @@ impl ObjectFilter {
 
     pub fn label(self) -> Option<u32> {
         Some(match self {
-            Self::Area => IDS_IN_AREA,
+            Self::Area => string_ids::IDS_IN_AREA,
             Self::Near => return None,
-            Self::Attribute => IDS_HAS_ATTRIBUTE,
-            Self::VisibleBy => IDS_VISIBLE_BY,
-            Self::HasState => IDS_HAS_STATE,
-            Self::SelectedBy => IDS_SELECTED_BY,
+            Self::Attribute => string_ids::IDS_HAS_ATTRIBUTE,
+            Self::VisibleBy => string_ids::IDS_VISIBLE_BY,
+            Self::HasState => string_ids::IDS_HAS_STATE,
+            Self::SelectedBy => string_ids::IDS_SELECTED_BY,
         })
     }
 
@@ -369,16 +340,16 @@ impl ObjectChoice {
         match self {
             Self::Proximity => 3,
             Self::Attribute => 75,
-            Self::State => EE_SCREENS_SEOB_ACTIONS.len() as u32,
+            Self::State => ACTIONS.len() as u32,
         }
     }
 
     pub fn labels(self, mut localized: impl FnMut(u32) -> String) -> Vec<String> {
         (0..self.count())
             .map(|n| match self {
-                Self::Proximity => localized(EE_SCREENS_SEOB_IDS_TRIGGER_PROXIMITY_FIRST + n),
-                Self::Attribute => localized(EE_SCREENS_SEOB_IDS_TRIGGER_ATTRIBUTE_FIRST + n),
-                Self::State => String::from_utf8_lossy(action_name(EE_SCREENS_SEOB_ACTIONS[n as usize])).into_owned(),
+                Self::Proximity => localized(string_ids::IDS_TRIGGER_PROXIMITY_FIRST + n),
+                Self::Attribute => localized(string_ids::IDS_TRIGGER_ATTRIBUTE_FIRST + n),
+                Self::State => String::from_utf8_lossy(action_name(ACTIONS[n as usize])).into_owned(),
             })
             .collect()
     }
@@ -474,14 +445,12 @@ impl Object {
         let view = h.pointer().view;
         o.model.lock().object_selection = selection::Selection::new(*index, view);
         use crate::editor::editor_selt::{c_format, EeScreensSeltArg};
-        use crate::editor::editor_seplx::{EE_SCREENS_SEPX_IDS_SET, EE_SCREENS_SEPX_IDS_UNIT_FAMILY_FIRST};
-        let mut families: Vec<_> = (0..EE_SCREENS_SEOB_FAMILIES)
-            .map(|id| (id, h.string(EE_SCREENS_SEPX_IDS_UNIT_FAMILY_FIRST as u32 + id)))
-            .collect();
-        let format = h.string(EE_SCREENS_SEPX_IDS_SET as u32);
+        let mut families: Vec<_> =
+            (0..FAMILIES).map(|id| (id, h.string(string_ids::IDS_UNIT_FAMILY_FIRST + id))).collect();
+        let format = h.string(string_ids::IDS_SET);
         for (id, name) in h.unit_sets(sim_world) {
             let label = c_format(&format, &[EeScreensSeltArg::Text(&name)]);
-            families.push((EE_SCREENS_SEOB_FAMILIES + id, label));
+            families.push((FAMILIES + id, label));
         }
         {
             let mut model = o.model.lock();
@@ -602,7 +571,7 @@ impl Object {
                 (object.mAttributeMin, object.mAttributeMax) = attributes;
                 object.mIsAttributePercent = fields.percent;
                 object.mVisibleByPlayer = ObjectPlayer::VisibleBy.store(&fields);
-                object.mState = fields.state_line.map_or(0, |line| EE_SCREENS_SEOB_ACTIONS[line as usize] as u32);
+                object.mState = fields.state_line.map_or(0, |line| ACTIONS[line as usize] as u32);
                 object.mSelectedByPlayer = ObjectPlayer::SelectedBy.store(&fields);
             },
             sim_world,
@@ -656,7 +625,7 @@ impl Object {
             fields.attributes = ObjectRange::new(object.mAttributeMin, object.mAttributeMax);
             fields.percent = object.mIsAttributePercent;
             ObjectPlayer::VisibleBy.load(fields, object.mVisibleByPlayer);
-            let line = EE_SCREENS_SEOB_ACTIONS.iter().position(|&id| id as u32 == object.mState).unwrap_or(0);
+            let line = ACTIONS.iter().position(|&id| id as u32 == object.mState).unwrap_or(0);
             fields.state_line = Some(line as u32);
             ObjectPlayer::SelectedBy.load(fields, object.mSelectedByPlayer);
         }
@@ -697,7 +666,7 @@ impl Object {
                 type_name = h.selected_class_name(0, sim_world).unwrap_or_default();
                 type_name.extend_from_slice(format!("{}", id % 1000).as_bytes());
             } else {
-                type_name = h.string(EE_SCREENS_SEOB_IDS_NONE);
+                type_name = h.string(string_ids::IDS_NONE);
             }
             if ids.len() > 1 {
                 type_name.push(b'+');
@@ -719,7 +688,7 @@ impl Object {
                     };
                     type_name = list.label(row.unwrap_or(NONE), |id| h.string(id));
                     type_name.push(b' ');
-                    type_name.extend(h.string(EE_SCREENS_SEOB_IDS_SE_UNIT_GROUP_UNITS));
+                    type_name.extend(h.string(string_ids::IDS_SE_UNIT_GROUP_UNITS));
                 }
             } else {
                 type_name = b"#:".to_vec();
@@ -878,7 +847,7 @@ mod tests {
         assert!(o.is_select_on_map());
         // the family combo: the unit sets 1 and 3 listed
         let f = o.model.lock().object_fields.families.clone();
-        assert_eq!(f.entries.len(), EE_SCREENS_SEOB_FAMILIES as usize + 2);
+        assert_eq!(f.entries.len(), FAMILIES as usize + 2);
         assert_eq!(f.entries[117], (118, b"Set: Ships".to_vec()));
         assert_eq!(f.entries[118], (120, b"Set: Ground".to_vec()));
     }
@@ -960,7 +929,7 @@ mod tests {
         let (mut h, o, _) = made(sim_world);
         let labels = ObjectChoice::State.labels(|_| unreachable!());
         assert_eq!(labels.len(), 24);
-        for (line, (&id, label)) in EE_SCREENS_SEOB_ACTIONS.iter().zip(&labels).enumerate() {
+        for (line, (&id, label)) in ACTIONS.iter().zip(&labels).enumerate() {
             assert_eq!(ee_sim::units::script::action_id(label.as_bytes()), id);
             h.object(2).mState = id as u32;
             o.load(&mut h, 1, |mode, _| o.set_mode(mode), sim_world);
@@ -1024,7 +993,7 @@ mod tests {
         o.activate(&mut h, sim_world);
         o.model.lock().object_fields.counts = ObjectRange::new(5, 3);
         o.model.lock().object_fields.attributes = ObjectRange::new(9, 12);
-        ObjectCategory::Family.select(&mut o.model.lock().object_fields, EE_SCREENS_SEOB_FAMILIES as usize + 1);
+        ObjectCategory::Family.select(&mut o.model.lock().object_fields, FAMILIES as usize + 1);
         ObjectCategory::Class.select(&mut o.model.lock().object_fields, 2);
         o.model.lock().object_fields.references[ObjectReference::Parent as usize] = Some(1);
         o.model.lock().object_fields.filters[ObjectFilter::Area as usize] = FilterState::On;
@@ -1036,7 +1005,7 @@ mod tests {
         assert_eq!(&*o.model.lock().object_fields.counts.max, "5");
         assert_eq!((object.mMinCount, object.mMaxCount), (5, 5));
         assert_eq!((object.mAttributeMin, object.mAttributeMax), (9, 12));
-        assert_eq!(object.mFamily, 3 + EE_SCREENS_SEOB_FAMILIES);
+        assert_eq!(object.mFamily, 3 + FAMILIES);
         assert_eq!(object.mClass, 10);
         assert_eq!(object.mParent, 1);
         assert_eq!(object.mInAreaCheck, 0);
@@ -1054,20 +1023,20 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, o, _) = made(sim_world);
         o.activate(&mut h, sim_world);
-        h.object(2).mFamily = 3 + EE_SCREENS_SEOB_FAMILIES;
+        h.object(2).mFamily = 3 + FAMILIES;
         h.object(2).mClass = 20;
         h.object(2).mArea = 5;
         h.object(2).mParent = 2;
         h.object(2).mNearObject = 1;
         h.object(2).mHasStateCheck = 2;
         o.load(&mut h, 1, |mode, _| o.set_mode(mode), sim_world);
-        assert_eq!(o.model.lock().object_fields.families.line, EE_SCREENS_SEOB_FAMILIES as usize + 1);
+        assert_eq!(o.model.lock().object_fields.families.line, FAMILIES as usize + 1);
         assert_eq!(o.model.lock().object_fields.classes.line, 3);
         assert_eq!(o.model.lock().object_fields.references, [Some(0), Some(1), Some(2)]);
         assert_eq!(o.model.lock().object_fields.filters[ObjectFilter::HasState as usize], FilterState::Negated);
         assert!(!o.is_select_on_map());
         // an unknown set: any family
-        h.object(2).mFamily = 2 + EE_SCREENS_SEOB_FAMILIES;
+        h.object(2).mFamily = 2 + FAMILIES;
         o.load(&mut h, 1, |_, _| panic!("unchanged mode must preserve selection"), sim_world);
         assert_eq!(o.model.lock().object_fields.families.line, 0);
     }
@@ -1085,7 +1054,7 @@ mod tests {
         assert_eq!(&*o.model.lock().object_fields.unit_ids, [1234, 7]);
         h.selected.clear();
         o.update_selection(&mut h, 0, sim_world);
-        assert_eq!(h.names[&1], format!("<S{}>", EE_SCREENS_SEOB_IDS_NONE).into_bytes());
+        assert_eq!(h.names[&1], format!("<S{}>", string_ids::IDS_NONE).into_bytes());
         // the specification: the parent, else the class, the family, the owner's units; dynamic
         o.set_mode(ObjectMode::Specification);
         o.model.lock().object_fields.dynamic = true;
@@ -1101,7 +1070,7 @@ mod tests {
         ObjectCategory::Family.select(&mut o.model.lock().object_fields, 0);
         ObjectPlayer::Owner.select(&mut o.model.lock().object_fields, 1);
         o.update_selection(&mut h, 0, sim_world);
-        let want = format!("<S29051 S{}>", EE_SCREENS_SEOB_IDS_SE_UNIT_GROUP_UNITS);
+        let want = format!("<S29051 S{}>", string_ids::IDS_SE_UNIT_GROUP_UNITS);
         assert_eq!(h.names[&1], want.into_bytes());
         // a name of the person's own: kept
         o.update_selection(&mut h, 1, sim_world);

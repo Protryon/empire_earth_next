@@ -15,6 +15,7 @@
 
 use crate::editor::editor_form::MINIMAP_SIZE;
 use crate::editor::editor_groups::EditorPage;
+use ee_base::string_ids;
 use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, PaletteItem, PaletteList, ProbeWrap,
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, TreeNode, UiRenderer,
@@ -108,7 +109,7 @@ pub const CTL_OBJECT_ATTR_MAX: u32 = 0x84c;
 pub const CTL_OBJECT_PARENT: u32 = 0x859;
 pub const CTL_AREA_MODE_COMBO: u32 = 0x898;
 
-// String table IDs (`ee/EEStringIDs.h` via `editor_effects_ids.rs`, `editor_tscreen.rs`, `editor_trigger.rs`).
+// String table ids. `every_iced_screen_string_id_resolves_in_real_string_table` reads the numbers off these lines.
 const IDS_HIDE_UI: u32 = 8538;
 /// `IDS_MENU_ALL` ("All"): the effect palette's chip that clears its category.
 const IDS_ALL: u32 = ee_base::string_ids::IDS_MENU_ALL;
@@ -123,7 +124,7 @@ const IDS_TAB_CONDITION: u32 = 30300;
 const IDS_TAB_EFFECT: u32 = 30301;
 const IDS_TAB_OBJECT: u32 = 30302;
 const IDS_TAB_AREA: u32 = 30303;
-const IDS_NEW: u32 = crate::editor::editor_tscreen::EE_SCREENS_SETS_IDS_NEW;
+const IDS_NEW: u32 = string_ids::IDS_TRIGGER_EDITOR_NEW;
 const IDS_DUPLICATE: u32 = 30305;
 const IDS_DELETE: u32 = 30306;
 const IDS_NAME: u32 = 30307;
@@ -154,7 +155,7 @@ const IDS_DIPLOMACY: u32 = 30365;
 const IDS_MESSAGE: u32 = 30368;
 const IDS_DURATION_SECS: u32 = 30369;
 const IDS_CLEAR: u32 = 30371;
-const IDS_DESCRIPTION: u32 = crate::editor::editor_tscreen::EE_SCREENS_SETS_IDS_DESCRIPTION;
+const IDS_DESCRIPTION: u32 = string_ids::IDS_DESCRIPTION_76A8;
 const IDS_SECONDS: u32 = 30379;
 const IDS_USE_AREA: u32 = 30382;
 const IDS_STATE: u32 = 30384;
@@ -1204,13 +1205,7 @@ fn append_object_fields(
         );
     }
     if !on_map {
-        add(
-            0x844,
-            K::Check,
-            [379.0, 545.0, 478.0, 564.0],
-            tr(host, crate::editor::editor_object::IDS_DYNAMIC),
-            fields.dynamic,
-        );
+        add(0x844, K::Check, [379.0, 545.0, 478.0, 564.0], tr(host, string_ids::IDS_DYNAMIC), fields.dynamic);
         let y = 567.0 + font;
         add(CTL_OBJECT_MIN_EDIT, K::Edit, [341.0, y, 390.0, y + font + 5.0], fields.counts.min.to_string(), false);
         add(0x838, K::Edit, [441.0, y, 490.0, y + font + 5.0], fields.counts.max.to_string(), false);
@@ -1235,17 +1230,15 @@ fn append_object_labels(host: &mut impl EditorTriggersHost, controls: &mut Vec<D
         let control = &controls[i];
         let [x, y, right, _] = control.rect;
         let (id, resource, rect) = match control.id {
-            CTL_OBJECT_MIN_EDIT => (0x839, obj::IDS_MIN, [329.0, 566.0, 403.0, y - 2.0]),
-            0x838 => (0x83a, obj::IDS_MAX, [429.0, 566.0, 503.0, y - 2.0]),
-            CTL_OBJECT_OWNER_COMBO => (0x83e, obj::IDS_OWNER, [x, y - font, right, y - 1.0]),
-            CTL_OBJECT_FAMILY => (0x83e, obj::EE_SCREENS_SEOB_IDS_FAMILY, [x, y - font, right, y - 1.0]),
-            CTL_OBJECT_CLASS => (0x83e, obj::IDS_CLASS, [x, y - font, right, y - 1.0]),
-            CTL_OBJECT_PARENT => {
-                (0x83e, obj::EE_SCREENS_SEOB_IDS_TRIGGER_EDITOR_USE_OBJECT, [x, y - font, right, y - 1.0])
-            }
-            CTL_OBJECT_UNIT_LIST => (0x845, obj::EE_SCREENS_SEOB_IDS_UNIT_SELECTED_LIST, [x, y - font, right, y - 1.0]),
-            CTL_OBJECT_ATTR_MIN => (0x84b, obj::IDS_MIN, [x, y - 20.0, right, y - 1.0]),
-            CTL_OBJECT_ATTR_MAX => (0x84d, obj::IDS_MAX, [x, y - 20.0, right, y - 1.0]),
+            CTL_OBJECT_MIN_EDIT => (0x839, string_ids::IDS_TRIGGER_EDITOR_MIN, [329.0, 566.0, 403.0, y - 2.0]),
+            0x838 => (0x83a, string_ids::IDS_TRIGGER_EDITOR_MAX, [429.0, 566.0, 503.0, y - 2.0]),
+            CTL_OBJECT_OWNER_COMBO => (0x83e, string_ids::IDS_TRIGGER_EDITOR_OWNER, [x, y - font, right, y - 1.0]),
+            CTL_OBJECT_FAMILY => (0x83e, string_ids::IDS_FAMILY, [x, y - font, right, y - 1.0]),
+            CTL_OBJECT_CLASS => (0x83e, string_ids::IDS_CLASS, [x, y - font, right, y - 1.0]),
+            CTL_OBJECT_PARENT => (0x83e, string_ids::IDS_TRIGGER_EDITOR_USE_OBJECT, [x, y - font, right, y - 1.0]),
+            CTL_OBJECT_UNIT_LIST => (0x845, string_ids::IDS_UNIT_SELECTED_LIST, [x, y - font, right, y - 1.0]),
+            CTL_OBJECT_ATTR_MIN => (0x84b, string_ids::IDS_TRIGGER_EDITOR_MIN, [x, y - 20.0, right, y - 1.0]),
+            CTL_OBJECT_ATTR_MAX => (0x84d, string_ids::IDS_TRIGGER_EDITOR_MAX, [x, y - 20.0, right, y - 1.0]),
             0x857 => (0x856, 0, [x, y - 20.0, right, y - 1.0]),
             _ => continue,
         };

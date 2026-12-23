@@ -1,5 +1,7 @@
 //! Options shared by the Players page, scenario persistence and the replay driver.
 
+use ee_base::string_ids;
+
 pub const UNIT_LIMIT: u32 = 0x160;
 pub const PER_PLAYER_COUNT: u32 = 0x162;
 pub const WONDERS: u32 = 0x164;
@@ -109,17 +111,17 @@ impl GameOptions {
     }
     pub fn label(&self, id: u32, count: u32, string: impl FnOnce(u32) -> String) -> Option<String> {
         Some(match id {
-            0x15f => string(super::EE_SCREENS_SEPL_IDS_GAME_GAME_UNIT_LIMIT),
+            0x15f => string(string_ids::IDS_GAME_GAME_UNIT_LIMIT),
             0x16a => self.population.value.to_string(),
-            0x161 => string(super::IDS_PER_PLAYER),
+            0x161 => string(string_ids::IDS_PER_PLAYER),
             PER_PLAYER_COUNT => self.per_player(count).to_string(),
-            0x163 => string(super::IDS_WONDERS_FOR_VICTORY),
+            0x163 => string(string_ids::IDS_WONDERS_FOR_VICTORY),
             0x165 => self.wonders.value.to_string(),
-            0x166 => string(super::IDS_GAME_VICTORY_ALLOWED),
-            0x167 => string(super::IDS_TEAMS_LOCKED),
-            0x168 => string(super::IDS_GAME_CHEAT_CODES),
-            0x169 => string(super::IDS_UNIT_IMPROVEMENTS),
-            0x17c => string(super::EE_SCREENS_SEPL_IDS_USE_CARBON_RESOURCE),
+            0x166 => string(string_ids::IDS_GAME_VICTORY_ALLOWED),
+            0x167 => string(string_ids::IDS_TEAMS_LOCKED),
+            0x168 => string(string_ids::IDS_GAME_CHEAT_CODES),
+            0x169 => string(string_ids::IDS_UNIT_IMPROVEMENTS),
+            0x17c => string(string_ids::IDS_USE_CARBON_RESOURCE),
             _ => return None,
         })
     }

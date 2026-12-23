@@ -140,7 +140,7 @@ pub(crate) use crate::editor::editor_tsubs::TriggerSubScreen;
 pub(crate) use ee_sim::scenario::lists::NameList;
 
 /// The screen events (`ScenarioEvent`) and the editor events (`kSEE*`) the types make.
-pub(crate) use crate::editor::editor_effects_ids::*;
+pub(crate) use ee_base::string_ids::*;
 
 // ---- the generic host
 
@@ -791,22 +791,5 @@ mod tests {
         assert_eq!(first_word(b"Remove"), b"Remove");
         assert_eq!(first_word(b" lead"), b" lead");
         assert_eq!(first_word(b""), b"");
-    }
-
-    /// The private string ids equal the language table's (`ee_base::string_ids`).
-    #[test]
-    fn string_ids_match_the_header() {
-        let ids = include_str!("editor_effects_ids.rs");
-        let mut checked = 0;
-        for line in ids.lines() {
-            let Some(rest) = line.strip_prefix("pub(crate) const ") else { continue };
-            let (name, value) = rest.split_once(": u32 = ").unwrap();
-            let value = value.trim_end_matches(';');
-            let want =
-                ee_base::string_ids::by_name(name).unwrap_or_else(|| panic!("{name} not in the table")).to_string();
-            assert_eq!(want, value, "{name}");
-            checked += 1;
-        }
-        assert!(checked > 100);
     }
 }

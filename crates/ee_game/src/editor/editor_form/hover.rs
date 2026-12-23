@@ -4,6 +4,7 @@ use crate::editor::editor_map::MapRow;
 use crate::editor::editor_players::{DiplomacyGrid, PlayerPage};
 use crate::editor::editor_tsubs::TriggerSubScreen;
 use crate::editor::editor_unit::UnitPalette;
+use ee_base::string_ids;
 
 fn strip_help(x: i32, y: i32) -> Option<i64> {
     let inside = |left: i32, top: i32| (left..left + 32).contains(&x) && (top..top + 32).contains(&y);
@@ -11,7 +12,7 @@ fn strip_help(x: i32, y: i32) -> Option<i64> {
         return Some(tab.help.into());
     }
     if inside(CIV_LEFT as i32, 735) {
-        return Some(EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL.into());
+        return Some(string_ids::IDS_CIVILIZATION_BUILDER_TOOL.into());
     }
     TOOLBAR_BUTTONS.iter().find(|b| inside(b.x as i32, b.y as i32)).map(|b| b.help.into())
 }
