@@ -13,6 +13,21 @@ def bundle(food, gold, iron):
 
 
 class Budget(unittest.TestCase):
+    def test_require_the_changed_order_even_after_an_ordinary_payment(self):
+        guard = RECEIPT.replace(" age=1 ", " age=2 ")
+        changed = guard.replace("army=3", "army=0")
+        r = dict(sample_ms="100", order_ms="91", policy="backup", changed=BUY.split("next.cmd ")[1].split(" |")[0])
+        old = [s.replace("91 p2", "89 p2") for s in (BUY, guard)]
+        data = pace.first_change([*old, BUY, changed], 2, r)
+        self.assertEqual(data["change_army"], 0)
+        self.assertEqual(pace.first_change([], 2, dict(r, order_ms=None)), {})
+        self.assertEqual(pace.first_change([BUY, guard], 2, dict(r, policy="garrison"))["change_army"], 3)
+        for lines in ([*old], [BUY, guard], [changed], [BUY, changed, BUY, changed]):
+            with self.assertRaises(ValueError):
+                pace.first_change(lines, 2, r)
+        with self.assertRaises(ValueError):
+            pace.first_change([BUY, changed], 2, dict(r, changed=r["changed"].replace("2024", "3000")))
+
     def test_keep_last_metal(self):
         # Gold is five income periods away. Spending iron needs three.
         case = [bundle(2000, 100, 550), bundle(30, 0, 30), bundle(100, 50, 60), bundle(2100, 350, 700)]

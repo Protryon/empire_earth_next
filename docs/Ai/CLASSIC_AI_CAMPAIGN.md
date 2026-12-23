@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[Waiting for the last guard to fall](CLASSIC_LAST_GUARD.md)
+before buying emergency troops recovered a Bronze arrival.
+It saved 122 citizens against the control on three troubled
+maps. Buying earlier saved 303 on the same clock. A short
+queue limit kept more iron in reserve for the first 30
+seconds and failed to produce another Bronze arrival.
+
 [Delaying Temple orders](CLASSIC_TEMPLE_ROLLS.md) when gold
 had no miners added two Bronze arrivals in twenty games
 on the old mine cases. Both gains were on ordinary draws.
