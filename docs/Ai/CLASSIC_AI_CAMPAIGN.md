@@ -2,6 +2,14 @@
 
 ## Retesting close decisions
 
+[Preferring enemy mining crews](CLASSIC_RAID_CONTACT.md)
+won one extra game on four selected maps. Enemy iron and
+gold deposits fell by 6,718. On one roll the main army took
+just two returning raiders to fill requests. The next raid
+left in 51 seconds. On three other runs it took eight or nine
+of the same party and the next raid waited 14 to 53 minutes.
+Test the targeting and the transfer separately.
+
 [Training from surplus income](CLASSIC_REPLACEMENT_TRAINING.md)
 helped a town with long gaps in its army queue. With a
 half-income limit on the purchase, the land force grew from
