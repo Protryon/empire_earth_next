@@ -298,11 +298,6 @@ pub fn unit_handle_opt_in(id: Option<ee_sim::ids::UnitId>, sim_world: &ee_sim::W
     UnitHandle::opt_raw(sim_world.units().key_of_opt(id))
 }
 
-/// [`unit_handle_opt_in`], for the callers that other lanes are changing.
-pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>, sim_world: &ee_sim::World) -> P {
-    unit_handle_opt_in(id, sim_world)
-}
-
 /// The complex unit of `u`, if it has one.
 #[track_caller]
 pub(crate) fn complex_unit(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
@@ -312,11 +307,6 @@ pub(crate) fn complex_unit(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> 
 /// [`complex_unit`] as a number, for the callers that other lanes are changing.
 pub fn complex_of_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
     UnitHandle::opt_raw(complex_unit(u, sim_world))
-}
-
-/// [`complex_of_in`], for the callers that other lanes are changing.
-pub fn complex_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    complex_of_in(u, sim_world)
 }
 
 /// An active RTS ID uses the reload-aware registry. An existing unit handle can
@@ -404,16 +394,6 @@ pub(crate) fn owner_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Opti
     read_unit_in(UnitKey::of(u), |world, unit| world.player_key(unit.rts.mPlayer?), sim_world)
 }
 
-/// [`owner_of`] as a number, for the callers that other lanes are changing.
-pub fn unit_player_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    PlayerHandle::opt_raw(owner_of(u, sim_world))
-}
-
-/// [`unit_player_in`], for the callers that other lanes are changing.
-pub fn unit_player(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    unit_player_in(u, sim_world)
-}
-
 /// Preserve staged player handles while reading the class of the same unit.
 #[cfg(not(test))]
 pub(crate) fn owner_and_type(u: UnitHandle, sim_world: &ee_sim::World) -> Option<(Option<PlayerHandle>, u32)> {
@@ -452,11 +432,6 @@ pub(crate) fn try_with_unit_class<R>(
 /// The class of unit `u`, if both exist.
 pub(crate) fn class_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
     try_with_unit_class_in(u, |class| class.as_handle(), sim_world)
-}
-
-/// [`class_of`] as a number, for the callers that other lanes are changing.
-pub fn unit_class(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    UnitClassHandle::opt_raw(class_of(u, sim_world))
 }
 
 /// Snapshot the complex part's transform in `owner` for placement and aiming.

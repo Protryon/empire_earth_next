@@ -207,16 +207,6 @@ impl<'a> EeScreensCursorRead<'a> {
         world.units().key_of_opt(self.first)
     }
 
-    /// [`Self::target_unit`] as a number, for the callers that other lanes are changing.
-    pub(crate) fn target_handle(&self, world: &ee_sim::World) -> usize {
-        crate::gamecpp::records::unit_handle_opt_in(self.target, world)
-    }
-
-    /// [`Self::first_unit`] as a number, for the callers that other lanes are changing.
-    pub(crate) fn first_handle(&self, world: &ee_sim::World) -> u64 {
-        crate::gamecpp::records::unit_handle_opt_in(self.first, world) as u64
-    }
-
     #[cfg(test)]
     pub(crate) fn empty(_token: &'a ee_sim::world::WorldRead<'a>) -> Self {
         Self { owner: None, player: None, group: None, first: None, target: None }
