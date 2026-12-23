@@ -522,6 +522,7 @@ impl crate::World {
         self.set_loaded_seed(None);
         self.restorables.clear();
         self.fixups.discard();
+        self.mods.abandon_load();
     }
 }
 

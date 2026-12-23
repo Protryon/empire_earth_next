@@ -215,8 +215,8 @@ fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks()
     let node_b = setup(&second, 350);
     assert_eq!(node_a, node_b);
 
-    let cost_a = first.inspect(|w| PreparedCost::in_world(w, node_a, 3).resource(2, 1.0));
-    let cost_b = second.inspect(|w| PreparedCost::in_world(w, node_b, 3).resource(2, 1.0));
+    let cost_a = first.inspect(|w| PreparedCost::in_world(w, node_a, 3).resource(w, 2, 1.0));
+    let cost_b = second.inspect(|w| PreparedCost::in_world(w, node_b, 3).resource(w, 2, 1.0));
     assert_eq!(cost_a, 120);
     assert_eq!(cost_b, 350);
 

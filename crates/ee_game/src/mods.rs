@@ -6,18 +6,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use ee_base::plat_core::config;
 use ee_base::util::strings;
+use ee_data::mod_events::Property;
 use ee_data::traits::CivilizationMods;
+
+pub(crate) mod running;
 
 /// Where the mods' media go in the forms the game reads, a folder for each mod, in the Mods folder.
 const IMPORTED: &str = ".imported";
 
 /// What the mods that run made of the game's data.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct ActiveMods {
     texts: BTreeMap<String, Vec<u8>>,
     /// The mods the simulation depends on, `Id Version` each, in the order they ran.
@@ -31,6 +33,10 @@ pub struct ActiveMods {
     media: Vec<PathBuf>,
     /// Their pictures' names (`textures\\amb_bear_00`): the game's texture pack does not stand in for them.
     pub pictures: BTreeSet<Vec<u8>>,
+    /// The scripts that hear the game's events, for each game to come.
+    pub(crate) scripts: Option<ee_mods::Scripts>,
+    /// The properties that the mods keep in a game.
+    pub(crate) properties: Arc<[Property]>,
     /// The mods that are on and did not run, with why; or why none could.
     pub problems: Vec<String>,
 }
@@ -44,8 +50,8 @@ pub fn start() -> &'static ActiveMods {
 
 /// The mods of this run of the game; none before [`start`].
 pub fn active() -> &'static ActiveMods {
-    static NONE: ActiveMods = ActiveMods::none();
-    ACTIVE.get().unwrap_or(&NONE)
+    static NONE: LazyLock<ActiveMods> = LazyLock::new(ActiveMods::default);
+    ACTIVE.get().unwrap_or_else(|| &NONE)
 }
 
 /// A table's text as the mods left it (`None`: it is the game's own).
@@ -53,10 +59,13 @@ pub fn table(name: &str) -> Option<Vec<u8>> {
     active().texts.get(name).cloned()
 }
 
+/// The folder with the mods, beside `Data`.
+fn folder() -> Option<PathBuf> {
+    ee_base::plat_core::path::native_data_root().ok().map(|root| root.join("Mods"))
+}
+
 fn load() -> ActiveMods {
-    let Some(folder) = ee_base::plat_core::path::native_data_root().ok().map(|root| root.join("Mods")) else {
-        return ActiveMods::default();
-    };
+    let Some(folder) = folder() else { return ActiveMods::default() };
     if !folder.is_dir() {
         return ActiveMods::default();
     }
@@ -65,11 +74,11 @@ fn load() -> ActiveMods {
         mods: folder.clone(),
         order: found.iter().map(|m| (m.folder.clone(), switched_on(&m.folder).unwrap_or(m.default_on))).collect(),
         language: strings::resource_strings_language(),
-        game_text: Rc::new(|id| strings::resource_string(u16::try_from(id).ok()?).map(str::to_string)),
+        game_text: Arc::new(|id| strings::resource_string(u16::try_from(id).ok()?).map(str::to_string)),
         media: Some(folder.join(IMPORTED)),
         skip_unsupported: false,
     };
-    let base: ee_mods::Source = Rc::new(|name| crate::gamecpp::db_text::read_own_table(br"db\", name));
+    let base: ee_mods::Source = Arc::new(|name| crate::gamecpp::db_text::read_own_table(br"db\", name));
     let (mods, texts, log) = match ee_mods::load(&base, &options) {
         Ok(loaded) => {
             let strings = loaded.strings.iter().filter_map(|s| Some((u16::try_from(s.id).ok()?, s.text.clone())));
@@ -95,18 +104,6 @@ fn switched_on(folder: &str) -> Option<bool> {
 }
 
 impl ActiveMods {
-    const fn none() -> Self {
-        Self {
-            texts: BTreeMap::new(),
-            simulation: Vec::new(),
-            civilizations: CivilizationMods::none(),
-            checksum: 0,
-            media: Vec::new(),
-            pictures: BTreeSet::new(),
-            problems: Vec::new(),
-        }
-    }
-
     fn of(loaded: ee_mods::Loaded) -> Self {
         let simulation: Vec<String> = loaded
             .running
@@ -124,11 +121,14 @@ impl ActiveMods {
             let (stem, _) = name.rsplit_once('.')?;
             Some(stem.replace('/', "\\").into_bytes())
         });
+        let scripts = loaded.scripts.as_ref().map(ee_mods::Scripts::identity).unwrap_or_default();
         Self {
-            checksum: checksum(&simulation, &texts, &loaded.civilizations, &models),
+            checksum: checksum(&simulation, &texts, &loaded.civilizations, &models, &scripts),
             pictures: pictures.collect(),
             media: media.iter().map(|m| m.folder.clone()).collect(),
             civilizations: loaded.civilizations,
+            properties: loaded.properties.into(),
+            scripts: loaded.scripts,
             texts,
             simulation,
             problems,
@@ -138,10 +138,15 @@ impl ActiveMods {
     /// What the simulation is given of the civilizations: with the premade ones' upgrades, once the game has read their
     /// table.
     pub fn for_simulation(&self, premades: impl FnOnce() -> Vec<(String, Vec<u32>)>) -> Arc<CivilizationMods> {
-        if self.civilizations.is_empty() {
+        if !self.needs_premades() {
             return Arc::default();
         }
         Arc::new(CivilizationMods { premades: premades(), ..self.civilizations.clone() })
+    }
+
+    /// Whether a mod may ask which premade civilization a player has.
+    pub(crate) fn needs_premades(&self) -> bool {
+        !self.civilizations.is_empty() || self.scripts.is_some()
     }
 
     /// The media folders as the search path takes them: from the game's folder on, each before the ones ahead of it.
@@ -160,12 +165,14 @@ impl ActiveMods {
     }
 }
 
-/// FNV-1a over the mods, the tables, the civilizations and the models; 0 without any, so that a game without mods is what it was.
+/// FNV-1a over the mods, the tables, the civilizations, the models and the scripts with handlers; 0 without any, so
+/// that a game without mods is what it was.
 fn checksum(
     simulation: &[String],
     texts: &BTreeMap<String, Vec<u8>>,
     civilizations: &CivilizationMods,
     models: &[(&String, &u64)],
+    scripts: &[u8],
 ) -> u32 {
     let mut hash: u32 = 0x811c_9dc5;
     let mut any = false;
@@ -186,6 +193,9 @@ fn checksum(
         add(name.as_bytes());
         add(&model.to_le_bytes());
     }
+    if !scripts.is_empty() {
+        add(scripts);
+    }
     if any {
         hash
     } else {
@@ -202,18 +212,18 @@ mod tests {
         let texts = |text: &str| BTreeMap::from([("dbobjects".to_string(), text.as_bytes().to_vec())]);
         let none = CivilizationMods::default();
         let names = |name: &str| vec![name.to_string()];
-        assert_eq!(checksum(&[], &BTreeMap::new(), &none, &[]), 0);
+        assert_eq!(checksum(&[], &BTreeMap::new(), &none, &[], b""), 0);
         let tagged = CivilizationMods { tags: vec![("japan".into(), "asian".into())], ..Default::default() };
-        let one = checksum(&names("a 1"), &texts("x"), &none, &[]);
-        assert_eq!(one, checksum(&names("a 1"), &texts("x"), &none, &[]));
+        let one = checksum(&names("a 1"), &texts("x"), &none, &[], b"");
+        assert_eq!(one, checksum(&names("a 1"), &texts("x"), &none, &[], b""));
         let others = [
-            checksum(&names("a 1"), &texts("x"), &tagged, &[]),
-            checksum(&names("a 2"), &texts("x"), &none, &[]),
-            checksum(&names("a 1"), &texts("y"), &none, &[]),
-            checksum(&names("a 1"), &BTreeMap::new(), &none, &[]),
-            checksum(&[], &texts("x"), &none, &[]),
-            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &1)]),
-            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &2)]),
+            checksum(&names("a 1"), &texts("x"), &tagged, &[], b""),
+            checksum(&names("a 2"), &texts("x"), &none, &[], b""),
+            checksum(&names("a 1"), &texts("y"), &none, &[], b""),
+            checksum(&names("a 1"), &BTreeMap::new(), &none, &[], b""),
+            checksum(&[], &texts("x"), &none, &[], b""),
+            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &1)], b""),
+            checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &2)], b""),
         ];
         assert!(others.iter().all(|&other| other != one && other != 0));
     }
@@ -260,14 +270,14 @@ mod tests {
         std::fs::write(root.join("Mods/one/mod.ini"), "[Mod]\nid=one\nversion=1\nDefaultOn=1\n").unwrap();
         std::fs::write(root.join("Mods/one/main.lua"), "").unwrap();
         let db = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/db");
-        let base: ee_mods::Source = Rc::new(move |name| {
+        let base: ee_mods::Source = Arc::new(move |name| {
             ["yaml", "csv"].iter().find_map(|end| std::fs::read(db.join(format!("{name}.{end}"))).ok())
         });
         let options = ee_mods::Options {
             mods: root.join("Mods"),
             order: Vec::new(),
             language: ee_mods::strings::ENGLISH,
-            game_text: Rc::new(|_| None),
+            game_text: Arc::new(|_| None),
             media: Some(root.join("Mods").join(IMPORTED)),
             skip_unsupported: false,
         };

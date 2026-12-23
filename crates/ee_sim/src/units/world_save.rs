@@ -120,6 +120,7 @@ pub enum SaveFeature {
     GhostScale,
     PlayerRules,
     SharedFormations,
+    Mods,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,6 +196,8 @@ pub enum Pending {
     PlayerRules(Vec<PlayerRules>),
     /// which groups hold one formation together, after the active groups are back
     SharedFormations(SharedFormations),
+    /// what the mods kept in the game
+    Mods(crate::mods::SavedMods),
 }
 
 /// The players a save lists. A headerless world can have gaps: its list goes through the last installed player.
@@ -845,6 +848,12 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
             Err(_) => return,
         }
     }
+    if h.has(SaveFeature::Mods) {
+        match crate::mods::SavedMods::load(h) {
+            Ok(state) => h.after_load(Pending::Mods(state), sim_world),
+            Err(_) => return,
+        }
+    }
     if h.has(SaveFeature::TileTypes) {
         h.load_part(WorldPart::TileTypes, false, sim_world);
     }
@@ -1165,6 +1174,9 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
     if h.has(SaveFeature::SharedFormations) {
         SharedFormations::capture(sim_world, player_slots(sim_world)).save(h);
     }
+    if h.has(SaveFeature::Mods) {
+        crate::mods::SavedMods::capture(sim_world).save(h);
+    }
     if h.has(SaveFeature::TileTypes) {
         h.save_part(WorldPart::TileTypes, sim_world);
     }
@@ -1446,6 +1458,8 @@ impl Pending {
                 }
             }
             Self::PlayerRules(rows) => PlayerRules::restore(&rows, world),
+            // (its game takes it before the first tick: `ModState::install`)
+            Self::Mods(saved) => world.mods.stage(saved),
             Self::SharedFormations(state) => {
                 if !state.restore(world) {
                     warnings.push_str(

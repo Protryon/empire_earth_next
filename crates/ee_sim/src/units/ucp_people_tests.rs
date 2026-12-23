@@ -372,7 +372,7 @@ impl ConversionHost for Priest {
                 },
                 trace: Default::default(),
             }
-            .resolve(|| panic!("conversion is not due"))
+            .resolve(|_| panic!("conversion is not due"))
             .unwrap(),
         )
     }
@@ -421,6 +421,7 @@ impl ConversionHost for Priest {
         };
         self.conversion_checks.push(target);
         ConversionProgress::Continue(ConversionCheck {
+            units: [ee_data::mod_events::ScriptValue::Nil; 2],
             other,
             input: EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() },
             trace: Default::default(),
@@ -540,7 +541,7 @@ fn conversion_draws_once_when_due_and_accepts_the_exact_threshold() {
             },
             trace: Default::default(),
         }
-        .resolve(|| Some(sample))
+        .resolve(|chance| Some(sample <= chance))
         .unwrap()
     };
     let hit = attempt(0.5);

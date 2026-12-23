@@ -270,6 +270,9 @@ pub(crate) fn write_save(
     file: FileHandle,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
+    // The game goes on as if it had not been saved: the other players' do not know of it.
+    let kept = sim_world.mods.before_save();
+    sim_world.announce(ee_data::mod_events::SimEvent::GameSaving, &[]);
     let header = super::persist_parts::Header::new(sim_world);
     let list = SaveChunks(build_chunks(owner, sim_world), sim_world);
     fill_header(name, &header, &list.0, list.1);
@@ -278,6 +281,8 @@ pub(crate) fn write_save(
     if r == PF_OK {
         r = write_chunks(&list.0, file, list.1);
     }
+    drop(list);
+    sim_world.mods.after_save(kept);
     r
 }
 
@@ -511,6 +516,9 @@ fn load_into_game(
         );
     }
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = false);
+    if reload && r == PF_OK {
+        crate::mods::running::announce_beginning(true, sim_world);
+    }
     r
 }
 

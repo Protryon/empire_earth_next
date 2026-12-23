@@ -7,6 +7,7 @@ use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::outputs::Acquired;
 use crate::world::unit_class_fields::{GraphicEffectHandle, GraphicObjectHandle};
+use ee_data::mod_events::SimEvent;
 
 // ---- the original's constants
 const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
@@ -920,6 +921,10 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
     if note.on() {
         let result = h.utility_result(new, sim_world);
         note.resume(sim_world).i(result.id).i(result.kind);
+    }
+    if sim_world.hears(SimEvent::UnitConverted) {
+        let converted = sim_world.script_unit(new);
+        sim_world.announce_unit(SimEvent::UnitConverted, unit, &[converted]);
     }
     new
 }

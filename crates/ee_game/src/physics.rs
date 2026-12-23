@@ -749,6 +749,9 @@ fn write_out_of_synch(
             put(file, &line, sim_world);
         }
     }
+    for line in sim_world.mods.dump() {
+        put(file, &format!("{line}\n"), sim_world);
+    }
     let pm_dump = ee_sim::astar::pm::dump_out_of_synch(sim_world).into_text();
     if !pm_dump.is_empty() {
         put(file, &pm_dump, sim_world);
@@ -1016,6 +1019,7 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
         return;
     }
     session.clock.set_presentation_ms(ee_base::time::current_time());
+    let _simulating = crate::mods::running::Simulating::begin();
     let step = frame.owner.update(std::panic::Location::caller(), |sim_world| {
         if session.recording.active() {
             // TEST ONLY: the unit store equals the objects; the world views' check
@@ -1078,7 +1082,10 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
     };
     let (resources, timer) =
         frame.owner.update(std::panic::Location::caller(), |sim_world| tick.civilization(inputs, sim_world));
-    frame.owner.update(std::panic::Location::caller(), |sim_world| deliver_civ_timer(timer, sim_world));
+    frame.owner.update(std::panic::Location::caller(), |sim_world| {
+        deliver_civ_timer(timer, sim_world);
+        sim_world.announce_player_ticks();
+    });
     let weather =
         frame.owner.update(std::panic::Location::caller(), |sim_world| resources.after_civilization(sim_world));
     if weather.resources_due
@@ -1195,6 +1202,8 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
     frame.owner.update(std::panic::Location::caller(), |sim_world| present_outcome(frame, check, sim_world));
     let end_ms = time();
     let game_started = completion.finish_connected(end_ms, frame.owner);
+    let over = p.shared.clock.saved().mGameOver;
+    frame.owner.update(std::panic::Location::caller(), |sim_world| sim_world.end_mods_tick(over));
     if game_started {
         let options = *view.game_options().get();
         if (campaign_name_length(world_handle(&p.shared)) > 0 && options.mCampaignChecksum > 0)

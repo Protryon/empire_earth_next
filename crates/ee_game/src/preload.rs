@@ -196,6 +196,10 @@ fn load_game(
     };
     drop(scope);
     let launched = created.is_some();
+    let resumed = created.as_ref().is_some_and(|launch| {
+        use ee_sim::save_versions::LoadSource::SavedGame;
+        matches!(launch.start, crate::gamecpp::state::Start::Loaded(SavedGame))
+    });
     if let Some(launch) = created {
         if matches!(launch.start, crate::gamecpp::state::Start::New)
             && crate::gamecpp::records::options(options.0).mLoadType == 3
@@ -222,6 +226,9 @@ fn load_game(
         owner.command(|sim_world| {
             crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = false)
         });
+    }
+    if launched {
+        owner.command(|sim_world| crate::mods::running::announce_beginning(resumed, sim_world));
     }
     drop(scope);
     if launched {

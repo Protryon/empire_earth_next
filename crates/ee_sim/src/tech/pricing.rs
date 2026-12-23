@@ -5,6 +5,7 @@ use crate::tech::capture_rec::{tag, Bytes};
 use crate::tech::ffi::ee_tech_epoch_cost_scale;
 use crate::tech::store;
 use crate::tech::tree::{node_cost, EeTechCostInput};
+use ee_data::mod_events::{ScriptValue, SimEvent};
 use ee_data::world_constants::EEWorldConstant as W;
 
 fn class_has_rally_point(world: &crate::World, index: i32) -> bool {
@@ -188,12 +189,16 @@ impl PreparedCost {
 
     /// Snapshot a paid order's refund basis without generating extra TCST rows.
     #[cfg(not(test))]
-    pub(crate) fn reservation_costs(&self) -> [i32; 5] {
-        std::array::from_fn(|i| self.calculate(i as i32 + 2, 1., |_, _, _| {}))
+    pub(crate) fn reservation_costs(&self, world: &crate::World) -> [i32; 5] {
+        std::array::from_fn(|i| {
+            let resource = i as i32 + 2;
+            self.after_mods(world, resource, self.calculate(resource, 1., |_, _, _| {}))
+        })
     }
 
-    pub fn resource(&self, resource: i32, scale: f32) -> i32 {
-        self.calculate(resource, scale, |kind, scale, cost| {
+    /// The rules' cost of a resource, then the mods' word on it.
+    pub fn resource(&self, world: &crate::World, resource: i32, scale: f32) -> i32 {
+        let cost = self.calculate(resource, scale, |kind, scale, cost| {
             if let Some(owner) = &self.recording {
                 let mut r = Bytes::default();
                 r.i32(kind.into())
@@ -203,7 +208,19 @@ impl PreparedCost {
                 r.i32(resource.into()).i32(self.unit_class.into()).f32(scale).i32(cost.into());
                 owner.commit(tag(b"TCST"), &r.0);
             }
-        })
+        });
+        self.after_mods(world, resource, cost)
+    }
+
+    fn after_mods(&self, world: &crate::World, resource: i32, cost: i32) -> i32 {
+        if !world.hears(SimEvent::TechCost) || !(2..7).contains(&resource) {
+            return cost;
+        }
+        let args = [self.player_index, self.technology, resource].map(|n| ScriptValue::Whole(n.into()));
+        match world.inquire_mods(SimEvent::TechCost, &args, ScriptValue::Whole(cost.into())) {
+            ScriptValue::Whole(cost) => cost as i32,
+            _ => cost,
+        }
     }
 }
 
@@ -274,9 +291,9 @@ mod tests {
             lobby_difficulty: 0,
             wonders_to_win: 1,
         });
-        assert_eq!(source().prepare(&world).resource(3, 1.), 150);
+        assert_eq!(source().prepare(&world).resource(&world, 3, 1.), 150);
         world.standalone_options = Some(Default::default());
-        assert_eq!(source().prepare(&world).resource(3, 1.), 125);
+        assert_eq!(source().prepare(&world).resource(&world, 3, 1.), 125);
         world.standalone_options.as_mut().unwrap().mResources = 4;
         let installed = source().prepare(&world);
         crate::world::game_hooks::GameSession::publish(
@@ -286,7 +303,7 @@ mod tests {
         let mut records = Vec::new();
         assert_eq!(installed.calculate(3, 1., |k, scale, cost| records.push((k, scale, cost))), 150);
         assert_eq!(records, [(0, 1., 150)]);
-        assert_eq!(source().prepare(&world).resource(3, 1.), 125);
+        assert_eq!(source().prepare(&world).resource(&world, 3, 1.), 125);
     }
 
     #[test]
@@ -328,7 +345,7 @@ mod tests {
         );
         let published = source().prepare(&world);
         assert_eq!(published.epoch, configured.epoch);
-        assert_eq!((published.resource(2, 0.5), standalone.resource(2, 0.5)), (75, 250));
+        assert_eq!((published.resource(&world, 2, 0.5), standalone.resource(&world, 2, 0.5)), (75, 250));
         assert_eq!(standalone.epoch, Some(EpochFactors { advanced: 1, later: 4.0, first: 0.5, second: 1.25 }));
         assert_eq!(fallback.epoch, Some(EpochFactors { advanced: 1, later: 1.0, first: 1.0, second: 1.0 }));
         assert_eq!(configured.epoch, Some(EpochFactors { advanced: 1, later: 2.0, first: 0.25, second: 0.75 }));

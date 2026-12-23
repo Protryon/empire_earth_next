@@ -121,7 +121,7 @@ fn failure(e: ee_data::text::Failure) -> String {
 
 impl UiDb {
     /// Compiles the three tables, each text read by `read` (a table's name, e.g. `dbuicontrols` -> its text).
-    pub fn load(read: impl FnMut(&str) -> Option<Vec<u8>> + 'static) -> Result<UiDb, String> {
+    pub fn load(read: impl FnMut(&str) -> Option<Vec<u8>> + Send + 'static) -> Result<UiDb, String> {
         let mut content = Content::new(Box::new(read));
         let mut compiled = |name: &str| -> Result<(&'static Table, Vec<u8>), String> {
             let t = spec::table(name);
