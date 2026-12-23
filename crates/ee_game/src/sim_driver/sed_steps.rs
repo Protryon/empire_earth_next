@@ -320,7 +320,7 @@ fn put_ghosts(
             let id = ghosts::at_in(world, i)?;
             let fields = &mut world.ghost_mut(id)?.fields;
             (fields.mTileX, fields.mTileY) = (tx, ty);
-            let class = GhostKey::Handle(id.to_raw()).snapshot_in(world)?.class;
+            let class = GhostKey::Id(id).snapshot_in(world)?.class;
             Some((id, class, ghosts::count_in(world) != 1))
         })(sim_world) else {
             continue;
@@ -360,7 +360,7 @@ fn put_ghosts(
                 (m[0][3], m[1][3], m[2][3]) = (px, py, pz);
             }
         });
-        gc::ghost_preview::fill_ghost_square(owner, session, id.to_raw(), sim_world);
+        gc::ghost_preview::fill_ghost_square(owner, session, id, sim_world);
         let Some([gx, gy]) = ({
             let world = &mut *sim_world;
             ghosts::locate(world, id, [px, py, pz])

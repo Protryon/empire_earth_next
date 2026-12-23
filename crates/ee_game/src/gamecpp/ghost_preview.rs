@@ -3,7 +3,7 @@
 
 use ee_base::math::types::Ge2DPoint;
 use ee_sim::app::ghosts::{self, GhostPreview};
-use ee_sim::ids::{PlayerHandle, UnitHandle};
+use ee_sim::ids::{GhostId, PlayerHandle, UnitHandle};
 use ee_sim::units::ghost_body::{fill_square, Class, GhostHost, Placement};
 #[cfg(not(test))]
 use ee_sim::units::ghost_body::{preview_gate, preview_placement};
@@ -50,11 +50,9 @@ impl GhostHost for Preview<'_> {
         // Creation holds the preview section across clearing and publication.
         ghosts::clear_in(sim_world);
     }
-    fn create(&mut self, class: Class, player: Option<PlayerHandle>, sim_world: &mut ee_sim::World) -> u64 {
-        if class.handle.is_none() {
-            return 0;
-        }
-        ghosts::create_in(sim_world, class.kind as u32 as usize, player).to_raw()
+    fn create(&mut self, class: Class, player: Option<PlayerHandle>, sim_world: &mut ee_sim::World) -> Option<GhostId> {
+        class.handle?;
+        Some(ghosts::create_in(sim_world, class.kind as u32 as usize, player))
     }
     fn wall_piece(&mut self, index: i32) -> (usize, bool) {
         let (part, corner) = ee_sim::units::ucb_release::wall_piece_part(i64::from(index));
@@ -151,7 +149,7 @@ pub(crate) fn footprint<'a>(
 pub(crate) fn fill_ghost_square(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
-    ghost: u64,
+    ghost: GhostId,
     sim_world: &mut ee_sim::World,
 ) {
     fill_square(&mut footprint(owner, &session.ghost_units), ghost, sim_world);
