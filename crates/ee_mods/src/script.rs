@@ -12,7 +12,7 @@ use crate::civilizations::{Premade, TagTrait};
 use crate::game::{Game, PlayerNumber};
 use crate::handlers::{Handler, Kept};
 use crate::kinds::{KindId, KINDS};
-use crate::manifest::{find_file, find_inside, Mod, OptionKind, AOC};
+use crate::manifest::{self, find_file, find_inside, Mod, OptionKind, AOC};
 use crate::ops;
 use crate::table::{FieldId, Serial, Value};
 use crate::things::{Arg, Done, Got, Key, Method, RowRef, Things};
@@ -91,6 +91,11 @@ pub struct Sources {
 }
 
 impl Session {
+    /// Whether The Art of Conquest's content is there: no mod that ran replaces it.
+    pub fn has_aoc(&self) -> bool {
+        manifest::has_aoc(self.mods.iter().filter(|m| self.ran.contains(&m.id)))
+    }
+
     pub fn new(things: Things, mods: Vec<Mod>, skip_unsupported: bool) -> Session {
         Session {
             things,
@@ -580,7 +585,7 @@ ops! {
     }
     ModsActive(s, a) {
         let id = a.text(0, "a mod's id")?;
-        Ok(Out::Bool(id.eq_ignore_ascii_case(AOC) || s.ran.iter().any(|m| m.eq_ignore_ascii_case(&id))))
+        Ok(Out::Bool((s.has_aoc() && id.eq_ignore_ascii_case(AOC)) || s.ran.iter().any(|m| m.eq_ignore_ascii_case(&id))))
     }
     /// `ee.<name>` that `ee` does not hold.
     NoMember(s, a) {
@@ -654,6 +659,10 @@ ops! {
         let m = s.running().clone();
         let made = s.things.add_civilization(&m, &file, a.value(1), &mut s.log);
         made.map(|c| Out::Handle(Handle::Civilization(c)))
+    }
+    LeaveOutMaps(s, a) {
+        let m = s.running().clone();
+        s.things.leave_out_maps(&m, a.value(0)).map(|()| Out::Nil)
     }
     /// `civilization:tag("england")`
     CivilizationTagged(s, a) {
@@ -741,7 +750,8 @@ fn place_epoch(s: &mut Session, a: &Args, after: bool) -> Done<Out> {
 
 // ---- functions that call Lua themselves
 
-/// `unit:rows()`: the rows as they stand when the loop reaches each. The step's upvalues: the kind, the next place.
+/// `unit:rows()`: the rows as they stand when the loop reaches each. The step's upvalues: the kind, the next place
+/// and the row it gave last (none: nil).
 struct Rows;
 impl Callback for Rows {
     fn invoke(l: Context<'_>) -> i32 {
@@ -750,7 +760,8 @@ impl Callback for Rows {
         }
         l.push_value(1);
         l.push_integer(0);
-        l.push_cclosure(Function::new::<RowsNext>(), 2);
+        l.push_nil();
+        l.push_cclosure(Function::new::<RowsNext>(), 3);
         1
     }
 }
@@ -758,15 +769,23 @@ impl Callback for Rows {
 struct RowsNext;
 impl Callback for RowsNext {
     fn invoke(l: Context<'_>) -> i32 {
-        let place = l.to_integer(lua_upvalueindex(2));
+        let place = l.to_integer(lua_upvalueindex(2)) as usize;
+        let last = (l.type_of(lua_upvalueindex(3)) == LUA_TNUMBER).then(|| l.to_integer(lua_upvalueindex(3)) as u64);
+        let mut given = (place, 0);
         let Some(Handle::Kind(kind)) = l.to_handle(lua_upvalueindex(1)).map(Handle::from_words) else { return 0 };
         let row = answer(l, |s| {
-            Ok(s.things.row_at(kind, place as usize)?.map_or(Out::Nil, |row| Out::Handle(Handle::Row(row))))
+            let next = s.things.row_at(kind, place, last.map(Serial))?;
+            Ok(next.map_or(Out::Nil, |(place, row)| {
+                given = (place, row.serial.0);
+                Out::Handle(Handle::Row(row))
+            }))
         });
         match row {
             Ok(flat) => {
-                l.push_integer(place + 1);
+                l.push_integer(given.0 as i64 + 1);
                 l.replace(lua_upvalueindex(2));
+                l.push_integer(given.1 as i64);
+                l.replace(lua_upvalueindex(3));
                 push(l, flat)
             }
             Err(message) => l.error_msg(message),
@@ -974,6 +993,7 @@ fn set_up(l: Context<'_>) {
     set_function(l, c"civilization", function::<Civilization>());
     set_function(l, c"has_civilization", function::<HasCivilization>());
     set_function(l, c"add_civilization", function::<AddCivilization>());
+    set_function(l, c"leave_out_maps", function::<LeaveOutMaps>());
     set_function(l, c"civilization_tag", function::<CivilizationTag>());
     set_function(l, c"trait", function::<Trait>());
     set_function(l, c"on", ops::ON);

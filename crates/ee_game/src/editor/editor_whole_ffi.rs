@@ -256,7 +256,7 @@ impl ActionHost for Host<'_> {
         let mut camera = [0.0; 3];
         crate::gamecpp::rmap_host::create_random_map(
             self.live_world(),
-            plan.epoch,
+            plan.epoch.min(world.tech().epoch_count() - 1),
             &players,
             plan.local,
             catalog.script_at(plan.style),
