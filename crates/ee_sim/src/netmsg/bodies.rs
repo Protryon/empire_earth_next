@@ -2445,6 +2445,24 @@ mod tests {
     }
 
     #[test]
+    fn a_formation_order_without_a_player_changes_no_group() {
+        let mut world = crate::World::new();
+        let group = world.groups_mut().alloc(crate::world::Group::default());
+        install_selection(&mut world, Some(group));
+        let player = accepted::sender(&world, 3).unwrap().handle();
+        let kind = t::CHANGE_FORMATION;
+        let mut bytes = record(kind, &[(1, &5_i32.to_le_bytes()), (2, &[1])]);
+        let order = Record::new(kind, &mut bytes);
+        assert!(order.apply_local(&mut world, None));
+        assert!(world.groups().get(group).unwrap().formation.is_none());
+        assert!(order.apply_local(&mut world, Some(player)));
+        let formation = world.groups().get(group).unwrap().formation;
+        assert!(formation.is_some());
+        assert!(order.apply_local(&mut world, None));
+        assert_eq!(world.groups().get(group).unwrap().formation, formation);
+    }
+
+    #[test]
     fn every_record_type_runs_on_an_empty_world() {
         let sim_world = &mut crate::World::new();
         for t in 0x41..=0xfdu8 {
