@@ -649,3 +649,10 @@ turnhome postcenter +
 turncentroid turncopper +
 turnmean turnhome +
 turnprecise turnhome +
+raidleg postcenter +
+raidtown raidleg +
+raidescape raidleg +
+raidcopper postcenter +
+homedirect turnprecise civ@855379d01a +capready +capdirect
+turnstall turnprecise +
+stallcrew turnstall civ@855379d01a +capready +capdirect
