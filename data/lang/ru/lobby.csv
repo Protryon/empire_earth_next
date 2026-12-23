@@ -235,6 +235,7 @@ resource,key,text
 "EELobbyGame","StartGameError","Ошибка запуска игры"
 "EELobbyGameStatus","CorruptBinaries","Один или несколько ваших файлов Empire Earth либо испорчены, либо неправильны."
 "EELobbyGameStatus","InvalidVersion","Ваша версия игры не совпадает с версией хоста."
+"EELobbyGameStatus","ModsMismatch","Ваши моды не совпадают с модами хоста. Используйте те же моды в том же порядке."
 "EELobbyGameStatus","NotInSavedGame","Ты не участник спасенной игры."
 "EELobbyInterface","ErrorReadingFile","Произошла ошибка при чтении файла."
 "EELobbyInterface","LoadGameError","Ошибка загрузки игры"
