@@ -598,6 +598,12 @@ pub(super) fn action_triggers(world: &crate::World, action: u64) -> Option<Arc<V
     world.scripts.by_action.get(action).map(|a| a.triggers.clone())
 }
 
+/// Whether the command is an idle one whose script checks no condition.
+pub(super) fn idles_without_checks(world: &crate::World, command: Option<ActionHandle>) -> bool {
+    let action = world.scripts.by_action.get(ActionHandle::opt_u64(command));
+    action.is_some_and(|a| a.id == ACTION_IDLE && a.triggers.is_empty())
+}
+
 /// `EEUnitAction::DeleteScripts`: every script and its actions freed.
 pub(crate) fn delete_all(scripts: &mut Scripts) {
     scripts.by_name.clear();
