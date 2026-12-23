@@ -356,11 +356,14 @@ fn selected_upgrade<H: CbHost>(h: &mut H, list: UpgradeList) -> Option<u32> {
     selected.map(|s| s.upgrade)
 }
 
-/// `CivBuilderHidePoints`: the points left's label and number and the accept button hidden.
-fn hide_points<H: CbHost>(h: &mut H) {
+/// The points left's label and number shown, or hidden with the accept button (`CivBuilderHidePoints`).
+fn show_points<H: CbHost>(h: &mut H, shown: bool) {
     h.forms(|m| {
-        for control in [CTL_POINTS_LEFT_LABEL, CTL_POINTS_LEFT, CTL_ACCEPT] {
-            m.set_shown(FORM_BUILDER, control, false);
+        for control in [CTL_POINTS_LEFT_LABEL, CTL_POINTS_LEFT] {
+            m.set_shown(FORM_BUILDER, control, shown);
+        }
+        if !shown {
+            m.set_shown(FORM_BUILDER, CTL_ACCEPT, false);
         }
     });
 }
@@ -970,8 +973,8 @@ impl<H: CbHost> CivBuilderHost for BuilderEvent<H> {
     fn show_button(&mut self, button: BuilderButton, shown: bool) {
         self.host.forms(|m| m.set_shown(FORM_BUILDER, button.control(), shown));
     }
-    fn hide_points(&mut self) {
-        hide_points(&mut self.host);
+    fn show_points(&mut self, shown: bool) {
+        show_points(&mut self.host, shown);
     }
     fn set_naming_a_save(&mut self, on: bool) -> bool {
         with_state(&mut self.host, |s| std::mem::replace(&mut s.naming_a_save, on))

@@ -112,7 +112,8 @@ pub trait CivBuilderHost {
     /// The edited civilization deleted.
     fn clean_up(&mut self);
     fn show_button(&mut self, button: BuilderButton, shown: bool);
-    fn hide_points(&mut self);
+    /// The points left shown, or hidden with the accept button.
+    fn show_points(&mut self, shown: bool);
     /// Whether the next accepted name is an unchanged civilization's save, set to `on` -> what it was.
     fn set_naming_a_save(&mut self, on: bool) -> bool;
     /// `CivBuilderSetCivilizationName`: the edited civilization's name.
@@ -178,15 +179,14 @@ fn accept_save<H: CivBuilderHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i
     }
 }
 
-/// The builder opened: its accept, exit, load and save buttons shown or hidden, and the points when asked.
+/// The builder opened: its accept, exit, load and save buttons and the points left shown or hidden.
 pub fn opened<H: CivBuilderHost>(h: &mut H, shown: OpenButtons) {
     h.show_button(BuilderButton::Accept, shown.accept);
     h.show_button(BuilderButton::Exit, shown.exit);
     h.show_button(BuilderButton::Load, shown.load);
     h.show_button(BuilderButton::Save, shown.save);
-    if shown.hide_points {
-        h.hide_points();
-    }
+    // the forms outlive a session: points hidden in the scenario editor come back in a game
+    h.show_points(!shown.hide_points);
 }
 
 /// `EEUIECBAcceptChanges`: in multiplayer with points left over the player is asked first.

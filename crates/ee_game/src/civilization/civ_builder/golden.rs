@@ -184,8 +184,11 @@ impl CivBuilderHost for World {
         self.out.push(format!("  mode {control} {}", shown as u32));
         self.modes[slot] = shown as u32;
     }
-    fn hide_points(&mut self) {
-        self.r("hidepoints");
+    /// The original only ever hid them, and a builder opened later went without: a bug of its own, mended here.
+    fn show_points(&mut self, shown: bool) {
+        if !shown {
+            self.r("hidepoints");
+        }
     }
     fn set_naming_a_save(&mut self, on: bool) -> bool {
         std::mem::replace(&mut self.naming_a_save, on)

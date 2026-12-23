@@ -590,3 +590,19 @@ fn a_form_without_the_list_has_no_file_and_no_selection_to_reset() {
     assert_eq!(event.reset_selection(UpgradeList::Bought), 0);
     assert_eq!(event.host.model.bought.current(), Some(0));
 }
+
+/// The scenario editor's builder hides the points left. The forms' model stays, so a game's builder shows them again.
+#[test]
+fn the_points_left_come_back_after_the_editors_builder() {
+    use crate::civilization::civ_builder::opened;
+    let mut event = BuilderEvent { host: Fake::new(), form: FORM_BUILDER };
+    let points_shown = |event: &BuilderEvent<Fake>| {
+        [CTL_POINTS_LEFT_LABEL, CTL_POINTS_LEFT].map(|control| event.host.model.is_shown(FORM_BUILDER, control))
+    };
+    let editor = OpenButtons { exit: true, load: true, save: true, hide_points: true, ..OpenButtons::default() };
+    opened(&mut event, editor);
+    assert_eq!(points_shown(&event), [false; 2]);
+    opened(&mut event, OpenButtons { accept: true, load: true, ..OpenButtons::default() });
+    assert_eq!(points_shown(&event), [true; 2]);
+    assert!(event.host.model.is_shown(FORM_BUILDER, CTL_ACCEPT));
+}
