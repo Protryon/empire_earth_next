@@ -2,9 +2,11 @@
 //! rasterizer, and their Load and Save.
 
 use super::*;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::effect3d;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 
 #[derive(Default)]
 struct Host {
@@ -314,57 +316,6 @@ fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
     }
 }
 
-/// A file of typed values.
-#[derive(Default)]
-struct Mem(Vec<u32>, usize);
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        if self.1 == self.0.len() {
-            return 5;
-        }
-        self.1 += 1;
-        *v = self.0[self.1 - 1];
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        *v = u as i32;
-        r
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        if r == 0 {
-            *v = f32::from_bits(u);
-        }
-        r
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut u = 0;
-        let r = self.read_u32(&mut u);
-        *v = u != 0;
-        r
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.0.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn they_save_and_load_the_path_and_the_balls_scales() {
     let mut h = Host::default();
@@ -372,32 +323,32 @@ fn they_save_and_load_the_path_and_the_balls_scales() {
     b.shot.position = 0.5;
     b.shot.scale = 4.0;
     b.shot.glow_scale = 1.5;
-    let mut m = Mem::default();
-    assert_eq!(save_shot(&b, &mut m), 0);
-    assert_eq!(m.0.len(), 2 + 6 + 2);
+    let mut m = WordFile::default();
+    assert_eq!(save_shot(&b, &mut m), Ok(()));
+    assert_eq!(m.items.len(), 2 + 6 + 2);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL);
-    assert_eq!(load_shot(&mut back, &mut Mem(m.0.clone(), 0)), 0);
+    assert_eq!(load_shot(&mut back, &mut WordFile::new(m.items.clone())), Ok(()));
     let (s, t) = (back.shot, b.shot);
     assert_eq!((s.position, s.speed, s.path, s.scale, s.glow_scale), (t.position, t.speed, t.path, 4.0, 1.5));
     // a tracer's has no scales; a short file stops at the first error
     let mut r = made(EE_GFX_EFFECT_KIND_TRACERS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
     r.shot.scale = 4.0;
-    let mut m = Mem::default();
-    save_shot(&r, &mut m);
-    assert_eq!(m.0.len(), 8);
+    let mut m = WordFile::default();
+    assert_eq!(save_shot(&r, &mut m), Ok(()));
+    assert_eq!(m.items.len(), 8);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACERS);
-    assert_eq!(load_shot(&mut back, &mut Mem(m.0[..5].to_vec(), 0)), 5);
+    assert_eq!(load_shot(&mut back, &mut WordFile::new(m.items[..5].to_vec())), Err(Error::EndOfFile));
     assert_eq!((back.shot.path.start, back.shot.path.direction.x), (r.shot.path.start, 0.0));
     // the media is loaded first through the host, and its result ignored
-    let mut f = Mem(m.0.clone(), 0);
+    let mut f = WordFile::new(m.items.clone());
     let mut h = Host::default();
     let res = crate::gfx::effect_rising::effect3d_file(
         EeGfxEffect3DOp::Load,
-        4,
+        Err(Error::NotOpen),
         &mut back,
         &mut f,
         SaveVersion::default(),
         &mut h,
     );
-    assert_eq!((res, h.calls.as_slice()), (0, &["media".to_string()][..]));
+    assert_eq!((res, h.calls.as_slice()), (Ok(()), &["media".to_string()][..]));
 }
