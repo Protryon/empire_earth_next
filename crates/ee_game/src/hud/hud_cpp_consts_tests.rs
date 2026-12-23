@@ -59,10 +59,6 @@ fn c(name: &str) -> i64 {
 fn main_form_sounds_strings_farms_and_keys() {
     assert_eq!(EE_SCREENS_MF_TYPE_FARM as i64, c("kUnitTypeFarm"));
     assert_eq!(EE_SCREENS_MF_TYPE_ROBOTIC_FARM as i64, c("kUnitTypeRoboticFarm"));
-    assert_eq!(EE_SCREENS_MF_KEY_ESCAPE as i64, ee_base::lle_enums::KeyCode::Escape as i64);
-    assert_eq!(EE_SCREENS_MF_KEY_F1 as i64, ee_base::lle_enums::KeyCode::F1 as i64);
-    assert_eq!(EE_SCREENS_MF_KEY_F3 as i64, ee_base::lle_enums::KeyCode::F3 as i64);
-    assert_eq!(EE_SCREENS_MF_KEY_F9 as i64, ee_base::lle_enums::KeyCode::F9 as i64);
 }
 
 /// Once EEUIFMGStatusBox.cpp's "status_box.rs's constants".

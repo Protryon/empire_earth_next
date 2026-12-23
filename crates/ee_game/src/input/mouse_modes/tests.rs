@@ -287,8 +287,8 @@ fn an_unplaceable_ghost_stops_the_build_unless_it_is_one_of_several_farms() {
     }
 }
 
-fn key(k: u32, bits: i64) -> (Op, i64, i64, i64) {
-    (Op::MdKey, k.into(), 0, bits)
+fn key(k: KeyCode, bits: i64) -> (Op, i64, i64, i64) {
+    (Op::MdKey, k as i64, 0, bits)
 }
 
 const DOWN: i64 = KEY_FOUND | KEY_HELD | KEY_JUST_PRESSED;
@@ -306,36 +306,23 @@ fn cinematic(answers: Vec<(Op, i64, i64, i64)>, world: &mut World) -> Vec<i64> {
 fn the_cinematic_keys() {
     let world = &mut World::new();
     // Escape or F1 held and just pressed ends it, unless paused (then F3 may pause)
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_ESCAPE, DOWN)], world), [CINE_END]);
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_F1, DOWN)], world), [CINE_END]);
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_ESCAPE, JUST)], world), [] as [i64; 0]);
+    assert_eq!(cinematic(vec![key(KeyCode::Escape, DOWN)], world), [CINE_END]);
+    assert_eq!(cinematic(vec![key(KeyCode::F1, DOWN)], world), [CINE_END]);
+    assert_eq!(cinematic(vec![key(KeyCode::Escape, JUST)], world), [] as [i64; 0]);
     assert_eq!(
-        cinematic(
-            vec![key(EE_SCREENS_MF_KEY_ESCAPE, DOWN), (Op::CommsPaused, 0, 0, 1), key(EE_SCREENS_MF_KEY_F3, JUST)],
-            world
-        ),
+        cinematic(vec![key(KeyCode::Escape, DOWN), (Op::CommsPaused, 0, 0, 1), key(KeyCode::F3, JUST)], world),
         [CINE_PAUSE]
     );
     // F3 just pressed pauses unless the cinematic is ending; then F9 takes a screenshot
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_F3, JUST), key(EE_SCREENS_MF_KEY_F9, JUST)], world), [CINE_PAUSE]);
+    assert_eq!(cinematic(vec![key(KeyCode::F3, JUST), key(KeyCode::F9, JUST)], world), [CINE_PAUSE]);
     assert_eq!(
-        cinematic(
-            vec![
-                key(EE_SCREENS_MF_KEY_F3, JUST),
-                (Op::MdCinematic, CINE_ENDING, 0, 1),
-                key(EE_SCREENS_MF_KEY_F9, JUST)
-            ],
-            world
-        ),
+        cinematic(vec![key(KeyCode::F3, JUST), (Op::MdCinematic, CINE_ENDING, 0, 1), key(KeyCode::F9, JUST)], world),
         [CINE_SCREENSHOT]
     );
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_F9, KEY_JUST_PRESSED)], world), [] as [i64; 0]);
+    assert_eq!(cinematic(vec![key(KeyCode::F9, KEY_JUST_PRESSED)], world), [] as [i64; 0]);
     // held but not just pressed: neither F3 nor F9
     let held = KEY_FOUND | KEY_HELD;
-    assert_eq!(
-        cinematic(vec![key(EE_SCREENS_MF_KEY_F3, held), key(EE_SCREENS_MF_KEY_F9, held)], world),
-        [] as [i64; 0]
-    );
+    assert_eq!(cinematic(vec![key(KeyCode::F3, held), key(KeyCode::F9, held)], world), [] as [i64; 0]);
 }
 
 #[test]

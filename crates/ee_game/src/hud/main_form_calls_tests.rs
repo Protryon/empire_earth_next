@@ -57,8 +57,8 @@ fn the_mouse_and_the_keys() {
     assert_eq!(f.log.len(), 6);
     let mut f = Fake::default();
     f.answer("key_exists", &[1]).answer("key_just_pressed", &[1]);
-    assert_eq!(run(&mut f, |h, _| h.key(42)), Some(KeyState { held: false, just_pressed: true }));
-    assert_eq!(run(&mut f, |h, _| h.key(42)), None);
+    assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), Some(KeyState { held: false, just_pressed: true }));
+    assert_eq!(run(&mut f, |h, _| h.key(KeyCode::F1)), None);
     let mut f = Fake::default();
     f.answer("mf_mouse_x", &[5]);
     // (a form that is gone has the normal mode)
@@ -179,12 +179,16 @@ fn a_hot_key_makes_an_event_for_each_code() {
     let mut f = Fake::default();
     f.answer("screen_event_new", &[50, 51]);
     let [first, second] = [ScreenEvent::Screen(3.into()), ScreenEvent::Camera(CameraEvent::Rotate)];
-    let key =
-        FormHotKey { key: 1, modifiers: [2, 3, 4], events: [None, Some(first), Some(second), None], always: true };
+    let key = FormHotKey {
+        key: KeyCode::Escape,
+        modifiers: [Some(KeyCode::Digit1), None],
+        events: [None, Some(first), Some(second), None],
+        always: true,
+    };
     run(&mut f, |h, _| h.add_hot_key(&key));
     assert_eq!(
         f.calls(),
-        "screen_event_new(Screen(Numbered(3)))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 3, 4, \
+        "screen_event_new(Screen(Numbered(3)))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 32767, 32767, \
          [None, Some(Numbered(50)), Some(Numbered(51)), None], 0, true)"
     );
 }

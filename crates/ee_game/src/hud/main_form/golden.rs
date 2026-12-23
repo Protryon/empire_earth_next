@@ -13,6 +13,7 @@ use crate::input::camera::CameraEvent;
 use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use ee_base::lle_enums::KeyCode;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::World;
 
@@ -767,9 +768,9 @@ impl<T: Trace> FormHost for T {
     }
     fn add_hot_key(&mut self, key: &FormHotKey) {
         let words = |k: [u32; 2]| (u64::from(k[0]) | u64::from(k[1]) << 32) as i64;
-        let [m1, m2, m3] = key.modifiers.map(i64::from);
+        let [m1, m2] = key.modifiers.map(|modifier| modifier.unwrap_or(KeyCode::NoKey) as i64);
         let [pressed, held, released, double] = key.events.map(|event| event.map_or(u32::MAX, number));
-        let keys = i64::from(key.key) | m1 << 16 | m2 << 32 | m3 << 48;
+        let keys = key.key as i64 | m1 << 16 | m2 << 32 | (KeyCode::NoKey as i64) << 48;
         let events = Io::n([words([pressed, held]), words([released, double])]);
         self.io(Op::AddHotKey, keys, i64::from(key.always) << 32, events);
     }
@@ -916,8 +917,8 @@ impl<T: Trace> MouseHost for T {
     fn shift(&mut self) -> i32 {
         self.a(Op::MdShift, 0) as i32
     }
-    fn key(&mut self, code: u32) -> Option<KeyState> {
-        let bits = self.a(Op::MdKey, code.into());
+    fn key(&mut self, key: KeyCode) -> Option<KeyState> {
+        let bits = self.a(Op::MdKey, key as i64);
         (bits & 1 != 0).then_some(KeyState { held: bits & 2 != 0, just_pressed: bits & 4 != 0 })
     }
     fn set_pointer(&mut self, pointer: PointerShape) {

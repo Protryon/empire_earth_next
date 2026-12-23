@@ -17,6 +17,7 @@ use core::cell::Cell;
 
 use crate::hud::hud_ctl::EeScreensPoint;
 use crate::hud::main_form::*;
+use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::floor;
 use ee_sim::World;
@@ -94,8 +95,8 @@ pub(crate) trait MouseHost: FormHost {
     fn buttons(&mut self) -> MouseButtons;
     /// The shift key's `GetValue()`.
     fn shift(&mut self) -> i32;
-    /// `gISKeyboard->GetEntity(code)`.
-    fn key(&mut self, code: u32) -> Option<KeyState>;
+    /// `gISKeyboard->GetEntity(key)`.
+    fn key(&mut self, key: KeyCode) -> Option<KeyState>;
     /// The pointer to show.
     fn set_pointer(&mut self, pointer: PointerShape);
     /// `UIForm::UpdateMouse`, `UIForm::UpdateKeyboard`: their results.
@@ -249,12 +250,6 @@ pub(crate) trait MouseHost: FormHost {
     /// `PostScreenShot(-1, true, false)`.
     fn take_screenshot(&mut self);
 }
-
-/// The cinematic's keys (DirectInput's codes: `kKeyEscape`, `kKeyF1`, `kKeyF3`, `kKeyF9`).
-pub const EE_SCREENS_MF_KEY_ESCAPE: u32 = 0x01;
-pub const EE_SCREENS_MF_KEY_F1: u32 = 0x3b;
-pub const EE_SCREENS_MF_KEY_F3: u32 = 0x3d;
-pub const EE_SCREENS_MF_KEY_F9: u32 = 0x43;
 
 /// What the main game form is waiting for (`mUIState`): it decides what the mouse does on the map and whose keys
 /// count.
@@ -510,11 +505,11 @@ pub(crate) fn update_keyboard(h: &mut impl MouseHost, mode: MouseMode, world: &m
 fn cinematic_keys(h: &mut impl MouseHost, world: &mut World) {
     let just = |key: Option<KeyState>| key.is_some_and(|k| k.just_pressed);
     let down = |key: Option<KeyState>| key.is_some_and(|k| k.held && k.just_pressed);
-    if (down(h.key(EE_SCREENS_MF_KEY_ESCAPE)) || down(h.key(EE_SCREENS_MF_KEY_F1))) && !h.game_paused() {
+    if (down(h.key(KeyCode::Escape)) || down(h.key(KeyCode::F1))) && !h.game_paused() {
         h.end_cinematic();
-    } else if just(h.key(EE_SCREENS_MF_KEY_F3)) && !h.cinematic_ending(world) {
+    } else if just(h.key(KeyCode::F3)) && !h.cinematic_ending(world) {
         h.pause_cinematic();
-    } else if just(h.key(EE_SCREENS_MF_KEY_F9)) {
+    } else if just(h.key(KeyCode::F9)) {
         h.take_screenshot();
     }
 }

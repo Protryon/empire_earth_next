@@ -17,6 +17,7 @@ use crate::input::camera::*;
 use crate::input::hot_keys::*;
 use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use ee_base::lle_enums::KeyCode;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 use ee_base::string_ids;
@@ -850,59 +851,6 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
 /// The volcano's tech (its calamity mode shows a volcano ghost).
 pub const EE_SCREENS_MF_TECH_VOLCANO: i64 = 0x3f9;
 
-// the keys (rust/base/lle_enums.h: DirectInput's codes and the three modifiers)
-const K_ESCAPE: u16 = 0x01;
-const K_BACK: u16 = 0x0e;
-const K_TAB: u16 = 0x0f;
-const K_Q: u16 = 0x10;
-const K_W: u16 = 0x11;
-const K_R: u16 = 0x13;
-const K_Y: u16 = 0x15;
-const K_U: u16 = 0x16;
-const K_I: u16 = 0x17;
-const K_LBRACKET: u16 = 0x1a;
-const K_RBRACKET: u16 = 0x1b;
-const K_RETURN: u16 = 0x1c;
-const K_A: u16 = 0x1e;
-const K_S: u16 = 0x1f;
-const K_D: u16 = 0x20;
-const K_F: u16 = 0x21;
-const K_G: u16 = 0x22;
-const K_H: u16 = 0x23;
-const K_GRAVE: u16 = 0x29;
-const K_BACKSLASH: u16 = 0x2b;
-const K_Z: u16 = 0x2c;
-const K_X: u16 = 0x2d;
-const K_C: u16 = 0x2e;
-const K_V: u16 = 0x2f;
-const K_B: u16 = 0x30;
-const K_N: u16 = 0x31;
-const K_M: u16 = 0x32;
-const K_COMMA: u16 = 0x33;
-const K_PERIOD: u16 = 0x34;
-const K_SLASH: u16 = 0x35;
-const K_SPACE: u16 = 0x39;
-const K_F1: u16 = 0x3b;
-const K_F2: u16 = 0x3c;
-const K_F3: u16 = 0x3d;
-const K_F4: u16 = 0x3e;
-const K_F5: u16 = 0x3f;
-const K_F10: u16 = 0x44;
-const K_SUBTRACT: u16 = 0x4a;
-const K_ADD: u16 = 0x4e;
-const K_F11: u16 = 0x57;
-const K_NUMPAD_ENTER: u16 = 0x9c;
-const K_UP: u16 = 0xc8;
-const K_PRIOR: u16 = 0xc9;
-const K_LEFT: u16 = 0xcb;
-const K_RIGHT: u16 = 0xcd;
-const K_DOWN: u16 = 0xd0;
-const K_DELETE: u16 = 0xd3;
-const K_CONTROL: u16 = 0xe0;
-const K_SHIFT: u16 = 0xe1;
-const K_ALT: u16 = 0xe2;
-const K_NONE: u16 = 0x7fff;
-
 // the unit types of the selection hot keys (EEUnitClassIDs.h)
 const T_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
 const T_BARRACKS: i32 = ee_data::known::unit::B_BARRACKS;
@@ -925,12 +873,12 @@ const T_CP_MISSILE_BASE: i32 = ee_data::known::unit::CP_MISSILE_BASE;
 const T_PRIEST_TOWER: i32 = ee_data::known::unit::B_PRIEST_TOWER;
 const T_MARKET_CP: i32 = ee_data::known::unit::B_MARKET_CP;
 
-/// One hot key of the form: the key, its three modifiers, its four events (just pressed, pressed, just unpressed,
+/// One hot key of the form: the key, its modifiers, its four events (just pressed, pressed, just unpressed,
 /// double pressed) and whether it always fires (group 0).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FormHotKey {
-    pub key: u16,
-    pub modifiers: [u16; 3],
+    pub key: KeyCode,
+    pub modifiers: [Option<KeyCode>; 2],
     pub events: [Option<ScreenEvent>; 4],
     pub always: bool,
 }
@@ -938,129 +886,130 @@ pub(crate) struct FormHotKey {
 /// The main game form's hot keys in the constructor's order: the ten control groups' four keys each, then the rest.
 pub(crate) fn hot_keys() -> Vec<FormHotKey> {
     use ScrollDirection::*;
-    let key = |key: u16, m1: u16, m2: u16, events: [Option<ScreenEvent>; 4], always: bool| FormHotKey {
-        key,
-        modifiers: [m1, m2, K_NONE],
-        events,
-        always,
-    };
-    let press = |k: u16, m: u16, event: ScreenEvent| key(k, m, K_NONE, [Some(event), None, None, None], false);
+    let key =
+        |key: KeyCode, m1: Option<KeyCode>, m2: Option<KeyCode>, events: [Option<ScreenEvent>; 4], always: bool| {
+            FormHotKey { key, modifiers: [m1, m2], events, always }
+        };
+    let press =
+        |k: KeyCode, m: Option<KeyCode>, event: ScreenEvent| key(k, m, None, [Some(event), None, None, None], false);
     let held =
-        |k: u16, event: CameraEvent| key(k, K_NONE, K_NONE, [None, Some(ScreenEvent::Camera(event)), None, None], true);
+        |k: KeyCode, event: CameraEvent| key(k, None, None, [None, Some(ScreenEvent::Camera(event)), None, None], true);
     let select = |t: i32, workers: bool, military: bool, all: bool| {
         ScreenEvent::Shortcut(Shortcut::units(t, workers, military, all))
     };
     let game = ScreenEvent::Game;
+    use KeyCode::{Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9};
+    const DIGITS: [KeyCode; 10] = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9, Digit0];
     let mut out = Vec::new();
-    for i in 0..10u16 {
+    for (i, digit) in DIGITS.into_iter().enumerate() {
         let group = |action| ScreenEvent::Shortcut(Shortcut::Group { action, group: i as u8 });
         let add = group(GroupAction::Select { add: true });
         out.push(key(
-            i + 2,
-            K_NONE,
-            K_NONE,
+            digit,
+            None,
+            None,
             [Some(group(GroupAction::Select { add: false })), None, None, Some(add)],
             false,
         ));
-        out.push(press(i + 2, K_SHIFT, group(GroupAction::AddSelection)));
-        out.push(press(i + 2, K_CONTROL, group(GroupAction::Create)));
-        out.push(press(i + 2, K_ALT, add));
+        out.push(press(digit, Some(KeyCode::Shift), group(GroupAction::AddSelection)));
+        out.push(press(digit, Some(KeyCode::Control), group(GroupAction::Create)));
+        out.push(press(digit, Some(KeyCode::Alt), add));
     }
-    out.push(press(K_S, K_ALT, game(MainGameEvent::Behavior(Behavior::Scout))));
-    out.push(press(K_D, K_ALT, game(MainGameEvent::Behavior(Behavior::StandGround))));
-    out.push(press(K_G, K_ALT, game(MainGameEvent::Behavior(Behavior::Guard))));
-    out.push(press(K_A, K_ALT, game(MainGameEvent::Behavior(Behavior::Aggressive))));
-    let aircraft = [K_B, K_A, K_F, K_D, K_S, K_W];
+    out.push(press(KeyCode::S, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::Scout))));
+    out.push(press(KeyCode::D, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::StandGround))));
+    out.push(press(KeyCode::G, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::Guard))));
+    out.push(press(KeyCode::A, Some(KeyCode::Alt), game(MainGameEvent::Behavior(Behavior::Aggressive))));
+    let aircraft = [KeyCode::B, KeyCode::A, KeyCode::F, KeyCode::D, KeyCode::S, KeyCode::W];
     for (k, kind) in aircraft.into_iter().zip(Aircraft::ALL) {
-        out.push(press(k, K_NONE, ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
+        out.push(press(k, None, ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
     }
-    out.push(key(K_PRIOR, K_NONE, K_NONE, [Some(game(MainGameEvent::PreviousMessages)), None, None, None], true));
+    out.push(key(KeyCode::Prior, None, None, [Some(game(MainGameEvent::PreviousMessages)), None, None, None], true));
     for (k, kind) in aircraft.into_iter().zip(Aircraft::ALL) {
-        out.push(press(k, K_SHIFT, ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
+        out.push(press(k, Some(KeyCode::Shift), ScreenEvent::Shortcut(Shortcut::Aircraft(kind))));
     }
-    out.push(held(K_UP, CameraEvent::Scroll(Up)));
-    out.push(held(K_DOWN, CameraEvent::Scroll(Down)));
-    out.push(held(K_LEFT, CameraEvent::Scroll(Left)));
-    out.push(held(K_RIGHT, CameraEvent::Scroll(Right)));
+    out.push(held(KeyCode::Up, CameraEvent::Scroll(Up)));
+    out.push(held(KeyCode::Down, CameraEvent::Scroll(Down)));
+    out.push(held(KeyCode::Left, CameraEvent::Scroll(Left)));
+    out.push(held(KeyCode::Right, CameraEvent::Scroll(Right)));
     out.push(key(
-        K_SHIFT,
-        K_NONE,
-        K_NONE,
+        KeyCode::Shift,
+        None,
+        None,
         [Some(game(MainGameEvent::Shift(true))), None, Some(game(MainGameEvent::Shift(false))), None],
         true,
     ));
-    out.push(press(K_DELETE, K_NONE, game(MainGameEvent::Kill { all: false })));
-    out.push(press(K_DELETE, K_SHIFT, game(MainGameEvent::Kill { all: true })));
+    out.push(press(KeyCode::Delete, None, game(MainGameEvent::Kill { all: false })));
+    out.push(press(KeyCode::Delete, Some(KeyCode::Shift), game(MainGameEvent::Kill { all: true })));
     // New: Backspace deletes too (a Mac keyboard's "delete" key is Backspace; it has no forward Delete key)
-    out.push(press(K_BACK, K_NONE, game(MainGameEvent::Kill { all: false })));
-    out.push(press(K_BACK, K_SHIFT, game(MainGameEvent::Kill { all: true })));
-    out.push(press(K_ADD, K_NONE, game(MainGameEvent::Speed { faster: true })));
-    out.push(press(K_SUBTRACT, K_NONE, game(MainGameEvent::Speed { faster: false })));
-    out.push(press(K_ESCAPE, K_NONE, game(MainGameEvent::Escape)));
-    out.push(press(K_RETURN, K_NONE, game(MainGameEvent::Chat)));
-    out.push(press(K_NUMPAD_ENTER, K_NONE, game(MainGameEvent::Chat)));
-    out.push(held(K_RBRACKET, CameraEvent::Zoom { out: false }));
-    out.push(held(K_LBRACKET, CameraEvent::Zoom { out: true }));
-    out.push(press(K_COMMA, K_NONE, select(0, false, true, false)));
-    out.push(press(K_COMMA, K_SHIFT, select(0, false, true, false)));
-    out.push(press(K_COMMA, K_CONTROL, select(0, false, true, true)));
+    out.push(press(KeyCode::Back, None, game(MainGameEvent::Kill { all: false })));
+    out.push(press(KeyCode::Back, Some(KeyCode::Shift), game(MainGameEvent::Kill { all: true })));
+    out.push(press(KeyCode::Add, None, game(MainGameEvent::Speed { faster: true })));
+    out.push(press(KeyCode::Subtract, None, game(MainGameEvent::Speed { faster: false })));
+    out.push(press(KeyCode::Escape, None, game(MainGameEvent::Escape)));
+    out.push(press(KeyCode::Return, None, game(MainGameEvent::Chat)));
+    out.push(press(KeyCode::NumpadEnter, None, game(MainGameEvent::Chat)));
+    out.push(held(KeyCode::RBracket, CameraEvent::Zoom { out: false }));
+    out.push(held(KeyCode::LBracket, CameraEvent::Zoom { out: true }));
+    out.push(press(KeyCode::Comma, None, select(0, false, true, false)));
+    out.push(press(KeyCode::Comma, Some(KeyCode::Shift), select(0, false, true, false)));
+    out.push(press(KeyCode::Comma, Some(KeyCode::Control), select(0, false, true, true)));
     out.push(key(
-        K_GRAVE,
-        K_NONE,
-        K_NONE,
+        KeyCode::Grave,
+        None,
+        None,
         [Some(CameraEvent::Freeze(true)), Some(CameraEvent::Rotate), Some(CameraEvent::Freeze(false)), None]
             .map(|event| event.map(ScreenEvent::Camera)),
         true,
     ));
-    out.push(press(K_PERIOD, K_NONE, game(MainGameEvent::Follow)));
-    let building = |k: u16, t: i32| press(k, K_CONTROL, select(t, false, false, false));
-    out.push(building(K_A, T_ARCHERY_RANGE));
-    out.push(building(K_B, T_BARRACKS));
-    out.push(building(K_C, T_SIEGE_FACTORY));
-    out.push(press(K_F, K_ALT, game(MainGameEvent::Flare)));
-    out.push(building(K_F, T_TANK_FACTORY));
-    out.push(building(K_G, T_GRANARY));
-    out.push(press(K_H, K_NONE, select(T_TOWN_CENTER, false, false, false)));
-    out.push(building(K_I, T_MISSILE_BASE));
-    out.push(building(K_N, T_SETTLEMENT));
-    out.push(building(K_Q, T_AIRPORT));
-    out.push(building(K_R, T_CYBER_FACTORY));
-    out.push(building(K_S, T_STABLE));
-    out.push(building(K_V, T_NAVY_YARD));
-    out.push(building(K_X, T_CYBER_LABORATORY));
-    out.push(building(K_Y, T_TEMPLE));
+    out.push(press(KeyCode::Period, None, game(MainGameEvent::Follow)));
+    let building = |k: KeyCode, t: i32| press(k, Some(KeyCode::Control), select(t, false, false, false));
+    out.push(building(KeyCode::A, T_ARCHERY_RANGE));
+    out.push(building(KeyCode::B, T_BARRACKS));
+    out.push(building(KeyCode::C, T_SIEGE_FACTORY));
+    out.push(press(KeyCode::F, Some(KeyCode::Alt), game(MainGameEvent::Flare)));
+    out.push(building(KeyCode::F, T_TANK_FACTORY));
+    out.push(building(KeyCode::G, T_GRANARY));
+    out.push(press(KeyCode::H, None, select(T_TOWN_CENTER, false, false, false)));
+    out.push(building(KeyCode::I, T_MISSILE_BASE));
+    out.push(building(KeyCode::N, T_SETTLEMENT));
+    out.push(building(KeyCode::Q, T_AIRPORT));
+    out.push(building(KeyCode::R, T_CYBER_FACTORY));
+    out.push(building(KeyCode::S, T_STABLE));
+    out.push(building(KeyCode::V, T_NAVY_YARD));
+    out.push(building(KeyCode::X, T_CYBER_LABORATORY));
+    out.push(building(KeyCode::Y, T_TEMPLE));
     out.push(key(
-        K_Z,
-        K_CONTROL,
-        K_ALT,
+        KeyCode::Z,
+        Some(KeyCode::Control),
+        Some(KeyCode::Alt),
         [Some(game(MainGameEvent::Attack { allies: false })), None, None, None],
         false,
     ));
     out.push(key(
-        K_Z,
-        K_CONTROL,
-        K_SHIFT,
+        KeyCode::Z,
+        Some(KeyCode::Control),
+        Some(KeyCode::Shift),
         [Some(game(MainGameEvent::Attack { allies: true })), None, None, None],
         false,
     ));
-    out.push(press(K_TAB, K_NONE, select(T_CITIZEN, true, false, false)));
-    out.push(press(K_TAB, K_SHIFT, select(T_CITIZEN, true, false, false)));
-    out.push(press(K_TAB, K_CONTROL, select(T_CITIZEN, true, false, true)));
-    out.push(press(K_SPACE, K_NONE, ScreenEvent::Shortcut(Shortcut::PlayerEvent)));
-    out.push(press(K_F1, K_NONE, game(MainGameEvent::EnterEditor)));
-    out.push(press(K_F2, K_NONE, game(MainGameEvent::Perspective)));
-    out.push(press(K_F3, K_NONE, game(MainGameEvent::Pause)));
-    out.push(building(K_BACKSLASH, T_CP_MISSILE_BASE));
-    out.push(building(K_SLASH, T_PRIEST_TOWER));
-    out.push(building(K_M, T_MARKET_CP));
-    out.push(building(K_U, T_UNIVERSITY));
-    out.push(building(K_Z, T_HOSPITAL));
-    out.push(press(K_F4, K_NONE, game(MainGameEvent::QuickSave)));
-    out.push(press(K_F4, K_SHIFT, game(MainGameEvent::QuickLoad(QuickSave::Last))));
-    out.push(press(K_F4, K_CONTROL, game(MainGameEvent::QuickLoad(QuickSave::Auto))));
-    out.push(press(K_F5, K_NONE, game(MainGameEvent::ToggleHidden)));
-    out.push(key(K_F10, K_NONE, K_NONE, [None, None, Some(game(MainGameEvent::Options)), None], false));
-    out.push(press(K_F11, K_NONE, game(MainGameEvent::ToggleClock)));
+    out.push(press(KeyCode::Tab, None, select(T_CITIZEN, true, false, false)));
+    out.push(press(KeyCode::Tab, Some(KeyCode::Shift), select(T_CITIZEN, true, false, false)));
+    out.push(press(KeyCode::Tab, Some(KeyCode::Control), select(T_CITIZEN, true, false, true)));
+    out.push(press(KeyCode::Space, None, ScreenEvent::Shortcut(Shortcut::PlayerEvent)));
+    out.push(press(KeyCode::F1, None, game(MainGameEvent::EnterEditor)));
+    out.push(press(KeyCode::F2, None, game(MainGameEvent::Perspective)));
+    out.push(press(KeyCode::F3, None, game(MainGameEvent::Pause)));
+    out.push(building(KeyCode::Backslash, T_CP_MISSILE_BASE));
+    out.push(building(KeyCode::Slash, T_PRIEST_TOWER));
+    out.push(building(KeyCode::M, T_MARKET_CP));
+    out.push(building(KeyCode::U, T_UNIVERSITY));
+    out.push(building(KeyCode::Z, T_HOSPITAL));
+    out.push(press(KeyCode::F4, None, game(MainGameEvent::QuickSave)));
+    out.push(press(KeyCode::F4, Some(KeyCode::Shift), game(MainGameEvent::QuickLoad(QuickSave::Last))));
+    out.push(press(KeyCode::F4, Some(KeyCode::Control), game(MainGameEvent::QuickLoad(QuickSave::Auto))));
+    out.push(press(KeyCode::F5, None, game(MainGameEvent::ToggleHidden)));
+    out.push(key(KeyCode::F10, None, None, [None, None, Some(game(MainGameEvent::Options)), None], false));
+    out.push(press(KeyCode::F11, None, game(MainGameEvent::ToggleClock)));
     out
 }
 

@@ -8,6 +8,7 @@ use std::cell::RefCell;
 
 use crate::menu::menu_event::{screen_events, MenuEvent};
 use crate::menu::save_load::{FileKind, SaveLoadEvent};
+use ee_base::lle_enums::KeyCode;
 
 screen_events! {
     /// The events of the menu and of its questions, answered yes, and the briefing of the main game form.
@@ -76,8 +77,6 @@ impl Button {
         self as u32
     }
 }
-
-const GO_KEY_ESCAPE: u32 = 1;
 
 /// The Play Scenario event's posted flag (`EEUIEMGOELoadScenario::mPosted`, cleared when an opening hooks the button up).
 pub struct MainGameOptions {
@@ -166,7 +165,7 @@ fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &RefCell<MainGameOptions>, sim_wo
     // divergence: Escape closes the menu (the other half of the main game's Escape toggle); the form keeps its hot
     // keys between openings, so the previous opening's go first
     h.clear_hot_keys();
-    h.add_hot_key(GO_KEY_ESCAPE, OptionsEvent::ReturnToGame);
+    h.add_hot_key(KeyCode::Escape as u32, OptionsEvent::ReturnToGame);
     h.set_button_event(Button::ReturnToGame, OptionsEvent::ReturnToGame);
     h.set_button_event(Button::Resign, OptionsEvent::Resign);
     h.set_button_event(Button::Pause, OptionsEvent::Pause);

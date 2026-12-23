@@ -17,6 +17,7 @@ use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::{self, FormKey};
 use crate::ui_runtime::{ui_objects, world_stack};
 use ee_audio::sound::managerobj::{current as sound_manager, SampleId};
+use ee_base::lle_enums::KeyCode;
 use ee_sim::World;
 
 /// One call on the form: its record (the form, the picked unit, the held text, the dialog message) and the shims.
@@ -524,9 +525,9 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn add_hot_key(&mut self, key: &FormHotKey) {
         let events = key.events.map(|event| event.map(|event| self.c.screen_event_new(event)));
-        let [m1, m2, m3] = key.modifiers.map(u32::from);
+        let [m1, m2] = key.modifiers.map(|modifier| modifier.unwrap_or(KeyCode::NoKey) as u32);
         // (every one of the form's own keys is in the first group)
-        self.c.mf_add_hot_key(self.rec, key.key.into(), m1, m2, m3, events, 0, key.always);
+        self.c.mf_add_hot_key(self.rec, key.key as u32, m1, m2, KeyCode::NoKey as u32, events, 0, key.always);
     }
     #[cfg_attr(test, allow(unused_variables))]
     fn enable_hot_keys(&mut self, group: usize, enabled: bool) {
@@ -713,7 +714,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn shift(&mut self) -> i32 {
         self.c.map_shift_value()
     }
-    fn key(&mut self, code: u32) -> Option<KeyState> {
+    fn key(&mut self, key: KeyCode) -> Option<KeyState> {
+        let code = key as u32;
         self.c
             .key_exists(code)
             .then(|| KeyState { held: self.c.key_value(code), just_pressed: self.c.key_just_pressed(code) })
