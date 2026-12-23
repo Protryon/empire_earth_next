@@ -1,6 +1,6 @@
 //! Unit orders issued during scenario tasks. Each effect run owns its pending
 //! load and rejected lists. Unit IDs are resolved again after callbacks.
-use crate::ids::{GoalId, UnitHandle};
+use crate::ids::GoalId;
 use crate::scenario::effect_types::LoadKind;
 use crate::unit_ids::EEUnitActionID::kActionPrepareToMove;
 
@@ -321,7 +321,8 @@ mod live {
             let state = self.ctx.run_state_mut().expect("effect run");
             if let Some(key) = reuse {
                 state.mGoal = Some(key);
-                let units: Vec<_> = state.lists().load.iter().copied().filter_map(UnitHandle::from_u64).collect();
+                let units: Vec<_> =
+                    state.lists().load.iter().copied().filter_map(crate::ids::UnitHandle::from_u64).collect();
                 goal_calls::append_load_order(
                     owner,
                     crate::units::load::AddPassengers::Handles(key, &units),
@@ -330,11 +331,11 @@ mod live {
                 return LoadPreparation::Reused;
             }
             let load = std::mem::take(&mut state.lists().load);
-            let mut load: Vec<_> = load.into_iter().filter_map(UnitHandle::from_u64).collect();
-            let container = UnitHandle::from_u64(container);
+            let mut load: Vec<_> = load.into_iter().filter_map(crate::ids::UnitHandle::from_u64).collect();
+            let container = crate::ids::UnitHandle::from_u64(container);
             let goal = goal_calls::new_load_in(owner, load_kind(kind), true, container, &mut load, sim_world);
             let state = self.ctx.run_state_mut().expect("effect run");
-            state.lists().load = load.into_iter().map(UnitHandle::raw_u64).collect();
+            state.lists().load = load.into_iter().map(crate::ids::UnitHandle::raw_u64).collect();
             state.mGoal = Some(goal);
             LoadPreparation::Created
         }

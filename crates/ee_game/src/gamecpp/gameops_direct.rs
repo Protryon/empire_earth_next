@@ -1,8 +1,6 @@
 //! Unit queries, projectile setup and sound playback for the game host.
 //! Test hosts supply recorded answers. Reject accidental live calls in those builds.
 
-use ee_sim::ids::UnitHandle;
-
 #[cfg(not(test))]
 pub(crate) use imp::*;
 #[cfg(test)]
