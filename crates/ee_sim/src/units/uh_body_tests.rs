@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{ArenaKey as _, CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::ids::{CalamityClassHandle, GoalId, PatrolGroupId, PlayerHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

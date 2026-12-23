@@ -288,12 +288,13 @@ pub fn unit_order(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::PlayerHandle;
     use crate::units::store::{stage, EeUnitRecord};
     use crate::world::game_hooks::with_world_mut;
 
     fn clear_player(player: u64) -> u32 {
         crate::world::game_hooks::with_world_mut(|w| {
-            crate::units::us_fill::clear_player(w, crate::ids::PlayerHandle::from_u64(player).unwrap())
+            crate::units::us_fill::clear_player(w, PlayerHandle::from_u64(player).unwrap())
         })
     }
 

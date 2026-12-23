@@ -1,7 +1,7 @@
 //! atc.rs's tests: the bodies over a mock world of units (each a small number as its arena slot).
 
 use super::*;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::PlayerHandle;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default)]
