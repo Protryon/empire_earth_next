@@ -97,26 +97,26 @@ fn probed_keys(s: &CivBuilderScreen) -> Vec<(&'static str, Rectangle)> {
 #[test]
 fn every_civ_builder_event_matches_toolkit_factory() {
     let expected = [
-        (51, EE_SCREENS_CB_ACCEPT_CHANGE_NAME),
-        (52, EE_SCREENS_CB_SAVE_NAME_SELECTED),
-        (53, EE_SCREENS_CB_ACCEPT_LOAD),
-        (54, EE_SCREENS_CB_ACCEPT_SAVE),
-        (60, EE_SCREENS_CB_ACCEPT_CHANGES),
-        (61, EE_SCREENS_CB_CANCEL_CHANGES),
-        (62, EE_SCREENS_CB_CANCEL_NAME),
-        (63, EE_SCREENS_CB_SHOW_SAVE),
-        (64, EE_SCREENS_CB_CANCEL_SAVE),
-        (65, EE_SCREENS_CB_SHOW_LOAD),
-        (66, EE_SCREENS_CB_CANCEL_LOAD),
-        (105, EE_SCREENS_CB_DELETE),
-        (118, EE_SCREENS_CB_DELETE),
-        (119, EE_SCREENS_CB_ACCEPT_CHANGE_NAME),
-        (120, EE_SCREENS_CB_ACCEPT_LOAD),
-        (121, EE_SCREENS_CB_ACCEPT_SAVE),
-        (123, EE_SCREENS_CB_SHOW_CHANGE_NAME),
+        (51, CivBuilderEvent::AcceptChangeName),
+        (52, CivBuilderEvent::SaveNameSelected),
+        (53, CivBuilderEvent::AcceptLoad),
+        (54, CivBuilderEvent::AcceptSave),
+        (60, CivBuilderEvent::AcceptChanges),
+        (61, CivBuilderEvent::CancelChanges),
+        (62, CivBuilderEvent::CancelName),
+        (63, CivBuilderEvent::ShowSave),
+        (64, CivBuilderEvent::CancelSave),
+        (65, CivBuilderEvent::ShowLoad),
+        (66, CivBuilderEvent::CancelLoad),
+        (105, CivBuilderEvent::Delete),
+        (118, CivBuilderEvent::Delete),
+        (119, CivBuilderEvent::AcceptChangeName),
+        (120, CivBuilderEvent::AcceptLoad),
+        (121, CivBuilderEvent::AcceptSave),
+        (123, CivBuilderEvent::ShowChangeName),
     ];
     for (db_event_id, screen_event) in expected {
-        assert_eq!(control_event_for(db_event_id, false, false), screen_event, "db event {db_event_id}");
+        assert_eq!(control_event_for(db_event_id, false, false), screen_event.number(), "db event {db_event_id}");
     }
 }
 
@@ -124,7 +124,7 @@ fn every_civ_builder_event_matches_toolkit_factory() {
 fn update_dispatches_buttons_upgrades_and_hover_help() {
     let mut s = screen_with(DialogSnapshot::None);
     assert_eq!(s.active_form(), FORM_CIV_BUILDER);
-    assert_eq!(s.update(Message::Press(EE_SCREENS_CB_SHOW_LOAD)), vec![Action::Event(EE_SCREENS_CB_SHOW_LOAD)]);
+    assert_eq!(s.update(Message::Press(CivBuilderEvent::ShowLoad)), vec![Action::Event(CivBuilderEvent::ShowLoad)]);
     assert_eq!(s.update(Message::BuyUpgrade(3)), vec![Action::BuyUpgrade { line: 3 }]);
     assert_eq!(s.update(Message::ReturnUpgrade(1)), vec![Action::ReturnUpgrade { line: 1 }]);
 
@@ -157,7 +157,7 @@ fn update_handles_sub_dialog_inputs_and_selections() {
         name_dlg.update(Message::NameDialogInput("Greeks".into())),
         vec![Action::SetEditText { form: FORM_CIV_NAME, control: CTL_NEW_NAME_EDIT, text: "Greeks".into() }]
     );
-    assert_eq!(name_dlg.update(Message::NameDialogSubmit), vec![Action::Event(EE_SCREENS_CB_ACCEPT_CHANGE_NAME)]);
+    assert_eq!(name_dlg.update(Message::NameDialogSubmit), vec![Action::Event(CivBuilderEvent::AcceptChangeName)]);
 
     let mut save_dlg = screen_with(DialogSnapshot::Save {
         title: "Save Civilization".into(),
@@ -176,14 +176,14 @@ fn update_handles_sub_dialog_inputs_and_selections() {
             form: FORM_CIV_SAVE,
             control: CTL_SAVE_FILE_LIST,
             line: 1,
-            event: Some(EE_SCREENS_CB_SAVE_NAME_SELECTED),
+            event: Some(CivBuilderEvent::SaveNameSelected),
         }]
     );
     assert_eq!(
         save_dlg.update(Message::SaveNameInput("my_civ".into())),
         vec![Action::SetEditText { form: FORM_CIV_SAVE, control: CTL_SAVE_NAME_EDIT, text: "my_civ".into() }]
     );
-    assert_eq!(save_dlg.update(Message::SaveNameSubmit), vec![Action::Event(EE_SCREENS_CB_ACCEPT_SAVE)]);
+    assert_eq!(save_dlg.update(Message::SaveNameSubmit), vec![Action::Event(CivBuilderEvent::AcceptSave)]);
 
     let mut load_dlg = screen_with(DialogSnapshot::Load {
         title: "Load".into(),
@@ -424,11 +424,11 @@ fn clicking_medallion_buttons_and_hovering_emit_expected_messages() {
     let s = screen_with(DialogSnapshot::None);
     let probed = probed_keys(&s);
     let expected = [
-        ("new_civ", EE_SCREENS_CB_SHOW_CHANGE_NAME),
-        ("load_civ", EE_SCREENS_CB_SHOW_LOAD),
-        ("save_civ", EE_SCREENS_CB_SHOW_SAVE),
-        ("exit_civ", EE_SCREENS_CB_CANCEL_CHANGES),
-        ("accept_civ", EE_SCREENS_CB_ACCEPT_CHANGES),
+        ("new_civ", CivBuilderEvent::ShowChangeName),
+        ("load_civ", CivBuilderEvent::ShowLoad),
+        ("save_civ", CivBuilderEvent::ShowSave),
+        ("exit_civ", CivBuilderEvent::CancelChanges),
+        ("accept_civ", CivBuilderEvent::AcceptChanges),
     ];
     for (key, event) in expected {
         let bounds = probed.iter().find(|(k, _)| *k == key).expect(key).1;
@@ -437,7 +437,7 @@ fn clicking_medallion_buttons_and_hovering_emit_expected_messages() {
         sim.point_at(center);
         sim.simulate(ee_iced::events::click_at(center));
         let msgs: Vec<_> = sim.into_messages().collect();
-        assert!(msgs.contains(&Message::Press(event)), "{key} should emit Press({event:#x}), got {msgs:?}");
+        assert!(msgs.contains(&Message::Press(event)), "{key} should emit Press({event:?}), got {msgs:?}");
     }
 
     // Hovering load button publishes Hover(Load, true).
@@ -468,15 +468,15 @@ fn save_and_load_dialogs_interact_through_simulator() {
 
     let mut sim = simulator(&save);
     sim.click("Save").expect("save button clickable");
-    assert_eq!(sim.into_messages().collect::<Vec<_>>(), vec![Message::Press(EE_SCREENS_CB_ACCEPT_SAVE)]);
+    assert_eq!(sim.into_messages().collect::<Vec<_>>(), vec![Message::Press(CivBuilderEvent::AcceptSave)]);
 
     let mut sim = simulator(&save);
     sim.click("Delete").expect("delete button clickable");
-    assert_eq!(sim.into_messages().collect::<Vec<_>>(), vec![Message::Press(EE_SCREENS_CB_DELETE)]);
+    assert_eq!(sim.into_messages().collect::<Vec<_>>(), vec![Message::Press(CivBuilderEvent::Delete)]);
 
     let mut sim = simulator(&save);
     sim.click("Cancel").expect("cancel button clickable");
-    assert_eq!(sim.into_messages().collect::<Vec<_>>(), vec![Message::Press(EE_SCREENS_CB_CANCEL_SAVE)]);
+    assert_eq!(sim.into_messages().collect::<Vec<_>>(), vec![Message::Press(CivBuilderEvent::CancelSave)]);
 
     // Type into save name edit box.
     let edit_bounds = probed_keys(&save).into_iter().find(|(k, _)| *k == "save_civ_name").unwrap().1;
@@ -503,7 +503,7 @@ fn save_and_load_dialogs_interact_through_simulator() {
 
     let mut sim = simulator(&load);
     sim.click("Load").expect("load button clickable");
-    assert_eq!(sim.into_messages().collect::<Vec<_>>(), vec![Message::Press(EE_SCREENS_CB_ACCEPT_LOAD)]);
+    assert_eq!(sim.into_messages().collect::<Vec<_>>(), vec![Message::Press(CivBuilderEvent::AcceptLoad)]);
 }
 
 #[test]

@@ -166,12 +166,19 @@ impl FrameViewport {
 #[derive(Debug, Default)]
 pub struct GameCamera {
     pub targets: Arc<CameraTargets>,
-    fields: parking_lot::Mutex<EeAppCameraFields>,
-    keys: parking_lot::Mutex<Vec<EeAppCameraKey>>,
-    snapshot: parking_lot::RwLock<Option<CameraSnapshot>>,
+    /// Never held over another lock or a callback.
+    record: parking_lot::Mutex<CameraRecord>,
     pub frame: FrameViewport,
     projection: Numbered<(GeViewport, bool)>,
     zoom: AtomicU32,
+}
+
+#[derive(Debug, Default)]
+struct CameraRecord {
+    fields: EeAppCameraFields,
+    keys: Vec<EeAppCameraKey>,
+    /// none before the first is published
+    snapshot: Option<CameraSnapshot>,
 }
 
 impl std::ops::Deref for GameCamera {
@@ -188,20 +195,21 @@ impl GameCamera {
 
     /// Use a short edit or copy the fields before invoking host callbacks.
     pub fn edit_fields<R>(&self, edit: impl FnOnce(&mut EeAppCameraFields) -> R) -> R {
-        edit(&mut self.fields.lock())
+        edit(&mut self.record.lock().fields)
     }
 
-    pub fn keys(&self) -> parking_lot::MutexGuard<'_, Vec<EeAppCameraKey>> {
-        self.keys.lock()
+    /// The path's keys, under the same rule.
+    pub fn edit_keys<R>(&self, edit: impl FnOnce(&mut Vec<EeAppCameraKey>) -> R) -> R {
+        edit(&mut self.record.lock().keys)
     }
 
     pub fn publish(&self, snapshot: CameraSnapshot) {
         self.set_zoom(snapshot.zoom);
-        *self.snapshot.write() = Some(snapshot);
+        self.record.lock().snapshot = Some(snapshot);
     }
 
     pub fn snapshot(&self) -> Option<CameraSnapshot> {
-        *self.snapshot.read()
+        self.record.lock().snapshot
     }
 
     pub fn set_zoom(&self, value: f32) {
@@ -239,11 +247,11 @@ mod tests {
         let a = GameCamera::default();
         let b = GameCamera::default();
         a.edit_fields(|f| f.mode = 2);
-        a.keys().push(EeAppCameraKey::default());
+        a.edit_keys(|keys| keys.push(EeAppCameraKey::default()));
         a.publish(CameraSnapshot { focus: Default::default(), end_focus: Default::default(), zoom: 1.5, mode: 2 });
         assert_eq!(a.snapshot().unwrap().mode, 2);
         assert_eq!(b.edit_fields(|f| f.mode), 0);
-        assert!(b.keys().is_empty());
+        assert!(b.edit_keys(|keys| keys.is_empty()));
         assert!(b.snapshot().is_none());
     }
 

@@ -578,39 +578,11 @@ pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
     sim_world.world_record.mScenarioManager != 0
 }
 
-// ---- the mixer's conductor, the rasterizers, the output devices
+// ---- the mixer's conductor, the rasterizers
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.
 pub fn gv_rasterizer_is_current(index: u32) -> bool {
     index == 0
-}
-
-/// Fixed-size output names shared between enumeration and selection.
-static OUTPUT_NAMES: std::sync::Mutex<[[u8; 128]; 16]> = std::sync::Mutex::new([[0; 128]; 16]);
-
-/// The names of the playback devices, as [`OUTPUT_NAMES`] holds them; their count.
-pub fn tt_output_devices() -> u32 {
-    let devices = ee_audio::sound::engine::output_devices();
-    let mut names = OUTPUT_NAMES.lock().unwrap_or_else(|e| e.into_inner());
-    let count = devices.len().min(names.len());
-    for (slot, name) in names.iter_mut().zip(devices) {
-        let len = name.len().min(slot.len() - 1);
-        slot[..len].copy_from_slice(&name.as_bytes()[..len]);
-        slot[len] = 0;
-    }
-    count as u32
-}
-
-/// `EEShimOutC(out, names[index])`.
-pub fn tt_output_device(index: u32, out: EeScreensShimOut) {
-    let name = OUTPUT_NAMES.lock().unwrap_or_else(|e| e.into_inner())[index as usize];
-    out_c_string(out, &name);
-}
-
-/// `EEShimOutC(out, text)`: up to its NUL.
-fn out_c_string(out: EeScreensShimOut, text: &[u8]) {
-    let length = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    out.0.extend_from_slice(&text[..length]);
 }
 
 /// `first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.

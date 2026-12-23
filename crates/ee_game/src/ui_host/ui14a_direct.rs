@@ -850,12 +850,13 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64, sim_world:
 /// The cost of a calamity class (0 without the class).
 pub(crate) fn sbt_calamity_cost(calamity: u32, sim_world: &ee_sim::World) -> i64 {
     let class = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity);
-    let class = sim_world.calamity_class_records.get(CalamityClassHandle::opt_raw(class));
+    let class = class.and_then(|class| sim_world.calamity_class_records.get(class));
     class.map_or(0, |class| class.fields.mCost as i64)
 }
 pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     let Some(calamity) = rec.o.mCalamity else { return 0 };
-    let class = sim_world.calamity_class_records.get(calamity.get());
+    let class =
+        CalamityClassHandle::from_raw(calamity.get()).and_then(|class| sim_world.calamity_class_records.get(class));
     class.map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.fields.mClassEnum) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool, sim_world: &ee_sim::World) -> i64 {

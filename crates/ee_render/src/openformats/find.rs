@@ -13,7 +13,6 @@ use ee_sim::geom::graphic::{GraphicGeometry, ModelKey};
 use ee_sim::geom::model_info::ModelInfo;
 use ee_sim::geom::model_store::{CemModel, SharedFrames};
 use ee_sim::geom::model_tree::ModelTree;
-use std::sync::Mutex;
 
 /// Why a model or a texture was not found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,8 +41,8 @@ pub trait OpenFormatHost {
     fn read(&self, name: &[u8]) -> Option<Vec<u8>>;
 }
 
-/// The game's search path (`FSPath`); no path finds nothing. The path is locked only while a file is looked up.
-pub struct FsPathHost<'a>(pub Option<&'a Mutex<FsPath>>);
+/// The game's search path (`FSPath`); no path finds nothing.
+pub struct FsPathHost<'a>(pub Option<&'a FsPath>);
 
 impl OpenFormatHost for FsPathHost<'_> {
     fn read(&self, name: &[u8]) -> Option<Vec<u8>> {
@@ -51,7 +50,7 @@ impl OpenFormatHost for FsPathHost<'_> {
         if name.contains(&0) {
             return None;
         }
-        let mut file = self.0?.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name).ok()?;
+        let mut file = self.0?.find_owned(name).ok()?;
         read_whole(&mut file)
     }
 }
@@ -257,11 +256,7 @@ fn verified<T>(result: Result<T, FindError>) -> Result<T, FindError> {
 }
 
 /// A model on the game's search path (`FSPath` handle); the renderer uploads its meshes at its first draw.
-pub fn find_model_in_path(
-    path: Option<&Mutex<FsPath>>,
-    name: &[u8],
-    shared: &[(u32, i32)],
-) -> Result<CemModel, FindError> {
+pub fn find_model_in_path(path: Option<&FsPath>, name: &[u8], shared: &[(u32, i32)]) -> Result<CemModel, FindError> {
     verified(find_model(&FsPathHost(path), name, shared))
 }
 
@@ -270,7 +265,7 @@ pub use ee_sim::geom::model_tree::cem_to_collision_model;
 /// A texture on the game's search path (`FSPath`); no path finds nothing.
 /// Every read is reported to the texture pack's log (`renderer::texture_pack_log`): a `textures\<name>` the pack holds,
 /// read while the pack is on, is a load that bypassed the pack.
-pub fn find_texture_in_path(path: Option<&Mutex<FsPath>>, name: &[u8]) -> Result<PngTexture, FindError> {
+pub fn find_texture_in_path(path: Option<&FsPath>, name: &[u8]) -> Result<PngTexture, FindError> {
     let found = verified(find_texture(&FsPathHost(path), name));
     if found.is_ok() {
         report_texture_read(path, name);
@@ -279,7 +274,7 @@ pub fn find_texture_in_path(path: Option<&Mutex<FsPath>>, name: &[u8]) -> Result
 }
 
 /// [`find_texture_in_path`]'s report to the texture pack's log.
-fn report_texture_read(path: Option<&Mutex<FsPath>>, name: &[u8]) {
+fn report_texture_read(path: Option<&FsPath>, name: &[u8]) {
     use crate::renderer::texture_pack_log as log;
     const PACK: &[u8] = b"textures-4x\\";
     if name.len() > PACK.len() && name[..PACK.len()].eq_ignore_ascii_case(PACK) {

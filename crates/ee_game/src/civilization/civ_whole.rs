@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use ee_sim::tech::civ_file::Civilization;
 
-use crate::civilization::civ_builder::{BuilderButton, CivBuilderHost, NoFile};
+use crate::civilization::civ_builder::{BuilderButton, CivBuilderHost, NoFile, OpenButtons};
 use crate::civilization::civ_builder_model::{CivBuilderForms, FileDialog, UpgradeList};
 use crate::civilization::civ_edit::Editable;
 use crate::civilization::civ_list::{self, SelectedUpgrade};
@@ -58,10 +58,6 @@ pub(crate) const IDS_YOU_CANT_LOAD_CIVILIZATION_AFTER: i32 = 29784;
 pub(crate) const IDS_YOU_HAVE_NOT_SPENT_ALL: i32 = 29795;
 pub(crate) const IDS_CUSTOM_CIVILIZATION: i32 = 30492;
 pub(crate) const IDS_SPECIAL_POWERS: i32 = 32850;
-
-/// The events this module's code gives the forms (`EEScreenEvent` codes, `civ_builder.rs`).
-const EVENT_BUTTONS: i64 = crate::civilization::civ_builder::EE_SCREENS_CB_BUTTONS as i64;
-const EVENT_CLEAN_UP: i64 = crate::civilization::civ_builder::EE_SCREENS_CB_CLEAN_UP as i64;
 
 /// A string of the language: the text even when `GetString` fails (what the lookup left).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -699,29 +695,8 @@ fn edit_current_civilization<H: CbHost>(h: &mut H, sim_world: &ee_sim::World) {
     h.set_edited(Some(Arc::new(edit)));
 }
 
-/// The builder's open event's flags: the buttons shown, the points hidden.
-#[derive(Clone, Copy, Default)]
-struct OpenButtons {
-    accept: bool,
-    exit: bool,
-    load: bool,
-    save: bool,
-    hide_points: bool,
-}
-
-impl OpenButtons {
-    fn event(self) -> i64 {
-        EVENT_BUTTONS
-            + (i64::from(self.accept)
-                | i64::from(self.exit) << 1
-                | i64::from(self.load) << 2
-                | i64::from(self.save) << 3
-                | i64::from(self.hide_points) << 4)
-    }
-}
-
-/// `CivBuilderOpenForm`: the builder for the current player (its buttons by the kind of game: the open event's
-/// flags), its lists, name and points shown, its sounds loaded.
+/// `CivBuilderOpenForm`: the builder for the current player (its buttons by the kind of
+/// game), its lists, name and points shown, its sounds loaded.
 fn open_form<H: CbHost>(h: &mut H, camera: &ee_render::camera::GameCamera, sim_world: &mut ee_sim::World) -> i32 {
     let hidden = OpenButtons::default();
     let buttons = if h.player_civilization(sim_world).is_none() {
@@ -749,7 +724,7 @@ fn open_form<H: CbHost>(h: &mut H, camera: &ee_render::camera::GameCamera, sim_w
             OpenButtons { accept: true, exit: true, ..hidden }
         }
     };
-    h.forms(|m| m.events.insert(FORM_BUILDER, (buttons.event(), EVENT_CLEAN_UP)));
+    h.forms(|m| m.open_buttons = Some(buttons));
     h.push(FORM_BUILDER, sim_world);
     if !load_sounds(h) {
         return ERROR_FAILED;
