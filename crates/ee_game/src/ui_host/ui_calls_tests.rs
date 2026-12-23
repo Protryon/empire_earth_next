@@ -4,13 +4,6 @@ use super::*;
 use crate::ui_host::game_cpp::Fake;
 
 #[test]
-fn graphics_start_requests_redraw_before_resuming() {
-    let mut f = Fake::default();
-    start_graphics(&mut f);
-    assert_eq!(f.calls(), "request_redraw()\ngfx_post_resume()");
-}
-
-#[test]
 fn pause_graphics_waits() {
     let mut f = Fake::default();
     f.answer("gfx_paused", &[0, 0, 1]);
@@ -64,24 +57,18 @@ fn updates_the_interface() {
 }
 
 #[test]
-fn an_action_runs_under_both_locks() {
+fn an_action_runs_under_the_worlds_lock() {
     let mut f = Fake::default();
     with_action_batch(&mut f, || {});
-    assert_eq!(
-        f.calls(),
-        "manager_lock_for_copy()\nworld_write_lock()\nworld_write_unlock()\nmanager_unlock_for_copy()"
-    );
+    assert_eq!(f.calls(), "world_write_lock()\nworld_write_unlock()");
 }
 
 #[test]
-fn unwinding_an_action_releases_both_locks_in_reverse_order() {
+fn unwinding_an_action_releases_the_worlds_lock() {
     let mut f = Fake::default();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         with_action_batch(&mut f, || panic!("cancel command"));
     }));
     assert!(result.is_err());
-    assert_eq!(
-        f.calls(),
-        "manager_lock_for_copy()\nworld_write_lock()\nworld_write_unlock()\nmanager_unlock_for_copy()"
-    );
+    assert_eq!(f.calls(), "world_write_lock()\nworld_write_unlock()");
 }

@@ -170,8 +170,8 @@ impl PaintRef {
 pub(crate) struct Selection<'a>(pub &'a WorldCell);
 
 impl SelectionHost for Selection<'_> {
-    fn selected_count(&self) -> usize {
-        editor_form_ffi::selected_unit_count() as usize
+    fn selected_count(&self, world: &World) -> usize {
+        world.editor.selected.len()
     }
     fn selected(&self, index: usize, world: &World) -> Option<UnitId> {
         world.units().id_of_handle(editor_form_ffi::selected_unit(index as u32, world)?.raw_u64())

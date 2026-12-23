@@ -127,6 +127,12 @@ pub(super) enum ScreenMessage {
 pub(super) struct Mailbox {
     /// the iced screens up, bottom first (the UI thread's last pump): the top one gets the input
     pub(super) stack: Vec<ScreenId>,
+    /// the ids of the world's forms (the HUD, the editor) in stack order, the covered ones too: the UI thread's stack,
+    /// for whoever asks which screen is up
+    pub(super) world_forms: Vec<u32>,
+    /// what the open scenario editor shows over the map: the UI thread's last pass
+    #[cfg(not(test))]
+    pub(super) editor: Option<crate::editor::editor_form_ffi::EditorView>,
     /// the model-backed screens' stack (they have no toolkit form: [`nav`]), the UI thread's
     pub(super) nav: nav::Nav,
     /// A different instance can replace a dialog with the very same screen id.

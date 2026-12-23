@@ -198,9 +198,6 @@ impl TabHost for Rec {
     fn set_full_view(&mut self, full: bool) {
         self.number(822, 0, i32::from(full));
     }
-    fn redraw(&mut self) {
-        self.number(823, 0, 0);
-    }
     fn set_game_view(&mut self, rectangle: [f32; 4]) {
         self.record(831, [0; 3], [0; 4], rectangle);
     }
@@ -398,7 +395,7 @@ fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
     let form = EditorForm::alone();
     let mut host = Rec::default();
     form.model().ui_hidden = true;
-    form.edge_scroll.store(0x44, Ordering::Relaxed);
+    form.edge_scroll.set(0x44);
     form.copy_data(&mut host, sim_world);
     assert!(form.snapshot().was_ui_hidden);
     assert_eq!(host.log.len(), 3);
@@ -431,7 +428,6 @@ fn select_tab_switches_groups() {
         h.log,
         [
             "822 0x0,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
-            "823 0x0,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "821 0x300,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "821 0x305,0x0,0x0 [5, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
             "821 0x305,0x0,0x0 [4, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
@@ -462,25 +458,25 @@ fn selection_counts_cargo() {
     form.select_unit(&mut h, citizen, sim_world);
     form.select_unit(&mut h, carrier, sim_world);
     assert_eq!(form.snapshot().cargo_units, 2);
-    assert_eq!((0..3).map(|k| form.selected_id(k)).collect::<Vec<_>>(), [150, 7, 150]);
+    assert_eq!(sim_world.editor.selected.iter().map(|id| id.raw()).collect::<Vec<_>>(), [150, 7, 150]);
     assert_eq!(h.log.iter().filter(|l| l.starts_with("830 ")).count(), 1, "the status for the first only");
     h.log.clear();
     form.deselect_unit(&mut h, Some(citizen), sim_world);
-    assert_eq!(form.selected_count(), 2);
+    assert_eq!(sim_world.editor.selected.len(), 2);
     assert!(!h.log.iter().any(|l| l.starts_with("830 ")), "not the first: no status");
     form.deselect_first(&mut h, sim_world);
     assert_eq!(form.snapshot().cargo_units, 1);
     assert_eq!(h.log.last().unwrap(), "830 0x303,0x1096,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
     h.log.clear();
     form.deselect_unit(&mut h, Some(carrier), sim_world);
-    assert_eq!(form.selected_count(), 0);
+    assert_eq!(sim_world.editor.selected.len(), 0);
     assert!(h.log.iter().any(|l| l == "829 0x303,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]"), "{:?}", h.log);
     assert_eq!(h.log.last().unwrap(), "830 0x303,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
     form.select_unit(&mut h, citizen, sim_world);
     form.deselect_unit(&mut h, Some(carrier), sim_world);
-    assert_eq!(form.selected_count(), 1);
+    assert_eq!(sim_world.editor.selected.len(), 1);
     form.clear_selection(&mut h, sim_world);
-    assert_eq!((form.selected_count(), form.snapshot().cargo_units), (0, 0));
+    assert_eq!((sim_world.editor.selected.len(), form.snapshot().cargo_units), (0, 0));
 }
 
 #[test]
@@ -619,7 +615,7 @@ fn editor_model_matches_sim_form_states() {
     let mut rows = golden.lines().filter(|line| line.starts_with("  form tab="));
     let form = EditorForm::alone();
     let mut host = Rec::default();
-    let mut check = || {
+    let mut check = |sim_world: &ee_sim::World| {
         let row = rows.next().unwrap();
         let state = form.snapshot();
         use crate::sim_driver::sed_digest::{form_header, rect_text};
@@ -629,7 +625,7 @@ fn editor_model_matches_sim_form_states() {
         if state.status.visible {
             assert!(row.ends_with(&format!(" lines=1 '{}'", state.status.text)));
         }
-        assert_eq!(form.selected_count(), units.split(',').filter(|id| !id.is_empty()).count());
+        assert_eq!(sim_world.editor.selected.len(), units.split(',').filter(|id| !id.is_empty()).count());
         assert_eq!(form_header(&state, ""), format!("{prefix} sel=[] {}", flags.split_once(" mini=").unwrap().0));
         assert_eq!(
             row.split_once("view=").unwrap().1.split_once(" edges=").unwrap().0,
@@ -641,39 +637,39 @@ fn editor_model_matches_sim_form_states() {
     use EditorPage::{Elevation, Map, Players, Terrain, Units};
     for page in [Map, Terrain, Players, Elevation, Units] {
         form.select_tab(&mut host, page.tab().flag, page, sim_world);
-        check();
+        check(sim_world);
     }
     for text in ["Loading the terrain", ""] {
         form.model().status.set(text.as_bytes());
-        check();
+        check(sim_world);
     }
     for (bottom, hidden) in [(700.0, true), (606.0, false)] {
         form.set_game_view(&mut host, [0.0, 0.0, 1024.0, bottom], hidden, sim_world);
-        check();
+        check(sim_world);
     }
     form.store_group(&mut host, sim_world);
     form.resume_group(&mut host, sim_world);
-    check();
+    check(sim_world);
     let (carrier, citizen, clubman) = (unit(150), unit(7), unit(8));
     form.select_unit(&mut host, carrier, sim_world);
-    check();
+    check(sim_world);
     for unit in [citizen, clubman, carrier] {
         form.select_unit(&mut host, unit, sim_world);
     }
-    check();
+    check(sim_world);
     form.deselect_unit(&mut host, Some(citizen), sim_world);
-    check();
+    check(sim_world);
     form.deselect_first(&mut host, sim_world);
-    check();
+    check(sim_world);
     form.deselect_unit(&mut host, Some(clubman), sim_world);
-    check();
+    check(sim_world);
     form.select_unit(&mut host, citizen, sim_world);
     form.select_unit(&mut host, carrier, sim_world);
-    check();
+    check(sim_world);
     form.clear_selection(&mut host, sim_world);
-    check();
+    check(sim_world);
     form.select_tab(&mut host, Map.tab().flag, Map, sim_world);
-    check();
+    check(sim_world);
     assert_eq!(rows.next(), None);
 }
 

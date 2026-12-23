@@ -245,14 +245,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn is_visible(&mut self) -> bool {
         world_stack::is_visible(self.form())
     }
-    fn redraw_controls(&mut self) {
-        crate::frame::request_redraw();
-    }
-    fn redraw_all(&mut self) {
-        crate::frame::request_redraw();
-    }
     fn force_ui_update(&mut self) {
-        world_stack::request_input_update();
+        ui_objects::request_input_update();
     }
     fn update_jit(&mut self) {
         ui_objects::UiSignal::RefreshGroup.post();

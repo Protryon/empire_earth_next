@@ -43,6 +43,8 @@ pub(crate) enum UiSignal {
     },
     /// The letterbox is gone, or covers the screen: the HUD's backgrounds shown or hidden.
     HudBackgrounds(bool),
+    /// A world is loaded over the editor's: its selected units are gone.
+    EditorSelectionGone,
     /// The player's own hot key chose another selection: its commands are shown.
     SelectionRecalled,
     /// The local player's dock, for its hot key (`None`: no dock on this map).

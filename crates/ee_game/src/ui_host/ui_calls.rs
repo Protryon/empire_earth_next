@@ -13,9 +13,7 @@ pub(crate) fn pause_graphics<C: Cpp + ?Sized>(c: &mut C) {
     }
 }
 
-/// The first frame invalidated before the graphics resume.
 pub(crate) fn start_graphics<C: Cpp + ?Sized>(c: &mut C) {
-    c.request_redraw();
     c.gfx_post_resume();
 }
 
@@ -65,6 +63,8 @@ pub(crate) fn update_interface<C: Cpp + ?Sized>(
         c.world_read_unlock();
     });
     process(c, world);
+    #[cfg(not(test))]
+    crate::editor::editor_form_ffi::publish_view();
 }
 
 /// A new client for the communications (its threads started).
@@ -73,27 +73,18 @@ pub(crate) fn new_client<C: Cpp + ?Sized>(c: &mut C, world_cell: &'static crate:
     c.client_start_threads();
 }
 
-/// Pair both acquisitions even when a host call unwinds. The UI thread can
-/// already own the world through a parent command, so use the paired host
-/// operations that handle nested writes.
+/// The world's write lock is given back even when a host call unwinds. The UI thread can already own the world
+/// through a parent command, so use the paired host operations that handle nested writes.
 pub(crate) fn with_action_batch<C: Cpp + ?Sized>(c: &mut C, run: impl FnOnce()) {
-    struct Batch<'a, C: Cpp + ?Sized> {
-        host: &'a mut C,
-        world_locked: bool,
-    }
+    struct Batch<'a, C: Cpp + ?Sized>(&'a mut C);
     impl<C: Cpp + ?Sized> Drop for Batch<'_, C> {
         fn drop(&mut self) {
-            if self.world_locked {
-                self.host.world_write_unlock();
-            }
-            self.host.manager_unlock_for_copy();
+            self.0.world_write_unlock();
         }
     }
 
-    c.manager_lock_for_copy();
-    let mut batch = Batch { host: c, world_locked: false };
-    batch.host.world_write_lock();
-    batch.world_locked = true;
+    c.world_write_lock();
+    let _batch = Batch(c);
     run();
 }
 

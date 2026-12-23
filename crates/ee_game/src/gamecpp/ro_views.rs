@@ -9,7 +9,6 @@
 use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 
 use ee_base::math::types::GeRectangle;
-use ee_base::math::um::floor;
 use ee_render::gfx::lighting::EeGfxLighting;
 use ee_render::gfx::rfil;
 use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene};
@@ -681,13 +680,12 @@ fn sn_take_terrain(s: &mut Snapshot, map: usize, sim_world: &ee_sim::World) {
     } else {
         super::global_objects::with_map(map, |map| map.colored_rectangle_snapshot(), sim_world)
     };
-    s.brush = None;
-    if crate::ui_runtime::ui_objects::editor_form().is_some() {
-        let r = super::gfxops_direct::brush_rectangle();
-        if super::brush_highlight_shown() {
-            // the rectangle's left, top, right, bottom in whole tiles, stored as a U2DRectangle (bottom first)
-            s.brush = Some([floor(r.bottom), floor(r.left), floor(r.right), floor(r.top)].map(|v| v as i32));
-        }
+    #[cfg(not(test))]
+    {
+        // the editor's highlighted rectangle in whole tiles, stored as a U2DRectangle (bottom first)
+        s.brush = crate::iced_ui::editor_view()
+            .and_then(|view| view.brush)
+            .map(|[left, top, right, bottom]| [bottom, left, right, top].map(|v| ee_base::math::um::floor(v) as i32));
     }
 }
 

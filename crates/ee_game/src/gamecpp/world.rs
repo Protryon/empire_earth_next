@@ -260,7 +260,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         super::picker::reset(owner);
     }
     if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form().is_some() {
-        super::ui_editor_clear_selection(sim_world);
+        super::ui_editor_clear_selection(owner, sim_world);
     }
     if super::wstr::len(
         w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)

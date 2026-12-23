@@ -11,7 +11,7 @@ const SOURCES: [(&[u8], &[u8]); 3] =
 pub(super) fn create(form: FormKey, index: &mut u32) -> (SharedEditorModel, &'static crate::sim_world::WorldCell) {
     // Keep the original script indices of any controls constructed after this tab.
     let (model, owner, _) = crate::editor::editor_form_ffi::building_tab(form);
-    model.lock().instructions_mut().first_index = *index;
+    model.edit().instructions_mut().first_index = *index;
     *index += 18;
     for (dir, _) in SOURCES {
         if let Some(path) = native(&directory(dir)) {
@@ -24,7 +24,7 @@ pub(super) fn create(form: FormKey, index: &mut u32) -> (SharedEditorModel, &'st
 
 pub(super) fn refresh(model: &SharedEditorModel) {
     let lists = SOURCES.map(|(dir, ext)| (file_names(&directory(dir)), ext));
-    let mut model = model.lock();
+    let mut model = model.edit();
     for (media, (names, ext)) in model.instructions_mut().files.iter_mut().zip(lists) {
         media.refresh(names, ext);
     }
@@ -47,7 +47,7 @@ pub(super) fn load(model: &SharedEditorModel, sim_world: &ee_sim::World) {
     let mut path = directory(SOURCES[0].0);
     path.extend_from_slice(&file);
     let readable = !file.is_empty() && native(&path).is_some_and(|path| std::fs::File::open(path).is_ok());
-    let mut model = model.lock();
+    let mut model = model.edit();
     let d = model.instructions_mut();
     for (media, name) in d.files.iter_mut().zip(names) {
         media.name = name;
@@ -59,7 +59,7 @@ pub(super) fn load(model: &SharedEditorModel, sim_world: &ee_sim::World) {
 /// The draft stored into the scenario.
 pub(super) fn store(model: &SharedEditorModel, sim_world: &mut ee_sim::World) {
     let Some(mid) = crate::editor::editor_world::current_manager(sim_world) else { return };
-    let draft = model.lock().instructions.clone();
+    let draft = model.edit().instructions.clone();
     (|world: &mut ee_sim::World| {
         let Some(mgr) = world.scenario_mut().manager_mut(mid) else { return };
         let m = &mut mgr.media_strings;

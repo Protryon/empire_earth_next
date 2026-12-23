@@ -21,13 +21,14 @@ impl EditorBrush {
 }
 
 /// Control callbacks may retain the editor state while the form releases its controls.
-/// This contains only model data. The model never owns the controls or their handles.
+/// This contains only model data. The model never owns the controls or their handles. Give the edit back before
+/// calling anything that can come back to the editor.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct SharedEditorModel(std::sync::Arc<Mutex<EditorModel>>);
+pub(crate) struct SharedEditorModel(std::rc::Rc<RefCell<EditorModel>>);
 
 impl SharedEditorModel {
-    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, EditorModel> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    pub(crate) fn edit(&self) -> RefMut<'_, EditorModel> {
+        self.0.borrow_mut()
     }
 }
 

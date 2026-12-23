@@ -336,10 +336,6 @@ pub(crate) trait FormHost {
     fn is_current(&mut self) -> bool;
     /// `GetManager()->IsFormVisible(this)`.
     fn is_visible(&mut self) -> bool;
-    /// `SetAllControlsDirty()`.
-    fn redraw_controls(&mut self);
-    /// `GetManager()->RedrawAll()`.
-    fn redraw_all(&mut self);
     /// `GetManager()->ForceUIUpdate()`.
     fn force_ui_update(&mut self);
     /// `gUserInterface->UpdateJITManufacturing()` when there is a `gUserInterface`.
@@ -590,6 +586,9 @@ pub enum Retired {
     /// The damage below the view rectangle, and of the whole window.
     DamageBottomPanel,
     DamageWindow,
+    /// `SetAllControlsDirty()`, and the manager's `RedrawAll()`: every frame draws the whole interface.
+    SetAllControlsDirty,
+    RedrawAll,
     /// The control's `SetDirty(true)`.
     SetDirty(HudControl),
     /// `mMouseModes` and `mKeyboardModes` filled: what each state's mouse and keyboard did.
@@ -1157,8 +1156,10 @@ pub(crate) fn set_entity_group(h: &mut impl FormHost, group: ControlGroup, world
     h.select_group(world);
     set_ui_state(h, MouseMode::Normal, world);
     #[cfg(test)]
-    h.retired(Retired::DamageBottomPanel);
-    h.redraw_controls();
+    {
+        h.retired(Retired::DamageBottomPanel);
+        h.retired(Retired::SetAllControlsDirty);
+    }
 }
 
 /// `EEUIFMainGame::BuildUnit` (0x266384): the build mode for a unit's tech when the player can produce it (a click,
@@ -1392,9 +1393,11 @@ pub(crate) fn update_background_media(h: &mut impl FormHost, only_if_visible: bo
             }
         }
         if h.is_current() {
-            h.redraw_controls();
             #[cfg(test)]
-            h.retired(Retired::DamageWindow);
+            {
+                h.retired(Retired::SetAllControlsDirty);
+                h.retired(Retired::DamageWindow);
+            }
         }
     } else {
         if old {
@@ -1418,7 +1421,8 @@ pub(crate) fn show_all_backgrounds(h: &mut impl FormHost) {
     for group in [ControlGroup::Always, ControlGroup::Unit] {
         h.enable_entity_group(group, true);
     }
-    h.redraw_all();
+    #[cfg(test)]
+    h.retired(Retired::RedrawAll);
 }
 
 /// `EEUIFMainGame::HideAllBackgrounds` (0x266960): the backgrounds 0x67..0x7c, then 0x64, 0x65, 0x90, 0x8f, 0x91

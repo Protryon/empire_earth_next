@@ -108,7 +108,7 @@ impl TerrainTab {
             #[cfg(not(test))]
             canvas: Default::default(),
         };
-        t.model.lock().terrain = TerrainSelection {
+        t.model.edit().terrain = TerrainSelection {
             mode: TerrainPaintMode::Terrain,
             kind: (!t.terrains.is_empty()).then_some(0),
             colour: sets.first().copied().map(|set| set as u32),
@@ -122,7 +122,7 @@ impl TerrainTab {
 
     /// Reserve the six palette slots, world canvas and preview for scripted control queries.
     pub(crate) fn mount(&self, index: &mut u32) {
-        let mut model = self.model.lock();
+        let mut model = self.model.edit();
         model.terrain_start = Some(*index);
         model.terrain_centered = true;
         *index += TerrainRow::ALL.len() as u32 + 1;
@@ -139,8 +139,8 @@ impl TerrainTab {
     }
 
     pub(super) fn enter<H: TerrainHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        self.model.lock().terrain_active = true;
-        let selected = self.model.lock().terrain.kind;
+        self.model.edit().terrain_active = true;
+        let selected = self.model.edit().terrain.kind;
         self.refresh_preview();
         if let Some(s) = selected {
             h.post(TerrainChange::Load(self.terrains[s as usize].id), sim_world);
@@ -149,26 +149,26 @@ impl TerrainTab {
 
     /// The selected preview persists when the tab closes, but the list no longer shows thumbnails.
     pub(super) fn leave<H: TerrainHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        let selected = self.model.lock().terrain.kind;
+        let selected = self.model.edit().terrain.kind;
         if let Some(s) = selected {
             if (s as usize) < self.terrains.len() {
                 h.post(TerrainChange::Unload(self.terrains[s as usize].id), sim_world);
             }
         }
-        self.model.lock().terrain_active = false;
+        self.model.edit().terrain_active = false;
     }
 
     /// `SelectTerrain(line)`: the old terrain unloaded, the new one loaded (none out of range).
     pub(super) fn select_terrain<H: TerrainHost + ?Sized>(&self, h: &mut H, line: u32, sim_world: &mut ee_sim::World) {
-        let old = self.model.lock().terrain.kind;
+        let old = self.model.edit().terrain.kind;
         if let Some(old) = old {
             h.post(TerrainChange::Unload(self.terrains[old as usize].id), sim_world);
         }
         if (line as usize) < self.terrains.len() {
-            self.model.lock().terrain.kind = Some(line);
+            self.model.edit().terrain.kind = Some(line);
             h.post(TerrainChange::Load(self.terrains[line as usize].id), sim_world);
         } else {
-            self.model.lock().terrain.kind = None;
+            self.model.edit().terrain.kind = None;
         }
     }
 
@@ -176,7 +176,7 @@ impl TerrainTab {
     pub(super) fn pick_type<H: TerrainHost + ?Sized>(&self, h: &mut H, row: u32, sim_world: &mut ee_sim::World) {
         if let Some(&set) = self.sets.get(row as usize) {
             {
-                let mut model = self.model.lock();
+                let mut model = self.model.edit();
                 let terrain = &mut model.terrain;
                 terrain.colour = Some(set as u32);
                 // Selecting a type scrolls its default colour into view.
@@ -190,7 +190,7 @@ impl TerrainTab {
 
     pub(crate) fn pick_colour(&self, row: u32) {
         if (row as usize) < self.colours.len() {
-            self.model.lock().terrain.colour = Some(row);
+            self.model.edit().terrain.colour = Some(row);
             self.refresh_preview();
         }
     }
@@ -202,7 +202,7 @@ impl TerrainTab {
     }
 
     pub(super) fn mouse_move(&self, host: &mut impl BrushHost, at: [f32; 2], world: &ee_sim::World) {
-        let centered = self.model.lock().terrain.mode != TerrainPaintMode::Bulldozer;
+        let centered = self.model.edit().terrain.mode != TerrainPaintMode::Bulldozer;
         host.highlight(self.form, at, BrushPick::Ground { centered }, world);
     }
 
@@ -210,7 +210,7 @@ impl TerrainTab {
     /// the terrain's own type used as a line, an id 0 past the list's end; none without a selected terrain), else the
     /// bulldozer.
     pub fn paint_action(&self) -> (PaintAction, Option<bool>) {
-        let selection = self.model.lock().terrain;
+        let selection = self.model.edit().terrain;
         if selection.mode == TerrainPaintMode::Bulldozer {
             return (PaintAction::Bulldozer, Some(false));
         }
@@ -225,7 +225,7 @@ impl TerrainTab {
     pub(crate) fn begin_paint(&self) -> PaintAction {
         let (action, centered) = self.paint_action();
         if let Some(centered) = centered {
-            self.model.lock().terrain_centered = centered;
+            self.model.edit().terrain_centered = centered;
         }
         action
     }

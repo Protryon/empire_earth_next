@@ -275,6 +275,20 @@ pub(crate) fn editor_form() -> Option<FormKey> {
     manager()?.editor_form()
 }
 
+/// The current form gets the keyboard and the mouse in the next pass, though neither has news. Any thread may ask.
+pub(crate) fn request_input_update() {
+    if let Some(manager) = manager() {
+        manager.owner.ui.request_input();
+    }
+}
+
+/// Change what blinks on the HUD, while there is one.
+pub(crate) fn set_blinking(change: impl FnOnce(&super::ui_posts::Blinking)) {
+    if let Some(manager) = manager().filter(|m| m.mMainGameForm.load(Ordering::Acquire) != 0) {
+        change(&manager.owner.ui.blinking);
+    }
+}
+
 pub(crate) fn in_scenario_editor() -> bool {
     manager().is_some_and(|m| m.mInScenarioEditor.load(Ordering::Acquire))
 }

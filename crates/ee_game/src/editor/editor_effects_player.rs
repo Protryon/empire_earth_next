@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::editor::editor_effects::*;
-use std::sync::atomic::Ordering;
 
 /// `kSMPlayerAction*`.
 const SCRIPT_CAMERA: u32 = 1;
@@ -26,12 +25,12 @@ pub struct PlayerTypes {
 
 impl PlayerTypes {
     pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
-        let cur = || self.family.current.load(Ordering::Relaxed);
+        let cur = || self.family.current.get();
         match slot {
             DetailEvent::ChangeAction => {
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 if let Some(s) = c.choice(0).selected {
-                    self.family.current.store(s, Ordering::Relaxed);
+                    self.family.current.set(s);
                 }
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
@@ -40,7 +39,7 @@ impl PlayerTypes {
             DetailEvent::Store => {
                 if let Some(s) = c.choice(0).selected {
                     c.fields.mPlayerAction = s as u32;
-                    self.family.current.store(s, Ordering::Relaxed);
+                    self.family.current.set(s);
                 }
                 let p = c.player(0);
                 c.fields.mPlayer = p as u32;
@@ -89,7 +88,7 @@ impl PlayerTypes {
         }
         let p = c.player(0);
         let player = player_name(c, p, sim_world);
-        let cur = self.family.current.load(Ordering::Relaxed);
+        let cur = self.family.current.get();
         let action = c.string(cur.wrapping_add(IDS_TRIGGER_PLAYER_EFFECT_FIRST), sim_world);
         let mut detail = Vec::new();
         match cur {

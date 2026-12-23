@@ -1,4 +1,4 @@
-//! TEST ONLY: EE-SIM reads and drives screen models under the frame lock
+//! TEST ONLY: EE-SIM reads and drives screen models
 //! (the visible screen, its name, a click, the lobby's combos,
 //! the screens' lists, the control of a screen event), the physics' clock, the editor's presence, the idle human's
 //! set-up, the save request, the platform switches, --flare and --volcano, the rules' overrides, the AI manifest's
@@ -15,7 +15,7 @@ use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
 use super::host::*;
-use super::sim_ops::{h, hd, EeSimDriverSim as O, UiLock};
+use super::sim_ops::{h, hd, EeSimDriverSim as O};
 
 use crate::gamecpp::{stats_capture, tech_capture};
 use ee_sim::app::capture as cap;
@@ -38,7 +38,6 @@ const CAMPAIGN_SCENARIO_LIST: u32 = 2; // the campaign scenario select form's sc
 
 /// The visible screen, including model-backed dialogs over the game or editor.
 pub fn top_form() -> u32 {
-    let _lock = UiLock::hold();
     crate::iced_ui::fixture_navigation().last().copied().unwrap_or_default()
 }
 
@@ -49,7 +48,6 @@ pub fn top_form_class() -> String {
 
 /// UI thread. The control's trigger fired: 0, 1 the form is not on top or has no such control, 2 the control has no trigger.
 pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
-    let _lock = UiLock::hold();
     // the model-backed lobby's button: released on its model, its event run
     #[cfg(not(test))]
     if form == FORM_LOBBY && crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) {
@@ -66,7 +64,6 @@ pub fn click(form: u32, index: u32, sim_world: &mut ee_sim::World) -> i32 {
 /// The lobby combo's lines and selection; None when the control is not a combo on the lobby. The lobby's form is
 /// model-backed (`lobby::setup_model`): its combos are the model's while its screen tops the screen stack.
 pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
-    let _lock = UiLock::hold();
     if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
         return None;
     }
@@ -82,7 +79,6 @@ pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
 /// The lobby on top has had its last update from the host's joining (`LobbyControls::updated`). The local server
 /// drops the echoes of the host's own changes, so from here on only the picks change it, each at once.
 pub fn lobby_ready() -> bool {
-    let _lock = UiLock::hold();
     crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) && crate::iced_ui::with_lobby(|m| m.updated)
 }
 
@@ -108,7 +104,6 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
 
 /// UI thread. Pick a line through the same model action as the rendered lobby.
 pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> bool {
-    let _lock = UiLock::hold();
     let Ok(control) = u32::try_from(index) else { return false };
     if crate::iced_ui::nav_top_form() != Some(FORM_LOBBY) {
         return false;
@@ -123,7 +118,6 @@ pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> boo
 /// A screen's list's lines and selection (the campaign's list: the selection only when the list has one; the file
 /// lists: as it is written); None when it is not on top.
 pub fn list_lines(which: i32) -> Option<(Vec<String>, u32)> {
-    let _lock = UiLock::hold();
     // (the screens are model-backed: their lists are their models', iced_ui::nav)
     let (screen, control) = screen_list(which)?;
     let (lines, selection) = crate::iced_ui::nav_list(screen, control)?;
@@ -144,13 +138,11 @@ fn screen_list(which: i32) -> Option<(ScreenId, u32)> {
 
 /// A screen's list's selection changed (as its keys do); false when it is not on top.
 pub fn list_select(which: i32, line: u32) -> bool {
-    let _lock = UiLock::hold();
     screen_list(which).is_some_and(|(screen, control)| crate::iced_ui::nav_list_select(screen, control, line))
 }
 
 /// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
 pub fn control_with_event(form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
-    let _lock = UiLock::hold();
     crate::iced_ui::nav_event_control(form, event, sim_world).map_or(-1, |control| control as i32)
 }
 
@@ -168,7 +160,6 @@ pub(super) fn physics(owner: &crate::sim_world::WorldCell, status: gc::records::
 
 /// The scenario editor on top with a map.
 pub fn editor_up(owner: &crate::sim_world::WorldCell) -> bool {
-    let _lock = UiLock::hold();
     crate::iced_ui::fixture_navigation().last() == Some(&crate::iced_ui::FORM_SCENARIO_EDITOR)
         && owner.status.latest().has_map
 }

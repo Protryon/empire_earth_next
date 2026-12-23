@@ -77,7 +77,7 @@ pub(crate) fn post_minimap(action: MinimapAction) {
     ACTIONS.post_minimap(action);
 }
 
-/// `EEUserInterface::ProcessActions`: runs the queued actions under the UI copy lock and the world's write lock.
+/// `EEUserInterface::ProcessActions`: runs the queued actions under the world's write lock.
 pub(crate) fn process(
     owner: &'static crate::sim_world::WorldCell,
     session: &SharedWorld,

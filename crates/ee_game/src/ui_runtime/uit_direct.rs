@@ -16,16 +16,6 @@ pub(crate) fn sh_form_mouse(form: Option<FormKey>) -> (f32, f32) {
     })
 }
 
-pub(crate) fn mm_redraw_all() {
-    crate::frame::request_redraw();
-}
-pub(crate) fn manager_lock_for_copy() {
-    crate::frame::enter();
-}
-pub(crate) fn manager_unlock_for_copy() {
-    crate::frame::leave();
-}
-
 use crate::hud::main_form_fields::{action, with_fields};
 
 /// A cancellation must target a living unit on the map.

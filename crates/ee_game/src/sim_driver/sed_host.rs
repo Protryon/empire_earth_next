@@ -123,7 +123,7 @@ mod live {
     }
 
     #[cfg(not(test))]
-    fn triggers() -> Option<std::sync::Arc<crate::editor::editor_tscreen_ffi::TriggerPages>> {
+    fn triggers() -> Option<std::rc::Rc<crate::editor::editor_tscreen_ffi::TriggerPages>> {
         groups::trigger_tab(tab(EditorPage::Triggers)?)
     }
 
@@ -156,7 +156,7 @@ mod live {
         })
     }
 
-    pub(crate) fn unit_tab() -> Option<std::sync::Arc<crate::editor::editor_unit::UnitTab>> {
+    pub(crate) fn unit_tab() -> Option<std::rc::Rc<crate::editor::editor_unit::UnitTab>> {
         fwd!(tab(EditorPage::Units).and_then(groups::unit_tab))
     }
 
@@ -176,7 +176,7 @@ mod live {
         }
         crate::gamecpp::game_actions_cpp_host::with_fields(action, |fields| fields.mAction.clone()).flatten()
     }
-    pub(crate) fn terrain_tab() -> Option<std::sync::Arc<crate::editor::editor_terrain::TerrainTab>> {
+    pub(crate) fn terrain_tab() -> Option<std::rc::Rc<crate::editor::editor_terrain::TerrainTab>> {
         fwd!(crate::editor::editor_terrain_ffi::active_tab())
     }
     pub(crate) fn pick_terrain(row: u32, colour: bool, sim_world: &mut ee_sim::World) {
@@ -280,7 +280,7 @@ mod live {
         #[cfg(not(test))]
         {
             use crate::ui_host::ui15a_direct::{sh_editor_selected, sh_editor_selected_count};
-            (0..sh_editor_selected_count())
+            (0..sh_editor_selected_count(sim_world))
                 .map(move |i| ee_sim::ids::UnitHandle::opt_raw(sh_editor_selected(i, sim_world)))
         }
         #[cfg(test)]

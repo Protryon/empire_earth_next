@@ -27,7 +27,7 @@ pub mod editor_form;
 #[cfg(not(test))]
 pub(crate) mod editor_form_ffi;
 #[cfg(not(test))]
-mod editor_form_host;
+pub(crate) mod editor_form_host;
 pub mod editor_groups;
 #[cfg(not(test))]
 pub(crate) mod editor_groups_ffi;

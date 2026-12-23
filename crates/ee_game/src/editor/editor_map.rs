@@ -184,7 +184,7 @@ impl MapTab {
     pub(super) fn from_tables(model: SharedEditorModel, rows: impl IntoIterator<Item = (i32, u32, bool)>) -> Self {
         let (terrains, names) =
             rows.into_iter().filter(|&(id, _, visible)| id >= 0 && visible).map(|(id, name, _)| (id, name)).unzip();
-        model.lock().map_mut().terrain_names = names;
+        model.edit().map_mut().terrain_names = names;
         Self { model, terrains }
     }
 }
@@ -262,7 +262,7 @@ mod tests {
             [(11, 22, true), (21, 42, false), (-1, 33, true), (5, 8, true)],
         );
         assert_eq!(tab.terrains, [11, 5]);
-        assert_eq!(tab.model.lock().map.terrain_names, [22, 8]);
+        assert_eq!(tab.model.edit().map.terrain_names, [22, 8]);
     }
 
     #[test]
@@ -308,7 +308,7 @@ mod tests {
         struct Reentrant(SharedEditorModel);
         impl MapHost for Reentrant {
             fn draw_seed(&mut self) -> i32 {
-                self.0.lock().map_mut().styles.push("Next".into());
+                self.0.edit().map_mut().styles.push("Next".into());
                 4242
             }
 
@@ -318,14 +318,14 @@ mod tests {
 
             fn create(&mut self, action: MapAction) {
                 assert_eq!(action, MapAction::Random { size: 0, style: 0 });
-                let m = self.0.lock();
+                let m = self.0.edit();
                 assert_eq!(m.map.text(ID_SEED_LABEL, &mut |_| unreachable!()), "4242");
                 assert_eq!(m.map.styles, ["Next"]);
             }
         }
 
         let model = SharedEditorModel::default();
-        model.lock().map_mode = MapMode::Random;
+        model.edit().map_mode = MapMode::Random;
         let tab = MapTab::from_tables(model.clone(), []);
         tab.create_from_model(&mut Reentrant(model));
     }
@@ -337,7 +337,7 @@ mod tests {
         assert_eq!(tab.terrains, [100, 102]);
 
         {
-            let mut model = tab.model.lock();
+            let mut model = tab.model.edit();
             let draft = model.map_mut();
             draft.refresh_files(vec![b"ridge.dat".to_vec()]);
             draft.styles = vec!["A".into(), "B".into()];
@@ -365,9 +365,9 @@ mod tests {
         }
         tab.create_from_model(&mut h);
         assert_eq!(h.0, [Step::Create(MapAction::Blank { width: 50, height: 60, terrain: 102 }), Step::Draw]);
-        tab.model.lock().map_mut().pick(ID_ELEVATION_FILE, 0);
+        tab.model.edit().map_mut().pick(ID_ELEVATION_FILE, 0);
         assert_eq!(
-            tab.model.lock().map_elevation,
+            tab.model.edit().map_elevation,
             Some(MapElevation {
                 file: b"ridge".to_vec(),
                 water_cutoff: 20,
@@ -377,13 +377,13 @@ mod tests {
             })
         );
         for (mode, seed_call) in [(MapMode::Seeded, Step::Seed(4321)), (MapMode::Random, Step::Draw)] {
-            tab.model.lock().map_mode = mode;
+            tab.model.edit().map_mode = mode;
             h.0.clear();
             tab.create_from_model(&mut h);
             assert_eq!(h.0, [seed_call, Step::Create(MapAction::Random { size: 2, style: 1 })]);
-            assert!(tab.model.lock().map_elevation.is_none());
+            assert!(tab.model.edit().map_elevation.is_none());
         }
-        assert_eq!(tab.model.lock().map.text(ID_SEED_LABEL, &mut |_| unreachable!()), "9876");
+        assert_eq!(tab.model.edit().map.text(ID_SEED_LABEL, &mut |_| unreachable!()), "9876");
     }
 
     #[test]

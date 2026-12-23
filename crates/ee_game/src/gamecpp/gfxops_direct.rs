@@ -23,9 +23,6 @@ mod stubs {
     pub(crate) fn glow_rows() -> u32 {
         0
     }
-    pub(crate) fn brush_rectangle() -> GeRectangle {
-        GeRectangle { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
-    }
     pub(crate) fn set_viewport_ortho_rect(_: &ee_render::camera::GameCamera, _: &GeRectangle) {}
     pub(crate) fn gobj_frame_count(
         _: &ee_sim::world::game_hooks::SharedWorld,
@@ -49,11 +46,6 @@ mod stubs {
 mod imp {
     use super::super::rast;
     use ee_base::math::types::GeRectangle;
-
-    pub(crate) fn brush_rectangle() -> GeRectangle {
-        let [left, top, right, bottom] = crate::editor::editor_form_ffi::editor_snapshot().brush.rect;
-        GeRectangle { left, top, right, bottom }
-    }
 
     pub(crate) fn set_viewport_ortho_rect(camera: &ee_render::camera::GameCamera, rect: &GeRectangle) {
         let vp = rast::update_game_viewport(|vp| {

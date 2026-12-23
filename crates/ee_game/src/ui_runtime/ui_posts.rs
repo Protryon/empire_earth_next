@@ -67,6 +67,8 @@ pub struct UiRegistration {
     load_percent: AtomicU32,
     /// The graphics thread has begun a frame since the forms last did their work of a frame.
     frame_begun: AtomicBool,
+    /// The current form gets the input though no device has news.
+    input_requested: AtomicBool,
     /// The HUD is in its cinematic mode: the world is drawn behind the panels too.
     cinematic: AtomicBool,
     /// What blinks on the HUD, saved with the game.
@@ -129,6 +131,19 @@ impl UiRegistration {
     /// Whether a frame has begun since the last call.
     pub(crate) fn take_frame(&self) -> bool {
         self.frame_begun.swap(false, Ordering::Acquire)
+    }
+
+    pub(crate) fn request_input(&self) {
+        self.input_requested.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn input_requested(&self) -> bool {
+        self.input_requested.load(Ordering::Acquire)
+    }
+
+    /// The current form has had the input.
+    pub(crate) fn input_done(&self) {
+        self.input_requested.store(false, Ordering::Release);
     }
 
     pub(crate) fn set_cinematic_mode(&self, on: bool) {
@@ -267,6 +282,16 @@ impl UiPosts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_for_input_lasts_until_the_form_had_it() {
+        let ui = UiRegistration::default();
+        assert!(!ui.input_requested());
+        ui.request_input();
+        assert!(ui.input_requested() && ui.input_requested());
+        ui.input_done();
+        assert!(!ui.input_requested());
+    }
 
     #[test]
     fn frames_begun_while_the_ui_was_busy_are_one() {

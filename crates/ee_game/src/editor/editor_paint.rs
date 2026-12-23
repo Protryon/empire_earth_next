@@ -167,7 +167,7 @@ pub(crate) mod live {
     };
     use crate::ui_host::ui14a_direct::PaintActionOwner;
     use crate::ui_host::{game_cpp::Ffi, obj_direct, ui14a_direct::editor_paint};
-    use std::sync::Mutex;
+    use std::cell::RefCell;
 
     fn area(action: &PaintActionOwner, [l, t, r, b]: [i32; 4], sim_world: &mut ee_sim::World) -> bool {
         action.paint.queue_area([l, t, r, b], sim_world)
@@ -193,10 +193,10 @@ pub(crate) mod live {
         Right(Grab),
     }
     #[derive(Default)]
-    pub(crate) struct Canvas(Mutex<Option<Drag>>);
+    pub(crate) struct Canvas(RefCell<Option<Drag>>);
     impl Canvas {
         fn take(&self) -> Option<Drag> {
-            self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+            self.0.take()
         }
         pub(crate) fn cancel(&self) {
             if self.take().is_some() {
@@ -205,7 +205,7 @@ pub(crate) mod live {
         }
         pub(crate) fn store_mouse_tile(&self, sim_world: &ee_sim::World) {
             let (Some(tile), _) = sample(&mut Ffi, [Ffi.mouse_x(), Ffi.mouse_y()], sim_world) else { return };
-            if let Some(Drag::Left(stroke, _)) = self.0.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            if let Some(Drag::Left(stroke, _)) = self.0.borrow_mut().as_mut() {
                 stroke.last = tile;
             }
         }
@@ -246,7 +246,7 @@ pub(crate) mod live {
                 if found && area(&action, square(last, stroke.radius), sim_world) {
                     post(&action, sim_world);
                 }
-                *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Drag::Left(stroke, action));
+                self.0.replace(Some(Drag::Left(stroke, action)));
             } else if terrain.is_none() && Ffi.mouse_right_just_pressed() && !Ffi.mouse_left_down() {
                 self.grab(at, sim_world);
             }
@@ -254,11 +254,11 @@ pub(crate) mod live {
         fn grab(&self, at: [f32; 2], sim_world: &ee_sim::World) {
             if let Some(grab) = Grab::begin(&mut Ffi, at, editor::editor_snapshot().brush.size as i32, sim_world) {
                 bound(true);
-                *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Drag::Right(grab));
+                self.0.replace(Some(Drag::Right(grab)));
             }
         }
-        /// CopyData samples even a stationary cursor while edge-scrolling. Never hold the
-        /// tab lock while calling the game, which can re-enter the editor via an action.
+        /// Once a frame, also with a stationary cursor while the edge scrolls. The drag is taken out while the game
+        /// is called, which can come back to the editor via an action.
         pub(crate) fn tick(&self, sim_world: &mut ee_sim::World) {
             let Some(mut drag) = self.take() else { return };
             let at = [Ffi.mouse_x(), Ffi.mouse_y()];
@@ -295,7 +295,7 @@ pub(crate) mod live {
                     }
                 }
             }
-            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(drag);
+            self.0.replace(Some(drag));
         }
     }
 }

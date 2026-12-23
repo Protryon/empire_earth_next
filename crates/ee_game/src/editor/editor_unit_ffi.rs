@@ -20,6 +20,7 @@ use ee_sim::world::UnitClass;
 
 pub(crate) fn rotate(form: FormKey, input: RotationInput, sim_world: &mut ee_sim::World) {
     if let Some((angle, owner)) = crate::editor::editor_form_ffi::rotate_units(form, input) {
+        sim_world.editor.placement_yaw = angle;
         // Turning the selection may reenter the editor. Release both model locks first.
         crate::menu::shell_calls::rotate(&mut crate::ui_host::game_cpp::Ffi, angle, owner, sim_world);
     }
@@ -361,11 +362,6 @@ impl UnitHost for Host<'_> {
         self.session.camera.set_scene_current(false);
         self.session.camera.set_following(false);
         self.session.camera.set_lists_current(false);
-        crate::frame::request_redraw();
-    }
-
-    fn redraw(&mut self) {
-        crate::frame::request_redraw();
     }
 
     fn in_view(&mut self, at: Ge2DPoint) -> bool {
@@ -419,14 +415,12 @@ impl UnitHost for Host<'_> {
     }
 
     fn selected_count(&mut self, sim_world: &ee_sim::World) -> i32 {
-        traced(sim_world, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0; 4], |_| {
-            crate::editor::editor_calls::sefm_selected_count() as i32
-        })
+        traced(sim_world, EE_SCREENS_SEUN_OP_SELECTED_COUNT, [0; 4], |_| sim_world.editor.selected.len() as i32)
     }
 
     fn cargo_count(&mut self, carrier: i32, sim_world: &ee_sim::World) -> i32 {
         traced(sim_world, EE_SCREENS_SEUN_OP_CARGO_COUNT, [carrier, 0, 0, 0], |world| {
-            let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32);
+            let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32, world);
             ee_sim::units::ffi::resolve_unit_in(world, id)
                 .and_then(|u| world.units().get(u.unit.mComplexUnit?))
                 .map_or(0, |u| u.complex.mCargo.len() as i32)
@@ -511,7 +505,7 @@ impl UnitHost for Host<'_> {
 
     fn cargo_row(&mut self, carrier: i32, index: i32, sim_world: &ee_sim::World) -> Option<(u32, Vec<u8>)> {
         traced(sim_world, EE_SCREENS_SEUN_OP_CARGO_ADD, [carrier, index, 0, 0], |world| {
-            let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32);
+            let id = crate::editor::editor_form_ffi::selected_unit_id(carrier as u32, world);
             let selected = ee_sim::units::ffi::resolve_unit_in(world, id)?;
             let complex = world.units().get(selected.unit.mComplexUnit?)?;
             let cargo = complex.complex.mCargo.get(index as usize).copied().flatten()?;
@@ -538,15 +532,18 @@ impl UnitHost for Host<'_> {
 }
 
 use crate::editor::editor_groups_ffi::unit_tab;
-use std::sync::Arc;
 
 /// Initialize the Units tab for the live form and reserve its logical replay slots.
-pub(crate) fn ee_screens_seun_new(form: FormKey, index: &mut u32, sim_world: &mut ee_sim::World) -> Arc<UnitTab> {
+pub(crate) fn ee_screens_seun_new(
+    form: FormKey,
+    index: &mut u32,
+    sim_world: &mut ee_sim::World,
+) -> std::rc::Rc<UnitTab> {
     let (model, owner, session) = crate::editor::editor_form_ffi::building_tab(form);
     let tools = UnitTools::new();
     let placements = Placements::new(sim_world);
     let view = crate::ui_host::obj_direct::view_rect();
-    Arc::new(UnitTab::new(view, tools, form, index, model, session, owner, placements))
+    std::rc::Rc::new(UnitTab::new(view, tools, form, index, model, session, owner, placements))
 }
 
 pub(crate) fn ee_screens_seun_free(tab: &UnitTab) {
@@ -572,7 +569,7 @@ pub(crate) enum UnitEvent {
 }
 
 /// The units tab of the open editor.
-pub(crate) fn open_tab() -> Option<Arc<UnitTab>> {
+pub(crate) fn open_tab() -> Option<std::rc::Rc<UnitTab>> {
     unit_tab(crate::editor::editor_form_ffi::current_tab(EditorPage::Units)?)
 }
 
@@ -613,9 +610,4 @@ pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent, sim_world: &mut ee_si
         UnitEvent::CancelGate => u.end_gate(h, sim_world),
         UnitEvent::CancelWall => u.end_wall(h, sim_world),
     }
-}
-
-/// The angle new units are placed at, from the current editor's Units tab.
-pub(crate) fn placement_angle() -> f32 {
-    open_tab().map_or(0., |tab| crate::editor::editor_form_ffi::unit_rotation(Some(tab.form)).yaw())
 }

@@ -13,10 +13,7 @@
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::sync::{
-    atomic::{AtomicU32, Ordering},
-    Mutex,
-};
+use std::cell::{Cell, RefCell, RefMut};
 
 pub(crate) use ee_render::gestate::TextAlignment;
 use ee_sim::scenario::fields::EeScenarioEffectFields;
@@ -161,47 +158,47 @@ pub struct Fx<'a, H: DetailHost + ?Sized, F = EeScenarioEffectFields> {
 
 impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn edit_text(&self, field: EffectText) -> std::sync::Arc<[u8]> {
-        self.model.lock().trigger_draft.effect_text[field as usize].text.clone()
+        self.model.edit().trigger_draft.effect_text[field as usize].text.clone()
     }
 
     pub(crate) fn set_edit_text(&self, field: EffectText, text: &[u8]) {
-        self.model.lock().trigger_draft.effect_text[field as usize].text = text.into();
+        self.model.edit().trigger_draft.effect_text[field as usize].text = text.into();
     }
 
     pub(crate) fn show_text(&self, field: EffectText, x: f32, y: f32, width: i32) {
         let (x, y) = (x as i32, y as i32);
         let height = if field == EffectText::Line { 20 } else { 80 };
-        let edit = &mut self.model.lock().trigger_draft.effect_text[field as usize];
+        let edit = &mut self.model.edit().trigger_draft.effect_text[field as usize];
         edit.rect = [x, y, x + width - 1, y + height - 1];
         edit.text = Default::default();
         edit.visible = true;
     }
 
     pub(crate) fn hide_text(&self, field: EffectText) {
-        self.model.lock().trigger_draft.effect_text[field as usize].visible = false;
+        self.model.edit().trigger_draft.effect_text[field as usize].visible = false;
     }
 
     pub(crate) fn amount(&self) -> crate::editor::editor_tscreen::EffectAmount {
-        self.model.lock().trigger_draft.effect_amount.clone()
+        self.model.edit().trigger_draft.effect_amount.clone()
     }
 
     pub(crate) fn set_amount(&self, value: i32) {
-        self.model.lock().trigger_draft.effect_amount.text = value.to_string().into();
+        self.model.edit().trigger_draft.effect_amount.text = value.to_string().into();
     }
 
     pub(crate) fn show_amount(&self, x: f32, y: f32) {
-        let field = &mut self.model.lock().trigger_draft.effect_amount;
+        let field = &mut self.model.edit().trigger_draft.effect_amount;
         field.origin = [x as i32, y as i32];
         field.visible = true;
     }
 
     pub(crate) fn hide_amount(&self) {
-        self.model.lock().trigger_draft.effect_amount.visible = false;
+        self.model.edit().trigger_draft.effect_amount.visible = false;
     }
 
     // Captions and sliders share positioning in the effect layouts.
     pub(crate) fn display(&self, item: LayoutItem, k: u32, shown: bool) {
-        let draft = &mut self.model.lock().trigger_draft;
+        let draft = &mut self.model.edit().trigger_draft;
         match item {
             Caption => draft.effect_captions[k as usize].visible = shown,
             Slider => draft.effect_sliders[k as usize].visible = shown,
@@ -214,7 +211,7 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         self.display(item, k, false);
     }
     pub(crate) fn rect(&self, item: LayoutItem, k: u32) -> [f32; 4] {
-        let draft = &self.model.lock().trigger_draft;
+        let draft = &self.model.edit().trigger_draft;
         match item {
             Caption => draft.effect_captions[k as usize].rect,
             Slider => draft.effect_sliders[k as usize].track.rect,
@@ -231,14 +228,14 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         self.rect(item, k)[3]
     }
     pub(crate) fn set_rect(&self, item: LayoutItem, k: u32, x: f32, y: f32, w: f32, h: f32) {
-        let draft = &mut self.model.lock().trigger_draft;
+        let draft = &mut self.model.edit().trigger_draft;
         match item {
             Caption => draft.effect_captions[k as usize].rect = [x, y, x + w, y + h].map(|v| v as i32),
             Slider => draft.effect_sliders[k as usize].resize(x, y, w, h),
         }
     }
     pub(crate) fn locate(&self, item: LayoutItem, k: u32, x: f32, y: f32) {
-        let draft = &mut self.model.lock().trigger_draft;
+        let draft = &mut self.model.edit().trigger_draft;
         match item {
             Caption => {
                 let rect = &mut draft.effect_captions[k as usize].rect;
@@ -250,39 +247,39 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         }
     }
     pub(crate) fn align(&self, k: u32, align: TextAlignment) {
-        self.model.lock().trigger_draft.effect_captions[k as usize].alignment = Some(align);
+        self.model.edit().trigger_draft.effect_captions[k as usize].alignment = Some(align);
     }
     pub(crate) fn text_id(&mut self, k: u32, id: u32, sim_world: &mut ee_sim::World) {
         let title = self.string(id, sim_world);
         self.text(k, &title);
     }
     pub(crate) fn text(&self, k: u32, text: &[u8]) {
-        self.model.lock().trigger_draft.effect_captions[k as usize].text = text.into();
+        self.model.edit().trigger_draft.effect_captions[k as usize].text = text.into();
     }
     pub(crate) fn number(&self, k: u32, n: i32) {
         self.text(k, n.to_string().as_bytes());
     }
     pub(crate) fn text_int(&mut self, k: u32) -> i32 {
-        crate::hud::hud_direct::atoi(&self.model.lock().trigger_draft.effect_captions[k as usize].text)
+        crate::hud::hud_direct::atoi(&self.model.edit().trigger_draft.effect_captions[k as usize].text)
     }
     pub(crate) fn radio_checked(&self, k: usize) -> bool {
-        self.model.lock().trigger_draft.effect_radios[k].checked
+        self.model.edit().trigger_draft.effect_radios[k].checked
     }
     pub(crate) fn radio_edge(&self, k: usize, edge: usize) -> f32 {
-        self.model.lock().trigger_draft.effect_radios[k].bounds[edge] as f32
+        self.model.edit().trigger_draft.effect_radios[k].bounds[edge] as f32
     }
     pub(crate) fn hide_radio(&self, k: usize) {
-        let field = &mut self.model.lock().trigger_draft.effect_radios[k];
+        let field = &mut self.model.edit().trigger_draft.effect_radios[k];
         field.visible = false;
         field.action = RadioAction::None;
     }
     pub(crate) fn bind_pair(&self, k: usize, action: RadioAction) {
-        for radio in &mut self.model.lock().trigger_draft.effect_radios[k..k + 2] {
+        for radio in &mut self.model.edit().trigger_draft.effect_radios[k..k + 2] {
             radio.action = action;
         }
     }
     pub(crate) fn choose_radio(&mut self, k: usize, sim_world: &mut ee_sim::World) {
-        let Some(radio) = self.model.lock().trigger_draft.effect_radios.get(k).copied() else { return };
+        let Some(radio) = self.model.edit().trigger_draft.effect_radios.get(k).copied() else { return };
         if !radio.visible || radio.checked {
             return;
         }
@@ -291,7 +288,7 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         match radio.action {
             RadioAction::None => {}
             RadioAction::Message => {
-                self.model.lock().trigger_draft.effect_text[EffectText::Line as usize].visible = !first;
+                self.model.edit().trigger_draft.effect_text[EffectText::Line as usize].visible = !first;
                 if first {
                     self.hide(Caption, 3)
                 } else {
@@ -313,51 +310,51 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         }
     }
     pub(crate) fn effect_check(&self, index: usize) -> bool {
-        self.model.lock().trigger_draft.effect_checks[index].checked
+        self.model.edit().trigger_draft.effect_checks[index].checked
     }
 
     pub(crate) fn set_checked(&self, index: usize, on: bool) {
-        self.model.lock().trigger_draft.effect_checks[index].checked = on;
+        self.model.edit().trigger_draft.effect_checks[index].checked = on;
     }
 
     pub(crate) fn show_check(&self, index: usize, label: Option<u32>, x: f32, y: f32, width: i32) {
-        let field = &mut self.model.lock().trigger_draft.effect_checks[index];
+        let field = &mut self.model.edit().trigger_draft.effect_checks[index];
         let (x, y) = (x as i32, y as i32);
         field.bounds = Some([x, y, x + width - 1, y + 19]);
         field.label = label;
     }
 
     pub(crate) fn hide_check(&self, index: usize) {
-        self.model.lock().trigger_draft.effect_checks[index].bounds = None;
+        self.model.edit().trigger_draft.effect_checks[index].bounds = None;
     }
 
     pub(crate) fn check(&mut self, k: u32) {
-        let radios = &mut self.model.lock().trigger_draft.effect_radios;
+        let radios = &mut self.model.edit().trigger_draft.effect_radios;
         radios[k as usize].checked = true;
         radios[(k ^ 1) as usize].checked = false;
     }
     pub(crate) fn slider(&self, k: u32) -> i32 {
-        self.model.lock().trigger_draft.effect_sliders[k as usize].track.value
+        self.model.edit().trigger_draft.effect_sliders[k as usize].track.value
     }
     pub(crate) fn set_slider(&mut self, k: u32, value: i32, sim_world: &mut ee_sim::World) {
         let previous = self.slider(k);
-        self.model.lock().trigger_draft.effect_sliders[k as usize].track.set(value);
+        self.model.edit().trigger_draft.effect_sliders[k as usize].track.set(value);
         if self.slider(k) != previous {
             self.fire_range(k, sim_world);
         }
     }
     pub(crate) fn range(&mut self, k: u32, lo: i32, hi: i32, sim_world: &mut ee_sim::World) {
         let previous = self.slider(k);
-        self.model.lock().trigger_draft.effect_sliders[k as usize].range(lo, hi);
+        self.model.edit().trigger_draft.effect_sliders[k as usize].range(lo, hi);
         if previous != self.slider(k) {
             self.fire_range(k, sim_world);
         }
     }
     pub(crate) fn set_role(&self, k: u32, role: SliderRole) {
-        self.model.lock().trigger_draft.effect_sliders[k as usize].role = role;
+        self.model.edit().trigger_draft.effect_sliders[k as usize].role = role;
     }
     pub(crate) fn fire_range(&mut self, k: u32, sim_world: &mut ee_sim::World) {
-        let slider = self.model.lock().trigger_draft.effect_sliders[k as usize];
+        let slider = self.model.edit().trigger_draft.effect_sliders[k as usize];
         if let Some((label, text)) = slider.caption(|id| self.string(id, sim_world)) {
             self.text(label, &text);
         }
@@ -365,7 +362,7 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
     pub(crate) fn show_choice(&self, k: u32, origin: [f32; 2], width: i32, lines: Vec<Vec<u8>>) {
         let [x, y] = origin.map(|v| v as i32);
         // ChangeWidth used the requested width and the combo's 18-unit text height.
-        self.model.lock().trigger_draft.effect_choices[k as usize] = crate::editor::editor_tscreen::EffectChoice {
+        self.model.edit().trigger_draft.effect_choices[k as usize] = crate::editor::editor_tscreen::EffectChoice {
             lines: lines.into(),
             selected: None,
             bounds: Some([x, y, x + width, y + 18]),
@@ -383,39 +380,39 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         self.show_choice(k, origin, width, lines);
     }
     pub(crate) fn hide_choice(&self, k: u32) {
-        self.model.lock().trigger_draft.effect_choices[k as usize].bounds = None;
+        self.model.edit().trigger_draft.effect_choices[k as usize].bounds = None;
     }
     pub(crate) fn choice(&self, k: u32) -> crate::editor::editor_tscreen::EffectChoice {
-        self.model.lock().trigger_draft.effect_choices[k as usize].clone()
+        self.model.edit().trigger_draft.effect_choices[k as usize].clone()
     }
     pub(crate) fn choice_rect(&self, k: u32) -> [f32; 4] {
         self.choice(k).bounds.unwrap_or_default().map(|v| v as f32)
     }
     pub(crate) fn select_choice(&self, k: u32, line: u32) {
-        self.model.lock().trigger_draft.effect_choices[k as usize].select(line);
+        self.model.edit().trigger_draft.effect_choices[k as usize].select(line);
     }
     pub(crate) fn player(&self, k: usize) -> u32 {
-        self.model.lock().trigger_draft.effect_players[k].player()
+        self.model.edit().trigger_draft.effect_players[k].player()
     }
     pub(crate) fn set_player(&self, k: usize, p: u32) {
-        self.model.lock().trigger_draft.effect_players[k].set_player(p);
+        self.model.edit().trigger_draft.effect_players[k].set_player(p);
     }
     pub(crate) fn player_flags(&self, k: usize, flags: u32) {
-        let picker = &mut self.model.lock().trigger_draft.effect_players[k];
+        let picker = &mut self.model.edit().trigger_draft.effect_players[k];
         picker.flags = flags;
         picker.line = None;
     }
     pub(crate) fn locate_player(&self, k: usize, x: f32, y: f32) {
-        self.model.lock().trigger_draft.effect_players[k].origin = [x as i32, y as i32];
+        self.model.edit().trigger_draft.effect_players[k].origin = [x as i32, y as i32];
     }
     pub(crate) fn display_player(&self, k: usize, visible: bool) {
-        self.model.lock().trigger_draft.effect_players[k].visible = visible;
+        self.model.edit().trigger_draft.effect_players[k].visible = visible;
     }
     pub(crate) fn player_rect(&self, k: usize) -> [f32; 4] {
-        self.model.lock().trigger_draft.effect_players[k].rect()
+        self.model.edit().trigger_draft.effect_players[k].rect()
     }
     pub(crate) fn target(&self, k: u32) -> crate::editor::editor_tscreen::EffectChoice {
-        self.model.lock().trigger_draft.effect_targets.choices[k as usize].clone()
+        self.model.edit().trigger_draft.effect_targets.choices[k as usize].clone()
     }
     pub(crate) fn target_rect(&self, k: u32) -> [f32; 4] {
         self.target(k).bounds.unwrap_or_default().map(|v| v as f32)
@@ -430,7 +427,7 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
     ) {
         let [x, y] = origin.map(|v| v as i32);
         let lines = source.map_or_else(Vec::new, |(_, kind)| self.names(kind, sim_world));
-        let targets = &mut self.model.lock().trigger_draft.effect_targets;
+        let targets = &mut self.model.edit().trigger_draft.effect_targets;
         if let Some((mode, _)) = source {
             targets.pages[k as usize] = mode as u32;
         }
@@ -441,10 +438,10 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         };
     }
     pub(crate) fn hide_target(&self, k: u32) {
-        self.model.lock().trigger_draft.effect_targets.choices[k as usize].bounds = None;
+        self.model.edit().trigger_draft.effect_targets.choices[k as usize].bounds = None;
     }
     pub(crate) fn select_target(&self, k: u32, line: u32) {
-        self.model.lock().trigger_draft.effect_targets.choices[k as usize].select(line);
+        self.model.edit().trigger_draft.effect_targets.choices[k as usize].select(line);
     }
     pub(crate) fn fill_area_object(&mut self, label: u32, scen: u32, areas: bool, sim_world: &mut ee_sim::World) {
         self.fill_scenario(label, scen, areas, sim_world);
@@ -458,7 +455,7 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         };
         self.text_id(label, title, sim_world);
         let names = self.names(kind, sim_world);
-        let targets = &mut self.model.lock().trigger_draft.effect_targets;
+        let targets = &mut self.model.edit().trigger_draft.effect_targets;
         targets.pages[scen as usize] = mode as u32;
         let field = &mut targets.choices[scen as usize];
         field.lines = names.into();
@@ -470,7 +467,7 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
             if areas { (IDS_AREA, NameList::Areas) } else { (IDS_TRIGGER_SCREEN_TAB_OBJECT, NameList::Objects) };
         self.text_id(label, title, sim_world);
         let names = self.names(kind, sim_world);
-        let field = &mut self.model.lock().trigger_draft.effect_choices[combo as usize];
+        let field = &mut self.model.edit().trigger_draft.effect_choices[combo as usize];
         field.lines = names.into();
         field.selected = None;
     }
@@ -483,10 +480,10 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         self.h.format_number(id, n)
     }
     pub(crate) fn set_name_box(&self, text: &[u8]) {
-        self.model.lock().trigger_draft.set(false, text);
+        self.model.edit().trigger_draft.set(false, text);
     }
     pub(crate) fn name_box(&self) -> std::sync::Arc<[u8]> {
-        self.model.lock().trigger_draft.name.clone()
+        self.model.edit().trigger_draft.name.clone()
     }
     pub(crate) fn record_text(&self, field: RecordText, world: &ee_sim::World) -> Vec<u8> {
         self.entry
@@ -556,7 +553,7 @@ pub(crate) use crate::editor::editor_tscreen::RadioAction;
 /// A radio button of the effect screen at (x, y): its text, yellow, located, shown.
 pub(crate) fn radio<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, k: u32, id: u32, x: f32, y: f32) {
     let (x, y) = (x as i32, y as i32);
-    let field = &mut c.model.lock().trigger_draft.effect_radios[k as usize];
+    let field = &mut c.model.edit().trigger_draft.effect_radios[k as usize];
     field.visible = true;
     field.label = id;
     field.bounds = [x, y, x + 124, y + 19];
@@ -610,7 +607,7 @@ pub(crate) fn player_name<H: DetailHost + ?Sized, F>(
 /// The currently loaded action within one family.
 #[derive(Debug, Default)]
 pub struct Family {
-    pub current: AtomicU32,
+    pub current: Cell<u32>,
 }
 
 /// Every effect type (`EESETSEffect::mTypes`): no effect, object, player, trigger, media, game, AI.
@@ -726,17 +723,17 @@ pub(crate) fn show_actions<H: DetailHost + ?Sized>(
 
 /// Loading a saved action changes the choice without dispatching another user action.
 pub(crate) fn load_action<H: DetailHost + ?Sized>(c: &mut Fx<H>, family: &Family, action: u32) {
-    family.current.store(action, Ordering::Relaxed);
+    family.current.set(action);
     c.select_choice(0, action);
 }
 
 /// The combo row to scenario identifier mapping. Return copies so that a host
 /// callback can rebuild a list even while a caller is using its previous value.
 #[derive(Debug, Default)]
-pub struct ChoiceIds(Mutex<Vec<i32>>);
+pub struct ChoiceIds(RefCell<Vec<i32>>);
 impl ChoiceIds {
-    fn ids(&self) -> std::sync::MutexGuard<'_, Vec<i32>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    fn ids(&self) -> RefMut<'_, Vec<i32>> {
+        self.0.borrow_mut()
     }
     pub(crate) fn get(&self, row: usize) -> Option<i32> {
         self.ids().get(row).copied()

@@ -1422,10 +1422,7 @@ fn draw_frame_into(
                 .iter()
                 .any(|layer| matches!(layer, Screen::EditorTriggers(_) | Screen::ScenarioEditor(_)))
             {
-                (
-                    crate::editor::editor_form_ffi::facing_unit_command(),
-                    crate::editor::editor_form_ffi::editor_selection_box(),
-                )
+                super::editor_view().map_or((None, None), |view| (view.facing, view.outline))
             } else {
                 (None, None)
             };

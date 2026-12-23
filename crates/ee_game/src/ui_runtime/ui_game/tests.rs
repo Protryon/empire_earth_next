@@ -148,12 +148,6 @@ impl<R: Record> StartHost for R {
     fn graphics_paused(&mut self) -> bool {
         self.ask(Op::GraphicsPaused, &[]) != 0
     }
-    fn lock_copy(&mut self) {
-        self.ask(Op::CopyLock, &[1]);
-    }
-    fn unlock_copy(&mut self) {
-        self.ask(Op::CopyLock, &[]);
-    }
     fn lock_options(&mut self, _: &mut World) {
         self.ask(Op::OptionsLock, &[1]);
     }
@@ -459,9 +453,10 @@ fn released() -> ReleasedWorld<'static> {
 }
 
 /// The original took the World's lock for a part of each member. The caller's edit holds the World here, and the waits
-/// for other threads, which may need it, take a `ReleasedWorld`.
+/// for other threads, which may need it, take a `ReleasedWorld`. Its lock over the interface's picture is gone: the
+/// forms belong to the UI thread.
 fn unlocked(op: &[i64]) -> bool {
-    op[0] != Op::WorldLock as i64
+    ![Op::WorldLock as i64, Op::CopyLock as i64].contains(&op[0])
 }
 
 /// The original posted the reset of the physics to their thread, where it could run after the next game's load.

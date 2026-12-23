@@ -252,7 +252,7 @@ pub struct GraphicsWorker {
     pub mIsQuitting: bool,
     /// message 0x40a
     pub mIsSlowPlayback: bool,
-    /// message 0x502: the frame lock mode ([`crate::gamecpp::graphics`])
+    /// message 0x502: the mode of the World's lock in a frame ([`crate::gamecpp::graphics`])
     pub(crate) lock_mode: i32,
     /// the changes asked of the scene since the last frame, in their order
     pub(crate) scene_changes: Vec<ee_render::gfx::game_scene::SceneChange>,

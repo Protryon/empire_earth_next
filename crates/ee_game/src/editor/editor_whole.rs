@@ -391,7 +391,7 @@ impl SewAction {
         })
     }
 
-    /// `Virtual4`: the action run (on the UI thread, under the UI copy lock and the world's write lock).
+    /// `Virtual4`: the action run (on the UI thread, under the world's write lock).
     pub fn run<H: ActionHost + ?Sized>(&mut self, h: &mut H, world: &mut World) {
         match &mut self.kind {
             SewKind::Test => h.exit_editor(true, world),
