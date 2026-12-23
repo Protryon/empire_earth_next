@@ -102,6 +102,15 @@ impl Game for Fake<'_> {
         }
         Ok(true)
     }
+    fn watching(&self) -> Option<PlayerNumber> {
+        Some(PlayerNumber(0))
+    }
+    fn panel_age(&self) -> Option<u32> {
+        None
+    }
+    fn send(&self, _: &str, _: &str, _: Vec<CommandValue>) -> Result<bool, String> {
+        Ok(false)
+    }
     fn property(&self, property: usize, owner: i64) -> ScriptValue {
         let kept = self.values.borrow().get(&(property, owner)).copied();
         kept.unwrap_or(self.loaded.properties[property].default)

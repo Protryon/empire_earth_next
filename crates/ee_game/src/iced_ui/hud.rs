@@ -1525,7 +1525,7 @@ fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String
 
 /// Cuts one `EEButtonObject` face out of `tex`:
 /// 40x40 texels at `(col*41 + 1, row*41 + 1)` on atlases `>= 256` wide, or `[1..w, 1..h]` for standalone icons.
-fn cut_button_cell(tex: &Rgba, col: i32, row: i32) -> Rgba {
+pub(super) fn cut_button_cell(tex: &Rgba, col: i32, row: i32) -> Rgba {
     // logical pixels (`Rgba::cut`): a pack atlas is cut where the original is
     let (w, h) = (tex.logical_width(), tex.logical_height());
     if w >= 256 {
