@@ -930,11 +930,12 @@ function M.flee(view, memory)
     end
     local run = {}
     for _, r in ipairs(R.RES) do
-        for _, id in ipairs(rm.lists[r]) do
-            local u = ai.unit(id)
-            if u ~= nil and u.category == "citizen" and u.inside == nil then
+        local ids = rm.lists[r]
+        local c = ai.get(ids, {"category", "inside", "x", "y"})
+        for k, id in ipairs(ids) do
+            if c.category[k] == "citizen" and c.inside[k] == nil then
                 for _, z in ipairs(rm.danger) do
-                    if R.d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
+                    if R.d2(c.x[k], c.y[k], z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
                         run[#run + 1] = id
                         break
                     end
