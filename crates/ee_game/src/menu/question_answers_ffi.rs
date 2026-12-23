@@ -35,7 +35,7 @@ pub(crate) fn run(_: Answer, _: &mut ee_sim::World) {}
 pub(crate) fn submit_save(save: PendingSave, sim_world: &mut ee_sim::World) {
     match save {
         PendingSave::Message(message) => crate::editor::es_direct::save_send_wait(message),
-        PendingSave::Action(action) => crate::commands::runtime::post_owned(action),
+        PendingSave::Action(action) => crate::commands::runtime::post(action),
     }
     crate::menu::save_load_ffi::dispatch(&mut Form::model(), SaveLoadEvent::Saved, sim_world);
 }

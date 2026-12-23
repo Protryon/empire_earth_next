@@ -18,6 +18,7 @@ use ee_sim::World;
 
 use crate::commands::game_actions::{ActionValue, EeScreensGaFields, ViewCommand};
 use crate::editor::{editor_actions::PaintRef, editor_whole::SewActionRef};
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::sim_world::ReleasedWorld;
 
 /// A network message by its handle.
@@ -39,8 +40,8 @@ pub trait SelectHost {
         kind: EEMessageID,
         world: &mut World,
     ) -> Option<MessageRef>;
-    /// The action by its queue handle (`EeScreensGaFields::data`'s owner) put in the UI thread's queue.
-    fn post(&mut self, action: usize);
+    /// Put an action in the UI thread's queue.
+    fn post(&mut self, action: GameAction);
     fn mouse(&mut self) -> [f32; 2];
     /// The unit under a screen point, referenced for the caller.
     fn pick(&mut self, at: [f32; 2], prefer_resources: bool, world: &mut World) -> Option<UnitHandle>;
@@ -355,18 +356,14 @@ pub trait EditorHost {
     fn editor_lasso(&mut self, message: MessageRef, world: &mut World);
     /// The editor's click at the mouse; the message that deselects, if it does.
     fn deselect_at_mouse(&mut self, rotating: bool, world: &mut World) -> Option<MessageRef>;
-    /// The selected units in the rectangle deselected, then the action (by its queue handle) posted.
-    fn deselect_in(&mut self, rectangle: GeRectangle, action: usize, world: &mut World);
+    /// The selected units in the rectangle deselected.
+    fn deselect_in(&mut self, rectangle: GeRectangle, world: &mut World);
     fn update_object_selection(&mut self, world: &mut World);
     fn set_load_text(&mut self, text: &[u8]);
     /// The editor's current tab resumed.
     fn resume_tab(&mut self, world: &mut World);
     fn run_paint(&mut self, paint: &PaintRef, world: &mut World);
-    /// The area (left, top, right, bottom) queued, if it changes anything.
-    fn paint_area(&mut self, paint: &PaintRef, area: [i32; 4], world: &mut World) -> bool;
-    fn free_paint(&mut self, paint: &PaintRef);
     fn run_whole(&mut self, action: &SewActionRef, world: &mut World);
-    fn free_whole(&mut self, action: &SewActionRef, world: &mut World);
 }
 
 /// A saved game to write.

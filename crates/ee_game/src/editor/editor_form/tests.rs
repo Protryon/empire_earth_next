@@ -204,9 +204,6 @@ impl TabHost for Rec {
 }
 
 impl EditorFormHost for Rec {
-    fn release_action(&mut self, action: usize, _: &mut ee_sim::World) {
-        self.number(819, action, 1);
-    }
     fn make_tab(&mut self, _: &EditorForm, page: EditorPage, index: &mut u32, _: &mut ee_sim::World) {
         self.log.push(format!("Tab {} at {}", page.index(), *index));
         *index += 3;
@@ -238,7 +235,7 @@ impl EditorFormHost for Rec {
             LoadPost::TestFromEditor => (2, 0),
             LoadPost::TestFromGame => (3, 0),
             LoadPost::Event(event) => (4, event.number()),
-            LoadPost::LoadedObject(load) => (5, load.handle()),
+            LoadPost::QuickLoad => (5, 0),
         };
         self.record(832, [0, 0, object], [post, 0, 0, 0], [0.0; 4]);
     }
@@ -256,8 +253,8 @@ impl EditorFormHost for Rec {
         self.number(839, 0, 0);
     }
 
-    fn edge_scroll(&mut self, scroll: usize, _: &mut ee_sim::World) {
-        self.number(842, scroll, 0);
+    fn edge_scroll(&mut self, scroll: &mut GameAction, _: &mut ee_sim::World) {
+        self.number(842, scroll.mX as usize, 0);
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
         self.keys.iter().find(|k| k.0 == key).map_or(KeyState::default(), |k| k.1)
@@ -286,14 +283,10 @@ impl EditorFormHost for Rec {
         &mut self,
         _camera: &ee_sim::world::camera_targets::CameraTargets,
         _players: TabKey,
-        _scroll: usize,
+        _scroll: Option<&mut GameAction>,
         _sim_world: &mut ee_sim::World,
     ) -> [f32; 4] {
         [0.0, 25.0, 1382.0, 783.0]
-    }
-    fn new_scroll(&mut self, _sim_world: &mut ee_sim::World) -> usize {
-        self.log.push("basics".into());
-        0x100
     }
 
     fn preview_placement(&mut self, _session: &ee_sim::world::game_hooks::SharedWorld, _sim_world: &mut ee_sim::World) {
@@ -307,10 +300,6 @@ impl EditorFormHost for Rec {
         self.loader_preview = Some(preview);
         self.log.push("LoadThread".into());
         Some(queue::open().0)
-    }
-    fn quick_action(&mut self) -> GameAction {
-        self.log.push("QuickAction".into());
-        GameAction::new(crate::commands::game_actions::ActionKind::EditorQuick)
     }
     fn unit(&mut self, id: u32, _: &mut ee_sim::World) -> Option<UnitHandle> {
         (id != u32::MAX).then(|| unit(id))
@@ -365,8 +354,7 @@ fn build_makes_the_controls_in_order() {
     assert!(!rows[14].visible(&form.snapshot()));
     assert_eq!(ToolbarRow::at(start, start + TOOLBAR_ROWS), None);
     assert_eq!((form.snapshot().entity_group, form.snapshot().current_tab), (1, EditorPage::Map));
-    assert!(form.quick_action().is_some());
-    assert_eq!(form.edge_scroll(), 0x100);
+    assert!(form.with_edge_scroll(|scroll| scroll.is_some_and(|scroll| scroll.mAccelerate)));
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
     // Nine shortcuts, including Ctrl+S on release and the three-phase rotate gesture.
@@ -395,7 +383,7 @@ fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
     let form = EditorForm::alone();
     let mut host = Rec::default();
     form.model().ui_hidden = true;
-    form.edge_scroll.set(0x44);
+    form.edge_scroll.replace(Some(GameAction::new_with(ActionKind::Scroll, |scroll| scroll.mX = 0x44)));
     form.copy_data(&mut host, sim_world);
     assert!(form.snapshot().was_ui_hidden);
     assert_eq!(host.log.len(), 3);

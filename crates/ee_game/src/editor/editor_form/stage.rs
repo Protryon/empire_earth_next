@@ -2,6 +2,7 @@
 //! sounds and the mini map ([`EditorStage`]), in the original's order.
 
 use crate::editor::editor_groups::TabKey;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use ee_sim::world::camera_targets::CameraTargets;
 
 pub(crate) trait EditorStage {
@@ -11,7 +12,7 @@ pub(crate) trait EditorStage {
     /// The music paused, the ambient sounds stopped and paused.
     fn pause_sounds(&mut self);
     /// The edge scroll's edges the window less a pixel.
-    fn scroll_at_window_edges(&mut self, scroll: usize);
+    fn scroll_at_window_edges(&mut self, scroll: &mut GameAction);
     /// The game's flag of an editor view (the camera counts its own frames).
     fn set_editor_view(&mut self, camera: &CameraTargets, on: bool);
     /// The view rectangle (left, top, right, bottom).
@@ -39,13 +40,15 @@ pub(crate) fn open_world<S: EditorStage>(
     stage: &mut S,
     camera: &CameraTargets,
     players: TabKey,
-    scroll: usize,
+    scroll: Option<&mut GameAction>,
     sim_world: &mut ee_sim::World,
 ) -> [f32; 4] {
     stage.fade_in();
     stage.refresh_players(players, sim_world);
     stage.pause_sounds();
-    stage.scroll_at_window_edges(scroll);
+    if let Some(scroll) = scroll {
+        stage.scroll_at_window_edges(scroll);
+    }
     camera.set_free(true);
     stage.set_editor_view(camera, true);
     let saved = stage.view();
@@ -74,7 +77,7 @@ mod tests {
         FadeIn,
         Players(TabKey),
         Sounds,
-        Edges(usize),
+        Edges(i32),
         EditorView(bool),
         View,
         GameView([f32; 4]),
@@ -104,8 +107,8 @@ mod tests {
         fn pause_sounds(&mut self) {
             self.step(Step::Sounds);
         }
-        fn scroll_at_window_edges(&mut self, scroll: usize) {
-            self.step(Step::Edges(scroll));
+        fn scroll_at_window_edges(&mut self, scroll: &mut GameAction) {
+            self.step(Step::Edges(scroll.mX));
         }
         fn set_editor_view(&mut self, _: &CameraTargets, on: bool) {
             self.step(Step::EditorView(on));
@@ -142,8 +145,10 @@ mod tests {
         camera.set_following(true);
         let form = crate::ui_runtime::world_form::FormKey::from_word(0x305).unwrap();
         let players = TabKey { form, page: crate::editor::editor_groups::EditorPage::Players };
+        let mut scroll = GameAction::new(crate::commands::game_actions::ActionKind::Scroll);
+        scroll.mX = 0x44;
         let mut stage = Rec(&camera, Vec::new());
-        let saved = open_world(&mut stage, &camera, players, 0x44, &mut ee_sim::World::new());
+        let saved = open_world(&mut stage, &camera, players, Some(&mut scroll), &mut ee_sim::World::new());
         assert_eq!(saved, [0.0, 25.0, 1023.0, 783.0]);
         assert_eq!(
             stage.1,

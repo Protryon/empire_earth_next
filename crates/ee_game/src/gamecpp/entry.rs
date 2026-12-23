@@ -336,22 +336,12 @@ fn host_or_join(
             sim_world,
         )
     });
-    let action = {
-        #[cfg(not(test))]
-        {
-            super::game_actions_cpp_host::ga_new_with(crate::commands::game_actions::ActionKind::Join, |obj| {
-                obj.mJoinMode = kind as i32;
-                obj.data.player_name = player_c.to_bytes().to_vec();
-                obj.data.game_name = other_c.to_bytes().to_vec();
-            }) as usize
-        }
-        #[cfg(test)]
-        {
-            0usize
-        }
-    };
-    super::post_action(action, sim_world);
-    super::game_actions_cpp_host::release(action, sim_world);
+    let join = crate::commands::game_actions::ActionKind::Join;
+    super::post_action(super::game_actions_cpp_host::GameAction::new_with(join, |action| {
+        action.mJoinMode = kind as i32;
+        action.data.player_name = player_c.to_bytes().to_vec();
+        action.data.game_name = other_c.to_bytes().to_vec();
+    }));
 }
 
 /// "loadgame": the saved game started on a local server (or a client when it cannot be opened), then the main menu.

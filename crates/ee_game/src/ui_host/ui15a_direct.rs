@@ -23,7 +23,7 @@ use ee_sim::ids::UnitHandle;
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::commands::game_actions::ActionKind;
-use crate::commands::runtime::post_owned;
+use crate::commands::runtime::post;
 use crate::editor::es_direct;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::global_objects::{self as gobj};
@@ -210,23 +210,23 @@ pub(crate) fn delete_communications() {
 }
 
 pub(crate) fn post_user_pause() {
-    post_owned(GameAction::new(ActionKind::Pause));
+    post(GameAction::new(ActionKind::Pause));
 }
 
 /// The camera goes to the player's last event.
 pub(crate) fn post_player_event() {
-    post_owned(GameAction::new(ActionKind::PlayerEvent));
+    post(GameAction::new(ActionKind::PlayerEvent));
 }
 
 /// The host leaves its own lobby: the player in the server's slot is removed.
 pub(crate) fn post_remove_host() {
     const SERVER_SLOT: u8 = 0xfe;
-    post_owned(GameAction::new_with(ActionKind::RemovePlayer, |action| action.mPlayer = SERVER_SLOT));
+    post(GameAction::new_with(ActionKind::RemovePlayer, |action| action.mPlayer = SERVER_SLOT));
 }
 
 /// This client leaves the game, with a string resource as the reason.
 pub(crate) fn post_boot_client(message: Option<u32>) {
-    post_owned(GameAction::new_with(ActionKind::Boot, |action| {
+    post(GameAction::new_with(ActionKind::Boot, |action| {
         action.mStringID = message.map_or(0, |id| id as i32);
         action.mNoPop = true;
     }));
@@ -494,26 +494,16 @@ pub(crate) fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) {
 // ---- Batch 2: hud_ctl, shell host cases, icon bar, shell/bars/sf shims
 
 use crate::editor::editor_whole::SewKind;
-fn sea_new_and_release(kind: SewKind, sim_world: &mut ee_sim::World) {
-    let action = crate::gamecpp::editor_actions_host::sea_new(kind, sim_world);
-    crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
-}
-
 /// Live camera bounds in editor coordinate order.
 pub(crate) fn editor_scroll_edges() -> [f32; 4] {
-    let scroll = crate::editor::editor_form_ffi::shown_edge_scroll();
-    crate::gamecpp::game_actions_cpp_host::with_fields(scroll, |r| {
-        let e = r.data.edges;
-        [e.left, e.top, e.right, e.bottom]
-    })
-    .unwrap_or_default()
+    let edges = |scroll: &mut GameAction| scroll.data.edges;
+    let e = crate::editor::editor_form_ffi::with_shown_edge_scroll(edges).unwrap_or_default();
+    [e.left, e.top, e.right, e.bottom]
 }
 
 /// `EEARust::mEdges = GERectangle(left, top, right, bottom)`.
-pub(crate) fn ga_set_edges(action: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    crate::gamecpp::game_actions_cpp_host::with_fields(action, |r| {
-        r.data.edges = ee_base::math::types::GeRectangle { bottom, left, right, top };
-    });
+pub(crate) fn ga_set_edges(action: &mut GameAction, left: f32, top: f32, right: f32, bottom: f32) {
+    action.data.edges = ee_base::math::types::GeRectangle { bottom, left, right, top };
 }
 
 pub(crate) fn copy_first_player_to_all(sim_world: &mut ee_sim::World) {
@@ -577,7 +567,7 @@ pub(crate) fn move_technology(
     let selected = list.selected.map_or(-1, |i| i as i32);
     let count = list.ids.len();
     let Some([first, last]) = arrow.range(count as i32, selected) else { return };
-    sea_new_and_release(SewKind::TechTree { first, last, left: from_enabled }, sim_world);
+    crate::gamecpp::editor_actions_host::sea_new(SewKind::TechTree { first, last, left: from_enabled }, sim_world);
 }
 
 pub(crate) fn sh_tree_mark_player(tree: usize, sim_world: &ee_sim::World) {
@@ -590,7 +580,7 @@ pub(crate) fn sh_tree_mark_player(tree: usize, sim_world: &ee_sim::World) {
 pub(crate) fn remove_cargo(shell: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let cargo = crate::editor::editor_form_ffi::cargo(shell);
     if let Some(id) = cargo.selected_id().filter(|_| cargo.shown) {
-        sea_new_and_release(SewKind::delete_unit(id as u32), sim_world);
+        crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(id as u32), sim_world);
     }
 }
 
@@ -692,22 +682,12 @@ pub(crate) fn begin_improvement(
     game: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let action =
-        crate::gamecpp::game_actions_cpp_host::GameAction::new(crate::commands::game_actions::ActionKind::Upgrade);
-    crate::commands::game_actions_ffi::upgrade_begin(
-        owner,
-        &mut action.fields(),
-        unit,
-        attribute,
-        buy,
-        game,
-        sim_world,
-    );
+    crate::commands::game_actions_ffi::post_upgrade(owner, unit, attribute, buy, game, sim_world);
 }
 
 pub(crate) fn delete_unit(unit: usize, sim_world: &mut ee_sim::World) {
     let id = crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID, sim_world) as i32;
-    sea_new_and_release(SewKind::delete_unit(id as u32), sim_world);
+    crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(id as u32), sim_world);
 }
 
 /// The arrow's model (`CreateModel(2, 4, 1, 0, 1, 0, "Unit Direction Model", 1)` and the constructor's quad), built
@@ -1043,10 +1023,11 @@ pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULong
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {
     let form = call.o.mForm;
-    let Some(scroll) = crate::hud::main_form_fields::with_scroll(form, |slot| slot.handle()) else { return };
-    if scroll != 0 {
-        ga_set_edges(scroll, left, top, right, bottom);
-    }
+    crate::hud::main_form_fields::with_scroll(form, |slot| {
+        if let Some(scroll) = slot {
+            ga_set_edges(scroll, left, top, right, bottom);
+        }
+    });
 }
 
 pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::World) {

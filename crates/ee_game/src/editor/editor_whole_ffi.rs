@@ -10,8 +10,9 @@ use crate::editor::editor_calls::run_form_command;
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_unit_ffi::UnitEvent;
 use crate::editor::editor_whole::{
-    ActionHost, MapPlayer, RandomMapPlan, SewAction, SewActionRef, SewElevation, SewGate, SewKind, SewWall,
+    ActionHost, MapPlayer, RandomMapPlan, SewAction, SewActionRef, SewElevation, SewGate, SewWall,
 };
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::ghost_preview::PlacementOwner;
 use crate::gamecpp::map::{map_in, terrain_in, terrain_mut_in};
 use crate::gamecpp::minimap;
@@ -22,13 +23,18 @@ fn map(world: &World) -> usize {
     world.rts_record.mMap
 }
 
-#[derive(Default)]
-pub(super) struct Host<'a>(pub(super) Option<PlacementOwner>, pub(super) Option<&'a WorldCell>);
+/// The host of one action, while it is made, while a gesture changes it and while it runs.
+pub(super) struct Host<'a> {
+    pub(super) action: &'a SewActionRef,
+    pub(super) placement: Option<PlacementOwner>,
+    /// The world of the running action.
+    running: Option<&'a WorldCell>,
+}
 
 impl Host<'_> {
     /// The world of the placement, else of the running action, else of the open editor.
     pub(super) fn world(&self) -> Option<&WorldCell> {
-        let own = self.0.as_ref().map(|placement| placement.world).or(self.1);
+        let own = self.placement.as_ref().map(|placement| placement.world).or(self.running);
         own.or_else(|| crate::editor::editor_form_ffi::editor_owner(None))
     }
 }
@@ -55,6 +61,9 @@ impl ActionHost for Host<'_> {
         let event = SaveLoadEvent::OpenSave(FileKind::of(scenario));
         let event = crate::ui_runtime::cpp_events::ScreenEvent::Screen(event.into());
         crate::ui_runtime::ui_objects::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(event));
+    }
+    fn post_quick_save(&mut self, name: &[u8]) {
+        crate::commands::runtime::post(crate::editor::editor_more_direct::editor_quick_save(name));
     }
     fn fill_tech_list(&mut self, left: bool, first: i32, last: i32, world: &mut World) {
         use crate::editor::editor_players::tech::{live::transfer, Side};
@@ -105,15 +114,9 @@ impl ActionHost for Host<'_> {
         let record = crate::gamecpp::db_media::terrain_slot(terrain as usize);
         let texture = record.map_or(0, |record| crate::gamecpp::records::terrain_record(record).mColorType);
         let last = (size as i32).wrapping_sub(1);
-        let paint = crate::gamecpp::game_actions_cpp_host::ga_new_with(
-            crate::commands::game_actions::ActionKind::EditorPaint,
-            |action| {
-                action.mPaint = Some(PaintRef::new(SePaintKind::Terrain { terrain, texture }));
-                crate::commands::game_actions_ffi::paint_set_area(action, 0, last, last, 0, world);
-            },
-        );
-        crate::commands::runtime::post(paint);
-        crate::gamecpp::game_actions_cpp_host::release(paint, world);
+        let paint = PaintRef::new(SePaintKind::Terrain { terrain, texture });
+        paint.queue_area([0, last, last, 0], world);
+        crate::commands::runtime::post(GameAction::paint(&paint));
     }
     fn create_influence_table(&mut self, world: &mut World) {
         world.create_influence_table();
@@ -275,49 +278,48 @@ impl ActionHost for Host<'_> {
 }
 
 impl SewActionRef {
-    pub(crate) fn new(owner: usize, kind: SewKind) -> Self {
-        Self::from_action(SewAction { owner, kind })
+    fn host(&self, placement: Option<PlacementOwner>) -> Host<'_> {
+        Host { action: self, placement, running: None }
     }
 
-    /// Run only after the queue can resolve the action's owner.
     pub(crate) fn begin(&self, world: &mut World) {
-        self.with(|a| a.begin(&mut Host::default(), world));
+        self.with(|a| a.begin(&mut self.host(None), world));
     }
 
     pub(crate) fn run(&self, owner: &WorldCell, world: &mut World) {
-        self.with(|a| a.run(&mut Host(self.placement(), Some(owner)), world));
+        self.with(|a| a.run(&mut Host { action: self, placement: self.placement(), running: Some(owner) }, world));
     }
 
     pub(crate) fn rotate(&self, yaw: f32) {
-        self.with(|a| a.rotate(&mut Host::default(), yaw));
+        self.with(|a| a.rotate(&mut self.host(None), yaw));
     }
     pub(crate) fn area_corner(&self, [x, y]: [i32; 2]) {
-        self.with(|a| a.area_corner(&mut Host::default(), x, y));
+        self.with(|a| a.area_corner(&mut self.host(None), x, y));
     }
     pub(crate) fn place_wall(&self, wall: SewWall) {
-        self.with(|a| a.place_wall(&mut Host::default(), wall));
+        self.with(|a| a.place_wall(&mut self.host(None), wall));
     }
     pub(crate) fn place_gate(&self, gate: SewGate, placement: PlacementOwner, world: &mut World) -> bool {
-        self.with(|a| a.place_gate(&mut Host(Some(placement), None), gate, world)).unwrap_or(false)
+        self.with(|a| a.place_gate(&mut self.host(Some(placement)), gate, world)).unwrap_or(false)
     }
     pub(crate) fn place_unit(&self, player: PlayerId, placement: PlacementOwner, world: &mut World) -> bool {
-        self.with(|a| a.place_unit(&mut Host(Some(placement), None), player, world)).unwrap_or(false)
+        self.with(|a| a.place_unit(&mut self.host(Some(placement)), player, world)).unwrap_or(false)
     }
     /// Keep the same preview section available when the queued move runs later.
     pub(crate) fn pick_up(&self, id: SavedUnitId, placement: PlacementOwner, world: &mut World) {
         self.with(|a| {
             self.retain_placement(&placement);
-            a.pick_up(&mut Host(Some(placement), None), id, world);
+            a.pick_up(&mut self.host(Some(placement)), id, world);
         });
     }
     pub(crate) fn put_down(&self, placement: PlacementOwner, world: &mut World) {
         self.with(|a| {
             self.retain_placement(&placement);
-            a.put_down(&mut Host(Some(placement), None), world);
+            a.put_down(&mut self.host(Some(placement)), world);
         });
     }
     pub(crate) fn cancel(&self, world: &mut World) {
-        self.with(|a| a.cancel(&mut Host(self.placement(), None), world));
+        self.with(|a| a.cancel(&mut self.host(self.placement()), world));
     }
     pub(crate) fn moving(&self) -> bool {
         self.with_ref(SewAction::moving).unwrap_or(false)

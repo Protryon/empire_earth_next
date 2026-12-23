@@ -947,7 +947,6 @@ impl WorldCell {
         let edit = |world: &mut World| {
             self.camera.refresh(&mut world.camera);
             let result = f(world);
-            crate::gamecpp::game_actions_cpp_host::finish_releases(world);
             self.minimap.note(world);
             self.status.note(world);
             self.present.note(world);

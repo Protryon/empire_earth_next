@@ -7,7 +7,6 @@
 
 #[path = "editor_selt_queue.rs"]
 pub(crate) mod queue;
-use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
@@ -103,8 +102,8 @@ pub(crate) enum LoadJob {
     LoadTerrain(u32),
     UnloadTerrain(u32),
     PostEvent(UiEvent),
-    /// The action that asked for a load. The job holds it until the load has been posted.
-    ShowLoaded(GameAction),
+    /// The editor's quick load, in its turn after the jobs before it.
+    QuickLoad,
 }
 
 /// The world, the media and the user interface as the load thread uses them.
@@ -134,7 +133,7 @@ pub(crate) trait LoadHost {
     fn test_from_editor(&mut self);
     fn test_from_game(&mut self);
     fn post_event(&mut self, event: UiEvent);
-    fn show_loaded(&mut self, load: GameAction);
+    fn quick_load(&mut self);
 }
 
 // ---- the numbers
@@ -261,7 +260,7 @@ fn run_job<H: LoadHost>(h: &mut H, job: LoadJob) {
         LoadJob::LoadTerrain(index) => load_terrain(h, index),
         LoadJob::UnloadTerrain(index) => unload_terrain(h, index),
         LoadJob::PostEvent(event) => h.post_event(event),
-        LoadJob::ShowLoaded(load) => h.show_loaded(load),
+        LoadJob::QuickLoad => h.quick_load(),
     }
 }
 

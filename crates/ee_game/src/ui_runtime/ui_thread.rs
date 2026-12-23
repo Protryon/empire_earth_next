@@ -238,8 +238,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
             Some(form) => h.pop_to(form, world),
         }),
         UiSignal::ScreenRequest => paused_ui_read(h, |h| h.run_screen_request(world)),
-        // the save is released with the signal
-        UiSignal::QuickLoad(_save) => {
+        UiSignal::QuickLoad => {
             if pause_graphics_thread(h) {
                 h.quick_load(world);
             }

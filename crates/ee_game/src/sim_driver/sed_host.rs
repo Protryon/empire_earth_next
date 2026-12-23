@@ -1,9 +1,11 @@
 //! Scripted scenario editor operations. Read editor and tab state through the same
-//! live models as the UI. The numbered operations below access world objects and actions.
+//! live models as the UI. The numbered operations below access world objects.
 
+use crate::commands::game_actions::ActionKind;
 use crate::gamecpp as gc;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use ee_base::fs::FileHandle;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 
 /// The host operations (`p` the object, `a` and `f` the integer and float arguments, `s` a text).
 #[repr(u32)]
@@ -11,16 +13,7 @@ use std::ffi::{CStr, CString};
 pub enum EeSimDriverSed {
     // Preserve fixture operation numbers after retiring form, selection and load thread queries.
     TriggerStoring = 10,
-    PostAction = 103,
-    ClickNew,
-    TsClickNew,
-    ClickSetMessage,
-    ClickExecute,
-    LassoNew,
-    LassoSetSelect,
-    LassoSelectInRectangle,
-    QuickSaveNew,
-    MouseSetPosition,
+    MouseSetPosition = 112,
     // the world
     /// the world's map (0 without one): its terrain for the digest and the ghosts
     WorldMap,
@@ -59,22 +52,16 @@ pub enum EeSimDriverSed {
     TriggerSetIsOn = Self::SmDuplicateEntry as u32 + 11,
     TriggerSetIsLooping,
     TriggerSetConditionDuration,
-    TriggerSetName,
-    TriggerSetText,
-    ConditionName,
+    ConditionName = Self::TriggerSetConditionDuration as u32 + 3,
     ConditionText,
     ConditionChatText,
-    ConditionSetChatText,
-    EffectName,
+    EffectName = Self::ConditionChatText as u32 + 2,
     EffectText,
     EffectMessage,
     EffectNewName,
     EffectFileName,
     EffectDescription,
-    EffectSetDescription,
-    EffectSetMessage,
-    EffectSetNewName,
-    EffectObjectCount,
+    EffectObjectCount = Self::EffectDescription as u32 + 4,
     EffectObjectAt,
     EffectClearObjects,
     EffectPushObject,
@@ -169,13 +156,6 @@ mod live {
             .map_or(crate::editor::editor_terrain::PaintAction::None, |t| t.begin_paint()))
     }
 
-    #[cfg(not(test))]
-    pub(crate) fn action_ref(action: usize) -> Option<crate::editor::editor_whole::SewActionRef> {
-        if action == 0 {
-            return None;
-        }
-        crate::gamecpp::game_actions_cpp_host::with_fields(action, |fields| fields.mAction.clone()).flatten()
-    }
     pub(crate) fn terrain_tab() -> Option<std::rc::Rc<crate::editor::editor_terrain::TerrainTab>> {
         fwd!(crate::editor::editor_terrain_ffi::active_tab())
     }
@@ -306,28 +286,22 @@ mod live {
     }
 }
 
-fn c_text(text: &[u8]) -> CString {
-    CString::new(text.iter().copied().filter(|&b| b != 0).collect::<Vec<u8>>()).expect("no NUL")
-}
-
 fn call(
     owner: &'static crate::sim_world::WorldCell,
     op: O,
     p: usize,
     a: &[i64],
     f: &[f32],
-    s: Option<&[u8]>,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
     let mut fi = [0f32; 4];
     fi[..f.len()].copy_from_slice(f);
-    if let Some(r) = direct(owner, op, p, &ai, &fi, s, sim_world) {
+    if let Some(r) = direct(owner, op, p, &ai, &fi, sim_world) {
         return r;
     }
-    let text = s.map(c_text);
-    scenario(owner, op, p, &ai, &fi, text.as_deref(), sim_world).unwrap_or(0)
+    scenario(owner, op, p, &ai, &fi, sim_world).unwrap_or(0)
 }
 
 /// A single editor command can change the list, its generated entries and
@@ -353,7 +327,6 @@ fn direct(
     p: usize,
     a: &[i64; 6],
     f: &[f32; 4],
-    s: Option<&[u8]>,
     sim_world: &mut ee_sim::World,
 ) -> Option<i64> {
     let _ = f;
@@ -395,7 +368,7 @@ fn direct(
             );
             0
         }
-        _ => return crate::test_fixture::sed_direct(owner, op, p, a, f, s, sim_world),
+        _ => return crate::test_fixture::sed_direct(owner, op, p, a, f, sim_world),
     };
     Some(r)
 }
@@ -408,15 +381,13 @@ fn scenario(
     p: usize,
     a: &[i64; 6],
     f: &[f32; 4],
-    s: Option<&CStr>,
     sim_world: &mut ee_sim::World,
 ) -> Option<i64> {
-    use crate::editor::editor_records::{Edit, Fields, RecordText};
+    use crate::editor::editor_records::{Edit, Fields};
     use ee_sim::ids::ScenarioElementId;
     use ee_sim::scenario::lists::{self, ScenarioElementKind};
     let index = a[0] as usize;
     let elem_id = || ScenarioElementId::from_raw(p as u64).expect("live scenario element id");
-    let bytes = || s.map_or(&[][..], CStr::to_bytes);
     let commit = |edit: Edit<'_>, sim_world: &mut ee_sim::World| {
         edit.commit(owner, elem_id(), sim_world);
         0
@@ -480,12 +451,6 @@ fn scenario(
         O::TriggerSetIsOn => commit(Edit::Enabled(a[0] != 0), sim_world),
         O::TriggerSetIsLooping => commit(Edit::Looping(a[0] != 0), sim_world),
         O::TriggerSetConditionDuration => commit(Edit::Duration(a[0] as u32), sim_world),
-        O::TriggerSetName => commit(Edit::Text(RecordText::TriggerName, bytes()), sim_world),
-        O::TriggerSetText => commit(Edit::Text(RecordText::TriggerText, bytes()), sim_world),
-        O::ConditionSetChatText => commit(Edit::Text(RecordText::ConditionChat, bytes()), sim_world),
-        O::EffectSetDescription => commit(Edit::Text(RecordText::EffectDescription, bytes()), sim_world),
-        O::EffectSetMessage => commit(Edit::Text(RecordText::EffectMessage, bytes()), sim_world),
-        O::EffectSetNewName => commit(Edit::Text(RecordText::EffectNewName, bytes()), sim_world),
         O::EffectClearObjects => commit(Edit::Objects(&[]), sim_world),
         O::EffectPushObject => commit(Edit::AddObject(a[0] as u32), sim_world),
         O::EffectObjectCount | O::EffectObjectAt | O::ObjectUnitCount | O::ObjectUnitAt => (|world: &ee_sim::World| {
@@ -563,7 +528,7 @@ pub fn h(
     a: &[i64],
     sim_world: &mut ee_sim::World,
 ) -> i64 {
-    call(owner, op, p, a, &[], None, sim_world)
+    call(owner, op, p, a, &[], sim_world)
 }
 
 /// An operation with integer and float arguments.
@@ -575,12 +540,7 @@ pub fn hf(
     f: &[f32],
     sim_world: &mut ee_sim::World,
 ) -> i64 {
-    call(owner, op, p, a, f, None, sim_world)
-}
-
-/// An operation with a text.
-pub fn hs(owner: &'static crate::sim_world::WorldCell, op: O, p: usize, s: &str, sim_world: &mut ee_sim::World) -> i64 {
-    call(owner, op, p, &[], &[], Some(s.as_bytes()), sim_world)
+    call(owner, op, p, a, f, sim_world)
 }
 
 /// A text the object holds (its bytes).
@@ -828,14 +788,9 @@ pub(crate) fn brush_row(word: &str) -> Option<crate::editor::editor_brush::Brush
 
 // ------------------------------------------------------------------------------------------------ the actions
 
-/// `gUserInterface->PostAction`.
-pub fn post_action(owner: &'static crate::sim_world::WorldCell, action: usize, sim_world: &mut ee_sim::World) {
-    h(owner, O::PostAction, action, &[], sim_world);
-}
-
-/// An action's `Dereference`.
-pub fn deref(action: usize, sim_world: &mut ee_sim::World) {
-    gc::game_actions_cpp_host::release(action, sim_world);
+/// Post a click of the editor or its trigger tab that has selected what `message` says.
+pub(crate) fn post_click(kind: ActionKind, message: usize) {
+    gc::post_action(GameAction::new_with(kind, |click| click.mMessage = std::num::NonZeroUsize::new(message)));
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).
@@ -957,6 +912,5 @@ mod tests {
         let r = ee_base::math::types::GeRectangle { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 };
         assert_eq!(rect(r), [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(num(u32::MAX), "-1");
-        assert_eq!(c_text(b"a\0b").as_bytes(), b"ab");
     }
 }

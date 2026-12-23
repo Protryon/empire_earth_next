@@ -1,6 +1,5 @@
 //! The editor form's host in the game: its tabs, camera, view, units, keys and load thread on their Rust owners.
 
-use crate::commands::game_actions::ActionKind;
 use crate::editor::editor_events::QuickFile;
 use crate::editor::editor_form::stage::{self, EditorStage};
 use crate::editor::editor_form::*;
@@ -87,9 +86,6 @@ impl TabHost for Host {
 }
 
 impl EditorFormHost for Host {
-    fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
-    }
     fn make_tab(&mut self, editor: &EditorForm, page: EditorPage, index: &mut u32, sim_world: &mut ee_sim::World) {
         editor_groups_ffi::create(editor, page, index, sim_world);
     }
@@ -131,7 +127,7 @@ impl EditorFormHost for Host {
             LoadPost::TestFromEditor => LoadJob::TestFromEditor,
             LoadPost::TestFromGame => LoadJob::TestFromGame,
             LoadPost::Event(event) => LoadJob::PostEvent(event),
-            LoadPost::LoadedObject(load) => LoadJob::ShowLoaded(load),
+            LoadPost::QuickLoad => LoadJob::QuickLoad,
         };
         crate::editor::editor_selt_direct::post(loader, job);
     }
@@ -168,16 +164,13 @@ impl EditorFormHost for Host {
         }
     }
     fn post_exit(&mut self, sim_world: &mut ee_sim::World) {
-        let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::Exit, sim_world);
-        crate::commands::runtime::post(action);
-        crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
+        use crate::gamecpp::editor_actions_host;
+        editor_actions_host::post(&editor_actions_host::sea_new(SewKind::Exit, sim_world));
     }
 
-    fn edge_scroll(&mut self, scroll: usize, sim_world: &mut ee_sim::World) {
+    fn edge_scroll(&mut self, scroll: &mut GameAction, sim_world: &mut ee_sim::World) {
         let [x, y] = self.mouse();
-        crate::gamecpp::game_actions_cpp_host::with_fields(scroll, |fields| {
-            crate::commands::game_actions_ffi::scroll_update(fields, x, y, sim_world)
-        });
+        crate::commands::game_actions_ffi::scroll_update(scroll, x, y, sim_world);
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
         let key = Entity::key(ScanCode(key_code(key))).ok().flatten();
@@ -211,9 +204,6 @@ impl EditorFormHost for Host {
         mark_unit(form.owner, unit, change, sim_world);
     }
 
-    fn new_scroll(&mut self, _sim_world: &mut ee_sim::World) -> usize {
-        crate::gamecpp::game_actions_cpp_host::ga_new(ActionKind::Scroll)
-    }
     fn preview_placement(&mut self, owner: &'static WorldCell, session: &SharedWorld, sim_world: &mut ee_sim::World) {
         crate::gamecpp::ghost_preview::preview_at(owner, session, crate::rts::mouse::position(), sim_world);
     }
@@ -221,7 +211,7 @@ impl EditorFormHost for Host {
         &mut self,
         camera: &CameraTargets,
         players: TabKey,
-        scroll: usize,
+        scroll: Option<&mut GameAction>,
         sim_world: &mut ee_sim::World,
     ) -> [f32; 4] {
         stage::open_world(&mut Stage, camera, players, scroll, sim_world)
@@ -233,9 +223,6 @@ impl EditorFormHost for Host {
         _sim_world: &mut ee_sim::World,
     ) -> Option<Loader> {
         crate::editor::editor_selt_direct::new(owner, preview)
-    }
-    fn quick_action(&mut self) -> GameAction {
-        crate::editor::editor_more_direct::editor_quick_action(false)
     }
     fn unit(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
         editor_owner(None)?;
@@ -327,12 +314,10 @@ impl EditorStage for Stage {
         crate::gamecpp::ambient_io::stop_sounds();
         crate::gamecpp::ambient_io::pause();
     }
-    fn scroll_at_window_edges(&mut self, scroll: usize) {
+    fn scroll_at_window_edges(&mut self, scroll: &mut GameAction) {
         let right = crate::ui_host::obj_direct::gb_window_width() - 1.0;
         let bottom = crate::ui_host::obj_direct::gb_window_height() - 1.0;
-        crate::gamecpp::game_actions_cpp_host::with_fields(scroll, |fields| {
-            fields.data.edges = GeRectangle { left: 0.0, top: 0.0, right, bottom };
-        });
+        scroll.data.edges = GeRectangle { left: 0.0, top: 0.0, right, bottom };
     }
     fn set_editor_view(&mut self, camera: &CameraTargets, on: bool) {
         camera.set_counts_own_frames(on);

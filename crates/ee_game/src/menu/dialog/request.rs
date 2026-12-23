@@ -192,7 +192,8 @@ mod tests {
 
     #[test]
     fn overwrite_owns_each_save_until_rejected_or_delivered() {
-        use crate::gamecpp::game_actions_cpp_host::{with_fields, GameAction};
+        use crate::editor::editor_actions::{PaintRef, SePaintKind};
+        use crate::gamecpp::game_actions_cpp_host::GameAction;
         use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
         static MESSAGES: AtomicUsize = AtomicUsize::new(0);
@@ -203,8 +204,10 @@ mod tests {
             }))
         };
         let action = || {
-            let a = GameAction::new(crate::commands::game_actions::ActionKind::SaveGame);
-            (a.handle(), PendingSave::Action(a))
+            // held by the action, so it shows when the action is gone
+            let paint = PaintRef::new(SePaintKind::Bulldozer);
+            let action = GameAction::paint(&paint);
+            (paint, PendingSave::Action(action))
         };
         let ask = |save| Request::new(Vec::new(), [Some(Answer::Save(save)), None]);
         let [yes, no] = [CTL_OK, CTL_NO].map(|button| Display::Question.reply(Some(button)));
@@ -212,23 +215,23 @@ mod tests {
         let (rejected, pending) = action();
         assert_eq!(MESSAGES.load(SeqCst), 1);
         assert!(ask(pending).finish(no, || unreachable!()).is_none());
-        assert!(with_fields(rejected, |_| ()).is_none());
+        assert_eq!(rejected.holders(), 1);
         assert!(ask(message()).finish(Display::Question.reply(None), || unreachable!()).is_none());
         assert_eq!(MESSAGES.load(SeqCst), 2);
         let (dismissed, pending) = action();
         drop(ask(pending));
-        assert!(with_fields(dismissed, |_| ()).is_none());
+        assert_eq!(dismissed.holders(), 1);
         let first = ask(message());
         let (accepted, pending) = action();
         let second = ask(pending);
         let Some(Answer::Save(PendingSave::Message(m))) = first.finish(yes, || unreachable!()) else { panic!() };
         let Some(Answer::Save(PendingSave::Action(a))) = second.finish(yes, || unreachable!()) else { panic!() };
-        assert_eq!(a.handle(), accepted);
+        assert_eq!(a.mPaint.as_ref(), Some(&accepted));
         assert_eq!(MESSAGES.load(SeqCst), 2);
-        assert!(with_fields(accepted, |_| ()).is_some());
+        assert_eq!(accepted.holders(), 2);
         drop((m, a));
         assert_eq!(MESSAGES.load(SeqCst), 3);
-        assert!(with_fields(accepted, |_| ()).is_none());
+        assert_eq!(accepted.holders(), 1);
     }
 
     #[test]

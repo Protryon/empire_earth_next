@@ -158,13 +158,13 @@ pub(crate) fn release_arrow(
 macro_rules! mfb_release {
     ($($name:ident: $field:ident),*) => {$(
         pub(crate) fn $name(form: Option<FormKey>) {
-            drop(crate::hud::main_form_fields::with_objects(form, |r| core::mem::take(&mut r.$field)))
+            crate::hud::main_form_fields::with_objects(form, |r| r.$field = None);
         }
     )*};
 }
 /// The edge scroll's slot (`main_form_fields::with_scroll`).
 pub(crate) fn mfb_scroll_dereference(form: Option<FormKey>) {
-    drop(crate::hud::main_form_fields::with_scroll(form, core::mem::take))
+    crate::hud::main_form_fields::with_scroll(form, |slot| *slot = None);
 }
 mfb_release!(
     mfb_mouse_click_dereference: mMouseClick,

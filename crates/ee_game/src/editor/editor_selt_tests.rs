@@ -8,10 +8,6 @@ fn handle(raw: usize) -> PlayerHandle {
     PlayerHandle::from_raw(raw).unwrap()
 }
 
-fn load() -> GameAction {
-    GameAction::new(crate::commands::game_actions::ActionKind::ResetPlayers)
-}
-
 /// What the load thread or a text action asked its host for. Reads that change nothing are not recorded.
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
@@ -32,7 +28,7 @@ enum Step {
     TestFromEditor,
     TestFromGame,
     PostEvent(usize),
-    ShowLoaded(usize),
+    QuickLoad,
 }
 use Step::*;
 
@@ -107,8 +103,8 @@ impl LoadHost for Loader {
     fn post_event(&mut self, event: UiEvent) {
         self.log.push(PostEvent(event.number()));
     }
-    fn show_loaded(&mut self, load: GameAction) {
-        self.log.push(ShowLoaded(load.handle()));
+    fn quick_load(&mut self) {
+        self.log.push(QuickLoad);
     }
 }
 
@@ -138,9 +134,7 @@ fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
     for stop in [LoadJob::Quit, LoadJob::TestFromEditor, LoadJob::TestFromGame] {
         let (queue, inbox) = queue::open();
         let event = UiEvent::numbered(41);
-        let load = load();
-        let held = load.handle();
-        for job in [stop, LoadJob::PostEvent(event.clone()), LoadJob::ShowLoaded(load)] {
+        for job in [stop, LoadJob::PostEvent(event.clone()), LoadJob::QuickLoad] {
             queue.send(Command::Job(job)).unwrap();
         }
         let (reply, wait) = std::sync::mpsc::channel();
@@ -148,7 +142,6 @@ fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
         let mut h = Loader::default();
         main(&mut h, inbox);
         assert_eq!(event.holders(), 1);
-        assert!(crate::gamecpp::game_actions_cpp_host::with_fields(held, |_| ()).is_none(), "still held");
         assert_eq!(h.log.len(), 1, "only the job that stops it runs: {:?}", h.log);
         assert_eq!(wait.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
     }
@@ -178,18 +171,16 @@ fn worker_leaves_the_world_alone_between_jobs() {
 #[test]
 fn the_jobs_dispatch() {
     let mut h = Loader::default();
-    let load = load();
-    let held = load.handle();
     for job in [
         LoadJob::Quit,
         LoadJob::PostEvent(UiEvent::numbered(44)),
-        LoadJob::ShowLoaded(load),
+        LoadJob::QuickLoad,
         LoadJob::TestFromEditor,
         LoadJob::TestFromGame,
     ] {
         run_job(&mut h, job);
     }
-    assert_eq!(h.log, [LeaveEditor, PostEvent(44), ShowLoaded(held), TestFromEditor, TestFromGame,]);
+    assert_eq!(h.log, [LeaveEditor, PostEvent(44), QuickLoad, TestFromEditor, TestFromGame,]);
 }
 
 #[test]

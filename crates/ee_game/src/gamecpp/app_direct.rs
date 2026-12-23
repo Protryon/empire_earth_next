@@ -7,7 +7,9 @@
 use ee_sim::astar::cm_passes::{self, RegionJob};
 use ee_sim::ids::PlayerHandle;
 
+use super::game_actions_cpp_host::GameAction;
 use super::P;
+use crate::commands::game_actions::ActionKind;
 
 /// Apply a stance between two live player records.
 pub(crate) fn set_stance(
@@ -157,35 +159,23 @@ pub(crate) fn sound_sample(
     crate::preload_media::sound_sample_id(sound)
 }
 
-/// Configure a typed action before transferring its ID to the caller.
-fn action_new(
-    kind: crate::commands::game_actions::ActionKind,
-    set: impl FnOnce(&mut crate::commands::game_actions::EeScreensGaFields),
-) -> P {
-    if cfg!(test) {
-        let _ = &set; // no C++ in the tests: no action
-        return 0;
-    }
-    crate::gamecpp::game_actions_cpp_host::ga_new_with(kind, set)
-}
-
 /// `new EEARemovePlayer(player, exiting)`.
-pub(crate) fn remove_player_action(player: u8, exiting: bool) -> P {
-    action_new(crate::commands::game_actions::ActionKind::RemovePlayer, |f| {
+pub(crate) fn remove_player_action(player: u8, exiting: bool) -> GameAction {
+    GameAction::new_with(ActionKind::RemovePlayer, |f| {
         f.mPlayer = player;
         f.mIsExiting = exiting;
     })
 }
 
 /// `new EEABootClientFromCanceledGame(string id)`.
-pub(crate) fn boot_client_action(string_id: i32) -> P {
-    action_new(crate::commands::game_actions::ActionKind::Boot, |f| {
+pub(crate) fn boot_client_action(string_id: i32) -> GameAction {
+    GameAction::new_with(ActionKind::Boot, |f| {
         f.mStringID = string_id as i32;
         f.mNoPop = false;
     })
 }
 
 /// `new EEAServerMigration`.
-pub(crate) fn server_migration_action() -> P {
-    action_new(crate::commands::game_actions::ActionKind::Migration, |_| ())
+pub(crate) fn server_migration_action() -> GameAction {
+    GameAction::new(ActionKind::Migration)
 }

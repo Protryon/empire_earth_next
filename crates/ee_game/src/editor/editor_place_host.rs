@@ -15,6 +15,7 @@ use crate::editor::editor_place::{parts, transport, unit_power, Boarding, Ghost,
 use crate::editor::editor_unit_ffi::UnitEvent;
 use crate::editor::editor_whole::SewKind;
 use crate::editor::editor_whole_ffi::Host;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::records::{player_at, uc_at_in, unit_handle_opt_in, with_unit_in, with_unit_mut_in};
 use crate::sim_world::WorldCell;
 
@@ -87,13 +88,13 @@ fn create_at(
 
 impl PlacementHost for Host<'_> {
     fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
-        let Some(preview) = &self.0 else { return R::default() };
+        let Some(preview) = &self.placement else { return R::default() };
         let _placement = preview.world.ghost_section.clone().lock_arc();
         work(self)
     }
 
-    fn post(&mut self, action: usize) {
-        crate::commands::runtime::post(action);
+    fn post(&mut self) {
+        crate::commands::runtime::post(GameAction::whole(self.action));
     }
 
     fn ghost_count(&self, world: &World) -> usize {
@@ -105,13 +106,13 @@ impl PlacementHost for Host<'_> {
     }
 
     fn clear_ghosts(&mut self, world: &mut World) {
-        if let Some(placement) = &self.0 {
+        if let Some(placement) = &self.placement {
             crate::gamecpp::world::clear_ghosts(placement.world, world);
         }
     }
 
     fn show_ghost(&mut self, unit: SavedUnitId, yaw: f32, world: &mut World) {
-        let Some(preview) = &self.0 else { return };
+        let Some(preview) = &self.placement else { return };
         let source = (|w: &World| {
             let unit = resolve_unit_in(w, unit.raw())?;
             let player = unit.rts.mPlayer.and_then(|id| w.player_key(id));
@@ -280,9 +281,8 @@ impl PlacementHost for Host<'_> {
     }
 
     fn delete_unit(&mut self, unit: SavedUnitId, world: &mut World) {
-        // Begin either posted its own reference or declined a stale unit.
-        let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(unit.raw()), world);
-        crate::gamecpp::game_actions_cpp_host::release(action, world);
+        // a unit that is gone posts nothing
+        crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_unit(unit.raw()), world);
     }
 }
 
