@@ -415,27 +415,29 @@ The declared changes of `rust-handles2` to `rust-handles5` in the tables above, 
 
 ### The older declared changes, and which have a test
 
-Read from the code on 2026-12-23, on `landing-b24`. A case is ruled out when the function cannot be called without the unit or player any more; the early return is then in its caller, mostly without a test. A row whose functions differ is split here. Of 56 rows, 5 have a test, 20 are ruled out, 25 have no test and 6 are not settled.
+Read from the code on 2026-12-23, on `landing-b24`. A case is ruled out when the function cannot be called without the unit or player any more; the early return is then in its caller, mostly without a test. A row whose functions differ is split here. Of 56 rows, 12 have a test, 25 are ruled out and 19 have no test.
+
+Found on the way: `farm_drop_sites` never ended for a farm that is gone, or whose class has the size 0. It finds no site now, and `a_farm_without_a_size_has_no_drop_sites` in `uu_tests.rs` holds it.
 
 "Units/ without a unit":
 
 | Case | | Where |
 |---|---|---|
-| A patrol point that could not be created | No test | `patrol_group.rs` `RouteEdit::advance`. Can be tested |
-| Adding a point through a unit or goal without a route | No test | `patrol_group.rs`, where the cursor finds its group. Can be tested |
+| A patrol point that could not be created | Test | `patrol_group_tests.rs` `a_point_that_was_not_created_leaves_the_route_as_it_was` |
+| Adding a point through a unit or goal without a route | Test | `patrol_group_tests.rs` `an_order_without_a_route_gets_no_point` |
 | `resource_taken`, `invalidate`, `queue_kill` for unit 0 | Ruled out | They take a `UnitHandle` |
 | `kill_for` for unit 0 | No test | It takes an `Option` and returns. Built only outside tests |
 | `obstacle` for unit 0 | Ruled out | `uai_cond::obstacle` takes a `UnitHandle` |
 | The off-map records, `register_site` for no unit | Ruled out | `OffMapOp` and `register_site` hold a `UnitHandle` |
-| `begin_move` for no unit | No test | `eu_body.rs`. Can be tested |
-| Removing an air base, clearing its queue | Not settled |  |
+| `begin_move` for no unit | Test | `eu_body_tests.rs` `moving_no_unit_moves_nothing` |
+| Removing an air base, clearing its queue | Ruled out | `remove_airport` and `clear_airport_queue` take a `UnitHandle`. For 0 they returned at once before, too |
 | `cu_create_init` when the session was replaced | No test | Built only outside tests |
 | `cancel_paths`, `lose_unit` for no unit | Ruled out | They take a `UnitHandle` |
 | A hit on no unit | Ruled out | `run_take_hit` takes a `UnitHandle` |
 | A unit's scaled model for no unit | No test | `host_fwd.rs`, built only outside tests |
-| A unit's media for no unit | Not settled |  |
-| A search for a resource in reach without a center | No test | `citizen.rs`; its tests always give a center. Can be tested |
-| A farm's drop site without a complex unit | Not settled |  |
+| A unit's media for no unit | Ruled out | `install_model` takes a `UnitHandle`. Its caller in `uc_create.rs` skips it when the creation gave no unit. Before, `load_media` ran and found no class |
+| A search for a resource in reach without a center | No test | Not reachable: all three callers name a center. Only a resource that is off the map is ignored. The search itself would run around tile (0, 0), as before, and could find a resource there |
+| A farm's drop site without a complex unit | No test | Not reachable: a granary is a complex unit. The result is the same as before: the empty record of unit 0 was not built, so the site was skipped |
 | `airport_slot` without an aircraft | Ruled out | It takes a `UnitHandle`. Its caller in `uca_flight.rs` ends the scan, without a test |
 | A unit being loaded whose creation gave 0 | No test | A panic in `rts_player_save.rs` |
 
@@ -443,9 +445,9 @@ Read from the code on 2026-12-23, on `landing-b24`. A case is ruled out when the
 
 | Case | | Where |
 |---|---|---|
-| A unit class that creates no unit for a pending placement | No test | `uc_create.rs` `add_pending`. Can be tested |
+| A unit class that creates no unit for a pending placement | No test | `add_pending` adds nothing, but `Publication::publish` counts the unit in its class all the same, as before. Only a session replaced while the facing is drawn gives no unit |
 | A list that a callback shortened during its teardown | Test | `player_lists_tests.rs` `area_deletion_keeps_its_original_bound_but_repair_observes_later_entries` |
-| A herd picked at random past the end of the candidates | No test | `HerdTie::choose`; its test draws inside the list. Can be tested |
+| A herd picked at random past the end of the candidates | Test | `player_areas_tests.rs` `a_draw_past_the_candidates_joins_no_herd` |
 
 "Goals without a unit":
 
@@ -454,8 +456,8 @@ Read from the code on 2026-12-23, on `landing-b24`. A case is ruled out when the
 | An action that needs the unit that runs the goal, without one | No test | `actions/`: these branches are built only outside tests |
 | A load order for a passenger that no longer exists | Test | `goal_calls.rs` `registered_load_binds_the_live_carrier_and_sort_order_before_callbacks`: an id nobody has, and one that is gone |
 | An unload order whose carrier is gone | No test | `goal_calls.rs` `unload_in` |
-| Replacing a building, a cast's target or a carrier by nothing | Not settled | The tests of `load.rs` and `unload.rs` replace a unit by another one. Building and casts were not looked at |
-| A load order's meeting point without a container | No test | `load.rs` `garrison_rendezvous`. Can be tested |
+| Replacing a building, a cast's target or a carrier by nothing | Ruled out | The only source is the queue of swapped units, and it holds pairs of `UnitHandle`. Before, `Held::of(0)` was also nothing |
+| A load order's meeting point without a container | Test | `load.rs` `a_garrison_order_without_a_building_has_no_meeting_point` |
 
 "Calls without a player":
 
@@ -464,9 +466,9 @@ Read from the code on 2026-12-23, on `landing-b24`. A case is ruled out when the
 | A stance order whose sender slot is empty | No test | `player_effects.rs`, the scenario's host. The network order's `stance.rs` has no such test either |
 | A stance order whose target slot is empty | No test | The same |
 | A game result for an empty slot | No test | `world_views.rs` `player_result`, built only outside tests |
-| A formation order without a player | No test | `accepted.rs`. Can be tested with `apply_local` and no sender |
+| A formation order without a player | Test | `bodies.rs` `a_formation_order_without_a_player_changes_no_group` |
 | Deselecting a unit that has no owner | Ruled out | `deselect_unit` takes a `PlayerHandle`. The three callers that return first are built only outside tests |
-| A selection order whose sender slot is empty | Not settled |  |
+| A selection order whose sender slot is empty | Ruled out | `AcceptedSelection::prepare` makes no selection for an empty slot, now and before, so no step runs without a player |
 | `execute_selection` without a local player | Test | `player_body.rs` `a_server_without_a_local_player_still_runs_the_message` |
 | `set_stance`, `gaia_stances` toward an empty slot | No test | `gamecpp/world.rs`, `app_direct.rs` |
 | `reload_tech` for an empty slot | Ruled out | The host takes a `PlayerHandle`. `editor_selt.rs` returns first for an empty slot, without a test |
@@ -492,10 +494,10 @@ Read from the code on 2026-12-23, on `landing-b24`. A case is ruled out when the
 | `order_common` for a zero unit | Ruled out | It takes a `UnitHandle` |
 | A calamity's drop or meteor whose unit was not created | No test | Built only outside tests |
 | An area effect for a zero unit | Ruled out | `clear_unit`, `select` and `install_generated` take a `UnitHandle` |
-| A scenario effect's graphic or area refresh for a unit that is gone | Not settled |  |
+| A scenario effect's graphic or area refresh for a unit that is gone | Ruled out | `area_effect_applies` asks for the complex unit first, and the graphic walk skips a unit without one. Both did before |
 | A Lua AI's resource centre with a unit that no longer resolves | Test | `next_resources.rs` `centers_keep_member_order_and_resolve_live_ids_in_their_own_world` |
 | A damage notice to a Lua AI about unit 0 | Ruled out | The event holds a `UnitHandle` |
-| A footprint linked for a missing unit | No test | `uu_world.rs` `link_footprint`. Can be tested |
+| A footprint linked for a missing unit | Test | `uu_world_tests.rs` `a_footprint_for_no_unit_changes_no_tile`: no handle. The callers look the unit up first, so a handle of a unit that is gone does not get here |
 | A saved tile list with an empty entry | Ruled out | A tile holds a `Vec<UnitHandle>` |
 
 ## The game crate: players, units and classes

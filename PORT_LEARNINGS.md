@@ -49003,3 +49003,11 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Seen:** `echo "$(date) tests exit $?"` after a failed `cargo test` printed 0.
 - **Why:** the shell runs `$(date)` first, and `$?` is then the exit code of `date`.
 - **Fix:** save it at once (`r=$?`), and read the test output's own `test result` lines as well.
+
+## A step taken from a record's size never ended for a size of 0 (2026-12-23)
+
+- **Seen:** by reading, not in a game: `farm_drop_sites` walks from `-size` to `size` in steps of `size`. The record of
+  a unit that is gone has the size 0, and so may a class that a mod makes. The loop then stands still.
+- **Fix:** no size, no sites. `a_farm_without_a_size_has_no_drop_sites` hangs without it.
+- **An empty default record is not harmless everywhere.** Where a lookup answers with one, look for loops that step by
+  one of its fields, and for divisions by them.
