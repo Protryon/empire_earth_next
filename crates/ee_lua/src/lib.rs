@@ -4,6 +4,7 @@
 #![allow(non_camel_case_types)]
 mod allocator;
 mod ffi;
+pub mod limits;
 pub mod sort;
 mod stack;
 
@@ -32,6 +33,8 @@ pub struct Memory {
     peak: AtomicUsize,
     limit: usize,
     failed: AtomicBool,
+    /// The size of the last request that was refused and not granted since; 0 for none.
+    refused: AtomicUsize,
 }
 impl Memory {
     pub fn used(&self) -> usize {
@@ -40,8 +43,9 @@ impl Memory {
     pub fn peak(&self) -> usize {
         self.peak.load(Ordering::Relaxed)
     }
+    /// Whether the job was refused memory for good.
     pub fn failed(&self) -> bool {
-        self.failed.load(Ordering::Relaxed)
+        self.failed.load(Ordering::Relaxed) || self.refused.load(Ordering::Relaxed) != 0
     }
 }
 
@@ -51,6 +55,8 @@ struct Data {
     // Copies survive a stack pop, a collection and reentrant callbacks.
     // Reset only through an exclusive borrow between protected jobs.
     strings: bumpalo::Bump,
+    /// The bytes of `strings` since the job started.
+    copied: std::cell::Cell<usize>,
     job: std::cell::Cell<Option<LentJob>>,
 }
 
@@ -93,11 +99,16 @@ impl<T: Send> Vm<T> {
             host: Box::new(host),
             memory: Arc::new(Memory { limit, ..Default::default() }),
             strings: bumpalo::Bump::new(),
+            copied: Default::default(),
             job: Default::default(),
         });
         // SAFETY: the stable allocation outlives the state, including close.
         let state = NonNull::new(unsafe { lua_newstate(lua_allocate, ptr::from_ref(&*data).cast_mut().cast(), seed) });
-        Self { state, data, _type: PhantomData }
+        let vm = Self { state, data, _type: PhantomData };
+        if vm.is_open() {
+            vm.context().collect_whole_cycles();
+        }
+        vm
     }
     pub fn memory(&self) -> &Arc<Memory> {
         &self.data.memory
@@ -107,7 +118,9 @@ impl<T: Send> Vm<T> {
     }
     pub fn start_job(&mut self) {
         self.data.strings.reset();
+        self.data.copied.set(0);
         self.data.memory.failed.store(false, Ordering::Relaxed);
+        self.data.memory.refused.store(0, Ordering::Relaxed);
     }
     pub fn context(&self) -> Context<'_> {
         Context { state: self.state.expect("closed Lua VM").as_ptr(), data: &self.data }
@@ -168,14 +181,17 @@ impl<'a> Context<'a> {
         self.data.host.downcast_ref().expect("Lua host type")
     }
     pub fn copy_bytes(self, bytes: &[u8]) -> &'a [u8] {
+        self.data.copied.set(self.data.copied.get().saturating_add(bytes.len()));
         self.data.strings.alloc_slice_copy(bytes)
     }
     /// Working memory of the running job: a raised error skips no destructor, as there is none.
     pub fn alloc_slice<T: Copy>(self, items: impl ExactSizeIterator<Item = T>) -> &'a mut [T] {
+        let size = items.len().saturating_mul(std::mem::size_of::<T>());
+        self.data.copied.set(self.data.copied.get().saturating_add(size));
         self.data.strings.alloc_slice_fill_iter(items)
     }
     fn copy_str(self, text: &CStr) -> &'a CStr {
-        CStr::from_bytes_with_nul(self.data.strings.alloc_slice_copy(text.to_bytes_with_nul())).unwrap()
+        CStr::from_bytes_with_nul(self.copy_bytes(text.to_bytes_with_nul())).unwrap()
     }
 }
 
@@ -209,6 +225,11 @@ unsafe extern "C-unwind" fn dispatch<C: Callback>(state: *mut lua_State) -> i32 
     let allocator = lua_getallocf(state, &mut data);
     assert!(ptr::fn_addr_eq(allocator, lua_allocate as lua_Alloc) && !data.is_null());
     let ctx = Context { state, data: &*data.cast::<Data>() };
+    // The copies of a job count as its memory does. Here no frame of ours is left behind by the error.
+    if ctx.data.copied.get() > ctx.data.memory.limit {
+        ctx.data.memory.failed.store(true, Ordering::Relaxed);
+        return ctx.error_msg(c"not enough memory");
+    }
     let n = C::invoke(ctx);
     assert!((0..=ctx.get_top()).contains(&n));
     n

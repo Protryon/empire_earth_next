@@ -14,7 +14,7 @@ fn definitions(world: &mut World) {
     for level in [2, 21] {
         data.rules.civ_builder.attributes.push(CivAttribute { level, ..Default::default() });
     }
-    let categories = CivDatabase::categories(0, &data.rules);
+    let categories = CivDatabase::categories(0, &data.rules, &[]);
     world.install_data(data.into());
     let mut bytes = 1u32.to_le_bytes().to_vec();
     EeTechCivCategory { mIndex: 1, ..Default::default() }.write_le_bytes(&mut bytes);

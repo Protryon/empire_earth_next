@@ -60,7 +60,7 @@ impl Catalog {
             }
         };
         assert_eq!(CivDatabase::Powers.install(world.tech_mut(), &self.powers), 0);
-        let categories = CivDatabase::categories(cost, &self.data.rules);
+        let categories = CivDatabase::categories(cost, &self.data.rules, &[]);
         assert_eq!(categories.install(world.tech_mut(), &self.categories), 0);
         assert_eq!(world.tech().epoch_count(), self.tech.epochs());
         assert_eq!(world.unit_classes().iter().count(), self.objects.class_count());

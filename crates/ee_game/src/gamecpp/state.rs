@@ -277,8 +277,7 @@ fn create_loaded(
         return None;
     }
     let launch = super::persist_save::load_state(file.file(), sim_world, owner);
-    drop(file);
-    if launch.is_none() {
+    if launch.is_none() && !super::persist_save::tell_missing_mods(file.file(), err, sim_world) {
         res_string_verify(err, (KEESL_SAVE_GAME_INVALID, 759));
     }
     let launch = launch?;

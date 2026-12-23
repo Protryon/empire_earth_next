@@ -82,9 +82,14 @@ pub struct EffectUnit {
     pub drop_site: bool,
     pub garrison: i32,
     pub cargo: usize,
+    pub set_roles: Option<ee_data::unit_roles::Roles>,
 }
 
 impl EffectUnit {
+    /// Whether it flies as an airplane does.
+    pub(super) fn flies(&self) -> bool {
+        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type, self.category)
+    }
     pub fn complex(&self) -> bool {
         self.complex_handle.is_some()
     }
@@ -102,9 +107,6 @@ impl EffectUnit {
     }
     pub fn is(&self, category: EEUnitCategory) -> bool {
         self.category == category as u32
-    }
-    pub fn flies(&self) -> bool {
-        flies(self.category)
     }
 }
 
@@ -196,12 +198,6 @@ pub(crate) fn alive_complex<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate
 pub(crate) fn tile<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) -> (i64, i64) {
     let (x, y) = unit(h, id, sim_world).tile;
     (x.into(), y.into())
-}
-
-/// An aircraft's category (an airplane or a planet spaceship).
-pub(crate) fn flies(category: u32) -> bool {
-    use EEUnitCategory::{kUnitCategoryAirplane, kUnitCategoryPlanetSpaceship};
-    category == kUnitCategoryAirplane as u32 || category == kUnitCategoryPlanetSpaceship as u32
 }
 
 /// The object's unit count (`mUnits.size()`).

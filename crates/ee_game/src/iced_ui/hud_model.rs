@@ -523,6 +523,12 @@ impl HudModel {
         self.groups.get(&group).copied().unwrap_or(!matches!(group, 2 | 8 | 9))
     }
 
+    /// Whether a mod's button that is `shown` is on the screen: the panels go in a cinematic.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) fn button_visible(&self, ctl: &super::hud::ControlDef, shown: bool) -> bool {
+        shown && self.group_enabled(ctl.group)
+    }
+
     pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
         if let Some(slot) = chat::slot(ctl.index) {
             return self.chat.lines[slot].expires > ee_base::plat_core::time::milliseconds64()

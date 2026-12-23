@@ -74,13 +74,14 @@ fn create_map(
     );
 }
 
-/// EEMap::PaintTerrainRect: a rectangle painted, its vertices recoloured.
+/// EEMap::PaintTerrainRect: a rectangle painted but for the tiles `left_out`, its vertices recoloured.
 pub fn paint_rect(
     owner: &crate::sim_world::WorldCell,
     map: MapHandle,
     [left, right, top, bottom]: [i32; 4],
     terrain: i32,
     cliff: i32,
+    left_out: &std::collections::BTreeSet<[i32; 2]>,
     sim_world: &mut ee_sim::World,
 ) {
     let a = [left, right, top, bottom, terrain, cliff];
@@ -93,7 +94,7 @@ pub fn paint_rect(
             edit(
                 owner,
                 map,
-                |h, d| terrain::paint_terrain_rect(h, d, left, right, top, bottom, terrain, cliff),
+                |h, d| terrain::paint_terrain_rect(h, d, left, right, top, bottom, terrain, cliff, left_out),
                 sim_world,
             )
         },

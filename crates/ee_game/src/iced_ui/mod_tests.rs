@@ -1564,6 +1564,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         // the mods' screens take their texts from the mods
         "mod_form.rs",
         "mod_form_widgets.rs",
+        "hud_mods.rs",
     ];
     let mut static_ids = BTreeSet::new();
     let mut screen_files = 0usize;
