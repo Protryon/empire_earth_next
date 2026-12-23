@@ -5,6 +5,7 @@
 //! preserves their position relative to the samples. A thread of its own writes the
 //! file ([`write_records`]), so nothing in a tick waits for the disk.
 
+use ee_sim::ids::UnitHandle;
 pub use ee_sim::world::game_log::Kind;
 use ee_sim::world::game_log::EE_GAME_LOG_CATEGORY_NAVAL_CITIZEN;
 use ee_sim::world::game_log::{GameLog, LogRecord, Schedule, MAX_PLAYERS as EE_GAME_LOG_MAX_PLAYERS};
@@ -450,7 +451,9 @@ fn sample(
                 count(&mut c, kind, x.is_built(), tower, goal_kind, || {
                     let resource = ee_sim::units::gather::resource_type_in(world, goal);
                     if resource == 2 {
-                        fields.food_targets.insert(ee_sim::units::gather::gather_units_in(world, goal).0);
+                        fields
+                            .food_targets
+                            .insert(UnitHandle::opt_u64(ee_sim::units::gather::gather_units_in(world, goal).0));
                     }
                     resource
                 });
