@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use crate::fs::archive_obj::ArchiveFile;
 use crate::fs::error::{Error, Result};
-use crate::fs::handle::FileHandle;
 use crate::fs::memfile::MemoryBuffer;
 use crate::fs::path::{path_find, path_list_directories};
 use crate::fs::spec::{startup_directory, startup_volume, FileSpec, FsFileMut, FsFileRef, MemoryFile, TempSpec};
@@ -38,11 +37,6 @@ impl FoundFile {
     /// The file, owned.
     pub fn into_spec(self) -> TempSpec {
         self.0
-    }
-
-    /// The file as a handle the caller owns (freed by [`FileHandle::free`]).
-    pub fn into_handle(self) -> FileHandle {
-        FileHandle::own(self.0)
     }
 }
 
@@ -88,20 +82,6 @@ pub(super) fn new_archive_member(archive: &ArchiveFile, name: &[u8], member: Mem
     let mut spec = TempSpec::startup();
     archive.name_member(&mut spec.0, name);
     FoundFile(MemoryFile::with_spec(spec, member).into_spec())
-}
-
-/// `new FSFileSpec` (a fresh spec: the startup volume and directory, no file, closed) as a handle (freed by
-/// [`FileHandle::free`]).
-pub fn spec_object_new() -> FileHandle {
-    let mut fresh = TempSpec::new();
-    fresh.0.basic_init();
-    fresh.0.init(startup_volume(), startup_directory());
-    FileHandle::own(TempSpec::clone_from(&fresh.0))
-}
-
-/// `new FSMemoryFile(member, true)` as a handle (freed by [`FileHandle::free`]).
-pub fn new_memory_file(member: MemoryBuffer) -> FileHandle {
-    FileHandle::own_memory(MemoryFile::with_spec(TempSpec::startup(), member))
 }
 
 /// The search path. Shared as [`SharedPath`] by the game and its resource managers.

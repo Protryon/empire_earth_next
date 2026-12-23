@@ -18,7 +18,7 @@ events. *Any* includes the physics thread inside a tick, with the World held.
 | `plat_core/sim.rs` `SIM_SEED` | the harness's start seed, a mutex | EE-SIM's driver, the fixture | the start of a game | **removed**: `World::start_seed` |
 | `util/system.rs` `SHUTDOWN` | the shutdown closures, a mutex. Not held while one runs | game, at the start | game, at the end | **removed**: the entry owns the list (`Shutdown`) and the start-up fills it |
 | `util/system.rs` `IN_PROGRESS` | the shutdown has begun, an atomic | game | game | **removed**: `SharedWorld::shutting_down` says the same, set just before |
-| `fs/handle.rs` `FILES`, `IDLE` | the files behind the `FileHandle` numbers, a mutex and a condition variable. A use from a second thread waits for the first | any | any | remove: pass the file itself. 98 files outside `ee_base` name `FileHandle`. The plan is below |
+| `fs/handle.rs` `FILES`, `IDLE` | the files behind the `FileHandle` numbers, a mutex and a condition variable. A use from a second thread waited for the first | any | any | **removed**: every function borrows the file itself (`&mut GameFile`), so there is no number to look up and nothing to wait for |
 | `plat_core/message.rs` `INSTANCE` (POSIX) | the single-instance lock file, a mutex | game | game | **removed**: the shutdown owns the claim (`InstanceClaim`). Windows keeps its static in `ee_game_platform` |
 | `plat_core/config.rs` `STORE` | `config.yaml`, a mutex, held while the file is read or written | game, lobby and network threads | the same | keep: one file with several writers, and it calls nothing outside. No tick reads it |
 | `plat_core/sim_clock.rs` `CURRENT`, `ACTIVE` | the harness's time factor, an `RwLock` behind an atomic | the fixture | any | keep: nobody takes the lock without a factor, so never in a player's game. Nothing is taken inside it |
@@ -56,18 +56,14 @@ lobby or the window opens or closes, so little would be gained.
 
 ## The file handles
 
-A table per thread instead of the shared one would not do:
-`a_use_from_another_thread_waits_for_this_one` (`fs/handle.rs`) pins the use from a second thread. The files themselves have
-to be passed, one owner at a time, and the table goes with the last one:
+They are gone. A `FileHandle` was a number into one table for the whole process. A file is now borrowed (`&mut GameFile`)
+from whoever opened it, down to the function that reads or writes a field:
 
-1. Done: `ee_net` recorded the message stream to a file and played one back (`net/recplay.rs`). Only `ee_fuzz` and tests
-   started either, so it is deleted, and `ee_net` names no file handle any more.
-2. Done: `ui_host/fs_direct.rs` kept four files for the whole process. Three only named a folder or a file, which each use
-   says itself now. The fourth, the scenario a game starts with, belongs to the scenario's introduction
-   (`menu/scenario_intro.rs`), which keeps names instead of handles. The other files the screens open (`ui_host/game_cpp.rs`,
-   about 50 calls) are still handles, each opened and freed inside one call.
-3. The saves: `SaveCtx` (`units/player_save.rs`) and the `file` fields of the save hosts take `&mut GameFile`. That is most
-   of the 98 files outside `ee_base`, and belongs with the saves' lane.
+- `ee_net` no longer records its message stream to a file. Only `ee_fuzz` and tests started that.
+- The screens' files belong to the call that opens them. The scenario a game starts with belongs to the scenario's
+  introduction (`menu/scenario_intro.rs`), which keeps names.
+- The saves: `Pf` (`gamecpp/persistent.rs`) and `SaveFile` (`units/player_save.rs`) hold a borrow. A quick save, which waits
+  for its tick, owns its memory file (`MemFile`).
 
 ## The shutdown list
 

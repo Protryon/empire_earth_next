@@ -1,5 +1,5 @@
 //! The `FSFile` seam: `FSMemoryFile`, `FSChunk`, `FSArchive` and the save and load code read and write files through
-//! these traits ([`crate::fs::GameFile`] and [`crate::fs::FileHandle`] at runtime, or a test double in unit tests).
+//! these traits ([`crate::fs::GameFile`] at runtime, or a test double in unit tests).
 
 use crate::fs::error::{Error, Result};
 
@@ -181,8 +181,7 @@ impl<T: FsWrite + ?Sized> FsWrite for &mut T {
     }
 }
 
-/// A file the save and load code both reads and writes: [`crate::fs::GameFile`], [`crate::fs::FileHandle`], or a
-/// test double.
+/// A file the save and load code both reads and writes: [`crate::fs::GameFile`] or a test double.
 pub trait FileIo: FsFile + FsWrite {}
 
 impl<T: FsFile + FsWrite + ?Sized> FileIo for T {}
