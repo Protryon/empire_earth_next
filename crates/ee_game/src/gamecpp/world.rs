@@ -1345,7 +1345,7 @@ mod tests {
                 model_tree::ModelTree,
             },
             ids::{ClassId, PlayerId},
-            units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+            units::kinds::EE_OBJECT_COMPLEX_UNIT,
             world::{unit_class_fields::GraphicObjectHandle, Player, Unit, UnitClass, UnitClassUpgrade},
         };
         const FOUNDATION_1: usize = 0x136;
@@ -1401,7 +1401,7 @@ mod tests {
             for pair in units.windows(2) {
                 world.units_mut().get_mut(pair[0].0).unwrap().rts.mNext = Some(pair[1].0);
             }
-            world.player_mut(seat).unwrap().objects.mFirstUnit = UnitPtrHandle::from_raw(units[0].1 as usize);
+            world.player_mut(seat).unwrap().objects.mFirstUnit = UnitHandle::from_u64(units[0].1);
 
             let start = world.player_handle(seat);
             install_unit_models(owner, start as P, world);
