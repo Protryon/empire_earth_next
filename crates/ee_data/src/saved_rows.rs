@@ -76,6 +76,11 @@ impl Rows {
         Some(rows)
     }
 
+    /// The file's mods that do not run `now`.
+    pub fn missing_mods(&self, now: &Self) -> Vec<String> {
+        self.mods.iter().filter(|m| !now.mods.contains(m)).cloned().collect()
+    }
+
     /// The ids of a file's rows that have another number in the tables `now`, or are not there. Rows the tables have
     /// besides are no obstacle.
     pub fn misplaced<'a>(&'a self, now: &Self) -> Vec<&'a str> {
@@ -114,6 +119,12 @@ mod tests {
         assert_eq!(kept.misplaced(&now), ["a_62"]);
         assert_eq!(kept.misplaced(&rows(&[])).len(), 5);
         assert_eq!(rows(&[]).misplaced(&kept).len(), 0);
+
+        // (the player is told the mod's name, not the upgrades')
+        file.mods = vec!["guards 1".into(), "other 2".into()];
+        now.mods = vec!["other 2".into()];
+        assert_eq!(file.missing_mods(&now), ["guards 1"]);
+        assert_eq!(rows(&[]).missing_mods(&file).len(), 0);
     }
 
     #[test]

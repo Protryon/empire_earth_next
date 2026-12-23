@@ -655,8 +655,7 @@ fn tell_other_content(message: P, ids: &[String]) {
 
 /// The mods the file was made with that do not run now.
 fn missing_mods(header: &super::persist_parts::Header, sim_world: &ee_sim::World) -> Vec<String> {
-    let running = &sim_world.tech().rows().mods;
-    header.read(|f| f.mRows.mods.iter().filter(|m| !running.contains(m)).cloned().collect())
+    header.read(|f| f.mRows.missing_mods(sim_world.tech().rows()))
 }
 
 /// Why a file that [`validate`] found whole did not load: the mods it misses, one of which may have brought a computer
