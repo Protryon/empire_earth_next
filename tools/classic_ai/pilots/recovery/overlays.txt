@@ -649,3 +649,7 @@ turnhome postcenter +
 turncentroid turncopper +
 turnmean turnhome +
 turnprecise turnhome +
+raidleg postcenter +
+raidtown raidleg +
+raidescape raidleg +
+raidcopper postcenter +
