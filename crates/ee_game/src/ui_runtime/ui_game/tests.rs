@@ -418,6 +418,9 @@ impl<R: Record> LoopHost for R {
     fn headless(&mut self) -> bool {
         self.ask(Op::SimRun, &[]) != 0
     }
+    fn wait_message(&mut self) {
+        self.sleep(20);
+    }
     fn lock_queue(&mut self) {
         self.ask(Op::QueueLock, &[1]);
     }

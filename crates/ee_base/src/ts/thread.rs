@@ -3,8 +3,9 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{JoinHandle, ThreadId};
+use std::time::Duration;
 
 use super::sync::ReentrantMutex;
 use super::{Error, Scheduler};
@@ -87,6 +88,8 @@ pub struct MessageThread {
     message_lock: ReentrantMutex,
     messages: Mutex<VecDeque<u32>>,
     posted: Mutex<VecDeque<Posted>>,
+    /// signalled by every post
+    arrived: Condvar,
     name: Mutex<String>,
     id: OnceLock<ThreadId>,
     priority: AtomicU8,
@@ -99,6 +102,7 @@ impl MessageThread {
             message_lock: ReentrantMutex::new(),
             messages: Mutex::default(),
             posted: Mutex::default(),
+            arrived: Condvar::new(),
             name: Mutex::default(),
             id: OnceLock::new(),
             priority: AtomicU8::new(ThreadPriority::Normal.index()),
@@ -128,6 +132,15 @@ impl MessageThread {
             let _held = self.message_lock.lock();
             lock(&self.messages).push_back(message);
         }
+        self.arrived.notify_all();
+    }
+
+    /// Waits until a posted message is there to [`receive`](Self::receive), at most for `limit`. Window events do not
+    /// end the wait.
+    pub fn wait_posted(&self, limit: Duration) {
+        let posted = lock(&self.posted);
+        let waited = self.arrived.wait_timeout_while(posted, limit, |posted| posted.is_empty());
+        drop(waited.unwrap_or_else(PoisonError::into_inner));
     }
 
     /// Takes one posted message, else (on the window thread) dispatches one window event: the message (all zero
@@ -334,6 +347,25 @@ mod tests {
         assert_eq!(t.receive(&scheduler), Ok(Posted { message: 0x401, first: 3, second: 4 }));
         t.post(MESSAGE_QUIT, 0, 0, false);
         assert_eq!(t.receive(&scheduler).map(|p| p.message), Ok(MESSAGE_QUIT));
+    }
+
+    #[test]
+    fn a_wait_ends_with_a_post() {
+        let scheduler = Scheduler::new();
+        let t = MessageThread::new(None);
+        t.post(MESSAGE_USER, 0, 0, true);
+        t.wait_posted(Duration::MAX); // at once: the message is there
+        assert!(t.receive(&scheduler).is_ok());
+        t.wait_posted(Duration::from_millis(1));
+        assert_eq!(t.receive(&scheduler), Err(Error::NotFound));
+        std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| {
+                t.wait_posted(Duration::MAX);
+                t.receive(&scheduler)
+            });
+            t.post(MESSAGE_USER + 1, 3, 4, true);
+            assert_eq!(waiter.join().unwrap(), Ok(Posted { message: 0x401, first: 3, second: 4 }));
+        });
     }
 
     #[test]

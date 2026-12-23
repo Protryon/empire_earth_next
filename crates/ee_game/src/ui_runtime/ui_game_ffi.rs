@@ -80,6 +80,14 @@ impl LoopHost for GameHost<'_, Ffi> {
     fn headless(&mut self) -> bool {
         self.c.ug_sim_run()
     }
+    fn wait_message(&mut self) {
+        // The lobby needs its rounds. In a game nobody watches, each round only takes the World from the simulation.
+        let limit = std::time::Duration::from_millis(if crate::lobby::shell::driving() { 20 } else { 100 });
+        match &self.ui.mThread {
+            Some(thread) => thread.wait_posted(limit),
+            None => std::thread::sleep(limit),
+        }
+    }
     fn lock_queue(&mut self) {
         with_queue(self.ui, |queue| queue.enter());
     }

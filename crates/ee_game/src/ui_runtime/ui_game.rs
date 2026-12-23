@@ -312,6 +312,9 @@ pub(crate) trait LoopHost: StartHost {
     fn updating(&mut self) -> bool;
     /// The headless simulation runs.
     fn headless(&mut self) -> bool;
+    /// The headless simulation's pause: until a message is posted, or for the time after which the loop looks at the
+    /// rest again.
+    fn wait_message(&mut self);
     fn lock_queue(&mut self);
     fn unlock_queue(&mut self);
     /// Receive a message and both parameters while the loop owns the queue lock.
@@ -348,7 +351,8 @@ fn dispatch_queued(h: &mut impl LoopHost, message: Posted, world: &mut ReleasedW
 
 /// `EEUserInterface::Run` (0x2779b8): the UI thread until it quits (its result 0). Each pass takes every queued
 /// message under the queue's lock, handles them in order, updates the interface (when updating and not quitting)
-/// and the free camera (by the real time since the last pass), then sleeps 1 ms (20 under the headless simulation).
+/// and the free camera (by the real time since the last pass), then sleeps 1 ms (under the headless
+/// simulation: waits for a message).
 pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) -> i64 {
     // (the original's function static, set on its first call: the thread runs once)
     let mut last = h.time();
@@ -392,8 +396,11 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
             owner.command(|world| h.update_camera(seconds, world));
             last = time;
         }
-        let pause = if h.headless() { 20 } else { 1 };
-        h.sleep(pause);
+        if h.headless() {
+            h.wait_message();
+        } else {
+            h.sleep(1);
+        }
     }
     0
 }
