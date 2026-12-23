@@ -92,6 +92,7 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
     them, also where the table holds 4294967295. Another field of whole numbers takes a thing for its number:
     `mCommand0 = button "Stop"`. Read, such a field is a number, as before.
   - `list:find(value)` is the first place in a row's list that holds the value, or nil.
+- A unit's `tile_size` is at least 1: a smaller one is an error, as is a class without a size in `data/db`.
 - `name`, `index` and `remove` are functions of a thing. Where a table has a field of that name, read the field by its
   own: `u.mName` for a unit.
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no

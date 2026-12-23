@@ -49011,3 +49011,5 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Fix:** no size, no sites. `a_farm_without_a_size_has_no_drop_sites` hangs without it.
 - **An empty default record is not harmless everywhere.** Where a lookup answers with one, look for loops that step by
   one of its fields, and for divisions by them.
+- **The tables refuse it now.** The compilers and a mod's script took a `mTileSize` of 0, or none, for any class;
+  `overlay.LEAST` says the least value of a field, and both compilers and `ModTable::set` keep to it.
