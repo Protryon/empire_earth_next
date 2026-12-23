@@ -388,7 +388,8 @@ fn storm_sample(id: u32) -> Option<Option<SoundNode>> {
     let sample = row.sample();
     let fields = row.fields();
     let node = ee_audio::sound::managerobj::current()
-        .and_then(|sm| sm.play_node(sample, fields.mVolume, 0.0, 1.0, fields.mLooping));
+        .zip(sample)
+        .and_then(|(sm, sample)| sm.play_node(sample, fields.mVolume, 0.0, 1.0, fields.mLooping));
     Some(node.and_then(|node| std::num::NonZeroUsize::new(node.0)).map(SoundNode))
 }
 

@@ -984,7 +984,9 @@ impl EffectWork {
         match self {
             Self::Release(links) => links.release(owner, sim_world),
             Self::Install(unit, template) => {
-                template.records.install_generated(owner, UnitHandle::opt_u64(unit), template.variant, sim_world);
+                if let Some(unit) = unit {
+                    template.records.install_generated(owner, unit, template.variant, sim_world);
+                }
             }
         }
     }
@@ -1010,7 +1012,7 @@ impl UnitEffects {
     pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<EffectWork> {
         use super::step::UnitStep;
         if matches!(self.phase, EffectPhase::Strongest) {
-            if let Some((links, kept)) = AreaLinks::select(world, UnitHandle::opt_u64(self.unit)) {
+            if let Some((links, kept)) = self.unit.and_then(|unit| AreaLinks::select(world, unit)) {
                 self.phase = EffectPhase::Replace(kept);
                 return Some(EffectWork::Release(links));
             }
@@ -1025,7 +1027,8 @@ impl UnitEffects {
         }
         while let Some((&list, rest)) = self.lists.split_first() {
             self.lists = rest;
-            if let Some(links) = AreaLinks::clear_unit(world, UnitHandle::opt_u64(self.unit), list) {
+            let links = self.unit.and_then(|unit| AreaLinks::clear_unit(world, unit, list));
+            if let Some(links) = links {
                 self.released = Some(list);
                 return Some(EffectWork::Release(links));
             }

@@ -1,6 +1,7 @@
 //! Calamity serialization and the game implementation of the
 //! simulation's typed contagion operations.
 
+use ee_sim::ids::{CastHandle, ContagionFunctorHandle, UnitHandle};
 use ee_sim::world::heads::CalamityHead;
 
 use ee_sim::tech::calamity_record::*;
@@ -13,7 +14,6 @@ use super::persistent::Pf;
 use ee_base::fs::FileHandle;
 use ee_data::value_codecs::{point_3d_load, point_3d_save, rect_load, rect_save};
 
-use super::P;
 use ee_base::fs::ResultCode as _;
 
 /// `kErrorOK` (lle_enums.h).
@@ -118,12 +118,8 @@ fn point_io(p: &mut ee_base::math::types::Ge3DPoint, mut file: FileHandle, loadi
 }
 
 /// `unit != NULL ? unit->GetUnitID() : -1` (an id as unsigned long).
-fn unit_id_or_none(unit: P, sim_world: &ee_sim::World) -> u32 {
-    if unit == 0 {
-        u32::MAX
-    } else {
-        crate::gamecpp::records::with_unit(unit, |rec| rec.rts.mUnitID, sim_world)
-    }
+fn unit_id_or_none(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
+    unit.map_or(u32::MAX, |unit| crate::gamecpp::records::with_unit(unit.raw(), |rec| rec.rts.mUnitID, sim_world))
 }
 
 /// The effect generations as `FSLoadVector` / `FSSaveVector` (ee/EEVectorIO.h) read and wrote them: the count, then
@@ -179,26 +175,39 @@ pub(crate) fn contagion(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> Con
     ContagionSession::new(owner, GameContagion)
 }
 
+/// A helper with no cast ends before any of these callbacks.
+const HELPED: &str = "a contagion helper's cast";
+
 impl ContagionRuntime for GameContagion {
-    fn functor(&self, id: u64, sim_world: &ee_sim::World) -> ContagionFunctor {
-        sim_world.calamity_class_records.get(id as P).and_then(|class| class.functor).expect("a class with contagions")
+    fn functor(&self, id: Option<ContagionFunctorHandle>, sim_world: &ee_sim::World) -> ContagionFunctor {
+        let class = sim_world.calamity_class_records.get(ContagionFunctorHandle::opt_raw(id));
+        class.and_then(|class| class.functor).expect("a class with contagions")
     }
-    fn cast(&self, calamity: u64, sim_world: &ee_sim::World) -> Cast {
-        super::calamity_objects::cast(calamity as P, sim_world)
+    fn cast(&self, calamity: Option<CastHandle>, sim_world: &ee_sim::World) -> Cast {
+        super::calamity_objects::cast(calamity, sim_world)
     }
-    fn update_timers(&mut self, functor: u64, calamity: u64, elapsed: f32, sim_world: &mut ee_sim::World) {
-        let class = sim_world.calamity_class_records.get_mut(functor as P).and_then(|class| class.functor.as_mut());
-        let class = class.expect("a class with contagions");
-        class.update(elapsed, &mut sim_world.active_casts.head_mut(calamity as usize).fields);
+    fn update_timers(
+        &mut self,
+        functor: Option<ContagionFunctorHandle>,
+        calamity: Option<CastHandle>,
+        elapsed: f32,
+        sim_world: &mut ee_sim::World,
+    ) {
+        let class = sim_world.calamity_class_records.get_mut(ContagionFunctorHandle::opt_raw(functor));
+        let functor = class.and_then(|class| class.functor.as_mut()).expect("a class with contagions");
+        functor.update(elapsed, &mut sim_world.active_casts.head_mut(calamity.expect(HELPED)).fields);
     }
 }
 
 impl ContagionIo for GameContagion {
-    fn calamity_checksum(&mut self, calamity: u64, sim_world: &ee_sim::World) -> i32 {
-        super::calamity_objects::ee_gamecpp_calamity_checksum(super::records::calamity(calamity as P, sim_world))
+    fn calamity_checksum(&mut self, calamity: Option<CastHandle>, sim_world: &ee_sim::World) -> i32 {
+        super::calamity_objects::ee_gamecpp_calamity_checksum(super::records::calamity(
+            calamity.expect(HELPED),
+            sim_world,
+        ))
     }
-    fn calamity_dump(&mut self, calamity: u64, file: FileHandle, sim_world: &mut ee_sim::World) {
-        super::calamity_objects::calamity_dump(calamity as P, file, sim_world);
+    fn calamity_dump(&mut self, calamity: Option<CastHandle>, file: FileHandle, sim_world: &mut ee_sim::World) {
+        super::calamity_objects::calamity_dump(calamity.expect(HELPED), file, sim_world);
     }
     fn text(&mut self, file: FileHandle, text: &str, sim_world: &mut ee_sim::World) {
         super::write_dump_text(file, text, sim_world);

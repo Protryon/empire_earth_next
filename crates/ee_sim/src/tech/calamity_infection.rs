@@ -3,6 +3,8 @@
 
 use super::calamity_record::{OrderObservation, UnitSpell};
 use super::contagion_functor::ContagionFunctor;
+use crate::ids::{CastHandle, ContagionFunctorHandle, UnitHandle};
+
 use super::contagion_store::{self, ContagionRuntime, ContagionSession, ContagionSnapshot, InfectionSource};
 
 /// Only the discrete update mutates the functor. Its tick count must not
@@ -24,7 +26,7 @@ impl Infection<'_, '_> {
             functor: step.class.functor.expect("contagion class"),
             #[cfg(not(test))]
             cast: super::contagion_functor::Cast {
-                caster: step.links.mCasterUnit as u64,
+                caster: step.links.mCasterUnit,
                 player: step.fields.mPlayerNumber,
                 target: step.links.mTargetLocation,
             },
@@ -37,21 +39,27 @@ impl Infection<'_, '_> {
 
 impl ContagionRuntime for Infection<'_, '_> {
     #[cfg(test)]
-    fn class_flags(&mut self, _: u64) -> u32 {
+    fn class_flags(&mut self, _: Option<CastHandle>) -> u32 {
         self.flags
     }
 
-    fn functor(&self, _: u64, _: &crate::World) -> ContagionFunctor {
+    fn functor(&self, _: Option<ContagionFunctorHandle>, _: &crate::World) -> ContagionFunctor {
         self.functor
     }
 
     #[cfg(not(test))]
-    fn cast(&self, _: u64, _: &crate::World) -> super::contagion_functor::Cast {
+    fn cast(&self, _: Option<CastHandle>, _: &crate::World) -> super::contagion_functor::Cast {
         self.cast
     }
 
     #[cfg(not(test))]
-    fn update_timers(&mut self, _: u64, _: u64, elapsed: f32, _: &mut crate::World) {
+    fn update_timers(
+        &mut self,
+        _: Option<ContagionFunctorHandle>,
+        _: Option<CastHandle>,
+        elapsed: f32,
+        _: &mut crate::World,
+    ) {
         self.functor.update(elapsed, &mut self.updating.as_deref_mut().expect("helper update").fields);
     }
 
@@ -70,7 +78,7 @@ impl ContagionRuntime for Infection<'_, '_> {
 }
 
 pub(super) fn install_empty(world: &mut crate::World, step: &UnitSpell<'_>) -> i32 {
-    let source = InfectionSource { calamity: step.handle as u64, functor: step.class.functor_handle };
+    let source = InfectionSource { calamity: Some(step.handle), functor: step.class.functor_handle };
     world.contagions.install_empty(source, Infection::read(step).flags)
 }
 
@@ -78,20 +86,20 @@ pub(super) fn create_in(
     world: &mut crate::World,
     step: &UnitSpell<'_>,
 ) -> (i32, Option<contagion_store::ActiveHelper>) {
-    let source = InfectionSource { calamity: step.handle as u64, functor: step.class.functor_handle };
-    contagion_store::create_in(world, source, Infection::read(step).flags, step.links.mTargetUnit as u64)
+    let source = InfectionSource { calamity: Some(step.handle), functor: step.class.functor_handle };
+    contagion_store::create_in(world, source, Infection::read(step).flags, step.links.mTargetUnit)
 }
 
 #[cfg(test)]
-pub(super) fn create(step: &UnitSpell<'_>, target: u64) -> i32 {
-    let source = InfectionSource { calamity: step.handle as u64, functor: step.class.functor_handle };
+pub(super) fn create(step: &UnitSpell<'_>, target: Option<UnitHandle>) -> i32 {
+    let source = InfectionSource { calamity: Some(step.handle), functor: step.class.functor_handle };
     contagion_store::create(&mut ContagionSession::new(step.owner, Infection::read(step)), source, target)
 }
 
 pub(super) fn infect(
     step: &UnitSpell<'_>,
     active: &contagion_store::ActiveHelper,
-    unit: u64,
+    unit: UnitHandle,
     sim_world: &mut crate::World,
 ) {
     ContagionSession::new(step.owner, Infection::read(step)).infect(
@@ -103,7 +111,7 @@ pub(super) fn infect(
 }
 
 #[cfg(test)]
-pub(super) fn add_target(step: &UnitSpell<'_>, id: i32, target: u64) {
+pub(super) fn add_target(step: &UnitSpell<'_>, id: i32, target: UnitHandle) {
     contagion_store::add_target(&mut ContagionSession::new(step.owner, Infection::read(step)), id, target);
 }
 
@@ -152,7 +160,7 @@ mod tests {
     fn helper_owns_targets_once_and_keeps_cast_timers_independent() {
         let owner: &dyn crate::world::game_hooks::GameWorld = &TestOwner::default();
         let (key, unit) = owner.update(|w| {
-            let (key, unit) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+            let (key, unit) = w.units_mut().insert_unit(Box::new(Unit::new(true)), false);
             let u = w.units_mut().get_mut(key).unwrap();
             u.unit.mComplexUnit = Some(key);
             u.unit.mHitPoints = 12;
@@ -171,12 +179,12 @@ mod tests {
             ..Default::default()
         };
         let mut step = UnitSpell::fixture(owner, &class, CalamityHead::empty().links);
-        step.handle = 76;
-        let id = create(&step, unit);
+        step.handle = CastHandle::fixture(76);
+        let id = create(&step, Some(unit));
         add_target(&step, id, unit);
         owner.inspect(|w| {
             let helper = w.contagions.helper(id).unwrap();
-            assert_eq!(helper.calamity, 76);
+            assert_eq!(helper.calamity, Some(CastHandle::fixture(76)));
             assert_eq!(helper.units, [unit]);
             assert_eq!(w.units().holders(key), Some(2));
             assert_eq!(w.units().get(key).unwrap().complex.mCalamityFlags, 8);

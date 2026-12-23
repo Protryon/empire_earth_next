@@ -8,7 +8,7 @@
 //! operations, `UMFloatToLong` as [`float_to_long`], the shuffles' draws through the C++ generator and the sorts with
 //! ties through the C++ `std::sort` ([`sort_by_key`]).
 
-use crate::ids::PlayerHandle;
+use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use ee_data::era::Era;
 use ee_data::known::unit;
 use std::collections::BTreeSet;
@@ -199,7 +199,7 @@ pub fn count_own<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> i32 {
 pub(super) fn count_living(placements: &[super::place_host::OwnedPlacement], unit_type: i32) -> i32 {
     let mut n = 0;
     for i in placements {
-        if i.unit_type == unit_type && i.complex != 0 && i.hit_points > 0 {
+        if i.unit_type == unit_type && i.complex.is_some() && i.hit_points > 0 {
             n += 1;
         }
     }
@@ -208,7 +208,7 @@ pub(super) fn count_living(placements: &[super::place_host::OwnedPlacement], uni
 
 // ---- the "unit near" tests
 
-fn any_within<H: PlaceHost + ?Sized>(h: &mut H, units: &[u64], center: Tile, squared: f32) -> bool {
+fn any_within<H: PlaceHost + ?Sized>(h: &mut H, units: &[UnitHandle], center: Tile, squared: f32) -> bool {
     for &u in units {
         if within(h.unit(u).tile, center, squared) {
             return true;
@@ -217,7 +217,7 @@ fn any_within<H: PlaceHost + ?Sized>(h: &mut H, units: &[u64], center: Tile, squ
     false
 }
 
-fn of_type<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> Vec<u64> {
+fn of_type<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32) -> Vec<UnitHandle> {
     let mut units = Vec::new();
     let id = h.player_id();
     h.units_of_type(unit_type, id, &mut units);
@@ -518,17 +518,14 @@ impl BuilderSite {
     pub(super) fn accepts(
         &self,
         i: super::place_host::EeCpUnitInfo,
-        connected: impl FnOnce(u64) -> bool,
+        connected: impl FnOnce(UnitHandle) -> bool,
         shore_at: impl FnOnce(Tile) -> Vec<Tile>,
     ) -> bool {
-        if i.complex == 0
-            || i.category != CP_CATEGORY_LAND_CITIZEN
-            || i.hit_points <= 0
-            || i.complex_tile[0] == CP_NO_TILE
-        {
+        let Some(complex) = i.complex else { return false };
+        if i.category != CP_CATEGORY_LAND_CITIZEN || i.hit_points <= 0 || i.complex_tile[0] == CP_NO_TILE {
             return false;
         }
-        if connected(i.complex) {
+        if connected(complex) {
             return true;
         }
         let Some(size) = self.shore_size else { return false };
@@ -568,7 +565,7 @@ pub fn find_airport_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
 }
 
 /// `FindAntiAirSiteNear`: round a building (its tile and size).
-pub fn find_anti_air_site_near<H: PlaceHost + ?Sized>(h: &mut H, unit: u64, out: &mut Tile) -> bool {
+pub fn find_anti_air_site_near<H: PlaceHost + ?Sized>(h: &mut H, unit: UnitHandle, out: &mut Tile) -> bool {
     let i = h.unit(unit);
     find_anti_air_site_around(h, i.tile, i.tile_size, out)
 }
@@ -668,20 +665,15 @@ pub fn find_anti_air_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> b
 }
 
 /// `EECPBMHomeDistance2`: a centre's squared tile distance from the town centre (1 << 40 with none or no unit).
-pub fn home_distance2<H: PlaceHost + ?Sized>(h: &mut H, center: u64) -> i64 {
+pub fn home_distance2<H: PlaceHost + ?Sized>(h: &mut H, center: CenterHandle) -> i64 {
     let main = h.center_unit(center);
     let mut unit = h.resolve(main);
-    if unit == 0 {
+    if unit.is_none() {
         let units = h.center_units(center);
-        unit = match units.first() {
-            Some(&id) => h.resolve(id),
-            None => 0,
-        };
+        unit = units.first().and_then(|&id| h.resolve(id));
     }
     let town = h.layout().town();
-    if unit == 0 || town[0] == CP_NO_TILE {
-        return 1 << 40;
-    }
+    let Some(unit) = unit.filter(|_| town[0] != CP_NO_TILE) else { return 1 << 40 };
     let t = h.unit(unit).tile;
     let dx = t[0].wrapping_sub(town[0]) as i64;
     let dy = t[1].wrapping_sub(town[1]) as i64;
@@ -689,7 +681,7 @@ pub fn home_distance2<H: PlaceHost + ?Sized>(h: &mut H, center: u64) -> i64 {
 }
 
 /// `EECPBMNearestHomeFirst`: the centres by their distance from the town centre (stable; none: unchanged).
-pub fn nearest_home_first<H: PlaceHost + ?Sized>(h: &mut H, centers: &mut Vec<u64>) {
+pub fn nearest_home_first<H: PlaceHost + ?Sized>(h: &mut H, centers: &mut Vec<CenterHandle>) {
     if h.layout().town()[0] == CP_NO_TILE {
         return;
     }
@@ -702,7 +694,7 @@ pub fn nearest_home_first<H: PlaceHost + ?Sized>(h: &mut H, centers: &mut Vec<u6
 }
 
 /// `EECPBMCenterLess`'s count: the centre's units standing in an area effect of the kind for the player.
-fn center_effect_count<H: PlaceHost + ?Sized>(h: &mut H, center: u64, kind: i32, player: u32) -> u32 {
+fn center_effect_count<H: PlaceHost + ?Sized>(h: &mut H, center: CenterHandle, kind: i32, player: u32) -> u32 {
     let mut n = 0;
     for id in h.center_units(center) {
         let u = h.resolve(id);
@@ -723,11 +715,9 @@ pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &mut 
     if class == CP_TYPE_SETTLEMENT {
         let mut centers = Vec::new();
         for &c in &all {
-            if c != 0 {
-                let main = h.center_unit(c);
-                if h.resolve(main) == 0 {
-                    centers.push(c);
-                }
+            let main = h.center_unit(c);
+            if h.resolve(main).is_none() {
+                centers.push(c);
             }
         }
         for &c in &centers {
@@ -749,11 +739,9 @@ pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &mut 
     };
     let mut centers = Vec::new();
     for &c in &all {
-        if c != 0 {
-            let main = h.center_unit(c);
-            if h.resolve(main) != 0 {
-                centers.push(c);
-            }
+        let main = h.center_unit(c);
+        if h.resolve(main).is_some() {
+            centers.push(c);
         }
     }
     if centers.is_empty() {
@@ -770,11 +758,11 @@ pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &mut 
         }
     }
     let player = h.player_id();
-    let keyed = |h: &mut H, list: Vec<u64>| {
-        let mut k: Vec<(u32, u64)> =
+    let keyed = |h: &mut H, list: Vec<CenterHandle>| {
+        let mut k: Vec<(u32, CenterHandle)> =
             list.into_iter().map(|c| (center_effect_count(h, c, resource, player), c)).collect();
         k.sort_by_key(|&(n, _)| n);
-        k.into_iter().map(|(_, c)| c).collect::<Vec<u64>>()
+        k.into_iter().map(|(_, c)| c).collect::<Vec<_>>()
     };
     let mut ordered = keyed(h, near);
     ordered.extend(keyed(h, far));
@@ -854,7 +842,7 @@ pub fn find_granary_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
 pub fn find_production_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, out: &mut Tile) -> bool {
     let mut centers = Vec::new();
     for c in h.centers() {
-        if c != 0 && h.center_active(c) {
+        if h.center_active(c) {
             centers.push(c);
         }
     }
@@ -1033,14 +1021,8 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
         let mut order: Vec<(i64, usize)> = Vec::new();
         let centers = h.centers();
         for (i, &c) in centers.iter().enumerate() {
-            if c == 0 {
-                continue;
-            }
             let main = h.center_unit(c);
-            let unit = h.resolve(main);
-            if unit == 0 {
-                continue;
-            }
+            let Some(unit) = h.resolve(main) else { continue };
             let t = h.unit(unit).tile;
             let dx = t[0].wrapping_sub(town[0]) as i64;
             let dy = t[1].wrapping_sub(town[1]) as i64;
@@ -1066,11 +1048,11 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
         for g in gates {
             let complex = h.unit(g).complex;
             let c = h.unit(complex);
-            if c.previous_part == 0 && c.next_part != 0 {
+            if c.previous_part.is_none() && c.next_part.is_some() {
                 open.push(g);
             }
         }
-        let mut keyed: Vec<(u64, Tile)> = Vec::with_capacity(open.len());
+        let mut keyed: Vec<(UnitHandle, Tile)> = Vec::with_capacity(open.len());
         for g in open {
             let t = h.unit(g).tile;
             keyed.push((g, t));
@@ -1496,7 +1478,7 @@ pub(crate) fn next_place_search<H: PlaceHost + ?Sized>(
                 false
             } else {
                 let c = centers[site as usize];
-                c != 0 && rc::find_build_site(h, c, class, &mut tile)
+                rc::find_build_site(h, c, class, &mut tile)
             }
         }
         PlacementMode::Classic => find_site(h, s, class, &mut tile),

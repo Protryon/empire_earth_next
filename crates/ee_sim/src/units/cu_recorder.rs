@@ -463,7 +463,7 @@ impl<H: CuHost + ?Sized> UnitServices for H {
             UnitEdit::ModelFrame(frame) => (Trace::SetModelFrame, unit, 0, i64::from(frame)),
             UnitEdit::ModelScale(scale) => (Trace::SetModelScale, unit, 0, i64::from(scale.to_bits())),
             UnitEdit::Transform(_) => (Trace::ResetLocation, unit, 0, 0),
-            UnitEdit::CopyTransform(other) => (Trace::CopyLocation, unit, other, 0),
+            UnitEdit::CopyTransform(other) => (Trace::CopyLocation, unit, UnitHandle::opt_u64(other), 0),
             UnitEdit::Color(c) => {
                 f = [c.red, c.green, c.blue, 0.0];
                 (Trace::SetColor, unit, 0, 0)

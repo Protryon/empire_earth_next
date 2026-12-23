@@ -256,12 +256,7 @@ mod sys {
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>, _sim_world: &mut ee_sim::World) {
         panic!("no world in the tests")
     }
-    pub fn record_area_tick(
-        _: &crate::sim_world::WorldCell,
-        _: &ee_sim::world::game_hooks::SharedWorld,
-        _: f32,
-        _sim_world: &mut ee_sim::World,
-    ) {
+    pub fn record_area_tick(_: &ee_sim::world::game_hooks::SharedWorld, _: f32, _sim_world: &mut ee_sim::World) {
         panic!("no world in the tests")
     }
     pub fn ee_screens_cb_set_blinking(_: bool, _sim_world: &mut ee_sim::World) -> i32 {
@@ -1103,7 +1098,7 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
     let area = update_weather(weather, frame.owner).after_weather_connected(frame.owner);
     if area.area_due {
         frame.owner.update(std::panic::Location::caller(), |sim_world| {
-            sys::record_area_tick(frame.owner, &p.shared, PhysicsTick::AREA_PERIOD_MS, sim_world)
+            sys::record_area_tick(&p.shared, PhysicsTick::AREA_PERIOD_MS, sim_world)
         });
     }
     let players = frame.owner.update(std::panic::Location::caller(), |sim_world| area.after_area(sim_world));
@@ -1485,7 +1480,7 @@ pub(crate) fn swap_camera(
         pair.handles(world)
     })
     .expect("held swap units");
-    crate::gamecpp::camera_io::swap_unit(owner, &owner.camera, old as usize, new as usize, sim_world);
+    crate::gamecpp::camera_io::swap_unit(owner, &owner.camera, old.raw(), new.raw(), sim_world);
 }
 
 /// Scenario references have changed, but the swap queue has yet to release its holders.
@@ -1500,7 +1495,6 @@ pub(crate) fn swap_effects(
     })
     .expect("held swap units");
     if let Some(m) = effect_manager(sim_world) {
-        let [old, new] = [old, new].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).expect("a held unit's handle"));
         m.replace_unit(old, new, sim_world);
     }
 }

@@ -1,7 +1,7 @@
 //! A selected member can die or be replaced while its command runs.
 //! Keep the index, never a borrow of the group, across that boundary.
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{GroupId, PlayerHandle, UnitHandle};
 
 /// Copy wire values only. Resolve actor, group and units together under
 /// the admitting borrow, even when a slot changes between commands.
@@ -36,7 +36,7 @@ enum Walk {
     Disband,
     Fanatic,
     Halt,
-    Return { base: u64, keep: bool, last: u64, index: u32 },
+    Return { base: UnitHandle, keep: bool, last: Option<UnitHandle>, index: u32 },
     Destruct,
     Selection(SelectedOrders),
     Single,
@@ -45,21 +45,21 @@ enum Walk {
 #[cfg(not(test))]
 enum Pending {
     Replacement(unit_commands::Replaced),
-    Tint(u64),
+    Tint(UnitHandle),
 }
 
 pub(super) struct Orders {
     no_room: bool,
     #[cfg(not(test))]
     pending: Option<Pending>,
-    group: u64,
+    group: Option<GroupId>,
     player: Option<PlayerHandle>,
     members: std::ops::Range<u32>,
     walk: Walk,
 }
 
 struct Step {
-    unit: u64,
+    unit: Option<UnitHandle>,
     command: Option<UnitCommand>,
     trace: Option<[i64; 5]>,
     refund: Option<DeleteRefund>,
@@ -67,11 +67,11 @@ struct Step {
 }
 
 impl Step {
-    fn one(unit: u64, command: UnitCommand) -> Self {
+    fn one(unit: Option<UnitHandle>, command: UnitCommand) -> Self {
         Self { unit, command: Some(command), trace: None, refund: None, repeats: 1 }
     }
 
-    fn disband(v: &mut dyn Simulation, player: Option<PlayerHandle>, unit: u64) -> Self {
+    fn disband(v: &mut dyn Simulation, player: Option<PlayerHandle>, unit: Option<UnitHandle>) -> Self {
         let hp = i64::from(v.hp(unit));
         let (max, source) =
             if hp > 0 { (i64::from(v.max_hp(unit)), v.disband_source(player, unit)) } else { (1, None) };
@@ -87,7 +87,7 @@ impl Step {
 enum Action {
     #[cfg(not(test))]
     Fanatic {
-        unit: u64,
+        unit: Option<UnitHandle>,
         notice: Option<crate::world::ui_posts::IconRefresh>,
     },
     Run(Step),
@@ -99,7 +99,7 @@ impl Orders {
     fn start(
         v: &mut dyn Simulation,
         input: Input,
-        (player, group): (Option<PlayerHandle>, u64),
+        (player, group): (Option<PlayerHandle>, Option<GroupId>),
         map: PlacementMap,
     ) -> Option<(Self, Option<Action>)> {
         let mut orders = Self {
@@ -114,11 +114,9 @@ impl Orders {
         orders.walk = match input {
             Input::Scramble { aircraft, x, y } => {
                 let u = v.unit_by_id(aircraft);
-                if u == 0 {
-                    return None;
-                }
+                u?;
                 let aircraft = v.complex(u);
-                if aircraft == 0 || !is_aircraft(v.category(aircraft)) {
+                if aircraft.is_none() || !is_aircraft(v.category(aircraft)) {
                     return None;
                 }
                 let command = UnitCommand::Scramble { x: i64::from(x), y: i64::from(y) };
@@ -126,14 +124,8 @@ impl Orders {
             }
             Input::Return { base, keep } => {
                 let u = v.unit_by_id(base);
-                if u == 0 {
-                    return None;
-                }
-                let base = v.complex(u);
-                if base == 0 {
-                    return None;
-                }
-                Walk::Return { base, keep, last: 0, index: 0 }
+                u?;
+                Walk::Return { base: v.complex(u)?, keep, last: None, index: 0 }
             }
             Input::Selection(selected) => {
                 let (selection, step) = SelectedOrders::start(v, selected, (player, group), map)?;
@@ -141,7 +133,7 @@ impl Orders {
                 return Some((orders, step.map(|step| Self::selected(player, step))));
             }
             _ => {
-                if matches!(input, Input::Disband | Input::Destruct) && v.group_unit(group, 0) == 0 {
+                if matches!(input, Input::Disband | Input::Destruct) && v.group_unit(group, 0).is_none() {
                     return None;
                 }
                 orders.members = 0..v.group_count(group);
@@ -161,20 +153,22 @@ impl Orders {
 
     fn selected(owner: Option<PlayerHandle>, action: SelectedAction) -> Action {
         match action {
-            SelectedAction::Delete(unit, refund) => Action::Run(Step { refund, ..Step::one(unit, UnitCommand::Kill) }),
+            SelectedAction::Delete(unit, refund) => {
+                Action::Run(Step { refund, ..Step::one(Some(unit), UnitCommand::Kill) })
+            }
             SelectedAction::Replace(Replacement { unit, class, player: player_id }, packed) => {
                 let command = if packed {
                     UnitCommand::Pack { class, player_id }
                 } else {
                     UnitCommand::Unpack { class, player_id, owner }
                 };
-                Action::Run(Step::one(crate::ids::UnitHandle::opt_u64(unit), command))
+                Action::Run(Step::one(unit, command))
             }
             SelectedAction::NoRoom => Action::NoRoom,
             SelectedAction::Research(unit, change) => Action::Research(match change {
-                Research::Toggle => Step::one(unit, UnitCommand::JitToggle),
+                Research::Toggle => Step::one(Some(unit), UnitCommand::JitToggle),
                 Research::Remove { technology, count } => {
-                    Step { repeats: count, ..Step::one(unit, UnitCommand::RemoveResearch { technology }) }
+                    Step { repeats: count, ..Step::one(Some(unit), UnitCommand::RemoveResearch { technology }) }
                 }
             }),
         }
@@ -198,7 +192,7 @@ impl Orders {
                 while *index < v.group_count(group) {
                     let unit = v.group_unit(group, *index);
                     *index += 1;
-                    if unit != 0 && is_aircraft(v.category(unit)) && v.flight_time(unit) > 0 {
+                    if unit.is_some() && is_aircraft(v.category(unit)) && v.flight_time(unit) > 0 {
                         *last = unit;
                         return Some(Action::Run(Step::one(unit, UnitCommand::HomeBase { base: *base, keep: *keep })));
                     }
@@ -213,7 +207,10 @@ impl Orders {
             let unit = v.group_unit(group, index);
             let step = match self.walk {
                 Walk::Jit { .. } => {
-                    let Some(target) = jit_target(v, unit) else { continue };
+                    let target = jit_target(v, unit);
+                    if target.is_none() {
+                        continue;
+                    }
                     Step::one(target, UnitCommand::Jit)
                 }
                 Walk::Disband => Step::disband(v, self.player, unit),
@@ -243,7 +240,7 @@ impl Members {
     fn start(
         v: &mut dyn Simulation,
         input: Input,
-        selection: (Option<PlayerHandle>, u64),
+        selection: (Option<PlayerHandle>, Option<GroupId>),
         map: PlacementMap,
     ) -> Option<Self> {
         let (orders, action) = Orders::start(v, input, selection, map)?;
@@ -274,7 +271,7 @@ impl Members {
             return;
         }
         if let Some(Action::Fanatic { unit, notice }) = &mut self.action {
-            *notice = crate::units::cu_world::go_fanatic(world, crate::ids::UnitHandle::from_u64(*unit));
+            *notice = crate::units::cu_world::go_fanatic(world, *unit);
             return;
         }
         let Some(Action::Run(step)) = &self.action else { return };
@@ -288,7 +285,11 @@ impl Members {
             crate::units::player_econ::game::refund_in(world, player, source.technology, source.kind, fraction);
             const DISBAND_EMITTER: u32 = 0xbc;
             let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
-            world.emit_effect(crate::units::host_fwd::unit_request(step.unit, effect as u64, true));
+            world.emit_effect(crate::units::host_fwd::unit_request(
+                UnitHandle::opt_u64(step.unit),
+                effect as u64,
+                true,
+            ));
         }
     }
 
@@ -310,7 +311,7 @@ impl Members {
             #[cfg(not(test))]
             Action::Fanatic { unit, notice: Some(ui) } => {
                 ui.deliver(sim_world);
-                orders.pending = Some(Pending::Tint(unit));
+                orders.pending = unit.map(Pending::Tint);
             }
             #[cfg(not(test))]
             Action::Fanatic { notice: None, .. } => {}
@@ -371,10 +372,10 @@ impl Pass {
         let mut members = match self {
             Self::Start { input, slot, map } => {
                 let selection = if matches!(input, Input::Scramble { .. }) {
-                    (None, 0)
+                    (None, None)
                 } else {
                     let p = command_sender(world, slot)?;
-                    (Some(p.handle()), p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
+                    (Some(p.handle()), p.objects.mActiveGroup)
                 };
                 Members::start(&mut View(world), input, selection, map)?
             }
@@ -382,7 +383,7 @@ impl Pass {
                 match orders.pending.take() {
                     Some(Pending::Replacement(done)) => done.finish(world),
                     Some(Pending::Tint(unit)) => {
-                        crate::units::uc_body::UnitEdit::Tinted(true).apply_in(world, unit);
+                        crate::units::uc_body::UnitEdit::Tinted(true).apply_in(world, unit.raw_u64());
                     }
                     None => {}
                 }
@@ -413,7 +414,7 @@ impl Feedback {
                 let unit = h.inspect(|v| v.group_unit(orders.group, 0), sim_world);
                 h.player_command(player, PlayerCommand::Acknowledge { unit }, sim_world);
             }
-            Walk::Return { last, .. } if last != 0 => {
+            Walk::Return { last, .. } if last.is_some() => {
                 h.player_command(player, PlayerCommand::Acknowledge { unit: last }, sim_world)
             }
             _ if orders.no_room && player == h.current(sim_world) => h.chat_text(ChatText::MayNotUnpack, true),
@@ -431,7 +432,7 @@ pub(super) fn live<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, sim_world: &mut
     #[cfg(test)]
     {
         let Some(input) = Input::decode(&b.m) else { return false };
-        let selection = if matches!(input, Input::Scramble { .. }) { (None, 0) } else { b.selection(sim_world) };
+        let selection = if matches!(input, Input::Scramble { .. }) { (None, None) } else { b.selection(sim_world) };
         let mut next = b.h.inspect(|v| Members::start(v, input, selection, PlacementMap::Published), sim_world);
         while let Some(mut members) = next {
             if members.action.is_none() && matches!(members.orders.walk, Walk::Jit { .. }) {

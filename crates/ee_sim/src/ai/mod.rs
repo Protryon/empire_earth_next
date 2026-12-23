@@ -140,6 +140,6 @@ impl From<PlayerHandle> for CpHandle {
 /// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] inside an existing [`crate::World`] borrow.
 #[cfg_attr(test, allow(dead_code))]
 #[inline]
-pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
+pub(crate) fn unit_id_in(w: &crate::World, handle: impl crate::ids::UnitHandleKey) -> Option<crate::ids::UnitId> {
     w.units().id_of_handle(handle)
 }

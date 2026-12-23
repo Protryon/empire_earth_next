@@ -930,7 +930,7 @@ pub(crate) fn start_game(
                 scope.token(),
                 Some(&session.recording),
                 ee_sim::app::sight_capture::Sight::Reveal,
-                0,
+                None,
                 sim_world,
                 |sim_world| {
                     let mut y: i32 = 0;

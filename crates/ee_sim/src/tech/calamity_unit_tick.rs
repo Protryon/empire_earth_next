@@ -104,7 +104,7 @@ struct Update<'a> {
 }
 
 pub(super) struct Completed {
-    pub(super) handle: usize,
+    pub(super) handle: CastHandle,
     pub(super) kind: i32,
     pub(super) before: f32,
     pub(super) capture: bool,
@@ -121,7 +121,7 @@ impl UnitSpell<'_> {
     }
 
     fn jump(&mut self, world: &mut crate::World) -> Event {
-        if teleport::alive(world, self.links.mCasterUnit as u64) {
+        if teleport::alive(world, self.links.mCasterUnit) {
             return Event::Jump;
         }
         // The hold or capture observer killed the caster. Consume the jump
@@ -135,7 +135,7 @@ impl UnitSpell<'_> {
     fn advance_bomb(&mut self, world: &mut crate::World, mut phase: BombPhase) -> Event {
         use BombPhase::*;
         let (db, slot) = self.active.expect("active bomb");
-        let target = self.links.mTargetUnit as u64;
+        let target = self.links.mTargetUnit;
         let action = loop {
             phase = match phase {
                 Begin if self.fields.mTimeAlive >= self.class.bomb_time2 as f32 && !self.fields.mBoolPlaceHolder1 => {
@@ -202,7 +202,7 @@ impl<'a> Update<'a> {
         let timed = !matches!(order, UnitOrder::Infection | UnitOrder::Special(_));
         let infection = matches!(order, UnitOrder::Infection);
         let class = if timed || infection || capture {
-            world.calamity_classes.class(ClassKey::Handle(links.mClass as u64)).expect("live order class")
+            world.calamity_classes.class(ClassKey::Handle(links.mClass)).expect("live order class")
         } else {
             ClassSnapshot::default()
         };
@@ -246,7 +246,7 @@ impl<'a> Update<'a> {
 
     fn advance(&mut self, world: &mut crate::World, elapsed: f32) -> Event {
         let step = &mut self.step;
-        let target = step.links.mTargetUnit as u64;
+        let target = step.links.mTargetUnit;
         let links = &step.links;
         match std::mem::replace(&mut self.phase, Phase::Timed) {
             Phase::Timed => Event::Done(false),
@@ -285,7 +285,7 @@ impl<'a> Update<'a> {
                 } else {
                     step.capture = step.active.expect("active teleport").0.recording.active();
                 }
-                let alive = previous.is_some() || teleport::alive(world, step.links.mCasterUnit as u64);
+                let alive = previous.is_some() || teleport::alive(world, step.links.mCasterUnit);
                 let Some(mut due) = step.fields.teleport_steps(&step.class, alive) else {
                     return Event::Done(true);
                 };
@@ -293,13 +293,13 @@ impl<'a> Update<'a> {
                     None => Event::Done(false),
                     Some(TeleportStep::Hold) if step.capture => Event::ObserveHold,
                     Some(TeleportStep::Hold) => {
-                        Event::Hold(teleport::Hold::prepare(world, step.links.mCasterUnit as u64, None))
+                        Event::Hold(teleport::Hold::prepare(world, step.links.mCasterUnit, None))
                     }
                     Some(TeleportStep::Jump) if step.capture => Event::ObserveJump,
                     Some(TeleportStep::Jump) => step.jump(world),
                 }
             }
-            Phase::Hold(resume) => Event::Hold(teleport::Hold::prepare(world, step.links.mCasterUnit as u64, resume)),
+            Phase::Hold(resume) => Event::Hold(teleport::Hold::prepare(world, step.links.mCasterUnit, resume)),
             Phase::Jump => step.jump(world),
             #[cfg(not(test))]
             Phase::Arrival(mut arrival) => {

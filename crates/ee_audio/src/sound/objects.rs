@@ -6,7 +6,7 @@
 //! And the scores (`SEScore`): a music segment, owned by whoever holds the [`Score`].
 
 use crate::sound::engine::engine;
-use crate::sound::manager::{Node, NodeFields, Place, NONE};
+use crate::sound::manager::{Node, NodeFields, Place};
 use crate::sound::sys;
 
 /// An instance node: its reference count (0: free) and fields.
@@ -17,10 +17,10 @@ struct NodeSlot {
 
 /// A new node's fields (and a missing node's, for the manager's bookkeeping).
 pub(crate) const CLEARED: NodeFields = NodeFields {
-    category: NONE,
-    sample_id: NONE,
+    category: None,
+    sample_id: None,
     max_instances: 0,
-    instance_id: NONE,
+    instance_id: None,
     instance_index: None,
     place: Place::Off,
     sample: None,

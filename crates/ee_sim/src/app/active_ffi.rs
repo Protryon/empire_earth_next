@@ -57,6 +57,6 @@ pub fn active_at_in(world: &crate::World, list: StepList, index: usize) -> u32 {
 /// Request activation or deactivation at the next physics tick. Pass a
 /// unit handle from this World. Unknown handles and path points are ignored.
 /// The queue retains each accepted unit until the tick transfers or releases it.
-pub fn queue_unit_in(world: &mut crate::World, unit: u64, activate: bool) {
+pub fn queue_unit_in(world: &mut crate::World, unit: impl crate::ids::UnitHandleKey, activate: bool) {
     Lists::InWorld(&RefCell::new(world)).queue_unit(unit, activate)
 }

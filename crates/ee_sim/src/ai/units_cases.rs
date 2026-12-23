@@ -16,7 +16,7 @@ use std::ops::ControlFlow::{self, Break, Continue};
 /// Price the next improvement against the same class, queue and player balance.
 pub(super) fn improve_cost(
     world: &crate::World,
-    handle: u64,
+    handle: PlayerHandle,
     order: crate::units::player::ImprovementOrder,
 ) -> Option<more::EeAiUnitsImproveCost> {
     let ty = order.unit_type as usize;
@@ -33,7 +33,7 @@ pub(super) fn improve_cost(
     let scale = world.upgrade(slot).map_or(0.0, |u| u.fields.mCostScale);
     let modifier = player.computer().map(|cp| cp.fields.cost_scale());
     let cost_factor = upgrade.mFactors[order.index as usize].mScale;
-    let level = order.level_in(world, PlayerHandle::from_u64(handle));
+    let level = order.level_in(world, Some(handle));
     let factor = cost_factor * level as f32;
     let cost = std::array::from_fn(|i| {
         let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
@@ -61,7 +61,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
             let g = self.g;
             if let Some(unit) = selection.next_in(world, |world, st, id| g.own_in(world, st, id)?.unit_id()) {
                 let group = crate::units::player_lists::active_group(world, g.me_handle.0);
-                return Continue(Action::Select(group, unit));
+                return Continue(Action::Select(group, crate::ids::UnitHandle::from_u64(unit)));
             }
             self.selection = None;
         }

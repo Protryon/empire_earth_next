@@ -10,21 +10,17 @@ use crate::ids::UnitHandle;
 
 pub(super) fn erupt_at(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     position: [f32; 3],
     sim_world: &mut crate::World,
 ) {
-    crate::units::goals::CombatOrder::Ground { point: position, flag: false }.assign(
-        owner,
-        UnitHandle::from_u64(unit),
-        sim_world,
-    );
+    crate::units::goals::CombatOrder::Ground { point: position, flag: false }.assign(owner, unit, sim_world);
 }
 
 /// `EEUGRust::NewUnloadTransport(transport, x, y, false)`
 pub(super) fn new_unload(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    transport: u64,
+    transport: Option<UnitHandle>,
     [x, y]: [i32; 2],
     sim_world: &mut crate::World,
 ) -> crate::ids::GoalId {
@@ -34,7 +30,7 @@ pub(super) fn new_unload(
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
 pub(super) fn conversion_cost_and_trace(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &crate::World,
 ) -> (i32, FormulaTrace) {
     (crate::units::unit_queries::UnitQueries { unit, class: None }).inspect_target_for(
