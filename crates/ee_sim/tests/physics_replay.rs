@@ -981,96 +981,188 @@ fn unit_enters_ai_in_the_same_edit_that_resolves_its_registration() {
     assert_eq!(label(), 0);
 }
 
+/// The class of two units, the command they follow and their state before the first tick.
+struct Turn {
+    action: ee_sim::unit_ids::EEUnitActionID,
+    class: fn(&mut ee_sim::world::UnitClass),
+    unit: fn(&mut ee_sim::world::Unit),
+}
+
+/// The phases of three ticks, and all they can change: both units, the random draws and the outputs. With `changes`,
+/// both units must end different from how they began.
+fn play(recorded: bool, changes: bool, turn: &Turn) -> (usize, String) {
+    use ee_sim::ids::{ActionHandle, SavedUnitId};
+    use ee_sim::units::{player_tick::UnitUpdates, script};
+    let action = turn.action;
+    let driver = Driver::new(123);
+    let store = driver.store.as_ref();
+    let shared = store.shared();
+    let records = recorded.then(|| shared.recording.connect().unwrap());
+    let class = ee_sim::ids::ClassId::new(9);
+    store.update(|world| {
+        let mut kind = ee_sim::world::UnitClass::new();
+        (turn.class)(&mut kind);
+        let mut commands = Box::<script::Script>::default();
+        commands.actions.insert(action as i32, Box::new(script::Action::new(action as u32)));
+        kind.links.mAIScript = commands.install(world, b"turn");
+        let command = ActionHandle::from_u64(script::class_action(world, &kind, action as i32));
+        world.unit_classes_mut().insert(class, kind);
+        active_set_list_in(world, StepList::Update, &AMBIENT);
+        for id in AMBIENT {
+            let id = world.units().id_by_saved(SavedUnitId::new(id)).unwrap();
+            let unit = world.units_mut().get_mut(id).unwrap();
+            unit.unit.mUnitClass = Some(class);
+            unit.unit.mHitPoints = 10;
+            unit.complex.mCommand = command;
+            (turn.unit)(unit);
+        }
+    });
+    let units = || {
+        let unit = |id| store.inspect(|w| format!("{:?}", w.units().get_by_saved(SavedUnitId::new(id)).unwrap()));
+        AMBIENT.map(unit)
+    };
+    let start = units();
+    let mut phases = 0;
+    for tick in 1..=3 {
+        set_fixture_clock(store, |clock| {
+            clock.mTickTimeMs = 125;
+            clock.mTickSeconds = 0.125;
+            clock.mGameTime = 238_000 + tick * 125;
+        });
+        let mut updates = UnitUpdates::new(None, &shared.recording);
+        while let Some(phase) = store.update(|world| updates.run(store, world)) {
+            store.update(|world| phase.prepare(world));
+            phases += 1;
+        }
+        store.inspect(|world| updates.finish(world.saved_physics().mNumTicksDone, world)).unwrap();
+    }
+    drop(records);
+    let units = units();
+    // Two turns that did nothing would also be equal.
+    assert!(!changes || units.iter().zip(&start).all(|(now, start)| now != start), "a unit had no turn");
+    let state = store.update(|world| {
+        let outputs = world.take_outputs().map_or(0, |outputs| outputs.len());
+        format!("{units:?} seed {} label {} outputs {outputs}", world.gameplay_seed(), world.draw_label())
+    });
+    (phases, state)
+}
+
 /// A recorded sweep gives every unit its full turn. Without a recording, a fish with nothing going on takes the short
 /// one, in the phase of the unit before it. Both must leave the same world.
 #[test]
 fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
-    use ee_sim::ids::{ActionHandle, SavedUnitId};
     use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory};
-    use ee_sim::units::{player_tick::UnitUpdates, script};
     use ee_sim::world::{unit_fields::EeUnitsOrbital, Unit, UnitClass};
     const FOOD: i32 = 300;
 
-    /// The phases of three ticks, and all they can change: both units, the random draws and the outputs.
-    fn play(recorded: bool, swims: bool, action: EEUnitActionID, change: fn(&mut Unit)) -> (usize, String) {
-        let driver = Driver::new(123);
-        let store = driver.store.as_ref();
-        let shared = store.shared();
-        let records = recorded.then(|| shared.recording.connect().unwrap());
-        let class = ee_sim::ids::ClassId::new(9);
-        store.update(|world| {
-            let mut fish = UnitClass::new();
-            fish.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
-            fish.fields.mUnitType = ee_data::known::unit::RES_FISH as u32;
-            fish.fields.mResourceAmount = FOOD;
-            let mut commands = Box::<script::Script>::default();
-            commands.actions.insert(action as i32, Box::new(script::Action::new(action as u32)));
-            fish.links.mAIScript = commands.install(world, b"fish");
-            let command = ActionHandle::from_u64(script::class_action(world, &fish, action as i32));
-            world.unit_classes_mut().insert(class, fish);
-            active_set_list_in(world, StepList::Update, &AMBIENT);
-            for id in AMBIENT {
-                let id = world.units().id_by_saved(SavedUnitId::new(id)).unwrap();
-                let unit = world.units_mut().get_mut(id).unwrap();
-                unit.unit.mUnitClass = Some(class);
-                unit.unit.mHitPoints = 10;
-                unit.unit.mResourceAmount = FOOD;
-                unit.complex.mCommand = command;
-                unit.complex.mNumOrbitals = 2;
-                unit.complex.mOrbitals =
-                    [0.5, -2.75].map(|speed| EeUnitsOrbital { model: None, speed, angle: 3.0 }).to_vec();
-                change(unit);
-            }
-        });
-        let units = || {
-            let unit = |id| store.inspect(|w| format!("{:?}", w.units().get_by_saved(SavedUnitId::new(id)).unwrap()));
-            AMBIENT.map(unit)
-        };
-        let start = units();
-        let mut phases = 0;
-        for tick in 1..=3 {
-            set_fixture_clock(store, |clock| {
-                clock.mTickTimeMs = 125;
-                clock.mTickSeconds = 0.125;
-                clock.mGameTime = 238_000 + tick * 125;
-            });
-            let mut updates = UnitUpdates::new(None, &shared.recording);
-            while let Some(phase) = store.update(|world| updates.run(store, world)) {
-                store.update(|world| phase.prepare(world));
-                phases += 1;
-            }
-            store.inspect(|world| updates.finish(world.saved_physics().mNumTicksDone, world)).unwrap();
-        }
-        drop(records);
-        let units = units();
-        // Two turns that did nothing would also be equal.
-        assert!(!swims || units.iter().zip(&start).all(|(now, start)| now != start), "a unit had no turn");
-        let state = store.update(|world| {
-            let outputs = world.take_outputs().map_or(0, |outputs| outputs.len());
-            format!("{units:?} seed {} label {} outputs {outputs}", world.gameplay_seed(), world.draw_label())
-        });
-        (phases, state)
+    fn class(fish: &mut UnitClass) {
+        fish.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
+        fish.fields.mUnitType = ee_data::known::unit::RES_FISH as u32;
+        fish.fields.mResourceAmount = FOOD;
+    }
+    fn swimming(fish: &mut Unit) {
+        fish.unit.mResourceAmount = FOOD;
+        fish.complex.mNumOrbitals = 2;
+        fish.complex.mOrbitals = [0.5, -2.75].map(|speed| EeUnitsOrbital { model: None, speed, angle: 3.0 }).to_vec();
     }
 
     use EEUnitActionID::{kActionIdle, kActionUnitRotting};
     /// Its name, whether the short turn is taken, the command and the change to both units.
     type Case = (&'static str, bool, EEUnitActionID, fn(&mut Unit));
     let cases: [Case; 9] = [
-        ("swimming", true, kActionIdle, |_| ()),
-        ("a trigger time that has passed", true, kActionIdle, |fish| fish.complex.mNextTriggerTime = 1),
-        ("rotting", false, kActionUnitRotting, |_| ()),
-        ("dead", false, kActionIdle, |fish| fish.unit.mHitPoints = 0),
-        ("fished", false, kActionIdle, |fish| fish.unit.mResourceAmount -= 1),
-        ("empty", false, kActionIdle, |fish| fish.unit.mResourceAmount = 0),
-        ("attacked", false, kActionIdle, |fish| fish.complex.mNumAttackers = 1),
-        ("off the map", false, kActionIdle, |fish| fish.rts.mTileX = -10000),
-        ("disabled", false, kActionIdle, |fish| fish.complex.mIsDisabled = true),
+        ("swimming", true, kActionIdle, swimming),
+        ("a trigger time that has passed", true, kActionIdle, |fish| {
+            swimming(fish);
+            fish.complex.mNextTriggerTime = 1;
+        }),
+        ("rotting", false, kActionUnitRotting, swimming),
+        ("dead", false, kActionIdle, |fish| {
+            swimming(fish);
+            fish.unit.mHitPoints = 0;
+        }),
+        ("fished", false, kActionIdle, |fish| {
+            swimming(fish);
+            fish.unit.mResourceAmount -= 1;
+        }),
+        ("empty", false, kActionIdle, |fish| {
+            swimming(fish);
+            fish.unit.mResourceAmount = 0;
+        }),
+        ("attacked", false, kActionIdle, |fish| {
+            swimming(fish);
+            fish.complex.mNumAttackers = 1;
+        }),
+        ("off the map", false, kActionIdle, |fish| {
+            swimming(fish);
+            fish.rts.mTileX = -10000;
+        }),
+        ("disabled", false, kActionIdle, |fish| {
+            swimming(fish);
+            fish.complex.mIsDisabled = true;
+        }),
     ];
-    for (name, short, action, change) in cases {
-        let (full_phases, full) = play(true, short, action, change);
-        let (phases, state) = play(false, short, action, change);
+    for (name, short, action, unit) in cases {
+        let turn = Turn { action, class, unit };
+        let (full_phases, full) = play(true, short, &turn);
+        let (phases, state) = play(false, short, &turn);
         assert_eq!(state, full, "{name}");
         assert_eq!(phases < full_phases, short, "{name}: {phases} phases, {full_phases} in full");
+    }
+}
+
+/// A recorded physics step always runs in full. Without a recording, the step of a unit that stands still and touches
+/// nothing ends before that. Both must leave the same world.
+#[test]
+fn a_physics_step_with_nothing_to_do_leaves_what_the_full_one_does() {
+    use ee_sim::unit_ids::{EEUnitActionID::kActionIdle, EEUnitCategory};
+    use ee_sim::units::pm::Kind;
+    use ee_sim::world::{Unit, UnitClass};
+
+    fn standing(unit: &mut Unit) {
+        unit.complex.mCurrentPhysicsAction = 3;
+    }
+    /// Its name, whether every step changes both units, and their state before the first tick.
+    type Case = (&'static str, bool, fn(&mut Unit));
+    let cases: [Case; 7] = [
+        ("standing", false, standing),
+        ("dead", false, |unit| unit.complex.mCurrentPhysicsAction = 6),
+        ("stopping", true, |unit| {
+            unit.complex.mCurrentPhysicsAction = 2;
+            unit.complex.mVelocity = 1.;
+        }),
+        ("braking", true, |unit| {
+            standing(unit);
+            unit.complex.mVelocity = 1.;
+        }),
+        ("levelling its roll", true, |unit| {
+            standing(unit);
+            unit.complex.mRoll = 0.3;
+        }),
+        ("after a collision", true, |unit| {
+            standing(unit);
+            unit.complex.mCollisionResolutionCount = 200.;
+        }),
+        ("touching a unit that has gone", false, |unit| {
+            standing(unit);
+            unit.complex.mIsCollidable = 1;
+            unit.add_contact_head(1234);
+        }),
+    ];
+    let kinds: [(Kind, fn(&mut UnitClass)); 2] = [
+        (Kind::Land, |class| {
+            class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
+            class.links.mPhysicsModel = Some(Kind::Land);
+        }),
+        (Kind::Naval, |class| {
+            class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
+            class.links.mPhysicsModel = Some(Kind::Naval);
+        }),
+    ];
+    for (kind, class) in kinds {
+        for (name, changes, unit) in cases {
+            let turn = Turn { action: kActionIdle, class, unit };
+            assert_eq!(play(false, changes, &turn).1, play(true, changes, &turn).1, "{kind:?} {name}");
+        }
     }
 }
 

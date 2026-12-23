@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::cu_transition::{Pause, UnitTransition};
-use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase, Contact, ContactResult, ContactStage};
+use super::pm::{Blocked, BlockerCall, BlockerChange, BlockerPhase, Contact, ContactList, ContactResult, ContactStage};
 use crate::units::unit_queries::UnitQueries;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
@@ -553,10 +553,10 @@ impl PmHost for Game<'_> {
             sim_world,
         )
     }
-    fn contact_snapshot(&mut self, obj: u64, sim_world: &crate::World) -> (f32, Vec<u64>) {
-        let Some(unit) = self.row(obj).get_in(sim_world.units()) else { return Default::default() };
+    fn contact_snapshot(&mut self, obj: u64, sim_world: &crate::World) -> (f32, ContactList) {
+        let Some(unit) = self.row(obj).get_in(sim_world.units()) else { return (0., [][..].into()) };
         let contacts = PushInputs::after_near_misses(sim_world, unit, unit.contacts());
-        (unit.complex.mCollisionRadius, contacts.to_vec())
+        (unit.complex.mCollisionRadius, contacts.into())
     }
     fn next_contacts<'c>(&mut self, obj: u64, contacts: &'c [u64], sim_world: &crate::World) -> &'c [u64] {
         match self.row(obj).get_in(sim_world.units()) {
