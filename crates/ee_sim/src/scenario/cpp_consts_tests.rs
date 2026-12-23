@@ -7,9 +7,9 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use super::lists::ListText;
-use super::object_reads::{TERRAIN_DEEP_WATER, TERRAIN_SHALLOW_WATER};
 use super::text::TextError;
 use super::unit_change::ACTION_WAIT_FOR_GARRISON_COST;
+use crate::game_ids::EETerrainType::{kTerrainDeepWater, kTerrainShallowWater};
 
 /// The headers the C++ names come from.
 const EE_SCENARIO_CPPC_HEADERS: [&str; 3] =
@@ -81,6 +81,6 @@ fn text_import_errors_are_the_string_ids() {
 fn effect_texts_and_object_reads_use_the_game_numbers() {
     assert_eq!(0x1b7, c("kSoundTrumpets"));
     assert_eq!(ACTION_WAIT_FOR_GARRISON_COST, c("kActionWaitForGarrisonCost"));
-    assert_eq!(TERRAIN_DEEP_WATER, c("kTerrainDeepWater"));
-    assert_eq!(TERRAIN_SHALLOW_WATER, c("kTerrainShallowWater"));
+    assert_eq!(kTerrainDeepWater as i64, c("kTerrainDeepWater"));
+    assert_eq!(kTerrainShallowWater as i64, c("kTerrainShallowWater"));
 }

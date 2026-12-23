@@ -66,12 +66,10 @@ pub(crate) fn civ_apply(
 
 /// The list a technology belongs to, by its unit class: whether that is a land building, and its AI kind.
 pub(crate) fn tech_filter(class: Option<(bool, u32)>) -> TechFilter {
-    /// `kAIKindHero`
-    const AI_KIND_HERO: u32 = 0x1b;
     match class {
         None => TechFilter::Technologies,
         Some((true, _)) => TechFilter::Buildings,
-        Some((false, AI_KIND_HERO)) => TechFilter::Heroes,
+        Some((false, kind)) if kind == ee_sim::unit_ids::EEUnitAIKind::kAIKindHero as u32 => TechFilter::Heroes,
         Some(_) => TechFilter::Units,
     }
 }

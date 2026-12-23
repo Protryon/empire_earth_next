@@ -322,7 +322,7 @@ mod live {
                         &mut crate::units::uu_body::game::Game::for_owner(owner),
                         handle,
                         class,
-                        100000,
+                        crate::tech_tree_ids::EETechTreeTechID::kTechNone as _,
                         sim_world,
                     )
                 },

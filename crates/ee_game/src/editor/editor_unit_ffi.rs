@@ -82,8 +82,6 @@ struct Host<'a> {
     form: FormKey,
 }
 
-/// The tech tree id of no technology (`kTechNone`).
-const TECH_NONE: i32 = 100000;
 /// A tech tree node's kind of a wall.
 const NODE_KIND_WALL: i32 = 6;
 
@@ -109,7 +107,8 @@ impl<'a> Host<'a> {
         use crate::tech_tree::objects::{get, player_tree};
         let player = player_at(world, player.index()) as usize;
         let class = self.class_id(line).and_then(|class| world.class(class));
-        let technology = class.map_or(TECH_NONE, |c| c.fields.mTechnology);
+        let technology =
+            class.map_or(ee_sim::tech_tree_ids::EETechTreeTechID::kTechNone as i32, |c| c.fields.mTechnology);
         Choice {
             player: (player != 0)
                 .then(|| crate::gamecpp::player_id(player, world))
