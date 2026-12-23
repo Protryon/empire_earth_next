@@ -63,15 +63,9 @@ pub fn leave() {
 
 static REDRAW: AtomicBool = AtomicBool::new(false);
 
-/// Invalidate the current UI. The graphics thread copies once per frame, so requests coalesce.
+/// Invalidate the current UI. Nothing reads this any more: every frame draws the whole interface.
 pub fn request_redraw() {
     REDRAW.store(true, Ordering::Release);
-}
-
-/// Consume requests before copying the visible controls. Requests arriving during the copy
-/// stay pending for the next frame.
-pub fn take_redraw() -> bool {
-    REDRAW.swap(false, Ordering::Acquire)
 }
 
 /// Held by the tests that check whether another thread can enter the process's one frame lock.
@@ -81,18 +75,6 @@ pub(crate) static LOCK_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn requests_coalesce_and_a_request_during_copy_survives() {
-        assert!(!take_redraw());
-        request_redraw();
-        request_redraw();
-        assert!(take_redraw());
-        assert!(!take_redraw());
-        std::thread::spawn(request_redraw).join().unwrap();
-        assert!(take_redraw());
-        assert!(!take_redraw());
-    }
 
     fn another_thread_can_enter() -> bool {
         std::thread::spawn(|| FrameGuard::try_hold().is_some()).join().unwrap()
