@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## How far can one roll move the result?
+
+On the same opening, advancing just P2’s random stream by zero
+through ten draws left 7 to 70 troops by minute 150. Changing only
+the world stream left 2 to 153. All unchanged controls repeated.
+The [controlled Copper study](CLASSIC_RANDOM_DRAWS.md) also holds
+the next draw fixed to isolate which unit the AI favored. Use the
+same offsets in both arms and compare independent maps before
+attributing a final score to the policy.
+
 ## One hospital near the guard
 
 In regular games Classic now requests one hospital and tries to

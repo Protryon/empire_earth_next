@@ -1,0 +1,81 @@
+"""Make an experimental Classic overlay for a fixed number of extra Copper draws."""
+from __future__ import annotations
+
+import argparse
+import re
+from pathlib import Path
+
+EPOCH = "    if cp.epoch ~= view.epoch then\n"
+PROBE = """        if view.era == ERA.copper then
+            local values = {}
+            for i = 1, COUNT do values[i] = ai.random(0, 65535) end
+            print(string.format("classic_lua rng.copper time=%d count=%d draws=%s",
+                view.time, COUNT, table.concat(values, ",")))
+        end
+"""
+
+FAVORITE = "    cp.favorite_land = choose_favorite(view, \"land\", ARMY.favorite_land_ok) or cp.favorite_land\n"
+ALIGN = """    if view.era == ERA.copper then
+        local pad = {}
+        for i = 1, PAD do pad[i] = ai.random(0, 65535) end
+        print(string.format("classic_lua rng.align land=%s count=%d draws=%s",
+            cp.favorite_land or "none", PAD, table.concat(pad, ",")))
+    end
+"""
+PICK = """    local chosen = l[ai.random(1, #l)]
+    if view.era == ERA.copper and domain == "land" then
+        local options, use = {}, chosen
+        for _, kind in ipairs(keys) do
+            for _, class in ipairs(lines[kind]) do
+                options[#options + 1] = class
+                if class == "PICK" then use = class end
+            end
+        end
+        print(string.format("classic_lua rng.land rolled=%s used=%s choices=%s",
+            chosen, use, table.concat(options, ",")))
+        return use
+    end
+    return chosen
+"""
+
+
+def inject(main: bytes, count: int, focus: str = "all") -> bytes:
+    if not 0 <= count <= 10:
+        raise ValueError("expected 0..10 extra draws")
+    anchor = EPOCH.encode()
+    if main.count(anchor) != 1 or b"rng.copper" in main:
+        raise ValueError("expected one unmodified epoch transition")
+    data = main.replace(anchor, anchor + PROBE.replace("COUNT", str(count)).encode())
+    if focus == "all":
+        return data
+    # The two ordinary favorite rolls still happen, even for a forced
+    # choice. Padding after those draws aligns all runs with offset ten.
+    if focus == "land":
+        line = FAVORITE.encode()
+        if data.count(line) != 1:
+            raise ValueError("missing favorite assignment")
+        data = data.replace(line, line + ALIGN.replace("PAD", str(10-count)).encode())
+        focus = "record"
+    if not re.fullmatch("[a-z][a-z0-9_]*", focus):
+        raise ValueError("invalid class")
+    line = b"    return l[ai.random(1, #l)]\n"
+    if data.count(line) != 1:
+        raise ValueError("missing favorite draw")
+    return data.replace(line, PICK.replace("PICK", focus).encode())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="original classic_lua/main.lua")
+    parser.add_argument("output", type=Path, help="new overlay main.lua")
+    parser.add_argument("count", type=int)
+    parser.add_argument("--focus", default="all", help="all, land (pad after favorite), record, or a preferred class")
+    args = parser.parse_args()
+    data = inject(args.source.read_bytes(), args.count, args.focus)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with args.output.open("xb") as dst:
+        dst.write(data)
+
+
+if __name__ == "__main__":
+    main()
