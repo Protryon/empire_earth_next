@@ -1086,7 +1086,14 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
     use ee_sim::{
         game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam,
         ids::ActionHandle,
-        units::{cu_body, cu_body::game::Game, cu_misc, goal_calls::goal_call3_in, rust_goal::GoalAction, script},
+        units::{
+            cu_body,
+            cu_body::game::Game,
+            cu_misc,
+            goal_calls::goal_call3_in,
+            rust_goal::{GoalAction, GoalArgs},
+            script,
+        },
         world::{graphic_effects::EffectRow, outputs::Output},
     };
     const NANO: i32 = 13;
@@ -1150,7 +1157,8 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
                     let action = script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(name));
                     w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand =
                         Some(ActionHandle::from_u64(action).unwrap());
-                    goal_call3_in(&store, GoalAction::Step, goal, (worker, 0), [0; 3], w);
+                    let unit = GoalArgs::Unit(UnitHandle::from_u64(worker));
+                    goal_call3_in(&store, GoalAction::Step, goal, unit, [0; 3], w);
                 });
             };
             let mut last = 0;
@@ -1259,7 +1267,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
             &source,
             goal,
             GoalAction::Work,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(UnitHandle::from_u64(worker)),
             sim_world,
         )
     });
@@ -1307,7 +1315,7 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
             &source,
             goal,
             GoalAction::Work,
-            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            ee_sim::units::rust_goal::GoalArgs::Unit(UnitHandle::from_u64(worker)),
             sim_world,
         )
     });
