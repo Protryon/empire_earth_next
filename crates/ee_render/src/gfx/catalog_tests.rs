@@ -12,7 +12,6 @@ use ee_sim::geom::catalog::{ModelCatalog, ModelId};
 use ee_sim::geom::collision::CollisionModel;
 use ee_sim::geom::graphic::row_models;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 
 struct Row {
     shared: Vec<u8>,
@@ -29,7 +28,7 @@ struct Live<'a> {
     points: ScanPoints,
 }
 
-fn load<'a>(row: &Row, path: Option<&Mutex<FsPath>>, cache: &'a ModelCache) -> Live<'a> {
+fn load<'a>(row: &Row, path: Option<&FsPath>, cache: &'a ModelCache) -> Live<'a> {
     let host = EeGfxGobjHost {
         textures: &Default::default(),
         sound_load: |_| {},

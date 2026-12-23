@@ -148,7 +148,7 @@ mod imp {
                 0
             }
             AppCmd::DataAddArchive(archive) => {
-                crate::gamecpp::startup::with_data_path_mut(|data| {
+                crate::gamecpp::startup::change_data_path(|data| {
                     crate::menu::file_archive::with(archive, |a| data.add_archive(a, true))
                 });
                 0
