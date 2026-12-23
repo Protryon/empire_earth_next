@@ -520,7 +520,7 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     u.rts.mPlayer = Some(seat());
     u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
     u.rts.mUnitID = id.raw();
-    let (key, handle) = source.units_mut().insert(u, false);
+    let (key, handle) = source.units_mut().insert_unit(u, false);
     let owner = source.player_handle(seat());
     let store = WorldStore::new(source);
     with_ref(&refs_of(&store, PlayerHandle::from_u64(owner)).unwrap(), |p| {
@@ -536,7 +536,7 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     archive.install(&mut target).unwrap();
     archive.restore(&mut target).unwrap();
     let live = UnitLookup::Live.resolve_in(&target, id.raw()) as u64;
-    assert_ne!(live, handle);
+    assert_ne!(live, handle.raw_u64());
     assert_eq!(target.units().get_by_saved(id).unwrap().as_handle(), live);
     assert!(target.units().get_by_handle(live).unwrap().rts.mInUnitStore);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);

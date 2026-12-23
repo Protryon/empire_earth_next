@@ -39,7 +39,7 @@ pub(super) struct MoveVisibility {
     pub sight_origin: Option<(i32, i32)>,
 }
 
-fn finish_collision(world: &mut crate::World, unit: u64, complex: bool) -> MoveVisibility {
+fn finish_collision(world: &mut crate::World, unit: UnitHandle, complex: bool) -> MoveVisibility {
     if complex {
         crate::units::eu_more::record::UnitEdit::FinishCollisionPass.apply_in(world, unit);
     }
@@ -88,8 +88,8 @@ pub(super) fn movement_map_ready(world: &crate::World) -> bool {
 }
 
 /// The hidden-unit test must observe the new coordinates and the old tile.
-pub(super) fn write_position(world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
-    if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, crate::ids::UnitHandle::from_u64(unit)) {
+pub(super) fn write_position(world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Option<bool> {
+    if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, Some(unit)) {
         crate::units::hidden::update_hidden_in(world, unit);
     }
     crate::units::rec::unit_in(world, unit)?;
@@ -114,17 +114,17 @@ pub(super) fn begin_move(
         return None;
     }
     if !update {
-        write_position(world, unit, to);
+        write_position(world, UnitHandle::from_u64(unit)?, to);
         return None;
     }
     let origin = record.map(|u| MoveOrigin::read(world, u)).unwrap_or_default();
-    Some(origin.prepare(world, unit, to))
+    Some(origin.prepare(world, UnitHandle::from_u64(unit)?, to))
 }
 
 impl MoveOrigin {
     /// Only a final release interrupts the collision pass. List maintenance
     /// itself needs no callback and shares the origin read.
-    fn prepare(mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Self {
+    fn prepare(mut self, world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Self {
         use super::player_lists::{move_off_map, OffMapOp};
         if to.0 == OFF_MAP {
             let (x, y) = self.coords;
@@ -147,7 +147,7 @@ pub(super) trait Relocation {
     fn refresh_visibility(&mut self, visibility: MoveVisibility, to: (i64, i64), sim_world: &mut crate::World);
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64), sim_world: &mut crate::World) -> bool;
     /// A leaf edit only. No movement callbacks while the world is borrowed.
-    fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
+    fn relocate(&mut self, world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Option<bool> {
         write_position(world, unit, to)
     }
     fn enter_region(&mut self, class: Option<UnitClassHandle>, to: (i64, i64), sim_world: &mut crate::World);
@@ -175,12 +175,12 @@ struct AfterMove {
 }
 
 impl AfterMove {
-    fn finish(self, world: &mut crate::World, unit: u64) {
+    fn finish(self, world: &mut crate::World, unit: UnitHandle) {
         if self.activate {
-            activate_on_entry(world, unit);
+            activate_on_entry(world, unit.raw_u64());
         }
         if self.resort {
-            super::placement::Change::Resort.apply_in(world, UnitHandle::from_u64(unit));
+            super::placement::Change::Resort.apply_in(world, Some(unit));
         }
     }
 }
@@ -200,7 +200,7 @@ enum MoveStage {
 }
 
 impl MoveEdit {
-    fn apply(self, world: &mut crate::World, h: &mut impl Relocation, unit: u64, to: (i64, i64)) -> MoveStage {
+    fn apply(self, world: &mut crate::World, h: &mut impl Relocation, unit: UnitHandle, to: (i64, i64)) -> MoveStage {
         match self {
             Self::Begin { update } => {
                 return begin_move(world, unit, to, update).map_or(MoveStage::Done, MoveStage::Origin)
@@ -216,7 +216,7 @@ impl MoveEdit {
                     None => return MoveStage::Done,
                     Some(false) => {
                         if after.resort {
-                            super::placement::Change::Resort.apply_in(world, UnitHandle::from_u64(unit));
+                            super::placement::Change::Resort.apply_in(world, Some(unit));
                         }
                         return MoveStage::Done;
                     }
@@ -225,10 +225,7 @@ impl MoveEdit {
                 // Adding tiles only retains references. Within a region
                 // no callback separates that edit from activation and sort.
                 let class = super::rec::unit_class_handle_in(world, unit);
-                super::uck_dispatch::add_to_tiles(
-                    world,
-                    super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class },
-                );
+                super::uck_dispatch::add_to_tiles(world, super::unit_queries::UnitQueries { unit: Some(unit), class });
                 if !same_region {
                     return MoveStage::Enter { class, after };
                 }
@@ -243,7 +240,7 @@ impl MoveEdit {
 fn update_move(
     owner: &mut impl super::eu_more::UnitRecords,
     h: &mut impl Relocation,
-    unit: u64,
+    unit: UnitHandle,
     mut stage: MoveStage,
     to: (i64, i64),
     sim_world: &mut crate::World,
@@ -683,9 +680,10 @@ pub mod game {
     use crate::world::game_hooks::GameWorld;
 
     pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool, sim_world: &mut crate::World) {
+        let Some(unit) = UnitHandle::from_u64(unit) else { return };
         update_move(
             &mut Game::for_owner(owner),
-            &mut OwnedLiveUnit { owner, unit: crate::ids::UnitHandle::from_u64(unit) },
+            &mut OwnedLiveUnit { owner, unit: Some(unit) },
             unit,
             MoveStage::Edit(MoveEdit::Begin { update }),
             to,
@@ -699,9 +697,10 @@ pub mod game {
         to: (i64, i64),
         sim_world: &mut crate::World,
     ) {
+        let Some(unit) = UnitHandle::from_u64(unit) else { return };
         update_move(
             &mut Game::for_owner(owner),
-            &mut OwnedLiveUnit { owner, unit: crate::ids::UnitHandle::from_u64(unit) },
+            &mut OwnedLiveUnit { owner, unit: Some(unit) },
             unit,
             MoveStage::Origin(origin),
             to,

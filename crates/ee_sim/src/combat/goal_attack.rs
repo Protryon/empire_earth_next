@@ -607,7 +607,7 @@ impl GoalMutation for RestoreAttack {
             None
         } else {
             match crate::units::world_save::attack_target_in(w, id) {
-                GhostRequest::Ready(ghost) => UnitHandle::from_u64(ghost.unit),
+                GhostRequest::Ready(ghost) => ghost.unit,
                 GhostRequest::Create(init) => return RepairResult::Create(init, attack),
             }
         };
@@ -619,7 +619,7 @@ impl GoalMutation for RestoreAttack {
 /// the order. The pending attack keeps the saved attacker across that call.
 struct RepairAttack {
     restore: RestoreAttack,
-    created: Option<(crate::units::world_save::GhostInit, EeCombatAttackGoal, u64)>,
+    created: Option<(crate::units::world_save::GhostInit, EeCombatAttackGoal, UnitHandle)>,
 }
 
 impl GoalMutation for RepairAttack {
@@ -628,12 +628,7 @@ impl GoalMutation for RepairAttack {
         let Some((init, mut attack, unit)) = self.created else {
             return self.restore.prepare_in(world);
         };
-        #[cfg(test)]
-        let unit = {
-            assert_eq!(unit, 0);
-            world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1
-        };
-        attack.target = UnitHandle::from_u64(init.finish_attack(world, unit));
+        attack.target = init.finish_attack(world, unit);
         RepairResult::Done(self.restore.publish(world, attack))
     }
 }
@@ -649,7 +644,10 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: Option<GoalId>, live: bool, sim_worl
                 #[cfg(not(test))]
                 let unit = crate::units::u12a_small::game::create_unit(h.session(), sim_world);
                 #[cfg(test)]
-                let unit = 0;
+                let unit = {
+                    let unit = Box::new(crate::world::Unit::new(true));
+                    UnitHandle::from_u64(sim_world.units_mut().insert(unit, false).1).expect("a new unit")
+                };
                 created = Some((init, attack, unit));
             }
         }

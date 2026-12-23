@@ -88,7 +88,7 @@ impl OptionsHost for World {
         self.line(format!("  posteditor {}", self.editor as i32));
         self.line("  postpause 1".into());
     }
-    fn toggle_user_pause(&mut self, _world: &mut ee_sim::World) {
+    fn toggle_user_pause(&mut self) {
         self.line("  postaction class EEAUserPauseGame".into());
     }
     fn request_pause(&mut self) {

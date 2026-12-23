@@ -170,7 +170,7 @@ impl<'a> Host<'a> {
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
             ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-            player as u64,
+            ee_sim::ids::PlayerHandle::from_raw(player),
             sim_world,
         );
         // The preview can turn the gate from the direction of the wall it was found on.
@@ -270,7 +270,7 @@ impl UnitHost for Host<'_> {
         use crate::hud::main_form_ffi::{ee_screens_gate_update, ee_screens_wall_update};
         crate::ui_host::ui14a_direct::with_form_call(
             crate::sim_world::WorldScope::outputs(sim_world),
-            crate::ui_runtime::ui_objects::main_game_word(),
+            crate::ui_runtime::ui_objects::main_game_form(),
             |call| match tool {
                 BuildTool::Wall => {
                     call.o.mWall = Some(self.tools.wall.clone());
@@ -300,7 +300,14 @@ impl UnitHost for Host<'_> {
             }
             let class = unit_class_in(unit, world);
             gate.set(|tool| tool.unit_class = class);
-            ee_sim::units::unit_calls::game::kill_for(self.owner, unit as u64, false, false, false, world);
+            ee_sim::units::unit_calls::game::kill_for(
+                self.owner,
+                UnitHandle::from_u64(unit as u64),
+                false,
+                false,
+                false,
+                world,
+            );
             let player = crate::editor::editor_tech::owner_id(unit, world);
             crate::input::placement_ffi::ee_screens_gate_initialize(self.owner, gate, player, world);
         });
@@ -407,7 +414,7 @@ impl UnitHost for Host<'_> {
         traced(sim_world, EE_SCREENS_SEUN_OP_DELETE_SELECTION, [i32::from(group), 0, 0, 0], |world| {
             // Making the action deletes the units.
             let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::DeleteSelection { group }, world);
-            Ffi.action_dereference(action, world);
+            crate::gamecpp::game_actions_cpp_host::release(action, world);
         });
     }
 

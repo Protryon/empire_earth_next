@@ -654,7 +654,7 @@ mod tests {
 
     #[test]
     fn lobby_player_copies_own_their_names_and_keep_typed_fields() {
-        let frame = session_objs::Frame::new(session_objs::SessionId::from_raw(usize::MAX).unwrap(), true);
+        let frame = session_objs::Frame::new(session_objs::SessionId::fixture(usize::MAX), true);
         let mut player = frame.default_player();
         player.name = b"Player".to_vec();
         player.fields.mTeam = 3;

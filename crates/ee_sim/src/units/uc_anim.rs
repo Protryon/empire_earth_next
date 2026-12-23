@@ -870,7 +870,7 @@ impl HealingPass {
                 HealingStage::Finish => {
                     // Recheck selection after the last hit-point notification.
                     if self.healed
-                        && super::player_units::selected_panel_in(world, UnitHandle::opt_u64(unit), 0).is_some()
+                        && unit.and_then(|unit| super::player_units::selected_panel_in(world, unit, None)).is_some()
                     {
                         crate::world::ui_posts::UiPost::ResetPanel.queue(world);
                     }

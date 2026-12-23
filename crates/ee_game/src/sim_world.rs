@@ -1219,7 +1219,7 @@ impl WorldCell {
                 }
                 Output::ShowEpochName => crate::tech_tree::host::show_epoch_name(),
                 Output::RefreshGroup => {
-                    if crate::ui_runtime::ui_objects::main_game_word() != 0 {
+                    if crate::ui_runtime::ui_objects::main_game_form().is_some() {
                         crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
                     }
                 }

@@ -2,6 +2,7 @@
 //! virtual boundary because destruction changes it before calling base methods.
 
 use crate::game_ids::EEResourceType;
+use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 #[cfg(not(test))]
@@ -13,10 +14,10 @@ pub(crate) fn unit_is_passable_by(
     world: &crate::World,
     unit: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,
-    other: u64,
+    other: Option<UnitHandle>,
 ) -> bool {
     if unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT {
-        return super::cu_world::is_passable_by(world, unit, class, crate::ids::UnitHandle::from_u64(other));
+        return super::cu_world::is_passable_by(world, unit, class, other);
     }
     let Some(class) = class else { return false };
     let class = &class.fields;
@@ -32,11 +33,11 @@ pub(crate) fn unit_is_passable_by(
 /// across another callback, since a destructor can change the object kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct LifecycleUnit {
-    pub handle: u64,
+    pub handle: crate::ids::UnitHandle,
     complex: bool,
 }
 impl LifecycleUnit {
-    pub(crate) fn read(handle: u64, row: Option<&crate::world::Unit>) -> Self {
+    pub(crate) fn read(handle: crate::ids::UnitHandle, row: Option<&crate::world::Unit>) -> Self {
         Self { handle, complex: row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT) }
     }
 }
@@ -63,7 +64,7 @@ impl NodeEdit {
                 }
             }
             Self::Verified(key) => {
-                if !super::eu_more::release_verified(step.world, crate::ids::UnitHandle::opt_u64(unit), key, last) {
+                if !super::eu_more::release_verified(step.world, unit.expect("live unit"), key, last) {
                     return NodeRelease::Replaced;
                 }
                 key
@@ -97,12 +98,10 @@ impl NodeRelease {
         {
             return Self::Model(super::cu_life::PendingModelRelease::free_parts(step));
         }
-        match super::eu_more::release_node(step.world, crate::ids::UnitHandle::opt_u64(unit), None) {
+        let unit = unit.expect("live unit");
+        match super::eu_more::release_node(step.world, unit, None) {
             Err(id) => Self::Verify(id),
-            Ok(()) if last => Self::Base(super::eu_more::BaseDestruction::after_free(
-                step.world,
-                crate::ids::UnitHandle::opt_u64(unit),
-            )),
+            Ok(()) if last => Self::Base(super::eu_more::BaseDestruction::after_free(step.world, unit)),
             Ok(()) => Self::Done,
         }
     }
@@ -115,7 +114,7 @@ pub mod game {
 
     use crate::world::game_hooks::GameWorld;
 
-    fn is_complex(owner: &dyn GameWorld, unit: u64, sim_world: &crate::World) -> bool {
+    fn is_complex(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &crate::World) -> bool {
         rec::with_unit_in(owner, unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, sim_world)
             .unwrap_or(false)
     }
@@ -124,16 +123,16 @@ pub mod game {
     /// object kinds first, then compare the players only at the transfer step.
     pub(crate) fn copy_from(
         owner: &dyn GameWorld,
-        unit: u64,
-        source: u64,
-        transfer: impl FnOnce(u64, cu_life::PassengerTransfer, &mut crate::World),
+        unit: Option<UnitHandle>,
+        source: Option<UnitHandle>,
+        transfer: impl FnOnce(Option<UnitHandle>, cu_life::PassengerTransfer, &mut crate::World),
         sim_world: &mut crate::World,
     ) {
         cu_life::copy_from(
             &mut Complex::for_owner(owner),
-            crate::ids::UnitHandle::from_u64(unit),
-            crate::ids::UnitHandle::from_u64(source),
-            |_, other, owners, sim_world| transfer(crate::ids::UnitHandle::opt_u64(other), owners, sim_world),
+            unit,
+            source,
+            |_, other, owners, sim_world| transfer(other, owners, sim_world),
             sim_world,
         );
     }
@@ -141,11 +140,7 @@ pub mod game {
     impl LifecycleUnit {
         pub(crate) fn invalidate(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
             if self.complex {
-                cu_body::invalidate(
-                    &mut Complex::for_owner(owner),
-                    crate::ids::UnitHandle::from_u64(self.handle),
-                    sim_world,
-                )
+                cu_body::invalidate(&mut Complex::for_owner(owner), Some(self.handle), sim_world)
             } else {
                 eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, sim_world)
             }
@@ -162,66 +157,69 @@ pub mod game {
             if self.complex {
                 cu_body::kill(
                     &mut Complex::for_owner(owner),
-                    crate::ids::UnitHandle::from_u64(self.handle),
+                    Some(self.handle),
                     killed,
                     keep_research,
                     other,
                     sim_world,
                 )
             } else {
-                crate::units::eu_body::game::kill_in(owner, self.handle, killed, keep_research, other, sim_world)
+                crate::units::eu_body::game::kill_in(
+                    owner,
+                    self.handle.raw_u64(),
+                    killed,
+                    keep_research,
+                    other,
+                    sim_world,
+                )
             }
         }
     }
-    pub fn sight_here_in(owner: &dyn GameWorld, unit: u64, on: bool, sim_world: &mut crate::World) {
-        crate::units::sight_host::complex_sight(owner, crate::ids::UnitHandle::from_u64(unit), None, on, sim_world);
+    pub fn sight_here_in(owner: &dyn GameWorld, unit: UnitHandle, on: bool, sim_world: &mut crate::World) {
+        crate::units::sight_host::complex_sight(owner, Some(unit), None, on, sim_world);
     }
-    pub fn clear(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
-        cu_life::UnitReset::clear(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
+    pub fn clear(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
+        cu_life::UnitReset::clear(owner, Some(unit), sim_world);
     }
-    pub(crate) fn is_passable_by(owner: &dyn GameWorld, unit: u64, other: u64, sim_world: &crate::World) -> bool {
-        rec::with_unit_and_class_in(owner, unit, |w, u, c| unit_is_passable_by(w, u, c, other), sim_world)
+    pub(crate) fn is_passable_by(
+        owner: &dyn GameWorld,
+        unit: UnitHandle,
+        other: UnitHandle,
+        sim_world: &crate::World,
+    ) -> bool {
+        rec::with_unit_and_class_in(owner, unit, |w, u, c| unit_is_passable_by(w, u, c, Some(other)), sim_world)
             .unwrap_or(false)
     }
-    pub(crate) fn is_passable_by_in(world: &crate::World, unit: u64, other: u64) -> bool {
+    pub(crate) fn is_passable_by_in(world: &crate::World, unit: UnitHandle, other: Option<UnitHandle>) -> bool {
         rec::unit_and_class_in(world, unit).is_some_and(|(unit, class)| unit_is_passable_by(world, unit, class, other))
     }
     pub fn kill_for(
         owner: &dyn GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         killed: bool,
         keep_research: bool,
         other: bool,
         sim_world: &mut crate::World,
     ) {
-        LifecycleUnit { handle: unit, complex: is_complex(owner, unit, sim_world) }.kill(
-            owner,
-            killed,
-            keep_research,
-            other,
-            sim_world,
-        );
+        let Some(unit) = unit else { return };
+        let complex = is_complex(owner, unit, sim_world);
+        LifecycleUnit { handle: unit, complex }.kill(owner, killed, keep_research, other, sim_world);
     }
     /// Give the unit the model of its class or of its foundation, with the turning parts. A unit without a model is not
     /// drawn and nothing hits it.
-    pub fn install_model(owner: &dyn GameWorld, unit: u64, foundation: bool, sim_world: &mut crate::World) {
-        let source = crate::units::unit_queries::UnitQueries { unit, class: None };
+    pub fn install_model(owner: &dyn GameWorld, unit: UnitHandle, foundation: bool, sim_world: &mut crate::World) {
+        let source = crate::units::unit_queries::UnitQueries { unit: Some(unit), class: None };
         let complex = source.inspect_link_for(
             owner,
             |_, row| row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT),
             sim_world,
         );
         if complex {
-            cu_misc::install_model(
-                &mut Complex::for_owner(owner),
-                crate::ids::UnitHandle::from_u64(unit),
-                foundation,
-                sim_world,
-            );
+            cu_misc::install_model(&mut Complex::for_owner(owner), Some(unit), foundation, sim_world);
         }
     }
     /// Give a unit that a map, a saved game or the editor brings the model it has none of yet.
-    pub fn restore_model(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub fn restore_model(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
         let foundation = sim_world.units().get_by_handle(unit).is_some_and(|u| u.complex.mIsFoundation);
         install_model(owner, unit, foundation, sim_world);
     }

@@ -425,6 +425,9 @@ impl<R: Record> LoopHost for R {
     fn headless(&mut self) -> bool {
         self.ask(Op::SimRun, &[]) != 0
     }
+    fn wait_signal(&mut self) {
+        self.sleep(20);
+    }
     fn receive(&mut self) -> Option<UiSignal> {
         self.next_signal()
     }

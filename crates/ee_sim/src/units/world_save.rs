@@ -19,7 +19,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::app::{active::StepList, active_ffi};
-use crate::ids::{UnitClassHandle, UnitHandle, UnitId};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
@@ -976,7 +976,7 @@ pub fn chain_ids(world: &crate::World) -> Vec<u32> {
     placed_units(world).map(|unit| unit.expect("saved unit").rts.mUnitID).collect()
 }
 
-fn checked_chain(saved: &[u32], lookup: impl Fn(u32) -> Option<(u64, i32)>) -> Option<Vec<u64>> {
+fn checked_chain(saved: &[u32], lookup: impl Fn(u32) -> Option<(UnitHandle, i32)>) -> Option<Vec<UnitHandle>> {
     let mut last_x = i32::MIN;
     let mut units = Vec::with_capacity(saved.len());
     for &id in saved {
@@ -997,10 +997,10 @@ pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
         return false;
     }
     let order = checked_chain(saved, |id| {
-        let handle = restored_unit(world, id);
+        let handle = restored_unit(world, id)?;
         let unit = world.units().get_by_handle(handle)?;
         let placed =
-            unit.tile_node?.prev != 0 || world.units().first_placed().is_some_and(|head| head.as_handle() == handle);
+            unit.tile_node?.prev != 0 || world.units().first_placed().is_some_and(|head| head.key() == Some(handle));
         placed.then_some((handle, unit.rts.mTileX))
     });
     let Some(order) = order else { return false };
@@ -1008,9 +1008,9 @@ pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
     true
 }
 
-fn link_chain(world: &mut crate::World, order: Vec<u64>) {
+fn link_chain(world: &mut crate::World, order: Vec<UnitHandle>) {
     let mut previous = super::placement::HEAD;
-    for handle in order.into_iter().filter_map(UnitHandle::from_u64) {
+    for handle in order {
         super::placement::link_in(world, handle, previous);
         previous = handle.raw();
     }
@@ -1270,17 +1270,18 @@ pub(crate) fn restore_map(world: &crate::World) -> u64 {
     }
 }
 
-fn restored_unit(world: &crate::World, id: u32) -> u64 {
+fn restored_unit(world: &crate::World, id: u32) -> Option<UnitHandle> {
     if let Some(view) = crate::world::WorldView::from_world(world) {
-        return crate::ids::UnitHandle::opt_u64(super::uu_cases::world_unit_in_view(world, view.header(), id));
+        return super::uu_cases::world_unit_in_view(world, view.header(), id);
     }
     let saved = crate::ids::SavedUnitId::new(id);
     if let Some(player) = saved.player().and_then(|slot| world.player(slot)) {
-        return super::player_units::find_bucket_unit(world.units(), player.buckets[id as usize & 127], id) as u64;
+        let bucket = player.buckets[id as usize & 127];
+        return super::player_units::find_bucket_unit(world.units(), bucket, id);
     }
     // A standalone arena can load the serialized ID index before
     // installing the owner records. Never override a published roster.
-    world.units().get_by_saved(saved).filter(|unit| unit.rts.mUnitID == id).map_or(0, |unit| unit.as_handle())
+    world.units().get_by_saved(saved).filter(|unit| unit.rts.mUnitID == id)?.key()
 }
 
 /// A standalone load can have installed owner buckets before registering
@@ -1293,7 +1294,7 @@ fn stepped_handles(world: &crate::World, list: StepList) -> Vec<u64> {
     active_ffi::active_list_in(world, list)
         .into_iter()
         .map(|id| match super::ffi::UnitLookup::Live.resolve_in(world, id) {
-            0 => restored_unit(world, id),
+            0 => UnitHandle::opt_u64(restored_unit(world, id)),
             handle => handle as u64,
         })
         .collect()
@@ -1352,12 +1353,11 @@ impl ListChange {
         list: StepList,
         saved: &[u32],
         warnings: &mut String,
-        resolve: impl Fn(&crate::World, u32) -> u64,
+        resolve: impl Fn(&crate::World, u32) -> Option<UnitHandle>,
     ) -> Self {
         let mut order = Vec::with_capacity(saved.len());
         for &id in saved {
-            let handle = resolve(world, id);
-            let key = world.unit_id_of_handle(handle).filter(|&key| {
+            let key = resolve(world, id).and_then(|handle| world.units().id_of_handle(handle)).filter(|&key| {
                 world
                     .units()
                     .get(key)
@@ -1426,7 +1426,7 @@ impl StepRestore {
         for (kind, ids) in StepList::SAVE_ORDER.into_iter().zip(lists) {
             let mut warnings = String::new();
             let mut change = ListChange::resolved(world, kind, ids, &mut warnings, |w, id| {
-                super::ffi::UnitLookup::Live.resolve_in(w, id) as u64
+                UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(w, id) as u64)
             });
             assert!(warnings.is_empty() && change.advance(world).is_none(), "validated portable unit activity");
         }
@@ -1466,8 +1466,8 @@ impl Pending {
             return Err("native unit order requires fresh lists");
         }
         let order = checked_chain(&chain, |id| {
-            let handle = restored_unit(world, id);
-            let key = world.unit_id_of_handle(handle)?;
+            let handle = restored_unit(world, id)?;
+            let key = world.units().id_of_handle(handle)?;
             let unit = world.units().get(key)?;
             let node = unit.tile_node?;
             (unit.rts.mIsValid
@@ -1637,14 +1637,14 @@ pub fn clear_ghost_records(world: &mut crate::World) {
 /// Old saves may encode a simple resource as a complex ghost.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct GhostHandle {
-    pub unit: u64,
-    pub complex: u64,
+    pub unit: Option<UnitHandle>,
+    pub complex: Option<UnitHandle>,
 }
 impl GhostHandle {
-    fn new(unit: u64, u: &crate::world::Unit) -> Self {
+    fn new(unit: UnitHandle, u: &crate::world::Unit) -> Self {
         use super::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
         let complex = object_kinds_of(u.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0;
-        Self { unit, complex: if complex { unit } else { 0 } }
+        Self { unit: Some(unit), complex: complex.then_some(unit) }
     }
 }
 
@@ -1653,7 +1653,7 @@ impl GhostHandle {
 /// tile's unit list.
 impl RecordUpdate for EeUnitsWorldGhost {
     type Output = GhostHandle;
-    fn apply(self, world: &mut crate::World, unit: u64) -> GhostHandle {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> GhostHandle {
         let g = self;
         let tile = world.map().map(|map| {
             map.tile(i64::from(g.tile_x), i64::from(g.tile_y))
@@ -1681,9 +1681,9 @@ impl RecordUpdate for EeUnitsWorldGhost {
         u.rts.mIsValid = false;
         let restored = GhostHandle::new(unit, u);
         if g.id != u32::MAX {
-            world.unit_ids.register(g.id, unit as usize);
+            world.unit_ids.register(g.id, unit.raw());
         }
-        world.world_save_ghosts.made.push(unit as usize);
+        world.world_save_ghosts.made.push(unit.raw());
         restored
     }
 }
@@ -1691,7 +1691,7 @@ impl RecordUpdate for EeUnitsWorldGhost {
 pub(crate) struct GhostInit {
     pub record: EeUnitsWorldGhost,
     class: Option<UnitClassHandle>,
-    player: u64,
+    player: PlayerHandle,
 }
 
 impl GhostInit {
@@ -1703,12 +1703,16 @@ impl GhostInit {
         if u64::from(ghost.player) >= view.num_players() {
             return None;
         }
-        let player = *view.rts().get().mPlayers.get(ghost.player as usize)? as u64;
-        Self::new(*ghost, Some(class), player)
+        let player = *view.rts().get().mPlayers.get(ghost.player as usize)?;
+        Self::new(*ghost, Some(class), PlayerHandle::from_raw(player))
     }
 
-    pub(super) fn new(record: EeUnitsWorldGhost, class: Option<UnitClassHandle>, player: u64) -> Option<Self> {
-        (class.is_some() && player != 0).then_some(Self { record, class, player })
+    pub(super) fn new(
+        record: EeUnitsWorldGhost,
+        class: Option<UnitClassHandle>,
+        player: Option<PlayerHandle>,
+    ) -> Option<Self> {
+        class.is_some().then_some(Self { record, class, player: player? })
     }
 
     /// Only complex constructors can reenter. Complete a simple resource
@@ -1717,15 +1721,15 @@ impl GhostInit {
         if self.record.is_complex {
             return GhostRequest::Create(self);
         }
-        let unit = super::eu_more::create_simple(world, self.class, [-10000; 2], self.player);
+        let unit = super::eu_more::create_simple(world, self.class, [-10000; 2], Some(self.player));
         GhostRequest::Ready(self.record.apply(world, unit))
     }
 }
 
 impl RecordUpdate for GhostInit {
     type Output = GhostHandle;
-    fn apply(self, world: &mut crate::World, unit: u64) -> GhostHandle {
-        super::eu_more::init_complex(world, unit, self.class, self.player);
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> GhostHandle {
+        super::eu_more::init_complex(world, unit, self.class, Some(self.player));
         self.record.apply(world, unit)
     }
 }
@@ -1737,8 +1741,9 @@ pub(crate) enum GhostRequest {
 
 pub(super) fn made_ghost(world: &crate::World, id: u32) -> Option<GhostHandle> {
     world.world_save_ghosts.made.iter().find_map(|&handle| {
-        let unit = world.units().get_by_handle(handle as u64)?;
-        (unit.rts.mUnitID == id).then(|| GhostHandle::new(handle as u64, unit))
+        let handle = UnitHandle::from_raw(handle)?;
+        let unit = world.units().get_by_handle(handle)?;
+        (unit.rts.mUnitID == id).then(|| GhostHandle::new(handle, unit))
     })
 }
 
@@ -1754,7 +1759,7 @@ pub(super) fn request_ghost(world: &mut crate::World, id: u32) -> GhostRequest {
 
 /// The dead unit that a saved cast or citizen still holds (0: the save has no record of it). Their links are repaired in
 /// a world that does not run yet, so a new unit has no action to end.
-pub(crate) fn held_ghost(world: &mut crate::World, id: u32) -> u64 {
+pub(crate) fn held_ghost(world: &mut crate::World, id: u32) -> Option<UnitHandle> {
     match request_ghost(world, id) {
         GhostRequest::Ready(ghost) => ghost.unit,
         GhostRequest::Create(init) => {
@@ -1771,10 +1776,10 @@ pub(crate) fn has_ghost_record(world: &crate::World, id: u32) -> bool {
 
 /// A live bucket entry wins if it satisfies the requested object kind.
 /// In particular a simple resource cannot stand in for complex storage.
-fn saved_goal_target(world: &mut crate::World, id: u32, live: u64, complex: bool) -> GhostRequest {
-    if let Some(unit) = world.units().get_by_handle(live) {
+fn saved_goal_target(world: &mut crate::World, id: u32, live: Option<UnitHandle>, complex: bool) -> GhostRequest {
+    if let Some((live, unit)) = live.and_then(|live| Some((live, world.units().get_by_handle(live)?))) {
         let handle = GhostHandle::new(live, unit);
-        if !complex || handle.complex != 0 {
+        if !complex || handle.complex.is_some() {
             return GhostRequest::Ready(handle);
         }
     }
@@ -1783,7 +1788,7 @@ fn saved_goal_target(world: &mut crate::World, id: u32, live: u64, complex: bool
 
 impl GhostInit {
     /// The attack goal retains the restored target in this same borrow.
-    pub(crate) fn finish_attack(self, world: &mut crate::World, unit: u64) -> u64 {
+    pub(crate) fn finish_attack(self, world: &mut crate::World, unit: UnitHandle) -> Option<UnitHandle> {
         self.apply(world, unit).unit
     }
 }
@@ -1793,8 +1798,8 @@ pub(crate) fn attack_target_in(world: &mut crate::World, id: u32) -> GhostReques
     #[cfg(not(test))]
     let live = super::uu_cases::world_unit_in(world, id);
     #[cfg(test)]
-    let live = crate::ids::UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(world, id) as u64);
-    saved_goal_target(world, id, crate::ids::UnitHandle::opt_u64(live), false)
+    let live = UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id));
+    saved_goal_target(world, id, live, false)
 }
 
 /// Install just the selected gather link. A ghost constructor can reenter
@@ -1830,10 +1835,10 @@ pub(super) struct RestoreTarget {
 
 impl RestoreTarget {
     fn install(self, world: &mut crate::World, ghost: GhostHandle) -> Option<UnitHandle> {
-        let handle = UnitHandle::from_u64(match self.target {
+        let handle = match self.target {
             SavedTarget::Resource(_) => ghost.unit,
             SavedTarget::Storage(_) => ghost.complex,
-        });
+        };
         self.target.link(handle).apply_in(world.goals_mut(), self.goal);
         handle
     }
@@ -1849,7 +1854,7 @@ impl super::goal_obj::GoalMutation for RestoreTarget {
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let (id, complex) = self.target.request();
         let live = super::uu_cases::world_unit_in(world, id);
-        match saved_goal_target(world, id, crate::ids::UnitHandle::opt_u64(live), complex) {
+        match saved_goal_target(world, id, live, complex) {
             GhostRequest::Ready(ghost) => TargetRestore::Installed(self.install(world, ghost)),
             GhostRequest::Create(init) => TargetRestore::Create(init),
         }
@@ -1859,7 +1864,7 @@ impl super::goal_obj::GoalMutation for RestoreTarget {
 #[cfg(not(test))]
 impl RecordUpdate for (RestoreTarget, GhostInit) {
     type Output = Option<UnitHandle>;
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         let ghost = self.1.apply(world, unit);
         self.0.install(world, ghost)
     }

@@ -744,17 +744,26 @@ impl<'a> ResourceCursor<'a> {
                         .i(i64::from(kind));
                     n.ul(world, taken).i(i64::from(farms));
                 }
-                let request = ResourceRequest { category, worker: unit, center, wanted, range, kind, taken, farms };
+                let request = ResourceRequest {
+                    category,
+                    worker: UnitHandle::from_u64(unit).expect("a citizen searches"),
+                    center: UnitHandle::from_u64(center),
+                    wanted: UnitHandle::from_u64(wanted),
+                    range,
+                    kind,
+                    taken,
+                    farms,
+                };
                 (n, ResourceSearch::start(&mut Arena(&*world), request))
             };
             let more = search.next_ring(&mut Arena(&*world));
             if !more {
-                n.u(world, search.result);
+                n.u(world, UnitHandle::opt_u64(search.result));
             }
             let shuffle = if more {
                 search.tiles_for_shuffle().len() > 1
             } else {
-                fixed.is_some() && search.result == 0 && taken.len() > 1
+                fixed.is_some() && search.result.is_none() && taken.len() > 1
             };
             self.ring = Some((n, search));
             // A singleton ring needs no random draw or external delivery.
@@ -769,7 +778,7 @@ impl<'a> ResourceCursor<'a> {
 enum CitizenSearch<'c, 'a> {
     Resources(&'c mut ResourceCursor<'a>),
     Storage(super::rust_goal::StorageRequest),
-    Farm(Note, super::citizen::FarmSearch, Vec<u64>),
+    Farm(Note, super::citizen::FarmSearch, Vec<UnitHandle>),
 }
 enum SearchPause<'c, 'a> {
     Ring(&'c mut ResourceCursor<'a>, bool, Option<crate::world::game_hooks::GameplayShuffle>),
@@ -800,12 +809,15 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
                 if n.is_on() {
                     n.c(world, class).u(world, unit).i(i64::from(any)).resource(world, unit);
                 }
-                let result = match storage_search(&mut Arena(&*world), unit, any) {
+                let result = match storage_search(
+                    &mut Arena(&*world),
+                    UnitHandle::from_u64(unit).expect("a citizen searches"),
+                    any,
+                ) {
                     StoragePhase::Found(result) => result,
                     StoragePhase::Farm(search) => {
                         let mut notes = FarmNotes::default();
-                        let sites = notes.drop_sites(world, UnitHandle::from_u64(search.farm));
-                        let sites = sites.into_iter().map(UnitHandle::raw_u64).collect();
+                        let sites = notes.drop_sites(world, search.farm);
                         // UUTL precedes any load edit. Without a recording
                         // there is no callback to separate the two phases.
                         if notes.pending() {
@@ -819,9 +831,9 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
             Self::Farm(n, search, sites) => (n, search.finish(&mut Arena(&mut *world), sites)),
         };
         if n.is_on() {
-            n.u(world, result).resource(world, unit);
+            n.u(world, UnitHandle::opt_u64(result)).resource(world, unit);
         }
-        SearchPause::Done(n, result)
+        SearchPause::Done(n, UnitHandle::opt_u64(result))
     }
     fn run(mut self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) -> (u64, Option<u64>) {
         loop {
@@ -848,15 +860,15 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
                     } else {
                         n.commit(sim_world);
                         let taken = cursor.request.taken;
-                        if search.result == 0 && cursor.fixed.is_some() && !taken.is_empty() {
+                        if search.result.is_none() && cursor.fixed.is_some() && !taken.is_empty() {
                             let mine = match shuffle {
                                 Some(order) => order.first(owner, taken, sim_world),
                                 None => taken.first().copied(),
                             };
                             return (0, mine);
                         }
-                        if search.result != 0 || cursor.fallback.is_none() {
-                            return (search.result, None);
+                        if search.result.is_some() || cursor.fallback.is_none() {
+                            return (UnitHandle::opt_u64(search.result), None);
                         }
                     }
                     Self::Resources(cursor)
@@ -880,7 +892,9 @@ pub(super) fn has_gather_point(
             if n.is_on() {
                 n.c(w, class).u(w, UnitHandle::opt_u64(unit)).u(w, resource);
             }
-            super::citizen::has_gather_point(&mut super::citizen_host::Arena(w), UnitHandle::opt_u64(unit), resource)
+            unit.zip(UnitHandle::from_u64(resource)).is_some_and(|(unit, resource)| {
+                super::citizen::has_gather_point(&mut super::citizen_host::Arena(w), unit, resource)
+            })
         },
         sim_world,
     );

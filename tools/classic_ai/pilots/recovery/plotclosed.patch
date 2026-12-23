@@ -1,0 +1,28 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -557,4 +557,18 @@
+ end
+
++-- The influence cells can cover the Granary without covering the
++-- whole ring. Keep a partially exposed site in play.
++local function closed_ring(x, y)
++    if not R.enemy_near(x, y) then return false end
++    for dy = -2, 2, 2 do
++        for dx = -2, 2, 2 do
++            if (dx ~= 0 or dy ~= 0) and not R.enemy_near(x + dx, y + dy) then
++                return false
++            end
++        end
++    end
++    return true
++end
++
+ -- Prefer a full ring near town. Search farther only when the inner ring
+ -- cannot fit seven fields. The engine checks the actual planting sites.
+@@ -584,5 +598,5 @@
+         -- Keep its first valid site without reporting a made-up plot count.
+         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
+-                and not R.enemy_near(sx, sy)
++                and not (backup and R.enemy_near(sx, sy) or not backup and closed_ring(sx, sy))
+                 and not M.stalled_site(view, memory, C.granary, sx, sy) then
+             x, y, plots = sx, sy, n

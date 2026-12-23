@@ -30,10 +30,10 @@ impl<C: Cpp + ?Sized> WindowHost for Host<'_, C> {
     }
 
     fn has_conductor(&mut self) -> bool {
-        self.0.conductor() != 0
+        self.0.gv_has_conductor()
     }
     fn music_volume(&mut self) -> f32 {
-        if self.0.conductor() != 0 {
+        if self.0.gv_has_conductor() {
             self.0.conductor_volume()
         } else {
             0.0
@@ -109,16 +109,16 @@ mod tests {
         let mut h = Host(&mut fake);
         assert_eq!((h.music_volume(), h.master_volume()), (0.0, 0.0));
         assert!(!h.has_conductor() && !h.has_sound());
-        assert_eq!(fake.calls(), "conductor()\nsound_manager()\nconductor()\nsound_manager()");
+        assert_eq!(fake.calls(), "gv_has_conductor()\nsound_manager()\ngv_has_conductor()\nsound_manager()");
         let mut fake = Fake::default();
-        fake.answer("conductor", &[1, 1]).answer("conductor_volume", &[1]);
+        fake.answer("gv_has_conductor", &[1, 1]).answer("conductor_volume", &[1]);
         fake.answer("sound_manager", &[3, 3]).answer("master_volume", &[1]);
         let mut h = Host(&mut fake);
         assert_eq!((h.music_volume(), h.master_volume()), (1.0, 1.0));
         assert!(h.has_conductor() && h.has_sound());
         assert_eq!(
             fake.calls(),
-            "conductor()\nconductor_volume()\nsound_manager()\nmaster_volume()\nconductor()\nsound_manager()"
+            "gv_has_conductor()\nconductor_volume()\nsound_manager()\nmaster_volume()\ngv_has_conductor()\nsound_manager()"
         );
     }
 

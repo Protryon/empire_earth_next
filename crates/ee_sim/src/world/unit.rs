@@ -893,9 +893,8 @@ impl Units {
         Some(entry)
     }
 
-    /// [`Self::insert`] for tests of code that names units by their typed handles.
-    #[cfg(test)]
-    pub(crate) fn insert_unit(&mut self, unit: Box<Unit>, pooled: bool) -> (UnitId, UnitHandle) {
+    /// [`Self::insert`] with the unit named by its typed handle.
+    pub fn insert_unit(&mut self, unit: Box<Unit>, pooled: bool) -> (UnitId, UnitHandle) {
         let (id, _) = self.insert(unit, pooled);
         (id, self.key_of(id).expect("just inserted"))
     }

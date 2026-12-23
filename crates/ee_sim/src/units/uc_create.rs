@@ -175,8 +175,8 @@ impl Publication {
         if let Some(c) = world.unit_classes_mut().by_handle_mut(class) {
             c.fields.mNumUnits += 1;
         }
-        if let Some(unit) = unlisted {
-            crate::units::us_fill::insert(world, UnitHandle::opt_u64(unit), None);
+        if let Some(unit) = unlisted.flatten() {
+            crate::units::us_fill::insert(world, unit, None);
         }
         None
     }
@@ -237,12 +237,11 @@ impl CreationEvent {
             Self::Settle { complex, orientation } => {
                 records.records(|world| settle_complex(world, class, complex, orientation), sim_world)
             }
-            Self::UnitMedia { unit, foundation } => crate::units::unit_calls::game::install_model(
-                records.owner,
-                UnitHandle::opt_u64(unit),
-                foundation,
-                sim_world,
-            ),
+            Self::UnitMedia { unit, foundation } => {
+                if let Some(unit) = unit {
+                    crate::units::unit_calls::game::install_model(records.owner, unit, foundation, sim_world)
+                }
+            }
             Self::Release(unit) => cu_fwd_view::release_unit_ref_in(records.owner, unit, sim_world),
         }
     }

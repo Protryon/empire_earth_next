@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, PatrolGroupId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::host::{EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES, EE_UNITS_LOAD_TRANSPORT};
 #[cfg(test)]
 use crate::units::host::{
@@ -119,10 +119,10 @@ pub trait UhHost: PlacementServices + UnitOrders {
     ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
     fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2], sim_world: &mut crate::World) -> u64;
     /// Register the route after the last point callback.
-    fn pg_new_with_point(&mut self, player: u64, at: [i32; 2], sim_world: &mut crate::World) -> u64;
-    fn pg_goal_point(&mut self, player: u64, goal: Option<GoalId>, at: [i32; 2], sim_world: &mut crate::World);
+    fn pg_new_with_point(&mut self, player: PlayerHandle, at: [i32; 2], sim_world: &mut crate::World) -> PatrolGroupId;
+    fn pg_goal_point(&mut self, player: PlayerHandle, goal: Option<GoalId>, at: [i32; 2], sim_world: &mut crate::World);
     /// `ee_units_pg_dereference(group)`
-    fn pg_dereference(&mut self, group: u64, sim_world: &mut crate::World);
+    fn pg_dereference(&mut self, group: PatrolGroupId, sim_world: &mut crate::World);
     fn new_load(
         &mut self,
         kind: u8,
@@ -184,8 +184,8 @@ impl super::unit_queries::Target<'_> {
             .world
             .patrol_groups()
             .get(patrol)
-            .map_or(0, |route| route.closest(units, [unit.rts.mTileX, unit.rts.mTileY]));
-        Some(if point == 0 { u32::MAX } else { units.get_by_handle(point).map_or(0, |u| u.rts.mUnitID) })
+            .and_then(|route| route.closest(units, [unit.rts.mTileX, unit.rts.mTileY]));
+        Some(point.map_or(u32::MAX, |point| units.get_by_handle(point).map_or(0, |u| u.rts.mUnitID)))
     }
 }
 
@@ -206,7 +206,13 @@ pub fn unit_start_action<H: UhHost + ?Sized>(h: &mut H, unit: u32, action: i32, 
 }
 
 /// `ee_units_host_patrol_new_lone`: a lone patrol group with the point, registered with the player.
-pub fn patrol_new_lone<H: UhHost + ?Sized>(h: &mut H, player: u64, x: f32, y: f32, sim_world: &mut crate::World) {
+pub fn patrol_new_lone<H: UhHost + ?Sized>(
+    h: &mut H,
+    player: PlayerHandle,
+    x: f32,
+    y: f32,
+    sim_world: &mut crate::World,
+) {
     let group = h.pg_new_with_point(player, [x as i32, y as i32], sim_world);
     h.pg_dereference(group, sim_world);
 }
@@ -217,7 +223,7 @@ pub fn goal_patrol_add_point<H: UhHost + ?Sized>(
     goal: Option<GoalId>,
     x: f32,
     y: f32,
-    player: u64,
+    player: PlayerHandle,
     sim_world: &mut crate::World,
 ) {
     h.pg_goal_point(player, goal, [x as i32, y as i32], sim_world);
@@ -274,7 +280,7 @@ impl Target<'_> {
         };
         if self.handle.is_some() {
             let actor = self.unit();
-            let by = world.units().handle_of_opt(actor.and_then(|u| u.unit.mComplexUnit));
+            let by = actor.and_then(|u| world.units().key_of(u.unit.mComplexUnit?));
             let source = actor.map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
             for &handle in tile.map_or(&[][..], crate::world::Tile::units) {
                 let Some((other, Some(class))) = super::rec::unit_and_class_in(world, handle) else { continue };
@@ -614,13 +620,24 @@ pub(crate) mod game {
                 .unwrap_or(crate::units::rec::ClassRef::Handle(None));
             crate::units::uck_dispatch::game::create_on_ground(self.0, class, player, point, sim_world)
         }
-        fn pg_new_with_point(&mut self, player: u64, at: [i32; 2], sim_world: &mut crate::World) -> u64 {
+        fn pg_new_with_point(
+            &mut self,
+            player: PlayerHandle,
+            at: [i32; 2],
+            sim_world: &mut crate::World,
+        ) -> PatrolGroupId {
             crate::units::patrol_group::game_new_lone(self.0, player, at, sim_world)
         }
-        fn pg_goal_point(&mut self, player: u64, goal: Option<GoalId>, at: [i32; 2], sim_world: &mut crate::World) {
+        fn pg_goal_point(
+            &mut self,
+            player: PlayerHandle,
+            goal: Option<GoalId>,
+            at: [i32; 2],
+            sim_world: &mut crate::World,
+        ) {
             crate::units::patrol_group::game_goal_point(self.0, player, goal, at, sim_world)
         }
-        fn pg_dereference(&mut self, group: u64, sim_world: &mut crate::World) {
+        fn pg_dereference(&mut self, group: PatrolGroupId, sim_world: &mut crate::World) {
             crate::units::patrol_group::game_dereference(self.0, group, sim_world)
         }
         fn new_load(

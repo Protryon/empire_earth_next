@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::{GameWorld, WorldAccess};
 use std::panic::Location;
 use std::sync::Mutex;
@@ -148,12 +149,22 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     let dop_raw = did_a.to_raw();
 
     // FinishFractions in world A marks only world A's unit as foundation.
-    (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_a, uhandle_a, sim_world));
+    (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        (RecordEdit::FinishFractions { legacy: true }).commit_in(
+            &owner_a,
+            UnitHandle::from_u64(uhandle_a).unwrap(),
+            sim_world,
+        )
+    });
     assert!((&owner_a as &dyn GameWorld).inspect(|w| w.units().get(uid_a).unwrap().complex.mIsFoundation));
     assert!(!(&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
-    (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_b, uhandle_b, sim_world));
+    (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        (RecordEdit::FinishFractions { legacy: true }).commit_in(
+            &owner_b,
+            UnitHandle::from_u64(uhandle_b).unwrap(),
+            sim_world,
+        )
+    });
     assert!((&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
 
     // TakeImage + ModelRepair in world A leaves world B's identically numbered doppelganger untouched.

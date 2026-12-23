@@ -217,12 +217,12 @@ mod tests {
     fn a_stale_event_cannot_reach_a_replacement_with_the_same_database_id() {
         let register = || world_form::register(world_form::FormSpec { form_id: 303, ..Default::default() });
         let key = register();
-        let queued = FormKey::word(Some(key));
+        let queued = Some(key);
         let snapshot = world_form::get(key).unwrap();
         snapshot.unregister();
         let replacement = register();
         assert_ne!(key, replacement);
-        assert!(world_form::get_by_key(queued).is_none());
+        assert!(world_form::find(queued).is_none());
         assert!(!snapshot.registered());
         snapshot.unregister();
         let live = world_form::get(replacement).unwrap();

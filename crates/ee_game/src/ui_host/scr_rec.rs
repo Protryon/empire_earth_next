@@ -12,19 +12,14 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
+use crate::app::game_options::EeAppOptionsFields;
 use crate::gamecpp::{global_objects, records};
+use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
+use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
+use crate::ui_runtime::world_form::FormKey;
 use ee_sim::ids::UnitHandle;
 
 // ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.mLobbyOptions`; gGameState's)
-
-/// `GOPT(o)`'s record (its first base, at the object's start) over `f` (`default` for NULL).
-fn with_opt<R>(o: usize, default: R, f: impl FnOnce(&EeAppOptionsFields) -> R) -> R {
-    if o == 0 {
-        return default;
-    }
-    records::with_options(o, f)
-}
 
 /// `gWorld.mLobbyOptions`' record over `f`.
 fn with_lobby<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R, sim_world: &ee_sim::World) -> R {
@@ -49,138 +44,80 @@ pub(crate) fn sc_game_state_multiplayer(multiplayer: bool) {
     crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = multiplayer);
 }
 
-/// `(int64_t)mLoadType` and the other `unsigned long`s (zero-extended); `mEpochStart`, `mEpochEnd` are `long`s.
-pub(crate) fn lo_load_type(o: usize) -> i64 {
-    with_opt(o, 0, |o| o.mLoadType as i64)
-}
-pub(crate) fn lo_map_size(o: usize) -> i64 {
-    with_opt(o, 0, |o| o.mMapSize as i64)
-}
-pub(crate) fn lo_resources(o: usize) -> i64 {
-    with_opt(o, 0, |o| o.mResources as i64)
-}
-pub(crate) fn lo_epoch_start(o: usize) -> i64 {
-    with_opt(o, 0, |o| o.mEpochStart as i64)
-}
-pub(crate) fn lo_epoch_end(o: usize) -> i64 {
-    with_opt(o, 0, |o| o.mEpochEnd as i64)
-}
-pub(crate) fn lo_unit_limit(o: usize) -> i64 {
-    with_opt(o, 0, |o| o.mUnitLimit as i64)
-}
-pub(crate) fn lo_wonders(o: usize) -> i64 {
-    with_opt(o, 0, |o| o.mWondersForVictory as i64)
-}
-pub(crate) fn lo_variant(o: usize) -> i64 {
-    with_opt(o, 0, |o| o.mVariant as i64)
-}
-pub(crate) fn lo_difficulty(o: usize) -> i64 {
-    with_opt(o, 0, |o| o.mDifficulty as i64)
-}
-pub(crate) fn lo_speed(o: usize) -> i64 {
-    with_opt(o, 0, |o| o.mGameSpeed as i64)
-}
-pub(crate) fn lo_multiplayer(o: usize) -> bool {
-    with_opt(o, false, |o| o.mIsMultiplayer)
-}
-pub(crate) fn lo_record_games(o: usize) -> bool {
-    with_opt(o, false, |o| o.mRecordGames)
-}
-pub(crate) fn lo_custom_civs(o: usize) -> bool {
-    with_opt(o, false, |o| o.mAllowCustomCivs)
-}
-pub(crate) fn lo_reveal_map(o: usize) -> bool {
-    with_opt(o, false, |o| o.mRevealMap)
-}
-pub(crate) fn lo_lock_teams(o: usize) -> bool {
-    with_opt(o, false, |o| o.mLockTeams)
-}
-pub(crate) fn lo_lock_speed(o: usize) -> bool {
-    with_opt(o, false, |o| o.mLockSpeed)
-}
-pub(crate) fn lo_cheat_codes(o: usize) -> bool {
-    with_opt(o, false, |o| o.mCheatCodes)
-}
-pub(crate) fn lo_victory(o: usize) -> bool {
-    with_opt(o, false, |o| o.mVictory)
-}
-
-// ---- the game options' players (`GOP(p)`)
-
-/// `GOP(p)`'s record (its first base) over `f` (`default` for NULL).
-fn with_player<R>(p: usize, default: R, f: impl FnOnce(&mut EeAppOptionsPlayerFields) -> R) -> R {
-    if p == 0 {
-        return default;
+/// The options' values the lobby reads; the default without options.
+pub(crate) fn read_options(o: usize) -> EeScreensLobbyOptionsRecord {
+    if o == 0 {
+        return EeScreensLobbyOptionsRecord::default();
     }
-    records::edit_options_player(p, f)
+    records::with_options(o, |o| EeScreensLobbyOptionsRecord {
+        load_type: o.mLoadType,
+        map_size: o.mMapSize,
+        resources: o.mResources,
+        epoch_start: o.mEpochStart,
+        epoch_end: o.mEpochEnd,
+        unit_limit: o.mUnitLimit,
+        wonders: o.mWondersForVictory,
+        variant: o.mVariant,
+        difficulty: o.mDifficulty,
+        speed: o.mGameSpeed,
+        multiplayer: o.mIsMultiplayer,
+        record_games: o.mRecordGames,
+        custom_civs: o.mAllowCustomCivs,
+        reveal_map: o.mRevealMap,
+        lock_teams: o.mLockTeams,
+        lock_speed: o.mLockSpeed,
+        cheat_codes: o.mCheatCodes,
+        victory: o.mVictory,
+    })
 }
 
-pub(crate) fn lp_kind(p: usize) -> u64 {
-    with_player(p, 0, |p| p.mType as u64)
+// ---- the game options' players
+
+/// A slot of the options' players with its name; the default without a slot.
+pub(crate) fn read_player(slot: usize) -> LobbyPlayer {
+    if slot == 0 {
+        return LobbyPlayer::default();
+    }
+    let p = global_objects::options_player(slot);
+    let r = EeScreensLobbyPlayerRecord {
+        kind: p.mType,
+        loaded_type: p.mLoadedType,
+        ping: p.mPing,
+        slot: p.mSlot,
+        color: p.mColor,
+        team: p.mTeam,
+        citizens: p.mStartingCitizens,
+        is_local: p.mIsLocal,
+        is_ready: p.mIsReady,
+        b36: p.mB36,
+        engine: p.mEngine,
+    };
+    let mut name = Vec::new();
+    crate::ui_host::str_direct::out_wide(EeScreensShimOut::of(&mut name), global_objects::opt_player_name(slot));
+    LobbyPlayer { r, name }
 }
-pub(crate) fn lp_loaded_type(p: usize) -> i64 {
-    with_player(p, 0, |p| p.mLoadedType as i64)
-}
-pub(crate) fn lp_ping(p: usize) -> f32 {
-    with_player(p, 0.0, |p| p.mPing)
-}
-pub(crate) fn lp_slot(p: usize) -> u64 {
-    with_player(p, 0, |p| p.mSlot as u64)
-}
-pub(crate) fn lp_color(p: usize) -> u64 {
-    with_player(p, 0, |p| p.mColor as u64)
-}
-pub(crate) fn lp_team(p: usize) -> u64 {
-    with_player(p, 0, |p| p.mTeam as u64)
-}
-pub(crate) fn lp_citizens(p: usize) -> u64 {
-    with_player(p, 0, |p| p.mStartingCitizens as u64)
-}
-pub(crate) fn lp_is_local(p: usize) -> bool {
-    with_player(p, false, |p| p.mIsLocal)
-}
-pub(crate) fn lp_is_ready(p: usize) -> bool {
-    with_player(p, false, |p| p.mIsReady)
-}
-pub(crate) fn lp_b36(p: usize) -> bool {
-    with_player(p, false, |p| p.mB36)
-}
-pub(crate) fn lp_engine(p: usize) -> u64 {
-    with_player(p, 0, |p| p.mEngine as u64)
-}
-/// `mType = (decltype(mType))v` and the other `unsigned long`s (truncated to the member's width).
-pub(crate) fn lp_set_kind(p: usize, v: u64) {
-    with_player(p, (), |p| p.mType = v as u32)
-}
-pub(crate) fn lp_set_loaded_type(p: usize, v: i64) {
-    with_player(p, (), |p| p.mLoadedType = v as i32)
-}
-pub(crate) fn lp_set_slot(p: usize, v: u64) {
-    with_player(p, (), |p| p.mSlot = v as u32)
-}
-pub(crate) fn lp_set_color(p: usize, v: u64) {
-    with_player(p, (), |p| p.mColor = v as u32)
-}
-pub(crate) fn lp_set_team(p: usize, v: u64) {
-    with_player(p, (), |p| p.mTeam = v as u32)
-}
-pub(crate) fn lp_set_citizens(p: usize, v: u64) {
-    with_player(p, (), |p| p.mStartingCitizens = v as u32)
-}
-pub(crate) fn lp_set_engine(p: usize, v: u64) {
-    with_player(p, (), |p| p.mEngine = v as u32)
-}
-pub(crate) fn lp_set_ping(p: usize, v: f32) {
-    with_player(p, (), |p| p.mPing = v)
-}
-pub(crate) fn lp_set_is_local(p: usize, v: bool) {
-    with_player(p, (), |p| p.mIsLocal = v)
-}
-pub(crate) fn lp_set_is_ready(p: usize, v: bool) {
-    with_player(p, (), |p| p.mIsReady = v)
-}
-pub(crate) fn lp_set_b36(p: usize, v: bool) {
-    with_player(p, (), |p| p.mB36 = v)
+
+/// Puts a record and a name into a slot; nothing without a slot.
+pub(crate) fn write_player(slot: usize, player: &LobbyPlayer) {
+    if slot == 0 {
+        return;
+    }
+    let r = &player.r;
+    records::edit_options_player(slot, |p| {
+        p.mType = r.kind;
+        p.mLoadedType = r.loaded_type;
+        p.mPing = r.ping;
+        p.mSlot = r.slot;
+        p.mColor = r.color;
+        p.mTeam = r.team;
+        p.mStartingCitizens = r.citizens;
+        p.mIsLocal = r.is_local;
+        p.mIsReady = r.is_ready;
+        p.mB36 = r.b36;
+        p.mEngine = r.engine;
+    });
+    let name = global_objects::opt_player_name(slot);
+    crate::ui_host::str_direct::assign_wide_text(name, EeScreensShimText::of(&player.name));
 }
 
 // ---- the settings, the camera, the mouse
@@ -225,7 +162,7 @@ pub(crate) fn mark_hidden_moved(sim_world: &ee_sim::World) {
 
 // ---- the main game form's flags
 
-pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
+pub(crate) fn sci_set_info_blinking(form: Option<FormKey>, blinking: bool) {
     crate::hud::main_form_fields::with_fields(form, |r| r.mInfoBlinking = blinking);
 }
 
@@ -265,25 +202,36 @@ fn only_the_units_on_the_map_that_can_hide_are_marked_moved() {
 }
 
 #[test]
-fn option_and_player_shims_preserve_widths_and_null_defaults() {
+fn a_lobby_slot_and_the_options_are_read_and_written_whole() {
     let o = global_objects::new_options();
     global_objects::edit_options(o, |fields| {
         fields.mEpochStart = -2;
         fields.mLoadType = u32::MAX;
+        fields.mIsMultiplayer = true;
     });
-    assert_eq!(lo_epoch_start(o), -2);
-    assert_eq!(lo_load_type(o), i64::from(u32::MAX));
-    assert_eq!(lo_epoch_start(0), 0);
-    assert!(!lo_multiplayer(0));
+    let options = read_options(o);
+    assert_eq!((options.epoch_start, options.load_type, options.multiplayer), (-2, u32::MAX, true));
+    assert_eq!(read_options(0), EeScreensLobbyOptionsRecord::default());
 
-    let p = global_objects::opt_slot(o, 0);
-    lp_set_kind(p, (1_u64 << 32) + 3);
-    lp_set_loaded_type(p, -1);
-    lp_set_is_ready(p, true);
-    assert_eq!(lp_kind(p), 3);
-    assert_eq!(lp_loaded_type(p), -1);
-    assert!(lp_is_ready(p));
-    lp_set_is_ready(0, true);
-    assert!(!lp_is_ready(0));
+    let r = EeScreensLobbyPlayerRecord {
+        kind: 3,
+        loaded_type: -1,
+        ping: 0.25,
+        slot: 4,
+        color: 5,
+        team: 6,
+        citizens: 7,
+        is_local: true,
+        is_ready: true,
+        b36: true,
+        engine: 8,
+    };
+    let player = LobbyPlayer { r, name: "Zoé".into() };
+    let slots = [0, 1].map(|index| global_objects::opt_slot(o, index));
+    write_player(slots[1], &player);
+    assert_eq!(read_player(slots[1]), player);
+    assert_ne!(read_player(slots[0]), player);
+    write_player(0, &player);
+    assert_eq!(read_player(0), LobbyPlayer::default());
     global_objects::delete_game_options(o);
 }

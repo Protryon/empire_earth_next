@@ -80,7 +80,7 @@ To delete at the end:
 
 | What | Where | Goes when |
 | --- | --- | --- |
-| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (3037 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
+| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (556 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
 
 The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
 
@@ -116,7 +116,7 @@ To delete at the end:
 - The stored player lists (`EeUnitsPlayerLists`, the allies and the sight sharers) still hold `u64` keys, because saves and tests write 0 and stale entries into them. They convert at the edge.
 - A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
-Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files, 344 with the goal bodies.
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files, 344 with the goal bodies, 95 with the rest of the player, patrol, gathering and image files.
 
 ### Groups and the selection
 
@@ -135,8 +135,37 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - An action on a goal takes a `GoalArgs`. It was two `u64`, and each action read its own meaning into them: a unit, a pair, an event, a save's version, a place in a list. Each form has a name now, and an action that needs a unit and gets none does nothing.
 - `Cast::new` takes the caster and the target one by one.
 - A gatherer's `storage_search` answers `Option<Option<UnitHandle>>`: `None` is "no search was made" and leaves the storage, `Some(None)` is "searched and found nothing" and clears it.
-- `Units::insert` still gives a `u64`, so the tests wrap what it returns.
-- Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after.
+- `Units::insert` still gives a `u64`. `Units::insert_unit` gives the `UnitHandle`.
+- Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after, 556 with the slice below, `rust-paths1`'s files and the typed `world/`.
+
+### Patrols, the player's bookkeeping, hits, images and models
+
+- A route's points are `Vec<UnitHandle>`. A route that is still loading keeps its saved ids apart from its points.
+- The player's unit bookkeeping (`player_units.rs`, `player_roster.rs`, `player_areas.rs`, `player_lists.rs`), the AI conditions (`uai*.rs`), the physics steps (`pm*.rs`), hits (`eu_hit.rs`), the technology cases (`tech_cases.rs`) and the models of `host_fwd.rs` take a `UnitHandle`, or an `Option` where a link can be empty.
+- `RecordUpdate` is an edit of a unit by default, and its target is a `UnitHandle`. An edit of an image is a `RecordUpdate<u64>`, with its own `ImageEdit`, so a unit's edit cannot run on an image.
+- `EeUnitsPlayerUnit` answers `Option<UnitHandle>` for its complex unit and its container.
+- `Completion::Building` names the builder's `UnitHandle`, and the plan and the offer of a technology hold an `Option<PlayerHandle>`.
+- `airport_slot` answers the aircraft of a slot as an `Option`: an empty slot and an airport without that slot were both 0.
+- A place that moves a unit (`u12a_small.rs`) takes `impl Into<Option<UnitHandle>>`, because half of its callers know their unit and half read a link.
+- What still holds numbers: the stored player lists, the units on a tile, the pairs of a unit swap (`units_swapped`), the links in an image's record (they hold saved ids while a game loads), `UnitRef::handle` and `UnitKey`, and `unit_sweep.rs`, a test tool.
+
+### Declared changes: units/ without a unit
+
+No game path reaches these. Each is what the code does when a number that was never 0 in play is missing.
+
+| Case | Before | Now |
+|---|---|---|
+| A patrol point that could not be created | Put a 0 into the route | Adds nothing |
+| Adding a point through a unit or goal without a route | Panicked | Does nothing |
+| `kill_for`, `kill_resource`, `resource_taken`, `invalidate`, `queue_kill` for unit 0 | Ran, and found no unit at each step | Return first |
+| `obstacle` for unit 0 | Drew a random number, then found nothing | Draws nothing |
+| Removing an air base, clearing its queue, the off-map records, `begin_move`, `register_site` for no unit | Found nothing | Do nothing, or answer `None` |
+| `cu_create_init` when the session was replaced while the facing was drawn | Went on with unit 0 | Answers `None` |
+| A hit on no unit; `cancel_paths`, `lose_unit`, a unit's media or scaled model for no unit | Found nothing | Do nothing |
+| A search for a resource in reach without a center | Panicked | Ignores the candidate |
+| A farm's drop site without a complex unit | Read unit 0's place | Is skipped |
+| `airport_slot` without an aircraft | Gave a slot with unit 0 | Ends the scan |
+| A unit being loaded whose creation gave 0 | Panicked in the loader ("live unit") | Panics one step earlier ("a loaded unit is created") |
 
 ### Declared changes: goals without a unit
 
@@ -258,7 +287,7 @@ A network message keeps its bytes. Its readers and writers still use the 32-bit 
 
 ## units/: media, sounds, placement and sight
 
-Lane `rust-handles2`, base `9307248ce9`. The files of `units/` that no other lane was changing at the time. The counts are those of `census.sh` above.
+Lane `rust-handles2`. The files of `units/` that no other lane was changing at the time. The counts are those of `census.sh` above.
 
 | Files | Before | After | What is left |
 | --- | ---: | ---: | --- |
@@ -267,15 +296,17 @@ Lane `rust-handles2`, base `9307248ce9`. The files of `units/` that no other lan
 | `sight.rs`, `sight_host.rs` | 22 | 0 | |
 | `tile_sight.rs`, `tile_sight_host.rs` | 24 | 1 | A test's unit, which goes to the doppelgangers |
 | `upgrade_media.rs` | 2 | 0 | |
-| All of `units/` | 1,725 | 1,664 | |
+| All of `units/` | 956 | 895 | |
 
-"Before" is `landing-b19`, which had already dropped most of `upgrade_media.rs`.
+"Before" is the landing branch it was merged with, `landing-b20`. That had already dropped most of `upgrade_media.rs` and typed the players' files.
 
 `update.rs`, `actions.rs`, `unload.rs` and `explore.rs` had integers for a mine, an airport, a unit to heal and a passenger, under names the census does not look for.
 
 - **`HEAD` in `placement.rs`.** A placed unit's `prev` is another unit, 0 for none, or `HEAD` (1) for the first. The type needs a third case, and `RtsUnitLink` is read in files of other lanes. It stays a number until they have landed.
 - **Two kinds of "none".** A miner's mine is `Option<Option<UnitHandle>>`: without a mine nothing happens, with a mine that is gone the step still runs. A tile in `tile_sight::Change` is the same: not looked up yet, or looked up and missing.
 - **The map of a random map** (`rmap/object.rs`) and of an attack path (`combat/world.rs`) is `Option<MapHandle>`. The path search under it still takes the number.
+
+**What is next in `units/`**, with the integers left in `landing-b20`: the doppelgangers (`dm_*`, `dop_*`: tiles, players, units and images), the tech nodes that `cu_body.rs`, `build.rs` and `player.rs` pass as `node: u64` (`TechNodeId`), the towns and herds of `player_areas.rs`, `town_split.rs`, `commands.rs` and `uh_body.rs`, and `host.rs`, `pm_*`, `uu_*`. The class files (`uc?_*`) belong to `rust-paths1`.
 
 | Declared change | Before | Now |
 |---|---|---|

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::save_prim::Primitive;
 use std::collections::{BTreeMap, VecDeque};
 
@@ -120,20 +120,18 @@ fn the_id_lists_push_find_and_remove() {
 fn the_off_map_records_find_the_last_remove_and_repair() {
     let mut h = Units::default();
     let mut l = EeUnitsPlayerLists::default();
-    l.off_map_add(&mut h, 0, 1, 2, 3);
-    assert!(l.off_map.is_empty());
-    l.off_map_add(&mut h, 0x110, 4, 5, 600);
-    l.off_map_add(&mut h, 0x120, 6, 7, 700);
-    l.off_map_add(&mut h, 0x110, 8, 9, 800);
+    l.off_map_add(&mut h, UnitHandle::fixture(0x110), 4, 5, 600);
+    l.off_map_add(&mut h, UnitHandle::fixture(0x120), 6, 7, 700);
+    l.off_map_add(&mut h, UnitHandle::fixture(0x110), 8, 9, 800);
     assert_eq!(h.counts[&0x110], 2);
-    let r = l.off_map_find(0x110).unwrap();
+    let r = l.off_map_find(UnitHandle::fixture(0x110)).unwrap();
     assert_eq!((r.mLocation, r.mTime), ([8, 9], 800));
     r.mReason = 5;
-    assert!(l.off_map_find(0).is_none() && l.off_map_find(0x130).is_none());
-    l.off_map_remove(&mut h, 0x110);
+    assert!(l.off_map_find(UnitHandle::fixture(0x130)).is_none());
+    l.off_map_remove(&mut h, UnitHandle::fixture(0x110));
     assert_eq!(h.counts[&0x110], 1);
     assert_eq!(l.off_map.len(), 2);
-    assert_eq!(l.off_map_find(0x110).unwrap().mTime, 600);
+    assert_eq!(l.off_map_find(UnitHandle::fixture(0x110)).unwrap().mTime, 600);
     // the repair: the ids back to units, the gone one dropped
     for r in l.off_map.iter_mut() {
         r.mUnit = RtsUnitHandle::from_raw((r.mUnit.raw() as u64 / 0x10) as usize);
@@ -175,7 +173,7 @@ fn off_map_edits_follow_the_staged_owner_and_the_last_matching_entry() {
     let slot = crate::ids::PlayerId::new(2).unwrap();
     let mut unit = Box::new(crate::world::unit::Unit::new(true));
     unit.rts.mPlayer = Some(slot);
-    let (_, unit) = world.units_mut().insert(unit, false);
+    let (_, unit) = world.units_mut().insert_unit(unit, false);
     let mut p = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     for time in [10, 11] {
@@ -242,12 +240,10 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         id
     });
     assert_eq!(owner.inspect(|world| first_town_patrol(world, player)), None);
-    owner.update(|w| crate::units::patrol_group::set_group_points(w, patrol, &[9, 0]));
-    assert_eq!(owner.inspect(|world| first_town_patrol(world, player)), None);
-    owner.update(|w| crate::units::patrol_group::set_group_points(w, patrol, &[9, 2]));
+    owner.update(|w| crate::units::patrol_group::set_group_points(w, patrol, &crate::ids::UnitHandle::known([9, 2])));
     assert_eq!(owner.inspect(|world| first_town_patrol(world, player)), Some(patrol));
     owner.update(|world| {
-        world.patrol_groups_mut().remove_raw(patrol.to_raw()).unwrap();
+        world.patrol_groups_mut().remove(patrol).unwrap();
     });
     assert_eq!(owner.inspect(|world| first_town_patrol(world, player)), None);
     let snapshot = owner.inspect(|world| player_area_snapshot(world, player).towns);
@@ -267,23 +263,22 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
 }
 
 #[test]
-fn area_snapshot_keeps_patrol_point_order_and_null_or_stale_groups() {
+fn area_snapshot_keeps_patrol_point_order_and_stale_groups() {
     let mut world = crate::World::new();
     let mut point = Box::new(crate::world::unit::Unit::new(false));
     point.rts.mUnitID = 0xfe00_0005;
     point.rts.mTileX = -4;
     point.rts.mTileY = 19;
-    let (_, point) = world.units_mut().insert(point, false);
-    let patrol = world
-        .patrol_groups_mut()
-        .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![point, 0, point]));
+    let point = world.units_mut().insert_unit(point, false).1;
+    let patrol =
+        world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![point, point]));
     let mut owner = Box::new(crate::world::Player::new());
     let mut lists = EeUnitsPlayerLists::default();
     lists[PlayerList::Patrols].extend([0, patrol.to_raw()]);
     owner.lists = Some(Box::new(lists));
     let player = world.register_unplaced_player(owner);
     let snap = Areas.read(&world, Some(player));
-    world.patrol_groups_mut().remove_raw(patrol.to_raw()).unwrap();
+    world.patrol_groups_mut().remove(patrol).unwrap();
     assert_eq!(snap.patrols.len(), 1);
     assert_eq!(snap.patrols[0].points, [(0xfe00_0005, -4, 19); 2]);
     let stale = Areas.read(&world, Some(player));
@@ -301,20 +296,20 @@ fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructo
     world.set_player(slot, player);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mPlayer = Some(slot);
-    let (a, old) = world.units_mut().insert(unit, false);
-    let (b, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (a, old) = world.units_mut().insert_unit(unit, false);
+    let (b, new) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     register_site(&mut world, old);
     register_site(&mut world, old);
     assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: old, x: 1, y: 2, time: 3 }).is_none());
     assert_eq!(set_reason_in(&mut world, old, -7), Some(()));
     assert_eq!(world.units().holders(a), Some(3));
     let mut changes = Vec::new();
-    let edit = ListEdit::Entry(owner.into(), PlayerList::Sites, ListOp::Replace(old, new));
+    let edit = ListEdit::Entry(owner.into(), PlayerList::Sites, ListOp::Replace(old.raw_u64(), new.raw_u64()));
     assert_eq!(edit.apply(&mut world, &mut changes), 1);
     let mut changes = changes.into_iter();
     retain_prefix(&mut world, &mut changes);
     assert_eq!(world.units().holders(b), Some(1));
-    assert_eq!(changes.next(), Some(RefChange::Release(ListReference::Unit(old))));
+    assert_eq!(changes.next(), Some(RefChange::Release(ListReference::Unit(old.raw_u64()))));
     world.units_mut().release_holder(a);
     retain_prefix(&mut world, &mut changes);
     assert_eq!(world.units().holders(b), Some(2));
@@ -331,7 +326,8 @@ fn wonder_swap_releases_before_retaining_and_cannot_repeat() {
     world.set_player(crate::ids::PlayerId::new(2).unwrap(), player);
     let mut changes = Vec::new();
     for _ in 0..2 {
-        ListEdit::Swap(PlayerListSwap { player: owner, old: 21, new: 22 }).apply(&mut world, &mut changes);
+        let [old, new] = [21, 22].map(crate::ids::UnitHandle::fixture);
+        ListEdit::Swap(PlayerListSwap { player: owner, old, new }).apply(&mut world, &mut changes);
     }
     assert_eq!(changes, [RefChange::Release(ListReference::Unit(21)), RefChange::Retain(ListReference::Unit(22))]);
 }
@@ -342,12 +338,12 @@ fn stranded_restore_keeps_order_and_retains_only_new_members() {
     let mut player = Box::new(crate::world::Player::new());
     player.lists = Some(Box::default());
     let owner = world.register_unplaced_player(player);
-    let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    append_stranded(&mut world, owner, vec![second]);
-    append_stranded(&mut world, owner, vec![first, second, first]);
+    let (a, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    let (b, second) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
+    append_stranded(&mut world, owner, vec![second.raw_u64()]);
+    append_stranded(&mut world, owner, vec![first.raw_u64(), second.raw_u64(), first.raw_u64()]);
     let lists = world.player_by_handle(owner).unwrap().lists.as_ref().unwrap();
-    assert_eq!(lists[PlayerList::Stranded], [second, first]);
+    assert_eq!(lists[PlayerList::Stranded], [second.raw_u64(), first.raw_u64()]);
     assert_eq!(world.units().holders(a), Some(2));
     assert_eq!(world.units().holders(b), Some(2));
 }
@@ -395,14 +391,15 @@ fn storm_draws_only_when_a_town_slot_exists() {
 #[test]
 fn list_releases_continue_through_shared_units_and_stop_at_the_first_callback() {
     let mut world = crate::World::new();
-    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
     world.units_mut().add_holder(id);
-    let drop = RefChange::Release(ListReference::Unit(unit));
-    let mut changes = vec![drop, drop, RefChange::Release(ListReference::Patrol(9))].into_iter();
+    let drop = RefChange::Release(ListReference::Unit(unit.raw_u64()));
+    let route = PatrolGroupId::from_raw(1 << 32 | 9).unwrap();
+    let mut changes = vec![drop, drop, RefChange::Release(ListReference::Patrol(route.to_raw()))].into_iter();
     let Some(ListRelease::Unit(release)) = advance_references(&mut world, &mut changes) else { panic!() };
-    assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(unit));
+    assert_eq!(release.unit, Some(unit));
     assert_eq!(world.units().holders(id), Some(1));
-    assert!(matches!(advance_references(&mut world, &mut changes), Some(ListRelease::Patrol(9))));
+    assert!(matches!(advance_references(&mut world, &mut changes), Some(ListRelease::Patrol(id)) if id == route));
     assert!(advance_references(&mut world, &mut changes).is_none());
 }
 
@@ -427,19 +424,19 @@ fn loaded_wonders_release_in_order_and_leave_reentrant_additions_for_the_second_
     let mut world = crate::World::new();
     let mut p = Box::<crate::world::Player>::default();
     let mut lists = Box::<EeUnitsPlayerLists>::default();
-    let (key, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (key, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
     world.units_mut().add_holder(key);
-    let (_, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
-    lists[PlayerList::Wonders] = vec![0, first, first, second];
+    let (_, second) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
+    lists[PlayerList::Wonders] = vec![0, first.raw_u64(), first.raw_u64(), second.raw_u64()];
     p.lists = Some(lists);
     let player = world.register_unplaced_player(p);
     let mut releases = WonderReleases::take(&mut world, player);
-    assert_eq!(releases.pending.take().unwrap().unit, crate::ids::UnitHandle::from_u64(first));
+    assert_eq!(releases.pending.take().unwrap().unit, Some(first));
     let list = &mut world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Wonders];
     assert!(list.is_empty());
     list.push(55);
     releases.advance(&mut world);
-    assert_eq!(releases.pending.take().unwrap().unit, crate::ids::UnitHandle::from_u64(second));
+    assert_eq!(releases.pending.take().unwrap().unit, Some(second));
     releases.advance(&mut world);
     assert!(releases.pending.is_none());
     assert_eq!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Wonders], [55]);
@@ -452,31 +449,28 @@ fn clearing_off_map_pauses_for_each_destructor_and_keeps_reentrant_additions() {
     player.lists = Some(Box::default());
     let owner = world.register_unplaced_player(player);
     let [a, b, c] = [1, 2, 3].map(|x| {
-        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         if x != 3 {
             assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit, x, y: 4, time: 5 }).is_none());
             world.units_mut().release_holder(id);
         }
         unit
     });
+    let route = PatrolGroupId::from_raw(1 << 32 | 81).unwrap();
     let mut drain = ListDrain::new([
         ListEdit::OffMap(owner, OffMapOp::Clear),
         ListEdit::Entry(owner.into(), PlayerList::Patrols, ListOp::Clear(true)),
     ]);
-    assert!(
-        matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == crate::ids::UnitHandle::from_u64(a))
-    );
+    assert!(matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == Some(a)));
     assert!(move_off_map(&mut world, owner, OffMapOp::Add { unit: c, x: 1, y: 2, time: 3 }).is_none());
-    world.player_by_handle_mut(owner).unwrap().lists.as_mut().unwrap()[PlayerList::Patrols].push(81);
-    assert!(
-        matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == crate::ids::UnitHandle::from_u64(b))
-    );
+    world.player_by_handle_mut(owner).unwrap().lists.as_mut().unwrap()[PlayerList::Patrols].push(route.to_raw());
+    assert!(matches!(drain.advance(&mut world), Some(ListRelease::Unit(r)) if r.unit == Some(b)));
     assert!(!drain.done());
-    assert_eq!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [81]);
-    assert!(matches!(drain.advance(&mut world), Some(ListRelease::Patrol(81))));
+    assert_eq!(world.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::Patrols], [route.to_raw()]);
+    assert!(matches!(drain.advance(&mut world), Some(ListRelease::Patrol(id)) if id == route));
     assert!(drain.done());
     assert_eq!(drain.result, 0);
     let records = &world.player_by_handle(owner).unwrap().lists.as_ref().unwrap().off_map;
     assert_eq!(records.len(), 1);
-    assert_eq!(records[0].mUnit.raw() as u64, c);
+    assert_eq!(records[0].mUnit.raw() as u64, c.raw_u64());
 }

@@ -11,7 +11,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::player::PlayerMutation;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerEdit, PlayerHost};
 use crate::world::game_hooks::GameWorld;
@@ -168,7 +168,7 @@ fn publish_stance(world: &mut crate::World, player: PlayerHandle, (target, stanc
             super::player_body::refresh_terrain_visibility(world, local);
         }
     }
-    super::players::set_stance(world, player.raw_u64(), target, stance);
+    super::players::set_stance(world, player, target, stance);
     if matches!(phase, StancePhase::Finish { .. }) {
         super::player_units::share_bonus_in(world, true);
         super::player_units::share_bonus_in(world, false);
@@ -211,9 +211,9 @@ pub trait Diplomacy {
 }
 
 impl PlayerEdit<'_> {
-    fn next_sight(&self, previous: u64, land_only: bool) -> Option<u64> {
+    fn next_sight(&self, previous: Option<UnitHandle>, land_only: bool) -> Option<UnitHandle> {
         next_affected(previous, |previous| {
-            let unit = super::player_units::next_unit_in(self.world, self.player, previous).filter(|&u| u != 0)?;
+            let unit = super::player_units::next_unit_in(self.world, self.player, previous)?;
             let affects = !land_only
                 || crate::world::UnitView::from_world_handle(self.world, unit)
                     .and_then(|u| u.class_in(self.world))
@@ -297,12 +297,15 @@ impl Relations for PlayerEdit<'_> {
     }
 }
 
-fn next_affected(mut previous: u64, mut step: impl FnMut(u64) -> Option<(u64, bool)>) -> Option<u64> {
+fn next_affected(
+    mut previous: Option<UnitHandle>,
+    mut step: impl FnMut(Option<UnitHandle>) -> Option<(UnitHandle, bool)>,
+) -> Option<UnitHandle> {
     while let Some((unit, affects)) = step(previous) {
         if affects {
             return Some(unit);
         }
-        previous = unit;
+        previous = Some(unit);
     }
     None
 }
@@ -417,7 +420,8 @@ impl SightChange {
             Self::Sharing(_) => (false, SightScope::UnitsAndEvents),
             Self::Sharer { .. } => (false, SightScope::Land),
         };
-        let mut previous = Some(0);
+        // `None` once the walk is over, `Some(None)` before its first unit.
+        let mut previous = Some(None);
         let mut events = (scope == SightScope::UnitsAndEvents).then(|| EventBatch::show(player, on));
         loop {
             let step = PlayerEdit::run(
@@ -428,7 +432,7 @@ impl SightChange {
                     // change the flag, but the requested transition must finish.
                     if let Self::Sharing(flag) = self {
                         if !on
-                            && previous == Some(0)
+                            && previous == Some(None)
                             && r.world.player_by_handle(player).expect("sight owner").saved.mSharedLOS == flag
                         {
                             return None;
@@ -436,8 +440,8 @@ impl SightChange {
                     }
                     loop {
                         // Once event delivery begins, a callback cannot restart the unit walk.
-                        previous = previous.and_then(|unit| r.next_sight(unit, scope == SightScope::Land));
-                        if let Some(unit) = previous {
+                        previous = previous.and_then(|unit| r.next_sight(unit, scope == SightScope::Land)).map(Some);
+                        if let Some(Some(unit)) = previous {
                             return Some(Continue(unit));
                         }
                         if let Some(boundary) = events.as_mut().and_then(|batch| batch.advance(r.world)) {
@@ -451,7 +455,7 @@ impl SightChange {
                             _ => return None,
                         }
                         on = true;
-                        previous = Some(0);
+                        previous = Some(None);
                         events = (scope == SightScope::UnitsAndEvents).then(|| EventBatch::show(player, on));
                     }
                 },

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 #[derive(Default)]
 struct Mock {
     hp: i32,
@@ -79,7 +79,7 @@ impl Relocation for Moves<'_> {
         self.log.push("leave tile");
         same
     }
-    fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
+    fn relocate(&mut self, world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Option<bool> {
         self.log.push("relocate");
         if world.map().is_some() {
             return write_position(world, unit, to);
@@ -140,7 +140,7 @@ fn a_move_within_a_region_keeps_the_region() {
     update_move(
         &mut owner,
         &mut h,
-        unit,
+        UnitHandle::from_u64(unit).unwrap(),
         MoveStage::Origin(MoveOrigin { coords: (10, 10), on_tile: true, ..Default::default() }),
         (12, 10),
         sim_world,
@@ -163,7 +163,7 @@ fn a_move_into_another_region_updates_the_influence() {
     update_move(
         &mut owner,
         &mut h,
-        unit,
+        UnitHandle::from_u64(unit).unwrap(),
         MoveStage::Origin(MoveOrigin { coords: (7, 0), on_tile: true, ..Default::default() }),
         (8, 0),
         sim_world,
@@ -183,10 +183,10 @@ fn leaving_the_map_sorts_in_the_position_edit_but_a_missing_map_cancels_sorting(
         let to = (OFF_MAP, 0);
         let origin = MoveOrigin { coords: (8, 0), on_tile: true, ..Default::default() }.prepare(
             &mut world.borrow_mut(),
-            unit,
+            UnitHandle::from_u64(unit).unwrap(),
             to,
         );
-        update_move(&mut owner, &mut h, unit, MoveStage::Origin(origin), to, sim_world);
+        update_move(&mut owner, &mut h, UnitHandle::from_u64(unit).unwrap(), MoveStage::Origin(origin), to, sim_world);
         assert_eq!(owner.edits, 1); // position only, visibility was ready before callbacks
         assert_eq!(h.log, ["sight", "leave region", "leave tile", "relocate"]);
         assert_eq!(
@@ -204,7 +204,13 @@ fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
         let mut w = world.borrow_mut();
         let mut player = Box::new(crate::world::Player::new());
         // Transfer the unit's only existing reference into the loaded list.
-        player.lists.get_or_insert_with(Default::default).off_map_add(&mut Vec::new(), unit, 3, 4, 5);
+        player.lists.get_or_insert_with(Default::default).off_map_add(
+            &mut Vec::new(),
+            UnitHandle::from_u64(unit).unwrap(),
+            3,
+            4,
+            5,
+        );
         w.register_unplaced_player(player)
     };
     let mut owner = MoveOwner { world: &world, edits: 0 };
@@ -213,14 +219,14 @@ fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
     world.borrow_mut().units_mut().get_by_handle_mut(unit).unwrap().complex.mCollisionResolutionCount = 3.0;
     let origin = MoveOrigin { owner: Some(player), coords: (OFF_MAP, 0), complex: true, ..Default::default() }.prepare(
         &mut world.borrow_mut(),
-        unit,
+        UnitHandle::from_u64(unit).unwrap(),
         to,
     );
     assert!(origin.release.is_some());
     assert_eq!(world.borrow().units().get_by_handle(unit).unwrap().complex.mCollisionResolutionCount, 3.0);
     // Simulate an edit during final release. Collision must see the updated count.
     world.borrow_mut().units_mut().get_by_handle_mut(unit).unwrap().complex.mCollisionResolutionCount = 5.0;
-    update_move(&mut owner, &mut h, unit, MoveStage::Origin(origin), to, sim_world);
+    update_move(&mut owner, &mut h, UnitHandle::from_u64(unit).unwrap(), MoveStage::Origin(origin), to, sim_world);
     assert_eq!(owner.edits, 3); // post-release visibility, position, activation and sort
     assert_eq!(&h.log[..2], &["release", "sight"]);
     assert_eq!(world.borrow().units().get_by_handle(unit).unwrap().complex.mF24C, 5.0);
@@ -555,7 +561,7 @@ fn a_stationary_obstacle_checks_visibility_before_linking_even_without_a_map() {
     unit.rts.mTile = Some(old);
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(class);
-    let (key, handle) = world.units_mut().insert(unit, true);
+    let (key, handle) = world.units_mut().insert_unit(unit, true);
     use crate::units::hidden::EE_UNITS_HIDDEN_HIDDEN;
     use std::sync::atomic::Ordering;
     world.units().get(key).unwrap().hidden_flags.store(EE_UNITS_HIDDEN_HIDDEN, Ordering::Relaxed);
@@ -651,7 +657,14 @@ fn movement_driver_stops_before_callbacks_for_nonupdating_and_unchanged_coordina
     let mut owner = MoveOwner { world: &world, edits: 0 };
     let mut h = Moves::default();
     for update in [false, true] {
-        update_move(&mut owner, &mut h, unit, MoveStage::Edit(MoveEdit::Begin { update }), (9, 0), sim_world);
+        update_move(
+            &mut owner,
+            &mut h,
+            UnitHandle::from_u64(unit).unwrap(),
+            MoveStage::Edit(MoveEdit::Begin { update }),
+            (9, 0),
+            sim_world,
+        );
         assert_eq!(world.borrow().units().get_by_handle(unit).unwrap().rts.mTileX, 9);
         assert!(h.log.is_empty());
     }
@@ -687,7 +700,7 @@ fn region_callback_observes_new_tiles_and_references_before_activation() {
     };
     let mut h = Moves { on_entry: Some(&mut entry), ..Default::default() };
     let origin = MoveOrigin { coords: (8, 0), complex: true, ..Default::default() };
-    update_move(&mut owner, &mut h, unit, MoveStage::Origin(origin), (0, 0), sim_world);
+    update_move(&mut owner, &mut h, UnitHandle::from_u64(unit).unwrap(), MoveStage::Origin(origin), (0, 0), sim_world);
     assert_eq!(owner.edits, 2);
     let w = world.borrow();
     assert!(w.units().get(key).unwrap().unit.mComplexUnit.is_none());

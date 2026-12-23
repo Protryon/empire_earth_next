@@ -3,6 +3,7 @@
 //! records, so resume by handle after each of those boundaries.
 
 use super::{Footprint, HiddenTile, ImageManager, ImageSource, Origin, Records, ShownTile, Unseen};
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::dop_records::{NewImage, RecordUpdate};
 
 pub(super) trait ImageStore: Records {
@@ -12,9 +13,10 @@ pub(super) trait ImageStore: Records {
 
 impl ImageStore for crate::World {
     fn create_image(&mut self, ImageSource { unit, player }: ImageSource) -> u64 {
+        let unit = UnitHandle::from_u64(unit);
         let image = NewImage::Live.apply(self, unit);
         let id = image.id;
-        image.initialize(self, unit, player);
+        image.initialize(self, unit, PlayerHandle::from_u64(player));
         id
     }
     fn change_tiles(&mut self, image: u64, footprint: Footprint) {

@@ -116,9 +116,9 @@ impl SaveLoadHost for Form {
     fn cancel_load(&mut self, world: &World) {
         let c = &mut Ffi;
         let back = if c.game_screen_active(world) {
-            crate::ui_runtime::ui_objects::main_game_word()
+            crate::ui_runtime::ui_objects::main_game_form()
         } else {
-            crate::ui_runtime::ui_objects::editor_word()
+            crate::ui_runtime::ui_objects::editor_form()
         };
         c.ev_open_form(back);
     }
