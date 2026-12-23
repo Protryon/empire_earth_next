@@ -376,6 +376,23 @@ impl FileSpec {
         Ok(())
     }
 
+    /// The closed file renamed in its directory, over an existing file of that name. A failure leaves both as they were.
+    pub fn rename_over(&mut self, name: &[u8]) -> Result<()> {
+        if self.is_open {
+            return Err(Error::AlreadyOpen);
+        }
+        if !fits(&[&self.volume, &self.directory, name]) {
+            return Err(Error::BadPath);
+        }
+        let from = path(&[&self.volume, &self.directory, &self.file]);
+        if let Err(e) = game_file::replace_file(&from, &path(&[&self.volume, &self.directory, name])) {
+            record_native(&e);
+            return Err(Error::Native);
+        }
+        self.file.assign_bytes(name);
+        Ok(())
+    }
+
     /// `FSFileSpec()`'s body: the startup volume and directory, no file name, closed, read access.
     pub fn init(&mut self, startup_volume: &[u8], startup_directory: &[u8]) {
         self.volume.assign_bytes(startup_volume);
