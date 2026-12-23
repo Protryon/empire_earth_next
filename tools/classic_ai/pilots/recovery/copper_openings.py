@@ -69,19 +69,17 @@ def audit_price(reference, observer):
           sum(all(s >= c for s, c in zip(r[3], price)) for r in rows), file=sys.stderr)
 
 
-def comparison(root, control, seed, choices, offsets, *, stalled=False, price=False):
+def load_openings(seed, arms, offsets, *, stalled=False):
     # A Stone decision can change when Copper occurs and which draws are next.
     # Hold each opening fixed across its own offsets. Require all other settings
     # and the opponent's scripts to agree across all policies.
     shared = {}
     groups = {}
-    for arm in ["home", *choices]:
+    for arm, (folder, modules) in arms.items():
         seen = {}
         games = {}
         for i in ([0] if stalled and arm == "home" else offsets):
-            modules = () if arm == "home" else ("units.lua",)
-            game = audit.load(control if arm == "home" else root, seed, arm, modules, i, seen,
-                              keep_openings=True)
+            game = audit.load(folder, seed, arm, modules, i, seen, keep_openings=True)
             if i:
                 if game.roll_ms is None:
                     audit.check_replay(game, games[0].path)
@@ -93,6 +91,13 @@ def comparison(root, control, seed, choices, offsets, *, stalled=False, price=Fa
                 continue
             audit.same(shared, key, value, games[0].path)
         groups[arm] = games
+    return groups, shared
+
+
+def comparison(root, control, seed, choices, offsets, *, stalled=False, price=False):
+    arms = {"home": (control, ())}
+    arms.update({arm: (root, ("units.lua",)) for arm in choices})
+    groups, shared = load_openings(seed, arms, offsets, stalled=stalled)
     ordinary = groups["home"]
     if stalled and ordinary[0].roll_ms is not None:
         raise ValueError("a single control is invalid after reaching Copper")
@@ -120,12 +125,12 @@ def comparison(root, control, seed, choices, offsets, *, stalled=False, price=Fa
                                              got_bronze_ms=game.game[3][game.seat].get(3))
 
 
-def unfinished(rows, stalled):
+def unfinished(rows, stalled, reference="home"):
     """Match an unfinished game to a decision on the same map and nominal draw count."""
-    ordinary = {(r["seed"], r["offset"]): r for r in rows if r["policy"] == "home"}
+    ordinary = {(r["seed"], r["offset"]): r for r in rows if r["policy"] == reference}
     needed = set()
     for r in rows:
-        if r["policy"] == "home":
+        if r["policy"] == reference:
             continue
         base = ordinary[(r["seed"], 0 if stalled else r["offset"])]
         if base["result"] != r["result"]:
@@ -133,6 +138,24 @@ def unfinished(rows, stalled):
                 if item["result"] == "cap":
                     needed.add((item["seed"], item["seat"], item["offset"], item["policy"]))
     return sorted(needed)
+
+
+def output(rows, folders, *, stalled=False, reference="home", plan=False, longer=None):
+    pending = unfinished(rows, stalled, reference)
+    if plan:
+        for case in pending:
+            print(*case)
+        return
+    if longer:
+        lookup = {(r["seed"], r["seat"], r["offset"], r["policy"]): r for r in rows}
+        for seed, seat, offset, arm in pending:
+            run = SimpleNamespace(seed=seed, seat=seat, arm=arm,
+                                  path=folders[arm]/f"rng{arm}{offset:02d}"/str(seed))
+            lookup[seed, seat, offset, arm].update(audit.follow(run, longer))
+    fields = list(dict.fromkeys(name for row in rows for name in row))
+    writer = csv.DictWriter(sys.stdout, fieldnames=fields, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
 
 
 if __name__ == "__main__":
@@ -154,19 +177,5 @@ if __name__ == "__main__":
         parser.error("expected unique seeds and trials, and increasing offsets from zero through ten")
     rows = [row for n in args.seeds for row in comparison(
         args.root, args.control, n, args.trial, args.offsets, stalled=args.stalled, price=args.price)]
-    pending = unfinished(rows, args.stalled)
-    if args.plan:
-        for case in pending:
-            print(*case)
-        sys.exit(0)
-    if args.longer:
-        lookup = {(r["seed"], r["seat"], r["offset"], r["policy"]): r for r in rows}
-        for seed, seat, offset, arm in pending:
-            folder = args.control if arm == "home" else args.root
-            run = SimpleNamespace(seed=seed, seat=seat, arm=arm,
-                                  path=folder/f"rng{arm}{offset:02d}"/str(seed))
-            lookup[seed, seat, offset, arm].update(audit.follow(run, args.longer))
-    fields = list(dict.fromkeys(name for row in rows for name in row))
-    writer = csv.DictWriter(sys.stdout, fieldnames=fields, lineterminator="\n")
-    writer.writeheader()
-    writer.writerows(rows)
+    folders = dict.fromkeys(args.trial, args.root)
+    output(rows, dict(folders, home=args.control), stalled=args.stalled, plan=args.plan, longer=args.longer)
