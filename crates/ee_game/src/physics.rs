@@ -1613,13 +1613,6 @@ impl Physics {
             present_outcome(frame, VictoryCheck::forced(frame.view(sim_world).into(), victory), sim_world);
         })
     }
-
-    pub(crate) fn checksum(&self, dump: bool, flags: u32, sim_world: &mut ee_sim::World) -> u32 {
-        let p = self.worker();
-        let mut scope = WorldScope::outputs(sim_world);
-        scope.owner = Some(p.owner);
-        out_of_synch_checksum(p, dump, flags, PhysicsFrame::for_scope(&scope), sim_world)
-    }
 }
 
 #[test]
