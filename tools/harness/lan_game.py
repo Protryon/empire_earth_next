@@ -869,6 +869,7 @@ def play(a, ends, out, summary, name='play'):
         raise RuntimeError(f'the ends see different player counts: {tel}')
     if tel['host']['world_players'] < 3:   # the two humans and Gaia
         raise RuntimeError(f'only {tel["host"]["world_players"]} world players')
+    fixture_driver.check_all_play(tel)
     for g in ends:
         g.capture('game' if name == 'play' else f'game-{name}')
     start = time.monotonic()
@@ -904,6 +905,7 @@ def play(a, ends, out, summary, name='play'):
             raise RuntimeError(f'[{g.label}] no physics tick during the play')
         if not summary['final'][g.label].get('multiplayer'):
             raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
+    fixture_driver.check_all_play(summary['final'])   # the drop can come just after the start
 
 
 def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):

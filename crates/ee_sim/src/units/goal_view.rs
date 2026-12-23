@@ -13,8 +13,8 @@ const SOUND_WONDER_CLOCK: i64 = 0x3be;
 pub(super) fn play_unit_sound(world: &mut crate::World, unit: u64, id: i64) {
     let sound = world.shared.sounds.handle(id as u32) as u64;
     if sound != 0 {
-        let params =
-            super::uck_dispatch::SoundClass(super::unit_queries::DispatchClass::Own, sound).resolve(world, unit);
+        let params = super::uck_dispatch::SoundClass(super::unit_queries::DispatchClass::Own, sound)
+            .resolve(world, crate::ids::UnitHandle::from_u64(unit));
         Cue::new(world, sound).queue_once(world, params);
     }
 }
@@ -43,7 +43,7 @@ impl SitePhase {
                 .and_then(|view| view.current_player())
                 .map_or(0, |p| p.handle());
             if player == current {
-                let cue = super::audio::UnitCue::Creation.resolve(world, building);
+                let cue = super::audio::UnitCue::Creation.resolve(world, crate::ids::UnitHandle::from_u64(building));
                 if cue.handle != 0 {
                     cue.queue(world, super::audio::Playback::DefaultVolume);
                     return Some(Self::AfterAudio);
@@ -133,14 +133,18 @@ impl FoundationEffect {
                     show_sight(owner, unit, sim_world);
                     super::cu_small::show_finished_part(
                         &mut super::cu_body::game::Game::for_owner(owner),
-                        unit,
+                        crate::ids::UnitHandle::from_u64(unit),
                         sim_world,
                     );
                 }
                 Some(Foundation::Next(unit))
             }
             Self::Finished => {
-                super::cu_small::part_finished(&mut super::cu_body::game::Game::for_owner(owner), outer, sim_world);
+                super::cu_small::part_finished(
+                    &mut super::cu_body::game::Game::for_owner(owner),
+                    crate::ids::UnitHandle::from_u64(outer),
+                    sim_world,
+                );
                 None
             }
         }

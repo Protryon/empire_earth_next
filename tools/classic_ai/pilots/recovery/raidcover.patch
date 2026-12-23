@@ -1,0 +1,18 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4197,4 +4197,15 @@
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
++    if view.era >= ERA.copper and not memory.t.deathmatch then
++        local last = 0
++        for _, h in pairs(a.hits) do
++            if view.time - h.t < 60000 and d2(h.x, h.y, view.town_x, view.town_y) <= 24^2 then
++                last = math.max(last, h.t)
++            end
++        end
++        print(string.format("classic_lua guard.launch n=%d pool=%d hit=%d threat=%d army=%d state=%s",
++            n, #pool.units, last, view.threat_strength, view.army_strength, pool.state or "none"))
++        if last > 0 then return end
++    end
+     local ids = {}
+     for k = 1, n do

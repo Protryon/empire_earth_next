@@ -478,7 +478,7 @@ impl EventRoster for crate::World {
     }
     fn model_progress(&self, unit: u64, class: UnitClassHandle, upgrade: StatsHandle) -> Option<AnimationProgress> {
         self.upgrade(upgrade.raw_u64())?;
-        AnimationProgress::read(self, unit, Some(class))
+        AnimationProgress::read(self, crate::ids::UnitHandle::from_u64(unit), Some(class))
     }
     fn group_starts_with(&self, target: GroupClass, index: usize) -> bool {
         self.player_by_handle(target.player)
@@ -486,10 +486,9 @@ impl EventRoster for crate::World {
             .and_then(|handle| self.groups().get((*handle)?))
             .and_then(|group| group.units.first())
             .is_some_and(|&first| {
-                first != 0
-                    && crate::world::UnitView::from_world_handle(self, first)
-                        .and_then(|u| u.class_in(self))
-                        .is_some_and(|class| class.handle() == target.class)
+                crate::world::UnitView::from_world_handle(self, first)
+                    .and_then(|u| u.class_in(self))
+                    .is_some_and(|class| class.handle() == target.class)
             })
     }
 }

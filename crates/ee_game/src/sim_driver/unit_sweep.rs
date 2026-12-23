@@ -48,10 +48,16 @@ impl PlacementHost for UnitSweepHost<'_> {
         ee_sim::units::placement::flush_in(self.0, sim_world);
     }
     fn finish(&mut self, unit: u64, sim_world: &mut ee_sim::World) {
-        ee_sim::units::cu_body::game::set_built(self.0, unit, true, false, sim_world);
+        ee_sim::units::cu_body::game::set_built(
+            self.0,
+            ee_sim::ids::UnitHandle::from_u64(unit),
+            true,
+            false,
+            sim_world,
+        );
     }
     fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: u64) {
-        ee_sim::units::cu_more::game::place_unit_on_ground(world, unit);
+        ee_sim::units::cu_more::game::place_unit_on_ground(world, ee_sim::ids::UnitHandle::from_u64(unit));
     }
 }
 /// Class `class`'s new unit at (x, y) for `player`: its id first (the player's insert gives it: finishing it
@@ -59,7 +65,7 @@ impl PlacementHost for UnitSweepHost<'_> {
 /// on the ground -> its id (0: none).
 fn create(
     h: &mut impl PlacementHost,
-    _owner: &dyn GameWorld,
+    owner: &dyn GameWorld,
     class: UnitClassHandle,
     player: u64,
     (x, y): (i64, i64),
@@ -89,11 +95,10 @@ fn create(
     if let Some(producer) = placed {
         h.finish(producer, sim_world);
     }
-    {
-        let world = &mut *sim_world;
+    owner.update_in(sim_world, |world| {
         h.place_on_ground(world, unit);
         world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.mUnitID))
-    }
+    })
 }
 
 /// Production can transfer or remove the producer before the pending list is flushed.

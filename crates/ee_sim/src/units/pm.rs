@@ -2740,7 +2740,7 @@ impl BlockerChange {
         &mut self,
         world: &mut crate::World,
     ) -> std::ops::ControlFlow<Option<i32>, super::cu_transition::Pause<Option<i32>, BlockerCall>> {
-        use super::cu_records::{Link, Query};
+        use super::cu_records::{Link, LinkedUnit};
         use super::cu_transition::Pause;
         use super::cu_world::{LinkChange, PendingLink};
         use super::step::UnitStep;
@@ -2750,8 +2750,9 @@ impl BlockerChange {
         let transfer = matches!(phase, BlockerPhase::Begin | BlockerPhase::Publish(_));
         match phase {
             BlockerPhase::Begin => {
-                let previous = Query::Blocking.get(world, unit) as u64;
-                let change = LinkChange { previous, next: self.reason.target(), link: Link::BlockingUnit };
+                let previous = LinkedUnit::Blocking.get(world, unit);
+                let change =
+                    LinkChange { previous, next: UnitHandle::from_u64(self.reason.target()), link: Link::BlockingUnit };
                 if let Some((pending, last)) = PendingLink::begin(UnitStep::for_tick(world, unit), change) {
                     self.phase = BlockerPhase::Publish(pending);
                     return Continue(Pause::Release(last));
@@ -3330,7 +3331,7 @@ impl PhysicsStep {
         use std::ops::ControlFlow;
         let mut recording = None;
         loop {
-            let next = self.advance(sim_world, unit, &mut recording);
+            let next = owner.update_in(sim_world, |world| self.advance(world, unit, &mut recording));
             match next {
                 None => return,
                 Some(ControlFlow::Break(note)) => {

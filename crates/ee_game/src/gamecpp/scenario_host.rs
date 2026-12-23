@@ -75,7 +75,7 @@ pub(crate) fn present_camera(
                     let world = &*sim_world;
                     ee_sim::units::uu_cases::world_unit_in(world, unit.raw())
                 }) as usize;
-                let offset = owner.camera.edit_fields(|fields| fields.mEndOffset);
+                let offset = owner.camera.edit_fields(|fields| fields.end_offset);
                 let focus = super::camera_host::unit_point_in(owner, super::records::UnitKey::Handle(unit), sim_world);
                 let key = ee_sim::scenario::media_effects::camera_key(
                     offset,
@@ -86,13 +86,13 @@ pub(crate) fn present_camera(
                 camera_io::add_key(
                     owner,
                     crate::app::camera::EeAppCameraKey {
-                        mT00: key.view_turn,
-                        mT40: key.offset_turn,
-                        mOffset: key.offset,
-                        mFocus: key.focus,
-                        mWait: key.wait,
-                        mRate: key.rate,
-                        mChanged: key.changed,
+                        view_turn: key.view_turn,
+                        offset_turn: key.offset_turn,
+                        offset: key.offset,
+                        focus: key.focus,
+                        wait: key.wait,
+                        rate: key.rate,
+                        changed: key.changed,
                     },
                 );
             }
@@ -354,12 +354,16 @@ fn sound_prefix(view: ee_sim::world::WorldView<'_>, shared: &ee_sim::world::game
 }
 
 pub(crate) fn present_graphic(action: ee_sim::world::outputs::ScenarioGraphic, sim_world: &mut ee_sim::World) {
+    use ee_sim::ids::UnitHandle;
     use ee_sim::world::outputs::ScenarioGraphic::*;
     let (graphic, site) = match action {
         Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
         Placed(id, point) => (id, EffectSite::Placed(point)),
-        Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from, to }),
-        Unit(id, unit) => (id, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 }),
+        Between(id, units) => {
+            let [from, to] = units.map(UnitHandle::from_u64);
+            (id, EffectSite::BetweenUnits { from, to })
+        }
+        Unit(id, unit) => (id, EffectSite::Unit { unit: UnitHandle::from_u64(unit), keeps_unit: false, goal_index: 0 }),
     };
     super::fx_world::create(Some(graphic), site, sim_world);
 }

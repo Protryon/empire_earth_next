@@ -64,7 +64,6 @@ fn a_saved_games_header_and_options() {
 fn the_physics_and_the_graphics() {
     assert_eq!(calls(|h, _| h.start_physics()), "ug_physics_post(1028)");
     assert_eq!(calls(|h, _| h.stop_physics()), "ug_physics_post(1026)");
-    assert_eq!(calls(|h, _| h.post_physics_init()), "physics_post_init()");
     assert_eq!(calls(|h, w| h.init_physics(w)), "physics_init()");
     assert_eq!(calls(|h, _| h.resume_graphics()), "ui_resume_graphics()");
     assert_eq!(calls(|h, w| h.set_screen_active(false, w)), "ug_screen_active(false)");

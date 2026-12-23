@@ -61,7 +61,7 @@ impl SumCostsView for Prices<'_> {
             id: d.mID,
             unit_class: data.unit_class(0),
             prerequisites: [d.mPrerequisite1, d.mPrerequisite2, d.mPrerequisite3, d.mPrerequisite4],
-            available: s.is_available(node),
+            available: self.world.tech_available(node),
             researched: s.fields(node).mIsResearched,
         })
     }
@@ -71,7 +71,7 @@ impl SumCostsView for Prices<'_> {
             let node = self.world.tech().tree_get(self.tree, id).expect("live technology");
             PreparedCost::in_world(self.world, node, unit_class)
         });
-        price.resource(resource, 1.0)
+        price.resource(self.world, resource, 1.0)
     }
 
     fn class_technology(&mut self, class: i32) -> i32 {
@@ -154,7 +154,7 @@ impl Sweep {
             let price = PreparedCost::in_world(world, node, class);
             for resource in 0..7 {
                 for scale in [1.0, 0.75, 1.5] {
-                    r.i32(price.resource(resource, scale).into());
+                    r.i32(price.resource(world, resource, scale).into());
                 }
             }
         }

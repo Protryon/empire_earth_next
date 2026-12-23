@@ -18,7 +18,7 @@
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::units::uu_tiles::{
@@ -584,7 +584,7 @@ impl<H: UuHost> PlacementReader for H {
         self.moves_on(actor, terrain)
     }
     fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: i32) -> bool {
-        self.can_move_on_terrain(actor.class, actor.unit, terrain)
+        self.can_move_on_terrain(actor.class, UnitHandle::opt_u64(actor.unit), terrain)
     }
     fn water_flag(&mut self, [x, y]: Tile) -> i32 {
         self.continent_tile_flag(x, y)
@@ -1960,7 +1960,7 @@ pub(super) fn stand_on_tile(h: &mut dyn PlacementReader, at: Tile, obj: u64, uni
     if cls.domains() & UU_MOVEMENT_AIR != 0 && unit.0.flies_over == 0 {
         return true;
     }
-    let actor = super::unit_queries::UnitQueries { unit: obj, class: unit.0.class_obj };
+    let actor = super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(obj), class: unit.0.class_obj };
     if t == 0 || !h.terrain_allows(at, t, actor) {
         return false;
     }
@@ -2078,7 +2078,7 @@ pub(super) fn place_on_tile(
                     let moves = (obj != 0
                         && h.crosses_trees(super::unit_queries::UnitQueries {
                             class: me.and_then(|m| m.0.class_obj),
-                            unit: obj,
+                            unit: UnitHandle::from_u64(obj),
                         }))
                         || (class_obj.is_some() && cls.terrain(0xe));
                     other_size = if moves { 0.0 } else { 1.0 };
@@ -2381,7 +2381,7 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
             let Some([to_x, to_y]) = h.search_terrain(|reader| {
                 let t = reader.tile_handle(map, [tx, ty]);
                 let other = reader.tile_continent([tx, ty]);
-                let actor = super::unit_queries::UnitQueries { class: class_obj, unit: obj };
+                let actor = super::unit_queries::UnitQueries { class: class_obj, unit: UnitHandle::from_u64(obj) };
                 if t == 0 || !reader.terrain_allows([tx, ty], t, actor) || continent == 0 || other == 0 {
                     return None;
                 }

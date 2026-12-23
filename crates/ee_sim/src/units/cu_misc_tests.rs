@@ -1,8 +1,9 @@
 use super::*;
+use crate::ids::UnitHandle;
 use crate::units::cu_cargo::CuCargoHost;
 use crate::units::cu_cargo::Placement;
 use crate::units::cu_life::{GraphicComponents, LifeUpdate};
-use crate::units::cu_records::{ClassField, Link, Query, Trace};
+use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 use std::collections::BTreeMap;
 
@@ -40,22 +41,23 @@ impl CuHost for Mock {
         self.components.take().expect("one media snapshot")
     }
 
-    fn update_life(&mut self, unit: u64, change: LifeUpdate) {
-        assert_eq!(unit, 1);
+    fn update_life(&mut self, unit: Option<UnitHandle>, change: LifeUpdate) {
+        assert_eq!(unit, UnitHandle::from_raw(1));
         change.apply(&mut self.record);
     }
 
     fn record(
         &mut self,
         op: Trace,
-        unit: u64,
+        unit: Option<UnitHandle>,
         a: u64,
         b: i64,
         _c: i64,
         f: &mut [f32; 4],
         _sim_world: &crate::World,
     ) -> i64 {
-        assert_eq!(unit, op.subject(1));
+        assert_eq!(unit, op.subject(UnitHandle::from_raw(1)));
+        let unit = UnitHandle::opt_u64(unit);
         self.log.push((op, a, b));
         if op == Trace::RandomPointAhead {
             f[0] = 3.0;
@@ -82,12 +84,12 @@ impl CuCargoHost for Mock {
 fn taking_off_the_map_walks_the_parts_and_the_viewers() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
-        .answer(Trace::Peer(Query::NextPart), 1, 2)
+        .answer(Trace::PeerLinked(LinkedUnit::NextPart), 1, 2)
         .answer(Trace::Read(Query::NumPlayers), 0, 3)
         .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
         .answer(Trace::PlayerViews, 2, 1)
         .answer(Trace::Read(Query::IdleOffMap), 0, 1);
-    take_off_map(&mut h, 1, sim_world);
+    take_off_map(&mut h, UnitHandle::from_raw(1), sim_world);
     assert_eq!(h.count(Trace::PartSetAway), 2);
     // players 1 and 2 of three, for each of the two parts
     assert_eq!(h.count(Trace::PlayerViews), 4);
@@ -104,7 +106,7 @@ fn refresh_rechecks_selection_before_advancing_the_player_scan() {
         .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
         .answer(Trace::PlayerViews, 1, 1)
         .answer(Trace::PlayerSelectedViews, 1, 1);
-    take_off_map(&mut h, 1, sim_world);
+    take_off_map(&mut h, UnitHandle::from_raw(1), sim_world);
     let changes: Vec<_> = h
         .log
         .into_iter()
@@ -179,17 +181,17 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
     h.record.mTurretAngles = vec![3.0];
     h.record.mNumOrbitals = 1;
     h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
-    install_model(&mut h, 1, false, sim_world);
+    install_model(&mut h, UnitHandle::from_raw(1), false, sim_world);
     assert_eq!(h.record.mTurretAngles, [0.0, 0.0]);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (2, 1));
     assert_eq!((h.record.mOrbitals[0].angle, h.record.mOrbitals[1].speed), (0.25, 1.0));
     assert_eq!((h.record.mWheels[0].angle, h.record.mWheels[0].radius), (0.0, 3.0));
     h.components = Some(GraphicComponents::default());
-    install_model(&mut h, 1, false, sim_world);
+    install_model(&mut h, UnitHandle::from_raw(1), false, sim_world);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (0, 0));
     assert!(h.record.mOrbitals.is_empty() && h.record.mWheels.is_empty() && h.record.mTurretAngles.is_empty());
     let mut h = Mock::default();
-    install_model(&mut h, 1, true, sim_world);
+    install_model(&mut h, UnitHandle::from_raw(1), true, sim_world);
     assert_eq!(h.ops().last(), Some(&Trace::SetFoundationModel));
 }
 
@@ -198,7 +200,7 @@ fn repeating_a_disable_preserves_the_original_reason() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(26), Some((unit, 0)));
+    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(26), Some((UnitHandle::from_u64(unit), 0)));
     assert_eq!(UnitStep::for_tick(&mut world, unit).disable(28), None);
     let fields = &world.units().get(id).unwrap().complex;
     assert!(fields.mIsDisabled);
@@ -214,11 +216,11 @@ fn disabling_an_air_base_and_the_time_warp() {
         .answer(Trace::Read(Query::Class(ClassField::AirTrafficType)), 0, 2)
         .answer(Trace::IsAirBase, 0, 1)
         .sequence(Trace::Read(Query::Disabled), 0, &[0, 1]);
-    set_disabled(&mut h, 1, true, 0x1a, sim_world);
+    set_disabled(&mut h, UnitHandle::from_raw(1), true, 0x1a, sim_world);
     assert!(h.log.contains(&(Trace::AtcRemoveAirport, 0, 2)));
     assert_eq!(h.count(Trace::SetTimeWarp), 1);
     let mut h = Mock::default();
-    set_disabled(&mut h, 1, false, 0, sim_world);
+    set_disabled(&mut h, UnitHandle::from_raw(1), false, 0, sim_world);
     assert_eq!(h.ops(), [Trace::Read(Query::Disabled)], "no change");
 }
 
@@ -249,7 +251,7 @@ fn the_camouflage_clock() {
             .answer(Trace::CamouflageTiming, 0, 77)
     };
     let mut h = base();
-    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000), sim_world);
+    update_camouflage(&mut h, UnitHandle::from_raw(1), CamouflageCommand::Requested(5000), sim_world);
     assert_eq!(h.count(Trace::CamouflageSet), 1);
     assert_eq!(h.count(Trace::CamouflageTiming), 1);
     assert_eq!(h.count(Trace::CamouflageTiming2), 0);
@@ -259,22 +261,22 @@ fn the_camouflage_clock() {
         0,
         42,
     );
-    update_camouflage(&mut h, 1, CamouflageCommand::Script(0x77), sim_world);
+    update_camouflage(&mut h, UnitHandle::from_raw(1), CamouflageCommand::Script(0x77), sim_world);
     assert_eq!(h.count(Trace::ScriptAction), 1);
     assert_eq!(h.count(Trace::CommandType), 1);
     assert_eq!(h.count(Trace::CamouflageTiming2), 1);
     assert_eq!(h.count(Trace::CamouflageTiming), 0);
     assert!(h.log.contains(&(Trace::SetU32C, 0, 42)));
     let mut h = base();
-    update_camouflage(&mut h, 1, CamouflageCommand::Current, sim_world);
+    update_camouflage(&mut h, UnitHandle::from_raw(1), CamouflageCommand::Current, sim_world);
     assert_eq!(h.count(Trace::CamouflageTiming), 0);
     assert_eq!(h.count(Trace::CamouflageTiming2), 0);
     assert_eq!(h.count(Trace::SetCamouflageTimer), 0);
     let mut h = base().answer(Trace::Read(Query::VitalBuildings), 0, 0);
-    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000), sim_world);
+    update_camouflage(&mut h, UnitHandle::from_raw(1), CamouflageCommand::Requested(5000), sim_world);
     assert_eq!(h.count(Trace::SetClearCloaked), 1);
     let mut h = Mock::default();
-    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000), sim_world);
+    update_camouflage(&mut h, UnitHandle::from_raw(1), CamouflageCommand::Requested(5000), sim_world);
     assert_eq!(h.ops(), [Trace::HasCamouflage, Trace::SetCamouflageTimer, Trace::SetU32C]);
 }
 
@@ -282,11 +284,11 @@ fn the_camouflage_clock() {
 fn a_released_resource_calls_its_waiting_gatherer() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
-        .answer(Trace::Read(Query::Gathered), 0, 9)
+        .answer(Trace::Linked(LinkedUnit::Gathered), 0, 9)
         .answer(Trace::Read(Query::GatheredValid), 0, 1)
         .answer(Trace::Read(Query::HasCommand), 0, 1)
         .answer(Trace::WaitingGatherer, 0, 8);
-    set_gathered_resource(&mut h, 1, 7, sim_world);
+    set_gathered_resource(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(7), sim_world);
     assert!(h.log.contains(&(Trace::UnitStartAction, 8, 8008)));
     assert!(h.log.contains(&(Trace::Dereference, 9, 0)));
     assert!(h.ops().ends_with(&[Trace::Link(Link::GatheredResource), Trace::ReferenceOther, Trace::SetGathering]));
@@ -297,7 +299,7 @@ fn play_effect_switches_the_research_media() {
     let sim_world = &mut crate::World::new();
     let mut h =
         Mock::default().answer(Trace::Read(Query::Research), 0, 300).answer(Trace::Read(Query::WorldClearing), 0, 1);
-    play_effect(&mut h, 1, 100000, sim_world);
+    play_effect(&mut h, UnitHandle::from_raw(1), 100000, sim_world);
     assert_eq!(h.count(Trace::UnloadResearchMedia), 1);
     assert_eq!(h.count(Trace::PostLoadTechnology), 0);
     assert!(h.log.contains(&(Trace::SetResearch, 0, 100000)));
@@ -307,19 +309,22 @@ fn play_effect_switches_the_research_media() {
 fn halt_flee_link_and_clear() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Circles)), 0, 1);
-    halt(&mut h, 1, sim_world);
+    halt(&mut h, UnitHandle::from_raw(1), sim_world);
     assert!(h.log.contains(&(Trace::StartAction, 0, 1008)));
     let mut h = Mock::default().answer(Trace::RandomPointAhead, 0, 1);
-    flee_after_calamity(&mut h, 1, 0, sim_world);
+    flee_after_calamity(&mut h, UnitHandle::from_raw(1), 0, sim_world);
     assert!(h.log.contains(&(Trace::StartAction, 0, 8000)));
-    let mut h =
-        Mock::default().answer(Trace::Read(Query::PreviousPart), 0, 4).answer(Trace::Read(Query::PreviousNext), 0, 1);
-    link_part(&mut h, 1, 6, sim_world);
+    let mut h = Mock::default().answer(Trace::Linked(LinkedUnit::PreviousPart), 0, 4).answer(
+        Trace::Linked(LinkedUnit::PreviousNext),
+        0,
+        1,
+    );
+    link_part(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(6), sim_world);
     assert_eq!(h.count(Trace::Dereference), 2);
     assert!(h.log.contains(&(Trace::Link(Link::PreviousPart), 6, 0)));
     let mut h =
         Mock::default().sequence(Trace::FirstQueueLen, 0, &[2, 2, 2]).answer(Trace::Read(Query::HasClass), 0, 1);
-    clear_goal_queue(&mut h, 1, 0, sim_world);
+    clear_goal_queue(&mut h, UnitHandle::from_raw(1), 0, sim_world);
     assert_eq!(h.count(Trace::AbandonGoal), 2);
     assert_eq!(h.ops().last(), Some(&Trace::RefreshActiveGoal));
 }
@@ -352,11 +357,11 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
         world.units_mut().get_mut(worker).unwrap().complex.mCommand = command;
         world.units_mut().set_gathering(handle, true);
         assert_eq!(world.units_mut().resource_users(target), 1);
-        assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), Some(search));
+        assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), Some(UnitHandle::from_u64(search)));
         assert_eq!(world.units_mut().resource_users(target), 0);
     }
     world.units_mut().get_mut(id).unwrap().rts.mIsValid = false;
-    assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), Some(0));
+    assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), Some(None));
     world.units_mut().remove(id);
     world.units_mut().insert(Box::new(Unit::new(false)), false);
     assert_eq!(UnitStep::new(&mut world, handle, false).release_resource(), None);
@@ -368,13 +373,13 @@ fn stale_waiting_candidates_leave_the_current_resource_ready_to_detach() {
     let mut world = crate::World::new();
     let (id, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let (worker, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    UnitStep::new(&mut world, handle, false).acquire_resource(resource);
+    UnitStep::new(&mut world, handle, false).acquire_resource(UnitHandle::from_u64(resource));
     world.units_mut().set_gathering(handle, false);
-    let search = WaitingSearch { old: resource, units: vec![0, u64::MAX], sample: 0.7 };
-    match UnitStep::new(&mut world, handle, false).detach_after_search(0, Some(search)) {
+    let search = WaitingSearch { old: UnitHandle::from_u64(resource), units: vec![0, u64::MAX], sample: 0.7 };
+    match UnitStep::new(&mut world, handle, false).detach_after_search(None, Some(search)) {
         None => {}
-        Some(ResourcePause::Wake(other)) => panic!("stale waiting candidate {other}"),
-        Some(ResourcePause::Release(last)) => panic!("unexpected last release of {}", last.unit),
+        Some(ResourcePause::Wake(other)) => panic!("stale waiting candidate {other:?}"),
+        Some(ResourcePause::Release(last)) => panic!("unexpected last release of {:?}", last.unit),
     }
     assert_eq!(world.units().holders(id), Some(1));
     assert!(world.units().get(worker).unwrap().complex.mGatheredResource.is_none());
@@ -386,11 +391,11 @@ fn gathering_acquires_one_holder_and_one_user_for_the_linked_resource() {
     let mut world = crate::World::new();
     let (id, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let (worker, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-    UnitStep::new(&mut world, handle, false).acquire_resource(resource);
+    UnitStep::new(&mut world, handle, false).acquire_resource(UnitHandle::from_u64(resource));
     assert_eq!(world.units().get(worker).unwrap().complex.mGatheredResource, Some(id));
     assert_eq!(world.units().holders(id), Some(2));
     assert_eq!(world.units_mut().resource_users(resource), 1);
-    UnitStep::new(&mut world, handle, false).acquire_resource(u64::MAX);
+    UnitStep::new(&mut world, handle, false).acquire_resource(UnitHandle::from_u64(u64::MAX));
     assert!(world.units().get(worker).unwrap().complex.mGatheredResource.is_none());
     assert_eq!(world.units().holders(id), Some(2));
     assert_eq!(world.units_mut().resource_users(resource), 1);
@@ -405,20 +410,20 @@ fn relinking_parts_preserves_links_until_their_last_release() {
         let (a, old) = insert();
         let (b, new) = insert();
         let (piece, unit) = insert();
-        attach_part(&mut UnitStep::for_tick(&mut world, unit), old);
+        attach_part(&mut UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(old));
         let mut link = PartLink::Detach;
         if last {
             world.units_mut().release_holder(a).unwrap();
             world.units_mut().release_holder(piece).unwrap();
-            let next = link.advance(UnitStep::for_tick(&mut world, unit), new, false).unwrap();
-            assert_eq!(next.unit, unit);
+            let next = link.advance(UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(new), false).unwrap();
+            assert_eq!(next.unit, UnitHandle::from_u64(unit));
             assert_eq!(world.units().get(a).unwrap().complex.mNextPart, Some(piece));
-            let prev = link.advance(UnitStep::for_tick(&mut world, unit), new, false).unwrap();
-            assert_eq!(prev.unit, old);
+            let prev = link.advance(UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(new), false).unwrap();
+            assert_eq!(prev.unit, UnitHandle::from_u64(old));
             assert_eq!(world.units().get(a).unwrap().complex.mNextPart, None);
             assert_eq!(world.units().get(piece).unwrap().complex.mPreviousPart, Some(a));
         }
-        assert!(link.advance(UnitStep::for_tick(&mut world, unit), new, false).is_none());
+        assert!(link.advance(UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(new), false).is_none());
         assert_eq!(world.units().get(a).unwrap().complex.mNextPart, None);
         assert_eq!(world.units().get(piece).unwrap().complex.mPreviousPart, Some(b));
         assert_eq!(world.units().get(b).unwrap().complex.mNextPart, Some(piece));
@@ -437,7 +442,7 @@ fn linked_parts_retain_both_generations_before_the_first_deactivation() {
     piece.rts.mUnitID = 77;
     let (id, unit) = world.units_mut().insert(Box::new(piece), false);
     let step = crate::units::step::UnitStep::new(&mut world, unit, false);
-    assert!(PartLink::Detach.advance(step, previous, true).is_none());
+    assert!(PartLink::Detach.advance(step, UnitHandle::from_u64(previous), true).is_none());
     assert_eq!(world.units().get(id).unwrap().complex.mPreviousPart, Some(previous_id));
     assert_eq!(world.units().get(previous_id).unwrap().complex.mNextPart, Some(id));
     assert_eq!(world.units().holders(previous_id), Some(2));
@@ -457,20 +462,20 @@ fn replacing_a_resource_keeps_the_link_through_the_last_release() {
         world.units_mut().get_mut(old).unwrap().rts.mUnitID = 7;
         world.units_mut().get_mut(new).unwrap().rts.mUnitID = 8;
         let (worker, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        UnitStep::new(&mut world, handle, false).acquire_resource(previous);
+        UnitStep::new(&mut world, handle, false).acquire_resource(UnitHandle::from_u64(previous));
         if last {
             assert_eq!(world.units_mut().release_holder(old), Some(1));
         }
         let mut step = UnitStep::new(&mut world, handle, false);
-        assert_eq!(step.release_resource(), Some(0));
-        let release = step.detach_resource(next);
+        assert_eq!(step.release_resource(), Some(None));
+        let release = step.detach_resource(UnitHandle::from_u64(next));
         assert_eq!(release.is_some(), last);
         assert_eq!(world.units_mut().resource_users(previous), 0);
         if last {
             assert_eq!(world.units().get(worker).unwrap().complex.mGatheredResource, Some(old));
             assert_eq!(world.units().holders(new), Some(1));
             world.units_mut().remove(old);
-            UnitStep::new(&mut world, handle, false).install_resource(next);
+            UnitStep::new(&mut world, handle, false).install_resource(UnitHandle::from_u64(next));
         } else {
             assert_eq!(world.units().holders(old), Some(1));
         }
@@ -501,11 +506,13 @@ fn departure_rechecks_effects_after_each_destructor_before_stowing() {
     let next = |stage: &mut Cleanup, world: &mut crate::World| {
         stage.advance(UnitStep::for_tick(world, unit), CleanupEnd::Detached)
     };
-    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Deselect(part) if part==unit));
+    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Deselect(part) if part==UnitHandle::from_u64(unit)));
     assert_eq!(world.units().get(id).unwrap().complex.mCollisionState, 0);
     // Deselect can move the part. The retained height is the new one.
     world.units_mut().get_mut(id).unwrap().physical_model.location.m[2][3] = 10.;
-    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Move(part,z) if part==unit && z==10.));
+    assert!(
+        matches!(next(&mut departure,&mut world),CleanupCall::Move(part,z) if part==UnitHandle::from_u64(unit) && z==10.)
+    );
     assert!(matches!(next(&mut departure, &mut world), CleanupCall::Commit));
     assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(11))]));
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
@@ -545,7 +552,7 @@ fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
         .push(EeUnitsOffMapInfo { mUnit: RtsUnitHandle::from_raw(unit as usize), ..Default::default() });
     world.set_player(owner, player);
     for (destination, reason) in
-        [(CleanupEnd::Spell(3), 3), (CleanupEnd::Cargo { carrier: 0, method: Stow::Garrison }, 7)]
+        [(CleanupEnd::Spell(3), 3), (CleanupEnd::Cargo { carrier: None, method: Stow::Garrison }, 7)]
     {
         let result = Cleanup::Finish.advance(UnitStep::for_tick(&mut world, unit), destination);
         assert!(matches!(result, CleanupCall::Done(None)));

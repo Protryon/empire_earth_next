@@ -42,7 +42,7 @@ use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 /// The C++'s answers for an `EEE2DRust`.
 pub struct EeGfxEffect2DHost<'a> {
     pub(super) world: &'a mut ee_sim::World,
-    pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk,
+    pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk<'a>,
     pub(super) is_confirm: bool,
     /// The effect's unit, or zero if absent or awaiting pointer repair.
     pub unit: crate::gfx::effect_reads::EffectUnit<'a>,
@@ -287,7 +287,7 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     }
     fn draw_blood(&mut self) -> bool {
         // `gDrawBlood`
-        (crate::gfx::effect_obj::world().answers2d.effect_visibility)().blood
+        (self.call.effect.world().answers2d.effect_visibility)().blood
     }
     fn has_complex(&mut self) -> bool {
         self.unit.with_views(self.world, |v| effect_views::has_complex(v.world, v.source()))

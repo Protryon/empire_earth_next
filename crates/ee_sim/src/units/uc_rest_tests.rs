@@ -557,7 +557,7 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     });
     use crate::units::selection::UpgradeRefresh;
     let mut refresh = UpgradeRefresh::default();
-    assert!(owner.update(|world| refresh.advance(world, player.raw_u64())).is_none());
+    assert!(owner.update(|world| refresh.advance(world, player)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player.raw())));
     let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
     assert_eq!(MEDIA_SLOTS.map(|slot| u.links.media_slot(slot)), [19, 20, 23, 24, 21, 22, 25, 26]);

@@ -272,6 +272,22 @@ define_generational_id! {
     GhostId;
 }
 
+/// The number alone, for the logs of the tests' hosts.
+#[cfg(test)]
+impl fmt::Display for UnitHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.raw().fmt(f)
+    }
+}
+
+impl UnitHandle {
+    /// The handles of units a test made, none of them 0.
+    #[cfg(test)]
+    pub(crate) fn known<const N: usize>(units: [u64; N]) -> [Self; N] {
+        units.map(|unit| Self::from_u64(unit).expect("0 is no handle"))
+    }
+}
+
 impl GoalId {
     /// A key no arena hands out, for test hosts that never store the goal. It resolves to nothing, like a stale key.
     #[cfg(test)]
@@ -405,6 +421,8 @@ define_opaque_handle! {
     TownHandle = Town;
     /// A continent-manager area, sector or sub-sector.
     AreaHandle = PathingArea;
+    /// The formation that a group or a herd holds, issued by its world and never twice.
+    FormationHandle;
     /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
 }

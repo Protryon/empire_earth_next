@@ -152,6 +152,7 @@ fn projectile_action(shot: &mut Shot<'_>, start: ShotStart, sim_world: &mut crat
             } else {
                 shot.fire(sim_world);
             }
+            shot.announce_hit(sim_world);
             let goal = shot.settle_projectile(sim_world);
             let action = if goal == GOAL_ATTACK_UNIT { A_DEAD } else { A_DYING };
             shot.start_action(action, sim_world);

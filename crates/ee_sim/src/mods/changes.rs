@@ -1,0 +1,200 @@
+//! What a mod's handler does to a player (docs/MODS.md "Players"). Each change goes the way the game's own scenario
+//! effects and orders go, so that whatever follows from it follows here as well.
+
+use crate::ids::{PlayerHandle, TechNodeId, TechTreeId};
+use crate::tech::nodes::{active_tree, BoundTree};
+use crate::tech::traits::ReplacedUnit;
+use crate::world::game_hooks::GameWorld;
+use crate::World;
+
+/// `kTechNone`: a queue loses the technology and gets none in its place.
+const NO_TECHNOLOGY: i64 = 100_000;
+/// `kSMTechKindRepeatable`: researched as often as it is paid.
+const REPEATABLE: i32 = 3;
+
+/// A technology of a player.
+#[derive(Clone, Copy)]
+struct Owned {
+    tree: TechTreeId,
+    node: TechNodeId,
+}
+
+/// The player whose game a handler changes.
+#[derive(Clone, Copy)]
+pub struct PlayerChange<'a> {
+    pub owner: &'a dyn GameWorld,
+    pub player: PlayerHandle,
+}
+
+impl PlayerChange<'_> {
+    fn technology(self, id: i32, world: &World) -> Result<Owned, String> {
+        let owned = world.technology_node(self.player, id).map(|(tree, node)| Owned { tree, node });
+        owned.ok_or_else(|| "the player has no technology of that id".into())
+    }
+
+    fn tree(self, owned: Owned, world: &World) -> BoundTree {
+        BoundTree::live(&world.shared, owned.tree)
+    }
+
+    /// Whether the technology is that of a unit the player has in place of another, which the other's makes.
+    fn is_replacing(self, technology: i32, world: &World) -> bool {
+        let class = |unit: i32| world.class(crate::ids::ClassId::new(u16::try_from(unit).ok()?));
+        let mut made = world.replaced_units(self.player).iter().filter_map(|r| class(r.new));
+        made.any(|class| class.fields.mTechnology == technology)
+    }
+
+    /// Hides a technology from the player, with those that need it, or shows it again, with those it needs.
+    pub fn show_technology(self, id: i32, shown: bool, world: &mut World) -> Result<(), String> {
+        let owned = self.technology(id, world)?;
+        if shown && self.is_replacing(id, world) {
+            return Err("the technology of a unit the player has in place of another, which that one's makes".into());
+        }
+        let hidden = |world: &World, node| world.tech().fields(node).mScenEditorObsoleted;
+        let store = world.tech();
+        let nodes = store.node_keys(owned.tree, None).filter_map(|id| Some((id, store.tree_get(owned.tree, id)?)));
+        let turned: Vec<_> = nodes.filter(|&(_, node)| hidden(world, node) == shown).collect();
+        let tree = self.tree(owned, world);
+        tree.walk_in(self.owner).set_editor_obsoleted(owned.node, !shown, true, world);
+        for (id, node) in turned {
+            if hidden(world, node) == shown {
+                continue;
+            }
+            if !shown {
+                self.leave_queues(node, world);
+            } else if self.is_replacing(id, world) {
+                tree.walk_in(self.owner).set_editor_obsoleted(node, true, false, world);
+            } else {
+                for prerequisite in world.researched_prerequisites(owned.tree, node) {
+                    tree.walk_in(self.owner).require(id, prerequisite, world);
+                }
+            }
+        }
+        world.update_tech_interface(owned.tree, false);
+        Ok(())
+    }
+
+    /// Takes the units that a technology makes out of the player's queues.
+    fn leave_queues(self, node: TechNodeId, world: &mut World) {
+        let made = world.tech().node_data(node).map(|d| &d.fields).filter(|d| d.mMakesUnit);
+        let class = made.and_then(|d| world.unit_classes().handle_at(usize::try_from(d.mUnitClass).ok()?));
+        if class.is_some() {
+            let mut game = crate::units::uu_body::game::Game::for_owner(self.owner);
+            let player = self.player.raw_u64();
+            crate::units::uu_body::replace_queued_technology(&mut game, player, class, NO_TECHNOLOGY, world);
+        }
+    }
+
+    /// Researches a technology, whatever it needs, or every epoch up to the one of that number.
+    pub fn research(self, id: i32, world: &mut World) -> Result<(), String> {
+        if (0..world.tech().epoch_count()).contains(&id) {
+            return self.research_epoch(id, world);
+        }
+        let owned = self.technology(id, world)?;
+        let (fields, data) = (world.tech().fields(owned.node), world.tech().node_data(owned.node));
+        if fields.mIsResearched {
+            return Ok(());
+        }
+        let refused = if data.is_some_and(|d| d.fields.mMakesUnit || d.fields.mKind == REPEATABLE) {
+            Some("a unit's technology is built, not researched (the event age_gate makes one available before its age)")
+        } else if fields.mScenEditorObsoleted {
+            Some("the technology is hidden (player:show_tech shows it)")
+        } else {
+            world.tech().is_obsolete(owned.node).then_some("the technology is obsolete")
+        };
+        if let Some(why) = refused {
+            return Err(why.into());
+        }
+        let tree = self.tree(owned, world);
+        tree.walk_in(self.owner).make_available(owned.node, world);
+        tree.walk_in(self.owner).research(id, None, world);
+        let done = world.tech().fields(owned.node).mIsResearched;
+        done.then_some(()).ok_or_else(|| "the game did not research it".into())
+    }
+
+    fn research_epoch(self, epoch: i32, world: &mut World) -> Result<(), String> {
+        let tree = active_tree(world, self.player).ok_or("the player has no technologies")?;
+        let fields = world.tech().tree_fields(tree);
+        if epoch > fields.mEndEpoch {
+            return Err("the epoch is past the game's last".into());
+        }
+        for next in fields.mCurrentEpoch + 1..=epoch {
+            let Some(node) = world.tech().tree_fields(tree).epoch(next.into()) else { break };
+            world.tech_mut().fields_mut(node).mIsAvailable = true;
+            BoundTree::live(&world.shared, tree).walk_in(self.owner).research(next, None, world);
+            if world.tech().tree_fields(tree).mCurrentEpoch != next {
+                return Err("the game did not research an epoch on the way".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes all the amounts (food, wood, stone, gold, iron) or, when the player has too little of one, none.
+    pub fn spend(self, amounts: [i32; 5], world: &mut World) -> bool {
+        const FOOD: usize = 2;
+        let Some(player) = world.player_by_handle(self.player) else { return false };
+        let stock = &player.saved.mResourceCaps;
+        if amounts.iter().enumerate().any(|(i, &amount)| stock.get(FOOD + i).is_none_or(|&has| has < amount)) {
+            return false;
+        }
+        for (resource, amount) in amounts.into_iter().enumerate().filter(|(_, amount)| *amount > 0) {
+            crate::units::player_kind::add_resource_in(world, self.player, (FOOD + resource) as i32, -amount);
+        }
+        true
+    }
+
+    /// Makes the player's units of one type units of another.
+    pub fn convert_units(self, units: ReplacedUnit, world: &mut World) -> Result<(), String> {
+        self.has_class(units.old, world)?;
+        self.has_class(units.new, world)?;
+        if units.old != units.new {
+            crate::tech::traits::convert_units(self.owner, self.player, units, world);
+        }
+        Ok(())
+    }
+
+    fn has_class(self, unit: i32, world: &World) -> Result<(), String> {
+        let upgrades = world.player_by_handle(self.player).map(|p| &p.objects.upgrades);
+        let known = usize::try_from(unit).ok().zip(upgrades).and_then(|(at, upgrades)| upgrades.get(at));
+        let known = known.is_some_and(|&stats| stats != 0) && world.unit_classes().at(unit as usize).is_some();
+        known.then_some(()).ok_or_else(|| format!("there is no unit {unit}"))
+    }
+
+    pub fn add_tag(self, tag: String, world: &mut World) {
+        self.give(world, |given| {
+            if !given.tags.contains(&tag) {
+                given.tags.push(tag);
+            }
+        });
+    }
+
+    /// A declared trait, by its name among all mods'.
+    pub fn give_trait(self, name: String, world: &mut World) {
+        self.give(world, |given| {
+            if !given.traits.contains(&name) {
+                given.traits.push(name);
+            }
+        });
+    }
+
+    /// The player makes one unit in place of another from now on, and its units of that type become the new one.
+    pub fn replace_unit(self, units: ReplacedUnit, world: &mut World) -> Result<(), String> {
+        self.has_class(units.old, world)?;
+        self.has_class(units.new, world)?;
+        if world.replaced_units(self.player).iter().any(|r| r.old == units.old && r.new != units.new) {
+            return Err("the player has another unit in its place already".into());
+        }
+        self.give(world, |given| {
+            if !given.replacements.contains(&units) {
+                given.replacements.push(units);
+            }
+        });
+        Ok(())
+    }
+
+    fn give(self, world: &mut World, gift: impl FnOnce(&mut super::Given)) {
+        if let Some(id) = world.player_id_of_addr(self.player) {
+            gift(world.mods.give(id));
+            crate::tech::traits::apply(self.owner, self.player, true, world);
+        }
+    }
+}

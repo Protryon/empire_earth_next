@@ -376,7 +376,7 @@ fn first_building(player: u32, sim_world: &mut ee_sim::World) -> usize {
 /// --flare: the idle human's flare at the building, told to the human's allies as EEMSendFlare::Execute tells them
 /// (EEPlayer::FlareReceived): the AIs' answer to an ally's flare, which no computer sends.
 pub fn flare(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: u32,
     sim_world: &mut ee_sim::World,
 ) -> EeSimDriverSpot {
@@ -385,14 +385,14 @@ pub fn flare(
     let Some(human) = ee_sim::ids::PlayerHandle::from_raw(human).filter(|_| spot != 0) else {
         return EeSimDriverSpot::default();
     };
-    (|world: &mut ee_sim::World| {
+    owner.update_in(sim_world, |world| {
         let Some(unit) = world.units().get_by_handle(spot as u64) else {
             return EeSimDriverSpot::default();
         };
         let (x, y) = (unit.rts.mTileX as i32, unit.rts.mTileY as i32);
         let count = ee_sim::units::player_events::notify_flare(world, human, (x, y));
         EeSimDriverSpot { found: true, x, y, count: count as u32 }
-    })(sim_world)
+    })
 }
 
 /// --volcano: a volcano (the calamity class 9, no caster) cast 6 tiles off the building for that player.
@@ -859,12 +859,11 @@ pub fn sight_capture_sweep(
     }
     // two full cycles of the checksum's 64 x 64 windows
     let bands = (map_size + 63) / 64;
-    {
-        let world = &mut *sim_world;
+    arena.update_in(sim_world, |world| {
         for _ in 0..2 * bands * bands + 1 {
             ee_sim::app::map::compute_checksum(world);
         }
-    };
+    });
 }
 
 pub(super) fn capture_five_minutes(
@@ -953,7 +952,9 @@ pub(super) fn end_sweep(
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         recording.hold(false);
-        ee_render::gfx::effect_sweep::sweep(token, sim_world);
+        if let Some(manager) = crate::gamecpp::fx_world::current(sim_world) {
+            ee_render::gfx::effect_sweep::sweep(&manager, token, sim_world);
+        }
         recording.flush_combat();
         recording.close();
         return;

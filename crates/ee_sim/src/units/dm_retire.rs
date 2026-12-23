@@ -29,7 +29,7 @@ impl RecordUpdate for &mut Retirement<'_> {
             let unit = world.image(target).unit;
             if unit != 0 {
                 // The destructor still sees the image's link.
-                if let Some(last) = FinalRelease::take(world, unit) {
+                if let Some(last) = FinalRelease::take(world, crate::ids::UnitHandle::from_u64(unit)) {
                     return Some(last);
                 }
             }
@@ -59,7 +59,7 @@ mod tests {
         Links { unit: Some(unit), ..Default::default() }.apply(&mut world, target);
         let mut retirement = Retirement::new(None, None);
         let last = (&mut retirement).apply(&mut world, target).expect("the final release");
-        assert_eq!(last.unit, unit);
+        assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(unit));
         assert_eq!(world.units().holders(key), Some(1)); // the final holder lives through the destructor
         assert_eq!(world.image(target).unit, unit);
         assert!((&mut retirement).apply(&mut world, target).is_none());

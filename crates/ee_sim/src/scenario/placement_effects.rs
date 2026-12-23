@@ -236,7 +236,7 @@ struct GroundCreated(crate::ids::ScenarioElementId);
 impl UnitMutation for GroundCreated {
     type Output = Result<CreatedUnit, PendingChange>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
-        crate::units::cu_more::game::place_unit_on_ground(world, unit);
+        crate::units::cu_more::game::place_unit_on_ground(world, crate::ids::UnitHandle::from_u64(unit));
         CreationView::new(world).placed_unit(unit, Some(self.0))
     }
 }
@@ -686,7 +686,7 @@ mod live {
                             |unit, sim_world| {
                                 units::cu_misc::take_off_map(
                                     &mut units::cu_body::game::Game::for_owner(owner),
-                                    unit,
+                                    crate::ids::UnitHandle::from_u64(unit),
                                     sim_world,
                                 )
                             },
@@ -707,7 +707,7 @@ mod live {
                             Destination::Unload { container, id } => {
                                 units::cu_body::game::unload_cargo_by_id_matrix(
                                     scene.owner(),
-                                    container,
+                                    crate::ids::UnitHandle::from_u64(container),
                                     i64::from(id),
                                     &state.mTransformation.m,
                                     sim_world,
@@ -726,7 +726,7 @@ mod live {
                     PlacementAction::Start(area, unit, command) => {
                         units::cu_body::start_action(
                             &mut units::cu_body::game::Game::for_owner(scene.owner()),
-                            unit,
+                            crate::ids::UnitHandle::from_u64(unit),
                             command,
                             sim_world,
                         );
@@ -743,7 +743,7 @@ mod live {
     }
 
     fn finish_building(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
-        units::cu_body::game::complete_building(owner, unit, false, sim_world);
+        units::cu_body::game::complete_building(owner, crate::ids::UnitHandle::from_u64(unit), false, sim_world);
     }
 
     fn create_wall(

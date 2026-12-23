@@ -179,9 +179,8 @@ fn install_unit_models(owner: &crate::sim_world::WorldCell, player: P, sim_world
 
 // ---- EEWorld
 
-/// The ctor's members (the world layout registered first; the ghost lock made; the statistics reset).
+/// The ctor's members (the ghost lock made; the statistics reset).
 pub fn init(sim_world: &mut ee_sim::World) {
-    super::fx_world::register_gfx_layout();
     sim_world.world_record.mWindYaw = 0.0;
     sim_world.world_record.mEffectManager = 0;
     sim_world.world_record.mUB80 = 0;
@@ -233,11 +232,11 @@ pub fn set_player_game_result(
 }
 
 pub(crate) fn finish_result(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     mut result: ee_sim::units::game_over::SeatResult,
     sim_world: &mut ee_sim::World,
 ) {
-    while let Some(next) = result.advance(sim_world) {
+    while let Some(next) = owner.update_in(sim_world, |world| result.advance(world)) {
         result = next;
     }
 }
@@ -686,12 +685,14 @@ fn start_teams(owner: &crate::sim_world::WorldCell, teams: ee_sim::app::teams::T
 /// EEWorld::StartGame: the world set up from a game state (map, players, teams, local player, camera, sight,
 /// minimap, calamities, music, media), the load progress reported; in multiplayer the local player found by name.
 pub(crate) fn start_game(
-    owner: &crate::sim_world::WorldCell,
+    owner: &'static crate::sim_world::WorldCell,
     state: super::state::StagedGame,
     launch: super::state::Launch,
     sim_world: &mut ee_sim::World,
 ) {
     let (w, st) = (super::records::world_handle(&sim_world.shared), state.address());
+    let _simulating = crate::mods::running::Simulating::begin();
+    crate::mods::running::install(owner, sim_world);
     let mut local: u32 = 0;
     let loaded = crate::gamecpp::records::state_record(st).mIsLoadedGame;
     let mut moved = false;
@@ -1054,7 +1055,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
             let Some(unit) = next else { break };
             ee_sim::units::cu_world::make_area_effects(
                 &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                unit,
+                ee_sim::ids::UnitHandle::from_u64(unit),
                 sim_world,
             );
         }
@@ -1127,6 +1128,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
         super::player_alloc::delete(owner, super::state::loaded(i as usize), sim_world);
         i += 1;
     }
+    sim_world.announce(ee_data::mod_events::SimEvent::PlayersCreated, &[]);
 }
 
 /// EEWorld::PauseGame (`pause`) and UnpauseGame: a running single-player game on the server; PauseGame answers 2
@@ -1335,7 +1337,7 @@ pub fn player_by_slot(slot: u8, sim_world: &ee_sim::World) -> P {
 
 /// Project the screen point onto the orthographic view plane. Both axes
 /// scale with the horizontal half-width, including on non-square displays.
-pub(crate) fn screen_to_world(vp: &ee_render::geval::viewport::GeViewport, [px, py]: [f32; 2]) -> [f32; 3] {
+pub(crate) fn screen_to_world(vp: &ee_sim::geom::viewport::GeViewport, [px, py]: [f32; 2]) -> [f32; 3] {
     let scale = 1.0f32 / vp.half_width;
     let ortho = vp.orthographic_rectangle;
     let size = (ortho.right - ortho.left) * 0.5;
@@ -1374,13 +1376,13 @@ mod tests {
             geom::{
                 catalog::CatalogBuilder,
                 graphic::row_models,
-                graphic_store::{GraphicDefinition, GraphicObjectHandle, GraphicTable},
+                graphic_store::{GraphicDefinition, GraphicTable},
                 model_store::{CemFrame, CemModel, Counts},
                 model_tree::ModelTree,
             },
             ids::{ClassId, PlayerId, StatsHandle},
             units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
-            world::{Player, Unit, UnitClass, UnitClassUpgrade},
+            world::{unit_class_fields::GraphicObjectHandle, Player, Unit, UnitClass, UnitClassUpgrade},
         };
         const FOUNDATION_1: usize = 0x136;
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
@@ -1460,7 +1462,7 @@ mod tests {
 
     #[test]
     fn screen_projection_centers_the_view_and_inverts_vertical_motion() {
-        let vp = ee_render::geval::viewport::GeViewport {
+        let vp = ee_sim::geom::viewport::GeViewport {
             x_center: 512.0,
             y_center: 384.0,
             half_width: 512.0,

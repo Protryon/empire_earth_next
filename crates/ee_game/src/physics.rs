@@ -465,10 +465,6 @@ impl Physics {
     pub(crate) fn worker(&self) -> &EePhysicsObject {
         &self.0
     }
-
-    pub(crate) fn post_init(&self) {
-        self.worker().post(WorkerMessage::Init);
-    }
 }
 
 impl EePhysicsObject {
@@ -765,6 +761,9 @@ fn write_out_of_synch(
             put(file, &line, sim_world);
         }
     }
+    for line in sim_world.mods.dump() {
+        put(file, &format!("{line}\n"), sim_world);
+    }
     let pm_dump = ee_sim::astar::pm::dump_out_of_synch(sim_world).into_text();
     if !pm_dump.is_empty() {
         put(file, &pm_dump, sim_world);
@@ -888,7 +887,6 @@ enum WorkerMessage {
     Start,
     Daylight(DaylightCommand),
     Dialog(usize),
-    Init,
     AutoSave,
     LoadSave(usize),
     Rts(u32),
@@ -901,7 +899,6 @@ impl WorkerMessage {
             0x502 => Self::Daylight(DaylightCommand::Toggle),
             0x503 => Self::Daylight(DaylightCommand::Snap),
             0x508 => Self::Dialog(payload),
-            0x509 => Self::Init,
             0x50a => Self::AutoSave,
             0x50b => Self::LoadSave(payload),
             other => Self::Rts(other),
@@ -914,7 +911,6 @@ impl WorkerMessage {
             Self::Daylight(DaylightCommand::Toggle) => (0x502, 0),
             Self::Daylight(DaylightCommand::Snap) => (0x503, 0),
             Self::Dialog(key) => (0x508, key),
-            Self::Init => (0x509, 0),
             Self::AutoSave => (0x50a, 0),
             Self::LoadSave(request) => (0x50b, request),
             Self::Rts(id) => (id, 0),
@@ -952,7 +948,7 @@ fn apply_daylight(p: &EePhysicsObject, command: DaylightCommand) {
 }
 
 impl Physics {
-    /// `HandleMessage`: start (the tick clock restarts), the time of day's toggle and reset, the scenario dialog, re-init,
+    /// `HandleMessage`: start (the tick clock restarts), the time of day's toggle and reset, the scenario dialog,
     /// autosave and a load/save request (queued with no lock). Other messages go to the base.
     pub(crate) fn handle_message(&self, message: u32, parameter1: usize) {
         let p = self.worker();
@@ -976,7 +972,6 @@ impl Physics {
                     }
                 })
             }),
-            WorkerMessage::Init => p.owner.command(|sim_world| self.init(sim_world)),
             WorkerMessage::AutoSave => auto_save(),
             WorkerMessage::LoadSave(request) => {
                 with_requests(p, |queue| queue.push_back(PendingMessage::owned(request)));
@@ -1027,6 +1022,7 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
         return;
     }
     session.clock.set_presentation_ms(ee_base::time::current_time());
+    let _simulating = crate::mods::running::Simulating::begin();
     let step = frame.owner.update(std::panic::Location::caller(), |sim_world| {
         if session.recording.active() {
             // TEST ONLY: the unit store equals the objects; the world views' check
@@ -1087,7 +1083,10 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
     };
     let (resources, timer) =
         frame.owner.update(std::panic::Location::caller(), |sim_world| tick.civilization(inputs, sim_world));
-    frame.owner.update(std::panic::Location::caller(), |sim_world| deliver_civ_timer(timer, sim_world));
+    frame.owner.update(std::panic::Location::caller(), |sim_world| {
+        deliver_civ_timer(timer, sim_world);
+        sim_world.announce_player_ticks();
+    });
     let weather =
         frame.owner.update(std::panic::Location::caller(), |sim_world| resources.after_civilization(sim_world));
     if weather.resources_due
@@ -1213,6 +1212,10 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
     frame.owner.update(std::panic::Location::caller(), |sim_world| present_outcome(frame, check, sim_world));
     let end_ms = time();
     let game_started = completion.finish_connected(end_ms, frame.owner);
+    frame.owner.update(std::panic::Location::caller(), |sim_world| {
+        let over = p.saved(sim_world).mGameOver;
+        sim_world.end_mods_tick(over);
+    });
     if game_started {
         let (options, has_points) = frame.owner.inspect(std::panic::Location::caller(), |world| {
             let view = frame.view(world);
@@ -1497,6 +1500,7 @@ pub(crate) fn swap_effects(
     })
     .expect("held swap units");
     if let Some(m) = effect_manager(sim_world) {
+        let [old, new] = [old, new].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).expect("a held unit's handle"));
         m.replace_unit(old, new, sim_world);
     }
 }

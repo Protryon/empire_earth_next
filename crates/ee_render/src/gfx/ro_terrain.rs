@@ -383,7 +383,7 @@ pub fn sky_meshes(
 /// The sky's world-to-clip matrix from the frame's viewport: the view (y and z swapped after the camera's
 /// inverse) and the projection (perspective, or orthographic for the orthographic view) at the sky's rear
 /// clipping distance, as rows.
-pub fn sky_world_to_clip(viewport: &crate::geval::viewport::GeViewport, orthographic: bool) -> [[f32; 4]; 4] {
+pub fn sky_world_to_clip(viewport: &ee_sim::geom::viewport::GeViewport, orthographic: bool) -> [[f32; 4]; 4] {
     let mut v = *viewport;
     v.set_rear_clipping_distance(SKY_REAR_CLIPPING);
     let mut swap = ee_base::math::types::GeTransformation::IDENTITY;
@@ -406,7 +406,7 @@ pub fn sky_world_to_clip(viewport: &crate::geval::viewport::GeViewport, orthogra
 /// the white and cloud ambients at the light fade.
 pub fn place_sky(
     sky: &mut SkyDraw,
-    viewport: &crate::geval::viewport::GeViewport,
+    viewport: &ee_sim::geom::viewport::GeViewport,
     orthographic: bool,
     light_fade: f32,
     cloud: EeGfxColor,
@@ -576,7 +576,7 @@ mod tests {
     #[test]
     fn the_sky_s_matrix_is_the_rasterizer_s_view_and_projection_at_the_sky_s_rear_clipping() {
         use ee_base::math::types::GeTransformation;
-        let mut v = crate::geval::viewport::GeViewport::default();
+        let mut v = ee_sim::geom::viewport::GeViewport::default();
         v.set_field_of_view(0.8);
         v.set_view_rectangle(&ee_base::math::types::GeRectangle { left: 0.0, top: 25.0, right: 1382.0, bottom: 782.0 });
         let mut camera = GeTransformation::IDENTITY;

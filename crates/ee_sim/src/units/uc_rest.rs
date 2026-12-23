@@ -2,7 +2,7 @@
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
-use crate::ids::{ClassId, GoalId, UnitClassHandle};
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -422,7 +422,7 @@ pub(super) fn inverse_max_velocity(world: &crate::World, unit: &crate::world::Un
         .mActiveGroup
         .and_then(|id| world.groups().get(id))
         .filter(|g| g.fields.mMovesTogether)
-        .map_or_else(|| FloatField::InverseMaxVelocity.resolve(world, unit.as_handle()), |g| g.fields.mInverseSpeed)
+        .map_or_else(|| FloatField::InverseMaxVelocity.resolve(world, unit.key()), |g| g.fields.mInverseSpeed)
 }
 
 /// Toggle the high bit under the same borrow as the timer read.
@@ -540,7 +540,7 @@ impl HealingRange {
     fn resolve(self, world: &crate::World, unit: u64) -> f32 {
         use crate::units::cu_records::{FloatField, RecordQuery};
         let range = match self {
-            Self::FromStats => FloatField::LineOfSight.resolve(world, unit),
+            Self::FromStats => FloatField::LineOfSight.resolve(world, crate::ids::UnitHandle::from_u64(unit)),
             Self::Explicit(range) => range,
         };
         if range == 0. {
@@ -728,11 +728,11 @@ fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate:
 /// Reset the next live upgrade of the player to its class, and return its values before and after.
 pub(super) fn next_upgrade_reset(
     world: &mut crate::World,
-    player: u64,
+    player: PlayerHandle,
     cursor: &mut UpgradeCursor,
 ) -> Option<(UpgradeValues, UpgradeValues)> {
     loop {
-        let slots = world.player_by_handle(player)?.objects.upgrades.as_slice();
+        let slots = world.player_by_handle(player.raw_u64())?.objects.upgrades.as_slice();
         let handle = cursor.advance(world.unit_classes().len(), slots)?;
         let Some((u, classes, data)) = world.upgrade_with_data_mut(handle.raw_u64()) else { continue };
         let (Some(base), projectile) = u.linked_classes(classes) else { continue };

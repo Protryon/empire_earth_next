@@ -169,7 +169,7 @@ impl VoicePhase<'_> {
             Self::Start(VoiceChange::Frame(sound)) => {
                 let params = super::uck_dispatch::SpatialSound::read(
                     step.world,
-                    step.handle,
+                    crate::ids::UnitHandle::opt_u64(step.handle),
                     super::unit_queries::DispatchClass::Own,
                 )
                 .parameters(step.world, sound);
@@ -398,8 +398,8 @@ impl UnitCue {
 #[cfg(not(test))]
 impl crate::units::cu_records::RecordQuery for UnitCue {
     type Value = Cue;
-    fn resolve(self, world: &crate::World, unit: u64) -> Cue {
-        Cue::new(world, self.handle(world, unit))
+    fn resolve(self, world: &crate::World, unit: Option<crate::ids::UnitHandle>) -> Cue {
+        Cue::new(world, self.handle(world, crate::ids::UnitHandle::opt_u64(unit)))
     }
 }
 

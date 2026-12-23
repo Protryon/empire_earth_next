@@ -9,16 +9,16 @@
 //! ranges) and its draw state ([`ModelDrawState`]). Its draw is its [`LoadedModel`] in the [`super::model_store::ModelStore`] (a dynamic
 //! entry, rebuilt when the model changed since), walked as every other model is.
 //!
-//! The geometry is `GEModel`'s (`crate::ge::model_geom`), in the same `f32` order.
+//! The geometry is `GEModel`'s (`crate::renderer::model_geom`), in the same `f32` order.
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox};
 
-use crate::ge::model_geom;
-use crate::geval::vertarr::{unit_to_byte, with_alpha, with_rgb};
 use crate::gfx::mesh::{
     EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_NORMAL, EE_GFX_MESH_OPACITY,
     EE_GFX_MESH_POINT,
 };
+use crate::renderer::model_geom;
+use crate::renderer::vertex_color::{unit_to_byte, with_alpha, with_rgb};
 
 use super::gltf_mesh::{LoadedMaterial, LoadedModel, LoadedNode, ModelBounds, IDENTITY_TRANSFORM};
 use super::ids::{Id, Table};

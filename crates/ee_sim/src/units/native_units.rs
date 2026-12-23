@@ -58,7 +58,7 @@ impl NativeSetup {
                 } else {
                     ModelSource::Part(graphic as u64, unit.complex.mAnimation as usize)
                 };
-                let target = source.resolve(&self.world, unit.as_handle()).ok_or("missing native model target")?;
+                let target = source.resolve(&self.world, unit.key()).ok_or("missing native model target")?;
                 let (id, placement) = target.replace();
                 let unit = self.world.units_mut().get_mut(id).ok_or("stale native model owner")?;
                 placement.install_restored(unit, mounts);

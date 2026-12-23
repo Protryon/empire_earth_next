@@ -59,10 +59,10 @@ pub(super) enum SurfaceImpact {
 }
 
 impl SurfaceImpact {
-    pub(super) fn apply(self, _owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn apply(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         let mut pending = Some(self);
         while let Some(impact) = pending {
-            pending = impact.advance(sim_world, unit);
+            pending = owner.update_in(sim_world, |world| impact.advance(world, unit));
         }
     }
 
@@ -258,13 +258,12 @@ impl PmHost for Game<'_> {
         }
         // The movement algorithm can edit either participant after a
         // collision or a capture callback. Resolve it only at this write.
-        {
-            let world = &mut *sim_world;
+        self.owner.update_in(sim_world, |world| {
             let id = self.row(obj).id_in(world.units());
             if let Some(unit) = id.and_then(|id| world.units_mut().get_mut(id)) {
                 f(&mut unit.complex);
             }
-        };
+        });
     }
     fn rts_summary(&mut self, obj: u64, sim_world: &crate::World) -> (u32, i32, i32) {
         read_unit(
@@ -486,7 +485,7 @@ impl PmHost for Game<'_> {
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool, sim_world: &mut crate::World) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
+            crate::ids::UnitHandle::from_u64(obj),
             a as i64,
             b as i64,
             paused,
@@ -498,7 +497,7 @@ impl PmHost for Game<'_> {
         if let Some(action) = change.run(self.owner, sim_world) {
             super::cu_body::start_action(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
-                obj,
+                crate::ids::UnitHandle::from_u64(obj),
                 i64::from(action),
                 sim_world,
             );

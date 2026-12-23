@@ -453,7 +453,9 @@ fn advance_references(world: &mut crate::World, changes: &mut std::vec::IntoIter
         retain_prefix(world, changes);
         match changes.next()? {
             RefChange::Release(ListReference::Unit(unit)) => {
-                if let Some(release) = super::cu_records::FinalRelease::take(world, unit) {
+                if let Some(release) =
+                    super::cu_records::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(unit))
+                {
                     return Some(ListRelease::Unit(release));
                 }
             }
@@ -486,7 +488,7 @@ impl WonderReleases {
             .units
             .by_ref()
             .filter(|&unit| unit != 0)
-            .find_map(|unit| super::cu_records::FinalRelease::take(world, unit));
+            .find_map(|unit| super::cu_records::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(unit)));
     }
 
     #[cfg(not(test))]

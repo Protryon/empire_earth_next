@@ -200,7 +200,7 @@ impl RunwayConstruction<'_> {
         let links = self.chain.links();
         while let Some(&(part, previous)) = links.get(self.index) {
             let step = super::step::UnitStep::for_tick(world, part);
-            if let Some(last) = self.link.advance(step, previous, false) {
+            if let Some(last) = self.link.advance(step, crate::ids::UnitHandle::from_u64(previous), false) {
                 return Some(last);
             }
             self.index += 1;

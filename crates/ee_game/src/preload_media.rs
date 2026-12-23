@@ -1368,7 +1368,7 @@ mod tests {
     fn a_retired_row_lets_go_of_the_renderers_caches_once_its_last_reader_is_done() {
         let mut world = ee_sim::World::new();
         let library = world.shared.graphics.clone();
-        let media = ee_render::media::GameMedia::new();
+        let media = ee_render::media::GameMedia::default();
         let retained = Arc::downgrade(&media.textures);
         let mut table = GraphicTable::default();
         let handle = push_media(&mut table, 1, Arc::new(Loader::new(media, &library)));

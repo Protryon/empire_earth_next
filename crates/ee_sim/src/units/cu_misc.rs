@@ -6,12 +6,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::cu_transition::{Pause, UnitTransition};
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::cu_body::*;
 use crate::units::cu_world::AttachedEffect;
 use std::ops::ControlFlow::{self, Break, Continue};
 
-use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, Link, LinkedUnit, Query};
 
 const ACTION_IDLE: i64 = 5000;
 const ACTION_CIRCLE: i64 = 1008;
@@ -36,7 +36,7 @@ const UNIT_TYPE_MARKET_CP: i64 = ee_data::known::unit::B_MARKET_CP as i64;
 /// only the player's handle and the next slot across that callback.
 #[derive(Clone, Copy)]
 struct ViewerScan {
-    part: u64,
+    part: Option<UnitHandle>,
     index: i64,
     recheck: Option<i64>,
 }
@@ -75,7 +75,7 @@ impl ViewerScan {
 
 impl super::cu_records::RecordQuery for ViewerScan {
     type Value = Option<(Self, ViewChange)>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         use super::player::{with_player_in, PlayerLookup};
         let count = Query::NumPlayers.get(world, unit);
         self.next(
@@ -83,13 +83,13 @@ impl super::cu_records::RecordQuery for ViewerScan {
             |w, index| (index < count).then(|| Query::PlayerAt(index as u16).get(w, unit)),
             |w, player| {
                 with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mViewedUnit.raw() as u64 == self.part
+                    p.objects.mViewedUnit.raw() as u64 == UnitHandle::opt_u64(self.part)
                 })
                 .unwrap_or(false)
             },
             |w, player| {
                 with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
-                    p.objects.mSelectedViewedUnit.raw() as u64 == self.part
+                    p.objects.mSelectedViewedUnit.raw() as u64 == UnitHandle::opt_u64(self.part)
                 })
                 .unwrap_or(false)
             },
@@ -104,8 +104,8 @@ impl super::cu_records::RecordQuery for ViewerScan {
                 (index < Query::NumPlayers.recorded(peer, &mut *r))
                     .then(|| Query::PlayerAt(index as u16).recorded(peer, r))
             },
-            |r, player| r(Trace::PlayerViews, self.part, player) != 0,
-            |r, player| r(Trace::PlayerSelectedViews, self.part, player) != 0,
+            |r, player| r(Trace::PlayerViews, UnitHandle::opt_u64(self.part), player) != 0,
+            |r, player| r(Trace::PlayerSelectedViews, UnitHandle::opt_u64(self.part), player) != 0,
         )
     }
 }
@@ -118,7 +118,12 @@ pub(super) fn prepare_departure(mut step: super::step::UnitStep<'_>) {
 }
 
 #[cfg(test)]
-fn dismiss_viewers(h: &mut (impl CuHost + ?Sized), unit: u64, part: u64, sim_world: &mut crate::World) {
+fn dismiss_viewers(
+    h: &mut (impl CuHost + ?Sized),
+    unit: Option<UnitHandle>,
+    part: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     h.deselect(unit, part, sim_world);
     let mut scan = ViewerScan { part, index: 1, recheck: None };
     while let Some((next, change)) = h.read_record(unit, scan, sim_world) {
@@ -136,7 +141,7 @@ enum CleanupEnd {
     Killed,
     Detached,
     Spell(i32),
-    Cargo { carrier: u64, method: super::cu_cargo::Stow },
+    Cargo { carrier: Option<UnitHandle>, method: super::cu_cargo::Stow },
 }
 
 impl CleanupEnd {
@@ -149,12 +154,16 @@ impl CleanupEnd {
             }
             Self::Single | Self::Detached => {}
             Self::Spell(reason) => {
-                super::player_lists::set_reason_in(step.world, unit, reason);
+                super::player_lists::set_reason_in(step.world, UnitHandle::opt_u64(unit), reason);
             }
             Self::Cargo { carrier, method } => {
                 method.apply(step.world, carrier, unit);
                 if matches!(method, super::cu_cargo::Stow::Load { .. }) {
-                    return super::player_units::selected_panel_in(step.world, carrier, unit);
+                    return super::player_units::selected_panel_in(
+                        step.world,
+                        UnitHandle::opt_u64(carrier),
+                        UnitHandle::opt_u64(unit),
+                    );
                 }
             }
         }
@@ -167,8 +176,8 @@ impl CleanupEnd {
 enum Cleanup {
     Areas(super::cu_world::UnitEffects),
     Begin,
-    Move(u64),
-    Deactivate(u64),
+    Move(Option<UnitHandle>),
+    Deactivate(Option<UnitHandle>),
     Idle,
     Stop,
     #[cfg(not(test))]
@@ -185,10 +194,10 @@ enum CleanupCall {
     Area(super::cu_world::EffectWork),
     #[cfg(not(test))]
     NoTools,
-    Deselect(u64),
+    Deselect(Option<UnitHandle>),
     #[cfg(not(test))]
-    Viewer(u64, ViewChange),
-    Move(u64, f32),
+    Viewer(Option<UnitHandle>, ViewChange),
+    Move(Option<UnitHandle>, f32),
     Idle,
     Commit,
     Done(Option<crate::world::ui_posts::IconRefresh>),
@@ -214,7 +223,7 @@ impl Cleanup {
                 }
                 Self::Begin => {
                     prepare_departure(super::step::UnitStep::for_tick(step.world, unit));
-                    if unit != 0 {
+                    if unit.is_some() {
                         *self = Self::Move(unit);
                         return CleanupCall::Deselect(unit);
                     }
@@ -227,9 +236,9 @@ impl Cleanup {
                     return CleanupCall::Move(part, z);
                 }
                 Self::Deactivate(part) => {
-                    crate::app::active_ffi::queue_unit_in(step.world, part, false);
-                    let next = Query::NextPart.get(step.world, part) as u64;
-                    if next != 0 {
+                    crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(part), false);
+                    let next = LinkedUnit::NextPart.get(step.world, part);
+                    if next.is_some() {
                         *self = Self::Move(next);
                         return CleanupCall::Deselect(next);
                     }
@@ -247,7 +256,7 @@ impl Cleanup {
                 }
                 #[cfg(not(test))]
                 Self::Tools => {
-                    if !super::host_fwd::high_tech_tools(step.world, unit) {
+                    if !super::host_fwd::high_tech_tools(step.world, UnitHandle::opt_u64(unit)) {
                         return CleanupCall::NoTools;
                     }
                     *self = Self::ClassEffect;
@@ -308,7 +317,7 @@ impl Cleanup {
     fn run(
         self,
         h: &mut (impl CuHost + ?Sized),
-        unit: u64,
+        unit: Option<UnitHandle>,
         destination: CleanupEnd,
         sim_world: &mut crate::World,
     ) -> bool {
@@ -319,7 +328,7 @@ impl Cleanup {
 #[cfg(not(test))]
 struct CleanupOperation {
     state: Cleanup,
-    unit: u64,
+    unit: Option<UnitHandle>,
     destination: CleanupEnd,
     viewers: Option<ViewerScan>,
 }
@@ -370,9 +379,15 @@ impl UnitTransition for CleanupOperation {
             CleanupCall::Viewer(part, ViewChange::Clear(player)) => {
                 h.player_clear_selected_viewed(part, player, sim_world)
             }
-            CleanupCall::Move(part, z) => {
-                super::u12a_small::game::cu_set_location(owner, part, -10000., -10000., z, true, sim_world)
-            }
+            CleanupCall::Move(part, z) => super::u12a_small::game::cu_set_location(
+                owner,
+                UnitHandle::opt_u64(part),
+                -10000.,
+                -10000.,
+                z,
+                true,
+                sim_world,
+            ),
             CleanupCall::Idle => {
                 h.start_action(unit, ACTION_IDLE, sim_world);
                 h.action_changed(unit, sim_world);
@@ -404,13 +419,22 @@ impl super::cu_world::UnitEffects {
 
 #[cfg(not(test))]
 impl AttachedEffect {
-    pub(super) fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn release(
+        self,
+        h: &mut (impl CuHost + ?Sized),
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         Cleanup::Release(self).run(h, unit, CleanupEnd::Single, sim_world);
     }
 }
 
 #[cfg(not(test))]
-pub fn remove_cloak_effect(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+pub fn remove_cloak_effect(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     Cleanup::ReleaseCloak.run(&mut super::cu_body::game::Game::for_owner(owner), unit, CleanupEnd::Single, sim_world);
 }
 
@@ -427,7 +451,7 @@ fn death_reads_attached_graphics_after_the_last_area_release() {
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     cx.mAreaEffects.items.push(generated);
     cx.mConversionEffect.mValue = 11;
-    let mut death = Cleanup::Areas(UnitEffects::death(unit));
+    let mut death = Cleanup::Areas(UnitEffects::death(UnitHandle::from_u64(unit)));
     let mut advance = |world: &mut crate::World| death.advance(UnitStep::for_tick(world, unit), CleanupEnd::Killed);
     let CleanupCall::Area(EffectWork::Release(links)) = advance(&mut world) else { panic!("expected area release") };
     assert_eq!(links.items, [generated]);
@@ -443,19 +467,23 @@ fn death_reads_attached_graphics_after_the_last_area_release() {
 /// Kill leaves the unit in place. Destructors still see the old goals
 /// until all three effect slots and the tint have been cleared.
 #[cfg(not(test))]
-pub(super) fn finish_kill_effects(h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) {
+pub(super) fn finish_kill_effects(
+    h: &mut (impl CuHost + ?Sized),
+    unit: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     Cleanup::Areas(super::cu_world::UnitEffects::death(unit)).run(h, unit, CleanupEnd::Killed, sim_world);
 }
 
 #[cfg(not(test))]
 pub(super) fn board_passenger(
     h: &mut (impl CuHost + ?Sized),
-    carrier: u64,
-    unit: u64,
+    carrier: Option<UnitHandle>,
+    unit: Option<UnitHandle>,
     method: super::cu_cargo::Stow,
     sim_world: &mut crate::World,
 ) {
-    let (state, viewers) = if unit == 0 {
+    let (state, viewers) = if unit.is_none() {
         (Cleanup::Idle, None)
     } else {
         h.deselect(unit, unit, sim_world);
@@ -468,7 +496,7 @@ pub(super) fn board_passenger(
 #[cfg(not(test))]
 pub(crate) fn suspend_for_spell(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     reason: i32,
     sim_world: &mut crate::World,
 ) {
@@ -478,22 +506,30 @@ pub(crate) fn suspend_for_spell(
 /// `TakeOffMap()`: the unit and its parts deselected, moved away and
 /// deactivated. Idle unless casting the 0x77c calamity, then release effects.
 #[cfg(not(test))]
-pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     Cleanup::Begin.run(h, unit, CleanupEnd::Detached, sim_world);
 }
 
 #[cfg(test)]
-pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     h.edit_unit(unit, crate::units::uc_body::UnitEdit::KeepMapPosition, sim_world);
     h.drop_path(unit, sim_world);
     h.write_record(unit, Change::Field(Field::ClearCollision), sim_world);
     let mut part = unit;
-    while part != 0 {
+    while part.is_some() {
         dismiss_viewers(h, unit, part, sim_world);
         h.edit_unit(part, crate::units::uc_body::UnitEdit::KeepMapPosition, sim_world);
         h.part_set_away(part, sim_world);
-        h.record(crate::units::cu_records::Trace::DeactivateUnit, unit, part, 0, 0, &mut [0.; 4], sim_world);
-        part = h.read_peer(unit, part, Query::NextPart, sim_world) as u64;
+        h.record(
+            crate::units::cu_records::Trace::DeactivateUnit,
+            unit,
+            UnitHandle::opt_u64(part),
+            0,
+            0,
+            &mut [0.; 4],
+            sim_world,
+        );
+        part = h.read_peer(unit, part, LinkedUnit::NextPart, sim_world);
     }
     if h.read_record(unit, Query::IdleOffMap, sim_world) != 0 {
         h.start_action(unit, ACTION_IDLE, sim_world);
@@ -517,7 +553,9 @@ impl super::step::UnitStep<'_> {
             if class.is_none() {
                 return;
             }
-            let Some(tile) = super::rec::TileSource::Unit(self.handle).in_world(self.world) else { return };
+            let Some(tile) = super::rec::TileSource::Unit(UnitHandle::opt_u64(self.handle)).in_world(self.world) else {
+                return;
+            };
             if !water_or_space(tile.terrain_type()) {
                 return;
             }
@@ -536,10 +574,15 @@ impl super::step::UnitStep<'_> {
 }
 
 /// Install the model of the unit's class and its moving parts.
-pub(super) fn install_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation: bool, sim_world: &mut crate::World) {
+pub(super) fn install_model<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    foundation: bool,
+    sim_world: &mut crate::World,
+) {
     h.write_record(unit, Change::Field(Field::Foundation(foundation)), sim_world);
     #[cfg(not(test))]
-    super::host_fwd::ModelSource::install(h.world_owner(), unit, foundation, sim_world);
+    super::host_fwd::ModelSource::install(h.world_owner(), UnitHandle::opt_u64(unit), foundation, sim_world);
     #[cfg(test)]
     {
         if foundation {
@@ -553,7 +596,7 @@ pub(super) fn install_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation
 }
 
 impl super::step::UnitStep<'_> {
-    pub(crate) fn disable(mut self, reason: i32) -> Option<(u64, i64)> {
+    pub(crate) fn disable(mut self, reason: i32) -> Option<(Option<UnitHandle>, i64)> {
         if Query::Disabled.get(self.world, self.handle) != 0 {
             return None;
         }
@@ -588,7 +631,13 @@ impl super::step::UnitStep<'_> {
 }
 
 #[cfg(test)]
-pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason: i64, sim_world: &mut crate::World) {
+pub fn set_disabled<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    away: bool,
+    reason: i64,
+    sim_world: &mut crate::World,
+) {
     if (h.read_record(unit, Query::Disabled, sim_world) != 0) == away {
         return;
     }
@@ -615,7 +664,7 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
 #[cfg(not(test))]
 pub(crate) fn finish_disabled<H: CuHost + ?Sized>(
     h: &mut H,
-    (unit, airport): (u64, i64),
+    (unit, airport): (Option<UnitHandle>, i64),
     reason: i32,
     sim_world: &mut crate::World,
 ) {
@@ -661,7 +710,7 @@ impl CamouflageCommand {
 
 impl crate::units::cu_records::RecordQuery for CamouflageCommand {
     type Value = (CamouflageClock, u32);
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let current = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
         let transition = self
             .transition(current, |action| crate::units::script::action_kind_in(&world.scripts, action).unwrap_or(0));
@@ -698,7 +747,7 @@ impl crate::units::cu_records::RecordQuery for CamouflageCommand {
 #[cfg(not(test))]
 pub(super) fn update_camouflage<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     command: CamouflageCommand,
     sim_world: &mut crate::World,
 ) {
@@ -753,7 +802,7 @@ impl super::step::UnitStep<'_> {
 #[cfg(test)]
 pub(super) fn update_camouflage<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     action: CamouflageCommand,
     sim_world: &mut crate::World,
 ) {
@@ -792,7 +841,7 @@ pub(super) fn update_camouflage<H: CuHost + ?Sized>(
 impl super::step::UnitStep<'_> {
     /// Install the new link only after any actions and releases finish.
     /// The holder and user count both refer to this arena generation.
-    pub(super) fn acquire_resource(&mut self, resource: u64) {
+    pub(super) fn acquire_resource(&mut self, resource: Option<UnitHandle>) {
         let units = self.world.units_mut();
         let id = units.id_of_handle(resource);
         if let Some(worker) = self.key.and_then(|key| units.get_mut(key)) {
@@ -800,40 +849,45 @@ impl super::step::UnitStep<'_> {
         }
         if let Some(id) = id {
             units.add_holder(id);
-            units.set_gathering(self.handle, true);
+            units.set_gathering(UnitHandle::opt_u64(self.handle), true);
         }
     }
 
     /// Decrement the previous resource first. A missing or recycled link has
     /// nothing to release. Zero skips the search but still releases the link.
-    pub(super) fn release_resource(&mut self) -> Option<u64> {
+    pub(super) fn release_resource(&mut self) -> Option<Option<UnitHandle>> {
         let id = self.key?;
         let resource_id = self.world.units().get(id)?.complex.mGatheredResource?;
         let resource = self.world.units().get(resource_id)?.as_handle();
-        self.world.units_mut().set_gathering(self.handle, false);
+        self.world.units_mut().set_gathering(UnitHandle::opt_u64(self.handle), false);
         let valid = self.world.units().get(resource_id)?.rts.mIsValid;
         if valid {
             let worker = crate::world::view::UnitView::from_world_id(self.world, id)?;
             if worker.command_handle() != 0 && worker.command_type() != ACTION_WAIT_FOR_OPEN_POSITION {
-                return Some(resource);
+                return Some(UnitHandle::from_u64(resource));
             }
         }
-        Some(0)
+        Some(None)
     }
 }
 
 /// `SetGatheredResource(resource)`: the old resource released (a gatherer waiting for it sent there, unless this
 /// one waits), the new one referenced and used.
-pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource: u64, sim_world: &mut crate::World) {
+pub fn set_gathered_resource<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    resource: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     #[cfg(test)]
     {
         if let Some(waiting) = h.release_gatherer(unit, sim_world) {
             wake_worker(h, unit, waiting, sim_world);
-            let old = h.read_record(unit, Query::Gathered, sim_world) as u64;
+            let old = h.read_record(unit, LinkedUnit::Gathered, sim_world);
             h.dereference(unit, old, sim_world);
-            h.write_record(unit, Change::Link(Link::GatheredResource, 0), sim_world);
+            h.write_record(unit, Change::Link(Link::GatheredResource, None), sim_world);
         }
-        if resource != 0 {
+        if resource.is_some() {
             h.start_gathering(unit, resource, sim_world);
         }
     }
@@ -842,24 +896,33 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
 }
 
 struct WaitingSearch {
-    old: u64,
+    old: Option<UnitHandle>,
     units: Vec<u64>,
     sample: f32,
 }
 
 enum ResourcePause {
-    Wake(u64),
+    Wake(Option<UnitHandle>),
     Release(super::cu_records::FinalRelease),
 }
 
 impl super::step::UnitStep<'_> {
     /// Trace callbacks may have changed waiting goals. With no worker to wake,
     /// detach the current resource in this same edit.
-    fn detach_after_search(&mut self, resource: u64, search: Option<WaitingSearch>) -> Option<ResourcePause> {
+    fn detach_after_search(
+        &mut self,
+        resource: Option<UnitHandle>,
+        search: Option<WaitingSearch>,
+    ) -> Option<ResourcePause> {
         if let Some(WaitingSearch { old, units, sample }) = search {
-            let waiting = super::uu_body::waiting_gatherer(&mut super::uu_cases::View(self.world), old, units, sample);
+            let waiting = super::uu_body::waiting_gatherer(
+                &mut super::uu_cases::View(self.world),
+                UnitHandle::opt_u64(old),
+                units,
+                sample,
+            );
             if waiting != 0 {
-                return Some(ResourcePause::Wake(waiting));
+                return Some(ResourcePause::Wake(UnitHandle::from_u64(waiting)));
             }
         }
         self.detach_resource(resource).map(ResourcePause::Release)
@@ -867,8 +930,8 @@ impl super::step::UnitStep<'_> {
 
     /// Waking a worker can change the resource. Release the current link
     /// and keep it visible through the previous resource's destructor.
-    pub(super) fn detach_resource(&mut self, resource: u64) -> Option<super::cu_records::FinalRelease> {
-        let old = Query::Gathered.get(self.world, self.handle) as u64;
+    pub(super) fn detach_resource(&mut self, resource: Option<UnitHandle>) -> Option<super::cu_records::FinalRelease> {
+        let old = LinkedUnit::Gathered.get(self.world, self.handle);
         if let Some(last) = super::cu_records::FinalRelease::take(self.world, old) {
             return Some(last);
         }
@@ -876,9 +939,9 @@ impl super::step::UnitStep<'_> {
         None
     }
 
-    pub(super) fn install_resource(&mut self, resource: u64) {
-        self.change(Change::Link(Link::GatheredResource, 0));
-        if resource != 0 {
+    pub(super) fn install_resource(&mut self, resource: Option<UnitHandle>) {
+        self.change(Change::Link(Link::GatheredResource, None));
+        if resource.is_some() {
             self.acquire_resource(resource);
         }
     }
@@ -888,9 +951,9 @@ impl super::step::UnitStep<'_> {
 pub(super) fn replace_resource<H: CuHost + ?Sized>(
     h: &mut H,
     source: super::step::StepUnit,
-    resource: u64,
+    resource: Option<UnitHandle>,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     replace_resource_if(h, source, resource, |_| Ok::<_, std::convert::Infallible>(()), sim_world).unwrap()
 }
 
@@ -900,10 +963,10 @@ pub(super) fn replace_resource<H: CuHost + ?Sized>(
 pub(super) fn replace_resource_if<H: CuHost + ?Sized, E>(
     h: &mut H,
     source: super::step::StepUnit,
-    resource: u64,
+    resource: Option<UnitHandle>,
     admit: impl FnOnce(&mut super::step::UnitStep<'_>) -> Result<(), E>,
     sim_world: &mut crate::World,
-) -> Result<u64, E> {
+) -> Result<Option<UnitHandle>, E> {
     edit_claim(h.world_owner(), source, Some(resource), admit, |step| step.handle, sim_world)
         .map(Option::unwrap_or_default)
 }
@@ -921,7 +984,7 @@ pub(crate) fn cancel_goals(
     if let Some((unit, pass, callback)) = edit_claim(
         owner,
         source,
-        Some(0),
+        Some(None),
         |_| Ok::<_, std::convert::Infallible>(()),
         |step| super::goals::QueuePass::begin_cancel(step, index, enable),
         sim_world,
@@ -936,19 +999,19 @@ pub(crate) fn cancel_goals(
 /// against the resource's limit and finish any wake or destructor callbacks.
 pub(super) fn gather_room(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    worker: u64,
-    resource: u64,
+    worker: Option<UnitHandle>,
+    resource: Option<UnitHandle>,
     arrival: Option<super::gather::Arrival>,
     sim_world: &mut crate::World,
 ) -> bool {
     edit_claim(
         owner,
         worker.into(),
-        arrival.map(|_| 0),
+        arrival.map(|_| None),
         |_| Ok::<_, std::convert::Infallible>(()),
         |step| match arrival {
-            Some(arrival) => arrival.approach(step.world, worker, resource),
-            None => super::step::UnitStep::for_tick(step.world, resource).has_gather_room(worker),
+            Some(arrival) => arrival.approach(step.world, UnitHandle::opt_u64(worker), UnitHandle::opt_u64(resource)),
+            None => super::step::UnitStep::for_tick(step.world, resource).has_gather_room(UnitHandle::opt_u64(worker)),
         },
         sim_world,
     )
@@ -961,7 +1024,7 @@ pub(super) fn gather_room(
 fn edit_claim<R, E>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     source: super::step::StepUnit,
-    replacement: Option<u64>,
+    replacement: Option<Option<UnitHandle>>,
     admit: impl FnOnce(&mut super::step::UnitStep<'_>) -> Result<(), E>,
     finish: impl Fn(super::step::UnitStep<'_>) -> R,
     sim_world: &mut crate::World,
@@ -971,7 +1034,7 @@ fn edit_claim<R, E>(
 
 struct Claim<F, G> {
     source: Option<super::step::StepUnit>,
-    replacement: Option<u64>,
+    replacement: Option<Option<UnitHandle>>,
     stage: ClaimStage<F>,
     finish: G,
 }
@@ -984,7 +1047,7 @@ enum ClaimStage<F> {
 enum ClaimCall {
     #[cfg(not(test))]
     Search(super::uu_ffi::ResourceSearch, crate::world::game_hooks::PendingDraw),
-    Wake(u64, u64),
+    Wake(Option<UnitHandle>, Option<UnitHandle>),
 }
 
 impl<F, G, R, E> UnitTransition for Claim<F, G>
@@ -1016,7 +1079,7 @@ where
                     Some(None) => false,
                 };
                 if unclaimed {
-                    if resource != 0 {
+                    if resource.is_some() {
                         step.acquire_resource(resource);
                     }
                     return Break(Ok(Some((self.finish)(step))));
@@ -1050,7 +1113,7 @@ where
                 // Finish both captures before the draw, even on an empty list.
                 let (old, units) = search.record(sim_world);
                 let Some(sample) = wait.finish(owner, sim_world) else { return Some(Ok(None)) };
-                self.stage = ClaimStage::Detach(Some(WaitingSearch { old, units, sample }));
+                self.stage = ClaimStage::Detach(Some(WaitingSearch { old: UnitHandle::from_u64(old), units, sample }));
             }
             ClaimCall::Wake(unit, waiting) => {
                 #[cfg(not(test))]
@@ -1063,8 +1126,13 @@ where
     }
 }
 
-fn wake_worker<H: CuHost + ?Sized>(h: &mut H, unit: u64, waiting: u64, sim_world: &mut crate::World) {
-    if waiting != 0 {
+fn wake_worker<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    waiting: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
+    if waiting.is_some() {
         h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE, sim_world);
         h.unit_action_changed(unit, waiting, sim_world);
     }
@@ -1072,9 +1140,18 @@ fn wake_worker<H: CuHost + ?Sized>(h: &mut H, unit: u64, waiting: u64, sim_world
 
 /// `PlayEffect(technology)`: the current research's media released (a hero's slot given back), the new research
 /// set and its media loaded.
-pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64, sim_world: &mut crate::World) {
+pub fn play_effect<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    technology: i64,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
-    super::tech_cases::ResearchChange::Play(technology as i32).run(h.world_owner(), unit, sim_world);
+    super::tech_cases::ResearchChange::Play(technology as i32).run(
+        h.world_owner(),
+        UnitHandle::opt_u64(unit),
+        sim_world,
+    );
     #[cfg(test)]
     {
         if h.read_record(unit, Query::Research, sim_world) != 100000 {
@@ -1115,7 +1192,7 @@ impl FireRelease {
         }
     }
     #[cfg(test)]
-    fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    fn apply<H: CuHost + ?Sized>(self, h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         match self {
             Self::Fire => super::cu_world::AttachedEffect::Fire.release(h, unit, sim_world),
             Self::Cloak => h.remove_cloak_effect(unit, sim_world),
@@ -1128,7 +1205,7 @@ impl FireRelease {
 struct ReleaseForClass;
 impl super::cu_records::RecordQuery for ReleaseForClass {
     type Value = FireRelease;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         FireRelease::for_class(|field| Query::Class(field).get(world, unit))
     }
     #[cfg(test)]
@@ -1141,7 +1218,7 @@ impl super::cu_records::RecordQuery for ReleaseForClass {
     }
 }
 
-pub fn release_fire_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn release_fire_effect<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     #[cfg(not(test))]
     Cleanup::ClassEffect.run(h, unit, CleanupEnd::Single, sim_world);
     #[cfg(test)]
@@ -1149,13 +1226,17 @@ pub fn release_fire_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: 
 }
 
 #[cfg(not(test))]
-pub(super) fn prepare_tools<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) -> bool {
+pub(super) fn prepare_tools<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) -> bool {
     Cleanup::Tools.run(h, unit, CleanupEnd::Single, sim_world)
 }
 
 /// `Halt()`: the build targets, the first goal queue and the goals cleared (an air base's queue too); circling or
 /// idle.
-pub fn halt<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn halt<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     crate::units::cu_world::clear_build_targets(h, unit, sim_world);
     finish_halt(h, unit, sim_world);
 }
@@ -1163,21 +1244,25 @@ pub fn halt<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::Wor
 /// A disabling airport can replace a spell target's root. Resolve it
 /// in the same edit that starts releasing that root's build targets.
 #[cfg(not(test))]
-pub(crate) fn halt_complex(h: &mut (impl CuHost + ?Sized), target: u64, sim_world: &mut crate::World) -> bool {
+pub(crate) fn halt_complex(
+    h: &mut (impl CuHost + ?Sized),
+    target: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) -> bool {
     let unit = super::cu_world::drain_build_targets(
         h.world_owner(),
         super::step::StepUnit::ComplexOf(target),
         super::cu_world::BuildQueueStep::Start,
         sim_world,
     );
-    if unit == 0 {
+    if unit.is_none() {
         return false;
     }
     finish_halt(h, unit, sim_world);
     true
 }
 
-pub(super) fn finish_halt<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub(super) fn finish_halt<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     h.clear_goal_queue(unit, 0, sim_world);
     h.clear_goals(unit, sim_world);
     if h.is_air_base(unit, sim_world) {
@@ -1194,7 +1279,12 @@ pub(super) fn finish_halt<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &
 
 /// `FleeAfterCalamity(stay)`: a computer's unit goes idle; a human's (unless `stay`, a byte) runs to a random point
 /// ahead.
-pub fn flee_after_calamity<H: CuHost + ?Sized>(h: &mut H, unit: u64, stay: i64, sim_world: &mut crate::World) {
+pub fn flee_after_calamity<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    stay: i64,
+    sim_world: &mut crate::World,
+) {
     if h.read_record(unit, Query::HasComputer, sim_world) != 0 {
         h.start_action(unit, ACTION_IDLE, sim_world);
     } else {
@@ -1213,22 +1303,27 @@ pub fn flee_after_calamity<H: CuHost + ?Sized>(h: &mut H, unit: u64, stay: i64, 
 
 /// `LinkPart(previous)`: the unit unlinked from its previous part and linked after `previous` (both references
 /// counted).
-pub fn link_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, previous: u64, sim_world: &mut crate::World) {
+pub fn link_part<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    previous: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     relink_part(h.world_owner(), unit, previous, false, sim_world);
     #[cfg(test)]
     {
-        let old = h.read_record(unit, Query::PreviousPart, sim_world) as u64;
-        if old != 0 {
-            let next = h.read_record(unit, Query::PreviousNext, sim_world) as u64;
-            if next != 0 {
+        let old = h.read_record(unit, LinkedUnit::PreviousPart, sim_world);
+        if old.is_some() {
+            let next = h.read_record(unit, LinkedUnit::PreviousNext, sim_world);
+            if next.is_some() {
                 h.dereference(unit, next, sim_world);
             }
             h.write_record(unit, Change::PreviousNext(false), sim_world);
             h.dereference(unit, old, sim_world);
         }
         h.write_record(unit, Change::Link(Link::PreviousPart, previous), sim_world);
-        if previous != 0 {
+        if previous.is_some() {
             h.reference_other(unit, previous, sim_world);
             h.write_record(unit, Change::PreviousNext(true), sim_world);
             h.reference_other(unit, unit, sim_world);
@@ -1238,7 +1333,7 @@ pub fn link_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, previous: u64, sim_wo
 
 pub(super) enum PartLink {
     Detach,
-    ClearNext(u64),
+    ClearNext(Option<UnitHandle>),
     Install,
 }
 
@@ -1249,20 +1344,20 @@ impl PartLink {
     pub(super) fn advance(
         &mut self,
         mut step: super::step::UnitStep<'_>,
-        previous: u64,
+        previous: Option<UnitHandle>,
         deactivate: bool,
     ) -> Option<super::cu_records::FinalRelease> {
         use super::cu_records::FinalRelease;
         loop {
             match *self {
                 Self::Detach => {
-                    let old = Query::PreviousPart.get(step.world, step.handle) as u64;
-                    if old == 0 {
+                    let old = LinkedUnit::PreviousPart.get(step.world, step.handle);
+                    if old.is_none() {
                         *self = Self::Install;
                         continue;
                     }
                     *self = Self::ClearNext(old);
-                    let next = Query::PreviousNext.get(step.world, step.handle) as u64;
+                    let next = LinkedUnit::PreviousNext.get(step.world, step.handle);
                     if let Some(last) = FinalRelease::take(step.world, next) {
                         return Some(last);
                     }
@@ -1277,7 +1372,7 @@ impl PartLink {
                 Self::Install => {
                     attach_part(&mut step, previous);
                     if deactivate {
-                        crate::app::active_ffi::queue_unit_in(step.world, step.handle, false);
+                        crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(step.handle), false);
                     }
                     return None;
                 }
@@ -1289,8 +1384,8 @@ impl PartLink {
 #[cfg(not(test))]
 pub(super) fn relink_part(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    previous: u64,
+    unit: Option<UnitHandle>,
+    previous: Option<UnitHandle>,
     deactivate: bool,
     sim_world: &mut crate::World,
 ) {
@@ -1299,8 +1394,8 @@ pub(super) fn relink_part(
 
 #[cfg(not(test))]
 struct Parts {
-    unit: u64,
-    previous: u64,
+    unit: Option<UnitHandle>,
+    previous: Option<UnitHandle>,
     deactivate: bool,
     link: PartLink,
 }
@@ -1325,9 +1420,9 @@ impl UnitTransition for Parts {
     }
 }
 
-pub(super) fn attach_part(step: &mut crate::units::step::UnitStep<'_>, previous: u64) {
+pub(super) fn attach_part(step: &mut crate::units::step::UnitStep<'_>, previous: Option<UnitHandle>) {
     step.change(Change::Link(Link::PreviousPart, previous));
-    if previous != 0 {
+    if previous.is_some() {
         if let Some(id) = step.world.units().id_of_handle(previous) {
             step.world.units_mut().add_holder(id);
         }
@@ -1351,7 +1446,12 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(
 }
 
 #[cfg(test)]
-pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, sim_world: &mut crate::World) {
+pub fn clear_goal_queue<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    index: i64,
+    sim_world: &mut crate::World,
+) {
     let index = index as u32;
     if index == 0 {
         let mut i = 0;
@@ -1372,17 +1472,22 @@ impl super::step::UnitStep<'_> {
         if self.world.class(class).is_some_and(|c| c.fields.is_air_base()) {
             return true;
         }
-        super::goals::refresh_both_in(self.world, self.handle);
+        super::goals::refresh_both_in(self.world, UnitHandle::opt_u64(self.handle));
         false
     }
 }
 
 #[cfg(not(test))]
-pub(super) fn finish_queue_clear<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: u32, sim_world: &mut crate::World) {
+pub(super) fn finish_queue_clear<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    index: u32,
+    sim_world: &mut crate::World,
+) {
     let airport = edit_claim(
         h.world_owner(),
         unit.into(),
-        Some(0),
+        Some(None),
         |_| Ok::<_, std::convert::Infallible>(()),
         |step| step.refresh_after_claim(),
         sim_world,
@@ -1396,7 +1501,12 @@ pub(super) fn finish_queue_clear<H: CuHost + ?Sized>(h: &mut H, unit: u64, index
 }
 
 #[cfg(test)]
-pub(super) fn finish_queue_clear<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: u32, sim_world: &mut crate::World) {
+pub(super) fn finish_queue_clear<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    index: u32,
+    sim_world: &mut crate::World,
+) {
     h.clear_gathered_resource(unit, sim_world);
     if h.read_record(unit, Query::HasClass, sim_world) != 0 {
         if h.is_air_base(unit, sim_world)

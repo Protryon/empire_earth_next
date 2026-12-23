@@ -78,7 +78,9 @@ impl Appearance {
                 crate::world::WorldView::from_world(w).and_then(|v| v.current_player()).map(|p| p.handle())
             {
                 state.enemy = viewer != crate::units::rec::player_handle_in(w, u.rts_fields().mPlayer)
-                    && crate::units::cu_records::Query::StanceToward(viewer).get(w, u.handle()) != 0
+                    && crate::units::cu_records::Query::StanceToward(crate::ids::PlayerHandle::from_u64(viewer))
+                        .get(w, u.handle())
+                        != 0
                     && !w
                         .player_id_of_addr(viewer as usize)
                         .and_then(|id| w.player(id))

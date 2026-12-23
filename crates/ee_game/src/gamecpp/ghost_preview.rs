@@ -86,7 +86,7 @@ impl GhostHost for Preview<'_> {
         self.read_ghosts(|world| Placement::facing_in(world, tile, airport), sim_world)
     }
     fn release(&mut self, unit: u64, sim_world: &mut ee_sim::World) {
-        ee_sim::units::cu_fwd_view::release_unit_ref_in(self.owner, unit, sim_world);
+        ee_sim::units::cu_fwd_view::release_unit_ref_in(self.owner, ee_sim::ids::UnitHandle::from_u64(unit), sim_world);
     }
     fn in_view(&self) -> bool {
         let r = super::rast::game_viewport().view_rectangle;

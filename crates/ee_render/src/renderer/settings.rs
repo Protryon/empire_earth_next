@@ -59,7 +59,7 @@ impl Screen {
         let modes = video_modes(info);
         let desktop = modes::desktop_size(info);
         let mode = modes.iter().position(|m| m.size() == desktop && m.bit_count == 32).unwrap_or(0);
-        let view = crate::geval::viewport::GeViewport::default().view_rectangle;
+        let view = ee_sim::geom::viewport::GeViewport::default().view_rectangle;
         Screen { modes, mode, full_screen: false, frame: None, view, frames_per_second: 0.0 }
     }
 

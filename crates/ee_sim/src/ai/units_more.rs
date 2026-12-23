@@ -507,7 +507,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     producers,
                     first,
                     *store.fields(id),
-                    store.is_available(id),
+                    world.tech_available(id),
                     store.is_obsolete(id),
                 ))
             })
@@ -607,7 +607,7 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 *store.fields(epoch),
                 node,
                 store.node_data(node).map_or(-1, |d| d.fields.mID),
-                store.is_available(node),
+                world.tech_available(node),
                 store.fields(node).mIsResearched,
             ))
         })
@@ -1405,7 +1405,7 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         command.execute(|sim_world| {
             crate::units::cu_cargo::add_garrison(
                 &mut crate::units::cu_body::game::Game::for_owner(command.state().owner),
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 i64::from(count),
                 i64::from(population),
                 sim_world,

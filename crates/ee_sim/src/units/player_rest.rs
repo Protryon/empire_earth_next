@@ -643,7 +643,7 @@ impl TechTreeReload {
         if !matches!(self.step, ReloadStep::Refresh) {
             super::player_body::finish_editor_reset(world, self.player);
         }
-        self.upgrade = self.refresh.advance(world, self.player.raw_u64());
+        self.upgrade = self.refresh.advance(world, self.player);
         ReloadWork::Refresh
     }
 
@@ -964,7 +964,7 @@ mod clearance {
             step: &mut crate::units::step::UnitStep<'_>,
         ) -> Option<Displacement> {
             if self.0.is_none() {
-                self.0 = Clearance::begin(step.world, step.handle);
+                self.0 = Clearance::begin(step.world, crate::ids::UnitHandle::opt_u64(step.handle));
             }
             let (unit, target) = self.0.as_mut()?.next(step.world)?;
             let matrix = rec::unit_in(step.world, unit).map(|u| {
@@ -995,7 +995,11 @@ mod clearance {
                 crate::units::u12a_small::set_transformation(game, unit, &matrix, true, sim_world);
             }
             if idle {
-                CommandChange::Movement { unit, command: MovementCommand::Displaced }.run(owner, sim_world);
+                CommandChange::Movement {
+                    unit: crate::ids::UnitHandle::from_u64(unit),
+                    command: MovementCommand::Displaced,
+                }
+                .run(owner, sim_world);
             }
         }
     }

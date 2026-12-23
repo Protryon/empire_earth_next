@@ -423,11 +423,13 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
         ok = false;
     }
     if slot == i64::from(SLOT_SERVER) {
-        s.h.clear_slots();
         s.h.set_local_out(false);
         let count = if s.h.multiplayer_game() { 16 } else { 2 };
         s.player.fields.mType = 3;
         if !s.multiplayer() {
+            // The network slots go with the players. A launched match keeps both: a client may have been seated before
+            // the host's own request came through.
+            s.h.clear_slots();
             for i in 0..16i64 {
                 s.player = s.h.load_slot(i as usize);
                 let color = s.h.default_color(i as usize);
@@ -1712,7 +1714,9 @@ mod tests {
         fn unregister(&mut self, slot: u8) {
             self.unregistered = Some(slot);
         }
-        fn clear_slots(&mut self) {}
+        fn clear_slots(&mut self) {
+            self.slots = [SLOT_NONE; 16];
+        }
         fn insert_slot(&mut self, lobby: u8, slot: u8) {
             self.slots[lobby as usize] = slot;
         }
@@ -1888,6 +1892,23 @@ mod tests {
         assert_eq!(h.sent_players[4], (expected.clone(), 7));
         assert_eq!(h.sent_players[16], (expected.clone(), 7));
         assert_eq!(h.saved_player, Some((4, expected)));
+    }
+
+    /// The joiner's request is on its way as soon as the host has launched, and the host's own can come after it. It took
+    /// the joiner's seat, and a player without one is dropped at the start.
+    #[test]
+    fn a_launched_match_seats_the_host_and_a_client_in_either_order() {
+        for order in [[(0, SLOT_SERVER), (1, 7)], [(1, 7), (0, SLOT_SERVER)]] {
+            let mut h = script();
+            h.version_match = true;
+            h.multiplayer = true;
+            h.slots = [SLOT_NONE; 16];
+            for (lobby, slot) in order {
+                h.incoming.name = format!("Player {lobby}").into_bytes();
+                connection_request(&mut Session::new(&mut h, true), i64::from(slot), 0);
+            }
+            assert_eq!(h.slots[..3], [SLOT_SERVER, 7, SLOT_NONE], "{order:?}");
+        }
     }
 
     #[test]

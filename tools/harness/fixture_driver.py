@@ -466,6 +466,16 @@ def setup_lobby(g, a):
     return chosen
 
 
+def check_all_play(tel):
+    """Every player of a network game ({end: telemetry}) plays. One whom the host's server did not seat is dropped at the
+    start: an observer who cannot leave, in a game that runs on."""
+    for label, t in tel.items():
+        rows = [p for p in t.get('players', []) if p['index'] > 0]
+        dropped = [p['index'] for p in rows if p.get('observer')]
+        if dropped or not rows:
+            raise RuntimeError(f'[{label}] players {dropped} of {len(rows)} are observers (dropped at the start)')
+
+
 def local_row(tel):
     return next((p for p in tel.get('players', []) if p['index'] == tel.get('local')), None)
 
@@ -626,10 +636,31 @@ def box_drag(g, form, name, mode, box):
     return seq
 
 
+def catch_up(g, what, timeout=300):
+    """Waits until the simulation reached the tick of an input given just now. The local server stamps an input with a
+    tick ahead of its own, and it runs ahead of a simulation that was halted (a capture) or that a loaded machine runs
+    slowly: a wait for the input's effect must start when the input executes. Only a game that stands still fails."""
+    tel = g.state()['telemetry']
+    if tel.get('server_pt', -1) < 0 or tel.get('per_ct', -1) < 0:
+        return   # (a client, or no game: no lead to know)
+    due, end = tel['server_pt'] + 2 * tel['per_ct'], time.monotonic() + timeout
+    lead = due - tel.get('ticks', 0)
+    while tel.get('ticks', 0) < due:
+        if time.monotonic() > end:
+            raise RuntimeError(f'{what}: the simulation is at PT {tel.get("ticks")} after {timeout} s, the input is due '
+                               f'at PT {due}')
+        g.check_alive()
+        time.sleep(0.2)
+        tel = g.state()['telemetry']
+    if lead > 200:
+        g.note(f'CATCH UP {what}: the input was {lead} PTs ahead of the simulation')
+
+
 def box_settle(g, seq, name, mode, box, timeout=None):
     """Waits for box command `seq`'s selection to settle on the expected units -> the step's evidence (box_step)."""
     if timeout is None:
         timeout = 120 if mode == 'dead' else 30
+    catch_up(g, f'box {name}')
     x0, y0, x1, y1 = (int(v) for v in box)
     end = time.monotonic() + timeout
     matched, last, seen = 0, None, []

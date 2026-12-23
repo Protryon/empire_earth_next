@@ -197,6 +197,6 @@ fn only_last_holder_needs_the_retained_link_during_destruction() {
     assert_eq!(world.units().get(unit).unwrap().complex.mLastAttacker, None);
     assert_eq!(world.units().get(target).unwrap().reference_count, 1);
     let last = RetainedLink::Owner.apply(&mut world, handle).unwrap();
-    assert_eq!(last.unit, other);
+    assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(other));
     assert_eq!(world.units().get(unit).unwrap().complex.mOwner, Some(target));
 }

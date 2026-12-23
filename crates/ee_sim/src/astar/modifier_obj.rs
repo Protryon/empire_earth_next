@@ -494,7 +494,7 @@ impl AttackModifier {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| search(self.plan, world)));
         let mut groups = GameGroups::for_owner(owner);
         for unit in self.units {
-            groups.dereference_unit(unit.raw_u64(), world);
+            groups.dereference_unit(unit, world);
         }
         match result {
             Ok(value) => value,

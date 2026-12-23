@@ -6,7 +6,6 @@ use crate::sim_world::WorldScope;
 use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
 use ee_base::fs::FileHandle;
-use ee_base::util::fp;
 
 /// Acquires [`crate::gamecpp::world_write_lock`] when the calling thread holds no [`crate::sim_world`] guard yet.
 pub(crate) struct WorldWriteIfUnlocked {
@@ -171,18 +170,6 @@ struct Worker<'a> {
 }
 
 impl LoadHost for Worker<'_> {
-    fn rounding(&mut self) -> u32 {
-        self.owner.command(|_| fp::rounding())
-    }
-
-    fn reset_rounding(&mut self) {
-        self.owner.command(|_| fp::round_to_nearest());
-    }
-
-    fn sleep(&mut self) {
-        self.owner.command(|_| ee_base::plat_core::time::sleep(1));
-    }
-
     // A player lookup and a tech reload each span several commands. The guard is held outside the commands: dropping
     // an inner one must never release the writer under a nested reader.
     fn reading<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {

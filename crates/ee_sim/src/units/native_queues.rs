@@ -65,8 +65,11 @@ impl NativeComplex {
             }
         }
         for queue in &self.queues {
-            let mut staged =
-                EeUnitsGoalQueue { unit: handle, goals: Vec::with_capacity(queue.goals.len()), timer: queue.timer };
+            let mut staged = EeUnitsGoalQueue {
+                unit: UnitHandle::from_u64(handle),
+                goals: Vec::with_capacity(queue.goals.len()),
+                timer: queue.timer,
+            };
             let goals = world.goals_mut();
             for (base, order) in &queue.goals {
                 let (kind, body) = order.saved_body();
@@ -109,7 +112,7 @@ pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)
     for index in 0..count {
         let queue =
             world.units().get(unit).and_then(|u| u.owned_goal_queue(index)).ok_or("missing owned native queue")?;
-        if queue.unit != handle {
+        if queue.unit != UnitHandle::from_u64(handle) {
             return Err("foreign native queue");
         }
         // Ghost allocation can grow the unit arena. Keep only goal IDs.
@@ -246,7 +249,7 @@ mod tests {
         assert!(worker.complex.mGoalState.is_none() && worker.complex.mActiveGoal.is_none());
         for (index, q) in saved.queues.iter().enumerate() {
             let restored = worker.owned_goal_queue(index).unwrap();
-            assert_eq!(restored.unit, handle);
+            assert_eq!(restored.unit, UnitHandle::from_u64(handle));
             assert_eq!(restored.timer, q.timer);
             assert_eq!(restored.goals.len(), q.goals.len());
             for (&raw, (base, body)) in restored.goals.iter().zip(&q.goals) {

@@ -5,7 +5,7 @@
 //! Simulation code (RUST_PLAN 2.1): the original's world calls in its order, its reads where it read them; the
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
@@ -1789,7 +1789,7 @@ impl Simulation for View<'_> {
             .is_some_and(|u| kinds::object_kinds_of(u.rts.mObjectKind.mValue) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0)
     }
     fn can_delete(&mut self, unit: u64) -> bool {
-        crate::units::cu_world::can_delete(self.0, unit)
+        crate::units::cu_world::can_delete(self.0, crate::ids::UnitHandle::from_u64(unit))
     }
     fn delete_quote(&mut self, unit: u64) -> Option<DeleteRefund> {
         use crate::units::player::PlayerQuery;
@@ -1817,10 +1817,13 @@ impl Simulation for View<'_> {
         self.0.groups().get_raw(handle).map_or(0, |g| g.units.len() as u32)
     }
     fn group_unit(&mut self, handle: u64, index: u32) -> u64 {
-        self.0.groups().get_raw(handle).and_then(|g| g.units.get(index as usize)).copied().unwrap_or(0)
+        UnitHandle::opt_u64(self.0.groups().get_raw(handle).and_then(|g| g.units.get(index as usize)).copied())
     }
     fn group_contains(&mut self, handle: u64, unit: u64) -> bool {
-        self.0.groups().get_raw(handle).is_some_and(|g| g.units.contains(&unit))
+        self.0
+            .groups()
+            .get_raw(handle)
+            .is_some_and(|g| UnitHandle::from_u64(unit).is_some_and(|unit| g.units.contains(&unit)))
     }
     fn hp(&mut self, handle: u64) -> i32 {
         self.0.units().get_by_handle(handle).map_or(0, |u| u.unit.mHitPoints)
@@ -2995,7 +2998,9 @@ mod tests {
         assert!(AcceptedCommand::decode(3, t::PAY_TRIBUTE, &mut bytes).is_none());
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
+        let group = world
+            .groups_mut()
+            .alloc(crate::world::Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
         install_selection(&mut world, group.to_raw());
         command.apply_in(&mut world);
         assert!(world.units().get(id).unwrap().complex.mIsLocked);
@@ -3024,9 +3029,10 @@ mod tests {
             let (a, first) = world.units_mut().insert(airport, false);
             let (b, second) = world.units_mut().insert(empty, false);
             let (_, third) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-            let group = world
-                .groups_mut()
-                .alloc(crate::world::Group { units: vec![first, second, third], ..Default::default() });
+            let group = world.groups_mut().alloc(crate::world::Group {
+                units: [first, second, third].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
+                ..Default::default()
+            });
             install_selection(world, group.to_raw());
             (a, b)
         });
@@ -3066,8 +3072,10 @@ mod tests {
             first.unit.mUnitClass = Some(class_id);
             let (a, first) = world.units_mut().insert(first, false);
             let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-            let group =
-                world.groups_mut().alloc(crate::world::Group { units: vec![first, second], ..Default::default() });
+            let group = world.groups_mut().alloc(crate::world::Group {
+                units: [first, second].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
+                ..Default::default()
+            });
             install_selection(world, group.to_raw());
             (a, b)
         });
@@ -3182,7 +3190,9 @@ mod tests {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.unit.mUnitClass = Some(id);
             let (_, handle) = world.units_mut().insert(unit, false);
-            world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() })
+            world
+                .groups_mut()
+                .alloc(crate::world::Group { units: vec![UnitHandle::from_u64(handle).unwrap()], ..Default::default() })
         });
         h.answers.push((Question::Group, group.to_raw() as i64));
         let kind = t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE;
@@ -3321,7 +3331,10 @@ mod tests {
         let mut world = crate::World::new();
         let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let id = world.groups_mut().alloc(crate::world::Group { units: vec![first, second], ..Default::default() });
+        let id = world.groups_mut().alloc(crate::world::Group {
+            units: [first, second].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
+            ..Default::default()
+        });
         SelectionEdit::Gate { locked: true }.apply_in(&mut world, id.to_raw());
         assert!(world.units().get(a).unwrap().complex.mIsLocked);
         assert!(world.units().get(b).unwrap().complex.mIsLocked);
@@ -3337,7 +3350,10 @@ mod tests {
     #[test]
     fn message_group_lookups_recheck_membership_and_reject_stale_handles() {
         let mut world = crate::World::new();
-        let id = world.groups_mut().alloc(crate::world::group::Group { units: vec![11, 22], ..Default::default() });
+        let id = world.groups_mut().alloc(crate::world::group::Group {
+            units: vec![UnitHandle::fixture(11), UnitHandle::fixture(22)],
+            ..Default::default()
+        });
         let handle = id.to_raw();
         assert_eq!(View(&world).group_count(handle), 2);
         assert_eq!(View(&world).group_unit(handle, 1), 22);

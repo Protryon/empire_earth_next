@@ -371,7 +371,7 @@ impl GraphSearch {
         keep: bool,
     ) -> Option<(crate::units::FinalRelease, Box<Self>)> {
         let walker = world.graph_searches.get(h)?.goal.unit;
-        if let Some(last) = crate::units::FinalRelease::take(world, UnitHandle::opt_u64(walker)) {
+        if let Some(last) = crate::units::FinalRelease::take(world, walker) {
             let (_, machine) = world.graph_searches.take(h)?;
             return Some((last, Box::new(machine)));
         }
@@ -1370,12 +1370,11 @@ pub(super) mod tests {
         impl GraphWorld for Release {
             fn release_graph_unit(&mut self, unit: UnitHandle, sim_world: &mut crate::World) {
                 assert_eq!(graph_info_in(sim_world, self.original), EeAStarGraphSearchInfo::default());
-                {
-                    let world = &mut *sim_world;
+                self.session().update_in(sim_world, |world| {
                     let id = world.units().id_of_handle(unit).unwrap();
                     assert_eq!(world.units().holders(id), Some(1));
                     world.units_mut().remove(id).unwrap();
-                }
+                });
                 self.nested = self.new_graph(7, 6, sim_world);
             }
         }
@@ -1580,7 +1579,7 @@ pub(super) mod tests {
         unit.complex.mGoalState = Some(original);
         let (id, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-            unit: handle.raw_u64(),
+            unit: Some(handle),
             goals: vec![Some(original)],
             ..Default::default()
         }));

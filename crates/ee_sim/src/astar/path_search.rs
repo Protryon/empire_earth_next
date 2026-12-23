@@ -826,7 +826,7 @@ impl Searches {
         machine.st.reset_nodes();
         machine.m.found = false;
         let unit = machine.goal().unit;
-        let release = crate::units::FinalRelease::take(world, UnitHandle::opt_u64(unit))?;
+        let release = crate::units::FinalRelease::take(world, unit)?;
         Some((release, machine))
     }
 
@@ -841,7 +841,7 @@ impl Searches {
         let search = world.tile_searches.machines.get(h)?;
         debug_assert!(!search.bounded);
         let walker = search.goal().unit;
-        if let Some(last) = crate::units::FinalRelease::take(world, UnitHandle::opt_u64(walker)) {
+        if let Some(last) = crate::units::FinalRelease::take(world, walker) {
             let (_, mut search) = world.tile_searches.machines.take(h)?;
             search.st.reset_nodes();
             search.m.found = false;

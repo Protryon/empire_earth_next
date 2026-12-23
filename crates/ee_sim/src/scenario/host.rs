@@ -292,9 +292,13 @@ impl Host for EeScenarioHost<'_> {
             ReachTarget::Unit(other) => {
                 crate::units::u12a_small::is_in_reach(Default::default(), &mut game, unit, other, sim_world)
             }
-            ReachTarget::Tile((x, y)) => {
-                crate::units::cu_world::can_reach_tile(&mut game, unit, i64::from(x), i64::from(y), sim_world)
-            }
+            ReachTarget::Tile((x, y)) => crate::units::cu_world::can_reach_tile(
+                &mut game,
+                crate::ids::UnitHandle::from_u64(unit),
+                i64::from(x),
+                i64::from(y),
+                sim_world,
+            ),
         }
     }
 

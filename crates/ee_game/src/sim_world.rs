@@ -1091,16 +1091,20 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {
                     use ee_render::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED;
-                    match RenderEffects::kind(sim_world, handle) {
-                        Some(EE_GFX_EFFECT_KIND_DAMAGED) => {
-                            RenderEffects::finish_damaged(sim_world, handle);
+                    if let Some(effects) = crate::gamecpp::fx_world::current(sim_world) {
+                        match effects.kind(handle.0) {
+                            Some(EE_GFX_EFFECT_KIND_DAMAGED) => effects.finish_damaged(handle.0),
+                            Some(_) => effects.destroy(handle.0),
+                            None => {}
                         }
-                        Some(_) => RenderEffects::destroy(sim_world, handle),
-                        None => {}
                     }
                 }
                 #[cfg(not(test))]
-                Output::DestroyEffect(handle) => RenderEffects::destroy(sim_world, handle),
+                Output::DestroyEffect(handle) => {
+                    if let Some(effects) = crate::gamecpp::fx_world::current(sim_world) {
+                        effects.destroy(handle.0);
+                    }
+                }
                 #[cfg(not(test))]
                 Output::PlayerAlert(alert) => self.alerts.deliver(alert, &mut sim_world.minimap),
                 #[cfg(test)]
@@ -1503,7 +1507,10 @@ mod tests {
         with_world_mut(World::clear);
         let (goal_id, group_id) = with_world_mut(|w| {
             let gid = w.goals_mut().alloc(6, true, 500);
-            let grid = w.groups_mut().alloc(ee_sim::world::Group { units: vec![42, 99], ..Default::default() });
+            let grid = w.groups_mut().alloc(ee_sim::world::Group {
+                units: [42, 99].map(|unit| ee_sim::ids::UnitHandle::from_raw(unit).unwrap()).to_vec(),
+                ..Default::default()
+            });
             (gid, grid)
         });
         with_world(|w| {

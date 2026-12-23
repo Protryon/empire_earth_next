@@ -7,11 +7,11 @@
 //!
 //! Drawn only (the renderer's thread).
 
-use crate::ge::viewport::GeViewport;
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
+use ee_sim::geom::viewport::GeViewport;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_reads::Gobj;

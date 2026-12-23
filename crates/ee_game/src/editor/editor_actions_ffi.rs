@@ -231,7 +231,11 @@ impl SelectionHost for Selection<'_> {
     }
     fn kill_cargo(&mut self, unit: UnitId, world: &mut World) {
         let unit = unit_handle_opt_in(Some(unit), world) as u64;
-        ee_sim::units::cu_cargo::kill_cargo(&mut Game::for_owner(self.0), unit, world);
+        ee_sim::units::cu_cargo::kill_cargo(
+            &mut Game::for_owner(self.0),
+            ee_sim::ids::UnitHandle::from_u64(unit),
+            world,
+        );
     }
     fn kill_part(&mut self, unit: UnitId, player: Option<PlayerId>, world: &mut World) {
         let unit = unit_handle_opt_in(Some(unit), world) as u64;
@@ -243,7 +247,13 @@ impl SelectionHost for Selection<'_> {
         let container = unit_handle_opt_in(Some(container), world);
         let location = with_unit_in(container, |unit| unit.physical_model.location, world);
         let (container, index) = (container as u64, index as i64);
-        ee_sim::units::cu_body::game::unload_cargo_at_matrix(self.0, container, index, &location.m, world);
+        ee_sim::units::cu_body::game::unload_cargo_at_matrix(
+            self.0,
+            ee_sim::ids::UnitHandle::from_u64(container),
+            index,
+            &location.m,
+            world,
+        );
     }
 }
 

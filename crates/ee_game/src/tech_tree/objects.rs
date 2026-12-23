@@ -106,7 +106,7 @@ pub(crate) fn player_tree(player: P, sim_world: &ee_sim::World) -> P {
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).
 #[cfg(not(test))]
 pub(crate) fn is_available(node: TechNodeId, sim_world: &ee_sim::World) -> bool {
-    sim_world.tech().is_available(node)
+    sim_world.tech_available(node)
 }
 
 /// The virtual `GetCost`: an epoch's or a node's.
@@ -117,7 +117,7 @@ pub fn ee_gamecpp_tech_obj_cost(
     scale: f32,
     sim_world: &ee_sim::World,
 ) -> i32 {
-    ee_sim::tech::pricing::PreparedCost::in_world(sim_world, node, unit_class).resource(resource, scale)
+    ee_sim::tech::pricing::PreparedCost::in_world(sim_world, node, unit_class).resource(sim_world, resource, scale)
 }
 
 /// `GetUnitClass(i)`: the node data's unit class `i`, its default class past the end.
