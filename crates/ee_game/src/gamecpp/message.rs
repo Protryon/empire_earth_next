@@ -404,9 +404,15 @@ pub(super) fn apply_selection(
 
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
 fn send_flare(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) {
-    let Some(sender) = sender(m, sim_world) else { return };
-    let batch = ee_sim::units::player_events::EventBatch::flare(sender, (get_i32(m, 1), get_i32(m, 2)));
+    let (Some(sender), Some(tile)) = (sender(m, sim_world), flare_tile(m)) else { return };
+    let batch = ee_sim::units::player_events::EventBatch::flare(sender, tile);
     super::player_hosts::deliver_events(owner, batch, sim_world);
+}
+
+/// The flare's tile; None far beside the map.
+fn flare_tile(m: P) -> Option<(i32, i32)> {
+    let tile = [get_i32(m, 1), get_i32(m, 2)];
+    ee_sim::netmsg::bodies::is_near_tile(tile.map(i64::from)).then_some(tile.into())
 }
 
 /// Read the displayed stance after redraw and team reconciliation, since
@@ -894,6 +900,23 @@ pub(crate) fn group_marker(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flare_far_beside_the_map_is_not_shown() {
+        for (tile, shown) in [
+            ([0, 0], true),
+            ([-3, 1000], true),
+            ([i32::MIN, 5], false),
+            ([5, i32::MAX], false),
+            ([0x4001, 5], false),
+            ([5, -0x4001], false),
+        ] {
+            let sent = crate::hud::hud_sends::flare(tile.map(i64::from));
+            let m = crate::gamecpp::mrecord::action_record(sent.kind.into(), &sent.values);
+            assert_eq!(flare_tile(m), shown.then_some(tile.into()), "{tile:?}");
+            crate::gamecpp::mrecord::release(m);
+        }
+    }
 
     #[test]
     fn loading_seeds_only_the_receiving_game_and_its_interface() {

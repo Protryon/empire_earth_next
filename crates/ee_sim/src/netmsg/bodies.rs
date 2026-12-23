@@ -773,7 +773,7 @@ pub(super) enum OrderRoute {
 /// The farthest tile an order may name. The largest map ends far before it, and a click beside the map stays near it.
 const FARTHEST: i32 = 0x4000;
 
-fn is_near_tile(at: [i64; 2]) -> bool {
+pub fn is_near_tile(at: [i64; 2]) -> bool {
     at.iter().all(|v| v.unsigned_abs() <= FARTHEST.unsigned_abs().into())
 }
 
