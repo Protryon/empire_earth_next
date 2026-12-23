@@ -6,7 +6,7 @@
 //!
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
-use ee_sim::ids::{PlayerHandle, PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle};
 use std::sync::Arc;
 
 pub mod build;

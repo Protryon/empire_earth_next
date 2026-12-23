@@ -14,7 +14,7 @@ use crate::input::mouse_modes::UnitTools;
 use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::ids::{PlayerHandle, PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle};
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
