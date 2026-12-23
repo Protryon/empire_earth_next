@@ -21,8 +21,11 @@ distant helper on unfinished buildings cut land combat
 deaths from 747 to 639. Deaths after a distant repair order
 fell from 113 to 51. The towns lost 21 fewer completed
 buildings overall but 13 more completed wall pieces or gates.
-Food deposits and military strength fell. Check what happens
-if only walls and gates get one helper at a time.
+Food deposits and military strength fell. Limiting only
+[wall and gate helpers](CLASSIC_TOWN_DEFENSE.md#restricting-the-second-helper-to-walls-and-gates)
+saved 42 combat deaths on three selected maps. It changed
+two of the next eight windows and led to 30 more deaths
+and an earlier defeat. Keep the current repair pass.
 
 Removing Prophet requests saved 79 land combat deaths but
 left 291 fewer troops and lost the win at the 150-minute

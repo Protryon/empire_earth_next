@@ -72,6 +72,71 @@ fell by 9,099 overall. That includes 20,995 less food and
 resource they brought home give different answers. Compare
 the same rule restricted to unfinished walls and gates.
 
+## Restricting the second helper to walls and gates
+
+[The narrower rule](../tools/classic_ai/pilots/recovery/walljobs.patch)
+delays only long trips to an unfinished wall or gate if
+another distant helper is still walking there. A completed
+wall can take another helper immediately. A worker arriving
+and beginning construction also frees the next trip.
+
+In [three replays from the first set](classic_pressure_wallfirst.csv)
+on 793, 797 and 799 P2, combat deaths fell from 188 to 146.
+[Distant deaths after repair orders](classic_pressure_wallfirst_crew_losses.csv)
+fell from 77 to 35, including a fall from 31 to 8 at walls
+and gates. The same towns lost 11 more completed buildings
+and their military exchange went from +3,545 to −2,415.
+
+We then played 809–824 from Pre with the
+[group ownership fix](CLASSIC_ARMY_IDS.md#when-an-id-changes-sides).
+Every 45-minute save replayed exactly through game end or
+150 minutes, 94,618 checks across 16 games. The first group
+below continued the alternating seats on 809–812. For the
+second we looked at [both sides of all 16 games](classic_pressure_crewstudy.csv)
+and selected the four with the most distant deaths after
+repair orders. Compare within a group on a shared clock.
+The selection used the full games, so a count at the
+earlier common sample can be lower.
+
+| Group and change | Combat deaths | Distant after repair | Completed buildings lost | Workers / troops left | Military deaths | Deposits |
+|---|---:|---:|---:|---:|---:|---:|
+| [First four](classic_pressure_wallsfresh.csv), current | 72 | 3 | 42 | 701 / 189 | 581 | 316,733 |
+| All foundations | 70 | 9 | 63 | 685 / 132 | 628 | 314,887 |
+| Walls and gates | 73 | 1 | 53 | 705 / 169 | 621 | 317,469 |
+| [Four under pressure](classic_pressure_wallhot.csv), current | 414 | 52 | 174 | 418 / 134 | 715 | 281,036 |
+| All foundations | 382 | 49 | 131 | 399 / 159 | 798 | 289,465 |
+| Walls and gates | 443 | 53 | 160 | 370 / 129 | 737 | 279,467 |
+
+The [first four histories](classic_pressure_wallsfresh_crew_losses.csv)
+show that the wall change affected only 811. The control
+win on 812 came 54 seconds beyond the trial window.
+The variants matched that control through the comparison.
+
+The [four under pressure](classic_pressure_wallhot_crew_losses.csv)
+explain why we kept the normal repair pass.
+
+* On 814 P1, both variants deferred the second helper to a
+  Copper wall 32 times. All 19 distant deaths following a
+  repair order were associated with wall or gate losses,
+  up from six in the control. P1 lost 11 minutes 24 seconds
+  earlier. This was the only change from the wall rule in
+  this group.
+* On 815 P2 the foundation rule deferred four trips to a
+  Hospital and two to a University. Distant deaths after
+  repairs fell from 23 to nine. The town lost 67 fewer
+  workers in combat and 41 fewer completed buildings and
+  delivered 18,318 more resources. Military deaths rose by 82.
+* On 819 P1 the broader rule deferred one trip to a Copper
+  guard tower. Distant deaths after repairs rose from five
+  to 15 and deposits fell by 8,320. Neither rule deferred
+  a trip on 820.
+
+The six decisions on 815 changed which workers were available
+for other jobs. They cannot directly explain 67 lives saved.
+An improvement to a specific trip is worth counting separately
+from later raids. In particular, a wall can protect a route
+while other buildings compete for workers on that route.
+
 ## Temple requests
 
 [The earlier test](CLASSIC_TEMPLE_CREWS.md) had six towns
@@ -205,4 +270,60 @@ done
 defense_scores darkfinish darksent darkfinish army push_orders
 python3 -I "$p/raid_parties.py" --scores "$work/darkfinish.csv" \
     "$work/darkfinish/selfplan" "$work/darkfinish/darksent" --pushes >"$work/darkfinish_parties.csv"
+```
+
+### Testing just walls and gates
+
+Use the 793–808 controls and executable above for the
+first three windows. Also define
+[`results`](CLASSIC_RAID_TARGETS.md#reproduction).
+
+```bash
+wall_scores() {
+    results "$1"
+    python3 -I "$p/crew_losses.py" "${games[@]}" >"$work/${1}_crew_losses.csv"
+}
+games=()
+play_window wallfirst 793 2 45 126 walljobs
+play_window wallfirst 797 2 45 150 walljobs
+play_window wallfirst 799 2 45 113 walljobs
+wall_scores wallfirst
+```
+
+Set `exe` to `caa65b9f5c` for 809–824. The other scripts
+and runner stay pinned. Use this same series to test
+[Priest orders](CLASSIC_TEMPLE_CREWS.md).
+
+```bash
+set_base 9c7ba6631f
+mkdir -p "$base/lib"
+git show 9c7ba6631f:data/ai/lib/groups.lua >"$base/lib/groups.lua"
+for n in {809..824}; do
+    play_pressure "$work/saves" selfplan "$n" "$((1+n%2))" 9000 2700000
+done
+python3 -I - "$work/saves/selfplan" "$p" >"$work/crewstudy.csv" <<'PY'
+import csv, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
+import crew_losses
+rows = [dict(seed=n, seat=s, **crew_losses.measure(Path(sys.argv[1])/str(n), s, None))
+        for n in range(809, 825) for s in (1, 2)]
+w = csv.DictWriter(sys.stdout, rows[0], lineterminator="\n")
+w.writeheader()
+w.writerows(rows)
+PY
+games=()
+for n in 809 810 811 812; do
+    last=128
+    if [[ $n == 812 ]]; then last=116; fi
+    play_window wallsfresh "$n" "$((1+n%2))" 45 "$last" frontbuild walljobs
+done
+wall_scores wallsfresh
+games=()
+play_window wallhot 814 1 45 130 frontbuild walljobs
+play_window wallhot 815 2 45 150 frontbuild walljobs
+play_window wallhot 819 1 45 150 frontbuild walljobs
+play_window wallhot 820 2 45 150 frontbuild walljobs
+wall_scores wallhot
+lua "$p/repair_walks_tests.lua" "$work/scripts/walljobs/classic_lua/civ.lua" walljobs
 ```

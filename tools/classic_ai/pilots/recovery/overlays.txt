@@ -512,3 +512,4 @@ sweeppairs crosscrew +
 turnsearch sweeppairs +
 searchline turnsearch +rollcall
 safesweep searchline +
+walljobs frontbuild +

@@ -1,0 +1,7 @@
+seed,seat,policy,from_ms,through_ms,repair_orders,lost_sites,lost_completed,lost_walls,lost_built_walls,lost_last_10m,walls_last_10m,identified,distant,repair,gather,build,attack,recent_repair,hit_before_order,wall,unknown_site,near_site,repair_targets
+793,2,control,2700232,7560026,671,29,12,10,7,2,2,77,73,57,10,4,0,56,35,21,34,14,16
+793,2,walljobs,2700232,7560026,585,44,16,14,5,6,0,67,49,27,11,8,0,27,16,4,14,8,14
+797,2,control,2700232,9000017,602,58,32,22,17,3,1,74,63,10,43,0,6,9,0,10,0,0,4
+797,2,walljobs,2700232,9000017,578,46,39,23,19,12,2,44,33,5,18,0,6,5,2,4,1,0,4
+799,2,control,2700232,6780038,230,24,13,0,0,4,0,37,14,10,2,0,2,10,6,0,10,0,6
+799,2,walljobs,2700232,6780038,177,17,13,2,2,1,0,35,11,3,6,0,2,3,1,0,3,0,2
