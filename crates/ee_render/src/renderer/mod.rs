@@ -38,6 +38,7 @@ pub mod plan;
 pub mod pointer;
 pub mod present;
 pub mod quad;
+pub mod recorders;
 pub mod scene_state;
 pub mod settings;
 pub mod shadows;

@@ -394,8 +394,8 @@ pictures, and each commit says what a mod could do or no longer do after it.
 
 1. Done. `gestate.rs`: `SurfaceType` and `StageOperation` are gone (a texture load says what it wants as the renderer's
    own `TextureRequest` and `TextureStage`), `TextAlignment` is the scenario editor's.
-2. The recorders of `ee_game`'s `ro_models.rs` (`held`), which only exist outside the tests, move into `ee_render` with
-   tests that run them.
+2. Done. The recorders of `ee_game`'s `ro_models.rs` (`held`), which existed only outside the tests, are methods of the
+   graphics system (`renderer/recorders.rs`), with tests that run them.
 3. The raster table (`EeGfxRaster`, 16 function pointers) goes: a draw list's replay calls the recorders. The
    orthographic view and the viewport become values of the frame.
 4. The effects' answer tables (`EeGfxEffectWorld`, the 3D and 2D answers, `EeGfxManagerWorld`): what only reads the World

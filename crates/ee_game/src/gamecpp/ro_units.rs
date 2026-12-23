@@ -9,6 +9,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_render::gfx::fill::OpacityHost;
 use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
 use ee_render::renderer::system::System;
+use ee_render::renderer::RecordTarget;
 use ee_sim::ids::UnitId;
 
 use super::ro_raster::raster_table as raster;
@@ -77,11 +78,19 @@ pub(super) fn unit_opacity(
     )
 }
 
+/// The models' scene block begins (`on`) or ends.
+fn scene_models(g: &mut System, on: bool) {
+    if on {
+        g.begin_block(RecordTarget::Models, &super::ro_raster::draw_view());
+    } else {
+        g.end_block(RecordTarget::Models);
+    }
+}
+
 /// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture, in the held graphics system.
 fn ru_units_effects(g: &mut System) {
     // Flush any R3.7 unit/object bars recorded right before effects pass 5.
-    #[cfg(not(test))]
-    crate::rts::frame::flush_world2d(g);
+    g.flush_world2d();
     super::effect_queues_draw_in(g, super::EffectQueue::Units);
 }
 
@@ -126,7 +135,7 @@ pub fn ee_gamecpp_ru_draw(
         debug_unit: None,
         debug_text: &[],
         draw_effects: &ru_units_effects,
-        models: super::ro_models::held::scene_models,
+        models: scene_models,
     };
     let mut lists = owner.frame_lists.lock();
     super::gfxops_direct::draw_unit_lists(raster(), g, &lists.view(Some(session.graphics.active())), scene, labels);
@@ -145,8 +154,7 @@ pub fn ee_gamecpp_ru_frame_done(
     }
     super::effect_queues_draw_in(g, super::EffectQueue::Labels);
     // Flush any R3.7 floating labels (unit labels + queue 3 EEE3DGoal text).
-    #[cfg(not(test))]
-    crate::rts::frame::flush_world2d(g);
+    g.flush_world2d();
 }
 
 /// EEROUnits::LoadMedia: ee_gfx's textures and models (the ring segments by the model detail).
