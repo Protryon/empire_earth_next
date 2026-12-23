@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[Clearing a dock](CLASSIC_DOCK_TIMING.md) after 90
+seconds raised mean fishing deliveries by minute 60
+from 468 to 1,671 on eight known stalls. Waiting three
+minutes also worked on every stall and avoided an
+unnecessary move on 1300 P1. Both timers still need
+independent comparisons on unselected maps.
+
 [Waiting for the last guard to fall](CLASSIC_LAST_GUARD.md)
 before buying emergency troops recovered a Bronze arrival.
 It saved 122 citizens against the control on three troubled
