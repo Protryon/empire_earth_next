@@ -892,6 +892,7 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
         raise RuntimeError(f'{joiner_shared} is not the host\'s {shared.name}')
     if not kept.is_file() or kept.read_bytes() != own:
         raise RuntimeError(f'the joiner\'s own {shared.name} is not kept as {kept.name}')
+    joiner.note(f'KEPT the joiner\'s own {shared.name} as {kept.name} ({len(own)} bytes)')
     again = summary['again'] = dict(saved=size, rows=rows)
     play(a, ends, out, again, 'again')
 
@@ -1036,6 +1037,15 @@ def check_joiner_orders(out, summary):
     print(f'JOINER ORDERS on the host\'s machine: {players.pop()} {", ".join(verbs)}', flush=True)
 
 
+def check_refusals(out):
+    """The game's own programs send nothing that the host drops (`players_send` in ee_sim's netmsg/session.rs)."""
+    dropped = [f'{path.relative_to(out).as_posix()}: {line}' for path in sorted(out.rglob('game-*.log'))
+               for line in path.read_text(errors='replace').splitlines()
+               if line.startswith('EE-GAME ') and ' p0 refused ' in line]
+    if dropped:
+        raise RuntimeError(f'the host dropped messages of the game\'s own joiner: {dropped}')
+
+
 def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     """The LAN game on the lobby protocol: the host's pocket lobby, the join by discovery (or --direct-join), the
     staging room, the launch over the LAN sockets, the play, the return."""
@@ -1171,6 +1181,8 @@ def exercise_lan(a, info=None):
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
             if joiner_stage is not None:
                 fixture_driver.copy_game_logs(joiner_stage, out / 'joiner')   # (both name a log by the second)
+            if summary['result'] == 'PASS':
+                check_refusals(out)
             if a.joiner_orders and summary['result'] == 'PASS':
                 check_joiner_orders(out, summary)
         except OSError as error:
