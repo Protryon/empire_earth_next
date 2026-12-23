@@ -6,6 +6,8 @@
 //! The editor reads the entered password separately from the password stored in the campaign.
 //! Scenario lists are sorted in byte order.
 
+use ee_base::string_ids;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Name,

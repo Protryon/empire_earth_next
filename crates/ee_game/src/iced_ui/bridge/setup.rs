@@ -9,6 +9,7 @@ use super::super::{civ_builder, civ_choice};
 use crate::civilization::civ_builder_model::BuilderForm;
 #[cfg(test)]
 use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms};
+use crate::civilization::civ_list::{CivilizationLine, UpgradeLine};
 
 #[cfg(not(test))]
 pub(crate) fn read_random_map_snapshot(sim_world: &mut ee_sim::World) -> random_map::Snapshot {
@@ -66,13 +67,12 @@ fn dispatch_civ_builder_action(action: civ_builder::Action, sim_world: &mut ee_s
         civ_builder::Action::Scroll { list, offset } => {
             use civ_builder::ScrollList;
             crate::iced_ui::with_civ_builder(|m| {
-                let list = match list {
-                    ScrollList::Available => &mut m.available,
-                    ScrollList::Purchased => &mut m.bought,
-                    ScrollList::SaveFiles => &mut m.save_files,
-                    ScrollList::LoadFiles => &mut m.load_files,
-                };
-                list.scroll = offset;
+                *match list {
+                    ScrollList::Available => &mut m.available.scroll,
+                    ScrollList::Purchased => &mut m.bought.scroll,
+                    ScrollList::SaveFiles => &mut m.save_files.scroll,
+                    ScrollList::LoadFiles => &mut m.load_files.scroll,
+                } = offset;
             });
         }
     }
@@ -83,12 +83,12 @@ impl civ_choice::CivChoiceUiHost for crate::civilization::civ_choice::CivChoiceF
         String::from_utf8_lossy(&crate::ui_host::game_calls::string(id)).into_owned()
     }
 
-    fn civ_list(&mut self) -> (Vec<Vec<u8>>, Option<usize>) {
+    fn civ_list(&mut self) -> (Vec<CivilizationLine>, Option<usize>) {
         let civs = &self.civs;
         (civs.lines.clone(), civs.current().map(|s| s as usize))
     }
 
-    fn stats_list(&mut self) -> Vec<Vec<u8>> {
+    fn stats_list(&mut self) -> Vec<UpgradeLine> {
         self.stats.lines.clone()
     }
 
@@ -136,17 +136,17 @@ mod tests {
 
     #[test]
     fn civ_builder_snapshot_borrows_the_live_lists_and_dialog() {
+        use crate::civilization::civ_list::tests::{heading, upgrade};
         use civ_builder::{DialogSnapshot, UpgradeRow};
-        let mut model = CivBuilderForms::default();
-        model.title = b"Civ".to_vec();
-        model.available.lines = vec![b"Economy/0/Category".to_vec(), b"Economy/Hit Points/15/65538/25/25/15%".to_vec()];
+        let mut model =
+            CivBuilderForms { title: b"Civ".to_vec(), typed_file: b"New".to_vec(), ..CivBuilderForms::default() };
+        model.available.lines = vec![heading("Economy", 0), upgrade("Economy", "Hit Points", 15, 65538, 25, "15%")];
         model.available.select(1, false);
         model.available.scroll = 1;
         model.available.show_points = true;
         model.save_files.lines = vec![b"First".to_vec(), b"Second".to_vec()];
         model.save_files.select(1, false);
         model.save_files.scroll = 1;
-        model.typed_file = b"New".to_vec();
         let snapshot = civ_builder::Snapshot::read(&model, BuilderForm::Save, &mut GameTexts);
         assert_eq!(snapshot.main.civ_name, "Civ");
         assert!(snapshot.main.available_show_points);
@@ -164,7 +164,8 @@ mod tests {
             label_shown: true,
             ..Default::default()
         };
-        model.civs.lines = vec![b"Era/0/Category".to_vec(), b"Era/Civ/0/15/30/30/100%".to_vec()];
+        model.civs.lines =
+            vec![CivilizationLine::Era(b"Era".to_vec()), CivilizationLine::Civilization(b"Civ".to_vec())];
         model.civs.select(1, false);
         let before = model.clone();
         let snapshot = civ_choice::Snapshot::read(&mut model);

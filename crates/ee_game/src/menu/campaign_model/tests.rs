@@ -1,21 +1,5 @@
 use super::*;
 
-/// The string ids equal the language table's (`ee_base::string_ids`).
-#[test]
-fn string_ids() {
-    let id = |name: &str| -> u32 { ee_base::string_ids::by_name(name).unwrap_or_else(|| panic!("{name}")) };
-    assert_eq!(id("string_ids::IDS_CAMPAIGN_MUST_HAVE_AT_LEAST"), string_ids::IDS_CAMPAIGN_MUST_HAVE_AT_LEAST);
-    assert_eq!(
-        id("string_ids::IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN"),
-        string_ids::IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN
-    );
-    assert_eq!(id("string_ids::IDS_EECAMPAIGN"), string_ids::IDS_EECAMPAIGN);
-    assert_eq!(id("string_ids::IDS_SETUP_NONE_PROVIDED"), string_ids::IDS_SETUP_NONE_PROVIDED);
-    assert_eq!(id("string_ids::IDS_SETUP_NONE_PROVIDED_1BD3"), string_ids::IDS_SETUP_NONE_PROVIDED_1BD3);
-    assert_eq!(id("string_ids::IDS_NO_DESCRIPTION_PROVIDED"), string_ids::IDS_NO_DESCRIPTION_PROVIDED);
-    assert_eq!(id("string_ids::IDS_CAMPAIGN_COULDNT_BE_DELETED"), string_ids::IDS_CAMPAIGN_COULDNT_BE_DELETED);
-}
-
 #[test]
 fn extension_boundaries_follow_characters_and_stop_at_the_first_nul() {
     assert_eq!(strip_extension("灯台.SSA\0backup".as_bytes(), b".ssa"), "灯台".as_bytes());

@@ -1,6 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced Predefined Civilization Choice screen (form 35, `predefined_civ_form`).
 
 use super::*;
+use crate::civilization::civ_list::tests::{heading, upgrade};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -11,9 +12,9 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 struct FakeCivChoiceHost {
     show_cancel: bool,
     loading: Option<String>,
-    civs: Vec<Vec<u8>>,
+    civs: Vec<CivilizationLine>,
     selected: Option<usize>,
-    stats: Vec<Vec<u8>>,
+    stats: Vec<UpgradeLine>,
     power_levels: Vec<u32>,
 }
 
@@ -26,11 +27,11 @@ impl CivChoiceUiHost for FakeCivChoiceHost {
         }
     }
 
-    fn civ_list(&mut self) -> (Vec<Vec<u8>>, Option<usize>) {
+    fn civ_list(&mut self) -> (Vec<CivilizationLine>, Option<usize>) {
         (self.civs.clone(), self.selected)
     }
 
-    fn stats_list(&mut self) -> Vec<Vec<u8>> {
+    fn stats_list(&mut self) -> Vec<UpgradeLine> {
         self.stats.clone()
     }
 
@@ -103,16 +104,16 @@ fn snapshot_read_reads_civs_stats_and_optional_loading() {
         show_cancel: true,
         loading: Some("Please wait...".into()),
         civs: vec![
-            b"Prehistoric to Dark Ages/0/Category".to_vec(),
-            b"Prehistoric to Dark Ages/Ancient Greece/ / / / / ".to_vec(),
-            b"Prehistoric to Dark Ages/Babylon/ / / / / ".to_vec(),
+            CivilizationLine::Era(b"Prehistoric to Dark Ages".to_vec()),
+            CivilizationLine::Civilization(b"Ancient Greece".to_vec()),
+            CivilizationLine::Civilization(b"Babylon".to_vec()),
         ],
         selected: Some(2),
         stats: vec![
-            b"Special Powers/0/Category".to_vec(),
-            b"Special Powers/Flaming Arrows (Epochs: 3-7)/100/7/0/0/100%".to_vec(),
-            b"Cavalry/1/Category".to_vec(),
-            b"Cavalry/Attack/25/65538/1/1/25%".to_vec(),
+            heading("Special Powers", 0),
+            upgrade("Special Powers", "Flaming Arrows (Epochs: 3-7)", 100, 7, 0, "100%"),
+            heading("Cavalry", 1),
+            upgrade("Cavalry", "Attack", 25, 65538, 1, "25%"),
         ],
         power_levels: vec![7],
     };

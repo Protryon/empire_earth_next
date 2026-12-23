@@ -1,6 +1,7 @@
 //! Entry points for the civilization builder and file application.
 
 use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms, FileDialog};
+use crate::civilization::civ_host::civilizations_directory;
 use crate::civilization::civ_whole::{self, CbHost, CivQuestion};
 use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
@@ -52,7 +53,9 @@ impl CbHost for Host {
     }
     /// `UIFileListBox::DeleteSelectedFile`: the selected line's file deleted and its line removed.
     fn delete_selected_file(&mut self, dialog: FileDialog) -> bool {
-        let Some((index, name)) = self.forms(|m| m.files(dialog).current().zip(m.files(dialog).current_line())) else {
+        let Some((index, name)) =
+            self.forms(|m| m.files(dialog).current().zip(m.files(dialog).current_line().cloned()))
+        else {
             return false;
         };
         let mut path = civilizations_directory();

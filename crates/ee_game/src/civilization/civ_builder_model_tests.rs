@@ -37,7 +37,7 @@ fn the_forms_screens_and_their_lists() {
     assert_eq!([ScreenId::CivChoice, ScreenId::Hud].map(BuilderForm::of_screen), [None; 2]);
     assert_eq!([FileDialog::Save, FileDialog::Load].map(FileDialog::form), [BuilderForm::Save, BuilderForm::Load]);
     let mut m = CivBuilderForms::default();
-    m.upgrades(UpgradeList::Available).lines.push(b"a/b/c/1/2/3/4".to_vec());
+    m.upgrades(UpgradeList::Available).lines.push(UpgradeLine::Upgrade(Default::default()));
     assert_eq!((m.available.lines.len(), m.bought.lines.len()), (1, 0));
 }
 
@@ -51,6 +51,6 @@ fn the_file_lists() {
     assert_eq!(names, [&b""[..], b"Aztecs", b"b", b"zulus"]);
     assert_eq!(m.load_files.current_line(), None);
     m.load_files.select(2, false);
-    assert_eq!(m.files(FileDialog::Load).current_line(), Some(b"b".to_vec()));
+    assert_eq!(m.files(FileDialog::Load).current_line(), Some(&b"b".to_vec()));
     assert_eq!(m.files(FileDialog::Save).current_line(), None);
 }

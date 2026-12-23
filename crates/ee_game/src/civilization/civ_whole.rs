@@ -20,7 +20,7 @@ use ee_sim::tech::civ_file::Civilization;
 use crate::civilization::civ_builder::{BuilderButton, CivBuilderHost, NoFile, OpenButtons};
 use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms, FileDialog, ShownPoints, UpgradeList};
 use crate::civilization::civ_edit::Editable;
-use crate::civilization::civ_list::{self, SelectedUpgrade};
+use crate::civilization::civ_list::{self, UpgradeLine};
 use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::saved_file::SaveError;
 use crate::civilization::CivSource;
@@ -198,7 +198,7 @@ pub trait CbHost: CivGame + Sized {
     fn delete_selected_file(&mut self, dialog: FileDialog) -> bool;
 
     /// The upgrade list `which` for `f`, which may ask the catalog and the game (but not for this list) meanwhile.
-    fn with_list<R>(&mut self, which: UpgradeList, f: impl FnOnce(&mut Self, &mut CivListBox) -> R) -> R {
+    fn with_list<R>(&mut self, which: UpgradeList, f: impl FnOnce(&mut Self, &mut CivListBox<UpgradeLine>) -> R) -> R {
         let mut list = self.forms(|m| std::mem::take(m.upgrades(which)));
         let r = f(self, &mut list);
         self.forms(|m| *m.upgrades(which) = list);
@@ -300,11 +300,10 @@ fn set_typed_name<H: CbHost>(h: &mut H, field: NameField, text: &[u8]) {
     h.forms(|m| *m.typed(field) = text.to_vec());
 }
 
-/// `CivBuilderGetSelectedUpgrade`: the selected line's upgrade (0 when it does not read); `None` without a selection
-/// past the first line.
+/// `CivBuilderGetSelectedUpgrade`: the selected line's upgrade (0 for a heading); `None` without a selection past the
+/// first line.
 fn selected_upgrade<H: CbHost>(h: &mut H, list: UpgradeList) -> Option<u32> {
-    let selected = h.forms(|m| civ_list::selected_upgrade(m.upgrades(list), SelectedUpgrade::default()));
-    selected.map(|s| s.upgrade)
+    h.forms(|m| civ_list::selected_upgrade(m.upgrades(list)))
 }
 
 /// The points left's label and number shown, or hidden with the accept button (`CivBuilderHidePoints`).
@@ -396,13 +395,10 @@ fn move_upgrade<H: CbHost>(h: &mut H, way: Move, upgrade: Option<NonZeroU32>, si
                 None => from.current(),
                 Some(u) => civ_list::find_upgrade(from, u.get()),
             };
-            if let Some(index) = index {
-                let line = from.lines.get(index as usize).cloned().unwrap_or_default();
-                if civ_list::token(&line, civ_list::TOKEN_NAME).is_some() {
-                    civ_list::delete_line(from, index);
-                    civ_list::reset_selection(from);
-                    civ_list::add_line(h, to, &line);
-                }
+            if let Some((index, line)) = index.and_then(|i| Some((i, from.lines.get(i as usize)?.clone()))) {
+                civ_list::delete_line(from, index);
+                civ_list::reset_selection(from);
+                civ_list::add_line(h, to, line);
             }
             match way {
                 Move::Buy => civ_list::reformat(h, from, true, sim_world),
@@ -439,15 +435,15 @@ pub fn process_timer_expired<H: CbHost>(
 
 /// `CivBuilderReturnAllUpgrades`: every bought upgrade moved back.
 fn return_all_upgrades<H: CbHost>(h: &mut H, sim_world: &ee_sim::World) {
-    let lines = h.forms(|m| m.bought.lines.clone());
-    for upgrade in lines.iter().filter_map(|line| civ_list::number(line, civ_list::TOKEN_UPGRADE)) {
+    let bought: Vec<u32> = h.forms(|m| m.bought.lines.iter().filter_map(UpgradeLine::upgrade).collect());
+    for upgrade in bought {
         move_upgrade(h, Move::Return, NonZeroU32::new(upgrade), sim_world);
     }
 }
 
 /// The dialog's selected file (its name without the extension), if there is a selection.
 fn selected_file<H: CbHost>(h: &mut H, dialog: FileDialog) -> Option<Vec<u8>> {
-    h.forms(|m| m.files(dialog).current_line())
+    h.forms(|m| m.files(dialog).current_line().cloned())
 }
 
 /// `CivBuilderSaveNameSelected`: the save dialog's selected file into its name box.

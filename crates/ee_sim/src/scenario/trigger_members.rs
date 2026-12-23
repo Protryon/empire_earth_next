@@ -3,7 +3,9 @@
 
 #[cfg(test)]
 use super::host::Host;
-use super::kinds::{ConditionKind, Join, PlayerValue};
+#[cfg(not(test))]
+use super::kinds::PlayerValue;
+use super::kinds::{ConditionKind, Join};
 use super::store::{self, ScenarioStore};
 use super::stream::EeScenarioEntry;
 use super::trigger::{self, EeScenarioConditionEntry, EeScenarioEffectEntry, EeScenarioTriggerState};

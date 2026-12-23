@@ -932,10 +932,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
         }
-        fn civ_list(&mut self) -> (Vec<Vec<u8>>, Option<usize>) {
+        fn civ_list(&mut self) -> (Vec<crate::civilization::civ_list::CivilizationLine>, Option<usize>) {
             (Vec::new(), None)
         }
-        fn stats_list(&mut self) -> Vec<Vec<u8>> {
+        fn stats_list(&mut self) -> Vec<crate::civilization::civ_list::UpgradeLine> {
             Vec::new()
         }
         fn is_power_level(&mut self, _level: u32) -> bool {

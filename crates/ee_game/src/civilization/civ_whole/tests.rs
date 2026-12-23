@@ -283,13 +283,13 @@ impl CbHost for Fake {
         self.model.files(dialog).lines = civilization_file_lines(self.files.keys().cloned().collect());
     }
     fn delete_selected_file(&mut self, dialog: FileDialog) -> bool {
-        let name = self.model.files(dialog).current_line().expect("a selection");
+        let name = self.model.files(dialog).current_line().cloned().expect("a selection");
         self.files.remove(&[&name[..], b".civ"].concat()).is_some()
     }
 }
 
-fn names(lines: &[Vec<u8>]) -> Vec<String> {
-    lines.iter().map(|l| text_of(l)).collect()
+fn names(lines: &[UpgradeLine]) -> Vec<String> {
+    lines.iter().map(civ_list::tests::original_text).collect()
 }
 
 /// The legacy file of the gate's script (`cb put cbgatelegacy`) and the ids' conversion.
@@ -365,7 +365,7 @@ fn builder_flow() {
     assert_eq!(e.choices().points, 14);
     assert_eq!(std::mem::take(&mut h.heard), [Heard::Played(11)]);
     // return the selected bought line (the hit points: refund at one fewer picked)
-    let at = h.model.bought.lines.iter().position(|l| l.starts_with(b"Archers/Hit")).unwrap() as u32;
+    let at = h.model.bought.lines.iter().position(|l| l.upgrade() == Some(2)).unwrap() as u32;
     h.model.bought.select(at, false);
     assert_eq!(return_upgrade(&mut h, sim_world), 0);
     assert_eq!(e.choices().points, 18);
@@ -556,7 +556,7 @@ fn a_form_without_the_list_has_no_file_and_no_selection_to_reset() {
     event.form = BuilderForm::Builder;
     assert_eq!(event.selected_file(FileDialog::Save), Err(NoFile::NoList));
     assert_eq!(event.selected_file(FileDialog::Load), Ok(b"c".to_vec()));
-    event.host.model.bought.lines = vec![Vec::new(); 3];
+    event.host.model.bought.lines = vec![civ_list::tests::heading("", 0); 3];
     event.host.model.bought.select(2, false);
     assert_eq!(event.reset_selection(UpgradeList::Bought), 0);
     assert_eq!(event.host.model.bought.current(), Some(0));

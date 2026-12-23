@@ -14,7 +14,7 @@
 use ee_base::string_ids::{IDS_FILE_COULDNT_BE_OPENED, IDS_PLEASE_SELECT_CIVILIZATION_FROM_LIST, IDS_PLEASE_WAIT};
 use std::collections::BTreeMap;
 
-use crate::civilization::civ_list;
+use crate::civilization::civ_list::{self, CivilizationLine, UpgradeLine};
 use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::civ_whole::CivCatalog;
 use ee_sim::tech::civ_file::Civilization;
@@ -111,9 +111,9 @@ pub struct CivChoice {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CivChoiceForm {
     /// Control 3: the civilizations (tabbing on: its table row's start-checked flag).
-    pub civs: CivListBox,
+    pub civs: CivListBox<CivilizationLine>,
     /// Control 4: the selected civilization's upgrades.
-    pub stats: CivListBox,
+    pub stats: CivListBox<UpgradeLine>,
     /// Control 5: its text and whether it is shown (hidden at first).
     pub label: Vec<u8>,
     pub label_shown: bool,
@@ -159,8 +159,8 @@ pub trait CivChoiceHost {
     fn has_selection(&mut self) -> bool;
     /// The civilization list's selected line's index (`GetCurrentSelection`).
     fn selected_index(&mut self) -> Option<u32>;
-    /// The civilization list's selected line.
-    fn selected_line(&mut self) -> Option<Vec<u8>>;
+    /// The name on the civilization list's selected line, `None` for an era's too.
+    fn selected_name(&mut self) -> Option<Vec<u8>>;
     /// The civilization list's `ResetSelection`.
     fn reset_selection(&mut self);
 
@@ -191,20 +191,10 @@ pub trait CivChoiceHost {
     fn pop(&mut self, sim_world: &mut ee_sim::World);
 }
 
-/// `UWideString::Tokenize` on "/": the runs between separators (no empty token).
-fn tokens(line: &[u8]) -> Vec<&[u8]> {
-    line.split(|&c| c == b'/').filter(|t| !t.is_empty()).collect()
-}
-
-/// `GetSelectedCivilizationFile`: the file of the civilization whose name is the selected line's second token (the
-/// first such civilization); `None` without a selection, with fewer than three tokens or an empty file.
+/// `GetSelectedCivilizationFile`: the file of the civilization with the selected line's name (the first such
+/// civilization); `None` without a selected civilization or with an empty file.
 fn selected_file<H: CivChoiceHost>(h: &mut H) -> Option<Vec<u8>> {
-    let line = h.selected_line()?;
-    let tokens = tokens(&line);
-    if tokens.len() <= 2 {
-        return None;
-    }
-    let name = tokens[1];
+    let name = h.selected_name()?;
     let index = (0..h.civilization_count()).find(|&i| h.civilization_name(i).unwrap_or_default() == name)?;
     h.civilization_file(index).filter(|file| !file.is_empty())
 }
@@ -347,16 +337,18 @@ impl<G: ChoiceCalls<C>, C: CivChoiceGame> CivChoiceHost for FormHost<'_, G, C> {
 
     // (the selection's colour is the screen's constant)
     fn set_style(&mut self, list: ChoiceList, style: ListStyle) {
-        let list = match list {
-            ChoiceList::Civilizations => &mut self.form.civs,
-            ChoiceList::Statistics => &mut self.form.stats,
-        };
-        list.auto_select = false;
-        if style.statistics {
-            list.show_points = false;
-            list.upgrades_only = false;
+        fn set<L>(list: &mut CivListBox<L>, style: ListStyle) {
+            list.auto_select = false;
+            if style.statistics {
+                list.show_points = false;
+                list.upgrades_only = false;
+            }
+            list.sort = style.sorted;
         }
-        list.sort = style.sorted;
+        match list {
+            ChoiceList::Civilizations => set(&mut self.form.civs, style),
+            ChoiceList::Statistics => set(&mut self.form.stats, style),
+        }
     }
     /// The list filled, then its line 0 selected as the list takes tabs.
     fn fill_civilizations(&mut self) {
@@ -373,8 +365,11 @@ impl<G: ChoiceCalls<C>, C: CivChoiceGame> CivChoiceHost for FormHost<'_, G, C> {
     fn selected_index(&mut self) -> Option<u32> {
         self.form.civs.current()
     }
-    fn selected_line(&mut self) -> Option<Vec<u8>> {
-        self.form.civs.current_line()
+    fn selected_name(&mut self) -> Option<Vec<u8>> {
+        match self.form.civs.current_line()? {
+            CivilizationLine::Era(_) => None,
+            CivilizationLine::Civilization(name) => Some(name.clone()),
+        }
     }
     fn reset_selection(&mut self) {
         // (the class's ChangeSelectionIndex, which passes over a header)
@@ -456,7 +451,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn events_and_tokens() {
+    fn event_numbers_and_the_loads_slots() {
         assert_eq!(CivChoiceEvent::from_number(0x2301), Some(CivChoiceEvent::Open));
         assert_eq!(CivChoiceEvent::from_number(0x2306), Some(CivChoiceEvent::Clear));
         assert_eq!(CivChoiceEvent::from_number(0x0007_2307), Some(CivChoiceEvent::Load(7)));
@@ -464,7 +459,6 @@ mod tests {
         for number in [0x2300, 0x2308, 0x0001_2301, 0x0f00_2307] {
             assert_eq!(CivChoiceEvent::from_number(number), None);
         }
-        assert_eq!(tokens(b"//a/b//c/"), [&b"a"[..], b"b", b"c"]);
         let mut s = PostedLoads { last: 254, ..PostedLoads::default() };
         assert_eq!(s.post(b"x".to_vec()), CivChoiceEvent::Load(255));
         assert_eq!(s.post(b"y".to_vec()), CivChoiceEvent::Load(1));

@@ -125,7 +125,7 @@ mod tests {
         use crate::civilization::civ_builder_model::FileDialog;
         let question = Question::Civilization(CivQuestion::Delete(FileDialog::Load));
         for pressed in [Some(CTL_OK), Some(CTL_NO), None] {
-            let r = Request::new(b"Delete?".to_vec(), [Some(Answer::Question(question)), None]);
+            let r = Request::new(b"Delete?".to_vec(), [Some(Answer::Question(question.clone())), None]);
             let answer = r.finish(Display::Question.reply(pressed), || unreachable!());
             if pressed == Some(CTL_OK) {
                 assert!(matches!(answer,Some(Answer::Question(q)) if q==question));

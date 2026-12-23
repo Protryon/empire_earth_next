@@ -4,6 +4,7 @@
 //! directly.
 
 use crate::civilization::civ_builder::{BuilderButton, OpenButtons};
+use crate::civilization::civ_list::UpgradeLine;
 use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::civ_whole::*;
 use crate::iced_ui::ScreenId;
@@ -75,12 +76,12 @@ const BUILDER_MUSIC: &[u8] = b"none";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CivBuilderForms {
     /// Form 7's upgrade lists (203, 204).
-    pub available: CivListBox,
-    pub bought: CivListBox,
+    pub available: CivListBox<UpgradeLine>,
+    pub bought: CivListBox<UpgradeLine>,
     /// The save and load dialogs' file lists (420, 425): `Users\default\Civilizations\*.civ`, the names without
     /// their extension, sorted.
-    pub save_files: CivListBox,
-    pub load_files: CivListBox,
+    pub save_files: CivListBox<Vec<u8>>,
+    pub load_files: CivListBox<Vec<u8>>,
     /// The builder's title: the civilization's name.
     pub title: Vec<u8>,
     /// Empty until the builder opens.
@@ -119,7 +120,7 @@ impl Default for CivBuilderForms {
 
 impl CivBuilderForms {
     /// The upgrade list `which`.
-    pub fn upgrades(&mut self, which: UpgradeList) -> &mut CivListBox {
+    pub fn upgrades(&mut self, which: UpgradeList) -> &mut CivListBox<UpgradeLine> {
         match which {
             UpgradeList::Available => &mut self.available,
             UpgradeList::Bought => &mut self.bought,
@@ -127,7 +128,7 @@ impl CivBuilderForms {
     }
 
     /// The dialog's file list.
-    pub fn files(&mut self, dialog: FileDialog) -> &mut CivListBox {
+    pub fn files(&mut self, dialog: FileDialog) -> &mut CivListBox<Vec<u8>> {
         match dialog {
             FileDialog::Save => &mut self.save_files,
             FileDialog::Load => &mut self.load_files,

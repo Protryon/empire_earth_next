@@ -7,6 +7,7 @@ use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
+#[cfg(not(test))]
 use crate::scenario::kinds::{ClassAttribute, UnitAttribute};
 
 #[derive(Clone, Copy)]

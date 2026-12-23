@@ -137,8 +137,14 @@ impl CivChoiceHost for World {
     fn selected_index(&mut self) -> Option<u32> {
         self.current_selection().then_some(self.sel)
     }
-    fn selected_line(&mut self) -> Option<Vec<u8>> {
-        self.current_selection().then(|| self.lines[self.sel as usize].clone().into_bytes())
+    fn selected_name(&mut self) -> Option<Vec<u8>> {
+        // (the recorded lines are the original's: the era, the name and at least one more value between '/')
+        let selected = self.current_selection();
+        let line = selected.then(|| self.lines[self.sel as usize].split('/').filter(|value| !value.is_empty()))?;
+        match line.collect::<Vec<_>>()[..] {
+            [_, name, _, ..] => Some(name.into()),
+            _ => None,
+        }
     }
     fn reset_selection(&mut self) {
         self.out.push("  resetselection 3".into());

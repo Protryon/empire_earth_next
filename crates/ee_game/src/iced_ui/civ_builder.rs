@@ -24,7 +24,7 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::civilization::civ_builder::CivBuilderEvent;
 use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms, FileDialog, ShownPoints};
-use crate::civilization::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_POINTS, TOKEN_UPGRADE, TOKEN_VALUE};
+use crate::civilization::civ_list::UpgradeLine;
 use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::civ_whole::NameField;
 use ee_base::string_ids::IDS_SPECIAL_POWERS;
@@ -824,45 +824,36 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// One parsed row of an `EECBUIListBox` (`Available Bonuses` or `Purchased Bonuses`).
+/// One row of an `EECBUIListBox` (`Available Bonuses` or `Purchased Bonuses`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpgradeRow {
     Header { category: String, is_special: bool },
     Upgrade { line: u32, upgrade_id: u32, label: String, points: String, selected: bool },
 }
 
-/// Parses raw `'/'`-separated `EECBUIListBox` lines into display rows (as the toolkit's `EECBUIListBox::DrawTextA`
-/// drew them).
-pub fn parse_upgrade_rows(host: &mut impl CivTexts, list: &CivListBox, special_powers: &str) -> Vec<UpgradeRow> {
+/// The rows of a list as the toolkit's `EECBUIListBox::DrawTextA` drew them.
+pub fn upgrade_rows(host: &mut impl CivTexts, list: &CivListBox<UpgradeLine>, special_powers: &str) -> Vec<UpgradeRow> {
     let selected = list.current();
-    let mut rows = Vec::with_capacity(list.lines.len());
-    for (idx, line) in list.lines.iter().enumerate() {
-        if civ_list::is_upgrade_line(line) {
-            let name =
-                civ_list::token(line, TOKEN_NAME).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-            let value = civ_list::token(line, TOKEN_VALUE)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-                .unwrap_or_default();
-            let points = civ_list::token(line, TOKEN_POINTS)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-                .unwrap_or_default();
-            let upgrade_id = civ_list::number(line, TOKEN_UPGRADE).unwrap_or(0);
-            let is_power = host.is_power_level(upgrade_id & 0xffff);
-            let label = if is_power || value.is_empty() { name } else { format!("{value} {name}") };
-            rows.push(UpgradeRow::Upgrade {
-                line: idx as u32,
-                upgrade_id,
-                label,
-                points,
-                selected: selected == Some(idx as u32),
-            });
-        } else if let Some(cat_bytes) = civ_list::token(line, TOKEN_CATEGORY) {
-            let category = String::from_utf8_lossy(&cat_bytes).into_owned();
+    let mut row = |(line, entry): (usize, &UpgradeLine)| match entry {
+        UpgradeLine::Category { name, .. } => {
+            let category = text(name);
             let is_special = !special_powers.is_empty() && category == special_powers;
-            rows.push(UpgradeRow::Header { category, is_special });
+            UpgradeRow::Header { category, is_special }
         }
-    }
-    rows
+        UpgradeLine::Upgrade(entry) => {
+            let (name, value) = (text(&entry.name), text(&entry.value));
+            let is_power = host.is_power_level(entry.upgrade & 0xffff);
+            let label = if is_power || value.is_empty() { name } else { format!("{value} {name}") };
+            UpgradeRow::Upgrade {
+                line: line as u32,
+                upgrade_id: entry.upgrade,
+                label,
+                points: entry.points.to_string(),
+                selected: selected == Some(line as u32),
+            }
+        }
+    };
+    list.lines.iter().enumerate().map(&mut row).collect()
 }
 
 /// Snapshot of the main Civilization Builder form (form 7).
@@ -897,8 +888,8 @@ pub struct MainSnapshot {
 impl MainSnapshot {
     pub fn read(model: &CivBuilderForms, host: &mut impl CivTexts) -> Self {
         let special = host.string(IDS_SPECIAL_POWERS);
-        let available = parse_upgrade_rows(host, &model.available, &special);
-        let purchased = parse_upgrade_rows(host, &model.bought, &special);
+        let available = upgrade_rows(host, &model.available, &special);
+        let purchased = upgrade_rows(host, &model.bought, &special);
         let points = |of: fn(&ShownPoints) -> i32| model.points.as_ref().map(|p| of(p).to_string()).unwrap_or_default();
 
         MainSnapshot {
@@ -964,7 +955,7 @@ pub enum DialogSnapshot {
 
 impl DialogSnapshot {
     pub fn read(model: &CivBuilderForms, form: BuilderForm, host: &mut impl CivTexts) -> Self {
-        let files = |list: &CivListBox| {
+        let files = |list: &CivListBox<Vec<u8>>| {
             let names = list.lines.iter().map(|line| text(line)).collect();
             (names, list.current().map(|line| line as usize))
         };

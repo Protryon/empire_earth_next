@@ -5,8 +5,10 @@ use crate::ids::{PlayerId, ScenarioElementId};
 use crate::scenario::condition::PlayerChoice;
 use crate::scenario::fields::EeScenarioEffectFields;
 #[cfg(not(test))]
+use crate::scenario::kinds::UnitAttribute;
+#[cfg(not(test))]
 use crate::scenario::kinds::{AiToggle, ComputerAction, ConditionKind, MediaKind, ObjectAction, Stance, TaskAction};
-use crate::scenario::kinds::{EffectAction, GameAction, PlayerAction, PlayerValue, UnitAttribute};
+use crate::scenario::kinds::{EffectAction, GameAction, PlayerAction, PlayerValue};
 use crate::scenario::lists::ScenarioElementKind::Effects;
 use crate::scenario::player::{Plan, SetAttribute};
 use crate::scenario::player_effects::change_trigger_in;

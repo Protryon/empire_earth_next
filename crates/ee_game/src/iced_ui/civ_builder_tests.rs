@@ -240,6 +240,7 @@ impl CivTexts for FakeTexts {
 }
 
 fn open_builder() -> CivBuilderForms {
+    use crate::civilization::civ_list::tests::{heading, upgrade};
     let mut m = CivBuilderForms {
         title: b"Greeks".to_vec(),
         points: Some(ShownPoints { spent: 30, left: 70 }),
@@ -247,16 +248,14 @@ fn open_builder() -> CivBuilderForms {
         typed_file: b"typed file".to_vec(),
         ..Default::default()
     };
-    m.available.lines = [
-        &b"Special Powers/0/Category"[..],
-        b"Special Powers/Cybernetic/0/15/30/30/100%",
-        b"Infantry/0/Category",
-        b"Infantry/Attack/20/131073/15/15/20%",
-    ]
-    .map(<[u8]>::to_vec)
-    .into();
+    m.available.lines = vec![
+        heading("Special Powers", 0),
+        upgrade("Special Powers", "Cybernetic", 0, 15, 30, "100%"),
+        heading("Infantry", 0),
+        upgrade("Infantry", "Attack", 20, 131073, 15, "20%"),
+    ];
     m.available.select(3, false);
-    m.bought.lines = vec![b"Economy/0/Category".to_vec(), b"Economy/Hit Points/15/65538/25/25/15%".to_vec()];
+    m.bought.lines = vec![heading("Economy", 0), upgrade("Economy", "Hit Points", 15, 65538, 25, "15%")];
     for files in [&mut m.save_files, &mut m.load_files] {
         files.lines = vec![b"alpha".to_vec(), b"beta".to_vec()];
         files.select(1, false);
