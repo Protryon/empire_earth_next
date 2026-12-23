@@ -266,7 +266,12 @@ impl<'a> CalamityChoices<'a> {
             let node = self.node(id);
             w.tech().node_data(node).expect("a loaded tech node's data").contains_class(class.fields.mUnitType as i32)
         })?;
-        Some(CastGoal { technology, unit, destination, tile })
+        Some(CastGoal {
+            technology,
+            unit,
+            destination,
+            tile,
+        })
     }
 }
 
@@ -310,7 +315,7 @@ mod live {
             state.mUnitGoal = Some(goal_calls::calamity_in(
                 scene.owner(),
                 true,
-                (goal.unit.raw_u64(), UnitHandle::opt_u64(goal.destination)),
+                [Some(goal.unit), goal.destination],
                 goal.tile,
                 goal.technology,
                 sim_world,

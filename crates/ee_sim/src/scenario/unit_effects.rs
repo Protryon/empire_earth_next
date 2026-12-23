@@ -627,8 +627,8 @@ mod live {
             state.mGroupGoal = Some(crate::units::goal_calls::patrol_in(
                 self.scene.owner(),
                 true,
-                patrol.to_raw(),
-                target.raw_u64(),
+                Some(patrol),
+                Some(target),
                 sim_world,
             ));
             self.plan_group(GroupTask::Patrol, sim_world);

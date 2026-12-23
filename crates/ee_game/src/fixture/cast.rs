@@ -68,7 +68,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
     owner.command(|sim_world| {
         let scope = crate::sim_world::WorldScope::outputs(sim_world);
         let Some(world) = scope.header() else { return };
-        if crate::gamecpp::persist_parts::calamity_owner(sim_world.world_record.mCalamityHelper).is_none() {
+        if crate::gamecpp::persist_parts::calamity_owner(sim_world).is_none() {
             return;
         }
         for row in 0..sim_world.calamity_classes.class_count() {

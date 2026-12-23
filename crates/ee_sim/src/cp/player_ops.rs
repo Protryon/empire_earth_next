@@ -487,13 +487,13 @@ impl crate::units::player::PlayerMutation for ReturnToBase {
 pub(super) fn next_idle_passenger(
     world: &crate::World,
     roster: &mut impl Iterator<Item = crate::ids::UnitId>,
-    passengers: &[u64],
+    passengers: &[UnitHandle],
 ) -> Option<UnitHandle> {
     roster.find_map(|id| {
         let u = crate::world::UnitView::from_world_id(world, id)?;
-        let complex = UnitHandle::from_u64(u.complex_unit_handle_in(world))?;
+        let complex = u.complex_key_in(world)?;
         let ty = u.class_in(world)?.unit_type();
-        (matches!(ty, 0x20 | 0x1e0) && passengers.contains(&complex.raw_u64())).then_some(complex)
+        (matches!(ty, 0x20 | 0x1e0) && passengers.contains(&complex)).then_some(complex)
     })
 }
 
@@ -995,11 +995,11 @@ mod tests {
         let (miss, b) = insert(&mut w);
         let (last, c) = insert(&mut w);
         let mut roster = [first, removed, miss, last].into_iter();
-        assert_eq!(next_idle_passenger(&w, &mut roster, &[a, b].map(UnitHandle::raw_u64)), Some(a));
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[a, b]), Some(a));
         w.units_mut().remove(removed);
         let (_, replacement) = insert(&mut w);
-        assert_eq!(next_idle_passenger(&w, &mut roster, &[replacement, c].map(UnitHandle::raw_u64)), Some(c));
-        assert_eq!(next_idle_passenger(&w, &mut roster, &[b.raw_u64()]), None);
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[replacement, c]), Some(c));
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[b]), None);
     }
 
     #[test]

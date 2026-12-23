@@ -917,8 +917,8 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
                 let route = patrol::group_in(world, group.goal);
                 assert_eq!(patrol::group_in(world, queued), route);
                 let owner = world.player(slot).unwrap();
-                assert_eq!(owner.lists.as_deref().unwrap()[PlayerList::Patrols], [route]);
-                let points = world.patrol_groups().get_raw(route).unwrap().points();
+                assert_eq!(owner.lists.as_deref().unwrap()[PlayerList::Patrols], [route.unwrap().to_raw()]);
+                let points = world.patrol_groups().get(route.unwrap()).unwrap().points();
                 let tiles: Vec<_> = points
                     .iter()
                     .map(|&p| {
@@ -3105,8 +3105,8 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         assert_eq!(group.units, [unit.key().unwrap()]);
         let route = patrol::group_in(w, group.goal);
         assert_eq!(patrol::group_in(w, member), route);
-        assert_eq!(player.lists.as_deref().unwrap()[PlayerList::Patrols], [route]);
-        let points = w.patrol_groups().get_raw(route).unwrap().points();
+        assert_eq!(player.lists.as_deref().unwrap()[PlayerList::Patrols], [route.unwrap().to_raw()]);
+        let points = w.patrol_groups().get(route.unwrap()).unwrap().points();
         let actual: Vec<_> = points
             .iter()
             .map(|&h| {
@@ -3118,9 +3118,23 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         (member, unit.as_handle(), [points[0], points[1], points[2]])
     };
     let (member, actor, [first, _, _]) = s.owner.inspect(inspect);
-    s.owner.update(|sim_world| invoke_in(&s.owner, member, GoalAction::Start, (actor, 0), sim_world));
+    s.owner.update(|sim_world| {
+        invoke_in(
+            &s.owner,
+            member,
+            GoalAction::Start,
+            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(actor)),
+            sim_world,
+        )
+    });
     assert_eq!(
-        s.owner.update(|sim_world| invoke_in(&s.owner, member, GoalAction::PatrolTarget, (0, 0), sim_world)) as u64,
+        s.owner.update(|sim_world| invoke_in(
+            &s.owner,
+            member,
+            GoalAction::PatrolTarget,
+            ee_sim::units::rust_goal::GoalArgs::None,
+            sim_world
+        )) as u64,
         first
     );
     let command = |w: &World| {
@@ -3144,7 +3158,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     // route valid but substitute the mover, a real unit outside the route.
     let header = s.owner.inspect(|w| {
         let goal = w.goals().get(member).unwrap();
-        let route = w.patrol_groups().get_raw(patrol::group_in(w, member)).unwrap();
+        let route = w.patrol_groups().get(patrol::group_in(w, member).unwrap()).unwrap();
         let target = w.units().get_by_handle(first).unwrap();
         [
             goal.id,
@@ -3193,7 +3207,13 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     let (member, _, [target, _, _]) = restored.inspect(inspect);
     assert_ne!(target, first);
     assert_eq!(
-        restored.update(|sim_world| invoke_in(&restored, member, GoalAction::PatrolTarget, (0, 0), sim_world)) as u64,
+        restored.update(|sim_world| invoke_in(
+            &restored,
+            member,
+            GoalAction::PatrolTarget,
+            ee_sim::units::rust_goal::GoalArgs::None,
+            sim_world
+        )) as u64,
         target
     );
     assert_eq!(restored.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap()), bytes);
@@ -3207,9 +3227,23 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         });
         let (member, actor, [_, second, _]) = store.inspect(inspect);
         assert_eq!(store.inspect(command), Some(kActionGetNextPatrolPoint as u32));
-        store.update(|sim_world| invoke_in(store, member, GoalAction::Step, (actor, 0), sim_world));
+        store.update(|sim_world| {
+            invoke_in(
+                store,
+                member,
+                GoalAction::Step,
+                ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(actor)),
+                sim_world,
+            )
+        });
         assert_eq!(
-            store.update(|sim_world| invoke_in(store, member, GoalAction::PatrolTarget, (0, 0), sim_world)) as u64,
+            store.update(|sim_world| invoke_in(
+                store,
+                member,
+                GoalAction::PatrolTarget,
+                ee_sim::units::rust_goal::GoalArgs::None,
+                sim_world
+            )) as u64,
             second
         );
         assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
@@ -3270,9 +3304,15 @@ fn walk_patrol(
         let goal = store.inspect(|w| {
             w.units().get_by_saved(mover).unwrap().owned_goal_queue(0).unwrap().goal(0).expect("live patrol")
         });
-        let target = store
-            .update(|sim_world| invoke_in(store.as_ref(), goal, GoalAction::PatrolTarget, (0, 0), sim_world))
-            as u64;
+        let target = store.update(|sim_world| {
+            invoke_in(
+                store.as_ref(),
+                goal,
+                GoalAction::PatrolTarget,
+                ee_sim::units::rust_goal::GoalArgs::None,
+                sim_world,
+            )
+        }) as u64;
         store.inspect(|w| {
             let unit = w.units().get_by_saved(mover).unwrap();
             let tile = (unit.rts.mTileX, unit.rts.mTileY);

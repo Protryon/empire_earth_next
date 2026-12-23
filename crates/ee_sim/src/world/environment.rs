@@ -5,7 +5,7 @@
 use super::game_hooks::GameWorld;
 use crate::app::capture::Recording;
 use crate::app::storm::archive::StormRecord;
-use crate::app::storm::{StormOutput, StormSchedule, StormState, STORM_BLIZZARD, STORM_SNOW};
+use crate::app::storm::{StormOutput, StormSchedule, StormState, StormVisual, STORM_BLIZZARD, STORM_SNOW};
 use crate::astar::storage::AStarRect;
 use crate::tech::calamity_record::Calamities;
 use std::collections::BTreeMap;
@@ -25,14 +25,14 @@ pub struct Storms {
     managers: BTreeMap<usize, Vec<StormEntry>>,
 }
 
+/// The handle is the storm's effect in the saves (0: none) and never participates in movement or random draws.
 #[derive(Debug, Clone)]
-struct StormEntry {
-    handle: usize,
-    state: StormState,
+pub struct StormEntry {
+    pub handle: usize,
+    pub state: StormState,
 }
 
-/// A detached snapshot for the visual and save adapters. Handles identify
-/// the adapter's records and never participate in movement or random draws.
+/// A detached snapshot for the visual adapter.
 #[derive(Debug)]
 pub struct StormProjection {
     pub handle: usize,
@@ -57,12 +57,13 @@ impl StormArea {
 }
 
 /// Presentation work remaining after a session weather transition.
-/// Removed visuals are listed newest first, matching storm retirement.
+/// The removed storms and their visuals are listed newest first, matching storm retirement.
 #[derive(Debug, PartialEq, Eq)]
 pub struct WeatherProjection {
     pub manager: usize,
     pub enabled: bool,
     pub removed: Vec<usize>,
+    pub visuals: Vec<Arc<dyn StormVisual>>,
 }
 
 impl Environment {
@@ -115,8 +116,9 @@ impl WeatherChange {
     }
 
     fn project(self) -> WeatherProjection {
-        let removed = self.retired.into_iter().rev().map(|storm| storm.handle).collect();
-        WeatherProjection { manager: self.manager, enabled: self.enabled, removed }
+        let removed = self.retired.iter().rev().map(|storm| storm.handle).collect();
+        let visuals = self.retired.into_iter().rev().filter_map(|storm| storm.state.visual).collect();
+        WeatherProjection { manager: self.manager, enabled: self.enabled, removed, visuals }
     }
 
     pub fn finish(mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> WeatherProjection {
@@ -158,10 +160,9 @@ impl Storms {
         Some(storm.state.clone())
     }
 
-    pub fn restore_storm(&mut self, manager: usize, handle: usize, center: [i32; 2], tiles: &[[i32; 2]]) {
-        let list = self.managers.get_mut(&manager).expect("staged environment");
-        let storm = list.iter_mut().find(|storm| storm.handle == handle).expect("staged storm");
-        storm.state.restore(center, tiles);
+    /// The storms of a manager, oldest first.
+    pub fn storms_mut(&mut self, manager: usize) -> &mut [StormEntry] {
+        self.managers.get_mut(&manager).map_or(&mut [], Vec::as_mut_slice)
     }
 
     /// Transfer the route request to the caller for cancellation without
@@ -487,7 +488,7 @@ fn snow_tracks_only_installed_storms_as_they_move_and_load() {
     let mut staged = state(STORM_BLIZZARD);
     staged.fields.mState = 2;
     env.add_state(2, 21, staged);
-    env.restore_storm(2, 21, [1, 1], &[[1, 1]]);
+    env.storms_mut(2)[0].state.restore([1, 1], &[[1, 1]]);
     assert!(!env.in_snow([5, 5]));
     assert_eq!(env.storm_handles(1), [11, 12]);
     env.install_manager(2);

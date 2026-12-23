@@ -732,7 +732,14 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         io.i[0] = x;
         io.i[1] = y;
         source.update(|sim_world| {
-            goal_obj::invoke_io_in(&source, goal, GoalAction::ExploreSetTile, (0, 0), &mut io, sim_world)
+            goal_obj::invoke_io_in(
+                &source,
+                goal,
+                GoalAction::ExploreSetTile,
+                ee_sim::units::rust_goal::GoalArgs::None,
+                &mut io,
+                sim_world,
+            )
         });
     }
 
@@ -758,7 +765,14 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
     for (goal, expected) in [(group_goal, [3, 8]), (unit_goal, [9, 11])] {
         let mut io = EeUnitsGoalIo::default();
         restored.update(|sim_world| {
-            goal_obj::invoke_io_in(&restored, goal, GoalAction::ExploreTile, (0, 0), &mut io, sim_world)
+            goal_obj::invoke_io_in(
+                &restored,
+                goal,
+                GoalAction::ExploreTile,
+                ee_sim::units::rust_goal::GoalArgs::None,
+                &mut io,
+                sim_world,
+            )
         });
         assert_eq!([io.i[0], io.i[1]], expected);
     }
@@ -909,7 +923,15 @@ fn group_gather_rebinds_two_holds_on_the_same_farm_and_releases_both() {
     source.update(|sim_world| {
         group_obj::add_member(&mut host, group, ee_sim::ids::UnitHandle::from_u64(actor).unwrap(), false, sim_world)
     });
-    let goal = source.update(|sim_world| goal_calls::gather_in(&source, true, farm, farm, sim_world));
+    let goal = source.update(|sim_world| {
+        goal_calls::gather_in(
+            &source,
+            true,
+            ee_sim::ids::UnitHandle::from_u64(farm),
+            ee_sim::ids::UnitHandle::from_u64(farm),
+            sim_world,
+        )
+    });
     source.update(|sim_world| group_obj::set_goal(&mut host, group, Some(goal), false, sim_world));
     source.update(|sim_world| {
         host.player_groups_push(
@@ -932,7 +954,10 @@ fn group_gather_rebinds_two_holds_on_the_same_farm_and_releases_both() {
             let key = w.player(slot()).unwrap().group_lists.as_ref().unwrap().pending[0];
             let farm = w.units().get_by_saved(SavedUnitId::new(B)).unwrap().as_handle();
             let goal = w.groups().get(key).unwrap().goal;
-            assert_eq!(gather_units_in(w, goal), (farm, farm));
+            assert_eq!(
+                gather_units_in(w, goal),
+                (ee_sim::ids::UnitHandle::from_u64(farm), ee_sim::ids::UnitHandle::from_u64(farm))
+            );
             key
         });
         store.update(|sim_world| group_obj::clear_goal(&mut GameGroups::for_owner(store), key, sim_world));

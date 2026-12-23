@@ -1372,8 +1372,7 @@ pub mod game {
             target: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) -> bool {
-            let (attacker, target) = (UnitHandle::opt_u64(u), UnitHandle::opt_u64(target));
-            let goal = crate::units::goal_calls::attack_in(self.owner, true, attacker, target, false, sim_world);
+            let goal = crate::units::goal_calls::attack_in(self.owner, true, u, target, false, sim_world);
             self.give_goal(u, Some(goal), false, ACTION_INITIAL_ATTACK_STATE, sim_world)
         }
         fn goal_move(

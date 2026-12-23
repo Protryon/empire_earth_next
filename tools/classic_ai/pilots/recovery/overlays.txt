@@ -600,3 +600,8 @@ centermarch postcenter +marchwatch
 posttower postcenter +
 postgate posttower +
 postlure postgate +
+forcewatch - army@cede6555d2 +
+spareblade - army@cede6555d2 +
+sparefour spareblade +
+sparebow spareblade +
+sparesteady spareblade +

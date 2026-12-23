@@ -269,7 +269,7 @@ impl Sample {
             0x222 => {
                 let mut f = Fake::default();
                 f.answer("gv_main_form", &[1]).answer("gv_hot_key_mode", &[of(3).hot_key_mode.into()]);
-                hot_key_mode(&mut f)
+                hot_key_mode(&mut f) as u32
             }
             0x22b => hidden_mode(&mut globals(&of(1))),
             0x232 => {

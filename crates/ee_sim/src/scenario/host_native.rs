@@ -91,7 +91,7 @@ impl ChangeHost for LiveChange<'_> {
             self.scene.owner(),
             crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
             false,
-            cx,
+            UnitHandle::from_u64(cx),
             &mut Vec::new(),
             sim_world,
         );

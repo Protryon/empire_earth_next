@@ -7,13 +7,15 @@
 //! original ordered by texture address; equal keys in insertion order) with the pools, ghosts and lines. Only a game with a window fills and draws them (the tour; RFIL compares the
 //! fills).
 
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
 
 use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::rfil::{
     EeGfxListGhost, EeGfxListLine, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs, ObjectSlot, UnitSlot,
 };
 use ee_render::renderer::textures::AnimatedTextureId;
+
+use super::record::Record;
 
 /// One render map: its entries and whether they are in their order.
 struct Map<S> {
@@ -62,10 +64,18 @@ struct Lists {
     selected_unit: Option<UnitSlot>,
 }
 
-static LISTS: LazyLock<Mutex<Lists>> = LazyLock::new(Default::default);
+/// What one fill leaves for the frame's drawing.
+struct Frame {
+    lists: Lists,
+    pools: Pools,
+}
 
-fn lists() -> std::sync::MutexGuard<'static, Lists> {
-    LISTS.lock().unwrap_or_else(|e| e.into_inner())
+/// The graphics thread fills it with the World in hand and draws from it without. A session's end empties it.
+static FRAME: LazyLock<Record<Frame>> =
+    LazyLock::new(|| Record::new("the frame's render lists", Frame { lists: Lists::default(), pools: Pools::new() }));
+
+fn with_lists<R>(f: impl FnOnce(&mut Lists) -> R) -> R {
+    FRAME.edit(|frame| f(&mut frame.lists))
 }
 
 /// A render map's layer: the models drawn solid, those drawn see-through, the shadows.
@@ -89,41 +99,42 @@ impl Layer {
 
 /// The six maps and the two selected lists emptied (FillRenderLists' and EEReleaseScene's).
 pub fn clear() {
-    let mut l = lists();
-    l.units.iter_mut().for_each(Map::clear);
-    l.objects.iter_mut().for_each(Map::clear);
-    l.selected_objects.clear();
-    l.selected_units.clear();
+    with_lists(|l| {
+        l.units.iter_mut().for_each(Map::clear);
+        l.objects.iter_mut().for_each(Map::clear);
+        l.selected_objects.clear();
+        l.selected_units.clear();
+    });
 }
 
 /// A render unit filed in a layer by its texture.
 pub fn insert_unit(layer: Layer, texture: Option<AnimatedTextureId>, unit: UnitSlot) {
-    lists().units[layer as usize].insert(texture, unit);
+    with_lists(|l| l.units[layer as usize].insert(texture, unit));
 }
 
 /// A map object filed in a layer by its texture.
 pub fn insert_object(layer: Layer, texture: Option<AnimatedTextureId>, object: ObjectSlot) {
-    lists().objects[layer as usize].insert(texture, object);
+    with_lists(|l| l.objects[layer as usize].insert(texture, object));
 }
 
 /// A render unit with a selection ring or bar.
 pub fn select_unit(unit: UnitSlot) {
-    lists().selected_units.push(unit);
+    with_lists(|l| l.selected_units.push(unit));
 }
 
 /// A map object with a selection ring.
 pub fn select_object(object: ObjectSlot) {
-    lists().selected_objects.push(object);
+    with_lists(|l| l.selected_objects.push(object));
 }
 
 /// The render unit under the mouse (its bars are drawn outside the selections).
 pub fn set_selected_unit(unit: UnitSlot) {
-    lists().selected_unit = Some(unit);
+    with_lists(|l| l.selected_unit = Some(unit));
 }
 
 /// No unit under the mouse.
 pub fn clear_selected() {
-    lists().selected_unit = None;
+    with_lists(|l| l.selected_unit = None);
 }
 
 // ---- the pools
@@ -146,23 +157,26 @@ pub struct Pools {
     pub picked: Vec<u32>,
 }
 
-static POOLS: LazyLock<Mutex<Pools>> = LazyLock::new(|| {
-    Mutex::new(Pools {
-        units: (0..UNIT_POOL).map(|_| EeGfxListUnit::default()).collect(),
-        objects: vec![EeGfxFillObject::default(); OBJECT_POOL],
-        unit_count: 0,
-        object_count: 0,
-        ghosts: Vec::new(),
-        lines: Vec::new(),
-        label_unit: None,
-        label_name: Vec::new(),
-        picked: Vec::new(),
-    })
-});
+impl Pools {
+    fn new() -> Self {
+        Self {
+            units: (0..UNIT_POOL).map(|_| EeGfxListUnit::default()).collect(),
+            objects: vec![EeGfxFillObject::default(); OBJECT_POOL],
+            unit_count: 0,
+            object_count: 0,
+            ghosts: Vec::new(),
+            lines: Vec::new(),
+            label_unit: None,
+            label_name: Vec::new(),
+            picked: Vec::new(),
+        }
+    }
+}
 
-/// Scoped access to the render pools (made at first use).
+/// Scoped access to the render pools (made at first use). `f` calls no other function of this module: the lists share
+/// the pools' lock, and a second access from inside it panics.
 pub fn with_pools<R>(f: impl FnOnce(&mut Pools) -> R) -> R {
-    f(&mut POOLS.lock().unwrap_or_else(|e| e.into_inner()))
+    FRAME.edit(|frame| f(&mut frame.pools))
 }
 
 pub fn unit_count() -> u32 {
@@ -196,34 +210,33 @@ pub(crate) fn lines_snapshot() -> Vec<(Vec<[f32; 4]>, ee_render::gfx::raster::Ee
     with_pools(|p| p.lines.iter().map(|l| (l.points.clone(), l.texture, l.width)).collect())
 }
 
-/// The render lists as ee_gfx reads them (rfil.rs, units_lists.rs), lent to `f` with both locks held: the pools'
+/// The render lists as ee_gfx reads them (rfil.rs, units_lists.rs), lent to `f` with the lock held: the pools'
 /// used entries and vectors, the maps in their order, and `graphics` (the session's graphic objects, which the entries
 /// name). `f` must not fill the lists.
 pub fn with_view<R>(
     graphics: Option<&ee_sim::geom::graphic_store::GraphicTable>,
     f: impl FnOnce(EeGfxRfilFrame<'_>) -> R,
 ) -> R {
-    let pools = POOLS.lock().unwrap_or_else(|e| e.into_inner());
-    let mut guard = lists();
-    let lists = &mut *guard;
-    let unit_maps = lists.units.each_mut().map(Map::ordered);
-    let object_maps = lists.objects.each_mut().map(Map::ordered);
-    let lists = &*lists;
-    f(EeGfxRfilFrame {
-        units: &pools.units[..pools.unit_count as usize],
-        shadows: &pools.objects[..pools.object_count as usize],
-        unit_maps,
-        object_maps,
-        selected_units: &lists.selected_units,
-        selected_objects: &lists.selected_objects,
-        selected_unit: lists.selected_unit,
-        label_unit: pools.label_unit,
-        label_name: &pools.label_name,
-        picked_ids: &pools.picked,
-        ghosts: &pools.ghosts,
-        lines: &pools.lines,
-        graphics,
-        ..EeGfxRfilFrame::default()
+    FRAME.edit(|Frame { lists, pools }| {
+        let unit_maps = lists.units.each_mut().map(Map::ordered);
+        let object_maps = lists.objects.each_mut().map(Map::ordered);
+        let lists = &*lists;
+        f(EeGfxRfilFrame {
+            units: &pools.units[..pools.unit_count as usize],
+            shadows: &pools.objects[..pools.object_count as usize],
+            unit_maps,
+            object_maps,
+            selected_units: &lists.selected_units,
+            selected_objects: &lists.selected_objects,
+            selected_unit: lists.selected_unit,
+            label_unit: pools.label_unit,
+            label_name: &pools.label_name,
+            picked_ids: &pools.picked,
+            ghosts: &pools.ghosts,
+            lines: &pools.lines,
+            graphics,
+            ..EeGfxRfilFrame::default()
+        })
     })
 }
 

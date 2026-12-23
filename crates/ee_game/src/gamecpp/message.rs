@@ -411,7 +411,7 @@ pub(super) fn apply_selection(
     input.apply(owner, sim_world);
     let Some((pl, main_group, center_camera)) = local else { return };
     if sim_world.executing_local_selection {
-        crate::rts::mouse::with(|m| m.set_pointer(0));
+        crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
         md::game_ui_show_commands(main_group, sim_world);
         md::main_group_reset(main_group);
         md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
@@ -560,8 +560,9 @@ pub fn msg_start_loading(
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
         super::mrecord::set_field(m, 2, &seed.to_le_bytes());
     }
-    md::lobby_read_lock(sim_world);
-    md::lobby_read_unlock(sim_world);
+    // wait for a change of the options that is under way
+    owner.lobby_lock.read_lock();
+    owner.lobby_lock.read_unlock();
     if !apply_start_seed(owner, shared, crate::ui_runtime::ui_objects::ui().as_deref(), get_i32(m, 2) as u32, sim_world)
     {
         return;
@@ -688,9 +689,9 @@ pub fn msg_world_act(
         }
         WorldCommand::OptionsLock { lock } => {
             if lock {
-                super::entry_options_write_lock(true, &sim_world.shared);
+                owner.lobby_lock.write_lock();
             } else {
-                super::entry_options_write_lock(false, &sim_world.shared);
+                owner.lobby_lock.write_unlock();
                 md::ui_lobby_update_options();
             }
         }
@@ -698,7 +699,7 @@ pub fn msg_world_act(
             // lobby slot i1's field i2 (6 a computer's engine) set to i3, the ping f0
             let slot = super::OwnedPtr::new(super::options_player_new(), super::options_player_delete);
             let value = raw as u32;
-            super::entry_options_write_lock(true, &sim_world.shared);
+            owner.lobby_lock.write_lock();
             super::opt_player_assign(slot.0, md::lobby_slot(slot_index, sim_world));
             crate::gamecpp::records::edit_options_player(slot.0, |s| match field {
                 6 => {
@@ -717,7 +718,7 @@ pub fn msg_world_act(
                 _ => {}
             });
             super::opt_player_assign(md::lobby_slot(slot_index, sim_world), slot.0);
-            super::entry_options_write_lock(false, &sim_world.shared);
+            owner.lobby_lock.write_unlock();
             md::ui_lobby_update_player(slot_index, field);
         }
         WorldCommand::TimerExpired => {

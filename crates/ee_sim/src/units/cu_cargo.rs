@@ -2636,7 +2636,7 @@ impl crate::units::cu_records::RecordQuery for BuildTarget {
             return None;
         }
         Some(match &goal.state {
-            crate::world::GoalKind::Build(b) => UnitHandle::from_u64(b.target()),
+            crate::world::GoalKind::Build(b) => b.target(),
             _ => None,
         })
     }

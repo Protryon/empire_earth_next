@@ -280,6 +280,14 @@ impl fmt::Display for UnitHandle {
     }
 }
 
+/// The number in hexadecimal, for the same logs.
+#[cfg(test)]
+impl fmt::LowerHex for UnitHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::LowerHex::fmt(&self.raw(), f)
+    }
+}
+
 impl UnitHandle {
     /// The handles of units a test made, none of them 0.
     #[cfg(test)]

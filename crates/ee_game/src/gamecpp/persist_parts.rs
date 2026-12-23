@@ -16,10 +16,11 @@ use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
 use ee_sim::ids::CastHandle;
+use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::tech::calamity_record::RepairedCasts;
 use ee_sim::wide_text::WideText;
 
-use super::persistent::{chunk, ChunkKind, Pf, SaveChunk, PF_FAILED, PF_OK};
+use super::persistent::{Pf, PF_FAILED, PF_OK};
 use super::P;
 use crate::physics;
 use ee_net::net::ffi_comms::EeNetCommsField;
@@ -44,51 +45,11 @@ const PP_NO_DIFFICULTY: u8 = 0xff;
 /// The error of a helper not loaded (GetLocalPlayerIndex, GetPlayers).
 const PP_NOT_LOADED: i64 = 13;
 
-pub(super) struct PlayerChunk {
-    roster: std::sync::Mutex<Roster>,
+/// The players of a save (the world's, with its session) or of a load.
+pub(crate) struct PlayerChunk {
+    pub(super) players: Vec<P>,
+    pub(super) fields: EePPlayerHelperFields,
     source: Option<&'static crate::sim_world::WorldCell>,
-}
-
-/// A players chunk's changing part: the players and the plain members.
-struct Roster {
-    players: Vec<P>,
-    fields: EePPlayerHelperFields,
-}
-
-/// A new players chunk: for saving, the world's players (`source`), else for loading (three slots, local
-/// player 0).
-pub(super) fn new_players(source: Option<(&'static crate::sim_world::WorldCell, &ee_sim::World)>) -> P {
-    let p = super::persistent::register(SaveChunk::Players(PlayerChunk {
-        roster: std::sync::Mutex::new(Roster {
-            players: Vec::new(),
-            fields: EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false },
-        }),
-        source: source.map(|(owner, _)| owner),
-    }));
-    if let Some((_, sim_world)) = source {
-        pph_from_world(p, sim_world);
-    }
-    p
-}
-
-#[cfg(test)]
-fn delete_players(p: P) {
-    super::persistent::retire(p, ChunkKind::Players);
-}
-
-/// The players chunk's players and plain members, for one operation.
-fn with_roster<R>(helper: P, f: impl FnOnce(&mut Roster) -> R) -> R {
-    f(&mut chunk(helper).players().roster.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
-/// A copy of the players chunk's plain members.
-pub(super) fn fields(helper: P) -> EePPlayerHelperFields {
-    with_roster(helper, |r| r.fields)
-}
-
-/// A copy of the players chunk's players (GetPlayers).
-pub(super) fn players(helper: P) -> Vec<P> {
-    with_roster(helper, |r| r.players.clone())
 }
 
 /// `ESVERIFY_AT` of the save and load bodies (the file was EESaveLoad.cpp's cases).
@@ -98,29 +59,34 @@ fn verify(ok: bool, line: u32, expression: &CStr) {
     }
 }
 
-/// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
-fn pph_from_world(helper: P, sim_world: &ee_sim::World) {
-    let found: Vec<P> =
-        (0..17).map(|i| crate::gamecpp::records::player_at(sim_world, i)).filter(|&pl| pl != 0).collect();
-    let (current, max) = (sim_world.world_record.mCurrentPlayer, sim_world.world_record.mMaxPlayers);
-    with_roster(helper, |r| {
-        r.players.extend(found);
-        let f = &mut r.fields;
-        f.mIsForLoading = false;
-        f.mLocalPlayerIndex = current as u32;
-        f.mLoaded = false;
-        f.mMaxPlayers = max as u32;
-    });
-}
-
-/// `EEPPlayerHelper::GetLocalPlayerIndex`: the loaded local player index; 13 unless the chunk was loaded.
-pub(super) fn pph_local_index(helper: P, out: &mut i32) -> i32 {
-    let f = fields(helper);
-    if f.mIsForLoading && f.mLoaded {
-        *out = f.mLocalPlayerIndex as i32;
-        return PF_OK as i32;
+impl PlayerChunk {
+    /// No player yet: three slots, local player 0.
+    pub(super) fn for_loading() -> Self {
+        let fields =
+            EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false };
+        Self { players: Vec::new(), fields, source: None }
     }
-    PP_NOT_LOADED as i32
+
+    /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
+    pub(super) fn of_world(owner: &'static crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Self {
+        let players = (0..17).map(|i| crate::gamecpp::records::player_at(sim_world, i)).filter(|&pl| pl != 0).collect();
+        let fields = EePPlayerHelperFields {
+            mLocalPlayerIndex: sim_world.world_record.mCurrentPlayer as u32,
+            mMaxPlayers: sim_world.world_record.mMaxPlayers as u32,
+            mIsForLoading: false,
+            mLoaded: false,
+        };
+        Self { players, fields, source: Some(owner) }
+    }
+
+    /// `EEPPlayerHelper::GetLocalPlayerIndex`: the loaded local player index; 13 unless the chunk was loaded.
+    pub(super) fn local_index(&self) -> Result<i32, i64> {
+        if self.fields.mIsForLoading && self.fields.mLoaded {
+            Ok(self.fields.mLocalPlayerIndex as i32)
+        } else {
+            Err(PP_NOT_LOADED)
+        }
+    }
 }
 
 /// A length-prefixed byte block (a uint32 length, then the bytes; `limit` the most it may hold, `zero_fails` when 0 is
@@ -153,7 +119,7 @@ fn read_block(file: Pf, limit: u32, zero_fails: bool, fill: u8) -> (i64, Vec<u8>
 /// player's ally list filled with the allies that share line of sight; the first read error.
 pub(super) fn load_players(
     destination: super::persistent::LoadDestination<'_>,
-    helper: P,
+    chunk: &mut PlayerChunk,
     major: u32,
     minor: u32,
     file: FileHandle,
@@ -162,27 +128,23 @@ pub(super) fn load_players(
     let file = Pf(file);
     let mut count = 0;
     let mut r = PF_OK;
-    with_roster(helper, |roster| {
-        let f = &mut roster.fields;
-        if f.mIsForLoading {
-            r = file.read_ulong(&mut count);
-            if r == PF_OK {
-                r = file.read_ulong(&mut f.mMaxPlayers);
-            }
-            if r == PF_OK {
-                r = file.read_ulong(&mut f.mLocalPlayerIndex);
-            }
+    let f = &mut chunk.fields;
+    if f.mIsForLoading {
+        r = file.read_ulong(&mut count);
+        if r == PF_OK {
+            r = file.read_ulong(&mut f.mMaxPlayers);
         }
-    });
+        if r == PF_OK {
+            r = file.read_ulong(&mut f.mLocalPlayerIndex);
+        }
+    }
     if r != PF_OK || count == 0 {
-        with_roster(helper, |roster| roster.publish(destination.owner, None, true, sim_world));
+        chunk.publish(None, true, sim_world);
         return r as i32;
     }
     for index in 0..count {
         let loaded = load_player(destination, file, major, minor, sim_world);
-        r = with_roster(helper, |roster| {
-            roster.publish(destination.owner, Some(loaded), index + 1 == count, sim_world)
-        });
+        r = chunk.publish(Some(loaded), index + 1 == count, sim_world);
         if r != PF_OK {
             break;
         }
@@ -195,17 +157,11 @@ struct StagedPlayer {
     script: Option<(ee_sim::ai::CpHandle, Vec<u8>)>,
 }
 
-impl Roster {
+impl PlayerChunk {
     /// File and AI callbacks finish before borrowing the destination. Only
     /// successful seats enter the roster. Even a failed read restores sight
     /// for the prefix already present, in archive order.
-    fn publish(
-        &mut self,
-        _owner: &crate::sim_world::WorldCell,
-        loaded: Option<Result<StagedPlayer, i64>>,
-        last: bool,
-        sim_world: &mut ee_sim::World,
-    ) -> i64 {
+    fn publish(&mut self, loaded: Option<Result<StagedPlayer, i64>>, last: bool, sim_world: &mut ee_sim::World) -> i64 {
         let mut status = PF_OK;
         let mut script = None;
         if let Some(read) = loaded {
@@ -361,15 +317,20 @@ fn write_block(file: Pf, bytes: &[u8]) -> i64 {
 /// `EEPPlayerHelper::Save`: the player count, slot count, local player index and each player with its type (and a
 /// computer player's engine, AI id, next engine's state and per-unit Lua state); fails for a loading chunk or no
 /// players.
-pub(super) fn save_players(helper: P, major: u32, minor: u32, file: FileHandle, sim_world: &mut ee_sim::World) -> i32 {
+pub(super) fn save_players(
+    chunk: &PlayerChunk,
+    major: u32,
+    minor: u32,
+    file: FileHandle,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let file = Pf(file);
-    let saved = players(helper);
-    let count = saved.len() as u32;
-    let f = fields(helper);
+    let count = chunk.players.len() as u32;
+    let f = &chunk.fields;
     if f.mIsForLoading || count == 0 {
         return PF_FAILED as i32;
     }
-    let owner = chunk(helper).players().source.expect("player save owner");
+    let owner = chunk.source.expect("player save owner");
     let mut r = file.write_ulong(count);
     if r != PF_OK {
         return r as i32;
@@ -382,7 +343,7 @@ pub(super) fn save_players(helper: P, major: u32, minor: u32, file: FileHandle, 
     if r != PF_OK {
         return r as i32;
     }
-    for pl in saved {
+    for &pl in &chunk.players {
         if r != PF_OK {
             break;
         }
@@ -853,7 +814,7 @@ pub(super) fn pmh_save(
 /// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.
 pub fn pch_load(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    helper: P,
+    helper: &mut CalamityHelper,
     major: u32,
     minor: u32,
     file: Pf,
@@ -868,42 +829,43 @@ pub fn pch_load(
         super::calamity_io::ee_gamecpp_calamity_io(&mut calamity, file.0, true, sim_world);
         list.push(sim_world.calamity_classes.stage_restore(calamity, (major, minor)));
     }
-    // the chunk's contagion manager and the open file (EEContagionManager::Load)
-    with_pch(helper, |c| {
-        c.staged = Some(list);
-        c.contagion_manager().load(
-            &mut crate::gamecpp::calamity_io::contagion(owner),
-            file.0,
-            major,
-            minor,
-            ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
-            sim_world,
-        )
-    })
+    helper.staged = Some(list);
+    // the open file (EEContagionManager::Load)
+    helper.contagion_manager().load(
+        &mut crate::gamecpp::calamity_io::contagion(owner),
+        file.0,
+        major,
+        minor,
+        ee_sim::save_versions::EESaveHasContagionCounter(major, minor),
+        sim_world,
+    )
 }
 
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
 /// media loaded (those whose units are gone deleted); then the contagions reconnected.
 pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P, sim_world: &mut ee_sim::World) -> i32 {
-    let Some(staged) = with_pch(helper, |c| c.staged.take()) else {
+    let Some(staged) = live(helper, sim_world).staged.take() else {
         return 0;
     };
     let list = RepairedCasts::repair(owner, staged, sim_world);
     let sources = list.sources(&sim_world.calamity_classes);
-    // the chunk's contagion manager (EEContagionManager::RestorePointers)
-    with_pch(helper, |c| {
-        c.calamities = Some(list);
-        c.contagion_manager().restore(&mut crate::gamecpp::calamity_io::contagion(owner), &sources, sim_world);
-    });
+    live(helper, sim_world).calamities = Some(list);
+    // (EEContagionManager::RestorePointers) The restore reaches the world, so the manager is out of it meanwhile.
+    let mut contagions = std::mem::take(live(helper, sim_world).contagion_manager());
+    contagions.restore(&mut crate::gamecpp::calamity_io::contagion(owner), &sources, sim_world);
+    *live(helper, sim_world).contagion_manager() = contagions;
     0
+}
+
+/// The helper of the staged game or of the world.
+fn live(helper: P, sim_world: &mut ee_sim::World) -> &mut CalamityHelper {
+    sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper")
 }
 
 /// `EEPCalamityHelper::Save`: the calamity manager's active calamities (with their current target ids) and the world's
 /// contagions.
-pub fn pch_save(source: P, major: u32, minor: u32, file: Pf, sim_world: &ee_sim::World) -> i32 {
-    let _source = with_pch(source, |c| c.save_source).expect("calamity save source");
-    let world_helper = sim_world.world_record.mCalamityHelper as P;
-    let owner = calamity_owner(world_helper).filter(|_| sim_world.calamity_classes.loaded());
+pub fn pch_save(major: u32, minor: u32, file: Pf, sim_world: &ee_sim::World) -> i32 {
+    let owner = calamity_owner(sim_world).filter(|_| sim_world.calamity_classes.loaded());
     verify(owner.is_some(), 334, c"a[0] != 0");
     if owner.is_none() {
         return 0;
@@ -945,89 +907,19 @@ fn save_active_calamities(list: &[CastHandle], file: Pf, sim_world: &ee_sim::Wor
 
 // ---------------------------------------------------------------------------------------------- the checksum
 
-/// A calamity chunk's changing part.
-pub(super) struct PchRecord {
-    save_source: Option<&'static crate::sim_world::WorldCell>,
-    pub(super) owner: Option<std::sync::Arc<ee_sim::world::environment::Environment>>,
-    // Owned only until repair. Failed or interrupted loads drop these records directly.
-    staged: Option<Vec<Option<ee_sim::world::heads::CalamityHead>>>,
-    // Repaired boxes move to the live manager at world installation.
-    pub(super) calamities: Option<RepairedCasts>,
-    contagion: Option<Box<ContagionManager>>,
-}
-
-/// Only an installed chunk owns a live session. A staging chunk uses the
-/// destination database passed to pch_load while the old world is still running.
-pub(crate) fn calamity_owner(helper: P) -> Option<std::sync::Arc<ee_sim::world::environment::Environment>> {
+/// The session of the calamities in play; none before a game's are installed.
+pub(crate) fn calamity_owner(
+    sim_world: &ee_sim::World,
+) -> Option<std::sync::Arc<ee_sim::world::environment::Environment>> {
+    let helper = sim_world.world_record.mCalamityHelper;
     if helper == 0 {
         return None;
     }
-    with_pch(helper, |c| c.owner.clone())
-}
-
-/// A live calamity chunk's members, for one operation (made by [`new_calamities`]; `f` must not reach the same
-/// chunk again).
-pub(super) fn with_pch<R>(helper: P, f: impl FnOnce(&mut PchRecord) -> R) -> R {
-    let SaveChunk::Calamities(c) = &*chunk(helper) else { panic!("expected calamities") };
-    let mut record = c.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut record)
-}
-
-type ContagionManager = ee_sim::tech::contagion_store::EeContagionManager;
-
-impl PchRecord {
-    /// The loaded calamities (`*mCalamities`), if any.
-    #[cfg(test)]
-    fn calamities(&mut self) -> Option<&mut RepairedCasts> {
-        self.calamities.as_mut()
-    }
-    /// The contagion manager (`mContagionManager`).
-    pub(super) fn contagion_manager(&mut self) -> &mut ContagionManager {
-        self.contagion.as_mut().expect("staged contagion manager")
-    }
-
-    pub(super) fn take_contagions(&mut self) -> ContagionManager {
-        *self.contagion.take().expect("install staged contagions only once")
-    }
-    /// The destructor's part (`clear`: the calamity list and the contagion manager deleted) and the constructor's
-    /// (`fresh`: a new contagion manager); Reset does both.
-    pub(super) fn reset(&mut self, clear: bool, fresh: bool) {
-        if clear {
-            self.staged = None;
-            self.calamities = None;
-            self.contagion = None;
-        }
-        if fresh {
-            self.contagion = Some(Box::default());
-        }
-    }
-}
-
-/// A save chunk borrows the same live session as the map and players.
-pub(super) fn save_calamities(owner: &'static crate::sim_world::WorldCell) -> P {
-    let chunk = new_calamities();
-    with_pch(chunk, |c| c.save_source = Some(owner));
-    chunk
-}
-
-/// An empty calamity chunk with a fresh contagion manager.
-pub(super) fn new_calamities() -> P {
-    let mut record = PchRecord { save_source: None, owner: None, staged: None, calamities: None, contagion: None };
-    record.reset(false, true);
-    super::persistent::register(SaveChunk::Calamities(std::sync::Mutex::new(record)))
-}
-
-/// Staged records and the contagion manager drop with the last reference.
-pub(super) fn delete_calamities(helper: P) {
-    super::persistent::retire(helper, ChunkKind::Calamities);
+    sim_world.calamity_helpers.get(helper).expect("live calamity helper").owner.clone()
 }
 
 /// `EEPChecksum::Load`: the verbose flag and the described checksum entries; the first read error.
-pub fn pc_load(chunk: P, file: Pf) -> i32 {
-    super::persistent::with_checksum(chunk, |set| load_checksum(set, file))
-}
-
-fn load_checksum(set: &mut ErrorChecksum, file: Pf) -> i32 {
+pub(super) fn load_checksum(set: &mut ErrorChecksum, file: Pf) -> i32 {
     set.clear();
     let mut verbose = false;
     let mut r = file.read_bool(&mut verbose);
@@ -1059,11 +951,7 @@ fn load_checksum(set: &mut ErrorChecksum, file: Pf) -> i32 {
 }
 
 /// `EEPChecksum::Save`: the verbose flag and the described checksum entries; the first write error.
-pub fn pc_save(chunk: P, file: Pf) -> i32 {
-    super::persistent::with_checksum(chunk, |set| save_checksum(set, file))
-}
-
-fn save_checksum(set: &ErrorChecksum, file: Pf) -> i32 {
+pub(super) fn save_checksum(set: &ErrorChecksum, file: Pf) -> i32 {
     let count = set.entries.len();
     let mut r = file.write_bool(set.verbose);
     if r != PF_OK {
@@ -1094,8 +982,6 @@ mod tests {
     #[test]
     fn a_staged_calamity_chunk_cannot_alias_the_live_session() {
         use std::sync::Arc;
-        let live = new_calamities();
-        let pending = new_calamities();
         let mut first = ee_sim::World::new();
         let mut second = ee_sim::World::new();
         // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
@@ -1113,19 +999,23 @@ mod tests {
         let live_handle = activate(&mut first);
         let pending_handle = activate(&mut second);
         assert_ne!(live_handle, pending_handle);
-        with_pch(live, |c| c.owner = Some(first.shared.environment.clone()));
-        assert!(calamity_owner(pending).is_none());
-        let in_flight = calamity_owner(live).unwrap();
+        for (world, owner) in [(&mut first, true), (&mut second, false)] {
+            assert!(calamity_owner(world).is_none());
+            let owner = owner.then(|| world.shared.environment.clone());
+            world.world_record.mCalamityHelper = world.calamity_helpers.insert(CalamityHelper::new(owner));
+        }
+        assert!(calamity_owner(&second).is_none());
+        let in_flight = calamity_owner(&first).unwrap();
         let retired = Arc::downgrade(&in_flight);
-        delete_calamities(live);
-        with_pch(pending, |c| c.owner = Some(second.shared.environment.clone()));
-        assert!(!Arc::ptr_eq(&in_flight, &calamity_owner(pending).unwrap()));
+        drop(first.calamity_helpers.remove(first.world_record.mCalamityHelper));
+        let pending = second.world_record.mCalamityHelper;
+        live(pending, &mut second).owner = Some(second.shared.environment.clone());
+        assert!(!Arc::ptr_eq(&in_flight, &calamity_owner(&second).unwrap()));
         assert_eq!(first.active_casts.active_handles(), [live_handle]);
         drop(first);
         assert_eq!(second.active_casts.active_handles(), [pending_handle]);
         drop(in_flight);
         assert!(retired.upgrade().is_none());
-        delete_calamities(pending);
     }
 
     #[test]
@@ -1297,25 +1187,25 @@ mod tests {
     fn repair_preserves_missing_class_slots_without_loading_media() {
         let sim_world = &mut ee_sim::World::new();
         let owner = crate::sim_world::WorldCell::isolated();
-        let helper = new_calamities();
         let missing = ee_sim::world::heads::CalamityHead::empty();
         let mut missing_with_caster = ee_sim::world::heads::CalamityHead::empty();
         missing_with_caster.fields.mOriginatingUnitID = 123;
         let db = &sim_world.calamity_classes;
         let staged = vec![db.stage_restore(missing, (0, 30)), db.stage_restore(missing_with_caster, (0, 30))];
-        with_pch(helper, |c| c.staged = Some(staged));
-        assert_eq!(pch_repair(&owner, helper, sim_world), 0);
-        assert!(with_pch(helper, |c| c.staged.is_none()));
-        assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [None, None]);
-        assert_eq!(pch_repair(&owner, helper, sim_world), 0);
-        assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [None, None]);
-        delete_calamities(helper);
+        let mut loaded = CalamityHelper::new(None);
+        loaded.staged = Some(staged);
+        let helper = sim_world.calamity_helpers.insert(loaded);
+        for _ in 0..2 {
+            assert_eq!(pch_repair(&owner, helper, sim_world), 0);
+            let record = live(helper, sim_world);
+            assert!(record.staged.is_none());
+            assert_eq!(record.calamities.as_ref().unwrap().handles(), [None, None]);
+        }
     }
 
     #[test]
     fn pre_030_contagions_do_not_resolve_casters_or_publish_helper_links() {
         let owner = crate::sim_world::WorldCell::isolated();
-        let helper = new_calamities();
         let handle = crate::gamecpp::calamity_objects::install_test_class(
             &owner,
             EeCalamityClassFields { mClassEnum: 7, mID: 0, ..Default::default() },
@@ -1334,14 +1224,16 @@ mod tests {
                 assert_eq!(file.write_ulong(word), 0);
             }
             crate::gamecpp::mem_file_rewind(file.0);
-            assert_eq!(pch_load(&owner, helper, 0, 29, file, sim_world), 0);
-            assert!(with_pch(helper, |c| matches!(c.staged.as_deref(), Some([None]))));
-            assert!(with_pch(helper, |c| c.contagion_manager().helper_mut(5).is_some()));
+            let mut loaded = CalamityHelper::new(None);
+            assert_eq!(pch_load(&owner, &mut loaded, 0, 29, file, sim_world), 0);
+            assert!(matches!(loaded.staged.as_deref(), Some([None])));
+            assert!(loaded.contagion_manager().helper_mut(5).is_some());
+            let helper = sim_world.calamity_helpers.insert(loaded);
             assert_eq!(pch_repair(&owner, helper, sim_world), 0);
-            assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [None]);
-            assert!(with_pch(helper, |c| c.contagion_manager().helpers().next().is_none()));
+            let record = live(helper, sim_world);
+            assert_eq!(record.calamities.as_ref().unwrap().handles(), [None]);
+            assert!(record.contagion_manager().helpers().next().is_none());
         });
-        delete_calamities(helper);
     }
 
     #[test]
@@ -1357,21 +1249,17 @@ mod tests {
                 world.register_unplaced_player(player).raw()
             })
         });
-        let helper = new_players(None);
-        let chunk = chunk(helper);
-        let mut guard = chunk.players().roster.lock().unwrap();
-        let roster = &mut *guard;
+        let mut chunk = PlayerChunk::for_loading();
         assert_eq!(
             (&owner as &dyn ee_sim::world::game_hooks::GameWorld)
-                .update(|sim_world| roster.publish(&owner, None, true, sim_world)),
+                .update(|sim_world| chunk.publish(None, true, sim_world)),
             PF_OK
         );
-        assert!(!roster.fields.mLoaded);
+        assert!(!chunk.fields.mLoaded);
         for player in [first, second] {
             let read = Ok(StagedPlayer { player, script: None });
             assert_eq!(
-                (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| roster.publish(
-                    &owner,
+                (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| chunk.publish(
                     Some(read),
                     false,
                     sim_world
@@ -1379,60 +1267,35 @@ mod tests {
                 PF_OK
             );
         }
-        assert!(roster.fields.mLoaded);
+        assert!(chunk.fields.mLoaded);
         assert_eq!(
-            (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| roster.publish(
-                &owner,
+            (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| chunk.publish(
                 Some(Err(PF_FAILED)),
                 false,
                 sim_world
             )),
             PF_FAILED
         );
-        assert_eq!(roster.players, [first, second]);
+        assert_eq!(chunk.players, [first, second]);
         owner.inspect(std::panic::Location::caller(), |world| {
             for (me, other) in [(first, second), (second, first)] {
                 let lists = world.player_by_handle(me as u64).unwrap().lists.as_ref().unwrap();
                 assert_eq!(lists[PlayerList::Allies], [other as u64]);
             }
         });
-        drop(guard);
-        delete_players(helper);
     }
 
     #[test]
-    fn helper_chunks_are_borrowed_shared_and_changed_from_two_threads() {
-        let players_chunk = new_players(None);
-        let calamities = new_calamities();
-        std::thread::scope(|s| {
-            for _ in 0..2 {
-                s.spawn(|| {
-                    for i in 0..500 {
-                        with_roster(players_chunk, |r| r.players.push(i));
-                        with_pch(calamities, |c| c.contagion_manager().helpers().count());
-                        assert!(fields(players_chunk).mIsForLoading);
-                    }
-                });
-            }
-        });
-        // a shared borrow of the chunk, its members changed only under its lock
-        assert!(std::sync::Arc::ptr_eq(&chunk(players_chunk), &chunk(players_chunk)));
-        assert_eq!(players(players_chunk).len(), 1000);
-        assert!(calamity_owner(calamities).is_none());
-        delete_players(players_chunk);
-        delete_calamities(calamities);
-    }
-
-    #[test]
-    fn a_loading_roster_starts_empty_and_unpublished() {
-        let p = new_players(None);
+    fn a_loading_roster_starts_empty_and_without_a_local_player() {
+        let mut chunk = PlayerChunk::for_loading();
         assert_eq!(
-            fields(p),
+            chunk.fields,
             EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false }
         );
-        assert!(players(p).is_empty());
-        delete_players(p);
-        assert_eq!(ChunkKind::of(p), None);
+        assert!(chunk.players.is_empty());
+        assert_eq!(chunk.local_index(), Err(PP_NOT_LOADED));
+        (chunk.fields.mLoaded, chunk.fields.mLocalPlayerIndex) = (true, 2);
+        assert_eq!(chunk.local_index(), Ok(2));
     }
 
     #[test]
