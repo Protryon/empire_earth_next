@@ -92,7 +92,8 @@ pub(crate) fn apply_civilization_file(
             if let Some(capture) = purchase.capture() {
                 crate::civilization::civ_capture::manager(&mut io, capture);
             }
-            let purchase = if io.civf_in_scenario_editor() { purchase.without_traits() } else { purchase };
+            let purchase =
+                if crate::ui_runtime::ui_objects::in_scenario_editor() { purchase.without_traits() } else { purchase };
             purchase.finish(sim_world);
             0
         }

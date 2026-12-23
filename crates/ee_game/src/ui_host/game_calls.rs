@@ -314,9 +314,7 @@ pub(crate) fn le_difficulty_levels<C: Cpp + ?Sized>(c: &mut C, level: i32) {
 }
 
 pub(crate) fn le_remove_host<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    let action = c.remove_player_new(0xfe);
-    c.post_action(action, sim_world);
-    c.action_dereference(action, sim_world);
+    c.post_remove_host();
 }
 
 pub(crate) fn le_lobby_rejoin<C: Cpp + ?Sized>(c: &mut C) -> u32 {
@@ -370,10 +368,7 @@ pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_w
 }
 
 pub(crate) fn go_user_pause<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    // Both the options menu and the HUD transfer a separate reference to the queue.
-    let action = c.user_pause_new();
-    c.post_action(action, sim_world);
-    c.action_dereference(action, sim_world);
+    c.post_user_pause();
 }
 
 pub(crate) fn go_to_scenario_load<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
@@ -537,12 +532,12 @@ pub(crate) fn pdcs_request<C: Cpp + ?Sized>(
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    let request = c.civ_request_new(Text::of(&civilization.name), &civilization.upgrades, sim_world);
+    let player = c.cbh_player_id(sim_world);
+    let (name, upgrades) = (Text::of(&civilization.name), &civilization.upgrades);
     if c.comms_multiplayer() {
-        c.send_to_server(request);
+        c.civ_request_send(player, name, upgrades);
     } else {
-        c.civ_request_execute(request, sim_world, world_cell);
-        c.message_dereference(request);
+        c.civ_request_run(player, name, upgrades, sim_world, world_cell);
     }
 }
 

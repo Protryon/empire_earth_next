@@ -64,11 +64,6 @@ pub(crate) fn sci_main_form() -> Option<FormKey> {
     ui_objects::main_game_form()
 }
 
-/// `gUIManager->GetInScenarioEditor()`.
-pub(crate) fn civf_in_scenario_editor() -> bool {
-    ui_objects::in_scenario_editor()
-}
-
 /// Hide the formation controls when a new formation is selected.
 pub(crate) fn main_form_group_disable(group: u32) {
     crate::iced_ui::hud_model::record_group(group, false);

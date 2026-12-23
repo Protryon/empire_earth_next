@@ -102,13 +102,8 @@ fn the_network() {
         "server_allow_new_players(false)\nserver_set_load_responses(false)\nserver_set_load_state(true)\n\
          server_set_game_state(2)\nserver_set_humans(1)\nserver_set_multiplayer(false)"
     );
-    for (message, id) in [(None, 0), (Some(10011), 10011)] {
-        let mut f = Fake::default();
-        f.answer("boot_client_new", &[6]);
-        assert_eq!(
-            asked(f, |h, w| h.boot_client(message, w)).1,
-            format!("boot_client_new({id})\npost_action(6)\naction_dereference(6)")
-        );
+    for (message, posted) in [(None, "None"), (Some(10011), "Some(10011)")] {
+        assert_eq!(calls(|h, w| h.boot_client(message, w)), format!("post_boot_client({posted})"));
     }
     // a client that lost its server after the loading, each asked only when the one before holds
     let mut f = Fake::default();

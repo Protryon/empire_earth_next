@@ -848,9 +848,7 @@ shims! {
     fn set_difficulty_level(level: i32) = es_direct::set_difficulty_level;
     fn set_difficulty_level2(level: i32) = es_direct::set_difficulty_level2;
     @sim_world: &ee_sim::World; fn options_set_difficulty(level: i32) = scr_rec::options_set_difficulty;
-    fn remove_player_new(slot: u8) -> usize = fs_direct::remove_player_new;
-    @sim_world: &mut ee_sim::World; fn post_action(action: usize) = es_direct::post_action;
-    @sim_world: &mut ee_sim::World; fn action_dereference(action: usize) = crate::gamecpp::game_actions_cpp_host::release;
+    fn post_remove_host() = ui15a_direct::post_remove_host;
     fn lobby_net() -> usize = es_direct::lobby_net;
     fn lobby_clear_game_list() = es_direct::lobby_clear_game_list;
     fn lobby_rejoin_room(flag: bool) -> bool = es_direct::lobby_rejoin_room;
@@ -871,7 +869,7 @@ shims! {
     fn lobby_keep_save(header: SaveHeader) = fs_direct::lobby_keep_save;
     @world_cell: &crate::sim_world::WorldCell; fn physics_post(message: u32) = es_direct::physics_post;
     fn post_enter_scenario_editor() -> i32 = es_direct::post_enter_scenario_editor;
-    fn user_pause_new() -> usize = ui15a_direct::user_pause_new;
+    fn post_user_pause() = ui15a_direct::post_user_pause;
     fn form_music(form: u32, out: EeScreensShimOut) = scr_direct::form_music;
     fn form_set_music(form: u32, text: EeScreensShimText) = scr_direct::form_set_music;
     @sim_world: &mut ee_sim::World; fn manager_pop() = scr_direct::manager_pop;
@@ -926,7 +924,7 @@ shims! {
     fn load_scenario_name_from_spec(spec: FileHandle) = es_direct::load_scenario_name_from_spec;
     fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) = ui15a_direct::pgs_send;
     // EEScreens.cpp's more calls (game_calls_more.rs)
-    fn player_event_new() -> usize = ui15a_direct::player_event_new;
+    fn post_player_event() = ui15a_direct::post_player_event;
     @world_cell: &crate::sim_world::WorldCell; fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     @sim_world: &mut ee_sim::World; fn sc_mg_clear_ghosts(form: Option<FormKey>) = uit_direct::sc_mg_clear_ghosts;
@@ -963,11 +961,9 @@ shims! {
     fn pgs_campaign_set_description(text: EeScreensShimText) = es_direct::pgs_campaign_set_description;
     @sim_world: &ee_sim::World; fn lobby_options_read_lock() = es_direct::lobby_options_read_lock;
     @sim_world: &ee_sim::World; fn lobby_options_read_unlock() = es_direct::lobby_options_read_unlock;
-    @sim_world: &ee_sim::World; fn civ_request_new(name: EeScreensShimText, upgrades: &[u32]) -> usize = civ_direct2::civ_request_new;
+    fn civ_request_send(player: u8, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_send;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_run(player: u8, name: EeScreensShimText, upgrades: &[u32]) = civ_direct2::civ_request_run;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
-    fn send_to_server(message: usize) = es_direct::send_to_server;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_execute(message: usize) = crate::gamecpp::message::execute_local_civ_request;
-    fn message_dereference(message: usize) = crate::lle::nemsg::release;
     fn lobby_copy_exists() -> bool = es_direct::lobby_copy_exists;
     @sim_world: &ee_sim::World; fn lobby_copy_new() = ui15a_direct::lobby_copy_new;
     @sim_world: &ee_sim::World; fn lobby_copy_from_options() = ui15a_direct::lobby_copy_from_options;
@@ -1022,12 +1018,12 @@ shims! {
     fn communications() -> usize = uit_globals::communications;
     @world_cell: &'static crate::sim_world::WorldCell; fn new_client() = ui15a_direct::new_client;
     fn client_start_threads() = ui14a_direct::client_start_threads;
-    fn boot_client_new(id: i32) -> usize = ui15a_direct::boot_client_new;
+    fn post_boot_client(message: Option<u32>) = ui15a_direct::post_boot_client;
     fn music_pause() = ui15a_direct::music_pause;
     fn ambient_stop_sounds() = crate::gamecpp::ambient_io::game_stop_sounds;
     fn ambient_pause() = crate::gamecpp::ambient_io::game_pause;
     @sim_world: &mut ee_sim::World; fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
-    fn new_editor_quick_load() -> usize = editor_more_direct::new_editor_quick_load;
+    fn post_editor_quick_load() = editor_more_direct::post_editor_quick_load;
     fn set_quit_flag() = crate::lobby::entry::set_quit_flag;
     fn conductor() -> usize = uit_globals::conductor;
     fn conductor_volume() -> f32 = ui15a_direct::conductor_volume;
@@ -1746,10 +1742,7 @@ shims! {
     @sim_world: &ee_sim::World; fn cbh_civ_max(civ: CivSource) -> i32 = civ_direct::cbh_civ_max;
     @sim_world: &ee_sim::World; fn cbh_civ_purchased(civ: CivSource, out: &mut Vec<u32>) = civ_direct::cbh_civ_purchased;
     @sim_world: &ee_sim::World; fn cbh_civ_name(civ: CivSource, out: EeScreensShimOut) = civ_direct2::cbh_civ_name;
-    fn cbh_request_new(player: u8, name: EeScreensShimText, upgrades: EeScreensShimText) -> usize = civ_direct2::cbh_request_new;
     fn cbh_multiplayer() -> bool = civ_direct::cbh_multiplayer;
-    fn cbh_send_server(message: usize) = civ_direct2::cbh_send_server;
-    fn cbh_message_release(message: usize) = civ_direct2::cbh_message_release;
     @sim_world: &ee_sim::World; fn cbh_game_result() -> i32 = civ_direct::cbh_game_result;
     fn cbh_pause() -> i32 = civ_direct::cbh_pause;
     fn cbh_unpause() -> i32 = civ_direct::cbh_unpause;
@@ -1781,9 +1774,7 @@ shims! {
     fn cbh_startup_directory(out: EeScreensShimOut) = civ_direct2::cbh_startup_directory;
     @sim_world: &ee_sim::World; fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     @sim_world: &ee_sim::World; fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool = civ_direct2::cbh_player_civ_file_is;
-    fn cbh_reset_players_new(players: &[u32]) -> usize = civ_direct2::cbh_reset_players_new;
-    @sim_world: &mut ee_sim::World; fn cbh_post_action(action: usize) = civ_direct2::cbh_post_action;
-    @sim_world: &mut ee_sim::World; fn cbh_action_release(action: usize) = civ_direct2::cbh_action_release;
+    fn cbh_reset_players(players: &[u32]) = civ_direct2::cbh_reset_players;
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EEUIShell.cpp's icon bar (icon_bar_ops.rs)
@@ -1795,15 +1786,6 @@ shims! {
     @sim_world: &ee_sim::World; fn ib_goals_empty(unit: UnitHandle) -> bool = ui14a_direct::ib_goals_empty;
     @sim_world: &ee_sim::World; fn ib_goal_front_none(unit: UnitHandle) -> bool = ui14a_direct::ib_goal_front_none;
     // Network civilization requests (gamecpp/message.rs)
-    fn civf_in_scenario_editor() -> bool = scr_direct::civf_in_scenario_editor;
-    fn civf_multiplayer() -> bool = civ_direct::civf_multiplayer;
-    fn civf_send(message: usize) = civ_direct2::civf_send;
-    fn civf_release(message: usize) = civ_direct2::civf_release;
-    fn civf_refuse_format() = str_direct::civf_refuse_format;
-    fn civf_chat_type() = civ_direct2::civf_chat_type;
-    fn civf_chat() = civ_direct2::civf_chat;
-    fn civf_strings_clear() = str_direct::civf_strings_clear;
-    fn civf_text_clear() = str_direct::civf_text_clear;
     // EEUserInterface.cpp's message host (ui_message_calls.rs)
     fn uim_pause() = ui14a_direct::uim_pause;
     fn uim_resume() = ui14a_direct::uim_resume;

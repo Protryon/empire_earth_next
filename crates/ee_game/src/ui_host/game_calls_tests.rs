@@ -199,13 +199,12 @@ fn the_options_menu() {
 }
 
 #[test]
-fn pause_from_options_or_hud_releases_the_posters_reference() {
+fn pause_from_options_or_hud_posts_one_action() {
     let sim_world = &mut ee_sim::World::new();
     for source in [0, 1] {
         let mut f = Fake::default();
-        f.answer("user_pause_new", &[8]);
         run(&mut f, EE_SCREENS_GAME_GO_USER_PAUSE, source, 0, 0, sim_world);
-        assert_eq!(f.calls(), "user_pause_new()\npost_action(8)\naction_dereference(8)");
+        assert_eq!(f.calls(), "post_user_pause()");
     }
 }
 

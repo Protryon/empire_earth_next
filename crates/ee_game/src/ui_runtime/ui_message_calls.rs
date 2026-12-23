@@ -206,13 +206,10 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn process_event(&mut self, event: &UiEvent, world: &mut World) {
         event.process(None, None, world);
     }
-    fn quick_load(&mut self, world: &mut World) {
+    fn quick_load(&mut self, _: &mut World) {
         // The editor owns the shared quick-save file. Loading reads from
         // disk and must not change the flags of an already queued save.
-        let c = &mut *self.0.c;
-        let load = c.new_editor_quick_load();
-        c.post_action(load, world);
-        c.action_dereference(load, world);
+        self.0.c.post_editor_quick_load();
     }
     fn quit(&mut self) {
         if let Some(ui) = UI.matching(self.0.ui) {
@@ -310,12 +307,7 @@ mod tests {
 
     #[test]
     fn quick_load_posts_its_own_action() {
-        let mut fake = Fake::default();
-        fake.answer("new_editor_quick_load", &[73]);
-        assert_eq!(
-            asked(fake, |h, w| h.quick_load(w)).1,
-            "new_editor_quick_load()\npost_action(73)\naction_dereference(73)"
-        );
+        assert_eq!(asked(Fake::default(), |h, w| h.quick_load(w)).1, "post_editor_quick_load()");
     }
 
     #[test]

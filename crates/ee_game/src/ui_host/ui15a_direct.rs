@@ -23,7 +23,9 @@ use ee_sim::ids::UnitHandle;
 use ee_sim::units::player_civ::EeGameCivFields;
 
 use crate::commands::game_actions::ActionKind;
+use crate::commands::runtime::post_owned;
 use crate::editor::es_direct;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::global_objects::{self as gobj};
 use crate::gamecpp::map::tile_height;
 use crate::gamecpp::{cheats, options, persist_save, records as r, server_direct, startup, wstr};
@@ -207,14 +209,27 @@ pub(crate) fn delete_communications() {
     crate::gamecpp::comm_delete(false);
 }
 
-/// `static_cast<EEAction*>(new EEAUserPauseGame)`.
-pub(crate) fn user_pause_new() -> usize {
-    crate::gamecpp::game_actions_cpp_host::ga_new(ActionKind::Pause) as usize
+pub(crate) fn post_user_pause() {
+    post_owned(GameAction::new(ActionKind::Pause));
 }
 
-/// `static_cast<EEAction*>(new EEAPlayerEvent)`.
-pub(crate) fn player_event_new() -> usize {
-    crate::gamecpp::game_actions_cpp_host::ga_new(ActionKind::PlayerEvent) as usize
+/// The camera goes to the player's last event.
+pub(crate) fn post_player_event() {
+    post_owned(GameAction::new(ActionKind::PlayerEvent));
+}
+
+/// The host leaves its own lobby: the player in the server's slot is removed.
+pub(crate) fn post_remove_host() {
+    const SERVER_SLOT: u8 = 0xfe;
+    post_owned(GameAction::new_with(ActionKind::RemovePlayer, |action| action.mPlayer = SERVER_SLOT));
+}
+
+/// This client leaves the game, with a string resource as the reason.
+pub(crate) fn post_boot_client(message: Option<u32>) {
+    post_owned(GameAction::new_with(ActionKind::Boot, |action| {
+        action.mStringID = message.map_or(0, |id| id as i32);
+        action.mNoPop = true;
+    }));
 }
 
 pub(crate) fn new_local_server(owner: &'static crate::sim_world::WorldCell) {
@@ -251,13 +266,6 @@ pub(crate) fn preview_wall_rust(
         0.0,
         sim_world,
     );
-}
-
-pub(crate) fn boot_client_new(id: i32) -> usize {
-    crate::gamecpp::game_actions_cpp_host::ga_new_with(crate::commands::game_actions::ActionKind::Boot, |act| {
-        act.mStringID = id;
-        act.mNoPop = true;
-    }) as usize
 }
 
 pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {

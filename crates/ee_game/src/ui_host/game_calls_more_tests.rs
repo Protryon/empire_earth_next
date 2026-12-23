@@ -130,17 +130,12 @@ fn the_post_game() {
 #[test]
 fn the_civ_choice() {
     let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    f.answer("civ_request_new", &[5]);
-    run(&mut f, EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0, sim_world);
-    assert_eq!(
-        f.calls(),
-        "civ_request_new(\"\", [])\ncomms_multiplayer()\nciv_request_execute(5)\nmessage_dereference(5)"
-    );
-    let mut f = Fake::default();
-    f.answer("civ_request_new", &[5]).answer("comms_multiplayer", &[1]);
-    run(&mut f, EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0, sim_world);
-    assert_eq!(f.calls(), "civ_request_new(\"\", [])\ncomms_multiplayer()\nsend_to_server(5)");
+    for (multiplayer, request) in [(0, "civ_request_run"), (1, "civ_request_send")] {
+        let mut f = Fake::default();
+        f.answer("cbh_player_id", &[5]).answer("comms_multiplayer", &[multiplayer]);
+        run(&mut f, EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0, sim_world);
+        assert_eq!(f.calls(), format!("cbh_player_id()\ncomms_multiplayer()\n{request}(5, \"\", [])"));
+    }
 }
 
 #[test]

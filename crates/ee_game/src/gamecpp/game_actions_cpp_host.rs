@@ -219,13 +219,6 @@ impl Drop for GameAction {
     }
 }
 
-/// Allocates an `EEAResetAllPlayerInfo` (`EEARust(ActionKind::ResetPlayers)` with `players`).
-pub(crate) fn reset_players_new(players: &[u32]) -> usize {
-    ga_new_with(crate::commands::game_actions::ActionKind::ResetPlayers, |action| {
-        action.data.players.extend_from_slice(players);
-    }) as usize
-}
-
 #[cfg(test)]
 mod hud_action_tests {
     use super::GameAction;

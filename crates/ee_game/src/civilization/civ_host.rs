@@ -140,14 +140,11 @@ impl<C: Cpp> CivGame for Host<C> {
         self.read(|io, out| io.cbh_civ_name(civ, out, sim_world))
     }
     fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World) {
-        let upgrades: Vec<u8> = upgrades.iter().flat_map(|u| u.to_le_bytes()).collect();
-        let message = self.io.cbh_request_new(player, shim(name), EeScreensShimText::of(&upgrades));
         if self.io.cbh_multiplayer() {
-            self.io.cbh_send_server(message);
+            self.io.civ_request_send(player, shim(name), upgrades);
         } else {
             let owner = self.owner.expect("local civilization purchase session");
-            self.io.civ_request_execute(message, sim_world, owner);
-            self.io.cbh_message_release(message);
+            self.io.civ_request_run(player, shim(name), upgrades, sim_world, owner);
         }
     }
 
@@ -262,9 +259,7 @@ impl<C: Cpp> CivGame for Host<C> {
         let players: Vec<u32> =
             (1..players).filter(|&player| c.cbh_player_civ_file_is(player, shim(file), sim_world)).collect();
         if !players.is_empty() {
-            let action = c.cbh_reset_players_new(&players);
-            c.cbh_post_action(action, sim_world);
-            c.cbh_action_release(action, sim_world);
+            c.cbh_reset_players(&players);
         }
     }
     // the game's file, else (into the same name and upgrades) the user's
@@ -298,20 +293,13 @@ mod tests {
     #[test]
     fn the_request_takes_the_name_and_the_upgrades_and_runs_it_alone() {
         let sim_world = &mut ee_sim::World::new();
-        let mut fake = Fake::default();
-        fake.answer("cbh_request_new", &[77]);
-        let mut h = host(fake);
-        h.request_upgrades(2, b"Rome", &[0x0002_0003, 5], sim_world);
-        assert_eq!(
-            h.io.calls(),
-            "cbh_request_new(2, \"Rome\", \"\\u{3}\\0\\u{2}\\0\\u{5}\\0\\0\\0\")\n\
-             cbh_multiplayer()\nciv_request_execute(77)\ncbh_message_release(77)"
-        );
-        let mut fake = Fake::default();
-        fake.answer("cbh_request_new", &[77]).answer("cbh_multiplayer", &[1]);
-        let mut h = host(fake);
-        h.request_upgrades(2, b"Rome", &[], sim_world);
-        assert!(h.io.calls().ends_with("cbh_multiplayer()\ncbh_send_server(77)"));
+        for (multiplayer, request) in [(0, "civ_request_run"), (1, "civ_request_send")] {
+            let mut fake = Fake::default();
+            fake.answer("cbh_multiplayer", &[multiplayer]);
+            let mut h = host(fake);
+            h.request_upgrades(2, b"Rome", &[7, 5], sim_world);
+            assert_eq!(h.io.calls(), format!("cbh_multiplayer()\n{request}(2, \"Rome\", [7, 5])"));
+        }
     }
 
     #[test]
@@ -319,14 +307,13 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("cbh_num_players", &[4]).answer("cbh_player_civ_file_is", &[1, 0, 1]);
-        fake.answer("cbh_reset_players_new", &[50]);
         let mut h = host(fake);
         h.reload_players(b"a.civ\0junk", sim_world);
         assert_eq!(
             h.io.calls(),
             "cbh_num_players()\ncbh_player_civ_file_is(1, \"a.civ\")\n\
              cbh_player_civ_file_is(2, \"a.civ\")\ncbh_player_civ_file_is(3, \"a.civ\")\n\
-             cbh_reset_players_new([1, 3])\ncbh_post_action(50)\ncbh_action_release(50)"
+             cbh_reset_players([1, 3])"
         );
         // nobody plays it: no action
         let mut fake = Fake::default();

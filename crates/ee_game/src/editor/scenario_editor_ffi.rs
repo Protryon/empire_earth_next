@@ -39,7 +39,7 @@ fn center_camera(
 ) {
     let action = ga_new(ActionKind::CenterCamera);
     with_fields(action, |fields| target(fields, sim_world));
-    Ffi.action_dereference(action, sim_world);
+    crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
 }
 
 impl SeHost for Editor {
@@ -130,7 +130,7 @@ impl SeHost for Editor {
         };
         let action = crate::gamecpp::editor_actions_host::sea_new(kind, sim_world);
         crate::commands::runtime::post(action);
-        Ffi.action_dereference(action, sim_world);
+        crate::gamecpp::game_actions_cpp_host::release(action, sim_world);
     }
     fn ask_exit(&mut self) {
         use crate::menu::dialog::request::{Answer, Request};
