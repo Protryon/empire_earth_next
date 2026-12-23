@@ -234,8 +234,19 @@ class CensusTests(unittest.TestCase):
         self.assert_fixture_owners('ee_sim', 'test-world', {'ee_game', 'ee_render'}, implies=['test-rng'])
 
     def test_draw_observers_are_only_a_dev_dependency(self):
-        # ee_sim's own tests enable it for themselves; the others get it through test-world.
-        self.assert_fixture_owners('ee_sim', 'test-rng', {'ee_sim'}, through={'test-world': ['test-rng']})
+        # No crate asks for it by itself: the others get it through test-world, ee_sim's tests from the command line.
+        self.assert_fixture_owners('ee_sim', 'test-rng', set(), through={'test-world': ['test-rng']})
+
+    def test_integration_tests_that_watch_draws_require_the_feature(self):
+        crate = sim['ROOT'] / 'crates/ee_sim'
+        manifest = tomllib.loads((crate / 'Cargo.toml').read_text(encoding='utf-8'))
+        required = {t['name'] for t in manifest['test'] if t['required-features'] == ['test-rng']}
+        watching = {p.stem for p in crate.glob('tests/*.rs') if 'observe_draws' in p.read_text(encoding='utf-8')}
+        self.assertEqual(required, watching)
+        # What a plain run prints about them names each one.
+        note = (crate / 'tests/standalone_world.rs').read_text(encoding='utf-8')
+        note = note[note.index('#[ignore = "left out: '):].split(';')[0].split('left out: ')[1]
+        self.assertEqual(set(note.split(', ')), required)
 
     def test_output_records_do_not_carry_immediate_reply_slots(self):
         for source in ('world/outputs.rs', 'units/audio.rs'):
@@ -254,6 +265,8 @@ class CensusTests(unittest.TestCase):
             manifest = tomllib.loads(path.read_text(encoding='utf-8'))
             if path.parent.name == crate:
                 self.assertEqual(manifest['features'].pop(feature), list(implies))
+                for target in manifest.get('test', []):
+                    target.pop('required-features', None)
                 for other, features in (through or {}).items():
                     self.assertEqual(manifest['features'].pop(other), features)
             support = manifest.get('dev-dependencies', {}).get(crate, {})

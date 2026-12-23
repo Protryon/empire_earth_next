@@ -29,6 +29,9 @@ Requirements (Windows 10/11):
 - Rust, through rustup (`winget install Rustlang.Rustup`): `rust-toolchain.toml` pins the version and rustup
   installs it on the first build. `cargo build --release --bin ee-aoc --bin ee-sim` (or `tools/build_game.py`) builds
   the game and headless simulator; `python -I tools/rust_build.py gate` runs the workspace tests, clippy, and rustfmt.
+- One crate's tests: `cargo test -p <crate>`. For the simulation, `cargo test -p ee_sim --features test-rng` runs
+  everything. Without the feature the four test programs that watch random draws are left out, and an ignored test
+  names them. `cargo test -p ee_sim --lib` needs no feature.
 
 Then:
 
