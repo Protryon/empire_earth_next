@@ -334,7 +334,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     }
     fn update_flight_height(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         use crate::units::{cls_carrier::RouteHeight, cls_move_host::RoutePlan};
-        RoutePlan::Height(class, RouteHeight::Flight).apply(self.records.owner, unit, sim_world);
+        RoutePlan::Height(class, RouteHeight::Flight).apply(self.records.owner, UnitHandle::from_u64(unit), sim_world);
     }
     fn install_holding(
         &mut self,
@@ -346,7 +346,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         use crate::units::cls_move_host::RoutePlan;
         RoutePlan::SpaceshipHolding(class, ee_base::math::types::Ge3DPoint::new(x, y, z)).apply(
             self.records.owner,
-            unit,
+            UnitHandle::from_u64(unit),
             sim_world,
         );
     }
@@ -433,7 +433,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool, sim_world: &mut crate::World) {
         crate::units::cls_move_host::ee_units_mv_path_toward_in(
             self.records.owner,
-            unit,
+            UnitHandle::from_u64(unit),
             from[0],
             from[1],
             from[2],

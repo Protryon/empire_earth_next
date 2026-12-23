@@ -1,5 +1,6 @@
 //! Paid research survives rebuilding both the seat and the producing unit.
 use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::UnitHandle;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, TechNodeId},
     unit_ids::EEUnitCategory,
@@ -199,7 +200,7 @@ fn training_ground(world: &mut World) {
         let handle = world.register_upgrade(upgrade);
         let owner = world.player_mut(slot).unwrap();
         owner.objects.upgrades.resize(53, 0);
-        owner.objects.upgrades[id as usize] = handle;
+        owner.objects.upgrades[id as usize] = handle.raw_u64();
     }
     let tree = world.player(slot).unwrap().objects.mTechnologies.unwrap();
     let node = world.tech().tree_get(tree, 1130).unwrap();
@@ -433,7 +434,7 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
             assert_eq!(child.unit.mUnitClass, Some(ClassId::new(31)));
             assert_eq!(child.unit.mHitPoints, 70);
             let pos = child.rts.mTile.unwrap();
-            assert!(world.map().unwrap().tile_at_pos(pos).unwrap().unit_snapshot().contains(&child.as_handle()));
+            assert!(world.map().unwrap().tile_at_pos(pos).unwrap().unit_snapshot().contains(&child.key().unwrap()));
             (pos, world.gameplay_seed())
         })
     });
@@ -567,7 +568,10 @@ fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
             assert_eq!(child.unit.mUnitClass, Some(ClassId::new(31)));
             assert_eq!(child.unit.mHitPoints, 70);
             let tile = world.map().unwrap().tile_at_pos(child.rts.mTile.unwrap()).unwrap();
-            assert_eq!(tile.unit_snapshot().iter().filter(|&&h| h == child.as_handle()).count(), 1);
+            assert_eq!(
+                tile.unit_snapshot().iter().filter(|&&h| h == UnitHandle::from_u64(child.as_handle()).unwrap()).count(),
+                1
+            );
         }
     };
     live.inspect(|w| check(w, 200, 9));

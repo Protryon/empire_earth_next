@@ -236,7 +236,7 @@ The groups and the selection:
 - `refresh_terrain_visibility` (`world.rs`, twice), `remove_ally` (`persist_save.rs`) and `Departure::record` (`world.rs`): nothing to change.
 - `player_clear`, `flare` (`sim_host.rs`), `notify_loaded`, `kill_all`, `restart_towns_in`, `restore_patrols`, `kill_stranded_units`, `player_alloc::delete`, `load_player`, `add_pending` (`editor_whole_ffi.rs`) and `update_population_limit`: the old code already tested for 0 before the call.
 
-## Outside units/: cp/, tech/, scenario/, netmsg/, ai/ and app/
+## Outside units/: cp/, tech/, scenario/, netmsg/, ai/, app/ and world/
 
 Lane `rust-handles1`, base `942f1ee738`. The computer player's herds, towns, resource centres and units, and in `tech/` the calamity casts, classes and contagions, the area effects' units and the tech tree's nodes. New handles in `ids.rs`: `CenterHandle`, `CastHandle`, `CalamityClassHandle` and `ContagionFunctorHandle`, and `UnitSetHandle` for a unit set's index plus one. Tech nodes are `Option<TechNodeId>` instead of the packed key. `units/` still takes integers in most places and converts at the call.
 
@@ -255,8 +255,17 @@ grep -rnP "\b$N: *&?(mut )?(\[|Vec<|Option<|&\[|Box<|HashMap<|BTreeMap<|BTreeSet
 | `netmsg/` | 69 | 1 |
 | `ai/` | 27 | 5 |
 | `app/` | 24 | 1 |
+| `world/` | 78 | 38 |
 
-What is left there is not a handle: slot numbers, counts and masks of players, the number of a saved group, an area's packed fields, and plain numbers in tests.
+What is left outside `world/` is not a handle: slot numbers, counts and masks of players, the number of a saved group, an area's packed fields, and plain numbers in tests.
+
+In `world/`:
+
+- A tile's units are `Vec<UnitHandle>`. A list with a 0 in it can no longer be made. Tests that put one there use a handle no unit has.
+- A tile has a `TileHandle`, and an upgrade's `register_upgrade` returns its `StatsHandle`.
+- The lookups of maps, tiles and upgrades take `impl HandleKey<_>`, like those of herds and towns: the handle, an `Option` of it, or the integer of a caller not yet converted.
+- An effect's units (`EffectPlace`) are `Option<UnitHandle>`. A `GroupView` holds a `GroupId`.
+- Left as they are: `handle_map.rs`, the table under all of these, which is keyed by the number; the handles of graphics, sounds and storms, which are not simulation records; `UnitRef` and `UnitKey`, which only `units/` uses. `Keyed`, the store of the calamity helpers and the environment managers, still gives out plain numbers.
 
 A network message keeps its bytes. Its readers and writers still use the 32-bit ids of the wire. Only what a message became after the lookup changed its type.
 
@@ -273,6 +282,8 @@ A network message keeps its bytes. Its readers and writers still use the 32-bit 
 | A scenario effect's graphic or area refresh for a unit that is gone | Asked for the media of unit 0, which made nothing | Asks for nothing |
 | A Lua AI's resource centre with a unit that no longer resolves | Listed it as 0 | Leaves it out |
 | A damage notice to a Lua AI about unit 0 | Was queued, then found no unit | Is not queued |
+| A footprint linked for a missing unit (`link_footprint`) | Put a 0 in the unit lists of its tiles | Does nothing |
+| A saved tile list with an empty entry | Would have been written as `0xffffffff` | Cannot occur |
 
 ## Traps
 

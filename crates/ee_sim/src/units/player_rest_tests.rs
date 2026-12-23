@@ -263,7 +263,7 @@ fn class_media_load_and_unload() {
     w.upgrade_mut(up).unwrap().fields.mMediaCount = 1;
     let mut p = Box::new(Player::new());
     p.lists = Some(Box::default());
-    p.objects.upgrades = vec![0, 0, up, up];
+    p.objects.upgrades = vec![0, 0, up.raw_u64(), up.raw_u64()];
     let owner = w.register_unplaced_player(p);
     let mut load = EditorClassMedia::load(owner);
     let work = load.advance(&mut w).unwrap();
@@ -654,7 +654,7 @@ fn media_report_owns_player_lines_and_walks_only_pooled_units_in_reverse() {
     let mut p = Box::new(Player::new());
     p.rts.mPlayerID = 3;
     p.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
-    p.objects.upgrades = vec![0, handle, 0];
+    p.objects.upgrades = vec![0, handle.raw_u64(), 0];
     p.lists.get_or_insert_with(Default::default).warnings = vec![c"one".to_owned(), c"two".to_owned()];
     let players = [0, world.name_player(&mut p).raw_u64()];
     world.set_player(PlayerId::new(3).unwrap(), p);

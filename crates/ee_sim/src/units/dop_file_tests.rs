@@ -124,7 +124,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
     let pid = crate::ids::PlayerId::new(1).unwrap();
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.links.mModel = GraphicObjectHandle::from_raw(37);
-    owner.objects.upgrades = vec![w.register_upgrade(stats); 0x137];
+    owner.objects.upgrades = vec![w.register_upgrade(stats).raw_u64(); 0x137];
     w.set_player(pid, owner);
     let mut linked = Box::new(crate::world::Unit::new(true));
     linked.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

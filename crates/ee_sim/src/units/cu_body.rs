@@ -3218,7 +3218,7 @@ pub(super) fn find_contacts_in(world: &mut crate::World, unit: Option<UnitHandle
                 continue;
             };
             for handle in tile.unit_snapshot() {
-                let other = rec::complex_of(world, UnitHandle::from_u64(handle));
+                let other = rec::complex_of(world, Some(handle));
                 if other.is_none() || other == unit {
                     continue;
                 }

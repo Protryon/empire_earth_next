@@ -1,6 +1,7 @@
 //! The Units tab's wall and gate tools: what a class of the list places, and the tiles a wall covers.
 
 use ee_base::math::types::Ge2DPoint;
+use ee_sim::ids::PlayerId;
 use ee_sim::world::UnitClass;
 
 /// The shell's build tools.
@@ -21,8 +22,8 @@ pub enum Placing {
 /// A class of the list for a player: whether the player may place it, and as what.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlaceChoice {
-    /// -1 for a slot without a player.
-    pub player_id: i32,
+    /// None for a slot without a player.
+    pub player: Option<PlayerId>,
     pub placeable: bool,
     pub kind: Placing,
 }
@@ -31,11 +32,11 @@ pub(crate) fn is_gate(class: &UnitClass) -> bool {
     class.fields.mCategory == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as u32
 }
 
-pub(crate) fn place_choice(player_id: i32, class: Option<&UnitClass>, wall: bool) -> PlaceChoice {
-    let placeable = class.is_some_and(|class| match player_id {
-        0 => class.fields.mIsGaiaPlaceable,
-        1.. => class.fields.mIsPlayerPlaceable,
-        _ => false,
+pub(crate) fn place_choice(player: Option<PlayerId>, class: Option<&UnitClass>, wall: bool) -> PlaceChoice {
+    let placeable = class.is_some_and(|class| match player.map(PlayerId::index) {
+        None => false,
+        Some(0) => class.fields.mIsGaiaPlaceable,
+        Some(_) => class.fields.mIsPlayerPlaceable,
     });
     let kind = if wall {
         Placing::Wall
@@ -44,7 +45,7 @@ pub(crate) fn place_choice(player_id: i32, class: Option<&UnitClass>, wall: bool
     } else {
         Placing::Unit
     };
-    PlaceChoice { player_id, placeable, kind }
+    PlaceChoice { player, placeable, kind }
 }
 
 /// The tiles of the wall's preview: the one under the mouse, or all from the wall's start to it.
@@ -79,17 +80,18 @@ mod tests {
         class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as u32;
         class.fields.mIsGaiaPlaceable = false;
         class.fields.mIsPlayerPlaceable = true;
-        let choice = |id, placeable, kind| PlaceChoice { player_id: id, placeable, kind };
-        assert_eq!(place_choice(2, Some(&class), false), choice(2, true, Placing::Gate));
-        assert_eq!(place_choice(0, Some(&class), false), choice(0, false, Placing::Gate));
-        assert_eq!(place_choice(-1, Some(&class), false), choice(-1, false, Placing::Gate));
+        let choice = |player, placeable, kind| PlaceChoice { player, placeable, kind };
+        let (gaia, player) = (PlayerId::new(0), PlayerId::new(2));
+        assert_eq!(place_choice(player, Some(&class), false), choice(player, true, Placing::Gate));
+        assert_eq!(place_choice(gaia, Some(&class), false), choice(gaia, false, Placing::Gate));
+        assert_eq!(place_choice(None, Some(&class), false), choice(None, false, Placing::Gate));
         // The tech node makes a wall whatever the class is.
-        assert_eq!(place_choice(2, Some(&class), true), choice(2, true, Placing::Wall));
+        assert_eq!(place_choice(player, Some(&class), true), choice(player, true, Placing::Wall));
         class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource as u32;
         class.fields.mIsGaiaPlaceable = true;
         class.fields.mIsPlayerPlaceable = false;
-        assert_eq!(place_choice(0, Some(&class), false), choice(0, true, Placing::Unit));
-        assert_eq!(place_choice(2, Some(&class), false), choice(2, false, Placing::Unit));
-        assert_eq!(place_choice(2, None, false), choice(2, false, Placing::Unit));
+        assert_eq!(place_choice(gaia, Some(&class), false), choice(gaia, true, Placing::Unit));
+        assert_eq!(place_choice(player, Some(&class), false), choice(player, false, Placing::Unit));
+        assert_eq!(place_choice(player, None, false), choice(player, false, Placing::Unit));
     }
 }

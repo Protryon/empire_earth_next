@@ -2,6 +2,7 @@
 //! adjacent edits together and releases the World before resolving external work.
 
 use super::{GameWorld, LoadPhase};
+use crate::ids::UnitHandle;
 use crate::tech::{
     area_effect_save::{AreaRestore, EeAreaEffectRunning},
     area_records::AreaLinks,

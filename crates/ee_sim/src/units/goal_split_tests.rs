@@ -37,7 +37,7 @@ fn health_is_resolved_again_after_a_building_part_changes() {
     stats.fields.mMaxHitPoints = 250;
     let mut part = Box::new(Unit::new(true));
     part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    part.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    part.unit.mStats = Some(world.register_upgrade(stats));
     let (id, part) = world.units_mut().insert(part, false);
     let mut outer = Box::new(Unit::new(true));
     outer.complex.mNextPart = Some(id);
@@ -96,7 +96,7 @@ fn gather_timing_uses_the_work_factor_from_the_same_world_as_the_unit() {
         stats.fields.mGatherTimes[0] = 8;
         let mut worker = Box::new(Unit::new(true));
         worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        worker.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        worker.unit.mStats = Some(world.register_upgrade(stats));
         let (_, unit) = world.units_mut().insert(worker, true);
         let mut wood = Box::new(Unit::new(false));
         wood.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;

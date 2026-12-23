@@ -5,7 +5,7 @@
 // an arm's constant that is not in scope would bind everything: refuse it
 #![deny(non_snake_case, unreachable_patterns)]
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle};
 use crate::units::rec::{player_handle_in, unit_in};
 use crate::units::step::UnitStep;
 use crate::world::WorldView;
@@ -292,11 +292,11 @@ impl Records for View<'_> {
     fn complex_built(&mut self, unit: Option<UnitHandle>) -> bool {
         self.complex_record(unit).is_some_and(|u| u.complex.mIsBuilt)
     }
-    fn unit_under_mouse(&mut self) -> i32 {
+    fn unit_under_mouse(&mut self) -> Option<SavedUnitId> {
         self.0.editor.unit_under_mouse
     }
-    fn world_unit(&mut self, id: i32) -> Option<UnitHandle> {
-        world_unit_in(self.0, id as u32)
+    fn world_unit(&mut self, id: SavedUnitId) -> Option<UnitHandle> {
+        world_unit_in(self.0, id.raw())
     }
     fn type_weight(&mut self, kind: i32) -> i32 {
         let classes = self.0.unit_classes();
@@ -671,7 +671,7 @@ mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::{ClassId, PlayerId, StatsHandle};
+    use crate::ids::{ClassId, PlayerId};
     use crate::world::{player::Player, unit::Unit, unit_class::UnitClass, unit_class_upgrade::UnitClassUpgrade};
 
     #[test]
@@ -822,7 +822,7 @@ mod tests {
         u.rts.mUnitID = u32::MAX;
         let v = w.units_mut().get_mut(second).unwrap();
         v.unit.mHitPoints = 15;
-        v.unit.mStats = StatsHandle::from_u64(stats);
+        v.unit.mStats = Some(stats);
         v.complex.mPreviousPart = Some(first);
         v.complex.mIsBuilt = true;
         v.complex.mAnimation = 7;
@@ -831,7 +831,7 @@ mod tests {
         let hp = &mut w.upgrade_mut(stats).unwrap().fields.mMaxHitPoints;
         *hp = 50;
         assert_eq!(w.upgrade_max_hp(0, 0.5), None);
-        assert_eq!(w.upgrade_max_hp(stats, 0.5), Some(1.2));
+        assert_eq!(w.upgrade_max_hp(stats.raw_u64(), 0.5), Some(1.2));
         assert_eq!(w.upgrade(stats).unwrap().fields.mMaxHitPoints, 60);
         assert!(!w.change_footprint([2, 3], 1, Some(b), false));
         assert!(w.change_footprint([2, 3], 1, Some(b), true));

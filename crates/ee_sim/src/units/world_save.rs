@@ -1055,12 +1055,12 @@ fn save_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, saved: SavedSchedule) {
 /// A sparse snapshot in grid order. Saves need only crowded tiles. Loads
 /// inspect every requested index, even a single unit or a missing tile.
 #[derive(Default)]
-pub struct TileLists(std::collections::BTreeMap<u32, Vec<u64>>);
+pub struct TileLists(std::collections::BTreeMap<u32, Vec<UnitHandle>>);
 
-struct TileChanges(Vec<(u32, Vec<u64>)>);
+struct TileChanges(Vec<(u32, Vec<UnitHandle>)>);
 
 impl TileLists {
-    fn snapshot<'a>(count: u32, saved: Option<&[(u32, Vec<u32>)]>, units: impl Fn(u32) -> &'a [u64]) -> Self {
+    fn snapshot<'a>(count: u32, saved: Option<&[(u32, Vec<u32>)]>, units: impl Fn(u32) -> &'a [UnitHandle]) -> Self {
         let mut tiles = Self::default();
         if let Some(saved) = saved {
             for (index, _) in saved {
@@ -1087,17 +1087,11 @@ impl TileLists {
         })
     }
 
-    fn ids(self, unit_id: impl Fn(u64) -> u32) -> Vec<(u32, Vec<u32>)> {
-        self.0
-            .into_iter()
-            .map(|(index, units)| {
-                let ids = units.into_iter().map(|u| if u == 0 { u32::MAX } else { unit_id(u) }).collect();
-                (index, ids)
-            })
-            .collect()
+    fn ids(self, unit_id: impl Fn(UnitHandle) -> u32) -> Vec<(u32, Vec<u32>)> {
+        self.0.into_iter().map(|(index, units)| (index, units.into_iter().map(&unit_id).collect())).collect()
     }
 
-    fn changes(self, tiles: &[(u32, Vec<u32>)], unit_id: impl Fn(u64) -> u32) -> (TileChanges, u32) {
+    fn changes(self, tiles: &[(u32, Vec<u32>)], unit_id: impl Fn(UnitHandle) -> u32) -> (TileChanges, u32) {
         let Self(mut lists) = self;
         let mut changes = TileChanges(Vec::new());
         let mut other: u32 = 0;
@@ -1105,22 +1099,12 @@ impl TileLists {
             let Some(nodes) = lists.get_mut(index) else {
                 break;
             };
-            let mut units: Vec<u64> = Vec::new();
+            let mut units: Vec<UnitHandle> = Vec::new();
             if nodes.len() == ids.len() {
                 for &id in ids {
-                    let mut found = 0u64;
-                    for &unit in nodes.iter() {
-                        if found != 0 {
-                            break;
-                        }
-                        if unit != 0 && unit_id(unit) == id && !units.contains(&unit) {
-                            found = unit;
-                        }
-                    }
-                    if found == 0 {
-                        break;
-                    }
-                    units.push(found);
+                    let found = nodes.iter().copied().find(|&unit| unit_id(unit) == id && !units.contains(&unit));
+                    let Some(unit) = found else { break };
+                    units.push(unit);
                 }
             }
             if units.len() != nodes.len() || units.len() != ids.len() {

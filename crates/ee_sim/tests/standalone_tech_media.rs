@@ -10,7 +10,7 @@ fn node_load_and_unload_balance_both_class_references_without_a_sink() {
         let key = world.register_upgrade(UnitClassUpgrade::new(None));
         let id = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.objects.upgrades = vec![0, key];
+        player.objects.upgrades = vec![0, key.raw_u64()];
         world.set_player(id, player);
         let tech = world.tech_mut();
         let node = tech.new_node(false);

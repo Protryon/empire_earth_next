@@ -1,10 +1,15 @@
 use super::*;
+
+fn form_key() -> FormKey {
+    FormKey::from_word(0x50).unwrap()
+}
+
 /// A recording host over a small world: colour types 0x10, 0x20, 0x30 (ids 1, 2, 3), terrains 0x100 .. 0x300 (ids 7,
 /// 8, 9; colour types 2, 9 (no table), 1; the last ambient-only with unit class 44).
 #[derive(Default)]
 struct Rec {
     log: Vec<TerrainChange>,
-    picks: Vec<(usize, [f32; 2], BrushPick)>,
+    picks: Vec<(FormKey, [f32; 2], BrushPick)>,
     current: bool,
 }
 
@@ -21,11 +26,11 @@ impl TerrainHost for Rec {
 }
 
 impl BrushHost for Rec {
-    fn current_mouse(&self, _: usize) -> Option<[f32; 2]> {
+    fn current_mouse(&self, _: FormKey) -> Option<[f32; 2]> {
         self.current.then_some([5., 6.])
     }
 
-    fn highlight(&mut self, form: usize, at: [f32; 2], pick: BrushPick, _: &ee_sim::World) {
+    fn highlight(&mut self, form: FormKey, at: [f32; 2], pick: BrushPick, _: &ee_sim::World) {
         self.picks.push((form, at, pick));
     }
 }
@@ -44,7 +49,7 @@ fn tables() -> Tables {
 
 fn tab(_h: &mut Rec) -> TerrainTab {
     let mut index = 20;
-    let t = TerrainTab::from_tables(tables(), 0x50, SharedEditorModel::default());
+    let t = TerrainTab::from_tables(tables(), form_key(), SharedEditorModel::default());
     t.mount(&mut index);
     assert_eq!(index, 28);
     t
@@ -130,10 +135,10 @@ fn mouse_and_check() {
     let t = tab(&mut h);
     h.log.clear();
     t.update(&mut h, sim_world);
-    assert_eq!(h.picks[0], (0x50, [5., 6.], BrushPick::Ground { centered: true }));
+    assert_eq!(h.picks[0], (form_key(), [5., 6.], BrushPick::Ground { centered: true }));
     t.model.lock().terrain.mode = TerrainPaintMode::Bulldozer;
     t.mouse_move(&mut h, [1.0, 2.0], sim_world);
-    assert_eq!(h.picks[1], (0x50, [1., 2.], BrushPick::Ground { centered: false }));
+    assert_eq!(h.picks[1], (form_key(), [1., 2.], BrushPick::Ground { centered: false }));
     h.current = false;
     t.update(&mut h, sim_world);
     assert_eq!(h.picks.len(), 2);
@@ -150,8 +155,8 @@ fn mouse_and_check() {
 fn model_picks_publish_terrain_and_colour_without_reading_controls() {
     let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new();
-    let form = crate::editor::editor_form::EditorForm::new(0x50, Default::default());
-    let t = TerrainTab::from_tables(tables(), 0x50, form.model.clone());
+    let form = crate::editor::editor_form::EditorForm::alone();
+    let t = TerrainTab::from_tables(tables(), form_key(), form.model.clone());
     h.log.clear();
     t.pick_type(&mut h, 2, sim_world);
     let selection = form.snapshot().terrain;
@@ -187,7 +192,7 @@ fn model_panel_loads_and_unloads_the_selected_terrain_without_preview_controls()
     let sim_world = &mut ee_sim::World::new();
     let mut h = Rec::new();
     let mut index = 20;
-    let t = TerrainTab::from_tables(tables(), 0x50, SharedEditorModel::default());
+    let t = TerrainTab::from_tables(tables(), form_key(), SharedEditorModel::default());
     t.mount(&mut index);
     assert_eq!(index, 28);
     assert_eq!(t.sets, [1, 0, 0]);

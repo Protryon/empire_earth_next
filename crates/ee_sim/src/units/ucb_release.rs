@@ -875,7 +875,7 @@ fn mine_deposit(world: &crate::World, mine: u64, origin: [i32; 2], size: i32) ->
     let map = MapSource::Active(published).select(world)?;
     for [x, y] in mine_tiles(origin, size) {
         let Some(tile) = map.tile(x.into(), y.into()) else { continue };
-        for &other in tile.units() {
+        for other in tile.units().iter().map(|unit| unit.raw_u64()) {
             let Some(u) = rec::unit_in(world, other) else { continue };
             let at = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
             if super::eu_body::gather_class_in(world, (mine, other), at, (false, false)).is_some() {

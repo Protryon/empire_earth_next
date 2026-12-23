@@ -128,7 +128,7 @@ impl Launch {
                     let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect.raw() as u64;
                     if graphic_effect != 0 {
                         let place =
-                            EffectPlace::Unit { unit: actor.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 };
+                            EffectPlace::Unit { unit: Some(actor), keeps_unit: false, tag_point: 0, goal_index: 0 };
                         step.world.emit_effect(EffectRequest { graphic_effect, place });
                     }
                     if step.world.has_outputs() {
@@ -260,10 +260,7 @@ mod tests {
         player.rts.mPlayerID = 2;
         world.set_player(seat, player);
         world.units_mut().get_mut(complex).unwrap().rts.mPlayer = Some(seat);
-        let (victim, at) = crate::combat::leaves::DropPlan::explicit_in(
-            &world,
-            crate::ids::UnitHandle::from_u64(target.raw_u64()).unwrap(),
-        );
+        let (victim, at) = crate::combat::leaves::DropPlan::explicit_in(&world, target);
         let drop = links.drop_site(&world, 1).unwrap();
         assert_eq!((drop.creator, drop.player), (dropper.raw_u64(), 2));
         assert_eq!((crate::ids::UnitHandle::from_u64(drop.target), drop.at), (victim, at));
@@ -301,7 +298,7 @@ mod tests {
             let goal = row.complex.mGoalState.unwrap();
             assert!(!crate::units::goal_obj::goal_b1c_in(world, goal));
             let state = crate::units::goal_obj::GoalRecord::in_world(world, goal).attack();
-            assert_eq!(state.attacker, crate::ids::UnitHandle::from_u64(handle.raw_u64()));
+            assert_eq!(state.attacker, Some(handle));
         });
     }
 

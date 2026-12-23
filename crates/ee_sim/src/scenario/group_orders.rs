@@ -1040,7 +1040,7 @@ mod tests {
         let (linked, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         let mut source = Box::new(Unit::new(false));
         source.unit.mComplexUnit = Some(linked);
-        source.unit.mStats = crate::ids::StatsHandle::from_raw(stats as usize);
+        source.unit.mStats = Some(stats);
         let (id, handle) = world.units_mut().insert(source, false);
         service_aircraft(&mut world, UnitHandle::from_u64(handle));
         assert_eq!(world.units().get(linked).unwrap().complex.mFlightTime, 73);

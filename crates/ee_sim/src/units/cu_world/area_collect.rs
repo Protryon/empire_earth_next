@@ -232,7 +232,7 @@ mod tests {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mAreaEffectScale = 2.;
         let id = w.register_upgrade(stats);
-        w.units_mut().get_mut(owner).unwrap().unit.mStats = crate::ids::StatsHandle::from_u64(id);
+        w.units_mut().get_mut(owner).unwrap().unit.mStats = Some(id);
         let (collection, count) = Collection::read(&w, w.units().get_by_handle(source).unwrap(), &records).unwrap();
         assert_eq!((collection.radius, collection.point.x, count), (6., 7., 2));
         assert_eq!(Collection::generated(&w, UnitHandle::from_u64(source), &records, 0).unwrap().0, scaled);
@@ -357,7 +357,7 @@ mod tests {
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.unit.mComplexUnit = Some(id);
             u.complex.mIsBuilt = true;
-            u.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+            u.unit.mStats = Some(stats);
             u.unit.mHitPoints = 1;
             handle
         };

@@ -209,7 +209,7 @@ pub enum Focus {
     Attack,
     Contact,
     /// Without an explicit target, sample the current attacker in this read.
-    Response(Option<u64>),
+    Response(Option<Option<UnitHandle>>),
     Owner,
     Map(MapCheck),
     BuildQueue,
@@ -221,7 +221,7 @@ pub struct TriggerState {
     pub herd: Option<HerdTrigger>,
     pub state_goal: Option<GoalId>,
     pub power: i32,
-    pub last_attacker: u64,
+    pub last_attacker: Option<UnitHandle>,
     pub cargo: usize,
     pub position: [f32; 3],
     pub line_of_sight: f32,
@@ -270,7 +270,7 @@ fn has_secondary_target(world: &crate::World, u: &crate::world::Unit) -> bool {
 }
 
 /// Resolve both the goal and its target against the same unit generation.
-fn attack_goal(world: &crate::World, unit: u64, id: GoalId) -> Option<AttackGoal> {
+fn attack_goal(world: &crate::World, unit: Option<UnitHandle>, id: GoalId) -> Option<AttackGoal> {
     use crate::units::{cu_records::Query, rec};
     let goal = world.goals().get(id)?;
     if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
@@ -362,7 +362,7 @@ impl TriggerState {
         let mut state = TriggerState {
             state_goal: cx.mGoalState,
             power: cx.mPower,
-            last_attacker: world.units().handle_of_opt(cx.mLastAttacker),
+            last_attacker: cx.mLastAttacker.and_then(|id| world.units().key_of(id)),
             cargo: cx.mCargo.len(),
             ..Default::default()
         };
@@ -393,7 +393,7 @@ impl TriggerState {
                 state.initial_contact = [p.x, p.y, p.z];
             }
             Focus::Attack => {
-                state.attack = cx.mGoalState.and_then(|id| attack_goal(world, u.as_handle(), id));
+                state.attack = cx.mGoalState.and_then(|id| attack_goal(world, u.key(), id));
                 state.crusader = u
                     .unit
                     .mUnitClass
@@ -402,7 +402,7 @@ impl TriggerState {
             }
             Focus::Response(target) => {
                 let target = target.unwrap_or(state.last_attacker);
-                if target == 0 {
+                if target.is_none() {
                     return state;
                 }
                 let owner = super::uai_cond::OwnerState::read(world, Some(u));
@@ -497,32 +497,32 @@ pub trait TriggerRecords {
     fn gate_near(&mut self, source: &Condition, passers: bool, sim_world: &crate::World) -> bool;
     fn landing(&mut self, x: &Condition, animal: bool, sim_world: &crate::World) -> Option<Landing>;
     fn class_facts(&mut self, class: Option<UnitClassHandle>) -> ClassFacts;
-    fn altitude(&mut self, unit: u64) -> f32;
-    fn unit_snap(&mut self, obj: u64) -> CondUnit;
-    fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal>;
-    fn active(&mut self, unit: u64, event: u32, flags: bool) -> Option<ActiveGoal>;
-    fn goal_elapsed(&mut self, unit: u64, goal: GoalId, ms: u32) -> bool;
-    fn path_ready(&mut self, unit: u64, require_done: bool) -> bool;
-    fn state(&mut self, unit: u64, focus: Focus) -> TriggerState;
-    fn move_freely(&mut self, unit: u64) -> bool;
-    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool;
-    fn goal_target(&mut self, unit: u64, goal: GoalId) -> u64;
-    fn combatant(&mut self, unit: u64) -> Combatant;
+    fn altitude(&mut self, unit: Option<UnitHandle>) -> f32;
+    fn unit_snap(&mut self, obj: Option<UnitHandle>) -> CondUnit;
+    fn goal_info(&mut self, unit: Option<UnitHandle>, state: bool) -> Option<Goal>;
+    fn active(&mut self, unit: Option<UnitHandle>, event: u32, flags: bool) -> Option<ActiveGoal>;
+    fn goal_elapsed(&mut self, unit: Option<UnitHandle>, goal: GoalId, ms: u32) -> bool;
+    fn path_ready(&mut self, unit: Option<UnitHandle>, require_done: bool) -> bool;
+    fn state(&mut self, unit: Option<UnitHandle>, focus: Focus) -> TriggerState;
+    fn move_freely(&mut self, unit: Option<UnitHandle>) -> bool;
+    fn permits(&mut self, unit: Option<UnitHandle>, rule: OrderRule) -> bool;
+    fn goal_target(&mut self, unit: Option<UnitHandle>, goal: GoalId) -> Option<UnitHandle>;
+    fn combatant(&mut self, unit: Option<UnitHandle>) -> Combatant;
     fn can_damage(&mut self, target: &Combatant, ammo: i32) -> bool;
 }
 
 /// The world during one read phase, with the last unit looked up: nearly every query is about the same one.
 pub struct Records<'w> {
     world: &'w crate::World,
-    last: (u64, Option<&'w crate::world::Unit>),
+    last: (Option<UnitHandle>, Option<&'w crate::world::Unit>),
 }
 
 impl<'w> Records<'w> {
     pub(super) fn new(world: &'w crate::World) -> Self {
-        Self { world, last: (0, None) }
+        Self { world, last: (None, None) }
     }
 
-    fn unit(&mut self, handle: u64) -> Option<&'w crate::world::Unit> {
+    fn unit(&mut self, handle: Option<UnitHandle>) -> Option<&'w crate::world::Unit> {
         if self.last.0 != handle {
             self.last = (handle, super::rec::unit_in(self.world, handle));
         }
@@ -537,7 +537,7 @@ impl TriggerRecords for Records<'_> {
             super::ucn_noted::gate_near_in(
                 &mut super::uu_cases::View(self.world),
                 source.class,
-                source.unit,
+                UnitHandle::opt_u64(source.unit),
                 passers,
                 sim_world,
             )
@@ -560,11 +560,11 @@ impl TriggerRecords for Records<'_> {
         own.or_else(|| super::rec::ClassRef::Handle(class).resolve(world))
             .map_or_else(|| ClassFacts::from(&EeUnitsUnitClassFields::default()), |c| ClassFacts::from(&c.fields))
     }
-    fn altitude(&mut self, unit: u64) -> f32 {
+    fn altitude(&mut self, unit: Option<UnitHandle>) -> f32 {
         crate::world::UnitView::from_world_handle(self.world, unit)
             .map_or(0., |source| source.transform_in(self.world)[2][3])
     }
-    fn unit_snap(&mut self, obj: u64) -> CondUnit {
+    fn unit_snap(&mut self, obj: Option<UnitHandle>) -> CondUnit {
         if let Some(u) = self.unit(obj) {
             let class = u.unit.mUnitClass.and_then(|id| self.world.class(id));
             CondUnit::read(&u.complex, &u.unit, class.map(|c| &c.fields))
@@ -572,34 +572,34 @@ impl TriggerRecords for Records<'_> {
             CondUnit::read(&Default::default(), &Default::default(), None)
         }
     }
-    fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal> {
+    fn goal_info(&mut self, unit: Option<UnitHandle>, state: bool) -> Option<Goal> {
         self.state(unit, if state { Focus::CurrentGoal } else { Focus::ActiveGoal }).goal
     }
-    fn active(&mut self, unit: u64, event: u32, _flags: bool) -> Option<ActiveGoal> {
+    fn active(&mut self, unit: Option<UnitHandle>, event: u32, _flags: bool) -> Option<ActiveGoal> {
         ActiveGoal::read(self.world, self.unit(unit), event)
     }
-    fn goal_elapsed(&mut self, unit: u64, goal: GoalId, ms: u32) -> bool {
+    fn goal_elapsed(&mut self, unit: Option<UnitHandle>, goal: GoalId, ms: u32) -> bool {
         self.state(unit, Focus::GoalClock(goal)).elapsed >= ms
     }
-    fn path_ready(&mut self, unit: u64, require_done: bool) -> bool {
+    fn path_ready(&mut self, unit: Option<UnitHandle>, require_done: bool) -> bool {
         self.unit(unit).is_some_and(|u| {
             (!require_done || u.complex.mIsPathDone) && u.waypoints.as_ref().is_some_and(|p| !p.is_empty())
         })
     }
 
-    fn state(&mut self, unit: u64, focus: Focus) -> TriggerState {
+    fn state(&mut self, unit: Option<UnitHandle>, focus: Focus) -> TriggerState {
         TriggerState::read(self.world, self.unit(unit), focus)
     }
-    fn move_freely(&mut self, unit: u64) -> bool {
+    fn move_freely(&mut self, unit: Option<UnitHandle>) -> bool {
         self.unit(unit).is_some_and(|u| crate::combat::reads::moves_freely_in(self.world, u))
     }
-    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
+    fn permits(&mut self, unit: Option<UnitHandle>, rule: OrderRule) -> bool {
         rule.read(self.world, self.unit(unit))
     }
-    fn goal_target(&mut self, _unit: u64, goal: GoalId) -> u64 {
-        UnitHandle::opt_u64(super::goal_obj::GoalRecord::in_world(self.world, goal).attack().target)
+    fn goal_target(&mut self, _unit: Option<UnitHandle>, goal: GoalId) -> Option<UnitHandle> {
+        super::goal_obj::GoalRecord::in_world(self.world, goal).attack().target
     }
-    fn combatant(&mut self, unit: u64) -> Combatant {
+    fn combatant(&mut self, unit: Option<UnitHandle>) -> Combatant {
         let world = self.world;
         let Some(source) = crate::world::UnitView::from_world_handle(world, unit) else { return Combatant::default() };
         let class = source.class_in(world);
@@ -630,37 +630,68 @@ pub trait CondHost {
 
     /// Evaluate outside the records borrow. A successful callback can replace
     /// the current goal. A failed one leaves the original flags in effect.
-    fn invoke_goal(&mut self, unit: u64, event: u32, active: ActiveGoal, sim_world: &mut crate::World) -> bool;
-    fn waypoint_step(&mut self, unit: u64, check: WaypointCheck, sim_world: &mut crate::World) -> bool;
-    fn in_reach(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool;
-    fn can_reach(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool;
-    fn condition_target(&mut self, unit: u64, sim_world: &mut crate::World) -> u64;
-    fn distance_3d(&mut self, unit: u64, point: [f32; 3], sim_world: &crate::World) -> f32;
-    fn conversion_cost(&mut self, unit: u64, sim_world: &crate::World) -> i32;
-    fn hit_distance(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> f32;
-    fn enemy_in_range(&mut self, unit: u64, sim_world: &crate::World) -> bool;
-    fn can_convert(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool;
-    fn sunk_top_z(&mut self, unit: u64, sim_world: &crate::World) -> f32;
-    fn drop_location(&mut self, unit: u64, sim_world: &mut crate::World) -> (u64, [f32; 3]);
-    fn obstacle(&mut self, unit: u64, sim_world: &mut crate::World) -> bool;
+    fn invoke_goal(
+        &mut self,
+        unit: Option<UnitHandle>,
+        event: u32,
+        active: ActiveGoal,
+        sim_world: &mut crate::World,
+    ) -> bool;
+    fn waypoint_step(&mut self, unit: Option<UnitHandle>, check: WaypointCheck, sim_world: &mut crate::World) -> bool;
+    fn in_reach(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
+    fn can_reach(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>, sim_world: &mut crate::World)
+        -> bool;
+    fn condition_target(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> Option<UnitHandle>;
+    fn distance_3d(&mut self, unit: Option<UnitHandle>, point: [f32; 3], sim_world: &crate::World) -> f32;
+    fn conversion_cost(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> i32;
+    fn hit_distance(
+        &mut self,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> f32;
+    fn enemy_in_range(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool;
+    fn can_convert(
+        &mut self,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> bool;
+    fn sunk_top_z(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32;
+    fn drop_location(
+        &mut self,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> (Option<UnitHandle>, [f32; 3]);
+    fn obstacle(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
     fn attack_nearby(
         &mut self,
-        unit: u64,
+        unit: Option<UnitHandle>,
         class: Option<UnitClassHandle>,
         request: NearbyRequest,
         sim_world: &mut crate::World,
     ) -> bool;
-    fn start_next_build(&mut self, unit: u64, sim_world: &mut crate::World) -> bool;
+    fn start_next_build(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
     fn member(
         &mut self,
-        unit: u64,
+        unit: Option<UnitHandle>,
         class: Option<UnitClassHandle>,
         member: Member,
         sim_world: &mut crate::World,
     ) -> bool;
-    fn launch(&mut self, unit: u64, clearance: bool, sim_world: &mut crate::World) -> bool;
-    fn bomb_on_target(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) -> bool;
-    fn away_from_goal(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &crate::World) -> bool;
+    fn launch(&mut self, unit: Option<UnitHandle>, clearance: bool, sim_world: &mut crate::World) -> bool;
+    fn bomb_on_target(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> bool;
+    fn away_from_goal(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        sim_world: &crate::World,
+    ) -> bool;
 }
 
 // the triggers
@@ -844,7 +875,7 @@ impl Goal {
 pub struct Condition {
     pub class: Option<UnitClassHandle>,
     pub cls: ClassFacts,
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
     pub event: u32,
 }
 
@@ -874,17 +905,11 @@ pub fn can_attack_move(kinds: u64) -> bool {
 pub fn condition<H: CondHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     event: u32,
     sim_world: &mut crate::World,
 ) -> Answer {
-    evaluate(
-        h,
-        super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class },
-        event,
-        Dispatch::Specialized,
-        sim_world,
-    )
+    evaluate(h, super::unit_queries::UnitQueries { unit, class }, event, Dispatch::Specialized, sim_world)
 }
 
 enum Dispatch {
@@ -896,11 +921,11 @@ enum Dispatch {
 pub fn base<H: CondHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     event: u32,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let source = super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class };
+    let source = super::unit_queries::UnitQueries { unit, class };
     let Answer::Value(answer) = evaluate(h, source, event, Dispatch::Base, sim_world) else {
         unreachable!("base never dispatches combat")
     };
@@ -917,7 +942,7 @@ fn evaluate<H: CondHost + ?Sized>(
     let super::unit_queries::UnitQueries { unit, class } = source;
     let (x, check, pending) = h.assess(
         |r| {
-            let x = Condition { class, cls: r.class_facts(class), unit: UnitHandle::opt_u64(unit), event };
+            let x = Condition { class, cls: r.class_facts(class), unit, event };
             let check = match dispatch {
                 Dispatch::Specialized => specialized(r, &x, sim_world),
                 Dispatch::Base => Check::Base,
@@ -991,7 +1016,7 @@ enum Check {
     Sunk,
     StartBuild,
     CitizenGoal,
-    Convert(u64),
+    Convert(Option<UnitHandle>),
     Mana(i32),
     TempleConversion,
     Member(Member),
@@ -1157,7 +1182,7 @@ pub(crate) fn sunk_transform(
 }
 
 /// The ship and naval building are sunk only when their whole box lies below water.
-pub(crate) fn sunk<H: CondHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::World) -> bool {
+pub(crate) fn sunk<H: CondHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
     h.sunk_top_z(unit, sim_world) < 0.0
 }
 
@@ -1194,14 +1219,14 @@ fn priest(r: &mut impl TriggerRecords, x: &Condition) -> Check {
     let flag = match x.event {
         TRIGGER_ATTACKER_IS_LEGAL_CONVERSION_TARGET => {
             let attacker = r.state(u, Focus::Unit).last_attacker;
-            if attacker != 0 {
+            if attacker.is_some() {
                 return Check::Convert(attacker);
             }
             false
         }
         TRIGGER_HAS_ENOUGH_MANA_FOR_CONVERSION => {
             let state = r.state(u, Focus::Unit);
-            if state.last_attacker != 0 {
+            if state.last_attacker.is_some() {
                 return Check::Mana(state.power);
             }
             false
@@ -1308,25 +1333,31 @@ fn naval_building(r: &mut impl TriggerRecords, x: &Condition) -> Check {
 enum BasePredicate {
     Known(bool),
     CheckTarget,
-    CanReach(u64),
-    InWeaponRange(u64),
-    OutOfReach(u64),
+    CanReach(Option<UnitHandle>),
+    InWeaponRange(Option<UnitHandle>),
+    OutOfReach(Option<UnitHandle>),
     Retaliate,
     Flee,
 }
 
 impl BasePredicate {
-    fn finish<H: CondHost + ?Sized>(self, h: &mut H, u: u64, g: Option<Goal>, sim_world: &mut crate::World) -> bool {
+    fn finish<H: CondHost + ?Sized>(
+        self,
+        h: &mut H,
+        u: Option<UnitHandle>,
+        g: Option<Goal>,
+        sim_world: &mut crate::World,
+    ) -> bool {
         match self {
             Self::Known(answer) => answer,
-            Self::CheckTarget => h.condition_target(u, sim_world) != 0,
+            Self::CheckTarget => h.condition_target(u, sim_world).is_some(),
             Self::CanReach(attacker) => h.can_reach(u, attacker, sim_world),
             Self::InWeaponRange(attacker) => {
                 h.in_reach(u, attacker, sim_world) && h.assess(|r| r.unit_snap(u).built, sim_world)
             }
             Self::OutOfReach(target) => !h.in_reach(u, target, sim_world),
             Self::Retaliate => should_retaliate(h, u, g, sim_world),
-            Self::Flee => h.condition_target(u, sim_world) != 0 && g.is_none_or(|goal| !goal.b1c),
+            Self::Flee => h.condition_target(u, sim_world).is_some() && g.is_none_or(|goal| !goal.b1c),
         }
     }
 }
@@ -1341,7 +1372,7 @@ fn read_base<T: TriggerRecords>(r: &mut T, x: &Condition, g: Option<Goal>) -> Ba
         | TRIGGER_ATTACKER_IN_WEAPON_RANGE
         | TRIGGER_SHOULD_I_RETALIATE => {
             let attacker = last_attacker(r);
-            if attacker != 0 {
+            if attacker.is_some() {
                 return match event {
                     TRIGGER_AM_I_UNDER_ATTACK => BasePredicate::CheckTarget,
                     TRIGGER_ATTACKER_IS_REACHABLE => BasePredicate::CanReach(attacker),
@@ -1352,7 +1383,7 @@ fn read_base<T: TriggerRecords>(r: &mut T, x: &Condition, g: Option<Goal>) -> Ba
             false
         }
         TRIGGER_SHOULD_I_RUN => {
-            if r.permits(u, OrderRule::Flee) && last_attacker(r) != 0 {
+            if r.permits(u, OrderRule::Flee) && last_attacker(r).is_some() {
                 return BasePredicate::Flee;
             }
             false
@@ -1365,7 +1396,7 @@ fn read_base<T: TriggerRecords>(r: &mut T, x: &Condition, g: Option<Goal>) -> Ba
                 // A guard closes on a live attacker only while that unit
                 // remains the target of the goal we evaluated.
                 let attacker = last_attacker(r);
-                attacker != 0
+                attacker.is_some()
                     && g.is_some_and(|goal| r.goal_target(u, goal.obj) == attacker)
                     && r.combatant(attacker).alive
             } else {
@@ -1377,18 +1408,18 @@ fn read_base<T: TriggerRecords>(r: &mut T, x: &Condition, g: Option<Goal>) -> Ba
         TRIGGER_RELOADED => r.unit_snap(u).reloaded,
         TRIGGER_ATTACKER_IS_NOT_BUILDING => {
             let attacker = last_attacker(r);
-            attacker != 0 && r.combatant(attacker).family != FAMILY_BUILDING
+            attacker.is_some() && r.combatant(attacker).family != FAMILY_BUILDING
         }
         TRIGGER_CAN_DAMAGE_ATTACKER => {
             let attacker = last_attacker(r);
-            attacker != 0 && can_damage_attacker(r, u, attacker)
+            attacker.is_some() && can_damage_attacker(r, u, attacker)
         }
         TRIGGER_CAN_FLEE => r.permits(u, OrderRule::Flee),
         TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS => r.permits(u, OrderRule::Pursue),
         TRIGGER_HAS_VALID_INITIAL_CONTACT_LOCATION => r.unit_snap(u).heading != NO_HEADING,
         TRIGGER_IS_ATTACKER_IN_RETALIATION_RANGE => {
             let state = r.state(u, Focus::Response(None));
-            state.last_attacker != 0 && state.distance_squared < state.response_range
+            state.last_attacker.is_some() && state.distance_squared < state.response_range
         }
         TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION => r.permits(u, OrderRule::Return),
         TRIGGER_TAKING_LIGHT_DAMAGE => r.unit_snap(u).damaged,
@@ -1508,13 +1539,13 @@ fn base_of<H: CondHost + ?Sized>(h: &mut H, x: &Condition, result: GoalAnswer, s
     i32::from(flag)
 }
 
-fn can_damage_attacker(r: &mut impl TriggerRecords, unit: u64, attacker: u64) -> bool {
+fn can_damage_attacker(r: &mut impl TriggerRecords, unit: Option<UnitHandle>, attacker: Option<UnitHandle>) -> bool {
     let victim = r.combatant(attacker);
     let ammo = r.combatant(unit).ammo;
     r.can_damage(&victim, ammo)
 }
 
-fn defenseless(r: &mut impl TriggerRecords, unit: u64, building: &Combatant) -> bool {
+fn defenseless(r: &mut impl TriggerRecords, unit: Option<UnitHandle>, building: &Combatant) -> bool {
     if !building.armed {
         return true;
     }
@@ -1524,7 +1555,7 @@ fn defenseless(r: &mut impl TriggerRecords, unit: u64, building: &Combatant) -> 
 
 /// A unit may switch away from an unarmed building, or from an unreachable
 /// unit when another attacker hits it. Reach is tested after releasing the read.
-fn idle_or_defenseless(r: &mut impl TriggerRecords, u: u64, g: Option<Goal>) -> BasePredicate {
+fn idle_or_defenseless(r: &mut impl TriggerRecords, u: Option<UnitHandle>, g: Option<Goal>) -> BasePredicate {
     let Some(g) = g else { return BasePredicate::Known(true) };
     if g.kind != GOAL_ATTACK_UNIT {
         return BasePredicate::Known(false);
@@ -1535,7 +1566,7 @@ fn idle_or_defenseless(r: &mut impl TriggerRecords, u: u64, g: Option<Goal>) -> 
         return BasePredicate::Known(defenseless(r, u, &t));
     }
     let attacker = r.state(u, Focus::Unit).last_attacker;
-    if attacker != 0 && attacker != target {
+    if attacker.is_some() && attacker != target {
         BasePredicate::OutOfReach(target)
     } else {
         BasePredicate::Known(false)
@@ -1544,9 +1575,14 @@ fn idle_or_defenseless(r: &mut impl TriggerRecords, u: u64, g: Option<Goal>) -> 
 
 /// The target callback can change unit orders. Read the live permission,
 /// attack goal, weapon compatibility and range only after it returns.
-fn should_retaliate<H: CondHost + ?Sized>(h: &mut H, u: u64, g: Option<Goal>, sim_world: &mut crate::World) -> bool {
+fn should_retaliate<H: CondHost + ?Sized>(
+    h: &mut H,
+    u: Option<UnitHandle>,
+    g: Option<Goal>,
+    sim_world: &mut crate::World,
+) -> bool {
     let attacker = h.condition_target(u, sim_world);
-    attacker != 0
+    attacker.is_some()
         && h.assess(
             |r| {
                 if !r.permits(u, OrderRule::Target) || g.is_some_and(|g| g.b1c) || !can_damage_attacker(r, u, attacker)

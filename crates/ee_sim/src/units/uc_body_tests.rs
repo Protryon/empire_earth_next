@@ -441,7 +441,13 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     heal(&mut h, Some(UnitClassHandle::fixture(100)), UnitHandle::from_raw(1), sim_world);
     assert_eq!(
         h.requests,
-        [EffectRequest { graphic_effect: 30, place: EffectPlace::BetweenUnits { from: 1, to: 10 } }]
+        [EffectRequest {
+            graphic_effect: 30,
+            place: EffectPlace::BetweenUnits {
+                from: crate::ids::UnitHandle::from_u64(1),
+                to: crate::ids::UnitHandle::from_u64(10)
+            }
+        }]
     );
     assert!(h.emitted.is_empty());
     assert_eq!(h.heal_changes, [(1, EffectHandle(55))]);
@@ -453,7 +459,12 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
         h.requests,
         [EffectRequest {
             graphic_effect: 30,
-            place: EffectPlace::Unit { unit: 10, keeps_unit: false, tag_point: 0, goal_index: 0 }
+            place: EffectPlace::Unit {
+                unit: crate::ids::UnitHandle::from_u64(10),
+                keeps_unit: false,
+                tag_point: 0,
+                goal_index: 0
+            }
         }]
     );
     assert!(h.heal_changes.is_empty(), "the same handle is not stored again");
@@ -614,7 +625,7 @@ fn the_death_unit_is_launched_from_the_ground() {
 
 #[test]
 fn edits_resolve_the_live_class_and_stats_each_time() {
-    use crate::ids::{BehaviorId, ClassId, StatsHandle};
+    use crate::ids::{BehaviorId, ClassId};
     use crate::world::{Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
     let class = ClassId::new(1);
@@ -627,7 +638,7 @@ fn edits_resolve_the_live_class_and_stats_each_time() {
     stats.fields.mMaxHitPoints = 50;
     let stats = world.register_upgrade(stats);
     let mut unit = Box::new(Unit::new(true));
-    unit.unit.mStats = StatsHandle::from_u64(stats);
+    unit.unit.mStats = Some(stats);
     unit.unit.mUnitClass = Some(class);
     let (id, handle) = world.units_mut().insert(unit, false);
     for change in [
@@ -870,7 +881,7 @@ fn goal_edits_keep_optional_slots_and_replace_the_load() {
 
 #[test]
 fn refueling_keeps_flight_stats_independent_of_the_dispatch_class() {
-    use crate::ids::{ClassId, StatsHandle};
+    use crate::ids::ClassId;
     use crate::world::{Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
     let mut airframe = UnitClass::new();
@@ -885,7 +896,7 @@ fn refueling_keeps_flight_stats_independent_of_the_dispatch_class() {
     UnitEdit::Refuel(Some(class)).apply_in(&mut world, handle).unwrap();
     let unit = world.units_mut().get_mut(id).unwrap();
     assert_eq!((unit.complex.mFlightTime, unit.complex.mAmmunition), (7, 12));
-    unit.unit.mStats = StatsHandle::from_u64(stats);
+    unit.unit.mStats = Some(stats);
     unit.complex.mAmmunition = 3;
     world.unit_classes_mut().by_handle_mut(class).unwrap().fields.mIsParatrooperBomber = true;
     UnitEdit::Refuel(Some(class)).apply_in(&mut world, handle).unwrap();
@@ -1013,7 +1024,7 @@ fn health_restoration_reads_the_units_current_upgrade() {
     assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 3);
     let mut stats = crate::world::unit_class_upgrade::UnitClassUpgrade::new(None);
     stats.fields.mMaxHitPoints = 71;
-    let stats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    let stats = Some(world.register_upgrade(stats));
     world.units_mut().get_mut(id).unwrap().unit.mStats = stats;
     assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).initialize_health(Some(class)).is_none());
     let row = world.units().get(id).unwrap();

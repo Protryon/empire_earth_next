@@ -33,16 +33,16 @@ impl Host<'_> {
     /// The world of the placement, else of the running action, else of the open editor.
     pub(super) fn world(&self) -> Option<&WorldCell> {
         let own = self.0.as_ref().map(|placement| placement.world).or(self.1);
-        own.or_else(|| crate::editor::editor_form_ffi::editor_owner(0))
+        own.or_else(|| crate::editor::editor_form_ffi::editor_owner(None))
     }
 }
 
 impl Host<'_> {
     /// Load or unload the media of the class that a technology of the database tree builds.
-    fn technology_media(&self, player: i32, technology: i32, request: Request, world: &mut World) {
+    fn technology_media(&self, player: PlayerId, technology: i32, request: Request, world: &mut World) {
         use crate::tech_tree::objects::{get, global_tree, nd};
         let Some(owner) = self.world() else { return };
-        let player = player_at(world, player as usize);
+        let player = player_at(world, player.index());
         let node = get(global_tree(world), technology, world).expect("the database tree's node");
         crate::gamecpp::player_class_media(owner, player, nd(node, world).mUnitClass, request, world);
     }
@@ -97,7 +97,7 @@ impl ActionHost for Host<'_> {
     fn fill_tech_list(&mut self, left: bool, first: i32, last: i32, world: &mut World) {
         use crate::editor::editor_players::tech::{live::transfer, Side};
         let side = if left { Side::Enabled } else { Side::Disabled };
-        let editor = crate::ui_runtime::ui_objects::editor_word();
+        let editor = crate::ui_runtime::ui_objects::editor_form();
         transfer(editor, side, first as usize..=last as usize, world);
     }
     fn rotate_selection(&mut self, yaw: f32, world: &mut World) {
@@ -283,17 +283,17 @@ impl ActionHost for Host<'_> {
         }
     }
 
-    fn load_technology_media(&mut self, player: i32, technology: i32, world: &mut World) {
+    fn load_technology_media(&mut self, player: PlayerId, technology: i32, world: &mut World) {
         self.technology_media(player, technology, LOAD, world);
     }
-    fn unload_technology_media(&mut self, player: i32, technology: i32, world: &mut World) {
+    fn unload_technology_media(&mut self, player: PlayerId, technology: i32, world: &mut World) {
         self.technology_media(player, technology, UNLOAD, world);
     }
     fn plan_wall(&mut self, wall: SewWall, world: &mut World) {
         use crate::tech_tree::objects::{get, nd, player_tree};
         use ee_sim::units::uu_world::WallPlacement;
         let owner = self.live_world();
-        let player = player_at(world, wall.player as usize);
+        let player = player_at(world, wall.player.index());
         let node = get(player_tree(player, world), wall.technology, world).expect("the tree's tech node");
         let class = uc_at_in(world, nd(node, world).mUnitClass as usize);
         ee_sim::units::uu_ffi::plan_wall_in(
@@ -313,7 +313,7 @@ impl ActionHost for Host<'_> {
     }
     fn build_gate(&mut self, gate: SewGate, world: &mut World) {
         let SewGate { x, y, player, technology, direction } = gate;
-        ee_sim::units::ucb_gate::GateOrder { tile: [x, y], player, technology, direction }
+        ee_sim::units::ucb_gate::GateOrder { tile: [x, y], player: player.index() as i32, technology, direction }
             .apply(self.live_world(), world);
     }
     fn select_unit_type(&mut self, world: &mut World) {

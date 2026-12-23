@@ -1151,7 +1151,7 @@ fn a_resource_spot_prefers_the_units_path_area() {
 
 #[test]
 fn unit_snapshots_resolve_links_in_the_caller_world_and_refresh_after_mutation() {
-    use crate::ids::{ClassId, PlayerId, StatsHandle};
+    use crate::ids::{ClassId, PlayerId};
     use crate::units::player_views::unit_info;
     use crate::world::{unit::Unit, unit_class::UnitClass, unit_class_upgrade::UnitClassUpgrade};
 
@@ -1170,7 +1170,7 @@ fn unit_snapshots_resolve_links_in_the_caller_world_and_refresh_after_mutation()
     let stats = world.register_upgrade(upgrade);
     let mut link = Box::new(Unit::new(true));
     link.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    link.unit.mStats = StatsHandle::from_u64(stats);
+    link.unit.mStats = Some(stats);
     link.complex.mIsBuilt = true;
     link.physical_model.location.m[0][3] = 5.5;
     let (complex, cx) = world.units_mut().insert_unit(link, true);
@@ -1313,8 +1313,9 @@ fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published
     let (slot, _) = map.take_next_tile(0.0).unwrap();
     map.set_grid_slot(4, 5, Some(slot));
     let tile = map.tile_mut(4, 5).unwrap();
-    for unit in [first, 0, u64::MAX, second] {
-        tile.add_unit_raw(unit);
+    // Two handles that no unit has: each keeps its place, and is read as 0.
+    for unit in [first, 0x77, u64::MAX, second] {
+        tile.add_unit_raw(UnitHandle::from_u64(unit).unwrap());
     }
     let map = w.install_map(map);
     assert_eq!(crate::units::uu_cases::View(&w).map_handle(), 0);

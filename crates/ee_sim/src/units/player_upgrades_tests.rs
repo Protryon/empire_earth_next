@@ -74,7 +74,7 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     let mut owner = player(OLD_UPGRADE);
     let mut upgrade = crate::world::unit_class_upgrade::UnitClassUpgrade::new(Some(launcher));
     upgrade.fields.mLaunchSpeed = 17.5;
-    owner.objects.upgrades[1] = w.register_upgrade(upgrade);
+    owner.objects.upgrades[1] = w.register_upgrade(upgrade).raw_u64();
     w.set_player(id, owner);
     let (uid, handle) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
     let u = w.units_mut().get_mut(uid).unwrap();
@@ -105,7 +105,7 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
     class.fields.mAIKind = 0x1b;
     let handle = w.unit_classes_mut().insert(id, class);
     let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
-    let p = w.register_unplaced_player(player(up));
+    let p = w.register_unplaced_player(player(up.raw_u64()));
     for missing in [1, 3, usize::MAX] {
         assert!(ClassAt(missing).read(&w, Some(p)).is_none());
         assert!(Quote(missing as u32, 3).read(&w, Some(p)).is_none());
@@ -145,7 +145,7 @@ fn improvement_reads_the_upgrades_linked_class_and_copies_its_values() {
     upgrade.fields.mPower = 15;
     upgrade.fields.mMaxHitPoints = 18;
     let up = w.register_upgrade(upgrade);
-    let p = w.register_unplaced_player(player(up));
+    let p = w.register_unplaced_player(player(up.raw_u64()));
     assert_eq!(UpgradeStats(2).read(&w, Some(p)), Some([11, 13, 15, 18]));
     assert_eq!(UpgradeLevel(2, 1).read(&w, Some(p)), Some(3));
     let (address, q) = Quote(2, 1).read(&w, Some(p)).unwrap();
@@ -246,11 +246,11 @@ fn loaded_media_skips_holes_and_rechecks_counts_after_a_load() {
     w.unit_classes_mut().insert(id, UnitClass::new());
     let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
     w.upgrade_mut(up).unwrap().fields.mMediaCount = 2;
-    let mut p = player(up);
-    p.objects.upgrades.push(up);
+    let mut p = player(up.raw_u64());
+    p.objects.upgrades.push(up.raw_u64());
     let owner = w.register_unplaced_player(p);
     let media = next_loaded_media(&mut w, Some(owner), None).unwrap();
-    assert_eq!(media, LoadedClass { index: 2, stats: up, class: Some(w.class(id).unwrap().as_handle()) });
+    assert_eq!(media, LoadedClass { index: 2, stats: up.raw_u64(), class: Some(w.class(id).unwrap().as_handle()) });
     w.player_by_handle_mut(owner).unwrap().lists = Some(Box::default());
     w.unit_classes_mut().by_handle_mut(media.class).unwrap().fields.mUnitType = 42;
     let next = next_loaded_media(&mut w, Some(owner), Some(media)).unwrap();
@@ -282,9 +282,9 @@ fn unit_and_launcher_stats_require_a_live_upgrade() {
         let mut weapon = UnitClassUpgrade::new(Some(launcher));
         weapon.fields.mLaunchSpeed = 25.5;
         let weapon = w.register_upgrade(weapon);
-        let mut pl = player(weapon);
+        let mut pl = player(weapon.raw_u64());
         let base = w.register_upgrade(base);
-        pl.objects.upgrades[1] = base;
+        pl.objects.upgrades[1] = base.raw_u64();
         w.set_player(owner, pl);
         let mut u = Box::new(Unit::new(true));
         u.rts.mPlayer = Some(owner);
@@ -310,15 +310,15 @@ fn next_upgrade_skips_stale_slots_and_rechecks_the_table_after_changes() {
     world.unit_classes_mut().insert(class, UnitClass::new());
     let first = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
     let second = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(class)));
-    let mut p = player(first);
-    p.objects.upgrades.push(second);
-    p.objects.upgrades.push(first);
+    let mut p = player(first.raw_u64());
+    p.objects.upgrades.push(second.raw_u64());
+    p.objects.upgrades.push(first.raw_u64());
     let owner = world.register_unplaced_player(p);
-    assert_eq!(NextUpgrade(0).find(&world, Some(owner)), Some((2, first, None)));
-    assert_eq!(NextUpgrade(3).find(&world, Some(owner)), Some((3, second, Some(class))));
+    assert_eq!(NextUpgrade(0).find(&world, Some(owner)), Some((2, first.raw_u64(), None)));
+    assert_eq!(NextUpgrade(3).find(&world, Some(owner)), Some((3, second.raw_u64(), Some(class))));
     assert!(NextUpgrade(4).find(&world, Some(owner)).is_none());
     world.remove_upgrade(first);
-    assert_eq!(NextUpgrade(0).find(&world, Some(owner)), Some((3, second, Some(class))));
+    assert_eq!(NextUpgrade(0).find(&world, Some(owner)), Some((3, second.raw_u64(), Some(class))));
     world.clear_unit_classes();
     assert!(NextUpgrade(0).find(&world, Some(owner)).is_none());
 }

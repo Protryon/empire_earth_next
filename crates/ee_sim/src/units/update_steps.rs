@@ -433,7 +433,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         crate::units::cls_status_host::ee_units_st_camouflage_in(
             self.owner,
             self.queries.class,
-            self.queries.unit.handle,
+            UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }

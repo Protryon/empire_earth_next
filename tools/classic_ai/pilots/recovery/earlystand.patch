@@ -1,0 +1,23 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -584,6 +584,18 @@
+         if ai.reach(u.x, u.y, target.x, target.y) then ids[#ids+1] = u.id end
+     end
+-    if #ids == 0 then return end
+-    local code, _, n = ai.attack(ids, target.id)
++    if #ids < 3 or near_count >= 3 then return end
++    local workers = ai.units{category="citizen", near={target.x, target.y, 12}, limit=12}
++    local refuge, best
++    for _, id in ipairs(workers) do
++        local w = R.unit(id)
++        if w and not w.inside then
++            local dist = R.d2(w.x, w.y, target.x, target.y)
++            if (not best or dist < best) and ai.reach(x, y, w.x, w.y) then
++                best, refuge = dist, w
++            end
++        end
++    end
++    if not refuge then return end
++    local code, _, n = ai.move(ids, refuge.x, refuge.y, {forced=false})
+     if code ~= "ok" or (n or 0) == 0 then return end
+     memory.next_watch = view.time + 9000

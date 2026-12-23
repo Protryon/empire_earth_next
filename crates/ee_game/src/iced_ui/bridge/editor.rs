@@ -5,14 +5,18 @@ use super::super::{editor_subscreens, hud};
 use super::super::{editor_triggers, scenario_editor};
 #[cfg(not(test))]
 use super::hud::live_minimap;
+#[cfg(not(test))]
+use crate::editor::editor_groups::EditorPage;
+#[cfg(not(test))]
+use crate::ui_runtime::world_form::FormKey;
 
 use scenario_editor::ToolbarCommand;
 
 #[cfg(not(test))]
 fn dispatch_toolbar(command: ToolbarCommand, sim_world: &mut ee_sim::World) {
-    use crate::editor::editor_form_ffi::{editor_snapshot, quick_file, select_tab, show_panels};
+    use crate::editor::editor_form_ffi::{editor_snapshot, quick_file, select_page, show_panels};
     match command {
-        ToolbarCommand::Tab(index) => select_tab(index, sim_world),
+        ToolbarCommand::Tab(page) => select_page(page, sim_world),
         ToolbarCommand::TogglePanels => show_panels(editor_snapshot().viewport.hide_requested),
         ToolbarCommand::QuickFile(command) => quick_file(command, sim_world),
     }
@@ -20,8 +24,8 @@ fn dispatch_toolbar(command: ToolbarCommand, sim_world: &mut ee_sim::World) {
 
 /// Registry key for the active editor model, resolved while the world lock is held.
 #[cfg(not(test))]
-fn editor_key() -> usize {
-    crate::ui_runtime::ui_objects::editor_word()
+fn editor_key() -> Option<FormKey> {
+    crate::ui_runtime::ui_objects::editor_form()
 }
 
 #[cfg(not(test))]
@@ -82,7 +86,7 @@ fn pointer_at(x: i32, y: i32) {
 }
 
 #[cfg(not(test))]
-struct LiveScenarioEditorHost(usize);
+struct LiveScenarioEditorHost(Option<FormKey>);
 
 #[cfg(not(test))]
 impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
@@ -152,7 +156,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
 
     fn is_visible(&mut self, control: u32) -> bool {
         if control == scenario_editor::CTL_HIDE_UI_CHECKBOX {
-            return crate::editor::editor_form_ffi::editor_snapshot().current_tab == 4;
+            return crate::editor::editor_form_ffi::editor_snapshot().current_tab == EditorPage::Triggers;
         }
         false
     }
@@ -175,7 +179,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         crate::editor::editor_form_ffi::unit_palette(self.0)
     }
 
-    fn active_tab_index(&mut self) -> usize {
+    fn active_page(&mut self) -> EditorPage {
         crate::editor::editor_form_ffi::editor_snapshot().current_tab
     }
 
@@ -362,11 +366,10 @@ pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action, s
         }
         scenario_editor::Action::PointerAt { x, y } => pointer_at(x, y),
         scenario_editor::Action::RotateStep(step) => {
-            crate::editor::editor_unit_ffi::rotate(
-                form,
-                crate::editor::editor_unit::RotationInput::Step(step),
-                sim_world,
-            );
+            let input = crate::editor::editor_unit::RotationInput::Step(step);
+            if let Some(form) = form {
+                crate::editor::editor_unit_ffi::rotate(form, input, sim_world);
+            }
         }
         scenario_editor::Action::SliderReleaseAt { control, y, .. } => {
             crate::editor::editor_form_ffi::update_model(form, |m| m.elevation.page(control, y));
@@ -390,7 +393,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         if (editor_subscreens::CTL_INSTR_MAP_LABEL..=editor_subscreens::CTL_INSTR_LOCALIZATION).contains(&control)
             || control == editor_subscreens::CTL_INSTR_HISTORY
         {
-            let draft = crate::editor::editor_instructions_ffi::draft(self.0);
+            let draft = crate::editor::editor_form_ffi::instructions(self.0);
             return draft.field(control).map(|s| String::from_utf8_lossy(s).into_owned()).unwrap_or_default();
         }
         if let Some(id) = control.checked_sub(1).filter(|&id| crate::editor::editor_players::citizens_row(id).is_some())
@@ -415,7 +418,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     fn list_lines(&mut self, control: u32) -> Vec<String> {
         if let Some(i) = crate::editor::editor_instructions::media_index(control) {
             let none = self.string(20009);
-            return crate::editor::editor_instructions_ffi::draft(self.0).files[i].lines(none);
+            return crate::editor::editor_form_ffi::instructions(self.0).files[i].lines(none);
         }
         if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
             let players = <Self as scenario_editor::ScenarioEditorHost>::string(
@@ -453,7 +456,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
         if let Some(i) = crate::editor::editor_instructions::media_index(control) {
-            return Some(crate::editor::editor_instructions_ffi::draft(self.0).files[i].selection());
+            return Some(crate::editor::editor_form_ffi::instructions(self.0).files[i].selection());
         }
         if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
             return crate::editor::editor_form_ffi::player_counts(self.0).selection();
@@ -553,8 +556,8 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         crate::editor::editor_form_ffi::player_page(self.0) as usize
     }
 
-    fn active_tab_index(&mut self) -> usize {
-        <Self as scenario_editor::ScenarioEditorHost>::active_tab_index(self)
+    fn active_page(&mut self) -> EditorPage {
+        <Self as scenario_editor::ScenarioEditorHost>::active_page(self)
     }
 
     fn game_options(&mut self) -> Option<crate::editor::editor_players::options::GameOptions> {
@@ -957,11 +960,12 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, s
 mod tests {
     use super::*;
     use crate::editor::editor_events::QuickFile;
-    use crate::editor::editor_form::{EditorForm, GroupCall, TabHost, EE_SCREENS_SEFM_UI_HIDDEN};
+    use crate::editor::editor_form::{EditorForm, GroupCall, TabHost};
+    use crate::editor::editor_groups::EditorPage;
 
     struct DummyTabHost;
     impl TabHost for DummyTabHost {
-        fn group_call(&mut self, _: usize, _: GroupCall, _: &mut ee_sim::World) {}
+        fn group_call(&mut self, _: crate::editor::editor_groups::TabKey, _: GroupCall, _: &mut ee_sim::World) {}
         fn set_full_view(&mut self, _: bool) {}
         fn redraw(&mut self) {}
         fn set_game_view(&mut self, _: [f32; 4]) {}
@@ -978,8 +982,8 @@ mod tests {
         fn list_lines(&mut self, _control: u32) -> Vec<String> {
             Vec::new()
         }
-        fn active_tab_index(&mut self) -> usize {
-            4
+        fn active_page(&mut self) -> EditorPage {
+            EditorPage::Triggers
         }
     }
     impl editor_triggers::EditorTriggersHost for DummyUiHost {
@@ -1028,25 +1032,25 @@ mod tests {
             );
         }
         assert_eq!(
-            et.update(editor_triggers::Message::SwitchFormTab(4)),
-            vec![editor_triggers::Action::Toolbar(ToolbarCommand::Tab(4))]
+            et.update(editor_triggers::Message::SwitchFormTab(EditorPage::Triggers)),
+            vec![editor_triggers::Action::Toolbar(ToolbarCommand::Tab(EditorPage::Triggers))]
         );
     }
 
     #[test]
     fn two_rapid_panel_toggles_preserve_both_pending_views() {
         let world = &mut ee_sim::World::new();
-        let form = EditorForm::new(0, Default::default());
+        let form = EditorForm::alone();
         let mut viewport = form.snapshot().viewport;
         viewport.enter_triggers(1024.);
         let first = viewport.request(true).unwrap();
         let second = viewport.request(false).unwrap();
         assert_eq!(first, [0., 0., 1024., 606.]);
         assert_eq!(second, [0., 0., 1024., 447.]);
-        assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 0);
+        assert!(!form.snapshot().ui_hidden);
         form.set_game_view(&mut DummyTabHost, first, true, world);
-        assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 1);
+        assert!(form.snapshot().ui_hidden);
         form.set_game_view(&mut DummyTabHost, second, false, world);
-        assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 0);
+        assert!(!form.snapshot().ui_hidden);
     }
 }

@@ -568,7 +568,9 @@ impl PmHost for Game<'_> {
             .read(
                 self.owner,
                 |_, map| {
-                    map.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
+                    map.tile(i64::from(x), i64::from(y))
+                        .map(|t| t.units().iter().map(|unit| unit.raw_u64()).collect())
+                        .unwrap_or_default()
                 },
                 sim_world,
             )
@@ -684,7 +686,7 @@ impl PmHost for Game<'_> {
         Some(CarrierDeck { deck: point(2), start: (!mounts.is_empty()).then(|| point(0)) })
     }
     fn route_dock_waypoint(&mut self, obj: UnitHandle, orientation: GeOrientation, sim_world: &mut crate::World) {
-        super::cls_move_host::RoutePlan::OrientAndDock(orientation).apply(self.owner, obj.raw_u64(), sim_world);
+        super::cls_move_host::RoutePlan::OrientAndDock(orientation).apply(self.owner, Some(obj), sim_world);
     }
     fn air_route(&mut self, obj: UnitHandle, sim_world: &crate::World) -> crate::units::pm::AirRoute {
         UnitQueries { unit: self.row(obj), class: None }.inspect_target_for(

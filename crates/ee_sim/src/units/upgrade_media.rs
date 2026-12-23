@@ -924,11 +924,11 @@ mod tests {
         w.upgrade_mut(old).unwrap().fields.mMediaCount = 2;
         let new = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
         let mut p = Box::new(crate::world::Player::new());
-        p.objects.upgrades = vec![old];
+        p.objects.upgrades = vec![old.raw_u64()];
         let player = w.register_unplaced_player(p);
         let session = MediaSession::next_release(&mut w, player.raw_u64(), &mut (0..1)).unwrap();
         assert_eq!(w.upgrade(old).unwrap().fields.mMediaCount, 2);
-        w.player_by_handle_mut(player).unwrap().objects.upgrades[0] = new;
+        w.player_by_handle_mut(player).unwrap().objects.upgrades[0] = new.raw_u64();
         let mut cursor = MediaCursor { upgrade: session.upgrade, player: session.player, stage: Stage::unloading() };
         assert!(Arc::ptr_eq(&session.assets, &w.shared.environment));
         let Work::Removed(Some(owner)) = cursor.advance(&mut w) else { panic!("expected original upgrade") };
@@ -952,16 +952,16 @@ mod tests {
         w.upgrade_mut(loaded).unwrap().fields.mMediaCount = 1;
         let original = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
         let mut p = Box::new(crate::world::Player::new());
-        p.objects.upgrades = vec![0, loaded, original];
+        p.objects.upgrades = vec![0, loaded.raw_u64(), original.raw_u64()];
         let player = w.register_unplaced_player(p);
         let mut slots = 0..3;
         let session = MediaSession::next_release(&mut w, player.raw_u64(), &mut slots).unwrap();
-        assert_eq!(session.upgrade.raw_u64(), loaded);
+        assert_eq!(session.upgrade, loaded);
         let replacement = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
         let appended = w.register_upgrade(crate::world::UnitClassUpgrade::new(None));
         let upgrades = &mut w.player_by_handle_mut(player).unwrap().objects.upgrades;
-        upgrades[2] = replacement;
-        upgrades.push(appended);
+        upgrades[2] = replacement.raw_u64();
+        upgrades.push(appended.raw_u64());
         drop(w.remove_upgrade(loaded));
         assert!(MediaSession::next_release(&mut w, player.raw_u64(), &mut slots).is_none());
         assert!(w.is_live_upgrade(original));
@@ -1043,7 +1043,7 @@ mod tests {
         use LoadKind::*;
         let mut world = crate::World::new();
         let handle = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
-        let upgrade = crate::ids::StatsHandle::from_u64(handle).unwrap();
+        let upgrade = handle;
         let update = |kind, change| ChangeRef { upgrade, kind, change };
         assert!(update(Media, Begin).apply_in(&mut world));
         assert!(update(Buttons, Begin).apply_in(&mut world));
@@ -1070,7 +1070,7 @@ mod tests {
         let old = w.register_upgrade(UnitClassUpgrade::new(None));
         let new = w.register_upgrade(UnitClassUpgrade::new(None));
         let mut player = Box::new(Player::new());
-        player.objects.upgrades = vec![old];
+        player.objects.upgrades = vec![old.raw_u64()];
         let owner = w.name_player(&mut player);
         let id = crate::ids::PlayerId::new(2).unwrap();
         w.set_player(id, player);
@@ -1078,13 +1078,10 @@ mod tests {
         unit.rts.mPlayer = Some(id);
         let (_, handle) = w.units_mut().insert(unit, true);
         let running = MediaSource::Unit(handle).bind(&w, 0).session.unwrap();
-        assert_eq!((running.player, running.upgrade.raw_u64()), (owner.raw_u64(), old));
-        w.player_by_handle_mut(owner).unwrap().objects.upgrades[0] = new;
-        assert_eq!(MediaSource::Slot(0).bind(&w, owner.raw_u64()).session.unwrap().upgrade.raw_u64(), new);
-        assert_eq!(
-            MediaSource::Handle(running.upgrade).bind(&w, owner.raw_u64()).session.unwrap().upgrade.raw_u64(),
-            old
-        );
+        assert_eq!((running.player, running.upgrade), (owner.raw_u64(), old));
+        w.player_by_handle_mut(owner).unwrap().objects.upgrades[0] = new.raw_u64();
+        assert_eq!(MediaSource::Slot(0).bind(&w, owner.raw_u64()).session.unwrap().upgrade, new);
+        assert_eq!(MediaSource::Handle(running.upgrade).bind(&w, owner.raw_u64()).session.unwrap().upgrade, old);
     }
 
     #[test]
@@ -1103,14 +1100,14 @@ mod tests {
         world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(first);
         let before = world.register_upgrade(UnitClassUpgrade::new(None));
         let after = world.register_upgrade(UnitClassUpgrade::new(None));
-        world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![before];
+        world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![before.raw_u64()];
         let (job, buttons) = UpgradeRequest::unload_cast(UnitHandle::from_u64(caster), 0, true).prepare(&mut world);
-        assert_eq!(job.unwrap().cursor.upgrade.raw_u64(), before);
+        assert_eq!(job.unwrap().cursor.upgrade, before);
         world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(second);
-        world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = after;
+        world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = after.raw_u64();
         let (button_job, more) = buttons.unwrap().prepare(&mut world);
         let button = button_job.unwrap().cursor;
-        assert_eq!((button.player, button.upgrade.raw_u64()), (player, after));
+        assert_eq!((button.player, button.upgrade), (player, after));
         assert!(more.is_none());
         assert!(UpgradeRequest::unload_cast(UnitHandle::from_u64(caster), 0, false).prepare(&mut world).1.is_none());
     }
@@ -1129,13 +1126,13 @@ mod tests {
         assert_eq!(empty.class_slot, Some(1));
         let first = w.register_upgrade(UnitClassUpgrade::new(None));
         let second = w.register_upgrade(UnitClassUpgrade::new(None));
-        w.player_by_handle_mut(player).unwrap().objects.upgrades = vec![first, first];
+        w.player_by_handle_mut(player).unwrap().objects.upgrades = vec![first.raw_u64(), first.raw_u64()];
         let media = MediaSource::Class(id).bind(&w, player.raw_u64());
         w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mUnitType = 0;
-        w.player_by_handle_mut(player).unwrap().objects.upgrades[1] = second;
+        w.player_by_handle_mut(player).unwrap().objects.upgrades[1] = second.raw_u64();
         let buttons = MediaSource::Slot(media.class_slot.unwrap()).bind(&w, player.raw_u64());
-        assert_eq!(media.session.unwrap().upgrade.raw_u64(), first);
-        assert_eq!(buttons.session.unwrap().upgrade.raw_u64(), second);
+        assert_eq!(media.session.unwrap().upgrade, first);
+        assert_eq!(buttons.session.unwrap().upgrade, second);
     }
 
     #[test]
@@ -1154,7 +1151,7 @@ mod tests {
         let id = crate::ids::ClassId::new(2);
         world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
         let handle = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
-        let upgrade = crate::ids::StatsHandle::from_u64(handle).unwrap();
+        let upgrade = handle;
         (world, MediaCursor { upgrade, player: 0, stage })
     }
 
@@ -1310,7 +1307,7 @@ mod tests {
         links.set_media_slot(MediaSlot::AcknowledgeFirst, 101);
         links.set_media_slot(MediaSlot::AcknowledgeSecond, 102);
         links.set_media_slot(MediaSlot::SelectionFirst, 103);
-        world.units_mut().get_mut(id).unwrap().unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
+        world.units_mut().get_mut(id).unwrap().unit.mStats = Some(upgrade);
         assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(101));
         let remote = LocalCue {
             source: GroupCue::Command { unit, cue: crate::units::selection::Sound::Acknowledgement },

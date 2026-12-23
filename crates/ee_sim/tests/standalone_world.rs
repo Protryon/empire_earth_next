@@ -85,7 +85,7 @@ fn optional_probes_do_not_create_an_implicit_world() {
     let read = ee_sim::world::WorldRead::unpublished();
     assert!(read.with_unit(1, |_| ()).is_none());
     assert!(read.with_unit(ee_sim::ids::SavedUnitId::new(7), |_| ()).is_none());
-    assert!(ee_sim::world::GroupView::of(&read, 1).is_none());
+    assert!(ee_sim::world::GroupView::of(&read, ee_sim::ids::GroupId::from_raw(1 << 32).unwrap()).is_none());
     assert!(read.header().is_none());
 }
 

@@ -731,12 +731,12 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             || unit.rts.mTileY != y
             || !crate::units::uu_world::footprint_order([x, y], c.mTileSize).all(|[tx, ty]| {
                 map.terrain.is_valid_tile(tx as u32, ty as u32)
-                    && map.tile(tx.into(), ty.into()).is_some_and(|t| {
+                    && map.tile(tx.into(), ty.into()).zip(unit.key()).is_some_and(|(tile, key)| {
                         // A second occupant could trigger displacement during completion.
                         if building {
-                            t.units() == [unit.as_handle()]
+                            tile.units() == [key]
                         } else {
-                            t.has_unit(unit.as_handle())
+                            tile.has_unit(key)
                         }
                     })
             })

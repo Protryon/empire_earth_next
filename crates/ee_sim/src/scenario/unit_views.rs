@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn trigger_attribute_reads_do_not_reenter_the_registered_world() {
-        use crate::ids::{ClassId, StatsHandle};
+        use crate::ids::ClassId;
         use crate::world::{Unit, UnitClass, UnitClassUpgrade};
 
         // Carrier Strike and The Meat Grinder evaluate a unit attribute on the first tick.
@@ -283,7 +283,7 @@ mod tests {
             let mut unit = Box::new(Unit::new(false));
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
             unit.unit.mUnitClass = Some(ClassId::new(1));
-            unit.unit.mStats = StatsHandle::from_u64(upgrade);
+            unit.unit.mStats = Some(upgrade);
             let (id, handle) = w.units_mut().insert(unit, false);
             (id, handle, upgrade)
         });
@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn attributes_borrow_the_current_and_upgrade_classes_and_complex_owner() {
-        use crate::ids::{ClassId, StatsHandle};
+        use crate::ids::ClassId;
         use crate::world::{Unit, UnitClass, UnitClassUpgrade};
         let mut world = crate::World::new();
         let base = ClassId::new(1);
@@ -323,7 +323,7 @@ mod tests {
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(cid);
         part.unit.mUnitClass = Some(current);
-        part.unit.mStats = StatsHandle::from_u64(stats);
+        part.unit.mStats = Some(stats);
         part.unit.mHitPoints = 30;
         let (id, _) = world.units_mut().insert(part, false);
         let parts = UnitParts::resolve(&world, id).unwrap();

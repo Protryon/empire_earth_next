@@ -171,7 +171,7 @@ impl CastScan {
                     world
                         .map()
                         .and_then(|map| map.tile(x.into(), y.into()))
-                        .map(|tile| UnitHandle::list(tile.unit_snapshot()))
+                        .map(|tile| tile.unit_snapshot())
                         .unwrap_or_default()
                 })?;
                 let Some(unit) = crate::units::rec::unit_in(world, handle) else { return Some(CastStep::Skip) };

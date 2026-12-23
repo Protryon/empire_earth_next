@@ -155,7 +155,7 @@ impl Placement {
             if !occupied.insert(tile.as_handle()) {
                 return Err("aliased unit tile");
             }
-            tiles.insert(i, tile.units().iter().copied().map(saved).collect::<Result<_, _>>()?);
+            tiles.insert(i, tile.units().iter().map(|unit| saved(unit.raw_u64())).collect::<Result<_, _>>()?);
         }
         if (0..map.tile_array_len()).any(|i| {
             map.tile_by_array_index(i).is_some_and(|t| !t.is_units_empty() && !occupied.contains(&t.as_handle()))
@@ -379,7 +379,7 @@ impl Placement {
             rts.mTile = Some(TilePos::new(rts.mTileX as u16, rts.mTileY as u16));
         }
         let handle = |world: &World, id| {
-            world.units().handle_of(ids.resolve(id).expect("validated unit")).expect("validated handle")
+            world.units().key_of(ids.resolve(id).expect("validated unit")).expect("validated handle")
         };
         for (&index, units) in &self.tiles {
             // add_unit_raw prepends, while combat regions append.
@@ -393,11 +393,11 @@ impl Placement {
             let side = self.side.div_ceil(self.region_size);
             for (&index, units) in &self.regions {
                 for &id in units {
-                    let unit = if id == NO_COMPLEX { 0 } else { handle(world, id) };
+                    let unit = (id != NO_COMPLEX).then(|| handle(world, id));
                     world.map_mut().unwrap().unit_regions_mut().unwrap().add(
                         (index / side) as u32,
                         (index % side) as u32,
-                        crate::ids::UnitHandle::from_u64(unit),
+                        unit,
                     );
                 }
             }

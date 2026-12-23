@@ -176,7 +176,7 @@ fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() 
         unit.unit.mUnitClass = Some(id);
         let mut stats = crate::world::UnitClassUpgrade::new(Some(id));
         stats.fields.mMaxHitPoints = if ty == 6 { 200 } else { 20 };
-        unit.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+        unit.unit.mStats = Some(w.register_upgrade(stats));
         w.units_mut().insert(unit, false).1
     });
     let mut pl = Box::new(crate::world::Player::new());

@@ -553,7 +553,7 @@ fn direct_and_splash_classes_diverge_only_for_the_special_weapon() {
 #[test]
 fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     use crate::combat::capture::{records, replay, tag};
-    use crate::ids::{ClassId, PlayerId, StatsHandle};
+    use crate::ids::{ClassId, PlayerId};
     use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade, WorldView};
     let mut header = crate::world::view_tests::FakeWorld::default();
     let mut w = crate::World::new();
@@ -569,7 +569,7 @@ fn arena_damage_binds_both_players_and_orders_factor_and_elevation_records() {
     let class = w.unit_classes_mut().insert(class_id, class);
     let mut stats = UnitClassUpgrade::new(Some(class_id));
     stats.fields.mArmor[1] = 2.5;
-    let stats = StatsHandle::from_u64(w.register_upgrade(stats));
+    let stats = Some(w.register_upgrade(stats));
     let [source, target] = [1u8, 2].map(|n| {
         let slot = PlayerId::new(n).unwrap();
         let mut player = Box::new(Player::new());
@@ -720,7 +720,7 @@ fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
     stats.fields.mMaxVelocity = 1.;
     let mut victim = Box::new(Unit::new(true));
     victim.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    victim.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    victim.unit.mStats = Some(world.register_upgrade(stats));
     victim.unit.mHitPoints = 5;
     victim.unit.mUnitClass = Some(class);
     let (key, target) = world.units_mut().insert(victim, false);
