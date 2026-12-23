@@ -11,6 +11,7 @@
 //! Its controls' state is [`CivChoiceForm`] (the two lists, the label), which [`FormHost`] reads and changes, handing
 //! the game's calls to the game's host; the iced screen draws it.
 
+use ee_base::string_ids::{IDS_FILE_COULDNT_BE_OPENED, IDS_PLEASE_SELECT_CIVILIZATION_FROM_LIST, IDS_PLEASE_WAIT};
 use std::collections::BTreeMap;
 
 use crate::civilization::civ_list;
@@ -68,10 +69,6 @@ pub const EE_SCREENS_GAME_PDCS_PAUSE: u32 = 0x2c0;
 /// The loaded civilization requested for the current player, in the screens' call traces.
 #[cfg(test)]
 pub const EE_SCREENS_GAME_PDCS_REQUEST: u32 = 0x2c8;
-
-const PDCS_IDS_FILE_COULDNT_BE_OPENED: u32 = 7152;
-const PDCS_IDS_PLEASE_WAIT: u32 = 31842;
-const PDCS_IDS_PLEASE_SELECT_CIVILIZATION_FROM_LIST: u32 = 31846;
 
 /// What the player does to the form that runs one of its events.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,7 +240,7 @@ fn select<H: CivChoiceHost>(h: &mut H, state: &mut PostedLoads, sim_world: &mut 
     h.clear_statistics();
     let Some(file) = selected_file(h) else { return };
     let event = state.post(file);
-    let wait = h.string(PDCS_IDS_PLEASE_WAIT);
+    let wait = h.string(IDS_PLEASE_WAIT);
     h.set_label(&wait);
     h.show_label(true);
     h.post(event, sim_world);
@@ -257,7 +254,7 @@ fn load<H: CivChoiceHost>(h: &mut H, file: &[u8], sim_world: &mut ee_sim::World)
         h.show_label(false);
     } else {
         h.reset_selection();
-        let error = h.string(PDCS_IDS_FILE_COULDNT_BE_OPENED);
+        let error = h.string(IDS_FILE_COULDNT_BE_OPENED);
         h.set_label(&error);
     }
 }
@@ -271,9 +268,9 @@ fn ok<H: CivChoiceHost>(h: &mut H, sim_world: &mut ee_sim::World) {
                 h.close_screen();
                 return;
             }
-            PDCS_IDS_FILE_COULDNT_BE_OPENED
+            IDS_FILE_COULDNT_BE_OPENED
         }
-        None => PDCS_IDS_PLEASE_SELECT_CIVILIZATION_FROM_LIST,
+        None => IDS_PLEASE_SELECT_CIVILIZATION_FROM_LIST,
     };
     let text = h.string(message);
     h.message(&text, sim_world);

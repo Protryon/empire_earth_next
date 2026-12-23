@@ -1644,6 +1644,13 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
                     rest = after;
                 }
             }
+            // 3. Names of the string table, `string_ids::IDS_*` (its counts are no ids)
+            for after in line_code.split("string_ids::").skip(1) {
+                let end = after.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(after.len());
+                if after.starts_with("IDS_") && !after[..end].ends_with("_COUNT") {
+                    static_ids.insert(ee_base::string_ids::by_name(&after[..end]).expect("a name of the string table"));
+                }
+            }
             let mut rest = line_code;
             while let Some(pos) = rest.find("ctl_or_str(") {
                 let after = &rest[pos + "ctl_or_str(".len()..];

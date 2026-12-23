@@ -29,15 +29,6 @@ pub enum CampaignList {
     ScenarioList,
 }
 
-// the strings (ee/EEStringIDs.h)
-const IDS_CAMPAIGN_MUST_HAVE_AT_LEAST: u32 = 7114;
-const IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN: u32 = 7120;
-const IDS_EECAMPAIGN: u32 = 7121;
-const IDS_SETUP_NONE_PROVIDED: u32 = 7122;
-const IDS_SETUP_NONE_PROVIDED_1BD3: u32 = 7123;
-const IDS_NO_DESCRIPTION_PROVIDED: u32 = 7124;
-const IDS_CAMPAIGN_COULDNT_BE_DELETED: u32 = 7127;
-
 /// The edited campaign and the disk, as the model reaches them.
 pub trait CampaignModelHost {
     fn string(&mut self, id: u32) -> (i32, Vec<u8>);
@@ -203,10 +194,10 @@ impl CampaignModel {
     /// `New`: the default texts, no scenarios, no password; the first string error.
     pub fn new_campaign<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H) -> i32 {
         let steps = [
-            (IDS_EECAMPAIGN, Field::Name),
-            (IDS_SETUP_NONE_PROVIDED, Field::Email),
-            (IDS_SETUP_NONE_PROVIDED_1BD3, Field::Author),
-            (IDS_NO_DESCRIPTION_PROVIDED, Field::Description),
+            (string_ids::IDS_EECAMPAIGN, Field::Name),
+            (string_ids::IDS_SETUP_NONE_PROVIDED, Field::Email),
+            (string_ids::IDS_SETUP_NONE_PROVIDED_1BD3, Field::Author),
+            (string_ids::IDS_NO_DESCRIPTION_PROVIDED, Field::Description),
         ];
         for (id, which) in steps {
             let (r, text) = h.string(id);
@@ -228,7 +219,7 @@ impl CampaignModel {
     pub fn delete<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H, name: &[u8]) -> bool {
         self.error.clear();
         if !h.delete(name) {
-            self.error = h.string(IDS_CAMPAIGN_COULDNT_BE_DELETED).1;
+            self.error = h.string(string_ids::IDS_CAMPAIGN_COULDNT_BE_DELETED).1;
             return false;
         }
         let stem = split_extension(name).map_or_else(|| c_view(name), |(stem, _)| stem);
@@ -279,11 +270,11 @@ impl CampaignModel {
     /// `ValidateName`, `ValidateOther` (any) and `ValidateScenarios`: the first error.
     fn validate<H: CampaignModelHost + ?Sized>(&mut self, h: &mut H) -> bool {
         if same(&h.field(Field::Name), b"") {
-            self.error = h.string(IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN).1;
+            self.error = h.string(string_ids::IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN).1;
             return false;
         }
         if h.scenarios().is_empty() {
-            self.error = h.string(IDS_CAMPAIGN_MUST_HAVE_AT_LEAST).1;
+            self.error = h.string(string_ids::IDS_CAMPAIGN_MUST_HAVE_AT_LEAST).1;
             return false;
         }
         true

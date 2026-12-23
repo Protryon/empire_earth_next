@@ -8,6 +8,7 @@
 //! `dbuicontrols.csv` and `dbuiback.csv`, expressed as fractions of the 1024 x 768 design canvas
 //! and scaled to the viewport.
 
+use ee_base::string_ids;
 use ee_iced::probe::ProbeTag;
 use ee_iced::{ButtonSkin, Element, FlatButton, PanelSkin, ProbeWrap, Rgba, SkinnedButton, SkinnedPanel, UiRenderer};
 use iced_core::layout::{self, Layout};
@@ -25,7 +26,8 @@ use crate::civilization::civ_builder::CivBuilderEvent;
 use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms, FileDialog, ShownPoints};
 use crate::civilization::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_POINTS, TOKEN_UPGRADE, TOKEN_VALUE};
 use crate::civilization::civ_list_state::CivListBox;
-use crate::civilization::civ_whole::{NameField, IDS_SPECIAL_POWERS};
+use crate::civilization::civ_whole::NameField;
+use ee_base::string_ids::IDS_SPECIAL_POWERS;
 
 /// The help banner's delay (`dbuiforms.csv` civbuilder_main_form and its dialogs: `mHelpTextTimeDelay` 800).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(800);
@@ -35,25 +37,6 @@ pub const FORM_CIV_BUILDER: u32 = 7;
 pub const FORM_CIV_NAME: u32 = 15;
 pub const FORM_CIV_SAVE: u32 = 16;
 pub const FORM_CIV_LOAD: u32 = 17;
-
-/// String IDs (`dbuicontrols.csv`).
-const STR_LOAD: u32 = 7000;
-const STR_SAVE: u32 = 7001;
-const STR_SAVE_TITLE: u32 = 7002;
-const STR_DELETE: u32 = 7003;
-const STR_CANCEL: u32 = 7004;
-const STR_OK: u32 = 7021;
-const STR_COST: u32 = 7034;
-const STR_PURCHASED_BONUSES: u32 = 7038;
-const STR_AVAILABLE_BONUSES: u32 = 7039;
-const STR_TOTAL_POINTS_SPENT: u32 = 7040;
-const STR_POINTS_LEFT: u32 = 7041;
-const STR_CIV_NAME: u32 = 7064;
-const STR_NEW_CIV: u32 = 29785;
-const STR_HELP_SAVE: u32 = 29788;
-const STR_HELP_LOAD: u32 = 29789;
-const STR_HELP_ACCEPT: u32 = 29790;
-const STR_HELP_EXIT: u32 = 29791;
 
 /// Converts fractional `dbuicontrols.csv` offsets into 1024 x 768 design coordinates.
 const fn frac_rect(left: f32, top: f32, right: f32, bottom: f32) -> [f32; 4] {
@@ -913,32 +896,32 @@ pub struct MainSnapshot {
 
 impl MainSnapshot {
     pub fn read(model: &CivBuilderForms, host: &mut impl CivTexts) -> Self {
-        let special = host.string(IDS_SPECIAL_POWERS as u32);
+        let special = host.string(IDS_SPECIAL_POWERS);
         let available = parse_upgrade_rows(host, &model.available, &special);
         let purchased = parse_upgrade_rows(host, &model.bought, &special);
         let points = |of: fn(&ShownPoints) -> i32| model.points.as_ref().map(|p| of(p).to_string()).unwrap_or_default();
 
         MainSnapshot {
             civ_name: text(&model.title),
-            purchased_label: host.string(STR_PURCHASED_BONUSES),
-            cost_label: host.string(STR_COST),
-            available_label: host.string(STR_AVAILABLE_BONUSES),
-            points_spent_label: host.string(STR_TOTAL_POINTS_SPENT),
+            purchased_label: host.string(string_ids::IDS_CIVILIZATION_BONUSES),
+            cost_label: host.string(string_ids::IDS_COST),
+            available_label: host.string(string_ids::IDS_AVAILABLE_BONUSES),
+            points_spent_label: host.string(string_ids::IDS_TOTAL_POINTS_SPENT),
             points_spent: points(|p| p.spent),
-            points_left_label: host.string(STR_POINTS_LEFT),
+            points_left_label: host.string(string_ids::IDS_POINTS_LEFT),
             points_left: points(|p| p.left),
             show_points_left: !model.shown.hide_points,
-            new_civ_label: host.string(STR_NEW_CIV),
+            new_civ_label: host.string(string_ids::IDS_RENAME),
             // its table row hides it, and nothing shows it
             show_new_civ: false,
             show_load: model.shown.load,
             show_save: model.shown.save,
             show_accept: model.shown.accept,
             show_exit: model.shown.exit,
-            help_load: host.string(STR_HELP_LOAD),
-            help_save: host.string(STR_HELP_SAVE),
-            help_accept: host.string(STR_HELP_ACCEPT),
-            help_exit: host.string(STR_HELP_EXIT),
+            help_load: host.string(string_ids::IDS_LOAD_SAVED_CIVILIZATION),
+            help_save: host.string(string_ids::IDS_SAVE_THIS_CIVILIZATION_FOR_USE_IN_GAME),
+            help_accept: host.string(string_ids::IDS_CONFIRM_PURCHASES_AND_EXIT),
+            help_exit: host.string(string_ids::IDS_EXIT_CIV_BUILDER),
             purchased,
             purchased_show_points: model.bought.show_points,
             available,
@@ -987,33 +970,33 @@ impl DialogSnapshot {
         };
         match form {
             BuilderForm::Name => DialogSnapshot::Name {
-                title: host.string(STR_CIV_NAME),
+                title: host.string(string_ids::IDS_CIVILIZATION_NAME),
                 name: text(&model.typed_name),
-                ok_label: host.string(STR_OK),
-                cancel_label: host.string(STR_CANCEL),
+                ok_label: host.string(string_ids::IDS_MENU_OK),
+                cancel_label: host.string(string_ids::IDS_MENU_CANCEL),
             },
             BuilderForm::Save => {
                 let (files, selected) = files(&model.save_files);
                 DialogSnapshot::Save {
-                    title: host.string(STR_SAVE_TITLE),
-                    name_label: host.string(STR_CIV_NAME),
+                    title: host.string(string_ids::IDS_SAVE_AS),
+                    name_label: host.string(string_ids::IDS_CIVILIZATION_NAME),
                     name: text(&model.typed_file),
                     files,
                     selected,
-                    delete_label: host.string(STR_DELETE),
-                    save_label: host.string(STR_SAVE),
-                    cancel_label: host.string(STR_CANCEL),
+                    delete_label: host.string(string_ids::IDS_MENU_DELETE),
+                    save_label: host.string(string_ids::IDS_SAVE),
+                    cancel_label: host.string(string_ids::IDS_MENU_CANCEL),
                 }
             }
             BuilderForm::Load => {
                 let (files, selected) = files(&model.load_files);
                 DialogSnapshot::Load {
-                    title: host.string(STR_LOAD),
+                    title: host.string(string_ids::IDS_MENU_LOAD),
                     files,
                     selected,
-                    delete_label: host.string(STR_DELETE),
-                    load_label: host.string(STR_LOAD),
-                    cancel_label: host.string(STR_CANCEL),
+                    delete_label: host.string(string_ids::IDS_MENU_DELETE),
+                    load_label: host.string(string_ids::IDS_MENU_LOAD),
+                    cancel_label: host.string(string_ids::IDS_MENU_CANCEL),
                 }
             }
             BuilderForm::Builder => DialogSnapshot::None,

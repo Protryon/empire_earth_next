@@ -25,24 +25,16 @@ use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::saved_file::SaveError;
 use crate::civilization::CivSource;
 use crate::iced_ui::ScreenId;
+use ee_base::string_ids::{
+    IDS_ARE_YOU_SURE_YOU_WANT_TO_DELETE, IDS_CIVILIZATION_NAME, IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE,
+    IDS_CUSTOM_CIVILIZATION, IDS_ERROR_CREATING_FILE, IDS_ERROR_DELETING_FILE, IDS_ERROR_SAVING_FILE,
+    IDS_INVALID_FILE_NAME, IDS_YOU_CANT_LOAD_CIVILIZATION_AFTER, IDS_YOU_HAVE_NOT_SPENT_ALL,
+};
 
 pub(crate) const ERROR_FAILED: i32 = 3;
 const ERROR_NOT_ALLOWED: i32 = 0xd;
 const ERROR_INVALID_NAME: i32 = 9;
 
-// the language's strings (include/ee/EEStringIDs.h; the tests check them)
-pub(crate) const IDS_CIVILIZATION_NAME: i32 = 7064;
-pub(crate) const IDS_ERROR_DELETING_FILE: i32 = 10048;
-pub(crate) const IDS_ERROR_CREATING_FILE: i32 = 10049;
-pub(crate) const IDS_ERROR_SAVING_FILE: i32 = 10050;
-pub(crate) const IDS_INVALID_FILE_NAME: i32 = 10068;
-pub(crate) const IDS_DEFAULT_CIVILIZATION: i32 = 29780;
-pub(crate) const IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE: i32 = 29781;
-pub(crate) const IDS_ARE_YOU_SURE_YOU_WANT_TO_DELETE: i32 = 29782;
-pub(crate) const IDS_YOU_CANT_LOAD_CIVILIZATION_AFTER: i32 = 29784;
-pub(crate) const IDS_YOU_HAVE_NOT_SPENT_ALL: i32 = 29795;
-pub(crate) const IDS_CUSTOM_CIVILIZATION: i32 = 30492;
-pub(crate) const IDS_SPECIAL_POWERS: i32 = 32850;
 
 /// A string of the language: the text even when `GetString` fails (what the lookup left).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -73,7 +65,7 @@ pub trait CivCatalog {
         None
     }
     /// `gResource->GetString`.
-    fn string(&mut self, id: i32) -> LangString;
+    fn string(&mut self, id: u32) -> LangString;
     /// The value as `IDS_FORMAT_PERCENT_6_2G` prints it.
     fn percent(&mut self, value: f32) -> Vec<u8>;
     /// `gCivilizationManager.LookupLevel`.
@@ -83,9 +75,9 @@ pub trait CivCatalog {
     /// `GetBaseCost`: the upgrade's own cost.
     fn base_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32;
     /// `GetCategoryNameID`.
-    fn category_name_id(&mut self, category: u32, sim_world: &ee_sim::World) -> Option<i32>;
+    fn category_name_id(&mut self, category: u32, sim_world: &ee_sim::World) -> Option<u32>;
     /// `EECivilizationManager::LevelNameID`.
-    fn level_name_id(&mut self, level: u32, sim_world: &ee_sim::World) -> i32;
+    fn level_name_id(&mut self, level: u32, sim_world: &ee_sim::World) -> u32;
     /// Every upgrade (`gCivilizationManager.GetUpgrades()`).
     fn upgrades(&mut self, sim_world: &ee_sim::World) -> Vec<u32>;
     /// The upgrades the civilization `civ` owns (`GetPurchasedUpgrades`).
@@ -553,7 +545,7 @@ fn saved_file(name: &[u8]) -> Vec<u8> {
 }
 
 /// A question asked when the language has its text -> the lookup's result.
-fn ask<H: CivGame>(h: &mut H, text: i32, question: CivQuestion) -> i32 {
+fn ask<H: CivGame>(h: &mut H, text: u32, question: CivQuestion) -> i32 {
     let string = h.string(text);
     if string.error == 0 {
         h.ask(&string.text, question);

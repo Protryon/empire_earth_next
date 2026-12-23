@@ -19,7 +19,7 @@ struct FakeCivChoiceHost {
 
 impl CivChoiceUiHost for FakeCivChoiceHost {
     fn string(&mut self, id: u32) -> String {
-        if id == crate::civilization::civ_whole::IDS_SPECIAL_POWERS as u32 {
+        if id == ee_base::string_ids::IDS_SPECIAL_POWERS {
             "Special Powers".into()
         } else {
             format!("S{id}")

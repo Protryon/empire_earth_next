@@ -3,6 +3,7 @@
 //! briefing/hints/history text, hover help banner, and up to seven action buttons (Map, Briefing, History, Hints,
 //! Movie/Audio, Start Game, Back). All button presses dispatch through `menu::scenario_screens`.
 
+use ee_base::string_ids;
 use ee_iced::{Element, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::layout::{self, Layout};
 use iced_core::widget::{tree, Tree};
@@ -28,16 +29,6 @@ pub enum Page {
     Hints,
     Map,
 }
-
-/// String IDs (`dbuicontrols.csv` & `menu::scenario_screens`).
-const IDS_MAP: u32 = 7074;
-const IDS_BRIEFING: u32 = 7075;
-const IDS_HISTORY: u32 = 7076;
-const IDS_HINTS: u32 = 7077;
-const IDS_MOVIE: u32 = 7078;
-const IDS_START: u32 = 7079;
-const IDS_BACK: u32 = 7063;
-const IDS_NO_DESCRIPTION: u32 = 7124;
 
 /// Panel rectangles (`dbuiback.csv`).
 const RECT_UPPER_PANEL: [f32; 4] = [0.0, 0.0, 1.0, 0.79632723];
@@ -69,49 +60,49 @@ struct ButtonDef {
 const BUTTONS: [ButtonDef; 7] = [
     ButtonDef {
         key: "map",
-        string_id: IDS_MAP,
+        string_id: string_ids::IDS_MENU_MAP,
         event: IntroEvent::Map,
         rect: [0.02503129, 0.8297162, 0.12891114, 0.9682805],
         page: Some(Page::Map),
     },
     ButtonDef {
         key: "briefing",
-        string_id: IDS_BRIEFING,
+        string_id: string_ids::IDS_MENU_BRIEFING,
         event: IntroEvent::Briefing,
         rect: [0.15394242, 0.8297162, 0.25782228, 0.9682805],
         page: Some(Page::Briefing),
     },
     ButtonDef {
         key: "history",
-        string_id: IDS_HISTORY,
+        string_id: string_ids::IDS_MENU_HISTORY,
         event: IntroEvent::History,
         rect: [0.28285357, 0.8297162, 0.3867334, 0.9682805],
         page: Some(Page::History),
     },
     ButtonDef {
         key: "hints",
-        string_id: IDS_HINTS,
+        string_id: string_ids::IDS_MENU_HINTS,
         event: IntroEvent::Hints,
         rect: [0.4117647, 0.8297162, 0.51564455, 0.9682805],
         page: Some(Page::Hints),
     },
     ButtonDef {
         key: "movie",
-        string_id: IDS_MOVIE,
+        string_id: string_ids::IDS_MENU_MEDIA,
         event: IntroEvent::Movie,
         rect: [0.5406758, 0.8297162, 0.6445557, 0.9682805],
         page: None,
     },
     ButtonDef {
         key: "start",
-        string_id: IDS_START,
+        string_id: string_ids::IDS_MENU_START,
         event: IntroEvent::Start,
         rect: [0.7434293, 0.8297162, 0.8473091, 0.9682805],
         page: None,
     },
     ButtonDef {
         key: "back",
-        string_id: IDS_BACK,
+        string_id: string_ids::IDS_BACK,
         event: IntroEvent::Back,
         rect: [0.87234044, 0.8297162, 0.97622025, 0.9682805],
         page: None,
@@ -155,7 +146,7 @@ impl Snapshot {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         let button_labels = BUTTONS.iter().map(|b| string(b.string_id, sim_world)).collect();
-        let no_description = string(IDS_NO_DESCRIPTION, sim_world);
+        let no_description = string(string_ids::IDS_NO_DESCRIPTION_PROVIDED, sim_world);
 
         let mut text = |page| String::from_utf8_lossy(&host.text(page, sim_world)).into_owned();
         let briefing = text(IntroPage::Briefing);

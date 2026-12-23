@@ -389,3 +389,20 @@ December 23, on `rust-editor-consts`.
 - The tests that compared the copied numbers with the table went with the copies.
 - Numbers that stay: single values with a name of their own (the sea's height, how many computer players a list shows, the version of the unit text), the coordinate `NO_TILE` that the files hold, and keys of `data/db` (the set of units no scenario object takes, the classes in `ee_data::known`).
 - In the editor, the civilization builder and the scenario code, `const EE_` lines went from 755 to 16. Thirteen of the 16 belong to the screens' recorded cases.
+
+## Twelfth round: the civilization builder's forms
+
+December 23, on `rust-civ-forms`.
+
+| Was | Now |
+| --- | --- |
+| The builder's forms 7, 15, 16 and 17 as numbers | `BuilderForm`. `BuilderForm::from_id` is asked once, where the screen stack names the form |
+| Texts, labels and hidden controls in maps by (form, control) | fields of `CivBuilderForms`: the title, `ShownPoints`, the two typed texts, `OpenButtons` |
+| `CivUiHost`, which answered the screen by form and control | `Snapshot::read` takes the model itself. `CivTexts` has the two questions left for the game |
+| The screen's actions with a form and a control | with a `NameField`, a `FileDialog` or a `ScrollList` |
+| A question's form beside it | `CivQuestion::Delete(FileDialog)`, `CivQuestion::Overwrite { file }` |
+| Twelve calls on one file record of the whole process (`gU565518`) | `civilization/saved_file.rs`: whether a file is there, and a file written |
+| Copies of string numbers | `ee_base::string_ids` |
+
+- Two faults went with it (PORT_LEARNINGS.md): the points left that stayed hidden after the scenario editor's builder, and the overwrite question that could write over another file.
+- The builder's "rename" button (control 197) is hidden by its table row and nothing shows it. The screen still draws it for the pictures of the tests.

@@ -5,10 +5,11 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::civilization::civ_builder_model::civilization_file_lines;
+use ee_base::string_ids::{IDS_DEFAULT_CIVILIZATION, IDS_SPECIAL_POWERS};
 
 /// A category: its name string id, cost per pick and levels' (value, bonus).
 pub(crate) struct FakeCategory {
-    pub name_id: i32,
+    pub name_id: u32,
     pub cost: i32,
     pub levels: Vec<(f32, f32)>,
 }
@@ -26,7 +27,7 @@ pub(crate) struct Fake {
     pub model: CivBuilderForms,
     pub edited: Option<Arc<Editable>>,
     pub stack: Vec<ScreenId>,
-    pub strings: HashMap<i32, Vec<u8>>,
+    pub strings: HashMap<u32, Vec<u8>>,
     pub categories: Vec<FakeCategory>,
     pub premade: Vec<Vec<u8>>,
     pub civ_name: Vec<u8>,
@@ -105,7 +106,7 @@ impl CivCatalog for Fake {
     fn edited(&mut self) -> Option<Arc<Editable>> {
         self.edited.clone()
     }
-    fn string(&mut self, id: i32) -> LangString {
+    fn string(&mut self, id: u32) -> LangString {
         match self.strings.get(&id) {
             Some(text) => LangString { error: 0, text: text.clone() },
             None => LangString { error: 3, text: Vec::new() },
@@ -126,11 +127,11 @@ impl CivCatalog for Fake {
     fn base_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
         self.extra_cost(upgrade, sim_world)
     }
-    fn category_name_id(&mut self, category: u32, _: &ee_sim::World) -> Option<i32> {
+    fn category_name_id(&mut self, category: u32, _: &ee_sim::World) -> Option<u32> {
         self.categories.get(category as usize).map(|c| c.name_id)
     }
-    fn level_name_id(&mut self, level: u32, _: &ee_sim::World) -> i32 {
-        1000 + level as i32
+    fn level_name_id(&mut self, level: u32, _: &ee_sim::World) -> u32 {
+        1000 + level
     }
     fn upgrades(&mut self, _: &ee_sim::World) -> Vec<u32> {
         let levels = |(c, category): (usize, &FakeCategory)| {
@@ -289,27 +290,6 @@ impl CbHost for Fake {
 
 fn names(lines: &[Vec<u8>]) -> Vec<String> {
     lines.iter().map(|l| text_of(l)).collect()
-}
-
-/// The language's string ids these modules use, against the language table (`ee_base::string_ids`).
-#[test]
-fn string_ids_match_the_header() {
-    let id = |name: &str| -> i32 { i64::from(ee_base::string_ids::by_name(name).expect(name)) as i32 };
-    assert_eq!(IDS_CIVILIZATION_NAME, id("IDS_CIVILIZATION_NAME"));
-    assert_eq!(IDS_ERROR_DELETING_FILE, id("IDS_ERROR_DELETING_FILE"));
-    assert_eq!(IDS_ERROR_CREATING_FILE, id("IDS_ERROR_CREATING_FILE"));
-    assert_eq!(IDS_ERROR_SAVING_FILE, id("IDS_ERROR_SAVING_FILE"));
-    assert_eq!(IDS_INVALID_FILE_NAME, id("IDS_INVALID_FILE_NAME"));
-    assert_eq!(IDS_DEFAULT_CIVILIZATION, id("IDS_DEFAULT_CIVILIZATION"));
-    assert_eq!(
-        IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE,
-        id("IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE")
-    );
-    assert_eq!(IDS_ARE_YOU_SURE_YOU_WANT_TO_DELETE, id("IDS_ARE_YOU_SURE_YOU_WANT_TO_DELETE"));
-    assert_eq!(IDS_YOU_CANT_LOAD_CIVILIZATION_AFTER, id("IDS_YOU_CANT_LOAD_CIVILIZATION_AFTER"));
-    assert_eq!(IDS_YOU_HAVE_NOT_SPENT_ALL, id("IDS_YOU_HAVE_NOT_SPENT_ALL"));
-    assert_eq!(IDS_CUSTOM_CIVILIZATION, id("IDS_CUSTOM_CIVILIZATION"));
-    assert_eq!(IDS_SPECIAL_POWERS, id("IDS_SPECIAL_POWERS"));
 }
 
 /// The legacy file of the gate's script (`cb put cbgatelegacy`) and the ids' conversion.

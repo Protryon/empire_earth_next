@@ -8,7 +8,8 @@
 use core::cmp::Ordering;
 
 use crate::civilization::civ_list_state::CivListBox;
-use crate::civilization::civ_whole::{CivCatalog, LevelValues, IDS_SPECIAL_POWERS};
+use crate::civilization::civ_whole::{CivCatalog, LevelValues};
+use ee_base::string_ids::IDS_SPECIAL_POWERS;
 
 /// The tokens of a line.
 pub const TOKEN_CATEGORY: usize = 0;

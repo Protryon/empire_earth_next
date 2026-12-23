@@ -4,6 +4,7 @@
 //! `civilization::civ_choice`, whose model (`CivChoiceForm`) the screen draws: the form is model-backed (no toolkit
 //! form 35).
 
+use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, KeyShortcuts, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::keyboard::key::Named;
 use iced_core::{Border, Color, Length, Size};
@@ -14,7 +15,7 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::civilization::civ_choice::CivChoiceEvent;
 use crate::civilization::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_UPGRADE, TOKEN_VALUE};
-use crate::civilization::civ_whole::IDS_SPECIAL_POWERS;
+use ee_base::string_ids::IDS_SPECIAL_POWERS;
 
 /// Form ID (`dbuiforms.csv`, `predefined_civ_form`).
 pub const FORM_CIV_CHOICE: u32 = 35;
@@ -24,11 +25,6 @@ pub const CTL_OK: u32 = 1;
 pub const CTL_CIV_LIST: u32 = 3;
 pub const CTL_STATS_LIST: u32 = 4;
 pub const CTL_LOADING_LABEL: u32 = 5;
-
-/// String IDs (`dbuicontrols.csv`).
-const IDS_CANCEL: u32 = 6023;
-const IDS_OK: u32 = 7021;
-const IDS_TITLE: u32 = 31841;
 
 /// Fractional rectangles from `dbuicontrols.csv`.
 pub(crate) const RECT_BTN_CANCEL: [f32; 4] = [0.46307886, 0.73288816, 0.8135169, 0.7679466];
@@ -146,10 +142,10 @@ pub struct Snapshot {
 impl Snapshot {
     /// Reads localized labels, civilization entries, and stats list from `host`.
     pub fn read(host: &mut impl CivChoiceUiHost) -> Snapshot {
-        let title = host.string(IDS_TITLE);
-        let ok_label = host.string(IDS_OK);
-        let cancel_label = host.string(IDS_CANCEL);
-        let special = host.string(IDS_SPECIAL_POWERS as u32);
+        let title = host.string(string_ids::IDS_CHOOSE_CIVILIZATION);
+        let ok_label = host.string(string_ids::IDS_MENU_OK);
+        let cancel_label = host.string(string_ids::IDS_ACTION_BUTTON_HELP_CANCEL);
+        let special = host.string(IDS_SPECIAL_POWERS);
         let show_cancel = host.is_visible(CTL_CANCEL);
         let loading_text = if host.is_visible(CTL_LOADING_LABEL) {
             let t = host.label_text(CTL_LOADING_LABEL);

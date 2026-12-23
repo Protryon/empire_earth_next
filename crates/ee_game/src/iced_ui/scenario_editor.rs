@@ -83,22 +83,6 @@ pub const CTL_TERRAIN_COLOR_LABEL: u32 = 0xce;
 pub const CTL_TERRAIN_COLOR_LIST: u32 = 0xcf;
 pub const CTL_UNIT_ROTATION: u32 = 0x3f5;
 
-// String table IDs (`editor_map.rs`, `editor_brush.rs`, `editor_terrain.rs`, `editor_elevation.rs`, `editor_unit.rs`).
-const IDS_MAP_HEIGHT: u32 = 20001;
-const IDS_BLANK: u32 = 20005;
-const IDS_RANDOM: u32 = 20006;
-const IDS_SEED: u32 = 20007;
-const IDS_DEFAULT_TERRAIN: u32 = 20008;
-const IDS_CREATE_MAP: u32 = 20012;
-const IDS_MAP_WIDTH: u32 = 20013;
-const IDS_SE_MAP_TERRAIN: u32 = 20018;
-const IDS_SE_MAP_ELEVATION: u32 = 20019;
-const IDS_SE_TERRAIN: u32 = 20508;
-const IDS_BULLDOZER: u32 = 20510;
-const IDS_TERRAIN_TYPE: u32 = 20511;
-const IDS_TERRAIN_COLOR: u32 = 20542;
-const IDS_ELEVATION_FILE: u32 = 30482;
-const IDS_HIDE_UI: u32 = 8538;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
 pub const CTL_CARGO_LIST: u32 = 0x3f2;
 pub const CTL_TOOLBAR_LOAD: u32 = 10;
@@ -503,7 +487,7 @@ impl Snapshot {
         let active_tab = EditorTab::from_form_page(host.active_page());
         let ui_hidden = ui_hidden(host.is_visible(CTL_HIDE_UI_CHECKBOX), host.is_checked(CTL_HIDE_UI_CHECKBOX));
         let hide_ui_visible = host.is_visible(CTL_HIDE_UI_CHECKBOX);
-        let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, IDS_HIDE_UI);
+        let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, string_ids::IDS_HIDE_UI);
         let status_text = host.label_text(CTL_LOAD_TEXT);
         let help_popup = host.help_popup();
         let help_text = {
@@ -522,12 +506,13 @@ impl Snapshot {
         let brush_size_labels = core::array::from_fn(|i| tr(host, BrushRow::Preset(i as u32).string()));
 
         let map_mode = host.map_mode();
-        let map_mode_labels = [tr(host, IDS_BLANK), tr(host, IDS_RANDOM), tr(host, IDS_SEED)];
-        let map_width_label = tr(host, IDS_MAP_WIDTH);
-        let map_height_label = tr(host, IDS_MAP_HEIGHT);
-        let map_default_terrain_label = tr(host, IDS_DEFAULT_TERRAIN);
-        let map_elevation_file_label = tr(host, IDS_ELEVATION_FILE);
-        let map_create_label = tr(host, IDS_CREATE_MAP);
+        let map_mode_labels =
+            [tr(host, string_ids::IDS_BLANK), tr(host, string_ids::IDS_RANDOM), tr(host, string_ids::IDS_SEED)];
+        let map_width_label = tr(host, string_ids::IDS_MAP_WIDTH);
+        let map_height_label = tr(host, string_ids::IDS_SE_MAP_MAP_HEIGHT);
+        let map_default_terrain_label = tr(host, string_ids::IDS_DEFAULT_TERRAIN);
+        let map_elevation_file_label = tr(host, string_ids::IDS_ELEVATION_FILE);
+        let map_create_label = tr(host, string_ids::IDS_CREATE_MAP);
         let map_controls = if matches!(active_tab, EditorTab::Map) { host.map_controls() } else { Vec::new() };
 
         let terrain_mode = if host.is_checked(CTL_TERRAIN_BULLDOZER) {
@@ -535,9 +520,9 @@ impl Snapshot {
         } else {
             TerrainPaintMode::Terrain
         };
-        let terrain_mode_labels = [tr(host, IDS_SE_TERRAIN), tr(host, IDS_BULLDOZER)];
-        let terrain_type_header = tr(host, IDS_TERRAIN_TYPE);
-        let terrain_color_header = tr(host, IDS_TERRAIN_COLOR);
+        let terrain_mode_labels = [tr(host, string_ids::IDS_SE_TERRAIN), tr(host, string_ids::IDS_BULLDOZER)];
+        let terrain_type_header = tr(host, string_ids::IDS_TERRAIN_TYPE);
+        let terrain_color_header = tr(host, string_ids::IDS_TERRAIN_COLOR);
         let terrain_palette: Vec<PaletteItem> = host
             .terrain_entries()
             .into_iter()
@@ -569,7 +554,7 @@ impl Snapshot {
             if !live.is_empty() {
                 live
             } else {
-                let s = host.string(IDS_SE_MAP_TERRAIN);
+                let s = host.string(string_ids::IDS_SE_MAP_TERRAIN);
                 if s.is_empty() {
                     "Terrain".into()
                 } else {
@@ -582,7 +567,7 @@ impl Snapshot {
             if !live.is_empty() {
                 live
             } else {
-                let s = host.string(IDS_SE_MAP_ELEVATION);
+                let s = host.string(string_ids::IDS_SE_MAP_ELEVATION);
                 if s.is_empty() {
                     "Elevation".into()
                 } else {

@@ -126,7 +126,7 @@ impl FakeTriggersHost {
             h.strings.insert(id, text.into());
         }
         // the effect palette's chip, placeholder and no-match line: the game's own table
-        for id in [IDS_ALL, IDS_FILTER, IDS_NONE] {
+        for id in [string_ids::IDS_MENU_ALL, IDS_FILTER, string_ids::IDS_SE_MAP_NONE] {
             let text = ee_base::util::strings::resource_string(id as u16).expect("palette string in Language.rc");
             h.strings.insert(id, text.into());
         }
@@ -1560,7 +1560,7 @@ fn visible_effect_radio_pairs_toggle_independently() {
     for (index, field) in host.draft.effect_radios.iter_mut().enumerate() {
         field.visible = index < 4;
         field.checked = index % 2 == 0;
-        field.label = IDS_USE_AREA;
+        field.label = string_ids::IDS_USE_AREA;
     }
     let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     assert!(screen.update(Message::ClickDetailControl(0x98d)).is_empty());

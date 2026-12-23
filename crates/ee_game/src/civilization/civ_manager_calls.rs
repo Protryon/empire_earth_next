@@ -15,12 +15,12 @@ pub(crate) fn fill_civilization_list_of<H: CivCatalog>(
 ) {
     list.delete_all();
     for &era in eras {
-        let Some(category) = h.string(era).found() else { continue };
+        let Some(category) = h.string(era as u32).found() else { continue };
         let mut header = category.clone();
         header.extend_from_slice(b"/0/Category");
         add_line(h, list, &header);
         for &(_, name_id) in civilizations.iter().filter(|&&(e, _)| e == era) {
-            let Some(name) = h.string(name_id).found() else { continue };
+            let Some(name) = h.string(name_id as u32).found() else { continue };
             let mut line = category.clone();
             line.push(b'/');
             line.extend_from_slice(&name);

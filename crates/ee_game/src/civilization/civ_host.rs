@@ -79,8 +79,8 @@ impl<C: Cpp> CivCatalog for Host<C> {
     fn edited(&mut self) -> Option<std::sync::Arc<crate::civilization::civ_edit::Editable>> {
         crate::iced_ui::edited_civilization()
     }
-    fn string(&mut self, id: i32) -> LangString {
-        let error = self.io.cbh_string_load(id as u32);
+    fn string(&mut self, id: u32) -> LangString {
+        let error = self.io.cbh_string_load(id);
         LangString { error, text: self.builder_string() }
     }
     fn percent(&mut self, value: f32) -> Vec<u8> {
@@ -98,11 +98,11 @@ impl<C: Cpp> CivCatalog for Host<C> {
     fn base_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
         ee_sim::tech::civilization::ee_tech_civ_base_cost(self.tables(sim_world), upgrade)
     }
-    fn category_name_id(&mut self, category: u32, sim_world: &ee_sim::World) -> Option<i32> {
-        self.tables(sim_world).category(category).map(|category| category.mNameID)
+    fn category_name_id(&mut self, category: u32, sim_world: &ee_sim::World) -> Option<u32> {
+        self.tables(sim_world).category(category).map(|category| category.mNameID as u32)
     }
-    fn level_name_id(&mut self, level: u32, sim_world: &ee_sim::World) -> i32 {
-        civ::level_name_id(self.files(sim_world).rules(), level)
+    fn level_name_id(&mut self, level: u32, sim_world: &ee_sim::World) -> u32 {
+        civ::level_name_id(self.files(sim_world).rules(), level) as u32
     }
     fn upgrades(&mut self, sim_world: &ee_sim::World) -> Vec<u32> {
         self.tables(sim_world).upgrades()

@@ -227,7 +227,7 @@ struct FakeTexts {
 
 impl CivTexts for FakeTexts {
     fn string(&mut self, id: u32) -> String {
-        if id == IDS_SPECIAL_POWERS as u32 {
+        if id == IDS_SPECIAL_POWERS {
             "Special Powers".into()
         } else {
             format!("S{id}")

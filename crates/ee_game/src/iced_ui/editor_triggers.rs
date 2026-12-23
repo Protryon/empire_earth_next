@@ -109,78 +109,8 @@ pub const CTL_OBJECT_ATTR_MAX: u32 = 0x84c;
 pub const CTL_OBJECT_PARENT: u32 = 0x859;
 pub const CTL_AREA_MODE_COMBO: u32 = 0x898;
 
-// String table ids. `every_iced_screen_string_id_resolves_in_real_string_table` reads the numbers off these lines.
-const IDS_HIDE_UI: u32 = 8538;
-/// `IDS_MENU_ALL` ("All"): the effect palette's chip that clears its category.
-const IDS_ALL: u32 = ee_base::string_ids::IDS_MENU_ALL;
-/// The editor's `<NONE>` (`IDS_SE_MAP_NONE`): the effect palette when no action matches.
-const IDS_NONE: u32 = ee_base::string_ids::IDS_SE_MAP_NONE;
-/// `IDS_FILTER_PLACEHOLDER` ("Filter..."): the effect palette's search box.
+/// "Filter...", the effect palette's search box. `ee_base::string_ids` has no name for it.
 const IDS_FILTER: u32 = 33176;
-const IDS_TRIGGER_CONDITION_TYPE_FIRST: u32 = 29300;
-const IDS_TRIGGER_EFFECT_TYPE_FIRST: u32 = 29321;
-const IDS_TAB_TRIGGER: u32 = 30299;
-const IDS_TAB_CONDITION: u32 = 30300;
-const IDS_TAB_EFFECT: u32 = 30301;
-const IDS_TAB_OBJECT: u32 = 30302;
-const IDS_TAB_AREA: u32 = 30303;
-const IDS_NEW: u32 = string_ids::IDS_TRIGGER_EDITOR_NEW;
-const IDS_DUPLICATE: u32 = 30305;
-const IDS_DELETE: u32 = 30306;
-const IDS_NAME: u32 = 30307;
-const IDS_SELECT_ON_MAP: u32 = 30308;
-const IDS_OBJECT_SPEC: u32 = 30309;
-const IDS_OWNER: u32 = 30310;
-const IDS_MIN: u32 = 30313;
-const IDS_MAX: u32 = 30314;
-const IDS_OBJECT_DETAILS: u32 = 30321;
-const IDS_SELECT_AREA_TYPE: u32 = 30323;
-const IDS_CENTER_CAMERA: u32 = 30325;
-const IDS_NO_AREA_SELECTED: u32 = 30326;
-const IDS_TARGET_TRIGGER: u32 = 30328;
-const IDS_IS_ON: u32 = 30329;
-const IDS_HAS_FIRED: u32 = 30330;
-const IDS_ATTRIBUTE: u32 = 30332;
-const IDS_AMOUNT: u32 = 30335;
-const IDS_USE_AMOUNT: u32 = 30337;
-const IDS_USE_PLAYER_ATTRIBUTE: u32 = 30336;
-const IDS_TYPE_OF_CONDITION: u32 = 30338;
-const IDS_TECHNOLOGY: u32 = 30341;
-const IDS_TOWARDS: u32 = 30343;
-const IDS_DIFFICULTY_LEVEL_AT: u32 = 30346;
-const IDS_ELAPSED_TIME_IS: u32 = 30347;
-const IDS_TYPE_OF_EFFECT: u32 = 30352;
-const IDS_USE_PERCENT: u32 = 30361;
-const IDS_DIPLOMACY: u32 = 30365;
-const IDS_MESSAGE: u32 = 30368;
-const IDS_DURATION_SECS: u32 = 30369;
-const IDS_CLEAR: u32 = 30371;
-const IDS_DESCRIPTION: u32 = string_ids::IDS_DESCRIPTION_76A8;
-const IDS_SECONDS: u32 = 30379;
-const IDS_USE_AREA: u32 = 30382;
-const IDS_STATE: u32 = 30384;
-const IDS_IF: u32 = 30386;
-const IDS_THEN: u32 = 30387;
-const IDS_NOT: u32 = 30388;
-const IDS_AND: u32 = 30390;
-const IDS_OR: u32 = 30391;
-const IDS_TRIGGER_STATEMENT: u32 = 30392;
-const IDS_TRIGGER_IS_ON: u32 = 30393;
-const IDS_CONDITIONS_TRUE_FOR: u32 = 30394;
-const IDS_LOOPING: u32 = 30395;
-const IDS_TRIGGER_EDITOR_END: u32 = 30397;
-const IDS_DEL: u32 = 30398;
-const IDS_HOUR_AT_LEAST: u32 = 30399;
-const IDS_GAME_CHAT: u32 = 30406;
-const IDS_AI_TOGGLE: u32 = 30460;
-const IDS_SELECT_RECT_AREA: u32 = 30700;
-const IDS_SELECT_CONTINENT_TILE: u32 = 30701;
-const IDS_SELECT_TOWN_TILE: u32 = 30702;
-const IDS_WEATHER: u32 = 31231;
-const IDS_GAME_SPEED: u32 = 31700;
-const IDS_INCLUDE_IN_CINEMATIC: u32 = 31701;
-const IDS_SE_PLAYER: u32 = 20523;
-const IDS_SET_INT_VALUE_1: u32 = 20569;
 
 // Fractional layout rectangles (1024 x 768 design).
 // Leaves `y = 0..447` completely transparent so the user can see the 3D map, click units, and drag areas.
@@ -201,11 +131,11 @@ impl TriggerSubScreen {
 
     pub const fn string_id(self) -> u32 {
         match self {
-            TriggerSubScreen::Triggers => IDS_TAB_TRIGGER,
-            TriggerSubScreen::Conditions => IDS_TAB_CONDITION,
-            TriggerSubScreen::Effects => IDS_TAB_EFFECT,
-            TriggerSubScreen::Objects => IDS_TAB_OBJECT,
-            TriggerSubScreen::Areas => IDS_TAB_AREA,
+            TriggerSubScreen::Triggers => string_ids::IDS_TRIGGER_SCREEN_TAB_TRIGGER,
+            TriggerSubScreen::Conditions => string_ids::IDS_CONDITION,
+            TriggerSubScreen::Effects => string_ids::IDS_EFFECT,
+            TriggerSubScreen::Objects => string_ids::IDS_TRIGGER_SCREEN_TAB_OBJECT,
+            TriggerSubScreen::Areas => string_ids::IDS_AREA,
         }
     }
 }
@@ -250,9 +180,9 @@ impl LogicalOp {
 
     pub const fn string_id(self) -> u32 {
         match self {
-            LogicalOp::End => IDS_TRIGGER_EDITOR_END,
-            LogicalOp::And => IDS_AND,
-            LogicalOp::Or => IDS_OR,
+            LogicalOp::End => string_ids::IDS_TRIGGER_EDITOR_END,
+            LogicalOp::And => string_ids::IDS_AND,
+            LogicalOp::Or => string_ids::IDS_OR,
         }
     }
 
@@ -537,34 +467,41 @@ impl Snapshot {
             let sub = TriggerSubScreen::ALL[i];
             tr(host, sub.string_id())
         });
-        let new_label = tr(host, IDS_NEW);
-        let duplicate_label = tr(host, IDS_DUPLICATE);
-        let delete_label = tr(host, IDS_DELETE);
-        let name_label = tr(host, IDS_NAME);
-        let description_label = tr(host, IDS_DESCRIPTION);
-        let no_area_selected_label = tr(host, IDS_NO_AREA_SELECTED);
-        let statement_label = tr(host, IDS_TRIGGER_STATEMENT);
-        let if_label = tr(host, IDS_IF);
-        let then_label = tr(host, IDS_THEN);
-        let not_label = tr(host, IDS_NOT);
-        let remove_label = tr(host, IDS_DEL);
+        let new_label = tr(host, string_ids::IDS_TRIGGER_EDITOR_NEW);
+        let duplicate_label = tr(host, string_ids::IDS_DUPLICATE);
+        let delete_label = tr(host, string_ids::IDS_TRIGGER_EDITOR_DELETE);
+        let name_label = tr(host, string_ids::IDS_TRIGGER_EDITOR_NAME);
+        let description_label = tr(host, string_ids::IDS_DESCRIPTION_76A8);
+        let no_area_selected_label = tr(host, string_ids::IDS_NO_AREA_SELECTED);
+        let statement_label = tr(host, string_ids::IDS_TRIGGER_STATEMENT);
+        let if_label = tr(host, string_ids::IDS_IF);
+        let then_label = tr(host, string_ids::IDS_THEN);
+        let not_label = tr(host, string_ids::IDS_NOT);
+        let remove_label = tr(host, string_ids::IDS_DEL);
         let operator_labels = LogicalOp::ALL.map(|op| tr(host, op.string_id()));
-        let condition_title = tr(host, IDS_TYPE_OF_CONDITION);
-        let condition_type_labels = core::array::from_fn(|i| tr(host, IDS_TRIGGER_CONDITION_TYPE_FIRST + i as u32));
-        let effect_title = tr(host, IDS_TYPE_OF_EFFECT);
-        let effect_type_labels = core::array::from_fn(|i| tr(host, IDS_TRIGGER_EFFECT_TYPE_FIRST + i as u32));
-        let object_details_label = tr(host, IDS_OBJECT_DETAILS);
-        let object_mode_labels = [tr(host, IDS_SELECT_ON_MAP), tr(host, IDS_OBJECT_SPEC)];
-        let area_title_label = tr(host, IDS_SELECT_AREA_TYPE);
-        let area_mode_labels =
-            [IDS_SELECT_RECT_AREA, IDS_SELECT_CONTINENT_TILE, IDS_SELECT_TOWN_TILE].map(|id| tr(host, id));
-        let area_center_label = tr(host, IDS_CENTER_CAMERA);
+        let condition_title = tr(host, string_ids::IDS_TYPE_OF_CONDITION);
+        let condition_type_labels =
+            core::array::from_fn(|i| tr(host, string_ids::IDS_TRIGGER_CONDITION_TYPE_FIRST + i as u32));
+        let effect_title = tr(host, string_ids::IDS_TYPE_OF_EFFECT);
+        let effect_type_labels =
+            core::array::from_fn(|i| tr(host, string_ids::IDS_TRIGGER_EFFECT_TYPE_FIRST + i as u32));
+        let object_details_label = tr(host, string_ids::IDS_OBJECT_DETAILS);
+        let object_mode_labels =
+            [tr(host, string_ids::IDS_SELECT_ON_MAP), tr(host, string_ids::IDS_OBJECT_SPECIFICATION)];
+        let area_title_label = tr(host, string_ids::IDS_SELECT_AREA_TYPE);
+        let area_mode_labels = [
+            string_ids::IDS_SELECT_RECTANGULAR_AREA,
+            string_ids::IDS_SELECT_CONTINENT_TILE,
+            string_ids::IDS_SELECT_TOWN_TILE,
+        ]
+        .map(|id| tr(host, id));
+        let area_center_label = tr(host, string_ids::IDS_CENTER_CAMERA_ON_AREA);
 
         let ui_hidden = host.ui_hidden();
-        let hide_ui_label = tr(host, IDS_HIDE_UI);
-        let palette_all_label = tr(host, IDS_ALL);
+        let hide_ui_label = tr(host, string_ids::IDS_HIDE_UI);
+        let palette_all_label = tr(host, string_ids::IDS_MENU_ALL);
         let palette_filter_placeholder = tr(host, IDS_FILTER);
-        let palette_empty_label = tr(host, IDS_NONE);
+        let palette_empty_label = tr(host, string_ids::IDS_SE_MAP_NONE);
         let toolbar = host.toolbar();
         let show_debug_ids = toolbar.show_debug_ids;
 
@@ -707,12 +644,12 @@ impl Snapshot {
             }
             let checks: &[(u32, f32, f32, f32)] = match condition_type {
                 ConditionKind::TriggerAttribute => {
-                    &[(IDS_IS_ON, 314.0, 666.0, 100.0), (IDS_HAS_FIRED, 314.0, 695.0, 100.0)]
+                    &[(string_ids::IDS_IS_ON, 314.0, 666.0, 100.0), (string_ids::IDS_HAS_FIRED, 314.0, 695.0, 100.0)]
                 }
                 ConditionKind::GameAttribute => &[
-                    (IDS_DIFFICULTY_LEVEL_AT, 14.0, 646.0, 200.0),
-                    (IDS_ELAPSED_TIME_IS, 224.0, 646.0, 200.0),
-                    (IDS_HOUR_AT_LEAST, 433.0, 646.0, 200.0),
+                    (string_ids::IDS_DIFFICULTY_LEVEL_AT, 14.0, 646.0, 200.0),
+                    (string_ids::IDS_ELAPSED_TIME_IS, 224.0, 646.0, 200.0),
+                    (string_ids::IDS_HOUR_IS_AT_LEAST, 433.0, 646.0, 200.0),
                 ],
                 _ => &[],
             };
@@ -744,8 +681,13 @@ impl Snapshot {
             }
             if condition_type == ConditionKind::PlayerAttribute {
                 for (id, label, y, checked) in [
-                    (CTL_CONDITION_USE_AMOUNT, IDS_USE_AMOUNT, 646.0, !draft.compare_player_attribute),
-                    (CTL_CONDITION_USE_ATTR, IDS_USE_PLAYER_ATTRIBUTE, 670.0, draft.compare_player_attribute),
+                    (CTL_CONDITION_USE_AMOUNT, string_ids::IDS_USE_AMOUNT, 646.0, !draft.compare_player_attribute),
+                    (
+                        CTL_CONDITION_USE_ATTR,
+                        string_ids::IDS_USE_PLAYER_ATTRIBUTE,
+                        670.0,
+                        draft.compare_player_attribute,
+                    ),
                 ] {
                     detail_controls.push(DetailControl {
                         id,
@@ -1275,10 +1217,10 @@ fn append_statement(
             thumb: None,
         })
     };
-    add(0x9c4, K::Label, 3.0, 664.0, 40.0, tr(host, IDS_IF), true);
-    add(0x9c5, K::Label, 3.0, 711.0, 40.0, tr(host, IDS_THEN), true);
-    add(0x9c6, K::Label, 0.0, 616.0, 150.0, tr(host, IDS_TRIGGER_STATEMENT), false);
-    let del = tr(host, IDS_DEL);
+    add(0x9c4, K::Label, 3.0, 664.0, 40.0, tr(host, string_ids::IDS_IF), true);
+    add(0x9c5, K::Label, 3.0, 711.0, 40.0, tr(host, string_ids::IDS_THEN), true);
+    add(0x9c6, K::Label, 0.0, 616.0, 150.0, tr(host, string_ids::IDS_TRIGGER_STATEMENT), false);
+    let del = tr(host, string_ids::IDS_DEL);
     for (window, y, header, label, remove, previous, header_text, noun) in [
         (
             statement.conditions,
@@ -1287,16 +1229,25 @@ fn append_statement(
             0x9e4,
             CTL_TRIGGER_REMOVE[0],
             CTL_TRIGGER_COND_PREV,
-            IDS_NOT,
-            IDS_TAB_CONDITION,
+            string_ids::IDS_NOT,
+            string_ids::IDS_CONDITION,
         ),
-        (statement.effects, 689.0, 0x9c7, 0x9e6, CTL_TRIGGER_REMOVE[2], CTL_TRIGGER_EFF_PREV, 30389, IDS_TAB_EFFECT),
+        (
+            statement.effects,
+            689.0,
+            0x9c7,
+            0x9e6,
+            CTL_TRIGGER_REMOVE[2],
+            CTL_TRIGGER_EFF_PREV,
+            30389,
+            string_ids::IDS_EFFECT,
+        ),
     ] {
         let title = tr(host, noun);
         for row in 0..window.count.saturating_sub(window.first).min(2) {
             let x = 308.0 * row as f32;
             let text = format!("{} {}", title, window.first + row);
-            add(header + row, K::Label, x + 45.0, y, 45.0, tr(host, header_text), header_text == IDS_NOT);
+            add(header + row, K::Label, x + 45.0, y, 45.0, tr(host, header_text), header_text == string_ids::IDS_NOT);
             add(label + row, K::Label, x + 103.0, y, 200.0, text.clone(), false);
             if window.count > 1 {
                 let offset = (remove + row - CTL_TRIGGER_REMOVE[0]) as f32;
@@ -1332,16 +1283,16 @@ fn append_trigger_options(
         })
     };
     for (id, label, x, y, checked) in [
-        (CTL_TRIGGER_IS_ON, IDS_TRIGGER_IS_ON, 329.0, 510.0, options.on),
-        (CTL_TRIGGER_TIMER, IDS_CONDITIONS_TRUE_FOR, 329.0, 535.0, options.timer),
-        (CTL_TRIGGER_LOOPING, IDS_LOOPING, 329.0, 586.0, options.looping),
-        (CTL_TRIGGER_CINEMATIC, IDS_INCLUDE_IN_CINEMATIC, 583.0, 586.0, options.cinematic),
+        (CTL_TRIGGER_IS_ON, string_ids::IDS_TRIGGER_IS_ON, 329.0, 510.0, options.on),
+        (CTL_TRIGGER_TIMER, string_ids::IDS_CONDITIONS_TRUE_FOR, 329.0, 535.0, options.timer),
+        (CTL_TRIGGER_LOOPING, string_ids::IDS_LOOPING, 329.0, 586.0, options.looping),
+        (CTL_TRIGGER_CINEMATIC, string_ids::IDS_INCLUDE_IN_CINEMATIC, 583.0, 586.0, options.cinematic),
     ] {
         add(id, K::Check, [x, y, x + 249.0, y + 19.0], tr(host, label), checked);
     }
     if options.timer {
         add(CTL_TRIGGER_DURATION, K::Edit, [349.0, 557.0, 408.0, 576.0], options.duration.to_string(), false);
-        add(0x9cb, K::Label, [411.0, 557.0, 510.0, 576.0], tr(host, IDS_SECONDS), false);
+        add(0x9cb, K::Label, [411.0, 557.0, 510.0, 576.0], tr(host, string_ids::IDS_SECONDS), false);
     }
 }
 
@@ -1352,19 +1303,31 @@ fn read_trigger_props(
     desc: &str,
 ) -> Vec<PropertyRow> {
     vec![
-        PropertyRow { id: 1, label: tr(host, IDS_NAME), value: PropertyValue::Text(name.into()) },
-        PropertyRow { id: 2, label: tr(host, IDS_DESCRIPTION), value: PropertyValue::Text(desc.into()) },
-        PropertyRow { id: 3, label: tr(host, IDS_TRIGGER_IS_ON), value: PropertyValue::Toggle(options.on) },
-        PropertyRow { id: 4, label: tr(host, IDS_CONDITIONS_TRUE_FOR), value: PropertyValue::Toggle(options.timer) },
+        PropertyRow {
+            id: 1,
+            label: tr(host, string_ids::IDS_TRIGGER_EDITOR_NAME),
+            value: PropertyValue::Text(name.into()),
+        },
+        PropertyRow {
+            id: 2,
+            label: tr(host, string_ids::IDS_DESCRIPTION_76A8),
+            value: PropertyValue::Text(desc.into()),
+        },
+        PropertyRow { id: 3, label: tr(host, string_ids::IDS_TRIGGER_IS_ON), value: PropertyValue::Toggle(options.on) },
+        PropertyRow {
+            id: 4,
+            label: tr(host, string_ids::IDS_CONDITIONS_TRUE_FOR),
+            value: PropertyValue::Toggle(options.timer),
+        },
         PropertyRow {
             id: 5,
-            label: tr(host, IDS_SECONDS),
+            label: tr(host, string_ids::IDS_SECONDS),
             value: PropertyValue::Number { value: options.seconds(), min: 0, max: 3600, step: 5 },
         },
-        PropertyRow { id: 6, label: tr(host, IDS_LOOPING), value: PropertyValue::Toggle(options.looping) },
+        PropertyRow { id: 6, label: tr(host, string_ids::IDS_LOOPING), value: PropertyValue::Toggle(options.looping) },
         PropertyRow {
             id: 7,
-            label: tr(host, IDS_INCLUDE_IN_CINEMATIC),
+            label: tr(host, string_ids::IDS_INCLUDE_IN_CINEMATIC),
             value: PropertyValue::Toggle(options.cinematic),
         },
     ]
@@ -1499,77 +1462,84 @@ fn read_condition_preview(
     match ty {
         ConditionKind::AlwaysTrue => Vec::new(),
         ConditionKind::Object => vec![
-            target_row(tr(host, IDS_TAB_OBJECT)),
+            target_row(tr(host, string_ids::IDS_TRIGGER_SCREEN_TAB_OBJECT)),
             PropertyRow {
                 id: 2,
-                label: tr(host, IDS_MIN),
+                label: tr(host, string_ids::IDS_TRIGGER_EDITOR_MIN),
                 value: PropertyValue::Number { value: draft.number(0) as i32, min: 0, max: 500, step: 1 },
             },
         ],
         ConditionKind::PlayerAttribute => vec![
-            player_row(host, 1, IDS_SE_PLAYER, 0),
-            choice_row(2, tr(host, IDS_ATTRIBUTE), 0),
-            choice_row(3, tr(host, IDS_STATE), 1),
+            player_row(host, 1, string_ids::IDS_SE_PLAYER, 0),
+            choice_row(2, tr(host, string_ids::IDS_TRIGGER_EDITOR_ATTRIBUTE), 0),
+            choice_row(3, tr(host, string_ids::IDS_STATE), 1),
             PropertyRow {
                 id: 4,
-                label: tr(host, IDS_USE_AMOUNT),
+                label: tr(host, string_ids::IDS_USE_AMOUNT),
                 value: PropertyValue::Toggle(!draft.compare_player_attribute),
             },
             PropertyRow {
                 id: 5,
-                label: tr(host, IDS_AMOUNT),
+                label: tr(host, string_ids::IDS_AMOUNT),
                 value: PropertyValue::Number { value: draft.number(0) as i32, min: 0, max: 100000, step: 50 },
             },
         ],
         ConditionKind::PlayerTechnology => {
-            vec![player_row(host, 1, IDS_SE_PLAYER, 0), choice_row(2, tr(host, IDS_TECHNOLOGY), 0)]
+            vec![
+                player_row(host, 1, string_ids::IDS_SE_PLAYER, 0),
+                choice_row(2, tr(host, string_ids::IDS_TECHNOLOGY), 0),
+            ]
         }
         ConditionKind::TriggerAttribute => vec![
-            target_row(tr(host, IDS_TARGET_TRIGGER)),
-            PropertyRow { id: 2, label: tr(host, IDS_IS_ON), value: PropertyValue::Toggle(draft.condition_checks[0]) },
+            target_row(tr(host, string_ids::IDS_TRIGGER_EDITOR_TRIGGER)),
+            PropertyRow {
+                id: 2,
+                label: tr(host, string_ids::IDS_IS_ON),
+                value: PropertyValue::Toggle(draft.condition_checks[0]),
+            },
             PropertyRow {
                 id: 3,
-                label: tr(host, IDS_HAS_FIRED),
+                label: tr(host, string_ids::IDS_HAS_FIRED),
                 value: PropertyValue::Toggle(draft.condition_checks[1]),
             },
         ],
         ConditionKind::PlayerDiplomacy => vec![
-            player_row(host, 1, IDS_SE_PLAYER, 0),
-            player_row(host, 2, IDS_TOWARDS, 1),
-            choice_row(3, tr(host, IDS_DIPLOMACY), 0),
+            player_row(host, 1, string_ids::IDS_SE_PLAYER, 0),
+            player_row(host, 2, string_ids::IDS_DIPLOMACY_TOWARDS, 1),
+            choice_row(3, tr(host, string_ids::IDS_TRIGGER_EDITOR_DIPLOMACY), 0),
         ],
         ConditionKind::GameAttribute => {
             let hour = draft.hour.value();
             vec![
                 PropertyRow {
                     id: 1,
-                    label: tr(host, IDS_DIFFICULTY_LEVEL_AT),
+                    label: tr(host, string_ids::IDS_DIFFICULTY_LEVEL_AT),
                     value: PropertyValue::Toggle(draft.condition_checks[0]),
                 },
-                choice_row(2, tr(host, IDS_DIFFICULTY_LEVEL_AT), 0),
+                choice_row(2, tr(host, string_ids::IDS_DIFFICULTY_LEVEL_AT), 0),
                 PropertyRow {
                     id: 3,
-                    label: tr(host, IDS_ELAPSED_TIME_IS),
+                    label: tr(host, string_ids::IDS_ELAPSED_TIME_IS),
                     value: PropertyValue::Toggle(draft.condition_checks[1]),
                 },
                 PropertyRow {
                     id: 4,
-                    label: tr(host, IDS_MIN),
+                    label: tr(host, string_ids::IDS_TRIGGER_EDITOR_MIN),
                     value: PropertyValue::Number { value: draft.number(0) as i32, min: 0, max: 36000, step: 15 },
                 },
                 PropertyRow {
                     id: 5,
-                    label: tr(host, IDS_MAX),
+                    label: tr(host, string_ids::IDS_TRIGGER_EDITOR_MAX),
                     value: PropertyValue::Number { value: draft.number(1) as i32, min: 0, max: 36000, step: 15 },
                 },
                 PropertyRow {
                     id: 6,
-                    label: tr(host, IDS_HOUR_AT_LEAST),
+                    label: tr(host, string_ids::IDS_HOUR_IS_AT_LEAST),
                     value: PropertyValue::Toggle(draft.condition_checks[2]),
                 },
                 PropertyRow {
                     id: 7,
-                    label: tr(host, IDS_HOUR_AT_LEAST),
+                    label: tr(host, string_ids::IDS_HOUR_IS_AT_LEAST),
                     value: PropertyValue::Number { value: hour.clamp(0, 23), min: 0, max: 23, step: 1 },
                 },
             ]
@@ -1577,7 +1547,7 @@ fn read_condition_preview(
         ConditionKind::ChatContains => {
             vec![PropertyRow {
                 id: 1,
-                label: tr(host, IDS_GAME_CHAT),
+                label: tr(host, string_ids::IDS_GAME_CHAT),
                 value: PropertyValue::Text(String::from_utf8_lossy(&draft.chat).into_owned()),
             }]
         }
@@ -1616,7 +1586,7 @@ fn read_effect_props(
     };
     let player_row = |host: &mut _| PropertyRow {
         id: 1,
-        label: tr(host, IDS_SE_PLAYER),
+        label: tr(host, string_ids::IDS_SE_PLAYER),
         value: PropertyValue::Cycle {
             options: player_labels(host, player.list()),
             selected: player.line.unwrap_or_default() as usize,
@@ -1625,36 +1595,36 @@ fn read_effect_props(
     match ty {
         EffectKind::None => Vec::new(),
         EffectKind::Object => vec![
-            target_row(host, IDS_TAB_OBJECT, 1),
+            target_row(host, string_ids::IDS_TRIGGER_SCREEN_TAB_OBJECT, 1),
             PropertyRow {
                 id: 2,
-                label: tr(host, IDS_USE_AREA),
+                label: tr(host, string_ids::IDS_USE_AREA),
                 value: PropertyValue::Toggle(draft.effect_radios[0].checked),
             },
             PropertyRow {
                 id: 3,
-                label: tr(host, first.label.unwrap_or(IDS_USE_PERCENT)),
+                label: tr(host, first.label.unwrap_or(string_ids::IDS_USE_PERCENT)),
                 value: PropertyValue::Toggle(first.checked),
             },
             PropertyRow {
                 id: 4,
-                label: tr(host, IDS_AMOUNT),
+                label: tr(host, string_ids::IDS_AMOUNT),
                 value: PropertyValue::Number { value: amount, min: -10000, max: 10000, step: 25 },
             },
         ],
         EffectKind::Player => vec![
             player_row(host),
-            choice_row(host, IDS_ATTRIBUTE),
+            choice_row(host, string_ids::IDS_TRIGGER_EDITOR_ATTRIBUTE),
             PropertyRow {
                 id: 3,
-                label: tr(host, IDS_AMOUNT),
+                label: tr(host, string_ids::IDS_AMOUNT),
                 value: PropertyValue::Number { value: amount, min: -50000, max: 50000, step: 50 },
             },
         ],
         EffectKind::Media => vec![
             PropertyRow {
                 id: 1,
-                label: tr(host, IDS_MESSAGE),
+                label: tr(host, string_ids::IDS_MESSAGE),
                 value: PropertyValue::Text(
                     draft
                         .effect_text
@@ -1666,21 +1636,21 @@ fn read_effect_props(
             },
             PropertyRow {
                 id: 2,
-                label: tr(host, IDS_CLEAR),
+                label: tr(host, string_ids::IDS_CLEAR),
                 value: PropertyValue::Toggle(draft.effect_radios[0].checked),
             },
             PropertyRow {
                 id: 3,
-                label: tr(host, IDS_DURATION_SECS),
+                label: tr(host, string_ids::IDS_DURATION_IN_SECONDS),
                 value: PropertyValue::Number { value: amount, min: 0, max: 120, step: 1 },
             },
         ],
         EffectKind::Game => vec![
             player_row(host),
-            choice_row(host, IDS_WEATHER),
+            choice_row(host, string_ids::IDS_ACTIVE_AMBIENT_WEATHER),
             PropertyRow {
                 id: 3,
-                label: tr(host, IDS_GAME_SPEED),
+                label: tr(host, string_ids::IDS_MSG_GAME_SPEED),
                 value: PropertyValue::Number { value: amount, min: 0, max: 20, step: 1 },
             },
         ],
@@ -1688,17 +1658,17 @@ fn read_effect_props(
             player_row(host),
             PropertyRow {
                 id: 2,
-                label: tr(host, first.label.unwrap_or(IDS_AI_TOGGLE)),
+                label: tr(host, first.label.unwrap_or(string_ids::IDS_AI_TOGGLE)),
                 value: PropertyValue::Toggle(first.checked),
             },
             PropertyRow {
                 id: 3,
-                label: tr(host, IDS_SET_INT_VALUE_1),
+                label: tr(host, string_ids::IDS_SET_INT_VALUE_1),
                 value: PropertyValue::Number { value: amount, min: 0, max: 100, step: 1 },
             },
         ],
         EffectKind::Trigger => {
-            vec![target_row(host, IDS_TARGET_TRIGGER, 0), choice_row(host, IDS_STATE)]
+            vec![target_row(host, string_ids::IDS_TRIGGER_EDITOR_TRIGGER, 0), choice_row(host, string_ids::IDS_STATE)]
         }
     }
 }
@@ -1707,7 +1677,7 @@ fn read_object_props(host: &mut impl EditorTriggersHost, fields: &ObjectFields, 
     vec![
         PropertyRow {
             id: 1,
-            label: tr(host, IDS_OWNER),
+            label: tr(host, string_ids::IDS_TRIGGER_EDITOR_OWNER),
             value: PropertyValue::Cycle {
                 options: if initialized { object_players(host, fields, ObjectPlayer::Owner) } else { Vec::new() },
                 selected: fields.player_lines[ObjectPlayer::Owner as usize].unwrap_or_default() as usize,
@@ -1715,7 +1685,7 @@ fn read_object_props(host: &mut impl EditorTriggersHost, fields: &ObjectFields, 
         },
         PropertyRow {
             id: 3,
-            label: tr(host, IDS_MIN),
+            label: tr(host, string_ids::IDS_TRIGGER_EDITOR_MIN),
             value: PropertyValue::Number {
                 value: fields.counts.min.parse().unwrap_or_default(),
                 min: 0,
@@ -1725,12 +1695,12 @@ fn read_object_props(host: &mut impl EditorTriggersHost, fields: &ObjectFields, 
         },
         PropertyRow {
             id: 4,
-            label: tr(host, IDS_TAB_AREA),
+            label: tr(host, string_ids::IDS_AREA),
             value: PropertyValue::Toggle(fields.filters[ObjectFilter::Area as usize] != FilterState::Off),
         },
         PropertyRow {
             id: 5,
-            label: tr(host, IDS_ATTRIBUTE),
+            label: tr(host, string_ids::IDS_TRIGGER_EDITOR_ATTRIBUTE),
             value: PropertyValue::Toggle(fields.filters[ObjectFilter::Attribute as usize] != FilterState::Off),
         },
     ]

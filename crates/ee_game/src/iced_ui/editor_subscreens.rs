@@ -115,38 +115,6 @@ pub const CTL_LOAD_TEXT: u32 = 9;
 pub const CTL_HELP_LABEL: u32 = 0x10;
 pub const CTL_PLAYER_COMBO: u32 = 0x149;
 
-// String table IDs (`editor_map.rs`, `editor_players.rs`, `editor_area.rs`, `editor_instructions.rs`, `editor_tscreen.rs`).
-const IDS_MAP_HEIGHT: u32 = 20001;
-const IDS_MAP_STYLE: u32 = 20002;
-const IDS_BLANK: u32 = 20005;
-const IDS_RANDOM: u32 = 20006;
-const IDS_SEED: u32 = 20007;
-const IDS_DEFAULT_TERRAIN: u32 = 20008;
-const IDS_CREATE_MAP: u32 = 20012;
-const IDS_MAP_WIDTH: u32 = 20013;
-const IDS_SET_ALL_PLAYERS: u32 = 20522;
-const IDS_WATER_DEPTH: u32 = 30484;
-const IDS_LAND_HEIGHT: u32 = 30485;
-const IDS_INSTR_MAP: u32 = 20543;
-const IDS_INSTR_MOVIE: u32 = 20544;
-const IDS_INSTR_SOUND: u32 = 20545;
-const IDS_INSTR_TEXT: u32 = 20549;
-const IDS_INSTR_HINTS: u32 = 20551;
-const IDS_INSTR_IMPORT: u32 = 30471;
-const IDS_INSTR_EXPORT: u32 = 30472;
-const IDS_INSTR_LOCALIZATION: u32 = 30473;
-const IDS_AREA_NEW: u32 = 30304;
-const IDS_AREA_DUPLICATE: u32 = 30305;
-const IDS_AREA_DELETE: u32 = 30306;
-const IDS_AREA_NAME: u32 = 30307;
-const IDS_CENTER_CAMERA_ON_AREA: u32 = 30325;
-const IDS_SELECT_RECT_AREA: u32 = 30700;
-const IDS_SELECT_TOWN_TILE: u32 = 30702;
-const IDS_UP: u32 = 7091;
-const IDS_DOWN: u32 = 7092;
-const IDS_SORT: u32 = 20541;
-const IDS_CPU: u32 = 30455;
-
 /// Layout bounds of the centered sub-dialog frame (fractional 1024 x 768 coordinates).
 pub const RECT_DIALOG: [f32; 4] = [0.04, 0.05, 0.96, 0.95];
 
@@ -217,9 +185,9 @@ pub use crate::editor::editor_map::MapMode;
 impl MapMode {
     pub const fn string_id(self) -> u32 {
         match self {
-            MapMode::Blank => IDS_BLANK,
-            MapMode::Random => IDS_RANDOM,
-            MapMode::Seeded => IDS_SEED,
+            MapMode::Blank => string_ids::IDS_BLANK,
+            MapMode::Random => string_ids::IDS_RANDOM,
+            MapMode::Seeded => string_ids::IDS_SEED,
         }
     }
 
@@ -605,15 +573,15 @@ impl Snapshot {
             let mode = MapMode::ALL[i];
             ctl_or_str(host, mode.radio_control(), mode.string_id())
         });
-        let create_map_label = ctl_or_str(host, CTL_MAP_CREATE, IDS_CREATE_MAP);
+        let create_map_label = ctl_or_str(host, CTL_MAP_CREATE, string_ids::IDS_CREATE_MAP);
         let map_props = vec![
-            read_combo_row(host, (1, CTL_MAP_WIDTH_LABEL, IDS_MAP_WIDTH, CTL_MAP_WIDTH)),
-            read_combo_row(host, (2, CTL_MAP_HEIGHT_LABEL, IDS_MAP_HEIGHT, CTL_MAP_HEIGHT)),
-            read_combo_row(host, (3, 0, IDS_DEFAULT_TERRAIN, CTL_MAP_DEFAULT_TERRAIN)),
-            read_combo_row(host, (4, CTL_MAP_STYLE_LABEL, IDS_MAP_STYLE, CTL_MAP_STYLE)),
+            read_combo_row(host, (1, CTL_MAP_WIDTH_LABEL, string_ids::IDS_MAP_WIDTH, CTL_MAP_WIDTH)),
+            read_combo_row(host, (2, CTL_MAP_HEIGHT_LABEL, string_ids::IDS_SE_MAP_MAP_HEIGHT, CTL_MAP_HEIGHT)),
+            read_combo_row(host, (3, 0, string_ids::IDS_DEFAULT_TERRAIN, CTL_MAP_DEFAULT_TERRAIN)),
+            read_combo_row(host, (4, CTL_MAP_STYLE_LABEL, string_ids::IDS_SE_MAP_MAP_TYPE, CTL_MAP_STYLE)),
             PropertyRow {
                 id: 5,
-                label: ctl_or_str(host, CTL_MAP_SEED_LABEL, IDS_SEED),
+                label: ctl_or_str(host, CTL_MAP_SEED_LABEL, string_ids::IDS_SEED),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_MAP_SEED_EDIT),
                     min: 0,
@@ -623,7 +591,7 @@ impl Snapshot {
             },
             PropertyRow {
                 id: 6,
-                label: ctl_or_str(host, CTL_MAP_WATER_DEPTH_LABEL, IDS_WATER_DEPTH),
+                label: ctl_or_str(host, CTL_MAP_WATER_DEPTH_LABEL, string_ids::IDS_WATER_DEPTH),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_MAP_WATER_DEPTH),
                     min: 0,
@@ -633,7 +601,7 @@ impl Snapshot {
             },
             PropertyRow {
                 id: 7,
-                label: ctl_or_str(host, CTL_MAP_LAND_HEIGHT_LABEL, IDS_LAND_HEIGHT),
+                label: ctl_or_str(host, CTL_MAP_LAND_HEIGHT_LABEL, string_ids::IDS_LAND_HEIGHT),
                 value: PropertyValue::Number {
                     value: read_number_edit(host, CTL_MAP_LAND_HEIGHT),
                     min: 0,
@@ -646,7 +614,7 @@ impl Snapshot {
         let players_tab_labels = core::array::from_fn(|i| tr(host, PlayerPage::ALL[i].string()));
         let max_players_label = tr(host, string_ids::IDS_MAX_PLAYERS);
         let all_players_label = tr(host, string_ids::IDS_ALL_PLAYERS);
-        let set_all_players_label = tr(host, IDS_SET_ALL_PLAYERS);
+        let set_all_players_label = tr(host, string_ids::IDS_SET_ALL_PLAYERS);
         let resources_label = tr(host, string_ids::IDS_LOBBY_RESOURCES);
         let resource_col_labels = core::array::from_fn(|i| tr(host, string_ids::IDS_RESOURCE_NAME_FIRST + i as u32));
         let start_epoch_label = tr(host, string_ids::IDS_START_EPOCH);
@@ -689,7 +657,7 @@ impl Snapshot {
         let page2_player_label = heading(string_ids::IDS_SE_PLAYER, "Player");
         let page2_civ_label = heading(string_ids::IDS_SE_CIVILIZATION, "Civilization");
         let page2_los_labels =
-            core::array::from_fn(|k| heading(IDS_CPU + k as u32, ["CPU", "Only", "Shared", "LOS"][k]));
+            core::array::from_fn(|k| heading(string_ids::IDS_CPU + k as u32, ["CPU", "Only", "Shared", "LOS"][k]));
         const AI_FALLBACKS: [&str; 9] = [
             "Active",
             "Cheat",
@@ -831,7 +799,7 @@ impl Snapshot {
                 .collect(),
         };
 
-        let cpu_str = tr(host, IDS_CPU);
+        let cpu_str = tr(host, string_ids::IDS_CPU);
         let players: Vec<PaletteItem> = host
             .list_lines(CTL_PLAYER_COMBO)
             .into_iter()
@@ -865,10 +833,16 @@ impl Snapshot {
 
         let area = host.area_state();
         let area_mode = area.mode;
-        let area_mode_labels = [tr(host, IDS_SELECT_RECT_AREA), tr(host, IDS_SELECT_TOWN_TILE)];
-        let area_list_labels = [tr(host, IDS_AREA_NEW), tr(host, IDS_AREA_DUPLICATE), tr(host, IDS_AREA_DELETE)];
-        let area_sort_labels = [tr(host, IDS_UP), tr(host, IDS_DOWN), tr(host, IDS_SORT)];
-        let area_center_label = tr(host, IDS_CENTER_CAMERA_ON_AREA);
+        let area_mode_labels =
+            [tr(host, string_ids::IDS_SELECT_RECTANGULAR_AREA), tr(host, string_ids::IDS_SELECT_TOWN_TILE)];
+        let area_list_labels = [
+            tr(host, string_ids::IDS_TRIGGER_EDITOR_NEW),
+            tr(host, string_ids::IDS_DUPLICATE),
+            tr(host, string_ids::IDS_TRIGGER_EDITOR_DELETE),
+        ];
+        let area_sort_labels =
+            [tr(host, string_ids::IDS_UP), tr(host, string_ids::IDS_DOWN), tr(host, string_ids::IDS_SORT)];
+        let area_center_label = tr(host, string_ids::IDS_CENTER_CAMERA_ON_AREA);
         let entries = host.trigger_entries();
         let areas_tree: Vec<TreeNode> =
             entries.names.iter().enumerate().map(|(i, name)| TreeNode::leaf(i as u32 + 1, name.clone())).collect();
@@ -876,7 +850,7 @@ impl Snapshot {
         let (area_rect, area_point) = (area.rectangle, area.point);
         let mut area_props = vec![PropertyRow {
             id: 1,
-            label: tr(host, IDS_AREA_NAME),
+            label: tr(host, string_ids::IDS_TRIGGER_EDITOR_NAME),
             value: PropertyValue::Text(String::from_utf8_lossy(&host.trigger_draft().name).into_owned()),
         }];
         if area.has_rectangle {
@@ -917,22 +891,26 @@ impl Snapshot {
             ]);
         }
 
-        let instr_import_label = ctl_or_str(host, CTL_INSTR_IMPORT, IDS_INSTR_IMPORT);
-        let instr_export_label = ctl_or_str(host, CTL_INSTR_EXPORT, IDS_INSTR_EXPORT);
+        let instr_import_label = ctl_or_str(host, CTL_INSTR_IMPORT, string_ids::IDS_IMPORT);
+        let instr_export_label = ctl_or_str(host, CTL_INSTR_EXPORT, string_ids::IDS_EXPORT);
         let instr_full = InstructionsFullSnapshot {
-            map_label: ctl_or_str(host, CTL_INSTR_MAP_LABEL, IDS_INSTR_MAP),
+            map_label: ctl_or_str(host, CTL_INSTR_MAP_LABEL, string_ids::IDS_SCEN_INST),
             map_file: selected_list_text(host, CTL_INSTR_MAP_FILES),
-            movie_label: ctl_or_str(host, CTL_INSTR_MOVIE_LABEL, IDS_INSTR_MOVIE),
+            movie_label: ctl_or_str(host, CTL_INSTR_MOVIE_LABEL, string_ids::IDS_MOVIE),
             movie_file: selected_list_text(host, CTL_INSTR_MOVIE_FILES),
-            sound_label: ctl_or_str(host, CTL_INSTR_SOUND_LABEL, IDS_INSTR_SOUND),
+            sound_label: ctl_or_str(host, CTL_INSTR_SOUND_LABEL, string_ids::IDS_INST_SOUND_OVER),
             sound_file: selected_list_text(host, CTL_INSTR_SOUND_FILES),
-            instructions_label: ctl_or_str(host, CTL_INSTR_TEXT_LABEL, IDS_INSTR_TEXT),
+            instructions_label: ctl_or_str(host, CTL_INSTR_TEXT_LABEL, string_ids::IDS_SCENARIO_INSTRUCTIONS),
             instructions_text: host.label_text(CTL_INSTR_TEXT),
-            hints_label: tr(host, IDS_INSTR_HINTS),
+            hints_label: tr(host, string_ids::IDS_SE_HINTS),
             hints_text: host.label_text(CTL_INSTR_HINTS),
             history_label: opt_ctl_or_str(host, 20555, "History"),
             history_text: host.label_text(CTL_INSTR_HISTORY),
-            localization_label: ctl_or_str(host, CTL_INSTR_LOCALIZATION_LABEL, IDS_INSTR_LOCALIZATION),
+            localization_label: ctl_or_str(
+                host,
+                CTL_INSTR_LOCALIZATION_LABEL,
+                string_ids::IDS_LOCALIZATION_TEXT_FILE_NAME,
+            ),
             localization_text: host.label_text(CTL_INSTR_LOCALIZATION),
         };
         let groups_tree: Vec<TreeNode> = host
