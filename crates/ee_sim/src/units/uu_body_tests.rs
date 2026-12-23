@@ -782,7 +782,6 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
 fn recompute_area_effects_skips_the_pending_list() {
     use crate::tech::area_effect::{EeAreaEffectFields, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
-    use crate::units::player_objects::UnitPtrHandle;
     let mut world = crate::World::new();
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let pending = world.units_mut().get_mut(id).unwrap();
@@ -805,7 +804,7 @@ fn recompute_area_effects_skips_the_pending_list() {
     // The same effect becomes eligible on the owner's active chain.
     let owner = world.player_by_handle_mut(player).unwrap();
     owner.lists.as_mut().unwrap()[PlayerList::Pending].clear();
-    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    owner.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(handle);
     owner.objects.mLastUnit = owner.objects.mFirstUnit;
     mark_generated(&mut world, Some(player));
     assert!(world.area_effects.fields(effect).mDirty);
@@ -862,7 +861,6 @@ fn citizen_health_is_independent_of_research_replay_order() {
 fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_types() {
     use crate::ids::ClassId;
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
-    use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{Player, Unit};
     let (mut world, upgrade) = health_world();
     let mut insert = |hp, class, foundation| {
@@ -883,7 +881,7 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     let (pending, d) = insert(4, 4, false);
     world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
     let mut player = Box::new(Player::new());
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+    player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(head);
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     lists[PlayerList::Pending].extend([0, a, b, c, d, head]);
     player.lists = Some(lists);

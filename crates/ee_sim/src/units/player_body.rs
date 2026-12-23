@@ -129,7 +129,6 @@ enum ViewCallback {
 
 impl ViewChange {
     fn advance(mut self, world: &mut crate::World) -> Option<(ViewCallback, Self)> {
-        use super::player_objects::RtsUnitHandle;
         loop {
             let (release, next) = match self {
                 Self::BeginMessage(mode) => {
@@ -146,9 +145,7 @@ impl ViewChange {
                     return Some((ViewCallback::Message, Self::EndMessage(saved)));
                 }
                 Self::Select { player, unit } => {
-                    let old = world
-                        .player_by_handle(player)
-                        .and_then(|pl| UnitHandle::from_raw(pl.objects.mSelectedViewedUnit.raw()));
+                    let old = world.player_by_handle(player).and_then(|pl| pl.objects.mSelectedViewedUnit);
                     (old, Self::Install { player, unit, local: None })
                 }
                 Self::EndMessage(None) => {
@@ -162,8 +159,8 @@ impl ViewChange {
                 Self::Install { player, unit, local } => {
                     let mut viewed = None;
                     if let Some(pl) = world.player_by_handle_mut(player) {
-                        pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(UnitHandle::opt_raw(unit));
-                        viewed = UnitHandle::from_raw(pl.objects.mViewedUnit.raw());
+                        pl.objects.mSelectedViewedUnit = unit;
+                        viewed = pl.objects.mViewedUnit;
                     }
                     if let Some(id) = unit.and_then(|unit| world.units().id_of_handle(unit)) {
                         world.units_mut().add_holder(id);
@@ -173,7 +170,7 @@ impl ViewChange {
                 Self::RestoreLocal { player, unit } => {
                     // The holder from begin_selection belongs to the restored view.
                     if let Some(pl) = world.player_by_handle_mut(player) {
-                        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(UnitHandle::opt_raw(unit));
+                        pl.objects.mViewedUnit = unit;
                     }
                     return None;
                 }
@@ -220,10 +217,8 @@ fn begin_selection(
     world: &mut crate::World,
     player: PlayerHandle,
 ) -> (Option<UnitHandle>, Option<crate::ids::GroupId>) {
-    let (unit, active) = world
-        .player_by_handle(player)
-        .map(|pl| (UnitHandle::from_raw(pl.objects.mViewedUnit.raw()), pl.objects.mActiveGroup))
-        .unwrap_or_default();
+    let (unit, active) =
+        world.player_by_handle(player).map(|pl| (pl.objects.mViewedUnit, pl.objects.mActiveGroup)).unwrap_or_default();
     if let Some(id) = unit.and_then(|unit| world.units().id_of_handle(unit)) {
         world.units_mut().add_holder(id);
     }
@@ -243,8 +238,7 @@ fn end_selection(
     let Some(pl) = world.player_by_handle_mut(player) else { return (None, None) };
     pl.objects.mSelectedGroup = pl.objects.mActiveGroup;
     pl.objects.mActiveGroup = group;
-    let [local, network] = [pl.objects.mViewedUnit, pl.objects.mSelectedViewedUnit];
-    (UnitHandle::from_raw(local.raw()), UnitHandle::from_raw(network.raw()))
+    (pl.objects.mViewedUnit, pl.objects.mSelectedViewedUnit)
 }
 
 /// A fast client message already has the correct selection active. The
@@ -1505,7 +1499,7 @@ pub(super) fn next_complex_unit(
     player: PlayerHandle,
     mut previous: Option<UnitHandle>,
 ) -> Option<UnitHandle> {
-    if world.player_by_handle(player).is_none_or(|pl| pl.objects.mLastUnit.is_null()) {
+    if world.player_by_handle(player).is_none_or(|pl| pl.objects.mLastUnit.is_none()) {
         return None;
     }
     while let Some(unit) = super::player_units::next_unit_in(world, player, previous) {
@@ -1545,8 +1539,8 @@ impl RegisterPlayer {
     fn install(self, w: &mut crate::World) -> PlayerHandle {
         let mut player = self.0;
         player.events = super::player_events::EeUnitsPlayerEventList::new(w);
-        player.objects.mViewedUnit = super::player_objects::RtsUnitHandle::NONE;
-        player.objects.mSelectedViewedUnit = super::player_objects::RtsUnitHandle::NONE;
+        player.objects.mViewedUnit = None;
+        player.objects.mSelectedViewedUnit = None;
         reset_queues(&mut player);
         player.lists = Some(Box::default());
         player.group_lists = Some(go::EeUnitsPlayerGroups::default());
@@ -2354,7 +2348,6 @@ pub mod game {
 #[cfg(test)]
 mod selection_transaction_tests {
     use super::*;
-    use crate::units::player_objects::RtsUnitHandle;
     #[test]
     fn reset_binds_the_staged_owner_and_preserves_the_controller() {
         let mut world = crate::World::new();
@@ -2490,7 +2483,7 @@ mod selection_transaction_tests {
         let mut player = Box::new(crate::world::Player::new());
         player.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
         player.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(11, 1));
-        player.objects.mViewedUnit = RtsUnitHandle::from_raw(unit.raw());
+        player.objects.mViewedUnit = Some(unit);
         let p = world.register_unplaced_player(player);
         let before = world.units().holders(id).unwrap();
         let (saved, group) = begin_selection(&mut world, p);
@@ -2500,7 +2493,7 @@ mod selection_transaction_tests {
         let live = &mut world.player_by_handle_mut(p).unwrap().objects;
         assert_eq!(live.mActiveGroup.unwrap().index(), 11);
         live.mActiveGroup = Some(crate::ids::GroupId::from_parts(12, 1));
-        live.mViewedUnit = RtsUnitHandle::from_raw(0);
+        live.mViewedUnit = None;
         assert_eq!(end_selection(&mut world, p, group), (None, None));
         assert!(!world.executing_local_selection);
         let live = &world.player_by_handle(p).unwrap().objects;
@@ -2931,7 +2924,6 @@ fn damage_counts_every_source_but_uses_the_attackers_id_for_combat() {
 
 #[test]
 fn legacy_off_map_repair_retains_only_the_units_with_an_off_map_x() {
-    use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Unit, WorldView};
     let header = FakeWorld::default();
     let mut world = crate::World::new();
@@ -2945,7 +2937,7 @@ fn legacy_off_map_repair_retains_only_the_units_with_an_off_map_x() {
         world.units_mut().insert_unit(u, false)
     });
     world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(head.raw());
+    player.objects.mFirstUnit = Some(head);
     let player = world.register_unplaced_player(player);
     let before = [first, second].map(|id| world.units().holders(id).unwrap());
     restore_old_off_map(&mut world, player);
@@ -2961,7 +2953,7 @@ mod borrowed_player_tests {
     use super::*;
     use crate::ids::ClassId;
     use crate::units::group_host::OwnedGroups;
-    use crate::units::player_objects::{RtsUnitHandle, UnitPtrHandle};
+    use crate::units::player_objects::RtsUnitHandle;
     use crate::world::{game_hooks::WorldStore, Player, Unit, UnitClass, UnitClassUpgrade};
 
     #[test]
@@ -2971,7 +2963,7 @@ mod borrowed_player_tests {
         let mut pl = Box::new(Player::new());
         pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
         pl.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(11, 1));
-        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(local.raw());
+        pl.objects.mViewedUnit = Some(local);
         let player = world.register_unplaced_player(pl);
         let store = WorldStore::new(world);
         let mut groups = OwnedGroups::for_owner(&store);
@@ -2985,7 +2977,7 @@ mod borrowed_player_tests {
                     let pl = world.player_by_handle_mut(player).unwrap();
                     assert_eq!(pl.objects.mActiveGroup.unwrap().index(), 7);
                     pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(9, 1));
-                    pl.objects.mViewedUnit = RtsUnitHandle::NONE;
+                    pl.objects.mViewedUnit = None;
                 },
                 sim_world,
             )
@@ -2994,7 +2986,7 @@ mod borrowed_player_tests {
             assert!(!world.executing_local_selection);
             let objects = &world.player_by_handle(player).unwrap().objects;
             assert_eq!((objects.mActiveGroup.unwrap().index(), objects.mSelectedGroup.unwrap().index()), (9, 11));
-            assert_eq!(objects.mViewedUnit.raw(), 0);
+            assert_eq!(objects.mViewedUnit, None);
             assert_eq!(world.units().holders(id), Some(1));
         });
     }
@@ -3023,21 +3015,21 @@ mod borrowed_player_tests {
         let [(local_id, local), (_, old), (next_id, next), (_, changed)] =
             [(); 4].map(|_| world.units_mut().insert_unit(Box::new(Unit::new(false)), false));
         let mut pl = Box::new(Player::new());
-        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(next.raw());
-        pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(old.raw());
+        pl.objects.mViewedUnit = Some(next);
+        pl.objects.mSelectedViewedUnit = Some(old);
         let player = world.register_unplaced_player(pl);
         let end = ViewChange::EndMessage(Some((player, Some(local), None)));
         let (released, install) = end.advance(&mut world).unwrap();
         assert!(matches!(released,ViewCallback::Release(unit) if unit == old));
         assert_eq!(world.units().holders(next_id), Some(1));
-        world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = RtsUnitHandle::from_raw(changed.raw());
+        world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = Some(changed);
         let (released, restore) = install.advance(&mut world).unwrap();
         assert!(matches!(released,ViewCallback::Release(unit) if unit == changed));
         assert_eq!(world.units().holders(next_id), Some(2));
         assert!(restore.advance(&mut world).is_none());
         let pl = world.player_by_handle(player).unwrap();
-        assert_eq!(pl.objects.mSelectedViewedUnit.raw(), next.raw());
-        assert_eq!(pl.objects.mViewedUnit.raw(), local.raw());
+        assert_eq!(pl.objects.mSelectedViewedUnit, Some(next));
+        assert_eq!(pl.objects.mViewedUnit, Some(local));
         assert_eq!(world.units().holders(local_id), Some(1));
     }
 
@@ -3049,7 +3041,7 @@ mod borrowed_player_tests {
         let mut pl = Box::new(Player::new());
         pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
         pl.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(11, 1));
-        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(local.raw());
+        pl.objects.mViewedUnit = Some(local);
         world.units_mut().add_holder(local_id);
         let player = world.register_unplaced_player(pl);
         let store = WorldStore::new(world);
@@ -3065,7 +3057,7 @@ mod borrowed_player_tests {
                     let pl = world.player_by_handle_mut(player).unwrap();
                     assert_eq!(pl.objects.mActiveGroup.unwrap().index(), 11);
                     pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(12, 1));
-                    pl.objects.mViewedUnit = RtsUnitHandle::from_raw(next.raw());
+                    pl.objects.mViewedUnit = Some(next);
                     world.units_mut().release_holder(local_id);
                     world.units_mut().add_holder(next_id);
                 },
@@ -3076,7 +3068,7 @@ mod borrowed_player_tests {
             assert!(!world.executing_local_selection);
             let objects = &world.player_by_handle(player).unwrap().objects;
             assert_eq!((objects.mActiveGroup.unwrap().index(), objects.mSelectedGroup.unwrap().index()), (7, 12));
-            assert_eq!((objects.mViewedUnit.raw(), objects.mSelectedViewedUnit.raw()), (local.raw(), next.raw()));
+            assert_eq!((objects.mViewedUnit, objects.mSelectedViewedUnit), (Some(local), Some(next)));
             assert_eq!(world.units().holders(local_id), Some(2));
             assert_eq!(world.units().holders(old_id), Some(1));
             assert_eq!(world.units().holders(next_id), Some(2));
@@ -3154,12 +3146,12 @@ mod borrowed_player_tests {
         world.units_mut().get_mut(first_id).unwrap().rts.mNext = Some(last_id);
         world.units_mut().get_mut(last_id).unwrap().unit.mComplexUnit = Some(last_id);
         let mut pl = Box::new(Player::new());
-        pl.objects.mFirstUnit = UnitPtrHandle::from_raw(first.raw());
-        pl.objects.mLastUnit = UnitPtrHandle::from_raw(last.raw());
+        pl.objects.mFirstUnit = Some(first);
+        pl.objects.mLastUnit = Some(last);
         let player = world.register_unplaced_player(pl);
         assert_eq!(next_complex_unit(&world, player, None), Some(last));
         assert_eq!(next_complex_unit(&world, player, Some(last)), None);
-        world.player_by_handle_mut(player).unwrap().objects.mLastUnit = UnitPtrHandle::NONE;
+        world.player_by_handle_mut(player).unwrap().objects.mLastUnit = None;
         assert_eq!(next_complex_unit(&world, player, None), None);
     }
 }
@@ -3250,7 +3242,7 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     let (id, source) = world.units_mut().insert_unit(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let mut player = Box::new(crate::world::Player::new());
-    player.buckets[7].first = source.raw();
+    player.buckets[7].first = Some(source);
     player.buckets[7].count = 1;
     let handle = world.register_unplaced_player(player);
     header.rts.mPlayers[1] = handle.raw();

@@ -716,7 +716,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     });
     world.units_mut().get_mut(center.0).unwrap().rts.mNext = Some(capitol.0);
     let mut pl = Box::new(crate::world::Player::new());
-    pl.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(center.1.raw());
+    pl.objects.mFirstUnit = Some(center.1);
     pl.saved.mFreeUnitInterval = 2;
     let player = world.name_player(&mut pl);
     let mut header = FakeWorld::default();
@@ -775,7 +775,7 @@ fn free_unit_search_resumes_on_the_link_after_a_failed_production() {
     });
     w.units_mut().get_mut(first.0).unwrap().rts.mNext = Some(second.0);
     let mut p = Box::new(crate::world::Player::new());
-    p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(first.1.raw());
+    p.objects.mFirstUnit = Some(first.1);
     let player = w.register_unplaced_player(p);
     let find = |w: &crate::World, previous, producer| NextProducer { previous, producer }.read(w, Some(player));
     assert_eq!(find(&w, None, TYPE_CAPITOL), Some(second.1));
@@ -793,7 +793,7 @@ fn staged_player_list_reads_one_link_at_a_time_in_its_own_world() {
     let (last, tail) = w.units_mut().insert_unit(Box::new(Unit::new(true)), true);
     w.units_mut().get_mut(first).unwrap().rts.mNext = Some(last);
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head.raw());
+    player.objects.mFirstUnit = Some(head);
     let player = w.register_unplaced_player(player);
     use super::super::player::PlayerQuery;
     let snapshot = |w: &crate::World| UnitList { source: Roster::Player(Some(player)), complex: false }.read(w, None);
@@ -809,7 +809,6 @@ fn staged_player_list_reads_one_link_at_a_time_in_its_own_world() {
 
 #[test]
 fn next_bookkeeping_record_rereads_the_list_after_a_callback() {
-    use crate::units::player_objects::UnitPtrHandle;
     use crate::world::unit::Unit;
     let mut w = crate::World::new();
     let mut insert = |hp| {
@@ -823,7 +822,7 @@ fn next_bookkeeping_record_rereads_the_list_after_a_callback() {
     let (replacement, next) = insert(23);
     w.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(head.raw());
+    player.objects.mFirstUnit = Some(head);
     let player = w.register_unplaced_player(player);
     let next_unit_info_in = |w: &crate::World, player, previous| unit_record(w, next_unit_in(w, player, previous)?);
     let (taken, unit) = next_unit_info_in(&w, player, None).unwrap();
@@ -846,12 +845,12 @@ fn arena_bucket_stops_at_count_and_stale_next_id() {
     head.rts.mNext = Some(second_id);
     head.rts.mUnitID = 7;
     units.get_mut(second_id).unwrap().rts.mUnitID = 135;
-    assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first.raw(), count: 1 }, 135), None);
-    assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first.raw(), count: 2 }, 135), Some(second));
+    assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: Some(first), count: 1 }, 135), None);
+    assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: Some(first), count: 2 }, 135), Some(second));
     units.remove(second_id).unwrap();
     let (replacement, _) = units.insert_unit(Box::new(Unit::new(true)), false);
     units.get_mut(replacement).unwrap().rts.mUnitID = 135;
-    assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first.raw(), count: 2 }, 135), None);
+    assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: Some(first), count: 2 }, 135), None);
 }
 
 fn visit_pending(
@@ -992,8 +991,8 @@ fn player_unit_uses_the_staged_owners_bucket_and_never_crosses_its_boundary() {
     w.units_mut().get_mut(second.0).unwrap().rts.mNext = Some(last.0);
     w.units_mut().get_mut(last.0).unwrap().rts.mPrevious = Some(second.0);
     let mut p = Box::new(crate::world::Player::new());
-    p.buckets[0x7f] = EeRtsUnitBucket { first: first.1.raw(), count: 2 };
-    p.buckets[0] = EeRtsUnitBucket { first: last.1.raw(), count: 1 };
+    p.buckets[0x7f] = EeRtsUnitBucket { first: Some(first.1), count: 2 };
+    p.buckets[0] = EeRtsUnitBucket { first: Some(last.1), count: 1 };
     let player = w.register_unplaced_player(p);
     let lookup = |id| UnitQuery::ById { player: Some(player), id }.resolve(&w);
     assert_eq!(lookup(0x0200_00ff), Some(second.1));
@@ -1089,7 +1088,6 @@ fn pending_queue_pauses_before_effects_and_resumes_with_units_added_by_the_callb
 #[test]
 fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     use super::super::player::PlayerQuery;
-    use crate::units::player_objects::UnitPtrHandle;
     let mut w = crate::World::new();
     let class = crate::ids::ClassId::new(5);
     let mut cls = crate::world::unit_class::UnitClass::new();
@@ -1105,8 +1103,8 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     u.unit.mUnitClass = Some(class);
     u.unit.mHitPoints = 1;
     let mut p = Box::new(crate::world::Player::new());
-    p.objects.mFirstUnit = UnitPtrHandle::from_raw(head.raw());
-    p.objects.mLastUnit = UnitPtrHandle::from_raw(tail.raw());
+    p.objects.mFirstUnit = Some(head);
+    p.objects.mLastUnit = Some(tail);
     let player = w.register_unplaced_player(p);
     let mut observer = Box::new(crate::world::Player::new());
     observer.rts.mObserverMode = true;
@@ -1181,7 +1179,6 @@ fn camera_projects_both_coordinates_and_resolves_tile_on_the_supplied_map() {
 
 #[test]
 fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
-    use crate::units::player_objects::UnitPtrHandle;
     let mut w = crate::World::new();
     let mut class = crate::world::unit_class::UnitClass::new();
     class.fields.mAIKind = AI_KIND_HERO;
@@ -1206,7 +1203,7 @@ fn hero_recount_uses_the_owners_tree_and_ignores_dead_producers() {
     u.complex.mCurrentResearch = 0;
     u.complex.mBuildQueue.push(Default::default());
     let mut p = Box::new(crate::world::Player::new());
-    p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+    p.objects.mFirstUnit = Some(handle);
     p.objects.mTechnologies = Some(tree);
     let player = w.register_unplaced_player(p);
     let recount = |w: &mut crate::World| {
@@ -1281,7 +1278,6 @@ fn swaps_debit_population_without_logging_a_loss() {
 
 #[test]
 fn capacity_changes_touch_only_matching_complex_units_in_the_supplied_roster() {
-    use crate::units::player_objects::UnitPtrHandle;
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(7);
     let mut record = crate::world::UnitClass::new();
@@ -1299,8 +1295,8 @@ fn capacity_changes_touch_only_matching_complex_units_in_the_supplied_roster() {
     });
     world.units_mut().get_mut(a.0).unwrap().rts.mNext = Some(b.0);
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(a.1.raw());
-    player.objects.mLastUnit = UnitPtrHandle::from_raw(b.1.raw());
+    player.objects.mFirstUnit = Some(a.1);
+    player.objects.mLastUnit = Some(b.1);
     let handle = world.register_unplaced_player(player);
     Capacity::Flight(20).rescale(&mut world, handle, ImprovedUnits(7), 12);
     Capacity::Power(50).rescale(&mut world, handle, ImprovedUnits(7), 40);

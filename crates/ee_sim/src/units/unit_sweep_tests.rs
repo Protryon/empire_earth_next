@@ -75,7 +75,7 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     unit.rts.mNext = Some(last);
     unit.unit.mStats = StatsHandle::from_u64(stats);
     let mut player = crate::world::Player::new();
-    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
+    player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(head);
     let p = PlayerView::from_player(&player);
     assert_eq!(produced_unit(&world, p, handle, 10), Some((tail, true)));
     assert_eq!(produced_unit(&world, p, handle, 11), Some((head, false)));
@@ -114,7 +114,7 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     u.rts.mTileNode = TileNodeHandle::from_u64(id.to_raw());
     world.units_mut().register_saved_id(SavedUnitId::new(42), id);
     let mut owner = crate::world::Player::new();
-    owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
+    owner.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(handle);
     let player = PlayerView::from_player(&owner);
     assert_eq!(anchor(&world, player), handle);
     let producers = [42, 0, 0, 0, 0];

@@ -98,7 +98,7 @@ mod tests {
         let (key, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().register_saved_id(saved, key);
         let bucket = &mut world.player_mut(seat).unwrap().buckets[sequence as usize];
-        bucket.first = handle.raw();
+        bucket.first = Some(handle);
         bucket.count = 1;
         saved.raw()
     }

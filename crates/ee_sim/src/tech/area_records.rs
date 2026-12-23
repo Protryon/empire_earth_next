@@ -1618,7 +1618,7 @@ mod tests {
         let healing = make(ae::EE_AREA_EFFECT_HEALING);
         session.update(|world| {
             let mut owner = Box::new(crate::world::Player::new());
-            owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit.raw());
+            owner.objects.mFirstUnit = Some(unit);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let player = world.register_unplaced_player(owner);
             crate::units::uu_body::mark_generated(world, Some(player));

@@ -177,7 +177,7 @@ mod tests {
         let (key, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let bucket = &mut world.player_mut(player).unwrap().buckets[id as usize & 0x7f];
-        bucket.first = handle.raw();
+        bucket.first = Some(handle);
         bucket.count = 1;
         handle
     }

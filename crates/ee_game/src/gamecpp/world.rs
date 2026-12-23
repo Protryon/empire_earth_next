@@ -207,7 +207,7 @@ fn load_unit_media(
     button_player_of_unit: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let mut u = super::records::with_player(pl, |p| p.objects.mFirstUnit, sim_world).raw();
+    let mut u = super::records::with_player(pl, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world);
     while u != 0 {
         ee_sim::units::unit_calls::game::load_media(owner, u as u64, super::is_foundation(u, sim_world), sim_world);
         let class = unit_class(u, sim_world);

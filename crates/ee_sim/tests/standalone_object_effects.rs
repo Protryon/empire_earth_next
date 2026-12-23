@@ -41,7 +41,7 @@ impl Session {
         unit.complex.mUnitVariables = vec![1, 2, 3];
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-        player.buckets[5].first = handle as usize;
+        player.buckets[5].first = ee_sim::ids::UnitHandle::from_u64(handle);
         player.buckets[5].count = 1;
         world.set_player(slot, player);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.saved_physics() });
@@ -287,7 +287,6 @@ fn class_selection_validates_the_catalog_before_drawing_or_editing() {
 fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_time() {
     use ee_sim::{
         ids::{ClassId, StatsHandle},
-        units::player_objects::UnitPtrHandle,
         world::{UnitClass, UnitClassUpgrade},
     };
     let mut s = Session::new();
@@ -313,9 +312,9 @@ fn dynamic_classes_validate_the_whole_roster_before_shuffle_and_rebuild_each_tim
         let first = world.units().handle_of(s.key).unwrap();
         let p = world.player_mut(slot).unwrap();
         p.rts.mUnitCount = 2;
-        p.objects.mFirstUnit = UnitPtrHandle::from_raw(first as usize);
-        p.objects.mLastUnit = UnitPtrHandle::from_raw(handle as usize);
-        p.buckets[6].first = handle as usize;
+        p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(first);
+        p.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+        p.buckets[6].first = ee_sim::ids::UnitHandle::from_u64(handle);
         p.buckets[6].count = 1;
         let f = &mut world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap().mFields;
         f.mIsSelectOnMap = false;
@@ -466,10 +465,7 @@ fn dynamic_child_uses_the_installed_parent_for_members_and_empty_name_fallback()
 
 #[test]
 fn rejected_members_need_no_class_upgrade_and_observer_choices_draw_exactly_once() {
-    use ee_sim::{
-        scenario::lists::ScenarioElementKind::{Areas, Pending},
-        units::player_objects::UnitPtrHandle,
-    };
+    use ee_sim::scenario::lists::ScenarioElementKind::{Areas, Pending};
     let mut s = Session::new();
     let stats = install_upgrades(&s);
     let slot = PlayerId::new(1).unwrap();
@@ -477,7 +473,7 @@ fn rejected_members_need_no_class_upgrade_and_observer_choices_draw_exactly_once
         let first = world.units().handle_of(s.key).unwrap();
         let p = world.player_mut(slot).unwrap();
         p.rts.mUnitCount = 1;
-        p.objects.mFirstUnit = UnitPtrHandle::from_raw(first as usize);
+        p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(first);
         p.objects.mLastUnit = p.objects.mFirstUnit;
         p.objects.upgrades.clear();
         let unit = world.units_mut().get_mut(s.key).unwrap();
@@ -687,7 +683,7 @@ fn prepare_task(action: u32, task: u32) -> (Session, ScenarioElementId, UnitId) 
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
         bucket.count = 1;
-        bucket.first = handle as usize;
+        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
         let store = world.scenario_mut();
         let object = store.new_element(Objects);
         let area = store.new_element(Areas);
@@ -2587,7 +2583,7 @@ fn graphic_pairs_recheck_the_selection_after_each_delivery() {
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let bucket = &mut world.player_mut(slot).unwrap().buckets[6];
-        bucket.first = handle as usize;
+        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
         bucket.count = 1;
         let object = world.scenario_mut().element_mut(s.object).unwrap().as_object_mut().unwrap();
         object.mUnits.items = vec![s.saved, other];
@@ -2742,7 +2738,7 @@ fn cinematic_entry_clears_both_live_selections_and_preserves_saved_groups() {
     let verify = |empty| {
         s.owner.inspect(|world| {
             let objects = &world.player(slot).unwrap().objects;
-            assert_eq!(objects.mViewedUnit.raw() == 0, empty);
+            assert_eq!(objects.mViewedUnit.is_none(), empty);
             for selection in [objects.mActiveGroup, objects.mSelectedGroup] {
                 let units = &world.groups().get(selection.unwrap()).unwrap().units;
                 if empty {

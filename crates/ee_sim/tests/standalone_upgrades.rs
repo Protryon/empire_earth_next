@@ -4,7 +4,6 @@ use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle},
     units::{
         kinds::EE_OBJECT_COMPLEX_UNIT,
-        player_objects::UnitPtrHandle,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server},
         upgrade_media::MediaSlot,
     },
@@ -86,9 +85,9 @@ fn upgrades_precede_health_and_stats_binding_and_survive_turn_restore() {
     source.units_mut().register_saved_id(id, key);
     let seat = source.player_mut(player(1)).unwrap();
     seat.rts.mUnitCount = 1;
-    seat.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
     seat.objects.mLastUnit = seat.objects.mFirstUnit;
-    seat.buckets[1].first = handle as usize;
+    seat.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
     seat.buckets[1].count = 1;
     let bytes = save(source).unwrap();
     let archive = MatchArchive::decode(&bytes).unwrap();

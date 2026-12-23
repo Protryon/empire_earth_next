@@ -394,9 +394,9 @@ pub(crate) fn visit_player_units_in(
     mut visit: impl FnMut(&ee_sim::World, ee_sim::world::UnitView<'_>),
     sim_world: &ee_sim::World,
 ) {
-    let head = player.player().objects.mFirstUnit.raw();
+    let head = player.player().objects.mFirstUnit;
     read_unit_in(
-        UnitKey::Handle(head),
+        UnitKey::of(head),
         |world, _| {
             for unit in player.units_in(world) {
                 visit(world, unit);

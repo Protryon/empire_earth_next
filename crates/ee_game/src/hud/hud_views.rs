@@ -514,13 +514,13 @@ pub(crate) fn hot_key_units(
     complexes.clear();
     {
         let Some(player) = current(sim_world) else { return Vec::new() };
-        let first = player.player().objects.mFirstUnit.raw();
+        let first = player.player().objects.mFirstUnit;
         let group = player.selected_group_handle();
         let target = Ge3DPoint { x: target[0], y: target[1], z: 0.0 };
         // The selection, unit chain and all related views belong to one world.
         // No host calls or world reacquisition during the walk.
         read_unit_in(
-            UnitKey::Handle(first),
+            UnitKey::of(first),
             |world, head| {
                 let selected = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
                 let mut out = Vec::new();

@@ -1272,11 +1272,11 @@ impl<'t> PlayerView<'t> {
     }
     /// `mViewedUnit`'s handle (an `RTSUnit*`)
     pub fn viewed_unit_key(&self) -> Option<UnitHandle> {
-        UnitHandle::from_raw(self.player().objects.mViewedUnit.raw())
+        self.player().objects.mViewedUnit
     }
     /// `mSelectedViewedUnit`'s handle (an `RTSUnit*`)
     pub fn selected_viewed_unit_key(&self) -> Option<UnitHandle> {
-        UnitHandle::from_raw(self.player().objects.mSelectedViewedUnit.raw())
+        self.player().objects.mSelectedViewedUnit
     }
     /// `mComputerPlayer != NULL`
     pub fn has_computer_player(&self) -> bool {
@@ -1304,7 +1304,7 @@ impl<'t> PlayerView<'t> {
     }
     /// `mFirstUnit` resolved against `world` without re-entering the global world lock.
     pub fn first_unit_in(&self, world: &'t crate::World) -> Option<UnitView<'t>> {
-        UnitView::from_world_handle(world, self.player().objects.mFirstUnit.raw() as u64)
+        UnitView::from_world_handle(world, self.player().objects.mFirstUnit)
     }
     /// Its units in list order resolved against `world` without re-entering the global world lock.
     pub fn units_in(&self, world: &'t crate::World) -> impl Iterator<Item = UnitView<'t>> + 't {

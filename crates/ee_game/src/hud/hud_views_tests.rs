@@ -24,7 +24,8 @@ fn a_panels_call_finds_the_local_players_unit() {
     let unit = world.units_mut().get_mut(id).unwrap();
     unit.rts.mPlayer = Some(me);
     unit.rts.mUnitID = 77;
-    world.player_mut(me).unwrap().buckets[77] = ee_sim::records::EeRtsUnitBucket { first: handle as usize, count: 1 };
+    world.player_mut(me).unwrap().buckets[77] =
+        ee_sim::records::EeRtsUnitBucket { first: ee_sim::ids::UnitHandle::from_u64(handle), count: 1 };
     let mut rts = EeRtsWorldFields { mNumPlayers: 2, ..Default::default() };
     rts.mPlayers[1] = world.player_key(me).unwrap().raw();
     let fields = EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
@@ -174,7 +175,7 @@ fn hud_reads_over_the_views() {
         let me = w.player_mut(me_id).unwrap();
         me.objects.upgrades = vec![stats_handle];
         me.objects.mSelectedGroup = Some(group);
-        me.objects.mSelectedViewedUnit = ee_sim::units::player_objects::RtsUnitHandle::from_raw(airport_h as usize);
+        me.objects.mSelectedViewedUnit = ee_sim::ids::UnitHandle::from_u64(airport_h);
         group
     });
     {
@@ -470,8 +471,7 @@ fn hud_reads_over_the_views() {
     });
     ee_sim::world::game_hooks::with_world_mut(|w| {
         w.upgrade_mut(stats_handle).unwrap().fields.mMaxVelocity = 2.5;
-        w.player_mut(me_id).unwrap().objects.mFirstUnit =
-            ee_sim::units::player_objects::UnitPtrHandle::from_raw(citizen_h as usize);
+        w.player_mut(me_id).unwrap().objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(citizen_h);
     });
     let mut keep = Vec::new();
     let units =

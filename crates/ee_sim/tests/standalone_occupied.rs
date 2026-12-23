@@ -7,7 +7,6 @@ use ee_sim::{
     units::{
         kinds::EE_OBJECT_UNIT,
         placement::{link_in, HEAD},
-        player_objects::UnitPtrHandle,
         tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server, TerrainArchive},
     },
     world::{game_hooks::WorldStore, Map, Unit},
@@ -73,9 +72,9 @@ fn generated(occupied: bool) -> WorldStore {
             u.tile_node = Some(Default::default());
             let seat = world.player_mut(owner).unwrap();
             seat.rts.mUnitCount = 1;
-            seat.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
             seat.objects.mLastUnit = seat.objects.mFirstUnit;
-            seat.buckets[34].first = handle as usize;
+            seat.buckets[34].first = ee_sim::ids::UnitHandle::from_u64(handle);
             seat.buckets[34].count = 1;
             link_in(&mut world, handle, previous);
             previous = handle as usize;

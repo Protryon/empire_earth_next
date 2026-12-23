@@ -177,10 +177,10 @@ fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
     link_in(world, handle, HEAD);
     world.units_mut().add_holder(key);
     let seat = world.player_mut(slot).unwrap();
-    seat.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
     seat.objects.mLastUnit = seat.objects.mFirstUnit;
     seat.rts.mUnitCount = 1;
-    seat.buckets[1].first = handle as usize;
+    seat.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
     seat.buckets[1].count = 1;
     let map = world.map_mut().unwrap();
     map.tile_mut(11, 2).unwrap().add_unit_raw(handle);

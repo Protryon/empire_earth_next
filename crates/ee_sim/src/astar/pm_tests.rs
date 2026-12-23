@@ -614,7 +614,7 @@ fn region_prune_reports_in_order_then_publishes_for_reentrant_repair() {
             u.rts.mUnitID = id;
             let (key, handle) = world.units_mut().insert_unit(u, false);
             let bucket = &mut ai.buckets[id as usize & 127];
-            bucket.first = handle.raw();
+            bucket.first = Some(handle);
             bucket.count = 1;
             key
         });

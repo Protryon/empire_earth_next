@@ -57,16 +57,15 @@ fn tick_keeps_the_original_group_list_but_observes_members_changed_during_remova
 
 #[test]
 fn selected_view_is_checked_again_after_unview() {
-    use super::super::player_objects::RtsUnitHandle;
     let mut world = World::new();
     let player = install(&mut world, 1);
     let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = RtsUnitHandle::from_raw(handle as usize);
+    world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = crate::ids::UnitHandle::from_u64(handle);
     let mut sweep = PlayerSweep::new(TICK, None, &world);
     assert!(matches!(sweep.advance(&mut world, PlayerResume::Start), Some((_, PlayerAction::Unview))));
     let pl = world.player_by_handle_mut(player).unwrap();
-    pl.objects.mViewedUnit = RtsUnitHandle::from_raw(0);
-    pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(handle as usize);
+    pl.objects.mViewedUnit = None;
+    pl.objects.mSelectedViewedUnit = crate::ids::UnitHandle::from_u64(handle);
     assert!(matches!(
         sweep.advance(&mut world, PlayerResume::Unviewed(PlayerHandle::from_u64(player).unwrap())),
         Some((_, PlayerAction::Unselect))
@@ -292,7 +291,6 @@ fn queued_timers_resume_after_the_callback_with_current_keys_and_build_mode() {
 fn healing(amount: i32) -> (World, u64, [UnitId; 4]) {
     use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
     use crate::ids::{ClassId, StatsHandle, UnitSetHandle};
-    use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{unit_class_upgrade::UnitClassUpgrade, Unit, UnitClass};
     use ee_data::world_constants::EEWorldConstant as W;
     let (mut w, p) = queued(&[]);
@@ -326,7 +324,7 @@ fn healing(amount: i32) -> (World, u64, [UnitId; 4]) {
     }
     let head = w.units().handle_of(ids[0]).unwrap();
     let player = w.player_by_handle_mut(p).unwrap();
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+    player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(head);
     player.objects.mHealedUnitSet = UnitSetHandle::from_raw(1);
     player.fields.mHealsUnits = true;
     player.saved.mHealTimer = 50.0;

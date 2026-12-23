@@ -1235,7 +1235,7 @@ fn restore_roster(w: &World) -> (crate::world::view_tests::FakeWorld, PlayerHand
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             let (slot, handle) = world.units_mut().insert_unit(unit, true);
             world.units_mut().get_mut(slot).unwrap().unit.mComplexUnit = Some(slot);
-            player.buckets[id as usize].first = handle.raw();
+            player.buckets[id as usize].first = Some(handle);
             player.buckets[id as usize].count = 1;
             handle
         });

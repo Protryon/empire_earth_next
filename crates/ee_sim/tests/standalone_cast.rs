@@ -99,7 +99,7 @@ impl Session {
             unit.complex.mProductionTime = 123;
             let (key, handle) = world.units_mut().insert_unit(unit, false);
             let bucket = &mut player.buckets[(id & 127) as usize];
-            bucket.first = handle.raw();
+            bucket.first = Some(handle);
             bucket.count = 1;
             key
         });
@@ -358,7 +358,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
         unit.rts.mPlayer = Some(seat);
         let (key, handle) = world.units_mut().insert(unit, false);
         let bucket = &mut player.buckets[id as usize & 127];
-        bucket.first = handle as usize;
+        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
         bucket.count = 1;
         key
     });
@@ -873,7 +873,6 @@ fn cloaking_owns_its_generated_area_until_expiry_or_teardown() {
 
 #[test]
 fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
-    use ee_sim::units::player_objects::UnitPtrHandle;
     use ee_sim::world::{
         effects::{EffectPlace, EffectRequest},
         outputs::Output,
@@ -896,8 +895,8 @@ fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
         let last = other.as_handle();
         let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
         player.rts.mUnitCount = 2;
-        player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-        player.objects.mLastUnit = UnitPtrHandle::from_raw(last as usize);
+        player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+        player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(last);
         handle
     });
     session.cast_global();
@@ -1730,7 +1729,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
                     target.rts.mUnitID = TARGET;
                     let (_, handle) = world.units_mut().insert(target, false);
                     let bucket = &mut world.player_mut(seat).unwrap().buckets[2];
-                    bucket.first = handle as usize;
+                    bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
                     bucket.count = 1;
                 }
             }
@@ -1765,7 +1764,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
         caster.rts.mUnitID = CASTER;
         let (_, handle) = world.units_mut().insert(caster, false);
         let bucket = &mut world.player_mut(PlayerId::new(1).unwrap()).unwrap().buckets[1];
-        bucket.first = handle as usize;
+        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
         bucket.count = 1;
         (first, second, handle)
     });

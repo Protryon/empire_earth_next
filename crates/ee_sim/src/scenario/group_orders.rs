@@ -743,7 +743,7 @@ mod tests {
             unit.complex.mIsCommandable = true;
             unit.complex.mIsDisabled = true;
             let mut player = Box::new(Player::new());
-            player.buckets[7].first = handle as usize;
+            player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
             player.buckets[7].count = 1;
             header.rts.mNumPlayers = 2;
             header.rts.mPlayers[1] = world.name_player(&mut player).raw();
@@ -785,7 +785,7 @@ mod tests {
         target.rts.mPlayer = Some(slot);
         let (_, unit) = world.units_mut().insert(target, false);
         let mut player = Box::new(Player::new());
-        player.buckets[7].first = unit as usize;
+        player.buckets[7].first = crate::ids::UnitHandle::from_u64(unit);
         player.buckets[7].count = 1;
         world.set_player(slot, player);
         let owner = world.player_handle(slot);
@@ -822,7 +822,7 @@ mod tests {
             world.set_player(slot, player);
         }
         let first = world.player_mut(a).unwrap();
-        first.buckets[7].first = unit as usize;
+        first.buckets[7].first = crate::ids::UnitHandle::from_u64(unit);
         first.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = first.as_handle() as usize;

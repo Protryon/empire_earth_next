@@ -778,7 +778,7 @@ fn finish_load_rechecks_the_roster_after_legacy_foundation_media() {
     let (replacement, last) = foundation();
     world.units_mut().get_mut(key).unwrap().rts.mNext = Some(skipped);
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(first.raw());
+    player.objects.mFirstUnit = Some(first);
     let handle = world.register_unplaced_player(player);
 
     let mut current = LoadUnits::new(handle, (0, 201));

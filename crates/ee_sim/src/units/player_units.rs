@@ -296,7 +296,7 @@ pub(crate) fn next_unit_in(
 ) -> Option<UnitHandle> {
     let units = world.units();
     let next = if previous.is_none() {
-        let head = world.player_by_handle(player)?.objects.mFirstUnit.raw() as u64;
+        let head = world.player_by_handle(player)?.objects.mFirstUnit;
         units.id_of_handle(head)
     } else {
         units.get_by_handle(previous)?.rts.mNext
@@ -309,7 +309,7 @@ use crate::units::player_objects::EeRtsUnitBucket;
 /// Resolve the head once, then follow generational links with no additional
 /// world accesses. The following bucket can be linked directly to this one.
 pub fn find_bucket_unit(units: &crate::world::unit::Units, bucket: EeRtsUnitBucket, wanted: u32) -> Option<UnitHandle> {
-    let mut current = units.get_by_handle(bucket.first as u64);
+    let mut current = units.get_by_handle(bucket.first);
     for _ in 0..bucket.count {
         let Some(unit) = current else { break };
         if unit.rts.mUnitID == wanted {
@@ -1137,11 +1137,11 @@ impl Population {
         let Some(p) = w.player_by_handle(player) else {
             return result;
         };
-        if p.objects.mLastUnit.raw() == 0 {
+        if p.objects.mLastUnit.is_none() {
             return result;
         }
         let units = w.units();
-        let mut link = units.id_of_handle(p.objects.mFirstUnit.raw() as u64);
+        let mut link = units.id_of_handle(p.objects.mFirstUnit);
         // As in NextComplexUnit, skip non-complex units and continue from
         // the resolved complex unit, which can differ from the source.
         while let Some(unit) = link.and_then(|id| units.get(id)) {

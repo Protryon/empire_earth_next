@@ -189,7 +189,7 @@ fn recovery_requires_a_vital_non_fishing_unit_or_a_finished_training_site() {
     unit.complex.mIsBuilt = false;
     let (id, handle) = world.units_mut().insert(unit, true);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    seat(&mut world, 1).objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
+    seat(&mut world, 1).objects.mFirstUnit = crate::ids::UnitHandle::from_u64(handle);
     let recover = |w: &World| can_recover(w, player(w, 1).unwrap());
     assert!(!recover(&world));
     world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;

@@ -513,10 +513,7 @@ fn a_reused_address_cannot_redirect_a_queued_launch_or_swap() {
 fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     use ee_sim::{
         ids::PlayerId,
-        units::{
-            player_objects::UnitPtrHandle,
-            tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, UnitArchive},
-        },
+        units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, UnitArchive},
     };
 
     // Both sessions install equivalent definitions, never the same handles.
@@ -545,15 +542,15 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
         u.rts.mPlayer = Some(player);
         world.units_mut().register_saved_id(id, key);
         let bucket = &mut world.player_mut(player).unwrap().buckets[id.sequence() as usize];
-        bucket.first = handle as usize;
+        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
         bucket.count = 1;
     }
     world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
     world.units_mut().get_mut(b).unwrap().rts.mPrevious = Some(a);
     let seat = world.player_mut(player).unwrap();
     seat.rts.mUnitCount = 2;
-    seat.objects.mFirstUnit = UnitPtrHandle::from_raw(from as usize);
-    seat.objects.mLastUnit = UnitPtrHandle::from_raw(to as usize);
+    seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(from);
+    seat.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(to);
 
     world.start_offline_projectiles();
     let active_icon = world.create_effect(icon(&world, 5, from)).handle;

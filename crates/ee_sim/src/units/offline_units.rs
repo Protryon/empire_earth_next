@@ -526,8 +526,8 @@ impl UnitArchive {
                 class,
                 previous: r.mPrevious.map(linked).transpose()?,
                 next: r.mNext.map(linked).transpose()?,
-                first: seat.objects.mFirstUnit.raw() as u64 == handle,
-                last: seat.objects.mLastUnit.raw() as u64 == handle,
+                first: seat.objects.mFirstUnit.is_some_and(|u| u.raw_u64() == handle),
+                last: seat.objects.mLastUnit.is_some_and(|u| u.raw_u64() == handle),
                 registered: entry.saved_id.is_some(),
                 indexed: crate::units::player_units::player_unit_in(world, seat.handle(), id.raw())
                     .is_some_and(|found| found.as_handle() == handle),

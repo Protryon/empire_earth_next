@@ -573,7 +573,7 @@ mod tests {
         resource.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
         resource.rts.mUnitID = saved;
         let (id, handle) = world.units_mut().insert_unit(resource, true);
-        player.buckets[1].first = handle.raw();
+        player.buckets[1].first = Some(handle);
         player.buckets[1].count = 1;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);

@@ -290,8 +290,7 @@ impl Relations for PlayerEdit<'_> {
     }
     fn viewing(&self, other: PlayerHandle) -> bool {
         let Some(pl) = self.world.player_by_handle(self.player) else { return false };
-        let handle = pl.objects.mViewedUnit.raw() as u64;
-        super::rec::unit_in(self.world, handle)
+        super::rec::unit_in(self.world, pl.objects.mViewedUnit)
             .and_then(|u| u.rts.mPlayer)
             .is_some_and(|id| self.world.player_key(id) == Some(other))
     }

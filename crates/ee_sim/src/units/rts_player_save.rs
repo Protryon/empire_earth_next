@@ -238,9 +238,7 @@ fn save_header(h: &mut impl PlayerRecordIo, player: &Player) -> ee_base::fs::Res
 /// The head's save can change the links. Resolve them after that callback,
 /// staying inside the bucket even when the chain continues into another.
 fn bucket_tail(world: &crate::World, player: PlayerHandle, bucket: EeRtsUnitBucket) -> Option<UnitHandle> {
-    (1..bucket.count).fold(UnitHandle::from_raw(bucket.first), |unit, _| {
-        super::player_units::next_unit_in(world, player, Some(unit?))
-    })
+    (1..bucket.count).fold(bucket.first, |unit, _| super::player_units::next_unit_in(world, player, Some(unit?)))
 }
 
 /// The head is saved first. The tail and each preceding link are read
@@ -307,7 +305,7 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
             let bucket = pl.map(|pl| pl.buckets[self.next_bucket]).unwrap_or_default();
             self.next_bucket += 1;
             h.write_ulong(bucket.count).map_err(Error::code)?;
-            if let Some(first) = UnitHandle::from_raw(bucket.first) {
+            if let Some(first) = bucket.first {
                 if bucket.count > 1 {
                     self.link = Some(Link::Tail(bucket));
                 }
@@ -552,7 +550,7 @@ mod tests {
             [(); 3].map(|_| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false));
         world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
         world.units_mut().get_mut(b).unwrap().rts.mNext = Some(c);
-        let bucket = |count| EeRtsUnitBucket { count, first: head.raw() };
+        let bucket = |count| EeRtsUnitBucket { count, first: Some(head) };
         assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(2)), Some(middle));
         assert_eq!(bucket_tail(&world, PlayerHandle::fixture(999), bucket(3)), Some(end));
         world.units_mut().remove(c);
@@ -584,7 +582,7 @@ mod tests {
             units.push(handle.raw_u64());
         }
         if let Some(&first) = units.first() {
-            pl.buckets[5] = EeRtsUnitBucket { first: first as usize, count: count as u32 };
+            pl.buckets[5] = EeRtsUnitBucket { first: crate::ids::UnitHandle::from_u64(first), count: count as u32 };
         }
         let player = world.register_unplaced_player(pl);
         (TestOwner(std::sync::Mutex::new(world)), player.raw_u64(), units)
@@ -801,7 +799,7 @@ mod tests {
                 {
                     let w = &mut *sim_world;
                     {
-                        let first = w.player_by_handle(player).unwrap().buckets[5].first as u64;
+                        let first = w.player_by_handle(player).unwrap().buckets[5].first;
                         let first = w.units().id_of_handle(first).unwrap();
                         let second = w.units().get(first).unwrap().rts.mNext.unwrap();
                         let third = w.units().get(second).unwrap().rts.mNext.unwrap();

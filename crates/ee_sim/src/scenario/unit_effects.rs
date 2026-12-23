@@ -895,7 +895,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut owner = Box::new(crate::world::Player::new());
         owner.lists = Some(Box::<EeUnitsPlayerLists>::default());
-        owner.buckets[7].first = held as usize;
+        owner.buckets[7].first = crate::ids::UnitHandle::from_u64(held);
         owner.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = world.name_player(&mut owner).raw();
@@ -1013,7 +1013,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let (id, handle) = world.units_mut().insert(unit, false);
         let mut player = Box::new(crate::world::Player::new());
         player.objects.upgrades.push(upgrade);
-        player.buckets[7].first = handle as usize;
+        player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = world.name_player(&mut player).raw();

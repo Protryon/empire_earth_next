@@ -381,12 +381,12 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
         )
     });
     assert_eq!(
-        first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.mSelectedViewedUnit.raw()),
-        unit_a as usize
+        first.inspect(|w| w.player_by_handle(player_a).unwrap().objects.mSelectedViewedUnit),
+        ee_sim::ids::UnitHandle::from_u64(unit_a)
     );
     assert_eq!(
-        second.inspect(|w| w.player_by_handle(player_b).unwrap().objects.mSelectedViewedUnit.raw()),
-        unit_b as usize
+        second.inspect(|w| w.player_by_handle(player_b).unwrap().objects.mSelectedViewedUnit),
+        ee_sim::ids::UnitHandle::from_u64(unit_b)
     );
     first.update(|sim_world| {
         ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_a, player_a, None, sim_world)
@@ -893,7 +893,7 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let mut player = Box::new(Player::new());
         player.lists = Some(Box::default());
-        player.buckets[7].first = handle.raw();
+        player.buckets[7].first = Some(handle);
         player.buckets[7].count = 1;
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {

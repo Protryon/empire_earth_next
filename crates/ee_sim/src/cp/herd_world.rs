@@ -2078,7 +2078,7 @@ mod tests {
         let (key, handle) = world.units_mut().insert_unit(member, false);
         world.unit_ids.register(17, handle.raw());
         let mut player = Box::new(crate::world::Player::new());
-        player.buckets[17].first = handle.raw();
+        player.buckets[17].first = Some(handle);
         player.buckets[17].count = 1;
         world.set_player(slot, player);
         let before = world.units().holders(key).unwrap();

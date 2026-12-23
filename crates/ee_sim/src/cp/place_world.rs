@@ -707,7 +707,7 @@ mod tests {
         let (first, handle) = insert(21);
         let (next, _) = insert(9);
         let (stale, _) = insert(2);
-        owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle.raw());
+        owner.objects.mFirstUnit = Some(handle);
         world.units_mut().get_mut(first).unwrap().rts.mNext = Some(next);
         world.units_mut().get_mut(first).unwrap().unit.mComplexUnit = Some(first);
         world.units_mut().get_mut(next).unwrap().unit.mComplexUnit = Some(stale);

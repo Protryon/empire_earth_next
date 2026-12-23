@@ -2789,7 +2789,7 @@ mod tests {
         unit.unit.mUnitClass = Some(class_id);
         let (key, handle) = world.units_mut().insert(unit, false);
         let mut staged = Box::new(Player::new());
-        staged.buckets[7].first = handle as usize;
+        staged.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
         staged.buckets[7].count = 1;
         let source = world.register_unplaced_player(staged);
         let mut header = crate::world::view_tests::FakeWorld::default();

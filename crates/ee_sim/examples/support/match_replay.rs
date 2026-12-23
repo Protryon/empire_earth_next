@@ -847,7 +847,7 @@ fn stale_delete_clears_the_selection_and_only_the_recalled_worker_dies() -> io::
     for line in [&reference, &replay] {
         line.driver.store.inspect(|world| {
             assert!(world.units().get_by_saved(WORKER).is_none_or(|worker| worker.unit.mHitPoints == 0));
-            let other = world.player(opponent()).unwrap().objects.mFirstUnit.raw() as u64;
+            let other = world.player(opponent()).unwrap().objects.mFirstUnit;
             assert_eq!(world.units().get_by_handle(other).unwrap().unit.mHitPoints, 10);
         });
     }

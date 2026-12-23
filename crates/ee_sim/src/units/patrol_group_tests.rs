@@ -434,7 +434,7 @@ fn repair_keeps_the_resolved_prefix_and_retains_each_unit_once() {
     player.rts.mPlayerID = 1;
     for (n, h) in [(1, a), (2, b)] {
         world.units_mut().get_by_handle_mut(h).unwrap().rts.mUnitID = 0x0100_0000 | n;
-        player.buckets[n as usize].first = h.raw();
+        player.buckets[n as usize].first = Some(h);
         player.buckets[n as usize].count = 1;
     }
     header.rts.mNumPlayers = 2;

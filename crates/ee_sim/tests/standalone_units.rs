@@ -5,7 +5,6 @@ use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle, UnitId},
     units::{
         kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT},
-        player_objects::UnitPtrHandle,
         tick_driver::offline::UnitArchive,
     },
     world::{Player, Unit, UnitClass, UnitClassUpgrade},
@@ -64,7 +63,7 @@ fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
         if idle {
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         }
-        player.buckets[seq as usize].first = h as usize;
+        player.buckets[seq as usize].first = ee_sim::ids::UnitHandle::from_u64(h);
         player.buckets[seq as usize].count = 1;
         if seq == 2 {
             world.units_mut().register_saved_id(id, key);
@@ -77,8 +76,8 @@ fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
     let [a, b] = keys;
     world.units_mut().get_mut(a).unwrap().rts.mNext = Some(b);
     world.units_mut().get_mut(b).unwrap().rts.mPrevious = Some(a);
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(world.units().handle_of(a).unwrap() as usize);
-    player.objects.mLastUnit = UnitPtrHandle::from_raw(world.units().handle_of(b).unwrap() as usize);
+    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_raw(world.units().handle_of(a).unwrap() as usize);
+    player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_raw(world.units().handle_of(b).unwrap() as usize);
     player.rts.mUnitCount = 2;
     world.set_player(seat(), player);
     (world, keys)
@@ -869,7 +868,7 @@ fn complex_roster(reverse: bool) -> (World, [UnitId; 3]) {
         let (key, h) = world.units_mut().insert(u, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         world.units_mut().register_saved_id(id, key);
-        player.buckets[seq as usize].first = h as usize;
+        player.buckets[seq as usize].first = ee_sim::ids::UnitHandle::from_u64(h);
         player.buckets[seq as usize].count = 1;
         key
     });
@@ -880,8 +879,8 @@ fn complex_roster(reverse: bool) -> (World, [UnitId; 3]) {
         world.units_mut().get_mut(pair[0]).unwrap().rts.mNext = Some(pair[1]);
         world.units_mut().get_mut(pair[1]).unwrap().rts.mPrevious = Some(pair[0]);
     }
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(world.units().handle_of(keys[0]).unwrap() as usize);
-    player.objects.mLastUnit = UnitPtrHandle::from_raw(world.units().handle_of(keys[2]).unwrap() as usize);
+    player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_raw(world.units().handle_of(keys[0]).unwrap() as usize);
+    player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_raw(world.units().handle_of(keys[2]).unwrap() as usize);
     player.rts.mUnitCount = 3;
     world.set_player(seat(), player);
     (world, keys)

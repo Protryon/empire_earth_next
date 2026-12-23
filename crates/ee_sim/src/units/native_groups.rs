@@ -171,7 +171,7 @@ mod tests {
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         world.units_mut().register_saved_id(id, key);
         let bucket = &mut world.player_mut(seat).unwrap().buckets[number as usize];
-        bucket.first = handle as usize;
+        bucket.first = crate::ids::UnitHandle::from_u64(handle);
         bucket.count = 1;
         id
     }

@@ -2,7 +2,7 @@
 //! the map's tile links. Unit IDs in the list identify arena generations.
 
 use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle, UnitId};
-use crate::units::player_objects::{EeRtsUnitBucket, UnitPtrHandle};
+use crate::units::player_objects::EeRtsUnitBucket;
 use crate::world::unit::Units;
 use crate::World;
 
@@ -98,10 +98,10 @@ pub(super) fn publish_order(w: &mut World, player: PlayerHandle, order: PlayerOr
         unit.mNext = ids.get(index + 1).copied();
     }
     let owner = w.player_by_handle_mut(player).unwrap();
-    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(order.units[0].raw());
-    owner.objects.mLastUnit = UnitPtrHandle::from_raw(order.units.last().unwrap().raw());
+    owner.objects.mFirstUnit = Some(order.units[0]);
+    owner.objects.mLastUnit = Some(order.units.last().unwrap());
     for (index, head) in order.heads {
-        owner.buckets[index].first = head.raw();
+        owner.buckets[index].first = Some(head);
     }
 }
 
@@ -121,23 +121,23 @@ fn insert(w: &mut World, player: PlayerHandle, unit: UnitHandle, id: SavedUnitId
     let pl = w.player_by_handle_mut(player).expect("unit owner");
     pl.rts.mUnitCount = pl.rts.mUnitCount.wrapping_add(1);
     let bucket = &mut pl.buckets[id.sequence() as usize & 0x7f];
-    let after = if pl.objects.mFirstUnit.is_null() {
-        pl.objects.mFirstUnit = UnitPtrHandle::from_raw(unit.raw());
-        0
+    let after = if pl.objects.mFirstUnit.is_none() {
+        pl.objects.mFirstUnit = Some(unit);
+        None
     } else if bucket.count == 0 {
-        pl.objects.mLastUnit.raw()
+        pl.objects.mLastUnit
     } else {
         bucket.first
     };
-    if after == 0 || bucket.count == 0 {
-        *bucket = EeRtsUnitBucket { first: unit.raw(), count: 1 };
+    if after.is_none() || bucket.count == 0 {
+        *bucket = EeRtsUnitBucket { first: Some(unit), count: 1 };
     } else {
         bucket.count += 1;
     }
     let units = w.units_mut();
     detach(units, unit);
     let here = units.id_of_handle(unit);
-    let prev = units.id_of_handle(after as u64);
+    let prev = units.id_of_handle(after);
     let next = prev.and_then(|id| units.get_mut(id)).and_then(|u| std::mem::replace(&mut u.rts.mNext, here));
     if let Some(u) = next.and_then(|id| units.get_mut(id)) {
         u.rts.mPrevious = here;
@@ -146,26 +146,26 @@ fn insert(w: &mut World, player: PlayerHandle, unit: UnitHandle, id: SavedUnitId
     links.mNext = next;
     links.mPrevious = prev;
     if next.is_none() {
-        w.player_by_handle_mut(player).unwrap().objects.mLastUnit = UnitPtrHandle::from_raw(unit.raw());
+        w.player_by_handle_mut(player).unwrap().objects.mLastUnit = Some(unit);
     }
 }
 
 fn remove(w: &mut World, player: PlayerHandle, unit: UnitHandle, id: SavedUnitId) {
     let links = &w.units().get_by_handle(unit).expect("killed unit").rts;
-    let next = UnitHandle::opt_raw(w.units().key_of_opt(links.mNext));
-    let prev = UnitHandle::opt_raw(w.units().key_of_opt(links.mPrevious));
+    let next = w.units().key_of_opt(links.mNext);
+    let prev = w.units().key_of_opt(links.mPrevious);
     let pl = w.player_by_handle_mut(player).expect("unit owner");
-    if pl.objects.mFirstUnit.raw() == unit.raw() {
-        pl.objects.mFirstUnit = UnitPtrHandle::from_raw(next);
+    if pl.objects.mFirstUnit == Some(unit) {
+        pl.objects.mFirstUnit = next;
     }
-    if pl.objects.mLastUnit.raw() == unit.raw() {
-        pl.objects.mLastUnit = UnitPtrHandle::from_raw(prev);
+    if pl.objects.mLastUnit == Some(unit) {
+        pl.objects.mLastUnit = prev;
     }
     let bucket = &mut pl.buckets[id.sequence() as usize & 0x7f];
     bucket.count = bucket.count.wrapping_sub(1);
     if bucket.count == 0 {
-        bucket.first = 0;
-    } else if bucket.first == unit.raw() {
+        bucket.first = None;
+    } else if bucket.first == Some(unit) {
         bucket.first = next;
     }
     detach(w.units_mut(), unit);
@@ -297,8 +297,8 @@ impl Action {
             Self::Register { unit, keep_id } => Self::register(w, player, unit, keep_id),
             Self::SightOn { unit, complex } => Self::attach(w, player, unit, complex),
             Self::BeginKills => {
-                let first = w.player_by_handle(player).expect("unit owner").objects.mFirstUnit.raw();
-                let id = w.units().id_of_handle(first as u64);
+                let first = w.player_by_handle(player).expect("unit owner").objects.mFirstUnit;
+                let id = w.units().id_of_handle(first);
                 Self::prepare_kill(w, player, id)
             }
             Self::Killing { id, unit, next } => {
@@ -694,7 +694,7 @@ mod tests {
         assert!(walk.advance(&mut w));
         assert!(matches!(walk.current, Some((_, PendingAdded{unit,..})) if unit==first));
         assert_eq!(w.units().holders(a), Some(2));
-        assert_eq!(w.player_by_handle(player).unwrap().buckets[0x42].first, first.raw());
+        assert_eq!(w.player_by_handle(player).unwrap().buckets[0x42].first, Some(first));
         w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending].push(second.raw_u64());
         assert!(walk.advance(&mut w));
         assert!(matches!(walk.current,Some((_,PendingAdded{unit,..})) if unit==second));
@@ -810,7 +810,7 @@ mod tests {
             u.complex.mCollisionState = 2;
             pair
         });
-        w.player_by_handle_mut(player).unwrap().objects.mFirstUnit = UnitPtrHandle::from_raw(a.raw());
+        w.player_by_handle_mut(player).unwrap().objects.mFirstUnit = Some(a);
         w.units_mut().get_mut(i).unwrap().rts.mNext = Some(j);
         let action = BeginKills.advance(&mut w, Some(player));
         assert_eq!(action, Killing { id: i, unit: LifecycleUnit::read(a, w.units().get_by_handle(a)), next: Some(j) });
@@ -851,10 +851,10 @@ mod tests {
         assert!(restore_order(&mut w, 1, &[2, 2, 999, 129]));
         assert_eq!(unit_ids(&w, 1), [2, 129, 1]);
         let p = w.player_by_handle(player).unwrap();
-        assert_eq!(p.buckets[1].first, c.raw());
+        assert_eq!(p.buckets[1].first, Some(c));
         assert_eq!(p.buckets[1].count, 2);
-        assert_eq!(p.objects.mFirstUnit.raw(), b.raw());
-        assert_eq!(p.objects.mLastUnit.raw(), a.raw());
+        assert_eq!(p.objects.mFirstUnit, Some(b));
+        assert_eq!(p.objects.mLastUnit, Some(a));
         assert_eq!(w.units().get_by_handle(a).unwrap().rts.mPrevious, w.units().id_of_handle(c));
         assert_eq!(w.units().get_by_handle(b).unwrap().rts.mPrevious, None);
         assert_eq!(w.units().get_by_handle(a).unwrap().rts.mNext, None);
@@ -917,8 +917,8 @@ mod tests {
         assert_eq!(pl.saved.mPopulationCount, 21);
         assert_eq!(pl.rts.mNextUniqueID, 0x81);
         assert_eq!(pl.rts.mUnitCount, 3);
-        assert_eq!(pl.objects.mLastUnit.raw() as u64, b.raw_u64());
-        assert_eq!((pl.buckets[0x7f].first as u64, pl.buckets[0x7f].count), (a.raw_u64(), 2));
+        assert_eq!(pl.objects.mLastUnit, Some(b));
+        assert_eq!((pl.buckets[0x7f].first, pl.buckets[0x7f].count), (Some(a), 2));
         pl.lists.as_mut().unwrap()[Killed].push(c.raw_u64());
         let next = |w: &World, handle| w.units().handle_of_opt(w.units().get_by_handle(handle).unwrap().rts.mNext);
         assert_eq!(next(&w, a), c.raw_u64());
@@ -949,8 +949,8 @@ mod tests {
         let pl = w.player_by_handle(p).unwrap();
         assert!(pl.lists.as_ref().unwrap()[Killed].is_empty());
         assert_eq!(pl.rts.mUnitCount, 1);
-        assert_eq!(pl.objects.mFirstUnit.raw() as u64, b.raw_u64());
-        assert_eq!(pl.buckets[0x7f].first, 0);
+        assert_eq!(pl.objects.mFirstUnit, Some(b));
+        assert_eq!(pl.buckets[0x7f].first, None);
         assert_eq!(w.units().get_by_handle(b).unwrap().rts.mPrevious, None);
     }
     #[test]

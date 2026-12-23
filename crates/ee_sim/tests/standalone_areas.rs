@@ -10,7 +10,7 @@ use ee_sim::{
         area_effect_save::{EeAreaEffectRunning, EeAreaEffectSavedRef},
         area_records::AreaVariant,
     },
-    units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+    units::kinds::EE_OBJECT_COMPLEX_UNIT,
     world::{
         game_hooks::{LoadQueue, WorldStore},
         graphic_effects::EffectRow,
@@ -112,9 +112,9 @@ fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId
     p.rts.mPlayerID = 2;
     p.lists = Some(Box::default());
     p.rts.mUnitCount = 1;
-    p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
     p.objects.mLastUnit = p.objects.mFirstUnit;
-    p.buckets[7].first = handle as usize;
+    p.buckets[7].first = ee_sim::ids::UnitHandle::from_u64(handle);
     p.buckets[7].count = 1;
     world.set_player(player, p);
     world.initialize_player_groups(player);
@@ -307,8 +307,8 @@ impl Match {
             let player = world.player_mut(slot).unwrap();
             player.rts.mUnitCount = 2;
             player.kind.mKind = EeUnitsPlayerKindTag::Human;
-            player.objects.mLastUnit = UnitPtrHandle::from_raw(handle as usize);
-            player.buckets[8].first = handle as usize;
+            player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+            player.buckets[8].first = ee_sim::ids::UnitHandle::from_u64(handle);
             player.buckets[8].count = 1;
             let mut map = Box::new(Map::new(1.));
             map.rts.mSize = 1;

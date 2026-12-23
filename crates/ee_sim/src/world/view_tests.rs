@@ -146,9 +146,9 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     sim_player.saved.mResourceCaps[3] = 500;
     sim_player.fields.mTributeFee = 0.4;
     sim_player.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(0x77, 1));
-    sim_player.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x55);
-    sim_player.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
-    sim_player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_h as usize);
+    sim_player.objects.mViewedUnit = crate::ids::UnitHandle::from_raw(0x55);
+    sim_player.objects.mSelectedViewedUnit = crate::ids::UnitHandle::from_raw(0x66);
+    sim_player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(tree_h);
     let player_addr = crate::world::game_hooks::with_world_mut(|w| w.name_player(&mut sim_player)).raw();
 
     let map_addr = crate::world::game_hooks::with_world_mut(|w| {
@@ -246,9 +246,9 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     f.player.head.saved.mResourceCaps[3] = 500;
     f.player.head.fields.mTributeFee = 0.4;
     f.player.head.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(0x77, 1));
-    f.player.head.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x55);
-    f.player.head.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
-    f.player.head.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_addr);
+    f.player.head.objects.mViewedUnit = crate::ids::UnitHandle::from_raw(0x55);
+    f.player.head.objects.mSelectedViewedUnit = crate::ids::UnitHandle::from_raw(0x66);
+    f.player.head.objects.mFirstUnit = crate::ids::UnitHandle::from_raw(tree_addr);
     // the world: slot 1 and the map
     f.world.rts.mPlayers[1] = f.player_addr;
     f.world.rts.mMap = f.map_addr;
@@ -803,7 +803,7 @@ fn bucket_cast_checks_the_entry_not_its_complex_link_or_allocation() {
     u.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
     u.unit.mComplexUnit = Some(root);
     let mut player = Box::new(crate::world::Player::new());
-    player.buckets[7].first = handle.raw();
+    player.buckets[7].first = Some(handle);
     player.buckets[7].count = 1;
     record.rts.mPlayers[1] = owner.register_unplaced_player(player).raw();
     record.rts.mNumPlayers = 2;

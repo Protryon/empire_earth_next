@@ -399,7 +399,6 @@ fn short_order_sections_stop_before_the_next_field_and_never_publish_partial_ids
 }
 
 fn loaded(ids: &[u32]) -> crate::World {
-    use crate::units::player_objects::UnitPtrHandle;
     let mut w = crate::World::new();
     let seat = crate::ids::PlayerId::new(0).unwrap();
     let mut player = Box::new(crate::world::Player::new());
@@ -419,9 +418,9 @@ fn loaded(ids: &[u32]) -> crate::World {
         if let Some(k) = previous {
             w.units_mut().get_mut(k).unwrap().rts.mNext = Some(key)
         } else {
-            player.objects.mFirstUnit = UnitPtrHandle::from_raw(h.raw());
+            player.objects.mFirstUnit = Some(h);
         }
-        player.objects.mLastUnit = UnitPtrHandle::from_raw(h.raw());
+        player.objects.mLastUnit = Some(h);
         previous = Some(key);
         let b = &mut player.buckets[id as usize & 127];
         if b.count == 0 {

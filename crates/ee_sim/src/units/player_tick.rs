@@ -171,7 +171,7 @@ fn heal_units(
         let set = p.objects.mHealedUnitSet;
         let mut link = match previous {
             Some(id) => w.units().get(id).and_then(|u| u.rts.mNext),
-            None => w.units().id_of_handle(p.objects.mFirstUnit.raw() as u64),
+            None => w.units().id_of_handle(p.objects.mFirstUnit),
         };
         while let Some(id) = link {
             let Some(u) = w.units().get(id) else { break };
@@ -254,10 +254,10 @@ impl super::player::PlayerQuery for ViewedUnits {
             crate::app::player_capture::capture_player_state(world, player, time);
         }
         let Some(p) = player else { return (false, false) };
-        let alone = |unit: usize| {
-            crate::units::rec::unit_id_in(world, unit as u64).and_then(|id| world.units().holders(id)) == Some(1)
+        let alone = |unit: Option<crate::ids::UnitHandle>| {
+            crate::units::rec::unit_id_in(world, unit).and_then(|id| world.units().holders(id)) == Some(1)
         };
-        (alone(p.objects.mViewedUnit.raw()), alone(p.objects.mSelectedViewedUnit.raw()))
+        (alone(p.objects.mViewedUnit), alone(p.objects.mSelectedViewedUnit))
     }
 }
 

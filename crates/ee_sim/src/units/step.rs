@@ -455,7 +455,7 @@ mod tests {
         let (key, handle) = world.units_mut().insert(unit, false);
         let mut seat = Box::new(crate::world::Player::new());
         let slot = saved as usize & 127;
-        seat.buckets[slot].first = handle as usize;
+        seat.buckets[slot].first = crate::ids::UnitHandle::from_u64(handle);
         seat.buckets[slot].count = 1;
         world.set_player(player, seat);
         let walker = || StepUnit::Saved(saved);
