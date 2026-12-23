@@ -223,7 +223,7 @@ pub fn create_window<C: WindowCalls>(
     style: u32,
 ) -> Option<C::Window> {
     let (display_width, display_height) = c.display_size();
-    let params = window_params(sim, style as u32, width as i32, height as i32, display_width, display_height, x, y);
+    let params = window_params(sim, style, width as i32, height as i32, display_width, display_height, x, y);
     let Some(window) = c.create(&params) else {
         c.failed();
         return None;
