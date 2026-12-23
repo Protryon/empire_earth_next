@@ -6,6 +6,7 @@ package.loaded["classic_lua.resource"] = {RES = {}}
 
 local used, visits = 0, {}
 ai = {
+    me = function() return 1 end,
     keys = function() return {1, 2, 3} end,
     used = function() return used, 2000000 end,
     techs = function()
@@ -15,7 +16,7 @@ ai = {
     unit = function(id)
         used = used + 50000
         visits[#visits + 1] = id
-        return {x=4, y=3, hp=10, attack=5}
+        return {player=1, x=4, y=3, hp=10, attack=5}
     end,
 }
 local U = dofile("data/ai/classic_lua/units.lua")

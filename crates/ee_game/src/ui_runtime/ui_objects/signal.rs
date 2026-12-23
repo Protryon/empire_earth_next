@@ -42,6 +42,7 @@ pub(crate) enum UiSignal {
     SaveAndTest,
     CloseEditor,
     TestScenario,
+    QueueDone,
 }
 
 impl UiSignal {
@@ -85,6 +86,7 @@ impl UiSignal {
             Self::SaveAndTest => (0x40f, 0, 0),
             Self::CloseEditor => (0x410, 0, 0),
             Self::TestScenario => (0x415, 0, 0),
+            Self::QueueDone => (0x431, 0, 0),
         }
     }
 
@@ -123,6 +125,7 @@ fn scalar_ui_signals_preserve_message_ids_and_parameter_width() {
         (LobbyOptions, 0x437),
         (LobbyForm, 0x438),
         (ScreenRequest, 0x450),
+        (QueueDone, 0x431),
     ] {
         assert_eq!(signal.words(), (message, 0, 0));
     }

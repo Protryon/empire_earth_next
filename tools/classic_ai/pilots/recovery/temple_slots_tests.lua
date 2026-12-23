@@ -28,12 +28,13 @@ local function sorted(t)
     return keys
 end
 ai = {
+    me = function() return 1 end,
     time = function() return 3600000 end,
     take = function() end,
     move = function() return "ok" end,
     keys = sorted,
     units = function() return {} end,
-    unit = function(id) return {id = id, x = 10, y = 9, hp = 55, attack = 6} end,
+    unit = function(id) return {id = id, player = 1, x = 10, y = 9, hp = 55, attack = 6} end,
     random = function(low) return low end,
     class = function(name)
         local temple = name == "priest" or name == "prophet"

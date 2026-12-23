@@ -35,6 +35,7 @@ use std::sync::{Arc, Mutex};
 use crate::ai::lua_api::*;
 
 use crate::ai::lua_value::{self, Key, Kind, OwnedKey, Tree, Value, MAX_DEPTH};
+use crate::ai::next_value::StepView;
 
 /// The string hash seed of every state (`lua_newstate`): fixed, so that a table's iteration order is the same in
 /// every run and on every peer.
@@ -140,7 +141,6 @@ struct Host {
     no_file: bool,
     syntax: bool,
     job_found: bool,
-    sort_scratch: Vec<i64>,
     #[cfg(not(test))]
     player_teams: Option<std::sync::Arc<crate::app::teams::Teams>>,
     #[cfg(not(test))]
@@ -177,6 +177,23 @@ enum JobKind {
     Restore,
 }
 
+/// What an entry point is called with (its first argument).
+#[derive(Clone)]
+pub enum Input {
+    Value(Rc<Value>),
+    /// Written straight into the script's tables: a step's view is large, and nothing else reads it as a tree.
+    View(Rc<StepView>),
+}
+
+impl Input {
+    fn push(&self, l: LuaCtx<'_>) {
+        match self {
+            Input::Value(value) => push_value(l, value, 0),
+            Input::View(view) => view.push(l),
+        }
+    }
+}
+
 /// A protected call's work. The caller owns it and lends it to the call ([`Vm::pcall_with`]), so that nothing with a
 /// destructor is on a stack that a Lua error can skip.
 struct Job {
@@ -186,7 +203,7 @@ struct Job {
     source: Vec<u8>,
     #[cfg(test)]
     chunk: CString,
-    value: Option<Rc<Value>>,
+    value: Option<Input>,
     reset: bool,
     optional: bool,
     binding: Option<VmBinding>,
@@ -594,12 +611,6 @@ fn lua_setmetatable_fn(ctx: LuaCtx<'_>) -> i32 {
     1
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum SortKey {
-    Int(i64),
-    Str(Vec<u8>),
-}
-
 /// Pushes an array of t's keys in the total order: integers ascending, then strings by bytes.
 fn push_sorted_keys(l: LuaCtx<'_>, table: i32) {
     let table = l.abs_index(table);
@@ -625,30 +636,19 @@ fn push_sorted_keys(l: LuaCtx<'_>, table: i32) {
     // Reserve the same userdata size the C++ SortEntry array (40 bytes/entry) allocated so Lua's
     // allocator byte count and GC pacing stay identical to the C++ oracle.
     l.reserve_userdata(count * 40);
-    // Collect and sort in a scope that finishes before any raising Lua API call (`create_table`/`raw_seti`),
-    // storing only the sorted indices in `Host::sort_scratch` so `longjmp` cannot leak a Rust Vec.
-    {
-        let mut entries: Vec<(SortKey, i64)> = Vec::with_capacity(count);
-        for i in 0..count {
-            let idx = i as i64 + 1;
-            l.raw_geti(keys, idx);
-            let key = if l.type_of(-1) == LUA_TSTRING {
-                SortKey::Str(l.to_bytes(-1).unwrap_or(&[]).to_vec())
-            } else {
-                SortKey::Int(l.to_integer(-1))
-            };
-            l.pop(1);
-            entries.push((key, idx));
-        }
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
-        with_host(l, |h| {
-            h.sort_scratch.clear();
-            h.sort_scratch.extend(entries.iter().map(|&(_, idx)| idx));
-        });
-    }
+    let entries = l.alloc_slice((0..count).map(|i| {
+        let i = i as i64 + 1;
+        l.raw_geti(keys, i);
+        let key = match l.type_of(-1) {
+            LUA_TSTRING => Key::Str(l.to_bytes(-1).unwrap_or(&[])),
+            _ => Key::Int(l.to_integer(-1)),
+        };
+        l.pop(1);
+        (key, i)
+    }));
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
     l.create_table(n as i32, 0);
-    for i in 0..count {
-        let idx = with_host(l, |h| h.sort_scratch[i]);
+    for (i, &(_, idx)) in entries.iter().enumerate() {
         l.raw_geti(keys, idx);
         l.raw_seti(-2, i as i64 + 1);
     }
@@ -1009,7 +1009,7 @@ fn perform(ctx: LuaCtx<'_>, job: &Job) -> i32 {
             }
             with_host(ctx, |h| h.job_found = true);
             match &job.value {
-                Some(value) => push_value(ctx, value, 0),
+                Some(value) => value.push(ctx),
                 None => ctx.push_nil(),
             }
             ctx.raw_geti(LUA_REGISTRYINDEX, memory as i64);
@@ -1027,7 +1027,7 @@ fn perform(ctx: LuaCtx<'_>, job: &Job) -> i32 {
             1
         }
         JobKind::Restore => {
-            push_value(ctx, job.value.as_ref().expect("restore value"), 0);
+            job.value.as_ref().expect("restore value").push(ctx);
             let old = with_host(ctx, |h| h.memory);
             ctx.unref_registry(old);
             let new = ctx.ref_registry();
@@ -1094,6 +1094,12 @@ impl LuaHost {
             host.close();
             host.fail(Status::NoState, e);
         }
+        // A gameplay script keeps up to 4 MB and throws away a view and many unit records each step. Fewer collections
+        // cost memory only. No script can see them: there is no `collectgarbage`, finalizer or weak table
+        // (`lua_setmetatable_fn`), and at the memory limit Lua collects before it fails.
+        if host.is_open() && host.host().config.world.is_some() {
+            host.ctx().set_gc_pause(400);
+        }
         host
     }
 
@@ -1117,7 +1123,6 @@ impl LuaHost {
             no_file: false,
             syntax: false,
             job_found: false,
-            sort_scratch: Vec::new(),
             #[cfg(not(test))]
             player_teams: None,
             #[cfg(not(test))]
@@ -1293,7 +1298,7 @@ impl LuaHost {
         owner: Option<&BindingOwner>,
         name: &CStr,
         optional: bool,
-        view: &Rc<Value>,
+        view: &Input,
         budget: i64,
         out: &mut Value,
         found: &mut bool,
@@ -1438,7 +1443,7 @@ impl LuaHost {
             return self.fail(Status::BadValue, b"memory: not a table".to_vec());
         }
         let mut j = Job::new(JobKind::Restore);
-        j.value = Some(Rc::new(memory));
+        j.value = Some(Input::Value(Rc::new(memory)));
         if !self.call(owner, j, None, b"restore memory") {
             return false;
         }
@@ -1684,7 +1689,59 @@ mod tests {
 
     fn step(host: &mut LuaHost) -> bool {
         let mut orders = Value::Nil;
-        host.entry(None, c"step", false, &Rc::new(Value::Nil), 0, &mut orders, &mut false)
+        host.entry(None, c"step", false, &Input::Value(Rc::new(Value::Nil)), 0, &mut orders, &mut false)
+    }
+
+    /// A script may walk the view with pairs: it must come out as the tree pushed value by value would.
+    #[test]
+    fn a_view_written_into_the_script_iterates_like_its_tree() {
+        use crate::ai::next_value::*;
+        let row = |n: i32| [n, n + 1, n + 2, n + 3, n + 4];
+        let mut view =
+            View { player: 2, stock: row(10), income: row(20), wood_x: 3, wood_drop: 1, ..Default::default() };
+        for n in 0..9 {
+            view.sites.push(Site {
+                index: n,
+                id: 40 + n,
+                resource: n - 1, // none, the five, and two past them
+                blocked: n - 1,
+                ready: row(n),
+                holds: row(-n),
+                ..Default::default()
+            });
+            view.buildings.push(Buildings { unit_type: n, queue: n, ..Default::default() });
+            view.costs.push(ClassCost { unit_type: n, producer: n % 3 - 1, cost: row(n), ..Default::default() });
+            view.enemies.push(Enemy { player: n, ..Default::default() });
+            view.threats.push(Threat { player: n, ..Default::default() });
+            view.soldiers.push(Soldiers { unit_type: 5, count: n, strength: 1 });
+            view.events.push(ViewEvent { kind: n, unit_type: n, count: 2 });
+        }
+        view.site_units = (0..7).map(|n| (0..n).collect()).collect();
+        let results = vec![crate::ai::next_save::OrderResult { verb: b"a\0b".to_vec(), code: 2, reason: 6, count: 1 }];
+        let step = Rc::new(StepView { view, results, session: Default::default() });
+        let walk = |input: Input| {
+            let mut settings = config(3);
+            settings.budget = 10_000_000;
+            settings.read = Some(Box::new(|_: &str| {
+                let text = "local function walk(t, out)
+                    for k, v in pairs(t) do
+                        out[#out + 1] = tostring(k) .. '=' .. (type(v) == 'table' and #v .. '{' or tostring(v))
+                        if type(v) == 'table' then walk(v, out) out[#out + 1] = '}' end
+                    end
+                    return out
+                end
+                return {step = function(view) return walk(view, {}) end}";
+                Some(text.into())
+            }));
+            let mut host = LuaHost::new(settings, None);
+            assert!(host.load(None, Some(c"walk"), false));
+            let mut order = Value::Nil;
+            assert!(host.entry(None, c"step", false, &input, 0, &mut order, &mut false), "{}", c_text(host.error()));
+            order
+        };
+        let written = walk(Input::View(step.clone()));
+        assert!(matches!(&written, Value::Array(lines) if lines.len() > 1000));
+        assert_eq!(written, walk(Input::Value(Rc::new(step.to_value()))));
     }
 
     #[test]
@@ -1732,7 +1789,7 @@ mod tests {
         assert!(host.load(None, Some(c"micro"), false), "{}", c_text(host.error()));
         let micro = |host: &mut LuaHost| {
             let (mut result, mut found) = (Value::Nil, false);
-            host.entry(None, c"micro", true, &Rc::new(Value::Nil), 0, &mut result, &mut found) && found
+            host.entry(None, c"micro", true, &Input::Value(Rc::new(Value::Nil)), 0, &mut result, &mut found) && found
         };
         let bad = "memory.plan: a function (only integers, strings, booleans and tables)";
         let mut saved = Vec::new();
@@ -2039,7 +2096,7 @@ mod tests {
                 }
                 "init" | "step" => {
                     let host = h.as_mut().unwrap();
-                    let v = Rc::new(view(words[1]));
+                    let v = Input::Value(Rc::new(view(words[1])));
                     let mut o = Value::Nil;
                     let mut found = false;
                     let name = if words[0] == "init" { c"init" } else { c"step" };
@@ -2048,7 +2105,7 @@ mod tests {
                 }
                 "opt" => {
                     let host = h.as_mut().unwrap();
-                    let v = Rc::new(view(words[2]));
+                    let v = Input::Value(Rc::new(view(words[2])));
                     let name = std::ffi::CString::new(words[1]).unwrap();
                     let mut o = Value::Nil;
                     let mut found = true;

@@ -23,7 +23,7 @@ ee_models = { path = "../ee_models", features = ["gltf"] }
 jpeg-encoder = "0.7.1"
 log = "0.4"
 parking_lot = { version = "0.12", features = ["arc_lock"] }
-wgpu = { version = "27.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "metal", "counters"] }
+wgpu = { version = "27.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "metal", "noop", "counters"] }
 
 # the backends wgpu 24 turned on by target and wgpu 27 leaves to features: Vulkan on Windows and Linux (Windows
 # falls back to it without DX12), GLES on Linux

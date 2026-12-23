@@ -120,6 +120,7 @@ pub enum SaveFeature {
     GhostScale,
     PlayerRules,
     SharedFormations,
+    ImprovedStats,
     Mods,
 }
 
@@ -227,6 +228,64 @@ pub struct PlayerRules {
     pub gatherer_limit: i32,
     pub instant_build: bool,
     pub technologies: Vec<TechnologyState>,
+    improvements: Vec<ImprovedStats>,
+}
+
+/// Improvements can be bought before or after an epoch changes the class, and before or after
+/// a civilization bonus. Replaying just the levels in a fixed order can change the last bit of
+/// a float, enough for a hit to round to a different integer. Keep the direct floating-point
+/// inputs to `change_level_records` on improved classes, keyed by class within this player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ImprovedStats {
+    class: crate::ids::ClassId,
+    values: [u32; 6],
+    armor: [u32; 6],
+}
+
+impl ImprovedStats {
+    fn capture(upgrade: &crate::world::UnitClassUpgrade) -> Option<Self> {
+        if !upgrade.levels.iter().any(|&level| level > 1) {
+            return None;
+        }
+        let f = &upgrade.fields;
+        let values = [f.mAreaEffect, f.mAttack, f.mLeadership, f.mRange, f.mLineOfSight, f.mMaxVelocity];
+        Some(Self { class: upgrade.class_id()?, values: values.map(f32::to_bits), armor: f.mArmor.map(f32::to_bits) })
+    }
+
+    fn load<F: SaveIo + ?Sized>(file: &mut F) -> Result<Self, i32> {
+        let class = crate::ids::ClassId::new(u16::try_from(read_word(file)?).map_err(|_| -1)?);
+        let mut stats = Self { class, values: [0; 6], armor: [0; 6] };
+        for value in stats.values.iter_mut().chain(&mut stats.armor) {
+            *value = read_word(file)?;
+            if !f32::from_bits(*value).is_finite() {
+                return Err(-1);
+            }
+        }
+        Ok(stats)
+    }
+
+    fn restore(self, world: &mut crate::World, player: crate::ids::PlayerId) {
+        let Some(&key) = world.player(player).and_then(|p| p.objects.upgrades.get(self.class.index())) else { return };
+        let Some((upgrade, table)) = world.upgrade_and_class_table_mut(key) else { return };
+        if upgrade.class_id() != Some(self.class) {
+            return;
+        }
+        let (Some(base), projectile) = upgrade.linked_classes(table) else { return };
+        let [area, attack, leadership, range, sight, speed] = self.values.map(f32::from_bits);
+        let f = &mut upgrade.fields;
+        f.mAreaEffect = area;
+        f.mAttack = attack;
+        f.mArmor = self.armor.map(f32::from_bits);
+        f.mLeadership = leadership;
+        f.mLineOfSight = sight;
+        // The setters also update launch speed and the movement coefficients.
+        if f.mRange.to_bits() != range.to_bits() {
+            crate::units::improve::set_range(f, &base.fields, projectile.map(|p| &p.fields), range);
+        }
+        if f.mMaxVelocity.to_bits() != speed.to_bits() {
+            crate::units::stats::set_max_velocity(f, &base.fields, speed);
+        }
+    }
 }
 
 /// The state of a technology or an epoch that the load's replay of the research does not give back: an epoch that is
@@ -283,12 +342,18 @@ impl PlayerRules {
                         .objects
                         .mTechnologies
                         .map_or_else(Vec::new, |tree| TechnologyState::capture(world, tree)),
+                    improvements: p
+                        .objects
+                        .upgrades
+                        .iter()
+                        .filter_map(|&key| ImprovedStats::capture(world.upgrade(key)?))
+                        .collect(),
                 })
             })
             .collect()
     }
 
-    fn save<F: SaveIo + ?Sized>(rows: &[Self], file: &mut F) -> i32 {
+    fn save<F: SaveIo + ?Sized>(rows: &[Self], file: &mut F, improved_stats: bool) -> i32 {
         let mut result = file.write_ulong(rows.len() as u32);
         for row in rows {
             if result == OK {
@@ -311,11 +376,23 @@ impl PlayerRules {
                     result = file.write_ulong(technology.flags());
                 }
             }
+            if improved_stats && result == OK {
+                result = file.write_ulong(row.improvements.len() as u32);
+                for stats in &row.improvements {
+                    let class = std::iter::once(u32::from(stats.class.raw()));
+                    for word in class.chain(stats.values).chain(stats.armor) {
+                        if result != OK {
+                            return result;
+                        }
+                        result = file.write_ulong(word);
+                    }
+                }
+            }
         }
         result
     }
 
-    pub(super) fn load<F: SaveIo + ?Sized>(file: &mut F) -> Result<Vec<Self>, i32> {
+    pub(super) fn load<F: SaveIo + ?Sized>(file: &mut F, improved_stats: bool) -> Result<Vec<Self>, i32> {
         let mut rows = Vec::new();
         for _ in 0..read_word(file)? {
             let mut row = Self::default();
@@ -332,6 +409,15 @@ impl PlayerRules {
                 let id = read_word(file)? as i32;
                 row.technologies.push(TechnologyState::from_saved(id, read_word(file)?));
             }
+            if improved_stats {
+                let count = read_word(file)?;
+                if count > u32::from(u16::MAX) + 1 {
+                    return Err(-1);
+                }
+                for _ in 0..count {
+                    row.improvements.push(ImprovedStats::load(file)?);
+                }
+            }
             rows.push(row);
         }
         Ok(rows)
@@ -339,14 +425,19 @@ impl PlayerRules {
 
     fn restore(rows: &[Self], world: &mut crate::World) {
         for (slot, row) in rows.iter().enumerate() {
-            let Some(player) = player_at(world, slot).and_then(|id| world.player_mut(id)) else { continue };
+            let Some(id) = player_at(world, slot) else { continue };
+            let Some(player) = world.player_mut(id) else { continue };
             let fields = &mut player.fields;
             fields.mShareBonus = row.population_bonus;
             fields.mMiningLimit = row.gatherer_limit;
             fields.mInstantBuild = row.instant_build;
-            let Some(tree) = player.objects.mTechnologies else { continue };
-            for technology in &row.technologies {
-                technology.restore(world, tree);
+            if let Some(tree) = player.objects.mTechnologies {
+                for technology in &row.technologies {
+                    technology.restore(world, tree);
+                }
+            }
+            for stats in &row.improvements {
+                stats.restore(world, id);
             }
         }
     }
@@ -837,7 +928,8 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
         return;
     }
     if h.has(SaveFeature::PlayerRules) {
-        match PlayerRules::load(h) {
+        let improved_stats = h.has(SaveFeature::ImprovedStats);
+        match PlayerRules::load(h, improved_stats) {
             Ok(rows) => h.after_load(Pending::PlayerRules(rows), sim_world),
             Err(_) => return,
         }
@@ -1169,7 +1261,8 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
         h.save_part(WorldPart::TechAllowed, sim_world);
     }
     if h.has(SaveFeature::PlayerRules) {
-        PlayerRules::save(&PlayerRules::capture(sim_world), h);
+        let improved_stats = h.has(SaveFeature::ImprovedStats);
+        PlayerRules::save(&PlayerRules::capture(sim_world), h, improved_stats);
     }
     if h.has(SaveFeature::SharedFormations) {
         SharedFormations::capture(sim_world, player_slots(sim_world)).save(h);

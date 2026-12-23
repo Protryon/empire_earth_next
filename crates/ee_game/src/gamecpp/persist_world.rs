@@ -301,6 +301,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
         SaveFeature::GhostScale => EESaveHasGhostScale,
         SaveFeature::PlayerRules => EESaveHasPlayerRules,
         SaveFeature::SharedFormations => EESaveHasSharedFormations,
+        SaveFeature::ImprovedStats => EESaveHasImprovedStats,
         SaveFeature::Mods => EESaveHasModState,
     }
 }
@@ -926,7 +927,8 @@ mod tests {
             (GhostScale, 285),
             (PlayerRules, 298),
             (SharedFormations, 299),
-            (Mods, 300),
+            (ImprovedStats, 300),
+            (Mods, 301),
         ] {
             let mut ctx = PwCtx::new(FileHandle::NULL, 0, minor - 1, crate::sim_world::cell());
             assert!(!ctx.has(feature), "{feature:?}");
