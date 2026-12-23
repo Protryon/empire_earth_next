@@ -105,8 +105,8 @@ def environment(clang, rust_flag, c_flag, *more):
 
 
 def recording(clang, raw):
-    # rustc brings the runtime that writes the counts: without clang's own copy of it. pgo_gen: ee-sim ends by an
-    # ordinary exit, on which they are written (ee_game_platform::stdio::quit).
+    # rustc brings the runtime that writes the counts: without clang's own copy of it. pgo_gen: ee-sim ends by the
+    # C library's exit, on which they are written (ee_game_platform::stdio::quit).
     return environment(clang, f"profile-generate={raw.as_posix()}", f"-fprofile-generate={raw.as_posix()}",
                        "-C link-arg=/NODEFAULTLIB:clang_rt.profile.lib",
                        "-C link-arg=/NODEFAULTLIB:clang_rt.profile-x86_64.lib", "--cfg pgo_gen")
@@ -129,13 +129,15 @@ def train(exe, raw, data="open", jobs=3):
         config = stage / "config.yaml"
         config.unlink(missing_ok=True)
         start = time.perf_counter()
-        env = dict(os.environ, LLVM_PROFILE_FILE=str(raw / f"{k}.profraw"))
+        counts = raw / f"{k}.profraw"
+        env = dict(os.environ, LLVM_PROFILE_FILE=str(counts))
         run = subprocess.run(sim.command(exe, stage, [*game, "--report", str(raw / f"{k}.json")], config), env=env,
                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
         stages.append(stage)
-        if run.returncode or not (raw / f"{k}.profraw").is_file():
-            sys.exit(f"build_game: training game {' '.join(game)}: exit code {run.returncode}, "
-                     f"{'counts' if (raw / f'{k}.profraw').is_file() else 'no counts'}\n{run.stderr[-2000:]}")
+        size = counts.stat().st_size if counts.is_file() else 0   # (made at the start, filled at the end)
+        if run.returncode or not size:
+            sys.exit(f"build_game: training game {' '.join(game)}: exit code {run.returncode}, {size} bytes of counts\n"
+                     f"{run.stderr[-2000:]}")
         print(f"build_game: training game {k + 1} of {len(TRAINING)}: {time.perf_counter() - start:.0f} s", flush=True)
 
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
