@@ -373,9 +373,9 @@ impl MixerPlugin for FakePlugin {
         t("deactivate".into());
         mixer_result(fail())
     }
-    fn output_rate(&self) -> u32 {
+    fn output_rate(&self) -> Option<u32> {
         t("rate".into());
-        w(|w| w.output_rate)
+        w(|w| (w.output_rate != 0).then_some(w.output_rate))
     }
     fn set_music_source(&self, source: Option<MusicSource>) {
         t(format!("musicsrc{}", source.is_some() as i32));
@@ -817,13 +817,14 @@ impl Replay {
                 t("cpu ds getname".into());
                 let v = is_valid();
                 t("msg5".into());
-                let rate = mx.plugin().expect("a live mixer").output_rate();
+                let rate = mx.plugin().expect("a live mixer").output_rate().unwrap_or(0);
                 format!("{} 0 FakeMixer {} 1 {rate}", bits(0.25), b(v))
             }
             "newmgr" => {
                 let mx = mixerobj::active().expect("an active mixer");
                 pool_lock_new();
-                let mgr = SoundManagerId::create(path(i(3) as i32), mx, u(1), u(2)).expect("a live mixer");
+                let mgr = SoundManagerId::create(path(i(3) as i32), mx, u(1), Some(u(2)).filter(|&count| count != 0))
+                    .expect("a live mixer");
                 self.manager = Some(mgr);
                 let (p0, p1) = path_refs();
                 let av = mgr.available_channels().unwrap_or(0);
@@ -910,7 +911,7 @@ impl Replay {
             }
             "get" => {
                 let id = instance(1);
-                let left = by_id(m, id, 0, SoundManagerId::time_left).unwrap_or(-1);
+                let left = by_id(m, id, PlayTime::Milliseconds(0), SoundManagerId::time_left).map_or(-1, PlayTime::raw);
                 let rate = by_id(m, id, 0, SoundManagerId::sample_rate).unwrap_or(0);
                 let sid = by_id(m, id, None, |m, id| Some(m.sample_id(id))).flatten();
                 let vol = by_id(m, id, 1.0, SoundManagerId::volume).unwrap_or(0.0);
@@ -947,7 +948,9 @@ impl Replay {
                     sample_text(sid)
                 )
             }
-            "total" => format!("{}", by_id(m, sample(1), 0, SoundManagerId::total_play_time).unwrap_or(-1)),
+            "total" => by_id(m, sample(1), PlayTime::Milliseconds(0), SoundManagerId::total_play_time)
+                .map_or(-1, PlayTime::raw)
+                .to_string(),
             op if op.starts_with("setn") => {
                 let which: u32 = op[4..].parse().unwrap();
                 // (the C++ node setters answered OK without a manager or a node)
@@ -1078,7 +1081,9 @@ impl Replay {
                 w(|w| w.max_channels = u(1));
                 "-".into()
             }
-            "left" => format!("{}", by_id(m, instance(1), 0, SoundManagerId::time_left).unwrap_or(-1)),
+            "left" => by_id(m, instance(1), PlayTime::Milliseconds(0), SoundManagerId::time_left)
+                .map_or(-1, PlayTime::raw)
+                .to_string(),
             op => panic!("unknown op {op}"),
         }
     }

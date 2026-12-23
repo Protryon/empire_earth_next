@@ -220,7 +220,7 @@ impl Run {
                         let b = m.is_playing(h, id) as u8;
                         let (pan, pitch, vol) = (m.pan(h, id), m.pitch(h, id), m.volume(h, id));
                         let (sid, rate) = (m.sample_id(h, id), m.sample_rate(h, id));
-                        let left = m.time_left_of(h, id);
+                        let left = m.time_left_of(h, id).raw();
                         format!(
                             "{a},{b},{},{},{},{},{rate},{left}",
                             hex(pan),
@@ -241,7 +241,7 @@ impl Run {
                         ),
                         None => format!("0,0,{},{},-1,-1", hex(0.0), hex(0.0)),
                     },
-                    "total" => m.total_play_time_of(h, sample(t)).to_string(),
+                    "total" => m.total_play_time_of(h, sample(t)).raw().to_string(),
                     "scav" => {
                         let muted = arg::<u8>(t, 1) != 0;
                         m.update_one_shots(h);

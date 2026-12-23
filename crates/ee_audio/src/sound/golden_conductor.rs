@@ -57,12 +57,8 @@ impl Fake {
 impl Host for Fake {
     type Score = Score;
 
-    fn output_rate(&mut self) -> u32 {
-        if self.mixer {
-            self.rate
-        } else {
-            0
-        }
+    fn output_rate(&mut self) -> Option<u32> {
+        (self.mixer && self.rate != 0).then_some(self.rate)
     }
     fn start(&mut self, rate: u32) -> bool {
         writeln!(self.out, "dm loader_create 1{}", Fake::fail(self.fail_loader)).unwrap();

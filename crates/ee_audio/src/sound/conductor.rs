@@ -210,8 +210,8 @@ pub fn amplitude(volume: f32) -> f32 {
 pub trait Host {
     /// A loaded score (`SEScore`).
     type Score: Clone;
-    /// `mMixer ? mMixer->GetOutputRate() : 0`.
-    fn output_rate(&mut self) -> u32;
+    /// The mixer's output rate, while it is open.
+    fn output_rate(&mut self) -> Option<u32>;
     /// Creates the loader (with the music folder's resolver) and the performance at the rate; on success the C++
     /// keeps both, on failure it has released what it made.
     fn start(&mut self, rate: u32) -> bool;
@@ -349,8 +349,7 @@ impl<S: Clone> Conductor<S> {
     /// `InitializeConductor`: [`ConductorError::Music`] when it could not start; a failed reload stops the
     /// reloading (the conductor stays running, the later scores unloaded) and is the result.
     pub fn initialize(&mut self, h: &mut impl Host<Score = S>, f: &mut ConductorFields) -> Result<(), ConductorError> {
-        let rate = h.output_rate();
-        if rate == 0 || !h.start(rate) {
+        if !h.output_rate().is_some_and(|rate| h.start(rate)) {
             return Err(ConductorError::Music);
         }
         f.running = true;

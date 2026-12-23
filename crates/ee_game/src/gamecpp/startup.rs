@@ -803,7 +803,7 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell, shutdown: &
     verify(c.is_none_or(|c| c.set_music_folder(&path).is_ok()), 0x7a4);
     // (the start made the mixer: checked above)
     let sound_manager = ee_audio::sound::managerobj::SoundManagerId::create;
-    let Some(sm) = mixer.and_then(|mixer| sound_manager(sound_path(), mixer, 50, 0)) else {
+    let Some(sm) = mixer.and_then(|mixer| sound_manager(sound_path(), mixer, 50, None)) else {
         return false;
     };
     // the mixer's channels (`GetMaxChannels`, 32) times the voices setting, as the settings screen computes them

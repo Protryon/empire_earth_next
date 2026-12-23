@@ -46,7 +46,7 @@ struct Running {
 impl Host for MusicEngine {
     type Score = Score;
 
-    fn output_rate(&mut self) -> u32 {
+    fn output_rate(&mut self) -> Option<u32> {
         self.mixer.output_rate()
     }
     fn start(&mut self, rate: u32) -> bool {
