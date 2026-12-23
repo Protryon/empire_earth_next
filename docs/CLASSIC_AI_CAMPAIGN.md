@@ -90,6 +90,14 @@ through `2e1a94c3c9` ran 0.60% faster in long games and
 flat (+0.025%). All 1,171,088 communication checks matched
 across 328 timed replays in 14 comparisons.
 
+## Matching the attacker's visibility on reload
+
+On [968](CLASSIC_ATTACKER_TILE.md) a dead Phalanx was still
+the last attacker of a living citizen. The loaded record
+lacked the tile reference used to check visibility. Restoring
+it fixed all three previously divergent files. All 6,738
+checks across nine reloads matched, without a format change.
+
 ## Attacking a working mine
 
 The [raid records](CLASSIC_MINE_RAIDS.md) found only two open
