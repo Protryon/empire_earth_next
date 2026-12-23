@@ -26,8 +26,12 @@ pub(crate) fn pick_at_mouse(owner: &crate::sim_world::WorldCell, flags: u32, sim
     let p = crate::rts::mouse::position();
     pick_at(owner, p.x, p.y, flags, sim_world)
 }
-pub(crate) fn su_pick(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> usize {
-    pick_at_mouse(owner, 0, sim_world)
+/// The unit under the pointer.
+pub(crate) fn su_pick(
+    owner: &crate::sim_world::WorldCell,
+    sim_world: &mut ee_sim::World,
+) -> Option<ee_sim::ids::UnitHandle> {
+    ee_sim::ids::UnitHandle::from_raw(pick_at_mouse(owner, 0, sim_world))
 }
 /// `R(rec)->mPicked = gUnitPicker.PickUnit(gMouse->mPosition, 0)`.
 pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> usize {
@@ -99,12 +103,6 @@ pub(crate) fn ui_center_mouse() {
     let w = |height: bool| (crate::ui_host::obj_direct::window_size(height) >> 1) as f32;
     crate::rts::mouse::with(|m| m.set_position(ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) }));
 }
-pub(crate) fn mouse_input_lock_enter() {
-    crate::rts::ge_direct::mouse_input_enter();
-}
-pub(crate) fn mouse_input_lock_leave() {
-    crate::rts::ge_direct::mouse_input_leave();
-}
 
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)
 
@@ -170,13 +168,13 @@ pub(crate) fn mf_add_hot_key(
     );
 }
 
-pub(crate) fn mg_hide(_group: usize, control: u32) {
+pub(crate) fn mg_hide(control: u32) {
     crate::iced_ui::hud_model::record_visible(control, false);
 }
-pub(crate) fn mg_show(_group: usize, control: u32) {
+pub(crate) fn mg_show(control: u32) {
     crate::iced_ui::hud_model::record_visible(control, true);
 }
-pub(crate) fn mg_cancel_hidden(_group: usize) -> bool {
+pub(crate) fn mg_cancel_hidden() -> bool {
     crate::iced_ui::hud_model::cancel_hidden()
 }
 

@@ -1,6 +1,8 @@
 //! Terrain palette discovery and the editor's game canvas.
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
+use crate::editor::editor_groups::EditorPage;
+use crate::ui_runtime::world_form::FormKey;
 use std::sync::Arc;
 
 use super::editor_elevation_ffi::CanvasHost;
@@ -18,7 +20,7 @@ impl TerrainHost for CanvasHost {
 }
 
 /// Load the terrain palette.
-pub(super) fn mount_terrain(form: usize, index: &mut u32, sim_world: &ee_sim::World) -> Arc<TerrainTab> {
+pub(super) fn mount_terrain(form: FormKey, index: &mut u32, sim_world: &ee_sim::World) -> Arc<TerrainTab> {
     let model = super::editor_form_ffi::building_model(form);
     let mut t = TerrainTab::from_tables(crate::editor::editor_setnx::load(), form, model);
     t.mount(index);
@@ -51,8 +53,8 @@ fn colour_ramp(index: usize) -> Vec<[f32; 3]> {
 }
 
 pub(crate) fn active_tab() -> Option<Arc<TerrainTab>> {
-    let group = crate::editor::editor_form_ffi::editor_handle(crate::editor::editor_form::EE_SCREENS_SEFM_GROUP + 2);
-    crate::editor::editor_groups_ffi::terrain_tab(group)
+    let tab = crate::editor::editor_form_ffi::shown_tab(EditorPage::Terrain)?;
+    crate::editor::editor_groups_ffi::terrain_tab(tab)
 }
 
 /// Select a row without synthesizing a toolkit list event.

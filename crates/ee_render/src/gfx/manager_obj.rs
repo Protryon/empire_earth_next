@@ -290,21 +290,21 @@ fn step(
     tick: effect_store::EffectTick,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let (kind, units, unit, graphic_effect, finished) = e.with(|fx| {
-        (fx.record.kind, obj::units_of(fx), fx.head.unit, fx.head.graphic_effect, fx.record.damaged.finished)
-    });
-    if kind != obj::kind::DAMAGED {
-        let (result, impact_at) = obj::step_at(token, e, tick, sim_world);
-        if let Some((impact, at)) = tick.linked_impact.zip(impact_at) {
-            let placed = obj::place(token, Some(impact.graphic), at, sim_world);
-            // A retiring projectile always reports REMOVE, including
-            // when the linked effect fails to load.
-            if result == 0 {
-                return placed;
+    let obj::DamageController { units, unit, graphic_effect, finished } = match obj::step_at(token, e, tick, sim_world)
+    {
+        Err(controller) => controller,
+        Ok((result, impact_at)) => {
+            if let Some((impact, at)) = tick.linked_impact.zip(impact_at) {
+                let placed = obj::place(token, Some(impact.graphic), at, sim_world);
+                // A retiring projectile always reports REMOVE, including
+                // when the linked effect fails to load.
+                if result == 0 {
+                    return placed;
+                }
             }
+            return result;
         }
-        return result;
-    }
+    };
     let tick =
         (token.effects().manager_world().damaged_tick)(units, token, graphic_effect, unit.id(), finished, sim_world);
     let mut host = DamageChildren { world: sim_world, token, unit: unit.handle(), graphic_effect };
@@ -544,7 +544,7 @@ impl EeGfxEffectManager {
         icon: ee_sim::world::effects::AreaIcon,
         sim_world: &mut ee_sim::World,
     ) {
-        let unit = EffectUnit { token, handle: UnitHandle::from_u64(icon.unit), id: Some(icon.source) };
+        let unit = EffectUnit { token, handle: Some(icon.unit), id: Some(icon.source) };
         if !unit.with_views(sim_world, |views| views.source().and_then(|u| u.unit_id()) == Some(icon.source)) {
             return;
         }

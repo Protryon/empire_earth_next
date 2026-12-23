@@ -620,7 +620,7 @@ impl UnitStep<'_> {
         // A ship already at rest can drift into a teammate's assigned tile.
         // Recover a distant approach up to a free cardinal neighbour. Keep
         // the original goal and the exact berth check for close manoeuvres.
-        let teammate = |&id: &u64| {
+        let teammate = |id: crate::ids::UnitHandle| {
             let peer = self.world.units().get_by_handle(id)?;
             (peer.rts.mPlayer.is_some()
                 && peer.rts.mPlayer == u.rts.mPlayer
@@ -644,19 +644,19 @@ impl UnitStep<'_> {
                     .contacts()
                     .iter()
                     .filter(|&&id| id != crate::ids::UnitHandle::opt_u64(self.handle))
-                    .filter_map(teammate)
+                    .filter_map(|&id| teammate(crate::ids::UnitHandle::from_u64(id)?))
                     .any(|p| p.rts.mTileX.abs_diff(x).max(p.rts.mTileY.abs_diff(y)) <= 3)
             {
                 return None;
             }
         }
         let occupied = distance > 3
-            && map.tile(tx.into(), ty.into()).is_some_and(|t| t.units().iter().any(|id| teammate(id).is_some()));
+            && map.tile(tx.into(), ty.into()).is_some_and(|t| t.units().iter().any(|&id| teammate(id).is_some()));
         let path = edge_route(start, [tx, ty], u32::from(occupied), |[x, y]| {
             !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
                 && map.tile(x.into(), y.into()).is_some_and(|t| {
                     t.units().iter().all(|&id| {
-                        id == crate::ids::UnitHandle::opt_u64(self.handle)
+                        Some(id) == self.handle
                             || self.world.units().get_by_handle(id).is_none_or(|peer| peer.complex.mIsCollidable == 0)
                     })
                 })
@@ -715,7 +715,7 @@ impl UnitStep<'_> {
                 open([x, y])
                     && map.tile(x.into(), y.into()).is_some_and(|tile| {
                         !tile.units().iter().any(|&id| {
-                            id != crate::ids::UnitHandle::opt_u64(self.handle)
+                            Some(id) != self.handle
                                 && self
                                     .world
                                     .units()
@@ -1347,7 +1347,11 @@ mod game {
         sim_world: &mut crate::World,
     ) {
         if let Some(call) = publish_route(owner, unit, delivery, sim_world) {
-            call.invoke_in(owner, (unit, 0), sim_world);
+            call.invoke_in(
+                owner,
+                crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit)),
+                sim_world,
+            );
         }
     }
 }

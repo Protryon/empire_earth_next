@@ -12,13 +12,36 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
+/// A game that is being made or loaded, until the World starts with it.
+#[derive(Debug)]
+pub struct StagedGame {
+    pub fields: crate::records::EeGameStateFields,
+    /// What a loaded game's save holds; a new game's has no entries.
+    pub checksum: ee_base::error::checksum::ErrorChecksum,
+    /// The players by slot.
+    pub players: Vec<Option<PlayerHandle>>,
+    /// A loaded game's players past its slots. The start deletes them.
+    pub closed: Vec<PlayerHandle>,
+}
+
+impl Default for StagedGame {
+    fn default() -> Self {
+        Self {
+            fields: Default::default(),
+            checksum: ee_base::error::checksum::ErrorChecksum::new(true),
+            players: Vec::new(),
+            closed: Vec::new(),
+        }
+    }
+}
+
 use crate::ai::units_state::{UnitsState, UnitsStateId};
 use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable, TownTable};
 use crate::geom::graphic_store::GraphicTable;
 use crate::ids::{
-    AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, PlayerHandle, PlayerId, PlayerKey, SavedUnitId,
-    UnitId,
+    AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, HandleKey, MapHandle, PlayerHandle, PlayerId,
+    PlayerKey, SavedUnitId, StatsHandle, TileHandle, UnitHandleKey, UnitId,
 };
 use crate::scenario::store::ScenarioStore;
 use crate::units::atc::EeUnitsAtc;
@@ -27,6 +50,7 @@ use crate::units::patrol_group::PatrolGroups;
 use crate::world::goal::Goals;
 use crate::world::group::Groups;
 use crate::world::handle_map::HandleMap;
+use crate::world::keyed::Keyed;
 use crate::world::map::Map;
 use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit::{UnitLife, Units};
@@ -72,6 +96,12 @@ pub struct World {
     /// Handles of the players staged in `EEGameState` during map generation or save loading,
     /// before `set_player` transfers ownership into `players`.
     staging_players: [Option<PlayerHandle>; PlayerId::MAX_SLOTS],
+    /// Kept by [`World::clear`]: a load stages the new game while the game before it is still here.
+    pub staged_game: StagedGame,
+    /// Kept by [`World::clear`] too: one is the staged game's.
+    pub calamity_helpers: Keyed<crate::tech::calamity_helper::CalamityHelper>,
+    /// The environment managers' records. Kept by [`World::clear`] too.
+    pub environments: Keyed<crate::records::EeEnvironmentFields>,
     /// Kept by [`World::clear`], so no player or map gets the handle of an earlier one.
     player_keys: crate::ids::KeyIssuer<crate::ids::PlayerHandle>,
     map_keys: crate::ids::KeyIssuer<crate::ids::MapHandle>,
@@ -87,6 +117,9 @@ pub struct World {
     /// the scenario editor's and its Test game's); the last is the active one.
     #[allow(clippy::vec_box)] // a map is large and the list hands it back whole
     maps: Vec<Box<Map>>,
+    /// The loaded game's maps while the game it replaces is torn down.
+    #[allow(clippy::vec_box)] // split off `maps` and put back whole
+    incoming_maps: Vec<Box<Map>>,
     areas: AreaTable,
 
     // ---- WP-D: Goals and groups (Arena<GoalId, _>, Arena<GroupId, _>, Arena<PatrolGroupId, _>) ----
@@ -165,6 +198,8 @@ pub struct World {
     pub active_casts: crate::tech::calamity_record::ActiveCasts,
     /// The loaded calamity classes. Clearing the world for another game keeps them.
     pub calamity_classes: crate::tech::calamity_record::CalamityClasses,
+    /// The game's record of each, by the class's handle.
+    pub calamity_class_records: Keyed<crate::tech::calamity_class::CalamityClassRecord>,
     /// Not part of a match: a cleared World keeps it.
     pub editor: super::ui_posts::EditorInput,
     /// Where the player looks from, for placing sounds. A cleared World keeps it too.
@@ -325,10 +360,14 @@ impl World {
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
             staging_players: [None; PlayerId::MAX_SLOTS],
+            staged_game: Default::default(),
+            calamity_helpers: Default::default(),
+            environments: Default::default(),
             player_keys: Default::default(),
             map_keys: Default::default(),
             cp_timers: crate::cp::timers::State::new(),
             maps: Vec::new(),
+            incoming_maps: Vec::new(),
             areas: AreaTable::default(),
             goals: Goals::new(),
             groups: Groups::new(),
@@ -371,6 +410,7 @@ impl World {
             defeat_guard: Default::default(),
             active_casts: Default::default(),
             calamity_classes: Default::default(),
+            calamity_class_records: Default::default(),
             editor: Default::default(),
             camera: Default::default(),
             contagions: Default::default(),
@@ -542,59 +582,48 @@ impl World {
     }
 
     /// Registers an owned [`UnitClassUpgrade`] in this world and returns its handle.
-    pub fn register_upgrade(&mut self, mut obj: Box<UnitClassUpgrade>) -> u64 {
+    pub fn register_upgrade(&mut self, mut obj: Box<UnitClassUpgrade>) -> StatsHandle {
         let key = self.upgrade_keys.issue();
         obj.key = Some(key);
-        let handle = key.raw_u64();
-        self.upgrades.insert(handle, obj);
-        handle
+        self.upgrades.insert(key.raw_u64(), obj);
+        key
     }
 
     /// Returns `true` if `handle` names a live [`UnitClassUpgrade`] owned by this world.
-    pub fn is_live_upgrade(&self, handle: u64) -> bool {
-        handle != 0 && self.upgrades.contains(handle)
+    pub fn is_live_upgrade(&self, handle: impl HandleKey<StatsHandle>) -> bool {
+        handle.key().is_some_and(|handle| self.upgrades.contains(handle.raw_u64()))
     }
 
     /// Shared checked access to a live [`UnitClassUpgrade`] by handle.
-    pub fn upgrade(&self, handle: u64) -> Option<&UnitClassUpgrade> {
-        if handle == 0 {
-            return None;
-        }
-        self.upgrades.get(handle).map(Box::as_ref)
+    pub fn upgrade(&self, handle: impl HandleKey<StatsHandle>) -> Option<&UnitClassUpgrade> {
+        self.upgrades.get(handle.key()?.raw_u64()).map(Box::as_ref)
     }
 
     /// Mutable checked access to a live [`UnitClassUpgrade`] by handle.
-    pub fn upgrade_mut(&mut self, handle: u64) -> Option<&mut UnitClassUpgrade> {
-        if handle == 0 {
-            return None;
-        }
-        self.upgrades.get_mut(handle).map(Box::as_mut)
+    pub fn upgrade_mut(&mut self, handle: impl HandleKey<StatsHandle>) -> Option<&mut UnitClassUpgrade> {
+        self.upgrades.get_mut(handle.key()?.raw_u64()).map(Box::as_mut)
     }
 
     /// Borrow the disjoint parts used during an upgrade without resolving class pointers.
-    pub fn upgrade_and_class_table_mut(&mut self, handle: u64) -> Option<(&mut UnitClassUpgrade, &UnitClassTable)> {
+    pub fn upgrade_and_class_table_mut(
+        &mut self,
+        handle: impl HandleKey<StatsHandle>,
+    ) -> Option<(&mut UnitClassUpgrade, &UnitClassTable)> {
         self.upgrade_with_data_mut(handle).map(|(upgrade, classes, _)| (upgrade, classes))
     }
 
     /// A level change reads both class links and upgrade factors from this world.
     pub fn upgrade_with_data_mut(
         &mut self,
-        handle: u64,
+        handle: impl HandleKey<StatsHandle>,
     ) -> Option<(&mut UnitClassUpgrade, &UnitClassTable, &ee_data::tables::SimulationData)> {
-        let upgrade = self.upgrades.get_mut(handle)?;
+        let upgrade = self.upgrades.get_mut(handle.key()?.raw_u64())?;
         Some((upgrade.as_mut(), &self.unit_classes, &self.data))
     }
 
     /// Removes a live [`UnitClassUpgrade`] from this world and returns ownership to the caller.
-    pub fn remove_upgrade(&mut self, handle: u64) -> Option<Box<UnitClassUpgrade>> {
-        if handle == 0 {
-            return None;
-        }
-        let mut upgrade = self.upgrades.remove(handle)?;
-        // The loader can no longer find it to finish.
-        upgrade.loading_media = false;
-        upgrade.loading_buttons = false;
-        Some(upgrade)
+    pub fn remove_upgrade(&mut self, handle: impl HandleKey<StatsHandle>) -> Option<Box<UnitClassUpgrade>> {
+        self.upgrades.remove(handle.key()?.raw_u64())
     }
 
     // ---- WP-B: Players and computer players ----
@@ -838,20 +867,21 @@ impl World {
     }
 
     /// Shared access to the installed [`Map`] whose handle is `handle`, if present.
-    pub fn map_by_handle(&self, handle: u64) -> Option<&Map> {
-        self.maps.iter().find(|m| m.as_handle() == handle).map(|m| &**m)
+    pub fn map_by_handle(&self, handle: impl HandleKey<MapHandle>) -> Option<&Map> {
+        let key = handle.key()?;
+        self.maps.iter().find(|m| m.key() == Some(key)).map(|m| &**m)
     }
 
     /// Locate an editor or live tile without dereferencing the incoming handle.
-    pub(crate) fn map_for_tile(&self, tile: u64) -> Option<&Map> {
+    pub(crate) fn map_for_tile(&self, tile: impl HandleKey<TileHandle>) -> Option<&Map> {
         self.maps.iter().find(|m| m.array_index_of_handle(tile).is_some()).map(Box::as_ref)
     }
 
     /// Resolve a tile against every installed map, including a staged replacement.
-    pub fn tile_by_handle(&self, key: u64) -> Option<&super::Tile> {
+    pub fn tile_by_handle(&self, key: impl HandleKey<TileHandle>) -> Option<&super::Tile> {
         self.maps.iter().find_map(|m| m.tile_by_array_index(m.array_index_of_handle(key)? as usize))
     }
-    pub fn tile_by_handle_mut(&mut self, key: u64) -> Option<&mut super::Tile> {
+    pub fn tile_by_handle_mut(&mut self, key: impl HandleKey<TileHandle>) -> Option<&mut super::Tile> {
         self.maps.iter_mut().find_map(|m| {
             let i = m.array_index_of_handle(key)?;
             m.tile_by_array_index_mut(i as usize)
@@ -859,8 +889,9 @@ impl World {
     }
 
     /// Mutable access to the installed [`Map`] whose handle is `handle`, if present.
-    pub fn map_by_handle_mut(&mut self, handle: u64) -> Option<&mut Map> {
-        self.maps.iter_mut().find(|m| m.as_handle() == handle).map(|m| &mut **m)
+    pub fn map_by_handle_mut(&mut self, handle: impl HandleKey<MapHandle>) -> Option<&mut Map> {
+        let key = handle.key()?;
+        self.maps.iter_mut().find(|m| m.key() == Some(key)).map(|m| &mut **m)
     }
 
     /// Give `map` and its tiles the handles they will have in this world, for a header that names the map before it is
@@ -885,9 +916,21 @@ impl World {
         handle
     }
 
+    /// While the current game is torn down (`on`), the maps installed after its own are out of reach: its players find
+    /// their images and units by tile on the newest map, which a load has already installed. Without a current map
+    /// there is nothing to tear down and every map stays.
+    pub(crate) fn set_aside_incoming_maps(&mut self, on: bool) {
+        if !on {
+            self.maps.append(&mut self.incoming_maps);
+        } else if let Some(current) = self.maps.iter().position(|m| m.as_handle() == self.rts_record.mMap as u64) {
+            self.incoming_maps = self.maps.split_off(current + 1);
+        }
+    }
+
     /// Removes and returns the map whose handle is `handle`, if it is one of this world's.
-    pub fn remove_map(&mut self, handle: u64) -> Option<Box<Map>> {
-        let index = self.maps.iter().position(|m| m.as_handle() == handle)?;
+    pub fn remove_map(&mut self, handle: impl HandleKey<MapHandle>) -> Option<Box<Map>> {
+        let key = handle.key()?;
+        let index = self.maps.iter().position(|m| m.key() == Some(key))?;
         Some(self.maps.remove(index))
     }
 
@@ -1017,8 +1060,8 @@ impl World {
         self.units.id_by_saved(saved)
     }
 
-    /// Looks up the [`UnitId`] for a transitional `u64` unit handle.
-    pub fn unit_id_of_handle(&self, handle: u64) -> Option<UnitId> {
+    /// Looks up the [`UnitId`] of a unit handle.
+    pub fn unit_id_of_handle(&self, handle: impl UnitHandleKey) -> Option<UnitId> {
         self.units.id_of_handle(handle)
     }
 
@@ -1149,6 +1192,38 @@ impl World {
 mod tests {
     use super::*;
     use crate::ids::UnitHandle;
+
+    #[test]
+    fn a_clear_sets_only_the_later_maps_aside_and_keeps_their_order() {
+        let mut world = World::new();
+        let [editor, test, loaded] = [0; 3].map(|_| world.install_map(Box::new(Map::new(1.0))));
+        let maps = |world: &World| world.maps.iter().map(|m| m.as_handle()).collect::<Vec<_>>();
+        world.rts_record.mMap = test as usize;
+        world.set_aside_incoming_maps(true);
+        assert_eq!(maps(&world), [editor, test]);
+        // The current map can outlive the clear: the newest map is active again, as before.
+        world.set_aside_incoming_maps(false);
+        assert_eq!(maps(&world), [editor, test, loaded]);
+        world.set_aside_incoming_maps(true);
+        assert!(world.remove_map(test).is_some());
+        world.set_aside_incoming_maps(false);
+        assert_eq!(maps(&world), [editor, loaded]);
+    }
+
+    #[test]
+    fn a_clear_without_a_current_map_leaves_every_map_in_reach() {
+        let mut world = World::new();
+        let map = world.install_map(Box::new(Map::new(1.0)));
+        let other = world.install_map(Box::new(Map::new(1.0)));
+        assert!(world.remove_map(other).is_some());
+        for current in [0, other as usize] {
+            world.rts_record.mMap = current;
+            world.set_aside_incoming_maps(true);
+            assert_eq!(world.map().map(|m| m.as_handle()), Some(map));
+            world.set_aside_incoming_maps(false);
+            assert_eq!(world.maps.len(), 1);
+        }
+    }
 
     #[test]
     fn a_retained_ai_session_shares_diagnostics_but_releases_the_world() {

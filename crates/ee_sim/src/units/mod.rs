@@ -103,6 +103,7 @@ pub mod goal_spec;
 pub mod goal_split;
 pub(crate) mod goal_view;
 pub mod goals;
+pub mod graphics_needed;
 pub mod group;
 pub mod group_host;
 pub mod group_obj;
@@ -203,7 +204,6 @@ pub mod uc_create;
 #[cfg(not(test))]
 pub(crate) mod uc_host_fwd;
 pub mod uc_is;
-pub mod uc_media;
 #[cfg(test)]
 mod uc_mock;
 pub mod uc_produce;

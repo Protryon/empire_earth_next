@@ -177,9 +177,7 @@ pub(super) enum Dive {
 impl Dive {
     pub(super) fn unit(self, world: &crate::World) -> Option<UnitHandle> {
         match self {
-            Self::Placement(parent) => {
-                UnitHandle::from_u64(super::rec::complex_handle_in(world, UnitHandle::opt_u64(parent)))
-            }
+            Self::Placement(parent) => super::rec::complex_of(world, parent),
             Self::Motion(unit) => unit,
         }
     }
@@ -598,13 +596,14 @@ pub(super) fn link_footprint(
     tiles: &mut impl Iterator<Item = Tile>,
     add: bool,
 ) -> Option<super::cu_records::FinalRelease> {
+    let unit = step.handle?;
     for [x, y] in tiles {
         let Some(active) = step.world.map_mut().filter(|m| map == 0 || m.as_handle() == map) else { break };
         let Some(tile) = active.tile_mut(x.into(), y.into()) else { continue };
         if add {
-            tile.add_unit_raw(UnitHandle::opt_u64(step.handle));
+            tile.add_unit_raw(unit);
             step.retain();
-        } else if tile.remove_unit_raw(UnitHandle::opt_u64(step.handle)) {
+        } else if tile.remove_unit_raw(unit) {
             if let Some(last) = super::cu_records::FinalRelease::take(step.world, step.handle) {
                 return Some(last);
             }

@@ -106,6 +106,7 @@ pub(super) use live::*;
 /// Access to the running UI. The unit-test driver only parses script commands.
 #[cfg_attr(test, allow(unused_variables))]
 mod live {
+    use crate::editor::editor_groups::{EditorPage, TabKey};
     #[cfg(not(test))]
     use crate::editor::editor_groups_ffi as groups;
     macro_rules! fwd {
@@ -123,7 +124,7 @@ mod live {
 
     #[cfg(not(test))]
     fn triggers() -> Option<std::sync::Arc<crate::editor::editor_tscreen_ffi::TriggerPages>> {
-        groups::trigger_tab(tab_group(4))
+        groups::trigger_tab(tab(EditorPage::Triggers)?)
     }
 
     pub(crate) fn sub_selection(page: u32) -> (i32, bool) {
@@ -134,7 +135,7 @@ mod live {
     }
 
     pub(crate) fn trigger_call(command: crate::editor::editor_tscreen::TriggerCommand, world: &mut ee_sim::World) {
-        crate::editor::editor_calls::send_trigger(tab_group(4), command, world)
+        crate::editor::editor_calls::send_trigger(tab(EditorPage::Triggers), command, world)
     }
 
     pub(crate) fn statement_action(action: crate::editor::editor_trigger::StatementAction, world: &mut ee_sim::World) {
@@ -156,11 +157,11 @@ mod live {
     }
 
     pub(crate) fn unit_tab() -> Option<std::sync::Arc<crate::editor::editor_unit::UnitTab>> {
-        fwd!(groups::unit_tab(tab_group(3)))
+        fwd!(tab(EditorPage::Units).and_then(groups::unit_tab))
     }
 
     pub(crate) fn unit_angle(tab: &crate::editor::editor_unit::UnitTab) -> f32 {
-        fwd!(crate::editor::editor_form_ffi::unit_rotation(tab.form).yaw())
+        fwd!(crate::editor::editor_form_ffi::unit_rotation(Some(tab.form)).yaw())
     }
 
     pub fn terrain_paint() -> crate::editor::editor_terrain::PaintAction {
@@ -267,8 +268,8 @@ mod live {
         fwd!(crate::editor::editor_form_ffi::editor_snapshot())
     }
 
-    pub fn tab_group(group: u32) -> usize {
-        fwd!(crate::editor::editor_form_ffi::editor_handle(crate::editor::editor_form::EE_SCREENS_SEFM_GROUP + group))
+    pub(crate) fn tab(page: EditorPage) -> Option<TabKey> {
+        fwd!(crate::editor::editor_form_ffi::shown_tab(page))
     }
 
     pub fn view_rect() -> [f32; 4] {
@@ -279,7 +280,8 @@ mod live {
         #[cfg(not(test))]
         {
             use crate::ui_host::ui15a_direct::{sh_editor_selected, sh_editor_selected_count};
-            (0..sh_editor_selected_count()).map(move |i| sh_editor_selected(i, sim_world))
+            (0..sh_editor_selected_count())
+                .map(move |i| ee_sim::ids::UnitHandle::opt_raw(sh_editor_selected(i, sim_world)))
         }
         #[cfg(test)]
         std::iter::empty()
@@ -629,7 +631,7 @@ fn rect(r: ee_base::math::types::GeRectangle) -> [f32; 4] {
 // ------------------------------------------------------------------------------------------------ the editor
 
 /// The editor form (`gUIManager->GetScenarioEditorForm()`).
-pub fn editor() -> usize {
+pub(crate) fn editor() -> Option<crate::ui_runtime::world_form::FormKey> {
     gc::editor_form()
 }
 

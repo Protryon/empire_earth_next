@@ -8,7 +8,6 @@ use crate::astar::{
     continent_grid::TilePoint,
     world_view::search_terrain,
 };
-use crate::ids::UnitHandle;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap};
 
@@ -350,7 +349,7 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
         let occupied = |[x, y]: Tile| {
             map.tile(x.into(), y.into()).is_some_and(|t| {
                 t.units().iter().any(|&id| {
-                    let id = UnitHandle::from_u64(id);
+                    let id = Some(id);
                     id != slot.unit
                         && moving.as_ref().is_none_or(|units| !units.contains(&id))
                         && world.units().get_by_handle(id).is_some_and(|other| {
@@ -467,6 +466,7 @@ fn nearest(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     #[test]
     fn deep_sea_rows_leave_a_passing_lane_only_when_the_whole_fleet_fits() {
@@ -792,7 +792,7 @@ mod tests {
         obstacle.unit.mUnitClass = Some(id);
         obstacle.unit.mHitPoints = 100;
         let (key, handle) = world.units_mut().insert(obstacle, true);
-        world.map_mut().unwrap().tile_mut(7, 5).unwrap().add_unit_raw(handle);
+        world.map_mut().unwrap().tile_mut(7, 5).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
         adjust(&world, &mut slots, false);
         assert_eq!(slots[2], original[2]);
         assert_ne!(tile(&slots[0]), tile(&slots[1]));
@@ -864,7 +864,7 @@ mod tests {
             u.rts.mTileY = y;
             u.unit.mHitPoints = 10;
             u.complex.mIsCollidable = 1;
-            world.map_mut().unwrap().tile_mut(7, y as i64).unwrap().add_unit_raw(UnitHandle::opt_u64(slot.unit));
+            world.map_mut().unwrap().tile_mut(7, y as i64).unwrap().add_unit_raw(slot.unit.unwrap());
         }
         let planned = group.clone();
         adjust(&world, &mut group, true);
@@ -883,7 +883,7 @@ mod tests {
             other.complex.mIsCollidable = 1;
             other.complex.mVelocity = 0.5;
             let (id, h) = world.units_mut().insert(other, true);
-            world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(h);
+            world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(UnitHandle::from_u64(h).unwrap());
             adjust(&world, &mut slots, true);
             assert_eq!(slots, original);
             world.units_mut().get_mut(id).unwrap().complex.mVelocity = 0.;

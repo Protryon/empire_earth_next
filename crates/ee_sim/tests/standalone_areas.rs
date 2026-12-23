@@ -1,6 +1,7 @@
 //! The active area archive contains saved unit IDs and indices only. A
 //! receiving world regenerates templates and owners before its first tick.
 use ee_base::fs::{field_io::FileFieldIo, spec::MemoryFile, FileHandle, MemoryBuffer};
+use ee_sim::ids::{CalamityClassHandle, UnitHandle};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ids::{AreaEffectHandle, PlayerId, UnitId},
@@ -122,6 +123,7 @@ fn session_after(serial: u32, graphic: Option<EffectRow>) -> (WorldStore, UnitId
         store.shared().graphic_effects.replace(vec![None, Some(row)]);
     }
     let areas = &store.shared().areas;
+    let handle = UnitHandle::from_u64(handle).unwrap();
     let effects = [EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, EE_AREA_EFFECT_HEALING].map(|kind| {
         let graphic = i32::from(kind == EE_AREA_EFFECT_HEALING);
         let template = areas.make_template(
@@ -170,7 +172,7 @@ fn resetting_the_arena_discards_area_holders_but_keeps_templates_for_restore() {
         assert_eq!(world.units().holders(key), Some(1));
         (key, handle)
     });
-    store.update(|sim_world| checkpoint.restore(sim_world).unwrap().deliver(&store, sim_world));
+    store.update(|sim_world| checkpoint.restore(sim_world).unwrap());
     store.inspect(|world| {
         assert_eq!(world.units().holders(key), Some(3));
         assert_eq!(AreaCheckpoint::capture(world).unwrap(), checkpoint);
@@ -264,7 +266,6 @@ impl Match {
     fn new(radius: f32, graphic: Option<EffectRow>) -> Self {
         use ee_sim::{
             app::unit_sets,
-            ids::StatsHandle,
             units::{game_over::OfflineVictory, player_kind::EeUnitsPlayerKindTag},
             world::{Map, UnitClassUpgrade},
         };
@@ -284,7 +285,7 @@ impl Match {
             let mut stats = UnitClassUpgrade::new(None);
             stats.fields.mMaxHitPoints = 100;
             stats.fields.mAreaEffectScale = 1.;
-            let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+            let stats = Some(world.register_upgrade(stats));
             let slot = PlayerId::new(2).unwrap();
             let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             let unit = world.units_mut().get_mut(target).unwrap();
@@ -443,7 +444,12 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
     let target = queued.store.inspect(|w| w.units().get(queued.target).unwrap().as_handle());
     let request = EffectRequest {
         graphic_effect: queued.store.shared().graphic_effects.get(1) as u64,
-        place: EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        place: EffectPlace::Unit {
+            unit: ee_sim::ids::UnitHandle::from_u64(target),
+            keeps_unit: false,
+            tag_point: 0,
+            goal_index: 0,
+        },
     };
     assert_ne!(request.graphic_effect, 0);
     let effects = |game: &Match| {
@@ -491,7 +497,7 @@ fn checkpoint_preserves_the_area_clock_and_retiring_aliases_without_replaying_he
         AreaCheckpointError::DestinationOccupied
     );
     let mut replay = empty(16);
-    replay.store.update(|sim_world| checkpoint.restore(sim_world).unwrap().deliver(&replay.store, sim_world));
+    replay.store.update(|sim_world| checkpoint.restore(sim_world).unwrap());
     assert_eq!(capture(&replay).encode().unwrap(), bytes);
     for game in [&mut live, &mut replay] {
         game.store.inspect(|world| {
@@ -511,7 +517,7 @@ fn checkpoint_preserves_the_area_clock_and_retiring_aliases_without_replaying_he
     assert_eq!(capture(&replay), retired);
     let mut late = empty(22);
     let restored = AreaCheckpoint::decode(&retired.encode().unwrap()).unwrap();
-    late.store.update(|sim_world| restored.restore(sim_world).unwrap().deliver(&late.store, sim_world));
+    late.store.update(|sim_world| restored.restore(sim_world).unwrap());
     assert_eq!(capture(&late), retired);
     for game in [&mut live, &mut replay, &mut late] {
         assert_eq!(game.store.inspect(|w| w.units().holders(game.generator)), Some(3));
@@ -542,27 +548,24 @@ fn area_restore_checks_all_templates_before_taking_holders() {
     assert_eq!(target.store.inspect(|world| world.saved_physics()).mAreaEffectsClock, 875.);
     assert_eq!(target.store.inspect(|w| w.units().holders(target.generator)), Some(1));
     target.store.update(|w| w.area_templates[1] = Some(second));
-    target.store.update(|sim_world| checkpoint.restore(sim_world).unwrap().deliver(&target.store, sim_world));
+    target.store.update(|sim_world| checkpoint.restore(sim_world).unwrap());
     assert_eq!(target.store.inspect(AreaCheckpoint::capture).unwrap(), checkpoint);
 }
 
 #[test]
-fn restored_effect_graph_is_complete_before_template_loads() {
+fn a_restored_effect_graph_is_complete() {
     use ee_sim::tech::area_records::AreaCheckpoint;
     let source = Match::new(2., None);
     let checkpoint = source.store.inspect(AreaCheckpoint::capture).unwrap();
     let target = Match::new(2., Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }));
     target.retire();
-    let loads = target.store.update(|world| {
-        let loads = checkpoint.restore(world).unwrap();
+    target.store.update(|world| {
+        checkpoint.restore(world).unwrap();
         let generated = world.units().get(target.generator).unwrap().complex.mAreaEffects.items();
         assert_eq!(generated[1], generated[2]);
         assert_eq!(world.units().holders(target.generator), Some(3));
         assert_eq!(AreaCheckpoint::capture(world).unwrap(), checkpoint);
-        loads
     });
-    target.store.update(|sim_world| loads.deliver(&target.store, sim_world));
-    assert_eq!(target.store.inspect(AreaCheckpoint::capture).unwrap(), checkpoint);
     target.retire();
     assert_eq!(target.store.inspect(|world| world.units().holders(target.generator)), Some(1));
 }
@@ -636,7 +639,12 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
         if media && matches!(n, 4 | 8) {
             let request = EffectRequest {
                 graphic_effect: game.store.shared().graphic_effects.get(1) as u64,
-                place: EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 },
+                place: EffectPlace::Unit {
+                    unit: ee_sim::ids::UnitHandle::from_u64(target),
+                    keeps_unit: false,
+                    tag_point: 0,
+                    goal_index: 0,
+                },
             };
             assert_eq!(
                 placements,
@@ -673,7 +681,7 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
 mod match_effects {
     use super::*;
     use ee_sim::{
-        ids::{ClassId, StatsHandle},
+        ids::ClassId,
         tech::{
             calamity_class::{ClassSnapshot, EeCalamityClassFields},
             calamity_record::{CastOrder, CastTarget},
@@ -720,10 +728,10 @@ mod match_effects {
             world.area_templates.resize(0x2f, None);
             world.area_templates[0x2e] = Some(template);
             world.calamity_classes.replace_classes(vec![
-                morale(1, true, 1500, 5000.),
-                morale(2, false, 2500, 7000.),
-                Some(ClassSnapshot::read(3, &plague)),
-                Some(ClassSnapshot::read(4, &cloak)),
+                morale(CalamityClassHandle::from_u64(1), true, 1500, 5000.),
+                morale(CalamityClassHandle::from_u64(2), false, 2500, 7000.),
+                Some(ClassSnapshot::read(CalamityClassHandle::from_u64(3), &plague)),
+                Some(ClassSnapshot::read(CalamityClassHandle::from_u64(4), &cloak)),
             ]);
             let id = ClassId::new(5);
             let mut class = UnitClass::new();
@@ -733,7 +741,7 @@ mod match_effects {
             let mut stats = UnitClassUpgrade::new(Some(id));
             stats.fields.mMaxHitPoints = 100;
             stats.fields.mAreaEffectScale = 1.;
-            let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+            let stats = Some(world.register_upgrade(stats));
             for key in [game.generator, game.target] {
                 let unit = world.units_mut().get_mut(key).unwrap();
                 unit.unit.mUnitClass = Some(id);
@@ -863,7 +871,7 @@ mod match_effects {
             game.store.inspect(|world| {
                 let target = world.units().get(game.target).unwrap();
                 let helper = world.contagions.helper(1).unwrap();
-                assert_eq!(helper.units, [target.as_handle()]);
+                assert_eq!(helper.units, UnitHandle::list(vec![target.as_handle()]));
                 assert_eq!(target.complex.mCalamityFlags, 0x81);
                 assert!(!target.complex.mIsDeletable);
                 assert_eq!(world.units().holders(game.generator), Some(2));

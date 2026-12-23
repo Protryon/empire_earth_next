@@ -84,11 +84,11 @@ fn new_units_take_the_class_resource() {
     let mut h = Mock::default();
     resource_created(&mut h, Some(UnitClassHandle::fixture(1)), 7, sim_world);
     assert_eq!(h.ground.health, Some(7));
-    assert!(h.edited(7, UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
+    assert!(h.edited(crate::ids::UnitHandle::from_raw(7), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
     let mut h = Mock::default().unit_type(i64::from(UNIT_TYPE_RADIO_MAN));
     land_created(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
-    assert!(h.edited(2, UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
-    assert!(h.edited(2, UnitEdit::PowerFromClass));
+    assert!(h.edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
+    assert!(h.edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::PowerFromClass));
     assert!(h.edits[h.class_actions[0].3..]
         .iter()
         .any(|e| e.2 == UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
@@ -103,7 +103,7 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
     assert_eq!(h.class_queries, [UNIT_TYPE_PARATROOPER_PLANE]);
     assert_eq!(h.ground.plane, Some([1.0, 4.0, 3.0]));
     assert_eq!(h.ground.unload, Some((40, [7, 8])));
-    assert!(h.edited(40, UnitEdit::FlightTime(1_000_000)));
+    assert!(h.edited(crate::ids::UnitHandle::from_raw(40), UnitEdit::FlightTime(1_000_000)));
     assert_eq!(h.goals_queued, [(40, GoalId::tagged(41))]);
     assert_eq!(h.ground.path, Some((40, true)));
     assert_eq!(h.start_actions, [(40, ACTION_FLY)]);
@@ -114,7 +114,7 @@ fn a_new_ship_sits_at_sea_level() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
     let mut pose = GeTransformation::IDENTITY;
-    h.read_transform(2, &mut pose.m, sim_world);
+    h.read_transform(crate::ids::UnitHandle::from_raw(2), &mut pose.m, sim_world);
     naval_created(&mut h, Some(UnitClassHandle::fixture(1)), 2, pose, sim_world);
     let (unit, _, completed) = h.transform_reads[0];
     assert_eq!(unit, 2);
@@ -144,7 +144,13 @@ fn a_fish_rots_by_its_command() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_command(ACTION_RESOURCES_ROTTING);
     update_resource_unit(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
-    assert_eq!(h.ticks, [TickCall::Orbitals(2), TickCall::Resources(2)]);
+    assert_eq!(
+        h.ticks,
+        [
+            TickCall::Orbitals(crate::ids::UnitHandle::from_raw(2)),
+            TickCall::Resources(crate::ids::UnitHandle::from_raw(2))
+        ]
+    );
     assert_eq!(h.command_reads, [(2, 0)]);
 }
 

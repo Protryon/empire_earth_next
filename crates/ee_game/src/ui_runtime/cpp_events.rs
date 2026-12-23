@@ -5,6 +5,7 @@ use crate::hud::main_group_calls;
 use crate::input::camera::CameraEvent;
 use crate::input::hot_keys::Shortcut;
 use crate::input::hotkeyobj::HotKey;
+use crate::menu::menu_event::MenuEvent;
 use crate::ui_host::game_cpp::Cpp;
 use crate::ui_runtime::game_event::Event;
 
@@ -22,15 +23,19 @@ pub(crate) enum ScreenEvent {
     TimerExpired,
     /// The cinematic ended at its saved end time.
     EndCinematic,
-    /// An event of a menu or of the scenario editor, by the number its screen gives it.
-    Screen(u32),
+    /// An event of a menu or of the scenario editor.
+    Screen(MenuEvent),
 }
 
 impl ScreenEvent {
-    /// The event a script or a menu's control means by `number`.
+    /// A menu's control may fire an event of the main game form.
     #[cfg(not(test))]
-    fn from_number(number: u32) -> Self {
-        MainGameEvent::from_number(number).map_or(Self::Screen(number), Self::Game)
+    fn from_menu(event: MenuEvent) -> Self {
+        let game = match event {
+            MenuEvent::Numbered(number) => MainGameEvent::from_number(number),
+            _ => None,
+        };
+        game.map_or(Self::Screen(event), Self::Game)
     }
 
     /// Run on the form `form` (its key's word, 0 for none).
@@ -50,7 +55,7 @@ impl ScreenEvent {
             #[cfg(not(test))]
             Self::Shortcut(shortcut) => crate::input::hot_keys_ffi::dispatch(shortcut, sim_world),
             #[cfg(not(test))]
-            Self::Screen(number) => return crate::menu::menus_ffi::ee_screens_event(number, owner, sim_world),
+            Self::Screen(event) => return crate::menu::menus_ffi::ee_screens_event(event, owner, sim_world),
             #[cfg(test)]
             Self::Game(_) | Self::Camera(_) | Self::Shortcut(_) | Self::Screen(_) => {
                 let _ = form;
@@ -62,8 +67,8 @@ impl ScreenEvent {
 
 /// Dispatch a model-backed screen event without allocating a native event.
 #[cfg(not(test))]
-pub(crate) fn dispatch_nav_event(number: u32, sim_world: &mut ee_sim::World) {
-    ScreenEvent::from_number(number).process(0, None, sim_world);
+pub(crate) fn dispatch_nav_event(event: MenuEvent, sim_world: &mut ee_sim::World) {
+    ScreenEvent::from_menu(event).process(0, None, sim_world);
 }
 
 impl Event for ScreenEvent {

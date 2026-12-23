@@ -7,6 +7,7 @@ use crate::iced_ui::nav::Model;
 use crate::ui_runtime::world_form::FormKey;
 use std::cell::RefCell;
 
+use crate::menu::menu_event::MenuEvent;
 use crate::menu::menus::*;
 use crate::menu::single_player::EeScreensSinglePlayerSlot;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
@@ -34,7 +35,7 @@ pub(crate) fn on_model<R: Default>(form: u32, f: impl FnOnce(&mut Model) -> R) -
 }
 
 /// `f` picks a line or a button on the model of the screen `form`: the event hung on it is queued for the UI thread.
-pub(crate) fn pick_on_model(form: u32, f: impl FnOnce(&mut Model) -> Option<u32>) {
+pub(crate) fn pick_on_model(form: u32, f: impl FnOnce(&mut Model) -> Option<MenuEvent>) {
     if let Some(event) = on_model(form, f) {
         crate::iced_ui::queue_nav_event(event);
     }
@@ -164,8 +165,8 @@ impl MenuHost for Form {
     fn switch_to(&mut self, form: u32, _world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::switch_to(form);
     }
-    fn set_open_event(&mut self, form: u32, event: u32, _: &mut ee_sim::World) {
-        crate::iced_ui::set_open_event(form, event);
+    fn set_open_event(&mut self, form: u32, event: MenuEvent, _: &mut ee_sim::World) {
+        crate::iced_ui::set_open_event(form, event.number());
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
         crate::iced_ui::nav_edit_text(control)
@@ -174,7 +175,7 @@ impl MenuHost for Form {
         crate::iced_ui::nav_set_edit_text(control, text);
     }
     // (a screen's close event is fixed in the navigation)
-    fn set_close_event(&mut self, _: u32, _: u32, _: &mut ee_sim::World) {}
+    fn set_close_event(&mut self, _: u32, _: MenuEvent, _: &mut ee_sim::World) {}
     fn open_form(&mut self, form: u32, sim_world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::open_form(form, sim_world);
     }
@@ -266,8 +267,34 @@ impl MenuHost for Form {
 }
 
 /// Dispatch a screen event on the retained world form or a model-backed menu.
-pub(crate) fn ee_screens_event(event: u32, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
+pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
     let mut host = Form(form);
+    let event = match event {
+        MenuEvent::Menu(command) => {
+            MENUS.with(|state| execute(&mut host, state, command, sim_world));
+            return 0;
+        }
+        MenuEvent::Options(event) => {
+            return crate::menu::main_game_options_ffi::dispatch(&mut host, event, sim_world);
+        }
+        MenuEvent::Chat(event) => return crate::menu::chat::input_event(&mut host, event, sim_world),
+        MenuEvent::ChatLog(event) => {
+            crate::menu::chat::log_event(&mut host, event, sim_world);
+            return 0;
+        }
+        MenuEvent::Diplomacy(event) => {
+            crate::menu::diplomacy::dispatch(&mut host, event, sim_world);
+            return 0;
+        }
+        MenuEvent::PostGame(event) => {
+            crate::menu::post_game_ffi::dispatch(event, sim_world);
+            return 0;
+        }
+        MenuEvent::DebugSound(command) => {
+            return if crate::menu::debug_sound_ffi::execute(command, sim_world) { 0 } else { 3 };
+        }
+        MenuEvent::Numbered(number) => number,
+    };
     // (first: its posted loads' codes carry a slot in bits 16..23)
     if let Some(result) = crate::civilization::civ_choice_ffi::dispatch(event, sim_world) {
         return result;
@@ -275,13 +302,7 @@ pub(crate) fn ee_screens_event(event: u32, form: Option<FormKey>, sim_world: &mu
     if let Some(result) = crate::menu::campaign_editor_ffi::dispatch(event, sim_world) {
         return result;
     }
-    if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(host.word(), event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::menu::splash_ffi::dispatch(&mut host, event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::menu::post_game_ffi::dispatch(event, sim_world) {
+    if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world) {
         return result;
     }
     if let Some(result) = crate::menu::settings_form_ffi::dispatch(event, sim_world) {
@@ -299,22 +320,9 @@ pub(crate) fn ee_screens_event(event: u32, form: Option<FormKey>, sim_world: &mu
     if crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {
         return 0;
     }
-    if let Some(result) = crate::menu::main_game_options_ffi::dispatch(&mut host, event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::menu::chat_ffi::dispatch(&mut host, event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::menu::diplomacy_ffi::dispatch(&mut host, event, sim_world) {
-        return result;
-    }
     if let Some(result) = crate::civilization::civ_builder_ffi::dispatch(event, sim_world) {
         return result;
     }
-    if let Some(result) = crate::menu::debug_sound_ffi::dispatch(event, sim_world) {
-        return result;
-    }
-    MENUS.with(|state| dispatch(&mut host, state, event, sim_world));
     0
 }
 

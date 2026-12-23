@@ -173,7 +173,7 @@ fn truncated_misplaced_and_mismatched_sections_are_rejected() {
 #[test]
 fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() {
     use ee_sim::{
-        ids::{ClassId, StatsHandle},
+        ids::ClassId,
         units::tick_driver::offline::UnitArchive,
         world::{UnitClass, UnitClassUpgrade},
     };
@@ -193,8 +193,8 @@ fn idle_units_install_only_after_the_entire_roster_and_upgrade_table_validate() 
         let handle = world.register_upgrade(stats);
         let slots = &mut world.player_mut(human()).unwrap().objects.upgrades;
         slots.resize(8, 0);
-        slots[7] = handle;
-        StatsHandle::from_u64(handle)
+        slots[7] = handle.raw_u64();
+        Some(handle)
     };
     let mut source = World::new();
     setup(&mut source);
@@ -316,7 +316,7 @@ fn queued_improvements_resume_only_after_binding_the_correct_upgrade_classes() {
     use ee_sim::{ids::ClassId, world::UnitClassUpgrade};
     let bind = |world: &mut World, class| {
         let handle = world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(class))));
-        world.player_mut(human()).unwrap().objects.upgrades.push(handle);
+        world.player_mut(human()).unwrap().objects.upgrades.push(handle.raw_u64());
     };
     let (source, server, _) = source();
     source.update(|world| {

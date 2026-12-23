@@ -182,13 +182,10 @@ fn carries(carrier: &Unit, passenger: UnitId, id: u32) -> bool {
         || carrier.pending_load_refs().is_some_and(|refs| refs.cargo.contains(&id))
 }
 
-/// Posting research can wake the media worker. Read the player's wonder
-/// entry after that post returns, even when the unit existed before it.
+/// The research that the save interrupted: its graphics can load.
 fn research_post(world: &crate::World, unit: u64) -> Option<crate::world::preload::PreloadPost> {
     let tech = super::rec::unit_in(world, unit)?.complex.mCurrentResearch;
-    (tech != TECH_NONE).then(|| {
-        crate::world::preload::PreloadPost::read(world, unit, crate::world::preload::MediaPost::LoadTechnology, tech)
-    })
+    (tech != TECH_NONE).then(|| crate::world::preload::PreloadPost::read(world, unit, tech))
 }
 
 fn repair_wonder(world: &crate::World, handle: u64, version: Version) -> Option<super::player_units::wonders::Pending> {
@@ -461,11 +458,8 @@ pub(super) fn stage_effects(
     while let Some(work) = tail.advance(world, unit, version, auto) {
         match work {
             TailWork::Effects(EffectWork::Install(owner, template)) => {
-                crate::tech::area_records::AreaRecords::stage_generated(
-                    world,
-                    UnitHandle::opt_u64(owner),
-                    template.variant,
-                )?;
+                let owner = owner.ok_or("missing native effect owner")?;
+                crate::tech::area_records::AreaRecords::stage_generated(world, owner, template.variant)?;
             }
             TailWork::Effects(EffectWork::Release(_)) => return Err("occupied native generated list"),
             TailWork::Pop => super::goals::pop_restored_waypoint(world, unit)?,
@@ -479,6 +473,7 @@ impl RepairTail {
         use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
         let record = world.units().get_by_handle(unit).expect("live effect owner");
         if record.unit.mHitPoints < 1 {
+            let unit = crate::ids::UnitHandle::from_u64(unit).expect("live effect owner");
             return Self::Expired(AreaLinks::clear_unit(world, unit, UnitEffectList::Generated));
         }
         let saved = crate::save_versions::EESaveHasRunningState(version.major, version.minor)

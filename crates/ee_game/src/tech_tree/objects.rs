@@ -7,7 +7,6 @@
 use ee_sim::ids::{TechNodeId, TechTreeId};
 use ee_sim::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 use ee_sim::tech::tree_objects as to;
-use ee_sim::units::player_objects::HumanPlayerHandle;
 
 use crate::gamecpp::P;
 
@@ -38,22 +37,6 @@ pub(crate) fn with_tree_mut<R>(
 ) -> R {
     let id = live_tree(tree);
     f(sim_world.tech_mut().tree_fields_mut(id))
-}
-
-/// The node a UI or host handle names ([`TechNodeId::to_raw`]; None for 0).
-pub(crate) fn node_of_handle(handle: usize) -> Option<TechNodeId> {
-    TechNodeId::from_raw(handle as u64)
-}
-
-/// A node's UI or host handle (0: none).
-pub(crate) fn handle_of(node: Option<TechNodeId>) -> usize {
-    node.map_or(0, |n| n.to_raw() as usize)
-}
-
-/// The node a UI or host handle names (the callers pass a live one).
-#[cfg(not(test))]
-pub(crate) fn live(handle: usize) -> TechNodeId {
-    node_of_handle(handle).expect("a live tech node")
 }
 
 /// The node's record (a copy).
@@ -121,53 +104,6 @@ pub fn ee_gamecpp_tech_obj_cost(
     ee_sim::tech::pricing::PreparedCost::in_world(sim_world, node, unit_class).resource(sim_world, resource, scale)
 }
 
-/// The virtual `LoadMedia` (`load`) and `UnloadMedia`: an epoch's (its buildings' unit classes, then its own), a
-/// node's walk.
-pub fn ee_gamecpp_tech_obj_media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    node: TechNodeId,
-    player: HumanPlayerHandle,
-    load: bool,
-    sim_world: &mut ee_sim::World,
-) {
-    #[cfg(test)]
-    if !load {
-        return;
-    }
-    enum MediaPlan {
-        #[cfg(not(test))]
-        Unload(to::MediaUnload),
-        Epoch(Vec<TechNodeId>),
-        Node(ee_sim::tech::node_media::NodeMedia),
-    }
-    let plan = (|world: &ee_sim::World| {
-        let store = world.tech();
-        #[cfg(not(test))]
-        if !load {
-            return to::MediaUnload::read(store, node).map(MediaPlan::Unload);
-        }
-        if store.lists(node).is_some() {
-            Some(MediaPlan::Epoch(store.epoch_nodes(node)))
-        } else {
-            store.fields(node).mTree?;
-            Some(MediaPlan::Node(ee_sim::tech::node_media::NodeMedia::read(store, node)))
-        }
-    })(sim_world);
-    match plan {
-        #[cfg(not(test))]
-        Some(MediaPlan::Unload(media)) => {
-            media.apply(owner, ee_sim::ids::PlayerHandle::from_raw(player.raw()), sim_world)
-        }
-        Some(MediaPlan::Epoch(nodes)) => {
-            super::host::ee_gamecpp_tech_epoch_load_media(owner, node, player.raw(), nodes, sim_world)
-        }
-        Some(MediaPlan::Node(media)) => {
-            media.apply(owner, ee_sim::ids::PlayerHandle::from_raw(player.raw()), true, sim_world)
-        }
-        None => (),
-    }
-}
-
 /// `GetUnitClass(i)`: the node data's unit class `i`, its default class past the end.
 #[cfg(not(test))]
 pub(crate) fn unit_class(node: TechNodeId, i: usize, sim_world: &ee_sim::World) -> i32 {
@@ -197,15 +133,6 @@ pub(crate) fn class_at(i: i64, sim_world: &ee_sim::World) -> P {
         .and_then(ee_sim::units::rec::ClassRef::at)
         .and_then(|key| key.resolve(sim_world).map(|c| c.as_handle().raw()))
         .unwrap_or(0)
-}
-
-#[cfg(not(test))]
-pub(crate) fn class_type(class: P, sim_world: &ee_sim::World) -> i64 {
-    {
-        ee_sim::units::rec::ClassRef::Handle(ee_sim::ids::UnitClassHandle::from_raw(class))
-            .resolve(sim_world)
-            .map_or(0, |c| i64::from(c.fields.mUnitType))
-    }
 }
 
 /// `gWorld.GetPlayer(i)` (0: none).

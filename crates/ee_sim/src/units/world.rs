@@ -6,7 +6,7 @@
 //! from the goals' unit record ([`EeUnitsBuildUnit`]); the tile and radius queries, the tile standing test, the
 //! gathering's effects and the goal calls are host operations.
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 use crate::units::build::BuildHost;
 use crate::units::gather::GatherHost;
 use crate::units::rust_goal::EeUnitsBuildUnit;
@@ -42,23 +42,33 @@ impl BuildRange {
 /// The world queries of the searches (the FFI adapter; the tests' mock).
 pub trait WorldHost: BuildHost {
     /// Resolve the unit and its ordered region scan before any goal callbacks.
-    fn build_area(&mut self, unit: u64, range: BuildRange, sim_world: &crate::World) -> (EeUnitsBuildUnit, Vec<u64>);
+    fn build_area(
+        &mut self,
+        unit: Option<UnitHandle>,
+        range: BuildRange,
+        sim_world: &crate::World,
+    ) -> (EeUnitsBuildUnit, Vec<UnitHandle>);
     /// the unit's class's `ActionChanged(unit)`
-    fn action_changed(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn action_changed(&mut self, unit: UnitHandle, sim_world: &mut crate::World);
     /// `EEUGRust::NewBuildRepair(player, target, false)`; a gather goal's `SetGatherStorage(storage)`
-    fn new_build_goal(&mut self, player: u64, target: u64, sim_world: &mut crate::World) -> GoalId;
-    fn set_gather_storage(&mut self, goal: GoalId, storage: u64, sim_world: &mut crate::World);
+    fn new_build_goal(
+        &mut self,
+        player: Option<PlayerHandle>,
+        target: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> GoalId;
+    fn set_gather_storage(&mut self, goal: GoalId, storage: Option<UnitHandle>, sim_world: &mut crate::World);
 }
 
 /// 0x61eb31 `EEHelpBuildNearby`: the unit helps build the first unbuilt, paid-for land building of its player
 /// within 4 tiles of the target (a build goal, the move to the site)
-pub fn help_build_nearby(h: &mut dyn WorldHost, unit: u64, target: u64, sim_world: &mut crate::World) {
-    let (_, units) = h.build_area(target, BuildRange::Repair, sim_world);
-    let player = h.build_unit(unit, sim_world).player;
+pub fn help_build_nearby(h: &mut dyn WorldHost, unit: UnitHandle, target: UnitHandle, sim_world: &mut crate::World) {
+    let (_, units) = h.build_area(Some(target), BuildRange::Repair, sim_world);
+    let player = h.build_unit(Some(unit), sim_world).player;
     for u in units {
-        let r = h.build_unit(u, sim_world);
+        let r = h.build_unit(Some(u), sim_world);
         if !r.built && u != target && r.hit_points > 0 && r.land_building && r.paid_for && r.player == player {
-            let goal = h.new_build_goal(r.player, u, sim_world);
+            let goal = h.new_build_goal(r.player, Some(u), sim_world);
             h.set_goal(unit, goal, 0, 0, sim_world);
             h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE, sim_world);
             return;
@@ -68,10 +78,10 @@ pub fn help_build_nearby(h: &mut dyn WorldHost, unit: u64, target: u64, sim_worl
 
 /// 0x62333b `BuildFarms`' search: a build goal (queued, the gather goal's storage) for each unfinished living
 /// settlement or town centre of the gatherer's player within its line of sight, the list walked from its end
-pub fn build_farms(h: &mut dyn WorldHost, unit: u64, goal: GoalId, sim_world: &mut crate::World) {
-    let (u, units) = h.build_area(unit, BuildRange::Sight, sim_world);
+pub fn build_farms(h: &mut dyn WorldHost, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) {
+    let (u, units) = h.build_area(Some(unit), BuildRange::Sight, sim_world);
     for &x in units.iter().rev() {
-        let r = h.build_unit(x, sim_world);
+        let r = h.build_unit(Some(x), sim_world);
         if (r.unit_type != UNIT_TYPE_SETTLEMENT && r.unit_type != UNIT_TYPE_TOWN_CENTER)
             || r.player != u.player
             || r.hit_points <= 0
@@ -79,8 +89,8 @@ pub fn build_farms(h: &mut dyn WorldHost, unit: u64, goal: GoalId, sim_world: &m
         {
             continue;
         }
-        let build = h.new_build_goal(u.player, x, sim_world);
-        h.set_gather_storage(goal, x, sim_world);
+        let build = h.new_build_goal(u.player, Some(x), sim_world);
+        h.set_gather_storage(goal, Some(x), sim_world);
         h.set_goal(unit, build, 1, 0, sim_world);
         h.action_changed(unit, sim_world);
     }
@@ -88,51 +98,62 @@ pub fn build_farms(h: &mut dyn WorldHost, unit: u64, goal: GoalId, sim_world: &m
 
 /// 0x623675 `FindUnfinishedFarm`: the last unfinished living settlement within twice the gatherer's line of sight
 /// (0 for none)
-pub fn unfinished_farm(h: &mut dyn WorldHost, unit: u64, sim_world: &crate::World) -> u64 {
-    let (_, units) = h.build_area(unit, BuildRange::DoubleSight, sim_world);
+pub fn unfinished_farm(h: &mut dyn WorldHost, unit: UnitHandle, sim_world: &crate::World) -> Option<UnitHandle> {
+    let (_, units) = h.build_area(Some(unit), BuildRange::DoubleSight, sim_world);
     for &x in units.iter().rev() {
-        let r = h.build_unit(x, sim_world);
+        let r = h.build_unit(Some(x), sim_world);
         if r.unit_type == UNIT_TYPE_SETTLEMENT && r.hit_points > 0 && !r.built {
-            return x;
+            return Some(x);
         }
     }
-    0
+    None
 }
 
 /// A build-site decision reads the entire footprint, gate chain and
 /// occupants from one generation of the map. No host calls inside the scan.
 pub(super) trait SiteRecords {
-    fn site_unit(&mut self, unit: u64, sim_world: &crate::World) -> EeUnitsBuildUnit;
+    fn site_unit(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeUnitsBuildUnit;
     /// `EEGetFootprintTiles(unit, tiles)`; the units on them (`EEGetUnitsOn`)
-    fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)>;
-    fn footprint_units(&mut self, unit: u64) -> Vec<u64>;
+    fn footprint_tiles(&mut self, unit: Option<UnitHandle>) -> Vec<(i32, i32)>;
+    fn footprint_units(&mut self, unit: Option<UnitHandle>) -> Vec<UnitHandle>;
     /// `EEGetBlockingUnits` / `EEGetMovableTileUnits(player, type, map tile (x, y), 0, units)`: the units
-    fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64>;
-    fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64>;
+    fn blocking_units(&mut self, player: Option<PlayerHandle>, unit_type: i32, x: i32, y: i32) -> Vec<UnitHandle>;
+    fn movable_units(&mut self, player: Option<PlayerHandle>, unit_type: i32, x: i32, y: i32) -> Vec<UnitHandle>;
     /// `EEGetTileUnitStanding(unit, player, type, false)`
-    fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32, sim_world: &crate::World) -> i32;
+    fn tile_standing(
+        &mut self,
+        unit: UnitHandle,
+        player: Option<PlayerHandle>,
+        unit_type: i32,
+        sim_world: &crate::World,
+    ) -> i32;
 }
 
 /// a gate's own parts (its first part and every next one); none for another building
-fn gate_parts(h: &mut impl SiteRecords, target: u64, sim_world: &crate::World) -> Vec<u64> {
+fn gate_parts(h: &mut impl SiteRecords, target: Option<UnitHandle>, sim_world: &crate::World) -> Vec<UnitHandle> {
     let mut parts = Vec::new();
     let t = h.site_unit(target, sim_world);
     if t.category != CATEGORY_GATE {
         return parts;
     }
     let mut part = t.first;
-    while part != 0 {
-        parts.push(part);
+    while let Some(at) = part {
+        parts.push(at);
         part = h.site_unit(part, sim_world).next;
     }
     parts
 }
 
 /// 0x61f4f5 `IsBuildSiteTaken`: units other than the building block a tile of its footprint
-pub(super) fn site_taken(h: &mut impl SiteRecords, target: u64, player: u64, unit_type: i32) -> bool {
+pub(super) fn site_taken(
+    h: &mut impl SiteRecords,
+    target: Option<UnitHandle>,
+    player: Option<PlayerHandle>,
+    unit_type: i32,
+) -> bool {
     for (x, y) in h.footprint_tiles(target) {
         let units = h.blocking_units(player, unit_type, x, y);
-        if units.len() > 1 || (units.len() == 1 && units[0] != target) {
+        if units.len() > 1 || (units.len() == 1 && Some(units[0]) != target) {
             return true;
         }
     }
@@ -143,8 +164,8 @@ pub(super) fn site_taken(h: &mut impl SiteRecords, target: u64, player: u64, uni
 /// type 0x42 and a gate's own parts excepted); farms (0x2a, 0x33a) always pass. A tile off the map holds no unit.
 pub(super) fn footprint_clear(
     h: &mut impl SiteRecords,
-    target: u64,
-    player: u64,
+    target: Option<UnitHandle>,
+    player: Option<PlayerHandle>,
     unit_type: i32,
     sim_world: &crate::World,
 ) -> bool {
@@ -157,10 +178,10 @@ pub(super) fn footprint_clear(
         let mut units = h.blocking_units(player, unit_type, x, y);
         let alone = units.len() == 1;
         if units.is_empty()
-            || (alone && units[0] == target)
+            || (alone && Some(units[0]) == target)
             || (alone
                 && unit_type == ee_data::known::unit::B_AIRPORT
-                && h.site_unit(units[0], sim_world).unit_type == UNIT_TYPE_AIRPORT_RUNWAY)
+                && h.site_unit(Some(units[0]), sim_world).unit_type == UNIT_TYPE_AIRPORT_RUNWAY)
         {
             units = h.movable_units(player, unit_type, x, y);
             result = units.is_empty();
@@ -181,8 +202,8 @@ pub(super) fn footprint_clear(
 /// hit point is there (the building, the player's runway under type 0x42 and a gate's own parts excepted)
 pub(super) fn site_free(
     h: &mut impl SiteRecords,
-    target: u64,
-    player: u64,
+    target: Option<UnitHandle>,
+    player: Option<PlayerHandle>,
     unit_type: i32,
     sim_world: &crate::World,
 ) -> bool {
@@ -190,10 +211,10 @@ pub(super) fn site_free(
     let linked = gate_parts(h, target, sim_world);
     let mut result = true;
     for u in units {
-        if u == target {
+        if Some(u) == target {
             continue;
         }
-        let r = h.site_unit(u, sim_world);
+        let r = h.site_unit(Some(u), sim_world);
         if (r.unit_type == UNIT_TYPE_AIRPORT_RUNWAY
             && unit_type == ee_data::known::unit::B_AIRPORT
             && r.player == player)
@@ -218,24 +239,30 @@ mod tests {
     use crate::units::build::tests::{World, P};
 
     impl SiteRecords for World {
-        fn site_unit(&mut self, unit: u64, sim_world: &crate::World) -> EeUnitsBuildUnit {
+        fn site_unit(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeUnitsBuildUnit {
             self.build_unit(unit, sim_world)
         }
-        fn footprint_tiles(&mut self, _unit: u64) -> Vec<(i32, i32)> {
+        fn footprint_tiles(&mut self, _unit: Option<UnitHandle>) -> Vec<(i32, i32)> {
             self.footprint.clone()
         }
-        fn footprint_units(&mut self, _unit: u64) -> Vec<u64> {
+        fn footprint_units(&mut self, _unit: Option<UnitHandle>) -> Vec<UnitHandle> {
             self.footprint_units.clone()
         }
-        fn blocking_units(&mut self, _p: u64, _t: i32, x: i32, y: i32) -> Vec<u64> {
+        fn blocking_units(&mut self, _p: Option<PlayerHandle>, _t: i32, x: i32, y: i32) -> Vec<UnitHandle> {
             self.log.push(format!("blocking {x},{y}"));
             self.blocking.get(&(x, y)).cloned().unwrap_or_default()
         }
-        fn movable_units(&mut self, _p: u64, _t: i32, x: i32, y: i32) -> Vec<u64> {
+        fn movable_units(&mut self, _p: Option<PlayerHandle>, _t: i32, x: i32, y: i32) -> Vec<UnitHandle> {
             self.log.push(format!("movable {x},{y}"));
             self.movable.get(&(x, y)).cloned().unwrap_or_default()
         }
-        fn tile_standing(&mut self, unit: u64, _p: u64, _t: i32, _sim_world: &crate::World) -> i32 {
+        fn tile_standing(
+            &mut self,
+            unit: UnitHandle,
+            _p: Option<PlayerHandle>,
+            _t: i32,
+            _sim_world: &crate::World,
+        ) -> i32 {
             self.standing.get(&unit).copied().unwrap_or(0)
         }
     }
@@ -243,33 +270,46 @@ mod tests {
     impl WorldHost for World {
         fn build_area(
             &mut self,
-            unit: u64,
+            unit: Option<UnitHandle>,
             range: BuildRange,
             sim_world: &crate::World,
-        ) -> (EeUnitsBuildUnit, Vec<u64>) {
+        ) -> (EeUnitsBuildUnit, Vec<UnitHandle>) {
             let record = self.build_unit(unit, sim_world);
             let (center, radius) = range.circle(&record);
             self.log.push(format!("radius {center:?} {radius}"));
             (record, self.radius_units.clone())
         }
-        fn action_changed(&mut self, unit: u64, _sim_world: &mut crate::World) {
+        fn action_changed(&mut self, unit: UnitHandle, _sim_world: &mut crate::World) {
             self.log.push(format!("changed {unit:x}"));
         }
-        fn new_build_goal(&mut self, player: u64, target: u64, _sim_world: &mut crate::World) -> GoalId {
-            self.log.push(format!("build {player:x} {target:x}"));
-            GoalId::fixture(0x8000 + target as u32)
+        fn new_build_goal(
+            &mut self,
+            player: Option<PlayerHandle>,
+            target: Option<UnitHandle>,
+            _sim_world: &mut crate::World,
+        ) -> GoalId {
+            self.log.push(format!(
+                "build {player:x} {target:x}",
+                player = PlayerHandle::opt_u64(player),
+                target = UnitHandle::opt_u64(target)
+            ));
+            GoalId::fixture(0x8000 + UnitHandle::opt_u64(target) as u32)
         }
-        fn set_gather_storage(&mut self, goal: GoalId, storage: u64, _sim_world: &mut crate::World) {
-            self.log.push(format!("storage {goal:x} {storage:x}", goal = GoalId::tag(goal)));
+        fn set_gather_storage(&mut self, goal: GoalId, storage: Option<UnitHandle>, _sim_world: &mut crate::World) {
+            self.log.push(format!(
+                "storage {goal:x} {storage:x}",
+                goal = GoalId::tag(goal),
+                storage = UnitHandle::opt_u64(storage)
+            ));
         }
     }
 
-    const U: u64 = 0x1000;
-    const Q: u64 = 0x51;
+    const U: UnitHandle = UnitHandle::fixture(0x1000);
+    const Q: PlayerHandle = PlayerHandle::fixture(0x51);
 
-    fn unit(w: &mut World, u: u64, player: u64, unit_type: i32, hp: i32) -> &mut EeUnitsBuildUnit {
+    fn unit(w: &mut World, u: UnitHandle, player: PlayerHandle, unit_type: i32, hp: i32) -> &mut EeUnitsBuildUnit {
         let r = w.unit(u);
-        r.player = player;
+        r.player = Some(player);
         r.unit_type = unit_type;
         r.hit_points = hp;
         r
@@ -280,7 +320,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = World::default();
         unit(&mut w, U, P, 1, 10);
-        let t = unit(&mut w, 0x2000, P, 2, 10);
+        let t = unit(&mut w, UnitHandle::fixture(0x2000), P, 2, 10);
         (t.tile_x, t.tile_y) = (7, 9);
         // built; another player's; not paid for; no land building; dead; the fit; a second fit
         for (i, (built, player, paid, land, hp)) in [
@@ -295,18 +335,18 @@ mod tests {
         .into_iter()
         .enumerate()
         {
-            let r = unit(&mut w, 0x3000 + i as u64, player, 3, hp);
+            let r = unit(&mut w, UnitHandle::fixture(0x3000 + i), player, 3, hp);
             (r.built, r.paid_for, r.land_building) = (built, paid, land);
-            w.radius_units.push(0x3000 + i as u64);
+            w.radius_units.push(UnitHandle::from_u64(0x3000 + i as u64).unwrap());
         }
-        w.radius_units.insert(0, 0x2000); // the target itself is passed over
-        help_build_nearby(&mut w, U, 0x2000, sim_world);
+        w.radius_units.insert(0, UnitHandle::fixture(0x2000)); // the target itself is passed over
+        help_build_nearby(&mut w, U, UnitHandle::fixture(0x2000), sim_world);
         assert_eq!(w.log, vec!["radius [7.0, 9.0] 4", "build 50 3005", "set goal 1000 b005 0 0", "start 1000 8017"]);
         // nothing fits: no goal
         let mut w2 = World::default();
         unit(&mut w2, U, P, 1, 10);
-        unit(&mut w2, 0x2000, P, 2, 10);
-        help_build_nearby(&mut w2, U, 0x2000, sim_world);
+        unit(&mut w2, UnitHandle::fixture(0x2000), P, 2, 10);
+        help_build_nearby(&mut w2, U, UnitHandle::fixture(0x2000), sim_world);
         assert_eq!(w2.log.len(), 1);
     }
 
@@ -316,13 +356,20 @@ mod tests {
         let mut w = World::default();
         let u = unit(&mut w, U, P, 1, 10);
         (u.tile_x, u.tile_y, u.line_of_sight) = (3, 4, 6.5);
-        unit(&mut w, 0x10, P, UNIT_TYPE_SETTLEMENT, 5);
-        unit(&mut w, 0x11, P, UNIT_TYPE_TOWN_CENTER, 5);
-        unit(&mut w, 0x12, P, UNIT_TYPE_SETTLEMENT, 5).built = true;
-        unit(&mut w, 0x13, Q, UNIT_TYPE_SETTLEMENT, 5);
-        unit(&mut w, 0x14, P, UNIT_TYPE_SETTLEMENT, 0);
-        unit(&mut w, 0x15, P, 7, 5);
-        w.radius_units = vec![0x10, 0x11, 0x12, 0x13, 0x14, 0x15];
+        unit(&mut w, UnitHandle::fixture(0x10), P, UNIT_TYPE_SETTLEMENT, 5);
+        unit(&mut w, UnitHandle::fixture(0x11), P, UNIT_TYPE_TOWN_CENTER, 5);
+        unit(&mut w, UnitHandle::fixture(0x12), P, UNIT_TYPE_SETTLEMENT, 5).built = true;
+        unit(&mut w, UnitHandle::fixture(0x13), Q, UNIT_TYPE_SETTLEMENT, 5);
+        unit(&mut w, UnitHandle::fixture(0x14), P, UNIT_TYPE_SETTLEMENT, 0);
+        unit(&mut w, UnitHandle::fixture(0x15), P, 7, 5);
+        w.radius_units = vec![
+            UnitHandle::fixture(0x10),
+            UnitHandle::fixture(0x11),
+            UnitHandle::fixture(0x12),
+            UnitHandle::fixture(0x13),
+            UnitHandle::fixture(0x14),
+            UnitHandle::fixture(0x15),
+        ];
         build_farms(&mut w, U, GoalId::fixture(0x9000), sim_world);
         assert_eq!(
             w.log,
@@ -340,63 +387,63 @@ mod tests {
         );
         w.log.clear();
         // the last unfinished living settlement of any player within twice the sight
-        assert_eq!(unfinished_farm(&mut w, U, sim_world), 0x13);
+        assert_eq!(unfinished_farm(&mut w, U, sim_world), Some(UnitHandle::fixture(0x13)));
         assert_eq!(w.log, vec!["radius [3.0, 4.0] 13"]);
-        w.radius_units = vec![0x11, 0x12, 0x14];
-        assert_eq!(unfinished_farm(&mut w, U, sim_world), 0);
+        w.radius_units = vec![UnitHandle::fixture(0x11), UnitHandle::fixture(0x12), UnitHandle::fixture(0x14)];
+        assert_eq!(unfinished_farm(&mut w, U, sim_world), None);
     }
 
     #[test]
     fn footprint_tests() {
         let sim_world = &mut crate::World::new();
-        let b = 0x2000;
+        let b = UnitHandle::fixture(0x2000);
         let mut w = World::default();
         unit(&mut w, b, P, 5, 10);
         w.footprint = vec![(1, 1), (1, 2), (2, 1)];
         // free tiles: not taken, clear
-        assert!(!site_taken(&mut w, b, P, 5));
-        assert!(footprint_clear(&mut w, b, P, 5, sim_world));
+        assert!(!site_taken(&mut w, Some(b), Some(P), 5));
+        assert!(footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
         // the building alone on a tile; a movable unit on another
         w.blocking.insert((1, 1), vec![b]);
-        w.movable.insert((1, 2), vec![0x30]);
-        assert!(!site_taken(&mut w, b, P, 5));
+        w.movable.insert((1, 2), vec![UnitHandle::fixture(0x30)]);
+        assert!(!site_taken(&mut w, Some(b), Some(P), 5));
         w.log.clear();
-        assert!(!footprint_clear(&mut w, b, P, 5, sim_world));
+        assert!(!footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
         assert_eq!(w.log, vec!["blocking 1,1", "movable 1,1", "blocking 1,2", "movable 1,2"]);
         // farms always pass
-        assert!(footprint_clear(&mut w, b, P, 0x2a, sim_world));
-        assert!(footprint_clear(&mut w, b, P, 0x33a, sim_world));
+        assert!(footprint_clear(&mut w, Some(b), Some(P), 0x2a, sim_world));
+        assert!(footprint_clear(&mut w, Some(b), Some(P), 0x33a, sim_world));
         // another unit blocking: taken, not clear; a runway under type 0x42 counts as free
         w.movable.clear();
-        w.blocking.insert((2, 1), vec![0x40]);
-        assert!(site_taken(&mut w, b, P, 5));
-        assert!(!footprint_clear(&mut w, b, P, 5, sim_world));
-        unit(&mut w, 0x40, P, UNIT_TYPE_AIRPORT_RUNWAY, 10);
-        assert!(!footprint_clear(&mut w, b, P, 5, sim_world));
-        assert!(footprint_clear(&mut w, b, P, 0x42, sim_world));
+        w.blocking.insert((2, 1), vec![UnitHandle::fixture(0x40)]);
+        assert!(site_taken(&mut w, Some(b), Some(P), 5));
+        assert!(!footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
+        unit(&mut w, UnitHandle::fixture(0x40), P, UNIT_TYPE_AIRPORT_RUNWAY, 10);
+        assert!(!footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
+        assert!(footprint_clear(&mut w, Some(b), Some(P), 0x42, sim_world));
         // a gate's own parts do not block it
         let g = w.unit(b);
-        (g.category, g.first) = (CATEGORY_GATE, 0x50);
-        w.unit(0x50).next = 0x40;
-        assert!(footprint_clear(&mut w, b, P, 5, sim_world));
+        (g.category, g.first) = (CATEGORY_GATE, Some(UnitHandle::fixture(0x50)));
+        w.unit(0x50_u64).next = Some(UnitHandle::fixture(0x40));
+        assert!(footprint_clear(&mut w, Some(b), Some(P), 5, sim_world));
 
         // site free: the building, the player's runway under 0x42 and the gate's parts excepted
         let mut w = World::default();
         unit(&mut w, b, P, 5, 10);
-        unit(&mut w, 0x40, P, UNIT_TYPE_AIRPORT_RUNWAY, 10);
-        unit(&mut w, 0x41, P, 3, 10);
-        w.footprint_units = vec![b, 0x40, 0x41];
-        w.standing.insert(0x40, 2);
-        assert!(!site_free(&mut w, b, P, 5, sim_world));
-        assert!(site_free(&mut w, b, P, 0x42, sim_world));
-        assert!(!site_free(&mut w, b, Q, 0x42, sim_world));
+        unit(&mut w, UnitHandle::fixture(0x40), P, UNIT_TYPE_AIRPORT_RUNWAY, 10);
+        unit(&mut w, UnitHandle::fixture(0x41), P, 3, 10);
+        w.footprint_units = vec![b, UnitHandle::fixture(0x40), UnitHandle::fixture(0x41)];
+        w.standing.insert(UnitHandle::fixture(0x40), 2);
+        assert!(!site_free(&mut w, Some(b), Some(P), 5, sim_world));
+        assert!(site_free(&mut w, Some(b), Some(P), 0x42, sim_world));
+        assert!(!site_free(&mut w, Some(b), Some(Q), 0x42, sim_world));
         // a foundation above 1 hit point is in the way even when it stands aside
-        w.footprint_units = vec![0x41];
-        assert!(site_free(&mut w, b, P, 5, sim_world));
-        w.unit(0x41).foundation = true;
-        assert!(!site_free(&mut w, b, P, 5, sim_world));
-        w.unit(0x41).hit_points = 1;
-        assert!(site_free(&mut w, b, P, 5, sim_world));
+        w.footprint_units = vec![UnitHandle::fixture(0x41)];
+        assert!(site_free(&mut w, Some(b), Some(P), 5, sim_world));
+        w.unit(0x41_u64).foundation = true;
+        assert!(!site_free(&mut w, Some(b), Some(P), 5, sim_world));
+        w.unit(0x41_u64).hit_points = 1;
+        assert!(site_free(&mut w, Some(b), Some(P), 5, sim_world));
     }
 }
 
@@ -445,7 +492,7 @@ pub enum NavalAction {
 
 impl NavalAction {
     pub(super) fn immediate(
-        resource: u64,
+        resource: Option<UnitHandle>,
         kind: i32,
         computer: bool,
         fish_search: impl FnOnce() -> (u32, i32),
@@ -454,7 +501,7 @@ impl NavalAction {
             UNIT_TYPE_FARM if computer => Some(Self::Idle),
             UNIT_TYPE_RES_FISH => {
                 let (kind, range) = fish_search();
-                Some(Self::FindFish(FishSearch { fish: resource, kind, range }))
+                Some(Self::FindFish(FishSearch { fish: UnitHandle::opt_u64(resource), kind, range }))
             }
             _ => None,
         }
@@ -462,26 +509,32 @@ impl NavalAction {
 }
 
 pub trait GatheringHost: WorldHost + GatherHost {
-    fn harvest(&mut self, unit: u64, resource: u64, sim_world: &crate::World) -> Harvest;
+    fn harvest(&mut self, unit: UnitHandle, resource: Option<UnitHandle>, sim_world: &crate::World) -> Harvest;
     /// the resource's `TakeHit(unit, UMFloatToLong(unit's attack), 0, 1)`
-    fn take_hit(&mut self, resource: u64, unit: u64, sim_world: &mut crate::World);
+    fn take_hit(&mut self, resource: Option<UnitHandle>, unit: UnitHandle, sim_world: &mut crate::World);
     /// Finish the hit or take one unit of resource, regrow trees and restart the timer.
-    fn finish_work(&mut self, unit: u64, resource: u64, take: bool, sim_world: &mut crate::World);
+    fn finish_work(&mut self, unit: UnitHandle, resource: Option<UnitHandle>, take: bool, sim_world: &mut crate::World);
     /// the unit's player's epoch has high-tech tools; its `ReleaseFireEffect()`; the mining beam to the resource
     /// (the unit's fire effect)
-    fn prepare_tools(&mut self, unit: u64, sim_world: &mut crate::World) -> bool;
+    fn prepare_tools(&mut self, unit: UnitHandle, sim_world: &mut crate::World) -> bool;
     /// Set the gathered type, then face the resource for a land citizen.
-    fn adopt_resource(&mut self, unit: u64, resource: u64, work: AdoptResource, sim_world: &mut crate::World);
+    fn adopt_resource(
+        &mut self,
+        unit: UnitHandle,
+        resource: Option<UnitHandle>,
+        work: AdoptResource,
+        sim_world: &mut crate::World,
+    );
     /// the naval citizen class's `FindResourceOfKind(unit, fish, fish, its sight times 5, the fish's type, ...)`
-    fn find_fish(&mut self, unit: u64, search: FishSearch, sim_world: &mut crate::World) -> u64;
+    fn find_fish(&mut self, unit: UnitHandle, search: FishSearch, sim_world: &mut crate::World) -> Option<UnitHandle>;
     /// A waiting worker starts physics and faces the resource before the animation draw.
-    fn naval_start(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> NavalAction;
-    fn can_fire_over_walls(&mut self, unit: u64, sim_world: &crate::World) -> bool;
+    fn naval_start(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> NavalAction;
+    fn can_fire_over_walls(&mut self, unit: UnitHandle, sim_world: &crate::World) -> bool;
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Facing {
-    Point(u64),
+    Point(Option<UnitHandle>),
     Square { x: i32, y: i32, size: i32 },
 }
 
@@ -489,7 +542,7 @@ pub(super) enum Facing {
 /// effect is queued before changing the carried type. Turning runs later.
 pub struct AdoptResource {
     pub(super) kind: i32,
-    pub(super) face: Option<u64>,
+    pub(super) face: Option<UnitHandle>,
     pub(super) beam: bool,
 }
 
@@ -500,22 +553,24 @@ pub enum GatherCycle {
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn gather_timer(mut self, resource: u64, cycle: GatherCycle) {
+    pub(super) fn gather_timer(mut self, resource: Option<UnitHandle>, cycle: GatherCycle) {
         use super::dop_records::RecordUpdate;
-        super::goal_split::GatherTime::start(self.world, crate::ids::UnitHandle::opt_u64(self.handle), resource);
+        let unit = self.handle.expect("a live worker");
+        super::goal_split::GatherTime::start(self.world, unit, resource);
         if cycle == GatherCycle::Begin {
             self.drop_path();
-            super::gather::ResetPath(None).apply(self.world, crate::ids::UnitHandle::opt_u64(self.handle));
+            super::gather::ResetPath(None).apply(self.world, unit);
             self.halt_goal(6);
         }
     }
 }
 
-impl crate::units::dop_records::RecordUpdate for AdoptResource {
+impl crate::units::dop_records::RecordUpdate<UnitHandle> for AdoptResource {
     type Output = Option<Facing>;
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         use crate::units::cu_records::{ClassField, Query};
-        if self.beam {
+        // The unit keeps its beam, so that leaving the ore or the next gathering ends it.
+        let beam = self.beam.then(|| {
             use crate::world::effects::{EffectPlace, EffectRequest};
             let resource = self.face.expect("ore gathering faces the resource");
             let [x, y, z] = super::unit_geom::position_of_in(world, resource);
@@ -524,18 +579,19 @@ impl crate::units::dop_records::RecordUpdate for AdoptResource {
                 .graphic_effects
                 .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32)
                 as u64;
-            world.emit_effect(EffectRequest {
+            let request = EffectRequest {
                 graphic_effect,
                 place: EffectPlace::UnitToPoint {
-                    unit,
+                    unit: Some(unit),
                     at: ee_base::math::types::Ge3DPoint { x, y, z },
                     goal_index: 0,
                 },
-            });
-        }
+            };
+            world.create_effect(request).handle
+        });
         if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
-            if self.beam {
-                u.complex.mFireEffect.mValue = 0;
+            if let Some(beam) = beam {
+                u.complex.mFireEffect.mValue = beam.0;
             }
             u.unit.mResourceType = self.kind as u32;
         }
@@ -548,32 +604,32 @@ impl crate::units::dop_records::RecordUpdate for AdoptResource {
                 size,
             })
         } else {
-            Some(Facing::Point(target))
+            Some(Facing::Point(Some(target)))
         }
     }
 }
 
 impl crate::units::step::UnitStep<'_> {
-    fn regrow_tree(&mut self, resource: u64) -> Option<crate::astar::cm_world::Regrowth> {
+    fn regrow_tree(&mut self, resource: Option<UnitHandle>) -> Option<crate::astar::cm_world::Regrowth> {
         let tree = crate::world::UnitView::from_world_handle(self.world, resource)
             .and_then(|u| u.class_in(self.world))
             .is_some_and(|c| c.tree());
         if tree {
-            crate::astar::cm_world::Regrowth::begin(self.world, crate::ids::UnitHandle::from_u64(resource), self.handle)
+            crate::astar::cm_world::Regrowth::begin(self.world, resource, self.handle)
         } else {
             None
         }
     }
 
     /// Keep the previous resource linked until the usual release callback.
-    pub(super) fn credit_gatherer(&mut self, resource: u64) -> crate::units::cu_world::LinkChange {
+    pub(super) fn credit_gatherer(&mut self, resource: Option<UnitHandle>) -> crate::units::cu_world::LinkChange {
         if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
             unit.unit.mResourceAmount += 1;
         }
         let previous = crate::units::cu_records::LinkedUnit::LastResource.get(self.world, self.handle);
         crate::units::cu_world::LinkChange {
             previous,
-            next: crate::ids::UnitHandle::from_u64(resource),
+            next: resource,
             link: crate::units::cu_records::Link::LastResource,
         }
     }
@@ -597,12 +653,16 @@ pub(super) enum GatherCall {
 }
 
 impl GatherStep {
-    pub(super) fn advance(self, mut step: super::step::UnitStep<'_>, resource: u64) -> Option<GatherCall> {
+    pub(super) fn advance(
+        self,
+        mut step: super::step::UnitStep<'_>,
+        resource: Option<UnitHandle>,
+    ) -> Option<GatherCall> {
         use super::{cu_world::PendingLink, dop_records::RecordUpdate, step::UnitStep};
         let unit = step.handle;
         let regrowth = match self {
             Self::Adopt(work) => {
-                if let Some(target) = work.apply(step.world, crate::ids::UnitHandle::opt_u64(unit)) {
+                if let Some(target) = work.apply(step.world, unit.expect("a live worker")) {
                     return Some(GatherCall::Turn(target));
                 }
                 step.gather_timer(resource, GatherCycle::Begin);
@@ -640,8 +700,13 @@ fn on_land(category: i32) -> bool {
 
 /// 0x622ae2 `BeginGathering`: the animation for the resource (hunt, farm, chop, mine; with high-tech tools the fire
 /// effect released, a mining beam for ore), the resource type, facing it, the work timer, the gatherer stopped
-pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64, sim_world: &mut crate::World) {
-    let r = h.harvest(unit, resource, sim_world);
+pub fn begin_gathering(
+    h: &mut dyn GatheringHost,
+    unit: UnitHandle,
+    resource: UnitHandle,
+    sim_world: &mut crate::World,
+) {
+    let r = h.harvest(unit, Some(resource), sim_world);
     let mut beam = false;
     if r.worker_category == CATEGORY_NAVAL_CITIZEN {
         h.set_animation(unit, 0xb, sim_world);
@@ -663,7 +728,7 @@ pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64, sim_
     }
     h.adopt_resource(
         unit,
-        resource,
+        Some(resource),
         AdoptResource {
             kind: r.resource_type,
             face: (r.worker_category != CATEGORY_NAVAL_CITIZEN).then_some(resource),
@@ -675,7 +740,12 @@ pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64, sim_
 
 /// 0x62410b `Work`: one gathering tick: a living resource but a farm is hit with the gatherer's attack, else one unit
 /// of it is taken; the animation follows; a tree regrows; the work timer restarts
-pub fn gather_work(h: &mut dyn GatheringHost, unit: u64, resource: u64, sim_world: &mut crate::World) {
+pub fn gather_work(
+    h: &mut dyn GatheringHost,
+    unit: UnitHandle,
+    resource: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     let r = h.harvest(unit, resource, sim_world);
     let state = i64::from(r.animation);
     let hit = r.hit_points != 0 && r.unit_type != UNIT_TYPE_FARM;
@@ -696,13 +766,18 @@ pub fn gather_work(h: &mut dyn GatheringHost, unit: u64, resource: u64, sim_worl
 
 /// 0x624250 `SearchNavalResource`'s world part: 0 idle (no resource, or a computer player's farm), 1 another fish
 /// (the result), 2 nothing, 3 waits facing the resource (animation 7 or 8 by the physics draw)
-pub fn naval_search(h: &mut dyn GatheringHost, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> (i64, u64) {
+pub fn naval_search(
+    h: &mut dyn GatheringHost,
+    unit: UnitHandle,
+    goal: GoalId,
+    sim_world: &mut crate::World,
+) -> (i64, Option<UnitHandle>) {
     match h.naval_start(unit, goal, sim_world) {
-        NavalAction::Idle => (0, 0),
+        NavalAction::Idle => (0, None),
         NavalAction::FindFish(search) => {
             let found = h.find_fish(unit, search, sim_world);
-            if found == 0 || found == search.fish {
-                (2, 0)
+            if found.is_none() || found == UnitHandle::from_u64(search.fish) {
+                (2, None)
             } else {
                 (1, found)
             }
@@ -710,7 +785,7 @@ pub fn naval_search(h: &mut dyn GatheringHost, unit: u64, goal: GoalId, sim_worl
         NavalAction::Wait(draw) => {
             let animation = if draw < 0.5 || h.can_fire_over_walls(unit, sim_world) { 7 } else { 8 };
             h.set_animation(unit, animation, sim_world);
-            (3, 0)
+            (3, None)
         }
     }
 }
@@ -721,7 +796,7 @@ mod gathering_tests {
     use crate::units::build::tests::{World, P};
 
     impl GatheringHost for World {
-        fn harvest(&mut self, unit: u64, resource: u64, _sim_world: &crate::World) -> Harvest {
+        fn harvest(&mut self, unit: UnitHandle, resource: Option<UnitHandle>, _sim_world: &crate::World) -> Harvest {
             let worker = *self.unit(unit);
             let r = self.unit(resource);
             Harvest {
@@ -733,53 +808,70 @@ mod gathering_tests {
                 unit_type: r.unit_type,
             }
         }
-        fn take_hit(&mut self, resource: u64, unit: u64, _sim_world: &mut crate::World) {
-            self.log.push(format!("hit {resource:x} {unit:x}"));
+        fn take_hit(&mut self, resource: Option<UnitHandle>, unit: UnitHandle, _sim_world: &mut crate::World) {
+            self.log.push(format!("hit {resource:x} {unit:x}", resource = UnitHandle::opt_u64(resource)));
             let r = self.unit(resource);
             r.hit_points = (r.hit_points - 4).max(0);
         }
-        fn finish_work(&mut self, unit: u64, resource: u64, take: bool, sim_world: &mut crate::World) {
+        fn finish_work(
+            &mut self,
+            unit: UnitHandle,
+            resource: Option<UnitHandle>,
+            take: bool,
+            sim_world: &mut crate::World,
+        ) {
             if take {
-                self.log.push(format!("take {resource:x} {unit:x}"));
+                self.log.push(format!("take {resource:x} {unit:x}", resource = UnitHandle::opt_u64(resource)));
             }
             if self.build_unit(resource, sim_world).is_tree {
-                self.log.push(format!("regrow {resource:x}"));
+                self.log.push(format!("regrow {resource:x}", resource = UnitHandle::opt_u64(resource)));
             }
-            self.log.push(format!("timer {unit:x} {resource:x}"));
+            self.log.push(format!("timer {unit:x} {resource:x}", resource = UnitHandle::opt_u64(resource)));
         }
-        fn prepare_tools(&mut self, unit: u64, _sim_world: &mut crate::World) -> bool {
+        fn prepare_tools(&mut self, unit: UnitHandle, _sim_world: &mut crate::World) -> bool {
             if self.knobs.get("tools").copied().unwrap_or(0) == 0 {
                 return false;
             }
             self.log.push(format!("release {unit:x}"));
             true
         }
-        fn adopt_resource(&mut self, unit: u64, resource: u64, work: AdoptResource, sim_world: &mut crate::World) {
+        fn adopt_resource(
+            &mut self,
+            unit: UnitHandle,
+            resource: Option<UnitHandle>,
+            work: AdoptResource,
+            sim_world: &mut crate::World,
+        ) {
             let AdoptResource { kind: resource_type, face, beam } = work;
             if beam {
                 self.log.push(format!("beam {unit:x} {:x}", face.unwrap()));
             }
             self.log.push(format!("type {unit:x} {resource_type}"));
             if let Some(target) = face {
-                crate::units::build::BuildHost::face_target(self, unit, target, sim_world);
+                crate::units::build::BuildHost::face_target(self, unit, Some(target), sim_world);
             }
-            self.log.push(format!("timer {unit:x} {resource:x}"));
+            self.log.push(format!("timer {unit:x} {resource:x}", resource = UnitHandle::opt_u64(resource)));
             crate::units::rust_goal::GoalHost::drop_path(self, unit);
             self.reset_active_path(unit, None, sim_world);
             self.log.push(format!("halt {unit:x} 6"));
         }
-        fn find_fish(&mut self, _unit: u64, _search: FishSearch, _sim_world: &mut crate::World) -> u64 {
-            self.knobs.get("fish").copied().unwrap_or(0) as u64
+        fn find_fish(
+            &mut self,
+            _unit: UnitHandle,
+            _search: FishSearch,
+            _sim_world: &mut crate::World,
+        ) -> Option<UnitHandle> {
+            UnitHandle::from_u64(self.knobs.get("fish").copied().unwrap_or(0) as u64)
         }
-        fn naval_start(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> NavalAction {
+        fn naval_start(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> NavalAction {
             use crate::units::{build::BuildHost, rust_goal::GoalHost};
             let resource = crate::units::gather::gather_units(self.world_owner(), goal, sim_world).0;
-            if resource == 0 {
+            if resource.is_none() {
                 return NavalAction::Idle;
             }
             let kind = self.build_unit(resource, sim_world).unit_type;
             if let Some(action) =
-                NavalAction::immediate(resource, kind, self.build_unit(unit, sim_world).computer, || (0, 0))
+                NavalAction::immediate(resource, kind, self.build_unit(Some(unit), sim_world).computer, || (0, 0))
             {
                 return action;
             }
@@ -787,19 +879,20 @@ mod gathering_tests {
             self.face_target(unit, resource, sim_world);
             NavalAction::Wait(self.naval_random.generate())
         }
-        fn can_fire_over_walls(&mut self, _unit: u64, _sim_world: &crate::World) -> bool {
+        fn can_fire_over_walls(&mut self, _unit: UnitHandle, _sim_world: &crate::World) -> bool {
             self.knobs.get("walls").copied().unwrap_or(0) != 0
         }
     }
 
-    const U: u64 = 0x1000;
-    const R: u64 = 0x2000;
+    const U: UnitHandle = UnitHandle::fixture(0x1000);
+    const R: UnitHandle = UnitHandle::fixture(0x2000);
 
     fn world(category: i32, r_category: i32, r_type: i32, resource: i32, hp: i32) -> World {
         let mut w = World::default();
         w.unit(U).category = category;
         let r = w.unit(R);
-        (r.category, r.unit_type, r.resource_type, r.hit_points, r.player) = (r_category, r_type, resource, hp, P);
+        (r.category, r.unit_type, r.resource_type, r.hit_points, r.player) =
+            (r_category, r_type, resource, hp, Some(P));
         w
     }
 
@@ -814,13 +907,21 @@ mod gathering_tests {
         resource.rts.mTileX = -3;
         resource.rts.mTileY = 13;
         let (_, target) = world.units_mut().insert(resource, false);
-        let adopt = |world: &mut crate::World, face| AdoptResource { kind: -1, face, beam: false }.apply(world, unit);
-        assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Point(target)));
+        let adopt = |world: &mut crate::World, face| {
+            AdoptResource { kind: -1, face, beam: false }.apply(world, UnitHandle::from_u64(unit).unwrap())
+        };
+        assert_eq!(
+            adopt(&mut world, Some(UnitHandle::from_u64(target).unwrap())),
+            Some(Facing::Point(UnitHandle::from_u64(target)))
+        );
         assert_eq!(world.units().get(id).unwrap().unit.mResourceType, u32::MAX);
         let mut c = crate::world::unit_class::UnitClass::new();
         c.fields.mTileSize = 3;
         world.unit_classes_mut().insert(class, c);
-        assert_eq!(adopt(&mut world, Some(target)), Some(Facing::Square { x: -3, y: 13, size: 3 }));
+        assert_eq!(
+            adopt(&mut world, Some(UnitHandle::from_u64(target).unwrap())),
+            Some(Facing::Square { x: -3, y: 13, size: 3 })
+        );
         assert_eq!(adopt(&mut world, None), None);
     }
 
@@ -833,7 +934,7 @@ mod gathering_tests {
         gatherer.complex.mLastResource = Some(old);
         gatherer.unit.mResourceAmount = 7;
         let (id, handle) = world.units_mut().insert(gatherer, false);
-        let change = UnitStep::new(&mut world, handle, false).credit_gatherer(17);
+        let change = UnitStep::new(&mut world, handle, false).credit_gatherer(Some(UnitHandle::fixture(17)));
         assert_eq!(
             (change.previous, change.next),
             (crate::ids::UnitHandle::from_u64(resource), crate::ids::UnitHandle::from_raw(17))
@@ -864,7 +965,8 @@ mod gathering_tests {
             target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
             target.unit.mResourceType = RESOURCE_STONE as u32;
             let (new, resource) = world.units_mut().insert(target, false);
-            let pause = GatherStep::Credit.advance(UnitStep::for_tick(&mut world, unit), resource);
+            let pause =
+                GatherStep::Credit.advance(UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(resource));
             assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 4);
             if last {
                 let Some(GatherCall::Release(link, release)) = pause else { panic!("missing resource destructor") };
@@ -873,7 +975,8 @@ mod gathering_tests {
                 assert_eq!(cx.mLastResource, Some(old));
                 assert_eq!(cx.mWorkTimer, 45);
                 world.units_mut().remove(old);
-                let next = GatherStep::Relink(link).advance(UnitStep::for_tick(&mut world, unit), resource);
+                let next = GatherStep::Relink(link)
+                    .advance(UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(resource));
                 assert!(next.is_none());
             } else {
                 assert!(pause.is_none());
@@ -904,11 +1007,11 @@ mod gathering_tests {
         target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         target.unit.mResourceType = RESOURCE_STONE as u32;
         let (_, resource) = world.units_mut().insert(target, false);
-        UnitStep::for_tick(&mut world, unit).gather_timer(resource, GatherCycle::Repeat);
+        UnitStep::for_tick(&mut world, unit).gather_timer(UnitHandle::from_u64(resource), GatherCycle::Repeat);
         let fields = &world.units().get(id).unwrap().complex;
         assert_eq!((fields.mWorkTimer, fields.mVelocity, fields.mCurrentPhysicsAction), (0, 2.5, 17));
         assert_eq!(world.goals().get(goal).unwrap().path_attempts, 4);
-        UnitStep::for_tick(&mut world, unit).gather_timer(resource, GatherCycle::Begin);
+        UnitStep::for_tick(&mut world, unit).gather_timer(UnitHandle::from_u64(resource), GatherCycle::Begin);
         let fields = &world.units().get(id).unwrap().complex;
         assert_eq!((fields.mVelocity, fields.mCurrentPhysicsAction), (0., 6));
         assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);
@@ -968,17 +1071,17 @@ mod gathering_tests {
         // a living animal on land: hit, the animation by its life, no regrowth
         let mut w = world(CATEGORY_LAND_CITIZEN, CATEGORY_LAND, 7, RESOURCE_FOOD, 6);
         w.unit(U).animation = 11;
-        gather_work(&mut w, U, R, sim_world);
+        gather_work(&mut w, U, Some(R), sim_world);
         assert_eq!(w.log, vec!["hit 2000 1000", "timer 1000 2000"]);
-        gather_work(&mut w, U, R, sim_world);
+        gather_work(&mut w, U, Some(R), sim_world);
         assert_eq!(w.log[2..], ["hit 2000 1000", "animation 1000 10", "timer 1000 2000"]);
         // a farm: one unit taken; a dead tree: taken and regrown
         let mut w = world(CATEGORY_LAND_CITIZEN, 0, UNIT_TYPE_FARM, RESOURCE_FOOD, 5);
-        gather_work(&mut w, U, R, sim_world);
+        gather_work(&mut w, U, Some(R), sim_world);
         assert_eq!(w.log, vec!["take 2000 1000", "timer 1000 2000"]);
         let mut w = world(CATEGORY_LAND_CITIZEN, 0, 9, RESOURCE_WOOD, 0);
         w.unit(R).is_tree = true;
-        gather_work(&mut w, U, R, sim_world);
+        gather_work(&mut w, U, Some(R), sim_world);
         assert_eq!(w.log, vec!["take 2000 1000", "regrow 2000", "timer 1000 2000"]);
     }
 
@@ -991,25 +1094,28 @@ mod gathering_tests {
             rust_goal::{Held, TEST_GOAL_OWNER},
         };
         let goal = TEST_GOAL_OWNER.update(|sim_world| goal_obj::goal_new(gather::GOAL_GATHER, false, sim_world));
-        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (0, 0));
+        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (0, None));
         TEST_GOAL_OWNER.update(|world| gather::Edit::Resource(Held::Object(R)).apply_in(world.goals_mut(), goal));
-        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (2, 0));
-        w.knobs.insert("fish", R as i64);
-        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (2, 0));
+        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (2, None));
+        w.knobs.insert("fish", R.raw_u64() as i64);
+        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (2, None));
         w.knobs.insert("fish", 0x3000);
-        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (1, 0x3000));
+        assert_eq!(
+            TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)),
+            (1, UnitHandle::from_u64(0x3000))
+        );
         // a computer player's farm: idle; another resource: wait facing it, 7 or 8 by the draw
         w.unit(R).unit_type = UNIT_TYPE_FARM;
         w.unit(U).computer = true;
-        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (0, 0));
+        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (0, None));
         w.unit(U).computer = false;
         assert_eq!(w.naval_random.seed(), 8000);
-        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (3, 0));
+        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (3, None));
         assert_eq!(w.log[w.log.len() - 3..], ["physics 1000 4", "face 1000 2000", "animation 1000 8"]);
         assert_eq!(w.naval_random.seed(), ee_base::random::URandom::new(8000).next_in_series());
         w.naval_random.set_seed(8000);
         w.knobs.insert("walls", 1);
-        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (3, 0));
+        assert_eq!(TEST_GOAL_OWNER.update(|sim_world| naval_search(&mut w, U, goal, sim_world)), (3, None));
         TEST_GOAL_OWNER.update(|world| gather::Edit::Resource(Held::None).apply_in(world.goals_mut(), goal));
         TEST_GOAL_OWNER.update(|sim_world| goal_obj::goal_delete_in(TEST_GOAL_OWNER, goal, sim_world));
         assert_eq!(w.log.last().unwrap(), "animation 1000 7");

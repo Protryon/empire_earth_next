@@ -7,7 +7,7 @@ use ee_sim::app::{
     active::StepList,
     active_ffi::{active_list_in, queue_unit_in},
 };
-use ee_sim::ids::{ActionHandle, ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, TechNodeId};
+use ee_sim::ids::{ActionHandle, ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, TechNodeId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::{
     batch::TickHeader,
@@ -118,15 +118,15 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
         let upgrade = world.register_upgrade(other);
         let upgrades = &mut world.player_mut(PlayerId::new(2).unwrap()).unwrap().objects.upgrades;
         upgrades.resize(id.index() + 1, 0);
-        upgrades[id.index()] = upgrade;
+        upgrades[id.index()] = upgrade.raw_u64();
     }
     world.unit_classes_mut().insert(id, class);
     let upgrade = world.register_upgrade(stats);
     let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
     let index = usize::from(id.raw());
     upgrades.resize(index + 1, 0);
-    upgrades[index] = upgrade;
-    (id, StatsHandle::from_u64(upgrade).unwrap())
+    upgrades[index] = upgrade.raw_u64();
+    (id, upgrade)
 }
 
 /// Use the same record members and admission sequence as the server.
@@ -639,6 +639,7 @@ impl Driver {
                 // A scripted ignition targets the first passenger. The second
                 // passenger is exposed to the same spread test as a live helper.
                 let passengers = self.passengers.expect("physics fire fixture");
+                let passengers = passengers.map(|unit| UnitHandle::from_u64(unit).expect("a passenger"));
                 let fire = ContagionFunctor {
                     fields: EeContagionFunctorFields {
                         mKind: EE_CALAMITY_FUNCTOR_FIRE,
@@ -666,7 +667,7 @@ impl Driver {
                             params.chance,
                             params.radius * params.radius,
                             || world.borrow_mut().draw(),
-                            || contagion_store::held_distance_in(&world.borrow(), source, near),
+                            || contagion_store::held_distance_in(&world.borrow(), Some(source), near),
                         )
                     });
                     if spread.takes {
@@ -716,7 +717,10 @@ impl Driver {
                 Output::Effect { request, reserved: Some(handle) } => {
                     assert_eq!(request.graphic_effect, shared.graphic_effects.get(0) as u64);
                     let EffectPlace::Unit { unit, .. } = request.place else { panic!("unexpected effect placement") };
-                    Event::Ignite(self.passengers.iter().flatten().position(|&h| h == unit).unwrap(), handle)
+                    Event::Ignite(
+                        self.passengers.iter().flatten().position(|&h| UnitHandle::from_u64(h) == unit).unwrap(),
+                        handle,
+                    )
                 }
                 Output::FinishFire(handle) => Event::Finish(handle),
                 Output::ScenarioNotice(ee_sim::world::outputs::ScenarioNotice::SeatOut(id)) => Event::SeatOut(id),

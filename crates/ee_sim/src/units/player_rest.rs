@@ -1,6 +1,6 @@
 //! More of `EEPlayer`'s bodies (the world lane, round 2: were EEPlayer.cpp's): `GetNearestArea`, `GetChecksum`,
 //! `GetHerdsOfType`, `RegisterTowns`/`RegisterHerds`, `UnitRemoved`, `RemoveAlly`, `RemovePatrolGroup`,
-//! `FinishUnitsLoad`, `LoadAllClassMedia`/`UnloadAllClassMedia`, `UnitGoalDone`, `RefreshTownGroups`, the wonders'
+//! `FinishUnitsLoad`, `UnitGoalDone`, `RefreshTownGroups`, the wonders'
 //! timers, `SetAllResources`, `UpdateAirTraffic`, `RemovingUnit`, `SetGameResult` and `AdoptTownPatrol`.
 //! [`RestHost`] separates the ordered player operations from their live records and game services.
 
@@ -8,7 +8,6 @@
 
 use crate::ids::PlayerHandle;
 use crate::units::player_lists::PlayerList;
-use crate::units::player_upgrades::LoadedClass;
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
@@ -53,11 +52,6 @@ trait FootprintRecords {
     fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
 }
 
-pub trait MediaCheck {
-    fn missing_media(&mut self, player: PlayerHandle, class: i32, buttons: bool) -> Option<Vec<u8>>;
-    /// Append a warning to the player's media list.
-    fn media_warning(&mut self, p: PlayerHandle, text: Vec<u8>);
-}
 pub trait TownSearch {
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
     fn nearest_town(&mut self, player: PlayerHandle, point: (i32, i32), continent: Option<u16>) -> u64;
@@ -202,105 +196,19 @@ pub fn remove_ally(world: &mut crate::World, players: &[u64], other: PlayerHandl
     }
 }
 
-/// Finish the player's roster in list order. Legacy foundations interrupt the
-/// walk between complex and base repair while their media is reloaded.
-pub struct LoadUnits {
-    player: PlayerHandle,
-    previous: Option<u64>,
-    legacy: bool,
-}
-
-pub struct FoundationReload {
-    unit: u64,
-    media: super::dop_records::FoundationMedia,
-}
-
-impl LoadUnits {
-    pub fn new(player: PlayerHandle, version: (u32, u32)) -> Self {
-        Self { player, previous: Some(0), legacy: matches!(version, (0, 0..=200)) }
-    }
-
-    /// After a callback both the base stats and the next link may have changed.
-    pub fn advance(&mut self, world: &mut crate::World) -> Option<FoundationReload> {
-        use super::dop_records::{RecordEdit, RecordUpdate};
-        loop {
-            let previous = self.previous?;
-            if previous != 0 {
-                super::step::UnitStep::for_tick(world, previous).finish_load();
-            }
-            self.previous = super::player_units::next_unit_in(world, self.player, previous).filter(|&unit| unit != 0);
-            let unit = self.previous?;
-            let row = world.units().get_by_handle(unit)?;
-            if row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
-                let edit = RecordEdit::FinishFractions { legacy: self.legacy };
-                if let Some(media) = edit.apply(world, unit) {
-                    return Some(FoundationReload { unit, media });
-                }
-            }
+/// Finish the player's roster in list order after a save has loaded. A save up to version 0.200 did not say which
+/// buildings are foundations: `legacy` finds them.
+pub fn finish_units(world: &mut crate::World, player: PlayerHandle, version: (u32, u32)) {
+    use super::dop_records::{RecordEdit, RecordUpdate};
+    let legacy = matches!(version, (0, 0..=200));
+    let mut previous = 0;
+    while let Some(unit) = super::player_units::next_unit_in(world, player, previous).filter(|&unit| unit != 0) {
+        let Some(row) = world.units().get_by_handle(unit) else { return };
+        if row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            RecordEdit::FinishFractions { legacy }.apply(world, unit);
         }
-    }
-}
-
-#[cfg(not(test))]
-impl FoundationReload {
-    pub fn unload(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> u64 {
-        use super::{host_fwd, upgrade_media};
-        let Self { unit, media } = self;
-        host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload, sim_world);
-        unit
-    }
-}
-
-/// Editor media is applied outside the world borrow. Resolve the next class
-/// from the live table after each operation, even during unload.
-pub struct EditorClassMedia {
-    player: PlayerHandle,
-    cursor: MediaCursor,
-}
-
-enum MediaCursor {
-    Load(Option<LoadedClass>),
-    Unload(usize),
-    Done,
-}
-
-impl EditorClassMedia {
-    pub fn load(player: PlayerHandle) -> Self {
-        Self { player, cursor: MediaCursor::Load(None) }
-    }
-    pub fn unload(player: PlayerHandle) -> Self {
-        Self { player, cursor: MediaCursor::Unload(0) }
-    }
-
-    pub fn advance(&mut self, world: &mut crate::World) -> Option<super::uc_media::ClassMediaWork> {
-        use super::uc_media::ClassSource;
-        loop {
-            let source = match std::mem::replace(&mut self.cursor, MediaCursor::Done) {
-                MediaCursor::Load(previous) => {
-                    // Record the last load's unit type only after its callback.
-                    let next = super::player_upgrades::next_loaded_media(world, Some(self.player), previous)?;
-                    self.cursor = MediaCursor::Load(Some(next));
-                    ClassSource::Handle(next.class)
-                }
-                MediaCursor::Unload(index) => {
-                    let lists = world
-                        .player_by_handle_mut(self.player)
-                        .and_then(|p| p.lists.as_deref_mut())
-                        .expect("live player for mLists");
-                    let slots = &mut lists[PlayerList::SoundClasses];
-                    let Some(&slot) = slots.get(index) else {
-                        slots.clear();
-                        return None;
-                    };
-                    self.cursor = MediaCursor::Unload(index + 1);
-                    ClassSource::Slot(slot as usize)
-                }
-                MediaCursor::Done => return None,
-            };
-            if let Some(work) = source.snapshot(world) {
-                return Some(work);
-            }
-        }
+        super::step::UnitStep::for_tick(world, unit).finish_load();
+        previous = unit;
     }
 }
 
@@ -415,7 +323,9 @@ impl PatrolScan {
             world.towns_mut().assign_patrol(town, group);
         }
         while let Some(town) = mode.next(world, player, &mut self.remaining) {
-            if let Some((id, route)) = crate::cp::town_world::PatrolPoints::plan(world, town) {
+            let plan = crate::ids::TownHandle::from_u64(town)
+                .and_then(|town| crate::cp::town_world::PatrolPoints::plan(world, town));
+            if let Some((id, route)) = plan {
                 self.pending = Some((id, route.group()));
                 return Some(route);
             }
@@ -638,7 +548,6 @@ trait ReloadHost {
     fn copy_database(&mut self, tree: crate::ids::TechTreeId, sim_world: &mut crate::World);
     fn deliver_upgrade(&mut self, action: super::selection::UpgradeAction, sim_world: &mut crate::World);
     fn apply_research(&mut self, tree: crate::tech::nodes::BoundTree, research: bool, sim_world: &mut crate::World);
-    fn unload_player_class(&mut self, player: PlayerHandle, class: i32, sim_world: &mut crate::World);
 }
 
 #[derive(Clone, Copy)]
@@ -656,7 +565,7 @@ pub enum ReloadWork {
     Apply(Option<crate::tech::nodes::BoundTree>),
 }
 
-/// The editor keeps only the original media order and epoch range across
+/// The editor keeps only the original epoch range across
 /// callbacks. The player's installed tree can change at every boundary.
 pub struct TechTreeReload {
     player: PlayerHandle,
@@ -666,7 +575,6 @@ pub struct TechTreeReload {
     refresh: super::selection::UpgradeRefresh,
     upgrade: Option<super::selection::UpgradeAction>,
     epoch_range: (i32, i32),
-    media: Vec<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -681,7 +589,6 @@ impl TechTreeReload {
             player,
             skip_research,
             epoch_range: (0, 0),
-            media: Vec::new(),
             file: MemoryFile::new(ee_base::fs::MemoryBuffer::new(1000, true, 1)),
             step: ReloadStep::Capture,
             refresh: Default::default(),
@@ -690,18 +597,12 @@ impl TechTreeReload {
     }
 
     fn capture(&mut self, world: &crate::World) {
-        // Media belongs to this allocation, even if a different player
+        // The range belongs to this allocation, even if a different player
         // currently occupies its slot and supplies the serialized tree.
         let Some(tree) = world.player_by_handle(self.player).and_then(|p| p.objects.mTechnologies) else { return };
         let store = world.tech();
         let fields = store.tree_fields(tree);
         self.epoch_range = (fields.mStartEpoch, fields.mEndEpoch);
-        self.media = store
-            .node_keys(tree, None)
-            .filter_map(|id| store.tree_get(tree, id))
-            .filter(|&n| store.fields(n).mIsUnitMediaLoaded)
-            .filter_map(|n| store.node_data(n).map(|d| d.fields.mUnitClass))
-            .collect();
     }
 
     pub fn advance(&mut self, world: &mut crate::World) -> ReloadWork {
@@ -739,7 +640,7 @@ impl TechTreeReload {
                 return ReloadWork::Apply(restored);
             }
         }
-        // Bind and start the first upgrade in this edit. Subsequent media,
+        // Bind and start the first upgrade in this edit. Subsequent
         // panel and effect callbacks resume the cursor without rebinding.
         if !matches!(self.step, ReloadStep::Refresh) {
             super::player_body::finish_editor_reset(world, self.player);
@@ -781,37 +682,11 @@ impl TechTreeReload {
                 if let Some(tree) = tree {
                     host.apply_research(tree, !self.skip_research, sim_world);
                 }
-                return self.finish(host, sim_world);
+                return ReloadProgress::Finished;
             }
         };
         ReloadProgress::Continue
     }
-
-    fn finish(&mut self, host: &mut impl ReloadHost, sim_world: &mut crate::World) -> ReloadProgress {
-        for class in self.media.drain(..) {
-            host.unload_player_class(self.player, class, sim_world);
-        }
-        ReloadProgress::Finished
-    }
-}
-
-/// `CheckButtonsPreloaded(class)` (`buttons`) and `LoadUnitClassMedia(class)` (which loads nothing): a warning for
-/// the media dump when the class's buttons (media) were not preloaded for the player.
-pub fn media_check<H: MediaCheck + ?Sized>(h: &mut H, p: PlayerHandle, class: i32, buttons: bool) {
-    if let Some(text) = h.missing_media(p, class, buttons) {
-        h.media_warning(p, text);
-    }
-}
-
-/// The warning's text, NUL-terminated (the original's `sprintf`; the id as `%ld`).
-pub fn media_warning(name: &[u8], buttons: bool, id: u32) -> Vec<u8> {
-    let mut text = b"The unit ".to_vec();
-    text.extend_from_slice(name);
-    let kind: &[u8] = if buttons { b" BUTTONS might" } else { b" might" };
-    text.extend_from_slice(kind);
-    let id = id as i32;
-    text.extend(format!(" not have been preloaded for player {id} - have a programmer verify this.\n\0").bytes());
-    text
 }
 
 /// A walk stops at the first part whose flag already has the desired value.
@@ -913,12 +788,7 @@ pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, members: &[u64], killed:
     }
 }
 
-/// Owned report rows. No file operations run while a player, upgrade or unit is borrowed.
-pub struct MediaReport {
-    pub players: Vec<Option<PlayerMedia>>,
-    pub leaks: Vec<LeakedUnit>,
-}
-
+/// A unit that outlived the game. The rows are owned: no file operation runs while a unit is borrowed.
 pub struct LeakedUnit {
     pub tile: [i32; 2],
     pub id: u32,
@@ -927,84 +797,26 @@ pub struct LeakedUnit {
     pub class_name: String,
 }
 
-pub struct PlayerMedia {
-    id: i32,
-    name: Vec<u8>,
-    counts: Vec<(String, i32)>,
-    warnings: Vec<std::ffi::CString>,
-}
-
-impl PlayerMedia {
-    fn capture(w: &crate::World, handle: u64) -> Option<Self> {
-        let player = w.player_by_handle(handle)?;
-        // The name follows the installed slot, even if the header currently
-        // refers to a staged player. Media counts and warnings use the handle.
-        let name = w
-            .player_id_of_addr(handle as usize)
-            .and_then(|slot| w.player(slot))
-            .map(|p| p.names.mName.bytes_vec())
-            .unwrap_or_default();
-        let counts = player
-            .objects
-            .upgrades
-            .iter()
-            .filter_map(|&handle| {
-                let upgrade = w.upgrade(handle)?;
-                let count = upgrade.fields.mMediaCount;
-                if count <= 0 {
-                    return None;
-                }
-                let class = w.class(upgrade.class_id()?)?;
-                Some((class.name_str().to_owned(), count))
-            })
-            .collect();
-        let warnings = player.lists.as_deref().expect("live player for mLists").warnings.clone();
-        Some(Self { id: player.raw_id() as i32, name, counts, warnings })
-    }
-
-    pub fn write(&self, mut write: impl FnMut(&[u8])) {
-        let head = format!("Media Information For Player {}, The Players Name is ", self.id);
-        write(&[head.as_bytes(), &self.name, b"\n\n"].concat());
-        for (name, count) in &self.counts {
-            write(format!("\t{name} has a media count of {count}\n").as_bytes());
-        }
-        write(b"\n\n\t\tMedia that might not have been loaded correctly:\n");
-        for warning in &self.warnings {
-            let mut line = b"\t\t".to_vec();
-            line.extend_from_slice(warning.as_bytes());
-            write(&line);
-        }
-    }
-}
-
-impl MediaReport {
-    /// Read the roster in header order, including empty player slots, and
-    /// snapshot pooled units in the same world before the driver writes files.
-    pub fn capture(w: &crate::World, players: impl IntoIterator<Item = u64>, include_leaks: bool) -> Self {
-        let players = players.into_iter().map(|handle| PlayerMedia::capture(w, handle)).collect();
-        let mut leaks = Vec::new();
-        if include_leaks {
-            for (_, entry) in w.units().entries().filter(|(_, e)| e.pooled) {
-                let unit = &entry.unit;
-                let class_name = unit
-                    .unit
-                    .mUnitClass
-                    .and_then(|id| w.class(id))
-                    .map(|c| c.name_str().to_owned())
-                    .unwrap_or_default();
-                leaks.push(LeakedUnit {
-                    tile: [unit.rts.mTileX, unit.rts.mTileY],
-                    id: unit.rts.mUnitID,
-                    command: crate::units::script::command_kind(w, unit.complex.mCommand),
-                    growth: unit.complex.mGrowth,
-                    class_name,
-                });
+/// The pooled units, the last allocated first.
+pub fn leaked_units(w: &crate::World) -> Vec<LeakedUnit> {
+    let mut leaks: Vec<_> = w
+        .units()
+        .entries()
+        .filter(|(_, entry)| entry.pooled)
+        .map(|(_, entry)| {
+            let unit = &entry.unit;
+            let class = unit.unit.mUnitClass.and_then(|id| w.class(id));
+            LeakedUnit {
+                tile: [unit.rts.mTileX, unit.rts.mTileY],
+                id: unit.rts.mUnitID,
+                command: crate::units::script::command_kind(w, unit.complex.mCommand),
+                growth: unit.complex.mGrowth,
+                class_name: class.map(|c| c.name_str().to_owned()).unwrap_or_default(),
             }
-            // The pool diagnostic walks allocated slots from last to first.
-            leaks.reverse();
-        }
-        MediaReport { players, leaks }
-    }
+        })
+        .collect();
+    leaks.reverse();
+    leaks
 }
 
 /// Repair resolves the unit's owner and retains each member once. This
@@ -1235,8 +1047,8 @@ mod clearance {
             let (index, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, 3, Some(index));
         }
-        map.tile_mut(3, 3).unwrap().add_unit_raw(occupant);
-        map.tile_mut(2, 3).unwrap().add_unit_raw(building);
+        map.tile_mut(3, 3).unwrap().add_unit_raw(crate::ids::UnitHandle::from_u64(occupant).unwrap());
+        map.tile_mut(2, 3).unwrap().add_unit_raw(crate::ids::UnitHandle::from_u64(building).unwrap());
         for x in 4..=5 {
             for y in 3..=4 {
                 map.terrain.set_z(x, y, 2.);
@@ -1265,7 +1077,7 @@ pub mod game {
 
     impl ReloadHost for Reload<'_> {
         fn copy_database(&mut self, tree: crate::ids::TechTreeId, sim_world: &mut crate::World) {
-            crate::tech::tree_objects::copy_database_in(self.0, tree, sim_world);
+            crate::tech::tree_objects::copy_database(sim_world, tree);
         }
         fn apply_research(
             &mut self,
@@ -1275,15 +1087,6 @@ pub mod game {
         ) {
             tree.walk_in(self.0).apply_saved_state(true, research, sim_world);
         }
-        fn unload_player_class(&mut self, player: PlayerHandle, class: i32, sim_world: &mut crate::World) {
-            crate::units::host_fwd::player_class_media(
-                self.0,
-                player.raw_u64(),
-                class,
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-                sim_world,
-            );
-        }
         fn deliver_upgrade(&mut self, action: crate::units::selection::UpgradeAction, sim_world: &mut crate::World) {
             action.deliver(self.0, sim_world);
         }
@@ -1291,21 +1094,6 @@ pub mod game {
 
     pub struct Game<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
-    impl MediaCheck for crate::World {
-        fn missing_media(&mut self, player: PlayerHandle, class: i32, buttons: bool) -> Option<Vec<u8>> {
-            use crate::units::player::PlayerQuery;
-            crate::units::player_upgrades::MissingMedia { class, buttons }.query_in(self, player)
-        }
-        fn media_warning(&mut self, p: PlayerHandle, text: Vec<u8>) {
-            {
-                let l = self
-                    .player_by_handle_mut(p)
-                    .and_then(|pl| pl.lists.as_deref_mut())
-                    .expect("live player for mLists");
-                l.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap_or_default());
-            }
-        }
-    }
     pub(crate) struct Towns<'a>(pub(crate) &'a crate::World);
     impl TownSearch for Towns<'_> {
         fn continent_id(&mut self, x: i32, y: i32) -> u16 {

@@ -84,6 +84,15 @@ impl Published {
     }
 }
 
+/// Whether anything can see the map of this world. In the headless simulation only a recording and an editor script do;
+/// without a map the simulation keeps no changes for it.
+#[cfg(not(test))]
+pub(crate) fn watched(world: &ee_sim::World) -> bool {
+    !ee_base::plat_core::sim::SIM_MODE.get()
+        || world.shared.recording.active()
+        || crate::sim_driver::driver::driver().is_some_and(|driver| driver.edits_scenario())
+}
+
 /// A new, empty map for the world. The one before disappears with the World borrowed, so none of its snapshots
 /// can follow.
 #[cfg(not(test))]

@@ -78,15 +78,12 @@ impl DetailHost for LiveDetails<'_> {
         .unwrap_or(0)
     }
     fn calamities(&mut self, world: &ee_sim::World) -> Vec<(u32, u32)> {
-        use crate::gamecpp::calamity_objects::{calamity_class_fields, ee_gamecpp_calamity_class_of};
+        use crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of;
         let classes = &world.calamity_classes;
         (0..=classes.class_count())
             .filter_map(|index| {
-                let handle = ee_gamecpp_calamity_class_of(classes, index);
-                if handle == 0 {
-                    return None;
-                }
-                let class = calamity_class_fields(classes, handle as u64)?;
+                let handle = ee_gamecpp_calamity_class_of(classes, index)?;
+                let class = &world.calamity_class_records.get(handle.raw())?.fields;
                 Some((class.mID as u32, class.mNameID as u32))
             })
             .collect()

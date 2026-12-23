@@ -1,7 +1,7 @@
 //! Periodic area effects run in six full passes over the session player lists.
 //! The active list from the preceding tick survives until all generators move.
 
-use crate::ids::UnitId;
+use crate::ids::{UnitHandle, UnitId};
 use crate::world::{PlayerView, WorldView};
 use crate::World;
 
@@ -29,12 +29,12 @@ impl Pass {
         Self { slot: 1, end, current: None }
     }
 
-    fn next(&mut self, world: &World) -> Option<u64> {
+    fn next(&mut self, world: &World) -> Option<UnitHandle> {
         let units = world.units();
         let mut link = self.current.take().and_then(|id| units.get(id)?.rts.mNext);
         loop {
             while let Some(unit) = link.and_then(|id| units.get(id)) {
-                if let Some(handle) = unit.unit.mComplexUnit.and_then(|id| units.handle_of(id)) {
+                if let Some(handle) = unit.unit.mComplexUnit.and_then(|id| units.key_of(id)) {
                     self.current = link;
                     return Some(handle);
                 }
@@ -54,7 +54,7 @@ impl Pass {
 /// require a UI callback, at which point resume at the next live effect.
 struct Healing {
     pass: Pass,
-    target: Option<u64>,
+    target: Option<UnitHandle>,
     cinematic: bool,
     index: usize,
 }
@@ -64,7 +64,7 @@ impl Healing {
         Self { pass: Pass::start(world), target: None, index: 0, cinematic }
     }
 
-    fn points(&mut self, world: &World, handle: u64, elapsed: f32) -> Option<i32> {
+    fn points(&mut self, world: &World, handle: UnitHandle, elapsed: f32) -> Option<i32> {
         use super::area_effect;
         let target = crate::units::rec::unit_in(world, handle)?;
         let records = &world.area_effects;
@@ -87,7 +87,7 @@ impl Healing {
             let unit = self.target.or_else(|| self.pass.next(world))?;
             self.target = Some(unit);
             while let Some(points) = self.points(world, unit, elapsed) {
-                if let Some(ui) = crate::units::eu_body::set_points_in(world, unit, i64::from(points)) {
+                if let Some(ui) = crate::units::eu_body::set_points_in(world, unit.raw_u64(), i64::from(points)) {
                     return Some(ui);
                 }
             }
@@ -141,7 +141,7 @@ mod live {
     }
 
     enum Tick {
-        Clear(Pass, Option<(u64, usize)>),
+        Clear(Pass, Option<(UnitHandle, usize)>),
         Apply(Pass, Option<cu_world::GeneratedEffects>),
         Select(Pass),
         Rebuild,
@@ -151,8 +151,8 @@ mod live {
     pub(crate) enum Callback {
         Show(UnitDot),
         Publish,
-        Select { unit: u64, links: AreaLinks, kept: EeAreaEffectList },
-        Replace { unit: u64, links: AreaLinks, kept: EeAreaEffectList },
+        Select { unit: UnitHandle, links: AreaLinks, kept: EeAreaEffectList },
+        Replace { unit: UnitHandle, links: AreaLinks, kept: EeAreaEffectList },
         Release(AreaLinks),
         Notify(crate::world::ui_posts::IconRefresh),
     }
@@ -165,7 +165,7 @@ mod live {
                 *self = match self {
                     Self::Clear(pass, resume) => {
                         while let Some((unit, index)) = resume.take().or_else(|| pass.next(world).map(|u| (u, 0))) {
-                            if let Some((next, dot)) = host_fwd::restore_cloaks(world, unit, index) {
+                            if let Some((next, dot)) = host_fwd::restore_cloaks(world, unit.raw_u64(), index) {
                                 *resume = Some((unit, next));
                                 return Some(Callback::Show(dot));
                             }
@@ -228,7 +228,7 @@ mod live {
     #[derive(Default)]
     pub(crate) struct AreaSweep {
         tick: Option<Tick>,
-        replacement: Option<(u64, EeAreaEffectList)>,
+        replacement: Option<(UnitHandle, EeAreaEffectList)>,
     }
 
     impl AreaSweep {
@@ -264,13 +264,12 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
     use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit};
 
     #[test]
     fn healing_yields_for_selection_then_rechecks_the_effects_and_health() {
-        use crate::ids::{PlayerId, StatsHandle, TileNodeHandle};
+        use crate::ids::{PlayerId, TileNodeHandle};
         use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EE_AREA_EFFECT_HEALING};
         use crate::world::heads::AreaEffectHead;
 
@@ -282,16 +281,16 @@ mod tests {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mMaxHitPoints = 100;
         let mut unit = Box::new(Unit::new(true));
-        unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.unit.mStats = Some(world.register_upgrade(stats));
         unit.unit.mHitPoints = 10;
         unit.rts.mTileNode = TileNodeHandle::from_u64(1);
         unit.rts.mPlayer = Some(slot);
-        let (id, handle) = world.units_mut().insert(unit, false);
+        let (id, handle) = world.units_mut().insert_unit(unit, false);
         let group = world.groups_mut().alloc(Default::default());
-        world.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(handle).unwrap());
+        world.groups_mut().get_mut(group).unwrap().units.push(handle);
         let mut player = Box::new(Player::new());
         player.objects.mSelectedGroup = Some(group);
-        player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+        player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
         header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
@@ -330,11 +329,11 @@ mod tests {
         header.rts.mNumPlayers = 4;
         let mut units = Vec::new();
         for slot in 0..4 {
-            let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            let (id, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = slot as u32;
-            player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
             // Slot 2 has been installed but is not in the published game yet.
             if slot != 2 {
                 header.rts.mPlayers[slot] = world.name_player(&mut player).raw();
@@ -346,12 +345,12 @@ mod tests {
         let mut pass = Pass::start(&world);
         let (first, h) = units[1];
         assert_eq!(pass.next(&world), Some(h));
-        let (extra, next) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (extra, next) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(extra).unwrap().unit.mComplexUnit = Some(extra);
         world.units_mut().get_mut(first).unwrap().rts.mNext = Some(extra);
         assert_eq!(pass.next(&world), Some(next));
         world.units_mut().remove(extra).unwrap();
-        let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (replacement, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(replacement).unwrap().rts.mNext = Some(first);
         assert_eq!(pass.next(&world), Some(units[3].1));
         assert_eq!(pass.next(&world), None);

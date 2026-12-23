@@ -168,7 +168,7 @@ fn heal_units(
     heal: i32,
 ) -> Option<TimerAction> {
     if let Some(p) = w.player_by_handle(player) {
-        let set = p.objects.mHealedUnitSet.raw() as u64;
+        let set = p.objects.mHealedUnitSet;
         let mut link = match previous {
             Some(id) => w.units().get(id).and_then(|u| u.rts.mNext),
             None => w.units().id_of_handle(p.objects.mFirstUnit.raw() as u64),
@@ -496,7 +496,7 @@ mod sweep {
     use crate::units::{
         ai, notes,
         rec::UnitRef,
-        tick::{UnitSweep, UnitTurn},
+        tick::{self, UnitSweep, UnitTurn},
         uck_kinds,
     };
     use crate::world::game_hooks::GameWorld;
@@ -580,7 +580,13 @@ mod sweep {
                     return;
                 }
             }
-            let Some((id, unit, turn)) = sweep.units.next(world) else { return };
+            let quiet = !sweep.recording.active() && !world.has_outputs();
+            let (id, unit, turn) = loop {
+                let Some((id, unit, turn)) = sweep.units.next(world) else { return };
+                if !(quiet && matches!(turn, UnitTurn::Ai) && tick::swim(world, unit)) {
+                    break (id, unit, turn);
+                }
+            };
             // A pending player notification can replace this registration.
             // Keep the sampled handle across delivery in that case. Otherwise
             // begin AI while the world that resolved this slot is still borrowed.

@@ -12,6 +12,7 @@
 //! a record (reached by address and read afresh around every call) over a call of its own (its placement held by the
 //! host).
 
+use crate::rts::mouse::PointerShape;
 use core::cell::Cell;
 
 use crate::hud::hud_ctl::EeScreensPoint;
@@ -95,8 +96,8 @@ pub(crate) trait MouseHost: FormHost {
     fn shift(&mut self) -> i32;
     /// `gISKeyboard->GetEntity(code)`.
     fn key(&mut self, code: u32) -> Option<KeyState>;
-    /// `gMouse->mPointer = pointer`.
-    fn set_pointer(&mut self, pointer: i32);
+    /// The pointer to show.
+    fn set_pointer(&mut self, pointer: PointerShape);
     /// `UIForm::UpdateMouse`, `UIForm::UpdateKeyboard`: their results.
     fn update_controls(&mut self, world: &mut World) -> i64;
     fn update_shortcuts(&mut self, world: &mut World) -> i64;
@@ -290,21 +291,6 @@ pub enum MouseMode {
 pub const EE_SCREENS_MF_TYPE_FARM: u32 = 0x2a;
 pub const EE_SCREENS_MF_TYPE_ROBOTIC_FARM: u32 = 0x33a;
 
-/// The pointer shapes the modes set (`gMouse->mPointer`).
-const EE_SCREENS_MM_PTR_NORMAL: i32 = 0;
-const EE_SCREENS_MM_PTR_ATTACK: i32 = 1;
-const EE_SCREENS_MM_PTR_NO_RANGE: i32 = 3;
-const EE_SCREENS_MM_PTR_UNSEEN: i32 = 7;
-const EE_SCREENS_MM_PTR_CONVERT: i32 = 10;
-const EE_SCREENS_MM_PTR_CALAMITY: i32 = 0xd;
-const EE_SCREENS_MM_PTR_CALAMITY_1: i32 = 0xe;
-const EE_SCREENS_MM_PTR_TARGET: i32 = 0xf;
-const EE_SCREENS_MM_PTR_CONVERT_RANGE: i32 = 0x10;
-const EE_SCREENS_MM_PTR_CALAMITY_2: i32 = 0x11;
-const EE_SCREENS_MM_PTR_HEAL: i32 = 0x12;
-const EE_SCREENS_MM_PTR_CANNOT: i32 = 0x13;
-const EE_SCREENS_MM_PTR_FLARE: i32 = 0x16;
-
 /// The events the refusals add (the language's 0x7c3a "cannot garrison here", 0x7c41 "nothing to garrison in",
 /// 0x7c3b "nothing to unload").
 const EE_SCREENS_MM_EVENT_GARRISON_FULL: i32 = 0x7c3a;
@@ -461,14 +447,14 @@ pub(crate) fn mouse(h: &mut impl MouseHost, mode: MouseMode, at: [f32; 2], world
         MouseMode::Wall => {
             h.set_cursor_locked(true);
             if !h.mode_captured() {
-                h.set_pointer(EE_SCREENS_MM_PTR_NORMAL);
+                h.set_pointer(PointerShape::Normal);
                 h.update_wall(world);
             }
         }
         MouseMode::Gate => {
             h.set_cursor_locked(true);
             if !h.mode_captured() {
-                h.set_pointer(EE_SCREENS_MM_PTR_NORMAL);
+                h.set_pointer(PointerShape::Normal);
                 h.update_gate(world);
             }
         }
@@ -548,7 +534,7 @@ impl Modes {
     /// The end of the modes that also put the pointer back, before the cursor is free.
     fn leave_with_pointer(&self, h: &mut impl MouseHost, world: &mut World) {
         h.switch_ui_state(MouseMode::Normal, world);
-        h.set_pointer(EE_SCREENS_MM_PTR_NORMAL);
+        h.set_pointer(PointerShape::Normal);
         h.set_cursor_locked(false);
     }
 
@@ -557,11 +543,11 @@ impl Modes {
         let mut target = -1;
         h.set_cursor_locked(true);
         if h.mode_captured() || !h.in_view(self.at) {
-            h.set_pointer(EE_SCREENS_MM_PTR_NORMAL);
+            h.set_pointer(PointerShape::Normal);
             return;
         }
         let shift = h.shift() > 0;
-        h.set_pointer(EE_SCREENS_MM_PTR_TARGET);
+        h.set_pointer(PointerShape::Rally);
         let (_, [x, y, _]) = h.point(self.at, world);
         if let Some(damage_column) = command.damage_column() {
             if h.pick(self.at, world) {
@@ -569,7 +555,7 @@ impl Modes {
                 if h.picked_hostile_seen(world) {
                     let family = h.picked_family(world);
                     if h.picked_can_be_attacked(world) && h.damage_factor(family, damage_column, world) > 0.0 {
-                        h.set_pointer(EE_SCREENS_MM_PTR_ATTACK);
+                        h.set_pointer(PointerShape::Attack);
                     }
                 }
                 h.release_picked(world);
@@ -589,7 +575,7 @@ impl Modes {
             }
         }
         self.leave(h, world);
-        h.set_pointer(EE_SCREENS_MM_PTR_NORMAL);
+        h.set_pointer(PointerShape::Normal);
     }
 
     /// `EEModeAttackGround` (0x26ff0c): the range cursor, then an attack-ground order (and the calamity effect) at
@@ -602,13 +588,13 @@ impl Modes {
             let (found, point) = h.point(self.at, world);
             if found {
                 let pointer = if !h.tile_seen(world) {
-                    EE_SCREENS_MM_PTR_UNSEEN
+                    PointerShape::NoSight
                 } else if !h.hold_first(world).found {
-                    EE_SCREENS_MM_PTR_NORMAL
+                    PointerShape::Normal
                 } else if h.first_in_range(point, world) {
-                    EE_SCREENS_MM_PTR_ATTACK
+                    PointerShape::Attack
                 } else {
-                    EE_SCREENS_MM_PTR_NO_RANGE
+                    PointerShape::TooClose
                 };
                 h.set_pointer(pointer);
             }
@@ -639,7 +625,7 @@ impl Modes {
             return;
         }
         h.preview_ghosts(world);
-        h.set_pointer(EE_SCREENS_MM_PTR_NORMAL);
+        h.set_pointer(PointerShape::Normal);
         // A complete tap between frames sets both edges. Treat a single-button tap
         // as its release. Keep the usual drag/cancel priority for mixed buttons.
         const TAP: ButtonState = ButtonState { pressed: true, held: false, released: true };
@@ -681,7 +667,7 @@ impl Modes {
     /// `EEModeFlare` (0x2703af): a click on the map sends a flare there and leaves the mode.
     fn flare(&self, h: &mut impl MouseHost, world: &mut World) {
         h.set_cursor_locked(true);
-        h.set_pointer(EE_SCREENS_MM_PTR_FLARE);
+        h.set_pointer(PointerShape::Flare);
         if h.mode_captured() || !h.buttons().any_pressed() {
             return;
         }
@@ -764,7 +750,7 @@ impl Modes {
     /// `EEModeHeal` (0x270898): a release on a unit the healer's wonder set holds sends a heal order.
     fn heal(&self, h: &mut impl MouseHost, world: &mut World) {
         h.set_cursor_locked(true);
-        h.set_pointer(EE_SCREENS_MM_PTR_HEAL);
+        h.set_pointer(PointerShape::Heal);
         if h.mode_captured() || !h.in_screen_view(self.at) {
             return;
         }
@@ -776,7 +762,7 @@ impl Modes {
         let b = h.buttons();
         let done = if picked && h.picked_has_complex(world) {
             if !h.picked_in_wonder_set(world) {
-                h.set_pointer(EE_SCREENS_MM_PTR_CANNOT);
+                h.set_pointer(PointerShape::InvalidHeal);
                 false
             } else if b.any_released() {
                 h.send_heal(world);
@@ -800,7 +786,7 @@ impl Modes {
     fn convert(&self, h: &mut impl MouseHost, world: &mut World) {
         let first = h.hold_first_of_group(world);
         h.set_cursor_locked(true);
-        h.set_pointer(EE_SCREENS_MM_PTR_CONVERT);
+        h.set_pointer(PointerShape::Convert);
         if h.mode_captured() || !h.in_screen_view(self.at) {
             return;
         }
@@ -823,21 +809,21 @@ impl Modes {
             if h.buttons().right.released {
                 return true;
             }
-            h.set_pointer(EE_SCREENS_MM_PTR_CANNOT);
+            h.set_pointer(PointerShape::InvalidHeal);
             return false;
         }
         let mut check = ConversionCheck { converts: false, in_range: false };
         let mut unit = 0;
         while unit < h.selected_count(world) && !check.converts {
             if check.in_range {
-                h.set_pointer(EE_SCREENS_MM_PTR_CONVERT_RANGE);
+                h.set_pointer(PointerShape::ProtectedConversion);
                 return false;
             }
             check = h.can_convert(unit, check.in_range, world);
             unit += 1;
         }
         if !check.converts {
-            h.set_pointer(if check.in_range { EE_SCREENS_MM_PTR_CONVERT_RANGE } else { EE_SCREENS_MM_PTR_CANNOT });
+            h.set_pointer(if check.in_range { PointerShape::ProtectedConversion } else { PointerShape::InvalidHeal });
             return false;
         }
         if !h.buttons().any_released() {
@@ -857,13 +843,13 @@ impl Modes {
         }
         h.preview_ghosts(world);
         if !h.in_screen_view(self.at) {
-            h.set_pointer(EE_SCREENS_MM_PTR_NORMAL);
+            h.set_pointer(PointerShape::Normal);
             return;
         }
         match h.check_calamity(self.at, world) {
             0 => {
                 if h.hold_first(world).found && h.first_alive(world) {
-                    h.set_pointer(EE_SCREENS_MM_PTR_CALAMITY);
+                    h.set_pointer(PointerShape::Calamity);
                     if h.first_is_caster(world) {
                         if !h.buttons().any_released() {
                             return;
@@ -875,8 +861,9 @@ impl Modes {
             check @ (1 | 2) => {
                 if h.hold_first(world).found {
                     let alive = h.first_alive(world);
-                    let shown = if check == 1 { EE_SCREENS_MM_PTR_CALAMITY_1 } else { EE_SCREENS_MM_PTR_CALAMITY_2 };
-                    h.set_pointer(if alive { shown } else { EE_SCREENS_MM_PTR_NORMAL });
+                    let shown =
+                        if check == 1 { PointerShape::InvalidCalamity } else { PointerShape::ProtectedCalamity };
+                    h.set_pointer(if alive { shown } else { PointerShape::Normal });
                     return;
                 }
             }
@@ -932,10 +919,10 @@ impl Modes {
     fn rally(&self, h: &mut impl MouseHost, world: &mut World) {
         h.set_cursor_locked(true);
         if h.mode_captured() || !h.in_view(self.at) {
-            h.set_pointer(EE_SCREENS_MM_PTR_NORMAL);
+            h.set_pointer(PointerShape::Normal);
             return;
         }
-        h.set_pointer(EE_SCREENS_MM_PTR_TARGET);
+        h.set_pointer(PointerShape::Rally);
         let shift = h.shift() > 0;
         let b = h.buttons();
         if !b.left.pressed && !b.right.released {
@@ -962,7 +949,7 @@ impl Modes {
             }
         }
         self.leave(h, world);
-        h.set_pointer(EE_SCREENS_MM_PTR_NORMAL);
+        h.set_pointer(PointerShape::Normal);
     }
 
     /// `EEModeCamera` (0x2710d0): a left press stops following a unit and starts the box selection in the view.

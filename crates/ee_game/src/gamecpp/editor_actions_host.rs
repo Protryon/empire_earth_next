@@ -54,12 +54,12 @@ pub(crate) fn renew_managers(owner: &crate::sim_world::WorldCell, sim_world: &mu
     let manager = crate::gamecpp::new_scenario_manager(owner, sim_world);
     sim_world.world_record.mScenarioManager = manager;
     if old != 0 {
-        crate::gamecpp::app_direct_ops::st_delete_scenario(owner, old, sim_world);
+        crate::gamecpp::app_direct_ops::st_delete_scenario(old, sim_world);
     }
     let Some(effects) = super::fx_world::current(sim_world) else { return };
     let environment = effects.environment();
     let old = sim_world.world_record.mEnvironmentManager as P;
-    let manager = super::weather::new_manager(environment);
+    let manager = super::weather::new_manager(environment, sim_world);
     sim_world.world_record.mEnvironmentManager = manager;
     super::weather::install_manager(owner, manager as P, sim_world);
     if old != 0 {

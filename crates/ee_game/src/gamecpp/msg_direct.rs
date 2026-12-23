@@ -16,6 +16,7 @@ pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::UiEvent) {
 }
 
 use crate::ui_runtime::ui_objects::UiSignal;
+use crate::ui_runtime::ui_thread::LobbyUpdate;
 
 /// `gUserInterface->SetLagStatus(lag, status)` (0x442: the lag, status 1).
 pub(crate) fn ui_set_lag_status(lag: u16, status: u8) {
@@ -29,12 +30,12 @@ pub(crate) fn ui_set_load_percent(player: i32, percent: u32) {
 
 /// `gUserInterface->PostLobbyUpdateGameOptions()` (0x437).
 pub(crate) fn ui_lobby_update_options() {
-    UiSignal::LobbyOptions.post();
+    UiSignal::Lobby(LobbyUpdate::Options).post();
 }
 
 /// `gUserInterface->PostLobbyUpdatePlayer(x, y)` (0x436).
 pub(crate) fn ui_lobby_update_player(x: i64, y: i64) {
-    UiSignal::LobbyPlayer(x as i32, y as i32).post();
+    UiSignal::Lobby(LobbyUpdate::Player { slot: x as i32, flags: y as i32 }).post();
 }
 
 /// `gUserInterface->CloseForm(NULL)` (0x419).
@@ -101,10 +102,10 @@ pub(crate) fn mouse_set_position(position: Ge2DPoint) {
     crate::rts::mouse::with(|m| m.set_position(position));
 }
 
-/// `gMouse->Update()`.
-pub(crate) fn mouse_update() {
+/// `gISMouse->Refresh()` and `gMouse->Update()`.
+pub(crate) fn mouse_refresh_and_update() {
     #[cfg(not(test))]
-    crate::rts::ge_direct::mouse_update();
+    crate::rts::ge_direct::mouse_refresh_and_update();
 }
 
 /// `gISMouse->SetUseBufferedMovement(used)`.
@@ -114,32 +115,11 @@ pub(crate) fn system_mouse_buffered(used: bool) {
     }
 }
 
-/// `gISMouse->Refresh()`.
-pub(crate) fn system_mouse_refresh() {
-    if let Some(m) = ee_base::input::system::mouse() {
-        m.refresh();
-    }
-}
-
 // ---- the lobby's options (`gWorld.mLobbyOptions`) and the communications' locks
 
 /// `&gWorld.mLobbyOptions.mPlayers[i]`.
 pub(crate) fn lobby_slot(i: i64, sim_world: &ee_sim::World) -> P {
     super::global_objects::opt_slot(records::lobby_options_ptr(&sim_world.shared), i as u32)
-}
-
-fn lobby_lock(sim_world: &ee_sim::World) -> P {
-    super::global_objects::options_lock(records::lobby_options_ptr(&sim_world.shared))
-}
-
-/// `gWorld.mLobbyOptions.mLock->ReadLock()`.
-pub(crate) fn lobby_read_lock(sim_world: &ee_sim::World) {
-    super::ts_lock(lobby_lock(sim_world)).read_lock();
-}
-
-/// `gWorld.mLobbyOptions.mLock->ReadUnlock()`.
-pub(crate) fn lobby_read_unlock(sim_world: &ee_sim::World) {
-    super::ts_lock(lobby_lock(sim_world)).read_unlock();
 }
 
 /// Hold the current server or client's selection lock until the selection sequence releases it.

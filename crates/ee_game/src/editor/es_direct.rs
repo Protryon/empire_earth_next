@@ -9,6 +9,7 @@
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{save_wide_text, until_nul};
 
@@ -21,26 +22,26 @@ use ee_base::fs::ResultCode as _;
 
 use crate::ui_runtime::ui_objects::UiSignal;
 
-// ---- the lobby options' lock (`gWorld.mLobbyOptions.mLock` / `gWorld.GetLobbyOptions().mLock`)
+// ---- the lobby options' lock
 
 /// `->WriteLock()`.
-pub fn options_write_lock(sim_world: &ee_sim::World) {
-    crate::gamecpp::entry_options_write_lock(true, &sim_world.shared)
+pub fn options_write_lock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.write_lock()
 }
 
 /// `->WriteUnlock()`.
-pub fn options_write_unlock(sim_world: &ee_sim::World) {
-    crate::gamecpp::entry_options_write_lock(false, &sim_world.shared)
+pub fn options_write_unlock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.write_unlock()
 }
 
 /// `->ReadLock()`.
-pub fn options_read_lock(sim_world: &ee_sim::World) {
-    crate::gamecpp::msg_direct::lobby_read_lock(sim_world)
+pub fn options_read_lock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.read_lock()
 }
 
 /// `->ReadUnlock()`.
-pub fn options_read_unlock(sim_world: &ee_sim::World) {
-    crate::gamecpp::msg_direct::lobby_read_unlock(sim_world)
+pub fn options_read_unlock(_: &ee_sim::World) {
+    records::user_interface().owner.lobby_lock.read_unlock()
 }
 
 pub fn lobby_options_write_lock(sim_world: &ee_sim::World) {
@@ -122,12 +123,12 @@ pub fn gv_zoom_enabled() -> bool {
 
 /// `gGameStateLoadType = type`.
 pub fn set_game_state_load_type(load_type: i32) {
-    crate::gamecpp::records::edit_g_state_options(|r| r.mLoadType = load_type as u32);
+    crate::gamecpp::records::edit_state_options(|r| r.mLoadType = load_type as u32);
 }
 
 /// `gGameState.mGameOptions.SetIsMultiplayer(false)`.
 pub fn game_state_single() {
-    crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = false);
+    crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = false);
 }
 
 /// The current sound manager's handle (0: none).
@@ -532,7 +533,8 @@ pub fn sound_set_latency(milliseconds: u32) {
 
 /// `gSoundManager->RegisterOneShotSound(sample, id)`.
 pub fn sound_register_one_shot(sample: u32, id: u32) {
-    if let Some(manager) = ee_audio::sound::managerobj::current() {
+    let ids = SampleId::from_raw(sample).zip(InstanceId::from_raw(id));
+    if let (Some(manager), Some((sample, id))) = (ee_audio::sound::managerobj::current(), ids) {
         manager.register_one_shot(sample, id);
     }
 }
@@ -603,12 +605,6 @@ pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
     sim_world.world_record.mScenarioManager != 0
-}
-
-/// `(EEUnit*)gWorld.mUnits.mFirst`.
-pub fn sc_units_first(sim_world: &ee_sim::World) -> usize {
-    records::read_unit_in(records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize), sim_world)
-        .unwrap_or_default()
 }
 
 // ---- the mixer's conductor, the rasterizers, the output devices
@@ -832,9 +828,26 @@ pub fn lobby_info_humans() -> u8 {
 use crate::iced_ui::with_campaign_manager as with_cfm;
 use crate::menu::form_managers::CampaignManager;
 
-/// Fetch the handle before invoking a campaign operation that may reenter the UI.
-pub(crate) fn active_campaign() -> crate::campaign::CampaignKey {
-    with_cfm(|m| m.campaign.0)
+/// A copy of the campaign chosen.
+pub(crate) fn active_campaign() -> crate::campaign::Campaign {
+    with_cfm(|m| m.campaign.clone())
+}
+
+/// The chosen campaign read from its file (what a failed read leaves, too); the mailbox is free meanwhile.
+pub(crate) fn load_active_campaign(
+    file: &[u8],
+    error: &mut crate::campaign::ErrorText,
+    sim_world: &mut ee_sim::World,
+) -> bool {
+    let mut campaign = active_campaign();
+    let loaded = crate::campaign::campaign_load(&mut campaign, file, error, false, sim_world);
+    with_cfm(|m| m.campaign = campaign);
+    loaded
+}
+
+/// One of the chosen campaign's texts.
+fn active_campaign_text(field: EditorField) -> Vec<u8> {
+    with_cfm(|m| m.campaign.field(field).to_vec())
 }
 
 /// Assign only after releasing the mailbox.
@@ -869,7 +882,7 @@ pub fn options_campaign_first_map(sim_world: &ee_sim::World) {
 }
 
 pub fn campaign_background_image(out: EeScreensShimOut) {
-    out.0.extend_from_slice(&crate::campaign::background_image(active_campaign()));
+    out.0.extend_from_slice(&active_campaign_text(EditorField::Background));
 }
 
 pub fn campaign_set_difficulty(level: i32) {
@@ -889,11 +902,11 @@ pub fn rc_campaign_all_open(open: bool) {
 }
 
 pub fn gt_campaign_description(out: EeScreensShimOut) {
-    out.0.extend_from_slice(&crate::campaign::description(active_campaign()));
+    out.0.extend_from_slice(&active_campaign_text(EditorField::Description));
 }
 
 pub fn gt_campaign_civilization(out: EeScreensShimOut) {
-    out.0.extend_from_slice(&crate::campaign::required_civ(active_campaign()));
+    out.0.extend_from_slice(&active_campaign_text(EditorField::RequiredCiv));
 }
 
 pub fn gt_campaign_name(out: EeScreensShimOut) {
@@ -921,12 +934,12 @@ pub fn tp_campaign_first(text: EeScreensShimText) {
 }
 
 pub fn pgs_campaign_first_from_civ() {
-    let text = crate::campaign::required_civ(active_campaign());
+    let text = active_campaign_text(EditorField::RequiredCiv);
     with_cfm(|m| m.first_scenario = text);
 }
 
 pub fn pgs_campaign_description() {
-    let text = crate::campaign::description(active_campaign());
+    let text = active_campaign_text(EditorField::Description);
     with_cfm(|m| m.description = text);
 }
 
@@ -1374,58 +1387,66 @@ pub fn rc_si_get_scenario() -> u32 {
 }
 
 // The campaign editor uses the same record for text edits, scenario lists and save/load.
-use crate::campaign::{field_text, set_field, Field as EditorField};
-use crate::campaign_host::editor_campaign;
+use crate::campaign::Field as EditorField;
+use crate::iced_ui::with_editor_campaign;
+
+fn set_editor_field(field: EditorField, value: &[u8]) {
+    with_editor_campaign(|campaign| campaign.set_field(field, value));
+}
+
+fn editor_field(field: EditorField, out: EeScreensShimOut) {
+    with_editor_campaign(|campaign| out.0.extend_from_slice(campaign.field(field)));
+}
 
 pub fn cem_set_name(t: EeScreensShimText) {
-    set_field(editor_campaign(), EditorField::Name, t.bytes())
+    set_editor_field(EditorField::Name, t.bytes())
 }
 pub fn cem_set_author(t: EeScreensShimText) {
-    set_field(editor_campaign(), EditorField::AuthorName, t.bytes())
+    set_editor_field(EditorField::AuthorName, t.bytes())
 }
 pub fn cem_set_email(t: EeScreensShimText) {
-    set_field(editor_campaign(), EditorField::AuthorEmail, t.bytes())
+    set_editor_field(EditorField::AuthorEmail, t.bytes())
 }
 pub fn cem_set_background(t: EeScreensShimText) {
-    set_field(editor_campaign(), EditorField::Background, t.bytes())
+    set_editor_field(EditorField::Background, t.bytes())
 }
 pub fn cem_set_civilization(t: EeScreensShimText) {
-    set_field(editor_campaign(), EditorField::RequiredCiv, t.bytes())
+    set_editor_field(EditorField::RequiredCiv, t.bytes())
 }
 pub fn cem_set_description(t: EeScreensShimText) {
-    set_field(editor_campaign(), EditorField::Description, t.bytes())
+    set_editor_field(EditorField::Description, t.bytes())
 }
 pub fn cem_set_password(t: EeScreensShimText) {
-    set_field(editor_campaign(), EditorField::Password, t.bytes())
+    set_editor_field(EditorField::Password, t.bytes())
 }
 
 /// `CEC.SetDirectory(gStartupDirectory + "data\\")`.
 pub fn cem_set_directory() {
     let mut d = ee_base::ustring::startup_path(true).bytes().to_vec();
     d.extend_from_slice(b"data\\");
-    set_field(editor_campaign(), EditorField::Directory, &d);
+    set_editor_field(EditorField::Directory, &d);
 }
 
 pub fn cem_name(o: EeScreensShimOut) {
-    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::Name))
+    editor_field(EditorField::Name, o)
 }
 pub fn cem_author(o: EeScreensShimOut) {
-    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::AuthorName))
+    editor_field(EditorField::AuthorName, o)
 }
 pub fn cem_email(o: EeScreensShimOut) {
-    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::AuthorEmail))
+    editor_field(EditorField::AuthorEmail, o)
 }
 pub fn cem_background(o: EeScreensShimOut) {
-    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::Background))
+    editor_field(EditorField::Background, o)
 }
 pub fn cem_civilization(o: EeScreensShimOut) {
-    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::RequiredCiv))
+    editor_field(EditorField::RequiredCiv, o)
 }
 pub fn cem_description(o: EeScreensShimOut) {
-    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::Description))
+    editor_field(EditorField::Description, o)
 }
 pub fn cem_password(o: EeScreensShimOut) {
-    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::Password))
+    editor_field(EditorField::Password, o)
 }
 
 // ---- the debug sound panel's unit (`EEScratch<EEComplexUnit*>(kScratchDsuUnit)`): its records read in place (LLE/UI

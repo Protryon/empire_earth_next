@@ -53,7 +53,11 @@ impl UnitsById {
         self.0.get(&id).ok_or(SavedUnitError::Missing(id))?.ok_or(SavedUnitError::Ambiguous(id))
     }
 
-    pub(crate) fn saved(&self, world: &crate::World, handle: u64) -> Result<SavedUnitId, SavedUnitError> {
+    pub(crate) fn saved(
+        &self,
+        world: &crate::World,
+        handle: impl UnitHandleKey,
+    ) -> Result<SavedUnitId, SavedUnitError> {
         let unit = world.units().get_by_handle(handle).ok_or(SavedUnitError::Unregistered)?;
         if unit.rts.mUnitID == u32::MAX {
             return Err(SavedUnitError::Unregistered);
@@ -125,7 +129,7 @@ impl From<u64> for UnitRef {
 
 impl From<UnitHandle> for UnitRef {
     fn from(handle: UnitHandle) -> Self {
-        handle.raw_u64().into()
+        Self::from(handle.raw_u64())
     }
 }
 
@@ -700,14 +704,14 @@ impl Units {
     }
 
     /// Looking up an untracked resource creates its zero count.
-    pub(crate) fn resource_users(&mut self, handle: u64) -> u32 {
+    pub(crate) fn resource_users(&mut self, handle: impl UnitHandleKey) -> u32 {
         let Some(id) = self.get_by_handle(handle).map(|u| u.rts.mUnitID) else { return 0 };
         *self.resource_users.entry(id).or_default()
     }
 
     /// Follow the gatherer's generational link and update the resource in the
     /// same arena. A release must not insert an absent key or underflow it.
-    pub(crate) fn set_gathering(&mut self, gatherer: u64, add: bool) {
+    pub(crate) fn set_gathering(&mut self, gatherer: impl UnitHandleKey, add: bool) {
         let Some(id) =
             self.get_by_handle(gatherer).and_then(|u| self.get(u.complex.mGatheredResource?)).map(|r| r.rts.mUnitID)
         else {
@@ -948,8 +952,8 @@ impl Units {
         Some((&mut *ea.unit, &mut *eb.unit))
     }
 
-    /// Removes and returns the entry for a transitional `u64` handle, if present.
-    pub fn remove_by_handle(&mut self, handle: u64) -> Option<UnitEntry> {
+    /// Removes and returns the entry of a unit handle, if present.
+    pub fn remove_by_handle(&mut self, handle: impl UnitHandleKey) -> Option<UnitEntry> {
         let id = self.id_of_handle(handle)?;
         self.remove(id)
     }

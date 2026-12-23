@@ -327,29 +327,10 @@ fn save_game_message(m: P, owner: &crate::sim_world::WorldCell) {
     chat(text.0, 0);
 }
 
-/// The sender's cheat unit class changed: the old class's data unloaded for every player and the new one preloaded.
+/// The sender's cheat unit class changed.
 fn load_unit_data(m: P, sim_world: &mut ee_sim::World) {
-    let pl = sender(m, sim_world);
     let class = get_i32(m, 1) as u32;
-    if super::records::with_player(pl, |p| p.fields.mHackUnitClass, sim_world) != class {
-        let preload = |load: bool, hack: u32, sim_world: &mut ee_sim::World| {
-            if crate::tech_tree::objects::class_at(i64::from(hack), sim_world) == 0 {
-                return;
-            }
-            let players = super::records::PublishedWorld::from_world(sim_world);
-            for i in 1..players.count {
-                ee_sim::world::preload::PreloadPost {
-                    kind: ee_sim::world::preload::MediaPost::class(load),
-                    player: super::records::player_rts(players.at(i64::from(i)), sim_world).mPlayerID as i32,
-                    value: hack as i32,
-                }
-                .post(sim_world);
-            }
-        };
-        preload(false, super::records::with_player(pl, |p| p.fields.mHackUnitClass, sim_world), sim_world);
-        super::records::with_player_mut(pl, |p| p.fields.mHackUnitClass = class, sim_world);
-        preload(true, class, sim_world);
-    }
+    super::records::with_player_mut(sender(m, sim_world), |p| p.fields.mHackUnitClass = class, sim_world);
 }
 
 /// After a host migration, a player moved to its new slot; one left without a slot announced as dropped and (unless
@@ -411,7 +392,7 @@ pub(super) fn apply_selection(
     input.apply(owner, sim_world);
     let Some((pl, main_group, center_camera)) = local else { return };
     if sim_world.executing_local_selection {
-        crate::rts::mouse::with(|m| m.set_pointer(0));
+        crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
         md::game_ui_show_commands(main_group, sim_world);
         md::main_group_reset(main_group);
         md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
@@ -560,8 +541,9 @@ pub fn msg_start_loading(
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
         super::mrecord::set_field(m, 2, &seed.to_le_bytes());
     }
-    md::lobby_read_lock(sim_world);
-    md::lobby_read_unlock(sim_world);
+    // wait for a change of the options that is under way
+    owner.lobby_lock.read_lock();
+    owner.lobby_lock.read_unlock();
     if !apply_start_seed(owner, shared, crate::ui_runtime::ui_objects::ui().as_deref(), get_i32(m, 2) as u32, sim_world)
     {
         return;
@@ -632,9 +614,9 @@ pub(crate) fn execute_save_request(
     if crate::gamecpp::net::global().is_server() && !get_bool(m, 2) && result == 0 {
         md::ui_close_form();
     }
-    md::system_mouse_refresh();
+    // the motion of the save's time is thrown away
+    md::mouse_refresh_and_update();
     md::system_mouse_buffered(true);
-    md::mouse_update();
     md::mouse_set_position(position);
     if result != 0 {
         md::ui_show_load_save_error();
@@ -688,9 +670,9 @@ pub fn msg_world_act(
         }
         WorldCommand::OptionsLock { lock } => {
             if lock {
-                super::entry_options_write_lock(true, &sim_world.shared);
+                owner.lobby_lock.write_lock();
             } else {
-                super::entry_options_write_lock(false, &sim_world.shared);
+                owner.lobby_lock.write_unlock();
                 md::ui_lobby_update_options();
             }
         }
@@ -698,7 +680,7 @@ pub fn msg_world_act(
             // lobby slot i1's field i2 (6 a computer's engine) set to i3, the ping f0
             let slot = super::OwnedPtr::new(super::options_player_new(), super::options_player_delete);
             let value = raw as u32;
-            super::entry_options_write_lock(true, &sim_world.shared);
+            owner.lobby_lock.write_lock();
             super::opt_player_assign(slot.0, md::lobby_slot(slot_index, sim_world));
             crate::gamecpp::records::edit_options_player(slot.0, |s| match field {
                 6 => {
@@ -717,7 +699,7 @@ pub fn msg_world_act(
                 _ => {}
             });
             super::opt_player_assign(md::lobby_slot(slot_index, sim_world), slot.0);
-            super::entry_options_write_lock(false, &sim_world.shared);
+            owner.lobby_lock.write_unlock();
             md::ui_lobby_update_player(slot_index, field);
         }
         WorldCommand::TimerExpired => {
@@ -876,8 +858,7 @@ pub fn msg_player_act(
             }
         }
         PlayerCommand::Acknowledge { unit } => {
-            let player = ee_sim::ids::PlayerHandle::from_raw(pl);
-            if let Some((player, unit)) = player.zip(ee_sim::ids::UnitHandle::from_u64(unit)) {
+            if let Some((player, unit)) = ee_sim::ids::PlayerHandle::from_raw(pl).zip(unit) {
                 selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), player, unit, sim_world);
             }
         }
@@ -940,7 +921,7 @@ mod tests {
     fn loading_seeds_only_the_receiving_game_and_its_interface() {
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let shared = owner.shared();
-        let ui = crate::ui_runtime::ui_objects::construct(owner, None, 5, Default::default(), shared.clone());
+        let ui = crate::ui_runtime::ui_objects::construct(owner, 5, Default::default(), shared.clone());
         let other = crate::sim_world::WorldCell::isolated();
         let seed = |cell: &crate::sim_world::WorldCell| {
             (cell as &dyn ee_sim::world::game_hooks::GameWorld).inspect(|world| world.gameplay_seed())

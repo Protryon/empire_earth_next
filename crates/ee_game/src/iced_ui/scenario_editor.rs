@@ -1,7 +1,7 @@
 //! The Scenario Editor main shell (`EEUIFScenarioEditor`, `editor_form.rs` / `scenario_editor.rs`) in iced:
 //!
 //! - Top tab bar (`Map`, `Terrain`, `Elevation`, `Players`, `Units`, `Triggers`, `Areas`, `Instructions`, `Groups`,
-//!   `Tech`) and toolbar (`Undo`, `Redo`, `Load`, `Save`, `Test`, `Menu`, `Hide UI`).
+//!   `Tech`) and toolbar (home camera, quick load and save, `Load`, `Save`, `Test`, `Menu`, `Hide UI`).
 //! - Docked left tool sidebar powered by [`ee_iced`] editor widgets ([`PaletteList`], [`PropertyGrid`], [`TreeView`])
 //!   for Terrain painting, Elevation sculpting, Unit/Object placement, Triggers/Areas hierarchy, and Map/Player/Instruction
 //!   properties.
@@ -17,6 +17,7 @@ pub(crate) mod terrain_scroll;
 
 use crate::editor::editor_events::QuickFile;
 use crate::editor::editor_form::MINIMAP_SIZE;
+use crate::editor::editor_groups::EditorPage;
 use ee_iced::{
     toggle_tree_node, EditorWidgetSkin, Element, FlatButton, FlatButtonSkin, HudMinimap, PaletteItem, ProbeWrap,
     PropertyChange, PropertyGrid, PropertyRow, PropertyValue, Rgba, TreeNode, TreeView, UiRenderer,
@@ -234,31 +235,30 @@ impl EditorTab {
         }
     }
 
-    /// Underlying `EDITOR_TABS` index (0..=6) in `editor::editor_form::EDITOR_TABS`, or `None` for Tech (Civ Builder).
-    pub const fn form_tab_index(self) -> Option<usize> {
+    /// The editor page the tab shows, or `None` for Tech (Civ Builder).
+    pub const fn form_page(self) -> Option<EditorPage> {
         match self {
-            EditorTab::Map => Some(0),
-            EditorTab::Elevation => Some(1),
-            EditorTab::Terrain => Some(2),
-            EditorTab::Units | EditorTab::Groups => Some(3),
-            EditorTab::Triggers | EditorTab::Areas => Some(4),
-            EditorTab::Players => Some(5),
-            EditorTab::Instructions => Some(6),
+            EditorTab::Map => Some(EditorPage::Map),
+            EditorTab::Elevation => Some(EditorPage::Elevation),
+            EditorTab::Terrain => Some(EditorPage::Terrain),
+            EditorTab::Units | EditorTab::Groups => Some(EditorPage::Units),
+            EditorTab::Triggers | EditorTab::Areas => Some(EditorPage::Triggers),
+            EditorTab::Players => Some(EditorPage::Players),
+            EditorTab::Instructions => Some(EditorPage::Instructions),
             EditorTab::Tech => None,
         }
     }
 
-    /// Maps an `EDITOR_TABS` index (0..=6) back to the primary [`EditorTab`].
-    pub const fn from_form_tab_index(idx: usize) -> Self {
-        match idx {
-            0 => EditorTab::Map,
-            1 => EditorTab::Elevation,
-            2 => EditorTab::Terrain,
-            3 => EditorTab::Units,
-            4 => EditorTab::Triggers,
-            5 => EditorTab::Players,
-            6 => EditorTab::Instructions,
-            _ => EditorTab::Map,
+    /// The primary [`EditorTab`] of an editor page.
+    pub const fn from_form_page(page: EditorPage) -> Self {
+        match page {
+            EditorPage::Map => EditorTab::Map,
+            EditorPage::Elevation => EditorTab::Elevation,
+            EditorPage::Terrain => EditorTab::Terrain,
+            EditorPage::Units => EditorTab::Units,
+            EditorPage::Triggers => EditorTab::Triggers,
+            EditorPage::Players => EditorTab::Players,
+            EditorPage::Instructions => EditorTab::Instructions,
         }
     }
 
@@ -269,9 +269,9 @@ impl EditorTab {
 
     /// Help string id from `editor::editor_form::EDITOR_TABS` (when backed by a form tab).
     pub const fn help_string_id(self) -> u32 {
-        match self.form_tab_index() {
-            Some(i) if i < EDITOR_TABS.len() => EDITOR_TABS[i].help,
-            _ => crate::editor::editor_form::EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL,
+        match self.form_page() {
+            Some(page) => EDITOR_TABS[page.index()].help,
+            None => crate::editor::editor_form::EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL,
         }
     }
 }
@@ -305,7 +305,7 @@ impl ToolbarAction {
 /// Commands shared by the main editor, trigger panel and secondary panels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolbarCommand {
-    Tab(u32),
+    Tab(EditorPage),
     TogglePanels,
     QuickFile(QuickFile),
 }
@@ -360,7 +360,7 @@ pub trait ScenarioEditorHost {
     fn unit_palette(&mut self) -> UnitPalette {
         UnitPalette::default()
     }
-    fn active_tab_index(&mut self) -> usize;
+    fn active_page(&mut self) -> EditorPage;
     /// Brush radius in tiles. Toolkit fixtures may expose only checked radio buttons.
     fn brush_size(&mut self) -> usize {
         (0..BRUSH_SIZE_COUNT).find(|&i| self.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0)
@@ -502,7 +502,7 @@ fn ctl_or_str(host: &mut impl ScenarioEditorHost, control: u32, id: u32) -> Stri
 impl Snapshot {
     /// Reads the live Scenario Editor state from `host`. Empty live lists stay empty (no demo/placeholder data).
     pub fn read(host: &mut impl ScenarioEditorHost) -> Self {
-        let active_tab = EditorTab::from_form_tab_index(host.active_tab_index());
+        let active_tab = EditorTab::from_form_page(host.active_page());
         let ui_hidden = ui_hidden(host.is_visible(CTL_HIDE_UI_CHECKBOX), host.is_checked(CTL_HIDE_UI_CHECKBOX));
         let hide_ui_visible = host.is_visible(CTL_HIDE_UI_CHECKBOX);
         let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, IDS_HIDE_UI);
@@ -859,8 +859,8 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
     chrome: &'a EditorChromeAssets,
     sx: f32,
     sy: f32,
-    active_tab_idx: Option<usize>,
-    on_tab: impl Fn(usize) -> M,
+    active_page: impl Into<Option<EditorPage>>,
+    on_tab: impl Fn(EditorPage) -> M,
     on_civ_builder: M,
     on_toolbar: impl Fn(ToolbarAction) -> M,
 ) -> Vec<Element<'a, M, R>> {
@@ -883,12 +883,14 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
         ToolbarAction::MenuExit,
     ];
 
+    let active_page = active_page.into();
     let sx = editor_x_scale(sx, sy);
     let mut out = Vec::with_capacity(14);
     for (i, t) in EDITOR_TABS.iter().enumerate() {
-        let active = active_tab_idx == Some(i);
+        let active = active_page == Some(t.page);
         let icon = if active { &chrome.tab_icons[i].1 } else { &chrome.tab_icons[i].0 };
-        let rect = Rectangle { x: (t.order as f32 * 44.0) * sx, y: 735.0 * sy, width: 32.0 * sx, height: 32.0 * sy };
+        let rect =
+            Rectangle { x: (t.page as u32 as f32 * 44.0) * sx, y: 735.0 * sy, width: 32.0 * sx, height: 32.0 * sy };
         let btn = button(
             image::Image::new(icon.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill),
         )
@@ -896,7 +898,7 @@ pub fn view_editor_icon_strip<'a, M: Clone + 'a, R: UiRenderer + 'static>(
         .width(Length::Fill)
         .height(Length::Fill)
         .style(|_, _| button::Style { background: None, border: Border::default(), ..button::Style::default() })
-        .on_press(on_tab(i));
+        .on_press(on_tab(t.page));
         out.push(place_rect(rect, ProbeWrap::new(TAB_KEYS[i], TAB_LABELS[i], btn)));
     }
 
@@ -1390,8 +1392,8 @@ impl ScenarioEditorScreen {
                 }
                 self.snapshot.active_tab = tab;
                 let mut actions = Vec::new();
-                if let Some(idx) = tab.form_tab_index() {
-                    actions.push(Action::Toolbar(ToolbarCommand::Tab(idx as u32)));
+                if let Some(page) = tab.form_page() {
+                    actions.push(Action::Toolbar(ToolbarCommand::Tab(page)));
                 }
                 if tab == EditorTab::Areas {
                     actions.push(Action::ShowTriggerTab(super::editor_triggers::TriggerSubScreen::Areas));
@@ -1614,8 +1616,8 @@ impl ScenarioEditorScreen {
             &self.assets.chrome,
             sx,
             sy,
-            self.snapshot.active_tab.form_tab_index(),
-            |idx| Message::SelectTab(EditorTab::from_form_tab_index(idx)),
+            self.snapshot.active_tab.form_page(),
+            |page| Message::SelectTab(EditorTab::from_form_page(page)),
             Message::SelectTab(EditorTab::Tech),
             Message::Toolbar,
         ));

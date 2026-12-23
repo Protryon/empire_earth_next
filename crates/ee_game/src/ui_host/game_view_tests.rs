@@ -42,11 +42,11 @@ fn a_migrating_server_or_a_playback_client_cannot_exit() {
 #[test]
 fn the_main_form_may_be_missing() {
     let mut f = Fake::default();
-    assert_eq!(hot_key_mode(&mut f), 0);
+    assert_eq!(hot_key_mode(&mut f), HotKeyMode::First);
     assert_eq!(f.calls(), "gv_main_form()");
     f.answer("gv_header_players", &[4]);
     f.answer("gv_main_form", &[1]).answer("gv_hot_key_mode", &[2]);
-    assert_eq!((header_players(&mut f), hot_key_mode(&mut f)), (4, 2));
+    assert_eq!((header_players(&mut f), hot_key_mode(&mut f)), (4, HotKeyMode::Both));
 }
 
 #[test]

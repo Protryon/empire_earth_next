@@ -48932,3 +48932,50 @@ first, its stack walk can fault again before ASan can resolve the original acces
   for the last tick, the loader, the graphics, the music and the network with the World held.
 - **Fix:** the graphics thread only tries for the World and puts the message back. `clear_game` and `shut_down_workers`
   hold the World for the deletions only.
+
+## A load tears the old game down while the new one is already in the World (2026-12-23)
+
+- **Seen:** quitting from the main menu after a quick load aborted with "a match reads the graphic table". Units had
+  stayed in the World: with two computer players and an idle human, 2 trees after one quick load and 6 after four. In
+  EE-SIM, three loads of a fifteen-minute game left 642. Before the assertion nobody noticed: they only cost memory.
+- **Cause:** `World::map` is the newest map, and a load installs its map before the old game is cleared. The old players
+  looked for their images of units under the fog on the loaded map and found none, and an image holds its unit. A clear
+  now sets the maps after the current one aside (`World::set_aside_incoming_maps`).
+- **The same mistake with ids:** both games' units have the same ids. The loaded units were queued for activation by id,
+  and the clear released the old unit for the loaded one's entry, about 92 times per load. Later the old unit's last
+  entry took the holder of the loaded unit. In the unit that was traced the two errors cancel. By the code they do not
+  where only one of the games steps the unit; no case of that was seen. An entry now remembers its unit's handle.
+- **Rule:** the teardown in a load must do what a quit does. What it looks up by id, by tile or as "the current one" has
+  two answers then.
+- **How it was found:** a line at each take and release of a holder, with the unit's handle and its callers. The ids
+  alone had pointed to a wrong cause.
+- `RESULT PASS` said nothing about the exit: the drivers now fail a run whose game ends by itself with an error.
+- `sim_oracle.py saveload` loads each save in a fresh process, so it never replaces a running game.
+
+## lavapipe keeps a copy of a shader for every draw that branches on a uniform (2026-12-23)
+
+- **Seen:** a game under Xvfb grew by 11 MB a second, up to 10 GB. Mesa 22.3's lavapipe folds a uniform that a branch
+  depends on into a copy of the shader each time the uniform is set, and frees the copies only with the pipeline.
+- **Fix:** no branch on a uniform in a shader drawn every frame: compute both values and `select` one.
+
+## The HUD's texts showed through the dialogs that had left the old toolkit (2026-12-23)
+
+- **Seen:** with Diplomacy open, the selected unit's nation and hit points shone through the panel. Neither the original
+  nor the frozen iced picture shows them.
+- **Why:** a text of the HUD is cut where a dialog lies over it (the original's `DrawClippedText`). The areas came from
+  the dialogs' toolkit forms. When a dialog moved to iced alone (Diplomacy and the chat in `49b2ae4a3f`) it had no form,
+  gave no area, and nothing said so.
+- **Fix:** each screen names the area it covers (`ScreenId::area`), in a match without a wildcard, so that a new screen
+  has to answer.
+- **When a thing loses its old form, look for what still asks the form.** An empty answer from a lookup that used to
+  find something is a lost behaviour, not a case to skip.
+
+## A core frame changed because the computer player's scripts did (2026-12-23)
+
+- **Seen:** `tools/render_compare.py` failed the volcano's crater check (38% against 5%) between two builds, the same
+  way in every run. It looked like a fault of the effects.
+- **Why:** the reference scenes have a computer player, and the game reads `data/ai` from the checkout. A commit to
+  Classic's scripts (ebc298f42b) made it another game, so the frames taken after the game had run on differ.
+- **Compare two builds with the same `data/`.** First compare the line "folder hash" of the two `game.log` files
+  (`EE-AI engine Data\ai\ais.json`). If it differs, play one build with both versions of `data/ai`: a minute a run,
+  and no bisecting over builds.

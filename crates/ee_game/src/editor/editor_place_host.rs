@@ -1,16 +1,13 @@
 //! Carry out the editor's unit placements and moves on the live world.
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle, UnitId};
 use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCameraObject;
 use ee_sim::units::cls_dispatch::class_is_land_building;
 use ee_sim::units::cls_level::LevelSite;
 use ee_sim::units::cu_body::game::Game;
 use ee_sim::units::ffi::resolve_unit_in;
 use ee_sim::units::player_rest::CloakChange;
-use ee_sim::units::upgrade_media::{
-    Request, EE_UNITS_UPGRADE_MEDIA_LOAD as LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD as UNLOAD,
-};
 use ee_sim::World;
 
 use crate::editor::editor_form::FormCommand;
@@ -31,11 +28,6 @@ fn complex_handle(id: SavedUnitId, world: &World) -> usize {
     crate::gamecpp::records::complex_of_in(handle(id, world), world)
 }
 
-fn class_media(owner: &WorldCell, player: PlayerId, class: ClassId, request: Request, world: &mut World) {
-    let player = player_at(world, player.index());
-    crate::gamecpp::player_class_media(owner, player, class.raw().into(), request, world);
-}
-
 /// Load a unit into a transport, both by handle, then select the transport and release it.
 fn load(owner: &WorldCell, unit: usize, transport: usize, world: &mut World) {
     let unit = crate::gamecpp::records::complex_of_in(unit, world);
@@ -49,7 +41,7 @@ fn load(owner: &WorldCell, unit: usize, transport: usize, world: &mut World) {
         world,
     );
     let selected = crate::gamecpp::records::try_with_unit_in(transport, |unit| unit.rts.mIsEditorSelected, world);
-    if selected != Some(true) {
+    if let Some(transport) = UnitHandle::from_raw(transport).filter(|_| selected != Some(true)) {
         crate::editor::editor_calls::run_form_command(FormCommand::Select(transport), world);
     }
     super::editor_unit_ffi::send_to_unit_tab(UnitEvent::UpdateSelection, world);
@@ -143,19 +135,13 @@ impl PlacementHost for Host<'_> {
     }
 
     fn board(&mut self, boarding: Boarding, class: ClassId, world: &mut World) -> Option<SavedUnitId> {
-        let under = super::editor_unit_ffi::unit_under_mouse()?;
+        let under = world.editor.unit_under_mouse?;
         let player = match boarding {
             Boarding::Player(player) => Some(player),
             Boarding::OwnerOf(unit) => resolve_unit_in(world, unit.raw()).and_then(|unit| unit.rts.mPlayer),
         };
         let transport = transport(world, resolve_unit_in(world, under.raw())?, player, class)?;
         Some(self.hold(transport, world))
-    }
-
-    fn load_class_media(&mut self, player: PlayerId, class: ClassId, world: &mut World) {
-        if let Some(owner) = self.world() {
-            class_media(owner, player, class, LOAD, world);
-        }
     }
 
     fn create(&mut self, placed: SepPlaced, world: &mut World) {
@@ -173,7 +159,6 @@ impl PlacementHost for Host<'_> {
             }
             create_at(owner, class, player, t.m, world)
         } as usize;
-        class_media(owner, player, id, UNLOAD, world);
         let on_tile = |world: &World| with_unit_in(unit, |unit| unit.rts.mTileNode.is_some(), world);
         if on_tile(world) && class_is_land_building(class, world) {
             let complex = crate::gamecpp::records::complex_of_in(unit, world) as u64;
@@ -182,7 +167,6 @@ impl PlacementHost for Host<'_> {
                 ee_sim::ids::UnitHandle::from_u64(complex),
                 true,
                 false,
-                true,
                 world,
             );
             let game = &mut Game::for_owner(owner);
@@ -275,7 +259,7 @@ impl PlacementHost for Host<'_> {
                 break;
             }
             turn(part, facing, world);
-            LevelSite::Placed(part as u64).level(world, mesh, &mut z);
+            LevelSite::Placed(UnitHandle::from_u64(part as u64)).level(world, mesh, &mut z);
             next = with_unit_in(part, |unit| unit.complex.mNextPart, world);
         }
         z

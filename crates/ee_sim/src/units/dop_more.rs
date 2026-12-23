@@ -1,4 +1,4 @@
-//! Complex doppelganger media and the pre-0.201 foundation fix.
+//! Complex doppelganger models and the pre-0.201 foundation fix.
 
 use crate::units::dm_dop::SavedImage;
 #[cfg(test)]
@@ -15,7 +15,7 @@ impl EeUnitsComplexDopFields {
 }
 
 /// A retain only increments the holder count. Resolve both saved links and
-/// the tile together, then deliver media after releasing the world.
+/// the tile together.
 struct RestoreImage;
 impl RecordUpdate for RestoreImage {
     type Output = (Option<GraphicObjectHandle>, super::dm_dop::RestoredImage);
@@ -26,9 +26,8 @@ impl RecordUpdate for RestoreImage {
         bind_source(world, d, unit);
         let player = world.player_at(i64::from(saved.player));
         let (linked, image) = bind_viewer(world, d, player);
-        let media = super::dm_dop::ImageMedia::read(world, image.unit, image.complex);
         let model = saved.model.map(|index| GraphicObjectHandle::from_media_index(world.data(), index));
-        (model, super::dm_dop::RestoredImage { linked, complex: image.complex, media })
+        (model, super::dm_dop::RestoredImage { linked, complex: image.complex })
     }
 }
 
@@ -66,7 +65,7 @@ pub(super) fn install_native(
     viewer: crate::ids::PlayerId,
     appearance: Option<EeUnitsComplexDopFields>,
 ) -> Result<Option<crate::ids::DoppelgangerId>, &'static str> {
-    use super::dop_records::{ModelView, NewImage, RecordEdit};
+    use super::dop_records::{NewImage, RecordEdit};
     let map = world.map().ok_or("missing native image map")?;
     let anchor = map.tile_by_array_index(tile as usize).ok_or("missing native image tile")?.as_handle();
     let player = world.player(viewer).ok_or("missing native image viewer")?.as_handle();
@@ -85,7 +84,7 @@ pub(super) fn install_native(
     bind_source(world, d, unit);
     bind_viewer(world, d, player);
     if let Some(state) = appearance {
-        RecordEdit::Model(ModelView::Decoded(state)).apply(world, d);
+        RecordEdit::Model(state).apply(world, d);
         PlaceModel { model: GraphicObjectHandle::NONE, last: u32::MAX }
             .apply(world, d)
             .ok_or("missing native image")?;

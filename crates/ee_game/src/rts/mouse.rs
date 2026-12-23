@@ -6,8 +6,7 @@
 //! pointer thread are gone (docs/progress/renderer-simplification-plan.md R4). The position, bounds, pointer and
 //! overlay numbers, the shift mode and the freeze are [`MouseSignals`], shared with the renderer.
 
-use core::sync::atomic::{AtomicI32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ee_render::gfx::input_views::MouseSignals;
 use ee_render::gfx::mouse::SmallestMove;
@@ -19,30 +18,9 @@ pub struct EeRtsMouseFields {
     pub desktop_height: u32,
     pub desktop_width: u32,
     pub signals: Arc<MouseSignals>,
-    /// The smallest raw moves seen, written under the mouse's input lock.
-    smallest: Smallest,
-}
-
-struct Smallest {
-    x: AtomicI32,
-    y: AtomicI32,
-}
-
-impl Default for Smallest {
-    fn default() -> Self {
-        let start = SmallestMove::default();
-        Self { x: start.x.into(), y: start.y.into() }
-    }
-}
-
-impl Smallest {
-    fn get(&self) -> SmallestMove {
-        SmallestMove { x: self.x.load(Ordering::Relaxed), y: self.y.load(Ordering::Relaxed) }
-    }
-    fn set(&self, smallest: SmallestMove) {
-        self.x.store(smallest.x, Ordering::Relaxed);
-        self.y.store(smallest.y, Ordering::Relaxed);
-    }
+    /// The smallest raw moves seen. Held from the read of the device to the pointer's move: the UI and the graphics
+    /// thread both move the pointer, and each motion counts once.
+    smallest: Mutex<SmallestMove>,
 }
 
 /// The live mouse's cursor state (its owner's, `ge_direct::live_mouse`): None before the mouse is made and after it
@@ -73,42 +51,90 @@ pub fn position() -> ee_base::math::types::Ge2DPoint {
     with(MouseSignals::position).unwrap_or_default()
 }
 
-/// The engine's ten pointer pictures (`sPointerFiles`, slots 0..10).
-const POINTER_FILES: [&str; 10] = [
-    "Textures\\Normal Pointer.png",
-    "Textures\\Attack Pointer.png",
-    "Textures\\Invalid Target Pointer.png",
-    "Textures\\Target Too Close Pointer.png",
-    "Textures\\Gather Pointer.png",
-    "Textures\\Build Pointer.png",
-    "Textures\\Blank Pointer.png",
-    "Textures\\No LOS.png",
-    "Textures\\Plus Pointer.png",
-    "Textures\\Blank Pointer.png",
-];
+/// The game pointer's picture. The order is the renderer's slots.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PointerShape {
+    #[default]
+    Normal,
+    Attack,
+    /// An armed unit that cannot attack the target.
+    InvalidTarget,
+    /// The target is nearer than the minimum range.
+    TooClose,
+    Gather,
+    Build,
+    /// Nothing shown: the lobby and the scenario intro have their own pointer.
+    Hidden,
+    /// The target is out of sight.
+    NoSight,
+    /// The overlay of a Shift order.
+    Plus,
+    /// The renderer's empty slot.
+    Blank,
+    Convert,
+    Board,
+    LeaveTransport,
+    Calamity,
+    InvalidCalamity,
+    Rally,
+    ProtectedConversion,
+    ProtectedCalamity,
+    Heal,
+    InvalidHeal,
+    Patrol,
+    Garrison,
+    Flare,
+    AttackGround,
+}
 
-/// The fourteen game-specific pointer pictures (slots 10..24).
-const EXTRA_POINTER_FILES: [&str; 14] = [
-    "Textures\\Convert Pointer.png",
-    "Textures\\Board Transport Pointer.png",
-    "Textures\\Leave Transport Pointer.png",
-    "Textures\\Calamity Pointer.png",
-    "Textures\\Invalid Calamity Pointer.png",
-    "Textures\\Rally Point Pointer.png",
-    "Textures\\Protected Conversion Pointer.png",
-    "Textures\\Protected Calamity Pointer.png",
-    "Textures\\Heal.png",
-    "Textures\\Invalid Heal.png",
-    "Textures\\Patrol Pointer.png",
-    "Textures\\Garrison Pointer.png",
-    "Textures\\Flare Pointer.png",
-    "Textures\\Attack Ground Pointer.png",
-];
+impl PointerShape {
+    /// Every shape with its picture, by slot.
+    const PICTURES: [(Self, &'static str); 24] = [
+        (Self::Normal, "Textures\\Normal Pointer.png"),
+        (Self::Attack, "Textures\\Attack Pointer.png"),
+        (Self::InvalidTarget, "Textures\\Invalid Target Pointer.png"),
+        (Self::TooClose, "Textures\\Target Too Close Pointer.png"),
+        (Self::Gather, "Textures\\Gather Pointer.png"),
+        (Self::Build, "Textures\\Build Pointer.png"),
+        (Self::Hidden, "Textures\\Blank Pointer.png"),
+        (Self::NoSight, "Textures\\No LOS.png"),
+        (Self::Plus, "Textures\\Plus Pointer.png"),
+        (Self::Blank, "Textures\\Blank Pointer.png"),
+        (Self::Convert, "Textures\\Convert Pointer.png"),
+        (Self::Board, "Textures\\Board Transport Pointer.png"),
+        (Self::LeaveTransport, "Textures\\Leave Transport Pointer.png"),
+        (Self::Calamity, "Textures\\Calamity Pointer.png"),
+        (Self::InvalidCalamity, "Textures\\Invalid Calamity Pointer.png"),
+        (Self::Rally, "Textures\\Rally Point Pointer.png"),
+        (Self::ProtectedConversion, "Textures\\Protected Conversion Pointer.png"),
+        (Self::ProtectedCalamity, "Textures\\Protected Calamity Pointer.png"),
+        (Self::Heal, "Textures\\Heal.png"),
+        (Self::InvalidHeal, "Textures\\Invalid Heal.png"),
+        (Self::Patrol, "Textures\\Patrol Pointer.png"),
+        (Self::Garrison, "Textures\\Garrison Pointer.png"),
+        (Self::Flare, "Textures\\Flare Pointer.png"),
+        (Self::AttackGround, "Textures\\Attack Ground Pointer.png"),
+    ];
+
+    pub(crate) fn from_slot(slot: u32) -> Option<Self> {
+        Self::PICTURES.get(slot as usize).map(|&(shape, _)| shape)
+    }
+}
+
+/// Shows `shape` (without a mouse nothing).
+pub(crate) fn set_pointer(shape: PointerShape) {
+    with(|m| m.set_pointer(shape as i32));
+}
+
+/// The pointer shown, the normal one without a mouse.
+pub(crate) fn pointer() -> PointerShape {
+    let slot = with(MouseSignals::pointer).unwrap_or_default();
+    u32::try_from(slot).ok().and_then(PointerShape::from_slot).unwrap_or_default()
+}
 
 /// The pointer picture of slot `index` (0..24), drawn by the renderer's pointer pass.
 pub fn pointer_file(index: u32) -> Option<&'static str> {
-    let index = index as usize;
-    POINTER_FILES.get(index).or_else(|| EXTRA_POINTER_FILES.get(index.checked_sub(POINTER_FILES.len())?)).copied()
+    PointerShape::PICTURES.get(index as usize).map(|&(_, file)| file)
 }
 
 /// Initialize the cursor before sharing it with the renderer.
@@ -117,7 +143,7 @@ pub(crate) fn initial_fields((width, height): (i32, i32)) -> EeRtsMouseFields {
         signals: Arc::new(MouseSignals::new(8, 1.0)),
         desktop_height: height as u32,
         desktop_width: width as u32,
-        smallest: Smallest::default(),
+        smallest: Mutex::default(),
     }
 }
 
@@ -136,8 +162,15 @@ const AXIS_Z: u32 = 2;
 
 /// `RTSMouse::Update`: the pointer moved by the raw axes (scaled by bounds over desktop, sensitivity and the
 /// smallest move seen: gfx mouse.rs) unless frozen; the wheel read (0 without one). A new smallest move is reported
-/// through `debug_out` (`!MinXValue now %ld`).
-pub fn update<I: MouseInput>(mouse: &EeRtsMouseFields, input: &mut I, debug_out: &mut dyn FnMut(&str)) {
+/// through `debug_out` (`!MinXValue now %ld`). `read` brings the device's motion up to date first.
+pub fn update<I: MouseInput>(
+    mouse: &EeRtsMouseFields,
+    read: impl FnOnce(),
+    input: &mut I,
+    debug_out: &mut dyn FnMut(&str),
+) {
+    let mut smallest = mouse.smallest.lock().unwrap_or_else(PoisonError::into_inner);
+    read();
     let signals = &mouse.signals;
     let desktop = [mouse.desktop_width, mouse.desktop_height];
     let x = input.entity(AXIS_X);
@@ -145,9 +178,9 @@ pub fn update<I: MouseInput>(mouse: &EeRtsMouseFields, input: &mut I, debug_out:
     let wheel = input.entity(AXIS_Z);
     if !signals.frozen() {
         let axes = [input.normalized(x), input.normalized(y)];
-        let m = signals.move_by(desktop, axes, mouse.smallest.get());
+        let m = signals.move_by(desktop, axes, *smallest);
         let (min_x, min_y) = (m.smallest.x, m.smallest.y);
-        mouse.smallest.set(m.smallest);
+        *smallest = m.smallest;
         if m.min_x_changed {
             debug_out(&format!("!MinXValue now {min_x}\n"));
         }
@@ -160,8 +193,8 @@ pub fn update<I: MouseInput>(mouse: &EeRtsMouseFields, input: &mut I, debug_out:
 
 /// `gMouse->Update()` on the live mouse.
 #[cfg(not(test))]
-pub(crate) fn update_live(mouse: &EeRtsMouseFields) {
-    update(mouse, &mut Input, &mut |text| ee_base::error::debug_out_str(text))
+pub(crate) fn update_live(mouse: &EeRtsMouseFields, read: impl FnOnce()) {
+    update(mouse, read, &mut Input, &mut |text| ee_base::error::debug_out_str(text))
 }
 
 #[cfg(not(test))]
@@ -195,12 +228,7 @@ mod tests {
         signals.set_pointer(3);
         signals.set_frozen(true);
         signals.set_shift_mode(true);
-        EeRtsMouseFields {
-            desktop_height: 0,
-            desktop_width: 0,
-            signals: Arc::new(signals),
-            smallest: Smallest::default(),
-        }
+        EeRtsMouseFields { desktop_height: 0, desktop_width: 0, signals: Arc::new(signals), smallest: Mutex::default() }
     }
 
     #[test]
@@ -240,12 +268,12 @@ mod tests {
     fn a_frozen_mouse_reads_only_the_wheel() {
         let f = record();
         let mut i = FakeInput(vec![1, 2, 3], vec![]);
-        update(&f, &mut i, &mut |_| {});
+        update(&f, || (), &mut i, &mut |_| {});
         assert_eq!(f.signals.wheel(), -120);
         assert_eq!(i.1, ["entity(0)", "entity(1)", "entity(2)", "value(3)"]);
         // no wheel device: 0
         let mut i = FakeInput(vec![1, 2], vec![]);
-        update(&f, &mut i, &mut |_| {});
+        update(&f, || (), &mut i, &mut |_| {});
         assert_eq!(f.signals.wheel(), 0);
     }
 
@@ -259,9 +287,29 @@ mod tests {
         f.signals.set_bounds(GeRectangle { bottom: 100.0, left: 0.0, right: 100.0, top: 0.0 }, true);
         f.signals.set_position(Ge2DPoint { x: 10.0, y: 10.0 });
         let mut i = FakeInput(vec![1, 2, 0], vec![]);
-        update(&f, &mut i, &mut |_| {});
+        update(&f, || (), &mut i, &mut |_| {});
         assert_eq!(i.1, ["entity(0)", "entity(1)", "entity(2)", "normalized(1)", "normalized(2)"]);
         assert_eq!(f.signals.wheel(), 0);
         assert_eq!((f.signals.position().x, f.signals.position().y), (10.0, 10.0), "no motion, no move");
+    }
+
+    #[test]
+    fn one_thread_s_motion_is_applied_before_another_reads_the_device() {
+        use std::sync::mpsc::{channel, RecvTimeoutError};
+        use std::time::Duration;
+        let mouse = &record();
+        let (read, was_read) = channel();
+        std::thread::scope(|threads| {
+            let second = move || {
+                let ask = move || read.send(()).unwrap();
+                threads.spawn(move || update(mouse, ask, &mut FakeInput(vec![], vec![]), &mut |_| {}));
+            };
+            let first = || {
+                second();
+                assert_eq!(was_read.recv_timeout(Duration::from_millis(50)), Err(RecvTimeoutError::Timeout));
+            };
+            update(mouse, first, &mut FakeInput(vec![], vec![]), &mut |_| {});
+            was_read.recv_timeout(Duration::from_secs(20)).expect("the second read after the first motion");
+        });
     }
 }

@@ -8,7 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::lobby::UserSummary;
 use crate::validate::{check_length, check_optional_max, check_range, limits, Validate, ValidationError};
-use crate::{Id, Sha256};
+use crate::{Id, ProblemCode, Sha256};
 
 /// What must match between host and joiners (MODERNIZATION_PLAN G7/G8, H7).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
@@ -21,6 +21,17 @@ pub struct Identity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub mods: Option<String>,
+}
+
+impl Identity {
+    /// Why a player with this identity may not join a game with the host's (`None`: they match).
+    pub fn refusal(&self, host: &Identity) -> Option<ProblemCode> {
+        if (&self.build, &self.data) != (&host.build, &host.data) {
+            Some(ProblemCode::IdentityMismatch)
+        } else {
+            (self.mods != host.mods).then_some(ProblemCode::ModsMismatch)
+        }
+    }
 }
 
 /// Where a game is in its life.
@@ -467,6 +478,19 @@ mod tests {
 
     fn identity() -> Identity {
         Identity { build: "59bdf152c".into(), data: "d4t4".into(), mods: None }
+    }
+
+    #[test]
+    fn other_mods_are_told_from_another_build() {
+        let host = identity();
+        assert_eq!(identity().refusal(&host), None);
+        let mods = Some("0000beef".to_owned());
+        let modded = Identity { mods: mods.clone(), ..identity() };
+        assert_eq!(modded.refusal(&host), Some(ProblemCode::ModsMismatch));
+        assert_eq!(host.refusal(&modded), Some(ProblemCode::ModsMismatch));
+        for other in [Identity { build: "x".into(), mods, ..identity() }, Identity { data: "x".into(), ..identity() }] {
+            assert_eq!(other.refusal(&host), Some(ProblemCode::IdentityMismatch));
+        }
     }
 
     #[test]

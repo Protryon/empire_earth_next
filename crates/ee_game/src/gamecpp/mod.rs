@@ -58,6 +58,7 @@ pub mod persistent;
 pub mod player_alloc;
 mod player_archive;
 pub mod player_hosts;
+mod record;
 pub mod records;
 pub(crate) mod slots;
 //
@@ -262,31 +263,17 @@ pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(test)]
     let _ = resume;
 }
-pub(crate) fn campaign_load_file(
-    campaign: crate::campaign::CampaignKey,
-    file_str: P,
-    err: P,
-    sim_world: &mut ee_sim::World,
-) -> bool {
+/// Whether the campaign file loads (its error text in `err`).
+pub(crate) fn campaign_loads(file_str: P, err: P, sim_world: &mut ee_sim::World) -> bool {
     let file = wstr::bytes(file_str);
-    crate::campaign::with_error(err, |error| crate::campaign::campaign_load(campaign, &file, error, false, sim_world))
+    let mut campaign = crate::campaign::Campaign::new();
+    crate::campaign::with_error(err, |error| {
+        crate::campaign::campaign_load(&mut campaign, &file, error, false, sim_world)
+    })
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
 }
-/// Loads or unloads a graphic object's media.
-pub(crate) fn media_load(object: ee_sim::world::unit_class_fields::GraphicObjectHandle, load: bool) -> i32 {
-    crate::preload_media::media_load_inner(object.raw(), load)
-}
-
-/// Loads or unloads a sound object by sound-table index.
-pub(crate) fn sound_object_load(id: i32, load: bool) {
-    let s = crate::preload_media::sound_get(id as u32);
-    if !s.is_null() {
-        crate::preload_media::sound_use(s, load);
-    }
-}
-
 /// Only the initialized part of the file can be read, and only during this call.
 pub(crate) fn with_mem_bytes<R>(p: FileHandle, read: impl FnOnce(&[u8]) -> R) -> R {
     p.with(|file| read(file.as_memory().expect("a memory file").state().contents()))
@@ -315,12 +302,6 @@ pub(crate) fn brush_highlight_shown() -> bool {
     }
     #[cfg(test)]
     false
-}
-
-/// Whether unit `u` is a complex unit currently marked as a foundation.
-pub(crate) fn is_foundation(u: P, sim_world: &ee_sim::World) -> bool {
-    let cx = records::complex_of(u, sim_world);
-    cx != 0 && crate::gamecpp::records::with_unit(cx, |rec| rec.complex.mIsFoundation, sim_world)
 }
 
 /// Sets player `pl`'s color and shade color from the player color table at `color_index`.
@@ -354,7 +335,11 @@ pub(crate) fn time_of_day() -> ee_base::time::TimeOfDay {
 }
 
 /// Saves the live calamity `calamity` (`ee_gamecpp_calamity_io`).
-pub(crate) fn calamity_save(calamity: P, file: ee_base::fs::FileHandle, sim_world: &ee_sim::World) -> i32 {
+pub(crate) fn calamity_save(
+    calamity: ee_sim::ids::CastHandle,
+    file: ee_base::fs::FileHandle,
+    sim_world: &ee_sim::World,
+) -> i32 {
     let mut record = records::calamity(calamity, sim_world).clone();
     calamity_io::ee_gamecpp_calamity_io(&mut record, file, false, sim_world)
 }
@@ -399,16 +384,6 @@ impl Drop for OwnedSpec {
     }
 }
 
-/// Locks or unlocks `gWorld.mLobbyOptions`'s write lock.
-pub(crate) fn entry_options_write_lock(lock: bool, shared: &ee_sim::world::game_hooks::SharedWorld) {
-    let l = ts_lock(global_objects::options_lock(records::lobby_options_ptr(shared)));
-    if lock {
-        l.write_lock();
-    } else {
-        l.write_unlock();
-    }
-}
-
 /// Allocates a new `FSFileSpec` handle.
 pub(crate) fn file_spec_new() -> FileHandle {
     ee_base::fs::path_obj::spec_object_new()
@@ -429,24 +404,12 @@ pub(crate) fn set_volume_startup(spec: FileHandle) {
 
 /// Registers a new empty text.
 pub(crate) fn str_new() -> P {
-    global_objects::WIDE.insert(ee_sim::wide_text::WideText::new())
+    global_objects::new_wide(ee_sim::wide_text::WideText::new())
 }
 
 /// Frees a text registered by `str_new`.
 pub(crate) fn str_free(p: P) {
-    global_objects::WIDE.remove(p);
-}
-
-/// Loads or unloads a player's class media/buttons.
-pub(crate) fn player_class_media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    pl: P,
-    class_id: i32,
-    op: ee_sim::units::upgrade_media::Request,
-    sim_world: &mut ee_sim::World,
-) {
-    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, class_id as u32 as usize, op)
-        .submit(owner, sim_world);
+    global_objects::delete_wide(p);
 }
 
 /// Sets `gMouse`'s position and clamps to its bounds.
@@ -522,15 +485,12 @@ pub(crate) fn comm_delete(detach: bool) {
     }
 }
 
-pub(crate) use crate::campaign::{campaign_delete, campaign_new};
-
 /// Deletes the graphics object.
 pub(crate) fn gfx_delete(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
         if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
             crate::rts::graphics::destruct_direct(graphics, sim_world);
-            crate::rts::graphics::release_record(graphics.raw());
         }
     }
 }
@@ -547,20 +507,6 @@ pub(crate) fn viewport_set_view_rect(camera: &ee_render::camera::GameCamera, rec
         *vp
     });
     rast::publish_projection(camera, &vp);
-}
-
-/// Loads or unloads a player's unit-class upgrade media.
-pub(crate) fn pl_upgrade_media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    pl: P,
-    idx: usize,
-    load: bool,
-    on_demand: i32,
-    sim_world: &mut ee_sim::World,
-) {
-    use ee_sim::units::upgrade_media::Request;
-    let request = if load { Request::Load(on_demand) } else { Request::Unload };
-    ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, idx, request).submit(owner, sim_world);
 }
 
 /// OS window actions on the game window: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
@@ -581,14 +527,6 @@ pub(crate) fn window_os_op(op: u8) {
     }
     #[cfg(test)]
     let _ = op;
-}
-
-static LOCKS: slots::Slots<ee_base::ts::ReadWriteLock> = slots::Slots::new();
-pub(super) fn new_lock() -> P {
-    LOCKS.insert(ee_base::ts::ReadWriteLock::new())
-}
-pub(crate) fn ts_lock(lock: P) -> std::sync::Arc<ee_base::ts::ReadWriteLock> {
-    LOCKS.get(lock).expect("live session lock")
 }
 
 /// The game window: None before it is made and after it is deleted.
@@ -818,26 +756,20 @@ pub(crate) fn set_directory_startup(spec: FileHandle, tail: &[u8]) {
     let _ = (spec, tail);
 }
 
-/// Returns the scenario editor form handle (0 when absent or under tests).
-pub(crate) fn editor_form() -> P {
+/// The scenario editor's form (none under tests).
+pub(crate) fn editor_form() -> Option<crate::ui_runtime::world_form::FormKey> {
     #[cfg(not(test))]
     {
-        crate::ui_runtime::ui_objects::editor_word()
+        crate::ui_runtime::ui_objects::editor_form()
     }
     #[cfg(test)]
-    0
+    None
 }
 
 /// Constructs `gMouse` (`ge_direct::mouse_new`).
 pub(crate) fn mouse_new() {
     #[cfg(not(test))]
     crate::rts::ge_direct::mouse_new();
-}
-
-/// Destroys `gMouse` (`ge_direct::mouse_delete`).
-pub(crate) fn mouse_delete() {
-    #[cfg(not(test))]
-    crate::rts::ge_direct::mouse_delete();
 }
 
 /// Creates the UI manager. It is ready once its constructor has run.

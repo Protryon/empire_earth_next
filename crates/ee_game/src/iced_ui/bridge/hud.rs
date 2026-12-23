@@ -239,7 +239,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
                 HudTarget::Queued(action) => crate::commands::runtime::post_minimap(action),
                 HudTarget::Flare { x, y } => {
                     crate::ui_host::ui14a_direct::mm_send_flare(x, y);
-                    crate::ui_runtime::uit_direct::mm_pointer_clear();
+                    crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
                     crate::hud::main_form_ffi::set_ui_state_of(
                         crate::ui_runtime::ui_objects::main_game_word(),
                         crate::input::mouse_modes::MouseMode::Normal,
@@ -276,9 +276,9 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             let mut host = crate::menu::menus_ffi::Form::model();
             crate::menu::main_game_options_ffi::dispatch(&mut host, event, sim_world);
         }
-        InGameAction::ChatEvent(event) => {
+        InGameAction::ChatLog(event) => {
             let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::chat_ffi::dispatch(&mut host, event, sim_world);
+            crate::menu::chat::log_event(&mut host, event, sim_world);
         }
         InGameAction::Hud(act) => dispatch_hud_action(act, sim_world),
         InGameAction::Diplomacy(act) => match act {
@@ -290,11 +290,11 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             diplomacy::Action::TributeClick { control, event } => {
                 diplomacy::with_model(|m| m.set_entity(control));
                 let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::diplomacy_ffi::dispatch(&mut host, event, sim_world);
+                crate::menu::diplomacy::dispatch(&mut host, event, sim_world);
             }
             diplomacy::Action::Event(event) => {
                 let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::diplomacy_ffi::dispatch(&mut host, event, sim_world);
+                crate::menu::diplomacy::dispatch(&mut host, event, sim_world);
             }
             // port: the changed computers sent (their AI and difficulty), then OK's event
             diplomacy::Action::Ok { computers } => {
@@ -304,7 +304,7 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
                     hud_sends::send(&hud_sends::computer_ai(player, c.engine, difficulty));
                 }
                 let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::diplomacy_ffi::dispatch(&mut host, crate::menu::diplomacy::EE_SCREENS_DS_OK, sim_world);
+                crate::menu::diplomacy::dispatch(&mut host, crate::menu::diplomacy::DiplomacyEvent::Accept, sim_world);
             }
         },
         InGameAction::DebugSound(message) => crate::menu::debug_sound_ffi::run(message, sim_world),
@@ -323,7 +323,7 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             }
             chat_input::Action::Event(event) => {
                 let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::chat_ffi::dispatch(&mut host, event, sim_world);
+                crate::menu::chat::input_event(&mut host, event, sim_world);
             }
         },
     }

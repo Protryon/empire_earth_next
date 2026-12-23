@@ -1,5 +1,5 @@
 //! The unit picker's bodies (was EEUnitPicker.cpp; game core lane round 9): its walks' host (ee_gfx pick_walk.rs's
-//! questions of the units, the classes and the picker), Contains, the two pickers' lock and reference, AddUnit's entry,
+//! questions of the units, the classes and the picker), Contains, the pick's reference, AddUnit's entry,
 //! Clear, Reset and the fog factor. Each C++ call or member is a case of EEUnitPicker.cpp's `EEPickerOp` (chained
 //! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
 
@@ -24,13 +24,6 @@ struct PickerFields {
     orthographic: bool,
 }
 
-/// The renderer holds this recursive section across the frame. A separate guard
-/// bounds each mutable borrow of the picker within that interval.
-pub(crate) fn lock_default() -> parking_lot::ReentrantMutexGuard<'static, ()> {
-    static SECTION: parking_lot::ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
-    SECTION.lock()
-}
-
 /// EEUnitPicker::Contains: search the active entries from the last one.
 pub fn contains(id: u32) -> bool {
     let picker = unit_picker();
@@ -46,7 +39,6 @@ pub(crate) fn pick_default_at(
     sim_world: &mut ee_sim::World,
 ) -> P {
     let _world = super::WorldReadGuard::acquire();
-    let _guard = lock_default();
     let unit = find_unit(owner, Ge2DPoint { x: at[0], y: at[1] }, prefer_resources, sim_world);
     if reference && unit != 0 {
         super::unit_reference(owner, unit, sim_world);
@@ -298,7 +290,7 @@ impl PickerFields {
     }
 }
 
-/// EEUnitPicker::FindUnit: PickUnit's search (the picker's lock held), over the frame's view (ee_gfx pick_walk.rs).
+/// EEUnitPicker::FindUnit: PickUnit's search, over the frame's view (ee_gfx pick_walk.rs).
 fn find_unit(
     owner: &crate::sim_world::WorldCell,
     point: Ge2DPoint,
@@ -324,7 +316,8 @@ fn find_unit(
         .unwrap_or_default()
 }
 
-/// The game's unit picker (was EEGraphics.cpp's `EEUnitPicker gUnitPicker(0x600)`).
+/// The game's unit picker (was EEGraphics.cpp's `EEUnitPicker gUnitPicker(0x600)`). A frame's units are put in and a
+/// unit is picked with the World in hand, so a pick never sees a frame that is half filled.
 fn unit_picker() -> MutexGuard<'static, PickerFields> {
     static PICKER: OnceLock<Mutex<PickerFields>> = OnceLock::new();
     PICKER
@@ -362,11 +355,10 @@ pub enum PickScope {
     Owned(Option<ee_sim::ids::PlayerHandle>),
 }
 
-/// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): under the lock, the ids of the units of `scope` and of
+/// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): the ids of the units of `scope` and of
 /// a type inside a screen rectangle's frustum.
 pub fn pick_ids(rectangle: &GeRectangle, scope: PickScope, unit_type: i32, sim_world: &ee_sim::World) -> Vec<u32> {
     let _world = super::WorldReadGuard::acquire();
-    let _guard = lock_default();
     let mut picker = unit_picker();
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
     let (mut host, entries) = picker.walk(models.clone());

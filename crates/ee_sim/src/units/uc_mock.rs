@@ -1,7 +1,7 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::combat::captured::FormulaTrace;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitActionHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub struct Mock {
     /// The player whose units are placed.
-    pub placed_for: Option<crate::ids::PlayerHandle>,
+    pub placed_for: Option<PlayerHandle>,
     pub launch_tags: Vec<u64>,
     pub pitch_maps: Vec<u64>,
     pub roll_maps: Vec<u64>,
@@ -162,7 +162,7 @@ pub struct Mock {
     pub placements: Vec<FindPlacement>,
     pub takes: bool,
     pub escape: Option<[f32; 2]>,
-    pub garrison: Vec<Option<u64>>,
+    pub garrison: Vec<Option<UnitHandle>>,
     pub building: crate::units::ucb_release::tests::Building,
     pub rings: Vec<(i32, [i32; 4], usize, bool)>,
     pub rest: crate::units::uc_rest::tests::RestFixture,
@@ -223,8 +223,8 @@ impl Mock {
         self.clock.seconds = seconds;
         self
     }
-    pub fn allocating(mut self, unit: u64) -> Self {
-        self.new_unit = unit;
+    pub fn allocating(mut self, unit: Option<UnitHandle>) -> Self {
+        self.new_unit = UnitHandle::opt_u64(unit);
         self
     }
     pub fn with_physical(mut self, point: [f32; 3]) -> Self {
@@ -267,8 +267,8 @@ impl Mock {
         self.goal_kind = kind;
         self
     }
-    pub fn with_complex(mut self, unit: u64) -> Self {
-        self.linked_unit = unit;
+    pub fn with_complex(mut self, unit: Option<UnitHandle>) -> Self {
+        self.linked_unit = UnitHandle::opt_u64(unit);
         self
     }
     pub fn tile_size(mut self, size: i32) -> Self {
@@ -284,11 +284,11 @@ impl Mock {
         self
     }
 
-    pub fn orientation(&self, unit: u64) -> ee_base::math::types::GeOrientation {
+    pub fn orientation(&self, unit: Option<UnitHandle>) -> ee_base::math::types::GeOrientation {
         self.edits
             .iter()
             .find_map(|&(_, target, edit)| match edit {
-                UnitEdit::Orientation(value) if target == unit => Some(value),
+                UnitEdit::Orientation(value) if target == UnitHandle::opt_u64(unit) => Some(value),
                 _ => None,
             })
             .expect("orientation edit")
@@ -317,8 +317,8 @@ impl Mock {
         self.creation.domains = domains;
         self
     }
-    pub fn edited(&self, unit: u64, change: UnitEdit) -> bool {
-        self.edits.iter().any(|&(_, target, edit)| target == unit && edit == change)
+    pub fn edited(&self, unit: Option<UnitHandle>, change: UnitEdit) -> bool {
+        self.edits.iter().any(|&(_, target, edit)| target == UnitHandle::opt_u64(unit) && edit == change)
     }
     pub fn edit_at(&self, change: UnitEdit) -> usize {
         self.edits.iter().find(|e| e.2 == change).expect("unit edit").0
@@ -342,36 +342,41 @@ impl Mock {
 }
 
 impl crate::units::uc_body::PlacementHost for Mock {
-    fn place_death_class(&mut self, class: Option<UnitClassHandle>, unit: u64) {
-        self.death_calls.push((UnitClassHandle::opt_u64(class), unit));
+    fn place_death_class(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) {
+        self.death_calls.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit)));
     }
     fn spawn_at(
         &mut self,
         class: Option<UnitClassHandle>,
-        creator: Option<u64>,
+        creator: Option<UnitHandle>,
         m: [[f32; 4]; 4],
         player: i32,
         _sim_world: &mut crate::World,
-    ) -> u64 {
-        self.spawn_points.push((UnitClassHandle::opt_u64(class), creator.unwrap_or_default(), m, player));
-        self.new_unit
+    ) -> Option<UnitHandle> {
+        self.spawn_points.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(creator), m, player));
+        UnitHandle::from_u64(self.new_unit)
     }
     fn allocate_unit(
         &mut self,
         class: Option<UnitClassHandle>,
-        player: u64,
+        player: Option<PlayerHandle>,
         placement: Placement,
         _sim_world: &mut crate::World,
-    ) -> u64 {
-        self.allocations.push((UnitClassHandle::opt_u64(class), player, placement));
-        self.new_unit
+    ) -> Option<UnitHandle> {
+        self.allocations.push((UnitClassHandle::opt_u64(class), PlayerHandle::opt_u64(player), placement));
+        UnitHandle::from_u64(self.new_unit)
     }
-    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2], _sim_world: &mut crate::World) -> Option<UnitClassHandle> {
-        self.moves.push((unit, xy));
-        UnitClassHandle::from_u64(self.class_by_unit.get(&unit).copied().unwrap_or_default())
+    fn move_unit_to(
+        &mut self,
+        unit: Option<UnitHandle>,
+        xy: [i32; 2],
+        _sim_world: &mut crate::World,
+    ) -> Option<UnitClassHandle> {
+        self.moves.push((UnitHandle::opt_u64(unit), xy));
+        UnitClassHandle::from_u64(self.class_by_unit.get(&UnitHandle::opt_u64(unit)).copied().unwrap_or_default())
     }
-    fn update_unit_tile(&mut self, unit: u64, m: &[[f32; 4]; 4], _sim_world: &mut crate::World) {
-        self.tile_updates.push((unit, self.edits.len(), [m[0][3], m[1][3], m[2][3]]));
+    fn update_unit_tile(&mut self, unit: Option<UnitHandle>, m: &[[f32; 4]; 4], _sim_world: &mut crate::World) {
+        self.tile_updates.push((UnitHandle::opt_u64(unit), self.edits.len(), [m[0][3], m[1][3], m[2][3]]));
     }
     fn level_ground(
         &mut self,
@@ -387,17 +392,12 @@ impl crate::units::uc_body::PlacementHost for Mock {
         }
     }
     fn created(&mut self, class: Option<UnitClassHandle>, event: CreationEvent, sim_world: &mut crate::World) {
-        if let CreationEvent::Settle { complex, orientation, check_player } = event {
-            if complex != 0 {
-                if self.class_profile(class, sim_world).reaches_planet() {
-                    self.set_land_planet(complex);
-                }
-                if let Some(orientation) = orientation {
-                    self.edit_unit(complex, UnitEdit::Orientation(orientation), sim_world);
-                }
+        if let CreationEvent::Settle { complex, orientation } = event {
+            if self.class_profile(class, sim_world).reaches_planet() {
+                self.set_land_planet(complex);
             }
-            if let Some(player) = check_player {
-                self.notices.push(CreationEvent::ClassMedia { player: player.raw_u64(), buttons: false });
+            if let Some(orientation) = orientation {
+                self.edit_unit(complex, UnitEdit::Orientation(orientation), sim_world);
             }
             return;
         }
@@ -410,7 +410,6 @@ impl crate::units::uc_body::PlacementHost for Mock {
         site: PlacementSite<'_>,
         sim_world: &mut crate::World,
     ) -> crate::units::uc_body::PlacementWorld {
-        self.created(class, CreationEvent::ClassMedia { player: 0, buttons: true }, sim_world);
         let profile = self.class_profile(class, sim_world);
         match site {
             PlacementSite::TileCenter(center) if profile.needs_transform() => *center = self.project_ground(0, *center),
@@ -426,17 +425,32 @@ impl crate::units::uc_body::PlacementHost for Mock {
     }
 }
 impl crate::units::uc_body::TickHost for Mock {
-    fn fire_shot(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
-        self.fired_shots.push((UnitClassHandle::opt_u64(class), unit));
+    fn fire_shot(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
+        self.fired_shots.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit)));
     }
-    fn step_physics(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
+    fn step_physics(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        _sim_world: &mut crate::World,
+    ) {
         self.ticks.push(TickCall::Physics(class, unit));
     }
-    fn advance_camouflage(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
-        self.ticks.push(TickCall::Camouflage(UnitClassHandle::opt_u64(class), unit));
+    fn advance_camouflage(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        _sim_world: &mut crate::World,
+    ) {
+        self.ticks.push(TickCall::Camouflage(class, unit));
     }
-    fn advance_effects(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
-        self.ticks.push(TickCall::Effects(UnitClassHandle::opt_u64(class), unit));
+    fn advance_effects(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        _sim_world: &mut crate::World,
+    ) {
+        self.ticks.push(TickCall::Effects(class, unit));
     }
 }
 
@@ -444,18 +458,22 @@ impl crate::units::uc_body::TileSpawn for Mock {
     fn spawn_on_tile(
         &mut self,
         class: Option<UnitClassHandle>,
-        creator: Option<u64>,
+        creator: Option<UnitHandle>,
         tile: [i32; 2],
         player: i32,
         _sim_world: &mut crate::World,
-    ) -> u64 {
-        self.spawn_tiles.push((UnitClassHandle::opt_u64(class), creator.unwrap_or_default(), tile, player));
-        self.new_unit
+    ) -> Option<UnitHandle> {
+        self.spawn_tiles.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(creator), tile, player));
+        UnitHandle::from_u64(self.new_unit)
     }
 }
 impl crate::units::uc_body::UnitActionHost for Mock {
-    fn ripple_source(&mut self, unit: u64, sim_world: &crate::World) -> Option<super::uc_anim::RippleSource> {
-        self.ripple_sources.push(unit);
+    fn ripple_source(
+        &mut self,
+        unit: Option<UnitHandle>,
+        sim_world: &crate::World,
+    ) -> Option<super::uc_anim::RippleSource> {
+        self.ripple_sources.push(UnitHandle::opt_u64(unit));
         if self.ripple_points.is_empty() || !self.seen_by_current(unit, sim_world) {
             return None;
         }
@@ -468,7 +486,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
     fn ripple_sample(
         &mut self,
         class: Option<UnitClassHandle>,
-        _: u64,
+        _: Option<UnitHandle>,
         model: &ee_base::math::types::GeTransformation,
         (_, index): crate::geom::graphic::Tag,
     ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
@@ -479,28 +497,28 @@ impl crate::units::uc_body::UnitActionHost for Mock {
         Some((location, ground, UnitClassHandle::opt_u64(class)))
     }
 
-    fn set_land_planet(&mut self, unit: u64) {
-        self.planet_units.push(unit);
+    fn set_land_planet(&mut self, unit: Option<UnitHandle>) {
+        self.planet_units.push(UnitHandle::opt_u64(unit));
     }
 
-    fn attack_unit_target(&mut self, _goal: Option<GoalId>) -> u64 {
-        0
+    fn attack_unit_target(&mut self, _goal: Option<GoalId>) -> Option<UnitHandle> {
+        None
     }
     fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound, _sim_world: &crate::World) -> [f32; 3] {
         self.sound_params
     }
-    fn seen_by_current(&mut self, u: u64, _sim_world: &crate::World) -> bool {
-        self.seen_reads.push((self.log.len(), u));
+    fn seen_by_current(&mut self, u: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
+        self.seen_reads.push((self.log.len(), UnitHandle::opt_u64(u)));
         self.visible_to_current
     }
 }
 
 impl UcHost for Mock {
-    fn begin_dying_animation(&mut self, unit: u64, sim_world: &mut crate::World) -> bool {
+    fn begin_dying_animation(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
         self.edit_unit(unit, UnitEdit::PhysicsAction(2), sim_world);
         !self.wall
     }
-    fn centre_move(&mut self, unit: u64, sim_world: &mut crate::World) -> super::uc_create::CentreMove {
+    fn centre_move(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> super::uc_create::CentreMove {
         use super::uc_create::CentreMove;
         if self.current_goal(unit, sim_world).is_none() {
             self.edit_unit(unit, UnitEdit::PhysicsAction(0), sim_world);
@@ -519,11 +537,11 @@ impl UcHost for Mock {
     fn launch_projectile(
         &mut self,
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         location: [f32; 3],
         _sim_world: &mut crate::World,
     ) {
-        self.launches.push((self.edits.len(), UnitClassHandle::opt_u64(class), unit, location));
+        self.launches.push((self.edits.len(), UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit), location));
     }
     fn tile_is_free(&mut self, xy: [i32; 2], _sim_world: &crate::World) -> bool {
         if self.tile_at(xy) == 0 || !super::uc_rest::free_terrain(self.rest.terrain) {
@@ -533,32 +551,32 @@ impl UcHost for Mock {
         true
     }
 
-    fn next_part(&mut self, unit: u64) -> u64 {
-        self.next_parts.get(&unit).copied().unwrap_or_default()
+    fn next_part(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
+        UnitHandle::from_u64(self.next_parts.get(&UnitHandle::opt_u64(unit)).copied().unwrap_or_default())
     }
-    fn previous_part(&mut self, unit: u64) -> u64 {
-        self.previous_parts.get(&unit).copied().unwrap_or_default()
+    fn previous_part(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
+        UnitHandle::from_u64(self.previous_parts.get(&UnitHandle::opt_u64(unit)).copied().unwrap_or_default())
     }
-    fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
-        self.owners.push((shot, owner));
+    fn set_projectile_owner(&mut self, shot: Option<UnitHandle>, owner: Option<UnitHandle>) {
+        self.owners.push((UnitHandle::opt_u64(shot), UnitHandle::opt_u64(owner)));
     }
-    fn assign_unit_goal(&mut self, unit: u64, goal: GoalId, _sim_world: &mut crate::World) {
-        self.assigned.push((unit, goal));
+    fn assign_unit_goal(&mut self, unit: Option<UnitHandle>, goal: GoalId, _sim_world: &mut crate::World) {
+        self.assigned.push((UnitHandle::opt_u64(unit), goal));
     }
     fn ground_attack(&mut self, location: [f32; 3]) -> GoalId {
         self.attacks.push(location);
         GoalId::fixture(77)
     }
 
-    fn unit_audio(&self, _: u64) -> crate::units::audio::UnitAudio {
+    fn unit_audio(&self, _: Option<UnitHandle>) -> crate::units::audio::UnitAudio {
         Default::default()
     }
-    fn model_sounds(&self, _: u64, _: Option<usize>) -> [u64; 2] {
+    fn model_sounds(&self, _: Option<UnitHandle>, _: Option<usize>) -> [u64; 2] {
         [0; 2]
     }
 
-    fn drop_unit_path(&mut self, unit: u64) {
-        self.path_drops.push((unit, self.log.len(), self.edits.len()));
+    fn drop_unit_path(&mut self, unit: Option<UnitHandle>) {
+        self.path_drops.push((UnitHandle::opt_u64(unit), self.log.len(), self.edits.len()));
     }
     fn cinematic(&self) -> bool {
         self.in_cinematic
@@ -569,7 +587,7 @@ impl UcHost for Mock {
     fn animation_clock(
         &mut self,
         _: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         input: &mut crate::units::animate::EeUnitsAnimateIn,
         sim_world: &crate::World,
     ) {
@@ -581,35 +599,35 @@ impl UcHost for Mock {
             (input.max_velocity, input.yaw_velocity, input.max_angular_velocity) = self.animation_speeds;
         }
     }
-    fn fires_over_walls(&mut self, _: u64, _sim_world: &crate::World) -> bool {
+    fn fires_over_walls(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
         self.fires_over_walls
     }
-    fn animation_progress(&mut self, _: u64) -> (u32, bool, u32) {
+    fn animation_progress(&mut self, _: Option<UnitHandle>) -> (u32, bool, u32) {
         (self.animation_state, self.animation_paused, self.frame)
     }
-    fn animation_frame(&mut self, _: u64, _sim_world: &crate::World) -> u32 {
+    fn animation_frame(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
         self.frame
     }
-    fn foundation(&mut self, unit: u64, _sim_world: &crate::World) -> bool {
-        self.foundation_reads.push(unit);
+    fn foundation(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
+        self.foundation_reads.push(UnitHandle::opt_u64(unit));
         false
     }
 
-    fn advance_orbitals(&mut self, unit: u64, _sim_world: &mut crate::World) {
+    fn advance_orbitals(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.ticks.push(TickCall::Orbitals(unit));
     }
 
-    fn regenerate_power(&mut self, class: Option<UnitClassHandle>, unit: u64) {
-        self.building.power = Some((UnitClassHandle::opt_u64(class), unit));
+    fn regenerate_power(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) {
+        self.building.power = Some((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit)));
     }
-    fn advance_rot(&mut self, unit: u64) -> i32 {
+    fn advance_rot(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.ticks.push(TickCall::Rot(unit));
         self.rot_time
     }
-    fn decay_resources(&mut self, unit: u64) {
+    fn decay_resources(&mut self, unit: Option<UnitHandle>) {
         self.ticks.push(TickCall::Resources(unit));
     }
-    fn advance_combat_timers(&mut self, unit: u64, _sim_world: &mut crate::World) {
+    fn advance_combat_timers(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.ticks.push(TickCall::CombatTimers(unit));
         self.timers_at = self.log.len();
     }
@@ -622,7 +640,7 @@ impl UcHost for Mock {
     }
     fn launch_site(
         &mut self,
-        _: u64,
+        _: Option<UnitHandle>,
         tile: [i32; 2],
         point: [f32; 3],
         _: bool,
@@ -635,7 +653,12 @@ impl UcHost for Mock {
         };
         (tile, super::uc_create::SpecialShot::Ordinary)
     }
-    fn turn_mounts(&mut self, unit: u64, mut input: super::turret::EeUnitsTurretsIn, sim_world: &mut crate::World) {
+    fn turn_mounts(
+        &mut self,
+        unit: Option<UnitHandle>,
+        mut input: super::turret::EeUnitsTurretsIn,
+        sim_world: &mut crate::World,
+    ) {
         input.alive = self.living(unit, sim_world);
         if !input.aim && !input.alive {
             return;
@@ -643,7 +666,7 @@ impl UcHost for Mock {
         input.turn_rate = self.turret_rate;
         input.tick_seconds = self.clock.seconds;
         self.read_transform(unit, &mut input.location, sim_world);
-        self.turret_models.push(unit);
+        self.turret_models.push(UnitHandle::opt_u64(unit));
         let mut parts: Vec<_> = self
             .turret_angles
             .iter()
@@ -657,54 +680,64 @@ impl UcHost for Mock {
             }
         }
     }
-    fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
+    fn attack_animation(&mut self, unit: Option<UnitHandle>) -> crate::units::animate::EeUnitsAnimateIn {
         let mut frames = crate::units::animate::EeUnitsAnimateIn { state: self.attack_frame, ..Default::default() };
         self.animation_model(unit, &mut frames);
         frames
     }
 
-    fn initialize_health(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
+    fn initialize_health(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         self.edit_unit(unit, UnitEdit::HealDelayFrom(class), sim_world);
-        self.restored.push(unit);
+        self.restored.push(UnitHandle::opt_u64(unit));
     }
-    fn initialize_loadout(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
+    fn initialize_loadout(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         self.edit_unit(unit, UnitEdit::RememberMaxHitPoints, sim_world);
         self.edit_unit(unit, UnitEdit::Velocity(0.), sim_world);
         self.edit_unit(unit, UnitEdit::LoadoutFrom(class), sim_world);
     }
-    fn living(&mut self, unit: u64, _sim_world: &crate::World) -> bool {
-        self.life_reads.push(unit);
+    fn living(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
+        self.life_reads.push(UnitHandle::opt_u64(unit));
         self.life.pop_front().unwrap_or(false)
     }
-    fn sound_schedule(&self, _: u64) -> Option<crate::units::uc_body::SoundSchedule> {
+    fn sound_schedule(&self, _: Option<UnitHandle>) -> Option<crate::units::uc_body::SoundSchedule> {
         None
     }
-    fn instant_build(&self, _unit: u64, _sim_world: &crate::World) -> bool {
+    fn instant_build(&self, _unit: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
         self.instant
     }
-    fn production_time(&self, _unit: u64, _sim_world: &crate::World) -> i32 {
+    fn production_time(&self, _unit: Option<UnitHandle>, _sim_world: &crate::World) -> i32 {
         self.production
     }
-    fn play_animation(&mut self, unit: u64, animation: u32, _sim_world: &mut crate::World) {
-        self.animations.push((unit, animation));
+    fn play_animation(&mut self, unit: Option<UnitHandle>, animation: u32, _sim_world: &mut crate::World) {
+        self.animations.push((UnitHandle::opt_u64(unit), animation));
     }
 
-    fn unit_player_id(&mut self, _: u64, _sim_world: &crate::World) -> u32 {
+    fn unit_player_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
         self.owner_id
     }
-    fn stop_unit_effect(&mut self, unit: u64, _sim_world: &mut crate::World) {
-        self.stopped_effects.push(unit)
+    fn stop_unit_effect(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
+        self.stopped_effects.push(UnitHandle::opt_u64(unit))
     }
-    fn unit_command(&mut self, unit: u64, _sim_world: &crate::World) -> u32 {
-        self.command_reads.push((unit, self.log.len()));
+    fn unit_command(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
+        self.command_reads.push((UnitHandle::opt_u64(unit), self.log.len()));
         self.command
     }
     fn tick_ms(&mut self) -> i32 {
         self.clock.ms
     }
 
-    fn advance_trail(&mut self, unit: u64, sim_world: &mut crate::World) -> bool {
-        self.trail_reads.push(unit);
+    fn advance_trail(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
+        self.trail_reads.push(UnitHandle::opt_u64(unit));
         if self.trail <= 0 {
             return false;
         }
@@ -712,8 +745,8 @@ impl UcHost for Mock {
         self.edit_unit(unit, UnitEdit::TrailTimer(left), sim_world);
         true
     }
-    fn emit_trail(&mut self, class: Option<UnitClassHandle>, unit: u64) -> Option<i32> {
-        self.trail_emissions.push((UnitClassHandle::opt_u64(class), unit, self.edits.len()));
+    fn emit_trail(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> Option<i32> {
+        self.trail_emissions.push((UnitClassHandle::opt_u64(class), UnitHandle::opt_u64(unit), self.edits.len()));
         Some(self.trail_duration)
     }
     fn ripple_step(
@@ -730,7 +763,7 @@ impl UcHost for Mock {
         self.wake_reads.push(unit.handle);
         Some(RippleStep {
             timer: self.wake,
-            rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(unit.handle, sim_world),
+            rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(UnitHandle::from_u64(unit.handle), sim_world),
             interval: self.ripple_interval,
             tick: self.clock.ms,
         })
@@ -738,16 +771,22 @@ impl UcHost for Mock {
     fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
         self.ripple_emissions.push((class, [at.m[0][3], at.m[1][3], at.m[2][3]]));
     }
-    fn unit_velocity(&mut self, unit: u64, _sim_world: &crate::World) -> f32 {
-        self.velocity_reads.push(unit);
+    fn unit_velocity(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> f32 {
+        self.velocity_reads.push(UnitHandle::opt_u64(unit));
         self.velocity
     }
-    fn assign_projectile_goal(&mut self, shot: u64, target: u64, point: [f32; 3], sim_world: &mut crate::World) {
+    fn assign_projectile_goal(
+        &mut self,
+        shot: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        point: [f32; 3],
+        sim_world: &mut crate::World,
+    ) {
         let complex = self.complex_handle(shot, sim_world);
-        let goal = if target != 0 { self.attack_goal.unwrap() } else { self.ground_attack(point) };
+        let goal = if target.is_some() { self.attack_goal.unwrap() } else { self.ground_attack(point) };
         self.assign_unit_goal(complex, goal, sim_world);
     }
-    fn death_sound(&mut self, _: u64) -> crate::units::audio::Cue {
+    fn death_sound(&mut self, _: Option<UnitHandle>) -> crate::units::audio::Cue {
         crate::units::audio::Cue::mock(self.death_audio)
     }
     fn play_death_sound(
@@ -766,7 +805,7 @@ impl UcHost for Mock {
         false
     }
 
-    fn attach_effect(&mut self, unit: u64, effect: u64, keep: bool, _sim_world: &mut crate::World) {
+    fn attach_effect(&mut self, unit: Option<UnitHandle>, effect: u64, keep: bool, _sim_world: &mut crate::World) {
         self.notices.push(CreationEvent::Attach { unit, effect, keep });
     }
 
@@ -775,19 +814,19 @@ impl UcHost for Mock {
         self.projected.unwrap_or(point)
     }
 
-    fn world_position(&mut self, unit: u64, _sim_world: &crate::World) -> [f32; 3] {
-        self.position_reads.push((self.log.len(), unit));
+    fn world_position(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> [f32; 3] {
+        self.position_reads.push((self.log.len(), UnitHandle::opt_u64(unit)));
         self.position
     }
-    fn physical_position(&mut self, unit: u64, _sim_world: &crate::World) -> [f32; 3] {
-        self.physical_reads.push(unit);
+    fn physical_position(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> [f32; 3] {
+        self.physical_reads.push(UnitHandle::opt_u64(unit));
         self.physical
     }
-    fn unit_tile(&mut self, _unit: u64) -> u64 {
+    fn unit_tile(&mut self, _unit: Option<UnitHandle>) -> u64 {
         self.current_tile
     }
-    fn tile_coords(&mut self, unit: u64, _sim_world: &crate::World) -> [i32; 2] {
-        self.coord_reads.push(unit);
+    fn tile_coords(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> [i32; 2] {
+        self.coord_reads.push(UnitHandle::opt_u64(unit));
         self.coords
     }
     fn class_by_type(
@@ -798,13 +837,13 @@ impl UcHost for Mock {
         self.class_queries.push(unit_type);
         (None, self.creation)
     }
-    fn class_of_unit(&mut self, unit: u64) -> Option<UnitClassHandle> {
-        UnitClassHandle::from_u64(self.class_by_unit.get(&unit).copied().unwrap_or_default())
+    fn class_of_unit(&mut self, unit: Option<UnitHandle>) -> Option<UnitClassHandle> {
+        UnitClassHandle::from_u64(self.class_by_unit.get(&UnitHandle::opt_u64(unit)).copied().unwrap_or_default())
     }
-    fn passenger_count(&self, _: u64, _sim_world: &crate::World) -> u32 {
+    fn passenger_count(&self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
         self.passengers
     }
-    fn unit_ground_height(&mut self, _: u64) -> f32 {
+    fn unit_ground_height(&mut self, _: Option<UnitHandle>) -> f32 {
         self.elevation
     }
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
@@ -812,17 +851,27 @@ impl UcHost for Mock {
         self.tile_results.pop_front().unwrap_or(self.tile_answer)
     }
 
-    fn apply_transform(&mut self, unit: u64, m: &[[f32; 4]; 4], _sim_world: &mut crate::World) {
-        self.transform_writes.push((self.log.len(), unit, m[2][3]));
+    fn apply_transform(&mut self, unit: Option<UnitHandle>, m: &[[f32; 4]; 4], _sim_world: &mut crate::World) {
+        self.transform_writes.push((self.log.len(), UnitHandle::opt_u64(unit), m[2][3]));
     }
-    fn read_transform(&mut self, unit: u64, _: &mut [[f32; 4]; 4], _sim_world: &crate::World) {
-        self.transform_reads.push((unit, self.log.len(), self.edits.len()));
+    fn read_transform(&mut self, unit: Option<UnitHandle>, _: &mut [[f32; 4]; 4], _sim_world: &crate::World) {
+        self.transform_reads.push((UnitHandle::opt_u64(unit), self.log.len(), self.edits.len()));
     }
-    fn queued_goal_at(&mut self, _: u64, _: (usize, usize), _sim_world: &mut crate::World) -> Option<Option<GoalId>> {
+    fn queued_goal_at(
+        &mut self,
+        _: Option<UnitHandle>,
+        _: (usize, usize),
+        _sim_world: &mut crate::World,
+    ) -> Option<Option<GoalId>> {
         None
     }
-    fn first_queued_goal(&mut self, unit: u64, queue: usize, _sim_world: &mut crate::World) -> Option<GoalId> {
-        self.queue_reads.push((unit, queue));
+    fn first_queued_goal(
+        &mut self,
+        unit: Option<UnitHandle>,
+        queue: usize,
+        _sim_world: &mut crate::World,
+    ) -> Option<GoalId> {
+        self.queue_reads.push((UnitHandle::opt_u64(unit), queue));
         self.first_goal
     }
 
@@ -851,40 +900,50 @@ impl UcHost for Mock {
         self.locations_2d.push(xy);
         self.new_goal_2d.unwrap()
     }
-    fn start_unit_action(&mut self, unit: u64, action: u32, _sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, unit: Option<UnitHandle>, action: u32, _sim_world: &mut crate::World) {
         self.action_at = self.log.len();
-        self.start_actions.push((unit, action));
+        self.start_actions.push((UnitHandle::opt_u64(unit), action));
     }
-    fn class_action_changed(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
-        self.class_actions.push((UnitClassHandle::opt_u64(class), unit, self.log.len(), self.edits.len()));
+    fn class_action_changed(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: Option<UnitHandle>,
+        _sim_world: &mut crate::World,
+    ) {
+        self.class_actions.push((
+            UnitClassHandle::opt_u64(class),
+            UnitHandle::opt_u64(unit),
+            self.log.len(),
+            self.edits.len(),
+        ));
     }
-    fn unit_action_changed(&mut self, unit: u64, _sim_world: &mut crate::World) {
-        self.changed_actions.push(unit)
+    fn unit_action_changed(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
+        self.changed_actions.push(UnitHandle::opt_u64(unit))
     }
-    fn unit_type_id(&mut self, _: u64, _sim_world: &crate::World) -> u32 {
+    fn unit_type_id(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> u32 {
         self.creation.unit_type as u32
     }
-    fn paratrooper_bomber(&mut self, _: u64, _sim_world: &crate::World) -> bool {
+    fn paratrooper_bomber(&mut self, _: Option<UnitHandle>, _sim_world: &crate::World) -> bool {
         false
     }
 
-    fn goal_suits(&mut self, _: Option<GoalId>, _: u64, _sim_world: &mut crate::World) -> bool {
+    fn goal_suits(&mut self, _: Option<GoalId>, _: Option<UnitHandle>, _sim_world: &mut crate::World) -> bool {
         self.copied_goal.is_some()
     }
     fn clone_goal(&mut self, _: Option<GoalId>, _sim_world: &mut crate::World) -> Option<GoalId> {
         self.copied_goal
     }
-    fn queue_goal(&mut self, unit: u64, goal: Option<GoalId>, _sim_world: &mut crate::World) {
-        self.goals_queued.push((unit, goal))
+    fn queue_goal(&mut self, unit: Option<UnitHandle>, goal: Option<GoalId>, _sim_world: &mut crate::World) {
+        self.goals_queued.push((UnitHandle::opt_u64(unit), goal))
     }
-    fn clear_goal_queue(&mut self, unit: u64, _sim_world: &mut crate::World) {
-        self.goal_cleared.push(unit)
+    fn clear_goal_queue(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
+        self.goal_cleared.push(UnitHandle::opt_u64(unit))
     }
-    fn complex_handle(&mut self, unit: u64, _sim_world: &crate::World) -> u64 {
-        self.complex_reads.push(unit);
-        self.linked_unit
+    fn complex_handle(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<UnitHandle> {
+        self.complex_reads.push(UnitHandle::opt_u64(unit));
+        UnitHandle::from_u64(self.linked_unit)
     }
-    fn current_goal(&mut self, _unit: u64, _sim_world: &crate::World) -> Option<GoalId> {
+    fn current_goal(&mut self, _unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<GoalId> {
         self.shots.events.push(crate::units::ucs_shots::fixture::Event::Goal);
         self.goal_handle
     }
@@ -892,38 +951,46 @@ impl UcHost for Mock {
         self.goal_queries.push(goal);
         self.goal_kind
     }
-    fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32, _sim_world: &mut crate::World) {
-        self.health_changes.push((unit, hit_points));
+    fn set_unit_hit_points(&mut self, unit: Option<UnitHandle>, hit_points: i32, _sim_world: &mut crate::World) {
+        self.health_changes.push((UnitHandle::opt_u64(unit), hit_points));
     }
-    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool, sim_world: &mut crate::World) {
-        if healed && self.selected_unit == Some(unit) {
+    fn finish_regeneration(
+        &mut self,
+        unit: Option<UnitHandle>,
+        timer: i32,
+        healed: bool,
+        sim_world: &mut crate::World,
+    ) {
+        if healed && self.selected_unit == Some(UnitHandle::opt_u64(unit)) {
             self.panel_resets += 1;
         }
         self.edit_unit(unit, UnitEdit::RegenerationTimer(timer), sim_world);
     }
     fn regeneration_input(
         &mut self,
-        unit: u64,
+        unit: Option<UnitHandle>,
         garrison: bool,
         sim_world: &crate::World,
     ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
         if (garrison && (self.healing.healing == 0 || self.passenger_count(unit, sim_world) == 0)) || self.cinematic() {
             return None;
         }
-        self.regeneration_reads.push(unit);
+        self.regeneration_reads.push(UnitHandle::opt_u64(unit));
         Some((self.regeneration, Default::default()))
     }
     fn healing_input(
         &mut self,
         scan: &mut crate::units::uc_body::GarrisonScan,
         sim_world: &crate::World,
-    ) -> Option<(u64, crate::combat::EeCombatHealIn)> {
-        scan.remaining(self.passenger_count(scan.carrier, sim_world))
-            .find_map(|index| Some((self.garrison.get(index as usize).copied().flatten()?, self.healing)))
+    ) -> Option<(Option<UnitHandle>, crate::combat::EeCombatHealIn)> {
+        scan.remaining(self.passenger_count(scan.carrier, sim_world)).find_map(|index| {
+            let unit = self.garrison.get(index as usize).copied().flatten()?;
+            Some((Some(unit), self.healing))
+        })
     }
 
-    fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
-        self.model_reads.push((unit, input.state));
+    fn animation_model(&mut self, unit: Option<UnitHandle>, input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        self.model_reads.push((UnitHandle::opt_u64(unit), input.state));
         if let Some(frames) = self.animation_models.get(&input.state) {
             *input = crate::units::animate::EeUnitsAnimateIn { state: input.state, paused: input.paused, ..*frames };
         }
@@ -986,7 +1053,7 @@ impl UcRust for Mock {
 }
 
 impl crate::units::uc_create::EscapeHost for Mock {
-    fn escape_point(&mut self, _unit: u64) -> Option<[f32; 2]> {
+    fn escape_point(&mut self, _unit: Option<UnitHandle>) -> Option<[f32; 2]> {
         if self.computer {
             self.escape
         } else {
@@ -996,15 +1063,15 @@ impl crate::units::uc_create::EscapeHost for Mock {
 }
 
 impl crate::units::uc_create::FarmHost for Mock {
-    fn farm_type(&mut self, _: u64) -> u32 {
+    fn farm_type(&mut self, _: Option<PlayerHandle>) -> u32 {
         self.farm.unwrap_or_default()
     }
-    fn farm_owner(&mut self, _: u64, _: Option<UnitClassHandle>) -> Option<u32> {
+    fn farm_owner(&mut self, _: Option<PlayerHandle>, _: Option<UnitClassHandle>) -> Option<u32> {
         self.farm.map(|_| 0)
     }
     fn block_takes(
         &mut self,
-        _player: u64,
+        _player: Option<PlayerHandle>,
         _unit_type: i32,
         _at: [i32; 2],
         _size: i32,
@@ -1017,7 +1084,7 @@ impl UcCreateRust for Mock {
     fn prepare_launch(
         &mut self,
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         prefer_turret: bool,
         sim_world: &mut crate::World,
     ) -> super::uc_create::LaunchSource {
@@ -1034,7 +1101,7 @@ impl UcCreateRust for Mock {
             }
             .into_source();
         }
-        self.tag_reads.push(unit);
+        self.tag_reads.push(UnitHandle::opt_u64(unit));
         let projectile = self.projectile_class(class, sim_world);
         let unit_type = self.unit_type_id(unit, sim_world);
         let has_special = self.class_profile(class, sim_world).special_attack;
@@ -1057,7 +1124,12 @@ impl UcCreateRust for Mock {
         }
         .prepare(self.weapon_count.unwrap_or_default(), Default::default(), |_| self.launch_tag.take())
     }
-    fn inherit_motion(&mut self, unit: u64, shot: u64, sim_world: &mut crate::World) -> u64 {
+    fn inherit_motion(
+        &mut self,
+        unit: Option<UnitHandle>,
+        shot: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> Option<UnitHandle> {
         let velocity = self.unit_velocity(unit, sim_world);
         let complex = self.complex_handle(shot, sim_world);
         self.edit_unit(complex, UnitEdit::Velocity(velocity), sim_world);

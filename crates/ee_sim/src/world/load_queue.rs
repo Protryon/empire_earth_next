@@ -2,6 +2,7 @@
 //! adjacent edits together and releases the World before resolving external work.
 
 use super::{GameWorld, LoadPhase};
+use crate::ids::UnitHandle;
 use crate::tech::{
     area_effect_save::{AreaRestore, EeAreaEffectRunning},
     area_records::AreaLinks,
@@ -52,7 +53,7 @@ pub(crate) enum WorldFixup {
     #[cfg(not(test))]
     Contacts(Vec<(u64, u32, Vec<u32>)>),
     Unit {
-        unit: u64,
+        unit: Option<UnitHandle>,
         saved_id: u32,
         state: Box<crate::units::dop_load::EeUnitsLiveState>,
     },
@@ -194,8 +195,8 @@ impl WorldFixup {
             #[cfg(not(test))]
             Self::Unit { unit, saved_id, state } => {
                 let current = crate::units::uu_cases::world_unit_in(world, saved_id);
-                let angles =
-                    crate::units::dop_load::live_apply(world, unit, crate::ids::UnitHandle::opt_u64(current), *state)?;
+                let (unit_raw, current) = (UnitHandle::opt_u64(unit), UnitHandle::opt_u64(current));
+                let angles = crate::units::dop_load::live_apply(world, unit_raw, current, *state)?;
                 let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
                 return Some(OutsideWorld::Model(angles, model));
             }

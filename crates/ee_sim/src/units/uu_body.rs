@@ -3,7 +3,6 @@
 //! can run without retaining an arena borrow.
 
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
-use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::outputs::Acquired;
 use crate::world::unit_class_fields::{GraphicEffectHandle, GraphicObjectHandle};
@@ -655,7 +654,7 @@ impl SiteData for crate::World {
     }
     fn attack_target(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
         let Some(crate::world::goal::GoalKind::AttackUnit(attack)) = self.goals().kind_state(goal) else { return None };
-        UnitHandle::from_u64(crate::units::rec::complex_handle_in(self, UnitHandle::opt_u64(attack.target)))
+        crate::units::rec::complex_of(self, attack.target)
     }
     fn conversion_source(
         &self,
@@ -761,13 +760,6 @@ pub trait UbHost {
         group: <Self::Site as SiteData>::SavedGroup,
         unit: Option<UnitHandle>,
         replacement: Option<Option<UnitHandle>>,
-        sim_world: &mut crate::World,
-    );
-    fn class_media(
-        &mut self,
-        player: Option<PlayerHandle>,
-        unit_type: i32,
-        request: MediaRequest,
         sim_world: &mut crate::World,
     );
     /// Resolve the source generation and previous part in the same edit that retains the swap.
@@ -934,12 +926,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
     );
     h.deselect(selection, sim_world);
     transfer_groups(h, unit, None, sim_world);
-    // The original Rust media bridge read a class under the unit's handle, which
-    // names none. Preserve its slot-zero fallback and the load/copy/unload ordering.
-    let media_type = h.read_site(|r| r.class_summary(None).kind as i32, sim_world);
-    h.class_media(player, media_type, MediaRequest::Load(0x7f), sim_world);
     let new_unit = make_unit_copy(h, unit, player_index, class.handle, sim_world);
-    h.class_media(player, media_type, MediaRequest::Unload, sim_world);
     let (new, building) = h.edit_site(
         |r| {
             let new = r.placement(new_unit).complex;
@@ -1635,7 +1622,7 @@ impl WaitingWorkers for super::uu_cases::View<'_> {
         if goal_obj::goal_kind_at_in(w, goal) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
             return None;
         }
-        Some((complex.key(), UnitHandle::from_u64(gather::resource_of_in(w, goal))))
+        Some((complex.key(), gather::resource_of_in(w, goal)))
     }
 }
 
@@ -2126,7 +2113,7 @@ pub mod game {
         fn rebuild(&mut self, complex: Option<UnitHandle>, sim_world: &mut crate::World) {
             use crate::units::cu_body::game::{clear_built, complete_building};
             clear_built(self.owner, complex, sim_world);
-            complete_building(self.owner, complex, false, true, sim_world);
+            complete_building(self.owner, complex, false, sim_world);
         }
 
         fn replace_children(
@@ -2219,22 +2206,6 @@ pub mod game {
                 Some(_) => group_obj::add(&mut groups, group, unit, sim_world),
                 None => group_obj::remove_unit(&mut groups, group, unit, sim_world),
             }
-        }
-
-        fn class_media(
-            &mut self,
-            player: Option<PlayerHandle>,
-            unit_type: i32,
-            request: MediaRequest,
-            sim_world: &mut crate::World,
-        ) {
-            crate::units::host_fwd::player_class_media(
-                self.owner,
-                PlayerHandle::opt_u64(player),
-                unit_type,
-                request,
-                sim_world,
-            );
         }
 
         fn swap_queues(
@@ -2350,15 +2321,9 @@ pub mod game {
         ) {
             use crate::units::{goal_calls, goals};
             let goal = if let Some(player) = repair_owner {
-                goal_calls::build_in(
-                    self.owner,
-                    false,
-                    PlayerHandle::opt_u64(player),
-                    UnitHandle::opt_u64(farm),
-                    sim_world,
-                )
+                goal_calls::build_in(self.owner, false, player, farm, sim_world)
             } else {
-                goal_calls::gather_in(self.owner, false, UnitHandle::opt_u64(farm), 0, sim_world)
+                goal_calls::gather_in(self.owner, false, farm, None, sim_world)
             };
             goals::unit_set_goal_in(
                 self.owner,
@@ -2378,7 +2343,7 @@ pub mod game {
                 self.owner,
                 crate::units::rust_goal::GoalAction::ReplaceUnit,
                 goal,
-                (UnitHandle::opt_u64(old), UnitHandle::opt_u64(new)),
+                crate::units::rust_goal::GoalArgs::Replace { old, new, owner: None },
                 [0, 0, 0],
                 sim_world,
             );

@@ -1201,11 +1201,11 @@ fn pixels_login_and_internet_lobby_800x600_and_1024x768() {
 
 #[test]
 fn lobby_server_select_open_event_matches_toolkit_form_event_factory() {
-    use crate::menu::menus::{event_for_control, EE_SCREENS_MAIN_MULTI_PLAYER};
+    use crate::menu::menus::MenuCommand;
     use crate::ui_runtime::factories::{control_event_for, form_event_for, EE_SCREENS_CPP_WNS_OPEN};
     assert_eq!(form_event_for(8), EE_SCREENS_CPP_WNS_OPEN);
-    assert_eq!(event_for_control(30), EE_SCREENS_MAIN_MULTI_PLAYER);
-    assert_eq!(control_event_for(30, false, false), EE_SCREENS_MAIN_MULTI_PLAYER);
+    assert_eq!(MenuCommand::of_control(30), Some(MenuCommand::Multiplayer));
+    assert_eq!(control_event_for(30, false, false), MenuCommand::Multiplayer.number());
 
     let mut s = LobbyRootScreen::new(Assets::synthetic(), sample_login_snapshot());
     assert_eq!(s.update(Message::SelectRootTab(RootTab::Lan)), vec![LobbyInternetAction::SelectRootTab(RootTab::Lan)]);

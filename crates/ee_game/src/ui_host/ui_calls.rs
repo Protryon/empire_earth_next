@@ -57,10 +57,7 @@ pub(crate) fn update_interface<C: Cpp + ?Sized>(
 ) {
     world.command(|sim_world| {
         c.keyboard_refresh();
-        c.mouse_input_lock_enter();
-        c.mouse_refresh();
-        c.mouse_update();
-        c.mouse_input_lock_leave();
+        c.mouse_refresh_and_update();
         c.world_read_lock();
         if !c.lobby_shown() {
             c.manager_update_ui(sim_world);

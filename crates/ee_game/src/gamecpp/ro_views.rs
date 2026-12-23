@@ -7,15 +7,14 @@
 //! Only a game with a window runs the draws (the tour, gates.sh); RFIL's fill runs under its capture only.
 
 use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
-use std::sync::atomic::Ordering;
-use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use ee_base::math::types::{GeRectangle, GeTransformation};
+use ee_base::math::types::GeRectangle;
 use ee_base::math::um::floor;
 use ee_render::gfx::lighting::EeGfxLighting;
 use ee_render::gfx::rfil;
 use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene};
 use ee_render::gfx::shadows::{EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
+use ee_render::renderer::scene_state::SceneCamera;
 use ee_render::renderer::terrain_state::TerrainRender;
 #[cfg(not(test))]
 use ee_sim::terrain::TerrainField;
@@ -25,7 +24,6 @@ use super::rast::{frame_viewport, scene_in};
 use super::render_object::apply_lighting;
 use super::ro_lists::Layer;
 use super::ro_raster::raster_table as raster;
-use super::ro_units::RU_UNIT_PANEL_ACTIVE;
 use ee_render::renderer::system::System;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
@@ -40,10 +38,10 @@ const GS_SUBMERGED_NAVAL: i32 = 0xa;
 
 /// EEROUserInterface::FrameStarting: the UI's frame data copied, and whether the unit panel is shown (the current
 /// player has a selected unit or a viewed unit).
-pub fn ui_frame_starting(_owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut ee_sim::World) {
+pub fn ui_frame_starting(s: &mut Snapshot, sim_world: &mut ee_sim::World) {
     crate::ui_runtime::ui_objects::copy_forms(sim_world);
     let player = crate::gamecpp::map::local_player(sim_world);
-    let active = player != 0
+    s.unit_panel = player != 0
         && (super::message::with_selected_members(player, |members| !members.is_empty(), sim_world)
             || super::records::with_player(
                 crate::gamecpp::map::local_player(sim_world),
@@ -52,12 +50,11 @@ pub fn ui_frame_starting(_owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_
             )
             .raw()
                 != 0);
-    RU_UNIT_PANEL_ACTIVE.store(active, Ordering::Relaxed);
 }
 
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
 /// it is shown, so the world draws behind them (not with the free camera or in a cinematic).
-pub fn ui_scene_starting(g: &mut System, camera: &ee_render::camera::GameCamera) {
+pub fn ui_scene_starting(g: &mut System, s: &Snapshot, camera: &ee_render::camera::GameCamera) {
     let zero = frame_viewport(g).view_rectangle;
     if camera.free()
         || super::records::with_main_form(|m| m.mUIState) == Some(crate::input::mouse_modes::MouseMode::Cinematic)
@@ -73,7 +70,7 @@ pub fn ui_scene_starting(g: &mut System, camera: &ee_render::camera::GameCamera)
         bottom: zero.bottom,
     };
     g.clear_depth(&rectangle, 0.0);
-    if !RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed) {
+    if !s.unit_panel {
         return;
     }
     rectangle.left = 0.0;
@@ -88,7 +85,7 @@ pub fn ui_scene_starting(g: &mut System, camera: &ee_render::camera::GameCamera)
 /// EEROWater::RenderScene: the water over the terrain (alpha-blended, z test only, no culling, no lighting, the
 /// scene's fog; drawn by the wgpu renderer), then the effects' water pass (queue 6); the alpha
 /// reference restored.
-pub fn water_render_scene(g: &mut System, owner: &crate::sim_world::WorldCell) {
+pub fn water_render_scene(g: &mut System, s: &Snapshot, owner: &crate::sim_world::WorldCell) {
     let alpha_ref = scene_in(g, |s| {
         let alpha_ref = s.alpha_ref;
         s.alpha_ref = 0.0;
@@ -105,9 +102,8 @@ pub fn water_render_scene(g: &mut System, owner: &crate::sim_world::WorldCell) {
     );
     let r = g.renderer();
     [off, fog].iter().for_each(|ops| apply_lighting(r, ops));
-    let map = snapshot().map;
-    if map != 0 {
-        draw_water(g, &owner.terrain_views.read(map));
+    if s.map != 0 {
+        draw_water(g, &owner.terrain_views.read(s.map));
     }
     super::effect_queues_draw_in(g, super::EffectQueue::Water);
     scene_in(g, |s| s.alpha_ref = alpha_ref);
@@ -138,7 +134,7 @@ fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
             .iter()
             .map(|n| {
                 n.as_ref().and_then(|(name, load, packed)| {
-                    r.texture_library().textures().named(name, *load, || pass_texture_png(name, *packed))
+                    r.texture_library().named(name, *load, || pass_texture_png(name, *packed))
                 })
             })
             .collect();
@@ -152,8 +148,7 @@ fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
 // ---- EEROGroundShadows
 
 /// The snapshot mesh's water information at a tile (-1 off the map).
-fn gs_tile_water(x: u32, y: u32) -> i32 {
-    let s = snapshot();
+fn gs_tile_water(s: &Snapshot, x: u32, y: u32) -> i32 {
     s.water
         .get(y as usize)
         .and_then(|(start, row)| row.get(x.wrapping_sub(*start) as usize))
@@ -209,6 +204,7 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
 /// `quad` is the shadows' model ([`ee_render::gfx::shadows::shadow_model`], read before the system is held).
 pub fn ground_shadows_render_scene(
     g: &mut System,
+    s: &Snapshot,
     graphics: &ee_sim::geom::graphic_store::GraphicTable,
     quad: ee_render::gfx::raster::EeGfxModel,
 ) {
@@ -222,8 +218,8 @@ pub fn ground_shadows_render_scene(
         shadows: &shadows,
         units: &units,
         draw_shadows: draw,
-        space_map: snapshot().space_map,
-        tile_water: &gs_tile_water,
+        space_map: s.space_map,
+        tile_water: &|x, y| gs_tile_water(s, x, y),
         draw_effects: &gs_effects,
     };
     super::ro_models::held::scene_shadows(g, true);
@@ -245,7 +241,12 @@ fn te_media() -> EeGfxTerrainMedia {
 
 /// EEROTerrain::FrameStarting: the sky colours and models, the clouds (a black fog on space maps instead), the fog
 /// of war (all seen for see-all or the free camera), the map's grid runs and the terrain's snapshot.
-pub fn terrain_frame_starting(g: &mut System, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+pub fn terrain_frame_starting(
+    g: &mut System,
+    s: &mut Snapshot,
+    owner: &crate::sim_world::WorldCell,
+    sim_world: &mut ee_sim::World,
+) {
     let camera = &owner.camera;
     super::render_object::frame_clocks_and_camera(g, owner, camera, sim_world);
     let scene = super::render_object::scene_of(g);
@@ -265,7 +266,7 @@ pub fn terrain_frame_starting(g: &mut System, owner: &crate::sim_world::WorldCel
     te_sky_meshes(g, &frame);
     let out = raster().drawn_in(g, false, |l| ro_terrain::frame(l, &frame));
     let current = published.current();
-    let runs = {
+    s.grid_runs = {
         // the terrain frame's fog and clouds, before its lighting pass
         scene.environment(|e| {
             e.fog = [out.fog.red, out.fog.green, out.fog.blue];
@@ -277,10 +278,9 @@ pub fn terrain_frame_starting(g: &mut System, owner: &crate::sim_world::WorldCel
         owner.terrain_views.write(map).update_fog_of_war(&live.terrain, all_seen);
         live.tile_runs.as_slice().iter().map(|r| [r.mStartX, r.mStartY, r.mEndX, r.mEndY]).collect()
     };
-    snapshot().grid_runs = runs;
-    sn_take_terrain(map, sim_world);
+    sn_take_terrain(s, map, sim_world);
     #[cfg(not(test))]
-    te_terrain_frame(g, &frame, &owner.terrain_views.read(map), super::map::terrain_in(sim_world));
+    te_terrain_frame(g, s, &frame, &owner.terrain_views.read(map), super::map::terrain_in(sim_world));
 }
 
 /// The texture pack's file and load a loaded texture's first frame was decoded from (owner-approved 2026-12-10), for
@@ -340,10 +340,8 @@ fn te_sky_meshes(g: &mut System, frame: &EeGfxTerrainFrame) {
             r,
             texture.material().map(|m| m.texture),
         ) {
-            Some((file, packed)) => {
-                r.texture_library().textures().named(&file, packed, || pass_texture_png(&file, true))
-            }
-            None => r.texture_library().textures().named(name, load, || sky_texture_png(name)),
+            Some((file, packed)) => r.texture_library().named(&file, packed, || pass_texture_png(&file, true)),
+            None => r.texture_library().named(name, load, || sky_texture_png(name)),
         };
         if frame.space_map {
             stars = sky(STAR_TEXTURE_NAME, star_texture);
@@ -362,7 +360,13 @@ fn te_sky_meshes(g: &mut System, frame: &EeGfxTerrainFrame) {
 /// window's fog of war and ripple, the visible plan's polygons material by
 /// material with their textures.
 #[cfg(not(test))]
-fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRender, terrain: &TerrainField) {
+fn te_terrain_frame(
+    g: &mut System,
+    s: &Snapshot,
+    frame: &EeGfxTerrainFrame,
+    mesh: &TerrainRender,
+    terrain: &TerrainField,
+) {
     use ee_render::renderer::terrain::{
         corners_by_material, grid_corners, grid_line_corners, highlight_corners, material_order, plan_polygons,
         plan_window, LineDraw, TerrainDraw, TerrainPoints, TerrainSampler,
@@ -379,14 +383,10 @@ fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRen
         .map(|(texture, index)| (te_texture_named(g.renderer(), texture), index))
         .collect();
     // the editor's brush, the map's coloured rectangles, and the map's grid runs
-    let (highlights, grid_runs) = {
-        let s = snapshot();
-        let brush =
-            s.brush_shown.then_some((s.brush_tiles, TE_BRUSH_COLOR, ee_render::gfx::ro_terrain::HIGHLIGHT_OPACITY));
-        let highlights: Vec<_> =
-            brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect();
-        (highlights, s.grid_runs.clone())
-    };
+    let brush = s.brush.map(|tiles| (tiles, TE_BRUSH_COLOR, ee_render::gfx::ro_terrain::HIGHLIGHT_OPACITY));
+    let highlights: Vec<_> =
+        brush.into_iter().chain(s.colored.iter().map(|c| (c.mRect, c.mColor, c.mOpacity))).collect();
+    let grid_runs = &s.grid_runs;
     let grid_mode = crate::rts::render_objects::grid_mode() != 0;
     let grid_phase = super::render_object::scene_of(g).grid_phase();
     let sampler = TerrainSampler::for_settings(
@@ -410,11 +410,9 @@ fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRen
                         let is_cliff = *index >= 1 && *index <= cliff_count;
                         let texture = named.as_ref().and_then(|(name, load, packed)| {
                             if is_cliff {
-                                r.texture_library()
-                                    .textures()
-                                    .named_a4r4g4b4(name, *load, || pass_texture_png(name, *packed))
+                                r.texture_library().named_a4r4g4b4(name, *load, || pass_texture_png(name, *packed))
                             } else {
-                                r.texture_library().textures().named(name, *load, || pass_texture_png(name, *packed))
+                                r.texture_library().named(name, *load, || pass_texture_png(name, *packed))
                             }
                         });
                         (texture, *index)
@@ -463,16 +461,15 @@ fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRen
                     let area_tex =
                         match decoded_as(r, r.media().scene.area_effect_texture().material().map(|m| m.texture)) {
                             Some((file, packed)) => {
-                                r.texture_library().textures().named(&file, packed, || pass_texture_png(&file, true))
+                                r.texture_library().named(&file, packed, || pass_texture_png(&file, true))
                             }
                             None => r
                                 .texture_library()
-                                .textures()
                                 .named("textures\\AreaEffect", area_load, || sky_texture_png("textures\\AreaEffect")),
                         };
                     let start = draw.grid_corners.len() as u32;
                     draw.grid_corners.extend(grid_line_corners(
-                        &grid_runs,
+                        grid_runs,
                         grid_phase,
                         area_tex.is_some(),
                         bounds,
@@ -616,13 +613,10 @@ pub fn terrain_render_scene(g: &mut System) {
 
 /// The render phase's view of the world: plain data taken under the world's lock at the start of every frame (the
 /// world-wide part by `take_render_snapshot` in EEGraphics::FrameStarting, the terrain's in EEROTerrain's
-/// FrameStarting) and read after the lock is released, while the physics tick runs.
+/// FrameStarting) and read after the lock is released, while the physics tick runs. The graphics thread owns it
+/// (`GraphicsWorker::frame`); the frame's camera is the renderer's (`SceneState::camera`).
 #[derive(Default)]
-pub(crate) struct Snapshot {
-    /// the camera (`RTSWorld::mTransformation`, `mCameraYaw`, `mCameraPitch`): the effects' billboards and sprites
-    pub(crate) camera: GeTransformation,
-    pub(crate) camera_yaw: f32,
-    pub(crate) camera_pitch: f32,
+pub struct Snapshot {
     /// `EEWorld::mInCinematic`: no rings, bars or labels
     pub(crate) in_cinematic: bool,
     /// `EEWorld::mShowCollisionSpheres`
@@ -633,20 +627,12 @@ pub(crate) struct Snapshot {
     water: Vec<(u32, Vec<u8>)>,
     /// the map's coloured rectangles with an opacity, back to front
     colored: Vec<EeMapColoredRectangle>,
-    /// the scenario editor's brush highlight, in whole tiles (bottom, left, right, top)
-    brush_shown: bool,
-    brush_tiles: [i32; 4],
+    /// the scenario editor's brush highlight when it is shown, in whole tiles (bottom, left, right, top)
+    brush: Option<[i32; 4]>,
     /// the map's tile runs as of the frame (four longs each)
     grid_runs: Vec<[i32; 4]>,
-}
-
-/// The frame's snapshot (graphics thread only).
-pub(crate) fn snapshot() -> MutexGuard<'static, Snapshot> {
-    static SNAPSHOT: OnceLock<Mutex<Snapshot>> = OnceLock::new();
-    SNAPSHOT
-        .get_or_init(|| Mutex::new(Snapshot { camera: GeTransformation::IDENTITY, ..Default::default() }))
-        .lock()
-        .unwrap()
+    /// `gUnitPanelActive`: the current player has a selection or a viewed unit, so the unit panel is shown
+    pub(crate) unit_panel: bool,
 }
 
 /// `gOrthographicView`.
@@ -657,17 +643,12 @@ fn orthographic() -> bool {
 
 /// EETakeRenderSnapshot: the camera, its yaw and pitch, the cinematic, the terrain mesh and the space map, as the
 /// render phase reads them after the world's lock is released.
-pub fn take_render_snapshot(sim_world: &ee_sim::World) {
+pub fn take_render_snapshot(g: &mut System, s: &mut Snapshot, sim_world: &ee_sim::World) {
     let rts = &sim_world.rts_record;
-    let camera = rts.mTransformation;
-    let yaw = rts.mCameraYaw;
-    let pitch = rts.mCameraPitch;
+    let camera = SceneCamera { transformation: rts.mTransformation, yaw: rts.mCameraYaw, pitch: rts.mCameraPitch };
+    scene_in(g, |scene| scene.camera = camera);
     let fields = &sim_world.world_record;
     let map = rts.mMap as usize;
-    let mut s = snapshot();
-    s.camera = camera;
-    s.camera_yaw = yaw;
-    s.camera_pitch = pitch;
     s.in_cinematic = fields.mInCinematic;
     s.collision_spheres = fields.mShowCollisionSpheres;
     s.map = map;
@@ -693,25 +674,19 @@ pub fn take_render_snapshot(sim_world: &ee_sim::World) {
 
 /// EETakeTerrainSnapshot (EEROTerrain's frame): the map's coloured rectangles back to front under their lock (a zero
 /// opacity erases the element; the others are kept in that order) and the editor's brush highlight.
-fn sn_take_terrain(map: usize, sim_world: &ee_sim::World) {
-    let colored = if map == 0 {
+fn sn_take_terrain(s: &mut Snapshot, map: usize, sim_world: &ee_sim::World) {
+    s.colored = if map == 0 {
         Vec::new()
     } else {
         super::global_objects::with_map(map, |map| map.colored_rectangle_snapshot(), sim_world)
     };
-    let mut brush = None;
+    s.brush = None;
     if crate::ui_runtime::ui_objects::editor_form().is_some() {
         let r = super::gfxops_direct::brush_rectangle();
         if super::brush_highlight_shown() {
             // the rectangle's left, top, right, bottom in whole tiles, stored as a U2DRectangle (bottom first)
-            brush = Some([floor(r.bottom), floor(r.left), floor(r.right), floor(r.top)].map(|v| v as i32));
+            s.brush = Some([floor(r.bottom), floor(r.left), floor(r.right), floor(r.top)].map(|v| v as i32));
         }
-    }
-    let mut s = snapshot();
-    s.colored = colored;
-    s.brush_shown = brush.is_some();
-    if let Some(tiles) = brush {
-        s.brush_tiles = tiles;
     }
 }
 
@@ -736,7 +711,7 @@ pub(super) fn rc_fill(
     let world_transformation = sim_world.rts_record.mTransformation;
     let flags = (if camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })
-        | (if info.ambient { 4 } else { 0 });
+        | (if info.ambient.is_some() { 4 } else { 0 });
 
     // Snapshot list identities before borrowing the simulation. Resolving
     // model names and writing the record may acquire unrelated locks.

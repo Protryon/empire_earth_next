@@ -1253,7 +1253,7 @@ pub mod game {
             })(sim_world)?;
             // SetTransport can release the old transport and re-enter the world.
             if let Some((call, complex)) = assignment {
-                call.invoke_in(self.owner, (complex, 0), sim_world);
+                call.invoke_in(self.owner, crate::units::rust_goal::GoalArgs::Unit(complex), sim_world);
             }
             Some(unit)
         }
@@ -1353,8 +1353,13 @@ pub mod game {
                 |order| {
                     let farm = order.load_farm();
                     if farm != EE_UNIT_ID_NONE {
-                        let handles = notes.drop_sites(order.world, order.target(farm));
-                        sites.extend(uh::ids_of(order.world, &handles));
+                        let handles =
+                            notes.drop_sites(order.world, crate::ids::UnitHandle::from_u64(order.target(farm)));
+                        sites.extend(
+                            handles
+                                .iter()
+                                .map(|&site| order.world.units().get_by_handle(site).map_or(0, |u| u.rts.mUnitID)),
+                        );
                     }
                     farm
                 },
@@ -1835,7 +1840,6 @@ pub mod game {
                         self.owner,
                         crate::ids::UnitHandle::from_u64(complex),
                         false,
-                        true,
                         sim_world,
                     );
                 },

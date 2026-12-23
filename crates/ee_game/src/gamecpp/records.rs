@@ -3,17 +3,20 @@
 //! Copy facts out before callbacks can replace an object or switch sessions.
 
 use ee_sim::app::options_fields::EeAppOptionsFields;
-use ee_sim::ids::PlayerKey;
+use ee_sim::ids::{CalamityClassHandle, PlayerKey, UnitClassHandle, UnitHandle, UnitHandleKey};
+use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit::Unit;
 
 use super::P;
 
-pub use super::global_objects::{calamity_class, contagion_functor, edit_calamity_class, edit_contagion_functor};
-pub use super::global_objects::{edit_environment, edit_state, state_record, with_environment, with_state};
 pub use super::global_objects::{edit_options, edit_options_player, options, options_player, with_options};
-pub use super::global_objects::{edit_state_checksum, with_state_checksum};
+
+/// The numbers of a live calamity class.
+pub fn calamity_class(class: Option<CalamityClassHandle>, sim_world: &ee_sim::World) -> &EeCalamityClassFields {
+    &sim_world.calamity_class_records.get(CalamityClassHandle::opt_raw(class)).expect("live record key").fields
+}
 
 /// A copy of the world's game options' plain members.
 pub fn world_options(w: P) -> EeAppOptionsFields {
@@ -88,7 +91,7 @@ pub(crate) fn player_id(pl: impl PlayerKey, sim_world: &ee_sim::World) -> u32 {
 /// Read live unit `u` under a shared borrow of the game's `World` (panics for a handle no live unit has: the C++
 /// dereferenced it). As [`try_with_player`]: copy facts out; `read` must not call back into the game.
 #[track_caller]
-pub(crate) fn with_unit<R>(u: P, read: impl FnOnce(&Unit) -> R, sim_world: &ee_sim::World) -> R {
+pub(crate) fn with_unit<R>(u: impl UnitHandleKey, read: impl FnOnce(&Unit) -> R, sim_world: &ee_sim::World) -> R {
     with_unit_in(u, read, sim_world)
 }
 
@@ -115,7 +118,7 @@ pub(crate) fn with_upgrade<R>(
 }
 
 /// The record of a cast that is active, starting or being released. The world owns it.
-pub(crate) fn calamity(c: P, world: &ee_sim::World) -> &ee_sim::world::heads::CalamityHead {
+pub(crate) fn calamity(c: ee_sim::ids::CastHandle, world: &ee_sim::World) -> &ee_sim::world::heads::CalamityHead {
     world.active_casts.head(c)
 }
 
@@ -124,24 +127,19 @@ pub fn world_options_ptr(w: P) -> P {
     w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
 }
 
-/// `&st->mGameOptions` (a game state's `EEGameOptions`; every `EEGameState` has gGameState's layout, global_objects.rs).
-pub fn state_options_ptr(st: P) -> P {
-    st + super::global_objects::STATE_OPTIONS
+/// The staged game's options.
+pub fn state_options_ptr() -> P {
+    super::global_objects::state() + super::global_objects::STATE_OPTIONS
 }
 
-/// A copy of a game state's options' plain members.
-pub fn state_options(st: P) -> EeAppOptionsFields {
-    options(state_options_ptr(st))
+/// A copy of the staged game's options' plain members.
+pub fn state_options() -> EeAppOptionsFields {
+    options(state_options_ptr())
 }
 
-/// Change a game state's options' plain members.
-pub fn edit_state_options<R>(st: P, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    edit_options(state_options_ptr(st), f)
-}
-
-/// Change `gGameState.mGameOptions`' plain members.
-pub fn edit_g_state_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    edit_state_options(super::global_objects::state(), f)
+/// Change the staged game's options' plain members.
+pub fn edit_state_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    edit_options(state_options_ptr(), f)
 }
 
 /// A short-lived snapshot of the published map and game slots, including players
@@ -242,16 +240,20 @@ pub fn arena_unit_id(handle: u64, sim_world: &ee_sim::World) -> Option<ee_sim::i
 /// Runs `f` on the `Unit` in `owner`'s `Units` arena for `u` if present.
 #[track_caller]
 pub fn try_with_unit_in<R>(
-    u: P,
+    u: impl UnitHandleKey,
     f: impl FnOnce(&ee_sim::world::unit::Unit) -> R,
     sim_world: &ee_sim::World,
 ) -> Option<R> {
-    read_unit_in(UnitKey::Handle(u), |_, unit| Some(f(unit)), sim_world)
+    read_unit_in(UnitKey::of(u), |_, unit| Some(f(unit)), sim_world)
 }
 
 /// Runs `f` on the live `Unit` in `owner`'s `Units` arena for `u`.
 #[track_caller]
-pub fn with_unit_in<R>(u: P, f: impl FnOnce(&ee_sim::world::unit::Unit) -> R, sim_world: &ee_sim::World) -> R {
+pub fn with_unit_in<R>(
+    u: impl UnitHandleKey,
+    f: impl FnOnce(&ee_sim::world::unit::Unit) -> R,
+    sim_world: &ee_sim::World,
+) -> R {
     try_with_unit_in(u, f, sim_world).expect("live unit")
 }
 
@@ -317,9 +319,9 @@ pub fn unit_handle_opt(id: Option<ee_sim::ids::UnitId>, sim_world: &ee_sim::Worl
 
 /// `u->mComplexUnit` in `owner` as a transitional handle (`0` when `u == 0` or not a complex unit).
 #[track_caller]
-pub fn complex_of_in(u: P, sim_world: &ee_sim::World) -> P {
+pub fn complex_of_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
     read_unit_in(
-        UnitKey::Handle(u),
+        UnitKey::of(u),
         |world, unit| world.units().handle_of(unit.unit.mComplexUnit?).map(|h| h as P),
         sim_world,
     )
@@ -327,7 +329,7 @@ pub fn complex_of_in(u: P, sim_world: &ee_sim::World) -> P {
 }
 
 /// `u->mComplexUnit` as a transitional handle (`0` when `u == 0` or not a complex unit).
-pub fn complex_of(u: P, sim_world: &ee_sim::World) -> P {
+pub fn complex_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
     complex_of_in(u, sim_world)
 }
 
@@ -342,6 +344,10 @@ pub(crate) enum UnitKey {
 }
 
 impl UnitKey {
+    pub(crate) fn of(unit: impl UnitHandleKey) -> Self {
+        Self::Handle(UnitHandle::opt_raw(unit.key()))
+    }
+
     /// Network messages follow RTSWorld::GetUnit through the player slot
     /// encoded in the high byte, including during a staged reload.
     pub(crate) fn message(id: u32, sim_world: &ee_sim::World) -> Option<Self> {
@@ -413,13 +419,13 @@ pub(crate) fn visit_player_units(
 
 /// `u->mPlayer` in `owner` as a transitional handle (`0` when `None` or absent).
 #[track_caller]
-pub fn unit_player_in(u: P, sim_world: &ee_sim::World) -> P {
-    read_unit_in(UnitKey::Handle(u), |world, unit| Some(world.player_handle(unit.rts.mPlayer?) as P), sim_world)
+pub fn unit_player_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
+    read_unit_in(UnitKey::of(u), |world, unit| Some(world.player_handle(unit.rts.mPlayer?) as P), sim_world)
         .unwrap_or(0)
 }
 
 /// `u->mPlayer` as a transitional handle (`0` when `None` or absent).
-pub fn unit_player(u: P, sim_world: &ee_sim::World) -> P {
+pub fn unit_player(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
     unit_player_in(u, sim_world)
 }
 
@@ -440,22 +446,27 @@ pub(crate) fn owner_and_type(u: P, sim_world: &ee_sim::World) -> Option<(P, u32)
 /// Finish the read before calling back into the game or simulation.
 #[track_caller]
 pub(crate) fn try_with_unit_class_in<R>(
-    u: P,
+    u: impl UnitHandleKey,
     read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
     sim_world: &ee_sim::World,
 ) -> Option<R> {
-    read_unit_in(UnitKey::Handle(u), |world, unit| world.class(unit.unit.mUnitClass?).map(read), sim_world)
+    read_unit_in(UnitKey::of(u), |world, unit| world.class(unit.unit.mUnitClass?).map(read), sim_world)
 }
 
 /// Read the class while its unit and class table are borrowed together.
 /// Finish the read before calling back into the game or simulation.
 #[cfg(not(test))]
 pub(crate) fn try_with_unit_class<R>(
-    u: P,
+    u: impl UnitHandleKey,
     read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
     sim_world: &ee_sim::World,
 ) -> Option<R> {
     try_with_unit_class_in(u, read, sim_world)
+}
+
+/// The class of unit `u`, if both exist.
+pub(crate) fn class_of(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
+    try_with_unit_class_in(u, |class| class.as_handle(), sim_world)
 }
 
 /// `u->mUnitClass` in `owner` as a transitional handle (`0` when `None` or absent).
@@ -481,9 +492,12 @@ pub fn unit_tile(u: P, sim_world: &ee_sim::World) -> P {
 
 /// Snapshot the complex part's transform in `owner` for placement and aiming.
 #[track_caller]
-pub(crate) fn complex_location_in(unit: P, sim_world: &ee_sim::World) -> ee_base::math::types::GeTransformation {
+pub(crate) fn complex_location_in(
+    unit: impl UnitHandleKey,
+    sim_world: &ee_sim::World,
+) -> ee_base::math::types::GeTransformation {
     read_unit_in(
-        UnitKey::Handle(unit),
+        UnitKey::of(unit),
         |world, u| Some(world.units().get(u.unit.mComplexUnit?)?.physical_model.location),
         sim_world,
     )
@@ -789,7 +803,7 @@ mod tests {
             None
         );
         assert_eq!(
-            first.inspect(std::panic::Location::caller(), |world| try_with_unit_in(0, |u| u.unit.mHitPoints, world)),
+            first.inspect(std::panic::Location::caller(), |world| try_with_unit_in(0u64, |u| u.unit.mHitPoints, world)),
             None
         );
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::editor::editor_selt::queue::Inbox;
 
 /// A trigger: its numbers, name, description, condition and effect wrappers.
 type Trigger = (EeScenarioTriggerFields, &'static str, &'static str, Vec<[i32; 3]>, Vec<[i32; 3]>);
@@ -147,7 +148,8 @@ fn trigger_report_object_conditions_and_empty() {
 struct Rec {
     loader_preview: Option<std::sync::Arc<ee_sim::app::ghosts::GhostPreview>>,
     log: Vec<String>,
-    next: usize,
+    /// The load thread each post went to.
+    posted_to: Vec<Option<LoaderId>>,
     keys: Vec<(EditorKey, KeyState)>,
     shortcuts: Vec<Shortcut>,
 }
@@ -157,6 +159,16 @@ type Shortcut = (u32, EditorKey, [Option<EditorKey>; 2], [Option<UiEvent>; 3]);
 
 const PRESSED: KeyState = KeyState { just_pressed: true, held: false };
 const HELD: KeyState = KeyState { just_pressed: false, held: true };
+
+/// The unit `id` of the recording host.
+fn unit(id: u32) -> UnitHandle {
+    UnitHandle::from_raw(0x1000 + id as usize).unwrap()
+}
+
+/// A tab in the log: its page's number after 0x300.
+fn logged(tab: TabKey) -> usize {
+    0x300 + tab.page.index()
+}
 
 impl Rec {
     /// One line: the operation, its objects, first number and floats.
@@ -169,7 +181,7 @@ impl Rec {
 }
 
 impl TabHost for Rec {
-    fn group_call(&mut self, group: usize, call: GroupCall, _: &mut ee_sim::World) {
+    fn group_call(&mut self, tab: TabKey, call: GroupCall, _: &mut ee_sim::World) {
         let (slot, [x, y]) = match call {
             GroupCall::Update => (0, [0.0; 2]),
             GroupCall::Leave => (1, [0.0; 2]),
@@ -181,7 +193,7 @@ impl TabHost for Rec {
             GroupCall::MouseMove(at) => (8, at),
             GroupCall::UpdateKeys => (9, [0.0; 2]),
         };
-        self.record(821, [group, 0, 0], [slot, 0, 0, 0], [x, y, 0.0, 0.0]);
+        self.record(821, [logged(tab), 0, 0], [slot, 0, 0, 0], [x, y, 0.0, 0.0]);
     }
     fn set_full_view(&mut self, full: bool) {
         self.number(822, 0, i32::from(full));
@@ -198,27 +210,32 @@ impl EditorFormHost for Rec {
     fn release_action(&mut self, action: usize, _: &mut ee_sim::World) {
         self.number(819, action, 1);
     }
-    fn delete_tab_group(&mut self, group: usize, _: &mut ee_sim::World) {
-        self.number(820, group, 1);
+    fn make_tab(&mut self, tab: TabKey, index: &mut u32, _: &mut ee_sim::World) {
+        self.log.push(format!("Tab {} at {}", tab.page.index(), *index));
+        *index += 3;
+    }
+    fn delete_tab(&mut self, tab: TabKey, _: &mut ee_sim::World) {
+        self.number(820, logged(tab), 1);
     }
     fn player_changed(&mut self, _sim_world: &mut ee_sim::World) {
         self.log.push("PlayerChanged".into());
     }
 
-    fn unit_id(&mut self, unit: usize, _: &ee_sim::World) -> u32 {
-        (unit - 0x1000) as u32
+    fn unit_id(&mut self, unit: UnitHandle, _: &ee_sim::World) -> u32 {
+        (unit.raw() - 0x1000) as u32
     }
-    fn carries_cargo(&mut self, unit: usize, _: &ee_sim::World) -> bool {
-        unit >= 0x1000 + 100
+    fn carries_cargo(&mut self, unit: UnitHandle, _: &ee_sim::World) -> bool {
+        unit.raw() >= 0x1000 + 100
     }
-    fn show_cargo(&mut self, group: usize, shown: bool, _: &mut ee_sim::World) {
-        self.number(829, group, i32::from(shown));
+    fn show_cargo(&mut self, tab: TabKey, shown: bool, _: &mut ee_sim::World) {
+        self.number(829, logged(tab), i32::from(shown));
     }
-    fn show_status(&mut self, group: usize, unit: usize, _: &mut ee_sim::World) {
-        self.record(830, [group, unit, 0], [0; 4], [0.0; 4]);
+    fn show_status(&mut self, tab: TabKey, unit: Option<UnitHandle>, _: &mut ee_sim::World) {
+        self.record(830, [logged(tab), UnitHandle::opt_raw(unit), 0], [0; 4], [0.0; 4]);
     }
 
-    fn post_to_loader(&mut self, thread: usize, post: LoadPost, _: &mut ee_sim::World) {
+    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost, _: &mut ee_sim::World) {
+        self.posted_to.push(loader);
         let (post, object) = match post {
             LoadPost::Quit => (1, 0),
             LoadPost::TestFromEditor => (2, 0),
@@ -226,7 +243,7 @@ impl EditorFormHost for Rec {
             LoadPost::Event(event) => (4, event.number()),
             LoadPost::LoadedObject(object) => (5, object),
         };
-        self.record(832, [0, thread, object], [post, 0, 0, 0], [0.0; 4]);
+        self.record(832, [0, 0, object], [post, 0, 0, 0], [0.0; 4]);
     }
     fn in_editor(&mut self) -> bool {
         self.number(833, 0, 1);
@@ -235,8 +252,8 @@ impl EditorFormHost for Rec {
     fn open_camera(&mut self, _: &mut ee_sim::World) {
         self.number(834, 0, 0);
     }
-    fn open_form(&mut self, shell: usize, _: &mut ee_sim::World) {
-        self.record(837, [0, shell, 0], [0; 4], [0.0; 4]);
+    fn open_form(&mut self, shell: FormKey, _: &mut ee_sim::World) {
+        self.record(837, [0, shell.get(), 0], [0; 4], [0.0; 4]);
     }
     fn post_exit(&mut self, _: &mut ee_sim::World) {
         self.number(839, 0, 0);
@@ -259,19 +276,19 @@ impl EditorFormHost for Rec {
         0
     }
 
-    fn mark(&mut self, _: &EditorForm, unit: usize, change: SelectionChange, _: &mut ee_sim::World) {
+    fn mark(&mut self, _: &EditorForm, unit: UnitHandle, change: SelectionChange, _: &mut ee_sim::World) {
         let (selected, reference) = match change {
             SelectionChange::Select => (1, 1),
             SelectionChange::Unmark => (0, 0),
             SelectionChange::Release => (0, -1),
         };
-        self.record(827, [unit, 0, 0], [selected, reference, 0, 0], [0.0; 4]);
+        self.record(827, [unit.raw(), 0, 0], [selected, reference, 0, 0], [0.0; 4]);
     }
 
     fn open_world(
         &mut self,
         _camera: &ee_sim::world::camera_targets::CameraTargets,
-        _players: usize,
+        _players: TabKey,
         _scroll: usize,
         _sim_world: &mut ee_sim::World,
     ) -> [f32; 4] {
@@ -289,26 +306,17 @@ impl EditorFormHost for Rec {
         &mut self,
         preview: std::sync::Arc<ee_sim::app::ghosts::GhostPreview>,
         _sim_world: &mut ee_sim::World,
-    ) -> usize {
+    ) -> Option<LoaderId> {
         self.loader_preview = Some(preview);
-        self.next += 1;
-        self.log.push(format!("LoadThread {:?} -> {:#x}", [0; 4], 0x200 + self.next));
-        0x200 + self.next
+        self.log.push("LoadThread".into());
+        Some(Inbox::new().id())
     }
-    fn handle(&mut self, request: EditorHandle<'_>, _sim_world: &mut ee_sim::World) -> usize {
-        let (op, code) = match request {
-            EditorHandle::Tab { group, index, .. } => {
-                self.log.push(format!("Tab {group} at {}", *index));
-                *index += 3;
-                self.next += 1;
-                return 0x200 + self.next;
-            }
-            EditorHandle::Unit(id) => return if id == u32::MAX { 0 } else { 0x1000 + id as usize },
-            EditorHandle::QuickAction => ("QuickAction", 0),
-        };
-        self.next += 1;
-        self.log.push(format!("{op} {:?} -> {:#x}", [code, 0, 0, 0], 0x200 + self.next));
-        0x200 + self.next
+    fn quick_action(&mut self) -> usize {
+        self.log.push("QuickAction".into());
+        0x201
+    }
+    fn unit(&mut self, id: u32, _: &mut ee_sim::World) -> Option<UnitHandle> {
+        (id != u32::MAX).then(|| unit(id))
     }
 
     fn write_trigger_report(&mut self, text: &[u8]) {
@@ -339,7 +347,7 @@ impl EditorFormHost for Rec {
 #[test]
 fn build_makes_the_controls_in_order() {
     let sim_world = &mut ee_sim::World::new();
-    let form = EditorForm::new(0x50, Default::default());
+    let form = EditorForm::alone();
     let mut h = Rec::default();
     form.build(&mut h, sim_world);
     let log = h.log.join("\n");
@@ -359,10 +367,9 @@ fn build_makes_the_controls_in_order() {
     assert_eq!(rows[14], ToolbarRow::HideUi);
     assert!(!rows[14].visible(&form.snapshot()));
     assert_eq!(ToolbarRow::at(start, start + TOOLBAR_ROWS), None);
-    assert_eq!(form.get(EE_SCREENS_SEFM_ENTITY_GROUP), 1);
-    assert_eq!(form.get(EE_SCREENS_SEFM_CURRENT_TAB), 0);
+    assert_eq!((form.snapshot().entity_group, form.snapshot().current_tab), (1, EditorPage::Map));
     assert_ne!(form.quick_action.load(Ordering::Relaxed), 0);
-    assert_eq!(form.get(EE_SCREENS_SEFM_EDGE_SCROLL), 0x100);
+    assert_eq!(form.edge_scroll(), 0x100);
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
     // Nine shortcuts, including Ctrl+S on release and the three-phase rotate gesture.
@@ -388,18 +395,17 @@ fn build_makes_the_controls_in_order() {
 #[test]
 fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
     let sim_world = &mut ee_sim::World::new();
-    let form = EditorForm::new(0x50, Default::default());
+    let form = EditorForm::alone();
     let mut host = Rec::default();
     form.model().ui_hidden = true;
-    form.set(EE_SCREENS_SEFM_GROUP, 0x300);
-    form.set(EE_SCREENS_SEFM_EDGE_SCROLL, 0x44);
+    form.edge_scroll.store(0x44, Ordering::Relaxed);
     form.copy_data(&mut host, sim_world);
     assert!(form.snapshot().was_ui_hidden);
     assert_eq!(host.log.len(), 3);
     assert_eq!(host.log[0], "preview placement");
     assert!(host.log[1].starts_with("821 0x300"));
     assert!(host.log[2].starts_with("842 0x44"));
-    form.model().current_tab = 5;
+    form.model().current_tab = EditorPage::Players;
     host.log.clear();
     form.copy_data(&mut host, sim_world);
     assert_eq!(host.log.len(), 2);
@@ -408,31 +414,14 @@ fn copying_editor_data_updates_the_page_before_scrolling_outside_full_view() {
 }
 
 #[test]
-fn unknown_tab_leaves_the_active_page_and_host_untouched() {
-    let sim_world = &mut ee_sim::World::new();
-    let form = EditorForm::new(0x50, Default::default());
-    let mut host = Rec::default();
-    form.select_tab(&mut host, 4, 5, sim_world);
-    let before = form.snapshot();
-    host.log.clear();
-    form.select_tab(&mut host, 1, EDITOR_TABS.len(), sim_world);
-    assert_eq!(form.snapshot(), before);
-    assert!(host.log.is_empty());
-}
-
-#[test]
 fn select_tab_switches_groups() {
     let sim_world = &mut ee_sim::World::new();
-    let form = EditorForm::new(0x50, Default::default());
-    for g in 0..7 {
-        form.set(EE_SCREENS_SEFM_GROUP + g, 0x300 + g as usize);
-    }
+    let form = EditorForm::alone();
     form.model().brush.shown = true;
     form.model().minimap_visible = true;
-    form.set(EE_SCREENS_SEFM_ENTITY_GROUP, 1);
-    form.set(EE_SCREENS_SEFM_ENTITY_GROUP_ENABLED, 1);
+    form.model().enable_group(1);
     let mut h = Rec::default();
-    form.select_tab(&mut h, 4, 5, sim_world);
+    form.select_tab(&mut h, 4, EditorPage::Players, sim_world);
     let players = form.snapshot();
     assert!(!players.group_enabled(1));
     assert!(players.group_enabled(4));
@@ -448,10 +437,10 @@ fn select_tab_switches_groups() {
             "821 0x305,0x0,0x0 [4, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]",
         ]
     );
-    assert_eq!((form.get(EE_SCREENS_SEFM_CURRENT_TAB), form.get(EE_SCREENS_SEFM_ENTITY_GROUP)), (5, 4));
+    assert_eq!((players.current_tab, players.entity_group), (EditorPage::Players, 4));
     h.log.clear();
-    form.set(EE_SCREENS_SEFM_SWITCHING, 1);
-    form.select_tab(&mut h, 3, 2, sim_world);
+    form.model().switching = true;
+    form.select_tab(&mut h, 3, EditorPage::Terrain, sim_world);
     let terrain = form.snapshot();
     assert!(!terrain.group_enabled(4));
     assert!(terrain.group_enabled(3));
@@ -466,45 +455,43 @@ fn select_tab_switches_groups() {
 #[test]
 fn selection_counts_cargo() {
     let sim_world = &mut ee_sim::World::new();
-    let form = EditorForm::new(0x50, Default::default());
-    form.set(EE_SCREENS_SEFM_GROUP + 3, 0x303);
+    let form = EditorForm::alone();
     let mut h = Rec::default();
-    let (carrier, citizen) = (0x1000 + 150, 0x1000 + 7);
+    let (carrier, citizen) = (unit(150), unit(7));
     form.select_unit(&mut h, carrier, sim_world);
     form.select_unit(&mut h, citizen, sim_world);
     form.select_unit(&mut h, carrier, sim_world);
-    assert_eq!(form.get(EE_SCREENS_SEFM_NUM_CARGO_UNITS), 2);
+    assert_eq!(form.snapshot().cargo_units, 2);
     assert_eq!((0..3).map(|k| form.selected_id(k)).collect::<Vec<_>>(), [150, 7, 150]);
     assert_eq!(h.log.iter().filter(|l| l.starts_with("830 ")).count(), 1, "the status for the first only");
     h.log.clear();
-    form.deselect_unit(&mut h, citizen, sim_world);
+    form.deselect_unit(&mut h, Some(citizen), sim_world);
     assert_eq!(form.selected_count(), 2);
     assert!(!h.log.iter().any(|l| l.starts_with("830 ")), "not the first: no status");
     form.deselect_first(&mut h, sim_world);
-    assert_eq!(form.get(EE_SCREENS_SEFM_NUM_CARGO_UNITS), 1);
+    assert_eq!(form.snapshot().cargo_units, 1);
     assert_eq!(h.log.last().unwrap(), "830 0x303,0x1096,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
     h.log.clear();
-    form.deselect_unit(&mut h, carrier, sim_world);
+    form.deselect_unit(&mut h, Some(carrier), sim_world);
     assert_eq!(form.selected_count(), 0);
     assert!(h.log.iter().any(|l| l == "829 0x303,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]"), "{:?}", h.log);
     assert_eq!(h.log.last().unwrap(), "830 0x303,0x0,0x0 [0, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
     form.select_unit(&mut h, citizen, sim_world);
-    form.deselect_unit(&mut h, carrier, sim_world);
+    form.deselect_unit(&mut h, Some(carrier), sim_world);
     assert_eq!(form.selected_count(), 1);
     form.clear_selection(&mut h, sim_world);
-    assert_eq!((form.selected_count(), form.get(EE_SCREENS_SEFM_NUM_CARGO_UNITS)), (0, 0));
+    assert_eq!((form.selected_count(), form.snapshot().cargo_units), (0, 0));
 }
 
 #[test]
 fn editor_pointers_reach_the_active_tab_and_stop_when_suspended() {
     let sim_world = &mut ee_sim::World::new();
-    let form = EditorForm::new(0x50, Default::default());
-    form.set(EE_SCREENS_SEFM_GROUP, 0x300);
+    let form = EditorForm::alone();
     let mut h = Rec::default();
     assert!(form.update_mouse(&mut h, sim_world));
     assert_eq!(h.log, ["821 0x300,0x0,0x0 [8, 0, 0, 0] [71.0, 93.0, 0.0, 0.0]"]);
     h.log.clear();
-    form.set(EE_SCREENS_SEFM_SUSPENDED, 1);
+    form.model().suspended = true;
     assert!(!form.update_mouse(&mut h, sim_world));
     assert!(h.log.is_empty());
 }
@@ -514,7 +501,7 @@ fn editor_pointers_reach_the_active_tab_and_stop_when_suspended() {
 #[test]
 fn update_keyboard_keys() {
     let sim_world = &mut ee_sim::World::new();
-    let form = EditorForm::new(0x50, Default::default());
+    let form = EditorForm::alone();
     form.model().player_selector.reset(11);
     form.model().player_selector.visible = true;
     let mut h = Rec { keys: vec![(EditorKey::Semicolon, PRESSED)], ..Default::default() };
@@ -535,7 +522,7 @@ fn update_keyboard_keys() {
     let mut h = Rec::default();
     assert!(form.update_keyboard(&mut h, sim_world));
     assert!(h.log.iter().any(|l| l.starts_with("821 ") && l.ends_with("[9, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]")));
-    form.set(EE_SCREENS_SEFM_SUSPENDED, 1);
+    form.model().suspended = true;
     let mut h = Rec { keys: vec![(EditorKey::Semicolon, PRESSED)], ..Default::default() };
     assert!(!form.update_keyboard(&mut h, sim_world));
     assert!(h.log.is_empty());
@@ -546,52 +533,57 @@ fn update_keyboard_keys() {
 #[test]
 fn exit_editor_posts_and_suspends() {
     let sim_world = &mut ee_sim::World::new();
-    let form = EditorForm::new(0x50, Default::default());
-    form.set(EE_SCREENS_SEFM_CURRENT_TAB, 2);
-    form.set(EE_SCREENS_SEFM_LOAD_THREAD, 0x701);
+    let form = EditorForm::alone();
+    form.model().current_tab = EditorPage::Terrain;
+    let loader = Inbox::new().id();
+    form.set_load_thread(Some(loader));
     let mut h = Rec::default();
     form.run(&mut h, FormCommand::Exit { test: false }, sim_world);
-    assert_eq!(form.snapshot().current_tab, 0);
-    assert_eq!(form.snapshot().entity_group, EDITOR_TABS[0].flag);
-    assert_eq!(h.log.last().unwrap(), "832 0x0,0x701,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
-    assert_eq!((form.get(EE_SCREENS_SEFM_LOAD_THREAD), form.get(EE_SCREENS_SEFM_SUSPENDED)), (0, 1));
+    assert_eq!(form.snapshot().current_tab, EditorPage::Map);
+    assert_eq!(form.snapshot().entity_group, EditorPage::Map.tab().flag);
+    assert_eq!(h.log.last().unwrap(), "832 0x0,0x0,0x0 [1, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]");
+    assert_eq!(h.posted_to, [Some(loader)]);
+    assert_eq!(form.load_thread(), None);
+    assert!(form.snapshot().suspended);
 }
 
 #[test]
 fn form_commands_preserve_view_state_and_the_load_event_handle() {
     let world = &mut ee_sim::World::new();
-    let form = EditorForm::new(0x50, Default::default());
+    let form = EditorForm::alone();
     let mut h = Rec::default();
     let rectangle = [3., 5., 1000., 606.];
     form.run(&mut h, FormCommand::SetView { rectangle, hidden: true }, world);
     assert!(form.snapshot().ui_hidden);
     assert!(h.log.iter().any(|line| line.ends_with("[3.0, 5.0, 1000.0, 606.0]")));
-    form.set(EE_SCREENS_SEFM_LOAD_THREAD, 0x701);
+    let loader = Inbox::new().id();
+    form.set_load_thread(Some(loader));
     form.run(&mut h, FormCommand::PostLoad(UiEvent::numbered(0xabc)), world);
     assert!(form.snapshot().suspended);
     assert!(h.log.last().unwrap().contains("0xabc"));
+    assert_eq!(h.posted_to, [Some(loader)]);
 }
 
 #[test]
 fn the_trigger_toolbar_changes_the_viewport_only_on_a_toggle() {
     let sim_world = &mut ee_sim::World::new();
-    let form = EditorForm::new(0x50, Default::default());
+    let form = EditorForm::alone();
     let mut h = Rec::default();
     assert_eq!(form.model().viewport.request(true), Some([0.0; 4]));
-    form.select_tab(&mut h, EDITOR_TABS[4].flag, 4, sim_world);
+    form.select_tab(&mut h, EditorPage::Triggers.tab().flag, EditorPage::Triggers, sim_world);
     assert!(ToolbarRow::HideUi.visible(&form.snapshot()));
     let mut view = form.snapshot().viewport;
     assert_eq!(view.request(false), None);
     assert_eq!(view.request(true), Some([0.0, 0.0, 1024.0, 606.0]));
     assert_eq!(view.request(true), None);
     assert_eq!(view.request(false), Some([0.0, 0.0, 1024.0, 447.0]));
-    form.select_tab(&mut h, EDITOR_TABS[0].flag, 0, sim_world);
+    form.select_tab(&mut h, EditorPage::Map.tab().flag, EditorPage::Map, sim_world);
     assert!(!ToolbarRow::HideUi.visible(&form.snapshot()));
 }
 
 #[test]
 fn loading_status_retains_the_last_text_when_hidden() {
-    let form = EditorForm::new(0, Default::default());
+    let form = EditorForm::alone();
     assert!(!form.snapshot().status.visible);
     form.model().status.set("Loading terrain".as_bytes());
     let loaded = form.snapshot();
@@ -610,7 +602,10 @@ fn loading_status_retains_the_last_text_when_hidden() {
 fn tables() {
     assert_eq!(EDITOR_TABS.iter().map(|t| t.flag).collect::<Vec<_>>(), [1, 2, 3, 6, 14, 4, 7]);
     assert_eq!(EDITOR_TABS.iter().filter(|t| t.full_view).count(), 2);
-    assert_eq!(EDITOR_TABS.iter().filter(|t| t.brush).map(|t| t.group).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(
+        EDITOR_TABS.iter().filter(|t| t.brush).map(|t| t.page).collect::<Vec<_>>(),
+        [EditorPage::Elevation, EditorPage::Terrain]
+    );
     assert_eq!(TOOLBAR_BUTTONS.iter().map(|t| t.id).collect::<Vec<_>>(), [12, 13, 11, 10, 14, 15]);
 }
 
@@ -622,7 +617,7 @@ fn editor_model_matches_sim_form_states() {
     let golden =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/sim_editor/expected.txt")).unwrap();
     let mut rows = golden.lines().filter(|line| line.starts_with("  form tab="));
-    let form = EditorForm::new(0x50, Default::default());
+    let form = EditorForm::alone();
     let mut host = Rec::default();
     let mut check = || {
         let row = rows.next().unwrap();
@@ -643,8 +638,9 @@ fn editor_model_matches_sim_form_states() {
     };
     form.build(&mut host, sim_world);
     form.open(&mut host, sim_world);
-    for tab in [0, 2, 5, 1, 3] {
-        form.select_tab(&mut host, EDITOR_TABS[tab].flag, tab, sim_world);
+    use EditorPage::{Elevation, Map, Players, Terrain, Units};
+    for page in [Map, Terrain, Players, Elevation, Units] {
+        form.select_tab(&mut host, page.tab().flag, page, sim_world);
         check();
     }
     for text in ["Loading the terrain", ""] {
@@ -658,54 +654,34 @@ fn editor_model_matches_sim_form_states() {
     form.store_group(&mut host, sim_world);
     form.resume_group(&mut host, sim_world);
     check();
-    let (carrier, citizen, clubman) = (0x1000 + 150, 0x1000 + 7, 0x1000 + 8);
+    let (carrier, citizen, clubman) = (unit(150), unit(7), unit(8));
     form.select_unit(&mut host, carrier, sim_world);
     check();
     for unit in [citizen, clubman, carrier] {
         form.select_unit(&mut host, unit, sim_world);
     }
     check();
-    form.deselect_unit(&mut host, citizen, sim_world);
+    form.deselect_unit(&mut host, Some(citizen), sim_world);
     check();
     form.deselect_first(&mut host, sim_world);
     check();
-    form.deselect_unit(&mut host, clubman, sim_world);
+    form.deselect_unit(&mut host, Some(clubman), sim_world);
     check();
     form.select_unit(&mut host, citizen, sim_world);
     form.select_unit(&mut host, carrier, sim_world);
     check();
     form.clear_selection(&mut host, sim_world);
     check();
-    form.select_tab(&mut host, EDITOR_TABS[0].flag, 0, sim_world);
+    form.select_tab(&mut host, Map.tab().flag, Map, sim_world);
     check();
     assert_eq!(rows.next(), None);
-}
-
-#[test]
-fn editor_model_legacy_slots_round_trip() {
-    let form = EditorForm::new(0, Default::default());
-    let values = [6, 7, usize::MAX, 1, 0, 1, 0, 1, 1, 0, 1, 0x80000000, 1, 0x7fc01234, 3, 4, 5, 6, 7];
-    for (k, &value) in values.iter().enumerate() {
-        form.set(EE_SCREENS_SEFM_CURRENT_TAB + k as u32, value);
-    }
-    let state = form.snapshot();
-    assert_eq!((state.current_tab, state.entity_group, state.cargo_units), (6, 7, -1));
-    assert!(state.entity_group_enabled && !state.b2b1 && state.b2b2 && !state.switching && state.suspended);
-    assert!(state.ui_hidden && !state.was_ui_hidden && state.exit_after_save);
-    assert_eq!(state.saved_view.map(f32::to_bits), [0x80000000, 1, 0x7fc01234, 3]);
-    assert_eq!(state.panel.map(f32::to_bits), [4, 5, 6, 7]);
-    for (k, &value) in values.iter().enumerate() {
-        assert_eq!(form.get(EE_SCREENS_SEFM_CURRENT_TAB + k as u32), value);
-    }
-    form.set(u32::MAX, 1);
-    assert_eq!(form.get(u32::MAX), 0);
 }
 
 #[test]
 fn editing_instructions_keeps_the_previous_frame_unchanged() {
     use crate::editor::editor_instructions::HISTORY;
 
-    let form = EditorForm::new(0x50, Default::default());
+    let form = EditorForm::alone();
     form.model().instructions_mut().edit(HISTORY, b"Before".to_vec());
     let frame = form.snapshot();
     form.model().instructions_mut().edit(HISTORY, b"After".to_vec());
@@ -743,7 +719,7 @@ fn replay_groups_follow_editor_tabs_player_pages_and_trigger_visibility() {
 fn loader_keeps_the_original_preview_after_form_teardown() {
     let sim_world = &mut ee_sim::World::new();
     use std::sync::Arc;
-    let form = EditorForm::new(0x50, Default::default());
+    let form = EditorForm::alone();
     let session = Arc::downgrade(&form.session);
     let mut host = Rec::default();
     form.build(&mut host, sim_world);
@@ -752,6 +728,6 @@ fn loader_keeps_the_original_preview_after_form_teardown() {
     assert!(Arc::ptr_eq(&preview, &form.session.ghost_units));
     drop(form);
     assert!(session.upgrade().is_none());
-    let replacement = EditorForm::new(0x50, Default::default());
+    let replacement = EditorForm::alone();
     assert!(!Arc::ptr_eq(&preview, &replacement.session.ghost_units));
 }

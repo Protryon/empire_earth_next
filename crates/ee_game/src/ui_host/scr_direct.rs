@@ -84,6 +84,7 @@ pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
 
 use crate::menu::dialog::request::{Answer, Question, Request, ScreenAnswer};
 use crate::menu::dialog::Display;
+use crate::menu::main_game_options::OptionsEvent;
 use crate::ui_host::scratch::WideSlot as S;
 
 fn question(t: &[u8], answers: [Option<Question>; 2]) {
@@ -112,7 +113,7 @@ pub(crate) fn screen_answer(action: ScreenAnswer, sim_world: &mut ee_sim::World)
         ScreenAnswer::CloseCampaign => crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE_CALLBACK,
         ScreenAnswer::RestoreDefaults => crate::menu::settings_form::EE_SCREENS_GS_RESTORE_YES,
     };
-    crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
+    crate::menu::menus_ffi::ee_screens_event(event.into(), None, sim_world);
 }
 
 pub(crate) fn tp_message_none_found(t: EeScreensShimText) {
@@ -148,9 +149,9 @@ pub(crate) fn cem_differs_show(scenario: EeScreensShimText, campaign: EeScreensS
     message(&crate::ui_host::str_direct::campaign_differs_message(scenario.bytes(), campaign.bytes()), None, true)
 }
 
-/// The options menu's question; yes runs its event `yes_event`.
-pub(crate) fn tp_go_question(yes_event: u32, t: EeScreensShimText) {
-    question(text(t), [Some(crate::menu::dialog::request::Question::Options(yes_event)), None])
+/// The options menu's question; yes runs its event `yes`.
+pub(crate) fn ask_options(message: &[u8], yes: OptionsEvent) {
+    question(message, [Some(crate::menu::dialog::request::Question::Options(yes)), None])
 }
 /// One of the campaign editor's questions.
 pub(crate) fn campaign_question(prompt: crate::menu::campaign_editor::CampaignPrompt, text: &[u8]) {

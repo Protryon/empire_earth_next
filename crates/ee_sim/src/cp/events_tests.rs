@@ -5,7 +5,7 @@ use super::fields::EeCpFields;
 use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile, CP_NO_TILE};
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD};
 use super::placement_tests::{era, Fake};
-use crate::ids::PlayerHandle;
+use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 
 impl Fake {
     fn human_seats(&self) -> Vec<PlayerHandle> {
@@ -32,7 +32,7 @@ impl Fake {
             .iter()
             .copied()
             .enumerate()
-            .map(|(i, u)| (i as u64 + 1, u))
+            .map(|(i, u)| (UnitHandle::fixture(i + 1), u))
             .filter(|(id, _)| !self.own.contains(id))
             .collect::<Vec<_>>();
         resources_near_town(self.layout(), list, |town, unit, tile| {
@@ -47,21 +47,21 @@ impl PlayerHost for Fake {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         f(&mut self.rec)
     }
-    fn center_create(&mut self, _unit: u64) -> u64 {
-        0
+    fn center_create(&mut self, _unit: Option<UnitHandle>) -> CenterHandle {
+        CenterHandle::fixture(1)
     }
-    fn center_list(&mut self, _center: u64, _front: bool) {}
-    fn center_is_within(&mut self, _center: u64, _unit: u64) -> bool {
+    fn center_list(&mut self, _center: CenterHandle, _front: bool) {}
+    fn center_is_within(&mut self, _center: CenterHandle, _unit: UnitHandle) -> bool {
         false
     }
-    fn center_add(&mut self, _center: u64, _unit: u64) {}
-    fn center_contains(&mut self, _center: u64, _unit: u64) -> bool {
+    fn center_add(&mut self, _center: CenterHandle, _unit: UnitHandle) {}
+    fn center_contains(&mut self, _center: CenterHandle, _unit: UnitHandle) -> bool {
         false
     }
-    fn center_adopt(&mut self, _center: u64, _unit: u64) {}
-    fn center_set_main(&mut self, _center: u64, _unit: u64) {}
-    fn center_get_center(&mut self, _center: u64, _tile: &mut Tile) {}
-    fn center_set_active(&mut self, _center: u64, _active: bool) {}
+    fn center_adopt(&mut self, _center: CenterHandle, _unit: UnitHandle) {}
+    fn center_set_main(&mut self, _center: CenterHandle, _unit: UnitHandle) {}
+    fn center_get_center(&mut self, _center: CenterHandle, _tile: &mut Tile) {}
+    fn center_set_active(&mut self, _center: CenterHandle, _active: bool) {}
     fn centers_sort(&mut self, _from: Tile) {}
 }
 
@@ -188,19 +188,20 @@ fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
     let mut layout = Fake { town: [1, 2], ..Default::default() }.layout();
     let forage = EeCpUnitInfo { unit_type: CP_TYPE_FORAGE, resource_amount: 10, ..Default::default() };
     let gold = EeCpUnitInfo { resource_type: CP_RESOURCE_GOLD, ..forage };
-    let resources = [(7, gold), (3, EeCpUnitInfo { resource_amount: 0, ..gold }), (2, forage)];
+    let [seven, three, two] = [7, 3, 2].map(UnitHandle::fixture);
+    let resources = [(seven, gold), (three, EeCpUnitInfo { resource_amount: 0, ..gold }), (two, forage)];
     let mut seen = Vec::new();
     let Resources { units, .. } = resources_near_town(layout, resources, |_, unit, _| {
         seen.push(unit);
-        unit == 2
+        unit == two
     })
     .unwrap();
-    assert_eq!(seen, [7, 2]);
-    assert_eq!(units, [2]);
+    assert_eq!(seen, [seven, two]);
+    assert_eq!(units, [two]);
     for flags in [CP_MAP_ISLANDS, CP_MAP_PLANETS] {
         layout.map_flags = Some(flags);
         let Resources { units, .. } = resources_near_town(layout, resources, |_, _, _| panic!("water map")).unwrap();
-        assert_eq!(units, [7, 2]);
+        assert_eq!(units, [seven, two]);
     }
     layout.center = Some([CP_NO_TILE, 4]);
     assert!(resources_near_town(layout, resources, |_, _, _| panic!("unplaced town")).is_none());
@@ -257,7 +258,7 @@ fn transport_avoidance_requires_a_live_citizen_in_every_slot() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.unit.mUnitClass = Some(class_id);
-        world.units_mut().insert(unit, false)
+        world.units_mut().insert_unit(unit, false)
     };
     let (boat_id, boat) = insert(1, kUnitCategoryLandTransport as u32);
     let (citizen_id, citizen) = insert(2, CP_CATEGORY_LAND_CITIZEN as u32);
@@ -287,9 +288,9 @@ fn pending_epoch_checks_current_research_before_queue_and_skips_dead_buildings()
     unit.unit.mUnitClass = Some(class_id);
     unit.unit.mHitPoints = 10;
     unit.complex.mCurrentResearch = CP_TECH_NONE;
-    let (id, handle) = world.units_mut().insert(unit, false);
+    let (id, handle) = world.units_mut().insert_unit(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
+    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle.raw());
     assert_eq!(pending_epoch(&world, &player), CP_TECH_NONE);
     world.units_mut().get_mut(id).unwrap().complex.mBuildQueue.extend(
         [2000, 7].map(|tech| crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: tech, mFlag: 0 }),
@@ -336,13 +337,13 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     unit.rts.mPlayer = Some(slot);
     unit.unit.mHitPoints = 10;
     unit.unit.mUnitClass = Some(class);
-    let (key, handle) = world.units_mut().insert(unit, false);
+    let (key, handle) = world.units_mut().insert_unit(unit, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let mut player = Box::new(Player::new_computer());
     player.kind.mKind = EeUnitsPlayerKindTag::Computer;
     player.rts.mPlayerID = 1;
     player.objects.mTechnologies = Some(tree);
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
     let owner = world.name_player(&mut player);
     world.set_player(slot, player);
     let mut human = Box::new(Player::new());
@@ -367,13 +368,13 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
 fn retirement_visibility_stops_at_first_viewer_in_roster_order() {
     let mut queries = Vec::new();
     let retired = CP_RETIRED_TYPES[0];
-    let units = [(7, retired), (3, 0), (6, retired), (2, retired)];
+    let units = [(7, retired), (3, 0), (6, retired), (2, retired)].map(|(unit, ty)| (UnitHandle::fixture(unit), ty));
     assert_eq!(
         unseen_retirements(&[PlayerHandle::fixture(9), PlayerHandle::fixture(4)], units.into_iter(), |unit, seat| {
-            queries.push((unit, seat.raw()));
-            unit == 6
+            queries.push((unit.raw(), seat.raw()));
+            unit.raw() == 6
         }),
-        vec![7, 2]
+        vec![UnitHandle::fixture(7), UnitHandle::fixture(2)]
     );
     assert_eq!(queries, [(7, 9), (7, 4), (6, 9), (2, 9), (2, 4)]);
     assert!(unseen_retirements(&[], std::iter::from_fn(|| panic!("roster scanned")), |_, _| false).is_empty());

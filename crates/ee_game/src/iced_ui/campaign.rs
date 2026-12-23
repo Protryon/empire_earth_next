@@ -64,8 +64,8 @@ const BUTTONS: [Button; 6] = [
 const CONTROLS: [u32; 6] = [3, 4, 5, 7, 8, 9];
 
 /// The screen event of form 8's control `control` (the fixture's `click 8 n`, EE-SIM's), if it has one.
-pub(crate) fn control_event(control: u32) -> Option<u32> {
-    CONTROLS.iter().position(|&c| c == control).map(|n| BUTTONS[n].command.event())
+pub(crate) fn control_event(control: u32) -> Option<MenuCommand> {
+    CONTROLS.iter().position(|&c| c == control).map(|n| BUTTONS[n].command)
 }
 
 /// String ids for non-button labels (`pc_play_campaign_label`, `pc_campaign_descrip_label`).

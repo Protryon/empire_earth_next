@@ -1,5 +1,5 @@
 //! Exercise the production contagion steps with independent owners and no renderer.
-use ee_sim::ids::ClassId;
+use ee_sim::ids::{ClassId, UnitHandle};
 use ee_sim::tech::calamity_class::{
     EE_CALAMITY_FUNCTOR_AREA, EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE, EE_CALAMITY_FUNCTOR_FIRE, EE_CALAMITY_FUNCTOR_PLAGUE,
 };
@@ -17,7 +17,7 @@ fn functor(kind: u32) -> ContagionFunctor {
     }
 }
 
-fn setup() -> (WorldStore, u64) {
+fn setup() -> (WorldStore, UnitHandle) {
     let mut world = World::new();
     let class_id = ClassId::new(3);
     let mut class = UnitClass::new();
@@ -31,7 +31,7 @@ fn setup() -> (WorldStore, u64) {
     victim.complex.mNegativeMorale = 0;
     let (key, handle) = world.units_mut().insert(victim, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-    (WorldStore::new(world), handle)
+    (WorldStore::new(world), UnitHandle::from_u64(handle).expect("just inserted"))
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn area_effect_uses_water_level_and_the_cast_target() {
         [Output::Effect {
             request: EffectRequest {
                 graphic_effect: 22,
-                place: EffectPlace::UnitToPoint { unit, at: cast.target, goal_index: 0 },
+                place: EffectPlace::UnitToPoint { unit: Some(unit), at: cast.target, goal_index: 0 },
             },
             reserved: None,
         }]
@@ -122,7 +122,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
 
     struct Session {
         store: WorldStore,
-        unit: u64,
+        unit: UnitHandle,
         events: Mutex<Vec<EffectHandle>>,
     }
     impl GameWorld for Session {
@@ -139,7 +139,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
                 match output {
                     Output::Effect { request, reserved: Some(handle) } => {
                         assert_eq!(request.graphic_effect, self.store.shared().graphic_effects.get(0) as u64);
-                        assert!(matches!(request.place, EffectPlace::Unit { unit, .. } if unit == self.unit));
+                        assert!(matches!(request.place, EffectPlace::Unit { unit, .. } if unit == Some(self.unit)));
                         assert_eq!(state_in(world, self.unit), (100, false, 0));
                         self.events.lock().unwrap().push(handle);
                         if handle == EffectHandle(1) {
@@ -166,7 +166,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
             }
         }
     }
-    fn fire_world(carried: bool) -> (WorldStore, u64) {
+    fn fire_world(carried: bool) -> (WorldStore, UnitHandle) {
         let (store, unit) = setup();
         if carried {
             store.update(|world| {
@@ -181,10 +181,10 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
         })]);
         (store, unit)
     }
-    fn state(store: &WorldStore, unit: u64) -> (i32, bool, u32) {
+    fn state(store: &WorldStore, unit: UnitHandle) -> (i32, bool, u32) {
         store.inspect(|world| state_in(world, unit))
     }
-    fn state_in(world: &World, unit: u64) -> (i32, bool, u32) {
+    fn state_in(world: &World, unit: UnitHandle) -> (i32, bool, u32) {
         let u = world.units().get_by_handle(unit).unwrap();
         (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
     }

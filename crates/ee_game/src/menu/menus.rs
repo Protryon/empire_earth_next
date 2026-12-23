@@ -1,51 +1,12 @@
 //! Front-end menu commands shared by iced, the driver and recorded replays.
 //!
-//! Iced sends commands directly. Posted events and control probes use the old
-//! identifiers at the boundary. Never hold the campaign cache lock over a
+//! Never hold the campaign cache lock over a
 //! host call because opening a screen may synchronously open another.
 
 use std::cell::RefCell;
 
+use crate::menu::menu_event::MenuEvent;
 use crate::menu::single_player::{self, EeScreensSinglePlayerSlot};
-
-// ---- the events (EEScreenEvent::mEvent)
-
-/// The main menu's open event (form event 1): its screen's open since the main menu is model-backed (iced_ui::nav,
-/// `bridge::menus::nav_opened`).
-pub const EE_SCREENS_MAIN_OPEN: u32 = 0x0c01;
-pub const EE_SCREENS_MAIN_SINGLE_PLAYER: u32 = 0x0c02;
-pub const EE_SCREENS_MAIN_MULTI_PLAYER: u32 = 0x0c03;
-pub const EE_SCREENS_MAIN_EXIT: u32 = 0x0c04;
-/// The "Learning Scenarios" button, which opens the game settings.
-pub const EE_SCREENS_MAIN_GAME_SETTINGS: u32 = 0x0c05;
-/// The test button: does nothing.
-pub const EE_SCREENS_MAIN_TEST: u32 = 0x0c06;
-/// The main menu's editors button: opens the sub-menu (form 9).
-pub const EE_SCREENS_EDITORS_OPEN: u32 = 0x0901;
-pub const EE_SCREENS_EDITORS_SCENARIO_EDITOR: u32 = 0x0902;
-pub const EE_SCREENS_EDITORS_CAMPAIGN_EDITOR: u32 = 0x0903;
-pub const EE_SCREENS_EDITORS_MAIN_MENU: u32 = 0x0904;
-pub const EE_SCREENS_EDITORS_CIV_BUILDER: u32 = 0x0905;
-/// The single player screen's open event (set by the main menu's Single Player).
-pub const EE_SCREENS_SP_OPEN: u32 = 0x0601;
-pub const EE_SCREENS_SP_CAMPAIGN: u32 = 0x0602;
-pub const EE_SCREENS_SP_CIV_CAMPAIGN: u32 = 0x0603;
-/// The "Game Settings" control event of the single player screen (the original's Learning Scenarios): does nothing.
-pub const EE_SCREENS_SP_LEARNING: u32 = 0x0604;
-/// Load Game (also the play campaign screen's Play Saved Game).
-pub const EE_SCREENS_SP_LOAD_GAME: u32 = 0x0605;
-pub const EE_SCREENS_SP_MAIN_MENU: u32 = 0x0606;
-pub const EE_SCREENS_SP_RANDOM_MAP: u32 = 0x0607;
-/// The play campaign screen: Back, the three campaigns, its open event (set by the single player screen's Campaign),
-/// Custom Campaign, the learning campaign. (The mouse over a campaign's button, 0x0805, showed its description in
-/// the form's label: the screen's model since the screen is model-backed, [`campaign_description`].)
-pub const EE_SCREENS_PC_BACK: u32 = 0x0801;
-pub const EE_SCREENS_PC_CAMPAIGN_1: u32 = 0x0802;
-pub const EE_SCREENS_PC_CAMPAIGN_2: u32 = 0x0803;
-pub const EE_SCREENS_PC_CAMPAIGN_3: u32 = 0x0804;
-pub const EE_SCREENS_PC_OPEN: u32 = 0x0806;
-pub const EE_SCREENS_PC_CUSTOM: u32 = 0x0807;
-pub const EE_SCREENS_PC_LEARNING: u32 = 0x0808;
 
 /// The picker preloads the three regular campaigns. The tutorial loads on demand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,66 +55,73 @@ pub enum MenuCommand {
     CustomCampaign,
 }
 
+/// The numbers the commands have for the simulation driver, the fixture and the recorded calls.
+const NUMBERS: [(u32, MenuCommand); 25] = [
+    (0x0601, MenuCommand::SinglePlayerOpened),
+    (0x0602, MenuCommand::CampaignPicker),
+    (0x0603, MenuCommand::LoadScenario),
+    (0x0604, MenuCommand::LearningButton),
+    (0x0605, MenuCommand::LoadGame),
+    (0x0606, MenuCommand::LeaveSinglePlayer),
+    (0x0607, MenuCommand::RandomMap),
+    (0x0801, MenuCommand::LeaveCampaign),
+    (0x0802, MenuCommand::Play(BuiltInCampaign::Roman)),
+    (0x0803, MenuCommand::Play(BuiltInCampaign::Pacific)),
+    (0x0804, MenuCommand::Play(BuiltInCampaign::Asian)),
+    (0x0806, MenuCommand::CampaignOpened),
+    (0x0807, MenuCommand::CustomCampaign),
+    (0x0808, MenuCommand::Play(BuiltInCampaign::Tutorial)),
+    (0x0901, MenuCommand::GameTools),
+    (0x0902, MenuCommand::ScenarioEditor),
+    (0x0903, MenuCommand::CampaignEditor),
+    (0x0904, MenuCommand::LeaveTools),
+    (0x0905, MenuCommand::CivilizationBuilder),
+    (0x0c01, MenuCommand::MainOpened),
+    (0x0c02, MenuCommand::SinglePlayer),
+    (0x0c03, MenuCommand::Multiplayer),
+    (0x0c04, MenuCommand::Quit),
+    (0x0c05, MenuCommand::Settings),
+    (0x0c06, MenuCommand::TestButton),
+];
+
 impl MenuCommand {
-    /// Numeric navigation events are still used by the simulation driver
-    /// and the control probes. Keep their values out of iced messages.
-    pub(crate) fn event(self) -> u32 {
-        match self {
-            MenuCommand::MainOpened => EE_SCREENS_MAIN_OPEN,
-            MenuCommand::SinglePlayer => EE_SCREENS_MAIN_SINGLE_PLAYER,
-            MenuCommand::Multiplayer => EE_SCREENS_MAIN_MULTI_PLAYER,
-            MenuCommand::Quit => EE_SCREENS_MAIN_EXIT,
-            MenuCommand::Settings => EE_SCREENS_MAIN_GAME_SETTINGS,
-            MenuCommand::TestButton => EE_SCREENS_MAIN_TEST,
-            MenuCommand::GameTools => EE_SCREENS_EDITORS_OPEN,
-            MenuCommand::ScenarioEditor => EE_SCREENS_EDITORS_SCENARIO_EDITOR,
-            MenuCommand::CampaignEditor => EE_SCREENS_EDITORS_CAMPAIGN_EDITOR,
-            MenuCommand::LeaveTools => EE_SCREENS_EDITORS_MAIN_MENU,
-            MenuCommand::CivilizationBuilder => EE_SCREENS_EDITORS_CIV_BUILDER,
-            MenuCommand::SinglePlayerOpened => EE_SCREENS_SP_OPEN,
-            MenuCommand::CampaignPicker => EE_SCREENS_SP_CAMPAIGN,
-            MenuCommand::LoadScenario => EE_SCREENS_SP_CIV_CAMPAIGN,
-            MenuCommand::LearningButton => EE_SCREENS_SP_LEARNING,
-            MenuCommand::LoadGame => EE_SCREENS_SP_LOAD_GAME,
-            MenuCommand::LeaveSinglePlayer => EE_SCREENS_SP_MAIN_MENU,
-            MenuCommand::RandomMap => EE_SCREENS_SP_RANDOM_MAP,
-            MenuCommand::LeaveCampaign => EE_SCREENS_PC_BACK,
-            MenuCommand::Play(BuiltInCampaign::Roman) => EE_SCREENS_PC_CAMPAIGN_1,
-            MenuCommand::Play(BuiltInCampaign::Pacific) => EE_SCREENS_PC_CAMPAIGN_2,
-            MenuCommand::Play(BuiltInCampaign::Asian) => EE_SCREENS_PC_CAMPAIGN_3,
-            MenuCommand::CampaignOpened => EE_SCREENS_PC_OPEN,
-            MenuCommand::CustomCampaign => EE_SCREENS_PC_CUSTOM,
-            MenuCommand::Play(BuiltInCampaign::Tutorial) => EE_SCREENS_PC_LEARNING,
-        }
+    pub(crate) fn number(self) -> u32 {
+        NUMBERS.iter().find(|&&(_, command)| command == self).expect("every command has a number").0
     }
 
-    fn from_event(event: u32) -> Option<Self> {
-        Some(match event {
-            EE_SCREENS_MAIN_OPEN => MenuCommand::MainOpened,
-            EE_SCREENS_MAIN_SINGLE_PLAYER => MenuCommand::SinglePlayer,
-            EE_SCREENS_MAIN_MULTI_PLAYER => MenuCommand::Multiplayer,
-            EE_SCREENS_MAIN_EXIT => MenuCommand::Quit,
-            EE_SCREENS_MAIN_GAME_SETTINGS => MenuCommand::Settings,
-            EE_SCREENS_MAIN_TEST => MenuCommand::TestButton,
-            EE_SCREENS_EDITORS_OPEN => MenuCommand::GameTools,
-            EE_SCREENS_EDITORS_SCENARIO_EDITOR => MenuCommand::ScenarioEditor,
-            EE_SCREENS_EDITORS_CAMPAIGN_EDITOR => MenuCommand::CampaignEditor,
-            EE_SCREENS_EDITORS_MAIN_MENU => MenuCommand::LeaveTools,
-            EE_SCREENS_EDITORS_CIV_BUILDER => MenuCommand::CivilizationBuilder,
-            EE_SCREENS_SP_OPEN => MenuCommand::SinglePlayerOpened,
-            EE_SCREENS_SP_CAMPAIGN => MenuCommand::CampaignPicker,
-            EE_SCREENS_SP_CIV_CAMPAIGN => MenuCommand::LoadScenario,
-            EE_SCREENS_SP_LEARNING => MenuCommand::LearningButton,
-            EE_SCREENS_SP_LOAD_GAME => MenuCommand::LoadGame,
-            EE_SCREENS_SP_MAIN_MENU => MenuCommand::LeaveSinglePlayer,
-            EE_SCREENS_SP_RANDOM_MAP => MenuCommand::RandomMap,
-            EE_SCREENS_PC_BACK => MenuCommand::LeaveCampaign,
-            EE_SCREENS_PC_CAMPAIGN_1 => MenuCommand::Play(BuiltInCampaign::Roman),
-            EE_SCREENS_PC_CAMPAIGN_2 => MenuCommand::Play(BuiltInCampaign::Pacific),
-            EE_SCREENS_PC_CAMPAIGN_3 => MenuCommand::Play(BuiltInCampaign::Asian),
-            EE_SCREENS_PC_OPEN => MenuCommand::CampaignOpened,
-            EE_SCREENS_PC_CUSTOM => MenuCommand::CustomCampaign,
-            EE_SCREENS_PC_LEARNING => MenuCommand::Play(BuiltInCampaign::Tutorial),
+    pub(crate) fn from_number(number: u32) -> Option<Self> {
+        NUMBERS.iter().find(|&&(n, _)| n == number).map(|&(_, command)| command)
+    }
+
+    /// The command of a row of `dbuicontrolevents`, as the original's factories `EECreateMainScreenEvent`,
+    /// `EECreateSinglePlayerEvent` and `EECreatePlayCampaignEvent` chose it.
+    #[cfg(test)]
+    pub(crate) fn of_control(id: u32) -> Option<Self> {
+        Some(match id {
+            28 => Self::SinglePlayer,
+            29 => Self::ScenarioEditor,
+            30 => Self::Multiplayer,
+            31 => Self::Quit,
+            32 => Self::Settings,
+            33 => Self::TestButton,
+            35 => Self::CampaignPicker,
+            36 => Self::LoadScenario,
+            37 => Self::LearningButton,
+            38 => Self::LoadGame,
+            39 => Self::LeaveSinglePlayer,
+            40 => Self::RandomMap,
+            85 => Self::LeaveCampaign,
+            86 => Self::Play(BuiltInCampaign::Roman),
+            87 => Self::Play(BuiltInCampaign::Pacific),
+            88 => Self::Play(BuiltInCampaign::Asian),
+            90 => Self::LoadGame,
+            92 => Self::CustomCampaign,
+            93 => Self::Play(BuiltInCampaign::Tutorial),
+            186 => Self::GameTools,
+            187 => Self::ScenarioEditor,
+            188 => Self::LeaveTools,
+            189 => Self::CampaignEditor,
+            240 => Self::CivilizationBuilder,
             _ => return None,
         })
     }
@@ -294,13 +262,13 @@ pub trait MenuHost {
     fn pop(&mut self, sim_world: &mut ee_sim::World);
     /// `gUserInterface->SwitchToForm(form)`.
     fn switch_to(&mut self, form: u32, sim_world: &mut ee_sim::World);
-    /// Form `form`'s open event becomes `event` (a screen event's code or an `EE_SCREENS_CPP_*`).
-    fn set_open_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World);
+    /// Form `form`'s open event becomes `event`.
+    fn set_open_event(&mut self, form: u32, event: MenuEvent, sim_world: &mut ee_sim::World);
     /// An edit box's first line, and setting its text.
     fn edit_text(&mut self, control: u32) -> Vec<u8>;
     fn set_edit_text(&mut self, control: u32, text: &[u8]);
     /// Form `form`'s close event becomes `event`.
-    fn set_close_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World);
+    fn set_close_event(&mut self, form: u32, event: MenuEvent, sim_world: &mut ee_sim::World);
     /// `gUserInterface->OpenForm(form)`.
     fn open_form(&mut self, form: u32, sim_world: &mut ee_sim::World);
     /// A resource string (whatever `GetString` left when it fails), and one that may be missing.
@@ -327,43 +295,6 @@ pub trait MenuHost {
     );
     /// A new local server (the old communications deleted), its threads, and the human's connection request.
     fn start_local_server(&mut self, human: &[u8], sim_world: &mut ee_sim::World);
-}
-
-/// The menus' event for a control event id (`dbuicontrolevents`), 0 for another form's: the original's factories
-/// `EECreateMainScreenEvent`, `EECreateSinglePlayerEvent` and `EECreatePlayCampaignEvent`.
-pub fn event_for_control(id: u32) -> u32 {
-    match id {
-        28 => EE_SCREENS_MAIN_SINGLE_PLAYER,
-        0x1d => EE_SCREENS_EDITORS_SCENARIO_EDITOR,
-        30 => EE_SCREENS_MAIN_MULTI_PLAYER,
-        31 => EE_SCREENS_MAIN_EXIT,
-        32 => EE_SCREENS_MAIN_GAME_SETTINGS,
-        33 => EE_SCREENS_MAIN_TEST,
-        35 => EE_SCREENS_SP_CAMPAIGN,
-        36 => EE_SCREENS_SP_CIV_CAMPAIGN,
-        37 => EE_SCREENS_SP_LEARNING,
-        38 => EE_SCREENS_SP_LOAD_GAME,
-        39 => EE_SCREENS_SP_MAIN_MENU,
-        40 => EE_SCREENS_SP_RANDOM_MAP,
-        85 => EE_SCREENS_PC_BACK,
-        86 => EE_SCREENS_PC_CAMPAIGN_1,
-        87 => EE_SCREENS_PC_CAMPAIGN_2,
-        88 => EE_SCREENS_PC_CAMPAIGN_3,
-        90 => EE_SCREENS_SP_LOAD_GAME,
-        92 => EE_SCREENS_PC_CUSTOM,
-        93 => EE_SCREENS_PC_LEARNING,
-        186 => EE_SCREENS_EDITORS_OPEN,
-        187 => EE_SCREENS_EDITORS_SCENARIO_EDITOR,
-        188 => EE_SCREENS_EDITORS_MAIN_MENU,
-        189 => EE_SCREENS_EDITORS_CAMPAIGN_EDITOR,
-        240 => EE_SCREENS_EDITORS_CIV_BUILDER,
-        _ => 0,
-    }
-}
-
-/// Whether `event` is one of the menus'.
-pub fn is_menu_event(event: u32) -> bool {
-    matches!(event >> 8, 0x0c | 0x09 | 0x06 | 0x08) && (event & 0xff) != 0
 }
 
 /// The menus' state: the campaigns' descriptions and first scenarios (Roman, Pacific, Asian, learning), as the play
@@ -414,7 +345,7 @@ fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
         let computer = guard.host.string(IDS_COMPUTER, guard.world);
         guard.host.lobby_fill(&single_player::random_map_slots(), &name, &computer, guard.world);
         guard.hand_off(); // lobby_fill released the lock before returning
-        host.set_open_event(FORM_LOBBY, crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE, sim_world);
+        host.set_open_event(FORM_LOBBY, crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE.into(), sim_world);
         host.start_local_server(&name, sim_world);
     } else {
         let text = guard.host.string(IDS_PLAYER_NAME_IS_INVALID, guard.world);
@@ -473,8 +404,8 @@ fn start_campaign<H: MenuHost>(
     host.set_campaign(CampaignField::Description, &description, sim_world);
     host.apply(MenuEffect::UnlockScenarios(campaign == BuiltInCampaign::Tutorial), sim_world);
     host.set_campaign(CampaignField::FirstScenario, &first, sim_world);
-    host.set_open_event(FORM_CAMPAIGN_SELECT, crate::menu::scenario_screens::EE_SCREENS_CS_OPEN, sim_world);
-    host.set_close_event(FORM_CAMPAIGN_SELECT, crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE, sim_world);
+    host.set_open_event(FORM_CAMPAIGN_SELECT, crate::menu::scenario_screens::EE_SCREENS_CS_OPEN.into(), sim_world);
+    host.set_close_event(FORM_CAMPAIGN_SELECT, crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE.into(), sim_world);
     match host.string_checked(IDS_PLEASE_WAIT, sim_world) {
         Some(text) => {
             host.message(&text, false, sim_world);
@@ -482,13 +413,6 @@ fn start_campaign<H: MenuHost>(
         }
         None => host.switch_to(FORM_CAMPAIGN_SELECT, sim_world),
     }
-}
-
-/// Decode an event posted by the driver or a compatibility handler.
-pub fn dispatch<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, event: u32, sim_world: &mut ee_sim::World) -> bool {
-    let Some(command) = MenuCommand::from_event(event) else { return false };
-    execute(host, state, command, sim_world);
-    true
 }
 
 pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuCommand, sim_world: &mut ee_sim::World) {
@@ -502,7 +426,7 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
         MenuCommand::Settings => {
             host.set_open_event(
                 FORM_GAME_SETTINGS,
-                crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN,
+                crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN.into(),
                 sim_world,
             );
             host.push(FORM_GAME_SETTINGS, sim_world);
@@ -510,7 +434,7 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
         MenuCommand::Quit => host.apply(MenuEffect::Quit, sim_world),
         MenuCommand::SinglePlayer => {
             leave_editor(host, false, sim_world);
-            host.set_open_event(FORM_SINGLE_PLAYER, EE_SCREENS_SP_OPEN, sim_world);
+            host.set_open_event(FORM_SINGLE_PLAYER, MenuCommand::SinglePlayerOpened.into(), sim_world);
             host.push(FORM_SINGLE_PLAYER, sim_world);
         }
         MenuCommand::Multiplayer => {
@@ -539,7 +463,7 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
         }
         MenuCommand::CampaignPicker => {
             save_player_name(host, sim_world);
-            host.set_open_event(FORM_PLAY_CAMPAIGN, EE_SCREENS_PC_OPEN, sim_world);
+            host.set_open_event(FORM_PLAY_CAMPAIGN, MenuCommand::CampaignOpened.into(), sim_world);
             host.switch_to(FORM_PLAY_CAMPAIGN, sim_world);
         }
         MenuCommand::LoadScenario => {
@@ -570,8 +494,16 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
             }
         }
         MenuCommand::CustomCampaign => {
-            host.set_open_event(FORM_CUSTOM_CAMPAIGN, crate::menu::custom_campaign::EE_SCREENS_CC_OPEN, sim_world);
-            host.set_close_event(FORM_CUSTOM_CAMPAIGN, crate::menu::custom_campaign::EE_SCREENS_CC_CLOSE, sim_world);
+            host.set_open_event(
+                FORM_CUSTOM_CAMPAIGN,
+                crate::menu::custom_campaign::EE_SCREENS_CC_OPEN.into(),
+                sim_world,
+            );
+            host.set_close_event(
+                FORM_CUSTOM_CAMPAIGN,
+                crate::menu::custom_campaign::EE_SCREENS_CC_CLOSE.into(),
+                sim_world,
+            );
             host.switch_to(FORM_CUSTOM_CAMPAIGN, sim_world);
         }
     }
@@ -599,8 +531,8 @@ pub(crate) mod fake {
         fn switch_to(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("switch {form}"));
         }
-        fn set_open_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
-            self.calls.push(format!("open {form} {event:#x}"));
+        fn set_open_event(&mut self, form: u32, event: MenuEvent, _sim_world: &mut ee_sim::World) {
+            self.calls.push(format!("open {form} {:#x}", event.number()));
         }
         fn edit_text(&mut self, _: u32) -> Vec<u8> {
             self.box_text.clone()
@@ -608,8 +540,8 @@ pub(crate) mod fake {
         fn set_edit_text(&mut self, control: u32, text: &[u8]) {
             self.calls.push(format!("edit {control} {}", String::from_utf8_lossy(text)));
         }
-        fn set_close_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
-            self.calls.push(format!("close {form} {event:#x}"));
+        fn set_close_event(&mut self, form: u32, event: MenuEvent, _sim_world: &mut ee_sim::World) {
+            self.calls.push(format!("close {form} {:#x}", event.number()));
         }
         fn open_form(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
             self.calls.push(format!("openform {form}"));
@@ -664,110 +596,70 @@ mod tests {
 
     use super::fake::Rec;
 
-    fn run(event: u32, typed: &str, sim_world: &mut ee_sim::World) -> Vec<String> {
+    fn run(command: MenuCommand, typed: &str, sim_world: &mut ee_sim::World) -> Vec<String> {
         let mut h = Rec { box_text: typed.as_bytes().to_vec(), ..Default::default() };
-        assert!(dispatch(&mut h, &RefCell::default(), event, sim_world));
+        execute(&mut h, &RefCell::default(), command, sim_world);
         h.calls
     }
 
     #[test]
-    fn driver_codes_match_menu_commands_and_reject_other_screens() {
-        let opened = [EE_SCREENS_MAIN_OPEN, EE_SCREENS_SP_OPEN, EE_SCREENS_PC_OPEN];
-        for event in (0..300).map(event_for_control).filter(|&e| e != 0).chain(opened) {
-            assert_eq!(MenuCommand::from_event(event).unwrap().event(), event);
+    fn every_command_has_its_own_number() {
+        for (k, &(number, command)) in NUMBERS.iter().enumerate() {
+            assert_eq!((command.number(), MenuCommand::from_number(number)), (number, Some(command)));
+            assert!(NUMBERS[..k].iter().all(|&(n, c)| n != number && c != command));
         }
-        assert_eq!(MenuCommand::from_event(0x0805), None);
-        assert_eq!(MenuCommand::from_event(0x0501), None);
-    }
-
-    #[test]
-    fn direct_and_posted_commands_produce_the_same_effects_and_campaign_state() {
-        let world = &mut ee_sim::World::new();
-        let mut iced = Rec { box_text: b"Max".to_vec(), ..Default::default() };
-        let mut posted = Rec { box_text: b"Max".to_vec(), ..Default::default() };
-        let direct_state = RefCell::default();
-        let posted_state = RefCell::default();
-        for (command, event) in [
-            (MenuCommand::MainOpened, EE_SCREENS_MAIN_OPEN),
-            (MenuCommand::SinglePlayer, EE_SCREENS_MAIN_SINGLE_PLAYER),
-            (MenuCommand::RandomMap, EE_SCREENS_SP_RANDOM_MAP),
-            (MenuCommand::GameTools, EE_SCREENS_EDITORS_OPEN),
-            (MenuCommand::ScenarioEditor, EE_SCREENS_EDITORS_SCENARIO_EDITOR),
-            (MenuCommand::CampaignOpened, EE_SCREENS_PC_OPEN),
-            (MenuCommand::Play(BuiltInCampaign::Asian), EE_SCREENS_PC_CAMPAIGN_3),
-            (MenuCommand::Play(BuiltInCampaign::Tutorial), EE_SCREENS_PC_LEARNING),
-        ] {
-            execute(&mut iced, &direct_state, command, world);
-            assert!(dispatch(&mut posted, &posted_state, event, world));
-            assert_eq!(iced.calls, posted.calls, "{command:?}");
-            assert_eq!(*direct_state.borrow(), *posted_state.borrow(), "{command:?}");
+        // The mouse over a campaign's button, which is the screen's own, and other screens' events.
+        for number in [0, 0x0500, 0x0501, 0x0600, 0x0805] {
+            assert_eq!(MenuCommand::from_number(number), None);
         }
     }
 
     #[test]
     fn the_control_table() {
         // the original factories' cases, and nothing else in their ranges
-        let mine: Vec<u32> = (0..300).filter(|&i| event_for_control(i) != 0).collect();
+        let mine: Vec<u32> = (0..300).filter(|&i| MenuCommand::of_control(i).is_some()).collect();
         assert_eq!(
             mine,
             [28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 39, 40, 85, 86, 87, 88, 90, 92, 93, 186, 187, 188, 189, 240]
         );
-        assert_eq!(event_for_control(90), event_for_control(38));
-        for i in 0..300 {
-            let e = event_for_control(i);
-            assert!(e == 0 || is_menu_event(e), "{i}");
-        }
-        assert_eq!(event_for_control(29), event_for_control(187));
-        assert!(
-            !is_menu_event(0)
-                && !is_menu_event(0x0600)
-                && !is_menu_event(crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE)
-        );
+        assert_eq!(MenuCommand::of_control(90), MenuCommand::of_control(38));
+        assert_eq!(MenuCommand::of_control(29), MenuCommand::of_control(187));
     }
 
     #[test]
-    fn events_outside_the_menus_do_nothing() {
+    fn the_test_buttons_do_nothing() {
         let sim_world = &mut ee_sim::World::new();
-        let mut h = Rec::default();
-        assert!(!dispatch(&mut h, &RefCell::default(), 0x0500, sim_world));
-        assert!(!dispatch(
-            &mut h,
-            &RefCell::default(),
-            crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN,
-            sim_world
-        ));
-        assert!(h.calls.is_empty());
-        assert!(run(EE_SCREENS_MAIN_TEST, "", sim_world).is_empty());
-        assert!(run(EE_SCREENS_SP_LEARNING, "", sim_world).is_empty());
+        assert!(run(MenuCommand::TestButton, "", sim_world).is_empty());
+        assert!(run(MenuCommand::LearningButton, "", sim_world).is_empty());
     }
 
     #[test]
     fn the_main_menu() {
         let sim_world = &mut ee_sim::World::new();
-        assert_eq!(run(EE_SCREENS_MAIN_OPEN, "", sim_world), ["DeleteEditor", "DisconnectLegacyLobby"]);
+        assert_eq!(run(MenuCommand::MainOpened, "", sim_world), ["DeleteEditor", "DisconnectLegacyLobby"]);
         assert_eq!(
-            run(EE_SCREENS_MAIN_SINGLE_PLAYER, "", sim_world),
+            run(MenuCommand::SinglePlayer, "", sim_world),
             ["LeaveEditor", "Multiplayer(false)", "open 6 0x601", "push 6"]
         );
-        assert_eq!(run(EE_SCREENS_MAIN_MULTI_PLAYER, "", sim_world), ["LeaveEditor", "Multiplayer(true)", "OpenLobby"]);
-        assert_eq!(run(EE_SCREENS_MAIN_GAME_SETTINGS, "", sim_world), ["open 5 0x501", "push 5"]);
+        assert_eq!(run(MenuCommand::Multiplayer, "", sim_world), ["LeaveEditor", "Multiplayer(true)", "OpenLobby"]);
+        assert_eq!(run(MenuCommand::Settings, "", sim_world), ["open 5 0x501", "push 5"]);
     }
 
     #[test]
     fn the_single_player_screen() {
         let sim_world = &mut ee_sim::World::new();
-        assert_eq!(run(EE_SCREENS_SP_MAIN_MENU, "", sim_world), ["pop"]);
-        assert_eq!(run(EE_SCREENS_SP_MAIN_MENU, "Max", sim_world), ["player Max", "pop"]);
+        assert_eq!(run(MenuCommand::LeaveSinglePlayer, "", sim_world), ["pop"]);
+        assert_eq!(run(MenuCommand::LeaveSinglePlayer, "Max", sim_world), ["player Max", "pop"]);
         assert_eq!(
-            run(EE_SCREENS_SP_RANDOM_MAP, "", sim_world),
+            run(MenuCommand::RandomMap, "", sim_world),
             ["BeginOptions", "fill S20552 S30241", "open 26 0x1a25", "server S20552"]
         );
         assert_eq!(
-            run(EE_SCREENS_SP_RANDOM_MAP, " x", sim_world),
+            run(MenuCommand::RandomMap, " x", sim_world),
             ["BeginOptions", "player  x", "message S10004 1", "ReleaseOptions"]
         );
         // a name's characters are checked by their first bytes: a lone lead byte is a character of its own
-        assert_eq!(run(EE_SCREENS_SP_RANDOM_MAP, "Zo\u{eb}", sim_world)[2], "fill Zo\u{eb} S30241");
+        assert_eq!(run(MenuCommand::RandomMap, "Zo\u{eb}", sim_world)[2], "fill Zo\u{eb} S30241");
     }
 
     #[test]
@@ -776,11 +668,11 @@ mod tests {
         let state = RefCell::default();
         let mut h = Rec::default();
         // the descriptions are loaded on open (the Pacific campaign's file does not load), then shown and used
-        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_OPEN, sim_world));
+        execute(&mut h, &state, MenuCommand::CampaignOpened, sim_world);
         assert_eq!(campaign_description(&state.borrow(), 1), b"S7124");
         assert_eq!(campaign_description(&state.borrow(), 0), b"DT8.0");
         assert_eq!(campaign_description(&state.borrow(), 3), b"");
-        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_CAMPAIGN_1, sim_world));
+        execute(&mut h, &state, MenuCommand::Play(BuiltInCampaign::Roman), sim_world);
         assert_eq!(
             h.calls,
             [
@@ -796,10 +688,9 @@ mod tests {
         );
         h.calls.clear();
         h.missing = true;
-        assert!(!dispatch(&mut h, &state, 0x0805, sim_world), "the mouse over is the screen's");
-        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_LEARNING, sim_world));
-        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_CUSTOM, sim_world));
-        assert!(dispatch(&mut h, &state, EE_SCREENS_PC_BACK, sim_world));
+        execute(&mut h, &state, MenuCommand::Play(BuiltInCampaign::Tutorial), sim_world);
+        execute(&mut h, &state, MenuCommand::CustomCampaign, sim_world);
+        execute(&mut h, &state, MenuCommand::LeaveCampaign, sim_world);
         assert_eq!(
             h.calls,
             [

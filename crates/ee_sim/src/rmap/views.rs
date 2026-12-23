@@ -119,7 +119,7 @@ pub(super) fn wall_site(
 ) -> Option<(i32, Option<Occupant>)> {
     let tile = map.tile(x, y)?;
     let occupied = tile.units().first().map(|&handle| {
-        let Some(u) = world.units().get_by_handle(handle as u64) else { return Occupant::default() };
+        let Some(u) = world.units().get_by_handle(handle) else { return Occupant::default() };
         Occupant {
             animation: u
                 .unit

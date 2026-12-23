@@ -12,9 +12,7 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::computer_menu::{self, ComputerAi, ComputerChoice};
-use crate::menu::diplomacy::{
-    DiplomacyHost, EE_SCREENS_DS_CANCEL, EE_SCREENS_DS_CLEAR, EE_SCREENS_DS_TRIBUTE_LOWER, EE_SCREENS_DS_TRIBUTE_RAISE,
-};
+use crate::menu::diplomacy::{DiplomacyEvent, DiplomacyHost};
 
 /// Form ID (`dbuiforms.csv`).
 pub const FORM_DIPLOMACY: u32 = 27;
@@ -113,7 +111,7 @@ const RES_ICON_UVS: [[u32; 4]; 5] = [
 ];
 
 /// Fractional rectangles from `dbuiforms.csv`, `dbuiback.csv`, and `dbuicontrols.csv` (form 27).
-const RECT_FORM: [f32; 4] = [0.04398827, 0.06518905, 0.95796674, 0.84745765];
+pub(super) const RECT_FORM: [f32; 4] = [0.04398827, 0.06518905, 0.95796674, 0.84745765];
 const RECT_PANEL: [f32; 4] = [0.042033236, 0.06258149, 0.9599218, 0.84745765];
 const RECT_TITLE: [f32; 4] = [0.05376344, 0.06518905, 0.9481916, 0.11734029];
 
@@ -365,11 +363,11 @@ pub enum Action {
     /// event the open hung on it).
     ToggleCheckbox { control: u32, checked: bool },
     /// Dispatch a tribute raise/lower event with the target button control as the event entity.
-    TributeClick { control: u32, event: u32 },
-    /// Dispatch a form-level diplomacy event (`EE_SCREENS_DS_CLEAR`, `CANCEL`).
-    Event(u32),
+    TributeClick { control: u32, event: DiplomacyEvent },
+    /// Dispatch a form-level diplomacy event (`Clear`, `Cancel`).
+    Event(DiplomacyEvent),
     /// OK: port: each changed computer sent (player, AI and difficulty), then the
-    /// `EE_SCREENS_DS_OK` event.
+    /// `DiplomacyEvent::Accept` event.
     Ok { computers: Vec<(u32, ComputerChoice)> },
 }
 
@@ -533,7 +531,7 @@ impl DiplomacyDialog {
                 let r = self.snapshot.rows.get(row)?;
                 Some(Action::TributeClick {
                     control: r.row_control + 6 + resource as u32,
-                    event: EE_SCREENS_DS_TRIBUTE_RAISE,
+                    event: DiplomacyEvent::TributeRaise,
                 })
             }
             Message::LowerTribute { row, resource } => {
@@ -543,7 +541,7 @@ impl DiplomacyDialog {
                 let r = self.snapshot.rows.get(row)?;
                 Some(Action::TributeClick {
                     control: r.row_control + 6 + resource as u32,
-                    event: EE_SCREENS_DS_TRIBUTE_LOWER,
+                    event: DiplomacyEvent::TributeLower,
                 })
             }
             Message::ToggleComputerMenu(idx) => {
@@ -571,9 +569,9 @@ impl DiplomacyDialog {
                 for row in &mut self.snapshot.rows {
                     row.tributes = [0; 5];
                 }
-                Some(Action::Event(EE_SCREENS_DS_CLEAR))
+                Some(Action::Event(DiplomacyEvent::Clear))
             }
-            Message::Cancel => Some(Action::Event(EE_SCREENS_DS_CANCEL)),
+            Message::Cancel => Some(Action::Event(DiplomacyEvent::Cancel)),
         }
     }
 

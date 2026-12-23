@@ -52,7 +52,7 @@ struct World {
     draws: Vec<i64>,
     answers: BTreeMap<Trace, i64>,
     tiles: Vec<(i32, i32)>,
-    occupants: BTreeMap<(i32, i32), Vec<u64>>,
+    occupants: BTreeMap<(i32, i32), Vec<UnitHandle>>,
     refused_once: Option<u64>,
     group: Vec<i64>,
 }
@@ -75,7 +75,7 @@ impl World {
 }
 
 impl Host for World {
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
+    fn tile_units(&mut self, x: i32, y: i32) -> Vec<UnitHandle> {
         self.occupants.get(&(x, y)).cloned().unwrap_or_default()
     }
 
@@ -122,15 +122,12 @@ impl Host for World {
     fn object(&mut self, index: i32) -> Option<EeScenarioObjectFields> {
         self.objects.get(&index).map(|o| o.0)
     }
-    fn load_graphic(&mut self, index: u32, _sim_world: &mut crate::World) -> Option<(GraphicEffectId, GraphicKind)> {
-        self.log.push(format!("load {index}"));
+    fn graphic_kind(&mut self, index: u32) -> Option<(GraphicEffectId, GraphicKind)> {
+        self.log.push(format!("graphic {index}"));
         (index != 0).then_some((GraphicEffectId::from_handle(43).unwrap(), GraphicKind::Weather))
     }
     fn weather(&mut self, graphic: GraphicEffectId, tiles: &[[i32; 2]], _sim_world: &mut crate::World) {
         self.log.push(format!("weather {} {tiles:?}", graphic.handle()));
-    }
-    fn unload_graphic(&mut self, graphic: GraphicEffectId, _sim_world: &mut crate::World) {
-        self.log.push(format!("unload {}", graphic.handle()));
     }
     fn area_state(&mut self, index: u32) -> Option<(bool, bool)> {
         self.log.push(if index == 0 { "6".into() } else { format!("6 {index}") });
@@ -140,7 +137,7 @@ impl Host for World {
         let u = self.units.get(&i64::from(id))?;
         Some(EffectUnit {
             id,
-            complex_handle: if u.complex { 2 } else { 0 },
+            complex_handle: if u.complex { Some(UnitHandle::fixture(2)) } else { None },
             hit_points: u.hp as i32,
             turns: true,
             tile: (u.x as i32, u.y as i32),
@@ -407,11 +404,11 @@ fn weather_uses_area_order_and_releases_the_loaded_effect_after_creation() {
     e.mUsesPlaceArea = true;
     e.mPlaceArea = 6;
     execute(&mut w, &e, false, sim_world);
-    assert_eq!(w.calls(), ["load 4", "6 6", "tiles 6", "weather 43 [[7, 4], [1, 9], [7, 4]]", "unload 43"]);
+    assert_eq!(w.calls(), ["graphic 4", "6 6", "tiles 6", "weather 43 [[7, 4], [1, 9], [7, 4]]"]);
     w.log.clear();
     e.mPlacedEffect = 0;
     execute(&mut w, &e, false, sim_world);
-    assert_eq!(w.calls(), ["load 0"]);
+    assert_eq!(w.calls(), ["graphic 0"]);
     assert_eq!(GraphicKind::from_id(0x21), GraphicKind::Pair);
     assert_eq!(GraphicKind::from_id(0x2d), GraphicKind::Marching);
 }
@@ -421,9 +418,9 @@ fn area_calamity_preserves_tile_order_and_retries_only_refused_casts() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(2);
     w.tiles = vec![(1, 1), (2, 1), (3, 1)];
-    w.occupants.insert((1, 1), vec![21, 0, 19]);
-    w.occupants.insert((2, 1), vec![19, 21, 9]);
-    w.occupants.insert((3, 1), vec![19, 9]);
+    w.occupants.insert((1, 1), UnitHandle::list(vec![21, 19]));
+    w.occupants.insert((2, 1), UnitHandle::list(vec![19, 21, 9]));
+    w.occupants.insert((3, 1), UnitHandle::list(vec![19, 9]));
     w.refused_once = Some(19);
     w.answers.insert(Trace::CalClass, 1);
     w.answers.insert(Trace::CalType, 3);

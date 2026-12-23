@@ -291,8 +291,8 @@ fn queued_timers_resume_after_the_callback_with_current_keys_and_build_mode() {
 
 fn healing(amount: i32) -> (World, u64, [UnitId; 4]) {
     use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
-    use crate::ids::{ClassId, StatsHandle};
-    use crate::units::player_objects::{UnitPtrHandle, UnitSetHandle};
+    use crate::ids::{ClassId, UnitSetHandle};
+    use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{unit_class_upgrade::UnitClassUpgrade, Unit, UnitClass};
     use ee_data::world_constants::EEWorldConstant as W;
     let (mut w, p) = queued(&[]);
@@ -313,7 +313,7 @@ fn healing(amount: i32) -> (World, u64, [UnitId; 4]) {
     }
     let mut stats = UnitClassUpgrade::new(None);
     stats.fields.mMaxHitPoints = 50;
-    let stats = StatsHandle::from_u64(w.register_upgrade(stats));
+    let stats = Some(w.register_upgrade(stats));
     let ids = [(5, 1), (45, 1), (0, 1), (5, 2)].map(|(hp, ty)| {
         let mut u = Box::new(Unit::new(true));
         u.unit.mHitPoints = hp;

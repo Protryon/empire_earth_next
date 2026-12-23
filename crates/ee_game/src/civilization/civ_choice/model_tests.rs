@@ -9,7 +9,7 @@ use crate::civilization::civ_whole::{LangString, LevelValues};
 enum Call {
     Civilizations,
     Load(String),
-    Request,
+    Request(Civilization),
     Pause,
     Post(u32),
     Close,
@@ -41,12 +41,12 @@ impl ChoiceCalls<Tables> for Game {
     fn civilization_file(&mut self, _: &Tables, i: u32) -> Option<Vec<u8>> {
         self.civs.get(i as usize).map(|c| c.1.as_bytes().to_vec())
     }
-    fn load(&mut self, file: &[u8], _sim_world: &mut ee_sim::World) -> Result<(), u32> {
+    fn load(&mut self, file: &[u8], _sim_world: &mut ee_sim::World) -> Result<Civilization, u32> {
         self.calls.push(Call::Load(String::from_utf8_lossy(file).into()));
-        self.load.map_or(Ok(()), Err)
+        self.load.map_or_else(|| Ok(loaded()), Err)
     }
-    fn request(&mut self, _sim_world: &mut ee_sim::World) {
-        self.calls.push(Call::Request);
+    fn request(&mut self, civilization: &Civilization, _sim_world: &mut ee_sim::World) {
+        self.calls.push(Call::Request(civilization.clone()));
     }
     fn pause(&mut self, _sim_world: &mut ee_sim::World) {
         self.calls.push(Call::Pause);
@@ -67,8 +67,11 @@ impl ChoiceCalls<Tables> for Game {
 
 /// The civilization tables and the lookups: eras 10 and 11 ("Era 10" has Greeks and Romans, 11 none), upgrades of
 /// category 2 named "Cat 2", level 3 "Lvl 3", worth 25%.
-struct Tables {
-    loaded: Vec<u32>,
+struct Tables;
+
+/// What the loader reads from any file.
+fn loaded() -> Civilization {
+    Civilization { name: b"Romans".to_vec(), upgrades: vec![2 << 16 | 3] }
 }
 
 impl CivCatalog for Tables {
@@ -105,7 +108,7 @@ impl CivCatalog for Tables {
     fn upgrades(&mut self, _: &ee_sim::World) -> Vec<u32> {
         unreachable!("the form shows only a civilization's upgrades")
     }
-    fn purchased_upgrades(&mut self, _: usize, _: &ee_sim::World) -> Vec<u32> {
+    fn purchased_upgrades(&mut self, _: crate::civilization::CivSource, _: &ee_sim::World) -> Vec<u32> {
         unreachable!("no civilization is edited")
     }
 }
@@ -113,9 +116,6 @@ impl CivCatalog for Tables {
 impl CivChoiceGame for Tables {
     fn civilizations(&mut self) -> (Vec<i32>, Vec<(i32, i32)>) {
         (vec![10, 11, 12], vec![(10, 20), (10, 21), (12, 22)])
-    }
-    fn loaded_upgrades(&mut self) -> Vec<u32> {
-        self.loaded.clone()
     }
 }
 
@@ -130,7 +130,7 @@ fn lines(list: &CivListBox) -> Vec<String> {
 
 fn world() -> (Game, Tables, CivChoice) {
     let game = Game { civs: vec![("Romans", "romans.civ"), ("Greeks", "greeks.civ")], ..Game::default() };
-    (game, Tables { loaded: vec![2 << 16 | 3] }, CivChoice::default())
+    (game, Tables, CivChoice::default())
 }
 
 #[test]
@@ -207,7 +207,10 @@ fn ok_requests_the_selected_civilization_or_says_why_not() {
     run(&mut game, &mut tables, &mut state, EE_SCREENS_PDCS_OPEN, sim_world);
     game.calls.clear();
     run(&mut game, &mut tables, &mut state, EE_SCREENS_PDCS_OK, sim_world);
-    assert_eq!(game.calls, [Call::Civilizations, Call::Load("greeks.civ".into()), Call::Request, Call::Close]);
+    assert_eq!(
+        game.calls,
+        [Call::Civilizations, Call::Load("greeks.civ".into()), Call::Request(loaded()), Call::Close]
+    );
 }
 
 #[test]

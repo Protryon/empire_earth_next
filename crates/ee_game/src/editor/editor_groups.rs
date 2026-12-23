@@ -8,29 +8,59 @@
 //! [`overrides`] is the classes' vtables: which slot each tab overrode (the others were the base's empty one).
 
 use crate::editor::editor_form::*;
+use crate::ui_runtime::world_form::FormKey;
 
-/// The tabs (`kEditorTab*`, editor_ids.rs: `CreateTabGroup`'s cases).
-pub const TAB_MAP: u32 = 0;
-pub const TAB_ELEVATION: u32 = 1;
-pub const TAB_TERRAIN: u32 = 2;
-pub const TAB_UNITS: u32 = 3;
-pub const TAB_TRIGGERS: u32 = 4;
-pub const TAB_PLAYERS: u32 = 5;
-pub const TAB_INSTRUCTIONS: u32 = 6;
+/// The editor's seven pages, in the order of their buttons (`kEditorTab*`: `CreateTabGroup`'s cases).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EditorPage {
+    #[default]
+    Map,
+    Elevation,
+    Terrain,
+    Units,
+    Triggers,
+    Players,
+    Instructions,
+}
 
-/// Whether the tab `tab`'s class overrode the base slot `call`.
-pub(crate) fn overrides(tab: u32, call: GroupCall) -> bool {
+impl EditorPage {
+    pub const ALL: [Self; 7] =
+        [Self::Map, Self::Elevation, Self::Terrain, Self::Units, Self::Triggers, Self::Players, Self::Instructions];
+
+    /// The page of the button `index`, for the numbers the UI and the scripted editor name a page by.
+    pub fn from_index(index: usize) -> Option<Self> {
+        Self::ALL.get(index).copied()
+    }
+
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The page's button and controls.
+    pub fn tab(self) -> &'static EditorTab {
+        &EDITOR_TABS[self.index()]
+    }
+}
+
+/// One editor's tab: two editors never share one, so a command for a closed editor reaches nobody.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct TabKey {
+    pub form: FormKey,
+    pub page: EditorPage,
+}
+
+/// Whether the page `page`'s class overrode the base slot `call`.
+pub(crate) fn overrides(page: EditorPage, call: GroupCall) -> bool {
     use GroupCall::*;
-    match tab {
+    match page {
         // (the map's and the player tab's MouseMove were empty overrides of the pure slot)
-        TAB_MAP => matches!(call, Enter),
-        TAB_ELEVATION => matches!(call, Update | Leave | MouseMove(_)),
-        TAB_TERRAIN => matches!(call, Update | Leave | Enter | MouseMove(_)),
-        TAB_UNITS => matches!(call, Update | Leave | Enter | MouseMove(_) | UpdateKeys),
-        TAB_TRIGGERS => true,
+        EditorPage::Map => matches!(call, Enter),
+        EditorPage::Elevation => matches!(call, Update | Leave | MouseMove(_)),
+        EditorPage::Terrain => matches!(call, Update | Leave | Enter | MouseMove(_)),
+        EditorPage::Units => matches!(call, Update | Leave | Enter | MouseMove(_) | UpdateKeys),
+        EditorPage::Triggers => true,
         // (the instructions' Leave was `this->Store()`)
-        TAB_PLAYERS | TAB_INSTRUCTIONS => matches!(call, Leave | Load | Enter | Store),
-        _ => false,
+        EditorPage::Players | EditorPage::Instructions => matches!(call, Leave | Load | Enter | Store),
     }
 }
 
@@ -39,22 +69,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_page_is_named_by_its_button_and_no_other_number_names_one() {
+        for (index, page) in EditorPage::ALL.into_iter().enumerate() {
+            assert_eq!((page.index(), EditorPage::from_index(index)), (index, Some(page)));
+            assert_eq!(page.tab().page, page);
+        }
+        assert_eq!(EditorPage::from_index(EDITOR_TABS.len()), None);
+    }
+
+    #[test]
     fn the_vtables() {
         use GroupCall::*;
         let at = MouseMove([3.0, 5.0]);
-        assert!(overrides(TAB_MAP, Enter));
-        assert!(!overrides(TAB_MAP, at));
-        assert!(overrides(TAB_ELEVATION, at));
-        assert!(!overrides(TAB_ELEVATION, Enter));
-        assert!(overrides(TAB_TERRAIN, Leave));
-        assert!(!overrides(TAB_UNITS, Store));
+        assert!(overrides(EditorPage::Map, Enter));
+        assert!(!overrides(EditorPage::Map, at));
+        assert!(overrides(EditorPage::Elevation, at));
+        assert!(!overrides(EditorPage::Elevation, Enter));
+        assert!(overrides(EditorPage::Terrain, Leave));
+        assert!(!overrides(EditorPage::Units, Store));
         for call in [Update, Leave, Disable, Load, Enter, Store, Enable, at, UpdateKeys] {
-            assert!(overrides(TAB_TRIGGERS, call), "{call:?}");
+            assert!(overrides(EditorPage::Triggers, call), "{call:?}");
         }
-        assert!(overrides(TAB_PLAYERS, Store));
-        assert!(!overrides(TAB_PLAYERS, Update));
-        assert!(overrides(TAB_INSTRUCTIONS, Leave));
-        assert!(!overrides(TAB_INSTRUCTIONS, at));
-        assert!(!overrides(7, Enter));
+        assert!(overrides(EditorPage::Players, Store));
+        assert!(!overrides(EditorPage::Players, Update));
+        assert!(overrides(EditorPage::Instructions, Leave));
+        assert!(!overrides(EditorPage::Instructions, at));
     }
 }

@@ -4,15 +4,16 @@
 #![allow(non_upper_case_globals, non_snake_case)]
 
 use core::mem::offset_of;
-use parking_lot::RwLock;
 use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 use ee_base::ustring::ByteText;
 use ee_sim::wide_text::WideText;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::app::settings::EeAppSettingsFields;
+
+use super::record::Record;
 
 /// A storage holds this many times its `EE_GAME_SIZE_*` bytes (ee/EEGlobalStorage.h's static_assert reads it).
 pub const EE_GAME_STORAGE_FACTOR: usize = 2;
@@ -143,7 +144,7 @@ impl Default for GameOptionsPlayerM {
     }
 }
 
-/// `EEGameOptions`: the plain members' base, the 16 slots, the four names, the lock.
+/// `EEGameOptions`: the plain members' base, the 16 slots, the four names.
 #[repr(C)]
 pub(crate) struct GameOptionsM {
     base: EeAppOptionsFields,
@@ -152,7 +153,6 @@ pub(crate) struct GameOptionsM {
     mScenarioName: WideText,
     mMapType: WideText,
     mMapName: WideText,
-    mLock: usize,
 }
 
 /// As a player's: every text is empty, not null.
@@ -165,7 +165,6 @@ impl Default for GameOptionsM {
             mScenarioName: WideText::new(),
             mMapType: WideText::new(),
             mMapName: WideText::new(),
-            mLock: 0,
         }
     }
 }
@@ -347,94 +346,9 @@ pub fn default_settings() -> usize {
     FIRST_KEY + 2 * STRIDE
 }
 
-static LIVE_SETTINGS: LazyLock<RwLock<EeAppSettingsFields>> = LazyLock::new(Default::default);
-static STAGED: LazyLock<RwLock<ee_sim::records::EeGameStateFields>> = LazyLock::new(Default::default);
-static CHECKSUM: LazyLock<RwLock<ee_base::error::checksum::ErrorChecksum>> =
-    LazyLock::new(|| RwLock::new(ee_base::error::checksum::ErrorChecksum::new(true)));
-static WEATHER: super::slots::Slots<RwLock<ee_sim::records::EeEnvironmentFields>> = super::slots::Slots::new();
-pub(super) fn store_environment(fields: ee_sim::records::EeEnvironmentFields) -> usize {
-    WEATHER.insert(RwLock::new(fields))
-}
-pub(super) fn retire_environment(key: usize) {
-    WEATHER.remove(key);
-}
-
-// ---- the settings' plain members: gGamePreferences owns them; shared reads, one scoped writer
-
-/// The borrow state of one plain record inside a process-lifetime object (the data stays in the object's storage,
-/// where the members around it live). The lock keeps threads apart; the thread's count catches re-entry, which the
-/// lock alone would turn into a deadlock: a read nested in a write, or any access nested in a write, panics.
-pub(crate) struct RecordLock {
-    name: &'static str,
-    lock: std::sync::RwLock<()>,
-    /// This thread's live access: 0 none, n > 0 shared reads, -1 the mutable one.
-    held: &'static std::thread::LocalKey<core::cell::Cell<isize>>,
-}
-
-/// One live access (a RefCell borrow that also excludes other threads), released on drop (also on a panic).
-pub(crate) struct RecordAccess {
-    owner: &'static RecordLock,
-    hold: Hold,
-}
-
-enum Hold {
-    /// A shared read inside another shared read on this thread (that one holds the lock).
-    Nested,
-    Shared(#[allow(dead_code)] std::sync::RwLockReadGuard<'static, ()>),
-    Exclusive(#[allow(dead_code)] std::sync::RwLockWriteGuard<'static, ()>),
-}
-
-impl RecordLock {
-    const fn new(name: &'static str, held: &'static std::thread::LocalKey<core::cell::Cell<isize>>) -> Self {
-        Self { name, lock: std::sync::RwLock::new(()), held }
-    }
-
-    /// A shared access: nests in other shared ones on this thread, panics inside the mutable one.
-    pub(crate) fn shared(&'static self) -> RecordAccess {
-        let hold = self.held.with(|held| match held.get() {
-            -1 => panic!("{} was read while its mutable access is live on this thread", self.name),
-            0 => {
-                let guard = self.lock.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-                held.set(1);
-                Hold::Shared(guard)
-            }
-            n => {
-                held.set(n + 1);
-                Hold::Nested
-            }
-        });
-        RecordAccess { owner: self, hold }
-    }
-
-    /// The only access: waits out other threads, panics if this thread holds any access already.
-    pub(crate) fn exclusive(&'static self) -> RecordAccess {
-        let hold = self.held.with(|held| {
-            assert_eq!(held.get(), 0, "{} written while another access to it is live on this thread", self.name);
-            let guard = self.lock.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-            held.set(-1);
-            Hold::Exclusive(guard)
-        });
-        RecordAccess { owner: self, hold }
-    }
-}
-
-impl Drop for RecordAccess {
-    fn drop(&mut self) {
-        let exclusive = matches!(self.hold, Hold::Exclusive(_));
-        self.owner.held.with(|held| held.set(if exclusive { 0 } else { held.get() - 1 }));
-    }
-}
-
-thread_local! {
-    static STRINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-    static SETTINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-    static OPTIONS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-    static CALAMITIES_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-    static STATES_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-    static ENVIRONMENTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-    static STATE_CHECKSUMS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-}
-
+/// gGamePreferences.mSettings' plain members.
+static SETTINGS: LazyLock<Record<EeAppSettingsFields>> =
+    LazyLock::new(|| Record::new("the settings", Default::default()));
 pub(crate) fn with_map<R>(m: usize, read: impl FnOnce(&ee_sim::world::Map) -> R, world: &ee_sim::World) -> R {
     read(world.map_by_handle(m as u64).expect("installed map"))
 }
@@ -451,7 +365,6 @@ pub(crate) fn edit_tile<R>(
 ) -> R {
     edit(world.tile_by_handle_mut(tile as u64).expect("installed tile"))
 }
-static STRINGS: RecordLock = RecordLock::new("legacy string operations", &STRINGS_HELD);
 struct Names {
     mHostGameName: WideText,
     mLoadGameName: WideText,
@@ -489,51 +402,55 @@ impl Default for Names {
         }
     }
 }
-static NAMES: LazyLock<RwLock<Names>> = LazyLock::new(Default::default);
-static DEFAULT_NAMES: LazyLock<RwLock<Names>> = LazyLock::new(Default::default);
-fn names(key: usize) -> Option<(&'static RwLock<Names>, usize)> {
-    for (base, names) in [(settings_addr(), &*NAMES), (default_settings(), &*DEFAULT_NAMES)] {
-        if let Some(offset) = key.checked_sub(base).filter(|&d| d < size_of::<GameSettingsM>()) {
-            return Some((names, offset));
+/// Every text that is known by a key: the settings' and the default settings' names, and the loose ones.
+#[derive(Default)]
+struct Texts {
+    names: Names,
+    default_names: Names,
+    wide: BTreeMap<usize, WideText>,
+    narrow: BTreeMap<usize, ByteText>,
+}
+
+static TEXTS: LazyLock<Record<Texts>> = LazyLock::new(|| Record::new("the texts", Default::default()));
+
+impl Texts {
+    /// The names whose range `key` is in, and its offset there.
+    fn names(&mut self, key: usize) -> Option<(&mut Names, usize)> {
+        let offset = |base: usize| key.checked_sub(base).filter(|&d| d < size_of::<GameSettingsM>());
+        if let Some(offset) = offset(settings_addr()) {
+            return Some((&mut self.names, offset));
         }
-    }
-    None
-}
-pub(super) struct OwnedRecords<T>(RwLock<BTreeMap<usize, Arc<RwLock<T>>>>);
-impl<T> OwnedRecords<T> {
-    const fn new() -> Self {
-        Self(RwLock::new(BTreeMap::new()))
-    }
-    pub(super) fn insert(&self, value: T) -> usize {
-        let key = next_key();
-        self.0.write().insert(key, Arc::new(RwLock::new(value)));
-        key
-    }
-    pub(super) fn remove(&self, key: usize) {
-        self.0.write().remove(&key);
-    }
-    fn get(&self, key: usize) -> Arc<RwLock<T>> {
-        self.0.read().get(&key).cloned().expect("live record key")
-    }
-    fn edit<R>(&self, key: usize, f: impl FnOnce(&mut T) -> R) -> R {
-        let _access = STRINGS.exclusive();
-        f(&mut self.get(key).write())
+        offset(default_settings()).map(|offset| (&mut self.default_names, offset))
     }
 }
-pub(super) static CLASSES: OwnedRecords<ee_sim::tech::calamity_class::EeCalamityClassFields> = OwnedRecords::new();
-pub(super) static FUNCTORS: OwnedRecords<ee_sim::tech::contagion_functor::ContagionFunctor> = OwnedRecords::new();
-pub(super) static WIDE: OwnedRecords<WideText> = OwnedRecords::new();
-pub(super) static NARROW: OwnedRecords<ByteText> = OwnedRecords::new();
+
+pub(super) fn new_wide(text: WideText) -> usize {
+    let key = next_key();
+    TEXTS.edit(|texts| texts.wide.insert(key, text));
+    key
+}
+pub(super) fn delete_wide(key: usize) {
+    TEXTS.edit(|texts| texts.wide.remove(&key));
+}
+pub(super) fn new_narrow() -> usize {
+    let key = next_key();
+    TEXTS.edit(|texts| texts.narrow.insert(key, ByteText::new()));
+    key
+}
+pub(super) fn delete_narrow(key: usize) {
+    TEXTS.edit(|texts| texts.narrow.remove(&key));
+}
+
 pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut WideText) -> R) -> R {
     assert!(address >= FIRST_KEY, "unregistered string key {address:#x}");
     if address.is_multiple_of(STRIDE) {
-        return WIDE.edit(address, f);
+        return TEXTS.edit(|texts| f(texts.wide.get_mut(&address).expect("live record key")));
     }
-    if let Some((owner, off)) = names(address) {
-        if off >= SET_HOST_GAME_NAME {
-            let _access = STRINGS.exclusive();
-            let mut names = owner.write();
-            return f(match off {
+    let is_name = |base: usize| (base + SET_HOST_GAME_NAME..base + size_of::<GameSettingsM>()).contains(&address);
+    if is_name(settings_addr()) || is_name(default_settings()) {
+        return TEXTS.edit(|texts| {
+            let (names, offset) = texts.names(address).expect("a settings member");
+            f(match offset {
                 SET_HOST_GAME_NAME => &mut names.mHostGameName,
                 o if o == offset_of!(GameSettingsM, mLoadGameName) => &mut names.mLoadGameName,
                 SET_LAST_QUICK_SAVE => &mut names.mLastQuickSave,
@@ -542,38 +459,37 @@ pub(super) fn edit_wide<R>(address: usize, f: impl FnOnce(&mut WideText) -> R) -
                 SET_SIERRA_USER_ID => &mut names.mSierraUserID,
                 SET_SIERRA_GAME_NAME => &mut names.mSierraGameName,
                 _ => panic!("invalid wide settings member"),
-            });
-        }
+            })
+        });
     }
-    let (base, record) = containing_options(address);
-    let offset = address - base;
-    let _access = OPTIONS.exclusive();
-    let mut options = record.write();
-    f(match offset {
-        OPT_MAP_TYPE => &mut options.mMapType,
-        OPT_MAP_NAME => &mut options.mMapName,
-        OPT_SCENARIO_NAME => &mut options.mScenarioName,
-        OPT_CAMPAIGN_NAME => &mut options.mCampaignName,
-        _ => &mut options.mPlayers[player_index(offset, opt_slot_name(0, 0))].mName,
+    OPTIONS.edit(|all| {
+        let (offset, options) = containing_options(all, address);
+        f(match offset {
+            OPT_MAP_TYPE => &mut options.mMapType,
+            OPT_MAP_NAME => &mut options.mMapName,
+            OPT_SCENARIO_NAME => &mut options.mScenarioName,
+            OPT_CAMPAIGN_NAME => &mut options.mCampaignName,
+            _ => &mut options.mPlayers[player_index(offset, opt_slot_name(0, 0))].mName,
+        })
     })
 }
 pub(super) fn edit_narrow<R>(address: usize, f: impl FnOnce(&mut ByteText) -> R) -> R {
     assert!(address >= FIRST_KEY, "unregistered string key {address:#x}");
-    if address.is_multiple_of(STRIDE) {
-        return NARROW.edit(address, f);
-    }
-    let (owner, off) = names(address).expect("settings string key");
-    let _access = STRINGS.exclusive();
-    let mut names = owner.write();
-    f(match off {
-        SET_RASTERIZER_NAME => &mut names.mRasterizerName,
-        SET_INSTALLED_VOLUME => &mut names.mInstalledFromVolume,
-        SET_INSTALLED_DIRECTORY => &mut names.mInstalledFromDirectory,
-        SET_LAST_GAME_FILE => &mut names.mLastGameFile,
-        SET_LAST_SCENARIO_FILE => &mut names.mLastScenarioFile,
-        SET_WON_NET_PASSWORD => &mut names.mWonNetPassword,
-        SET_SCENARIO_AI => &mut names.mScenarioAI,
-        _ => panic!("invalid narrow settings member"),
+    TEXTS.edit(|texts| {
+        if address.is_multiple_of(STRIDE) {
+            return f(texts.narrow.get_mut(&address).expect("live record key"));
+        }
+        let (names, offset) = texts.names(address).expect("settings string key");
+        f(match offset {
+            SET_RASTERIZER_NAME => &mut names.mRasterizerName,
+            SET_INSTALLED_VOLUME => &mut names.mInstalledFromVolume,
+            SET_INSTALLED_DIRECTORY => &mut names.mInstalledFromDirectory,
+            SET_LAST_GAME_FILE => &mut names.mLastGameFile,
+            SET_LAST_SCENARIO_FILE => &mut names.mLastScenarioFile,
+            SET_WON_NET_PASSWORD => &mut names.mWonNetPassword,
+            SET_SCENARIO_AI => &mut names.mScenarioAI,
+            _ => panic!("invalid narrow settings member"),
+        })
     })
 }
 pub(super) fn default_fields() -> EeAppSettingsFields {
@@ -582,108 +498,17 @@ pub(super) fn default_fields() -> EeAppSettingsFields {
 pub(super) fn set_rasterizer_name(bytes: &[u8]) {
     edit_narrow(settings_addr() + SET_RASTERIZER_NAME, |s| s.assign_bytes(bytes))
 }
-/// gGamePreferences.mSettings' plain members.
-static SETTINGS: RecordLock = RecordLock::new("the settings", &SETTINGS_HELD);
-/// Every `EEGameOptions` record: the session's game and lobby options, each game state's, the settings' last options and
-/// the screens' copies (one lock: an edit of one inside an access to another panics as well).
-static OPTIONS: RecordLock = RecordLock::new("the game options records", &OPTIONS_HELD);
-/// Every calamity class record (`EeCalamityClassFields`) and its contagion functor (`ContagionFunctor`). The casts
-/// themselves belong to the world (`active_casts`).
-static CALAMITIES: RecordLock = RecordLock::new("the calamity class records", &CALAMITIES_HELD);
-/// Every game state's record (`EeGameStateFields`: gGameState's and the ones the loaders and the lobby make).
-static STATES: RecordLock = RecordLock::new("the game state records", &STATES_HELD);
-/// Every environment manager's record (`EeEnvironmentFields`).
-static ENVIRONMENTS: RecordLock = RecordLock::new("the environment manager records", &ENVIRONMENTS_HELD);
-/// Every game state's checksum set (`EEGameState::mChecksum`, its `ESChecksum::mRust`) and the pointer to it.
-static STATE_CHECKSUMS: RecordLock = RecordLock::new("the game states' checksum sets", &STATE_CHECKSUMS_HELD);
-
+/// Read a copy of the live settings' plain members: `f` may change them, and still sees what it was given.
 pub fn with_settings<R>(f: impl FnOnce(&EeAppSettingsFields) -> R) -> R {
-    let _access = SETTINGS.shared();
-    f(&LIVE_SETTINGS.read_recursive())
+    f(&SETTINGS.get())
 }
 pub fn with_settings_mut<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R {
-    let _access = SETTINGS.exclusive();
-    f(&mut LIVE_SETTINGS.write())
+    SETTINGS.edit(f)
 }
 
 /// A copy of the live settings' plain members.
 pub fn settings_snapshot() -> EeAppSettingsFields {
-    with_settings(|s| *s)
-}
-
-/// A copy of the calamity class record at `kl`.
-pub fn calamity_class(kl: usize) -> ee_sim::tech::calamity_class::EeCalamityClassFields {
-    let _access = CALAMITIES.shared();
-    *CLASSES.get(kl).read_recursive()
-}
-
-/// Change the calamity class record at `kl`.
-pub fn edit_calamity_class<R>(
-    kl: usize,
-    f: impl FnOnce(&mut ee_sim::tech::calamity_class::EeCalamityClassFields) -> R,
-) -> R {
-    let _access = CALAMITIES.exclusive();
-    f(&mut CLASSES.get(kl).write())
-}
-
-/// A copy of the contagion functor at `fu` (a class's, made by `functor_new`).
-pub fn contagion_functor(fu: usize) -> ee_sim::tech::contagion_functor::ContagionFunctor {
-    let _access = CALAMITIES.shared();
-    *FUNCTORS.get(fu).read_recursive()
-}
-
-/// Change the contagion functor at `fu`.
-pub fn edit_contagion_functor<R>(
-    fu: usize,
-    f: impl FnOnce(&mut ee_sim::tech::contagion_functor::ContagionFunctor) -> R,
-) -> R {
-    let _access = CALAMITIES.exclusive();
-    f(&mut FUNCTORS.get(fu).write())
-}
-
-/// Read the plain members of the game state at `st`.
-pub fn with_state<R>(st: usize, f: impl FnOnce(&ee_sim::records::EeGameStateFields) -> R) -> R {
-    assert_eq!(st, state());
-    let _access = STATES.shared();
-    f(&STAGED.read_recursive())
-}
-
-/// Change the plain members of the game state at `st`.
-pub fn edit_state<R>(st: usize, f: impl FnOnce(&mut ee_sim::records::EeGameStateFields) -> R) -> R {
-    assert_eq!(st, state());
-    let _access = STATES.exclusive();
-    f(&mut STAGED.write())
-}
-
-/// The checksum set of the game state at `st` (its address; made with the state, never replaced).
-pub fn with_state_checksum<R>(st: usize, f: impl FnOnce(&ee_base::error::checksum::ErrorChecksum) -> R) -> R {
-    assert_eq!(st, state());
-    let _access = STATE_CHECKSUMS.shared();
-    f(&CHECKSUM.read_recursive())
-}
-
-/// Change the checksum set of the game state at `st`.
-pub fn edit_state_checksum<R>(st: usize, f: impl FnOnce(&mut ee_base::error::checksum::ErrorChecksum) -> R) -> R {
-    assert_eq!(st, state());
-    let _access = STATE_CHECKSUMS.exclusive();
-    f(&mut CHECKSUM.write())
-}
-
-/// A copy of the plain members of the game state at `st`.
-pub fn state_record(st: usize) -> ee_sim::records::EeGameStateFields {
-    with_state(st, |r| *r)
-}
-
-/// Read the environment manager's record at `m`.
-pub fn with_environment<R>(m: usize, f: impl FnOnce(&ee_sim::records::EeEnvironmentFields) -> R) -> R {
-    let _access = ENVIRONMENTS.shared();
-    f(&WEATHER.get(m).expect("live weather").read_recursive())
-}
-
-/// Change the environment manager's record at `m`.
-pub fn edit_environment<R>(m: usize, f: impl FnOnce(&mut ee_sim::records::EeEnvironmentFields) -> R) -> R {
-    let _access = ENVIRONMENTS.exclusive();
-    f(&mut WEATHER.get(m).expect("live weather").write())
+    SETTINGS.get()
 }
 
 /// The settings allocation is fixed at startup. Limit this access to the
@@ -692,13 +517,11 @@ fn with_last_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
     edit_options(settings_addr() + SET_OPTIONS, f)
 }
 
-type OptionRecord = Arc<RwLock<GameOptionsM>>;
-static RECORDS: LazyLock<RwLock<BTreeMap<usize, OptionRecord>>> = LazyLock::new(|| {
-    let mut records = BTreeMap::new();
-    for key in [state() + STATE_OPTIONS, settings_addr() + SET_OPTIONS, default_settings() + SET_OPTIONS] {
-        records.insert(key, OptionRecord::default());
-    }
-    RwLock::new(records)
+/// Every `EEGameOptions` record: the session's game and lobby options, the game state's, the settings' last options and
+/// the screens' copies.
+static OPTIONS: LazyLock<Record<BTreeMap<usize, GameOptionsM>>> = LazyLock::new(|| {
+    let keys = [state() + STATE_OPTIONS, settings_addr() + SET_OPTIONS, default_settings() + SET_OPTIONS];
+    Record::new("the game options records", keys.map(|key| (key, GameOptionsM::default())).into())
 });
 
 fn register_options(key: usize) {
@@ -706,7 +529,7 @@ fn register_options(key: usize) {
     for slot in &mut record.mPlayers {
         slot.base = crate::app::game_options::player_default();
     }
-    assert!(RECORDS.write().insert(key, Arc::new(RwLock::new(record))).is_none());
+    assert!(OPTIONS.edit(|all| all.insert(key, record)).is_none());
 }
 pub(crate) fn new_options() -> usize {
     let key = next_key();
@@ -727,14 +550,14 @@ pub(crate) fn world_key(shared: &ee_sim::world::game_hooks::SharedWorld) -> usiz
         },
     )
 }
-fn containing_options(key: usize) -> (usize, OptionRecord) {
-    let records = RECORDS.read();
-    let (&base, record) = records
-        .range(..=key)
+/// The record that `key` is a member of, and the member's offset.
+fn containing_options(all: &mut BTreeMap<usize, GameOptionsM>, key: usize) -> (usize, &mut GameOptionsM) {
+    let (&base, record) = all
+        .range_mut(..=key)
         .next_back()
         .filter(|(base, _)| key - **base < size_of::<GameOptionsM>())
         .expect("live option member");
-    (base, record.clone())
+    (key - base, record)
 }
 fn player_index(offset: usize, start: usize) -> usize {
     let relative = offset.checked_sub(start).expect("player slot");
@@ -742,45 +565,29 @@ fn player_index(offset: usize, start: usize) -> usize {
     relative / size_of::<GameOptionsPlayerM>()
 }
 fn read_whole<R>(o: usize, f: impl FnOnce(&GameOptionsM) -> R) -> R {
-    let _access = OPTIONS.shared();
-    let record = RECORDS.read().get(&o).cloned().expect("live game options");
-    let guard = record.read_recursive();
-    f(&guard)
+    OPTIONS.read(|all| f(all.get(&o).expect("live game options")))
 }
 fn edit_whole<R>(o: usize, f: impl FnOnce(&mut GameOptionsM) -> R) -> R {
-    let _access = OPTIONS.exclusive();
-    let record = RECORDS.read().get(&o).cloned().expect("live game options");
-    let mut guard = record.write();
-    f(&mut guard)
+    OPTIONS.edit(|all| f(all.get_mut(&o).expect("live game options")))
 }
+/// Read a copy of the plain members of the options at `o`.
 pub fn with_options<R>(o: usize, f: impl FnOnce(&EeAppOptionsFields) -> R) -> R {
-    read_whole(o, |record| f(&record.base))
+    f(&options(o))
 }
 pub fn edit_options<R>(o: usize, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
     edit_whole(o, |record| f(&mut record.base))
 }
 pub fn options(o: usize) -> EeAppOptionsFields {
-    with_options(o, |r| *r)
+    read_whole(o, |record| record.base)
 }
 pub fn edit_options_player<R>(slot: usize, f: impl FnOnce(&mut EeAppOptionsPlayerFields) -> R) -> R {
-    let _access = OPTIONS.exclusive();
-    let (base, record) = containing_options(slot);
-    let index = player_index(slot - base, opt_slot(0, 0));
-    let mut guard = record.write();
-    f(&mut guard.mPlayers[index].base)
+    OPTIONS.edit(|all| {
+        let (offset, record) = containing_options(all, slot);
+        f(&mut record.mPlayers[player_index(offset, opt_slot(0, 0))].base)
+    })
 }
 pub fn options_player(slot: usize) -> EeAppOptionsPlayerFields {
-    let _access = OPTIONS.shared();
-    let (base, record) = containing_options(slot);
-    let index = player_index(slot - base, opt_slot(0, 0));
-    let guard = record.read_recursive();
-    guard.mPlayers[index].base
-}
-pub fn options_lock(o: usize) -> usize {
-    read_whole(o, |record| record.mLock)
-}
-pub fn set_options_lock(o: usize, lock: usize) -> usize {
-    edit_whole(o, |record| core::mem::replace(&mut record.mLock, lock))
+    edit_options_player(slot, |player| *player)
 }
 
 /// Snapshot the scalar parts before config or string callbacks. The last
@@ -866,7 +673,6 @@ pub const OPT_CAMPAIGN_NAME: usize = offset_of!(GameOptionsM, mCampaignName);
 pub const OPT_SCENARIO_NAME: usize = offset_of!(GameOptionsM, mScenarioName);
 pub const OPT_MAP_TYPE: usize = offset_of!(GameOptionsM, mMapType);
 pub const OPT_MAP_NAME: usize = offset_of!(GameOptionsM, mMapName);
-pub const OPT_LOCK: usize = offset_of!(GameOptionsM, mLock);
 
 /// `&o->mPlayers[i]` (its plain members, the slot's base).
 pub fn opt_slot(o: usize, i: u32) -> usize {
@@ -883,7 +689,7 @@ pub fn opt_player_name(player: usize) -> usize {
     player + offset_of!(GameOptionsPlayerM, mName)
 }
 
-/// Copy the live lobby settings for the preloader. The copy owns all strings and its lock.
+/// Copy the live lobby settings for the preloader. The copy owns all strings.
 pub(crate) fn copy_lobby_options(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &ee_sim::World) -> usize {
     let other = super::records::lobby_options_ptr(&sim_world.shared);
     let o = new_options();
@@ -892,13 +698,7 @@ pub(crate) fn copy_lobby_options(owner: &dyn ee_sim::world::game_hooks::GameWorl
 }
 
 pub(crate) fn delete_game_options(key: usize) {
-    let retired = RECORDS.write().remove(&key);
-    if let Some(record) = retired {
-        let lock = record.read().mLock;
-        if lock != 0 {
-            super::LOCKS.remove(lock);
-        }
-    }
+    let _retired = OPTIONS.edit(|all| all.remove(&key));
 }
 
 #[cfg(not(test))]
@@ -920,7 +720,7 @@ pub(crate) fn init_globals(owner: &crate::sim_world::WorldCell, sim_world: &mut 
     ee_sim::astar::pm::install(sim_world);
     ee_sim::astar::world_view::install_manager(sim_world);
     super::options::init(epochs, state() + STATE_OPTIONS);
-    super::state::initialize(super::state::StagedGame::current());
+    super::state::initialize(sim_world);
     super::ambient_io::init_game();
 }
 
@@ -991,15 +791,16 @@ mod tests {
     fn settings_reads_nest_and_writes_cannot_alias() {
         let zoom = with_settings(|outer| with_settings(|inner| (outer.mZoomEnabled, inner.mZoomEnabled)));
         assert_eq!(zoom.0, zoom.1);
-        // a write inside a read, a read or a write inside a write: each would alias the &mut, so each panics
-        assert!(panics(|| with_settings(|_| with_settings_mut(|_| ()))));
+        // a read has a copy, so a write inside it does not wait for itself
+        // (nothing is changed here: other tests read the live settings in parallel)
+        with_settings(|_| with_settings_mut(|_| ()));
+        // a read or a write inside a write: each would alias the &mut, so each panics
         assert!(panics(|| with_settings_mut(|_| with_settings(|_| ()))));
         assert!(panics(|| with_settings_mut(|_| with_settings_mut(|_| ()))));
         assert!(panics(|| with_settings_mut(|_| {
             settings_snapshot();
         })));
-        // the panics released their accesses (and the lock's poison is ignored): both kinds work again
-        SETTINGS_HELD.with(|held| assert_eq!(held.get(), 0));
+        // the panics released their accesses: both kinds work again
         // (the value is left as it is: other tests read the live settings in parallel)
         let level = with_settings_mut(|s| s.mComputerPlayerDifficultyLevel);
         assert_eq!(with_settings(|s| s.mComputerPlayerDifficultyLevel), level);
@@ -1016,10 +817,20 @@ mod tests {
         });
         entered.1.recv().unwrap();
         // the writer is inside its closure: a read here would alias it, so it cannot start
-        assert!(SETTINGS.lock.try_read().is_err());
+        assert!(SETTINGS.is_busy());
         release.0.send(()).unwrap();
         writer.join().unwrap();
         with_settings(|_| ());
+    }
+
+    /// Each thread read one record and, with it in hand, the other. With a writer waiting for each of the two, neither
+    /// thread got its second one.
+    #[test]
+    fn a_reader_holds_nothing_while_it_uses_what_it_read() {
+        with_settings(|_| std::thread::spawn(|| with_settings_mut(|_| ())).join().unwrap());
+        let o = new_options();
+        with_options(o, |_| std::thread::spawn(move || edit_options(o, |_| ())).join().unwrap());
+        delete_game_options(o);
     }
 
     #[test]
@@ -1031,71 +842,15 @@ mod tests {
         assert_eq!(options(o).mUnitLimit, 75);
         assert_eq!(options_player(slot).mTeam, 2);
         assert!(with_options(o, |a| with_options(o, |b| a.mUnitLimit == b.mUnitLimit)));
-        // one lock for every options record: any access nested in a writer panics, a writer inside a reader too
+        // one lock for every options record: any access nested in a writer panics
         assert!(std::panic::catch_unwind(|| edit_options(o, |_| options_player(slot))).is_err());
-        assert!(std::panic::catch_unwind(|| with_options(o, |_| edit_options_player(slot, |_| ()))).is_err());
+        with_options(o, |_| edit_options_player(slot, |r| r.mTeam = 3));
+        assert_eq!(options_player(slot).mTeam, 3);
         assert!(std::panic::catch_unwind(|| options(0)).is_err());
-        OPTIONS_HELD.with(|held| assert_eq!(held.get(), 0));
         delete_game_options(o);
         assert!(panics(|| {
             options(o);
         }));
-    }
-
-    #[test]
-    fn calamity_classes_and_functors_are_borrowed_one_writer_at_a_time() {
-        let kl = CLASSES.insert(Default::default());
-        edit_calamity_class(kl, |k| k.mClassFlags = 5);
-        assert_eq!(calamity_class(kl).mClassFlags, 5);
-        // the class's contagion functor is under the same lock: an access nested in a writer panics
-        let fu = FUNCTORS.insert(Default::default());
-        edit_contagion_functor(fu, |f| f.fields.mUpdates = 3);
-        assert_eq!(contagion_functor(fu).fields.mUpdates, 3);
-        assert!(std::panic::catch_unwind(|| edit_calamity_class(kl, |_| contagion_functor(fu))).is_err());
-        assert!(std::panic::catch_unwind(|| calamity_class(0)).is_err());
-        CALAMITIES_HELD.with(|held| assert_eq!(held.get(), 0));
-        CLASSES.remove(kl);
-        FUNCTORS.remove(fu);
-        assert!(panics(|| {
-            calamity_class(kl);
-        }));
-    }
-
-    #[test]
-    fn state_and_environment_records_are_borrowed_one_writer_at_a_time() {
-        let st = state();
-        let previous = state_record(st);
-        edit_state(st, |r| r.mNumPlayersMade = 4);
-        assert_eq!(state_record(st).mNumPlayersMade, 4);
-        assert!(with_state(st, |a| with_state(st, |b| a.mNumPlayersMade == b.mNumPlayersMade)));
-        assert!(std::panic::catch_unwind(|| edit_state(st, |_| state_record(st))).is_err());
-        assert!(std::panic::catch_unwind(|| with_state(st, |_| edit_state(st, |_| ()))).is_err());
-        STATES_HELD.with(|held| assert_eq!(held.get(), 0));
-        let m = store_environment(Default::default());
-        edit_environment(m, |e| e.mWind = 2.5);
-        assert_eq!(with_environment(m, |e| e.mWind), 2.5);
-        assert!(std::panic::catch_unwind(|| edit_environment(m, |_| with_environment(m, |e| e.mWind))).is_err());
-        // separate families: a state edit inside an environment edit is fine
-        assert_eq!(edit_environment(m, |_| state_record(st).mNumPlayersMade), 4);
-        ENVIRONMENTS_HELD.with(|held| assert_eq!(held.get(), 0));
-        retire_environment(m);
-        assert!(panics(|| with_environment(m, |_| ())));
-        edit_state(st, |fields| *fields = previous);
-    }
-
-    #[test]
-    fn a_states_checksum_set_is_borrowed_one_writer_at_a_time() {
-        let st = state();
-        let old =
-            edit_state_checksum(st, |c| core::mem::replace(c, ee_base::error::checksum::ErrorChecksum::new(true)));
-        edit_state_checksum(st, |c| c.push(b"one", 7));
-        assert_eq!(with_state_checksum(st, |c| c.total()), 7);
-        assert!(with_state_checksum(st, |a| with_state_checksum(st, |b| a.total() == b.total())));
-        assert!(std::panic::catch_unwind(|| edit_state_checksum(st, |_| with_state_checksum(st, |_| ()))).is_err());
-        // a separate family from the state records
-        assert_eq!(edit_state_checksum(st, |c| with_state(st, |_| c.total())), 7);
-        STATE_CHECKSUMS_HELD.with(|held| assert_eq!(held.get(), 0));
-        assert_eq!(edit_state_checksum(st, |c| core::mem::replace(c, old)).entries.len(), 1);
     }
 
     #[test]
@@ -1218,9 +973,7 @@ mod tests {
             assert!(real as usize <= bytes * EE_GAME_STORAGE_FACTOR, "{name}: {class} is {real} bytes");
         }
         if layout.contains_key("EEGameOptions") {
-            assert_eq!(size("EEGameOptions"), core::mem::size_of::<GameOptionsM>() as u64);
             assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, 0)) as u64));
-            assert_eq!(field("EEGameOptions", "mLock"), Some(OPT_LOCK as u64));
         }
         if layout.contains_key("EEGameState") {
             assert_eq!(field("EEGameState", "mChecksum"), Some(STATE_CHECKSUM as u64));

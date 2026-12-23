@@ -19,7 +19,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::app::{active::StepList, active_ffi};
-use crate::ids::{UnitClassHandle, UnitId};
+use crate::ids::{UnitClassHandle, UnitHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
@@ -1055,12 +1055,12 @@ fn save_ai_schedule<H: WorldHost + ?Sized>(h: &mut H, saved: SavedSchedule) {
 /// A sparse snapshot in grid order. Saves need only crowded tiles. Loads
 /// inspect every requested index, even a single unit or a missing tile.
 #[derive(Default)]
-pub struct TileLists(std::collections::BTreeMap<u32, Vec<u64>>);
+pub struct TileLists(std::collections::BTreeMap<u32, Vec<UnitHandle>>);
 
-struct TileChanges(Vec<(u32, Vec<u64>)>);
+struct TileChanges(Vec<(u32, Vec<UnitHandle>)>);
 
 impl TileLists {
-    fn snapshot<'a>(count: u32, saved: Option<&[(u32, Vec<u32>)]>, units: impl Fn(u32) -> &'a [u64]) -> Self {
+    fn snapshot<'a>(count: u32, saved: Option<&[(u32, Vec<u32>)]>, units: impl Fn(u32) -> &'a [UnitHandle]) -> Self {
         let mut tiles = Self::default();
         if let Some(saved) = saved {
             for (index, _) in saved {
@@ -1087,17 +1087,11 @@ impl TileLists {
         })
     }
 
-    fn ids(self, unit_id: impl Fn(u64) -> u32) -> Vec<(u32, Vec<u32>)> {
-        self.0
-            .into_iter()
-            .map(|(index, units)| {
-                let ids = units.into_iter().map(|u| if u == 0 { u32::MAX } else { unit_id(u) }).collect();
-                (index, ids)
-            })
-            .collect()
+    fn ids(self, unit_id: impl Fn(UnitHandle) -> u32) -> Vec<(u32, Vec<u32>)> {
+        self.0.into_iter().map(|(index, units)| (index, units.into_iter().map(&unit_id).collect())).collect()
     }
 
-    fn changes(self, tiles: &[(u32, Vec<u32>)], unit_id: impl Fn(u64) -> u32) -> (TileChanges, u32) {
+    fn changes(self, tiles: &[(u32, Vec<u32>)], unit_id: impl Fn(UnitHandle) -> u32) -> (TileChanges, u32) {
         let Self(mut lists) = self;
         let mut changes = TileChanges(Vec::new());
         let mut other: u32 = 0;
@@ -1105,22 +1099,12 @@ impl TileLists {
             let Some(nodes) = lists.get_mut(index) else {
                 break;
             };
-            let mut units: Vec<u64> = Vec::new();
+            let mut units: Vec<UnitHandle> = Vec::new();
             if nodes.len() == ids.len() {
                 for &id in ids {
-                    let mut found = 0u64;
-                    for &unit in nodes.iter() {
-                        if found != 0 {
-                            break;
-                        }
-                        if unit != 0 && unit_id(unit) == id && !units.contains(&unit) {
-                            found = unit;
-                        }
-                    }
-                    if found == 0 {
-                        break;
-                    }
-                    units.push(found);
+                    let found = nodes.iter().copied().find(|&unit| unit_id(unit) == id && !units.contains(&unit));
+                    let Some(unit) = found else { break };
+                    units.push(unit);
                 }
             }
             if units.len() != nodes.len() || units.len() != ids.len() {
@@ -1664,8 +1648,9 @@ impl GhostHandle {
     }
 }
 
-/// Restore the saved fields after initialization has run. A used-up resource
-/// keeps its tile for terrain queries without joining the tile's chain.
+/// A used-up resource needs its tile for terrain queries. A dead attacker
+/// held by a surviving unit needs it for sight checks. Neither rejoins the
+/// tile's unit list.
 impl RecordUpdate for EeUnitsWorldGhost {
     type Output = GhostHandle;
     fn apply(self, world: &mut crate::World, unit: u64) -> GhostHandle {
@@ -1681,7 +1666,8 @@ impl RecordUpdate for EeUnitsWorldGhost {
             if let Some(scale) = g.model_scale {
                 u.physical_model.scale = scale;
             }
-        } else if let Some(tile) = tile {
+        }
+        if let Some(tile) = tile {
             u.rts.mTile = tile;
         }
         u.rts.mUnitID = g.id;
@@ -1827,7 +1813,7 @@ impl SavedTarget {
         }
     }
 
-    pub(super) fn link(self, handle: u64) -> super::gather::Edit {
+    pub(super) fn link(self, handle: Option<UnitHandle>) -> super::gather::Edit {
         let held = super::rust_goal::Held::of(handle);
         match self {
             Self::Resource(_) => super::gather::Edit::Resource(held),
@@ -1843,18 +1829,18 @@ pub(super) struct RestoreTarget {
 }
 
 impl RestoreTarget {
-    fn install(self, world: &mut crate::World, ghost: GhostHandle) -> u64 {
-        let handle = match self.target {
+    fn install(self, world: &mut crate::World, ghost: GhostHandle) -> Option<UnitHandle> {
+        let handle = UnitHandle::from_u64(match self.target {
             SavedTarget::Resource(_) => ghost.unit,
             SavedTarget::Storage(_) => ghost.complex,
-        };
+        });
         self.target.link(handle).apply_in(world.goals_mut(), self.goal);
         handle
     }
 }
 
 pub(super) enum TargetRestore {
-    Installed(u64),
+    Installed(Option<UnitHandle>),
     Create(GhostInit),
 }
 
@@ -1872,8 +1858,8 @@ impl super::goal_obj::GoalMutation for RestoreTarget {
 
 #[cfg(not(test))]
 impl RecordUpdate for (RestoreTarget, GhostInit) {
-    type Output = u64;
-    fn apply(self, world: &mut crate::World, unit: u64) -> u64 {
+    type Output = Option<UnitHandle>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
         let ghost = self.1.apply(world, unit);
         self.0.install(world, ghost)
     }

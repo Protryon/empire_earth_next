@@ -64,7 +64,7 @@ fn the_mouse_and_the_keys() {
     assert_eq!(run(&mut f, |h, _| h.mouse_and_mode()), ([5.0, 0.0], MouseMode::Normal));
     assert_eq!(
         calls(|h, _| h.reset_mouse([1.0, 2.0, 3.0, 4.0])),
-        "mouse_shift_off()\nmouse_set_pointer(0)\nmouse_set_bounds(1.0, 2.0, 3.0, 4.0)"
+        "mouse_shift_off()\nsc_mg_pointer(Normal)\nmouse_set_bounds(1.0, 2.0, 3.0, 4.0)"
     );
 }
 
@@ -186,13 +186,13 @@ fn the_dialog_message() {
 fn a_hot_key_makes_an_event_for_each_code() {
     let mut f = Fake::default();
     f.answer("screen_event_new", &[50, 51]);
-    let [first, second] = [ScreenEvent::Screen(3), ScreenEvent::Camera(CameraEvent::Rotate)];
+    let [first, second] = [ScreenEvent::Screen(3.into()), ScreenEvent::Camera(CameraEvent::Rotate)];
     let key =
         FormHotKey { key: 1, modifiers: [2, 3, 4], events: [None, Some(first), Some(second), None], always: true };
     run(&mut f, |h, _| h.add_hot_key(&key));
     assert_eq!(
         f.calls(),
-        "screen_event_new(Screen(3))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 3, 4, \
+        "screen_event_new(Screen(Numbered(3)))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 3, 4, \
          [None, Some(Numbered(50)), Some(Numbered(51)), None], 0, true)"
     );
 }
@@ -202,7 +202,7 @@ fn the_held_units_nodes_and_media() {
     let mut f = Fake::default();
     f.answer("mf_unit", &[5]).answer("unit_has_complex", &[1]);
     assert_eq!(run(&mut f, |h, world| h.hold_unit(3, world)), HeldUnit::Complex);
-    assert_eq!(f.calls(), "mf_unit_load(form, 3)\nmf_unit(form)\nunit_has_complex(5)");
+    assert_eq!(f.calls(), "mf_unit_load(form, 3)\nmf_unit(form)\nunit_has_complex(UnitHandle(5))");
     let mut f = Fake::default();
     f.answer("selected_count", &[2]).answer("mf_has_caster", &[1]);
     assert!(run(&mut f, |h, world| h.hold_caster(world)));
@@ -214,8 +214,8 @@ fn the_held_units_nodes_and_media() {
     assert_eq!(f.calls(), "mf_node_load(form, 5)\nmf_has_node(form)\nmf_has_node(form)\nmf_node_class_exists(form)");
     let mut f = Fake::default();
     f.answer("current_player", &[1]);
-    run(&mut f, |h, world| h.refresh_saved_group(215, world));
-    assert_eq!(f.calls(), "current_player()\nplayer_group(3)");
+    run(&mut f, |h, world| h.refresh_saved_group(3, world));
+    assert_eq!(f.calls(), "current_player()\nsaved_group_first_unit(3)");
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn the_rest_of_the_form() {
     assert_eq!(calls(|h, world| h.hold_wonder_countdown(9, 30, world)), "mf_wonder_print(form, 9, 30)");
     // (the shims that take one call with the arguments passed on)
     for (name, seen) in [
-        ("sc_mg_pointer(1)", calls(|h, _| h.set_pointer(1))),
+        ("sc_mg_pointer(Attack)", calls(|h, _| h.set_pointer(PointerShape::Attack))),
         ("md_tile_seen(form)", calls(|h, world| h.tile_seen(world))),
         ("md_pick(form, 1.0, 2.0)", calls(|h, world| h.pick(AT, world))),
         ("md_preview(form)", calls(|h, world| h.preview_ghosts(world))),
@@ -260,8 +260,11 @@ fn the_rest_of_the_form() {
         ("mf_poll(form)", calls(|h, _| h.poll())),
         ("mf_scroll(form)", calls(|h, world| h.scroll_at_edges(world))),
         ("mf_population()", calls(|h, world| h.population(world))),
-        ("mf_lag_color(form, 1, 2)", calls(|h, world| h.color_lag_icon(1, 2, world))),
-        ("mf_label_player_color(form, 1, 2)", calls(|h, world| h.color_label(1, 2, world))),
+        ("mf_lag_color(form, 252, 2)", calls(|h, world| h.color_lag_icon(HudControl::LagIcon(0), 2, world))),
+        (
+            "mf_label_player_color(form, 14, 2)",
+            calls(|h, world| h.color_label(HudControl::WonderCountdown(0), 2, world)),
+        ),
         ("mf_play_sound(1)", calls(|h, _| h.play_sound(1))),
         ("mf_media_get(form, 1)\nmf_has_media(form)", calls(|h, _| h.hold_media(1))),
         ("mf_media_old_load(form)\nmf_has_media_old(form)", calls(|h, _| h.hold_old_media())),

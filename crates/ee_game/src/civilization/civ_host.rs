@@ -8,6 +8,7 @@ use ee_sim::tech::civ_file::Civilization;
 
 use crate::civilization::civ_load::load_civilization;
 use crate::civilization::civ_whole::*;
+use crate::civilization::CivSource;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
 /// One builder operation reads a single snapshot, initialized on the first
@@ -68,6 +69,9 @@ fn main_control(control: MainControl) -> u32 {
 }
 
 impl<C: Cpp> CivCatalog for Host<C> {
+    fn edited(&mut self) -> Option<std::sync::Arc<crate::civilization::civ_edit::Editable>> {
+        crate::iced_ui::edited_civilization()
+    }
     fn string(&mut self, id: i32) -> LangString {
         let error = self.io.cbh_string_load(id as u32);
         LangString { error, text: self.builder_string() }
@@ -96,9 +100,10 @@ impl<C: Cpp> CivCatalog for Host<C> {
     fn upgrades(&mut self, sim_world: &ee_sim::World) -> Vec<u32> {
         self.tables(sim_world).upgrades()
     }
-    fn purchased_upgrades(&mut self, civ: usize, sim_world: &ee_sim::World) -> Vec<u32> {
-        let count = self.io.cbh_civ_purchased_count(civ, sim_world);
-        (0..count).map(|i| self.io.cbh_civ_purchased(civ, i, sim_world)).collect()
+    fn purchased_upgrades(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u32> {
+        let mut upgrades = Vec::new();
+        self.io.cbh_civ_purchased(civ, &mut upgrades, sim_world);
+        upgrades
     }
 }
 
@@ -122,16 +127,16 @@ impl<C: Cpp> CivGame for Host<C> {
         self.read(|io, out| io.cbh_quote(EeScreensShimText::of(text), out))
     }
 
-    fn available_points(&mut self, civ: usize, sim_world: &ee_sim::World) -> i32 {
+    fn available_points(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> i32 {
         self.io.cbh_civ_available(civ, sim_world)
     }
-    fn max_points(&mut self, civ: usize, sim_world: &ee_sim::World) -> i32 {
+    fn max_points(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> i32 {
         self.io.cbh_civ_max(civ, sim_world)
     }
-    fn is_unchanged(&mut self, civ: usize, sim_world: &ee_sim::World) -> bool {
-        self.io.cbh_civ_unchanged(civ, sim_world) != 0
+    fn is_unchanged(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> bool {
+        self.io.cbh_civ_unchanged(civ, sim_world)
     }
-    fn civilization_name(&mut self, civ: usize, sim_world: &ee_sim::World) -> Vec<u8> {
+    fn civilization_name(&mut self, civ: CivSource, sim_world: &ee_sim::World) -> Vec<u8> {
         self.read(|io, out| io.cbh_civ_name(civ, out, sim_world))
     }
     fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], sim_world: &mut ee_sim::World) {
@@ -158,9 +163,8 @@ impl<C: Cpp> CivGame for Host<C> {
     fn unpause(&mut self) {
         self.io.cbh_unpause();
     }
-    fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<usize> {
-        let player = self.io.cbh_current_player(sim_world);
-        (player != 0).then(|| self.io.cbh_player_civ(player))
+    fn player_civilization(&mut self, sim_world: &ee_sim::World) -> Option<CivSource> {
+        self.io.cbh_current_player(sim_world).map(CivSource::Player)
     }
     fn player_id(&mut self, sim_world: &ee_sim::World) -> u8 {
         self.io.cbh_player_id(sim_world)
@@ -254,17 +258,11 @@ impl<C: Cpp> CivGame for Host<C> {
     }
     fn reload_players(&mut self, file: &[u8], sim_world: &mut ee_sim::World) {
         let c = &mut self.io;
-        c.cbh_players_clear();
-        let mut found = false;
         let players = c.cbh_num_players(sim_world);
-        for i in 1..players {
-            if c.cbh_player_civ_file_is(i, shim(file), sim_world) {
-                c.cbh_players_push(i);
-                found = true;
-            }
-        }
-        if found {
-            let action = c.cbh_reset_players_new();
+        let players: Vec<u32> =
+            (1..players).filter(|&player| c.cbh_player_civ_file_is(player, shim(file), sim_world)).collect();
+        if !players.is_empty() {
+            let action = c.cbh_reset_players_new(&players);
             c.cbh_post_action(action, sim_world);
             c.cbh_action_release(action, sim_world);
         }
@@ -326,9 +324,9 @@ mod tests {
         h.reload_players(b"a.civ\0junk", sim_world);
         assert_eq!(
             h.io.calls(),
-            "cbh_players_clear()\ncbh_num_players()\ncbh_player_civ_file_is(1, \"a.civ\")\ncbh_players_push(1)\n\
-             cbh_player_civ_file_is(2, \"a.civ\")\ncbh_player_civ_file_is(3, \"a.civ\")\ncbh_players_push(3)\n\
-             cbh_reset_players_new()\ncbh_post_action(50)\ncbh_action_release(50)"
+            "cbh_num_players()\ncbh_player_civ_file_is(1, \"a.civ\")\n\
+             cbh_player_civ_file_is(2, \"a.civ\")\ncbh_player_civ_file_is(3, \"a.civ\")\n\
+             cbh_reset_players_new([1, 3])\ncbh_post_action(50)\ncbh_action_release(50)"
         );
         // nobody plays it: no action
         let mut fake = Fake::default();
@@ -363,7 +361,7 @@ mod tests {
     fn a_loaded_file_answers_its_name_and_upgrades() {
         let mut fake = Fake::default();
         let bytes: Vec<u8> = [0u32, 2, 9, 7].iter().flat_map(|v| v.to_le_bytes()).collect();
-        fake.out("civl_length", 0).text("civl_buffer", &bytes).text("cbh_string_out", b"Name");
+        fake.out("civl_length", 0).text("civl_read", &bytes).text("cbh_string_out", b"Name");
         let mut h = host(fake);
         let loaded = h.load_civilization_file(b"x", &ee_sim::World::new());
         assert_eq!(loaded, Ok(Civilization { name: b"Name".to_vec(), upgrades: vec![9, 7] }));

@@ -1,0 +1,37 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -434,4 +434,11 @@
+         return
+     end
++    -- A scheduled search and the regular routing pass can see the
++    -- same available citizens before either order reaches the field.
++    local dispatch
++    if view.era >= ERA.bronze and U.hire_for_jobs(memory) then
++        dispatch = R.memo("garrison_order", function() return {} end)
++        if dispatch.sent then return end
++    end
+     local island = memory.t.island or memory.t.planets
+     if island and u.type == C.town_center then
+@@ -445,5 +452,6 @@
+     end
+     local ids = {}
+-    for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, 60}}) do
++    local radius = u.type == C.town_center and view.era >= ERA.bronze and U.hire_for_jobs(memory) and 12 or 60
++    for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, radius}}) do
+         if #ids >= room then
+             break
+@@ -461,5 +469,5 @@
+     -- manager's free citizens), the port's seldom: it waited 5 more minutes for its second centre at late starts
+     if #ids == 0 and memory.t.fills_garrison and ai.garrison_fill ~= nil then
+-        for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, 60}, limit = 8}) do
++        for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, radius}, limit = 8}) do
+             local c = R.unit(cid)
+             if c ~= nil and c.action == "gather" and c.inside == nil and ai.reach(c.x, c.y, u.x, u.y) then
+@@ -473,5 +481,6 @@
+             print(string.format("classic_lua capital.fill id=%d x=%d y=%d room=%d sent=%d", id, u.x, u.y, room, #ids))
+         end
+-        ai.garrison(ids, id)
++        local result = ai.garrison(ids, id)
++        if dispatch and result == "ok" then dispatch.sent = true end
+         local rm = R.state(memory)
+         for _, cid in ipairs(ids) do
