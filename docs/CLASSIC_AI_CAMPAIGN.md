@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Holding part of a raid at home
+
+When the army [sent 14 of 16 soldiers](CLASSIC_RAID_GUARD.md)
+while fighting at home, the next party left five seconds after
+the first disbanded. Holding more soldiers delayed that town's
+defeat. In four other full replays, sending half after a recent
+hit on a nearby worker saved 40 citizens in combat. One map
+accounted for the gain. Waiting for every group to finish
+moving also let enemy workers escape.
+
 ## Two berry bushes at one drop site
 
 Classic [checks every bush in a resource group](CLASSIC_SHARED_FORAGE.md).

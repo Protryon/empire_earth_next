@@ -1070,7 +1070,7 @@ pub mod game {
             use std::ops::ControlFlow::Break;
             let mut setup = None;
             loop {
-                let result = (|world: &mut crate::World| {
+                let result = self.records.owner.update_in(sim_world, |world| {
                     let setup = match setup.as_mut() {
                         Some(started) => started,
                         None => {
@@ -1091,7 +1091,7 @@ pub mod game {
                     setup
                         .advance(world, UnitQueries { unit: UnitHandle::from_u64(unit), class })
                         .map_break(|tower| Some(ConversionStart::Work { target: setup.target, warn: true, tower }))
-                })(sim_world);
+                });
                 if let Break(start) = result {
                     return start;
                 }

@@ -935,7 +935,7 @@ impl EditorHost for CommandContext<'_> {
     fn button_sound(&mut self, sound: EESoundID) {
         let sample = crate::preload_media::sound_sample_id(crate::preload_media::sound_get(sound as u32));
         if let Some(manager) = ee_audio::sound::managerobj::current() {
-            manager.play(sample as u32, 1.0, 0.0, 1.0, false);
+            manager.play(sample, 1.0, 0.0, 1.0, false);
         }
     }
 
