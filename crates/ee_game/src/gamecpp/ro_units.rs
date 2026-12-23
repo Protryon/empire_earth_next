@@ -167,7 +167,7 @@ mod tests {
         // an unfilled frame has none of its pools' entries used
         let mut lists = super::super::ro_lists::FrameLists::default();
         let f = lists.view(None);
-        let lens = (f.units.len(), f.shadows.len(), f.ghosts.len(), f.lines.len(), f.picked_ids.len());
-        assert_eq!(lens, (0, 0, 0, 0, 0));
+        let lens = (f.units.len(), f.objects.len(), f.ghosts.len(), f.lines.len());
+        assert_eq!(lens, (0, 0, 0, 0));
     }
 }

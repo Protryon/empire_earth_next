@@ -1109,7 +1109,10 @@ fn load_database(
                 sim_world,
             ))
         });
-        database::edit(|data| data.civilizations = civilizations);
+        database::edit(|data| {
+            data.civilizations = civilizations;
+            data.set_roles = crate::mods::active().roles.clone();
+        });
         let data = database::data();
         cell.ui.set_chat_time(&data);
         sim_world.install_data(data);

@@ -34,7 +34,9 @@ pub const ACTION_TURN_TO_UNIT_FACING: i64 = 9006;
 /// `kTriggerCompletedUnitFacing`
 pub const TRIGGER_COMPLETED_UNIT_FACING: i64 = 9015;
 /// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`: the start's aircraft
+#[cfg(test)]
 pub const CATEGORY_AIRPLANE: i64 = 3;
+#[cfg(test)]
 pub const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
 
 /// `kOneDegree` (0x447898)
@@ -325,10 +327,6 @@ pub fn start(goal: GoalId, unit: UnitHandle, host: &mut dyn LocationHost, sim_wo
     host.start_location(unit, destination, sim_world);
 }
 
-fn airborne(category: i64) -> bool {
-    matches!(category, CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP)
-}
-
 impl EeUnitsLocationGoal {
     /// The answers that need only the goal. Facing turns the unit, and the queue may excuse it.
     pub(super) fn known_answer(&self, event: i64) -> Option<bool> {
@@ -352,8 +350,9 @@ impl EeUnitsLocationGoal {
 
     pub(super) fn prepare_start(self, world: &mut crate::World, unit: UnitHandle) -> i64 {
         let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
-        let category = view.class_in(world).map_or(0, |c| c.category() as i64);
-        let position = (!airborne(category)).then(|| {
+        let airplane =
+            view.class_in(world).is_some_and(|c| c.unit_class().fields.has_role(ee_data::unit_roles::Role::Airplane));
+        let position = (!airplane).then(|| {
             let t = GeTransformation { m: view.transform_in(world) };
             [t.x(), t.y(), t.z()]
         });

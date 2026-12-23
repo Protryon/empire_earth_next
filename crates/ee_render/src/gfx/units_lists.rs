@@ -1,5 +1,5 @@
 //! The units' render object's frame (EEROUnits.cpp's `UnitsFrame`: the graphics + LLE cluster's third round): the
-//! fill's render lists borrowed from the pools (the view rfil.rs reads, `EeGfxRfilFrame`) as the records and indices
+//! fill's render lists borrowed from the pools (`RenderLists`) as the records and indices
 //! ro_units.rs draws: each render unit with its graphic objects' models, textures and flags and its class's, each
 //! placed map object, the lists by pool index, the ghost records.
 
@@ -12,7 +12,7 @@ use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
-use crate::gfx::rfil::{EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPairs, PoolSlot};
+use crate::gfx::render_lists::{ListEntries, ListUnit, PoolSlot, RenderLists};
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
 };
@@ -33,7 +33,7 @@ fn loaded_part(g: &Gobj, animation: usize) -> (Option<ModelHandle>, Option<Anima
 }
 
 /// One render unit as its passes read it (`UnitRecord`), strictly from the Pass 0 frame copy without touching `World`.
-fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a EeGfxListUnit) -> EeGfxRenderUnit<'a> {
+fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a ListUnit) -> EeGfxRenderUnit<'a> {
     let u = unit.head;
     let object = graphics.and_then(|g| Gobj::of(g, u.source));
     let animation = u.animation as usize;
@@ -132,7 +132,7 @@ fn indices<S: PoolSlot>(entries: impl IntoIterator<Item = S>, used: usize) -> Ve
     entries.into_iter().map(PoolSlot::index).filter(|&i| i < used).map(|i| i as u32).collect()
 }
 
-fn slots<S: PoolSlot>(map: &EeGfxRfilPairs<S>) -> impl Iterator<Item = S> + '_ {
+fn slots<S: PoolSlot>(map: &ListEntries<S>) -> impl Iterator<Item = S> + '_ {
     map.iter().map(|pair| pair.slot)
 }
 
@@ -143,7 +143,7 @@ fn used_index(slot: Option<impl PoolSlot>, used: usize) -> Option<usize> {
 
 /// The frame's records and lists, then `scene` (its settings: the viewport, flags, window) with them, drawn
 /// (`labels`: the labels' pass, else the scene's), all in the graphics system the caller holds (`system`).
-pub fn draw_lists(system: &mut System, f: &EeGfxRfilFrame<'_>, s: EeGfxUnitsScene<'_>, labels: bool) {
+pub fn draw_lists(system: &mut System, f: &RenderLists<'_>, s: EeGfxUnitsScene<'_>, labels: bool) {
     let units: Vec<EeGfxRenderUnit<'_>> = f.units.iter().map(|u| unit_record(f.graphics, u)).collect();
     let ghosts: Vec<EeGfxGhostRecord<'_>> = f
         .ghosts
@@ -162,8 +162,8 @@ pub fn draw_lists(system: &mut System, f: &EeGfxRfilFrame<'_>, s: EeGfxUnitsScen
             }
         })
         .collect();
-    let objects: Vec<EeGfxRenderObject> = f.shadows.iter().map(|s| object_record(f.graphics, s)).collect();
-    let (unit_count, object_count) = (f.units.len(), f.shadows.len());
+    let objects: Vec<EeGfxRenderObject> = f.objects.iter().map(|s| object_record(f.graphics, s)).collect();
+    let (unit_count, object_count) = (f.units.len(), f.objects.len());
     let lists = [
         indices(slots(&f.unit_maps[0]), unit_count),
         indices(slots(&f.unit_maps[1]), unit_count),

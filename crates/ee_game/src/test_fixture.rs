@@ -84,7 +84,7 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h as u64, sim_world))
+            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h, sim_world))
         }
         Op::CanDelete => {
             if c.h == 0 {
@@ -312,7 +312,11 @@ pub(super) fn class_step(
     if class == 0 || unit == 0 {
         return;
     }
-    let kind = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world);
+    let kind = gc::records::with_class(
+        ee_sim::ids::UnitClassHandle::from_raw(class),
+        |rec| rec.links.mPhysicsModel,
+        sim_world,
+    );
     if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit as u64)) {
         sys::ee_units_pm_step0(owner, kind, unit, sim_world);
     }

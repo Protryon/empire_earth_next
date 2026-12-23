@@ -7,6 +7,8 @@ use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeVector;
 
 use crate::combat::regions::EeCombatUnitRegions;
+use crate::units::unit_class_fields::EeUnitsUnitClassFields;
+use ee_data::unit_roles::Role;
 
 /// UI target filters have no attacking unit. The selected unit's class
 /// supplies the complete decision while the caller still holds it.
@@ -15,21 +17,13 @@ pub fn targetable_class(class: &crate::world::UnitClass) -> bool {
     crate::combat::leaves::targetable(&input)
 }
 
-// the unit categories (ee/EEUnitClassIDs.h)
-const CATEGORY_AMBIENT: u64 = 0;
+/// `kUnitCategoryResource`
 const CATEGORY_RESOURCE: u64 = 1;
+#[cfg(test)]
 const CATEGORY_BUILDING: u64 = 2;
-const CATEGORY_AIRPLANE: u64 = 3;
+#[cfg(test)]
 const CATEGORY_PROJECTILE: u64 = 9;
-const CATEGORY_SUBMERGED_NAVAL: u64 = 0xa;
-const CATEGORY_BOMB: u64 = 0xb;
-const CATEGORY_MISSILE: u64 = 0xc;
-const CATEGORY_BUILDING19: u64 = 0x13;
-const CATEGORY_TORPEDO: u64 = 0x14;
-const CATEGORY_MINING_BUILDING: u64 = 0x18;
-const CATEGORY_GATE: u64 = 0x19;
-const CATEGORY_FORTRESS: u64 = 0x1d;
-const CATEGORY_BUILDING_PRIEST: u64 = 0x1e;
+#[cfg(test)]
 const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
 
 // the resources (ee/EEResourceType.h)
@@ -41,28 +35,10 @@ const RESOURCE_IRON: u64 = 6;
 
 /// `EEIsUnitMovable`: alive, and not a building, aircraft, shot or fixed object (a resource only when its class
 /// moves).
-pub fn is_unit_movable(hit_points: i64, category: u64, class_max_velocity: f32) -> bool {
-    if hit_points <= 0 {
-        return false;
-    }
-    match category {
-        CATEGORY_RESOURCE => class_max_velocity != 0.0,
-        CATEGORY_AMBIENT
-        | CATEGORY_BUILDING
-        | CATEGORY_AIRPLANE
-        | CATEGORY_PROJECTILE
-        | CATEGORY_SUBMERGED_NAVAL
-        | CATEGORY_BOMB
-        | CATEGORY_MISSILE
-        | CATEGORY_BUILDING19
-        | CATEGORY_TORPEDO
-        | CATEGORY_MINING_BUILDING
-        | CATEGORY_GATE
-        | CATEGORY_FORTRESS
-        | CATEGORY_BUILDING_PRIEST
-        | CATEGORY_PLANET_SPACESHIP => false,
-        _ => true,
-    }
+pub fn is_unit_movable(hit_points: i64, class: &EeUnitsUnitClassFields) -> bool {
+    hit_points > 0
+        && !class.has_role(Role::NotPushedAside)
+        && (u64::from(class.mCategory) != CATEGORY_RESOURCE || class.mMaxVelocity != 0.0)
 }
 
 /// `EEIsSameResearch`: the same technology, or the two citizens.
@@ -273,12 +249,17 @@ mod tests {
 
     #[test]
     fn movable_units_are_alive_and_not_fixed() {
-        assert!(is_unit_movable(5, 5, 0.0));
-        assert!(!is_unit_movable(0, 5, 1.0));
-        assert!(!is_unit_movable(5, CATEGORY_BUILDING, 1.0));
-        assert!(!is_unit_movable(5, CATEGORY_PLANET_SPACESHIP, 1.0));
-        assert!(is_unit_movable(5, CATEGORY_RESOURCE, 0.5));
-        assert!(!is_unit_movable(5, CATEGORY_RESOURCE, 0.0));
+        let movable = |hit_points, category: u64, velocity| {
+            let class =
+                EeUnitsUnitClassFields { mCategory: category as u32, mMaxVelocity: velocity, ..Default::default() };
+            is_unit_movable(hit_points, &class)
+        };
+        assert!(movable(5, 5, 0.0));
+        assert!(!movable(0, 5, 1.0));
+        assert!(!movable(5, CATEGORY_BUILDING, 1.0));
+        assert!(!movable(5, CATEGORY_PLANET_SPACESHIP, 1.0));
+        assert!(movable(5, CATEGORY_RESOURCE, 0.5));
+        assert!(!movable(5, CATEGORY_RESOURCE, 0.0));
     }
 
     #[test]

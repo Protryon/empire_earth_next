@@ -146,7 +146,7 @@ pub mod pick_walk;
 pub mod quake;
 pub mod raster;
 pub mod raster_direct;
-pub mod rfil;
+pub mod render_lists;
 pub mod ro_media;
 pub mod ro_terrain;
 pub mod ro_units;

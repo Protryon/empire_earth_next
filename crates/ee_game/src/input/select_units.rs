@@ -41,15 +41,6 @@ pub const EE_SCREENS_SU_CLICK_EXECUTE: u32 = 80;
 /// The trigger tab's: -> the control's `MouseLButtonDown()`.
 pub const EE_SCREENS_SU_L_DOWN: u32 = 81;
 
-/// `ee_screens_select_units`' members (`hud_ctl_ffi.rs`).
-pub const EE_SCREENS_SU_DO_COPY_DATA: u32 = 0;
-pub const EE_SCREENS_SU_DO_DOUBLE_CLICK: u32 = 2;
-pub const EE_SCREENS_SU_DO_MOUSE_L_UP: u32 = 3;
-pub const EE_SCREENS_SU_DO_MOUSE_MOVE: u32 = 4;
-pub const EE_SCREENS_SU_DO_START: u32 = 5;
-pub const EE_SCREENS_SU_DO_R_DOWN: u32 = 6;
-pub const EE_SCREENS_SU_DO_R_UP: u32 = 7;
-
 /// `EEUICSelectUnits`' members (its protected base) but the lines and the actions.
 #[allow(non_snake_case)]
 #[derive(Debug, Default)]

@@ -349,7 +349,7 @@ error (`Error::code`) for the save's messages. A save writes the same values in 
   not -1.
 
 Left as numbers: a goal marker's effect handle (0 when none was made: the destruction queue is saved with it), an
-effect's region (-1, in saves), the scenes' records (`gfx/rfil.rs`: a file format), `MouseSignals`' pictures (the
+effect's region (-1, in saves), `MouseSignals`' pictures (the
 owner of the pointers' list is `ee_game`).
 
 ### Checks of the results, states and ids
@@ -361,7 +361,7 @@ without warnings.
 The core pictures of this slice and of step 1 below, as one program (a30a8f7c0e) against the one before them
 (20261223-164916 against 20261223-115853, scenes stone, industrial, middle and revealed): 20 of 21 pictures are the same
 byte for byte. `stone-volcano-later` differs in 1,495 bytes by 2 levels at most, which it does between runs of one
-program too (below). The editor's and the nano scenes have not been compared.
+program too (below). The editor's four and the nano scenes' two pictures are the same byte for byte.
 
 ## The volcano's puffs vary by themselves
 
@@ -417,11 +417,20 @@ pictures, and each commit says what a mod could do or no longer do after it.
 5. Done. A draw carries its whole state (`ModelState`), and a batch states its own. Every effect starts from what its
    pass sets, not from what the effect drawn before it left. `gfx/effect_states_tests.rs` lists what each kind takes
    from its pass; the rest it says itself. Two draws can look different by it:
-   - The exhaust trail (kind 0x3) and the virus (0x42) never said how they are shaded. They now say it: the material's
-     colour, as the other effects of their pass.
+   - The exhaust trail (kind 0x3) and the virus (0x42) never said how they are shaded: they took what the effect
+     drawn before them had left, and which that was is not known. They now say it: the material's colour, as the
+     other effects of their pass.
    - What is drawn after a volcano in its pass keeps the pass's depth range. The volcano left its own there.
-6. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
-7. The render objects (`ro_units`, `ro_terrain`, `shadows`, `units`, `scene`, `fill`): a new survey after 6.
+6. The units, objects and shadows (`ro_units`, `units_lists`, `units`, `models`, `shadows`): each becomes a value with its
+   whole state. First the units, then bars, rings, ghosts and labels, then, as a commit of its own because it changes
+   pictures, the half-transparent parts after the opaque ones.
+7. The sky, clouds and stars (`ro_terrain`, `terrain`) the same way, into the sky pass.
+8. The replay, the shared `SceneState` and the raster files go: nothing sets a state from now on any more.
+9. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
+10. The fill writes the units' values directly. Done before it: the recorder of the fill (`EE_RENDER_CAPTURE`, RFIL,
+    `tools/rfil.py`) is gone. It compared the fill with the C++ one, which no longer exists, and nothing called it. The
+    lists it read are `gfx/render_lists.rs`.
+11. What reckons without drawing (camera, scene, picking, minimap, the graphics' media) moves out of `gfx/`.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

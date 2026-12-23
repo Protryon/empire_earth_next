@@ -8,7 +8,6 @@ use crate::ids::{GoalId, PlayerHandle, UnitHandle};
 pub type CzTile = [i32; 2];
 
 const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
-const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 const UNIT_TYPE_RES_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
 const UNIT_TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
@@ -48,6 +47,7 @@ pub struct EeUnitsCzUnit {
     // the class's
     pub category: u32,
     pub unit_type: u32,
+    pub set_roles: Option<ee_data::unit_roles::Roles>,
     pub family: u32,
     pub tile_size: i32,
     /// `IsDropSite()`
@@ -131,7 +131,7 @@ pub fn is_resource_of_kind(unit: &EeUnitsCzUnit, wanted: Option<&EeUnitsCzUnit>,
 pub(super) struct ResourceRequest<'a> {
     pub category: u32,
     pub worker: UnitHandle,
-    pub center: Option<UnitHandle>,
+    pub center: UnitHandle,
     pub wanted: Option<UnitHandle>,
     pub range: i32,
     pub kind: u32,
@@ -170,7 +170,7 @@ impl Candidate {
 
 impl<'a> ResourceSearch<'a> {
     pub(super) fn start(r: &mut impl CitizenRecords, request: ResourceRequest<'a>) -> Self {
-        let c = request.center.map(|center| r.unit(center)).unwrap_or_default();
+        let c = r.unit(request.center);
         let wanted = request.wanted.map(|wanted| r.unit(wanted));
         let (width, height) = r.map_size();
         let size = c.tile_size;
@@ -217,7 +217,7 @@ impl<'a> ResourceSearch<'a> {
         let q = &self.request;
         loop {
             for other in self.occupants.by_ref() {
-                if Some(other) == q.center {
+                if other == q.center {
                     continue;
                 }
                 let [tx, ty] = self.tiles[self.next_tile - 1];
@@ -267,7 +267,7 @@ impl<'a> ResourceSearch<'a> {
             let mut d = if o.on_map != 0 {
                 ee_base::math::um::floor(h.distance_2d(other, self.center_xy[0], self.center_xy[1]))
             } else {
-                ee_base::math::um::floor(h.tile_distance(other, self.request.center?))
+                ee_base::math::um::floor(h.tile_distance(other, self.request.center))
             };
             let s = h.unit(u);
             let from = h.path_area(s.tile_x, s.tile_y);
@@ -281,7 +281,7 @@ impl<'a> ResourceSearch<'a> {
             Some(d)
         } else if has_gather_point(h, u, other) {
             Some(if o.on_map == 0 {
-                ee_base::math::um::floor(h.tile_distance(other, self.request.center?))
+                ee_base::math::um::floor(h.tile_distance(other, self.request.center))
             } else {
                 ee_base::math::um::floor(h.distance_2d(other, self.center_xy[0], self.center_xy[1]))
             })
@@ -405,8 +405,7 @@ fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: u64) -> bool {
     for unit in h.tile_units(tile) {
         let x = h.unit(unit);
         let t = x.unit_type;
-        if t != UNIT_TYPE_FARM
-            && t != UNIT_TYPE_ROBOTIC_FARM
+        if !ee_data::unit_roles::Role::Farm.is_of(x.set_roles, t as i32, x.category)
             && t != UNIT_TYPE_PATH_POINT
             && x.category != CATEGORY_AMBIENT
             && x.complex.is_none_or(|complex| h.unit(complex).foundation == 0)

@@ -14,7 +14,7 @@ use ee_sim::World;
 
 use crate::gfx::capture::{object_place, object_scale, sway_fraction};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::rfil::EeGfxListUnit;
+use crate::gfx::render_lists::ListUnit;
 use crate::gfx::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
 use crate::renderer::textures::AnimatedTextureId;
 
@@ -24,7 +24,6 @@ const EE_GFX_FILL_CATEGORY_GATE: u64 = 0x19;
 const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
 const EE_GFX_FILL_GOAL_ATTACK_GROUND: u8 = 3;
 const EE_GFX_FILL_GOAL_CAST_CALAMITY: u8 = 11;
-const EE_GFX_FILL_TYPE_PRIEST_TOWER: u64 = ee_data::known::unit::B_PRIEST_TOWER as u64;
 const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
 const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
@@ -151,7 +150,7 @@ pub trait FillHost {
     /// the current player's `mSelectedGroup->Contains(unit)`
     fn group_contains(&mut self, player: PlayerHandle, unit: UnitId) -> bool;
     /// the turning parts' angles and models of the render unit from the complex unit (not a foundation)
-    fn parts(&mut self, out: &mut EeGfxListUnit, unit: UnitId);
+    fn parts(&mut self, out: &mut ListUnit, unit: UnitId);
     /// the complex unit's stats' name
     fn stats_name(&mut self, unit: UnitId) -> Vec<u8>;
     /// the render lists, for the unit being filled: it is selected, or pointed at; its owner's name is the debug label
@@ -264,7 +263,7 @@ pub fn fill_object_fields<H: FillHost>(
 }
 
 /// The complex unit's cargo's bars, the unit's own bar and its power's (a selected or pointed-at complex unit).
-fn bars(world: &World, unit: UnitView<'_>, complex: UnitView<'_>, current: PlayerView<'_>, out: &mut EeGfxListUnit) {
+fn bars(world: &World, unit: UnitView<'_>, complex: UnitView<'_>, current: PlayerView<'_>, out: &mut ListUnit) {
     let owner = complex.player_in(world).expect("a unit's owner");
     let cargo = complex.cargo_len();
     if cargo > 0 && (owner.handle() == current.handle() || owner.enemy(current.id() as usize) == 0) {
@@ -288,7 +287,7 @@ fn bars(world: &World, unit: UnitView<'_>, complex: UnitView<'_>, current: Playe
 pub fn fill_unit_fields<H: FillHost>(
     world: &World,
     unit: UnitView<'_>,
-    out: &mut EeGfxListUnit,
+    out: &mut ListUnit,
     frame: &EeGfxFillFrame,
     host: &mut H,
 ) -> EeGfxFillUnitResult {
@@ -354,7 +353,7 @@ pub fn fill_unit_fields<H: FillHost>(
         {
             result.fighting += 1.0;
         }
-        if c_class.unit_type() == EE_GFX_FILL_TYPE_PRIEST_TOWER
+        if c_class.unit_class().fields.has_role(ee_data::unit_roles::Role::ShowsRangeCircle)
             && c.is_built()
             && host.group_contains(current.key(), ch)
         {

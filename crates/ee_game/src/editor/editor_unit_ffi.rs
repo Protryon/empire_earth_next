@@ -200,6 +200,18 @@ impl UnitHost for Host<'_> {
         self.placements.unit.payload.place_unit(player, self.placement(), sim_world);
     }
 
+    fn listed(&mut self, line: crate::editor::editor_unit::ListLine, listed: bool, world: &ee_sim::World) -> bool {
+        crate::mods::editor::unit_listed(world, line, listed)
+    }
+
+    fn dragged(&mut self, from: ee_base::math::types::Ge3DPoint, facing: f32, world: &ee_sim::World) {
+        crate::mods::editor::right_drag(world, from, facing);
+    }
+
+    fn updated(&mut self, placing: bool, world: &ee_sim::World) {
+        crate::mods::editor::units_update(world, placing);
+    }
+
     fn is_moving(&mut self) -> bool {
         self.placements.moving.payload.moving()
     }
@@ -463,7 +475,7 @@ impl UnitHost for Host<'_> {
     }
     fn delete_at_mouse(&mut self, sim_world: &mut ee_sim::World) {
         if let Some(unit) = crate::ui_host::tk_direct::pick_at_mouse(self.owner, 0, sim_world) {
-            crate::ui_host::ui15a_direct::delete_unit(unit.raw(), sim_world);
+            crate::ui_host::ui15a_direct::delete_unit(unit, sim_world);
             crate::gamecpp::unit_dereference(self.owner, unit, sim_world);
         }
     }

@@ -1,0 +1,4 @@
+seed,seat,offset,policy,end_ms,result,sample_ms,deposit_net_advantage,land_combat_deaths,workers,army,enemy_workers,enemy_army,final_result,final_ms,verified_ticks,verified_events,final_sample_ms,final_workers,final_working,final_army,final_strength,final_buildings,final_epoch,final_enemy_workers,final_enemy_working,final_enemy_army,final_enemy_strength,final_enemy_buildings,final_enemy_epoch
+1228,1,1,garrison,9000131,cap,7500005,-66738,115,69,14,171,173,loss,9665321,10544,113524,9660020,2,3,0,0,21,2,169,175,169,1735355,169,7
+1228,1,0,syncguard,9000131,cap,7500005,-55773,115,99,3,179,102,loss,10172336,10544,87433,10170056,1,0,0,0,17,2,180,187,154,2355927,198,8
+1238,2,5,home,9000131,cap,8700026,-76443,158,78,24,162,83,loss,11925086,10544,67819,11910038,0,2,1,0,7,2,179,173,81,1330399,177,8

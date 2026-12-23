@@ -30,7 +30,8 @@ pub(crate) fn read_database<C: Cpp + ?Sized>(
     let bytes = read_all(c, file)?;
     let source = match table {
         CivFile::Categories => {
-            CivDatabase::categories(c.civm_powers_cost() as i32, &crate::gamecpp::database::data().rules)
+            let data = crate::gamecpp::database::data();
+            CivDatabase::categories(c.civm_powers_cost() as i32, &data.rules, &data.civilizations.categories)
         }
         CivFile::Premade => CivDatabase::Premade,
         CivFile::Powers => CivDatabase::Powers,

@@ -5,6 +5,7 @@ use ee_data::content::Content;
 use ee_data::generated::rules_gen::DOCUMENTS;
 use ee_data::rules::Rules;
 use ee_data::spec::table;
+use ee_data::unit_roles::Roles;
 use ee_mods::{load, strings, Loaded, Options, Source};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -304,8 +305,10 @@ fn mistakes_are_told_and_undone() {
         ("files", "io.open('x')", "io: there is no such name"),
         ("loads", "load('x = 1')", "load: there is no such name"),
         ("random", "local x = math.random(3)", "random"),
-        ("endless", "while true do end", "does not end"),
-        ("endless_caught", "while true do pcall(function() while true do end end) end", "does not end"),
+        ("endless", "while true do pcall(function() while true do end end) end", "does not end"),
+        ("pattern", "while true do pcall(string.find, ('a'):rep(300), ('a*'):rep(30) .. 'b') end", "does not end"),
+        ("one_pattern", "local x = ('a'):rep(300):find(('a*'):rep(30) .. 'b')", "too much work for one call"),
+        ("greedy", "local t = {} while true do t[#t + 1] = ('x'):rep(1000) .. #t end", "not enough memory"),
         ("no_file", "ee.include('other.lua')", "the mod has no file"),
         ("outside", "ee.include('../fine/main.lua')", "the mod has no file"),
     ];
@@ -326,7 +329,7 @@ fn mistakes_are_told_and_undone() {
         let why = why.unwrap_or_else(|| panic!("{name} ran"));
         assert!(why.contains(want), "{name}: {why}");
         // (the epochs' order is looked at when the scripts have run, and a stop has no line)
-        let no_line = ["endless", "endless_caught"].contains(&name);
+        let no_line = ["endless", "pattern", "greedy"].contains(&name);
         assert!(no_line || why.contains(&format!("{name}/main.lua:2:")), "{name}: {why}");
     }
     let needs = &loaded.left_out.iter().find(|(m, _)| m.folder == "needs").unwrap().1;
@@ -540,6 +543,104 @@ fn an_added_civilization_is_a_premade_one() {
     assert_eq!(loaded.civilizations.tags_of("Napaj"), ["napaj", "far_east"]);
     let said = |part: &str| loaded.log.iter().any(|l| l.contains(part));
     assert!(said("No Such Category") && said("Japan is left out: the game has it"), "{:?}", loaded.log);
+}
+
+#[test]
+fn a_mods_upgrade_takes_its_place_in_the_civilization_builder() {
+    let loaded = run_one(
+        "civ_builder",
+        r#"
+        local elite = ee.civ_builder.category("Elite Units")
+        elite:power("Royal Guard", { cost = 6, replace_unit = { "Inf04 - Short Sword", "x04 Royal Guard" } })
+        ee.civ_builder.category("elite units"):power("Asian Houses", { cost = 5, look_of = { "b  House", "x House - Asian" } })
+        ee.civ_builder.category("Left Empty")
+        ee.text("japanese", "Japanese")
+        ee.add_civilization("Samurai", {
+            name = "japanese", era = "digital_age_to_nano_age",
+            upgrades = { { "Civ - General", "civ_bonus_pop_cap" }, { "Elite Units", "civ_power_asian_houses" } },
+        })
+        local function refused(why, call, ...)
+            local ran, said = pcall(call, ...)
+            assert(not ran and said:find(why, 1, true), said)
+        end
+        refused("the game has a category", ee.civ_builder.category, "Special Powers")
+        refused("the game has a category", ee.civ_builder.category, "civ - general")
+        refused("1 to 100000", elite.power, elite, "Free", { cost = 0 })
+        refused("1 to 100000", elite.power, elite, "Half", { cost = 1.5 })
+        refused("a power has a cost", elite.power, elite, "None", {})
+        refused("a power has no tags", elite.power, elite, "Tagged", { cost = 1, tags = { "a" } })
+        refused("another power has the id", elite.power, elite, "royal guard", { cost = 1 })
+        "#,
+    );
+    compiles(&loaded);
+    let mods = &loaded.civilizations;
+    let [elite] = &mods.categories[..] else { panic!("{:?}", mods.categories) };
+    assert_eq!(elite.id, "mod_one_elite_units");
+    let powers: Vec<_> = elite.powers.iter().map(|p| (p.id.as_str(), p.level, p.cost)).collect();
+    assert_eq!(powers, [("mod_one_royal_guard", 61, 6), ("mod_one_asian_houses", 62, 5)]);
+    let named = loaded.strings.iter().find(|s| s.id as i32 == elite.name).unwrap();
+    assert_eq!(named.text, "Elite Units");
+    let traits: Vec<_> = mods.traits.iter().map(|t| (t.name.as_str(), t.level, t.replacements.len())).collect();
+    assert_eq!(traits, [("one/royal_guard", Some(61), 1), ("one/asian_houses", Some(62), 0)]);
+    let attributes = &rules(&loaded).civ_builder.attributes;
+    let guard = attributes.iter().find(|a| a.level == 61).unwrap();
+    assert!(loaded.strings.iter().any(|s| s.id as i32 == guard.name_id && s.text == "Royal Guard"));
+    // the computers' civilization may have it, by the key that a saved civilization's file holds
+    let (_, keys) = ee_data::civ_text::civ_read(&mods.declared[0].text, b"Samurai.civ").unwrap();
+    assert_eq!((keys.len(), keys[1].0.as_slice()), (2, &b"mod_one_elite_units.mod_one_asian_houses"[..]));
+}
+
+#[test]
+fn two_mods_do_not_share_a_category() {
+    let lua = "ee.civ_builder.category('Elite'):power('Guard', { cost = 1 })";
+    let loaded = run(mods_folder("two_categories", &[("a", "", lua), ("b", "", lua), ("c", "Kind=cosmetic", lua)]));
+    let why: Vec<_> = loaded.left_out.iter().map(|(m, why)| (m.folder.as_str(), why.as_str())).collect();
+    assert!(why.len() == 2 && why[0].0 == "b" && why[0].1.contains("the mod a has it"), "{why:?}");
+    assert!(why[1].1.contains("a cosmetic mod changes nothing of a game"), "{why:?}");
+    assert_eq!(loaded.civilizations.categories.len(), 1);
+}
+
+#[test]
+fn roles_go_by_the_unit_type() {
+    let lua = r#"
+        local farm = unit "b  Farm"
+        assert(farm.roles[1] == "farm")
+        unit "b  Granary" { roles = { "shore_site", "food_drop_site" } }
+        local roles = unit("b  Granary").roles
+        assert(#roles == 2 and roles[1] == "shore_site" and roles[2] == "food_drop_site")
+        -- a copy of the unit's own type takes no roles that it has not
+        unit "Second Farm" { based_on = "b  Farm" }
+        assert(unit("Second Farm").roles[1] == "farm")
+        unit "Second Farm" { roles = farm.roles }
+        -- the block sets the unit type first
+        unit "Orchard" { based_on = "b  House", roles = { "farm" }, unit_type = 5000 }
+        assert(unit("b  House").roles[1] ~= "farm")
+        local function refused(why, call)
+            local ran, said = pcall(call)
+            assert(not ran and said:find(why, 1, true), said)
+        end
+        refused('there is no role "fram"', function() farm.roles = { "farm", "fram" } end)
+        refused("given whole", function() farm.roles = { a = "farm" } end)
+        refused("given whole", function() farm.roles = "farm" end)
+        refused("which has other roles", function() farm.roles = {} end)
+        refused("before its roles", function() unit("Orchard").unit_type = 5001 end)
+        refused("on another unit", function() unit("b  House").unit_type = 5000 end)
+        unit("Orchard").unit_type = 5000
+    "#;
+    let failed = "unit('b  House').roles = { 'farm' } error('no')";
+    let loaded = run(mods_folder(
+        "roles",
+        &[("one", "", lua), ("two", "", failed), ("three", "Kind=cosmetic", "unit('b  House').roles = { 'farm' }")],
+    ));
+    assert_eq!(loaded.running.len(), 1, "{:?}", loaded.log);
+    let why = |folder: &str| &loaded.left_out.iter().find(|(m, _)| m.folder == folder).unwrap().1;
+    assert!(why("three").contains("cosmetic mod and sets a unit's roles"), "{}", why("three"));
+    let names = |unit_type: i32| loaded.roles[&unit_type].iter().map(|r| r.name()).collect::<Vec<_>>();
+    let unit = ee_data::known::unit::B_FARM;
+    let farm: Vec<_> = Roles::given(unit, 2).iter().map(|r| r.name()).collect();
+    assert_eq!((names(unit), names(5000)), (farm, vec!["farm"]));
+    assert_eq!(names(ee_data::known::unit::B_GRANARY), ["shore_site", "food_drop_site"]);
+    assert_eq!(loaded.roles.len(), 3);
 }
 
 /// What names a row that a mod took out goes with it from the rules documents, and a table may be emptied and filled
