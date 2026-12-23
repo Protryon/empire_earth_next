@@ -1,0 +1,11 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -1109,6 +1109,6 @@
+ local function wooden_guard(view, memory, req)
+     if not req.guard or memory.t.deathmatch or view.era < ERA.copper or view.era > ERA.middle
+-            or req.class ~= T.tower_class(view.era) or view.stock.wood < 675
+-            or view.stock.stone >= (U().cost(req.class).stone or 0) then return false end
++            or req.class ~= T.tower_class(view.era) or view.stock.wood < 1175
++            or view.stock.stone + 2 * view.income.stone >= (U().cost(req.class).stone or 0) then return false end
+     if not req.stone_wait then req.stone_wait = view.time + 30000 end
+     if view.time < req.stone_wait then return false end

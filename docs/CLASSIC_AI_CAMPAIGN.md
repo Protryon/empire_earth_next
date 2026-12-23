@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Stone shortages at working mines
+
+We tested [wooden towers](CLASSIC_WOODEN_TOWERS.md) when a
+regular guard request lacked stone. On 16 new maps three of seven
+towers fired. Buying the separate range upgrade helped the economy
+on one map, but across the four affected towns Classic still lost
+26 more citizens. No one died near the first sites in the next ten
+minutes even without the towers. Keep the normal range upgrade
+and leave this substitution off.
+
 ## Workers near an attack offshore
 
 Classic now checks [the ship's range](CLASSIC_COASTAL_CREWS.md)
