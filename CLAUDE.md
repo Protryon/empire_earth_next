@@ -9,7 +9,7 @@ Read first: `README.md` (what builds and how), `docs/DEVELOPING.md` (requirement
 `docs/idiomatic.md` (the state of the Rust code), `docs/PORTING.md` (how lanes, branches and checks work, and the
 port's lessons), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met and its fix; keep it current),
 `docs/MODDING_PLAN.md` (rules as data, lifted caps, status), `docs/MODS.md` (mods), `docs/DATA_FORMATS.md`,
-`docs/MODEL_FORMATS.md`, `docs/AI_RESEARCH.md`, `tools/harness/README.md`.
+`docs/MODEL_FORMATS.md`, `docs/Ai/AI_RESEARCH.md`, `tools/harness/README.md`.
 
 ## Project structure
 

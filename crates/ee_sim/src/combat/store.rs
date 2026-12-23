@@ -193,7 +193,7 @@ pub fn stats_of_in(w: &crate::World, stats: Option<StatsHandle>) -> Option<EeCom
     if let Some(s) = w.combat_records.stats.get(&stats).copied() {
         return Some(s);
     }
-    let s = &w.upgrade(stats.raw_u64())?.fields;
+    let s = &w.upgrade(stats)?.fields;
     Some(EeCombatStoredStats {
         scale: s.mScale.to_bits(),
         range: s.mRange.to_bits(),

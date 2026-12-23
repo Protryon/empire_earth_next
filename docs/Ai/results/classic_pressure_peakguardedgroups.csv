@@ -1,0 +1,8 @@
+seed,seat,policy,from_ms,through_ms,at_ms,group,phase,aim,sent,members,swaps,first_ms,contacts,hits,incoming,flee_ms,duration_ms,why,back,citizens,iron,gold,boats,buildings,foundations,killed,lost,killed_value,lost_value,by_tile,retreat,alive,own,foe,lost_10s,lost_moving,lost_to_towers,after_incoming,after_hits,after_lost,after_lost_value,after_killed,after_killed_value,after_citizens,after_buildings
+1161,1,columnreserve,11400116,14400026,12363758,98,8,ordinary,48,48,0,8094,82,17673,106,,1235304,nowhere,36,37,0,0,0,19,6,4,12,1500,780,0,,,,,0,0,0,0,0,0,0,0,0,0,0
+1161,1,columnreserve,11400116,14400026,13732442,105,8,ordinary,48,48,0,37848,58,2823,70,,320112,nowhere,32,7,0,0,0,31,1,4,16,285,1080,0,,,,,0,0,0,0,0,0,0,0,0,0,0
+1161,1,columnreserve,11400116,14400026,14339834,110,8,ordinary,48,48,0,684,18,638,0,,60192,cutoff,,4,0,0,0,1,5,0,0,0,0,0,,,,,0,0,0,0,0,0,0,0,0,0,0
+1158,1,columnreserve,11400116,14400026,11402396,53,7,ordinary,29,29,11,74100,101,10002,168,1662120,2134080,home,14,56,0,0,0,6,2,4,15,285,1455,0,bled,17,232977,44725,1,2,0,47,217,3,320,4,285,14,2
+1158,1,columnreserve,11400116,14400026,13963292,67,9,ordinary,33,33,0,42579,36,2674,9,,436734,cutoff,,17,0,0,0,6,0,0,2,0,120,0,,,,,0,0,0,0,0,0,0,0,0,0,0
+1160,1,columnreserve,11400116,14400026,14390108,87,10,ordinary,23,23,0,342,2,3,1,,9918,cutoff,,0,0,0,0,0,0,0,0,0,0,0,,,,,0,0,0,0,0,0,0,0,0,0,0
+1153,1,columnreserve,11400116,14400026,11630168,53,8,ordinary,43,43,0,4275,60,603,166,599184,660744,home,33,15,0,0,0,1,3,8,10,1110,1105,0,bled,33,424157,33360,0,0,0,2,10,0,0,0,0,0,0

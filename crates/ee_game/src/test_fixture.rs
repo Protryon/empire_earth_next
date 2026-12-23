@@ -62,8 +62,8 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            let cur = crate::gamecpp::map::local_player(sim_world);
-            if cur != 0 {
+            let cur = crate::gamecpp::map::local(sim_world);
+            if cur.is_some() {
                 let slot = crate::lle::nemsg::originating_slot(c.h as usize);
                 let by_slot = gc::world::player_by_slot(slot, sim_world);
                 i64::from(by_slot == cur)
@@ -84,9 +84,7 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(
-                gc::map::Sight::capture(gc::map::local_player(sim_world), sim_world).seen(c.h as usize, sim_world),
-            )
+            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h as usize, sim_world))
         }
         Op::CanDelete => {
             if c.h == 0 {
@@ -111,7 +109,7 @@ pub fn fixture_direct(
             0
         }
         Op::PatrolAction => rec::read_unit_in(
-            rec::UnitKey::Handle(c.h as usize),
+            rec::UnitKey::of(c.h as usize),
             |world, unit| {
                 let class = world.class(unit.unit.mUnitClass?)?;
                 Some(i64::from(ee_sim::units::script::class_action(world, class, K_ACTION_GET_NEXT_PATROL_POINT) != 0))
@@ -215,7 +213,8 @@ pub fn fixture_direct(
         }
         #[cfg(test)]
         Op::FxCenterCameraAt => 0,
-        Op::FxPickUnit => gc::picker::pick_default_at(owner, [c.f[0], c.f[1]], i[0] as i32, false, sim_world) as i64,
+        Op::FxPickUnit => gc::picker::pick_default_at(owner, [c.f[0], c.f[1]], i[0] as i32, false, sim_world)
+            .map_or(0, |unit| unit.raw() as i64),
         Op::FxPointUnitOrTile => {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
             let pick = gc::utilities::point_unit_or_tile(screen, true, sim_world);
@@ -276,7 +275,7 @@ pub fn fixture_direct(
             }
             let index = i[0] as usize;
             rec::with_unit(c.h as usize, |u| u.complex.mCitizenBuildQueue.get(index).copied().flatten(), sim_world)
-                .map_or(0, |id| rec::unit_handle_opt(Some(id), sim_world) as i64)
+                .map_or(0, |id| UnitHandle::opt_raw(sim_world.units().key_of(id)) as i64)
         }
 
         Op::FxLobbyOpen => i64::from(crate::lobby::shell::is_open()),
@@ -332,7 +331,7 @@ pub fn sim_direct(
 
     let r = match op {
         O::DmCxCommand => rec::read_unit_in(
-            rec::UnitKey::Handle(p),
+            rec::UnitKey::of(p),
             |world, unit| ee_sim::units::script::registered_command(world, unit.complex.mCommand),
             sim_world,
         )
@@ -405,7 +404,7 @@ fn unit_effect(
         return None;
     }
     gc::records::read_unit_in(
-        gc::records::UnitKey::Handle(unit),
+        gc::records::UnitKey::of(unit),
         |world, u| {
             let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
             effects.items().get(index).map(|&item| world.area_effects.fields(item))
@@ -564,8 +563,8 @@ pub fn sed_direct(
             }
             let rect = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
             gc::game_actions_cpp_host::with_fields(p, |action| {
-                let msg =
-                    gc::msg_objs::ee_gamecpp_msg_select_units(action, owner, rect, a[0] as i32, a[1] as u8, sim_world);
+                let class = u16::try_from(a[0]).ok().filter(|&class| class != 0).map(ee_sim::ids::ClassId::new);
+                let msg = gc::msg_objs::ee_gamecpp_msg_select_units(action, owner, rect, class, a[1] as u8, sim_world);
                 action.mMessage = core::num::NonZeroUsize::new(msg);
             });
             0

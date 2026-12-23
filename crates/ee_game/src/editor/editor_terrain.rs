@@ -10,6 +10,7 @@ pub(crate) use rows::TerrainRow;
 
 use super::editor_elevation::{BrushHost, BrushPick};
 use super::editor_setnx::{Tables, Terrain};
+use crate::gamecpp::db_media::TerrainIndex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TerrainChange {
@@ -131,7 +132,7 @@ impl TerrainTab {
     /// Use the same filtered, sorted table order for the palette, paint actions and preview.
     pub(crate) fn load_palette(
         &mut self,
-        mut entry: impl FnMut(usize) -> (String, String),
+        mut entry: impl FnMut(TerrainIndex) -> (String, String),
         mut ramp: impl FnMut(usize) -> Vec<[f32; 3]>,
     ) {
         self.entries = self.terrains.iter().map(|terrain| entry(terrain.table)).collect();

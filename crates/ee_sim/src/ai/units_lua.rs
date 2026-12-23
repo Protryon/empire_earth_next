@@ -1,4 +1,4 @@
-//! The per-unit bindings' Lua helpers (`EECPNextUnits.cpp`, docs/AI_LUA_UNITS.md): the argument readers (ids,
+//! The per-unit bindings' Lua helpers (`EECPNextUnits.cpp`, docs/Ai/AI_LUA_UNITS.md): the argument readers (ids,
 //! optional fields, `near`, a class, a layer, the units filter) and the result pushers (a command's result, a
 //! record's fields, a sorted id list). The bindings (`ai.units`, `ai.move`, ...) stay C++ over the game's objects
 //! and call these.

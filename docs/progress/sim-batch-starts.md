@@ -76,7 +76,21 @@ without a process's first game. "Late" is how late a normal program wakes from a
 
 - One game at a time beside 3 to 11 compilers, Normal: 6.7 -> 12.3 s (5 games each).
 - Below normal (5): on the full machine the games were starved. The round was stopped after ten minutes.
-- Above normal stays above the builds and below normal programs. A whole round of ten processes took longer in three of
-  four pairs (58.6 -> 69.9 s with builds, 65.0 -> 70.5 s busy, two rounds each). That is too few rounds to settle it,
-  but it does not show that the benches lose nothing.
-- No round ran on a quiet machine. Every game played out the same with every setting that finished.
+- Every game played out the same with every setting that finished.
+
+The rows for Above normal come from two whole rounds each, always with the unchanged setting first. They are superseded
+by a fuller test of b9's release build: eight pairs of whole rounds a case, in alternating order, no compiler running.
+Other programs still used about 4.5 of the 12 processors throughout, so "alone" means without a load of our own.
+"Loaded" adds eight processes below normal that build and walk large tables. Changes are means of the pairs, with the
+mean's standard error; "worst wake-up" is the median over the rounds of each round's latest wake-up.
+
+| games at once | load | clock per game | change | processor time | whole round | worst wake-up |
+|---|---|---|---|---|---|---|
+| 2 | alone | 4.0 -> 5.0 s | +25% ±4 | +25% ±4 | +22% ±3 | 16 -> 10 ms |
+| 2 | loaded | 5.8 -> 7.0 s | +23% ±5 | +9% ±3 | +21% ±6 | 51 -> 54 ms |
+| 10 | alone | 6.3 -> 7.4 s | +19% ±7 | +7% ±1 | +13% ±5 | 1,661 -> 44 ms |
+| 10 | loaded | 8.9 -> 11.4 s | +31% ±11 | +10% ±3 | +29% ±14 | 692 -> 32 ms |
+
+So one step above normal makes the benches a fifth to a third slower, in 30 of 32 pairs by the clock. What it buys is
+that other programs no longer stall for up to seconds beside ten games. Beside two, the default of `sim_bench`, there
+is no such stall to cure. Fewer games at once (`--jobs`) should cure it without this cost; that was not measured.

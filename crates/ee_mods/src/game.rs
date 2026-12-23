@@ -1,6 +1,7 @@
 //! The running game as the mods' handlers see it. The host implements [`Game`] over its world; nothing here knows how.
 
 use ee_data::mod_events::ScriptValue;
+use ee_data::traits::LayerChoice;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameKind {
@@ -81,6 +82,10 @@ pub enum Change {
     ReplaceUnit {
         from: i32,
         to: i32,
+    },
+    TextureLayer {
+        name: String,
+        choice: LayerChoice,
     },
 }
 

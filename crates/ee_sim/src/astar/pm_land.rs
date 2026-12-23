@@ -140,7 +140,7 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
     for i in 0..3 {
         hash.f32(unit.physical_model.location.m[i][3]);
     }
-    let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats));
+    let stats = world.upgrade(unit.unit.mStats);
     // Keep land fingerprints byte-compatible. Plain surface ships also
     // depend on the region grid, water state and epoch for blocker costs.
     // Submerged, air and mixed-domain walkers require different checks.

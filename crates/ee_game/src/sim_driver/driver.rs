@@ -1845,7 +1845,7 @@ fn sample_player(
     );
     // Pricing calls into the technology tree, after releasing the arena.
     for (u, technology, kind) in live {
-        let value = if tree.is_some() { game.unit_value(player.handle(), technology, kind, sim_world) } else { 0 };
+        let value = if tree.is_some() { game.unit_value(player.key(), technology, kind, sim_world) } else { 0 };
         count_unit(&mut p, &u, value);
     }
     p

@@ -11,7 +11,7 @@ use ee_sim::{
         model_info::ModelInfo,
         model_store::{CemFrame, CemModel, Counts},
     },
-    ids::{ClassId, SavedUnitId, StatsHandle, UnitId},
+    ids::{ClassId, SavedUnitId, UnitId},
     units::tick_driver::offline::{Server, Turn},
     world::{
         effects::{EffectPlace, EffectRequest},
@@ -972,7 +972,7 @@ fn healing_a_saved_damage_controller_drains_both_emitters_on_the_following_tick(
     let (mut restored, [(id, _), _]) = fixture(true);
     restored.restore_projectiles(&checkpoint).unwrap();
     assert_eq!(restored.checkpoint_projectiles().unwrap(), checkpoint);
-    let stats = StatsHandle::opt_u64(restored.units().get(id).unwrap().unit.mStats);
+    let stats = restored.units().get(id).unwrap().unit.mStats;
     restored.upgrade_mut(stats).unwrap().fields.mMaxHitPoints = 100;
     restored.units_mut().get_mut(id).unwrap().unit.mHitPoints = 100;
     queue_two_ticks(&mut restored);

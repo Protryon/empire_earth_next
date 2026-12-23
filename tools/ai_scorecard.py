@@ -1,4 +1,4 @@
-"""TEST ONLY: the AI scorecard of tools/sim_bench.py runs (docs/AI_RESEARCH.md): per AI variant, the wins, the time to
+"""TEST ONLY: the AI scorecard of tools/sim_bench.py runs (docs/Ai/AI_RESEARCH.md): per AI variant, the wins, the time to
 every epoch, the economy and army over time and the citizens lost.
 
   python -I tools/ai_scorecard.py build/sim/bench/NAME [more bench dirs] [--key demand] [--json OUT]
@@ -6,7 +6,7 @@ every epoch, the economy and army over time and the citizens lost.
 The computer players are told apart by a field of their trace start line (`--key`: engine, exp, demand, personality, cheats; by
 default the first of those that differs between the players of a game, else "all": one variant). In a game of two
 variants a side wins when the other has no citizens left or its citizens + army are at least 1.5 times the other's,
-else the game is close. `--score mixed` (docs/AI_RESEARCH.md §8.29; the owner: "a mix of factors, economy, military")
+else the game is close. `--score mixed` (docs/Ai/AI_RESEARCH.md §8.29; the owner: "a mix of factors, economy, military")
 judges by economy, military and tech instead: each a side's share of the pair's total (economy: the cost of its live
 units and buildings plus its stock; military: its army's hit points x attack; tech: its epoch + 1), weighted
 MIXED_WEIGHTS; a side wins with a share of at least MIXED_WIN, or when the other has no citizens left (reports

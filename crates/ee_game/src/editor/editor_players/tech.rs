@@ -138,7 +138,7 @@ fn sort_techs(techs: &mut [i32], keys: &dyn Fn(i32) -> Key, by_epoch: bool) {
 pub(crate) mod live {
     use super::*;
     use crate::editor::{editor_form_ffi as form, editor_players::TechFilter, editor_seplx};
-    use crate::tech_tree::objects::{player_tree, world_player};
+    use crate::tech_tree::objects::{player_tree, published_player};
     use crate::ui_host::{tech_direct as tech, ui14a_direct as tree};
 
     struct Row {
@@ -211,7 +211,7 @@ pub(crate) mod live {
     }
 
     fn tree_of(player: PlayerId, sim_world: &ee_sim::World) -> usize {
-        player_tree(world_player(player.raw().into(), sim_world), sim_world)
+        player_tree(published_player(player.raw().into(), sim_world), sim_world)
     }
 
     pub fn marks(list: &TechList, side: Side, player: PlayerId, sim_world: &ee_sim::World) -> Vec<usize> {

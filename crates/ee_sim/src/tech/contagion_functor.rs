@@ -295,7 +295,7 @@ impl ContagionFunctor {
                 let max_hp = world
                     .units()
                     .get(victim.key)
-                    .and_then(|u| world.upgrade(u.unit.mStats?.raw_u64()))
+                    .and_then(|u| world.upgrade(u.unit.mStats?))
                     .map_or(0, |stats| stats.fields.mMaxHitPoints);
                 let ignite = victim.complex.and_then(|id| world.units_mut().get_mut(id)).and_then(|cx| {
                     cx.complex.mIsDeletable = false;
@@ -363,7 +363,7 @@ impl ContagionFunctor {
         }
         let row = world.units().get(victim.key)?;
         let attack = if kind == EE_CALAMITY_FUNCTOR_AREA {
-            row.unit.mStats.and_then(|id| world.upgrade(id.raw_u64())).map_or(0., |stats| stats.fields.mAttack)
+            row.unit.mStats.and_then(|id| world.upgrade(id)).map_or(0., |stats| stats.fields.mAttack)
         } else {
             0.
         };

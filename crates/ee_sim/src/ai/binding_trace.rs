@@ -1,4 +1,4 @@
-//! TEST ONLY: the trace of the AI bindings' calls (`ai.*`, docs/AI_LUA_UNITS.md), the golden of the per-unit
+//! TEST ONLY: the trace of the AI bindings' calls (`ai.*`, docs/Ai/AI_LUA_UNITS.md), the golden of the per-unit
 //! interface's port (docs/progress/ai-lua-host.md).
 //!
 //! `EE_AI_BINDING_TRACE` set in the environment (`full`: the values' text too; anything else: their FNV-1a 64 only)

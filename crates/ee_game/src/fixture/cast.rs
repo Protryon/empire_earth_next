@@ -93,7 +93,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
             };
             let pending = destination.and_then(|target| {
                 read_unit_in(
-                    UnitKey::Handle(caster),
+                    UnitKey::of(caster),
                     |_, unit| Some(CastOrder { class: row, caster: unit.rts.mUnitID, player, target }),
                     sim_world,
                 )

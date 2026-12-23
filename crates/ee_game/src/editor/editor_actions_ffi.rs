@@ -1,7 +1,7 @@
 //! Apply queued editor paint and selection actions to the live world.
 
 use ee_base::math::types::GeRectangle;
-use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle, UnitId};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::units::cu_body::game::Game;
 use ee_sim::units::player_units;
@@ -17,7 +17,7 @@ use crate::editor::editor_form_ffi;
 use crate::editor::editor_unit_ffi::{send_to_unit_tab, UnitEvent};
 use crate::gamecpp::map::terrain_in;
 use crate::gamecpp::mrecord::{self, EeGamecppMrValue};
-use crate::gamecpp::records::{player_at, uc_at_in, unit_handle_opt_in, with_unit_in};
+use crate::gamecpp::records::{player_in, with_unit_in};
 use crate::lle::nemsg;
 use crate::sim_world::WorldCell;
 
@@ -38,21 +38,21 @@ fn map(world: &World) -> usize {
 
 /// Remove a unit as the bulldozer and the deletion do: a resource emptied first, killed, taken from its player.
 fn remove(owner: &WorldCell, id: UnitId, world: &mut World) {
-    let unit = unit_handle_opt_in(Some(id), world) as u64;
+    let unit = world.units().key_of(id);
     let class = world.units().get(id).and_then(|unit| world.class(unit.unit.mUnitClass?));
     let category = class.expect("live editor class").fields.mCategory;
     if category == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource as u32 {
         world.units_mut().get_mut(id).expect("live editor unit").unit.mResourceAmount = 0;
     }
     kill(owner, unit, world);
-    let player = crate::gamecpp::records::unit_player_in(unit as usize, world);
-    if let Some(unit) = ee_sim::ids::UnitHandle::from_u64(unit) {
-        player_units::kill_unit(owner, player as u64, unit, false, world);
+    let player = crate::gamecpp::records::owner_of(unit, world);
+    if let Some(unit) = unit {
+        player_units::kill_unit(owner, player, unit, false, world);
     }
 }
 
-fn kill(owner: &WorldCell, unit: u64, world: &mut World) {
-    ee_sim::units::unit_calls::game::kill_for(owner, UnitHandle::from_u64(unit), false, false, false, world);
+fn kill(owner: &WorldCell, unit: Option<UnitHandle>, world: &mut World) {
+    ee_sim::units::unit_calls::game::kill_for(owner, unit, false, false, false, world);
 }
 
 impl SeaHost for Host<'_> {
@@ -71,8 +71,8 @@ impl SeaHost for Host<'_> {
             chance: terrain.chance,
         })
     }
-    fn ambient_class(&self, terrain: i32, index: i32) -> i32 {
-        crate::gamecpp::db_media::editor_terrain(terrain).and_then(|t| t.class(index)).unwrap_or(0)
+    fn ambient_class(&self, terrain: i32, index: i32) -> Option<ClassId> {
+        crate::gamecpp::db_media::editor_terrain(terrain)?.class(index)
     }
     fn seed(&self) -> u32 {
         ee_base::time::current_time() as u32
@@ -96,18 +96,11 @@ impl SeaHost for Host<'_> {
         let area = [r.left, r.right, r.top, r.bottom];
         crate::gamecpp::map_more::paint_rect(self.owner(), map(world), area, t, x, world);
     }
-    fn plant(&mut self, class: i32, tile: [i32; 2], world: &mut World) {
-        let player = player_at(world, 0);
-        if ee_sim::units::uu_ffi::can_build_at(
-            self.owner(),
-            ee_sim::ids::PlayerHandle::from_u64(player as u64),
-            class,
-            tile,
-            false,
-            world,
-        ) {
+    fn plant(&mut self, class: ClassId, tile: [i32; 2], world: &mut World) {
+        let player = player_in(world, 0);
+        if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class.raw().into(), tile, false, world) {
             let player = crate::gamecpp::player_id(player, world) as i32;
-            let class = ee_sim::ids::UnitClassHandle::from_raw(uc_at_in(world, class as usize));
+            let class = world.unit_classes().handle_at(class.index());
             ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, None, tile, player, false, world);
         }
     }
@@ -142,14 +135,14 @@ impl SeaHost for Host<'_> {
         for handle in tile {
             let id = world.units().id_of_handle(handle).expect("live editor unit");
             let first = first_part(world, id);
-            let unit = unit_handle_opt_in(Some(first), world);
+            let unit = world.units().key_of(first);
             crate::gamecpp::unit_reference(self.owner(), unit, world);
             units.push((first, is_path_point(world, first)));
         }
         units
     }
     fn remove_unit(&mut self, id: UnitId, world: &mut World) {
-        let unit = unit_handle_opt_in(Some(id), world);
+        let unit = world.units().key_of(id);
         remove(self.owner(), id, world);
         crate::gamecpp::unit_dereference(self.owner(), unit, world);
     }
@@ -177,11 +170,11 @@ impl SelectionHost for Selection<'_> {
         world.units().id_of_handle(editor_form_ffi::selected_unit(index as u32, world)?.raw_u64())
     }
     fn select(&mut self, unit: UnitId, world: &mut World) {
-        let unit = UnitHandle::from_raw(unit_handle_opt_in(Some(unit), world)).expect("live editor unit");
+        let unit = world.units().key_of(unit).expect("live editor unit");
         run_form_command(FormCommand::Select(unit), world);
     }
     fn deselect(&mut self, unit: Option<UnitId>, world: &mut World) {
-        run_form_command(FormCommand::Deselect(UnitHandle::from_raw(unit_handle_opt_in(unit, world))), world);
+        run_form_command(FormCommand::Deselect(world.units().key_of_opt(unit)), world);
     }
     fn deselect_first(&mut self, world: &mut World) {
         run_form_command(FormCommand::DeselectFirst, world);
@@ -194,37 +187,30 @@ impl SelectionHost for Selection<'_> {
     }
 
     fn unit(&self, id: SavedUnitId, world: &World) -> Option<UnitId> {
-        let unit = crate::rts::world::unit(&world.rts_record, id.raw(), world);
-        world.units().id_of_handle(unit as u64)
+        world.units().id_of_handle(crate::rts::world::unit(&world.rts_record, id.raw(), world))
     }
     fn player_unit(&self, player: PlayerId, id: SavedUnitId, world: &World) -> Option<UnitId> {
-        let player = player_at(world, player.index());
-        let unit = player_units::player_unit_in(world, ee_sim::ids::PlayerHandle::from_raw(player)?, id.raw())?;
+        let player = player_in(world, player.index());
+        let unit = player_units::player_unit_in(world, player?, id.raw())?;
         world.units().id_of_handle(unit.as_handle())
     }
-    fn pick(&mut self, rectangle: GeRectangle, unit_type: i32, world: &World) -> Vec<SavedUnitId> {
+    fn pick(&mut self, rectangle: GeRectangle, class: Option<ClassId>, world: &World) -> Vec<SavedUnitId> {
         use crate::gamecpp::picker::{pick_ids, PickScope};
-        pick_ids(self.0, &rectangle, PickScope::Pickable, unit_type, world).into_iter().map(SavedUnitId::new).collect()
+        pick_ids(self.0, &rectangle, PickScope::Pickable, class, world).into_iter().map(SavedUnitId::new).collect()
     }
     fn pick_at_mouse(&mut self, world: &mut World) -> Option<UnitId> {
         crate::gamecpp::editor_actions_host::pick_at_mouse(self.0, world)
     }
     fn release(&mut self, unit: UnitId, world: &mut World) {
-        crate::gamecpp::unit_dereference(self.0, unit_handle_opt_in(Some(unit), world), world);
+        crate::gamecpp::unit_dereference(self.0, world.units().key_of(unit), world);
     }
 
     fn rotate(&mut self, unit: UnitId, yaw: f32, world: &mut World) {
-        let unit = unit_handle_opt_in(Some(unit), world);
+        let unit = world.units().key_of(unit);
         let mut t = crate::gamecpp::records::complex_location_in(unit, world);
         t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
-        let complex = crate::gamecpp::records::complex_of_in(unit, world);
-        ee_sim::units::u12a_small::game::set_transformation_of(
-            self.0,
-            ee_sim::ids::UnitHandle::from_raw(complex),
-            &t.m,
-            true,
-            world,
-        );
+        let complex = crate::gamecpp::records::complex_unit(unit, world);
+        ee_sim::units::u12a_small::game::set_transformation_of(self.0, complex, &t.m, true, world);
     }
     fn remove_simple(&mut self, unit: UnitId, world: &mut World) {
         remove(self.0, unit, world);
@@ -246,32 +232,21 @@ impl SelectionHost for Selection<'_> {
         }
     }
     fn kill_cargo(&mut self, unit: UnitId, world: &mut World) {
-        let unit = unit_handle_opt_in(Some(unit), world) as u64;
-        ee_sim::units::cu_cargo::kill_cargo(
-            &mut Game::for_owner(self.0),
-            ee_sim::ids::UnitHandle::from_u64(unit),
-            world,
-        );
+        let unit = world.units().key_of(unit);
+        ee_sim::units::cu_cargo::kill_cargo(&mut Game::for_owner(self.0), unit, world);
     }
     fn kill_part(&mut self, unit: UnitId, player: Option<PlayerId>, world: &mut World) {
-        let unit = unit_handle_opt_in(Some(unit), world) as u64;
-        let player = player.map_or(0, |player| world.player_handle(player));
+        let unit = world.units().key_of(unit);
+        let player = player.and_then(|player| world.player_key(player));
         kill(self.0, unit, world);
-        if let Some(unit) = ee_sim::ids::UnitHandle::from_u64(unit) {
+        if let Some(unit) = unit {
             player_units::kill_unit(self.0, player, unit, false, world);
         }
     }
     fn unload(&mut self, container: UnitId, index: usize, world: &mut World) {
-        let container = unit_handle_opt_in(Some(container), world);
+        let container = world.units().key_of(container);
         let location = with_unit_in(container, |unit| unit.physical_model.location, world);
-        let (container, index) = (container as u64, index as i64);
-        ee_sim::units::cu_body::game::unload_cargo_at_matrix(
-            self.0,
-            ee_sim::ids::UnitHandle::from_u64(container),
-            index,
-            &location.m,
-            world,
-        );
+        ee_sim::units::cu_body::game::unload_cargo_at_matrix(self.0, container, index as i64, &location.m, world);
     }
 }
 
@@ -305,7 +280,8 @@ fn lasso(message: usize) -> Option<Lasso> {
     } else {
         return None;
     };
-    Some(Lasso { mode, rectangle: mrecord::rectangle(message), unit_type: mrecord::word(message, 4) as i32 })
+    let class = u16::try_from(mrecord::word(message, 4)).ok().filter(|&class| class != 0).map(ClassId::new);
+    Some(Lasso { mode, rectangle: mrecord::rectangle(message), class })
 }
 
 impl Selection<'_> {
@@ -340,7 +316,7 @@ impl Selection<'_> {
     /// `EESEALasso::SelectInRectangle`: the selected units in the rectangle deselected, the action posted (the
     /// original's second argument is unused).
     pub(crate) fn deselect_in(&mut self, rectangle: GeRectangle, action: usize, world: &mut World) {
-        lasso_select(self, Lasso { mode: LassoMode::Remove, rectangle, unit_type: 0 }, world);
+        lasso_select(self, Lasso { mode: LassoMode::Remove, rectangle, class: None }, world);
         crate::commands::runtime::post(action);
     }
 }

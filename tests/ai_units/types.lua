@@ -1,4 +1,4 @@
--- TEST ONLY: the `type` filter of ai.units / ai.seen / ai.memory as a list of class names (docs/AI_LUA_UNITS.md §2.2).
+-- TEST ONLY: the `type` filter of ai.units / ai.seen / ai.memory as a list of class names (docs/Ai/AI_LUA_UNITS.md §2.2).
 -- Every 60 s until 300 s: the ids of a list equal the union of the ids of its names one by one; an unknown name in a
 -- list is left out; a list of unknown names and an unknown single name match nothing. `types.*` lines go to the trace.
 local P = {}
