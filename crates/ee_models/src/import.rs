@@ -360,8 +360,13 @@ impl<'a, 'b> Importer<'a, 'b> {
             self.spend((fc as u64).saturating_mul(8 * n as u64))?;
             pverts[pi].resize(fc, Vec::new());
             for f in 0..fc {
-                let (mut fp, mut fn_) = (pos.clone(), nor.clone());
-                if f > 0 {
+                let vertex =
+                    |i: usize, p: [f32; 3], n: [f32; 3]| [p[0], p[1], p[2], n[0], n[1], n[2], uv[2 * i], uv[2 * i + 1]];
+                let (pos, nor) = (pos.as_chunks::<3>().0, nor.as_chunks::<3>().0);
+                let vertices = pos.iter().zip(nor).enumerate();
+                pverts[pi][f] = if f == 0 {
+                    vertices.map(|(i, (p, n))| vertex(i, *p, *n)).collect()
+                } else {
                     let t = &p.targets[f - 1];
                     let dp = match attribute(t, AttributeKind::Position) {
                         Some(a) => self.floats(self.accessor(a.accessor))?,
@@ -374,17 +379,14 @@ impl<'a, 'b> Importer<'a, 'b> {
                     if dp.len() != 3 * n || dn.len() != 3 * n {
                         return fail("morph target counts differ");
                     }
-                    for i in 0..3 * n {
-                        fp[i] = f32r(pos[i] as f64 + dp[i] as f64);
-                        fn_[i] = f32r(nor[i] as f64 + dn[i] as f64);
-                    }
-                }
-                pverts[pi][f] = (0..n)
-                    .map(|i| {
-                        let (p, n, t) = (&fp[3 * i..3 * i + 3], &fn_[3 * i..3 * i + 3], &uv[2 * i..2 * i + 2]);
-                        [p[0], p[1], p[2], n[0], n[1], n[2], t[0], t[1]]
-                    })
-                    .collect();
+                    let moved = |a: &[f32; 3], d: &[f32; 3]| -> [f32; 3] {
+                        std::array::from_fn(|c| f32r(a[c] as f64 + d[c] as f64))
+                    };
+                    vertices
+                        .zip(dp.as_chunks::<3>().0.iter().zip(dn.as_chunks::<3>().0))
+                        .map(|((i, (p, n)), (dp, dn))| vertex(i, moved(p, dp), moved(n, dn)))
+                        .collect()
+                };
             }
             if p.indices != 0 {
                 let a = self.accessor(p.indices);
@@ -471,24 +473,16 @@ impl<'a, 'b> Importer<'a, 'b> {
                 {
                     return fail("EE_model frameFixes does not match the vertices");
                 }
-                let values = self.floats(a)?;
-                let Some((size, base)) = d.sparse_index_bytes(a) else {
-                    return fail("EE_model frameFixes does not match the vertices");
-                };
-                for j in 0..a.sparse.count as usize {
-                    let mut idx = 0usize;
-                    for b in 0..size {
-                        let Some(v) = base.get(j * size + b) else {
-                            return fail("EE_model frameFixes does not match the vertices");
-                        };
-                        idx |= (*v as usize) << (8 * b);
-                    }
+                // the fixed numbers only: the accessor is one of zeros but for them, six for each vertex
+                self.spend(a.sparse.count)?;
+                let vertices = &mut m.vertices[fi];
+                let fixed = d.sparse_elements(a, |index, value| {
                     // `validate` checked the sparse indices against the count (6 per vertex)
-                    let (vertex, component) = (idx / 6, idx % 6);
-                    if idx >= values.len() || vertex >= m.vertices[fi].len() {
-                        return fail("EE_model frameFixes does not match the vertices");
-                    }
-                    m.vertices[fi][vertex][component] = values[idx];
+                    vertices.get_mut(index as usize / 6)?[index as usize % 6] = value[0];
+                    Some(())
+                });
+                if fixed.is_none() {
+                    return fail("an accessor cannot be read");
                 }
             }
         }

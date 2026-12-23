@@ -5,7 +5,7 @@
 //! with its name and the problem (`ESVerify`).
 
 use crate::openformats::gltf_to_model;
-use ee_base::fs::path_obj::{FoundFile, FsPath};
+use ee_base::fs::path_obj::FsPath;
 use ee_base::png::{png_to_picture, png_to_texture, Failure, PngTexture};
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use ee_sim::geom::catalog::{CatalogBuilder, ModelCatalog};
@@ -51,21 +51,9 @@ impl OpenFormatHost for FsPathHost<'_> {
         if name.contains(&0) {
             return None;
         }
-        let mut file = self.0?.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name).ok()?;
-        read_whole(&mut file)
+        let file = self.0?.lock().unwrap_or_else(std::sync::PoisonError::into_inner).open_whole(name).ok()?;
+        file.read()
     }
-}
-
-/// A whole file's bytes; None when it cannot be read (it is closed after a successful open).
-fn read_whole(file: &mut FoundFile) -> Option<Vec<u8>> {
-    const K_FILE_ACCESS_READ: u32 = 1;
-    file.as_file_mut().open(K_FILE_ACCESS_READ).ok()?;
-    let data = file.as_file().length().ok().and_then(|length| {
-        let mut data = vec![0; length as usize];
-        (length == 0 || file.as_file_mut().read(&mut data) == Ok(length as usize)).then_some(data)
-    });
-    let _ = file.as_file_mut().close();
-    data
 }
 
 /// "models\x" -> "models\" (the directory part, with its separator).
