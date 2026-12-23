@@ -7,7 +7,7 @@
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::{EeGfxEffectRecord, OpResult, Stop};
 
 /// `kEffect3DMultiEffect`
 pub const EE_GFX_EFFECT_KIND_MULTI_EFFECT: EffectKind = EffectKind(0x3b);
@@ -22,7 +22,7 @@ pub fn multi<H: Effect3DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     _x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     match op {
         EeGfxEffect3DOp::Create | EeGfxEffect3DOp::CreateAt | EeGfxEffect3DOp::CreateLine => {
             h.create_linked(1);
@@ -30,11 +30,11 @@ pub fn multi<H: Effect3DHost>(
             if g.has_linked3 {
                 h.create_linked(3);
             }
-            0
+            Ok(())
         }
-        EeGfxEffect3DOp::Queue => 10,
-        EeGfxEffect3DOp::Step => 7,
-        _ => 0,
+        EeGfxEffect3DOp::Queue => Err(Stop::Unseen),
+        EeGfxEffect3DOp::Step => Err(Stop::Ended),
+        _ => Ok(()),
     }
 }
 

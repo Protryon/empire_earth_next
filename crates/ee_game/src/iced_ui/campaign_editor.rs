@@ -11,6 +11,7 @@
 
 use ee_base::plat_ui::rect::{UiPoint, UiRect};
 use ee_base::plat_ui::text_box::{self, BarInput, TextBoxGeometry};
+use ee_base::string_ids;
 use ee_iced::{ButtonSkin, Element, FlatButton, FlatButtonSkin, ProbeWrap, SkinnedButton, SkinnedCombo, UiRenderer};
 use iced_core::{Background, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text_input, Space, Stack};
@@ -26,7 +27,7 @@ use crate::menu::campaign_editor::{
 /// The campaign editor's form id (`dbuiforms.csv`, `campaign_editor_form`).
 pub const FORM_CAMPAIGN_EDITOR: u32 = 24;
 
-// Control IDs on `campaign_editor_form` (`menu/campaign_editor.rs`, `dbuicontrols.csv`).
+// The controls' ids: keys of `dbuicontrols.csv` (`campaign_editor_form`), which has their places and fonts.
 pub const CTL_NAME_EDIT: u32 = 2;
 pub const CTL_AUTHOR_EDIT: u32 = 3;
 pub const CTL_EMAIL_EDIT: u32 = 7;
@@ -57,48 +58,30 @@ pub(crate) fn control_event(control: u32) -> Option<CampaignEditorEvent> {
     }
 }
 
-// String table IDs (`dbuicontrols.csv`, `campaign_editor_form`).
-const IDS_CAMPAIGN_NAME: u32 = 7084;
-const IDS_CIV_NAME: u32 = 7064;
-const IDS_AUTHOR_NAME: u32 = 7086;
-const IDS_AUTHOR_EMAIL: u32 = 7087;
-const IDS_BACKGROUND_IMAGE: u32 = 7169;
-const IDS_PASSWORD: u32 = 30205;
-const IDS_CAMPAIGNS: u32 = 7042;
-const IDS_CAMPAIGN_DESCRIPTION: u32 = 7088;
-const IDS_AVAILABLE_SCENARIOS: u32 = 7089;
-const IDS_SCENARIOS_IN_CAMPAIGN: u32 = 7090;
-const IDS_CUSTOM_ASSETS: u32 = 7128;
-
-const IDS_NEW: u32 = 7033;
-const IDS_SAVE: u32 = 7001;
-const IDS_DELETE: u32 = 7003;
-const IDS_OK: u32 = 7021;
-const IDS_ADD: u32 = 7035;
-const IDS_REMOVE: u32 = 7036;
-const IDS_MOVE_UP: u32 = 7091;
-const IDS_MOVE_DOWN: u32 = 7092;
-
-const IDS_BACK: u32 = 7063;
-const IDS_SCENARIO_EDITOR: u32 = 30202;
-/// `IDS_SE_MAP_NONE` (`<NONE>`), the background combo box's first line (`fill_backgrounds`).
-const IDS_NONE: u32 = 20009;
-
 const LABEL_IDS: [u32; 11] = [
-    IDS_CAMPAIGN_NAME,
-    IDS_CIV_NAME,
-    IDS_AUTHOR_NAME,
-    IDS_AUTHOR_EMAIL,
-    IDS_BACKGROUND_IMAGE,
-    IDS_PASSWORD,
-    IDS_CAMPAIGNS,
-    IDS_CAMPAIGN_DESCRIPTION,
-    IDS_AVAILABLE_SCENARIOS,
-    IDS_SCENARIOS_IN_CAMPAIGN,
-    IDS_CUSTOM_ASSETS,
+    string_ids::IDS_CAMPAIGN_NAME,
+    string_ids::IDS_CIVILIZATION_NAME,
+    string_ids::IDS_AUTHORS_NAME,
+    string_ids::IDS_AUTHORS_E_MAIL,
+    string_ids::IDS_BACKGROUND_IMAGE,
+    string_ids::IDS_LOBBY_PASSWORD,
+    string_ids::IDS_CAMPAIGNS,
+    string_ids::IDS_CAMPAIGN_DESCRIPTION,
+    string_ids::IDS_AVAILABLE_SCENARIOS,
+    string_ids::IDS_SCENARIOS_IN_CAMPAIGN,
+    string_ids::IDS_CUSTOM_ASSETS,
 ];
 
-const ACTION_IDS: [u32; 8] = [IDS_NEW, IDS_SAVE, IDS_DELETE, IDS_OK, IDS_ADD, IDS_REMOVE, IDS_MOVE_UP, IDS_MOVE_DOWN];
+const ACTION_IDS: [u32; 8] = [
+    string_ids::IDS_MENU_NEW,
+    string_ids::IDS_SAVE,
+    string_ids::IDS_MENU_DELETE,
+    string_ids::IDS_MENU_OK,
+    string_ids::IDS_MENU_ADD,
+    string_ids::IDS_MENU_REMOVE,
+    string_ids::IDS_UP,
+    string_ids::IDS_DOWN,
+];
 
 /// Read-only host interface for reading form 24's current campaign editor state.
 pub trait CampaignEditorUiHost {
@@ -185,7 +168,7 @@ impl Snapshot {
         let description_scroll = unlocked.then(|| host.description_scroll()).flatten();
         let description_top = unlocked.then(|| host.description_top()).flatten();
 
-        let none_label = tr(host, IDS_NONE);
+        let none_label = tr(host, string_ids::IDS_SE_MAP_NONE);
         let mut backgrounds = host.combo_lines(CTL_BACKGROUND_COMBO);
         if backgrounds.is_empty() {
             backgrounds.push(none_label.clone());
@@ -204,8 +187,8 @@ impl Snapshot {
         let assets = host.list_lines(CTL_ASSETS_LIST);
         let labels = LABEL_IDS.map(|id| tr(host, id));
         let action_labels = ACTION_IDS.map(|id| tr(host, id));
-        let scenario_editor_label = tr(host, IDS_SCENARIO_EDITOR);
-        let back_label = tr(host, IDS_BACK);
+        let scenario_editor_label = tr(host, string_ids::IDS_SCENARIO_EDITOR);
+        let back_label = tr(host, string_ids::IDS_BACK);
 
         Self {
             name,
@@ -410,9 +393,9 @@ impl CampaignEditorScreen {
         es.scroll.thumb?;
         let (geometry, _) = self.description_geometry()?;
         let input = match *call {
-            ListScrollCall::Step { by, .. } => BarInput::Step(by),
-            ListScrollCall::Drag { x, y, .. } => BarInput::DragTo(UiPoint { x: x as f32, y: y as f32 }),
-            ListScrollCall::Release { x, y, .. } => BarInput::ReleaseAt(UiPoint { x: x as f32, y: y as f32 }),
+            ListScrollCall::Step { by } => BarInput::Step(by),
+            ListScrollCall::Drag { x, y } => BarInput::DragTo(UiPoint { x: x as f32, y: y as f32 }),
+            ListScrollCall::Release { x, y } => BarInput::ReleaseAt(UiPoint { x: x as f32, y: y as f32 }),
             // (the toolkit's edit box took no wheel)
             ListScrollCall::Wheel { .. } => return None,
         };
@@ -845,15 +828,7 @@ impl CampaignEditorScreen {
                 down: &self.assets.controls.scroll_down,
             };
             let (w, h) = ((r - l + 1.0) * sx, (b - t + 1.0) * sy);
-            let bar = edit_scroll::view_bar(
-                art,
-                CTL_DESCRIPTION_EDIT,
-                Some(&es.scroll),
-                (w, h),
-                t,
-                (sx, sy),
-                Message::DescriptionScroll,
-            );
+            let bar = edit_scroll::view_bar(art, Some(&es.scroll), (w, h), t, (sx, sy), Message::DescriptionScroll);
             layers.push(place_rect(Rectangle { x: l * sx, y: t * sy, width: w, height: h }, bar));
         }
 

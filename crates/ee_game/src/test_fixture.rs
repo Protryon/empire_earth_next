@@ -312,7 +312,11 @@ pub(super) fn class_step(
     if class == 0 || unit == 0 {
         return;
     }
-    let kind = gc::records::with_class(class, |rec| rec.links.mPhysicsModel, sim_world);
+    let kind = gc::records::with_class(
+        ee_sim::ids::UnitClassHandle::from_raw(class),
+        |rec| rec.links.mPhysicsModel,
+        sim_world,
+    );
     if let Some((kind, unit)) = kind.zip(sim_world.units().id_of_handle(unit as u64)) {
         sys::ee_units_pm_step0(owner, kind, unit, sim_world);
     }

@@ -1,17 +1,18 @@
 //! The Graphics Thread's other render objects' bodies (were EEROUserInterface.cpp, EEUnitPicker.cpp's EEROWater,
-//! EEROGroundShadows.cpp, EEROTerrain.cpp, EERenderSnapshot.cpp, EEMouse.cpp, EERenderCapture.cpp): the UI's frame,
+//! EEROGroundShadows.cpp, EEROTerrain.cpp, EERenderSnapshot.cpp, EEMouse.cpp): the UI's frame,
 //! z-buffer clears and polygons, the water's pass, the ground shadows' lists, the terrain's frame, sky media and
-//! scene, the render snapshot, the mouse's extra pointers and RFIL's fill. Each C++ call or member is a case of
+//! scene, the render snapshot and the mouse's extra pointers. Each C++ call or member is a case of
 //! EERenderSnapshot.cpp's `EERoViewsOp` or EEMouse.cpp's `EEMouseOp`; the draws themselves are ee_gfx's.
 //!
-//! Only a game with a window runs the draws (the tour, gates.sh); RFIL's fill runs under its capture only.
+//! Only a game with a window runs the draws (the tour, gates.sh).
 
 use ee_render::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
+use ee_render::renderer::scene_state::ShadingSource;
 
 use ee_base::math::types::GeRectangle;
 use ee_base::math::um::floor;
 use ee_render::gfx::lighting::EeGfxLighting;
-use ee_render::gfx::rfil;
+use ee_render::gfx::render_lists::RenderLists;
 use ee_render::gfx::ro_terrain::{self, EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene};
 use ee_render::gfx::shadows::{EeGfxShadow, EeGfxShadowScene, EeGfxUnitShadow};
 use ee_render::renderer::scene_state::SceneCamera;
@@ -91,16 +92,13 @@ pub fn water_render_scene(g: &mut System, s: &Snapshot, owner: &crate::sim_world
         s.blending = (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         s.z_buffer = ZBufferMode::TestOnly;
         s.z_compare = CompareFunction::LessEqual;
-        s.shading_color_source = 1;
+        s.shading = ShadingSource::Vertex;
         s.culling = CullMode::None;
         alpha_ref
     });
-    let (off, fog) = (
-        super::render_object::lighting_ops(g.renderer(), EeGfxLighting::Off),
-        super::render_object::lighting_ops(g.renderer(), EeGfxLighting::SceneFog),
-    );
     let r = g.renderer();
-    [off, fog].iter().for_each(|ops| apply_lighting(r, ops));
+    apply_lighting(r, EeGfxLighting::Off);
+    apply_lighting(r, EeGfxLighting::SceneFog);
     if let Some(map) = s.map {
         draw_water(g, &owner.terrain_views.read(map));
     }
@@ -146,12 +144,10 @@ fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
 
 // ---- EEROGroundShadows
 
-/// The snapshot mesh's water information at a tile (-1 off the map).
-fn gs_tile_water(s: &Snapshot, x: u32, y: u32) -> i32 {
-    s.water
-        .get(y as usize)
-        .and_then(|(start, row)| row.get(x.wrapping_sub(*start) as usize))
-        .map_or(-1, |v| i32::from(*v))
+/// The snapshot mesh's water information at a tile (none off the map).
+fn gs_tile_water(s: &Snapshot, x: u32, y: u32) -> Option<u8> {
+    let (start, row) = s.water.get(y as usize)?;
+    row.get(x.wrapping_sub(*start) as usize).copied()
 }
 
 fn gs_effects(g: &mut System) {
@@ -164,7 +160,7 @@ fn gs_effects(g: &mut System) {
 /// shadow scale), in their order.
 // `!(x > 0.0)`: a NaN shadow scale casts no shadow, as the C++'s test
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut Vec<EeGfxUnitShadow>) {
+fn gs_lists(frame: &RenderLists<'_>, shadows: &mut Vec<EeGfxShadow>, units: &mut Vec<EeGfxUnitShadow>) {
     for pair in frame.object_maps[Layer::Shadow as usize].iter() {
         let Some(s) = frame.object(pair.slot) else { continue };
         shadows.push(EeGfxShadow {
@@ -686,64 +682,6 @@ fn sn_take_terrain(s: &mut Snapshot, map: Option<ee_sim::ids::MapHandle>, sim_wo
     }
 }
 
-// ---- RFIL (TEST ONLY: ee/EERenderCapture.h)
-
-/// RFIL's fill record of the frame (EERenderObject::FillRenderLists, under the world's read lock): the render lists'
-/// view and the world's key. `info` is FillRenderLists' frame state (EERenderFrameInfo).
-pub(super) fn rc_fill(
-    lists: &mut super::ro_lists::FrameLists,
-    g: &mut System,
-    owner: &crate::sim_world::WorldCell,
-    camera: &ee_render::camera::GameCamera,
-    info: &super::render_object::FrameInfo,
-    unit_count: f32,
-    sim_world: &ee_sim::World,
-) {
-    let renderer = g.renderer();
-    if !renderer.fill_capture.active() {
-        return;
-    }
-    let ticks = owner.try_physics().map_or(0, |physics| physics.worker().rts.mTicksRun.get());
-    let world_transformation = sim_world.rts_record.mTransformation;
-    let flags = (if camera.free() { 1 } else { 0 })
-        | (if super::orthographic() { 2 } else { 0 })
-        | (if info.ambient.is_some() { 4 } else { 0 });
-
-    // Snapshot list identities before borrowing the simulation. Resolving
-    // model names and writing the record may acquire unrelated locks.
-    let handles: Vec<_> = lists.units[..lists.unit_count as usize]
-        .iter()
-        .filter_map(|u| u.head.info)
-        .chain(lists.ghosts.iter().filter_map(|g| g.unit.head.info))
-        .collect();
-    use ee_sim::units::group_obj::GroupRecords;
-    let (picked, world_key, classes) = {
-        let world = sim_world;
-        let (player, group) = world.current_selection().expect("RFIL player");
-        let picked = info.picked_unit.map_or(-1, |unit| {
-            world.units().get_by_handle(unit.raw_u64()).expect("live picked unit").rts.mUnitID as i32
-        });
-        let world_key = super::render_object::world_key(owner, world, player.raw_u64(), group);
-        (picked, world_key, rfil::ClassNames::capture(world, handles))
-    };
-    let session = owner.shared();
-    let f = rfil::EeGfxRfilFrame {
-        frame: info.frame,
-        ticks,
-        sway: info.scene.sway,
-        yaw: info.yaw,
-        world_transformation,
-        flags,
-        picked,
-        world_key,
-        fighting: info.fighting,
-        unit_count,
-        ..lists.view(Some(session.graphics.active()))
-    };
-    let models = renderer.media().models.clone();
-    renderer.fill_capture.write(&models, &classes, &f);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -756,10 +694,10 @@ mod tests {
 
     #[test]
     fn a_frame_retains_its_ordered_pairs_after_the_next_fill() {
-        use ee_render::gfx::rfil::{EeGfxRfilPair, EeGfxRfilPairs, UnitSlot};
-        let mut pairs = EeGfxRfilPairs::default();
+        use ee_render::gfx::render_lists::{ListEntries, ListEntry, UnitSlot};
+        let mut pairs = ListEntries::default();
         assert!(pairs.is_empty());
-        std::sync::Arc::make_mut(&mut pairs).push(EeGfxRfilPair { texture: None, slot: UnitSlot(3) });
+        std::sync::Arc::make_mut(&mut pairs).push(ListEntry { texture: None, slot: UnitSlot(3) });
         let reader = pairs.clone();
         std::sync::Arc::make_mut(&mut pairs).clear();
         assert_eq!(reader[0].slot, UnitSlot(3));

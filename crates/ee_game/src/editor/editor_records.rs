@@ -132,7 +132,7 @@ pub(crate) enum Edit<'a> {
     Looping(bool),
     Cinematic(bool),
     Duration(u32),
-    Operator(TriggerList, usize, i32),
+    Operator(TriggerList, usize, ee_sim::scenario::kinds::Join),
     Delete(TriggerList, usize),
     Condition { index: usize, negate: bool, value: u32 },
     Effect { index: usize, delay: u32, value: u32 },
@@ -212,7 +212,7 @@ mod tests {
         for edit in [
             Edit::Cinematic(true),
             Edit::Condition { index: 0, negate: true, value: 17 },
-            Edit::Operator(TriggerList::Conditions, 0, 1),
+            Edit::Operator(TriggerList::Conditions, 0, ee_sim::scenario::kinds::Join::And),
             Edit::Effect { index: 0, delay: 9, value: 11 },
         ] {
             edit.apply(&mut store, trigger).unwrap();
@@ -221,7 +221,7 @@ mod tests {
         assert!(t.mFields.mIsInCinematic);
         assert_eq!(t.mConditions.items.len(), 2);
         let c = store.cond_entry(t.mConditions.items[0]).unwrap();
-        assert_eq!((c.mValue, c.mIsNot, c.mOperator), (17, true, 1));
+        assert_eq!((c.mValue, c.mIsNot, c.mOperator), (17, true, ee_sim::scenario::kinds::Join::And));
         let e = store.eff_entry(t.mEffects.items[0]).unwrap();
         assert_eq!((e.mDelay, e.mEffectIndex), (9, 11));
 
@@ -230,6 +230,6 @@ mod tests {
         assert_eq!(t.mConditions.items.len(), 1);
         let c = store.cond_entry(t.mConditions.items[0]).unwrap();
         assert_eq!((c.mValue, c.mIsNot), (17, true));
-        assert_eq!(c.mOperator, ee_sim::scenario::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END);
+        assert_eq!(c.mOperator, ee_sim::scenario::kinds::Join::End);
     }
 }

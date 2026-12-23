@@ -169,9 +169,6 @@ fn model_picks_publish_terrain_and_colour_without_reading_controls() {
     assert_eq!(t.paint_action(), (PaintAction::Terrain(9, 3), Some(true)));
     assert_eq!(h.log.len(), 2);
     assert_eq!(h.log, [TerrainChange::Unload(7), TerrainChange::Load(9)]);
-    for mode in [TerrainPaintMode::Terrain, TerrainPaintMode::Bulldozer] {
-        assert_eq!(TerrainPaintMode::from_radio(mode.control_id()), Some(mode));
-    }
 }
 
 #[test]

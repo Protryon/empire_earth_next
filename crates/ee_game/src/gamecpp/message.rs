@@ -873,7 +873,9 @@ pub(crate) fn group_marker(
     } else {
         fx_world::create(Some(effect), EffectSite::Unit { unit, keeps_unit: false, goal_index: queue }, sim_world)
     };
-    fx_world::set_local(made.handle.unwrap_or(0), marker.player_id as i32, sim_world);
+    if let Some(handle) = made {
+        fx_world::set_local(handle, marker.player_id as i32, sim_world);
+    }
 }
 
 #[cfg(test)]

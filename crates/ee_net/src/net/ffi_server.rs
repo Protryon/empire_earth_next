@@ -852,6 +852,28 @@ mod tests {
         server.free();
     }
 
+    /// The new host of a game may leave while it still waits for the other players to come back.
+    #[test]
+    fn a_server_stops_while_it_waits_for_players_to_come_back() {
+        let server = server_on(&unused_plugin(), None, Arc::default());
+        assert_eq!(server.start_threads(), Ok(()));
+        assert_eq!(server.start_waiting_for_reconnects(1), Ok(()));
+        // the main thread takes this event after the one before: once the time is 0, it waits for the players
+        server.set_event(EeNetSvEvent::ResumeMigratedGame).unwrap();
+        let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while server.get(EeNetSvGet::WaitForReconnectsTime) != Some(0) {
+            assert!(std::time::Instant::now() < patience, "the main thread did not begin to wait");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (stopped, stop) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            assert_eq!(server.stop_threads(), Ok(()));
+            server.free();
+            stopped.send(()).unwrap();
+        });
+        stop.recv_timeout(std::time::Duration::from_secs(20)).expect("the server does not stop");
+    }
+
     /// A message as a number: its type, the sender its bytes name, and the message inside it, as two more bytes.
     #[derive(Default)]
     struct Received {

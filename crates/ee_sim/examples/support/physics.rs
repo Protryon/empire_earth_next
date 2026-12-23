@@ -220,11 +220,12 @@ pub(super) struct Driver {
     delivered: Mutex<Vec<Output>>,
     processed: u32,
     reservations: u32,
-    player: u64,
+    player: PlayerHandle,
     passengers: Option<[u64; 2]>,
     ambient: [u64; 2],
     technology: TechNodeId,
-    effects: EffectStore,
+    /// By passenger.
+    effects: EffectStore<usize>,
     pub(super) time_of_day: f32,
     pub(super) yaw: f32,
     next_environment: u32,
@@ -469,7 +470,7 @@ impl Driver {
             delivered: Mutex::default(),
             processed: 0,
             reservations: 0,
-            player: player.raw_u64(),
+            player,
             passengers,
             technology,
             effects,
@@ -542,7 +543,7 @@ impl Driver {
         let purchase = if n.is_multiple_of(2) || (n > 1 && n % 8 == 1) {
             self.processed = self.processed.wrapping_add(1);
             let owner: &dyn GameWorld = if connected { &*self } else { self.store.as_ref() };
-            let refs = player::refs_of(owner, PlayerHandle::from_u64(self.player)).unwrap();
+            let refs = player::refs_of(owner, Some(self.player)).unwrap();
             let node = Some(self.technology);
             let mut pending = self.reservations;
             let result = player::with_ref(&refs, |account| {
@@ -779,15 +780,13 @@ impl Driver {
         for event in events {
             match event {
                 Event::Ignite(slot, handle) => {
-                    let key = slot + 1;
-                    assert_eq!(self.effects.find(handle.0), 0);
-                    self.effects.add(key, false, handle.0);
-                    assert_eq!(self.effects.find(handle.0), key);
+                    assert_eq!(self.effects.find(handle.0), None);
+                    self.effects.add(slot, false, handle.0);
+                    assert_eq!(self.effects.find(handle.0), Some(slot));
                 }
                 Event::SeatOut(_) | Event::LocalPlayerOut | Event::Preload(_) | Event::SavedGroup(_) => {}
                 Event::Finish(handle) => {
-                    let key = self.effects.find(handle.0);
-                    assert_ne!(key, 0, "finish must follow ignition");
+                    let key = self.effects.find(handle.0).expect("finish must follow ignition");
                     self.effects.unlink(key);
                     assert!(self.effects.erase(handle.0));
                 }

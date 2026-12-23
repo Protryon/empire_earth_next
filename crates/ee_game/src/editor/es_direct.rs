@@ -253,10 +253,7 @@ pub fn physics_post(message: u32, owner: &crate::sim_world::WorldCell) {
 
 use crate::gamecpp::net;
 use ee_net::net::ffi_comms::EeNetCommsField;
-
-/// `kSlotNone`, `kSlotServer` (rust/net/msgid.h).
-const SLOT_NONE: u8 = 255;
-const SLOT_SERVER: u8 = 254;
+use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 
 /// `gCommunications->IsServer()`.
 pub fn gv_is_server() -> bool {
@@ -439,11 +436,6 @@ pub fn sc_dsu_has_sound() -> bool {
 }
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
-
-/// `gWorld.GetCurrentPlayer()`.
-pub fn current_player(sim_world: &ee_sim::World) -> usize {
-    PlayerHandle::opt_raw(records::current_player_in(sim_world))
-}
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type(sim_world: &ee_sim::World) -> i64 {
@@ -1215,8 +1207,7 @@ pub fn world_dump_media(
 
 /// The file name without its extension (its last four bytes), kept as `target`. A spec that names no file leaves
 /// the target as it was.
-fn name_from_file(target: gobj::LoadName, spec: FileHandle) {
-    let name = spec.with(|f| f.spec().file.bytes().to_vec());
+fn name_from_file(target: gobj::LoadName, name: &[u8]) {
     if !name.is_empty() {
         target.assign_bytes(&name[..name.len().saturating_sub(4)]);
     }
@@ -1224,19 +1215,17 @@ fn name_from_file(target: gobj::LoadName, spec: FileHandle) {
 
 /// `gLoadSavedGameName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
 pub fn load_saved_game_name_from_spec(spec: FileHandle) {
-    name_from_file(gobj::LoadName::SavedGame, spec)
+    name_from_file(gobj::LoadName::SavedGame, &spec.file_name())
 }
 
 /// `gLoadScenarioName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
 pub fn load_scenario_name_from_spec(spec: FileHandle) {
-    name_from_file(gobj::LoadName::Scenario, spec)
+    name_from_file(gobj::LoadName::Scenario, &spec.file_name())
 }
 
-/// The same of the scenario intro's file (`EEScratch<FSFileSpec>(kScratchScenario)`).
+/// The same of the scenario the intro found.
 pub fn load_scenario_name_from_intro() {
-    load_scenario_name_from_spec(crate::ui_host::fs_direct::spec_slot(
-        crate::ui_host::scratch::SpecSlot::kScratchScenario,
-    ))
+    name_from_file(gobj::LoadName::Scenario, found_scenario().0.file.bytes())
 }
 
 /// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
@@ -1244,19 +1233,17 @@ pub fn lobby_options_map_type_from_spec(spec: FileHandle, sim_world: &ee_sim::Wo
     set_lobby_text(gobj::OPT_MAP_TYPE, &spec.file_name(), sim_world);
 }
 
-/// The same of the scenario intro's file.
+/// The same of the scenario the intro found.
 pub fn options_map_type_from_intro(sim_world: &ee_sim::World) {
-    lobby_options_map_type_from_spec(
-        crate::ui_host::fs_direct::spec_slot(crate::ui_host::scratch::SpecSlot::kScratchScenario),
-        sim_world,
-    )
+    set_lobby_text(gobj::OPT_MAP_TYPE, found_scenario().0.file.bytes(), sim_world);
 }
 
-/// `ee_screens_sci_get_scenario(EEUISCIFormManager::Get(), &EEScratch<FSFileSpec>(kScratchScenario))`.
+/// `EEUISCIFormManager::GetScenario`, the scenario found kept for the game's start.
 pub fn rc_si_get_scenario() -> u32 {
-    let spec = crate::ui_host::fs_direct::spec_slot(crate::ui_host::scratch::SpecSlot::kScratchScenario);
-    crate::menu::scenario_intro::live::scenario_into(spec) as u32
+    find_scenario() as u32
 }
+
+use crate::menu::scenario_intro::live::{find_scenario, found_scenario};
 
 // The campaign editor uses the same record for text edits, scenario lists and save/load.
 use crate::campaign::Field as EditorField;

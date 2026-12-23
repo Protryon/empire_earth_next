@@ -2,6 +2,7 @@
 //! element ID, not its position in a list. Release the store before evaluation.
 
 use super::{
+    kinds::ConditionKind,
     lists::ScenarioElementKind as Kind,
     store::{ScenarioLists, ScenarioStore},
 };
@@ -37,10 +38,9 @@ fn token_value(lists: &ScenarioLists<'_>, number: i32) -> (u32, bool, u32) {
 }
 
 fn token_condition(lists: &ScenarioLists<'_>, number: i32) -> Option<(u32, u32)> {
-    const PLAYER_ATTRIBUTE: u32 = 2;
     let id = find(lists, Kind::Conditions, number)?;
     let condition = &lists.by_id(id)?.as_condition()?.mFields;
-    (condition.mType == PLAYER_ATTRIBUTE).then_some((condition.mPlayer, condition.mAttribute))
+    condition.is(ConditionKind::PlayerAttribute).then_some((condition.mPlayer, condition.mAttribute))
 }
 
 #[cfg(not(test))]
@@ -137,7 +137,7 @@ mod tests {
         store.manager_mut(manager).unwrap().lists.list_mut(Kind::Conditions).push(id);
         *store.element_mut(id).unwrap().id_mut() = 5;
         let condition = &mut store.element_mut(id).unwrap().as_condition_mut().unwrap().mFields;
-        condition.mType = 2;
+        condition.mType = ConditionKind::PlayerAttribute.code();
         condition.mPlayer = 4;
         condition.mAttribute = 9;
         let lists = super::super::store::ScenarioLists::new(&store, Some(manager));
@@ -148,7 +148,7 @@ mod tests {
         assert_eq!(token_condition(&ScenarioLists::new(&store, Some(manager)), 0), None);
         store.element_mut(id).unwrap().as_condition_mut().unwrap().mFields.mType = 1;
         assert_eq!(token_condition(&ScenarioLists::new(&store, Some(manager)), 5), None);
-        assert_eq!((test.kind, test.player, test.attribute), (2, 4, 9));
+        assert_eq!((test.kind, test.player, test.attribute), (Some(ConditionKind::PlayerAttribute), 4, 9));
     }
 
     #[test]

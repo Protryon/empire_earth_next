@@ -3,6 +3,7 @@
 //! description pane, and OK / Cancel buttons. All selections and button presses dispatch through
 //! `menu::custom_campaign`.
 
+use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{Border, Color, Length, Size};
 use iced_widget::{button, column, container, scrollable, Space, Stack};
@@ -26,13 +27,6 @@ pub(crate) fn control_event(control: u32) -> Option<Command> {
         _ => None,
     }
 }
-
-/// String IDs (`dbuicontrols.csv`).
-const IDS_TITLE: u32 = 7071;
-const IDS_LIST_LABEL: u32 = 7043;
-const IDS_DESCRIPTION_LABEL: u32 = 7088;
-const IDS_OK: u32 = 7021;
-const IDS_CANCEL: u32 = 6023;
 
 /// Fractional rectangles from `dbuiback.csv` and `dbuicontrols.csv`.
 pub(super) const RECT_PANEL: [f32; 4] = [0.10012516, 0.08347245, 0.9011264, 0.6761269];
@@ -98,11 +92,11 @@ pub struct Snapshot {
 impl Snapshot {
     pub(super) fn localized(mut string: impl FnMut(u32) -> String) -> Self {
         Self {
-            title: string(IDS_TITLE),
-            list_label: string(IDS_LIST_LABEL),
-            description_label: string(IDS_DESCRIPTION_LABEL),
-            ok_label: string(IDS_OK),
-            cancel_label: string(IDS_CANCEL),
+            title: string(string_ids::IDS_CUSTOM_CAMPAIGN),
+            list_label: string(string_ids::IDS_CHOOSE_CAMPAIGN),
+            description_label: string(string_ids::IDS_CAMPAIGN_DESCRIPTION),
+            ok_label: string(string_ids::IDS_MENU_OK),
+            cancel_label: string(string_ids::IDS_ACTION_BUTTON_HELP_CANCEL),
             ..Self::default()
         }
     }

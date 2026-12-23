@@ -466,6 +466,10 @@ KEYS = {'dbtechtree': 'mID', 'epochs': 'position'}
 # they do (techtree.py)
 DERIVED = {'epochs': {'mID': (1, 0), 'mEpoch': (1, 0), 'mNextEpoch': (1, 1), 'mFirstNodeID': (1000, 1000)}}
 
+# The least value of a field where the game works with no smaller one (table: {field: least}); a text, or a mod, that
+# gives less is refused. dbobjects: a class stands on at least one tile, and the size is a step in loops over tiles.
+LEAST = {'dbobjects': {'mTileSize': 1}}
+
 # Per-epoch flag arrays whose text is in epochs.yaml (table: (field, epochs.yaml key)): element k of the field is
 # "epoch k's list names this row". The table's text leaves the field out; the importer sets it from the lists of the
 # first `count` epochs (dbmusic: the songs of each epoch, epochs.yaml music; the game reads the lists, EERules.cpp).

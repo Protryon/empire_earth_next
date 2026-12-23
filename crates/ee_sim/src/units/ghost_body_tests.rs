@@ -232,7 +232,10 @@ impl GhostRecords for Mock {
 
 fn building(kind: i64, size: i64, sim_world: &mut crate::World) -> Mock {
     let mut h = Mock::default();
-    let g = h.create(Class { size, ..h.class(kind) }, Some(PlayerHandle::fixture(9)), sim_world).unwrap();
+    // (type 0 has no class of its own here, and a preview needs one)
+    let class = h.class(kind);
+    let handle = class.handle.or(UnitClassHandle::from_u64(99));
+    let g = h.create(Class { size, handle, ..class }, Some(PlayerHandle::fixture(9)), sim_world).unwrap();
     h.edit(g, |o| o.tile(10, 10));
     h.add(g);
     h

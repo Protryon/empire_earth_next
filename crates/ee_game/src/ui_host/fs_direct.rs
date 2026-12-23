@@ -3,30 +3,18 @@
 //! `UI Events/EEScreens.cpp` on a C++ `FSFileSpec`, `FSPath` or `FSArchive`: the classes are their Rust records
 //! (ee_base fs spec.rs `FileSpec`, path_obj.rs `FsPath` behind the path's reference count, archive_obj.rs
 //! `ArchiveFile`), so the member calls are ee_base's own functions on them. The archives the screens make and
-//! delete are Rust-made (their file spec made and finished as `FSFileSpec`'s constructor and destructor do); the
-//! file specs the shims kept in scratch slots are made in place by [`make_spec`], as `FSFileSpec()`.
+//! delete are Rust-made (their file spec made and finished as `FSFileSpec`'s constructor and destructor do).
 
 use crate::menu::file_archive::{self, ArchiveKey};
 use ee_base::fs::path_obj::{self, FsPath};
-use ee_base::fs::spec::TempSpec;
+use ee_base::fs::spec::{FsFileMut, TempSpec};
 use ee_base::fs::{self, FileHandle, FsFile};
 use ee_base::ustring::{startup_path, until_nul};
 
 use crate::ui_host::game_cpp::{EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText};
-use crate::ui_host::scratch::{values as slots, SpecSlot as S};
+use crate::ui_host::scratch::values as slots;
 
 // ---- the file specs
-
-/// Each scratch file spec, made once with its startup volume and directory (and never freed).
-pub(crate) fn spec_slot(slot: S) -> FileHandle {
-    static SPECS: [std::sync::OnceLock<FileHandle>; S::COUNT] = [const { std::sync::OnceLock::new() }; S::COUNT];
-    *SPECS[slot as usize].get_or_init(|| FileHandle::own(TempSpec::startup()))
-}
-
-/// `*spec = FSFileSpec()`: closed, the startup volume and directory, no file.
-pub(crate) fn spec_reset(s: FileHandle) {
-    s.with(|f| f.spec_mut().assign(&TempSpec::startup().0));
-}
 
 /// `spec->SetVolume(gStartupVolume)`.
 pub(crate) fn set_volume_startup(s: FileHandle) {
@@ -114,14 +102,14 @@ pub(crate) fn tt_cf_path_dereference() {
     tt_cf_path_new();
 }
 
+/// The editor's folder number `index`: the campaigns (0), else the scenarios.
 pub(crate) fn cem_path_add(index: u32) {
-    let directory = spec_slot(S::kScratchCampaignEditorDirectory).with(|f| TempSpec::clone_from(f.spec()));
-    slots::with_campaign_path(index, |path| path.add_directory(&directory.0, true));
+    let folder: &[u8] = if index == 0 { CAMPAIGNS } else { SCENARIOS };
+    slots::with_campaign_path(index, |path| path.add_directory(&TempSpec::startup_file(folder, b"").0, true));
 }
 
 pub(crate) fn tt_cf_path_add() {
-    let directory = spec_slot(S::kScratchTextDirectory).with(|f| TempSpec::clone_from(f.spec()));
-    slots::with_picker_path(|path| path.add_directory(&directory.0, true));
+    slots::with_picker_path(|path| path.add_directory(&TempSpec::startup_file(CAMPAIGNS, b"").0, true));
 }
 
 /// `new FSFileSpec` (made by the C++ calls table every path has: ee_base path_obj.rs `spec_object_new`).
@@ -227,51 +215,14 @@ pub(crate) fn cem_archive_close(archive: ArchiveKey) {
 
 pub(crate) use archive_delete as cem_archive_delete;
 
-// ---- the campaign editor's and the custom campaigns' directories (scratch specs)
+// ---- the campaign editor's and the custom campaigns' folders
 
-pub(crate) fn cem_delete_reset() {
-    spec_reset(spec_slot(S::kScratchCEMDelete))
-}
+const CAMPAIGNS: &[u8] = b"data\\Campaigns\\";
+const SCENARIOS: &[u8] = b"data\\Scenarios\\";
 
-pub(crate) fn cem_delete_volume() {
-    set_volume_startup(spec_slot(S::kScratchCEMDelete))
-}
-
-pub(crate) fn cem_delete_directory() {
-    set_directory_startup(spec_slot(S::kScratchCEMDelete), b"data\\Campaigns\\")
-}
-
-pub(crate) fn cem_delete_file(t: EeScreensShimText) {
-    set_file(spec_slot(S::kScratchCEMDelete), t)
-}
-
-/// `EEScratch<FSFileSpec>(kScratchCEMDelete).Delete() == kErrorOK`.
-pub(crate) fn cem_delete() -> bool {
-    spec_slot(S::kScratchCEMDelete).delete() == Ok(())
-}
-
-pub(crate) fn cem_directory_volume() {
-    set_volume_startup(spec_slot(S::kScratchCampaignEditorDirectory))
-}
-
-pub(crate) fn cem_directory_scenarios() {
-    set_directory_startup(spec_slot(S::kScratchCampaignEditorDirectory), b"data\\Scenarios\\")
-}
-
-pub(crate) fn cem_directory_campaigns() {
-    set_directory_startup(spec_slot(S::kScratchCampaignEditorDirectory), b"data\\Campaigns\\")
-}
-
-pub(crate) fn tt_cf_directory_reset() {
-    spec_reset(spec_slot(S::kScratchTextDirectory))
-}
-
-pub(crate) fn tt_cf_directory_volume() {
-    set_volume_startup(spec_slot(S::kScratchTextDirectory))
-}
-
-pub(crate) fn tt_cf_directory_campaigns() {
-    set_directory_startup(spec_slot(S::kScratchTextDirectory), b"data\\Campaigns\\")
+/// Deletes the campaign file `name`; whether it did.
+pub(crate) fn cem_delete(name: EeScreensShimText) -> bool {
+    TempSpec::startup_file(CAMPAIGNS, name.bytes()).0.as_file_mut().delete().is_ok()
 }
 
 // ---- the campaign editor's scenario file, in the campaign's archive
@@ -297,7 +248,6 @@ pub(crate) fn cem_file_checksum(t: EeScreensShimText) -> u64 {
     let mut pattern = until_nul(t.bytes()).to_vec();
     pattern.extend_from_slice(crate::gamecpp::global_objects::gScenarioExtension);
     let pattern = std::ffi::CString::new(pattern).expect("scenario pattern excludes NULs");
-    spec_slot(S::kScratchCampaignEditorDirectory).with(|directory| {
-        u64::from(crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_c_str()))
-    })
+    let mut scenarios = TempSpec::startup_file(SCENARIOS, b"");
+    u64::from(crate::gamecpp::entry::directory_checksum(FsFileMut::Spec(&mut scenarios.0), pattern.as_c_str()))
 }

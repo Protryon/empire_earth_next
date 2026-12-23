@@ -973,6 +973,11 @@ from data, so that a script can make its decisions with the same numbers:
   is no citizen and whose own tech is no epoch: the classic research manager's IsWanted), `cost` (as the player pays
   it), `producible` (CanProduce without the cost), `affordable` (with it), `citizen_upgrade` (the researched event
   improves a citizen's gathering). Never fogged: a human reads the tech tree.
+  With `into = list`, a list of an earlier call, it brings that list up to date in place and returns `list, packed,
+  same`: the records of the same techs keep their tables, others are made anew, `packed` is the list as text
+  (`id,flags,obsolete_epoch,food,wood,stone,gold,iron` a tech, `;` between two) and `same` tells that every record was
+  kept. It costs the same budget. classic_lua's `units.tree` reads this way: nothing may hold one of its records longer
+  than a step.
 - `ai.tech_allowed(id)` checks the computer player's current permission to queue this numeric technology ID.
   It returns false for an unknown ID. A technology can still be listed as available while an existing
   order holds its permission. Check this immediately before issuing the order. The producer, research

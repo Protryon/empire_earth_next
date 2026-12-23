@@ -8,6 +8,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -16,7 +17,7 @@ use ee_base::math::um;
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_orbit::{copy_orbitals, keep_angles, update_orbitals};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -111,15 +112,12 @@ pub fn icon_clear(r: &mut EeGfxEffectRecord) {
 
 /// `EEE3DIcon::Step`'s part: the age (7 once a set duration is up), the scale pulsing between the start size and the
 /// size, the scroll, the frame. The C++ then updates the orbitals, sets the radius to the scale and places the icon.
-pub fn icon_step(r: &mut EeGfxEffectRecord, t: &EeGfxIconTick) -> i32 {
+pub fn icon_step(r: &mut EeGfxEffectRecord, t: &EeGfxIconTick) -> OpResult {
     let i = &mut r.icon;
-    let mut res = 0;
     let mut time = i.time;
     let mut frame = i.frame;
     i.age += t.tick_time;
-    if i.age >= t.duration as f32 && t.duration != 0 {
-        res = 7;
-    }
+    let ended = i.age >= t.duration as f32 && t.duration != 0;
     if i.growing {
         if t.size > i.scale {
             i.scale += t.rate;
@@ -156,7 +154,11 @@ pub fn icon_step(r: &mut EeGfxEffectRecord, t: &EeGfxIconTick) -> i32 {
     }
     i.time = time;
     i.frame = frame;
-    res
+    if ended {
+        Err(Stop::Ended)
+    } else {
+        Ok(())
+    }
 }
 
 /// `EEE3DIcon::Queue`'s opacity (the graphic effect's `GetParam8()`, faded in from `GetParam9()` over a positive
@@ -256,7 +258,7 @@ pub(crate) fn icon<H: Effect3DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // on a unit: it follows the unit
@@ -266,7 +268,7 @@ pub(crate) fn icon<H: Effect3DHost>(
                 r.icon.growing = false;
                 r.icon.scroll = 0.0;
             }
-            0
+            Ok(())
         }
         // at the point the constructor left in `aged.location`
         EeGfxEffect3DOp::CreateAt => {
@@ -277,11 +279,11 @@ pub(crate) fn icon<H: Effect3DHost>(
                 r.icon.growing = false;
                 r.icon.scroll = 0.0;
             }
-            0
+            Ok(())
         }
         EeGfxEffect3DOp::SetUp => {
             clear(r);
-            h.reload_media();
+            let _ = h.reload_media();
             {
                 restart(r, h);
                 copy_orbitals(r, h, false);
@@ -289,10 +291,10 @@ pub(crate) fn icon<H: Effect3DHost>(
                 place(r, g, h);
                 r.icon.scale = g.size;
             }
-            0
+            Ok(())
         }
         EeGfxEffect3DOp::Repair => {
-            let result = h.load_media();
+            let media = h.load_media();
             {
                 if g.has_effect {
                     r.icon.scale = g.size;
@@ -300,7 +302,7 @@ pub(crate) fn icon<H: Effect3DHost>(
                 copy_orbitals(r, h, false);
                 restart(r, h);
             }
-            result
+            Ok(media?)
         }
         EeGfxEffect3DOp::Step => {
             let t = EeGfxIconTick {
@@ -322,12 +324,11 @@ pub(crate) fn icon<H: Effect3DHost>(
             }
         }
         EeGfxEffect3DOp::Queue => {
-            let result = if g.flag2 { 0 } else { h.base_queue(r) };
-            if result != 0 {
-                return result;
+            if !g.flag2 {
+                h.base_queue(r)?;
             }
             if h.market_unbuilt() {
-                return 10;
+                return Err(Stop::Unseen);
             }
             {
                 let i = &mut r.icon;
@@ -339,17 +340,17 @@ pub(crate) fn icon<H: Effect3DHost>(
                 icon_queue(r, g.param8, g.param9, g.param10);
             }
             h.queue_screen(4);
-            0
+            Ok(())
         }
         EeGfxEffect3DOp::DrawPass3 if r.kind == EE_GFX_EFFECT_KIND_GOAL => {
             let (left, location) = (r.icon.time_left, r.icon.location);
             if left > 0 {
                 draw_label(x, left, &location);
             }
-            0
+            Ok(())
         }
         EeGfxEffect3DOp::DrawPass6 => draw(r, g, h, x),
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
@@ -372,14 +373,14 @@ fn draw_label(x: &mut DrawList, left: u32, location: &Ge3DPoint) {
 ///
 /// # Safety
 /// As `icon`.
-fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> i32 {
+fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> OpResult {
     // SAFETY (every access below): the function's contract
     let i = r.icon;
     let mut t = i.draw_transformation;
     let model = h.model_at(g.int_param1 as u32);
     let fog = x.get_fog();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     if g.flag1 {
         x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         x.lighting(EeGfxLighting::Prelit);
@@ -417,12 +418,12 @@ fn draw<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     if scroll {
         x.model_scroll_u(model, i.draw_scroll);
     }
-    let result = x.model_draw(model, 1.0);
+    x.model_draw(model, 1.0);
     x.set_fog(fog);
     if scroll {
         x.model_restore_u(model);
     }
-    result
+    Ok(())
 }
 
 #[cfg(test)]
@@ -455,15 +456,15 @@ mod tests {
         r.icon.frame_count = 4;
         let mut t = tick();
         for _ in 0..30 {
-            assert_eq!(icon_step(&mut r, &t), 0);
+            assert_eq!(icon_step(&mut r, &t), Ok(()));
         }
         t.duration = 3500;
-        assert_eq!(icon_step(&mut r, &t), 0);
+        assert_eq!(icon_step(&mut r, &t), Ok(()));
         assert_eq!(r.icon.age, 3100.0);
         for _ in 0..3 {
-            icon_step(&mut r, &t);
+            let _ = icon_step(&mut r, &t);
         }
-        assert_eq!(icon_step(&mut r, &t), 7);
+        assert_eq!(icon_step(&mut r, &t), Err(Stop::Ended));
     }
 
     #[test]
@@ -474,15 +475,15 @@ mod tests {
         let t = tick();
         r.icon.scale = 1.5;
         // shrinking: 1.25, then 1.0 reaches the start size and turns
-        icon_step(&mut r, &t);
+        let _ = icon_step(&mut r, &t);
         assert_eq!((r.icon.scale, r.icon.growing), (1.25, false));
-        icon_step(&mut r, &t);
+        let _ = icon_step(&mut r, &t);
         assert_eq!((r.icon.scale, r.icon.growing), (1.0, true));
         for _ in 0..3 {
-            icon_step(&mut r, &t);
+            let _ = icon_step(&mut r, &t);
         }
         assert_eq!((r.icon.scale, r.icon.growing), (1.75, true));
-        icon_step(&mut r, &t);
+        let _ = icon_step(&mut r, &t);
         assert_eq!((r.icon.scale, r.icon.growing), (2.0, false));
     }
 
@@ -495,14 +496,14 @@ mod tests {
         let mut t = tick();
         t.speed = 0.1;
         // 100 ms: lrintf(100 / 30) = 3 frames, 10 ms left
-        icon_step(&mut r, &t);
+        let _ = icon_step(&mut r, &t);
         assert_eq!((r.icon.frame, r.icon.time), (2, 10.0));
         // 110 ms: lrintf(3.67) = 4 frames, 110 - 120 = -10 ms left
-        icon_step(&mut r, &t);
+        let _ = icon_step(&mut r, &t);
         assert_eq!((r.icon.frame, r.icon.time), (2, -10.0));
         // no frames: the time grows, the frame stays
         r.icon.frame_count = 0;
-        icon_step(&mut r, &t);
+        let _ = icon_step(&mut r, &t);
         assert_eq!(r.icon.frame, 2);
     }
 
@@ -514,17 +515,17 @@ mod tests {
         let mut t = tick();
         t.int_param2 = 1;
         t.param11 = 6.0;
-        icon_step(&mut r, &t);
+        let _ = icon_step(&mut r, &t);
         assert_eq!(r.icon.scroll, 0.6);
-        icon_step(&mut r, &t);
+        let _ = icon_step(&mut r, &t);
         assert_eq!(r.icon.scroll, 0.6f32 + 0.6 - 1.0);
         t.param11 = -12.0;
         r.icon.scroll = 0.5;
-        icon_step(&mut r, &t);
+        let _ = icon_step(&mut r, &t);
         assert_eq!(r.icon.scroll, 0.5f32 - 1.2 + 1.0);
         t.int_param2 = 0;
         let s = r.icon.scroll;
-        icon_step(&mut r, &t);
+        let _ = icon_step(&mut r, &t);
         assert_eq!(r.icon.scroll, s);
     }
 

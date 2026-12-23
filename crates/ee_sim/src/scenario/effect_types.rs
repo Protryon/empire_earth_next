@@ -8,18 +8,6 @@ pub enum TriggerChange {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AiToggle {
-    Active,
-    Cheating,
-    Attack,
-    Defense,
-    Building,
-    Exploration,
-    IgnoreOthers,
-    Gathering,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Favorite {
     Air,
     Land,

@@ -290,8 +290,6 @@ impl GameWindow {
             if !options.hidden {
                 set_dock_icon();
             }
-            #[cfg(windows)]
-            super::native::attach(&window);
             let kind = native_kind(&window);
             *snapshot() = Some(Snapshot {
                 id,

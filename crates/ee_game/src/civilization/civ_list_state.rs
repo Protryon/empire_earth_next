@@ -5,9 +5,9 @@
 /// A civilization list box whose lines live in Rust (a model-backed screen's: the screen has no toolkit form, so the
 /// list has no toolkit control): the toolkit's `UILBString` base (its lines, its selection) with the `EECBUIListBox`
 /// members beside them; the class's logic ([`crate::civilization::civ_list`]) runs on it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CivListBox {
-    pub lines: Vec<Vec<u8>>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CivListBox<L> {
+    pub lines: Vec<L>,
     /// `mCurrentSelection`, `mHasSelection`.
     pub selection: u32,
     pub has_selection: bool,
@@ -24,7 +24,24 @@ pub struct CivListBox {
     fired: bool,
 }
 
-impl CivListBox {
+impl<L> Default for CivListBox<L> {
+    fn default() -> Self {
+        CivListBox {
+            lines: Vec::new(),
+            selection: 0,
+            has_selection: false,
+            auto_select: false,
+            upgrades_only: false,
+            show_points: false,
+            sort: false,
+            tabable: false,
+            scroll: 0,
+            fired: false,
+        }
+    }
+}
+
+impl<L> CivListBox<L> {
     /// `EECBUIListBox(..)`: upgrades only, the points shown, sorted, `tabable` (its table's start-checked flag); its
     /// constructor's `ChangeSelectionIndex(0, false, false)` selects nothing in an empty list.
     pub fn new(tabable: bool) -> Self {
@@ -36,9 +53,9 @@ impl CivListBox {
         (!self.lines.is_empty() && self.has_selection).then_some(self.selection)
     }
 
-    /// The selected line's text.
-    pub fn current_line(&self) -> Option<Vec<u8>> {
-        self.current().map(|line| self.lines.get(line as usize).cloned().unwrap_or_default())
+    /// The selected line.
+    pub fn current_line(&self) -> Option<&L> {
+        self.lines.get(self.current()? as usize)
     }
 
     /// `UIListBox::ChangeSelectionIndex(index, fire, ..)`: past the end the last line; a change fires.

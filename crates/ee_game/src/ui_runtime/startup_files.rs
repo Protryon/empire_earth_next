@@ -10,12 +10,14 @@ pub(crate) fn directory(subdirectory: &[u8]) -> Vec<u8> {
 }
 
 /// A game-form path on the native file system.
+#[cfg(not(test))]
 pub(crate) fn native(path: &[u8]) -> Option<std::path::PathBuf> {
     ee_base::plat_core::path::native_path(path).ok()
 }
 
 /// The names of the files (not the directories) in the game-form directory `directory`, in the order the file system
 /// lists them; none when it cannot be read.
+#[cfg(not(test))]
 pub(crate) fn file_names(directory: &[u8]) -> Vec<Vec<u8>> {
     let mut names = Vec::new();
     if let Some(entries) = native(directory).and_then(|d| std::fs::read_dir(d).ok()) {

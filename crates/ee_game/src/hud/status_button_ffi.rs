@@ -3,7 +3,7 @@
 
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::world_form::FormKey;
-use ee_sim::ids::TechNodeId;
+use ee_sim::ids::{ClassId, TechNodeId};
 use ee_sim::World;
 
 use super::command_panel::{ButtonIcon, Command};
@@ -66,8 +66,8 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn node_kind(&mut self, world: &World) -> i32 {
         self.node(world).map_or(0, |node| uit_direct::sbt_node_kind(node, world) as i32)
     }
-    fn node_class(&mut self, world: &World) -> i64 {
-        self.node(world).map_or(0, |node| uit_direct::sbt_node_class(node, world))
+    fn node_class(&mut self, world: &World) -> Option<ClassId> {
+        uit_direct::sbt_node_class(self.node(world)?, world)
     }
     fn node_makes_unit(&mut self, world: &World) -> bool {
         self.node(world).is_some_and(|node| uit_direct::sbt_node_makes_unit(node, world))
@@ -89,22 +89,22 @@ impl ButtonHost for LiveHost<'_, '_> {
         Ffi.sbt_calamity_cost(calamity, world) as i32
     }
 
-    fn class_present(&mut self, class: i64, world: &World) -> bool {
+    fn class_present(&mut self, class: ClassId, world: &World) -> bool {
         calls::class_present(self.call, class, world)
     }
-    fn class_is_land_building(&mut self, class: i64, world: &World) -> bool {
+    fn class_is_land_building(&mut self, class: ClassId, world: &World) -> bool {
         calls::class_is_land_building(&mut Ffi, self.call, class, world)
     }
-    fn class_is_gate(&mut self, class: i64, world: &World) -> bool {
+    fn class_is_gate(&mut self, class: ClassId, world: &World) -> bool {
         calls::class_is_gate(self.call, class, world)
     }
-    fn class_upgrade_named(&mut self, class: i64, world: &World) -> bool {
+    fn class_upgrade_named(&mut self, class: ClassId, world: &World) -> bool {
         Ffi.sbt_class(self.call, class, world).is_some_and(|class| Ffi.sbt_class_upgrade_named(class, world))
     }
-    fn class_population(&mut self, class: i64, world: &World) -> i32 {
+    fn class_population(&mut self, class: ClassId, world: &World) -> i32 {
         Ffi.sbt_class(self.call, class, world).map_or(0, |class| Ffi.sbt_class_population(class, world) as i32)
     }
-    fn class_name_id(&mut self, class: i64, world: &World) -> i64 {
+    fn class_name_id(&mut self, class: ClassId, world: &World) -> i64 {
         calls::class_name_id(self.call, class, world)
     }
 

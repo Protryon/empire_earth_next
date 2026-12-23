@@ -151,12 +151,15 @@ pub(crate) fn add_campaign_archive<C: Cpp + ?Sized>(
     added
 }
 
-/// The current campaign's scenario `name` found and its header loaded; `keep` takes the loaded header and the file,
-/// which is deleted without it. Whether the header loaded.
+/// Takes a found scenario's header and its file's name.
+type KeepScenario<C> = fn(&mut C, &Header, &[u8], &mut ee_sim::World);
+
+/// The current campaign's scenario `name` found and its header loaded; `keep` takes the loaded header and the file's
+/// name. Whether the header loaded.
 fn campaign_scenario<C: Cpp + ?Sized>(
     c: &mut C,
     name: &[u8],
-    keep: Option<fn(&mut C, &Header, FileHandle, &mut ee_sim::World)>,
+    keep: Option<KeepScenario<C>>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
     let header = c.header_new(sim_world);
@@ -166,10 +169,12 @@ fn campaign_scenario<C: Cpp + ?Sized>(
     let mut file = FileHandle::NULL;
     let loaded = c.data_find_file(Text::of(&name), OutFile::of(&mut file)).is_ok()
         && c.header_load(&header, file, sim_world) == 0;
-    match keep {
-        Some(keep) if loaded => keep(c, &header, file, sim_world),
-        _ if !file.is_null() => c.spec_delete(file),
-        _ => {}
+    if let (Some(keep), true) = (keep, loaded) {
+        let name = out_text(|o| c.spec_file(file, o));
+        keep(c, &header, &name, sim_world);
+    }
+    if !file.is_null() {
+        c.spec_delete(file);
     }
     loaded
 }
@@ -180,13 +185,13 @@ pub(crate) fn campaign_scenario_loads<C: Cpp + ?Sized>(c: &mut C, name: &[u8], s
 }
 
 /// The current campaign's scenario `name` for the intro form: its media strings (the campaign's prefix on the sound
-/// and map) and its file into the form's manager. False when it is not found or its header does not load.
+/// and map) and its file's name into the form's manager. False when it is not found or its header does not load.
 pub(crate) fn prepare_campaign_intro<C: Cpp + ?Sized>(c: &mut C, name: &[u8], sim_world: &mut ee_sim::World) -> bool {
-    let keep = |c: &mut C, header: &Header, file: FileHandle, sim_world: &mut ee_sim::World| {
+    let keep = |c: &mut C, header: &Header, file: &[u8], sim_world: &mut ee_sim::World| {
         c.campaign_update_checksum(sim_world);
         c.intro_media_from_header(header);
         c.intro_prefix_media();
-        c.intro_set_file(file);
+        c.intro_set_scenario(Text::of(file));
         c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::Campaign, true);
     };
     campaign_scenario(c, name, Some(keep), sim_world)
@@ -234,10 +239,12 @@ pub(crate) fn load_intro<C: Cpp + ?Sized>(
         loaded = c.header_load(&header, file, sim_world) == 0;
         if loaded {
             c.intro_media_from_header(&header);
-            c.intro_set_file(file);
+            let name = out_text(|o| c.spec_file(file, o));
+            c.intro_set_scenario(Text::of(&name));
             c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::Campaign, false);
             c.load_scenario_name_from_spec(file);
-        } else if !file.is_null() {
+        }
+        if !file.is_null() {
             c.spec_delete(file);
         }
     }

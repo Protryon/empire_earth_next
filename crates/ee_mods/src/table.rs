@@ -59,6 +59,8 @@ pub struct Row {
     pub text: Option<Arc<Node>>,
     /// A script said whether the technology belongs to no epoch.
     pub no_epoch: Option<bool>,
+    /// A mod's screen is made from it (`ee.ui`): it is in no table of the game's.
+    pub is_screen: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -190,7 +192,17 @@ impl<'a> Reader<'a> {
         }
         let record = self.take(spec.record.size as usize)?.to_vec();
         let list = if has_list(spec) { self.list()? } else { Vec::new() };
-        Some(Row { serial: Serial(0), record, lead, list, is_epoch, id: None, text: None, no_epoch: None })
+        Some(Row {
+            serial: Serial(0),
+            record,
+            lead,
+            list,
+            is_epoch,
+            id: None,
+            text: None,
+            no_epoch: None,
+            is_screen: false,
+        })
     }
 }
 
@@ -366,7 +378,7 @@ impl ModTable {
 
     pub fn set(&mut self, row: usize, field: FieldId, k: usize, value: &Value) -> Result<(), String> {
         self.check_place(row, field, k)?;
-        let Name { script: what, slot, .. } = &self.names[field.0];
+        let Name { script: what, slot, layout } = &self.names[field.0];
         let (slot, number_type) = (*slot, self.number_type(field));
         let r = &mut self.rows[row];
         match (slot, value) {
@@ -393,13 +405,18 @@ impl ModTable {
                     }
                     _ => {}
                 }
+                if let Some(least) = self.spec.least_of(layout).filter(|&least| *v < f64::from(least)) {
+                    let name = r.id.as_deref().map(String::from_utf8_lossy);
+                    let of = name.map_or_else(|| format!("the new row {row}"), |id| id.into_owned());
+                    return Err(format!("{what} of {of} ({}) is at least {least}, not {v}", self.spec.name));
+                }
                 match slot {
                     Slot::Record(f) => write_number(&mut r.record, f, k, *v),
                     _ => r.list[k] = *v as i64 as u32,
                 }
             }
         }
-        self.changed = true;
+        self.changed |= !self.rows[row].is_screen;
         Ok(())
     }
 
@@ -413,7 +430,7 @@ impl ModTable {
                 return Err(e);
             }
         }
-        self.changed = true;
+        self.changed |= !self.rows[row].is_screen;
         Ok(())
     }
 
@@ -426,7 +443,7 @@ impl ModTable {
     pub fn set_number(&mut self, row: usize, layout: &str, v: i64) {
         if let Some(f) = self.spec.find_field(layout) {
             write_number(&mut self.rows[row].record, f, 0, v as f64);
-            self.changed = true;
+            self.changed |= !self.rows[row].is_screen;
         }
     }
 
@@ -437,7 +454,7 @@ impl ModTable {
             let bytes = self.rows[from].record[at.clone()].to_vec();
             self.rows[to].record[at].copy_from_slice(&bytes);
         }
-        self.changed = true;
+        self.changed |= !self.rows[to].is_screen;
     }
 
     // ---- rows
@@ -509,6 +526,7 @@ impl ModTable {
             id: None,
             text: None,
             no_epoch: None,
+            is_screen: false,
         };
         let row = self.fresh(&empty, false);
         self.rows.push(row);
@@ -524,6 +542,7 @@ impl ModTable {
 
     /// Takes a row out. In a table with a record for the places without a row, the rows after it keep their places.
     pub fn remove_row(&mut self, row: usize) {
+        let changed = self.changed || !self.rows[row].is_screen;
         if let Some(hole) = self.spec.hole {
             let mut empty = self.fresh(&self.rows[row].clone(), false);
             empty.record = hole.to_vec();
@@ -534,7 +553,7 @@ impl ModTable {
         } else {
             self.rows.remove(row);
         }
-        self.changed = true;
+        self.changed = changed;
     }
 
     /// The row that heads the technology's group: its epoch's own.
@@ -636,6 +655,22 @@ mod tests {
         t.set(1, float, 0, &Value::Number(0.1)).unwrap();
         assert_eq!(t.get(1, whole, 0), Ok(Value::Number(-7.0)));
         assert_eq!(t.get(1, float, 0), Ok(Value::Number(0.1f32 as f64)));
+    }
+
+    #[test]
+    fn a_class_keeps_at_least_one_tile() {
+        let classes = table("dbobjects");
+        let mut data = 1u32.to_le_bytes().to_vec();
+        data.resize(4 + classes.record.size as usize, 0);
+        let mut t = ModTable::load(classes, &data).unwrap();
+        t.rows[0].id = Some(Bytes::from(b"farm".to_vec()));
+        let (size, _) = t.find_name("tile_size").unwrap();
+        t.set(0, size, 0, &Value::Number(3.0)).unwrap();
+        let why = t.set(0, size, 0, &Value::Number(0.0)).unwrap_err();
+        assert_eq!(why, "tile_size of farm (dbobjects) is at least 1, not 0");
+        assert_eq!(t.get(0, size, 0), Ok(Value::Number(3.0)));
+        let new = t.add_row(0);
+        assert!(t.set(new, size, 0, &Value::Number(-1.0)).unwrap_err().contains("the new row 1"));
     }
 
     #[test]

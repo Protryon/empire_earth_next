@@ -4,24 +4,10 @@
 
 use crate::scenario::fields::*;
 use crate::scenario::ftol;
-use crate::scenario::stream::{EeScenarioEntry, Seq, Stream};
+use crate::scenario::kinds::{EffectAction, MediaKind, PlayerAction};
+use crate::scenario::stream::{EeScenarioEntry, SavedText, Seq, Stream};
 use crate::scenario::trigger_members::TriggerList;
 use ee_base::fs::ResultCode as _;
-/// The effect's string slots (`EESMEffect`'s members; the C++ hands them in this order).
-pub const EE_SCENARIO_EFFECT_NAME: u32 = 0;
-pub const EE_SCENARIO_EFFECT_TEXT: u32 = 1;
-pub const EE_SCENARIO_EFFECT_MESSAGE: u32 = 2;
-pub const EE_SCENARIO_EFFECT_S64: u32 = 3;
-pub const EE_SCENARIO_EFFECT_S78: u32 = 4;
-pub const EE_SCENARIO_EFFECT_NEW_NAME: u32 = 5;
-pub const EE_SCENARIO_EFFECT_FILE_NAME: u32 = 6;
-pub const EE_SCENARIO_EFFECT_DESCRIPTION: u32 = 7;
-/// The condition's string slots.
-pub const EE_SCENARIO_CONDITION_NAME: u32 = 0;
-pub const EE_SCENARIO_CONDITION_TEXT: u32 = 1;
-pub const EE_SCENARIO_CONDITION_CHAT_TEXT: u32 = 2;
-/// The object name precedes its unit IDs.
-pub const EE_SCENARIO_OBJECT_NAME: u32 = 0;
 
 /// `major > 0 || minor >= version` (the saves' tests; `major <= 0` is `major == 0` unsigned).
 fn from(major: u32, minor: u32, version: u32) -> bool {
@@ -32,15 +18,15 @@ fn from(major: u32, minor: u32, version: u32) -> bool {
 /// 0.0xcd number the unit attributes after Construction Complete 3 lower; the object list is replaced.
 pub fn effect_load<S: Stream>(s: &mut S, f: &mut EeScenarioEffectFields, major: u32, minor: u32) -> i32 {
     let mut q = Seq::new(s);
-    q.string(EE_SCENARIO_EFFECT_NAME);
-    q.string(EE_SCENARIO_EFFECT_TEXT);
+    q.string(SavedText::Name);
+    q.string(SavedText::Text);
     q.ulong(&mut f.mDuration);
-    q.string(EE_SCENARIO_EFFECT_MESSAGE);
-    q.string(EE_SCENARIO_EFFECT_S64);
-    q.string(EE_SCENARIO_EFFECT_S78);
-    q.string(EE_SCENARIO_EFFECT_NEW_NAME);
-    q.string(EE_SCENARIO_EFFECT_FILE_NAME);
-    q.string(EE_SCENARIO_EFFECT_DESCRIPTION);
+    q.string(SavedText::Message);
+    q.string(SavedText::S64);
+    q.string(SavedText::S78);
+    q.string(SavedText::NewName);
+    q.string(SavedText::FileName);
+    q.string(SavedText::Description);
     q.ulong(&mut f.mPlayerAttribute);
     q.ulong(&mut f.mDiplomacy);
     q.ulong(&mut f.mMessagePlayer);
@@ -50,10 +36,11 @@ pub fn effect_load<S: Stream>(s: &mut S, f: &mut EeScenarioEffectFields, major: 
     q.ulong(&mut f.mMediaAction);
     q.ulong(&mut f.mULF4);
     q.ulong(&mut f.mPlayerAction);
-    if f.mPlayerAction >= EE_SCENARIO_PLAYER_ACTION_TOTAL {
+    // a later player action moves down by 2, then to Victory (0)
+    if f.mPlayerAction >= PlayerAction::ALL.len() as u32 {
         f.mPlayerAction -= 2;
     }
-    if f.mPlayerAction >= EE_SCENARIO_PLAYER_ACTION_TOTAL {
+    if f.mPlayerAction >= PlayerAction::ALL.len() as u32 {
         f.mPlayerAction = 0;
     }
     q.ulong(&mut f.mTriggerState);
@@ -68,7 +55,7 @@ pub fn effect_load<S: Stream>(s: &mut S, f: &mut EeScenarioEffectFields, major: 
     q.ulong(&mut f.mGameAction);
     q.ulong(&mut f.mTextObject);
     q.ulong(&mut f.mAttribute);
-    if q.ok() && major == 0 && minor < 0xcd && f.mAttribute > EE_SCENARIO_ATTRIBUTE_CONSTRUCTION_COMPLETE {
+    if q.ok() && major == 0 && minor < 0xcd && f.mAttribute > ATTRIBUTE_CONSTRUCTION_COMPLETE {
         f.mAttribute += 3;
     }
     q.long(&mut f.mAttributePlayer);
@@ -116,15 +103,15 @@ pub fn effect_load<S: Stream>(s: &mut S, f: &mut EeScenarioEffectFields, major: 
 /// `EESMEffect::Save`: the civ points from minor version 0x2a, the byte after Uses Place Area from 0x14.
 pub fn effect_save<S: Stream>(s: &mut S, f: &EeScenarioEffectFields, major: u32, minor: u32) -> i32 {
     let mut q = Seq::new(s);
-    q.put_string(EE_SCENARIO_EFFECT_NAME);
-    q.put_string(EE_SCENARIO_EFFECT_TEXT);
+    q.put_string(SavedText::Name);
+    q.put_string(SavedText::Text);
     q.put_ulong(f.mDuration);
-    q.put_string(EE_SCENARIO_EFFECT_MESSAGE);
-    q.put_string(EE_SCENARIO_EFFECT_S64);
-    q.put_string(EE_SCENARIO_EFFECT_S78);
-    q.put_string(EE_SCENARIO_EFFECT_NEW_NAME);
-    q.put_string(EE_SCENARIO_EFFECT_FILE_NAME);
-    q.put_string(EE_SCENARIO_EFFECT_DESCRIPTION);
+    q.put_string(SavedText::Message);
+    q.put_string(SavedText::S64);
+    q.put_string(SavedText::S78);
+    q.put_string(SavedText::NewName);
+    q.put_string(SavedText::FileName);
+    q.put_string(SavedText::Description);
     q.put_ulong(f.mPlayerAttribute);
     q.put_ulong(f.mDiplomacy);
     q.put_ulong(f.mMessagePlayer);
@@ -196,10 +183,10 @@ pub fn effect_save<S: Stream>(s: &mut S, f: &EeScenarioEffectFields, major: u32,
 /// gave).
 pub fn condition_load<S: Stream>(s: &mut S, f: &mut EeScenarioConditionFields) -> i32 {
     let mut q = Seq::new(s);
-    q.string(EE_SCENARIO_CONDITION_NAME);
-    q.string(EE_SCENARIO_CONDITION_TEXT);
+    q.string(SavedText::Name);
+    q.string(SavedText::Text);
     if q.ok() {
-        q.s.load_string(EE_SCENARIO_CONDITION_CHAT_TEXT);
+        q.s.load_string(SavedText::ChatText);
         q.ulong(&mut f.mType);
     }
     q.ulong(&mut f.mObjectIndex);
@@ -234,9 +221,9 @@ pub fn condition_load<S: Stream>(s: &mut S, f: &mut EeScenarioConditionFields) -
 /// `EESMCondition::Save`.
 pub fn condition_save<S: Stream>(s: &mut S, f: &EeScenarioConditionFields) -> i32 {
     let mut q = Seq::new(s);
-    q.put_string(EE_SCENARIO_CONDITION_NAME);
-    q.put_string(EE_SCENARIO_CONDITION_TEXT);
-    q.put_string(EE_SCENARIO_CONDITION_CHAT_TEXT);
+    q.put_string(SavedText::Name);
+    q.put_string(SavedText::Text);
+    q.put_string(SavedText::ChatText);
     q.put_ulong(f.mType);
     q.put_ulong(f.mObjectIndex);
     q.put_ulong(f.mPlayer);
@@ -266,7 +253,7 @@ pub fn condition_save<S: Stream>(s: &mut S, f: &EeScenarioConditionFields) -> i3
 /// percent flag from 0x15; files before 0.0xcd number the attributes after Construction Complete 3 lower.
 pub fn object_load<S: Stream>(s: &mut S, f: &mut EeScenarioObjectFields, major: u32, minor: u32) -> i32 {
     let mut q = Seq::new(s);
-    q.string(EE_SCENARIO_OBJECT_NAME);
+    q.string(SavedText::Name);
     let mut count: u32 = 0;
     let mut unit: u32 = 0;
     q.ulong(&mut count);
@@ -301,7 +288,7 @@ pub fn object_load<S: Stream>(s: &mut S, f: &mut EeScenarioObjectFields, major: 
     q.ulong(&mut f.mNearMode);
     q.ulong(&mut f.mNearObject);
     q.ulong(&mut f.mAttribute);
-    if q.ok() && major == 0 && minor < 0xcd && f.mAttribute > EE_SCENARIO_ATTRIBUTE_CONSTRUCTION_COMPLETE {
+    if q.ok() && major == 0 && minor < 0xcd && f.mAttribute > ATTRIBUTE_CONSTRUCTION_COMPLETE {
         f.mAttribute += 3;
     }
     q.ulong(&mut f.mAttributeMin);
@@ -319,7 +306,7 @@ pub fn object_load<S: Stream>(s: &mut S, f: &mut EeScenarioObjectFields, major: 
 /// `EESMObject::Save` (the parent from minor version 0x2a, the percent flag from 0x15).
 pub fn object_save<S: Stream>(s: &mut S, f: &EeScenarioObjectFields, minor: u32) -> i32 {
     let mut q = Seq::new(s);
-    q.put_string(EE_SCENARIO_OBJECT_NAME);
+    q.put_string(SavedText::Name);
     q.put_list();
     q.put_bool(f.mIsSelectOnMap);
     q.put_ulong(f.mOwner);
@@ -363,8 +350,8 @@ pub fn trigger_load<S: Stream>(s: &mut S, f: &mut EeScenarioTriggerFields) -> i3
     let mut value: u32 = 0;
     let mut delay: u32 = 0;
     let mut q = Seq::new(s);
-    q.string(0);
-    q.string(1);
+    q.string(SavedText::Name);
+    q.string(SavedText::Text);
     q.bool(&mut f.mIsOn);
     q.bool(&mut f.mIsLooping);
     q.bool(&mut f.mHasFired);
@@ -427,8 +414,8 @@ pub fn trigger_save<S: Stream>(
     effects: &[EeScenarioEntry],
 ) -> i32 {
     let mut q = Seq::new(s);
-    q.put_string(0);
-    q.put_string(1);
+    q.put_string(SavedText::Name);
+    q.put_string(SavedText::Text);
     q.put_bool(f.mIsOn);
     q.put_bool(f.mIsLooping);
     q.put_bool(f.mHasFired);
@@ -461,8 +448,8 @@ pub fn trigger_save<S: Stream>(
 /// four floats (stored only when all four read), the flags, the select mode, the tiles' time and the id.
 pub fn area_load<S: Stream>(s: &mut S, a: &mut EeScenarioAreaSave) -> i32 {
     let mut q = Seq::new(s);
-    q.string(0);
-    q.string(1);
+    q.string(SavedText::Name);
+    q.string(SavedText::Text);
     if q.ok() {
         let mut x = a.anchor_x as f32;
         let mut y = 0.0f32;
@@ -497,8 +484,8 @@ pub fn area_load<S: Stream>(s: &mut S, a: &mut EeScenarioAreaSave) -> i32 {
 /// `EESMArea::Save`.
 pub fn area_save<S: Stream>(s: &mut S, a: &EeScenarioAreaSave) -> i32 {
     let mut q = Seq::new(s);
-    q.put_string(0);
-    q.put_string(1);
+    q.put_string(SavedText::Name);
+    q.put_string(SavedText::Text);
     q.put_float(a.anchor_x as f32);
     q.put_float(a.anchor_y as f32);
     q.put_float(a.left);
@@ -514,36 +501,36 @@ pub fn area_save<S: Stream>(s: &mut S, a: &EeScenarioAreaSave) -> i32 {
 }
 
 /// `EESMMediaStrings::Load` (`save` false) or `Save`: the seven strings in order, stopping at the first error.
-pub fn strings<S: Stream>(s: &mut S, count: u32, save: bool) -> i32 {
+pub fn media_strings<S: Stream>(s: &mut S, save: bool) -> i32 {
     let mut q = Seq::new(s);
-    for slot in 0..count {
+    for text in (0..7).map(SavedText::Media) {
         if save {
-            q.put_string(slot);
+            q.put_string(text);
         } else {
-            q.string(slot);
+            q.string(text);
         }
     }
     q.r
 }
 
-/// `EESMDialogMessage::Load` (`save` false: the text (string 0), the unit type, the sound (string 1), the duration,
+/// `EESMDialogMessage::Load` (`save` false: the text, the unit type, the sound, the duration,
 /// the unit, the scroll speed, and from version 0.200 on the cinematic flag) or `::Save` (all of them): the first
 /// error.
 pub fn message_io<S: Stream>(s: &mut S, n: &mut MessageNumbers, major: u32, minor: u32, save: bool) -> i32 {
     let mut q = Seq::new(s);
     if save {
-        q.put_string(0);
+        q.put_string(SavedText::Text);
         q.put_ulong(n.unit_type);
-        q.put_string(1);
+        q.put_string(SavedText::Sound);
         q.put_ulong(n.duration);
         q.put_ulong(n.unit_id);
         q.put_long(n.scroll_speed);
         q.put_bool(n.cinematic);
         return q.r;
     }
-    q.string(0);
+    q.string(SavedText::Text);
     q.ulong(&mut n.unit_type);
-    q.string(1);
+    q.string(SavedText::Sound);
     q.ulong(&mut n.duration);
     q.ulong(&mut n.unit_id);
     q.long(&mut n.scroll_speed);
@@ -563,20 +550,16 @@ pub struct MessageNumbers {
     pub cinematic: bool,
 }
 
-/// Scans a saved `PS_TAG_SCENARIO` chunk's payload directly into `(mType, mMediaAction, mFileName)` tuples for every
-/// effect in the scenario, without allocating or mutating [`crate::World`] or [`crate::scenario::store::ScenarioStore`].
-pub fn scan_manager_effects(
-    file: &mut dyn ee_base::fs::FsFile,
-    major: u32,
-    minor: u32,
-) -> Result<Vec<(i32, i32, Vec<u8>)>, i32> {
+/// The sound file names of a saved `PS_TAG_SCENARIO` chunk's effects that play a sound or send a dialogue, in the
+/// file's order, without allocating or mutating [`crate::World`] or [`crate::scenario::store::ScenarioStore`].
+pub fn scan_effect_sounds(file: &mut dyn ee_base::fs::FsFile, major: u32, minor: u32) -> Result<Vec<Vec<u8>>, i32> {
     struct FileScan<'a> {
         file: &'a mut dyn ee_base::fs::FsFile,
         major: u32,
         minor: u32,
         reading_effect: bool,
         file_name: Vec<u8>,
-        effects: Vec<(i32, i32, Vec<u8>)>,
+        sounds: Vec<Vec<u8>>,
     }
 
     impl Stream for FileScan<'_> {
@@ -622,15 +605,15 @@ pub fn scan_manager_effects(
         fn write_bool(&mut self, _: bool) -> i32 {
             ee_base::fs::Error::Failed.code()
         }
-        fn load_string(&mut self, slot: u32) -> i32 {
+        fn load_string(&mut self, which: SavedText) -> i32 {
             let mut text = crate::wide_text::WideText::new();
             let r = text.load(self.file);
-            if r == Ok(()) && self.reading_effect && slot == EE_SCENARIO_EFFECT_FILE_NAME {
+            if r == Ok(()) && self.reading_effect && which == SavedText::FileName {
                 self.file_name = text.bytes_vec();
             }
             r.code()
         }
-        fn save_string(&mut self, _: u32) -> i32 {
+        fn save_string(&mut self, _: SavedText) -> i32 {
             ee_base::fs::Error::Failed.code()
         }
         fn list_clear(&mut self) {}
@@ -652,8 +635,10 @@ pub fn scan_manager_effects(
                     let mut f = effect_defaults();
                     let r = effect_load(self, &mut f, self.major, self.minor);
                     self.reading_effect = false;
-                    if r == 0 {
-                        self.effects.push((f.mType as i32, f.mMediaAction as i32, std::mem::take(&mut self.file_name)));
+                    let sound =
+                        matches!(f.action(), Some(EffectAction::Media(MediaKind::PlaySound | MediaKind::SendDialogue)));
+                    if r == 0 && sound {
+                        self.sounds.push(std::mem::take(&mut self.file_name));
                     }
                     r
                 }
@@ -665,7 +650,7 @@ pub fn scan_manager_effects(
             }
         }
         fn media(&mut self, save: bool) -> i32 {
-            strings(self, 7, save)
+            media_strings(self, save)
         }
         fn messages(&mut self, save: bool) -> i32 {
             let mut count = 0u32;
@@ -679,11 +664,11 @@ pub fn scan_manager_effects(
         }
     }
 
-    let mut scan = FileScan { file, major, minor, reading_effect: false, file_name: Vec::new(), effects: Vec::new() };
+    let mut scan = FileScan { file, major, minor, reading_effect: false, file_name: Vec::new(), sounds: Vec::new() };
     let mut mgr_fields = crate::scenario::manager::EeScenarioManagerFields::default();
     let r = crate::scenario::manager::load(&mut scan, &mut mgr_fields, minor, None);
     if r == 0 {
-        Ok(scan.effects)
+        Ok(scan.sounds)
     } else {
         Err(r)
     }
@@ -699,7 +684,7 @@ mod tests {
     fn a_dialog_message_round_trips_and_old_files_have_no_cinematic_flag() {
         let n = MessageNumbers { scroll_speed: -3, unit_type: 17, duration: 4000, unit_id: 99, cinematic: true };
         let mut b = Bytes::default();
-        b.strings = vec![b"hi".to_vec(), b"snd".to_vec()];
+        b.set_strings([(SavedText::Text, b"hi"), (SavedText::Sound, b"snd")]);
         assert_eq!(message_io(&mut b, &mut n.clone(), 0, 200, true), 0);
         let data = b.data;
         assert_eq!(data, b"\x03\0\0\0hi\0\x11\0\0\0\x04\0\0\0snd\0\xa0\x0f\0\0\x63\0\0\0\xfd\xff\xff\xff\x01");
@@ -707,7 +692,7 @@ mod tests {
         let mut got = MessageNumbers::default();
         assert_eq!(message_io(&mut r, &mut got, 0, 200, false), 0);
         assert_eq!(got, n);
-        assert_eq!(r.strings, vec![b"hi".to_vec(), b"snd".to_vec()]);
+        assert_eq!(r.strings, b.strings);
         // 0.199: the same reads without the flag (it stays as it was)
         let mut r = Bytes::over(data[..data.len() - 1].to_vec());
         let mut old = MessageNumbers::default();
@@ -736,7 +721,9 @@ mod tests {
     fn an_effect_round_trips_with_its_strings_and_list() {
         let f = effect_sample();
         let mut b = Bytes::default();
-        b.strings = (0..8).map(|i| format!("s{i}").into_bytes()).collect();
+        use SavedText::*;
+        let texts = [Name, Text, Message, S64, S78, NewName, FileName, Description];
+        b.strings = texts.into_iter().zip((0..8).map(|i| format!("s{i}").into_bytes())).collect();
         b.ids = vec![3, 1, 4];
         assert_eq!(effect_save(&mut b, &f, 0, 0x100), 0);
         // 8 strings of 3+4 bytes, 48 longs and floats, 12 bools, the list's count and 3 ids
@@ -747,7 +734,7 @@ mod tests {
         assert_eq!(effect_load(&mut r, &mut g, 0, 0x100), 0);
         assert_eq!(g, f);
         assert_eq!(r.ids, vec![3, 1, 4]);
-        assert_eq!(r.strings[7], b"s7");
+        assert_eq!(r.strings, b.strings);
         assert_eq!(r.at, r.data.len());
     }
 
@@ -799,7 +786,7 @@ mod tests {
         f.mUsesHour = true;
         f.mID = 77;
         let mut b = Bytes::default();
-        b.strings = vec![b"a".to_vec(), b"bb".to_vec(), b"chat".to_vec()];
+        b.set_strings([(SavedText::Name, b"a"), (SavedText::Text, b"bb"), (SavedText::ChatText, b"chat")]);
         assert_eq!(condition_save(&mut b, &f), 0);
         assert_eq!(b.data.len(), (4 + 2) + (4 + 3) + (4 + 5) + 16 * 4 + 6);
         let mut r = Bytes::over(b.data.clone());
@@ -807,7 +794,7 @@ mod tests {
         assert_eq!(condition_load(&mut r, &mut g), 0);
         f.mDiplomacy = 1;
         assert_eq!(g, f);
-        assert_eq!(r.strings[2], b"chat");
+        assert_eq!(r.strings, b.strings);
     }
 
     #[test]
@@ -818,7 +805,7 @@ mod tests {
         f.mIsAttributePercent = true;
         f.mL64 = 9;
         let mut b = Bytes::default();
-        b.strings = vec![b"obj".to_vec()];
+        b.set_strings([(SavedText::Name, b"obj")]);
         b.ids = vec![11, 12];
         assert_eq!(object_save(&mut b, &f, 0x100), 0);
         let mut r = Bytes::over(b.data.clone());
@@ -829,7 +816,7 @@ mod tests {
         assert_eq!(r.ids, vec![10, 11, 12]);
         // before 0x15: no parent, no percent flag, and the attribute moves up 3
         let mut old = Bytes::default();
-        old.strings = vec![b"obj".to_vec()];
+        old.set_strings([(SavedText::Name, b"obj")]);
         object_save(&mut old, &f, 0x14);
         assert_eq!(b.data.len() - old.data.len(), 4 + 1 + 8);
         let mut r = Bytes::over(old.data.clone());
@@ -849,7 +836,7 @@ mod tests {
             ..Default::default()
         };
         let mut b = Bytes::default();
-        b.strings = vec![b"t".to_vec(), Vec::new()];
+        b.set_strings([(SavedText::Name, b"t"), (SavedText::Text, b"")]);
         let e = |first, op, value| EeScenarioEntry { first, op, value };
         let conditions = [e(1, 1, 4), e(0, 0, 0xffff_ffff)];
         let effects = [e(30, 2, 1), e(0, 0, 2)];
@@ -886,7 +873,7 @@ mod tests {
             ..Default::default()
         };
         let mut b = Bytes::default();
-        b.strings = vec![b"a".to_vec(), b"b".to_vec()];
+        b.set_strings([(SavedText::Name, b"a"), (SavedText::Text, b"b")]);
         assert_eq!(area_save(&mut b, &a), 0);
         let mut r = Bytes::over(b.data.clone());
         let mut g = EeScenarioAreaSave::default();
@@ -904,20 +891,21 @@ mod tests {
     #[test]
     fn media_strings_stop_at_the_first_error() {
         let mut b = Bytes::default();
-        b.strings = (0..7).map(|i| vec![b'a' + i as u8]).collect();
-        assert_eq!(strings(&mut b, 7, true), 0);
+        b.strings = (0..7).map(|i| (SavedText::Media(i), vec![b'a' + i as u8])).collect();
+        assert_eq!(media_strings(&mut b, true), 0);
         let mut r = Bytes::over(b.data[..14].to_vec());
-        assert_eq!(strings(&mut r, 7, false), 9);
+        assert_eq!(media_strings(&mut r, false), 9);
         assert_eq!(r.strings.len(), 2);
     }
 
     #[test]
-    fn scan_manager_effects_reads_effect_media_without_touching_world() {
+    fn the_scan_gives_the_files_of_the_effects_that_play_a_sound() {
         use ee_base::fs::{FsWrite, MemoryBuffer};
 
         struct MemWriter<'a> {
             mem: &'a mut MemoryBuffer,
-            strings: Vec<Vec<u8>>,
+            /// Every other text is empty.
+            sound: &'a [u8],
         }
         impl Stream for MemWriter<'_> {
             fn read_ulong(&mut self, _: &mut u32) -> i32 {
@@ -944,11 +932,11 @@ mod tests {
             fn write_bool(&mut self, v: bool) -> i32 {
                 self.mem.write_bytes(&[u8::from(v)]).code()
             }
-            fn load_string(&mut self, _: u32) -> i32 {
+            fn load_string(&mut self, _: SavedText) -> i32 {
                 9
             }
-            fn save_string(&mut self, slot: u32) -> i32 {
-                let bytes = self.strings.get(slot as usize).map_or(&[][..], Vec::as_slice);
+            fn save_string(&mut self, text: SavedText) -> i32 {
+                let bytes = if text == SavedText::FileName { self.sound } else { b"" };
                 crate::wide_text::WideText::from_bytes(bytes).save(self.mem).code()
             }
             fn list_clear(&mut self) {}
@@ -963,17 +951,20 @@ mod tests {
 
         let mut mem = MemoryBuffer::new(1024, true, 1);
         let write_u32 = |m: &mut MemoryBuffer, v: u32| assert_eq!(m.write_u32(v), Ok(()));
-        // 0 triggers, 0 conditions, 1 effect (`mType = 2`, `mMediaAction = 0`, `mFileName = "horn.wav"`)
+        // no triggers or conditions; a player's effect has the media action 0 too, but plays nothing
+        let effects: [(EffectAction, &[u8]); 4] = [
+            (EffectAction::Player(PlayerAction::Victory), b"unused.wav"),
+            (EffectAction::Media(MediaKind::PlaySound), b"horn.wav"),
+            (EffectAction::Media(MediaKind::ChangeText), b"text.wav"),
+            (EffectAction::Media(MediaKind::SendDialogue), b"speech.mp3"),
+        ];
         write_u32(&mut mem, 0);
         write_u32(&mut mem, 0);
-        write_u32(&mut mem, 1);
-        {
+        write_u32(&mut mem, effects.len() as u32);
+        for (action, sound) in effects {
             let mut eff = effect_defaults();
-            eff.mType = 2;
-            eff.mMediaAction = 0;
-            let mut strings = vec![Vec::new(); 8];
-            strings[EE_SCENARIO_EFFECT_FILE_NAME as usize] = b"horn.wav".to_vec();
-            let mut w = MemWriter { mem: &mut mem, strings };
+            eff.set_action(action);
+            let mut w = MemWriter { mem: &mut mem, sound };
             assert_eq!(effect_save(&mut w, &eff, 1, 0x2a), 0);
         }
         // 0 objects, 0 areas, 0 timed entries, 0 pending effects
@@ -986,8 +977,8 @@ mod tests {
         }
         // 7 media strings
         {
-            let mut w = MemWriter { mem: &mut mem, strings: vec![Vec::new(); 7] };
-            assert_eq!(strings(&mut w, 7, true), 0);
+            let mut w = MemWriter { mem: &mut mem, sound: b"" };
+            assert_eq!(media_strings(&mut w, true), 0);
         }
         // minor >= 0x14: mIsMovingCamera (bool), mStartX (f32), mStartY (f32), mShowDebugIDs (bool)
         assert_eq!(mem.write_bytes(&[0]).code(), 0);
@@ -998,12 +989,14 @@ mod tests {
         write_u32(&mut mem, 0);
         // export name + last chat strings
         {
-            let mut w = MemWriter { mem: &mut mem, strings: vec![Vec::new(); 2] };
-            assert_eq!(strings(&mut w, 2, true), 0);
+            let mut w = MemWriter { mem: &mut mem, sound: b"" };
+            for text in [SavedText::ExportName, SavedText::LastChat] {
+                assert_eq!(w.save_string(text), 0);
+            }
         }
         assert_eq!(mem.set_position(0, 0), Ok(()));
 
-        let scanned = scan_manager_effects(&mut mem, 1, 0x2a).expect("valid scenario chunk");
-        assert_eq!(scanned, vec![(2, 0, b"horn.wav".to_vec())]);
+        let scanned = scan_effect_sounds(&mut mem, 1, 0x2a).expect("valid scenario chunk");
+        assert_eq!(scanned, [b"horn.wav".to_vec(), b"speech.mp3".to_vec()]);
     }
 }

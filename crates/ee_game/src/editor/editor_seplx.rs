@@ -6,15 +6,8 @@
 use crate::editor::editor_players::civs::Catalog;
 use crate::editor::editor_players::*;
 use crate::hud::hud_direct::resource_string;
+use ee_base::string_ids;
 use ee_sim::ids::PlayerId;
-
-/// The strings (ee/EEStringIDs.h; EESERBUnitTypes.cpp asserts them).
-pub const EE_SCREENS_SEPX_IDS_NONE: i64 = 13001;
-pub const EE_SCREENS_SEPX_IDS_UNKNOWN_CIVILIZATION: i64 = 30464;
-pub const EE_SCREENS_SEPX_IDS_PLAYERS_CURRENTLY_ALLIES: i32 = 8600;
-pub const EE_SCREENS_SEPX_IDS_PLAYERS_CURRENTLY_ENEMIES: i32 = 8601;
-pub const EE_SCREENS_SEPX_IDS_SET: i64 = 30481;
-pub const EE_SCREENS_SEPX_IDS_UNIT_FAMILY_FIRST: i64 = 31951;
 
 /// Filename bytes can be non-UTF-8. Keep them separate from the localized display names.
 pub(crate) trait CivHost {
@@ -27,8 +20,8 @@ pub(crate) trait CivHost {
 }
 
 /// `gResource->GetString(id, out)`: the string, or `out` left as it was when there is none.
-fn get_string(id: i64, out: &mut Vec<u8>) {
-    if let Some(s) = resource_string(id) {
+fn get_string(id: u32, out: &mut Vec<u8>) {
+    if let Some(s) = resource_string(i64::from(id)) {
         *out = s.to_vec();
     }
 }
@@ -36,10 +29,10 @@ fn get_string(id: i64, out: &mut Vec<u8>) {
 /// Resolve each civilization's label and stable file name once per tab load.
 pub(crate) fn civ_catalog(x: &mut impl CivHost, premade: &[ee_sim::tech::civ::EeTechCivEntry]) -> Catalog {
     let mut text = Vec::new();
-    get_string(EE_SCREENS_SEPX_IDS_NONE, &mut text);
+    get_string(string_ids::IDS_NONE, &mut text);
     let mut entries = vec![(String::from_utf8_lossy(&text).into_owned(), Vec::new())];
     for civ in premade {
-        get_string(i64::from(civ.mNameID), &mut text);
+        get_string(civ.mNameID as u32, &mut text);
         let file = civ.mFileName.into_iter().take_while(|&c| c != 0).map(|c| c as u8).collect();
         entries.push((String::from_utf8_lossy(&text).into_owned(), file));
     }
@@ -47,7 +40,7 @@ pub(crate) fn civ_catalog(x: &mut impl CivHost, premade: &[ee_sim::tech::civ::Ee
         entries.push((String::from_utf8_lossy(&name).into_owned(), name));
     }
     text.clear();
-    get_string(EE_SCREENS_SEPX_IDS_UNKNOWN_CIVILIZATION, &mut text);
+    get_string(string_ids::IDS_UNKNOWN_CIVILIZATION, &mut text);
     Catalog { entries: entries.into(), unknown: String::from_utf8_lossy(&text).as_ref().into() }
 }
 
@@ -73,12 +66,10 @@ pub(crate) fn civ_apply(
 
 /// The list a technology belongs to, by its unit class: whether that is a land building, and its AI kind.
 pub(crate) fn tech_filter(class: Option<(bool, u32)>) -> TechFilter {
-    /// `kAIKindHero`
-    const AI_KIND_HERO: u32 = 0x1b;
     match class {
         None => TechFilter::Technologies,
         Some((true, _)) => TechFilter::Buildings,
-        Some((false, AI_KIND_HERO)) => TechFilter::Heroes,
+        Some((false, kind)) if kind == ee_sim::unit_ids::EEUnitAIKind::kAIKindHero as u32 => TechFilter::Heroes,
         Some(_) => TechFilter::Units,
     }
 }

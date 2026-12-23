@@ -305,7 +305,7 @@ impl<'a> CreationView<'a> {
                     attribute: o.mAttribute,
                     percent: o.mIsAttributePercent,
                     amount: o.mAttributeMin as i32,
-                    mode: super::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY,
+                    mode: super::kinds::AmountMode::EXACTLY_OF_UNIT,
                 },
                 maximum: o.mAttributeMax,
                 random: o.mHasAttributeCheck == 2,
