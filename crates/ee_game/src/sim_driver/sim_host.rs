@@ -11,6 +11,7 @@ use crate::gamecpp as gc;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 use crate::iced_ui::ScreenId;
+use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
 use super::host::*;
@@ -148,9 +149,9 @@ pub fn list_select(which: i32, line: u32) -> bool {
 }
 
 /// The control of the form on top whose trigger is the screen event `code` (-1: none, or another form).
-pub fn control_with_event(form: u32, code: u32, sim_world: &mut ee_sim::World) -> i32 {
+pub fn control_with_event(form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
     let _lock = UiLock::hold();
-    crate::iced_ui::nav_event_control(form, code, sim_world).map_or(-1, |control| control as i32)
+    crate::iced_ui::nav_event_control(form, event, sim_world).map_or(-1, |control| control as i32)
 }
 
 pub(super) fn physics(owner: &crate::sim_world::WorldCell, status: gc::records::PhysicsStatus) -> EeSimDriverPhysics {

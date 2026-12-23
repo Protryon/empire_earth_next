@@ -13,30 +13,29 @@ use super::*;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_diplomacy.txt");
 
-fn event_of(name: &str) -> u32 {
+fn event_of(name: &str) -> DiplomacyEvent {
     match name {
-        "class EEUIEDSOpen" => EE_SCREENS_DS_OPEN,
-        "class EEUIEDSAlliedCheckBox" => EE_SCREENS_DS_ALLIED,
-        "class EEUIEDSCustomChatCheckBox" => EE_SCREENS_DS_CUSTOM_CHAT,
-        "class EEUIEDSTributeLClick" => EE_SCREENS_DS_TRIBUTE_RAISE,
-        "class EEUIEDSTributeRClick" => EE_SCREENS_DS_TRIBUTE_LOWER,
-        "class EEUIEDSOKButton" => EE_SCREENS_DS_OK,
-        "class EEUIEDSClearTribute" => EE_SCREENS_DS_CLEAR,
-        "class EEUIEDSCancel" => EE_SCREENS_DS_CANCEL,
+        "class EEUIEDSOpen" => DiplomacyEvent::Open,
+        "class EEUIEDSAlliedCheckBox" => DiplomacyEvent::Allied,
+        "class EEUIEDSCustomChatCheckBox" => DiplomacyEvent::CustomChat,
+        "class EEUIEDSTributeLClick" => DiplomacyEvent::TributeRaise,
+        "class EEUIEDSTributeRClick" => DiplomacyEvent::TributeLower,
+        "class EEUIEDSOKButton" => DiplomacyEvent::Accept,
+        "class EEUIEDSClearTribute" => DiplomacyEvent::Clear,
+        "class EEUIEDSCancel" => DiplomacyEvent::Cancel,
         other => panic!("no event {other}"),
     }
 }
-fn name_of(event: u32) -> &'static str {
+fn name_of(event: DiplomacyEvent) -> &'static str {
     match event {
-        EE_SCREENS_DS_OPEN => "class EEUIEDSOpen",
-        EE_SCREENS_DS_ALLIED => "class EEUIEDSAlliedCheckBox",
-        EE_SCREENS_DS_CUSTOM_CHAT => "class EEUIEDSCustomChatCheckBox",
-        EE_SCREENS_DS_TRIBUTE_RAISE => "class EEUIEDSTributeLClick",
-        EE_SCREENS_DS_TRIBUTE_LOWER => "class EEUIEDSTributeRClick",
-        EE_SCREENS_DS_OK => "class EEUIEDSOKButton",
-        EE_SCREENS_DS_CLEAR => "class EEUIEDSClearTribute",
-        EE_SCREENS_DS_CANCEL => "class EEUIEDSCancel",
-        other => panic!("no name for {other:#x}"),
+        DiplomacyEvent::Open => "class EEUIEDSOpen",
+        DiplomacyEvent::Allied => "class EEUIEDSAlliedCheckBox",
+        DiplomacyEvent::CustomChat => "class EEUIEDSCustomChatCheckBox",
+        DiplomacyEvent::TributeRaise => "class EEUIEDSTributeLClick",
+        DiplomacyEvent::TributeLower => "class EEUIEDSTributeRClick",
+        DiplomacyEvent::Accept => "class EEUIEDSOKButton",
+        DiplomacyEvent::Clear => "class EEUIEDSClearTribute",
+        DiplomacyEvent::Cancel => "class EEUIEDSCancel",
     }
 }
 
@@ -87,7 +86,7 @@ fn s(text: &[u8]) -> String {
 
 impl World {
     /// The toolkit's trigger codes (`lle/UIControl.h`): 0x3e9 checked, 0x3ea unchecked, 0x3f0 a click, 0x3f6 a right one.
-    fn trigger(&mut self, control: u32, code: u32, event: u32) {
+    fn trigger(&mut self, control: u32, code: u32, event: DiplomacyEvent) {
         self.out.push(format!("  trigger {control} {code} {}", name_of(event)));
     }
 }
@@ -134,14 +133,14 @@ impl DiplomacyHost for World {
         self.out.push(format!("  set {control} {}", checked as u32));
         self.checks.insert(control, checked);
     }
-    fn set_toggle_event(&mut self, control: u32, event: u32) {
+    fn set_toggle_event(&mut self, control: u32, event: DiplomacyEvent) {
         self.trigger(control, 0x3e9, event);
         self.trigger(control, 0x3ea, event);
     }
-    fn set_click_event(&mut self, control: u32, event: u32) {
+    fn set_click_event(&mut self, control: u32, event: DiplomacyEvent) {
         self.trigger(control, 0x3f0, event);
     }
-    fn set_right_click_event(&mut self, control: u32, event: u32) {
+    fn set_right_click_event(&mut self, control: u32, event: DiplomacyEvent) {
         self.trigger(control, 0x3f6, event);
     }
 
@@ -312,7 +311,7 @@ fn golden_diplomacy() {
         } else {
             (event_of(&head[5..].join(" ")), head[3].parse().unwrap())
         };
-        kinds.insert(event);
+        kinds.insert(event.number());
         let mut i = 1;
         let st = tokens(case[i]);
         let players: usize = st[2].parse().unwrap();
@@ -341,8 +340,8 @@ fn golden_diplomacy() {
         w.out.clear();
         w.fg.clear();
         w.entity = entity;
-        let result = dispatch(&mut w, event, sim_world).unwrap();
-        w.out.push(format!("  result {result}"));
+        dispatch(&mut w, event, sim_world);
+        w.out.push("  result 0".into());
         let mut after = String::from("  after");
         for (control, c) in &w.fg {
             after += &format!(" fg{control}={:08x},{:08x},{:08x}", c[0], c[1], c[2]);
