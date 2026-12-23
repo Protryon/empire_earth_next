@@ -119,7 +119,7 @@ impl Orders {
                 let u = v.unit_by_id(aircraft);
                 u?;
                 let aircraft = v.complex(u);
-                if aircraft.is_none() || !is_aircraft(v.category(aircraft)) {
+                if aircraft.is_none() || !v.is_airplane(aircraft) {
                     return None;
                 }
                 let command = UnitCommand::Scramble { x: i64::from(x), y: i64::from(y) };
@@ -195,7 +195,7 @@ impl Orders {
                 while *index < v.group_count(group) {
                     let unit = v.group_unit(group, *index);
                     *index += 1;
-                    if unit.is_some() && is_aircraft(v.category(unit)) && v.flight_time(unit) > 0 {
+                    if unit.is_some() && v.is_airplane(unit) && v.flight_time(unit) > 0 {
                         *last = unit;
                         return Some(Action::Run(Step::one(unit, UnitCommand::HomeBase { base: *base, keep: *keep })));
                     }

@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -706,5 +706,5 @@
+         -- Refill the gap within one period, spending at most half
+         -- the recent income of any resource below the reserve.
+-        local last = view.era == ERA.copper and view.army_count < 4
++        local last = view.era == ERA.copper and view.army_count == 0
+         if price > 0 and short > 0 and (view.income[r] or 0) < math.max(2 * price, last and 0 or short) then return false end
+     end

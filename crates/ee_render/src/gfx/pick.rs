@@ -36,7 +36,6 @@ pub const CATEGORY_LAND_CITIZEN: u32 = 6;
 pub const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 pub const FAMILY_AA_BUILDING: u32 = 0x2e;
 pub const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
-pub const TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 
 /// A screen point's ray: its world points on the near and far clipping planes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -242,16 +241,18 @@ pub struct EeGfxPickAdd {
     pub unit_type: u32,
     pub category: u32,
     pub projectile: bool,
+    /// the class has the role `player_missile`
+    pub player_missile: bool,
     pub free_camera: bool,
 }
 
 /// `AddUnit`'s admission: room left, at least 0.35 pixels, no path point, and (unless the camera is free) no
-/// ambient unit or projectile other than an ICBM.
+/// ambient unit or projectile other than a missile of the player's.
 pub fn admits(a: &EeGfxPickAdd) -> bool {
     !(!(a.count < a.capacity)
         || !(a.pixel_size >= MIN_PICK_PIXEL_SIZE)
         || a.unit_type == TYPE_PATH_POINT
-        || (!a.free_camera && (a.category == CATEGORY_AMBIENT || (a.projectile && a.unit_type != TYPE_CP_ICBM))))
+        || (!a.free_camera && (a.category == CATEGORY_AMBIENT || (a.projectile && !a.player_missile))))
 }
 
 /// `GetIsEntryInView`'s first test: which of the side planes 2..5 (`planes[0..4]`) the model's centre lies below.

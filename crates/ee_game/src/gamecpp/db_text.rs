@@ -253,7 +253,9 @@ pub(crate) fn eras() -> ee_data::era::Eras {
 /// The rows whose numbers saved games and scenarios hold.
 pub(crate) fn saved_rows() -> ee_data::saved_rows::Rows {
     let mut rows = with_content(br"db\", |content| ee_data::saved_rows::Rows::of(content).unwrap_or_default());
-    rows.mods.clone_from(&crate::mods::active().simulation);
+    let mods = crate::mods::active();
+    rows.mods.clone_from(&mods.simulation);
+    rows.add_upgrades(&mods.civilizations.categories);
     rows
 }
 

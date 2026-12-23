@@ -328,10 +328,7 @@ fn put_ghosts(
             continue;
         };
         // Keep the recorded farm-slot calculation outside the arena borrow.
-        let [gx, gy] = if [ee_data::known::unit::B_FARM, ee_data::known::unit::B_ROBOTIC_FARM]
-            .contains(&(class.kind as i32))
-            && multiple
-        {
+        let [gx, gy] = if class.has_role(ee_data::unit_roles::Role::Farm) && multiple {
             let slot = ee_sim::units::uu_ffi::slot_tile(sim_world, [tx, ty], i as i32);
             ({
                 let world = &mut *sim_world;

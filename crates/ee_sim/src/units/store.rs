@@ -70,9 +70,15 @@ pub struct EeUnitRecord {
     pub command: i64,
     /// the class's `mFamily` (an `unsigned long`; 0: no class)
     pub family: i64,
+    /// the class's `mSetRoles`
+    pub set_roles: Option<ee_data::unit_roles::Roles>,
 }
 
 impl EeUnitRecord {
+    pub(super) fn is_airplane(&self) -> bool {
+        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type as i32, self.category as u32)
+    }
+
     fn read(world: &crate::World, id: u32, listing: &Listing, unit: &Unit) -> Self {
         let kind = unit.rts.mObjectKind.mValue;
         let mut r = Self {
@@ -101,6 +107,7 @@ impl EeUnitRecord {
                 r.land_building = c.mIsLandBuildingClass.into();
                 r.can_attack_ground = c.mCanAttackGround.into();
                 r.family = c.mFamily.into();
+                r.set_roles = c.mSetRoles;
             }
         }
         if kind == EE_OBJECT_COMPLEX_UNIT {
