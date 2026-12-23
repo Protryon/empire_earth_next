@@ -262,6 +262,7 @@ pub(crate) mod session {
     use crate::gamecpp::records::{edit_options_player, lobby_options_ptr, options_player};
     use crate::ui_host::game_cpp::{Cpp, Ffi};
     use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
+    use ee_net::net::relay_host::HeldPeers;
 
     /// The game's player name (the account's, or the LAN name).
     fn set_player_name(name: &str) {
@@ -399,9 +400,10 @@ pub(crate) mod session {
     /// The options and players are filled before the server's threads start: a client connects as soon as the
     /// launch reaches it, and one seated into the defaults would lose its ready mark to `fill_players` (the host
     /// then waits for a player who is already connected). The host's own connection request is sent after this edit,
-    /// so on the LAN a client can be seated before the host.
+    /// so on the LAN a client can be seated before the host. A relay's clients are `held` back until then.
     pub(crate) fn host_game(
         plan: &Plan,
+        held: Option<HeldPeers>,
         sim_world: &ee_sim::World,
         world_cell: &'static crate::sim_world::WorldCell,
     ) -> bool {
@@ -426,8 +428,9 @@ pub(crate) mod session {
             return false;
         }
         net.local_input(Request::new(&plan.name).into_message(), 0xff).ok();
-        // the clients' frames, held by the relay until now
-        ee_net::net::relay_host::admit_peers();
+        if let Some(peers) = held {
+            peers.admit();
+        }
         true
     }
 

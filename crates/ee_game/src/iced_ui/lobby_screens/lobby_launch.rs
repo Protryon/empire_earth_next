@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 use ee_lobby_api::{Id, Launch, Staging};
 use ee_lobby_client::relay::{RelayOptions, HOST_PEER};
 use ee_net::lobby::FileData;
+use ee_net::net::relay_host::HeldPeers;
 
 use super::lan_launch::DirectLaunch;
 use crate::lobby::launch::{self as internet, session, Plan};
@@ -43,7 +44,7 @@ const DIRECT_JOIN_DELAY: Duration = Duration::from_secs(1);
 
 /// How many times a LAN client connects before it gives up. The host's server forgets the seats it gave when the
 /// host's own connection request arrives, and a client that connected before it is refused or dropped: it connects
-/// again (the relay holds its clients instead, `relay_host::admit_peers`).
+/// again (the relay holds its clients instead, [`HeldPeers`]).
 const DIRECT_JOIN_TRIES: u8 = 10;
 
 /// The lobby a game was launched from (where the player leaves it after the game).
@@ -56,10 +57,10 @@ enum Origin {
 }
 
 /// What the session is made over.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 enum Sockets {
-    /// The relay `relay_host::install` chose for the next session.
-    Relay,
+    /// The relay `relay_host::install` chose for the next session, whose clients wait for the host's.
+    Relay(HeldPeers),
     /// `tokio_host`'s LAN sockets: a client connects to the host at this address.
     Direct(IpAddr),
 }
@@ -68,7 +69,7 @@ impl Sockets {
     /// The address a client's connect names (any name reaches the host over the relay).
     fn address(&self) -> String {
         match self {
-            Self::Relay => "relay-host".to_owned(),
+            Self::Relay(_) => "relay-host".to_owned(),
             Self::Direct(host) => host.to_string(),
         }
     }
@@ -81,7 +82,6 @@ struct Making {
     host: bool,
     plan: Plan,
     origin: Origin,
-    sockets: Sockets,
     /// The connects made so far (a LAN client's, [`DIRECT_JOIN_TRIES`]).
     tries: u8,
 }
@@ -94,11 +94,12 @@ enum Phase {
     /// The relay is being opened, on a thread that sends how it went.
     Opening {
         making: Making,
-        opened: mpsc::Receiver<Result<(), String>>,
+        opened: mpsc::Receiver<Result<HeldPeers, String>>,
     },
     /// The sockets are ready: the session is made once `at` has passed.
     Ready {
         making: Making,
+        sockets: Sockets,
         at: Instant,
     },
     Failed(String),
@@ -108,8 +109,8 @@ enum Phase {
         host: bool,
         origin: Origin,
         until: Instant,
-        /// A LAN client's launch, to connect again if the host refuses or drops it.
-        again: Option<Making>,
+        /// A LAN client's launch and its host, to connect again if the host refuses or drops it.
+        again: Option<(Making, IpAddr)>,
     },
 }
 
@@ -175,14 +176,7 @@ pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, 
         return;
     };
     let host = launch.peer == HOST_PEER;
-    let making = Making {
-        game: launch.game_id.clone(),
-        host,
-        plan,
-        origin: Origin::Internet,
-        sockets: Sockets::Relay,
-        tries: 0,
-    };
+    let making = Making { game: launch.game_id.clone(), host, plan, origin: Origin::Internet, tries: 0 };
     let (sender, opened) = mpsc::channel();
     let spawned = std::thread::Builder::new().name("lobby-launch".to_owned()).spawn(move || {
         let result = ee_net::net::relay_host::install(&protocol, &launch, RelayOptions::default());
@@ -208,15 +202,8 @@ pub(super) fn begin_direct(launch: DirectLaunch) {
     let at = if host { Instant::now() } else { Instant::now() + DIRECT_JOIN_DELAY };
     let role = if host { "hosting it" } else { "joining the host" };
     eprintln!("lan: the game {} launched; {role} at {address} (game port {port})", launch.game_id);
-    let making = Making {
-        game: launch.game_id.clone(),
-        host,
-        plan,
-        origin: Origin::Lan,
-        sockets: Sockets::Direct(address),
-        tries: 0,
-    };
-    PHASE.set(Phase::Ready { making, at });
+    let making = Making { game: launch.game_id.clone(), host, plan, origin: Origin::Lan, tries: 0 };
+    PHASE.set(Phase::Ready { making, sockets: Sockets::Direct(address), at });
 }
 
 /// Writes a scenario's or saved game's bytes where the game loads it by name (`Data\Scenarios\`,
@@ -238,25 +225,33 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
 pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
     let next = match PHASE.take() {
         Phase::Opening { making, opened } => match opened.try_recv() {
-            Ok(Ok(())) => Phase::Ready { making, at: Instant::now() },
+            Ok(Ok(held)) => Phase::Ready { making, sockets: Sockets::Relay(held), at: Instant::now() },
             Ok(Err(error)) => Phase::Failed(error),
             Err(mpsc::TryRecvError::Empty) => Phase::Opening { making, opened },
             Err(mpsc::TryRecvError::Disconnected) => Phase::Failed("the relay's thread stopped".to_owned()),
         },
-        Phase::Ready { making, at } if Instant::now() < at => Phase::Ready { making, at },
-        Phase::Ready { making, .. } => {
-            let again = (!making.host && matches!(making.sockets, Sockets::Direct(_)))
-                .then(|| Making { tries: making.tries + 1, ..making.clone() });
-            let Making { game, host, plan, origin, sockets, .. } = making;
+        Phase::Ready { making, sockets, at } if Instant::now() < at => Phase::Ready { making, sockets, at },
+        Phase::Ready { making, sockets, .. } => {
+            let again = match sockets {
+                Sockets::Direct(host) if !making.host => {
+                    Some((Making { tries: making.tries + 1, ..making.clone() }, host))
+                }
+                _ => None,
+            };
+            let Making { game, host, plan, origin, .. } = making;
             let role = if host { "host" } else { "client" };
             let over = match sockets {
-                Sockets::Relay => "the relay is open",
+                Sockets::Relay(_) => "the relay is open",
                 Sockets::Direct(_) => "over the LAN",
             };
             eprintln!("lobby: {over}; making the game's session as the {role} ({} humans)", plan.humans);
             CONNECTION.store(0, Ordering::Release);
             let made = if host {
-                session::host_game(&plan, sim_world, world_cell)
+                let held = match sockets {
+                    Sockets::Relay(held) => Some(held),
+                    Sockets::Direct(_) => None,
+                };
+                session::host_game(&plan, held, sim_world, world_cell)
             } else {
                 session::join_game(&plan, &sockets.address(), sim_world, world_cell)
             };
@@ -281,12 +276,12 @@ pub(super) fn pump(sim_world: &ee_sim::World, world_cell: &'static crate::sim_wo
                 }
             } else if again
                 .as_ref()
-                .is_some_and(|making| CONNECTION.load(Ordering::Acquire) == 2 && making.tries < DIRECT_JOIN_TRIES)
+                .is_some_and(|(making, _)| CONNECTION.load(Ordering::Acquire) == 2 && making.tries < DIRECT_JOIN_TRIES)
             {
-                let making = again.expect("checked above");
+                let (making, host) = again.expect("checked above");
                 eprintln!("lobby: the host refused or dropped the connection; connecting again ({})", making.tries + 1);
                 session::abandon();
-                Phase::Ready { making, at: Instant::now() + DIRECT_JOIN_DELAY }
+                Phase::Ready { making, sockets: Sockets::Direct(host), at: Instant::now() + DIRECT_JOIN_DELAY }
             } else if (!host && CONNECTION.load(Ordering::Acquire) == 2) || Instant::now() > until {
                 session::abandon();
                 let status = match (host, CONNECTION.load(Ordering::Acquire)) {
