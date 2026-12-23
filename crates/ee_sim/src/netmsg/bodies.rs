@@ -770,14 +770,18 @@ pub(super) enum OrderRoute {
     SenderGroup,
 }
 
+/// The farthest tile an order may name. The largest map ends far before it, and a click beside the map stays near it.
+const FARTHEST: i32 = 0x4000;
+
+fn is_near_tile(at: [i64; 2]) -> bool {
+    at.iter().all(|v| v.unsigned_abs() <= FARTHEST.unsigned_abs().into())
+}
+
 impl Order {
-    /// Whether the order names places and a facing that a game can send. The largest map ends far before `FARTHEST`,
-    /// and a click beside the map stays near it.
+    /// Whether the order names places and a facing that a game can send.
     pub(super) fn is_near(&self) -> bool {
-        const FARTHEST: i32 = 0x4000;
         // (a facing is an angle in radians; a comparison with no number is false)
         const LARGEST_FACING: f32 = 100.0;
-        let tiles = |at: [i64; 2]| at.iter().all(|v| v.unsigned_abs() <= FARTHEST.unsigned_abs().into());
         let point = |at: [f32; 2]| at.iter().all(|v| v.abs() <= FARTHEST as f32);
         match *self {
             Self::AddPatrolPoint { x, y }
@@ -787,9 +791,9 @@ impl Order {
             | Self::HackNewUnit { x, y, .. } => point([x, y]),
             Self::PathTo { x, y, facing, .. } => point([x, y]) && facing.abs() <= LARGEST_FACING,
             Self::BuildWall { start, end, .. } => point(start.into()) && point(end.into()),
-            Self::BuildUnit { x, y, .. } | Self::UnloadTransport { x, y } => tiles([x, y]),
-            Self::BuildGate(GateOrder { tile, .. }) => tiles(tile.map(i64::from)),
-            Self::CastCalamity { x, y, .. } => tiles([x, y].map(i64::from)),
+            Self::BuildUnit { x, y, .. } | Self::UnloadTransport { x, y } => is_near_tile([x, y]),
+            Self::BuildGate(GateOrder { tile, .. }) => is_near_tile(tile.map(i64::from)),
+            Self::CastCalamity { x, y, .. } => is_near_tile([x, y].map(i64::from)),
             _ => true,
         }
     }
@@ -1339,7 +1343,28 @@ impl GameSpeed {
         (record.message_type == t::GAME_SPEED).then(|| Self(record.f32(1)))
     }
 
+    /// The lowest and the highest speed of the players' speed keys: the world table's range, whose end is the rules'
+    /// last speed when they have any.
+    pub fn range(data: &ee_data::tables::SimulationData) -> [f32; 2] {
+        let range = data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as u32);
+        let fastest = data.rules.game_options.speeds.last();
+        [range.mFloatValue, fastest.map_or(range.mFloatValue2, |speed| data.rule_float(&speed.factor))]
+    }
+
+    /// Whether the speed keys can send this speed. They step from the `current` one, which a scenario may have set
+    /// outside the range.
+    fn is_offered(&self, world: &crate::World, current: Option<f32>) -> bool {
+        let [lowest, highest] = Self::range(&world.data);
+        // (false when it is no number)
+        self.0 > 0.0
+            && self.0 >= current.map_or(lowest, |speed| speed.min(lowest))
+            && self.0 <= current.map_or(highest, |speed| speed.max(highest))
+    }
+
     pub(super) fn apply_in(self, world: &mut crate::World, ticks_per_second: u32) {
+        if !self.is_offered(world, world.standalone_speed()) {
+            return;
+        }
         world.set_standalone_rate(ticks_per_second, self.0);
     }
 
@@ -1350,6 +1375,9 @@ impl GameSpeed {
         ticks_per_second: u32,
     ) {
         if !std::ptr::eq(receiver, world.shared.as_ref()) {
+            return;
+        }
+        if !self.is_offered(world, Some(world.rts_record.mGameSpeed)) {
             return;
         }
         world.rts_record.mGameSpeed = self.0;
@@ -2417,6 +2445,9 @@ mod tests {
         let mut game = crate::World::new();
         let receiver = game.shared.clone();
         let mut world = crate::World::new();
+        for world in [&mut game, &mut world] {
+            world.install_data(speed_table());
+        }
         let kind = t::GAME_SPEED;
         let before = game.rts_record.mGameSpeed;
         GameSpeed(2.).apply_live(&mut game, &world.shared, 16);
@@ -2675,6 +2706,56 @@ mod tests {
             sender
         });
         (h, sender.raw_u64())
+    }
+
+    /// Speeds from 0.5 to 2.5.
+    fn speed_table() -> std::sync::Arc<ee_data::tables::SimulationData> {
+        let mut data = ee_data::tables::SimulationData::default();
+        let row = ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as usize;
+        data.world_entries.resize(row + 1, Default::default());
+        (data.world_entries[row].mFloatValue, data.world_entries[row].mFloatValue2) = (0.5, 2.5);
+        data.into()
+    }
+
+    #[test]
+    fn the_game_keeps_its_speed_when_a_message_names_one_the_keys_do_not_offer() {
+        // (the game's speed, the message's, the one that holds then)
+        let (nan, inf) = (f32::NAN, f32::INFINITY);
+        let far = [nan, inf, -inf, 0.0, -0.0, -1.0, 1e-30, 0.4, 2.6, 1e30].map(|v| (1.5, v, 1.5));
+        // a scenario may have set a speed outside the range: a step back towards it is offered
+        let near = [(1.5, 0.5, 0.5), (1.5, 2.5, 2.5), (4.0, 3.5, 3.5), (4.0, 4.5, 4.0), (0.25, 0.75, 0.75)];
+        for (current, speed, kept) in far.into_iter().chain(near) {
+            let mut game = crate::World::new();
+            game.install_data(speed_table());
+            game.rts_record.mGameSpeed = current;
+            game.set_physics_rate(20, current);
+            let receiver = game.shared.clone();
+            GameSpeed(speed).apply_live(&mut game, &receiver, 20);
+            assert_eq!(game.rts_record.mGameSpeed, kept, "{speed} at {current}");
+            assert_eq!(game.saved_physics().mTicksPerGameSecond, 20.0 / kept, "{speed} at {current}");
+            let mut replay = crate::World::new();
+            replay.install_data(speed_table());
+            replay.set_standalone_rate(20, current);
+            GameSpeed(speed).apply_in(&mut replay, 20);
+            assert_eq!(replay.standalone_speed(), Some(kept), "{speed} at {current}");
+            assert_eq!(replay.saved_physics().mTickTimeMs, game.saved_physics().mTickTimeMs);
+        }
+    }
+
+    #[test]
+    fn an_aircraft_is_not_sent_far_beside_the_map() {
+        let sim_world = &mut crate::World::new();
+        for (v, sent) in [(i32::MIN, 0), (-0x4001, 0), (0x4001, 0), (i32::MAX, 0), (-1, 1), (900, 1)] {
+            for field in [1, 2] {
+                let mut host = Script::default()
+                    .on(Question::FindUnit, 0x70)
+                    .on(Question::Unit(UnitField::Complex), 0x70)
+                    .on(Question::Unit(UnitField::Category), CATEGORY_AIRPLANE.into());
+                let mut r = record(t::SCRAMBLE_AIRCRAFT, &[(field, &v.to_le_bytes())]);
+                run(&mut host, t::SCRAMBLE_AIRCRAFT, &mut r, &[], sim_world);
+                assert_eq!(host.commands.len(), sent, "field {field}, tile {v}");
+            }
+        }
     }
 
     #[test]
