@@ -231,12 +231,6 @@ impl Textures {
     pub fn is_empty(&self) -> bool {
         self.table.is_empty()
     }
-
-    /// Drops all textures and cached name lookups.
-    pub fn clear(&mut self) {
-        self.table = Table::default();
-        self.by_name.clear();
-    }
 }
 
 /// How a material samples its texture (`GETStage`: the MIP bias, the addressing and the colour and alpha
