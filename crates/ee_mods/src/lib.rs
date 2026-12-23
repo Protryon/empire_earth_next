@@ -88,7 +88,7 @@ pub struct Loaded {
     pub civilizations: CivilizationMods,
     /// The random maps that are not offered, by their scripts' names.
     pub maps_left_out: Vec<String>,
-    /// The scripts, for the games to come: None when no mod has a handler or a property.
+    /// The scripts, for the games to come: None when no mod has a handler, a command or a property.
     pub scripts: Option<Scripts>,
     /// What the mods keep in a game, in the order that a [`Game`] knows them by.
     pub properties: Vec<Property>,
@@ -151,7 +151,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         } else {
             let things = &session.things;
             let before = (things.db.snapshot(), things.strings.clone(), things.declared.clone());
-            let asked = (session.handlers.len(), session.properties.len());
+            let asked = (session.handlers.len(), session.commands.len(), session.properties.len());
             session.things.strings.read(&m.directory, &m.folder, m.cosmetic, &mut session.log);
             let changed = session.things.db.take_changed();
             let (after, result) = script::run(session);
@@ -169,7 +169,8 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
                 session.things.strings = before.1;
                 session.things.declared = before.2;
                 session.handlers.truncate(asked.0);
-                session.properties.truncate(asked.1);
+                session.commands.truncate(asked.1);
+                session.properties.truncate(asked.2);
             }
             session.things.db.add_changed(&changed);
             result
@@ -186,7 +187,8 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             }
         }
     }
-    let Session { mut things, mut log, sources, handlers, mut properties, .. } = session;
+    let Session { mut things, mods, mut log, sources, handlers, commands, mut properties, .. } = session;
+    let commands: Vec<_> = commands.into_iter().map(|c| (mods[c.of].id.clone(), c.name)).collect();
     properties.sort_by(property_order);
     let added = things.resolve_civilizations(&mut log)?;
     let Things { mut db, strings, declared } = things;
@@ -207,7 +209,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     let maps_left_out = declared.maps_left_out.clone();
     let mut events = EventSet::default();
     handlers.iter().for_each(|h| events.insert(h.event));
-    let scripts = (!events.is_empty() || !properties.is_empty()).then(|| Scripts {
+    let scripts = (!events.is_empty() || !commands.is_empty() || !properties.is_empty()).then(|| Scripts {
         base: base.clone(),
         options: options.clone(),
         mods: running.iter().map(|m| m.info.clone()).collect(),
@@ -217,6 +219,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         declared,
         properties: properties.clone(),
         events,
+        commands,
     });
     Ok(Loaded {
         texts,

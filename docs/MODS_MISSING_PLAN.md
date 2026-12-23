@@ -75,7 +75,8 @@ handler.
 ### Stage 13: commands and screens
 
 `ee.command` is a new message in `netmsg`: a player number that the receiver sets, a name and up to five values, run at
-the same tick on every machine. It is of size M alone, and useful with `command_buttons`.
+the same tick on every machine. It is of size M alone, and useful with `command_buttons`. **Built**
+([MODS.md](MODS.md) "Commands"), but for `ee.ui.send`, which only needs to call `ee_game::mods::running::send_command`.
 
 `ee.ui` describes screens as rows of the original toolkit's tables (`form`, `control`, a free place on a form). That
 toolkit is gone here; the screens are iced. Three ways:
