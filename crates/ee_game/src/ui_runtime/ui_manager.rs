@@ -3,39 +3,6 @@
 
 use ee_sim::World;
 
-// ---- the ids the port's controls use (the host `static_assert`s them against the game's names)
-
-/// `kTextureResolutionControlID`: the settings' added controls' first id.
-#[cfg(test)]
-pub const EE_SCREENS_UM_TEXTURE_RESOLUTION_ID: i32 = 90001;
-/// `kGameSettingsTextureResolutionComboBox`: the settings' added controls' first form index.
-pub const EE_SCREENS_UM_TEXTURE_RESOLUTION_INDEX: i32 = 111;
-/// `kTextureResolutionOriginalString`, `kTextureResolutionHelpString`.
-pub const EE_SCREENS_UM_TEXTURE_RESOLUTION_STRING: i32 = 33100;
-#[cfg(test)]
-pub const EE_SCREENS_UM_TEXTURE_RESOLUTION_HELP: i32 = 33103;
-/// `kFormLobby`.
-#[cfg(test)]
-pub const EE_SCREENS_UM_FORM_LOBBY: i32 = 26;
-/// `kLobbyEngineControlID`, `kLobbyEngineHeader`, `kLobbyEngineCombo`, `kLobbyEngineLabel`.
-#[cfg(test)]
-pub const EE_SCREENS_UM_ENGINE_ID: i32 = 90100;
-#[cfg(test)]
-pub const EE_SCREENS_UM_ENGINE_HEADER: i32 = 274;
-#[cfg(test)]
-pub const EE_SCREENS_UM_ENGINE_COMBO: i32 = 275;
-#[cfg(test)]
-pub const EE_SCREENS_UM_ENGINE_LABEL: i32 = 291;
-/// `kLobbyEngineClassicString`, `kLobbyEngineRandomString`, `kLobbyEngineHeaderString`, `kLobbyEngineHelpString`.
-#[cfg(test)]
-pub const EE_SCREENS_UM_ENGINE_CLASSIC: i32 = 33170;
-#[cfg(test)]
-pub const EE_SCREENS_UM_ENGINE_RANDOM: i32 = 33171;
-#[cfg(test)]
-pub const EE_SCREENS_UM_ENGINE_HEADER_STRING: i32 = 33173;
-#[cfg(test)]
-pub const EE_SCREENS_UM_ENGINE_HELP: i32 = 33175;
-
 /// What the manager's constructor asks, in its order.
 pub(crate) trait ManagerHost {
     /// `LoadDatabase(gDataPath, UString())`.
@@ -82,48 +49,43 @@ pub(crate) trait EditorHost {
     fn start_loading(&mut self);
 }
 
-/// The port's settings controls after the texture resolution box: (template, form index, group, left, right, top,
-/// lines (-1 for a one-line control), first string, last string, help string). Combo boxes are copies of the video
-/// card's (151): their lines are their strings, the rectangles include the open list.
-type PortControl = (i32, i32, u32, f32, f32, f32, f32, i32, i32, u32);
-const PORT_CONTROLS: [PortControl; 12] = [
-    (151, 112, 1, 0.2473, 0.4614, 0.160, 2.0, 33110, 33111, 33150),
-    (151, 113, 1, 0.2473, 0.4614, 0.215, 8.0, 33112, 33119, 33151),
-    (151, 114, 1, 0.2473, 0.4614, 0.270, 4.0, 33120, 33123, 33152),
-    (151, 115, 1, 0.5400, 0.7540, 0.160, 4.0, 33124, 33127, 33153),
-    (151, 116, 1, 0.5400, 0.7540, 0.215, 3.0, 33128, 33130, 33154),
-    (151, 117, 1, 0.5400, 0.7540, 0.270, 7.0, 33131, 33137, 33155),
-    (151, 118, 3, 0.2473, 0.4614, 0.340, 9.0, 33138, 33146, 33156),
-    (182, 119, 2, 0.2473, 0.4614, 0.560, -1.0, 33147, 0, 33157),
-    (183, 120, 2, 0.2473, 0.4614, 0.587, -1.0, 0, 0, 33157),
-    (151, 121, 2, 0.5400, 0.7540, 0.587, 6.0, 33148, 33148, 33158),
-    (804, 122, 2, 0.5400, 0.7540, 0.535, -1.0, 33149, 0, 33159),
-    (151, 123, 1, 0.3130, 0.5270, 0.490, 6.0, 33160, 33165, 33166),
+/// A settings control the port adds past the database, as the settings form's model makes it.
+#[derive(Clone, Copy)]
+pub(crate) struct AddedControl {
+    /// Its index on the settings form.
+    pub form_index: u32,
+    /// The row of the controls table it is a copy of (`AddControlLike`'s first argument).
+    pub template: u32,
+    /// Its first and last string: a combo box's lines are its strings.
+    pub strings: [i32; 2],
+}
+
+const fn added(template: u32, form_index: u32, first: i32, last: i32) -> AddedControl {
+    AddedControl { form_index, template, strings: [first, last] }
+}
+
+/// The settings controls the port adds, in the form's order. Combo boxes are copies of the video card's (151). The
+/// first is the texture resolution box.
+pub(crate) const ADDED_CONTROLS: [AddedControl; 13] = [
+    added(151, 111, 33100, 33102),
+    added(151, 112, 33110, 33111),
+    added(151, 113, 33112, 33119),
+    added(151, 114, 33120, 33123),
+    added(151, 115, 33124, 33127),
+    added(151, 116, 33128, 33130),
+    added(151, 117, 33131, 33137),
+    added(151, 118, 33138, 33146),
+    added(182, 119, 33147, 0),
+    added(183, 120, 0, 0),
+    added(151, 121, 33148, 33148),
+    added(804, 122, 33149, 0),
+    added(151, 123, 33160, 33165),
 ];
 
-/// The template (its controls table row, `AddControlLike`'s first argument) of a settings control the port adds past
-/// the database (`form_index` on the settings form): the texture resolution box and [`PORT_CONTROLS`]; `None` for
-/// the database's own.
+/// The template of a settings control the port adds past the database; `None` for the database's own.
 pub(crate) fn settings_control_template(form_index: u32) -> Option<u32> {
-    if form_index as i32 == EE_SCREENS_UM_TEXTURE_RESOLUTION_INDEX {
-        return Some(TEXTURE_RESOLUTION_TEMPLATE as u32);
-    }
-    PORT_CONTROLS.iter().find(|c| c.1 as u32 == form_index).map(|c| c.0 as u32)
+    ADDED_CONTROLS.iter().find(|c| c.form_index == form_index).map(|c| c.template)
 }
-
-/// The settings controls the port adds past the database: (form index, template row, first and last string), the
-/// texture resolution box first, then [`PORT_CONTROLS`] (the settings form's model makes them as the toolkit did).
-pub(crate) fn settings_port_controls() -> impl Iterator<Item = (u32, u32, [i32; 2])> {
-    let texture = (
-        EE_SCREENS_UM_TEXTURE_RESOLUTION_INDEX as u32,
-        TEXTURE_RESOLUTION_TEMPLATE as u32,
-        [EE_SCREENS_UM_TEXTURE_RESOLUTION_STRING, EE_SCREENS_UM_TEXTURE_RESOLUTION_STRING + 2],
-    );
-    core::iter::once(texture).chain(PORT_CONTROLS.iter().map(|c| (c.1 as u32, c.0 as u32, [c.7, c.8])))
-}
-
-/// The texture resolution box's template: the video card combo box.
-const TEXTURE_RESOLUTION_TEMPLATE: i32 = 151;
 
 /// `EEUIManager::EEUIManager` (0x671319) after its base loads the database, finds the main game form and sets music volume.
 pub(crate) fn construct(h: &mut impl ManagerHost, world: &mut World) {

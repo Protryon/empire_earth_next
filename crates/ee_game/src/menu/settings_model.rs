@@ -409,9 +409,9 @@ pub fn specs(db: &crate::iced_ui::ui_db::UiDb, string: &mut dyn FnMut(u32) -> Ve
         );
         out.push(spec);
     }
-    for (index, template, strings) in crate::ui_runtime::ui_manager::settings_port_controls() {
-        if let Some(row) = db.control_row(template) {
-            out.push(make(index, row, strings, string));
+    for control in crate::ui_runtime::ui_manager::ADDED_CONTROLS {
+        if let Some(row) = db.control_row(control.template) {
+            out.push(make(control.form_index, row, control.strings, string));
         }
     }
     out
