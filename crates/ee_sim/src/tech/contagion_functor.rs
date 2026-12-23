@@ -621,7 +621,7 @@ mod live {
                             FollowUp::Hit { unit, damage } => {
                                 eu_hit::game::run_take_hit(
                                     owner,
-                                    (unit, cast.caster),
+                                    (unit, UnitHandle::from_u64(cast.caster)),
                                     i64::from(damage),
                                     cast.player,
                                     i64::from(self.fields.mMode),

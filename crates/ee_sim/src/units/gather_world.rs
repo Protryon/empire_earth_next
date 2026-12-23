@@ -396,7 +396,7 @@ impl GatherSpace {
             let category = class.map_or(0, |c| c.fields.mCategory as i32);
             if category != CATEGORY_LAND_CITIZEN
                 && category != CATEGORY_NAVAL_CITIZEN
-                && !super::unit_calls::unit_is_passable_by(world, unit, class, worker.raw_u64())
+                && !super::unit_calls::unit_is_passable_by(world, unit, class, Some(worker))
             {
                 self.block();
             }

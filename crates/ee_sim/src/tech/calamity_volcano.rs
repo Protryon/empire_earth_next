@@ -133,8 +133,9 @@ fn emit_smoke(world: &mut crate::World, smoke: EffectRequest<'static>) -> i32 {
 
 #[cfg(not(test))]
 pub(super) fn kill_target(owner: &dyn GameWorld, target: u64, sim_world: &mut crate::World) {
+    let target = crate::ids::UnitHandle::from_u64(target);
     unit_calls::game::kill_for(owner, target, false, false, false, sim_world);
-    if let Some(target) = crate::ids::UnitHandle::from_u64(target) {
+    if let Some(target) = target {
         selection::deselect_owned_unit(&mut GameGroups::for_owner(owner), target, sim_world);
     }
 }

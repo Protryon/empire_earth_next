@@ -519,9 +519,8 @@ impl PlacementReader for super::uu_cases::View<'_> {
         self.0.areas().path_area(area).map_or(0, |pa| pa.rec.id)
     }
     fn passable(&mut self, obj: Option<UnitHandle>, by: Option<UnitHandle>) -> bool {
-        super::rec::unit_and_class_in(self.0, obj).is_some_and(|(unit, class)| {
-            super::unit_calls::unit_is_passable_by(self.0, unit, class, UnitHandle::opt_u64(by))
-        })
+        super::rec::unit_and_class_in(self.0, obj)
+            .is_some_and(|(unit, class)| super::unit_calls::unit_is_passable_by(self.0, unit, class, by))
     }
     fn capture(&self) -> crate::units::uu_line::CombatCapture {
         crate::units::uu_line::CombatCapture::new(&self.0.shared.recording)

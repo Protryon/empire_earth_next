@@ -301,14 +301,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::unit_calls::game::kill_for(
-                self.owner,
-                crate::ids::UnitHandle::opt_u64(unit),
-                visible,
-                false,
-                false,
-                sim_world,
-            );
+            crate::units::unit_calls::game::kill_for(self.owner, unit, visible, false, false, sim_world);
         }
     }
     pub(super) fn place_track_decal(&mut self, sim_world: &mut crate::World) {

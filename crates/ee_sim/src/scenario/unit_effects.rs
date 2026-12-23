@@ -469,7 +469,7 @@ mod live {
                     MemberAction::Kill(handle, kill) => {
                         crate::units::unit_calls::game::kill_for(
                             self.scene.owner(),
-                            handle,
+                            crate::ids::UnitHandle::from_u64(handle),
                             kill,
                             false,
                             false,

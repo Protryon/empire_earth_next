@@ -280,7 +280,7 @@ impl Target<'_> {
         };
         if self.handle.is_some() {
             let actor = self.unit();
-            let by = world.units().handle_of_opt(actor.and_then(|u| u.unit.mComplexUnit));
+            let by = actor.and_then(|u| world.units().key_of(u.unit.mComplexUnit?));
             let source = actor.map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
             for &handle in tile.map_or(&[][..], crate::world::Tile::units) {
                 let Some((other, Some(class))) = super::rec::unit_and_class_in(world, handle) else { continue };

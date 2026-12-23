@@ -254,7 +254,7 @@ impl Records for View<'_> {
         unit_in(self.0, unit).map_or(0, |u| u.rts.mUnitID as i32)
     }
     fn space_wall_available(&mut self, player: Option<PlayerHandle>) -> bool {
-        crate::units::tech_cases::space_wall_available(self.0, PlayerHandle::opt_u64(player))
+        crate::units::tech_cases::space_wall_available(self.0, player)
     }
     fn class_type(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.class(unit).map_or(0, |c| c.fields.mUnitType as i32)
@@ -597,7 +597,7 @@ mod game {
             crate::units::uck_kinds::game::current_action(self.0, UnitHandle::opt_u64(unit), false, sim_world);
         }
         fn kill(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-            crate::units::unit_calls::game::kill_for(self.0, UnitHandle::opt_u64(unit), false, false, false, sim_world);
+            crate::units::unit_calls::game::kill_for(self.0, unit, false, false, false, sim_world);
         }
         fn player_kill(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
             if let Some(dead) = unit {

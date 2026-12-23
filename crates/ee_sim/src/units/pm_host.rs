@@ -539,7 +539,7 @@ impl PmHost for Game<'_> {
             sim_world,
         );
         if let Some((amount, player)) = hit {
-            run_take_hit(self.owner, (other, obj), i64::from(amount), player, 1, sim_world);
+            run_take_hit(self.owner, (other, Some(obj)), i64::from(amount), player, 1, sim_world);
         }
     }
     fn idle_shuffle(&mut self, obj: UnitHandle, sim_world: &crate::World) -> bool {

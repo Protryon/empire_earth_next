@@ -418,8 +418,8 @@ impl CastCondition {
             CastTrigger::EnemyGone { check_death } => order.enemy_gone(world, unit, check_death),
             #[cfg(not(test))]
             CastTrigger::ValidTarget => {
-                let Some(class) = super::tech_cases::Caster::read_in(world, unit.raw_u64(), order.technology)
-                    .and_then(|caster| caster.class)
+                let Some(class) =
+                    super::tech_cases::Caster::read_in(world, unit, order.technology).and_then(|caster| caster.class)
                 else {
                     return Self::Known(false);
                 };

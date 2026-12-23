@@ -642,9 +642,8 @@ impl ReadySite {
         }
         let new_building = (!(outer.is_complex() && outer.is_built())).then(|| {
             let kind = target.class_in(world).map_or(0, |c| c.unit_type() as i32);
-            let plan = super::tech_cases::Completion::Building(outer.handle())
-                .plan(world, worker.raw_u64())
-                .unwrap_or_default();
+            let plan =
+                super::tech_cases::Completion::Building(outer.key()).plan(world, worker.raw_u64()).unwrap_or_default();
             (kind, plan)
         });
         Some(Self { outer: outer.key(), new_building })

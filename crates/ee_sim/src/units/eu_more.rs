@@ -429,7 +429,7 @@ pub mod game {
                 |world| {
                     let now = world.shared.clock.presentation_ms() as i32;
                     removal_media(world, unit, complex, now)
-                        .then(|| crate::world::preload::PreloadPost::class(world, unit, false))
+                        .then(|| crate::world::preload::PreloadPost::class(world, Some(unit), false))
                 },
                 sim_world,
             );

@@ -546,7 +546,7 @@ impl RosterWalk {
         }
         match action {
             Action::SightOn { unit, .. } | Action::PendingSight { unit, .. } => {
-                game::sight_here_in(owner, unit.raw_u64(), true, sim_world)
+                game::sight_here_in(owner, unit, true, sim_world)
             }
             Action::PendingAdded { unit, .. } => {
                 if let Some(refs) = super::player::refs_of(owner, player) {
@@ -563,7 +563,7 @@ impl RosterWalk {
             Action::Killing { unit, .. } => unit.kill(owner, false, false, false, sim_world),
             Action::Removing { unit, sight, .. } => {
                 if sight {
-                    game::sight_here_in(owner, unit.raw_u64(), false, sim_world);
+                    game::sight_here_in(owner, unit, false, sim_world);
                 }
                 if let Some(class) = tiles::remove_from_tiles(owner, unit.raw_u64(), sim_world) {
                     tiles::region_membership(

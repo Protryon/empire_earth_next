@@ -96,7 +96,7 @@ impl ag::AgRecords for crate::World {
             .unwrap_or_default()
     }
     fn passable_by(&self, obj: UnitHandle, by: UnitHandle) -> bool {
-        super::unit_calls::game::is_passable_by_in(self, obj.raw_u64(), by.raw_u64())
+        super::unit_calls::game::is_passable_by_in(self, obj, Some(by))
     }
     fn can_cast(&self, u: UnitHandle, (calamity, node): (u64, u64)) -> bool {
         let Some((unit, class)) = super::rec::unit_and_class_in(self, u.raw_u64()) else { return false };

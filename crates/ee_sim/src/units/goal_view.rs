@@ -152,7 +152,7 @@ impl FoundationEffect {
 }
 
 fn load_media(owner: &dyn GameWorld, unit: UnitHandle, child: bool, sim_world: &mut crate::World) {
-    super::unit_calls::game::load_media(owner, unit.raw_u64(), false, sim_world);
+    super::unit_calls::game::load_media(owner, unit, false, sim_world);
     // Model callbacks may have replaced the class. The preload only posts
     // a message, so a child can prepare its sight from this same record.
     let source = super::unit_queries::UnitQueries { unit: Some(unit), class: None };
@@ -161,7 +161,7 @@ fn load_media(owner: &dyn GameWorld, unit: UnitHandle, child: bool, sim_world: &
         |t| {
             let sight =
                 if child { super::sight_host::PreparedSight::complex(t.world, unit.raw_u64(), None) } else { None };
-            (crate::world::preload::PreloadPost::class(t.world, unit.raw_u64(), false), sight)
+            (crate::world::preload::PreloadPost::class(t.world, Some(unit), false), sight)
         },
         sim_world,
     );

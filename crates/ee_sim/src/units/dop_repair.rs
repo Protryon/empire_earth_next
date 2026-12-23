@@ -187,7 +187,12 @@ fn carries(carrier: &Unit, passenger: UnitId, id: u32) -> bool {
 fn research_post(world: &crate::World, unit: UnitHandle) -> Option<crate::world::preload::PreloadPost> {
     let tech = super::rec::unit_in(world, unit)?.complex.mCurrentResearch;
     (tech != TECH_NONE).then(|| {
-        crate::world::preload::PreloadPost::read(world, unit, crate::world::preload::MediaPost::LoadTechnology, tech)
+        crate::world::preload::PreloadPost::read(
+            world,
+            Some(unit),
+            crate::world::preload::MediaPost::LoadTechnology,
+            tech,
+        )
     })
 }
 

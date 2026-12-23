@@ -60,12 +60,22 @@ impl CheatAction {
                     let simple = matches!(pause, Pause::KillSimple);
                     match pause {
                         Pause::Heal(ui) => ui.deliver(sim_world),
-                        Pause::KillSimple => {
-                            crate::units::unit_calls::game::kill_for(owner, unit, false, false, false, sim_world)
-                        }
-                        Pause::KillComplex(target) => {
-                            crate::units::unit_calls::game::kill_for(owner, target, false, false, false, sim_world)
-                        }
+                        Pause::KillSimple => crate::units::unit_calls::game::kill_for(
+                            owner,
+                            crate::ids::UnitHandle::from_u64(unit),
+                            false,
+                            false,
+                            false,
+                            sim_world,
+                        ),
+                        Pause::KillComplex(target) => crate::units::unit_calls::game::kill_for(
+                            owner,
+                            crate::ids::UnitHandle::from_u64(target),
+                            false,
+                            false,
+                            false,
+                            sim_world,
+                        ),
                     }
                     Resume::AfterUnit { unit, local, simple }
                 }
