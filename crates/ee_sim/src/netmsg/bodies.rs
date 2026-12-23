@@ -619,6 +619,9 @@ pub fn execute<'r>(
         m: Record::new(message_type, record),
     };
     if let Some(edit) = accepted_edit(slot, &b.m, list, || b.h.executing_selection()) {
+        if matches!(edit, AcceptedEdit::Speed(_)) && speed_locked(sim_world) {
+            return None;
+        }
         return Some(edit);
     }
     if orders(&mut b, message_type, sim_world) || unit_walk::live(&mut b, sim_world) {
@@ -626,6 +629,11 @@ pub fn execute<'r>(
     }
     let order = players(&mut b, message_type, sim_world)?;
     Some(AcceptedEdit::Player(PlayerEdit::Record(PlayerRecord { order, record: b.m })))
+}
+
+/// The game was started with its speed locked: the players' speed keys send nothing then.
+fn speed_locked(world: &crate::World) -> bool {
+    crate::world::WorldView::from_world(world).is_some_and(|view| view.game_options().get().mLockSpeed)
 }
 
 /// Resolve the same immediate edits for the live queue and standalone
@@ -2357,6 +2365,20 @@ mod tests {
         assert_eq!(world.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));
         assert!(world.saved_physics().mTimeOfDayRuns);
         assert_eq!(world.saved_physics().mTimeOfDayStep, 0.007);
+    }
+
+    #[test]
+    fn a_locked_speed_stays() {
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+        let mut world = crate::World::new();
+        let mut header = FakeWorld::default();
+        for locked in [false, true] {
+            header.options.mLockSpeed = locked;
+            GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+            let mut bytes = record(t::GAME_SPEED, &[(1, &2f32.to_le_bytes())]);
+            let edit = execute(&mut Script::default(), 1, t::GAME_SPEED, 3, &mut bytes, &[], &mut world);
+            assert_eq!(matches!(edit, Some(AcceptedEdit::Speed(_))), !locked);
+        }
     }
 
     #[test]
