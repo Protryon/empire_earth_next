@@ -19,18 +19,16 @@ pub(crate) fn sounds(c: &mut impl Cpp, load: bool) {
 }
 
 pub(crate) fn class(c: &mut impl Cpp, unit: IconUnit, world: &ee_sim::World) -> UnitClass {
-    let handle = unit.0 as usize;
     UnitClass {
-        transport: c.ib_class_transport(handle, world),
-        air_base: c.ib_class_air_base(handle, world),
-        paratrooper_bomber: c.ib_class_paratrooper_bomber(handle, world),
-        family: c.ib_class_family(handle, world),
+        transport: c.ib_class_transport(unit.0, world),
+        air_base: c.ib_class_air_base(unit.0, world),
+        paratrooper_bomber: c.ib_class_paratrooper_bomber(unit.0, world),
+        family: c.ib_class_family(unit.0, world),
     }
 }
 
 pub(crate) fn no_goals(c: &mut impl Cpp, unit: IconUnit, world: &ee_sim::World) -> bool {
-    let handle = unit.0 as usize;
-    c.ib_goals_empty(handle, world) || c.ib_goal_front_none(handle, world)
+    c.ib_goals_empty(unit.0, world) || c.ib_goal_front_none(unit.0, world)
 }
 
 pub(crate) fn play(c: &mut impl Cpp, sound: Sound) {
@@ -45,6 +43,10 @@ mod tests {
     use super::*;
     use crate::ui_host::game_cpp::Fake;
 
+    fn unit(tag: usize) -> IconUnit {
+        IconUnit(ee_sim::ids::UnitHandle::from_raw(tag).unwrap())
+    }
+
     #[test]
     fn hud_plays_the_same_sounds_without_reading_control_slots() {
         let mut fake = Fake::default();
@@ -58,8 +60,8 @@ mod tests {
     fn no_goals_checks_the_front_of_a_nonempty_queue() {
         let mut fake = Fake::default();
         fake.answer("ib_goals_empty", &[0]).answer("ib_goal_front_none", &[1]);
-        assert!(no_goals(&mut fake, IconUnit(5), &ee_sim::World::new()));
-        assert_eq!(fake.calls(), "ib_goals_empty(5)\nib_goal_front_none(5)");
+        assert!(no_goals(&mut fake, unit(5), &ee_sim::World::new()));
+        assert_eq!(fake.calls(), "ib_goals_empty(UnitHandle(5))\nib_goal_front_none(UnitHandle(5))");
     }
 
     #[test]
@@ -77,7 +79,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("ib_class_air_base", &[1]).answer("ib_class_family", &[3]);
-        let r = class(&mut fake, IconUnit(5), sim_world);
+        let r = class(&mut fake, unit(5), sim_world);
         assert_eq!(r, UnitClass { transport: false, air_base: true, paratrooper_bomber: false, family: 3 });
     }
 
@@ -86,7 +88,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("ib_goals_empty", &[1]);
-        assert!(no_goals(&mut fake, IconUnit(5), sim_world));
-        assert_eq!(fake.calls(), "ib_goals_empty(5)");
+        assert!(no_goals(&mut fake, unit(5), sim_world));
+        assert_eq!(fake.calls(), "ib_goals_empty(UnitHandle(5))");
     }
 }

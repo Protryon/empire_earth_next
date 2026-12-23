@@ -861,7 +861,7 @@ impl UpgradeRefresh {
             self.members = None;
         }
         loop {
-            let next = super::uc_rest::PreparedUpgrade::next(world, player.raw_u64(), &mut self.cursor)?;
+            let next = super::uc_rest::PreparedUpgrade::next(world, Some(player), &mut self.cursor)?;
             if let Some(slots) = next.media {
                 let handle = next.handle;
                 self.pending = Some(next);

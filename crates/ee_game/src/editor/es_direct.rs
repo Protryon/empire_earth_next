@@ -9,6 +9,7 @@
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{save_wide_text, until_nul};
 
@@ -532,7 +533,8 @@ pub fn sound_set_latency(milliseconds: u32) {
 
 /// `gSoundManager->RegisterOneShotSound(sample, id)`.
 pub fn sound_register_one_shot(sample: u32, id: u32) {
-    if let Some(manager) = ee_audio::sound::managerobj::current() {
+    let ids = SampleId::from_raw(sample).zip(InstanceId::from_raw(id));
+    if let (Some(manager), Some((sample, id))) = (ee_audio::sound::managerobj::current(), ids) {
         manager.register_one_shot(sample, id);
     }
 }
@@ -603,12 +605,6 @@ pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
     sim_world.world_record.mScenarioManager != 0
-}
-
-/// `(EEUnit*)gWorld.mUnits.mFirst`.
-pub fn sc_units_first(sim_world: &ee_sim::World) -> usize {
-    records::read_unit_in(records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize), sim_world)
-        .unwrap_or_default()
 }
 
 // ---- the mixer's conductor, the rasterizers, the output devices

@@ -312,7 +312,7 @@ impl CopyPair<'_> {
         query.resolve(self.destination.world, self.source)
     }
     fn transform(&mut self) {
-        crate::units::uc_body::UnitEdit::CopyTransform(UnitHandle::opt_u64(self.source))
+        crate::units::uc_body::UnitEdit::CopyTransform(self.source)
             .apply_in(self.destination.world, self.destination.handle);
     }
     fn restore_behavior(&mut self) {
@@ -599,11 +599,7 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
         self.host.read_peer(self.pair[0], self.pair[1], query, sim_world)
     }
     fn transform(&mut self, sim_world: &mut crate::World) {
-        self.host.edit_unit(
-            self.pair[0],
-            crate::units::uc_body::UnitEdit::CopyTransform(UnitHandle::opt_u64(self.pair[1])),
-            sim_world,
-        );
+        self.host.edit_unit(self.pair[0], crate::units::uc_body::UnitEdit::CopyTransform(self.pair[1]), sim_world);
     }
     fn restore_behavior(&mut self, sim_world: &mut crate::World) {
         self.host.write_record(self.pair[0], Change::RestoreBehavior, sim_world);
@@ -901,7 +897,8 @@ impl ResetStage {
                         Some(Affecting) => 2,
                     };
                     for &list in &[Generated, Affecting][start..] {
-                        if let Some(links) = AreaLinks::clear_unit(step.world, UnitHandle::opt_u64(unit), list) {
+                        let links = unit.and_then(|unit| AreaLinks::clear_unit(step.world, unit, list));
+                        if let Some(links) = links {
                             return Some(ResetBoundary::Release(list, links));
                         }
                     }

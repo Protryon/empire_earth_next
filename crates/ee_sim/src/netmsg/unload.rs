@@ -1,7 +1,7 @@
 //! Immediate unload targets two saved IDs. The sender's current selection
 //! is irrelevant after the command passes the fast-selection check.
 use super::{accepted::linked_unit, t, Record};
-use crate::ids::{PlayerHandle, UnitId};
+use crate::ids::{PlayerHandle, UnitHandle, UnitId};
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::units::cu_cargo::Passenger;
 use crate::World;
@@ -16,7 +16,7 @@ pub struct AcceptedUnload {
 #[derive(Debug, PartialEq, Eq)]
 struct Unload {
     transport: UnitId,
-    carrier: u64,
+    carrier: UnitHandle,
     passenger: Passenger,
 }
 
@@ -46,12 +46,8 @@ impl AcceptedUnload {
             return None;
         }
         let passenger = units.get_by_handle(linked_unit(world, self.cargo)?)?.unit.mComplexUnit?;
-        let carrier = units.handle_of(carrier)?;
-        let passenger = Passenger::aboard(
-            world,
-            crate::ids::UnitHandle::from_u64(carrier),
-            crate::ids::UnitHandle::from_u64(units.handle_of(passenger)?),
-        )?;
+        let carrier = units.key_of(carrier)?;
+        let passenger = Passenger::aboard(world, Some(carrier), units.key_of(passenger))?;
         Some(Unload { transport, carrier, passenger })
     }
 
@@ -81,7 +77,7 @@ pub(super) enum UnloadPass {
 
 #[cfg(not(test))]
 pub(super) enum UnloadStep {
-    Place { source: UnitId, carrier: u64, plan: ImmediateUnload },
+    Place { source: UnitId, carrier: UnitHandle, plan: ImmediateUnload },
     Notify(Box<EventBatch>, EventBoundary),
 }
 
@@ -91,9 +87,7 @@ impl UnloadPass {
         let source = match self {
             Self::Accepted(input) => {
                 let Unload { transport, carrier, passenger } = input.resolve(world)?;
-                if let Some(plan) =
-                    ImmediateUnload::prepare(world, crate::ids::UnitHandle::from_u64(carrier), passenger)
-                {
+                if let Some(plan) = ImmediateUnload::prepare(world, Some(carrier), passenger) {
                     return Some(UnloadStep::Place { source: transport, carrier, plan });
                 }
                 transport
@@ -123,8 +117,7 @@ impl UnloadStep {
         match self {
             Self::Place { source, carrier, plan } => {
                 let mut game = crate::units::cu_body::game::Game::for_owner(owner);
-                (!plan.run(&mut game, crate::ids::UnitHandle::from_u64(carrier), sim_world))
-                    .then_some(UnloadPass::Failed(source))
+                (!plan.run(&mut game, Some(carrier), sim_world)).then_some(UnloadPass::Failed(source))
             }
             Self::Notify(events, notice) => {
                 notice.deliver(owner, sim_world);
@@ -192,14 +185,10 @@ mod tests {
         assert_eq!(input().resolve(&world), None);
         world.units_mut().get_mut(carrier).unwrap().complex.mCargo.push(Some(passenger));
         let unload = input().resolve(&world).unwrap();
-        assert_eq!(Some(unload.carrier), world.units().handle_of(carrier));
+        assert_eq!(Some(unload.carrier), world.units().key_of(carrier));
         assert_eq!(
             Some(unload.passenger),
-            Passenger::aboard(
-                &world,
-                crate::ids::UnitHandle::from_u64(unload.carrier),
-                crate::ids::UnitHandle::from_u64(world.units().handle_of(passenger).unwrap())
-            )
+            Passenger::aboard(&world, Some(unload.carrier), world.units().key_of(passenger))
         );
         assert_eq!(Failure::read(&world, unload.transport).unwrap().text, 0);
         let source = world.units_mut().get_mut(transport).unwrap();

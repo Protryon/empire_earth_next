@@ -105,7 +105,7 @@ impl CivCatalog for Tables {
     fn upgrades(&mut self, _: &ee_sim::World) -> Vec<u32> {
         unreachable!("the form shows only a civilization's upgrades")
     }
-    fn purchased_upgrades(&mut self, _: usize, _: &ee_sim::World) -> Vec<u32> {
+    fn purchased_upgrades(&mut self, _: crate::civilization::CivSource, _: &ee_sim::World) -> Vec<u32> {
         unreachable!("no civilization is edited")
     }
 }

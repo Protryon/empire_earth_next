@@ -23,6 +23,7 @@
 
 use super::calamity_update::kind;
 use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
+use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
 /// name of this record; 236 bytes on every target). Gap-free, from the file itself (36 records of 0xec bytes): the
@@ -225,7 +226,7 @@ impl Default for EeCalamityData {
 #[derive(Clone, Copy, Debug)]
 pub enum ClassKey {
     Index(u32),
-    Handle(u64),
+    Handle(Option<CalamityClassHandle>),
 }
 
 /// Immutable simulation data and opaque resource handles. Only the game
@@ -233,7 +234,7 @@ pub enum ClassKey {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ClassSnapshot {
     pub cast: crate::tech::calamity_cast::EeCalamityCast,
-    pub handle: u64,
+    pub handle: Option<CalamityClassHandle>,
     pub kind: i32,
     pub lifetime: f32,
     pub range: i32,
@@ -247,7 +248,7 @@ pub struct ClassSnapshot {
     /// Initial values only. A running helper owns its discrete update count.
     pub functor: Option<ContagionFunctor>,
     /// Opaque compatibility identity. Standalone classes can have a functor without a game allocation.
-    pub functor_handle: u64,
+    pub functor_handle: Option<ContagionFunctorHandle>,
     pub unit_class: i32,
     pub radii: [f32; 2],
     pub radius: f32,
@@ -286,7 +287,7 @@ pub struct ClassSnapshot {
 }
 
 impl ClassSnapshot {
-    pub fn read(handle: u64, fields: &EeCalamityClassFields) -> Self {
+    pub fn read(handle: Option<CalamityClassHandle>, fields: &EeCalamityClassFields) -> Self {
         use crate::tech::calamity_cast::{EeCalamityCast, EeCalamityCastMode as Mode};
         let mut cast = EeCalamityCast {
             mode: match target_kind(fields.mClassEnum) {
@@ -318,7 +319,7 @@ impl ClassSnapshot {
             area_delay: fields.mEffect1Duration,
             area_time2: fields.mEffect2Time,
             functor,
-            functor_handle: fields.mFunctor as u64,
+            functor_handle: ContagionFunctorHandle::from_raw(fields.mFunctor),
             unit_class: fields.mUnitClassIndex,
             radii: [fields.mMinimumRadius, fields.mMaximumRadius],
             radius: fields.mRadius,
@@ -371,8 +372,11 @@ fn simulation_snapshot_uses_record_kind_not_manager_index() {
         mIsCastByAllSelected: true,
         ..Default::default()
     };
-    let class = ClassSnapshot::read(123, &fields);
-    assert_eq!((class.handle, class.kind, class.cost, class.range), (123, kind::VOLCANO, 75, 12));
+    let class = ClassSnapshot::read(CalamityClassHandle::from_u64(123), &fields);
+    assert_eq!(
+        (class.handle, class.kind, class.cost, class.range),
+        (CalamityClassHandle::from_u64(123), kind::VOLCANO, 75, 12)
+    );
     assert_eq!((class.unit_set, class.unit_class, class.radii), (7, 25, [2.5, 6.5]));
     assert!(class.cast_by_all);
 }

@@ -54,14 +54,14 @@ pub(super) fn launch(
     // Both draws precede class lookup, creation and all effect callbacks.
     let (start, goal) = trajectory(links.mTargetLocation, class.radius, sim_world);
     #[cfg(not(test))]
-    spawn(owner, class.unit_class, links.mCasterUnit as u64, start, goal, sim_world);
+    spawn(owner, class.unit_class, links.mCasterUnit, start, goal, sim_world);
 }
 
 #[cfg(not(test))]
 fn spawn(
     owner: &dyn crate::world::game_hooks::GameWorld,
     index: i32,
-    caster: u64,
+    caster: Option<crate::ids::UnitHandle>,
     start: Ge3DPoint,
     goal_at: Ge3DPoint,
     sim_world: &mut crate::World,
@@ -69,18 +69,12 @@ fn spawn(
     use crate::units::uck_dispatch;
     use ee_base::math::um::floor;
 
-    let Some(created) =
-        uck_dispatch::game::create_for_gaia(owner, index, caster, [floor(start.x), floor(start.y)], sim_world)
-    else {
-        return;
-    };
-    let _ = super::calamity_drop::Launch::Meteor {
-        part: created.unit,
-        class: created.class,
-        point: goal_at,
-        retained: None,
-    }
-    .run(owner, start, sim_world);
+    let caster = crate::ids::UnitHandle::opt_u64(caster);
+    let tile = [floor(start.x), floor(start.y)];
+    let Some(created) = uck_dispatch::game::create_for_gaia(owner, index, caster, tile, sim_world) else { return };
+    let Some(part) = crate::ids::UnitHandle::from_u64(created.unit) else { return };
+    let _ = super::calamity_drop::Launch::Meteor { part, class: created.class, point: goal_at, retained: None }
+        .run(owner, start, sim_world);
 }
 
 #[cfg(test)]
@@ -145,11 +139,11 @@ mod tests {
                     GraphicEffectHandle::from_raw(world.shared.graphic_effects.fixture(Default::default(), 0));
             }
             let class = world.unit_classes_mut().insert(id, template);
-            let (parent, meteor) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-            let (replacement, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            let (parent, meteor) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+            let (replacement, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
             let mut unit = Box::new(Unit::new(false));
             unit.unit.mComplexUnit = Some(parent);
-            let (part, handle) = world.units_mut().insert(unit, false);
+            let (part, handle) = world.units_mut().insert_unit(unit, false);
             let probe = Probe { store: WorldStore::new(world), part, parent, replacement, edits: Default::default() };
             use super::super::calamity_drop::{Launch, ProjectileOrder};
             let at = Ge3DPoint::new(0., 0., 0.);
@@ -200,7 +194,7 @@ mod tests {
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         world.units_mut().name(&mut unit);
         grow_unit_goal_queues(&mut unit, 1);
-        let (key, actor) = world.units_mut().insert(unit, false);
+        let (key, actor) = world.units_mut().insert_unit(unit, false);
         let probe = Probe { store: WorldStore::new(world), edits: Default::default() };
         let point = Ge3DPoint::new(12., 15., 0.);
         let start = Ge3DPoint::new(12., 22., 7.);
@@ -230,7 +224,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
         unit.complex.mFlightTime = 11;
-        let (key, _) = world.units_mut().insert(unit, false);
+        let (key, _) = world.units_mut().insert_unit(unit, false);
         let unit = set_speed(UnitStep::retained(&mut world, key), 1.).unwrap();
         assert_eq!(unit.complex.mVelocity, 12.);
         let mut group = crate::world::Group::default();

@@ -7,14 +7,14 @@ use ee_iced::UnitIconClick;
 #[cfg(not(test))]
 pub(crate) use crate::hud::icon_bar_ffi::Bar::{self, HudInput};
 
-use ee_sim::ids::SavedUnitId;
+use ee_sim::ids::{SavedUnitId, UnitHandle};
 
 #[cfg(test)]
 mod replay;
 
 /// A transient selection reference. Only a saved ID may cross into an order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct IconUnit(pub u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct IconUnit(pub UnitHandle);
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct UnitClass {
@@ -46,15 +46,17 @@ const FAMILY_SPACE_FIGHTER: i64 = 0x39;
 /// The most icons shown; the "no icon" index.
 const MAX_ICONS: usize = 35;
 const NO_ICON: i32 = 100;
+/// The button (none) and the health of a unit that is gone.
+pub(crate) const UNKNOWN_ICON: (i64, f32) = (0, f32::NAN);
 
 /// Live reads use the caller's world throughout a click or refresh. Unit
 /// references are resolved before submitting an order to the recorder.
 pub(crate) trait IconBarHost {
     fn width(&mut self, world: &ee_sim::World) -> f32;
     fn group_count(&mut self, world: &ee_sim::World) -> usize;
-    fn group_unit(&mut self, index: usize, world: &ee_sim::World) -> IconUnit;
+    fn group_unit(&mut self, index: usize, world: &ee_sim::World) -> Option<IconUnit>;
     fn cargo_count(&mut self, unit: IconUnit, world: &ee_sim::World) -> usize;
-    fn cargo(&mut self, unit: IconUnit, index: usize, world: &ee_sim::World) -> IconUnit;
+    fn cargo(&mut self, unit: IconUnit, index: usize, world: &ee_sim::World) -> Option<IconUnit>;
     fn icon(&mut self, unit: IconUnit, world: &ee_sim::World) -> (i64, f32);
     fn id(&mut self, unit: IconUnit, world: &ee_sim::World) -> SavedUnitId;
     fn unit_type(&mut self, unit: IconUnit, world: &ee_sim::World) -> u64;
@@ -197,8 +199,8 @@ impl IconBar {
     /// that fits up to 35 in the bar; the collected selection dropped; dirty.
     pub(crate) fn update<H: IconBarHost + ?Sized>(&mut self, h: &mut H, world: &ee_sim::World) {
         let count = h.group_count(world);
-        let first = if count > 0 { h.group_unit(0, world) } else { IconUnit::default() };
-        let cargo = if count == 1 && first.0 != 0 { h.cargo_count(first, world) } else { 0 };
+        let first = if count > 0 { h.group_unit(0, world) } else { None };
+        let cargo = first.filter(|_| count == 1).map_or(0, |unit| h.cargo_count(unit, world));
         let shown = if cargo != 0 { cargo } else { count }.min(MAX_ICONS);
         let width = h.width(world);
         let icon = self.icon.width();
@@ -210,17 +212,16 @@ impl IconBar {
         self.selection.show_cargo = false;
         for i in 0..count {
             let unit = h.group_unit(i, world);
-            let cargo = if count == 1 { h.cargo_count(unit, world) } else { 0 };
-            if cargo != 0 {
+            let cargo = unit.filter(|_| count == 1).map(|unit| (unit, h.cargo_count(unit, world)));
+            if let Some((unit, cargo @ 1..)) = cargo {
                 self.selection.show_cargo = true;
                 for j in 0..cargo {
-                    let held = h.cargo(unit, j, world);
-                    let (button, health) = h.icon(held, world);
+                    let (button, health) = h.cargo(unit, j, world).map_or(UNKNOWN_ICON, |held| h.icon(held, world));
                     self.buttons.push(button);
                     self.health.push(mac_max(mac_min(health, 1.0), 0.0));
                 }
             } else {
-                let (button, health) = h.icon(unit, world);
+                let (button, health) = unit.map_or(UNKNOWN_ICON, |unit| h.icon(unit, world));
                 self.buttons.push(button);
                 self.health.push(health);
             }
@@ -240,14 +241,14 @@ impl IconSelection {
             return None;
         }
         let first = h.group_unit(0, world);
-        let unit = if self.show_cargo && index < h.cargo_count(first, world) {
+        let carrier = first.filter(|_| self.show_cargo);
+        if let Some(first) = carrier.filter(|&first| index < h.cargo_count(first, world)) {
             h.cargo(first, index, world)
         } else if index < count {
             h.group_unit(index, world)
         } else {
-            return None;
-        };
-        (unit.0 != 0).then_some(unit)
+            None
+        }
     }
 
     /// The HUD has already resolved the icon, even for overlapping slots. Ignore a stale
@@ -280,6 +281,7 @@ impl IconSelection {
         let Some(unit) = self.unit(h, index as usize, sim_world) else { return };
         let first = h.group_unit(0, sim_world);
         if self.show_cargo {
+            let Some(first) = first else { return };
             let class = h.class(first, sim_world);
             if class.transport {
                 let transport = h.id(first, sim_world);
@@ -342,10 +344,7 @@ impl IconSelection {
     fn right_click<H: IconBarHost + ?Sized>(&mut self, h: &mut H, index: i32, world: &ee_sim::World) {
         let Some(unit) = self.unit(h, index as usize, world) else { return };
         let order = if self.show_cargo {
-            let first = h.group_unit(0, world);
-            if first.0 == 0 || !h.class(first, world).transport {
-                return;
-            }
+            let Some(first) = h.group_unit(0, world).filter(|&first| h.class(first, world).transport) else { return };
             Order::Unload { transport: h.id(first, world), cargo: h.id(unit, world) }
         } else {
             Order::Remove(h.id(unit, world))

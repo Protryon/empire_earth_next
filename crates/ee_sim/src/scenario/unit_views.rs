@@ -1,6 +1,7 @@
 //! Resolve saved scenario units and attribute sources, including the original
 //! class when it differs from the current class.
 
+use crate::ids::UnitHandle;
 use crate::scenario::attribute::UnitParts;
 use crate::scenario::host::ScenarioRead;
 
@@ -10,19 +11,19 @@ use super::world_views as views;
 /// resolved handle and arena together only until the next game callback.
 pub(super) struct SavedUnit<'a> {
     world: &'a crate::World,
-    pub(super) handle: u64,
+    pub(super) handle: Option<UnitHandle>,
 }
 
 impl<'a> SavedUnit<'a> {
     pub(super) fn resolve(world: &'a crate::World, id: u32) -> Self {
         let handle = crate::units::uu_cases::scenario_unit_in(world, id);
-        Self { world, handle: crate::ids::UnitHandle::opt_u64(handle) }
+        Self { world, handle }
     }
 
     /// A retained header must never fall back to an installed roster when
     /// its current publication has gone away during a callback.
     pub(super) fn published(world: &'a crate::World, id: u32) -> Self {
-        Self { world, handle: crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in(world, id)) }
+        Self { world, handle: crate::units::uu_cases::world_unit_in(world, id) }
     }
 
     pub(super) fn effect(&self) -> Option<super::effect::EffectUnit> {
@@ -42,36 +43,40 @@ impl<'a> SavedUnit<'a> {
         read_attribute(self.world, self.handle, attribute, percent)
     }
 
-    pub(super) fn living_handle(&self) -> Option<u64> {
-        let unit = self.world.units().get_by_handle(self.handle)?;
-        (unit.unit.mHitPoints > 0).then_some(self.handle)
+    pub(super) fn living_handle(&self) -> Option<UnitHandle> {
+        self.handle.filter(|&handle| self.world.units().get_by_handle(handle).is_some_and(|u| u.unit.mHitPoints > 0))
     }
 
-    pub(super) fn complex_handle(&self) -> u64 {
-        crate::units::rec::complex_handle_in(self.world, self.handle)
+    pub(super) fn complex_handle(&self) -> Option<UnitHandle> {
+        crate::units::rec::complex_of(self.world, self.handle)
     }
 
-    pub(super) fn target_tile(&self) -> Option<(u64, [i32; 2])> {
+    pub(super) fn target_tile(&self) -> Option<(UnitHandle, [i32; 2])> {
         let u = self.world.units().get_by_handle(self.handle)?;
-        Some((self.handle, [u.rts.mTileX, u.rts.mTileY]))
+        Some((self.handle?, [u.rts.mTileX, u.rts.mTileY]))
     }
 
     /// A graphic needs only the current part and whether it can originate a pair.
-    pub(super) fn graphic_source(&self) -> Option<(u64, bool)> {
+    pub(super) fn graphic_source(&self) -> Option<(UnitHandle, bool)> {
         let unit = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
-        Some((self.handle, unit.complex_unit_in(self.world).is_some()))
+        Some((unit.key(), unit.complex_unit_in(self.world).is_some()))
     }
 
-    pub(super) fn can_gather(&self, worker: u64) -> bool {
+    pub(super) fn can_gather(&self, worker: Option<UnitHandle>) -> bool {
         let Some((unit, [x, y])) = self.target_tile() else { return false };
-        crate::units::eu_body::gather_class_in(self.world, (worker, unit), (i64::from(x), i64::from(y)), (true, false))
-            .is_some()
+        crate::units::eu_body::gather_class_in(
+            self.world,
+            (UnitHandle::opt_u64(worker), unit.raw_u64()),
+            (i64::from(x), i64::from(y)),
+            (true, false),
+        )
+        .is_some()
     }
 
     #[cfg(not(test))]
     pub(super) fn filter_transport(
         &self,
-        group: u64,
+        group: crate::ids::GroupId,
         lists: &mut super::run_state::EeScenarioRunLists,
     ) -> crate::units::ucbd_note::Note {
         lists.load.clear();
@@ -87,12 +92,12 @@ impl<'a> SavedUnit<'a> {
 
     pub(super) fn prepare_transport(
         &self,
-        group: u64,
+        group: crate::ids::GroupId,
         load: &mut Vec<u64>,
     ) -> (Option<crate::ids::UnitClassHandle>, u64) {
         let Self { world, handle } = *self;
-        if let Some(group) = world.groups().get_raw(group) {
-            load.extend(group.units.iter().map(|unit| unit.raw_u64()).filter(|&unit| unit != handle));
+        if let Some(group) = world.groups().get(group) {
+            load.extend(group.units.iter().filter(|&&unit| Some(unit) != handle).map(|unit| unit.raw_u64()));
         }
         let Some(unit) = world.units().get_by_handle(handle) else { return (None, 0) };
         let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
@@ -119,15 +124,20 @@ impl SavedUnit<'_> {
         views::object_unit(self.world, self.handle)
     }
     pub(super) fn footprint_distance(&self, tile: (i32, i32)) -> f32 {
-        crate::units::uu_ffi::footprint_distance_in(self.world, crate::ids::UnitHandle::from_u64(self.handle), tile)
+        crate::units::uu_ffi::footprint_distance_in(self.world, self.handle, tile)
     }
     pub(super) fn nearest_tile(&self, other: u32) -> (i32, i32) {
         let other = Self::resolve(self.world, other);
-        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.world, (self.handle, other.handle));
+        let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(
+            self.world,
+            (UnitHandle::opt_u64(self.handle), UnitHandle::opt_u64(other.handle)),
+        );
         (x as i32, y as i32)
     }
-    pub(super) fn town_patrol(&self) -> Option<(crate::ids::PatrolGroupId, u64)> {
-        crate::units::player_body::nearest_patrol(self.world, self.complex_handle())
+    pub(super) fn town_patrol(&self) -> Option<(crate::ids::PatrolGroupId, UnitHandle)> {
+        let (group, town) =
+            crate::units::player_body::nearest_patrol(self.world, UnitHandle::opt_u64(self.complex_handle()))?;
+        Some((group, UnitHandle::from_u64(town)?))
     }
 }
 
@@ -143,7 +153,7 @@ impl<'w> UnitParts<'w> {
 }
 
 /// Evaluate a native attribute without re-entering the host for each member.
-pub(super) fn read_attribute(world: &crate::World, unit: u64, attribute: u32, percent: bool) -> i32 {
+pub(super) fn read_attribute(world: &crate::World, unit: Option<UnitHandle>, attribute: u32, percent: bool) -> i32 {
     crate::scenario::world_views::unit_id_in(world, unit)
         .and_then(|id| UnitParts::resolve(world, id))
         .map_or(0, |parts| parts.attribute(attribute, percent))
@@ -173,7 +183,7 @@ pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> 
         ScenarioRead::UnitSetCount => Some(count_in(world) as i64),
         ScenarioRead::UnitSetHas(set, category) => {
             let index = set as u32 as usize;
-            Some(if set_handle_in(world, index) == 0 {
+            Some(if set_handle_in(world, index).is_none() {
                 -1
             } else {
                 i64::from(contains_in(world, index, category as u32))
@@ -225,8 +235,11 @@ mod tests {
             |records| {
                 let missing = records.saved(u32::MAX);
                 assert_eq!(missing.target_tile(), None);
-                assert!(!missing.can_gather(0));
-                assert_eq!(missing.prepare_transport(0, &mut Vec::new()), (None, 0));
+                assert!(!missing.can_gather(None));
+                assert_eq!(
+                    missing.prepare_transport(crate::ids::GroupId::from_parts(9, 1), &mut Vec::new()),
+                    (None, 0)
+                );
                 assert_eq!(missing.attribute(33, true), 0);
             },
             sim_world,
@@ -241,11 +254,12 @@ mod tests {
             world.units_mut().insert(part, false).1
         });
         owner.inspect(|world| {
-            let target = SavedUnit { world, handle };
-            assert_eq!(target.target_tile(), Some((handle, [15, 7])));
+            let target = SavedUnit { world, handle: UnitHandle::from_u64(handle) };
+            assert_eq!(target.target_tile(), Some((UnitHandle::from_u64(handle).unwrap(), [15, 7])));
             assert_eq!(target.living_handle(), None);
-            assert_ne!(target.complex_handle(), 0);
-            assert_eq!(target.prepare_transport(0, &mut Vec::new()), (None, target.complex_handle()));
+            assert!(target.complex_handle().is_some());
+            let load = target.prepare_transport(crate::ids::GroupId::from_parts(9, 1), &mut Vec::new());
+            assert_eq!(load, (None, UnitHandle::opt_u64(target.complex_handle())));
         });
     }
 
@@ -277,10 +291,10 @@ mod tests {
         });
 
         owner.inspect(|w| {
-            assert_eq!(read_attribute(w, 0, 33, false), 0);
-            assert_eq!(read_attribute(w, handle, 33, false), 30);
+            assert_eq!(read_attribute(w, None, 33, false), 0);
+            assert_eq!(read_attribute(w, UnitHandle::from_u64(handle), 33, false), 30);
             // Attribute 33 is the upgrade bonus as a percentage of the current class.
-            assert_eq!(read_attribute(w, handle, 33, true), 50);
+            assert_eq!(read_attribute(w, UnitHandle::from_u64(handle), 33, true), 50);
         });
 
         owner.update(|w| {

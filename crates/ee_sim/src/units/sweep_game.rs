@@ -12,7 +12,7 @@ impl UnitSweepHost<'_> {
         crate::units::uc_produce::produce_unit(
             &mut crate::units::uc_body::game::Game::for_owner(self.0),
             producer.class,
-            producer.unit,
+            crate::ids::UnitHandle::from_u64(producer.unit),
             Some(class),
             false,
             sim_world,

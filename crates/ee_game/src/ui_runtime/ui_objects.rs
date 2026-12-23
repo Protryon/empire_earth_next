@@ -7,28 +7,24 @@
 use super::game_event::UiEvent;
 use super::ui_posts::UiPosts;
 use super::world_form::FormKey;
-use crate::menu::dialog::request::Answer;
-use ee_base::ts::{Event, MessageThread};
+use ee_base::ts::Event;
 use ee_data::keys::KeyIssuer;
 use ee_sim::scenario::elements::EESMDialogMessage;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::thread::ThreadId;
 
 ee_data::issued_keys! {
     /// A game UI manager. A later manager never answers to the key of an earlier one.
     pub ManagerKey = UiManager;
 }
 
-/// `EEUIManager`'s own members (ee/EEUIManager.h), in the class's order (the original's +0x12c..+0x13d).
-#[repr(C)]
+/// `EEUIManager`'s own members.
 pub struct EeScreensUiManagerFields {
     /// Main game form key initialized from database ID 11.
     mMainGameForm: AtomicUsize,
     /// Editor key, cleared when the editor is destroyed.
     mScenarioEditorForm: AtomicUsize,
-    pub mU134: u32,
-    pub mU138: u32,
-    _reserved_editor: u8,
     mB13D: AtomicBool,
     /// Set by StartScenarioEditor, cleared by the main menu. The World has a copy (`World::editor`).
     mInScenarioEditor: AtomicBool,
@@ -67,26 +63,17 @@ impl EeScreensUiManagerFields {
     }
 }
 
-/// Keep the original two pointer slots, seed, player and four flag bytes.
-/// The scheduler owns the platform thread handles. The UI owns its event.
-#[repr(C)]
+/// The user interface of one game session, and what is posted to its thread.
 pub struct EeScreensUserInterfaceFields {
-    pub(crate) mThread: Option<Arc<MessageThread>>,
-    pub(crate) mMessageQueueDone: Option<Box<Event>>,
+    /// The thread that runs it: the one that made it.
+    thread: ThreadId,
+    /// Set when the thread has handled every signal posted before a `UiSignal::QueueDone`.
+    pub(crate) mMessageQueueDone: Event,
     mRandomSeed: AtomicU32,
     pub(crate) mLocalPlayer: AtomicI32,
-    pub mB05C: bool,
-    pub(crate) mIsUpdating: AtomicU8,
-    // Retain the original byte offset of mIsQuitting. The actual icon flag now
-    // lives with the queue endpoint shared by all producers.
-    _reserved_icon: u8,
+    mIsUpdating: bool,
     pub(crate) mIsQuitting: AtomicBool,
     pub(crate) posts: Arc<UiPosts>,
-    // The queue carries a scalar key. Abandoned replies drop with the UI.
-    saved_games: Mutex<std::collections::VecDeque<ee_base::fs::spec::TempSpec>>,
-    answers: Mutex<std::collections::BTreeMap<usize, Answer>>,
-    dialogs: Mutex<std::collections::BTreeMap<usize, QueuedDialog>>,
-    events: Mutex<std::collections::BTreeMap<usize, UiEvent>>,
     /// Script names are immutable for the lifetime of this UI and shared
     /// by its game setup, editor, and multiplayer screens.
     pub(crate) generators: ee_sim::rmap::object::GeneratorCatalog,
@@ -99,17 +86,10 @@ pub struct EeScreensUserInterfaceFields {
 #[cfg(test)]
 impl Default for EeScreensUserInterfaceFields {
     fn default() -> Self {
-        let mut ui = construct(crate::sim_world::cell(), None, 0, Default::default(), Default::default());
-        ui.mIsUpdating = 0.into();
+        let mut ui = construct(crate::sim_world::cell(), 0, Default::default(), Default::default());
+        ui.mIsUpdating = false;
         ui
     }
-}
-
-/// A queued message must never alias an entry on a replacement UI.
-fn dialog_key() -> usize {
-    use std::sync::atomic::AtomicUsize;
-    static NEXT: AtomicUsize = AtomicUsize::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// The receiving HUD can outlive the simulation that published its dialog.
@@ -120,67 +100,9 @@ pub(crate) struct QueuedDialog {
 }
 
 impl EeScreensUserInterfaceFields {
-    /// Own pending file specifications until consumed or this UI is destroyed.
-    pub(crate) fn post_saved_game(&self, file: ee_base::fs::spec::TempSpec) {
-        self.saved_games.lock().unwrap().push_back(file);
-        UiSignal::LoadSavedGame.post_to(self);
-    }
-
-    pub(crate) fn take_saved_game(&self) -> Option<ee_base::fs::spec::TempSpec> {
-        self.saved_games.lock().unwrap().pop_front()
-    }
-
-    fn queue_dialog(
-        &self,
-        dialog: EESMDialogMessage,
-        worker: std::sync::Weak<crate::physics::EePhysicsObject>,
-    ) -> usize {
-        let key = dialog_key();
-        let queued = QueuedDialog { message: Arc::new(dialog), worker };
-        let old = self.dialogs.lock().unwrap().insert(key, queued);
-        assert!(old.is_none());
-        key
-    }
-
-    pub(crate) fn dialog(&self, key: usize) -> Option<Arc<EESMDialogMessage>> {
-        self.dialogs.lock().unwrap().get(&key).map(|d| d.message.clone())
-    }
-
-    pub(crate) fn queued_dialog(&self, key: usize) -> Option<QueuedDialog> {
-        self.dialogs.lock().unwrap().get(&key).cloned()
-    }
-
-    pub(crate) fn release_dialog(&self, key: usize) {
-        self.dialogs.lock().unwrap().remove(&key);
-    }
-
-    /// A post holds its event until dispatch or UI shutdown.
-    pub(crate) fn queue_event(&self, event: UiEvent) -> usize {
-        use std::sync::atomic::AtomicUsize;
-        static NEXT: AtomicUsize = AtomicUsize::new(1);
-        let key = NEXT.fetch_add(1, Ordering::Relaxed);
-        let old = self.events.lock().unwrap_or_else(|e| e.into_inner()).insert(key, event);
-        assert!(old.is_none());
-        key
-    }
-
-    pub(crate) fn take_event(&self, key: usize) -> Option<UiEvent> {
-        self.events.lock().unwrap_or_else(|e| e.into_inner()).remove(&key)
-    }
-
-    pub(crate) fn queue_answer(&self, answer: Answer) -> usize {
-        let key = dialog_key();
-        let old = self.answers.lock().unwrap().insert(key, answer);
-        assert!(old.is_none());
-        key
-    }
-
-    pub(crate) fn has_answer(&self, key: usize) -> bool {
-        self.answers.lock().unwrap().contains_key(&key)
-    }
-
-    pub(crate) fn take_answer(&self, key: usize) -> Option<Answer> {
-        self.answers.lock().unwrap().remove(&key)
+    /// Whether the thread draws its interface between the signals.
+    pub(crate) fn is_updating(&self) -> bool {
+        self.mIsUpdating
     }
 
     pub fn seed(&self) -> u32 {
@@ -268,16 +190,16 @@ pub(crate) fn ui() -> Option<Arc<EeScreensUserInterfaceFields>> {
 /// Says in the game's log that `what`, which only the UI thread has, was used on another thread: that thread finds
 /// it empty.
 pub(crate) fn check_ui_thread(what: &str) {
-    if let Some(thread) = ui().and_then(|ui| ui.mThread.clone()).filter(|thread| !thread.is_current()) {
-        let current = std::thread::current();
-        let line = wrong_thread(what, current.name(), thread.id());
+    let current = std::thread::current();
+    if let Some(ui) = ui().filter(|ui| ui.thread != current.id()) {
+        let line = wrong_thread(what, current.name(), ui.thread);
         ee_base::error::debug_out_str(&line);
         eprintln!("{line}");
         debug_assert!(false, "{what} belongs to the UI thread");
     }
 }
 
-fn wrong_thread(what: &str, name: Option<&str>, ui: Option<std::thread::ThreadId>) -> String {
+fn wrong_thread(what: &str, name: Option<&str>, ui: ThreadId) -> String {
     let id = std::thread::current().id();
     format!("ERROR: {what} was used on thread {} ({id:?}), not on the UI thread ({ui:?})", name.unwrap_or("unnamed"))
 }
@@ -303,47 +225,41 @@ pub(crate) fn ui_set_load_progress(fraction: f32) {
 /// Wait until the interface has handled every signal posted so far, up to `timeout_ms` -> whether it has.
 pub(crate) fn wait_for_queue(timeout_ms: u32) -> bool {
     let Some(rec) = ui() else { return false };
-    let Some(done) = &rec.mMessageQueueDone else { return false };
-    done.reset();
+    rec.mMessageQueueDone.reset();
     UiSignal::QueueDone.post_to(&rec);
-    done.wait_timeout(timeout_ms)
+    rec.mMessageQueueDone.wait_timeout(timeout_ms)
 }
 
 pub(crate) fn ui_set_loading_text(id: i32) {
     UiSignal::LoadingText(id).post();
 }
 
-/// The HUD and chat log consume the same immutable copy. Any abandoned
-/// messages drop with the queue when this UI shuts down.
+/// Show a scenario's dialog -> the key its end is told by. A later dialog never has the key of an earlier one.
 #[cfg(not(test))]
 pub(crate) fn post_dialog(owner: &crate::sim_world::WorldCell, dialog: EESMDialogMessage) -> Option<usize> {
+    static NEXT: AtomicUsize = AtomicUsize::new(1);
     let ui = ui().filter(|ui| std::ptr::eq(ui.owner, owner))?;
-    ui.mThread.as_ref()?;
     let worker = owner.try_physics().map(|physics| physics.downgrade()).unwrap_or_default();
-    let key = ui.queue_dialog(dialog, worker);
-    UiSignal::Dialog(key).post_to(&ui);
+    let key = NEXT.fetch_add(1, Ordering::Relaxed);
+    UiSignal::Dialog { key, dialog: QueuedDialog { message: Arc::new(dialog), worker } }.post_to(&ui);
     Some(key)
 }
 
-pub(crate) fn ui_post_event(event: UiEvent) -> i32 {
+/// The queue holds the event itself, so its poster may release it at once.
+pub(crate) fn ui_post_event(event: UiEvent) {
     #[cfg(not(test))]
-    {
-        let Some(ui) = ui().filter(|ui| ui.mThread.is_some()) else { return 0 };
-        let key = ui.queue_event(event);
-        UiSignal::Event(key).post_to(&ui);
-        0
+    if let Some(ui) = ui() {
+        UiSignal::Event(event).post_to(&ui);
     }
     #[cfg(test)]
-    {
-        let _ = event;
-        0
-    }
+    let _ = event;
 }
 
 pub(crate) fn ui_post_start_loading() {
     #[cfg(not(test))]
-    if let Some(rec) = ui() {
-        UiSignal::StartLoading { in_editor: in_scenario_editor() }.post_to(&rec);
+    if let Some(ui) = ui() {
+        let signal = if in_scenario_editor() { UiSignal::LoadFromEditor } else { UiSignal::StartLoading };
+        signal.post_to(&ui);
     }
 }
 
@@ -384,9 +300,6 @@ impl EeScreensUiManagerFields {
             key,
             mMainGameForm: Default::default(),
             mScenarioEditorForm: Default::default(),
-            mU134: 0,
-            mU138: 0,
-            _reserved_editor: 0,
             mB13D: Default::default(),
             mInScenarioEditor: Default::default(),
             owner,
@@ -450,46 +363,24 @@ pub(crate) fn set_forms(rec: &EeScreensUiManagerFields, main_game: Option<FormKe
     rec.reset_b13d();
 }
 
-/// The thread messages' ids the posts use (the UI thread's, `ui_thread.rs`' switch).
-pub const EE_SCREENS_UI_POST_START_LOADING: u32 = 0x407;
-pub const EE_SCREENS_UI_POST_START_LOADING_EDITOR: u32 = 0x413;
-pub const EE_SCREENS_UI_POST_LOAD_PERCENT: u32 = 0x40a;
-
-/// The constructor's stores (0x276631): the thread, the flags, the seed; the event is the caller's
-/// (`TSScheduler::CreateEvent`).
+/// The interface of a session, run by the calling thread.
 pub(crate) fn construct(
     owner: &'static crate::sim_world::WorldCell,
-    thread: Option<Arc<MessageThread>>,
     time: u32,
     generators: ee_sim::rmap::object::GeneratorCatalog,
     session: Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> EeScreensUserInterfaceFields {
     EeScreensUserInterfaceFields {
         owner,
-        posts: Arc::new(UiPosts::new(thread.clone())),
-        mThread: thread,
-        mIsUpdating: 1.into(),
+        thread: std::thread::current().id(),
+        posts: Default::default(),
+        mIsUpdating: true,
         mRandomSeed: time.into(),
-        mMessageQueueDone: None,
-        mB05C: false,
-        _reserved_icon: 0,
+        mMessageQueueDone: Event::new(true),
         mLocalPlayer: 0.into(),
         mIsQuitting: false.into(),
-        saved_games: Default::default(),
-        answers: Default::default(),
-        dialogs: Default::default(),
-        events: Default::default(),
         generators,
         session,
-    }
-}
-
-/// `PostStartLoading`'s message: 0x407, 0x413 from the scenario editor.
-pub(crate) fn start_loading_message(in_editor: bool) -> u32 {
-    if in_editor {
-        EE_SCREENS_UI_POST_START_LOADING_EDITOR
-    } else {
-        EE_SCREENS_UI_POST_START_LOADING
     }
 }
 
@@ -498,25 +389,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn records_keep_the_classes_layouts() {
-        let p = core::mem::size_of::<usize>();
-        let l = core::mem::size_of::<i32>();
-        assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, mScenarioEditorForm), p);
-        assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, _reserved_editor), 2 * p + 2 * l);
-        assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, mB13D), 2 * p + 2 * l + 1);
-        assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mThread), 0);
-        assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mMessageQueueDone), p);
-        assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mRandomSeed), 2 * p);
-        assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mLocalPlayer), 2 * p + l);
-        assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, _reserved_icon), 2 * p + 2 * l + 2);
-        assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mIsQuitting), 2 * p + 2 * l + 3);
-    }
-
-    #[test]
     fn a_wrong_thread_is_named_in_the_log() {
         let ui = std::thread::current().id();
         let spawned = std::thread::Builder::new().name("net".into());
-        let line = spawned.spawn(move || wrong_thread("the save", std::thread::current().name(), Some(ui)));
+        let line = spawned.spawn(move || wrong_thread("the save", std::thread::current().name(), ui));
         let line = line.unwrap().join().unwrap();
         assert!(line.starts_with("ERROR: the save was used on thread net ("), "{line}");
         assert!(line.contains(&format!("{ui:?}")), "{line}");
@@ -524,24 +400,21 @@ mod tests {
 
     #[test]
     fn construct_sets_the_thread_flags_and_seed() {
-        let r = construct(crate::sim_world::cell(), None, 1234, Default::default(), Default::default());
-        assert!(r.mThread.is_none());
+        let r = construct(crate::sim_world::cell(), 1234, Default::default(), Default::default());
+        assert_eq!(r.thread, std::thread::current().id());
         assert_eq!(r.seed(), 1234);
-        assert_eq!(r.mIsUpdating.load(Ordering::Relaxed), 1);
-        assert!(!r.mIsQuitting.load(Ordering::Relaxed) && !r.mB05C && r.posts.icon_bar_once());
+        assert!(r.is_updating() && !r.mIsQuitting.load(Ordering::Relaxed) && r.posts.icon_bar_once());
         assert_eq!(r.mLocalPlayer.load(Ordering::Relaxed), 0);
-        assert!(r.mMessageQueueDone.is_none());
     }
 
     #[test]
     fn a_running_interface_keeps_the_placement_lock_from_its_session() {
         let registry = UiRegistry(RwLock::new(None));
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
-        let installed =
-            registry.register(construct(crate::sim_world::cell(), None, 42, Default::default(), session.clone()));
+        let installed = registry.register(construct(crate::sim_world::cell(), 42, Default::default(), session.clone()));
         let running = registry.matching(&installed).unwrap();
         let replacement =
-            registry.register(construct(crate::sim_world::cell(), None, 43, Default::default(), Default::default()));
+            registry.register(construct(crate::sim_world::cell(), 43, Default::default(), Default::default()));
         let next = registry.matching(&replacement).unwrap();
         assert!(registry.matching(&installed).is_none());
         assert!(Arc::ptr_eq(&session.ghost_units, &running.session.ghost_units));
@@ -554,7 +427,7 @@ mod tests {
         use ee_sim::rmap::object::Generator;
         let registry = UiRegistry(RwLock::new(None));
         let scripts = vec![Generator::new(b"Continental", b"Continents", b"Default")].into();
-        let installed = registry.register(construct(crate::sim_world::cell(), None, 42, scripts, Default::default()));
+        let installed = registry.register(construct(crate::sim_world::cell(), 42, scripts, Default::default()));
         let ui = registry.owner().unwrap();
         let snapshot = ui.generators.clone();
         let old = std::sync::Arc::downgrade(&ui);
@@ -562,7 +435,7 @@ mod tests {
         registry.forget(&installed);
         drop(installed);
         let replacement =
-            registry.register(construct(crate::sim_world::cell(), None, 43, Default::default(), Default::default()));
+            registry.register(construct(crate::sim_world::cell(), 43, Default::default(), Default::default()));
         assert!(old.upgrade().is_none());
         assert_eq!(registry.owner().unwrap().generators.count(), 0);
         assert_eq!(snapshot.script_at(0).unwrap().name, b"Continental\0");
@@ -572,19 +445,16 @@ mod tests {
     #[test]
     fn unregister_keeps_inflight_event_alive_and_ignores_stale_teardown() {
         let registry = UiRegistry(RwLock::new(None));
-        let mut first = construct(crate::sim_world::cell(), None, 42, Default::default(), Default::default());
-        first.mMessageQueueDone = Some(Box::new(Event::new(true)));
-        let sender = registry.register(first);
+        let sender = registry.register(construct(crate::sim_world::cell(), 42, Default::default(), Default::default()));
         let weak = Arc::downgrade(&sender);
         registry.forget(&sender);
         assert!(registry.owner().is_none());
-        let next =
-            registry.register(construct(crate::sim_world::cell(), None, 43, Default::default(), Default::default()));
+        let next = registry.register(construct(crate::sim_world::cell(), 43, Default::default(), Default::default()));
         registry.forget(&sender);
         assert!(registry.matching(&sender).is_none());
         assert_eq!(registry.matching(&next).unwrap().seed(), 43);
         std::thread::spawn(move || {
-            let event = sender.mMessageQueueDone.as_ref().unwrap();
+            let event = &sender.mMessageQueueDone;
             event.set();
             assert!(event.wait_timeout(10));
         })
@@ -595,21 +465,11 @@ mod tests {
     }
 
     #[test]
-    fn pending_saved_games_belong_to_the_posting_ui() {
-        let original = EeScreensUserInterfaceFields::default();
-        let replacement = EeScreensUserInterfaceFields::default();
-        original.post_saved_game(Default::default());
-        assert!(replacement.take_saved_game().is_none());
-        assert!(original.take_saved_game().is_some());
-        assert!(original.take_saved_game().is_none());
-    }
-
-    #[test]
     fn manager_forms_and_registry() {
         let registry = ManagerRegistry::new();
         let world = &mut ee_sim::World::new();
         let new = |key| EeScreensUiManagerFields::new(key, crate::sim_world::cell(), Default::default());
-        let m = registry.install(|key| EeScreensUiManagerFields { mU138: 7, ..new(key) }, world);
+        let m = registry.install(new, world);
         assert!(std::ptr::eq(m.owner, crate::sim_world::cell()));
         m.set_in_editor(true, world);
         m.set_editor_form(FormKey::from_word(0x30));
@@ -630,11 +490,10 @@ mod tests {
         assert!(registry.live.matching(&replacement).is_some());
         assert!(registry.keyed(m.key()).is_none());
         assert!(registry.keyed(replacement.key()).is_some());
-        assert_eq!(m.mU138, 7);
     }
 
     #[test]
-    fn posted_scenario_dialog_survives_queue_release_without_crossing_sessions() {
+    fn a_queued_dialog_belongs_to_one_ui_and_outlives_its_poster_and_its_physics() {
         let first = EeScreensUserInterfaceFields::default();
         let next = EeScreensUserInterfaceFields::default();
         let mut original = EESMDialogMessage::new();
@@ -644,62 +503,54 @@ mod tests {
         original.mFields.mDuration = 4200;
         let worker = Arc::<crate::physics::EePhysicsObject>::default();
         let physics = crate::physics::Physics::from_worker(worker.clone());
-        let key = first.queue_dialog(original.clone_of(), physics.downgrade());
+        let dialog = QueuedDialog { message: Arc::new(original.clone_of()), worker: physics.downgrade() };
+        UiSignal::Dialog { key: 1, dialog }.post_to(&first);
         original.mText.assign_bytes(b"changed");
-        let replacement = next.queue_dialog(original, std::sync::Weak::new());
-        assert_ne!(key, replacement);
-        assert!(next.dialog(key).is_none());
-        let queued = first.queued_dialog(key).unwrap();
-        assert!(Arc::ptr_eq(&queued.worker.upgrade().unwrap(), &worker));
+        let abandoned = Arc::new(original);
+        let pending = Arc::downgrade(&abandoned);
+        UiSignal::Dialog { key: 2, dialog: QueuedDialog { message: abandoned, worker: Default::default() } }
+            .post_to(&next);
+        let Some(UiSignal::Dialog { key: 1, dialog }) = first.posts.next() else { panic!("the first UI's dialog") };
+        assert!(first.posts.next().is_none());
+        assert!(Arc::ptr_eq(&dialog.worker.upgrade().unwrap(), &worker));
         drop(physics);
         drop(worker);
-        assert!(queued.worker.upgrade().is_none());
-        let hud = queued.message;
-        let log = first.dialog(key).unwrap();
-        assert!(Arc::ptr_eq(&hud, &log));
-        first.release_dialog(key);
-        assert!(first.dialog(key).is_none());
-        assert_eq!(hud.mText.bytes(), b"first");
-        assert_eq!(hud.mSound.bytes(), b"voice.wav");
-        assert_eq!((hud.mFields.mUnitType, hud.mFields.mDuration), (8, 4200));
-        assert_eq!(next.dialog(replacement).unwrap().mText.bytes(), b"changed");
-        let pending = Arc::downgrade(&next.dialog(replacement).unwrap());
+        assert!(dialog.worker.upgrade().is_none());
+        assert_eq!(dialog.message.mText.bytes(), b"first");
+        assert_eq!(dialog.message.mSound.bytes(), b"voice.wav");
+        assert_eq!((dialog.message.mFields.mUnitType, dialog.message.mFields.mDuration), (8, 4200));
+        assert_eq!(pending.upgrade().unwrap().mText.bytes(), b"changed");
         drop(next);
         assert!(pending.upgrade().is_none());
     }
 
     #[test]
-    fn queued_dialog_replies_belong_to_one_ui_and_are_consumed_once() {
+    fn an_answer_drops_with_the_ui_that_never_ran_it() {
         use crate::gamecpp::game_actions_cpp_host::{with_fields, GameAction};
-        use crate::menu::dialog::request::PendingSave;
+        use crate::menu::dialog::request::{Answer, PendingSave};
         let answer = || {
             let a = GameAction::new(crate::commands::game_actions::ActionKind::SaveGame);
-            (a.handle(), Answer::Save(PendingSave::Action(a)))
+            (a.handle(), UiSignal::Answer(Answer::Save(PendingSave::Action(a))))
         };
-        let first = construct(crate::sim_world::cell(), None, 1, Default::default(), Default::default());
-        let second = construct(crate::sim_world::cell(), None, 2, Default::default(), Default::default());
+        let first = EeScreensUserInterfaceFields::default();
+        let second = EeScreensUserInterfaceFields::default();
         let (first_handle, first_answer) = answer();
         let (second_handle, second_answer) = answer();
-        let id = first.queue_answer(first_answer);
-        let other = second.queue_answer(second_answer);
-        assert!(first.has_answer(id));
-        assert!(second.take_answer(id).is_none());
-        let selected = first.take_answer(id).unwrap();
-        assert!(first.take_answer(id).is_none());
+        first_answer.post_to(&first);
+        second_answer.post_to(&second);
+        let selected = first.posts.next().unwrap();
+        assert!(first.posts.next().is_none());
         drop(first);
         assert!(with_fields(first_handle, |_| ()).is_some());
         drop(selected);
         assert!(with_fields(first_handle, |_| ()).is_none());
         assert!(with_fields(second_handle, |_| ()).is_some());
-        assert!(second.has_answer(other));
         drop(second);
         assert!(with_fields(second_handle, |_| ()).is_none());
     }
 
     #[test]
-    fn posts_decisions() {
-        assert_eq!(start_loading_message(false), 0x407);
-        assert_eq!(start_loading_message(true), 0x413);
+    fn one_icon_update_is_outstanding() {
         let r = EeScreensUserInterfaceFields::default();
         assert!(r.posts.icon_bar_once());
         assert!(!r.posts.icon_bar_once());

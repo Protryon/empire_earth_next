@@ -16,6 +16,7 @@ use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
+use ee_sim::ids::UnitHandle;
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
@@ -659,7 +660,7 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
                     let attack = super::goal_cast(owner, goal, 2, sim_world);
                     if attack.is_some() {
                         add_held_ghost(
-                            ee_sim::ids::UnitHandle::opt_raw(
+                            UnitHandle::opt_raw(
                                 ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target,
                             ),
                             &mut dead,
@@ -681,8 +682,8 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
         }
     }
     for cast in sim_world.active_casts.iter() {
-        add_held_ghost(cast.links.mCasterUnit as P, &mut dead, &mut simple, sim_world);
-        add_held_ghost(cast.links.mTargetUnit as P, &mut dead, &mut simple, sim_world);
+        add_held_ghost(UnitHandle::opt_raw(cast.links.mCasterUnit), &mut dead, &mut simple, sim_world);
+        add_held_ghost(UnitHandle::opt_raw(cast.links.mTargetUnit), &mut dead, &mut simple, sim_world);
     }
     (dead, simple)
 }

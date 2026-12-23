@@ -479,8 +479,7 @@ pub(crate) fn mg_follow_lead<C: Cpp + ?Sized>(
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    let lead = c.current_lead_unit_id(sim_world);
-    let unit = c.world_unit(lead, sim_world);
+    let unit = c.current_lead_unit(sim_world);
     c.camera_follow(unit, follow, sim_world, world_cell);
     if !follow {
         c.camera_set_changed(world_cell);
@@ -488,11 +487,10 @@ pub(crate) fn mg_follow_lead<C: Cpp + ?Sized>(
 }
 
 pub(crate) fn mg_selected_command<C: Cpp + ?Sized>(c: &mut C, command: u32, sim_world: &mut ee_sim::World) -> u32 {
-    let unit = c.main_group_selected_unit(sim_world);
-    if unit == 0 || !c.unit_has_complex(unit, sim_world) || !c.unit_has_class(unit, sim_world) {
-        return 0;
+    match c.main_group_selected_unit(sim_world) {
+        Some(unit) if c.unit_has_complex(unit, sim_world) => c.unit_class_command(unit, command, sim_world),
+        _ => 0,
     }
-    c.unit_class_command(unit, command, sim_world)
 }
 
 pub(crate) fn mg_set_formation<C: Cpp + ?Sized>(c: &mut C, formation_id: i32, sim_world: &mut ee_sim::World) {
@@ -593,18 +591,6 @@ pub(crate) fn mg_entity_group<C: Cpp + ?Sized>(c: &mut C, form: usize, group: u3
 
 pub(crate) fn mg_set_hidden_mode<C: Cpp + ?Sized>(c: &mut C, mode: u32) {
     c.sc_mg_set_hidden_mode(mode);
-}
-
-pub(crate) fn mg_mark_hidden_moved<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    // every unit of the world's list: a complex one that can hide marked moved
-    let mut unit = c.sc_units_first(sim_world);
-    while unit != 0 {
-        let complex = c.sc_unit_complex(unit, sim_world);
-        if complex != 0 && c.sc_complex_can_be_hidden(complex, sim_world) {
-            c.sc_complex_mark_moved(complex, sim_world);
-        }
-        unit = c.sc_unit_next(unit, sim_world);
-    }
 }
 
 pub(crate) fn mg_set_camera_mode<C: Cpp + ?Sized>(

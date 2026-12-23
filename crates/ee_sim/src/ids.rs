@@ -432,6 +432,12 @@ define_opaque_handle! {
     AreaMediaHandle;
     /// A calamity cast while it is staged or active.
     CastHandle = Cast;
+    /// A row of the calamity classes: the game's class object, or the row's number plus one in a session without them.
+    CalamityClassHandle;
+    /// The contagion functor of a calamity class.
+    ContagionFunctorHandle;
+    /// A unit set: its index in the table plus one.
+    UnitSetHandle;
     /// A computer player's resource centre.
     CenterHandle = ResourceCenter;
     /// Non-zero handle to a computer-player herd (`EEHerd`).
@@ -444,6 +450,13 @@ define_opaque_handle! {
     FormationHandle;
     /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
+}
+
+impl UnitHandle {
+    /// The units of a list that a function not yet converted filled with integers.
+    pub fn list(units: Vec<u64>) -> Vec<Self> {
+        units.into_iter().filter_map(Self::from_u64).collect()
+    }
 }
 
 /// What a player lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
@@ -481,7 +494,7 @@ impl PlayerKey for usize {
 }
 
 /// What a unit lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
-/// passes on. The integer form goes with the last `unit: u64`. A handle outlives its unit and then finds nothing.
+/// passes on. The integer forms go with the last `unit: u64`. A handle outlives its unit and then finds nothing.
 pub trait UnitHandleKey: Copy {
     fn key(self) -> Option<UnitHandle>;
 }
@@ -504,6 +517,13 @@ impl UnitHandleKey for u64 {
     #[inline]
     fn key(self) -> Option<UnitHandle> {
         UnitHandle::from_u64(self)
+    }
+}
+
+impl UnitHandleKey for usize {
+    #[inline]
+    fn key(self) -> Option<UnitHandle> {
+        UnitHandle::from_raw(self)
     }
 }
 

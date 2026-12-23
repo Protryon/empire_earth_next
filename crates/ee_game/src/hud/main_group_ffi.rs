@@ -20,7 +20,7 @@ pub(crate) struct Panel {
 }
 
 impl main_group_calls::CommandPanel for Panel {
-    fn node_kind(&self, node: usize, sim_world: &ee_sim::World) -> i64 {
+    fn node_kind(&self, node: ee_sim::ids::TechNodeId, sim_world: &ee_sim::World) -> i64 {
         crate::ui_runtime::uit_direct::sbt_node_kind(node, sim_world)
     }
 }
@@ -104,13 +104,13 @@ impl GroupHost for Panel {
         hud_views::icon_count(world)
     }
     fn selected(&mut self, index: usize, world: &World) -> Option<PanelUnit> {
-        PanelUnit::from_handle(hud_views::selected_icon(index, world).0 as usize)
+        hud_views::selected_icon(index, world).map(|unit| PanelUnit(unit.0))
     }
     fn viewed_unit(&mut self, world: &World) -> Option<PanelUnit> {
         hud_views::viewed_unit(world)
     }
     fn world_unit(&mut self, id: u32, world: &World) -> Option<PanelUnit> {
-        PanelUnit::from_handle(Ffi.mg_world_unit(id, world))
+        Ffi.mg_world_unit(id, world).map(PanelUnit)
     }
     fn player_unit(&mut self, id: u32, world: &World) -> Option<PanelUnit> {
         hud_views::player_unit(id, world)
@@ -150,25 +150,25 @@ impl GroupHost for Panel {
         unit.before_ww2(world)
     }
     fn goal_time_left(&mut self, unit: PanelUnit, queue: u32, world: &World) -> u32 {
-        Ffi.mg_time_left(unit.handle(), queue.into(), world) as u32
+        Ffi.mg_time_left(unit.0, queue.into(), world) as u32
     }
     fn queue_len(&mut self, unit: PanelUnit, queue: BuildQueue, world: &World) -> u32 {
         match queue {
             BuildQueue::Production => unit.production_len(world),
-            BuildQueue::Citizen => Ffi.mg_queue_size(unit.handle(), world) as u32,
+            BuildQueue::Citizen => Ffi.mg_queue_size(unit.0, world) as u32,
         }
     }
     fn queued_technology(&mut self, unit: PanelUnit, queue: BuildQueue, index: u32, world: &World) -> i32 {
         match queue {
             BuildQueue::Production => unit.production_technology(index as usize, world),
-            BuildQueue::Citizen => Ffi.mg_queue_key(unit.handle(), index, world) as i32,
+            BuildQueue::Citizen => Ffi.mg_queue_key(unit.0, index, world) as i32,
         }
     }
     fn cloak(&mut self, unit: PanelUnit, on: bool, world: &mut World) {
         if on {
-            Ffi.mg_add_cloak(unit.handle(), world);
+            Ffi.mg_add_cloak(unit.0, world);
         } else {
-            Ffi.mg_remove_cloak(unit.handle(), world);
+            Ffi.mg_remove_cloak(unit.0, world);
         }
     }
     fn formation(&mut self, world: &World) -> i32 {
@@ -186,13 +186,13 @@ impl GroupHost for Panel {
         debug_assert!(hud_model::owns_control(crate::iced_ui::hud::CTL_UPGRADE_FIRST + index));
     }
     fn fill_status_box(&mut self, unit: Option<PanelUnit>, world: &World) {
-        Ffi.mg_box_fill(self.group, unit.map_or(0, PanelUnit::handle), world);
+        Ffi.mg_box_fill(self.group, unit.map(|unit| unit.0), world);
     }
     fn refresh_status_box(&mut self, unit: PanelUnit, world: &World) {
-        Ffi.mg_box_refresh(self.group, unit.handle(), world);
+        Ffi.mg_box_refresh(self.group, unit.0, world);
     }
     fn update_box_queue(&mut self, unit: PanelUnit, world: &World) {
-        Ffi.mg_box_queued(self.group, unit.handle(), world);
+        Ffi.mg_box_queued(self.group, unit.0, world);
     }
     fn update_icon_bar(&mut self, world: &mut World) {
         Ffi.hud_icon_bar_update(world);
@@ -202,7 +202,7 @@ impl GroupHost for Panel {
         main_group_calls::show_commands(&mut Ffi, self.group, unit, self, world);
     }
     fn button_exists(&mut self, command: Command) -> bool {
-        Ffi.mg_button_object(command.button()) != 0
+        Ffi.mg_button_exists(command.button())
     }
     fn set_command(&mut self, control: u32, command: Command) {
         hud_model::bind_command(control, CommandTarget::Command(command));
@@ -229,7 +229,7 @@ impl GroupHost for Panel {
         }
     }
     fn show_timer(&mut self, control: u32, time: u32, world: &World) {
-        main_group_calls::show_timer(&mut Ffi, self.group, control, time, world);
+        main_group_calls::show_timer(&mut Ffi, control, time, world);
     }
 
     fn reset_queued(&mut self, control: u32) {
