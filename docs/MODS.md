@@ -4,15 +4,23 @@ Mods use [OpenEE64](https://github.com/Empire-Unearthed/OpenEE64)'s format, with
 mod folder and its Lua mean the same in both games. The code is ours (`crates/ee_mods`). Why, and the stages ahead:
 [OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md).
 
-**State: stage 5.** The game loads mods that change tables, epochs and texts, bring models, pictures and sounds,
-declare upgrade lines, civilizations and their traits, and run handlers for the simulation's events. The events of the
+**State: stage 6.** The game loads mods that change tables, epochs and texts, bring models, pictures and sounds,
+declare upgrade lines, civilizations and their traits, and run handlers for the simulation's events; the player chooses them on a page of the settings. The events of the
 interface, the editor and the presentation are still to come: a mod that uses them does not run, and the game says so
 at its start.
 
 ## Playing with mods
 
-Put the mod's folder in `Mods`, beside `Data`. It runs when its `mod.ini` says `DefaultOn = 1`; `config.yaml` has the
-last word, by folder:
+Put the mod's folder in `Mods`, beside `Data`. Game Settings then has a **Mods** tab: the mods in the order they run,
+each with its switch, what it is, why it does not run if so, and its settings. The arrows beside the list move the
+chosen mod up or down.
+
+- OK writes the changes and reads **Restart** when they make another game than the one that runs: it then starts the
+  game again. During a game OK stays OK, and the changes wait for the next start.
+- Restore Defaults on this tab puts the chosen mod's settings back; the other tabs are left alone.
+
+A mod runs when its `mod.ini` says `DefaultOn = 1`; `config.yaml` has the last word, by folder. Its order is the order
+the mods run in, and those it does not name come after them, by name:
 
 ```yaml
 mods:
@@ -20,7 +28,9 @@ mods:
   Extra Animals: off
 ```
 
-- `Mods/mods.log` says what each mod did. A change needs a restart.
+- `Mods/mods.log` says what each mod did. A change by hand needs a restart too.
+- A mod's settings are in `Mods/<folder>.ini`, as in OpenEE64, with one difference: every changed setting needs a
+  restart here, not only those with `Startup = 1`, as a mod's script runs only when the game starts.
 - Every player of a multiplayer game needs the same simulation mods: a sum of them and of the tables they changed is in
   the join check (`BuildIdentity`, `Identity.mods`). Cosmetic mods may differ, except for their models: the simulation
   reads a model's size and tag points, so every mod's models are in the sum.
