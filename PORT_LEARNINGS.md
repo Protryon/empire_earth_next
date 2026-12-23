@@ -48873,3 +48873,12 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **The other callbacks of ee_net's server and client** that take the World run on a network thread, or come from a call
   that `net::before_local_delivery` holds back until the edit is over. A new call into the server from an edit needs one
   of the two: a published answer or the queue.
+
+## A reset that is posted can run after what it was meant to precede (2026-12-23)
+
+- About one restart in seven came back with the loaded units but the clock at 0, and the computer players then did
+  nothing for as long as the save was old: their next actions are set by the clock.
+- Leaving the map posted the physics' reset to their thread, as the original did, and the save's load went to the
+  loader's thread. Both want the World, and nothing said which gets it first.
+- The caller holds the World and has waited for the last tick, so it now does the reset itself. The message is gone.
+- When the next step runs on a third thread, do the reset where you are, or wait for it. Posting it first is no order.

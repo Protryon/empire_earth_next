@@ -115,6 +115,9 @@ trait Record {
     fn saved_game(&mut self) -> Option<FileHandle> {
         None
     }
+    fn reset_physics(&mut self, _: &mut World) {
+        self.ask(Op::PhysicsInit, &[1]);
+    }
 
     /// `record` with the arguments the call has, the others 0.
     fn ask(&mut self, op: Op, args: &[i64]) -> i64 {
@@ -263,11 +266,8 @@ impl<R: Record> StartHost for R {
     fn run_owed_ticks(&mut self, _: &mut ReleasedWorld<'_>) {
         self.ask(Op::OwedTicks, &[]);
     }
-    fn post_physics_init(&mut self) {
-        self.ask(Op::PhysicsInit, &[]);
-    }
-    fn init_physics(&mut self, _: &mut World) {
-        self.ask(Op::PhysicsInit, &[1]);
+    fn init_physics(&mut self, world: &mut World) {
+        self.reset_physics(world);
     }
     fn sleep(&mut self, milliseconds: u32) {
         self.ask(Op::Sleep, &[i64::from(milliseconds)]);
@@ -464,6 +464,13 @@ fn loader_before_lock(mut ops: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
     let at = ops.windows(2).position(|pair| pair[0][..2] == lock && pair[1][0] == wait).expect("the loader's wait");
     ops.swap(at, at + 1);
     ops
+}
+
+/// The original posted the reset of the physics to their thread, where it could run after the next game's load.
+fn physics_reset_at_once(ops: &mut [Vec<i64>]) {
+    let reset = ops.iter_mut().find(|op| op[0] == Op::PhysicsInit as i64).expect("the physics' reset");
+    assert_eq!(reset[1], 0);
+    reset[1] = 1;
 }
 
 /// The loop itself takes the messages that wait for another thread: those that stop the game and the screen capture.
@@ -669,6 +676,7 @@ fn golden_ui_members() {
         }
         if matches!(head[0], "M" | "C" | "X" | "R") {
             ops = loader_before_lock(ops);
+            physics_reset_at_once(&mut ops);
         }
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match head[0] {
@@ -920,4 +928,62 @@ fn a_screen_capture_lets_the_graphics_thread_draw_the_world() {
         done.send(()).unwrap();
     });
     finished.recv_timeout(std::time::Duration::from_secs(20)).expect("the capture never finished");
+}
+
+/// A game at `CLOCK` whose loader starts as soon as it is asked and brings a save at `SAVED`.
+struct Restarted {
+    owner: &'static crate::sim_world::WorldCell,
+    loader: Option<std::thread::JoinHandle<u32>>,
+}
+
+impl Restarted {
+    const CLOCK: u32 = 407_073;
+    const SAVED: u32 = 307_587;
+
+    fn set_clock(world: &mut World, tick: u32) {
+        let clock = world.saved_physics();
+        world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+            mCurrentTick: tick as _,
+            ..clock
+        });
+    }
+}
+
+impl Record for Restarted {
+    fn record(&mut self, op: Op, _: [i64; 3]) -> i64 {
+        if op == Op::PostLoad {
+            let owner = self.owner;
+            self.loader = Some(std::thread::spawn(move || {
+                owner.command(|world| {
+                    let found = world.saved_physics().mCurrentTick;
+                    Self::set_clock(world, Self::SAVED);
+                    found
+                })
+            }));
+        }
+        0
+    }
+    fn next_message(&mut self) -> Option<Posted> {
+        None
+    }
+    fn only_gaia(&mut self, _: &mut World) -> bool {
+        false
+    }
+    fn reset_physics(&mut self, world: &mut World) {
+        world.reset_physics(0, 0);
+    }
+}
+
+/// One restart in seven lost the save's clock: the reset of the physics was only posted to their thread, and when the
+/// loader got the World first, the reset wiped the clock it had just loaded. The computer players, whose next actions
+/// are set by that clock, then did nothing for as long as the save was old.
+#[test]
+fn a_restart_resets_the_clock_before_the_save_is_loaded() {
+    let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+    owner.command(|world| Restarted::set_clock(world, Restarted::CLOCK));
+    let mut h = Restarted { owner, loader: None };
+    restart_game(&mut h, &mut ReleasedWorld::new(owner));
+    let found = h.loader.take().expect("the save's load").join().unwrap();
+    let clock = owner.command(|world| world.saved_physics().mCurrentTick);
+    assert_eq!((found, clock), (0, Restarted::SAVED));
 }
