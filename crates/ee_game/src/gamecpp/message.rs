@@ -433,7 +433,7 @@ pub(super) fn apply_selection(
     input.apply(owner, sim_world);
     let Some((pl, main_group, center_camera)) = local else { return };
     if sim_world.executing_local_selection {
-        crate::rts::mouse::with(|m| m.set_pointer(0));
+        crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
         md::game_ui_show_commands(main_group, sim_world);
         md::main_group_reset(main_group);
         md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);

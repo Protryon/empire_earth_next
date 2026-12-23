@@ -9,6 +9,7 @@
 
 use crate::hud::status_button::{Trade, TRADES};
 use crate::input::mouse_modes::MouseMode;
+use crate::rts::mouse::PointerShape;
 
 /// What a command button does. The database gives a unit's commands as button numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -297,7 +298,7 @@ pub fn tech_help(
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensCommandMode {
     pub mode: MouseMode,
-    pub pointer: Option<u32>,
+    pub pointer: Option<PointerShape>,
 }
 
 /// The targeting mode of `command`, if it starts one.
@@ -306,7 +307,7 @@ pub fn command_mode(command: Command) -> Option<EeScreensCommandMode> {
     let locked = |mode, pointer| EeScreensCommandMode { mode, pointer: Some(pointer) };
     Some(match command {
         Command::TimedAtomicBomberRally => mode(MouseMode::TimedAtomicBomberRally),
-        Command::AttackGround => locked(MouseMode::AttackGround, 0x17),
+        Command::AttackGround => locked(MouseMode::AttackGround, PointerShape::AttackGround),
         Command::Rally => mode(MouseMode::Rally),
         Command::FighterRally => mode(MouseMode::FighterRally),
         Command::BomberRally => mode(MouseMode::BomberRally),
@@ -315,7 +316,7 @@ pub fn command_mode(command: Command) -> Option<EeScreensCommandMode> {
         Command::TimedRally => mode(MouseMode::TimedRally),
         Command::TimedFighterRally => mode(MouseMode::TimedFighterRally),
         Command::TimedBomberRally => mode(MouseMode::TimedBomberRally),
-        Command::Garrison => locked(MouseMode::Garrison, 0x15),
+        Command::Garrison => locked(MouseMode::Garrison, PointerShape::Garrison),
         _ => return None,
     })
 }
@@ -510,7 +511,7 @@ mod tests {
         assert!(!tech_help(false, true, 9, 3, 0, false, 0).population);
         assert_eq!(
             command_mode(Command::AttackGround),
-            Some(EeScreensCommandMode { mode: MouseMode::AttackGround, pointer: Some(0x17) })
+            Some(EeScreensCommandMode { mode: MouseMode::AttackGround, pointer: Some(PointerShape::AttackGround) })
         );
         assert_eq!(command_mode(Command::Stop), None);
     }

@@ -1258,7 +1258,7 @@ pub fn create_game_objects(
     super::app_direct_ops::mouse_set_window_bounds(sim_world);
     super::mouse_set_position_xy(512.0, 384.0);
     crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mMouseSensitivity)));
-    crate::rts::mouse::with(|m| m.set_pointer(0));
+    crate::rts::mouse::set_pointer(crate::rts::mouse::PointerShape::Normal);
     crate::gamecpp::sim_calls::create_unit_classes(cell, sim_world);
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.

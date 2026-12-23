@@ -1,6 +1,7 @@
 //! Screen host calls. The production implementation dispatches directly to Rust functions.
 //! Tests use a recording fake generated from the same list of signatures.
 
+use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use core::fmt;
 use ee_base::fs::FileHandle;
@@ -143,6 +144,14 @@ impl ShimArg for ee_sim::formations::units::Formation {}
 impl ShimArg for crate::hud::main_form::HudUpdate {}
 #[cfg(test)]
 impl ShimArg for ScreenEvent {}
+#[cfg(test)]
+impl ShimArg for PointerShape {}
+#[cfg(test)]
+impl ShimRet for PointerShape {
+    fn from_fake(v: i64) -> Self {
+        Self::from_slot(v as u32).unwrap()
+    }
+}
 #[cfg(test)]
 impl ShimArg for crate::ui_runtime::ui_objects::QueuedDialog {}
 #[cfg(test)]
@@ -1049,7 +1058,6 @@ shims! {
     @sim_world: &ee_sim::World; fn mf_calamity_set_caster(rec: &FormCallHead) = ui14a_direct::mf_calamity_set_caster;
     @sim_world: &ee_sim::World; fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 = ui14a_direct::mf_calamity_target_kind;
     fn mouse_shift_off() = uit_direct::mouse_shift_off;
-    fn mouse_set_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
     fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = tk_direct::mouse_set_bounds;
     fn server_unpause(server: usize) = ui14a_direct::server_unpause;
     fn graphics() -> usize = gfx_direct::graphics;
@@ -1227,7 +1235,7 @@ shims! {
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
     fn mm_window_height() -> u32 = obj_direct::mm_window_height;
     @sim_world: &ee_sim::World; fn mm_tile_exists(x: i64, y: i64) -> bool = ui14a_direct::mm_tile_exists;
-    fn mm_pointer() -> i64 = uit_direct::mm_pointer;
+    fn mm_pointer() -> PointerShape = crate::rts::mouse::pointer;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
     fn cem_kept_clear() = str_direct::cem_kept_clear;
     fn cem_string(id: u32) -> u32 = str_direct::cem_string;
@@ -1417,7 +1425,7 @@ shims! {
     fn sc_cl_unpause() = cpp_direct::sc_cl_unpause;
     @sim_world: &mut ee_sim::World; fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
     @sim_world: &mut ee_sim::World; fn sc_mg_set_ui_state(form: usize, mode: MouseMode) = ui15a_direct::sc_mg_set_ui_state;
-    fn sc_mg_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
+    fn sc_mg_pointer(pointer: PointerShape) = crate::rts::mouse::set_pointer;
     fn sc_mg_show_dialog() -> u32 = cpp_direct::sc_mg_show_dialog;
     @sim_world: &mut ee_sim::World; fn sc_mg_entity_group(form: usize, group: u32) = ui15a_direct::sc_mg_entity_group;
     fn sc_mg_set_hidden_mode(mode: u32) = es_direct::sc_mg_set_hidden_mode;

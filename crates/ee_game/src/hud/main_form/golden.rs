@@ -6,6 +6,7 @@ use crate::hud::main_form::{ChatHost, FormAction, FormHost, HeldUnit, MessageSou
 use crate::hud::main_form::{FormHotKey, EE_SCREENS_MF_ERROR_LINES};
 use crate::input::camera::CameraEvent;
 use crate::input::mouse_modes::*;
+use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_sim::World;
 
@@ -907,8 +908,8 @@ impl<T: Trace> MouseHost for T {
         let bits = self.a(Op::MdKey, code.into());
         (bits & 1 != 0).then_some(KeyState { held: bits & 2 != 0, just_pressed: bits & 4 != 0 })
     }
-    fn set_pointer(&mut self, pointer: i32) {
-        self.a(Op::MdPointer, pointer.into());
+    fn set_pointer(&mut self, pointer: PointerShape) {
+        self.a(Op::MdPointer, pointer as i64);
     }
     fn update_controls(&mut self, _: &mut World) -> i64 {
         self.a(Op::Base, 5)

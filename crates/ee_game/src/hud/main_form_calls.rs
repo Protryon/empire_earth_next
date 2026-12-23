@@ -10,6 +10,7 @@ use crate::hud::main_game::MainGameEvent;
 use crate::hud::statistics::STATISTICS_PANEL;
 use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
+use crate::rts::mouse::PointerShape;
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
 use crate::ui_runtime::cpp_events::ScreenEvent;
@@ -653,7 +654,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn reset_mouse(&mut self, [left, top, right, bottom]: [f32; 4]) {
         self.c.mouse_shift_off();
-        self.c.mouse_set_pointer(0);
+        self.c.sc_mg_pointer(PointerShape::Normal);
         self.c.mouse_set_bounds(left, top, right, bottom);
     }
     fn place_mouse(&mut self, [x, y]: [f32; 2]) {
@@ -726,7 +727,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
             .key_exists(code)
             .then(|| KeyState { held: self.c.key_value(code), just_pressed: self.c.key_just_pressed(code) })
     }
-    fn set_pointer(&mut self, pointer: i32) {
+    fn set_pointer(&mut self, pointer: PointerShape) {
         self.c.sc_mg_pointer(pointer);
     }
     #[cfg(not(test))]

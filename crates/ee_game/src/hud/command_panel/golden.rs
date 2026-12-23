@@ -211,7 +211,7 @@ fn replays_the_cpp_golden() {
                 if let Some(mode) = command_mode(Command::from_button(button)) {
                     if let Some(shape) = mode.pointer {
                         locked = true;
-                        pointer = shape;
+                        pointer = shape as i32;
                     }
                     out.push(format!("  uistate {}", crate::hud::main_form::golden::mode_state(mode.mode)));
                     out.push("  mode 244 1".into());

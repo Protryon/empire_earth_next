@@ -95,21 +95,8 @@ pub(crate) fn gfx_paused() -> bool {
 pub(crate) fn ui_graphics_paused() -> bool {
     graphics_paused()
 }
-/// `gMouse->mPointer = kind` (the cursor's, cursor_ffi.rs).
-pub(crate) fn cur_set_pointer(kind: i32) {
-    crate::rts::mouse::with(|m| m.set_pointer(kind));
-}
 pub(crate) fn mouse_shift_off() {
     crate::rts::mouse::with(|m| m.set_shift_mode(false));
-}
-pub(crate) fn mouse_set_pointer(pointer: i32) {
-    crate::rts::mouse::with(|m| m.set_pointer(pointer));
-}
-pub(crate) fn mm_pointer_clear() {
-    crate::rts::mouse::with(|m| m.set_pointer(0));
-}
-pub(crate) fn mm_pointer() -> i64 {
-    i64::from(crate::rts::mouse::with(|m| m.pointer()).unwrap_or_default())
 }
 /// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running(owner: &crate::sim_world::WorldCell) -> bool {

@@ -2,6 +2,7 @@
 use crate::lobby::lobby_form::{
     LobbyPlayer, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, EE_SCREENS_LE_WRITE_LOCK,
 };
+use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{
     Cpp, EeScreensShimFileOut as OutFile, EeScreensShimI32Out as OutI32, EeScreensShimOut as Out,
     EeScreensShimText as Text, EeScreensShimULongOut as OutUL, IntroFlag, PlayerInformation,
@@ -580,7 +581,7 @@ pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(
     c.sc_mg_set_ui_state(form, mode, sim_world);
 }
 
-pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: i32) {
+pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: PointerShape) {
     c.sc_mg_pointer(pointer);
 }
 

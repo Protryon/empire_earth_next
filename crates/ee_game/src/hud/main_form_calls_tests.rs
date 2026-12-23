@@ -64,7 +64,7 @@ fn the_mouse_and_the_keys() {
     assert_eq!(run(&mut f, |h, _| h.mouse_and_mode()), ([5.0, 0.0], MouseMode::Normal));
     assert_eq!(
         calls(|h, _| h.reset_mouse([1.0, 2.0, 3.0, 4.0])),
-        "mouse_shift_off()\nmouse_set_pointer(0)\nmouse_set_bounds(1.0, 2.0, 3.0, 4.0)"
+        "mouse_shift_off()\nsc_mg_pointer(Normal)\nmouse_set_bounds(1.0, 2.0, 3.0, 4.0)"
     );
 }
 
@@ -248,7 +248,7 @@ fn the_rest_of_the_form() {
     assert_eq!(calls(|h, world| h.hold_wonder_countdown(9, 30, world)), "mf_wonder_print(form, 9, 30)");
     // (the shims that take one call with the arguments passed on)
     for (name, seen) in [
-        ("sc_mg_pointer(1)", calls(|h, _| h.set_pointer(1))),
+        ("sc_mg_pointer(Attack)", calls(|h, _| h.set_pointer(PointerShape::Attack))),
         ("md_tile_seen(form)", calls(|h, world| h.tile_seen(world))),
         ("md_pick(form, 1.0, 2.0)", calls(|h, world| h.pick(AT, world))),
         ("md_preview(form)", calls(|h, world| h.preview_ghosts(world))),
