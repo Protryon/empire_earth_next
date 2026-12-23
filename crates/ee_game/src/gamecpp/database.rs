@@ -13,6 +13,7 @@ use std::sync::{Arc, LazyLock};
 #[derive(Default)]
 struct Database {
     tables: Arc<SimulationData>,
+    terrains: Arc<super::db_media::TerrainTables>,
     /// The command images `tables` names weakly.
     buttons: Vec<Arc<dyn Button>>,
     button_keys: KeyIssuer<ButtonKey>,
@@ -32,6 +33,16 @@ pub(crate) fn data() -> Arc<SimulationData> {
 /// Changes the published tables. `change` must not read them itself.
 pub(crate) fn edit<R>(change: impl FnOnce(&mut SimulationData) -> R) -> R {
     change(Arc::make_mut(&mut DATABASE.write().tables))
+}
+
+/// The terrains, their colours and the cliffs as the last load left them.
+pub(super) fn terrains() -> Arc<super::db_media::TerrainTables> {
+    DATABASE.read().terrains.clone()
+}
+
+/// Changes the published terrain tables. `change` must not read them itself.
+pub(super) fn edit_terrains<R>(change: impl FnOnce(&mut super::db_media::TerrainTables) -> R) -> R {
+    change(Arc::make_mut(&mut DATABASE.write().terrains))
 }
 
 /// Replaces the command images. An old one gives its texture back after the lock is released.

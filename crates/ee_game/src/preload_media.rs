@@ -584,8 +584,11 @@ fn unload_sample(id: SampleId) {
     }
 }
 
-/// Serializes use counts for graphics, samples and songs. Media callbacks can reenter.
-static MEDIA_LOCK: parking_lot::ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
+/// Serializes use counts for graphics, samples, songs, terrains and buttons. Media callbacks can reenter.
+///
+/// Nobody waits for a medium that is still loading with this lock held: a graphic that is loaded keeps its sounds
+/// loaded until its own last use, and a table's row that anyone still loads is not a retired one.
+pub(crate) static MEDIA_LOCK: parking_lot::ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
 
 // ---- EEGraphicObject
 

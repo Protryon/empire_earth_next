@@ -9,8 +9,8 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 55 | 40 | 27 | 48 |
-| `gamecpp` | 16 | 3 | 6 | 4 |
+| All of ee_game | 53 | 40 | 27 | 48 |
+| `gamecpp` | 14 | 3 | 6 | 4 |
 | The first seven directories below | 7 | 11 | 8 | 24 |
 
 The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
@@ -89,7 +89,7 @@ number of its own and waits until the graphics thread has reached it (`rts/graph
 | gate, then server queue or save queue | `physics.rs` `drain_input`, `init`, `serve_load_save_requests`. `filter_input` and `client_message` take the queue inside the World too |
 | tick lock, then the World | the server's connect and disconnect paths. Nothing takes them the other way since hang 3 was fixed |
 | gate, then `SENDER` | `rts/physics.rs` posts to the renderer. `SENDER` is held for the post only |
-| `MEDIA_LOCK` or `TABLES_LOCK`, last | held for counters and unloading, not for loading. `wait_loaded` waits for another thread's load, which does not need the World |
+| `MEDIA_LOCK`, last | held for counters and unloading, not for loading. An unload under it can release sounds, and a release waits for a load in progress; a graphic that is loaded keeps its sounds loaded, so that wait is always over. `wait_loaded` waits for another thread's load, which does not need the World |
 | record locks (`global_objects.rs`), last | a second use on one thread panics instead of hanging |
 
 ## The statics of this lane
@@ -162,7 +162,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `MANAGER` | `gamecpp/music_io.rs` | UI, P, music | commands by a channel; the epoch sent with the song (hang 5) |
 | `STATE` | `preload.rs` | UI, loader | stays: the loader's queue |
 | `MEDIA_LOCK`, `MEDIA_CATALOGS`, `TABLE`, `MUSIC` | `preload_media.rs` | UI, P, loader | the catalogs belong to the session; the lock stays with the loader |
-| `TABLES`, `MEDIA_STEP` | `gamecpp/db_media.rs` | UI, G, loader | done: the four tables under one lock; the other orders the loading of their media |
+| (gone) `TABLES`, `MEDIA_STEP` | `gamecpp/db_media.rs` | - | - | done: the terrain tables are published with the database, and a reader holds no lock; terrains and buttons use `MEDIA_LOCK` like the other media |
 | (gone) `FRAME` | `gamecpp/ro_lists.rs` | - | done: `WorldCell::frame_lists`, taken once for a fill or a drawing pass, after the World and never before it |
 | `SNAPSHOT`, `RU_UNIT_PANEL_ACTIVE` | `gamecpp/ro_views.rs`, `ro_units.rs` | G | done: a field of the graphics thread's `GraphicsWorker`, handed to each pass. The frame's camera is part of the renderer's `SceneState`, so the raster table asks no callback for it |
 | (gone) `LINKS` | `gamecpp/weather.rs` | - | done: a storm in the World owns its visual |
