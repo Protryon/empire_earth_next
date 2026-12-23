@@ -9,7 +9,7 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 24 | 40 | 30 | 48 |
+| All of ee_game | 23 | 40 | 30 | 48 |
 | `gamecpp` | 10 | 3 | 7 | 4 |
 | The first seven directories below | 4 | 9 | 9 | 25 |
 
@@ -120,7 +120,6 @@ deadlock, only cost time.
 | `DATABASE` | `gamecpp/database.rs` | UI and Lo; all read | copy. Stays: the published tables |
 | `DATA_PATH`, `GAME_WINDOW` | `gamecpp/startup.rs`, `gamecpp/mod.rs` | UI; all read | copy. Stay |
 | `SENDER` | `rts/graphics.rs` | all post to G | one post. A field of the `WorldCell` beside `graphics_run` |
-| `STATE` | `preload.rs` | Lo | next. Nobody sends "hold" or "flush" (only `PreloadQueue::admit` and `shutdown` post to the loader's thread, four kinds of message; the fixture and the tools post none), so the held queue goes, and "quit" ends the loop |
 | `GATE` | `sim_world.rs` | all | stays until nobody but P reads the World |
 | (gone) `COPY` | `frame.rs` | UI and G | done: see "The interface's picture" |
 | `NONE` | `mods.rs` | any | no lock in use: the empty set of mods |
