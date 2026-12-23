@@ -142,12 +142,6 @@ pub enum WorldCommand {
         player: i64,
         percent: i64,
     },
-    Zoom {
-        zoom: f32,
-    },
-    RecordFrames {
-        slow: bool,
-    },
     OptionsLock {
         lock: bool,
     },
@@ -255,8 +249,6 @@ pub mod t {
     pub const UNLOAD_TRANSPORT: u8 = 0x68;
     pub const HACK_A_NEW_UNIT: u8 = 0x6b;
     pub const INCREMENT_EPIC: u8 = 0x6c;
-    pub const RECORD_FRAMES: u8 = 0x6d;
-    pub const ZOOM_INFO: u8 = 0x6f;
     pub const ATTACK_PLAYERS: u8 = 0x70;
     pub const LOAD_UNIT_DATA: u8 = 0x71;
     pub const ADD_PATROL_POINT: u8 = 0x72;
@@ -406,7 +398,6 @@ pub trait MsgHost {
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R, sim_world: &crate::World) -> R;
     fn executing_selection(&mut self) -> bool;
     fn is_server(&mut self) -> bool;
-    fn is_playback(&mut self) -> bool;
     fn collision_mode(&mut self) -> i32;
     fn loaded_humans(&mut self) -> i16;
     fn load_responses(&mut self) -> u8;
@@ -580,15 +571,6 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
         {
             self.h.order(player, group, order)
         }
-    }
-
-    /// `ExecuteMessage`'s and the playback bodies' test: a recorded game playing back, the sender the local player.
-    fn local_playback(&mut self, sim_world: &crate::World) -> bool {
-        if !self.h.is_playback() {
-            return false;
-        }
-        let local = self.current(sim_world);
-        self.slot == self.h.inspect(|v| v.slot(local), sim_world)
     }
 }
 
@@ -1681,17 +1663,6 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
                 sim_world,
             );
         }
-        // the playback's (0x4c3bbc, 0x4c8cbb): the local sender's slow motion and zoom while a recorded game plays
-        t::RECORD_FRAMES => {
-            if b.local_playback(sim_world) {
-                b.h.world_command(b.message, WorldCommand::RecordFrames { slow: b.m.bool(1) }, sim_world);
-            }
-        }
-        t::ZOOM_INFO => {
-            if b.local_playback(sim_world) {
-                b.h.world_command(b.message, WorldCommand::Zoom { zoom: b.m.f32(1) }, sim_world);
-            }
-        }
         // the world's one-call bodies
         t::COMPUTER_AI => b.body(GameMessage::ComputerAi, sim_world),
         t::GAME_RESTARTING => b.h.world_command(b.message, WorldCommand::MigratingOff, sim_world),
@@ -1709,6 +1680,7 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
         t::MIGRATION_SLOT_INFO => b.body(GameMessage::MigrationSlotInfo, sim_world),
         t::SEND_FLARE => b.body(GameMessage::SendFlare, sim_world),
         t::START_LOADING => b.body(GameMessage::StartLoading, sim_world),
+        // (also the messages only a recorded game's playback acted on, Record Frames and Zoom Info: there is none)
         _ => {}
     }
 }
@@ -1958,7 +1930,6 @@ mod tests {
     enum NetworkField {
         ExecutingSelection,
         IsServer,
-        Playback,
         CollisionSphereMode,
         LoadedHumans,
         LoadResponses,
@@ -2144,9 +2115,6 @@ mod tests {
         }
         fn is_server(&mut self) -> bool {
             self.answer(Question::Network(NetworkField::IsServer)) != 0
-        }
-        fn is_playback(&mut self) -> bool {
-            self.answer(Question::Network(NetworkField::Playback)) != 0
         }
         fn collision_mode(&mut self) -> i32 {
             self.answer(Question::Network(NetworkField::CollisionSphereMode)) as i32

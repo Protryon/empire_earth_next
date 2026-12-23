@@ -646,21 +646,6 @@ pub fn msg_world_act(
         WorldCommand::LoadPercent { player, percent } => {
             md::ui_set_load_percent(player as i32, percent as u32);
         }
-        WorldCommand::Zoom { zoom } => {
-            super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_zoom(zoom, sim_world);
-        }
-        WorldCommand::RecordFrames { slow } => {
-            // slow or normal playback
-            md::graphics_post_flag_5b(slow);
-            md::physics_set_slow_playback(owner, shared, slow, sim_world);
-            if let Some(client) = super::net::global().client {
-                if slow {
-                    client.set_slow_playback().ok();
-                } else {
-                    client.set_normal_playback().ok();
-                }
-            }
-        }
         WorldCommand::OptionsLock { lock } => {
             if lock {
                 owner.lobby_lock.write_lock();
