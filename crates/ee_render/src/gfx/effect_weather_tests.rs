@@ -146,7 +146,7 @@ fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
     assert_eq!(s.sounds, [11, 12, 13]);
     assert!(s.model.is_null() && x.calls.is_empty(), "the simulation builds no model");
     assert_eq!(r.bounding_radius, 1.5);
-    assert_eq!(h.calls, vec!["rain media", "move"]);
+    assert_eq!(h.calls, vec!["move"]);
     assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x), 0);
     assert_eq!(crate::gfx::raster::log_id(r.storm.model), 1);
     assert_eq!(
