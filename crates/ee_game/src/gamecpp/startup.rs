@@ -1112,7 +1112,10 @@ fn load_database(
                 sim_world,
             ))
         });
-        database::edit(|data| data.civilizations = civilizations);
+        database::edit(|data| {
+            data.civilizations = civilizations;
+            data.set_roles = crate::mods::active().roles.clone();
+        });
         let data = database::data();
         cell.ui.set_chat_time(&data);
         sim_world.install_data(data);
@@ -1374,8 +1377,8 @@ fn start_sample(
 }
 
 /// UI, session and scenario effects share one sound category. The sample and the playing instance
-/// (`None`: no sound manager, or no candidate file loaded and played).
-pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(SampleId, InstanceId)> {
+/// (`None`: no sound manager, or no candidate file loaded and played). It is unloaded when it ends.
+pub(crate) fn load_sound(name: &[u8]) -> Option<(SampleId, InstanceId)> {
     let sm = ee_audio::sound::managerobj::current()?;
     let played = try_sound_names(name, |path| {
         start_sample(
@@ -1387,9 +1390,7 @@ pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(SampleId, Insta
         )
     });
     let (sample, instance) = played?;
-    if one_shot {
-        sm.register_one_shot(sample, instance);
-    }
+    sm.register_one_shot(sample, instance);
     Some((sample, instance))
 }
 

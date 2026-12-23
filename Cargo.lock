@@ -1539,7 +1539,6 @@ dependencies = [
  "ee_data",
  "ee_lua",
  "ee_models",
- "ee_sim",
  "libc",
  "parking_lot",
  "serde",

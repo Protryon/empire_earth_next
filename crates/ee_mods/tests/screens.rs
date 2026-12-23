@@ -4,6 +4,7 @@
 use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{ScriptValue, ViewEvent};
 use ee_mods::ui::art::Shape;
+use ee_mods::ui::hud::Line;
 use ee_mods::ui::screens::{Did, Now, Shown};
 use ee_mods::ui::{BackgroundKind, ControlKind, Window};
 use ee_mods::{load, strings, Change, Game, GameKind, Handlers, Loaded, Machine, Options, Part, PlayerFacts};
@@ -172,7 +173,13 @@ fn what_cannot_be_made_is_refused_by_name() {
     assert!(why("event", &event).contains("there is no event \"clicked\""));
     let early = format!("{MARKET} ee.ui.open('Market')");
     assert!(why("early", &early).contains("not for the scripts' first run"));
-    assert!(why("later", "ee.ui.raise('Mine')").contains("this game does not have it yet"));
+    assert!(why("refilled early", "ee.ui.refill()").contains("not for the scripts' first run"));
+    assert!(why("later", "ee.machine.name()").contains("this game does not have it yet"));
+    let bare = "ee.ui.alert('Mine', {})";
+    assert!(why("no art", bare).contains("art names the texture it shows"));
+    let uncut = "ee.ui.top_button('Mine', { art = 'mine', rect = { 0, 0, 1.5, 64 } })";
+    assert!(why("uncut", uncut).contains("rect is the picture's place on its art, {left, top, right, bottom}"));
+    assert!(why("raised early", "ee.ui.raise('Mine')").contains("not for the scripts' first run"));
     assert!(why("unknown", "ee.ui.draw('Mine')").contains("there is no ee.ui.draw"));
 }
 
@@ -299,6 +306,64 @@ fn a_control_that_the_mod_draws() {
 }
 
 #[test]
+fn buttons_and_items_of_the_games_panels() {
+    let lua = r#"
+        ee.ui.alert("Raid", { art = "one_raid", rect = { 0, 0, 64, 64 }, tip = "one.tip" })
+        ee.ui.alert("Flood", { art = "Textures\\one_flood", rect = { 1, 2, 3, 4 }, pressed_rect = { 5, 6, 7, 8 } })
+        ee.ui.top_button("Trade", {})
+        ee.on("command_buttons", function(unit)
+            assert(ee.ui.raise("Raid") and ee.ui.raise("Flood") and ee.ui.raise("Flood", false))
+            assert(ee.ui.show_item("resources", "iron", false) and ee.ui.blink("Trade"))
+            for want, call in pairs {
+                ['there is no alert "Trade"'] = function() ee.ui.raise("Trade") end,
+                ['there is no list "units"'] = function() ee.ui.show_item("units", "iron", false) end,
+                ['the list "resources" has no item "tin"'] = function() ee.ui.show_item("resources", "tin") end,
+                ['a button of the game\'s panels takes only'] = function() ee.ui.text("Raid", "one.buy") end,
+            } do
+                local fine, why = pcall(call)
+                assert(not fine and why:find(want, 1, true), why)
+            end
+        end)
+        for _, word in ipairs { "click", "press", "right_click", "double_click", "over", "out" } do
+            ee.ui.on("Raid", word, function(name, what) ee.log(name .. " " .. what) end)
+        end
+        ee.ui.on("Raid", "click", function() ee.ui.raise("Raid", false) end)"#;
+    let loaded = run("panels", "", lua);
+    let handlers = present(&loaded);
+    let made = &loaded.screens;
+    assert!(made.forms.is_empty() && !made.is_empty() && loaded.texts.is_empty());
+    let looks: Vec<_> = made.line_buttons.iter().map(|b| (&b.name[..], b.line, &b.pictures[0].texture[..])).collect();
+    assert_eq!(looks[0], ("Raid", Line::Alerts, "textures\\one_raid"));
+    assert_eq!(looks[1], ("Flood", Line::Alerts, "Textures\\one_flood"));
+    assert_eq!((looks[2].0, looks[2].1), ("Trade", Line::TopBar));
+    assert!(!looks[2].2.is_empty(), "the civilization builder's own picture");
+    assert_eq!(made.line_buttons[1].pictures.each_ref().map(|p| p.cut), [[1, 2, 3, 4], [5, 6, 7, 8]]);
+    assert_eq!((made.line_buttons[0].help > 0, made.line_buttons[1].help), (true, 0));
+
+    let as_begun = handlers.hud();
+    let shown = |handlers: &Handlers| handlers.hud().buttons.iter().map(|b| (b.shown, b.blinking)).collect::<Vec<_>>();
+    assert_eq!(shown(&handlers), [(false, false), (false, false), (true, false)]);
+    handlers.did_to_button(None, 0, &Did::Click((1.0, 1.0)));
+    assert_eq!(handlers.take_log(), Vec::<String>::new(), "a lowered alert is not there to click");
+
+    handlers.show(None, ViewEvent::CommandButtons, &[ScriptValue::Nil]);
+    assert_eq!(handlers.take_log(), Vec::<String>::new());
+    assert_eq!(shown(&handlers), [(true, true), (false, false), (true, true)]);
+    assert_eq!(handlers.hud().hidden, [false, false, false, false, true, false]);
+
+    for did in [Did::Over, Did::Press, Did::RightClick, Did::DoubleClick, Did::Out, Did::Click((1.0, 1.0))] {
+        handlers.did_to_button(None, 0, &did);
+    }
+    let log = handlers.take_log();
+    let heard: Vec<_> = log.iter().filter_map(|l| Some(&l[l.find("Raid ")?..])).collect();
+    assert_eq!(heard, ["Raid over", "Raid press", "Raid right_click", "Raid double_click", "Raid out", "Raid click"]);
+    assert_eq!(shown(&handlers)[0], (false, false), "its click lowered it");
+
+    handlers.begin_game();
+    assert_eq!(handlers.hud(), as_begun);
+}
+
+#[test]
 fn a_handler_that_fails_is_told_once_and_the_simulation_opens_nothing() {
     let lua = format!(
         r#"{MARKET}
@@ -321,6 +386,28 @@ fn a_handler_that_fails_is_told_once_and_the_simulation_opens_nothing() {
     simulation.call(&Played::default(), ee_data::mod_events::SimEvent::UnitPlaced, &[ScriptValue::Whole(1)], None);
     assert!(simulation.take_log()[0].contains("it is for the handlers of what this machine shows"));
     assert_eq!(simulation.open_forms(), 0);
+}
+
+#[test]
+fn the_form_in_front_closes_alone_and_says_so_once() {
+    let lua = format!(
+        r#"{MARKET}
+        ee.ui.form("Stall", {{ based_on = "Diplomacy Screen" }})
+        for _, form in ipairs {{ "Market", "Stall" }} do
+            ee.ui.on(form, "close", function(name, what) ee.log(name .. " " .. what) end)
+        end
+        ee.on("command_buttons", function() ee.ui.open("Market") ee.ui.open("Stall") end)
+        "#
+    );
+    let loaded = run("front", "", &lua);
+    let handlers = present(&loaded);
+    handlers.show(None, ViewEvent::CommandButtons, &[ScriptValue::Nil]);
+    assert_eq!(handlers.open_forms(), 2);
+    for (left, said) in [(1, vec!["one: Stall close"]), (0, vec!["one: Market close"]), (0, vec![])] {
+        handlers.close_front_form(None);
+        handlers.run_screens(None, 1);
+        assert_eq!((handlers.open_forms(), handlers.take_log()), (left, said.into_iter().map(String::from).collect()));
+    }
 }
 
 #[test]

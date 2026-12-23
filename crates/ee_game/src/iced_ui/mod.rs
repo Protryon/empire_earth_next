@@ -34,6 +34,7 @@ pub mod game_tools;
 mod golden;
 pub mod hud;
 pub(crate) mod hud_model;
+pub(crate) mod hud_mods;
 pub mod lan_lobby;
 mod lobby_screens;
 pub mod main_menu;
@@ -539,16 +540,19 @@ pub(crate) fn publish_world_forms(ids: Vec<u32>) {
 }
 
 /// The open scenario editor's view (`None`: no editor).
-#[cfg(not(test))]
-pub(crate) fn publish_editor_view(view: Option<crate::editor::editor_form_ffi::EditorView>) {
+pub(crate) fn publish_editor_view(view: Option<crate::editor::editor_open::EditorView>) {
     let old = mailbox(|m| (m.editor != view).then(|| std::mem::replace(&mut m.editor, view)));
     drop(old);
 }
 
 /// What the open scenario editor shows over the map. Any thread may ask.
-#[cfg(not(test))]
-pub(crate) fn editor_view() -> Option<crate::editor::editor_form_ffi::EditorView> {
+pub(crate) fn editor_view() -> Option<crate::editor::editor_open::EditorView> {
     mailbox(|m| m.editor.clone())
+}
+
+/// Whether another thread finds an editor open.
+pub(crate) fn is_editor_published() -> bool {
+    mailbox(|m| m.editor.is_some())
 }
 
 /// The id of the world form on top of the others, whatever screens lie over it. Any thread may ask.
@@ -1334,6 +1338,7 @@ pub fn pump_begin(sim_world: &mut ee_sim::World) {
         debug_out("iced: pump_begin off the UI thread ignored\n");
         return;
     }
+    crate::fixture::scene::panic_if_asked(crate::fixture::scene::PanicOn::Ui);
     pump_pass(sim_world);
     mailbox(|m| m.pumps = m.pumps.wrapping_add(1));
 }

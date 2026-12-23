@@ -135,8 +135,7 @@ pub(super) struct Mailbox {
     /// for whoever asks which screen is up
     pub(super) world_forms: Vec<u32>,
     /// what the open scenario editor shows over the map: the UI thread's last pass
-    #[cfg(not(test))]
-    pub(super) editor: Option<crate::editor::editor_form_ffi::EditorView>,
+    pub(super) editor: Option<crate::editor::editor_open::EditorView>,
     /// the model-backed screens' stack (they have no toolkit form: [`nav`]), the UI thread's
     pub(super) nav: nav::Nav,
     /// A different instance can replace a dialog with the very same screen id.

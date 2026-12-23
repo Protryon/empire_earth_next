@@ -63,7 +63,7 @@ pub(crate) struct HudModel {
     pub(crate) help_ids: BTreeMap<u32, u32>,
     /// Visibility changes made after the form was loaded. Groups gate, but never erase, a control's own mode.
     shown: BTreeMap<u32, bool>,
-    groups: BTreeMap<u32, bool>,
+    pub(super) groups: BTreeMap<u32, bool>,
     backgrounds: BTreeMap<u32, bool>,
     commands: BTreeMap<u32, CommandFace>,
     command_sprites: BTreeMap<u32, u32>,
@@ -521,6 +521,11 @@ impl HudModel {
 
     fn group_enabled(&self, group: u32) -> bool {
         self.groups.get(&group).copied().unwrap_or(!matches!(group, 2 | 8 | 9))
+    }
+
+    /// Whether a mod's button that is `shown` is on the screen: the panels go in a cinematic.
+    pub(crate) fn button_visible(&self, ctl: &super::hud::ControlDef, shown: bool) -> bool {
+        shown && self.group_enabled(ctl.group)
     }
 
     pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {

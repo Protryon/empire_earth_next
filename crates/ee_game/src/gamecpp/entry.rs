@@ -27,7 +27,7 @@ const NET_DB: &CStr = c"Data\\Db\\";
 const NET_TAI: &CStr = c"Data\\Unit AI Scripts\\";
 const NET_MODELS: &CStr = c"Data\\Models\\";
 /// The commit this game was built from (build.rs: `git rev-parse HEAD`, or `unknown` without a checkout).
-const ENTRY_COMMIT: &str = env!("EE_GIT_COMMIT");
+pub(crate) const ENTRY_COMMIT: &str = env!("EE_GIT_COMMIT");
 
 /// Stands in for the executable in the lobby checksum: the build's commit folded to 32 bits (FNV-1a over its
 /// text). The executable's bytes differ by architecture and by link, so an arm64 build and an x86_64 build of one

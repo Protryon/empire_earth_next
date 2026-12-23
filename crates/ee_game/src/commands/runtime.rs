@@ -24,7 +24,11 @@ impl ActionHost for Host {
     }
 
     fn run(&mut self, action: &mut GameAction, session: &SharedWorld, sim_world: &mut ee_sim::World) {
+        let told = crate::mods::editor::action_begins(action, sim_world);
         crate::commands::game_actions_ffi::run(self.0.expect("action session"), action, session, sim_world);
+        if let Some(kind) = told {
+            crate::mods::editor::action_ends(kind, sim_world);
+        }
     }
 
     fn finish(&mut self, action: GameAction, sim_world: &mut ee_sim::World) {

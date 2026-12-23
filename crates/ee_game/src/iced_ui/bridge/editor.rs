@@ -206,6 +206,10 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         live_minimap(editor_size(), rect_w, rect_h)
     }
 
+    fn mods(&mut self) -> std::sync::Arc<crate::editor::editor_mods::ModPanel> {
+        crate::editor::editor_form_ffi::mod_panel(self.0)
+    }
+
     fn trigger_entries(&mut self) -> crate::editor::editor_tscreen::TriggerEntries {
         editor_snapshot().trigger_entries
     }
@@ -306,9 +310,14 @@ pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action, s
         scenario_editor::Action::CommitComboLine(combo, line) => match combo {
             EditorCombo::Player => form::choose_player(line, sim_world),
             EditorCombo::Map(choice) => form::update_model(editor, |m| m.map_mut().pick(choice, line)),
+            // (a line of a mod's goes to it as a `ModControl`)
+            EditorCombo::Mod(_) => {}
         },
         scenario_editor::Action::SetEditText(edit, text) => {
             form::update_model(editor, |m| m.map_mut().edit(edit, text));
+        }
+        scenario_editor::Action::ModControl { at, change } => {
+            crate::mods::editor::control_changed(editor, at, change, sim_world);
         }
         scenario_editor::Action::SliderDragTo { tool, y } => {
             form::update_model(editor, |m| m.elevation.drag(tool, y));

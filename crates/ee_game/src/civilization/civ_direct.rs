@@ -131,23 +131,21 @@ pub(crate) fn cbh_multiplayer() -> bool {
 }
 
 /// `gSoundManager->Load(name, 0, 1)`.
-pub(crate) fn cbh_sound_load(name: EeScreensShimText) -> u32 {
-    let Some(m) = sound_manager() else { return 0 };
+pub(crate) fn cbh_sound_load(name: EeScreensShimText) -> Option<SampleId> {
     let name = ee_base::plat_ui::font::c_terminated(text(name));
-    // (not loaded: u32::MAX, as the C++ answered)
-    m.load(name.strip_suffix(b"\0").unwrap_or(&name), CategoryId(0), 1).map_or(u32::MAX, SampleId::raw)
+    sound_manager()?.load(name.strip_suffix(b"\0").unwrap_or(&name), CategoryId(0), 1)
 }
 
 /// `gSoundManager->Unload(sound)`.
-pub(crate) fn cbh_sound_unload(sound: u32) {
-    if let (Some(m), Some(sound)) = (sound_manager(), SampleId::from_raw(sound)) {
+pub(crate) fn cbh_sound_unload(sound: SampleId) {
+    if let Some(m) = sound_manager() {
         let _ = m.unload(sound);
     }
 }
 
 /// `gSoundManager->Play(sound, 1.0f, 0.0f, 1.0f, false, NULL)`.
-pub(crate) fn cbh_sound_play(sound: u32) {
-    if let (Some(m), Some(sound)) = (sound_manager(), SampleId::from_raw(sound)) {
+pub(crate) fn cbh_sound_play(sound: SampleId) {
+    if let Some(m) = sound_manager() {
         m.play(sound, 1.0, 0.0, 1.0, false);
     }
 }

@@ -245,7 +245,7 @@ pub fn ee_preload_construct(
     let loader = owner.preload.start(|| {
         let queue = owner.preload.clone();
         let thread = SCHEDULER
-            .spawn(0, move || {
+            .spawn("loader", 0, move || {
                 ee_preload_main(Dispatch { owner, queue: &queue });
             })
             .map_err(|_| ())?;
@@ -260,7 +260,6 @@ pub fn ee_preload_construct(
     };
     loader.thread.set_priority(priority);
     loader.created.wait();
-    loader.thread.set_name("DataPreLd");
 }
 
 /// Unregister the preloader that was shut down.
@@ -348,7 +347,7 @@ mod tests {
             let worker = queue
                 .start(|| {
                     let run = move || ee_preload_main(Dispatch { owner: crate::sim_world::cell(), queue: &own });
-                    let thread = SCHEDULER.spawn(0, run).map_err(|_| ())?;
+                    let thread = SCHEDULER.spawn("loader", 0, run).map_err(|_| ())?;
                     let [created, done, queue_done] = std::array::from_fn(|_| Event::new(true));
                     Ok::<_, ()>(Worker { thread, created, done, queue_done })
                 })

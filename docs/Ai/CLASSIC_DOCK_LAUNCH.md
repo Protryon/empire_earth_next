@@ -100,6 +100,10 @@ This brought forward the next payment from minute 66 to 24.
 By minute 45 fishing receipts rose from 220 to 600 and
 total food from 5,334 to 6,394. Remaining wood fell from
 130 to five. Bronze came at 72.4 instead of 94.3.
+The [corrected fleet counts](CLASSIC_DOCK_COSTS.md)
+also show a heavy replacement bill through the shared
+cutoff. The player paid for 98 boats instead of 27 and
+lost 78 instead of eight.
 
 We then replayed [four old cases](results/classic_roll_dock_unpaid.csv)
 where the first boat used to deliver food long before the

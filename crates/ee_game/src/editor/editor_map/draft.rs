@@ -60,6 +60,11 @@ impl MapDraft {
             .collect();
     }
 
+    /// The chosen line of the size list.
+    pub(crate) fn size_line(&self) -> usize {
+        self.size
+    }
+
     pub(crate) fn pick(&mut self, choice: MapChoice, row: usize) {
         match choice {
             MapChoice::Width if row < MAP_SIZES.len() => self.width = row,

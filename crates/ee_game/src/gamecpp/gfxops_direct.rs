@@ -34,7 +34,7 @@ mod stubs {
     pub(crate) fn draw_unit_lists(
         _: &ee_render::gfx::raster::EeGfxRaster,
         _: &mut ee_render::renderer::system::System,
-        _: &ee_render::gfx::rfil::EeGfxRfilFrame<'_>,
+        _: &ee_render::gfx::render_lists::RenderLists<'_>,
         _: ee_render::gfx::ro_units::EeGfxUnitsScene<'_>,
         _: bool,
     ) {
@@ -69,7 +69,7 @@ mod imp {
     pub(crate) fn draw_unit_lists(
         raster: &ee_render::gfx::raster::EeGfxRaster,
         system: &mut ee_render::renderer::system::System,
-        frame: &ee_render::gfx::rfil::EeGfxRfilFrame<'_>,
+        frame: &ee_render::gfx::render_lists::RenderLists<'_>,
         scene: ee_render::gfx::ro_units::EeGfxUnitsScene<'_>,
         labels: bool,
     ) {

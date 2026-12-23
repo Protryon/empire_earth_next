@@ -23,8 +23,8 @@ struct Entry {
 /// (`SEMixer::sActiveMixer`).
 #[derive(Default)]
 pub(crate) struct Mixers {
-    /// the last handle given out (handles are never reused)
-    last: usize,
+    /// how many were made: a handle is never used again
+    made: usize,
     entries: Vec<Entry>,
     active: Option<MixerId>,
 }
@@ -32,8 +32,8 @@ pub(crate) struct Mixers {
 impl Mixers {
     /// The constructor's part: a new handle for the plug-in and its conductor.
     fn insert(&mut self, plugin: Arc<dyn MixerPlugin>, conductor: Arc<SoundConductor>) -> MixerId {
-        self.last = self.last.checked_add(1).expect("ee_sound: mixer handles exhausted");
-        let id = MixerId::from_raw(self.last).expect("a handle past 0");
+        let id = MixerId::nth(self.made);
+        self.made += 1;
         self.entries.push(Entry { id, plugin, conductor });
         id
     }

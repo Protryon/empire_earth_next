@@ -1228,7 +1228,7 @@ impl WorldCell {
                     );
                 }
                 Output::ScenarioSoundFile(path) => {
-                    crate::gamecpp::startup::load_sound(&path, true);
+                    crate::gamecpp::startup::load_sound(&path);
                 }
                 Output::ScenarioSound(sound) => {
                     crate::preload_media::play_sound(

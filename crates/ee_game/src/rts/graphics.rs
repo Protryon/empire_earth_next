@@ -760,6 +760,7 @@ pub fn construct_direct(
     let (queue, own_queue) = std::sync::mpsc::channel();
     let thread = ee_base::ts::SCHEDULER
         .spawn_with(
+            "graphics",
             0,
             |thread| drop(queue.send(Arc::clone(thread))),
             move || {
@@ -772,7 +773,6 @@ pub fn construct_direct(
     if let Some(created) = &state.created {
         created.wait();
     }
-    thread.set_name(crate::rts::ge_direct::graphics_thread_name_str());
     registration().sender =
         Some(GraphicsSender { address: id, thread, state, world: owner, stopping: false, marks: 0, captures: 0 });
 }

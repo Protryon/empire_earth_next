@@ -1,0 +1,2 @@
+seed,seat,offset,policy,sample_ms,start_ms,scout,unit,active_id,x,y,tx,ty,next_ms,verb,n,to_x,to_y,to_start,army_order,distance,delay_ms
+1217,1,5,third,7230053,4339412,16777910,cav04_bronze_spear_cavalry,16777910,44,41,60,20,4400972,explore,1,,,0,,26.401,61560

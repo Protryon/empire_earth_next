@@ -1,0 +1,47 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -649,4 +649,37 @@
+ end
+
++-- A home evacuation can leave a metal with no active miners for a
++-- few seconds. Let each building keep a replacement behind its
++-- current soldier while retaining savings for the town's advance.
++local function withdrawal(view, memory, q, units, count)
++    local fled = memory.militia and memory.militia.home_evacuation
++    if view.era ~= ERA.copper or not fled or view.time - fled >= 60000
++            or not memory.civ or not memory.civ.advancing or not M.hire_for_jobs(memory)
++            or not memory.t.personality.claim_needed or R.class_of(q.class).category ~= "soldier" then return count end
++    local lists = R.state(memory).lists
++    local share, goal = M.reserve_share(view, memory)
++    if not goal or share ~= 1000 then return count end
++    local cost = M.cost(q.class)
++    local metal
++    for _, r in ipairs({"iron", "gold"}) do
++        if #lists[r] == 0 and (goal[r] or 0) > view.stock[r] and (cost[r] or 0) > 0 then
++            metal = r
++            break
++        end
++    end
++    if not metal then return count end
++    local room, empty = 0, 0
++    for _, u in ipairs(units) do
++        if u.queue >= 2 then break end
++        if u.queue == 0 then empty = empty + 1 end
++        room = room + 1
++    end
++    if room == #units then room = room + empty end
++    if count <= room then return count end
++    print(string.format("classic_lua reserve.line kind=%s class=%s n=%d room=%d fled=%d queue=%d",
++        metal, q.class, count, room, fled, units[1].queue))
++    return room
++end
++
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+@@ -663,4 +696,6 @@
+     end)
+     if idle_only and units[1].queue ~= 0 then return 0 end
++    count = withdrawal(view, memory, q, units, count)
++    if count == 0 then return 0 end
+     local made, j = 0, 1
+     for _ = 1, count do

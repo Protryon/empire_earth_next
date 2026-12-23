@@ -17,15 +17,11 @@ use crate::sound::sys;
 /// `MAX_PATH`: the resolver's path buffer.
 const MAX_PATH: usize = 260;
 
-/// The folder the score files are read from (without its trailing separator). The loader reads it at every load.
-type Folder = Arc<Mutex<Vec<u8>>>;
-
 /// One conductor.
 pub(crate) struct SoundConductor {
     playback: sys::Lock<Playback>,
     /// The scalar members as the last call left them: read without waiting for a call that loads a score.
     fields: Mutex<ConductorFields>,
-    folder: Folder,
 }
 
 struct Playback {
@@ -36,7 +32,8 @@ struct Playback {
 /// The conductor's side of the decisions: the music engine and the mixer it plays into.
 pub(super) struct MusicEngine {
     mixer: Arc<dyn MixerPlugin>,
-    folder: Folder,
+    /// The folder the score files are read from (without its trailing separator).
+    folder: Vec<u8>,
     /// None while stopped.
     running: Option<Running>,
 }
@@ -53,10 +50,7 @@ impl Host for MusicEngine {
         self.mixer.output_rate()
     }
     fn start(&mut self, rate: u32) -> bool {
-        let folder = Arc::clone(&self.folder);
-        let Some(loader) = sys::Loader::new(Box::new(move |file: &str| resolve(&folder, file))) else {
-            return false;
-        };
+        let Some(loader) = sys::Loader::new() else { return false };
         let Some(performance) = sys::Performance::new(rate) else {
             loader.release();
             return false;
@@ -76,7 +70,8 @@ impl Host for MusicEngine {
         self.mixer.set_music_source(performance.map(|p| -> MusicSource { Box::new(move |frames| p.render(frames)) }));
     }
     fn load(&mut self, name: &[u8]) -> Option<Score> {
-        self.running.as_ref()?.loader.segment(&String::from_utf8_lossy(name)).map(Score::new)
+        let loader = &mut self.running.as_mut()?.loader;
+        loader.segment(&String::from_utf8_lossy(name), &mut |file| resolve(&self.folder, file)).map(Score::new)
     }
     fn delete(&mut self, s: Score) {
         s.delete()
@@ -115,12 +110,10 @@ impl MusicEngine {
 impl SoundConductor {
     /// Volume 1, reverb on, stopped, no scores.
     pub(crate) fn new(mixer: Arc<dyn MixerPlugin>) -> Self {
-        let folder = Folder::default();
-        let engine = MusicEngine { mixer, folder: Arc::clone(&folder), running: None };
+        let engine = MusicEngine { mixer, folder: Vec::new(), running: None };
         SoundConductor {
             playback: sys::Lock::new(Playback { table: Conductor::default(), engine }),
             fields: Mutex::default(),
-            folder,
         }
     }
 
@@ -149,8 +142,8 @@ impl SoundConductor {
 }
 
 /// The music engine's loader: a score file from the music folder, or `GENERAL_MIDI` for a missing `gm.sf2`.
-fn resolve(folder: &Mutex<Vec<u8>>, file: &str) -> Option<Vec<u8>> {
-    let mut path = folder.lock().clone();
+fn resolve(folder: &[u8], file: &str) -> Option<Vec<u8>> {
+    let mut path = folder.to_vec();
     if !path.is_empty() {
         path.push(b'\\');
     }
@@ -245,12 +238,13 @@ impl ConductorId {
     /// `SetMusicFolder`: the name without its last character (the trailing separator).
     pub fn set_music_folder(self, folder: &[u8]) -> Result<(), ConductorError> {
         let folder = without_last_character(folder);
-        self.apply(|_, engine, _| *engine.folder.lock() = folder)
+        self.apply(|_, engine, _| engine.folder = folder)
     }
 
-    /// `GetMusicFolder` (without the trailing separator).
-    pub fn music_folder(self) -> Option<Vec<u8>> {
-        self.get().map(|c| c.folder.lock().clone())
+    /// `GetMusicFolder` (without the trailing separator), which only the replays ask.
+    #[cfg(test)]
+    pub(super) fn music_folder(self) -> Option<Vec<u8>> {
+        self.get().map(|c| c.playback.untraced().engine.folder.clone())
     }
 
     /// `SetReverb`: on or off, in the style last set; while stopped only the state is kept.

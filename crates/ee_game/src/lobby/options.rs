@@ -41,10 +41,8 @@ pub struct EeScreensLobbyOptionsView {
     pub map_line: u32,
     /// Whether the start epoch box has a selection.
     pub epoch_selected: bool,
-    /// The unit limit and the rules' minimum and step (gameoptions.yaml unit_limit).
-    pub unit_limit: i32,
-    pub unit_minimum: u32,
-    pub unit_step: i32,
+    /// The unit limit box's line ([`unit_limit_line`]).
+    pub unit_line: u32,
     pub wonders: u32,
     /// The option flags and their check boxes' states, in [`EE_SCREENS_LOBBY_FLAGS`]' order.
     pub flags: [bool; EE_SCREENS_LOBBY_FLAGS],
@@ -101,10 +99,16 @@ pub fn game_type_string(load_type: i32) -> i32 {
     }
 }
 
-/// The unit limit box's line: (limit - minimum) / step, the C++'s `unsigned long` arithmetic (a limit below the
-/// minimum wraps); a zero step (the rules refuse one) gives the first line.
-pub fn unit_limit_line(limit: i32, minimum: u32, step: i32) -> u32 {
-    (limit as u32).wrapping_sub(minimum).checked_div(step as u32).unwrap_or(0)
+/// The unit limit box's line of a limit: the last that is not above it. A limit below the least, or a whole step or
+/// more above the most, has none: a line past the box's, as the first step gives it with the C++'s `unsigned long`
+/// arithmetic, or as the last step goes on.
+pub fn unit_limit_line(limit: u32, limits: &[u32]) -> u32 {
+    let line = (limits.partition_point(|l| *l <= limit) as u32).wrapping_sub(1);
+    match limits {
+        [least, second, ..] if limit < *least => limit.wrapping_sub(*least) / (second - least).max(1),
+        [.., before, most] if limit > *most => line + (limit - most) / (most - before).max(1),
+        _ => line,
+    }
 }
 
 pub fn show_options(v: &EeScreensLobbyOptionsView) -> EeScreensLobbyOptionsPlan {
@@ -129,7 +133,7 @@ pub fn show_options(v: &EeScreensLobbyOptionsView) -> EeScreensLobbyOptionsPlan 
         scenario_info: !random,
         editable,
         set_epoch_start: !v.epoch_selected,
-        unit_line: unit_limit_line(v.unit_limit, v.unit_minimum, v.unit_step),
+        unit_line: v.unit_line,
         wonders_number: v.wonders > 0,
         set_checked,
         cheats_row: if v.options_multiplayer {
@@ -188,12 +192,12 @@ pub const EE_SCREENS_OPTION_COUNT: usize = 17;
 
 /// The lobby's options as the option events compare them: each option's current value by its number (a flag 0 or
 /// 1, an `unsigned long` option its bits), and what the unit limit and epoch events need.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensLobbyOptionState {
     pub current: [i32; EE_SCREENS_OPTION_COUNT],
     pub epoch_count: i32,
-    pub unit_minimum: u32,
-    pub unit_step: i32,
+    /// The unit limit box's.
+    pub unit_limits: Vec<u32>,
 }
 
 /// A game options message: the option and its value (the value the lobby then stores).
@@ -245,9 +249,9 @@ pub fn option_change(
             }
         }
         EE_SCREENS_OPTION_UNIT_LIMIT => {
-            let step = s.unit_step as u32;
-            if selection != (current as u32).wrapping_sub(s.unit_minimum).checked_div(step).unwrap_or(0) {
-                c.send(option, selection.wrapping_mul(step).wrapping_add(s.unit_minimum) as i32);
+            let chosen = s.unit_limits.get(selection as usize);
+            if let Some(limit) = chosen.filter(|_| selection != unit_limit_line(current as u32, &s.unit_limits)) {
+                c.send(option, *limit as i32);
             }
         }
         EE_SCREENS_OPTION_EPOCH_END => {
