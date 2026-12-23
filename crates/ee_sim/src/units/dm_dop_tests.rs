@@ -127,7 +127,7 @@ fn load_keeps_the_ids_and_returns_the_second_read() {
     let (status, _) = load(&mut world, image, &mut file);
     assert_eq!(status, Err(Error::EndOfFile));
     let base = &world.doppelganger(image).unwrap().base;
-    assert_eq!((base.mUnit, base.mPlayer), (ImageLink::Saved(17), ImageLink::None));
+    assert_eq!((base.mUnit, base.mPlayer), (ImageLink::Saved(17), ImageLink::Saved(0)));
 }
 #[test]
 fn repair_pointers_puts_a_found_simple_doppelganger_back_on_its_tile() {

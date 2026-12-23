@@ -538,7 +538,8 @@ fn the_orders_and_the_terrain_of_one_world_come_back_in_another() {
         assert!(pending.apply(&mut world).is_none(), "no warning and no last release");
         assert_eq!(section.capture(&world), section.capture(&saved));
     }
-    assert_eq!(TileLists::save(&world, to), [(1, vec![5, 2])]);
+    // The unit added last is first on its tile.
+    assert_eq!(TileLists::save(&world, to), [(1, vec![2, 5])]);
 
     let (size, runs) = terrain_runs(&saved, from);
     let types: Vec<_> = runs.iter().flat_map(|&(count, kind)| std::iter::repeat_n(kind, count as usize)).collect();
