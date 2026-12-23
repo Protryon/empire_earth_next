@@ -99,11 +99,10 @@ fn vs(in: In) -> Out {
     clip.y = clip.y - u.pixel.y * clip.w;
     out.position = clip;
     out.uv = in.uv;
-    out.fog = 1.0;
-    if (u.fog.z != 0.0) {
-        // the view's depth is the camera's y
-        out.fog = clamp((u.fog.y - camera.y) / max(u.fog.y - u.fog.x, 1e-6), 0.0, 1.0);
-    }
+    // The view's depth is the camera's y. No branch on the uniform: lavapipe (Mesa 22.3) would copy the shader at each
+    // draw to fold it, and keep every copy (11 MB a second).
+    let fog = clamp((u.fog.y - camera.y) / max(u.fog.y - u.fog.x, 1e-6), 0.0, 1.0);
+    out.fog = select(1.0, fog, u.fog.z != 0.0);
     out.lod_bias = select(u.pixel.z, 0.0, (in.flags & 128u) != 0u);
     return out;
 }
