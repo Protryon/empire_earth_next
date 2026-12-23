@@ -887,7 +887,7 @@ fn a_message_that_stops_the_game_lets_the_other_threads_finish() {
             .unwrap_or_else(|e| panic!("message {message:#x} never finished: {e}"));
         let session_and_loader = match message {
             0x408 => 1, // the load clears the map itself, later, on the loader
-            0x411 => 0,
+            0x411 => 1, // the editor's scenario is read again, which waits for the loader
             _ => 2,
         };
         assert_eq!(joined, session_and_loader, "message {message:#x}");
