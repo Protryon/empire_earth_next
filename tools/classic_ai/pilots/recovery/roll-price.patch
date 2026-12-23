@@ -1,0 +1,15 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -144,6 +144,12 @@
+     local epoch = is_epoch(memory, id)
+     if epoch then
+         local e = ai.epoch(id)
++        if e and e.cost then
++            local price = e.cost
++            print(string.format("classic_lua advance.price id=%d available=%d cost=%d/%d/%d/%d/%d",
++                id, e.available and 1 or 0, price.food or 0, price.wood or 0,
++                price.stone or 0, price.gold or 0, price.iron or 0))
++        end
+         if e == nil or not e.available then
+             return false
+         end

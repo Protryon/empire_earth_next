@@ -1432,7 +1432,7 @@ impl<'t> WorldView<'t> {
     }
     /// Published identity only. Reading a handle never follows a pointer.
     pub fn player_key(&self, index: usize) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self.records.rts().mPlayers.get(index).copied()?)
+        *self.records.rts().mPlayers.get(index)?
     }
     /// [`Self::player_key`] as an integer, for the callers that still pass one.
     pub fn player_handle(&self, index: usize) -> Option<u64> {
@@ -1446,7 +1446,7 @@ impl<'t> WorldView<'t> {
         self.current_player_key().map(PlayerHandle::raw_u64)
     }
     pub fn map_handle(&self) -> Option<MapHandle> {
-        MapHandle::from_raw(self.records.rts().mMap)
+        self.records.rts().mMap
     }
     /// `mGameSpeed`
     pub fn game_speed(&self) -> f32 {
@@ -1557,7 +1557,7 @@ impl<'t> ArenaView<'t> {
             .mPlayers
             .into_iter()
             .take(rts.get().mNumPlayers as usize)
-            .filter_map(move |p| PlayerView::from_world_handle(arena, PlayerHandle::from_raw(p)))
+            .filter_map(move |player| PlayerView::from_world_handle(arena, player))
     }
     /// `mPlayers[index]` (None past the 17 slots or for an empty slot)
     pub fn player(&self, index: usize) -> Option<PlayerView<'t>> {

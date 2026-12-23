@@ -1,0 +1,14 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -705,5 +705,10 @@
+         -- Refill the gap within one period, spending at most half
+         -- the recent income of any resource below the reserve.
+-        if price > 0 and short > 0 and (view.income[r] or 0) < math.max(2 * price, short) then return false end
++        if price > 0 and short > 0 then
++            -- If a Stone town is down to its last few guards, allow a
++            -- single fighter even when Copper itself is a long way off.
++            local last = view.era == ERA.stone and view.army_count < 4
++            if (view.income[r] or 0) < math.max(2 * price, last and 0 or short) then return false end
++        end
+     end
+     return true

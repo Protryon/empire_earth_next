@@ -64,7 +64,7 @@ use things::Things;
 /// What mods may rely on: the names of `ee`, of the kinds and their fields, of rows, strings, rules and events. The
 /// second number goes up when something is added, the first when something is taken away or means another thing
 /// (`eedata.py modnames` keeps the names of the data; docs/MODS.md "The API's version").
-pub const API_VERSION: &str = "1.1";
+pub const API_VERSION: &str = "1.2";
 /// The state of OpenEE64's own API that this one follows: its `develop` branch.
 pub const API_FOLLOWS: &str = "OpenEE64 3bbb546d, 2026-12-18";
 

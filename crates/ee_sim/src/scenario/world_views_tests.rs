@@ -207,7 +207,7 @@ fn a_player_s_index_is_the_last_slot_holding_it() {
     let sim_world = &mut crate::World::new();
     let mut f = fixture(sim_world);
     let p = crate::ids::PlayerHandle::from_raw(f.player_addr);
-    f.world.rts.mPlayers[0] = f.player_addr;
+    f.world.rts.mPlayers[0] = p;
     let w = WorldView::fixture(&f.world);
     assert_eq!(player_index(&w, p), 1);
     assert_eq!(player_index(&w, crate::ids::PlayerHandle::from_raw(0x10)), -1);
@@ -687,7 +687,7 @@ fn player_effect_fixture(
     p.rts.mPlayerID = 2;
     p.fields.mShareBonus = 4;
     world.set_player(slot, p);
-    header.rts.mPlayers[2] = world.player(slot).unwrap().as_handle() as usize;
+    header.rts.mPlayers[2] = Some(world.player(slot).unwrap().handle());
     header.rts.mPlayerPopulationLimit = 200;
     let manager = world.scenario_mut().new_manager();
     header.fields.mScenarioManager = manager.to_raw() as usize;

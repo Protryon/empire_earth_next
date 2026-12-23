@@ -3078,7 +3078,7 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     player.buckets[7].first = Some(source);
     player.buckets[7].count = 1;
     let handle = world.register_unplaced_player(player);
-    header.rts.mPlayers[1] = handle.raw();
+    header.rts.mPlayers[1] = Some(handle);
     header.rts.mNumPlayers = 2;
     crate::world::game_hooks::GameSession::publish(
         &mut world,

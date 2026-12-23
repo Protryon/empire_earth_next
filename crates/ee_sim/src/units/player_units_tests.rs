@@ -720,7 +720,7 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     let mut header = FakeWorld::default();
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut pl).raw();
+    header.rts.mPlayers[1] = Some(world.name_player(&mut pl));
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
     assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());

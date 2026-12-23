@@ -118,6 +118,13 @@ impl AcceptedCommand {
                 } else {
                     PlayerId::from_index(index).and_then(|id| world.player(id)).map(Player::handle)
                 };
+                // The diplomacy form sends this for its own player's store.
+                if player != sender(world, self.slot).map(Player::handle) {
+                    return None;
+                }
+                let held = tribute_held(world.player_by_handle_mut(player)?, resource)?;
+                // The form gives back what it took, no more.
+                let back = amount.min(*held);
                 // The take's test compares unsigned, as on Windows. An add reads nothing.
                 let have = if add != 0 {
                     0
@@ -136,14 +143,36 @@ impl AcceptedCommand {
                     &[i64::from(add), i64::from(amount), have, decision as i64],
                 );
                 match (decision, player) {
-                    (AddRemove::Add, Some(player)) => add_resource_in(world, player, resource, amount as i32),
-                    (AddRemove::Take, Some(player)) => take_resource_in(world, player, resource, amount as i32),
+                    (AddRemove::Add, Some(player)) => {
+                        *tribute_held(world.player_by_handle_mut(player)?, resource)? -= back;
+                        add_resource_in(world, player, resource, back as i32);
+                    }
+                    (AddRemove::Take, Some(player)) => {
+                        let held = tribute_held(world.player_by_handle_mut(player)?, resource)?;
+                        *held = held.saturating_add(amount);
+                        take_resource_in(world, player, resource, amount as i32);
+                    }
                     _ => {}
                 }
             }
         }
         None
     }
+}
+
+/// What `player`'s tribute form holds of `resource`; None for a number that names no resource of the store.
+fn tribute_held(player: &mut Player, resource: i32) -> Option<&mut u32> {
+    player.fields.mTributeHeld.get_mut(usize::try_from(resource).ok()?.checked_sub(2)?)
+}
+
+/// The part of a tribute of `amount` that `from`'s form holds. It leaves the form with its fee.
+pub(super) fn pay_from_held(world: &mut World, from: PlayerHandle, resource: i32, amount: u32) -> u32 {
+    let Some(player) = world.player_by_handle_mut(from) else { return 0 };
+    let fee = player.fields.mTributeFee;
+    let Some(held) = tribute_held(player, resource) else { return 0 };
+    let paid = amount.min(*held);
+    *held -= paid.saturating_add((fee * paid as f32) as u32).min(*held);
+    paid
 }
 
 struct Sender {

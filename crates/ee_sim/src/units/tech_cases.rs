@@ -789,7 +789,7 @@ mod slot_tests {
         player.objects.mTechnologies = Some(tree);
         let pid = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(pid, player);
-        header.rts.mPlayers[3] = world.player(pid).unwrap().as_handle() as usize;
+        header.rts.mPlayers[3] = Some(world.player(pid).unwrap().handle());
         let records = crate::world::WorldView::fixture(&header).fixture_records();
         crate::world::game_hooks::GameSession::publish(&mut world, records);
         assert_eq!(carrier_fighter(&world, 1), None);

@@ -61,6 +61,8 @@ impl Session {
         player.saved.mResourceCaps[WOOD] = 5;
         player.lists = Some(Box::default());
         player.fields.mJITManufacturing = true;
+        // An open diplomacy form: enough for the stock edits' credits and the tribute below.
+        player.fields.mTributeHeld = [100; 5];
         world.set_player(PlayerId::new(1).unwrap(), player);
         world.initialize_player_groups(PlayerId::new(1).unwrap());
         let mut peer = Box::new(Player::new());

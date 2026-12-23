@@ -250,8 +250,8 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     f.player.head.objects.mSelectedViewedUnit = crate::ids::UnitHandle::from_raw(0x66);
     f.player.head.objects.mFirstUnit = crate::ids::UnitHandle::from_raw(tree_addr);
     // the world: slot 1 and the map
-    f.world.rts.mPlayers[1] = f.player_addr;
-    f.world.rts.mMap = f.map_addr;
+    f.world.rts.mPlayers[1] = crate::ids::PlayerHandle::from_raw(f.player_addr);
+    f.world.rts.mMap = crate::ids::MapHandle::from_raw(f.map_addr);
     f.world.rts.mNumPlayers = 2;
     f.world.fields.mCurrentPlayer = 1;
     f.world.rts.mGameSpeed = 1.5;
@@ -269,7 +269,7 @@ fn published_influence_is_replaced_without_reusing_other_sessions() {
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.));
     map.rts.mSize = 18;
-    header.rts.mMap = world.install_map(map).raw();
+    header.rts.mMap = Some(world.install_map(map));
     header.rts.mNumPlayers = 2;
     world.publish(WorldView::fixture(&header).fixture_records());
     world.create_influence_table();
@@ -649,7 +649,7 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_raw(0x1234);
     let mut arena = crate::World::new();
-    w.rts.mPlayers[1] = arena.register_unplaced_player(Box::new(p.head)).raw();
+    w.rts.mPlayers[1] = Some(arena.register_unplaced_player(Box::new(p.head)));
     let (classes_guard, classes) =
         crate::world::unit_class::install_test_classes(vec![Some(UnitClass::new()), None, Some(UnitClass::new())]);
     let world = WorldView::fixture(&w).in_arena(&arena);
@@ -805,7 +805,7 @@ fn bucket_cast_checks_the_entry_not_its_complex_link_or_allocation() {
     let mut player = Box::new(crate::world::Player::new());
     player.buckets[7].first = Some(handle);
     player.buckets[7].count = 1;
-    record.rts.mPlayers[1] = owner.register_unplaced_player(player).raw();
+    record.rts.mPlayers[1] = Some(owner.register_unplaced_player(player));
     record.rts.mNumPlayers = 2;
     owner.publish(WorldView::fixture(&record).fixture_records());
 
@@ -969,8 +969,8 @@ fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     lists.towns = vec![Some(t1), Some(t2)];
     let mut second = Box::new(crate::world::Player::new());
     second.lists.get_or_insert_with(Default::default).herds = vec![Some(h3)];
-    record.rts.mPlayers[2] = owner.register_unplaced_player(second).raw();
-    record.rts.mPlayers[0] = owner.register_unplaced_player(first).raw();
+    record.rts.mPlayers[2] = Some(owner.register_unplaced_player(second));
+    record.rts.mPlayers[0] = Some(owner.register_unplaced_player(first));
     record.rts.mNumPlayers = 3;
     owner.publish(WorldView::fixture(&record).fixture_records());
     let mut manager = EeAStarCmRecord::new();
@@ -993,7 +993,7 @@ fn ai_checksum_follows_the_published_roster_of_the_supplied_arena() {
     player.saved.mResourceCaps[2..7].copy_from_slice(&[0, 0, 0, 0, 5]);
     let handle = world.register_unplaced_player(player);
     record.rts.mNumPlayers = 2;
-    record.rts.mPlayers[1] = world.player_by_handle(handle).unwrap().as_handle() as usize;
+    record.rts.mPlayers[1] = Some(world.player_by_handle(handle).unwrap().handle());
     assert_eq!(crate::ai::checksum(&world), 0);
     world.publish(WorldView::fixture(&record).fixture_records());
     assert_eq!(crate::ai::checksum(&world), 15);

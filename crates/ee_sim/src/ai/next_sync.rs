@@ -163,8 +163,8 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     let mut dump = Vec::new();
     let mut published = crate::world::view_tests::FakeWorld::default();
     published.rts.mNumPlayers = 3;
-    published.rts.mPlayers[0] = a.raw();
-    published.rts.mPlayers[2] = b.raw();
+    published.rts.mPlayers[0] = Some(a);
+    published.rts.mPlayers[2] = Some(b);
     published.rts.mPlayers[3] = published.rts.mPlayers[0];
     let view = crate::world::WorldView::fixture(&published).in_arena(&world);
     assert_eq!(computer_players(Some(view)), [super::CpHandle(a)]);

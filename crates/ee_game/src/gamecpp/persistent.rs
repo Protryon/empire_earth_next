@@ -141,7 +141,7 @@ enum ObjectKind {
 /// Such an object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SavedObject {
-    Map(P),
+    Map(ee_sim::ids::MapHandle),
     Scenario(P),
     Effects(P),
     Environment(EnvironmentHandle),
@@ -179,7 +179,7 @@ impl ObjectChunk {
             return;
         }
         match self.object {
-            SavedObject::Map(0) | SavedObject::Scenario(0) | SavedObject::Effects(0) => {}
+            SavedObject::Scenario(0) | SavedObject::Effects(0) => {}
             SavedObject::Map(map) => super::app_direct_ops::st_delete_map(self.world_owner, map, world),
             SavedObject::Scenario(manager) => super::app_direct_ops::st_delete_scenario(manager, world),
             SavedObject::Effects(manager) => super::app_direct_ops::st_delete_effects(manager, world),
@@ -560,7 +560,7 @@ mod tests {
             let chunk = match kind {
                 ChunkKind::Object(object) => {
                     let saved = match object {
-                        ObjectKind::Map => SavedObject::Map(0),
+                        ObjectKind::Map => SavedObject::Map(ee_sim::ids::MapHandle::from_raw(1).unwrap()),
                         ObjectKind::Scenario => SavedObject::Scenario(0),
                         ObjectKind::Effects => SavedObject::Effects(0),
                         ObjectKind::Environment => SavedObject::Environment(EnvironmentHandle::from_raw(1).unwrap()),

@@ -126,13 +126,7 @@ pub(super) fn cloaked_from_viewer(world: &crate::World, unit: &crate::world::Uni
 /// sentinels for an empty slot (-1) and an unresolved live handle (0).
 pub fn current_lead_unit_id(world: &crate::World) -> i64 {
     let Some(view) = crate::world::WorldView::from_world(world) else { return -1 };
-    let Some(player) = usize::try_from(view.current_player_index())
-        .ok()
-        .and_then(|index| view.rts().get().mPlayers.get(index).copied())
-        .and_then(PlayerHandle::from_raw)
-    else {
-        return -1;
-    };
+    let Some(player) = view.current_player_key() else { return -1 };
     let Some(p) = world.player_by_handle(player) else { return 0 };
     let unit_id = |handle: crate::ids::UnitHandle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
     let first = world

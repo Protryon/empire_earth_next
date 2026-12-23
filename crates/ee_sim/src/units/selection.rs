@@ -925,7 +925,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let mut header = FakeWorld::default();
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut pl).raw();
+    header.rts.mPlayers[1] = Some(world.name_player(&mut pl));
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(slot, pl);
 
