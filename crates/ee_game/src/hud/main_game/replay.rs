@@ -78,7 +78,7 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
         in_editor() -> bool = EE_SCREENS_GAME_IN_EDITOR, 0, 0, |r| r != 0;
         has_player(_world: &ee_sim::World) -> bool = EE_SCREENS_GAME_MG_HAS_PLAYER, 0, 0, |r| r != 0;
         airport_selected(_world: &ee_sim::World) -> bool = EE_SCREENS_GAME_MG_AIRPORT_SELECTED, 0, 0, |r| r != 0;
-        hot_key_mode(_world: &ee_sim::World) -> u32 = EE_SCREENS_GAME_MG_HOT_KEY_MODE, 0, 0, |r| r;
+        hot_key_mode(_world: &ee_sim::World) -> HotKeyMode = EE_SCREENS_GAME_MG_HOT_KEY_MODE, 0, 0, |r: u32| HotKeyMode::from_number(r.into());
         hidden_mode(_world: &ee_sim::World) -> u32 = EE_SCREENS_GAME_MG_HIDDEN_MODE, 0, 0, |r| r;
         camera_mode(_world: &ee_sim::World) -> u32 = EE_SCREENS_GAME_MG_CAMERA_MODE, 0, 0, |r| r;
         speed_locked(_world: &ee_sim::World) -> bool = EE_SCREENS_GAME_MG_LOCK_SPEED, 0, 0, |r| r != 0;
@@ -97,8 +97,8 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
         refresh_group() = EE_SCREENS_GAME_MG_REFRESH_GROUP, 0, 0, |_| ();
         set_current_group(group: u32) = EE_SCREENS_GAME_MG_CURRENT_GROUP, group, 0, |_| ();
         set_entity_group(group: u32, _world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_ENTITY_GROUP, group, 0, |_| ();
-        clock_mode() -> u32 = EE_SCREENS_GAME_MG_CLOCK, 0, 0, |r| r;
-        set_clock_mode(mode: u32) = EE_SCREENS_GAME_MG_SET_CLOCK, mode, 0, |_| ();
+        clock_mode() -> ClockMode = EE_SCREENS_GAME_MG_CLOCK, 0, 0, |r: u32| ClockMode::from_number(r.into());
+        set_clock_mode(mode: ClockMode) = EE_SCREENS_GAME_MG_SET_CLOCK, mode as u32, 0, |_| ();
         selected_command(index: u32, _world: &mut ee_sim::World) -> u32 =
             EE_SCREENS_GAME_MG_SELECTED_COMMAND, index, 0, |r| r;
         close_behaviors() = EE_SCREENS_GAME_MG_CLOSE_BEHAVIORS, 0, 0, |_| ();

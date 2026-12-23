@@ -372,6 +372,7 @@ mod game {
 
     use super::{prefs, with, Dialog, End, Run, Shell, OPEN, SHOWN};
     use crate::commands::queue::LobbyTransition;
+    use crate::rts::mouse::{set_pointer, PointerShape};
     use ee_base::input::system as input;
     use ee_base::plat_winit::{self as plat, GameWindow};
 
@@ -403,10 +404,6 @@ mod game {
         Some([width as i32, height as i32])
     }
 
-    fn set_pointer(pointer: i32) {
-        crate::rts::mouse::with(|m| m.set_pointer(pointer));
-    }
-
     /// The lobby in the game's place: the game's input suspended, the system pointer where the game's was.
     fn show() {
         if SHOWN.load(Ordering::Acquire) || !OPEN.load(Ordering::Acquire) {
@@ -418,7 +415,7 @@ mod game {
         if mouse {
             let at = crate::rts::mouse::position();
             cursor = [at.x, at.y];
-            set_pointer(6);
+            set_pointer(PointerShape::Hidden);
         }
         let shown_over = back_buffer_size();
         let [w, h] = with(|s| {
@@ -471,7 +468,7 @@ mod game {
         plat::show_cursor(false);
         if crate::rts::mouse::present() {
             update_pointer(pointer, size);
-            set_pointer(0);
+            set_pointer(PointerShape::Normal);
         }
         // a joining player's start of loading that came before the launch's end
         crate::lobby::launch::finish_join_loading();
