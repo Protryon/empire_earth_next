@@ -317,8 +317,8 @@ fn restore_keeps_chain_tile_and_region_order_with_new_handles() {
     let first = target.units().key_of(a).unwrap();
     let second = target.units().key_of(b).unwrap();
     assert_eq!(target.units().first_placed().unwrap().key(), Some(first));
-    assert_eq!(target.units().get(a).unwrap().tile_node.unwrap().next, second.raw());
-    assert_eq!(target.units().get(b).unwrap().tile_node.unwrap().prev, first.raw());
+    assert_eq!(target.units().get(a).unwrap().tile_node.unwrap().next, Some(second));
+    assert_eq!(target.units().get(b).unwrap().tile_node.unwrap().prev, Some(ee_sim::world::unit::Before::Unit(first)));
     assert_eq!(target.units().get(b).unwrap().complex.mReloadTimer, 472);
     let map = target.map().unwrap();
     assert_eq!(map.tile(2, 1).unwrap().units(), &[second, first]);
@@ -406,7 +406,7 @@ fn reject_stale_placements_and_missing_terrain_before_writing() {
     source.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(second);
     assert!(UnitArchive::capture(&source).is_err());
     source.map_mut().unwrap().tile_mut(2, 1).unwrap().remove_unit_raw(second);
-    source.units_mut().get_mut(b).unwrap().tile_node.as_mut().unwrap().next = source.units().key_of(a).unwrap().raw();
+    source.units_mut().get_mut(b).unwrap().tile_node.as_mut().unwrap().next = source.units().key_of(a);
     assert!(UnitArchive::capture(&source).is_err());
 }
 
@@ -443,7 +443,7 @@ fn chain_only_actors_resume_without_tiles_or_extra_references() {
     assert!(target.map().is_none());
     let first = target.units().first_placed().unwrap();
     assert_eq!(first.rts.mUnitID, SavedUnitId::from_parts(seat(), 1).raw());
-    let second = target.units().get_by_handle(first.tile_node.unwrap().next as u64).unwrap();
+    let second = target.units().get_by_handle(first.tile_node.unwrap().next).unwrap();
     assert_eq!(second.complex.mReloadTimer, 472);
     for actor in [first, second] {
         assert!(actor.rts.mTile.is_none());
@@ -471,7 +471,7 @@ fn a_mixed_chain_restores_only_tiled_members_to_the_combat_region() {
     archive.restore(&mut target).unwrap();
     archive.restore(&mut target).unwrap();
     let handle = target.units().key_of(second).unwrap();
-    assert_eq!(target.units().get(first).unwrap().tile_node.unwrap().next, handle.raw());
+    assert_eq!(target.units().get(first).unwrap().tile_node.unwrap().next, Some(handle));
     assert!(target.units().get(first).unwrap().rts.mTile.is_none());
     assert_eq!(target.units().holders(first), Some(1));
     assert_eq!(target.units().holders(second), Some(2));

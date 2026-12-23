@@ -2127,9 +2127,7 @@ pub(super) fn capture_placed_after(
     let units = world.units();
     let next = match previous {
         None => units.first_placed().and_then(|unit| unit.key()),
-        Some(handle) => {
-            units.get_by_handle(handle).and_then(|unit| unit.tile_node).and_then(|node| UnitHandle::from_raw(node.next))
-        }
+        Some(handle) => units.get_by_handle(handle).and_then(|unit| unit.tile_node).and_then(|node| node.next),
     };
     match next {
         None => std::ops::ControlFlow::Break(crate::ai::checksum(world)),

@@ -145,8 +145,9 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
         r.mObjectKind.mValue,
         u8::from(r.mInUnitStore),
         u8::from(u.tile_node.is_some()),
-        link.next,
-        link.prev
+        ee_sim::ids::UnitHandle::opt_raw(link.next),
+        // The chain's head has the number 1 here.
+        link.prev.map_or(0, |before| before.unit().map_or(1, ee_sim::ids::UnitHandle::raw))
     );
     let unit = &u.unit;
     put!(

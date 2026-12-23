@@ -529,7 +529,7 @@ pub fn unit_next(u: P, sim_world: &ee_sim::World) -> P {
 
 /// The following unit in the world's x-sorted chain.
 pub fn unit_tile_next(u: P, sim_world: &ee_sim::World) -> P {
-    try_with_unit_in(u, |unit| unit.tile_node.map_or(0, |link| link.next), sim_world).unwrap_or(0)
+    UnitHandle::opt_raw(try_with_unit_in(u, |unit| unit.tile_node.and_then(|link| link.next), sim_world).flatten())
 }
 
 /// `player->IsHuman()` (its kind tag)
