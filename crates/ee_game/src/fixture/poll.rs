@@ -642,6 +642,13 @@ fn execute(
         let at = if b == 1 { super::scene::LoadPoint::Start } else { super::scene::LoadPoint::Loaded };
         super::scene::load_hold(at, c != 0);
         result = "load-held";
+    } else if cfg!(feature = "test_profile") && op == "crash" && on_form && b <= 2 {
+        match b {
+            0 => panic!("a crash asked for"),
+            1 => super::scene::panic_on(super::scene::PanicOn::Simulation),
+            _ => super::scene::panic_on(super::scene::PanicOn::Loader),
+        }
+        result = "crashing";
     } else if cfg!(feature = "test_profile") && op == "commhold" && five && on_form {
         super::scene::comm_hold(c);
         result = "comm-held";

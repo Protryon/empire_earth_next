@@ -38,6 +38,16 @@ impl<W: Write> GameText<W> {
     }
 }
 
+/// Whether a crash report may quote `line`, a player's file to show others: the counts of the samples. The other lines
+/// can hold chat, players' names and what they named (civilizations, maps), or a computer player's free text.
+fn for_a_crash_report(line: &str) -> bool {
+    let mut words = line.split(' ');
+    words.next() == Some("EE-GAME")
+        && words.next().is_some_and(|time| time.bytes().all(|b| b.is_ascii_digit()))
+        && words.next().is_some_and(|player| player.starts_with('p'))
+        && matches!(words.next(), Some("sample" | "fields" | "epoch" | "end"))
+}
+
 /// The writer thread: it owns the file and ends with the session's queue.
 fn write_records(records: std::sync::mpsc::Receiver<LogRecord>) {
     let mut output = None;
@@ -45,6 +55,7 @@ fn write_records(records: std::sync::mpsc::Receiver<LogRecord>) {
         match record {
             LogRecord::Open(file) => output = Some(GameText { output: file, crlf: cfg!(windows) }),
             LogRecord::Line(text) => {
+                text.lines().filter(|line| for_a_crash_report(line)).for_each(ee_game_platform::crash_report::note);
                 if let Some(output) = output.as_mut() {
                     let _ = output.write(&text);
                 }
@@ -597,6 +608,26 @@ fn message(world: &ee_sim::World, player: u32, kind: &str, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crash_report_quotes_no_chat_and_no_names() {
+        for line in ["EE-GAME 30000 p1 sample epoch=2 pop=9", "EE-GAME 5 p2 epoch to=3", "EE-GAME 9 p0 end result=over"]
+        {
+            assert!(for_a_crash_report(line), "{line}");
+        }
+        for line in [
+            "EE-GAME 5 p1 chat text=sample",
+            "EE-GAME 5 p1 note text=my town",
+            "EE-GAME 5 p1 civ name=Ann upgrades=1",
+            "EE-GAME 0 p1 player name=Ann",
+            "EE-GAME start map=Ann",
+            "EE-AI 5 p2 sample text",
+            "EE-RUST panic at a.rs:1: sample",
+            "",
+        ] {
+            assert!(!for_a_crash_report(line), "{line}");
+        }
+    }
 
     #[test]
     fn field_counts_separate_empty_farms_from_foundations_and_other_food() {
