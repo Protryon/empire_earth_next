@@ -45,7 +45,13 @@ pub(crate) fn sbt_node_hot_key(
 pub(crate) fn md_order_at_none(x: f32, y: f32, sim_world: &mut ee_sim::World) {
     let Some(ui) = crate::ui_runtime::ui_objects::ui() else { return };
     let point = ee_base::math::types::Ge2DPoint { x, y };
-    crate::gamecpp::utilities::order_at_cursor(ui.owner, &ui.session, &point, 0, sim_world);
+    crate::gamecpp::utilities::order_at_cursor(
+        ui.owner,
+        &ui.session,
+        &point,
+        None::<ee_sim::ids::UnitHandle>,
+        sim_world,
+    );
 }
 /// Split the HUD timer into whole minutes and remaining seconds.
 pub(crate) fn mg_minutes_seconds(

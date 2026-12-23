@@ -4,6 +4,7 @@
 #![allow(non_upper_case_globals, non_snake_case)]
 
 use core::mem::offset_of;
+use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -83,8 +84,8 @@ pub const gCampaignEELearning: &[u8] = b"EELearningCampaign";
 pub const gU52A280: &[u8] = b"een1ve1s_";
 
 /// The save-game version (.rdata 0x4420ac/0x4420b0; the original wrote 0/250). The port's minor versions:
-/// 251 the computer slots' engine (EEGameOptionsPlayer, EEPPlayerHelper; docs/AI_LUA_PLAN.md S0); 252 the next
-/// engine's state and its script's memory after each computer player (docs/AI_LUA_PLAN.md 3.2); 253 the next engine's
+/// 251 the computer slots' engine (EEGameOptionsPlayer, EEPPlayerHelper; docs/Ai/AI_LUA_PLAN.md S0); 252 the next
+/// engine's state and its script's memory after each computer player (docs/Ai/AI_LUA_PLAN.md 3.2); 253 the next engine's
 /// AI id after each computer player's engine, and the lobby choices' new numbering (ee/EECPEngine.h); 254 the running
 /// game's own values (ee/EESaveGameFiles.h EESaveHasLiveState, docs/RUST_PLAN.md R5a.2); 255 the UTF-8 text
 /// (EESaveTextIsUtf8); 256 more of the running state (the AI's schedule, timers, targets and path requests, the path
@@ -349,21 +350,33 @@ pub fn default_settings() -> usize {
 /// gGamePreferences.mSettings' plain members.
 static SETTINGS: LazyLock<Record<EeAppSettingsFields>> =
     LazyLock::new(|| Record::new("the settings", Default::default()));
-pub(crate) fn with_map<R>(m: usize, read: impl FnOnce(&ee_sim::world::Map) -> R, world: &ee_sim::World) -> R {
-    read(world.map_by_handle(m as u64).expect("installed map"))
+pub(crate) fn with_map<R>(
+    m: impl HandleKey<MapHandle>,
+    read: impl FnOnce(&ee_sim::world::Map) -> R,
+    world: &ee_sim::World,
+) -> R {
+    read(world.map_by_handle(m).expect("installed map"))
 }
-pub(crate) fn edit_map<R>(m: usize, edit: impl FnOnce(&mut ee_sim::world::Map) -> R, world: &mut ee_sim::World) -> R {
-    edit(world.map_by_handle_mut(m as u64).expect("installed map"))
+pub(crate) fn edit_map<R>(
+    m: impl HandleKey<MapHandle>,
+    edit: impl FnOnce(&mut ee_sim::world::Map) -> R,
+    world: &mut ee_sim::World,
+) -> R {
+    edit(world.map_by_handle_mut(m).expect("installed map"))
 }
-pub(crate) fn with_tile<R>(tile: usize, read: impl FnOnce(&ee_sim::world::Tile) -> R, world: &ee_sim::World) -> R {
-    read(world.tile_by_handle(tile as u64).expect("installed tile"))
+pub(crate) fn with_tile<R>(
+    tile: impl HandleKey<TileHandle>,
+    read: impl FnOnce(&ee_sim::world::Tile) -> R,
+    world: &ee_sim::World,
+) -> R {
+    read(world.tile_by_handle(tile).expect("installed tile"))
 }
 pub(crate) fn edit_tile<R>(
-    tile: usize,
+    tile: impl HandleKey<TileHandle>,
     edit: impl FnOnce(&mut ee_sim::world::Tile) -> R,
     world: &mut ee_sim::World,
 ) -> R {
-    edit(world.tile_by_handle_mut(tile as u64).expect("installed tile"))
+    edit(world.tile_by_handle_mut(tile).expect("installed tile"))
 }
 struct Names {
     mHostGameName: WideText,
@@ -778,8 +791,8 @@ mod tests {
         let (_, key) = map.take_next_tile(3.0).unwrap();
         let id = first.install_map(map);
         first.install_map(Box::new(ee_sim::world::Map::new(2.0)));
-        edit_tile(key as usize, |t| t.set_height(4.0), &mut first);
-        assert_eq!(with_tile(key as usize, |t| t.height(), &first), 4.);
+        edit_tile(key, |t| t.set_height(4.0), &mut first);
+        assert_eq!(with_tile(key, |t| t.height(), &first), 4.);
         assert!(second.tile_by_handle(key).is_none());
         let removed = first.remove_map(id).unwrap();
         assert!(first.tile_by_handle(key).is_none());

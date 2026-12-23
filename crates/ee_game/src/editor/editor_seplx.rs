@@ -109,7 +109,7 @@ pub(crate) fn collect_techs(sim_world: &mut ee_sim::World) {
 #[cfg(not(test))]
 pub(crate) fn visible_techs(filter: TechFilter, player: PlayerId, sim_world: &ee_sim::World) -> [Vec<i32>; 2] {
     use crate::tech_tree::objects::{get, nd, nf, player_tree};
-    let tree = player_tree(crate::gamecpp::records::player_at(sim_world, player.index()), sim_world);
+    let tree = player_tree(crate::gamecpp::records::player_in(sim_world, player.index()), sim_world);
     TECHS.with(|t| {
         let mut lists = [Vec::new(), Vec::new()];
         for &id in &t.borrow()[filter as usize] {

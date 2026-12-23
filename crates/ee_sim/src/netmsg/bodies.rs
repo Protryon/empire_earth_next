@@ -570,7 +570,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     ) -> OrderResult {
         #[cfg(not(test))]
         {
-            crate::units::ffi::unit_order(self.owner, player, group.map_or(0, GroupId::to_raw), order, sim_world)
+            crate::units::ffi::unit_order(self.owner, player, group, order, sim_world)
         }
         #[cfg(test)]
         {
@@ -762,7 +762,34 @@ pub(super) enum OrderRoute {
     SenderGroup,
 }
 
+/// The farthest tile an order may name. The largest map ends far before it, and a click beside the map stays near it.
+const FARTHEST: i32 = 0x4000;
+
+fn is_near_tile(at: [i64; 2]) -> bool {
+    at.iter().all(|v| v.unsigned_abs() <= FARTHEST.unsigned_abs().into())
+}
+
 impl Order {
+    /// Whether the order names places and a facing that a game can send.
+    pub(super) fn is_near(&self) -> bool {
+        // (a facing is an angle in radians; a comparison with no number is false)
+        const LARGEST_FACING: f32 = 100.0;
+        let point = |at: [f32; 2]| at.iter().all(|v| v.abs() <= FARTHEST as f32);
+        match *self {
+            Self::AddPatrolPoint { x, y }
+            | Self::AttackGround { x, y }
+            | Self::SetAirportCommand { x, y, .. }
+            | Self::SetRallyGoal { x, y, .. }
+            | Self::HackNewUnit { x, y, .. } => point([x, y]),
+            Self::PathTo { x, y, facing, .. } => point([x, y]) && facing.abs() <= LARGEST_FACING,
+            Self::BuildWall { start, end, .. } => point(start.into()) && point(end.into()),
+            Self::BuildUnit { x, y, .. } | Self::UnloadTransport { x, y } => is_near_tile([x, y]),
+            Self::BuildGate(GateOrder { tile, .. }) => is_near_tile(tile.map(i64::from)),
+            Self::CastCalamity { x, y, .. } => is_near_tile([x, y].map(i64::from)),
+            _ => true,
+        }
+    }
+
     pub(super) fn route(self, record: &Record<'_>) -> OrderRoute {
         match self {
             Self::BuildGate(_) => OrderRoute::Independent,
@@ -788,6 +815,9 @@ impl OrderResult {
 
 fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8, sim_world: &mut crate::World) -> bool {
     let Some(order) = decode_order(&b.m, message_type) else { return false };
+    if !order.is_near() {
+        return true;
+    }
     let (player, group) = match order.route(&b.m) {
         OrderRoute::Independent => (None, None),
         OrderRoute::NamedGroup(index) => {
@@ -1103,17 +1133,27 @@ impl PlayerOrder {
             Self::LockCivilizations { local } => lock_other_civilizations(world, local),
             Self::ChatType { sender } => world.player_by_handle_mut(sender)?.saved.mChatType = record.u32(1),
             Self::ChatTarget { sender } => {
-                world.player_by_handle_mut(sender)?.saved.mSendChatMessage[record.i32(1) as usize] = record.bool(2);
+                let player = usize::try_from(record.i32(1)).ok()?;
+                *world.player_by_handle_mut(sender)?.saved.mSendChatMessage.get_mut(player)? = record.bool(2);
             }
-            Self::Tribute { message, from, to, amounts, ref order } => {
+            Self::Tribute { message, from, to, mut amounts, ref order } => {
+                // (no such player: nothing leaves the form)
+                to?;
                 for &r in order {
+                    let paid = from.map_or(0, |p| accepted::pay_from_held(world, p, i32::from(r), amounts[r as usize]));
+                    amounts[r as usize] = paid;
+                    if paid == 0 {
+                        continue;
+                    }
                     let transfer = crate::units::player_stats::Tribute {
                         resource: i32::from(r),
                         amount: amounts[r as usize] as i32,
                     };
                     transfer.transfer_in(world, from, to);
                 }
-                return Some(PlayerNotice::Tribute { message, from, to, amounts });
+                if amounts.iter().any(|&amount| amount > 0) {
+                    return Some(PlayerNotice::Tribute { message, from, to, amounts });
+                }
             }
         }
         None
@@ -1295,7 +1335,28 @@ impl GameSpeed {
         (record.message_type == t::GAME_SPEED).then(|| Self(record.f32(1)))
     }
 
+    /// The lowest and the highest speed of the players' speed keys: the world table's range, whose end is the rules'
+    /// last speed when they have any.
+    pub fn range(data: &ee_data::tables::SimulationData) -> [f32; 2] {
+        let range = data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as u32);
+        let fastest = data.rules.game_options.speeds.last();
+        [range.mFloatValue, fastest.map_or(range.mFloatValue2, |speed| data.rule_float(&speed.factor))]
+    }
+
+    /// Whether the speed keys can send this speed. They step from the `current` one, which a scenario may have set
+    /// outside the range.
+    fn is_offered(&self, world: &crate::World, current: Option<f32>) -> bool {
+        let [lowest, highest] = Self::range(&world.data);
+        // (false when it is no number)
+        self.0 > 0.0
+            && self.0 >= current.map_or(lowest, |speed| speed.min(lowest))
+            && self.0 <= current.map_or(highest, |speed| speed.max(highest))
+    }
+
     pub(super) fn apply_in(self, world: &mut crate::World, ticks_per_second: u32) {
+        if !self.is_offered(world, world.standalone_speed()) {
+            return;
+        }
         world.set_standalone_rate(ticks_per_second, self.0);
     }
 
@@ -1306,6 +1367,9 @@ impl GameSpeed {
         ticks_per_second: u32,
     ) {
         if !std::ptr::eq(receiver, world.shared.as_ref()) {
+            return;
+        }
+        if !self.is_offered(world, Some(world.rts_record.mGameSpeed)) {
             return;
         }
         world.rts_record.mGameSpeed = self.0;
@@ -2359,6 +2423,9 @@ mod tests {
         let mut game = crate::World::new();
         let receiver = game.shared.clone();
         let mut world = crate::World::new();
+        for world in [&mut game, &mut world] {
+            world.install_data(speed_table());
+        }
         let kind = t::GAME_SPEED;
         let before = game.rts_record.mGameSpeed;
         GameSpeed(2.).apply_live(&mut game, &world.shared, 16);
@@ -2554,6 +2621,9 @@ mod tests {
             .on(Question::Sender, from as i64)
             .on(Question::ByIndex, to.raw_u64() as i64)
             .on(Question::Current, to.raw_u64() as i64);
+        h.simulation_owner().update(|world| {
+            world.player_by_handle_mut(from).unwrap().fields.mTributeHeld = [21, 35, 44, 52, 63];
+        });
         let mut r = record(
             t::PAY_TRIBUTE,
             &[
@@ -2616,6 +2686,111 @@ mod tests {
         (h, sender.raw_u64())
     }
 
+    /// Speeds from 0.5 to 2.5.
+    fn speed_table() -> std::sync::Arc<ee_data::tables::SimulationData> {
+        let mut data = ee_data::tables::SimulationData::default();
+        let row = ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as usize;
+        data.world_entries.resize(row + 1, Default::default());
+        (data.world_entries[row].mFloatValue, data.world_entries[row].mFloatValue2) = (0.5, 2.5);
+        data.into()
+    }
+
+    #[test]
+    fn the_game_keeps_its_speed_when_a_message_names_one_the_keys_do_not_offer() {
+        // (the game's speed, the message's, the one that holds then)
+        let (nan, inf) = (f32::NAN, f32::INFINITY);
+        let far = [nan, inf, -inf, 0.0, -0.0, -1.0, 1e-30, 0.4, 2.6, 1e30].map(|v| (1.5, v, 1.5));
+        // a scenario may have set a speed outside the range: a step back towards it is offered
+        let near = [(1.5, 0.5, 0.5), (1.5, 2.5, 2.5), (4.0, 3.5, 3.5), (4.0, 4.5, 4.0), (0.25, 0.75, 0.75)];
+        for (current, speed, kept) in far.into_iter().chain(near) {
+            let mut game = crate::World::new();
+            game.install_data(speed_table());
+            game.rts_record.mGameSpeed = current;
+            game.set_physics_rate(20, current);
+            let receiver = game.shared.clone();
+            GameSpeed(speed).apply_live(&mut game, &receiver, 20);
+            assert_eq!(game.rts_record.mGameSpeed, kept, "{speed} at {current}");
+            assert_eq!(game.saved_physics().mTicksPerGameSecond, 20.0 / kept, "{speed} at {current}");
+            let mut replay = crate::World::new();
+            replay.install_data(speed_table());
+            replay.set_standalone_rate(20, current);
+            GameSpeed(speed).apply_in(&mut replay, 20);
+            assert_eq!(replay.standalone_speed(), Some(kept), "{speed} at {current}");
+            assert_eq!(replay.saved_physics().mTickTimeMs, game.saved_physics().mTickTimeMs);
+        }
+    }
+
+    #[test]
+    fn an_aircraft_is_not_sent_far_beside_the_map() {
+        let sim_world = &mut crate::World::new();
+        for (v, sent) in [(i32::MIN, 0), (-0x4001, 0), (0x4001, 0), (i32::MAX, 0), (-1, 1), (900, 1)] {
+            for field in [1, 2] {
+                let mut host = Script::default()
+                    .on(Question::FindUnit, 0x70)
+                    .on(Question::Unit(UnitField::Complex), 0x70)
+                    .on(Question::Unit(UnitField::Category), CATEGORY_AIRPLANE.into());
+                let mut r = record(t::SCRAMBLE_AIRCRAFT, &[(field, &v.to_le_bytes())]);
+                run(&mut host, t::SCRAMBLE_AIRCRAFT, &mut r, &[], sim_world);
+                assert_eq!(host.commands.len(), sent, "field {field}, tile {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_order_far_beside_the_map_is_skipped() {
+        let sim_world = &mut crate::World::new();
+        let point = |x: f32, y: f32| [x.to_le_bytes(), y.to_le_bytes()].concat();
+        let far = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e9, -1e30];
+        let orders = |kind, fields: &[(u32, &[u8])], sim_world: &mut crate::World| {
+            let mut host = Script::default().on(Question::Sender, 0x50).on(Question::ByIndex, 0x40);
+            run(&mut host, kind, &mut record(kind, fields), &[], sim_world);
+            host.orders.len()
+        };
+        for (v, sent) in far.map(|v| (v, 0)).into_iter().chain([(-3.5, 1), (900.0, 1)]) {
+            for at in [point(v, 5.0), point(5.0, v)] {
+                assert_eq!(orders(t::SET_RALLY_GOAL, &[(1, &at)], sim_world), sent, "rally point {v}");
+                assert_eq!(orders(t::SET_AIRPORT_COMMAND, &[(1, &at)], sim_world), sent, "airport {v}");
+                assert_eq!(orders(t::BUILD_UNIT, &[(1, &at)], sim_world), sent, "{v}");
+                for wall in [[&at, &point(1.0, 1.0)], [&point(1.0, 1.0), &at]] {
+                    let fields: [(u32, &[u8]); 2] = [(1, wall[0]), (2, wall[1])];
+                    assert_eq!(orders(t::BUILD_WALL, &fields, sim_world), sent, "wall {v}");
+                }
+            }
+            for fields in [[v, 5.0], [5.0, v]].map(|at| at.map(f32::to_le_bytes)) {
+                assert_eq!(orders(t::ATTACK_GROUND, &[(1, &fields[0]), (2, &fields[1])], sim_world), sent, "{v}");
+                assert_eq!(orders(t::PATH_TO, &[(2, &fields[0]), (3, &fields[1])], sim_world), sent, "path {v}");
+            }
+        }
+        for (facing, sent) in far.map(|v| (v, 0)).into_iter().chain([(-3.2, 1), (6.3, 1)]) {
+            assert_eq!(orders(t::PATH_TO, &[(1, &facing.to_le_bytes())], sim_world), sent, "facing {facing}");
+        }
+        for (v, sent) in [(i32::MIN, 0), (i32::MAX, 0), (-1, 1), (900, 1)] {
+            for (kind, field) in [(t::UNLOAD_TRANSPORT, 2), (t::UNLOAD_TRANSPORT, 3), (t::CAST_CALAMITY, 3)] {
+                assert_eq!(orders(kind, &[(field, &v.to_le_bytes())], sim_world), sent, "message {kind:#x}, tile {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_market_trades_only_the_store_s_resources() {
+        let sim_world = &mut crate::World::new();
+        let (mut h, sender) = market(250, 400);
+        let store = |h: &Script| {
+            h.simulation_owner().inspect(|world| {
+                let s = &world.player_by_handle(sender).unwrap().saved;
+                (s.mResourceCaps, s.mResourceTrade)
+            })
+        };
+        let before = store(&h);
+        for resource in [i32::MIN, -1, 0, 1, 7, i32::MAX] {
+            for sell in [0, 1] {
+                let mut r = record(t::EXCHANGE_RESOURCES, &[(1, &[sell]), (2, &resource.to_le_bytes()), (3, &[1])]);
+                run(&mut h, t::EXCHANGE_RESOURCES, &mut r, &[], sim_world);
+                assert_eq!(store(&h), before, "resource {resource}, sell {sell}");
+            }
+        }
+    }
+
     #[test]
     fn five_sales_reprice_each_lot_and_capture_empty_attempts() {
         let sim_world = &mut crate::World::new();
@@ -2643,6 +2818,89 @@ mod tests {
             let s = &world.player_by_handle(sender).unwrap().saved;
             assert_eq!((s.mResourceCaps[2], s.mResourceCaps[5], s.mResourceTrade[0]), (0, 246, -250));
         });
+    }
+
+    /// Player 2 sends as slot 3.
+    #[test]
+    fn a_player_changes_only_the_own_store() {
+        let mut world = crate::World::new();
+        for (index, slot) in [(1, 0xfe), (2, 3)] {
+            let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = slot;
+            player.saved.mResourceCaps[2] = 300;
+            assert!(world.set_player(crate::ids::PlayerId::new(index).unwrap(), player).is_none());
+        }
+        let stores = |world: &crate::World| {
+            [1, 2].map(|i| world.player(crate::ids::PlayerId::new(i).unwrap()).unwrap().saved.mResourceCaps[2])
+        };
+        let orders = [
+            (1i32, 1, [300, 300]),
+            (1, 0, [300, 300]),
+            (2, 0, [300, 100]),
+            (2, 1, [300, 300]),
+            // nothing is held any more
+            (2, 1, [300, 300]),
+        ];
+        for (index, add, left) in orders {
+            let fields: [(u32, &[u8]); 4] =
+                [(1, &200u32.to_le_bytes()), (2, &index.to_le_bytes()), (3, &2i32.to_le_bytes()), (4, &[add])];
+            let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
+            AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(&mut world);
+            assert_eq!(stores(&world), left, "player {index}, add {add}");
+        }
+        for resource in [i32::MIN, -1, 0, 1, 7, i32::MAX] {
+            for add in [0, 1] {
+                let fields: [(u32, &[u8]); 4] =
+                    [(1, &1u32.to_le_bytes()), (2, &2i32.to_le_bytes()), (3, &resource.to_le_bytes()), (4, &[add])];
+                let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
+                AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(&mut world);
+                assert_eq!(stores(&world), [300, 300], "resource {resource}, add {add}");
+            }
+        }
+    }
+
+    /// A form with a fee of 0.4: 100 food (140 with the fee) taken for a tribute, one of 60 paid, the rest given back.
+    #[test]
+    fn a_tribute_pays_and_gives_back_only_what_its_form_holds() {
+        let mut world = crate::World::new();
+        let [from, to] = [(1, 3), (2, 4)].map(|(index, slot)| {
+            let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = slot;
+            player.fields.mTributeFee = 0.4;
+            player.saved.mResourceCaps[2] = 300;
+            let handle = world.name_player(&mut player);
+            assert!(world.set_player(crate::ids::PlayerId::new(index).unwrap(), player).is_none());
+            handle
+        });
+        let food = |world: &crate::World| [from, to].map(|p| world.player_by_handle(p).unwrap().saved.mResourceCaps[2]);
+        fn stock(world: &mut crate::World, resource: i32, amount: u32, add: u8) {
+            let fields: [(u32, &[u8]); 4] =
+                [(1, &amount.to_le_bytes()), (2, &1i32.to_le_bytes()), (3, &resource.to_le_bytes()), (4, &[add])];
+            let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
+            AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(world);
+        }
+        let pay = |world: &mut crate::World, amount: u32| {
+            let amounts = [0, 0, amount, 0, 0, 0, 0];
+            let order = PlayerOrder::Tribute { message: 0, from: Some(from), to: Some(to), amounts, order: vec![2] };
+            let mut r = record(t::PAY_TRIBUTE, &[]);
+            order.apply_in(world, &Record::new(t::PAY_TRIBUTE, &mut r)).is_some()
+        };
+        // nothing is held yet: neither paid nor given back; more than there is: not taken
+        assert!(!pay(&mut world, 100));
+        stock(&mut world, 2, 100, 1);
+        stock(&mut world, 2, 301, 0);
+        stock(&mut world, 2, 301, 1);
+        assert_eq!(food(&world), [300, 300]);
+        stock(&mut world, 2, 140, 0);
+        assert!(pay(&mut world, 60));
+        assert_eq!(food(&world), [160, 360]);
+        stock(&mut world, 2, 140, 1);
+        assert_eq!(food(&world), [216, 360]);
+        assert!(!pay(&mut world, 1));
+        // more than the form holds: what it holds is paid
+        stock(&mut world, 2, 50, 0);
+        assert!(pay(&mut world, u32::MAX));
+        assert_eq!(food(&world), [166, 410]);
     }
 
     #[test]
@@ -2808,8 +3066,8 @@ mod tests {
         let source = world.register_unplaced_player(staged);
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 3;
-        header.rts.mPlayers[1] = source.raw();
-        header.rts.mPlayers[2] = buyer as usize;
+        header.rts.mPlayers[1] = Some(source);
+        header.rts.mPlayers[2] = crate::ids::PlayerHandle::from_u64(buyer);
         header.fields.mCurrentPlayer = 2;
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let mut bytes = record(t::IMPROVE_UNIT, &[(1, &id.to_le_bytes()), (2, &4i32.to_le_bytes())]);
@@ -2892,7 +3150,7 @@ mod tests {
         let players = [0, 1, 2, 3].map(|slot| {
             let mut p = Box::new(Player::new());
             p.rts.mPlayerID = slot;
-            header.rts.mPlayers[slot as usize] = world.name_player(&mut p).raw();
+            header.rts.mPlayers[slot as usize] = Some(world.name_player(&mut p));
             world.register_unplaced_player(p)
         });
         h.answers.push((Question::Current, players[1].raw_u64() as i64));
@@ -2987,6 +3245,10 @@ mod tests {
         run(&mut h, kind, &mut record(kind, &[]), &[], sim_world);
         let kind = t::SELECT_CUSTOM_PLAYER_FOR_CHAT;
         run(&mut h, kind, &mut record(kind, &[(1, &2_i32.to_le_bytes()), (2, &[1])]), &[], sim_world);
+        // (a number that names no player)
+        for player in [-1, 17, i32::MAX] {
+            run(&mut h, kind, &mut record(kind, &[(1, &player.to_le_bytes()), (2, &[1])]), &[], sim_world);
+        }
         let kind = t::SELECT_PLAYER_CHAT_TYPE;
         run(&mut h, kind, &mut record(kind, &[(1, &4_i32.to_le_bytes())]), &[], sim_world);
         let kind = t::REPORT_STATISTICS;
@@ -3070,7 +3332,10 @@ mod tests {
                 world.install_legacy_physics(saved);
                 world.publish_clock();
             });
-            run(&mut h, kind, &mut record(kind, &[(1, &[1])]), &[], sim_world);
+            // (the airports have two queues)
+            for queue in [1, 2, u8::MAX] {
+                run(&mut h, kind, &mut record(kind, &[(1, &[queue])]), &[], sim_world);
+            }
         }
         assert!(h.commands.is_empty());
         h.simulation_owner().inspect(|world| {

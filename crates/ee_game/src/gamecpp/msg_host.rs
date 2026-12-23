@@ -93,16 +93,16 @@ impl MsgHost for Network<'_> {
         super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8
     }
     fn sender(&mut self, message: u64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P)), sim_world))
+        player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P)), sim_world)
     }
     fn player(&mut self, index: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, index as usize))
+        crate::gamecpp::records::player_in(sim_world, index as usize)
     }
     fn current(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world))
+        crate::gamecpp::map::local(sim_world)
     }
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> Option<ee_sim::ids::GroupId> {
-        super::records::with_player(player, |p| p.objects.mActiveGroup, sim_world)
+        super::records::try_with_player(player, |p| p.objects.mActiveGroup, sim_world)?
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
@@ -114,7 +114,7 @@ impl MsgHost for Network<'_> {
         msg_body(self.owner, body, message as P, self.shared, sim_world);
     }
     fn player_command(&mut self, player: Option<PlayerHandle>, command: PlayerCommand, sim_world: &mut ee_sim::World) {
-        msg_player_act(self.owner, command, PlayerHandle::opt_raw(player), sim_world);
+        msg_player_act(self.owner, command, player, sim_world);
     }
     fn world_command(&mut self, message: u64, command: WorldCommand, sim_world: &mut ee_sim::World) {
         msg_world_act(message as P, command, self.shared, self.owner, sim_world);
@@ -209,7 +209,7 @@ impl Network<'_> {
                     Some(PlayerStep::Stance(order)) => {
                         let sender = order.sender;
                         order.finish(self.owner, super::minimap::ee_gamecpp_minimap_redraw, sim_world);
-                        announce_stance(sender.raw(), message as P, sim_world);
+                        announce_stance(sender, message as P, sim_world);
                     }
                     Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner, sim_world),
                     None => {}
@@ -271,5 +271,23 @@ mod tests {
         assert!(option(&mut o, 18, 1));
         assert!(o.mLockDifficulty);
         assert!(!option(&mut o, 19, 1));
+    }
+
+    /// The number comes from another machine.
+    #[test]
+    fn a_number_that_names_no_player_has_no_player_and_no_group() {
+        let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let shared = owner.shared();
+        let mut host = Network { owner, shared: &shared };
+        let mut world = ee_sim::World::new();
+        let mut player = Box::new(ee_sim::world::Player::new());
+        let handle = world.name_player(&mut player);
+        world.register_unplaced_player(player);
+        world.rts_record.mPlayers[1] = Some(handle);
+        assert_eq!(host.player(1, &world), Some(handle));
+        for index in [-1, 0, 2, 17, 255, i64::from(i32::MAX)] {
+            let player = host.player(index, &world);
+            assert_eq!((player, host.group(player, &world)), (None, None), "player {index}");
+        }
     }
 }

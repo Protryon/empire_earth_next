@@ -5,6 +5,7 @@ use crate::civilization::civ_host::civilizations_directory;
 use crate::civilization::civ_whole::{self, CbHost, CivQuestion};
 use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
+use ee_sim::ids::PlayerHandle;
 
 /// The builder's host in the game.
 pub(crate) type Host = crate::civilization::civ_host::Host<Ffi>;
@@ -75,19 +76,14 @@ impl CbHost for Host {
 pub(crate) fn apply_civilization_file(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     name: &[u8],
-    player: usize,
+    player: Option<PlayerHandle>,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
     let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(sim_world);
     let mut io = Ffi;
     let result = match crate::civilization::civ_load::resolve(&mut io, &files, name) {
         Ok(choice) => {
-            let purchase = choice.begin(
-                owner,
-                ee_sim::ids::PlayerHandle::from_raw(player),
-                Some(crate::civilization::allow_custom(sim_world)),
-                sim_world,
-            );
+            let purchase = choice.begin(owner, player, Some(crate::civilization::allow_custom(sim_world)), sim_world);
             if let Some(capture) = purchase.capture() {
                 crate::civilization::civ_capture::manager(&mut io, capture);
             }
@@ -107,10 +103,10 @@ pub(crate) fn apply_civilization_file(
 /// Copy the player's file name before loading can change its civilization.
 pub(crate) fn apply_player_civilization(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: usize,
+    player: Option<PlayerHandle>,
     sim_world: &mut ee_sim::World,
 ) {
-    if player == 0 {
+    if player.is_none() {
         return;
     }
     let name = crate::gamecpp::records::with_player(player, |p| p.names.mCivilizationFile.bytes_vec(), sim_world);

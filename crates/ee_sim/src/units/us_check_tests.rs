@@ -126,7 +126,10 @@ fn chain_checksums_wrap_separately_and_use_the_linked_complex_record() {
     u.rts.mTileY = 1;
     u.unit.mHitPoints = -7;
     u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(parent.to_raw());
-    u.tile_node = Some(crate::world::unit::RtsUnitLink { prev: 1, next: 8 });
+    u.tile_node = Some(crate::world::unit::RtsUnitLink {
+        prev: Some(crate::world::unit::Before::Head),
+        next: UnitHandle::from_u64(8),
+    });
     assert_eq!(chain_entry(&w, w.units().get(parent).unwrap()), (73, [u32::MAX, 0x8000_0005], UnitHandle::from_u64(8)));
     // AI reads the owned link, even with a null tile-node field.
     w.units_mut().chain_first = Some(parent);

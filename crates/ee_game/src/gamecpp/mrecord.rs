@@ -430,7 +430,6 @@ pub fn ga_value(v: &ActionValue) -> EeGamecppMrValue<'static> {
 }
 
 /// Game action messages carry at most seven fields, in wire order.
-#[cfg(not(test))]
 pub(crate) fn action_record(kind: u32, values: &[ActionValue]) -> P {
     let fields: Vec<_> = values.iter().take(7).map(ga_value).collect();
     new_record(kind as u8, &fields)

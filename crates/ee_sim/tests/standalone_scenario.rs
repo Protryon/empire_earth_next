@@ -83,7 +83,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     human.rts.mObserverMode = false;
     human.kind.mKind = EeUnitsPlayerKindTag::Human;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut human).raw();
+    header.rts.mPlayers[1] = Some(world.name_player(&mut human));
     world.set_player(PlayerId::new(1).unwrap(), human);
 
     let store = world.scenario_mut();
@@ -195,7 +195,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
             player.rts.mObserverMode = false;
             player.kind.mKind = EeUnitsPlayerKindTag::Human;
             player.saved.mEndOfGameCount = 1;
-            header.rts.mPlayers[slot as usize] = world.name_player(&mut player).raw();
+            header.rts.mPlayers[slot as usize] = Some(world.name_player(&mut player));
             world.set_player(PlayerId::new(slot as u8).unwrap(), player);
             teams_ffi::set_team_in(&mut world, slot as usize - 1, &[slot]);
         }
@@ -322,7 +322,7 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
     let mut live = World::new();
     let published = install(&mut live, 1);
     let staging = install(&mut live, 2);
-    header.rts.mMap = MapHandle::opt_raw(published);
+    header.rts.mMap = published;
     let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
     GameSession::publish(&mut live, publication);
     let live = WorldStore::new(live);
@@ -1279,7 +1279,7 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     human.rts.mObserverMode = false;
     human.kind.mKind = EeUnitsPlayerKindTag::Human;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut human).raw();
+    header.rts.mPlayers[1] = Some(world.name_player(&mut human));
     world.set_player(PlayerId::new(1).unwrap(), human);
     world.storms.install_manager(weather_key(1));
     world.publish_clock();

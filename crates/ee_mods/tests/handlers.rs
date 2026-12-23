@@ -1,10 +1,10 @@
 //! The handlers of events, the properties and `ee.player`, over a game made up for the tests.
 
 use ee_data::mod_commands::{CommandValue, ModCommand};
-use ee_data::mod_events::{PropertyOf, ScriptValue, SimEvent};
+use ee_data::mod_events::{PropertyOf, ScriptValue, SimEvent, ViewEvent};
 use ee_data::traits::{LayerChoice, LayerMode, TextureLayer};
 use ee_mods::{load, strings, Change, Game, GameKind, Handlers, Loaded, Options, PlayerFacts, PlayerNumber};
-use ee_mods::{Resource, TechnologyFacts};
+use ee_mods::{Answered, Machine, Part, Resource, SoundCounts, Sounds, TechnologyFacts};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
@@ -39,7 +39,7 @@ fn run(test: &str, mods: &[(&str, &str, &str)]) -> Loaded {
 
 fn start(loaded: &Loaded) -> Handlers {
     assert!(loaded.left_out.is_empty(), "{:?}", loaded.log);
-    loaded.scripts.as_ref().expect("a mod has handlers").start().unwrap()
+    loaded.scripts.as_ref().expect("a mod has handlers").start(Part::Simulation).unwrap()
 }
 
 /// Two players, 0 and 1. Its technology 77 calls the handlers when it is researched.
@@ -408,7 +408,11 @@ fn handlers_that_cause_each_other_are_stopped() {
 fn wrong_declarations_leave_the_mod_out() {
     for (test, ini, lua, why) in [
         ("unknown", "", r#"ee.on("unit_moved", print)"#, "no event \"unit_moved\" (the events: unit_placed"),
-        ("not_yet", "", r#"ee.on("can_gather", print)"#, "does not have the event yet"),
+        ("not_yet", "", r#"ee.on("editor_made", print)"#, "does not have the event yet"),
+        ("ui", "", "ee.camera_shape { fog_start = 1 }", "fog_start is above 0 and below 1"),
+        ("camera", "", "ee.camera_shape { zoom = 1 }", "no zoom (field_of_view, view_distance, fog_start)"),
+        ("store", "", r#"ee.store.set("settings", "a", "1")"#, "is not a script's to write"),
+        ("store_line", "", r#"ee.store.set("Own", "a", "1\n2")"#, "are one line each"),
         ("no_function", "", r#"ee.on("tick_end")"#, "the handler is a function"),
         ("cosmetic", "Kind=cosmetic", r#"ee.on("tech_cost", print)"#, "a cosmetic mod answers no question"),
         ("cosmetic_keeps", "Kind=cosmetic", "ee.properties.unit { a = 1 }", "a cosmetic mod keeps nothing"),
@@ -431,7 +435,7 @@ fn wrong_declarations_leave_the_mod_out() {
     let bad = r#"ee.on("tick_end", print) ee.properties.unit { a = 1 } error("no")"#;
     let loaded = run("one_fails", &[("bad", "", bad), ("good", "", good)]);
     assert!(loaded.running.len() == 1 && loaded.properties.is_empty());
-    let handlers = loaded.scripts.as_ref().unwrap().start().unwrap();
+    let handlers = loaded.scripts.as_ref().unwrap().start(Part::Simulation).unwrap();
     Fake::new(&loaded, Some(&handlers)).call(SimEvent::TickEnd, &[], None);
     assert_eq!(handlers.take_log(), ["good: heard"]);
 }
@@ -443,6 +447,130 @@ fn the_scripts_identity_tells_their_files_apart() {
     assert_eq!(one, of("ee.on('tick_end', print)", ""));
     assert_ne!(one, of("ee.on('tick_end', print) ", ""));
     assert!(of("ee.on('tick_end', print)", "Kind=cosmetic").is_empty());
+}
+
+struct Speaker;
+
+impl Machine for Speaker {
+    fn sounds(&self) -> Option<Sounds> {
+        let of = |asked, played| SoundCounts { asked, played, replaced: 1, paused: 0, dropped: asked - played };
+        Some(Sounds { channels: 32, in_use: 3, samples: vec![(7, of(5, 4)), (900, of(2, 2))] })
+    }
+}
+
+fn present(loaded: &Loaded) -> Handlers {
+    assert!(loaded.left_out.is_empty(), "{:?}", loaded.log);
+    loaded.scripts.as_ref().unwrap().start(Part::Presentation(Arc::new(Speaker))).unwrap()
+}
+
+#[test]
+fn what_the_screen_shows_is_asked_in_a_state_of_its_own() {
+    let rules = r#"
+        local seen = 0
+        ee.on("unit_opacity", function(unit, opacity) seen = seen + 1 return opacity / 2 end)
+        ee.on("tick_end", function() ee.log("tick " .. seen) end)
+        ee.on("selection_card", function(unit, class, family, category, card) return class end)
+        ee.on("frame_shown", function(ms) ee.log("frame " .. ms .. " gold " .. ee.player(1):resource("gold")) end)
+        ee.on("camera_follow_ends", function(unit, ends) ee.player(1):spend { gold = 1 } return false end)"#;
+    let looks = r#"
+        ee.on("selection_card", function(unit, class) if unit == 2 then return 5 end end)
+        ee.on("tick_end", function() ee.log("ticks here") end)
+        ee.on("player_tick", function(player) ee.player(player):add_tag("x") end)"#;
+    let loaded = run("presentation", &[("rules", "", rules), ("views", "Kind=cosmetic", looks)]);
+    let scripts = loaded.scripts.as_ref().unwrap();
+    assert!(scripts.events().has(SimEvent::TickEnd) && !scripts.events().has(SimEvent::PlayerTick));
+    assert!(scripts.watched().has(SimEvent::TickEnd) && scripts.watched().has(SimEvent::PlayerTick));
+    assert!(scripts.views().has(ViewEvent::UnitOpacity) && !scripts.views().has(ViewEvent::CanGather));
+    let (simulation, shown) = (start(&loaded), present(&loaded));
+    let game = Fake::new(&loaded, Some(&simulation));
+
+    let half = shown.ask(&game, ViewEvent::UnitOpacity, &[Whole(1)], Number(0.5));
+    assert_eq!(half, Answered { value: Number(0.25), by: Some(0) });
+    // the simulation's state has counted nothing, and hears nothing of the screen
+    game.call(SimEvent::TickEnd, &[], None);
+    assert_eq!(simulation.take_log(), ["rules: tick 0"]);
+    assert_eq!(simulation.ask(&game, ViewEvent::UnitOpacity, &[Whole(1)], Number(0.5)).by, None);
+
+    // whose answer it is: the last that changed it
+    let card = |unit| shown.ask(&game, ViewEvent::SelectionCard, &[unit, Whole(9), Whole(1), Whole(1)], Whole(-1));
+    let (one, two) = (card(Whole(1)), card(Whole(2)));
+    assert_eq!((one.value, two.value), (Whole(9), Whole(5)));
+    assert_ne!(one.by, two.by);
+
+    // the cosmetic mod hears the simulation's events here, the other mod in the simulation only
+    shown.call(&game, SimEvent::TickEnd, &[], None);
+    assert_eq!(shown.take_log(), ["views: ticks here"]);
+    shown.show(Some(&game), ViewEvent::FrameShown, &[Number(16.5)]);
+    assert_eq!(shown.take_log(), ["rules: frame 16.5 gold 100"]);
+
+    // nothing of the game changes here
+    let ends = shown.ask(&game, ViewEvent::CameraFollowEnds, &[Whole(1)], YesNo(true));
+    assert_eq!(ends.value, YesNo(true));
+    shown.call(&game, SimEvent::PlayerTick, &[Whole(1)], None);
+    let log = shown.take_log();
+    assert!(log.len() == 2 && log[0].contains("camera_follow_ends failed"), "{log:?}");
+    assert!(game.changes.borrow().is_empty());
+}
+
+#[test]
+fn a_machine_keeps_values_and_counts_sounds_where_no_game_follows_from_them() {
+    let lua = r#"
+        ee.log(tostring(ee.store.set("Seen", "Times", "3")) .. " " .. tostring(ee.store.get("Seen", "Times")))
+        ee.log(tostring(ee.sound.statistics()))
+        ee.on("frame_shown", function()
+            ee.store.set("Seen", "Times", tostring(math.tointeger(ee.store.get("Seen", "Times") or 0) + 1))
+            local s = ee.sound.statistics()
+            ee.log(ee.store.get("Seen", "Times"), s.channels, s.in_use, s.samples[7].dropped, s.samples[900].played)
+        end)"#;
+    let ini = "[Settings]\nhard = 1\n";
+    let loaded = run("machine_looks", &[("looks", "Kind=cosmetic", lua)]);
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("handlers/machine_looks/looks.ini");
+    assert!(loaded.log.iter().any(|l| l == "looks: true 3") && loaded.log.iter().any(|l| l == "looks: nil"));
+    assert!(fs::read_to_string(&file).unwrap().contains("Times = 3"));
+    fs::write(&file, ini.to_string() + &fs::read_to_string(&file).unwrap()).unwrap();
+    let shown = present(&loaded);
+    shown.take_log();
+    shown.show(None, ViewEvent::FrameShown, &[Number(1.0)]);
+    shown.show(None, ViewEvent::FrameShown, &[Number(1.0)]);
+    let log = shown.take_log();
+    assert!(log.len() == 2 && log[0].contains('4') && log[1].contains('5'), "{log:?}");
+    assert!(log[0].contains("32") && log[0].contains('3') && log[0].contains('1') && log[0].contains('2'));
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("Times = 5") && text.contains("hard = 1"), "{text}");
+
+    // a mod of the simulation: nothing while its scripts make the tables, an error in a handler of the simulation
+    let lua = r#"
+        ee.log(tostring(ee.store.set("Seen", "Times", "3")) .. " " .. tostring(ee.store.get("Seen", "Times")))
+        ee.on("tick_end", function() ee.store.get("Seen", "Times") end)
+        ee.on("tech_cost", function() return ee.sound.statistics().channels end)
+        ee.on("frame_shown", function() ee.log(tostring(ee.store.set("Seen", "Times", "1"))) end)"#;
+    let loaded = run("machine_rules", &[("rules", "", lua)]);
+    assert!(loaded.log.iter().any(|l| l == "rules: false nil"), "{:?}", loaded.log);
+    assert!(!Path::new(env!("CARGO_TARGET_TMPDIR")).join("handlers/machine_rules/rules.ini").exists());
+    let handlers = start(&loaded);
+    let game = Fake::new(&loaded, Some(&handlers));
+    game.call(SimEvent::TickEnd, &[], None);
+    assert_eq!(game.call(SimEvent::TechCost, &[Whole(1), Whole(7), Whole(5)], Some(Whole(90))), Some(Whole(90)));
+    let log = handlers.take_log();
+    assert!(log.len() == 2 && log.iter().all(|l| l.contains("this machine's own")), "{log:?}");
+    let shown = present(&loaded);
+    shown.show(Some(&game), ViewEvent::FrameShown, &[Number(1.0)]);
+    assert_eq!(shown.take_log().last().unwrap(), "rules: true");
+}
+
+#[test]
+fn the_camera_and_the_textures_are_declared() {
+    let one = r#"
+        ee.camera_shape { field_of_view = 40, fog_start = 0.5 }
+        ee.retexture("Inf04 - Phalanx", "textures/red_phalanx.png")
+        ee.on("lobby_key_needed", function() end)"#;
+    let two = "ee.camera_shape { field_of_view = 45, view_distance = 60 }";
+    let loaded = run("declared", &[("one", "", one), ("two", "Kind=cosmetic", two)]);
+    assert!(loaded.left_out.is_empty(), "{:?}", loaded.log);
+    let camera = loaded.camera;
+    assert_eq!((camera.field_of_view, camera.view_distance, camera.fog_start), (Some(45.0), Some(60.0), Some(0.5)));
+    let [painted] = &loaded.retextures[..] else { panic!("{:?}", loaded.retextures) };
+    assert!(painted.texture == "textures\\red_phalanx" && painted.epochs.len() > 10, "{painted:?}");
 }
 
 fn command(owner: &str, name: &str, values: Vec<CommandValue>) -> Vec<u8> {

@@ -109,6 +109,14 @@ pub trait CameraHost {
     fn front_clipping(&mut self) -> f32;
     /// the viewport's front, then rear clipping distance
     fn set_clipping(&mut self, front: f32, rear: f32);
+    /// The pitch that the mods have for the camera's
+    fn shown_pitch(&mut self, _zoom: f32, _mode: i32, pitch: f32, _sim_world: &ee_sim::World) -> f32 {
+        pitch
+    }
+    /// The rear clipping distance of the normal camera
+    fn view_distance(&mut self) -> f32 {
+        math::REAR_NORMAL
+    }
 }
 
 /// The terrain mesh through the host.
@@ -146,7 +154,8 @@ fn ypr(yaw: f32, pitch: f32, roll: f32) -> GeTransformation {
 /// `GetPitch(zoom, mode)` (the world's transformation for mode 2).
 pub fn pitch<H: CameraHost + ?Sized>(h: &mut H, zoom: f32, mode: i32, sim_world: &ee_sim::World) -> f32 {
     let world = h.world_transformation(sim_world);
-    math::pitch(zoom, mode_of(mode), &world)
+    let pitch = math::pitch(zoom, mode_of(mode), &world);
+    h.shown_pitch(zoom, mode, pitch, sim_world)
 }
 
 /// `GetOffset(step)`.
@@ -221,6 +230,7 @@ pub fn set_clipping_distances<H: CameraHost + ?Sized>(c: &EeAppCameraFields, h: 
         c.zoom,
         flags & EE_APP_CAMERA_FREE != 0,
         flags & EE_APP_CAMERA_FAR_REAR != 0,
+        h.view_distance(),
     );
     h.set_clipping(clipping.front, clipping.rear);
 }

@@ -3,7 +3,11 @@
 
 use crate::hud::{hud_sends, hud_views, icon_bar::*, icon_bar_ops};
 use crate::ui_host::game_cpp::{Cpp, Ffi};
+use ee_data::mod_events::{ScriptValue, ViewEvent};
+use ee_mods::Answered;
 use ee_sim::{ids::SavedUnitId, World};
+
+use crate::mods::presentation;
 
 pub(crate) enum Bar {
     Refresh(f32),
@@ -60,6 +64,31 @@ impl IconBarHost for Bar {
 
     fn no_goals(&mut self, unit: IconUnit, world: &World) -> bool {
         icon_bar_ops::no_goals(&mut Ffi, unit, world)
+    }
+
+    fn has_cards(&self) -> bool {
+        presentation::hears(ViewEvent::SelectionCard)
+    }
+
+    fn card(&mut self, unit: IconUnit, world: &World) -> Card {
+        let class = world.units().get_by_handle(unit.0).and_then(|u| world.class(u.unit.mUnitClass?));
+        let Some(class) = class.map(|class| &class.fields) else { return Card::OWN };
+        let args = [
+            world.script_unit(unit.0),
+            ScriptValue::Whole(class.mUnitType as i64),
+            ScriptValue::Whole(class.mFamily as i64),
+            ScriptValue::Whole(class.mCategory as i64),
+        ];
+        let own = ScriptValue::Whole(Card::OWN.number.into());
+        match presentation::ask(world, ViewEvent::SelectionCard, &args, own) {
+            Answered { value: ScriptValue::Whole(number), by } => Card { by, number: number as i32 },
+            _ => Card::OWN,
+        }
+    }
+
+    fn card_number(&mut self, first: IconUnit, count: usize, number: i32, world: &World) -> i32 {
+        let args = [world.script_unit(first.0), ScriptValue::Whole(count as i64)];
+        presentation::ask_whole(world, ViewEvent::SelectionCardNumber, &args, number)
     }
 
     fn sound(&mut self, sound: Sound) {

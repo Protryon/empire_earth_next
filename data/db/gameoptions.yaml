@@ -51,19 +51,19 @@ difficulties:                      # the damage table: the scale when exactly on
     ai_level: 0                    # the computer players' records: 0 easy, 1 medium, 2 hard
     damage_scale_human_target: difficulty_damage_scale.F
     damage_scale_human_attacker: difficulty_damage_scale.F2
-    ai_cheats: []                  # the computer players' cheats this difficulty keeps (docs/AI_RESEARCH.md; none: a fair game; any of cost, reveal, epochs, extra, popband, catchup, retire)
+    ai_cheats: []                  # the computer players' cheats this difficulty keeps (docs/Ai/AI_RESEARCH.md; none: a fair game; any of cost, reveal, epochs, extra, popband, catchup, retire)
   - id: medium
     name: 30248
     ai_level: 1                    # the computer players' records: 0 easy, 1 medium, 2 hard
     damage_scale_human_target: 1.0
     damage_scale_human_attacker: 1.0
-    ai_cheats: []                  # the computer players' cheats this difficulty keeps (docs/AI_RESEARCH.md; none: a fair game; any of cost, reveal, epochs, extra, popband, catchup, retire)
+    ai_cheats: []                  # the computer players' cheats this difficulty keeps (docs/Ai/AI_RESEARCH.md; none: a fair game; any of cost, reveal, epochs, extra, popband, catchup, retire)
   - id: hard
     name: 30270
     ai_level: 2                    # the computer players' records: 0 easy, 1 medium, 2 hard
     damage_scale_human_target: difficulty_damage_scale.F2
     damage_scale_human_attacker: difficulty_damage_scale.F
-    ai_cheats: []                  # the computer players' cheats this difficulty keeps (docs/AI_RESEARCH.md; none: a fair game; any of cost, reveal, epochs, extra, popband, catchup, retire)
+    ai_cheats: []                  # the computer players' cheats this difficulty keeps (docs/Ai/AI_RESEARCH.md; none: a fair game; any of cost, reveal, epochs, extra, popband, catchup, retire)
 unit_limit:
   minimum: unit_limit_range.L
   maximum: unit_limit_range.L2

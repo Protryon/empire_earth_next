@@ -353,7 +353,8 @@ fn an_effect_world_uses_the_admitted_input_count_and_walks_the_units() {
     owner.update(|world| {
         world.units_mut().chain_first = Some(f.soldier_id);
         let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
-        unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: f.tree_addr, prev: 0 });
+        unit.tile_node =
+            Some(crate::world::unit::RtsUnitLink { next: crate::ids::UnitHandle::from_raw(f.tree_addr), prev: None });
     });
     let mut header = crate::world::view_tests::FakeWorld::default();
     header.rts.mGameSpeed = 2.0;
@@ -775,7 +776,7 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
         (handle, manager, pending)
     });
     let mut header = Box::<crate::world::view_tests::FakeWorld>::default();
-    header.rts.mPlayers[2] = handle.raw();
+    header.rts.mPlayers[2] = Some(handle);
     let mut table =
         Table { manager: manager.to_raw(), seed: 91, header: Some(header.publish_installed()), ..Default::default() };
     crate::scenario::world_views::fixture_scene(None)

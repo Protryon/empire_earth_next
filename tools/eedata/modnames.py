@@ -26,7 +26,7 @@ CRATES = ROOT / 'crates'
 HEAD = ('# What mods may name in the game\'s data: written by eedata.py modnames, compared by eedata.py check '
         '(modnames.py says how).\n')
 WIDTH = 120
-EVENT = r'SimEvent::\w+ => "(\w+)"'
+EVENT = r'(?:Sim|View)Event::\w+ => "(\w+)"'
 
 
 def digest(text):

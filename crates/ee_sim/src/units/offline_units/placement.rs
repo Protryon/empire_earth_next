@@ -11,9 +11,12 @@ use crate::{
             class_kinds_of, EE_CLASS_KIND_BUILDING, EE_CLASS_KIND_FORTRESS, EE_CLASS_KIND_MISSILE,
             EE_CLASS_KIND_PROJECTILE,
         },
-        placement::{link_in, HEAD},
+        placement::link_in,
     },
-    world::{unit::UnitsById, Map},
+    world::{
+        unit::{Before, UnitsById},
+        Map,
+    },
     World,
 };
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
@@ -117,13 +120,14 @@ impl Placement {
         let saved = |handle| ids.saved(world, handle).map_err(|_| "invalid placed unit");
         let (side, region_size) = world.map().map(dimensions).transpose()?.unwrap_or_default();
         let mut chain = Vec::new();
-        let mut prev = HEAD;
+        let mut prev = Before::Head;
         let mut next = world.units().chain_first;
         while let Some(key) = next {
             let unit = world.units().get(key).ok_or("broken unit chain")?;
             let link = unit.tile_node.ok_or("missing chain node")?;
-            let id = saved(unit.as_handle())?;
-            if !placed.remove(&id) || link.prev != prev {
+            let handle = unit.key().ok_or("broken unit chain")?;
+            let id = saved(handle.raw_u64())?;
+            if !placed.remove(&id) || link.prev != Some(prev) {
                 return Err("duplicate, foreign or mislinked placed unit");
             }
             let tiled = unit.rts.mTile.is_some();
@@ -134,11 +138,10 @@ impl Placement {
                 1
             };
             chain.push(Node { id, tiled, region_width });
-            prev = unit.as_handle() as usize;
-            next = if link.next == 0 {
-                None
-            } else {
-                Some(world.units().id_of_handle(link.next as u64).ok_or("stale chain link")?)
+            prev = Before::Unit(handle);
+            next = match link.next {
+                None => None,
+                Some(next) => Some(world.units().id_of_handle(next).ok_or("stale chain link")?),
             };
         }
         if !placed.is_empty() {
@@ -362,7 +365,7 @@ impl Placement {
     }
 
     pub(super) fn attach(&self, world: &mut World, ids: &UnitsById) {
-        let mut previous = HEAD;
+        let mut previous = Before::Head;
         for &Node { id, tiled, .. } in &self.chain {
             let key = ids.resolve(id).expect("validated unit");
             let unit = world.units_mut().get_mut(key).expect("validated unit");
@@ -371,7 +374,7 @@ impl Placement {
             unit.tile_node = Some(Default::default());
             let handle = unit.key().expect("validated handle");
             link_in(world, handle, previous);
-            previous = handle.raw();
+            previous = Before::Unit(handle);
         }
         for &id in &self.tile_only {
             let key = ids.resolve(id).expect("validated unit");

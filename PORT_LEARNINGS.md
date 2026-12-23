@@ -1507,7 +1507,7 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
   The trace counts `idle` (no active goal) and `free` (that list) separately.
 - **Harness AI games have an idle human in slot 0.** The pop-cap rubber band (rows 92/93) and the human-first target
   choice both react to it: the cap is ~112 instead of 400 × 1.4, and an honest AI game can end when the AIs defeat
-  the human (docs/AI_RESEARCH.md §8).
+  the human (docs/Ai/AI_RESEARCH.md §8).
 
 ## The headless simulation (branch headless-sim, 2026-11-06)
 
@@ -1648,7 +1648,7 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
   the smart task (`IsHuman`) and never send these messages, so the AI is unchanged. The flag is not saved: after a
   load the citizen takes the smart task as before.
 
-## The next computer player's tactics layer (S1, docs/AI_LUA_PLAN.md §2.1, 2026-11-08)
+## The next computer player's tactics layer (S1, docs/Ai/AI_LUA_PLAN.md §2.1, 2026-11-08)
 
 - **One switch, many gates.** Every classic-only decision asks `EECPNextEngine(player)`; with the switch off each gate
   is a short-circuited test with no side effect, so a classic game's EE-AI trace (sim hash lines included) is
@@ -1673,7 +1673,7 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
   can report SOL missing in the Stone Age (the classic engine meets it through ResearchCheapest): a strategy that
   only saves the cost never advances. The view's `sol_missing` and the costs' `counts_toward_epoch` are there for it.
 
-## The boom script (S3, docs/AI_LUA_PLAN.md §4.1, 2026-11-08)
+## The boom script (S3, docs/Ai/AI_LUA_PLAN.md §4.1, 2026-11-08)
 
 - **The start-up claims far sites, and the finder takes the farthest.** Regroup activates resource centres 30-40
   tiles out, and FindResourceTarget walks the claimed centres backwards (farthest first). A strategy that only
@@ -1696,7 +1696,7 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
   player (EE-SIM's idle human). The boom uses none.
 - **Python's `write_text` writes CR LF on Windows**: a patch script must pass `newline='\n'` (the repository is LF).
 
-## The next computer player's Lua strategy (S2 gate, docs/AI_LUA_PLAN.md §3.2, 2026-11-08)
+## The next computer player's Lua strategy (S2 gate, docs/Ai/AI_LUA_PLAN.md §3.2, 2026-11-08)
 
 - **Orders after the step play the same game as verbs inside it** only because the C++ test opening reads nothing
   but the view snapshot taken before its first verb: its verbs never see each other's effects. A script returns the
@@ -1718,7 +1718,7 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
   bytes are decoded into a fresh state, re-encoded (same bytes) and restored into a shadow Lua state that runs the
   next step beside the live one (`next.savecheck step orders=same memory=same`).
 
-## The next computer player's army (S4, docs/AI_LUA_PLAN.md §5 "S4 as built", 2026-11-08)
+## The next computer player's army (S4, docs/Ai/AI_LUA_PLAN.md §5 "S4 as built", 2026-11-08)
 
 - **A strategy group from `CreateGroupFromStrategy` never filled.** MakePlan runs the UnitSelector (its own sizing,
   randomised domain shares), the sub-groups ask Personnel for classes, and Personnel fills a class slot only from its
@@ -1756,7 +1756,7 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
   then (`EETerrainColorTable` verification failure at start-up, rc 0x80000003). For a long bench, hard-link a copy
   (`cp -al build/open_data/tree build/tw/tree`, seconds) and pass it with `--data`.
 
-## The next computer player's citizens' losses (2026-11-08, docs/AI_RESEARCH.md §8.33)
+## The next computer player's citizens' losses (2026-11-08, docs/Ai/AI_RESEARCH.md §8.33)
 
 - **Measure the deaths, not the guesses.** The suspects were remote raids, far hunting and slow defenders. A
   `next.death` line per citizen lost (killer, place, what it was doing at its first hit, foes and own soldiers near)
@@ -1782,7 +1782,7 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
 - **A fishing boat sees 4 tiles; a frigate shoots from 5.** A boat that flees "on sight" is already under fire. The
   docks and towers see further, which is what the fish finder's warship check uses.
 
-## The next computer player's resource sites (2026-11-08, docs/AI_RESEARCH.md §8.34)
+## The next computer player's resource sites (2026-11-08, docs/Ai/AI_RESEARCH.md §8.34)
 
 - **A worked mine has 0 hit points.** `EEUGGather::Work` hits any resource with hit points not 0 (meant for hunted
   animals). A mine has 1 hit point in the data, and `EEUnit::TakeHit` sets a resource's hit points to 0 instead of
@@ -1802,7 +1802,7 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
   made while build.py runs can mix two header versions in one image, so stash or patch the work aside while it
   builds.
 
-## Unit improvements and the next computer player's fifth playtest (2026-11-09, docs/AI_RESEARCH.md §8.35)
+## Unit improvements and the next computer player's fifth playtest (2026-11-09, docs/Ai/AI_RESEARCH.md §8.35)
 
 - **No unit improvement could be bought on 64-bit Windows.** `EEUnitClass` takes its improvement table by
   `reinterpret_cast<EEUnitClassImprovementTable*>(EEUCUpgradeTable::sTable[i])`. EEUCUpgradeTable has a virtual
@@ -1822,7 +1822,7 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
 - **Docks from `FindShoreSite`** use the shore of the largest water body nearest the town, which can be 60 tiles out
   while the town's own fish lie in other water by it.
 
-## The next computer player's settlement-first rule and the binary tree (2026-11-09, docs/AI_RESEARCH.md §8.36)
+## The next computer player's settlement-first rule and the binary tree (2026-11-09, docs/Ai/AI_RESEARCH.md §8.36)
 
 - **A binary data tree has no row ids.** The Lua AIs name classes and techs by the text tables' `id`; on the binary
   tree (`.dat` only) every class was `dbobjects_<n>`, so boom found no `citizen`, released every site and never
@@ -9439,7 +9439,7 @@ and creates and destroys effects; drawn only: `Queue`, `PrepareQueue`, `DrawPass
   faults at the main menu in `NERecordPlayback::Process`: give concurrent benches ranges apart. A freshly linked exe
   can also take ~100 s to reach the main menu on its first runs with the CPU idle (seen on several new exes at once; probably the virus scanner).
 
-## The next computer player's per-unit Lua interface (2026-11-09, docs/AI_LUA_UNITS.md §11)
+## The next computer player's per-unit Lua interface (2026-11-09, docs/Ai/AI_LUA_UNITS.md §11)
 
 - **Computer players have no slot of their own.** `RTSPlayer::mSlot` is `0xff` (`kSlotNone`) for every computer
   player, and `EEWorld::GetPlayerBySlot` returns the first player with the slot asked for. A human's message run for
@@ -9453,7 +9453,7 @@ and creates and destroys effects; drawn only: `Queue`, `PrepareQueue`, `DrawPass
   Python's text mode on Windows writes CR LF, and git then shows the whole file as changed: open with
   `newline=''` both ways.
 
-## The next computer player's army in Lua and the Age of AI port (2026-11-09, docs/AI_LUA_UNITS.md §11)
+## The next computer player's army in Lua and the Age of AI port (2026-11-09, docs/Ai/AI_LUA_UNITS.md §11)
 
 - **Projectiles are units of their owner.** A hunter's spear (`citizen_projectile`), a bomb, a missile or a torpedo
   in flight is an `EEUnit` in the player's unit list (category 9, 11, 12, 20) with hit points 1 and a speed.
@@ -9498,7 +9498,7 @@ and creates and destroys effects; drawn only: `Queue`, `PrepareQueue`, `DrawPass
 - **A bash heredoc over about 140 lines fails in the harness shell** ("unexpected EOF while looking for matching
   `''`"); long patch scripts go into a file first.
 
-## Boom's economy on the per-unit interface (2026-11-10, docs/AI_RESEARCH.md §8.43)
+## Boom's economy on the per-unit interface (2026-11-10, docs/Ai/AI_RESEARCH.md §8.43)
 
 - **`ai.units{type = ...}` takes one class name, not a list.** AI_LUA_UNITS §2.2 says "a class id or a list", but
   `EECPUnitsReadFilter` reads the `type` field with `EECPUnitsClassArg`, which turns a table into "unknown": the filter
@@ -9522,7 +9522,7 @@ and creates and destroys effects; drawn only: `Queue`, `PrepareQueue`, `DrawPass
   scratchpad folder; one ran the other's script with its own arguments. Each agent keeps its helpers in its own
   subfolder.
 
-## Boom's defence on the per-unit interface (2026-11-10, docs/AI_RESEARCH.md §8.41)
+## Boom's defence on the per-unit interface (2026-11-10, docs/Ai/AI_RESEARCH.md §8.41)
 
 - **A unit killed arrives as a `converted` event, never as `died`.** `EECPUnitsOnTaken` calls a unit converted when
   its hit points are above 0, but `EEComplexUnit::Kill` calls `UnitTaken` before it zeroes them; a priest's
@@ -9542,7 +9542,7 @@ and creates and destroys effects; drawn only: `Queue`, `PrepareQueue`, `DrawPass
   were not counted), and a second raid nearby called the first raid's militia off at its own odds; the militia now
   counts the citizens already fighting the raid nearest them.
 
-## The classic computer player in Lua (2026-11-10, data/ai/classic_lua/ORIGIN, docs/AI_RESEARCH.md §8.39)
+## The classic computer player in Lua (2026-11-10, data/ai/classic_lua/ORIGIN, docs/Ai/AI_RESEARCH.md §8.39)
 
 - **A script's gatherers are invisible to `ai.resource`'s `workers`.** `EECPNextAssigned` counts the classic resource
   manager's gatherer lists, and `AddGatherer` keeps every unit a script holds off them: the port's finder saw 0
@@ -25909,7 +25909,7 @@ read by many lanes, so a move keeps them and takes the bodies over a view); `Fil
   about 54 kHz, and the mixer opens the device at its own rate (88.2, 96 and 192 kHz exist). Powers of two from
   the rate, never below the old sizes, leave the output at 48 kHz and below bit-identical.
 
-## Stage 5: the C++ AI's decision code deleted (2026-11-15, docs/AI_RESEARCH.md §8.90)
+## Stage 5: the C++ AI's decision code deleted (2026-11-15, docs/Ai/AI_RESEARCH.md §8.90)
 
 - **What went**: the lobby's Classic (C++) (`classic_cpp`), EECPNextTest.cpp, EEComputerPlayer's classic tick
   (EnableManagers, the expansion, attack and catch-up timers, KeepStandingArmy, the classic CanAfford), every
@@ -25930,7 +25930,7 @@ read by many lanes, so a move keeps them and takes the bodies over a view); `Fil
   the game (rc 0xC0000005, no report) while other agents' games ran on the same TCP ports. Give each concurrent bench
   its own `--port-base` (e.g. 13000, 21000, 31000).
 
-## Stage 6: the economy verbs in Lua, the managers deleted (2026-11-15, docs/AI_LUA_VERBS.md, docs/AI_RESEARCH.md §8.92)
+## Stage 6: the economy verbs in Lua, the managers deleted (2026-11-15, docs/Ai/AI_LUA_VERBS.md, docs/Ai/AI_RESEARCH.md §8.92)
 
 - **A foundation from `ai.build` is not on the map until its builder reaches it** (`pending` in its record; `ai.units`
   and the C++ view leave it out). A verbs library that counts buildings for the script must count its own pending
@@ -48957,6 +48957,16 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Seen:** a game under Xvfb grew by 11 MB a second, up to 10 GB. Mesa 22.3's lavapipe folds a uniform that a branch
   depends on into a copy of the shader each time the uniform is set, and frees the copies only with the pipeline.
 - **Fix:** no branch on a uniform in a shader drawn every frame: compute both values and `select` one.
+
+## lavapipe can draw one frame for ever with anisotropic textures (2026-12-23)
+
+- **Seen:** under Xvfb the picture stopped a minute into a game, in 5 of 26 runs, once without mods. The simulation and
+  the interface went on. One `llvmpipe` thread was at 100 %, in the loop of Mesa 22.3's anisotropic filter; the
+  drawing thread waited for it in `Queue::submit`.
+- **For a live run on the processor**, set `graphics.texture_filtering: 1` (`--config graphics.texture_filtering=1`):
+  none of 8 such runs stopped. It says nothing of real graphics cards, which do this filter in hardware.
+- A window of 818 x 614 is no good for tests either: the fixture's clicks on the map were not taken. Give Xvfb
+  1280 x 960 and leave the window mode alone.
 
 ## The HUD's texts showed through the dialogs that had left the old toolkit (2026-12-23)
 

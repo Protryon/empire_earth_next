@@ -218,7 +218,7 @@ fn everyones() -> &'static [TextureLayer] {
 }
 
 /// A frame's lists are filled from here on.
-pub(super) fn begin_frame(library: &Arc<TextureLibrary>, world: &World) {
+pub(crate) fn begin_frame(library: &Arc<TextureLibrary>, world: &World) {
     let any = !everyones().is_empty() || world.has_texture_layers();
     LAYERED.edit(|l| {
         // (a game without layers holds nothing of them)
@@ -229,7 +229,7 @@ pub(super) fn begin_frame(library: &Arc<TextureLibrary>, world: &World) {
 }
 
 /// The texture that a unit is drawn with in place of `own`, its graphic object's; None: with that one.
-pub(super) fn texture_for(
+pub(crate) fn texture_for(
     player: i32,
     unit_type: i32,
     own: Option<AnimatedTextureId>,

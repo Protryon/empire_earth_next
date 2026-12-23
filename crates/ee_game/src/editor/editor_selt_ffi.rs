@@ -183,8 +183,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn player(&mut self, id: PlayerId) -> Option<PlayerHandle> {
-        self.owner
-            .command(|world| PlayerHandle::from_raw(crate::gamecpp::records::player_at(world, id.index()) as usize))
+        self.owner.command(|world| crate::gamecpp::records::player_in(world, id.index()))
     }
 
     fn class(&mut self, class: ClassId) -> Option<PlacementClass> {
@@ -205,7 +204,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn has_map(&mut self) -> bool {
-        self.owner.command(|world| world.rts_record.mMap != 0)
+        self.owner.command(|world| world.rts_record.mMap.is_some())
     }
 
     fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool) {
@@ -232,7 +231,7 @@ impl LoadHost for Worker<'_> {
                 match reload.apply(self.owner, work, world) {
                     ReloadProgress::Continue => {}
                     ReloadProgress::RefreshPurchased => {
-                        crate::civilization::refresh_purchased(self.owner, player.raw_u64(), world)
+                        crate::civilization::refresh_purchased(self.owner, player, world)
                     }
                     ReloadProgress::Finished => break,
                 }

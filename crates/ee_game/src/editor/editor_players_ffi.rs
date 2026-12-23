@@ -5,10 +5,10 @@ use crate::editor::editor_seplx::CivHost;
 use crate::editor::editor_tech as records;
 use crate::editor::editor_world::{traced, EditorWorld};
 use crate::gamecpp::global_objects::with_world_options;
-use crate::gamecpp::records::player_at;
+use crate::gamecpp::records::player_in;
 use crate::ui_host::sgvw::{EditorOp, TracedPlayer, TracedWorld};
 use crate::ui_runtime::world_form::FormKey;
-use ee_sim::ids::{PlayerHandle, PlayerId};
+use ee_sim::ids::PlayerId;
 use ee_sim::records::EeWorldFields;
 use ee_sim::world::view::ArenaView;
 
@@ -30,15 +30,15 @@ impl CivHost for Host {
     }
 
     fn file(&self, player: PlayerId, sim_world: &ee_sim::World) -> Vec<u8> {
-        crate::civilization::profile::Text::File.read(player_at(sim_world, player.index()) as u64, sim_world)
+        crate::civilization::profile::Text::File.read(player_in(sim_world, player.index()), sim_world)
     }
 
     fn set_file(&mut self, player: PlayerId, file: &[u8], sim_world: &mut ee_sim::World) {
-        crate::civilization::profile::Change::File(file).apply(player_at(sim_world, player.index()) as u64, sim_world);
+        crate::civilization::profile::Change::File(file).apply(player_in(sim_world, player.index()), sim_world);
     }
 
     fn apply_file(&mut self, player: PlayerId, sim_world: &mut ee_sim::World) {
-        let player = player_at(sim_world, player.index());
+        let player = player_in(sim_world, player.index());
         crate::civilization::civ_whole_ffi::apply_player_civilization(self.0, player, sim_world);
     }
 }
@@ -50,7 +50,7 @@ fn slot(player: PlayerId) -> i32 {
 
 /// The player's own name.
 fn name(player: PlayerId, sim_world: &ee_sim::World) -> Vec<u8> {
-    crate::civilization::profile::Text::Name.read(player_at(sim_world, player.index()) as u64, sim_world)
+    crate::civilization::profile::Text::Name.read(player_in(sim_world, player.index()), sim_world)
 }
 
 /// The world's players, or the default while the editor is made without a live world.
@@ -139,8 +139,8 @@ impl PlayersHost for Host {
 
     fn set_player_name(&mut self, player: PlayerId, name: &[u8], sim_world: &mut ee_sim::World) {
         traced(sim_world, EditorOp::NameFromEdit, [slot(player), 0, 0, 0], |world| {
-            let player = player_at(world, player.index());
-            crate::civilization::profile::Change::Name(name).apply(player as u64, world);
+            let player = player_in(world, player.index());
+            crate::civilization::profile::Change::Name(name).apply(player, world);
         });
     }
 
@@ -233,12 +233,10 @@ impl PlayersHost for Host {
 
     fn set_shared_los(&mut self, player: PlayerId, shared: bool, sim_world: &mut ee_sim::World) {
         change(sim_world, player, (TracedPlayer::SharedLos, 0, i32::from(shared)), |world| {
-            let handle = player_at(world, player.index()) as u64;
+            let handle = player_in(world, player.index());
             let owner = crate::editor::editor_form_ffi::editor_owner(None)
                 .or_else(|| crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner));
-            let refs = owner
-                .filter(|_| handle != 0)
-                .and_then(|o| ee_sim::units::player::refs_of(o, PlayerHandle::from_u64(handle)));
+            let refs = owner.and_then(|o| ee_sim::units::player::refs_of(o, Some(handle?)));
             if let Some(refs) = refs {
                 ee_sim::units::player_diplomacy::set_shared_los(&refs, shared, world);
             }
@@ -249,10 +247,7 @@ impl PlayersHost for Host {
     fn apply_color(&mut self, player: PlayerId, color: u32, sim_world: &mut ee_sim::World) -> bool {
         traced(sim_world, EditorOp::ApplyColor, [slot(player), color as i32, 0, 0], |world| {
             let rgb = crate::gamecpp::database::data().player_color(color as usize, 0);
-            let player = player_at(world, player.index());
-            if player == 0 {
-                return false;
-            }
+            let Some(player) = player_in(world, player.index()) else { return false };
             crate::gamecpp::records::with_player_mut(
                 player,
                 |p| {
