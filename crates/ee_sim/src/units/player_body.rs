@@ -1159,8 +1159,8 @@ impl PulseTargets {
                 let amount = world.tech().civ.power(super::player_units::POWER_EXPLORATION).map_or(0., |p| p.mAmount);
                 let id = super::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID);
                 let handle = super::uu_cases::world_unit_in(world, id);
-                if handle != 0 {
-                    units.push(handle);
+                if handle.is_some() {
+                    units.push(crate::ids::UnitHandle::opt_u64(handle));
                 }
                 amount
             }
@@ -1260,12 +1260,9 @@ impl MapRules for crate::World {
         if forbidden {
             if let Some(tree) = self.player_by_handle(player).and_then(|p| p.objects.mTechnologies) {
                 for tech in dock.technologies() {
-                    // An installed scenario may supply a partial tree. A missing
-                    // dock cannot be produced and needs no new technology node.
+                    // A scenario may supply a partial tree, and a mod may leave the space docks out.
                     if let Some(node) = self.tech().tree_get(tree, tech as i32) {
                         self.tech_mut().fields_mut(node).mIsAllowed = false;
-                    } else {
-                        assert!(self.standalone_match(), "the tree's tech node");
                     }
                 }
             }
@@ -2536,9 +2533,9 @@ mod selection_transaction_tests {
             }
         }
 
-        const TOWN_A: crate::ids::TownHandle = crate::ids::TownHandle::fixture(0x7200);
-        const TOWN_B: crate::ids::TownHandle = crate::ids::TownHandle::fixture(0x7201);
-        const HERD: crate::ids::HerdHandle = crate::ids::HerdHandle::fixture(0x8200);
+        const TOWN_A: crate::ids::TownHandle = crate::ids::TownHandle::issued(0x7200);
+        const TOWN_B: crate::ids::TownHandle = crate::ids::TownHandle::issued(0x7201);
+        const HERD: crate::ids::HerdHandle = crate::ids::HerdHandle::issued(0x8200);
 
         struct OwnerSplit<'a> {
             owner: &'a dyn GameWorld,

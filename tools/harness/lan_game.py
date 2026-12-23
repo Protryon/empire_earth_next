@@ -14,6 +14,8 @@ instead of the LAN list. --lobby-only and --launch-holds capture the lobby's scr
 With --chat-smoke: a staging chat line each way.
 With --share-file saved: the host saves the game, both leave it and the host hosts another that plays the save. The
 joiner runs on a second stage without the save, so it can only have it from the host's pocket lobby.
+With --mods DIR both ends run with the mods in DIR (those with DefaultOn=1). --joiner-without-mods gives them to the
+host only: the run passes when the join is refused with a message.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
 the game).
@@ -35,6 +37,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import socket
 import sys
 import time
@@ -167,6 +170,17 @@ class End(fixture_game.Game):
         self.note(f'ICED {what}: {key} clicked')
         time.sleep(0.5)   # the click's message runs at the next frame, its action at the next lobby pass
         return form
+
+    def ichoose(self, key, index, what):
+        """Opens the drop-down list of the iced combo box `key` and clicks its entry `index`: the list opens under the
+        box, each entry as high as the box, and must fit there. Its entries have no widgets of their own."""
+        self.iclick(key, what)
+        st = self.state()
+        x, y, w, h = next(widget['rect'] for widget in st['iced'].values() if widget['key'] == key)
+        at = f'{int(x + w / 2)} {int(y + h + 1 + round(h) * (index + 0.5))}'
+        self.iced_verdict(self.command(f'lclick {st["form"]} {at}'), 'clicked', what)
+        self.note(f'ICED {what}: entry {index} of {key} clicked')
+        time.sleep(1)   # the press comes after 300 ms, the release after 200 ms more
 
     def itype(self, key, text, what):
         """Focuses the iced input `key`, clears it and types `text`."""
@@ -696,6 +710,23 @@ def net_join_game(g, timeout, password=False, direct=None, launch_holds=False):
     g.capture('staging-joiner')
 
 
+def net_refused_join(g, timeout):
+    """The join of a game whose mods this end does not have: a message, and still out of the game."""
+    end = time.monotonic() + timeout
+    while not any(w['key'] == 'lan_game_row_0' for w in g.state()['iced'].values()):
+        g.check_alive()
+        if time.monotonic() > end:
+            raise RuntimeError(f'[{g.label}] no LAN game appeared in {timeout} s in the iced list')
+        time.sleep(1)
+    select_joinable_game(g, 'the join')
+    g.iclick('lan_join', 'Join Game')
+    net_dialog(g, LOBBY_VIEW_KEYS['message_box'], 'the refusal of other mods', 90)
+    time.sleep(1)
+    g.capture('mods-refused', view=lobby_view)
+    g.iclick('lobby_error_back', 'OK (the message)')
+    g.wait_net(lambda s: s.get('dialog') == 0 and s['ingame'] == 0, 'the join ended', 60)
+
+
 def net_staging_chat(host, joiner):
     """A line typed in the staging room's chat reaches the other end, both ways."""
     for g, other, text in ((host, joiner, 'hello from the host'), (joiner, host, 'hello from the joiner')):
@@ -808,7 +839,7 @@ def choose_saved_game(host, path):
     """The staging room's Game Type: Saved Game, which lists the stage's saved games (sorted as here), the row of
     `path`, Load. -> the rows."""
     rows = sorted((p.name for p in path.parent.iterdir() if p.suffix.lower() == '.ees'), key=str.lower)
-    host.iclick('ws_game_mode', 'Game Type: Saved Game')
+    host.ichoose('ws_game_mode', 1, 'Game Type: Saved Game')
     host.iclick(f'lobby_file_row_{rows.index(path.name)}', f'the saved game {path.stem}')
     host.iclick('lobby_file_load', 'Load')
     return rows
@@ -912,6 +943,10 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     """The LAN game on the lobby protocol: the host's pocket lobby, the join by discovery (or --direct-join), the
     staging room, the launch over the LAN sockets, the play, the return."""
     net_host_game(host, a.game_name, password=password, launch_holds=a.launch_holds)
+    if a.joiner_without_mods:
+        net_refused_join(joiner, a.discovery_timeout)
+        summary['result'] = 'PASS'
+        return
     direct = ('lanhost', '127.0.0.1') if a.direct_join else None
     summary['direct_join'] = bool(direct)
     net_join_game(joiner, a.discovery_timeout, password=bool(password), direct=direct, launch_holds=a.launch_holds)
@@ -985,6 +1020,12 @@ def exercise_lan(a, info=None):
                    result='FAIL', game_name=a.game_name)
     ends = []
     saves = joiner_stage = None
+    if a.mods:
+        shutil.copytree(a.mods, fixture_game.STAGE / 'Mods', dirs_exist_ok=True)
+        summary['mods'] = str(a.mods)
+    if a.joiner_without_mods:
+        joiner_stage = fixture_game.second_stage('joiner')
+        shutil.rmtree(joiner_stage / 'Mods')
     if a.share_file:
         # the joiner on its own install: every player writes a multiplayer save, and it must fetch the host's
         joiner_stage = fixture_game.second_stage('joiner')
@@ -1017,6 +1058,7 @@ def exercise_lan(a, info=None):
     finally:
         for g in ends:
             g.stop()
+        fixture_driver.fail_on_exit(summary, ends)
         try:
             summary['game_logs'] = [str(p) for p in (fixture_game.STAGE / 'Logs').glob('game-*.log')]
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
@@ -1069,6 +1111,9 @@ def main():
     ap.add_argument('--share-file', choices=('saved',),
                     help='after play the host saves the game, and a second LAN game plays the save, which the joiner '
                          'gets from the host\'s lobby')
+    ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
+    ap.add_argument('--joiner-without-mods', action='store_true',
+                    help='only the host has the --mods: the join must be refused')
     ap.add_argument('--return-via-summary', action='store_true',
                     help='after play the joiner exits via the summary and verifies that the LAN lobby resumes')
     ap.add_argument('--discovery-timeout', type=float, default=120, help='seconds for the LAN list to show the game')
@@ -1087,6 +1132,8 @@ def main():
         ap.error('--return-via-summary requires a played LAN match')
     if a.share_file and a.lobby_only:
         ap.error('--share-file needs a played LAN match')
+    if a.joiner_without_mods and (not a.mods or a.share_file):
+        ap.error('--joiner-without-mods needs --mods, and no --share-file')
     if a.launch_holds and not a.lobby_only:
         ap.error('--launch-holds needs --lobby-only')
     if not a.exe.exists():

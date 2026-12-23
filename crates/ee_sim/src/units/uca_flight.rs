@@ -216,7 +216,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             },
             sim_world,
         )?;
-        Some((goal, search.map(|prepared| prepared.map_or(0, |s| s.run(self.records.owner, unit, sim_world)))))
+        Some((
+            goal,
+            (search.map(|prepared| {
+                prepared.and_then(|s| s.run(self.records.owner, crate::ids::UnitHandle::from_u64(unit), sim_world))
+            }))
+            .map(crate::ids::UnitHandle::opt_u64),
+        ))
     }
     fn set_attack_target(&mut self, goal: Option<GoalId>, enemy: u64, sim_world: &mut crate::World) {
         set_attack_target_in(self.records.owner, goal, enemy, sim_world);

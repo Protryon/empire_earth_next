@@ -194,7 +194,8 @@ impl WorldFixup {
             #[cfg(not(test))]
             Self::Unit { unit, saved_id, state } => {
                 let current = crate::units::uu_cases::world_unit_in(world, saved_id);
-                let angles = crate::units::dop_load::live_apply(world, unit, current, *state)?;
+                let angles =
+                    crate::units::dop_load::live_apply(world, unit, crate::ids::UnitHandle::opt_u64(current), *state)?;
                 let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
                 return Some(OutsideWorld::Model(angles, model));
             }

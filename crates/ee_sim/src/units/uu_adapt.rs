@@ -2,13 +2,14 @@
 //! `long`s, `long*`s, `EEUnit**`s and `bool&`s into the uu entry point's 32-bit tiles and handles and back; here they
 //! take the C++ types (`c_long`, pointers) and call the same entry point (uu_ffi.rs, with its UUTL note), so each
 //! C++ function is one call.
-
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 elsewhere
+
+use crate::ids::{PlayerHandle, UnitHandle};
 
 /// The uu entry points the adapters call (uu_ffi.rs's, each with its note).
 #[cfg(test)]
 pub trait UuCalls {
-    fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32;
+    fn path_length_to(&mut self, unit: Option<UnitHandle>, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32;
 }
 
 /// Placement involves the current world even when the free camera chooses the editor path.
@@ -17,18 +18,18 @@ pub trait PlacementQueries {
         &mut self,
         from: [i32; 2],
         to: [i32; 2],
-        wall: &mut u64,
+        wall: &mut Option<UnitHandle>,
         written: &mut u8,
         last: &mut [i32; 2],
     ) -> bool;
     #[cfg(test)]
-    fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32;
+    fn nearest_footprint_tile(&mut self, unit: Option<UnitHandle>, point: [f32; 3], out: &mut [i32; 2]) -> f32;
     /// `flag` 2 until the tile's blockers were asked
     #[allow(clippy::too_many_arguments)]
     fn can_place_unit_on_tile(
         &mut self,
-        player: u64,
-        unit: u64,
+        player: Option<PlayerHandle>,
+        unit: Option<UnitHandle>,
         unit_type: i32,
         x: i32,
         y: i32,
@@ -36,7 +37,7 @@ pub trait PlacementQueries {
         ignore: i32,
         flag: &mut u8,
     ) -> bool;
-    fn editor_can_place(&mut self, player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool;
+    fn editor_can_place(&mut self, player: Option<PlayerHandle>, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool;
 }
 
 pub(super) fn tile_center((x, y): (i32, i32)) -> [f32; 3] {
@@ -47,7 +48,7 @@ pub(super) fn tile_center((x, y): (i32, i32)) -> [f32; 3] {
 #[cfg(test)]
 pub fn footprint_distance<U: PlacementQueries + ?Sized>(
     u: &mut U,
-    unit: u64,
+    unit: Option<UnitHandle>,
     x: i32,
     y: i32,
     out: (&mut i32, &mut i32),
@@ -63,7 +64,7 @@ pub fn footprint_distance<U: PlacementQueries + ?Sized>(
 #[cfg(test)]
 pub fn path_length<U: UuCalls + ?Sized>(
     u: &mut U,
-    unit: u64,
+    unit: Option<UnitHandle>,
     io: (&mut i32, &mut i32),
     limit: u32,
     walls: bool,
@@ -81,10 +82,10 @@ pub fn line_blocked<U: PlacementQueries + ?Sized>(
     u: &mut U,
     from: [i32; 2],
     to: [i32; 2],
-    wall: &mut u64,
+    wall: &mut Option<UnitHandle>,
     out: (&mut i32, &mut i32),
 ) -> bool {
-    let (mut found, mut written, mut last) = (0u64, 0u8, [0i32; 2]);
+    let (mut found, mut written, mut last) = (None, 0u8, [0i32; 2]);
     let r = u.line_blocked(
         [from[0] as i32, from[1] as i32],
         [to[0] as i32, to[1] as i32],
@@ -105,8 +106,8 @@ pub fn line_blocked<U: PlacementQueries + ?Sized>(
 #[allow(clippy::too_many_arguments)]
 pub fn can_place_on_tile<U: PlacementQueries + ?Sized>(
     u: &mut U,
-    player: u64,
-    unit: u64,
+    player: Option<PlayerHandle>,
+    unit: Option<UnitHandle>,
     unit_type: i32,
     tile: [i32; 2],
     skip: bool,
@@ -136,7 +137,7 @@ pub fn can_place_on_tile<U: PlacementQueries + ?Sized>(
 pub fn can_place<U: PlacementQueries + ?Sized>(
     u: &mut U,
     free_camera: bool,
-    player: u64,
+    player: Option<PlayerHandle>,
     unit_type: i32,
     at: [f32; 3],
     tile: [i32; 2],
@@ -147,7 +148,7 @@ pub fn can_place<U: PlacementQueries + ?Sized>(
         return u.editor_can_place(player, unit_type as i32, at, tile[0] as i32, tile[1] as i32);
     }
     let mut flag = false;
-    can_place_on_tile(u, player, 0, unit_type, tile, skip, ignore, &mut flag)
+    can_place_on_tile(u, player, None, unit_type, tile, skip, ignore, &mut flag)
 }
 
 /// cbindgen:ignore
@@ -162,20 +163,20 @@ mod game {
             &mut self,
             from: [i32; 2],
             to: [i32; 2],
-            wall: &mut u64,
+            wall: &mut Option<UnitHandle>,
             written: &mut u8,
             last: &mut [i32; 2],
         ) -> bool {
             let (blocked, found, last_tile) = f::line_blocked_in(self.0, from, to);
             *written = u8::from(found.is_some());
-            *wall = found.unwrap_or(0);
+            *wall = found.unwrap_or(None);
             *last = last_tile;
             blocked
         }
         fn can_place_unit_on_tile(
             &mut self,
-            player: u64,
-            unit: u64,
+            player: Option<PlayerHandle>,
+            unit: Option<UnitHandle>,
             unit_type: i32,
             x: i32,
             y: i32,
@@ -199,7 +200,14 @@ mod game {
             }
             ok
         }
-        fn editor_can_place(&mut self, player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool {
+        fn editor_can_place(
+            &mut self,
+            player: Option<PlayerHandle>,
+            unit_type: i32,
+            at: [f32; 3],
+            x: i32,
+            y: i32,
+        ) -> bool {
             f::editor_can_place_in(self.0, player, unit_type, at, [x, y])
         }
     }
@@ -209,7 +217,7 @@ mod game {
 
 #[cfg(not(test))]
 pub(super) enum LineOrigin {
-    Unit(u64),
+    Unit(Option<UnitHandle>),
     Tile([i32; 2]),
 }
 
@@ -238,7 +246,7 @@ pub(super) fn line_blocked_in(
 
 #[cfg(not(test))]
 pub(super) fn blocked_in(world: &crate::World, start: [i32; 2], to: [i32; 2]) -> bool {
-    let (mut wall, mut x, mut y) = (0, 0, 0);
+    let (mut wall, mut x, mut y) = (None, 0, 0);
     line_blocked(&mut game::Placement(world), start, to, &mut wall, (&mut x, &mut y))
 }
 
@@ -247,7 +255,7 @@ pub(super) fn blocked_in(world: &crate::World, start: [i32; 2], to: [i32; 2]) ->
 pub fn can_place_at(
     world: &crate::World,
     free_camera: bool,
-    target: (u64, i32),
+    target: (Option<PlayerHandle>, i32),
     at: [f32; 3],
     tile: [i32; 2],
     skip_player_checks: bool,
@@ -268,8 +276,8 @@ mod tests {
     }
 
     impl UuCalls for Mock {
-        fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
-            self.log.push(format!("path {unit} {tile:?} {limit} {walls}"));
+        fn path_length_to(&mut self, unit: Option<UnitHandle>, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
+            self.log.push(format!("path {} {tile:?} {limit} {walls}", UnitHandle::opt_u64(unit)));
             *tile = [tile[0] + 1, tile[1] + 1];
             4.0
         }
@@ -280,25 +288,25 @@ mod tests {
             &mut self,
             from: [i32; 2],
             to: [i32; 2],
-            wall: &mut u64,
+            wall: &mut Option<UnitHandle>,
             written: &mut u8,
             last: &mut [i32; 2],
         ) -> bool {
             self.log.push(format!("line {from:?} {to:?}"));
-            *wall = 0x99;
+            *wall = UnitHandle::from_raw(0x99);
             *written = self.written;
             *last = [3, 4];
             true
         }
-        fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
-            self.log.push(format!("footprint {unit} {point:?}"));
+        fn nearest_footprint_tile(&mut self, unit: Option<UnitHandle>, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
+            self.log.push(format!("footprint {} {point:?}", UnitHandle::opt_u64(unit)));
             *out = [7, 8];
             2.5
         }
         fn can_place_unit_on_tile(
             &mut self,
-            player: u64,
-            unit: u64,
+            player: Option<PlayerHandle>,
+            unit: Option<UnitHandle>,
             t: i32,
             x: i32,
             y: i32,
@@ -306,12 +314,13 @@ mod tests {
             ignore: i32,
             flag: &mut u8,
         ) -> bool {
+            let (player, unit) = (PlayerHandle::opt_u64(player), UnitHandle::opt_u64(unit));
             self.log.push(format!("place {player} {unit} {t} {x} {y} {skip} {ignore}"));
             *flag = self.flag;
             true
         }
-        fn editor_can_place(&mut self, player: u64, t: i32, at: [f32; 3], x: i32, y: i32) -> bool {
-            self.log.push(format!("editor {player} {t} {at:?} {x} {y}"));
+        fn editor_can_place(&mut self, player: Option<PlayerHandle>, t: i32, at: [f32; 3], x: i32, y: i32) -> bool {
+            self.log.push(format!("editor {} {t} {at:?} {x} {y}", PlayerHandle::opt_u64(player)));
             false
         }
     }
@@ -320,10 +329,10 @@ mod tests {
     fn tiles_go_through_32_bits_both_ways() {
         let mut m = Mock::default();
         let (mut x, mut y): (i32, i32) = (0, 0);
-        assert_eq!(footprint_distance(&mut m, 5, 10, 11, (&mut x, &mut y)), 2.5);
+        assert_eq!(footprint_distance(&mut m, UnitHandle::from_raw(5), 10, 11, (&mut x, &mut y)), 2.5);
         assert_eq!((x, y), (7, 8));
         let (mut x, mut y): (i32, i32) = (20, 21);
-        assert_eq!(path_length(&mut m, 5, (&mut x, &mut y), 9, true), 4.0);
+        assert_eq!(path_length(&mut m, UnitHandle::from_raw(5), (&mut x, &mut y), 9, true), 4.0);
         assert_eq!((x, y), (21, 22));
         assert_eq!(m.log, ["footprint 5 [10.5, 11.5, 0.0]", "path 5 [20, 21] 9 true"]);
     }
@@ -331,26 +340,44 @@ mod tests {
     #[test]
     fn the_line_writes_its_wall_only_when_a_tile_was_asked() {
         let mut m = Mock::default();
-        let (mut wall, mut x, mut y): (u64, i32, i32) = (1, 0, 0);
+        let (mut wall, mut x, mut y) = (UnitHandle::from_raw(1), 0, 0);
         assert!(line_blocked(&mut m, [1, 2], [3, 4], &mut wall, (&mut x, &mut y)));
-        assert_eq!((wall, x, y), (1, 3, 4));
+        assert_eq!((wall, x, y), (UnitHandle::from_raw(1), 3, 4));
         m.written = 1;
         assert!(line_blocked(&mut m, [1, 2], [3, 4], &mut wall, (&mut x, &mut y)));
-        assert_eq!(wall, 0x99);
+        assert_eq!(wall, UnitHandle::from_raw(0x99));
     }
 
     #[test]
     fn the_place_flag_is_written_only_when_asked_and_the_free_camera_asks_the_editor() {
         let mut m = Mock { flag: 2, ..Default::default() };
         let mut flag = true;
-        assert!(can_place_on_tile(&mut m, 1, 2, 3, [4, 5], true, 6, &mut flag));
+        assert!(can_place_on_tile(
+            &mut m,
+            PlayerHandle::from_raw(1),
+            UnitHandle::from_raw(2),
+            3,
+            [4, 5],
+            true,
+            6,
+            &mut flag
+        ));
         assert!(flag);
         m.flag = 0;
-        assert!(can_place_on_tile(&mut m, 1, 2, 3, [4, 5], true, 6, &mut flag));
+        assert!(can_place_on_tile(
+            &mut m,
+            PlayerHandle::from_raw(1),
+            UnitHandle::from_raw(2),
+            3,
+            [4, 5],
+            true,
+            6,
+            &mut flag
+        ));
         assert!(!flag);
         let mut m = Mock::default();
-        assert!(!can_place(&mut m, true, 1, 3, [0.5, 1.5, 0.0], [4, 5], false, 0));
-        assert!(can_place(&mut m, false, 1, 3, [0.5, 1.5, 0.0], [4, 5], false, 0));
+        assert!(!can_place(&mut m, true, PlayerHandle::from_raw(1), 3, [0.5, 1.5, 0.0], [4, 5], false, 0));
+        assert!(can_place(&mut m, false, PlayerHandle::from_raw(1), 3, [0.5, 1.5, 0.0], [4, 5], false, 0));
         assert_eq!(m.log, ["editor 1 3 [0.5, 1.5, 0.0] 4 5", "place 1 0 3 4 5 false 0"]);
     }
 }

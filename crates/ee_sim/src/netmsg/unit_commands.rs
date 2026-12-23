@@ -38,14 +38,10 @@ impl Replaced {
         let source = request.unit;
         let unit = crate::units::uu_body::game::replace_for_owner(owner, request, sim_world);
         if !packed {
-            let site = crate::units::uu_world::ClearanceSite::Unpack {
-                source,
-                replacement: unit,
-                player: PlayerHandle::opt_u64(player),
-            };
+            let site = crate::units::uu_world::ClearanceSite::Unpack { source, replacement: unit, player };
             crate::units::uu_ffi::step_aside_in(owner, site, sim_world);
         }
-        Self { unit, packed }
+        Self { unit: crate::ids::UnitHandle::opt_u64(unit), packed }
     }
     pub(in crate::netmsg) fn finish(self, world: &mut crate::World) {
         world.units_mut().get_by_handle_mut(self.unit).expect("replacement unit").complex.mIsPacked = self.packed;
@@ -114,11 +110,19 @@ impl UnitCommand {
                 );
             }
             Self::Pack { class, player_id } => {
-                let request = Replacement { unit, class, player: i64::from(player_id as u32) };
+                let request = Replacement {
+                    unit: crate::ids::UnitHandle::from_u64(unit),
+                    class,
+                    player: i64::from(player_id as u32),
+                };
                 return Some(Replaced::replace(owner, request, None, true, sim_world));
             }
             Self::Unpack { class, player_id, owner: player } => {
-                let request = Replacement { unit, class, player: i64::from(player_id as u32) };
+                let request = Replacement {
+                    unit: crate::ids::UnitHandle::from_u64(unit),
+                    class,
+                    player: i64::from(player_id as u32),
+                };
                 return Some(Replaced::replace(owner, request, player, false, sim_world));
             }
         }

@@ -662,10 +662,10 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
 /// Resolve the robotic farm upgrade in the session that owns the placement.
 pub(super) fn farm_type_in(world: &crate::World, player: u64) -> u32 {
     let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i32;
+    // (without the upgrade in the tables a farm stays a farm)
     let researched = || {
         let tree = world.player_by_handle(player)?.objects.mTechnologies?;
-        let node = world.tech().tree_get(tree, robotic)?;
-        Some(world.tech().fields(node).mIsResearched)
+        Some(world.tech().tree_get(tree, robotic).is_some_and(|node| world.tech().fields(node).mIsResearched))
     };
     match researched() {
         Some(true) => ee_data::known::unit::B_ROBOTIC_FARM as _,
@@ -792,7 +792,7 @@ impl FarmPlot {
         }
         let Some(plot) = Self::at(world, player, kind, center) else { return 0 };
         plot.count_available(explored, |at| {
-            super::uu_ffi::block_takes_at(world, player, kind as i32, at, [plot.size; 2])
+            super::uu_ffi::block_takes_at(world, PlayerHandle::from_u64(player), kind as i32, at, [plot.size; 2])
         })
     }
 
@@ -986,14 +986,14 @@ impl RemainsSite {
     fn placement(self, unit: u64) -> (FindPlacement, GeTransformation) {
         let request = FindPlacement {
             point: position(&self.transform),
-            unit: 0,
+            unit: None,
             class: Some(self.class),
             x: self.tile[0] as u32,
             y: self.tile[1] as u32,
             size: self.size,
             rings: 1,
             flags: [!self.human, false, false, false],
-            target: unit,
+            target: crate::ids::UnitHandle::from_u64(unit),
         };
         (request, self.transform)
     }
@@ -1010,7 +1010,7 @@ fn spawn_placed_remains(
     if t.m[2][3] <= 0.0 || t.m[2][3].is_nan() {
         t.m[2][3] = 0.3;
     }
-    let id = h.unit_player_id(p.target, sim_world) as i32;
+    let id = h.unit_player_id(crate::ids::UnitHandle::opt_u64(p.target), sim_world) as i32;
     h.spawn_at(p.class, None, t.m, id, sim_world);
 }
 
@@ -1445,8 +1445,8 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
                 #[cfg(not(test))]
                 crate::units::uu_body::game::transfer_passengers(
                     h.action_owner(),
-                    recipient,
-                    UnitHandle::opt_u64(unit),
+                    UnitHandle::from_u64(recipient),
+                    unit,
                     sim_world,
                 );
                 #[cfg(test)]
@@ -1854,7 +1854,14 @@ pub mod game {
             size: i32,
             sim_world: &crate::World,
         ) -> bool {
-            crate::units::uu_ffi::block_takes_in(self.records.owner, player, unit_type, at, [size; 2], sim_world)
+            crate::units::uu_ffi::block_takes_in(
+                self.records.owner,
+                PlayerHandle::from_u64(player),
+                unit_type,
+                at,
+                [size; 2],
+                sim_world,
+            )
         }
     }
     pub(crate) fn replant(

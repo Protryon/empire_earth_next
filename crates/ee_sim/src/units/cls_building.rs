@@ -296,7 +296,11 @@ pub fn enemies_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64, sim_world: &
         }
         let (u, member) = h.gate_unit(other, sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
-        if !member || u.unit.mHitPoints <= 0 || me.player == u.player || !h.enemy(u.player, me.player_id, sim_world) {
+        if !member
+            || u.unit.mHitPoints <= 0
+            || me.player == u.player
+            || !h.enemy(crate::ids::PlayerHandle::opt_u64(u.player), me.player_id, sim_world)
+        {
             continue;
         }
         found = near_gate(h, &pieces, &u, opening_range(class.mInnerCollisionSphere), sim_world);
@@ -315,7 +319,8 @@ pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64, sim_world: &c
             break;
         }
         let (u, member) = h.gate_unit(other, sim_world);
-        let friend = u.player == me.player || !h.enemy(me.player, u.player_id, sim_world);
+        let friend =
+            u.player == me.player || !h.enemy(crate::ids::PlayerHandle::opt_u64(me.player), u.player_id, sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
         if u.unit.mHitPoints > 0 {
             let passes = if friend {
@@ -329,7 +334,11 @@ pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64, sim_world: &c
             };
             if passes {
                 // the complex unit's location (`GetComplexUnit()`: the unit itself for a complex one)
-                let c = if u.complex != 0 && u.complex != other { h.unit(u.complex, sim_world) } else { u };
+                let c = if u.complex.is_some() && u.complex != crate::ids::UnitHandle::from_u64(other) {
+                    h.unit(crate::ids::UnitHandle::opt_u64(u.complex), sim_world)
+                } else {
+                    u
+                };
                 if near_gate(h, &pieces, &c, opening_range(class.mInnerCollisionSphere), sim_world) {
                     found = true;
                     continue;

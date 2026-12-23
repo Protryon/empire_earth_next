@@ -23,6 +23,7 @@ fn made(name: &str, enabled: bool, options: Vec<ModOption>) -> Mod {
         version: "1.2".to_string(),
         description: format!("{name} is a mod with a description that is long enough for a second line of the page."),
         requires: Vec::new(),
+        replaces_aoc: false,
         cosmetic: name == "Sounds",
         default_on: false,
         window_title: String::new(),

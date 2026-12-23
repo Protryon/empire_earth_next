@@ -46,7 +46,7 @@ pub(crate) mod live {
     use super::*;
     use crate::editor::editor_form::EditorForm;
     use crate::input::hotkeyobj::{hotkey as lookup, EeUiHotKey};
-    use crate::ui_runtime::game_event::{self, EventKey};
+    use crate::ui_runtime::game_event::UiEvent;
     use ee_base::input::hotkey::{HotKeyEvent, HotKeyGroups};
 
     /// Keep all form-record access scoped to the operation. Firing a shortcut can
@@ -95,13 +95,12 @@ pub(crate) mod live {
             self.with(|keys| keys.add(group, binding));
         }
 
-        /// Retain each event for the binding. The caller owns the original references.
         pub(crate) fn register(
             &self,
             group: u32,
             scan: u32,
             modifiers: [u32; 3],
-            events: [Option<EventKey>; 4],
+            events: [Option<UiEvent>; 4],
             always: bool,
         ) {
             let target = match self {
@@ -137,13 +136,10 @@ pub(crate) mod live {
             group: u32,
             scan: u32,
             modifiers: [u32; 3],
-            events: [Option<EventKey>; 4],
+            events: [Option<UiEvent>; 4],
             always: bool,
         ) {
             Owner::Hud(self).register(group, scan, modifiers, events, always);
-            for event in events.into_iter().flatten() {
-                game_event::release(event);
-            }
         }
     }
 
@@ -160,9 +156,9 @@ pub(crate) mod live {
         let scan = K::D as u32;
         let modifiers = [K::Control as u32, K::NoKey as u32, K::NoKey as u32];
         if let Some(unit) = unit {
-            let id = crate::input::hot_keys::selection_event(unit, false, false, false);
-            let event = crate::ui_host::cpp_direct::screen_event_new(id);
-            form.bind(0, scan, modifiers, [event, None, None, None], false);
+            let select = crate::input::hot_keys::Shortcut::units(unit, false, false, false);
+            let event = UiEvent::new(crate::ui_runtime::cpp_events::ScreenEvent::Shortcut(select));
+            form.bind(0, scan, modifiers, [Some(event), None, None, None], false);
             return;
         }
         let entity = |code| Entity::key(ScanCode(code)).ok().flatten().map_or(0, Entity::to_raw);

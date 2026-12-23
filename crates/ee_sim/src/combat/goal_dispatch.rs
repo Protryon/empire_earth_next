@@ -103,12 +103,7 @@ impl CombatRead {
                     GOAL_HEAL_UNIT => {
                         let target = record.heal().target;
                         let recording = crate::units::uu_line::CombatCapture::new(&record.world.shared.recording);
-                        let (result, check) = crate::units::uu_fill::can_heal_in(
-                            record.world,
-                            UnitHandle::opt_u64(unit),
-                            UnitHandle::opt_u64(target),
-                            recording,
-                        );
+                        let (result, check) = crate::units::uu_fill::can_heal_in(record.world, unit, target, recording);
                         (result, check, target, [0; 3])
                     }
                     GOAL_ATTACK_GROUND => (record.has_projectile(unit), None, None, record.ground().target),

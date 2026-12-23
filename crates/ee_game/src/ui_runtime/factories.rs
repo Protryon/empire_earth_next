@@ -2,7 +2,10 @@
 //! The original registration order is retained only for parity tests.
 
 #[cfg(test)]
-use crate::hud::main_game::*;
+use crate::hud::{
+    main_game::{MainGameEvent, RallyTimer},
+    main_group::Behavior,
+};
 #[cfg(test)]
 use crate::input::hot_keys::IdleUnit;
 #[cfg(test)]
@@ -21,27 +24,27 @@ pub(crate) const WON_STATS_OPEN: u32 = 8;
 #[cfg(test)]
 fn main_game_event_for(id: u32) -> u32 {
     match id {
-        22 => EE_SCREENS_MG_DISPLAY_STATISTICS,
-        23 => EE_SCREENS_MG_DISPLAY_DIPLOMACY,
-        25 => EE_SCREENS_MG_DISPLAY_CHAT,
-        26 => EE_SCREENS_MG_DISPLAY_OPTIONS,
-        211 | 24 => EE_SCREENS_MG_DISPLAY_CIV_BUILDER,
+        22 => MainGameEvent::Statistics.number(),
+        23 => MainGameEvent::Diplomacy.number(),
+        25 => MainGameEvent::Chat.number(),
+        26 => MainGameEvent::Options.number(),
+        211 | 24 => MainGameEvent::CivBuilder.number(),
         212 | 122 => EE_SCREENS_GO_DISPLAY_INTRO,
         27 => EE_SCREENS_CPP_LOAD_UNIT,
         138 => IdleUnit::Citizen.event(),
         139 => IdleUnit::Military.event(),
-        140 => EE_SCREENS_MG_RALLY_FIGHTER,
-        141 => EE_SCREENS_MG_RALLY_BOMBER,
-        142 => EE_SCREENS_MG_RALLY_ATOMIC,
-        143 => EE_SCREENS_MG_END_SCENARIO_DIALOG,
-        185 => EE_SCREENS_MG_TOGGLE_HIDDEN,
-        204 => EE_SCREENS_MG_FLARE,
-        205 => EE_SCREENS_MG_BEHAVIOR_SCOUT,
-        206 => EE_SCREENS_MG_BEHAVIOR_STAND_GROUND,
-        207 => EE_SCREENS_MG_BEHAVIOR_GUARD,
-        209 => EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE,
-        241..=248 => EE_SCREENS_MG_FORMATION + (id - 241),
-        249 => EE_SCREENS_MG_PREVIOUS_MESSAGES,
+        140 => MainGameEvent::Rally(RallyTimer::Fighter).number(),
+        141 => MainGameEvent::Rally(RallyTimer::Bomber).number(),
+        142 => MainGameEvent::Rally(RallyTimer::Atomic).number(),
+        143 => MainGameEvent::ScenarioDialog.number(),
+        185 => MainGameEvent::ToggleHidden.number(),
+        204 => MainGameEvent::Flare.number(),
+        205 => MainGameEvent::Behavior(Behavior::Scout).number(),
+        206 => MainGameEvent::Behavior(Behavior::StandGround).number(),
+        207 => MainGameEvent::Behavior(Behavior::Guard).number(),
+        209 => MainGameEvent::Behavior(Behavior::Aggressive).number(),
+        241..=248 => MainGameEvent::Formation(id - 241).number(),
+        249 => MainGameEvent::PreviousMessages.number(),
         _ => 0,
     }
 }

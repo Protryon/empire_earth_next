@@ -107,7 +107,7 @@ mod live {
     impl Placement {
         pub fn space_site_open(self, mut world: &World) -> bool {
             let [x, y] = self.tile;
-            uu_cloak::space_dock_site_open(&mut world, x, y, self.player)
+            uu_cloak::space_dock_site_open(&mut world, x, y, crate::ids::PlayerHandle::from_u64(self.player))
         }
 
         pub fn facing_in(world: &World, [x, y]: [i32; 2], airport: bool) -> usize {
@@ -175,7 +175,11 @@ mod live {
             else {
                 return false;
             };
-            crate::units::uu_ffi::is_tile_unblocked_in_world(self, (player, tile), kind)
+            crate::units::uu_ffi::is_tile_unblocked_in_world(
+                self,
+                (crate::ids::PlayerHandle::from_u64(player), tile),
+                kind,
+            )
         }
         fn edge(&self, x: i32, y: i32) -> bool {
             self.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
