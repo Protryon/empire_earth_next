@@ -106,6 +106,13 @@ pub(crate) fn release_scene_and_wait(owner: &crate::sim_world::WorldCell) {
 const MESSAGE_SCREENSHOT: u32 = 0x505;
 const MESSAGE_SCREENSHOT_WITHOUT_INTERFACE: u32 = 0x503;
 
+/// A message that could not be handled yet goes behind the others -> whether it did: not once the thread stops.
+fn post_again(message: u32, first: P) -> bool {
+    ee_base::plat_core::time::sleep(1);
+    let graphics = crate::rts::graphics::GraphicsId::current();
+    graphics.is_some_and(|graphics| crate::rts::graphics::post_direct(graphics, message, (first, 0)).is_ok())
+}
+
 /// EEGraphics::HandleMessage: the game's graphics messages (the fades, the letterbox, the scene's start and
 /// release, the UI's redraw, a screenshot, the lock mode, the queue-done signal); the others RTSGraphics'.
 pub fn ee_gamecpp_gfx_handle_message(
@@ -117,7 +124,7 @@ pub fn ee_gamecpp_gfx_handle_message(
 ) {
     // The UI can be waiting for a pause or queue acknowledgement during
     // an edit: nothing here waits for the World while it is in the queue's
-    // way. A screenshot enters it for each camera move and each frame.
+    // way.
     match message {
         0x506 => {
             g.scene_changes.push(SceneChange::LightFade { down: false, frames: p1 as u32 });
@@ -134,17 +141,18 @@ pub fn ee_gamecpp_gfx_handle_message(
         0x504 => {
             if !try_release_scene(owner) {
                 // Whoever has the World may wait for a message behind this one.
-                ee_base::plat_core::time::sleep(1);
-                if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
-                    let _ = crate::rts::graphics::post_direct(graphics, message, (p1, 0));
-                }
+                post_again(message, p1);
             }
         }
         0x50b => crate::frame::request_redraw(),
         RESET_SCENE => g.scene_changes.push(SceneChange::Reset),
         MESSAGE_SCREENSHOT | MESSAGE_SCREENSHOT_WITHOUT_INTERFACE => {
             let interface = message == MESSAGE_SCREENSHOT;
-            screenshot(owner, g, super::render_to::ScreenCapture { width: p1 as u32 as i32, interface }, session);
+            let capture = super::render_to::ScreenCapture { width: p1 as u32 as i32, interface };
+            // Whoever has the World may wait for a message behind this one, as with the scene's release.
+            if screenshot(owner, g, capture, session).is_ok() || !post_again(message, p1) {
+                g.capture_done();
+            }
         }
         0x501 => {}
         0x502 => g.lock_mode = p1 as i32,
@@ -160,7 +168,9 @@ fn screenshot(
     g: &mut GraphicsWorker,
     capture: super::render_to::ScreenCapture,
     session: &ee_sim::world::game_hooks::SharedWorld,
-) {
+) -> Result<(), super::render_to::Busy> {
+    let frame = |interface| super::render_to::render_frame(g, interface);
+    let picture = super::render_to::render_to(owner, capture, session, frame)?;
     let file = super::OwnedSpec::new();
     let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots);
     let extension = if jpg { "jpg" } else { "bmp" };
@@ -172,23 +182,20 @@ fn screenshot(
             break;
         }
     }
-    let frame = |interface| super::render_to::render_frame(g, interface);
-    if let Some(picture) = super::render_to::render_to(owner, capture, session, frame) {
+    if let Some(picture) = picture {
         use ee_render::openformats::screenshot::{save_screenshot, ScreenshotFormat};
         let format = if jpg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
         // a screenshot that cannot be written is skipped, as the original's
         let _ = file.handle().with(|file| save_screenshot(&picture, file, format));
     }
+    Ok(())
 }
 
 /// The screen drawn once more and saved by the graphics thread, waited for. Call it with no World held.
 #[cfg(not(test))]
 pub(crate) fn save_screenshot_and_wait(width: i32, interface: bool) {
     let message = if interface { MESSAGE_SCREENSHOT } else { MESSAGE_SCREENSHOT_WITHOUT_INTERFACE };
-    let Some(graphics) = crate::rts::graphics::GraphicsId::current() else { return };
-    if crate::rts::graphics::post_direct(graphics, message, (width as u32 as usize, 0)).is_ok() {
-        crate::rts::graphics::wait_for_queue();
-    }
+    crate::rts::graphics::capture_and_wait(message, width);
 }
 
 #[cfg(test)]
@@ -225,5 +232,26 @@ mod tests {
             ee_gamecpp_gfx_handle_message(owner, &session, &mut g, 0x504, 0);
         }
         assert!(!started.load(Ordering::Relaxed));
+    }
+
+    /// A screenshot ahead of a pause in the queue waited for the World too.
+    #[test]
+    fn a_screenshot_does_not_hold_up_the_queue_while_the_world_is_taken() {
+        let _ready = ready_on_this_thread();
+        let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
+        let session = owner.shared();
+        let world = WorldScope::write_guard();
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ready = ready_on_this_thread();
+            let mut g = GraphicsWorker::new(Default::default());
+            ee_gamecpp_gfx_handle_message(owner, &session, &mut g, MESSAGE_SCREENSHOT_WITHOUT_INTERFACE, 512);
+            done.send(g.signals.captures.reached()).unwrap();
+        });
+        // no graphics thread runs that could take it up again, so whoever asked goes on without a picture
+        let given_up =
+            finished.recv_timeout(std::time::Duration::from_secs(20)).expect("the capture waits for the World");
+        assert_eq!(given_up, 1);
+        drop(world);
     }
 }

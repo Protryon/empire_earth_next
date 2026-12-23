@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::menu::campaign_editor::event_for_control;
 use ee_iced::Rgba;
 use iced_core::{Font, Pixels, Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -169,7 +168,7 @@ fn update_handles_metadata_scenario_reorder_and_matches_toolkit_event_ids() {
         screen.update(Message::NameChanged("Iliad".into())),
         vec![
             Action::SetEditText { control: CTL_NAME_EDIT, text: "Iliad".into() },
-            Action::Event(event_for_control(192)),
+            Action::Event(CampaignEditorEvent::of_control(192).unwrap()),
         ]
     );
     assert_eq!(
@@ -185,42 +184,63 @@ fn update_handles_metadata_scenario_reorder_and_matches_toolkit_event_ids() {
     assert_eq!(screen.snapshot().selected_background, 2);
 
     // Add scenario (Thermopylae.scn is selected at index 2)
-    assert_eq!(screen.update(Message::AddScenario), vec![Action::Event(event_for_control(190))]);
+    assert_eq!(screen.update(Message::AddScenario), vec![Action::Event(CampaignEditorEvent::of_control(190).unwrap())]);
     assert_eq!(screen.snapshot().campaign_scenarios, vec!["Troy.scn", "Marathon.scn", "Thermopylae.scn"]);
     assert_eq!(screen.snapshot().selected_scenario, Some(2));
 
     // Move Up (Thermopylae moves from 2 -> 1)
-    assert_eq!(screen.update(Message::MoveScenarioUp), vec![Action::Event(event_for_control(195))]);
+    assert_eq!(
+        screen.update(Message::MoveScenarioUp),
+        vec![Action::Event(CampaignEditorEvent::of_control(195).unwrap())]
+    );
     assert_eq!(screen.snapshot().campaign_scenarios, vec!["Troy.scn", "Thermopylae.scn", "Marathon.scn"]);
     assert_eq!(screen.snapshot().selected_scenario, Some(1));
 
     // Move Down (Thermopylae moves back 1 -> 2)
-    assert_eq!(screen.update(Message::MoveScenarioDown), vec![Action::Event(event_for_control(196))]);
+    assert_eq!(
+        screen.update(Message::MoveScenarioDown),
+        vec![Action::Event(CampaignEditorEvent::of_control(196).unwrap())]
+    );
     assert_eq!(screen.snapshot().campaign_scenarios, vec!["Troy.scn", "Marathon.scn", "Thermopylae.scn"]);
     assert_eq!(screen.snapshot().selected_scenario, Some(2));
 
     // Remove scenario
-    assert_eq!(screen.update(Message::RemoveScenario), vec![Action::Event(event_for_control(197))]);
+    assert_eq!(
+        screen.update(Message::RemoveScenario),
+        vec![Action::Event(CampaignEditorEvent::of_control(197).unwrap())]
+    );
     assert_eq!(screen.snapshot().campaign_scenarios, vec!["Troy.scn", "Marathon.scn"]);
 
     // Campaign file actions & navigation match dbuicontrolevents 191, 193, 194, 198, 199, 200, 202
-    assert_eq!(screen.update(Message::NewCampaign), vec![Action::Event(event_for_control(202))]);
-    assert_eq!(screen.update(Message::SaveCampaign), vec![Action::Event(event_for_control(193))]);
-    assert_eq!(screen.update(Message::DeleteCampaign), vec![Action::Event(event_for_control(191))]);
+    assert_eq!(screen.update(Message::NewCampaign), vec![Action::Event(CampaignEditorEvent::of_control(202).unwrap())]);
+    assert_eq!(
+        screen.update(Message::SaveCampaign),
+        vec![Action::Event(CampaignEditorEvent::of_control(193).unwrap())]
+    );
+    assert_eq!(
+        screen.update(Message::DeleteCampaign),
+        vec![Action::Event(CampaignEditorEvent::of_control(191).unwrap())]
+    );
     assert!(screen.update(Message::SelectCampaign(0)).is_empty(), "the initial row is already selected");
     assert_eq!(
         screen.update(Message::SelectCampaign(1)),
         vec![Action::SelectListLine { control: CTL_FILE_LIST, line: 1 }]
     );
     assert!(screen.update(Message::SelectCampaign(1)).is_empty(), "no second load on a double click");
-    assert_eq!(screen.update(Message::OpenScenarioEditor), vec![Action::Event(event_for_control(199))]);
-    assert_eq!(screen.update(Message::CloseToMainMenu), vec![Action::Event(event_for_control(198))]);
+    assert_eq!(
+        screen.update(Message::OpenScenarioEditor),
+        vec![Action::Event(CampaignEditorEvent::of_control(199).unwrap())]
+    );
+    assert_eq!(
+        screen.update(Message::CloseToMainMenu),
+        vec![Action::Event(CampaignEditorEvent::of_control(198).unwrap())]
+    );
     screen.update(Message::PasswordChanged("secret".into()));
     assert_eq!(
         screen.update(Message::SubmitPassword),
         vec![
             Action::SetEditText { control: CTL_PASSWORD_EDIT, text: "secret".into() },
-            Action::Event(event_for_control(200))
+            Action::Event(CampaignEditorEvent::of_control(200).unwrap())
         ]
     );
 }
@@ -349,13 +369,13 @@ fn locked_campaign_shows_read_only_labels_and_keeps_common_controls_active() {
         screen.update(Message::PasswordChanged("test".into())),
         [Action::SetEditText { control: CTL_PASSWORD_EDIT, text: "test".into() }]
     );
-    assert!(screen.update(Message::SubmitPassword).contains(&Action::Event(EE_SCREENS_CE_PASSWORD)));
+    assert!(screen.update(Message::SubmitPassword).contains(&Action::Event(CampaignEditorEvent::Password)));
     assert!(screen.update(Message::SaveCampaign).is_empty(), "wait for the host to confirm");
 
     host.unlocked = true;
     screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(screen.snapshot().author, "Homer");
-    assert_eq!(screen.update(Message::SaveCampaign), [Action::Event(EE_SCREENS_CE_SAVE)]);
+    assert_eq!(screen.update(Message::SaveCampaign), [Action::Event(CampaignEditorEvent::Save)]);
 }
 
 #[test]
@@ -517,8 +537,8 @@ fn the_model_backed_description_box_wraps_and_scrolls_its_text_as_the_toolkits_b
 
 #[test]
 fn the_buttons_events_are_their_triggers() {
-    assert_eq!(control_event(4), Some(crate::menu::campaign_editor::EE_SCREENS_CE_SAVE));
-    assert_eq!(control_event(21), Some(crate::menu::campaign_editor::EE_SCREENS_CE_MAIN_SCREEN));
-    assert_eq!(control_event(39), Some(crate::menu::campaign_editor::EE_SCREENS_CE_PASSWORD));
+    assert_eq!(control_event(4), Some(CampaignEditorEvent::Save));
+    assert_eq!(control_event(21), Some(CampaignEditorEvent::ToMain));
+    assert_eq!(control_event(39), Some(CampaignEditorEvent::Password));
     assert_eq!(control_event(10), None, "the campaign list's event is its selection's");
 }

@@ -435,8 +435,11 @@ impl UnitTab {
     /// The player the tab places for: 0 with World checked, else the player combo's line + 1.
     pub fn current_player(&self) -> PlayerId {
         let state = self.model.lock();
-        let slot = if state.unit_filters.world { 0 } else { state.player_selector.index() + 1 };
-        PlayerId::from_index(slot).expect("a player slot")
+        if state.unit_filters.world {
+            GAIA
+        } else {
+            state.player_selector.player()
+        }
     }
 
     /// `PlaceWall`: the wall from the build tool's start to its end for the tab's player.

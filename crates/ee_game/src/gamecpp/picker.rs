@@ -9,12 +9,14 @@ use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPic
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
 use ee_sim::world::unit_class_fields::GraphicObjectHandle;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::sync::{Arc, Weak};
 
 use super::P;
 
-/// `EEUnitPicker`'s storage.
-struct PickerFields {
+/// The unit picker (was EEGraphics.cpp's `EEUnitPicker gUnitPicker(0x600)`): the units the last fill drew, for the pointer
+/// and the selection box. The session's cell owns it (`WorldCell::picker`). A frame's units are put in and a unit is
+/// picked with the World in hand, so a pick never sees a frame that is half filled.
+pub struct UnitPicker {
     viewport: GeViewport,
     entries: Box<[EeGfxPickEntry]>,
     /// The models this frame's entries name, bound at the first admitted entry.
@@ -24,9 +26,31 @@ struct PickerFields {
     orthographic: bool,
 }
 
+impl Default for UnitPicker {
+    fn default() -> Self {
+        let empty = EeGfxPickEntry {
+            location: GeTransformation::IDENTITY,
+            model: None,
+            volumes: None,
+            field: None,
+            scale: 1.0,
+            frame: 0,
+            unit_id: 0,
+        };
+        Self {
+            viewport: GeViewport::default(),
+            entries: vec![empty; 0x600].into_boxed_slice(),
+            models: Weak::new(),
+            count: 0,
+            show_hidden: 0,
+            orthographic: false,
+        }
+    }
+}
+
 /// EEUnitPicker::Contains: search the active entries from the last one.
-pub fn contains(id: u32) -> bool {
-    let picker = unit_picker();
+pub fn contains(owner: &crate::sim_world::WorldCell, id: u32) -> bool {
+    let picker = owner.picker.lock();
     picker.entries[..picker.count as usize].iter().rev().any(|entry| entry.unit_id == id)
 }
 
@@ -48,7 +72,7 @@ pub(crate) fn pick_default_at(
 
 /// Drop the previous frame's entries and adopt the current frame's view.
 pub fn reset(owner: &crate::sim_world::WorldCell) {
-    let mut k = unit_picker();
+    let mut k = owner.picker.lock();
     let n = k.count as usize;
     for e in &mut k.entries[..n] {
         e.model = None;
@@ -65,15 +89,15 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
 /// pick.rs admits): its id, and its complex unit's physical model at the transformation, or its graphic's first model
 /// at its stats' scale.
 pub fn add_unit(
-    camera: &ee_render::camera::GameCamera,
+    owner: &crate::sim_world::WorldCell,
     unit: P,
     loc: &GeTransformation,
     pixel_size: f32,
     sim_world: &ee_sim::World,
 ) {
-    let mut picker = unit_picker();
+    let mut picker = owner.picker.lock();
     let index = picker.count;
-    let free_camera = camera.free();
+    let free_camera = owner.camera.free();
     let (admitted, id, model, simple_graphic) = super::records::read_unit_in(
         super::records::UnitKey::Handle(unit),
         |world, u| {
@@ -281,7 +305,7 @@ impl PickHost for Walk {
     }
 }
 
-impl PickerFields {
+impl UnitPicker {
     fn walk(&mut self, models: Arc<ModelCatalog>) -> (Walk, &mut [EeGfxPickEntry]) {
         (
             Walk { models, viewport: self.viewport, orthographic: self.orthographic, ids: Vec::new() },
@@ -302,7 +326,7 @@ fn find_unit(
         assert_eq!(prefer_resources, expected_preference, "resource preference is not a reference flag");
         return hit;
     }
-    let mut k = unit_picker();
+    let mut k = owner.picker.lock();
     let Some(models) = k.models.upgrade() else { return 0 };
     let view = EeGfxPickView {
         viewport: k.viewport,
@@ -316,36 +340,6 @@ fn find_unit(
         .unwrap_or_default()
 }
 
-/// The game's unit picker (was EEGraphics.cpp's `EEUnitPicker gUnitPicker(0x600)`). A frame's units are put in and a
-/// unit is picked with the World in hand, so a pick never sees a frame that is half filled.
-fn unit_picker() -> MutexGuard<'static, PickerFields> {
-    static PICKER: OnceLock<Mutex<PickerFields>> = OnceLock::new();
-    PICKER
-        .get_or_init(|| {
-            let vp = GeViewport::default();
-            let empty = EeGfxPickEntry {
-                location: GeTransformation::IDENTITY,
-                model: None,
-                volumes: None,
-                field: None,
-                scale: 1.0,
-                frame: 0,
-                unit_id: 0,
-            };
-            let entries = vec![empty; 0x600].into_boxed_slice();
-            Mutex::new(PickerFields {
-                viewport: vp,
-                entries,
-                models: Weak::new(),
-                count: 0,
-                show_hidden: 0,
-                orthographic: false,
-            })
-        })
-        .lock()
-        .unwrap()
-}
-
 /// Whose units a box pick takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PickScope {
@@ -357,9 +351,15 @@ pub enum PickScope {
 
 /// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): the ids of the units of `scope` and of
 /// a type inside a screen rectangle's frustum.
-pub fn pick_ids(rectangle: &GeRectangle, scope: PickScope, unit_type: i32, sim_world: &ee_sim::World) -> Vec<u32> {
+pub fn pick_ids(
+    owner: &crate::sim_world::WorldCell,
+    rectangle: &GeRectangle,
+    scope: PickScope,
+    unit_type: i32,
+    sim_world: &ee_sim::World,
+) -> Vec<u32> {
     let _world = super::WorldReadGuard::acquire();
-    let mut picker = unit_picker();
+    let mut picker = owner.picker.lock();
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
     let (mut host, entries) = picker.walk(models.clone());
     if !entries.is_empty() {
@@ -381,6 +381,23 @@ pub fn pick_ids(rectangle: &GeRectangle, scope: PickScope, unit_type: i32, sim_w
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim_world::WorldCell;
+
+    /// Two sessions of one process used to share the picker.
+    #[test]
+    fn a_session_picks_from_its_own_frame() {
+        let (played, other) = (WorldCell::isolated(), WorldCell::isolated());
+        {
+            let mut picker = played.picker.lock();
+            picker.entries[0].unit_id = 31;
+            picker.count = 1;
+        }
+        assert_eq!((contains(&played, 31), contains(&other, 31)), (true, false));
+        reset(&other);
+        assert!(contains(&played, 31));
+        reset(&played);
+        assert!(!contains(&played, 31));
+    }
     use ee_sim::world::unit::{Unit, Units};
 
     #[test]

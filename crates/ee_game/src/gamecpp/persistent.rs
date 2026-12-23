@@ -2,6 +2,7 @@
 //! owns the list of its chunks, a load one chunk at a time, so nothing here is shared or locked.
 
 use ee_render::gfx::effect_state::SaveVersion;
+use ee_sim::ids::EnvironmentHandle;
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::world::game_hooks::SharedWorld;
 use std::sync::Arc;
@@ -128,43 +129,61 @@ impl Pf {
 // ------------------------------------------------------------------------- the saved-game persistents by kind
 // (player/tech round 10: was EESaveLoad.cpp's EEPersistentCall, a C++ switch on the tag over these bodies)
 
-/// Only these chunks hold an object that may transfer into the running world.
+/// The chunks whose object a load hands to the staged game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ObjectKind {
+enum ObjectKind {
     Map,
     Scenario,
     Effects,
     Environment,
 }
 
+/// Such an object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SavedObject {
+    Map(P),
+    Scenario(P),
+    Effects(P),
+    Environment(EnvironmentHandle),
+}
+
 pub(crate) struct ObjectChunk {
-    pub(super) kind: ObjectKind,
-    pub(super) object: P,
+    pub(super) object: SavedObject,
     /// A load's object, until the staged game takes it. A save only borrows the world's.
     owned: bool,
     world_owner: &'static crate::sim_world::WorldCell,
 }
 
-impl ObjectKind {
-    pub(super) fn borrowed(self, owner: &'static crate::sim_world::WorldCell, object: P) -> SaveChunk {
-        SaveChunk::Object(ObjectChunk { kind: self, object, owned: false, world_owner: owner })
+impl SavedObject {
+    pub(super) fn borrowed(self, owner: &'static crate::sim_world::WorldCell) -> SaveChunk {
+        SaveChunk::Object(ObjectChunk { object: self, owned: false, world_owner: owner })
     }
 
-    pub(super) fn owned(self, owner: &'static crate::sim_world::WorldCell, object: P) -> SaveChunk {
-        SaveChunk::Object(ObjectChunk { kind: self, object, owned: true, world_owner: owner })
+    pub(super) fn owned(self, owner: &'static crate::sim_world::WorldCell) -> SaveChunk {
+        SaveChunk::Object(ObjectChunk { object: self, owned: true, world_owner: owner })
+    }
+
+    fn kind(self) -> ObjectKind {
+        match self {
+            Self::Map(_) => ObjectKind::Map,
+            Self::Scenario(_) => ObjectKind::Scenario,
+            Self::Effects(_) => ObjectKind::Effects,
+            Self::Environment(_) => ObjectKind::Environment,
+        }
     }
 }
 
 impl ObjectChunk {
     fn release(self, world: &mut ee_sim::World) {
-        if !self.owned || self.object == 0 {
+        if !self.owned {
             return;
         }
-        match self.kind {
-            ObjectKind::Map => super::app_direct_ops::st_delete_map(self.world_owner, self.object, world),
-            ObjectKind::Scenario => super::app_direct_ops::st_delete_scenario(self.object, world),
-            ObjectKind::Effects => super::app_direct_ops::st_delete_effects(self.object, world),
-            ObjectKind::Environment => super::delete_environment(self.world_owner, self.object, world),
+        match self.object {
+            SavedObject::Map(0) | SavedObject::Scenario(0) | SavedObject::Effects(0) => {}
+            SavedObject::Map(map) => super::app_direct_ops::st_delete_map(self.world_owner, map, world),
+            SavedObject::Scenario(manager) => super::app_direct_ops::st_delete_scenario(manager, world),
+            SavedObject::Effects(manager) => super::app_direct_ops::st_delete_effects(manager, world),
+            SavedObject::Environment(manager) => super::delete_environment(self.world_owner, manager, world),
         }
     }
 }
@@ -253,14 +272,15 @@ impl ChunkKind {
             Self::Object(kind) => {
                 let owner = destination.owner;
                 let object = match kind {
-                    ObjectKind::Scenario => super::new_scenario_manager(owner, world),
-                    ObjectKind::Map => super::map_more::map_new_empty(owner, world),
-                    ObjectKind::Effects => new_effect_manager(owner, destination.session),
+                    ObjectKind::Scenario => SavedObject::Scenario(super::new_scenario_manager(owner, world)),
+                    ObjectKind::Map => SavedObject::Map(super::map_more::map_new_empty(owner, world)),
+                    ObjectKind::Effects => SavedObject::Effects(new_effect_manager(owner, destination.session)),
                     ObjectKind::Environment => {
-                        super::weather::new_manager(destination.session.environment.clone(), world)
+                        let environment = destination.session.environment.clone();
+                        SavedObject::Environment(super::weather::new_manager(environment, world))
                     }
                 };
-                kind.owned(owner, object)
+                object.owned(owner)
             }
         }
     }
@@ -308,7 +328,7 @@ impl SaveChunk {
             Self::Checksum(_) => ChunkKind::Checksum,
             Self::Seed(_) => ChunkKind::Seed,
             Self::Camera(_) => ChunkKind::Camera,
-            Self::Object(chunk) => ChunkKind::Object(chunk.kind),
+            Self::Object(chunk) => ChunkKind::Object(chunk.object.kind()),
             Self::Players(_) => ChunkKind::Players,
             Self::World(_) => ChunkKind::World,
             Self::Multiplayer(_) => ChunkKind::Multiplayer,
@@ -340,13 +360,12 @@ impl SaveChunk {
             Self::Calamities(_) => parts::pch_save(major, minor, Pf(file), world),
             Self::Object(chunk) => {
                 let owner = chunk.world_owner;
-                let object = chunk.object;
-                match chunk.kind {
-                    ObjectKind::Map => map_more::save(owner, object, file, major, minor, world),
-                    ObjectKind::Scenario => {
+                match chunk.object {
+                    SavedObject::Map(object) => map_more::save(owner, object, file, major, minor, world),
+                    SavedObject::Scenario(object) => {
                         ee_sim::scenario::entry::manager_save_for(world, scenario(object), file, (major, minor))
                     }
-                    ObjectKind::Effects => fx_world::save_effects(
+                    SavedObject::Effects(object) => fx_world::save_effects(
                         owner,
                         fx_world::manager_in(object).as_deref(),
                         file,
@@ -354,7 +373,7 @@ impl SaveChunk {
                         world,
                     )
                     .code(),
-                    ObjectKind::Environment => weather::save(owner, object, Pf(file), world),
+                    SavedObject::Environment(manager) => weather::save(owner, manager, Pf(file), world),
                 }
             }
         }
@@ -385,23 +404,20 @@ impl SaveChunk {
                 let helper = helper.as_mut().expect("a chunk made for loading");
                 parts::pch_load(destination.owner, helper, major, minor, Pf(file), world)
             }
-            Self::Object(chunk) => {
-                let object = chunk.object;
-                match chunk.kind {
-                    ObjectKind::Map => map_more::load(destination.owner, object, file, major, minor, world),
-                    ObjectKind::Scenario => {
-                        load_scenario_manager(scenario(object), file, (major, minor), destination.source, world)
-                    }
-                    ObjectKind::Effects => fx_world::load_effects(
-                        fx_world::manager_in(object).as_deref(),
-                        file,
-                        SaveVersion::new(major, minor),
-                        world,
-                    )
-                    .code(),
-                    ObjectKind::Environment => weather::load(destination.owner, object, Pf(file), world),
+            Self::Object(chunk) => match chunk.object {
+                SavedObject::Map(object) => map_more::load(destination.owner, object, file, major, minor, world),
+                SavedObject::Scenario(object) => {
+                    load_scenario_manager(scenario(object), file, (major, minor), destination.source, world)
                 }
-            }
+                SavedObject::Effects(object) => fx_world::load_effects(
+                    fx_world::manager_in(object).as_deref(),
+                    file,
+                    SaveVersion::new(major, minor),
+                    world,
+                )
+                .code(),
+                SavedObject::Environment(manager) => weather::load(destination.owner, manager, Pf(file), world),
+            },
         }
     }
 }
@@ -542,7 +558,15 @@ mod tests {
             assert!(tags.insert(tag));
             assert_eq!(ChunkKind::of_tag(tag as i32), Some(kind));
             let chunk = match kind {
-                ChunkKind::Object(object) => object.borrowed(destination.owner, 0),
+                ChunkKind::Object(object) => {
+                    let saved = match object {
+                        ObjectKind::Map => SavedObject::Map(0),
+                        ObjectKind::Scenario => SavedObject::Scenario(0),
+                        ObjectKind::Effects => SavedObject::Effects(0),
+                        ObjectKind::Environment => SavedObject::Environment(EnvironmentHandle::from_raw(1).unwrap()),
+                    };
+                    saved.borrowed(destination.owner)
+                }
                 _ => kind.create(destination, world),
             };
             assert_eq!((chunk.kind(), i64::from(chunk.tag())), (kind, tag));
@@ -613,7 +637,8 @@ mod tests {
             );
             assert_eq!(i64::from(item.tag()), PS_TAG_ENVIRONMENT);
             let SaveChunk::Object(object) = &item else { unreachable!() };
-            let owner = super::super::weather::owner(object.object, sim_world).unwrap();
+            let SavedObject::Environment(manager) = object.object else { unreachable!() };
+            let owner = super::super::weather::owner(manager, sim_world).unwrap();
             assert!(Arc::ptr_eq(&owner, &session.environment));
             item.release(sim_world);
         }

@@ -282,10 +282,10 @@ impl GraphicLibrary {
     }
 
     /// Number this library's rows in a catalog of their own, so their keys differ from every other library's. It must
-    /// happen before the first table. The catalog in use is returned.
-    pub fn enter_catalog(&self, catalog: u16) -> u16 {
+    /// happen before the first table. `next` numbers a new one. The catalog in use is returned.
+    pub fn enter_catalog(&self, next: impl FnOnce() -> u16) -> u16 {
         if self.tables.iter().next().is_none() {
-            self.catalog.get_or_init(|| catalog);
+            self.catalog.get_or_init(next);
         }
         self.catalog.get().copied().unwrap_or_default()
     }
@@ -390,13 +390,13 @@ mod tests {
     #[test]
     fn the_keys_of_a_table_follow_every_earlier_one() {
         let library = GraphicLibrary::default();
-        assert_eq!(library.enter_catalog(5), 5);
+        assert_eq!(library.enter_catalog(|| 5), 5);
         let mut table = library.next_table();
         let first = table.push(definition());
         assert_eq!(ee_data::keys::catalog_of(first), 5);
         library.append(table);
         library.append(GraphicTable::default());
-        assert_eq!(library.enter_catalog(6), 5);
+        assert_eq!(library.enter_catalog(|| 6), 5);
         let mut table = library.next_table();
         assert_ne!(table.push(definition()), first);
         library.append(table);

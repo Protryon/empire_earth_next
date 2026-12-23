@@ -20,10 +20,7 @@ use super::theme;
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::campaign_editor::{
-    AUTHOR_LABEL, BACKGROUND_LABEL, CIVILIZATION_LABEL, DESCRIPTION_LABEL, EE_SCREENS_CE_ADD_SCENARIO,
-    EE_SCREENS_CE_DELETE, EE_SCREENS_CE_EDITOR, EE_SCREENS_CE_MAIN_SCREEN, EE_SCREENS_CE_MOVE_DOWN,
-    EE_SCREENS_CE_MOVE_UP, EE_SCREENS_CE_NAME_CHANGED, EE_SCREENS_CE_NEW, EE_SCREENS_CE_PASSWORD,
-    EE_SCREENS_CE_REMOVE_SCENARIO, EE_SCREENS_CE_SAVE, EMAIL_LABEL,
+    CampaignEditorEvent, AUTHOR_LABEL, BACKGROUND_LABEL, CIVILIZATION_LABEL, DESCRIPTION_LABEL, EMAIL_LABEL,
 };
 
 /// The campaign editor's form id (`dbuiforms.csv`, `campaign_editor_form`).
@@ -44,18 +41,18 @@ pub const CTL_CIVILIZATION_EDIT: u32 = 47;
 
 /// The screen event of the editor form's button `control` (its form index: the fixture's `click`, EE-SIM's), as the
 /// button's trigger fired it (`dbuicontrolevents` 190..202).
-pub(crate) fn control_event(control: u32) -> Option<u32> {
+pub(crate) fn control_event(control: u32) -> Option<CampaignEditorEvent> {
     match control {
-        4 => Some(EE_SCREENS_CE_SAVE),
-        5 => Some(EE_SCREENS_CE_DELETE),
-        16 => Some(EE_SCREENS_CE_ADD_SCENARIO),
-        17 => Some(EE_SCREENS_CE_REMOVE_SCENARIO),
-        18 => Some(EE_SCREENS_CE_MOVE_UP),
-        19 => Some(EE_SCREENS_CE_MOVE_DOWN),
-        20 => Some(EE_SCREENS_CE_EDITOR),
-        21 => Some(EE_SCREENS_CE_MAIN_SCREEN),
-        37 => Some(EE_SCREENS_CE_NEW),
-        39 => Some(EE_SCREENS_CE_PASSWORD),
+        4 => Some(CampaignEditorEvent::Save),
+        5 => Some(CampaignEditorEvent::Delete),
+        16 => Some(CampaignEditorEvent::AddScenario),
+        17 => Some(CampaignEditorEvent::RemoveScenario),
+        18 => Some(CampaignEditorEvent::MoveUp),
+        19 => Some(CampaignEditorEvent::MoveDown),
+        20 => Some(CampaignEditorEvent::ToEditor),
+        21 => Some(CampaignEditorEvent::ToMain),
+        37 => Some(CampaignEditorEvent::New),
+        39 => Some(CampaignEditorEvent::Password),
         _ => None,
     }
 }
@@ -282,8 +279,8 @@ pub enum Action {
     SelectListLine { control: u32, line: u32 },
     /// Select a line in a combo box on form 24.
     SelectComboLine { control: u32, line: u32 },
-    /// Dispatch a campaign editor screen event through `menu::campaign_editor::dispatch`.
-    Event(u32),
+    /// An event of the editor.
+    Event(CampaignEditorEvent),
     /// The description box's bar moved: its new value (the first line shown).
     DescriptionTop(u32),
 }
@@ -463,7 +460,10 @@ impl CampaignEditorScreen {
         match message {
             Message::NameChanged(text) => {
                 self.snapshot.name = text.clone();
-                vec![Action::SetEditText { control: CTL_NAME_EDIT, text }, Action::Event(EE_SCREENS_CE_NAME_CHANGED)]
+                vec![
+                    Action::SetEditText { control: CTL_NAME_EDIT, text },
+                    Action::Event(CampaignEditorEvent::NameChanged),
+                ]
             }
             Message::CivilizationChanged(text) => {
                 self.snapshot.civilization = text.clone();
@@ -505,7 +505,7 @@ impl CampaignEditorScreen {
             Message::SubmitPassword => {
                 vec![
                     Action::SetEditText { control: CTL_PASSWORD_EDIT, text: self.snapshot.password.clone() },
-                    Action::Event(EE_SCREENS_CE_PASSWORD),
+                    Action::Event(CampaignEditorEvent::Password),
                 ]
             }
             Message::SelectCampaign(idx) => {
@@ -531,9 +531,9 @@ impl CampaignEditorScreen {
                 self.snapshot.selected_scenario = Some(idx);
                 vec![Action::SelectListLine { control: CTL_SCENARIOS_LIST, line: idx as u32 }]
             }
-            Message::NewCampaign => vec![Action::Event(EE_SCREENS_CE_NEW)],
-            Message::SaveCampaign => vec![Action::Event(EE_SCREENS_CE_SAVE)],
-            Message::DeleteCampaign => vec![Action::Event(EE_SCREENS_CE_DELETE)],
+            Message::NewCampaign => vec![Action::Event(CampaignEditorEvent::New)],
+            Message::SaveCampaign => vec![Action::Event(CampaignEditorEvent::Save)],
+            Message::DeleteCampaign => vec![Action::Event(CampaignEditorEvent::Delete)],
             Message::AddScenario => {
                 if let Some(idx) = self.snapshot.selected_available {
                     if let Some(name) = self.snapshot.available_scenarios.get(idx).cloned() {
@@ -543,7 +543,7 @@ impl CampaignEditorScreen {
                         }
                     }
                 }
-                vec![Action::Event(EE_SCREENS_CE_ADD_SCENARIO)]
+                vec![Action::Event(CampaignEditorEvent::AddScenario)]
             }
             Message::RemoveScenario => {
                 if let Some(idx) = self.snapshot.selected_scenario {
@@ -556,7 +556,7 @@ impl CampaignEditorScreen {
                         };
                     }
                 }
-                vec![Action::Event(EE_SCREENS_CE_REMOVE_SCENARIO)]
+                vec![Action::Event(CampaignEditorEvent::RemoveScenario)]
             }
             Message::MoveScenarioUp => {
                 if let Some(idx) = self.snapshot.selected_scenario {
@@ -565,7 +565,7 @@ impl CampaignEditorScreen {
                         self.snapshot.selected_scenario = Some(idx - 1);
                     }
                 }
-                vec![Action::Event(EE_SCREENS_CE_MOVE_UP)]
+                vec![Action::Event(CampaignEditorEvent::MoveUp)]
             }
             Message::MoveScenarioDown => {
                 if let Some(idx) = self.snapshot.selected_scenario {
@@ -574,10 +574,10 @@ impl CampaignEditorScreen {
                         self.snapshot.selected_scenario = Some(idx + 1);
                     }
                 }
-                vec![Action::Event(EE_SCREENS_CE_MOVE_DOWN)]
+                vec![Action::Event(CampaignEditorEvent::MoveDown)]
             }
-            Message::OpenScenarioEditor => vec![Action::Event(EE_SCREENS_CE_EDITOR)],
-            Message::CloseToMainMenu => vec![Action::Event(EE_SCREENS_CE_MAIN_SCREEN)],
+            Message::OpenScenarioEditor => vec![Action::Event(CampaignEditorEvent::ToEditor)],
+            Message::CloseToMainMenu => vec![Action::Event(CampaignEditorEvent::ToMain)],
             Message::SelectAsset(line) => {
                 self.selected_asset = (line < self.snapshot.assets.len()).then_some(line);
                 Vec::new()

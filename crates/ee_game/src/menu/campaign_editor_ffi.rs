@@ -13,7 +13,7 @@ use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText, Ffi};
 struct Editor;
 
 /// Both the iced page and deferred events (posted saves, dialog answers) use the same host.
-pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
+pub(crate) fn dispatch(event: CampaignEditorEvent, sim_world: &mut ee_sim::World) -> i32 {
     crate::menu::campaign_editor::dispatch(&mut Editor, event, sim_world)
 }
 
@@ -90,7 +90,7 @@ impl CampaignEditorHost for Editor {
         game_calls::start_editor(&mut Ffi, world);
     }
     fn post_save_continuation(&mut self) {
-        game_calls::post_event(&mut Ffi, EE_SCREENS_CE_SAVE_CONTINUED);
+        game_calls::post_event(&mut Ffi, CampaignEditorEvent::SaveContinued);
     }
     fn close_screen(&mut self) {
         crate::ui_runtime::ui_objects_ffi::close_form();

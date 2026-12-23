@@ -34,10 +34,10 @@ pub struct Decoded {
 }
 
 /// miniaudio's (dr_wav's) conversions to float.
-fn u8_to_f32(x: u8) -> f32 {
+pub(super) fn u8_to_f32(x: u8) -> f32 {
     f32::from(x) * f32::from_bits(0x3c00_8081) - 1.0 // 0.00784313725490196078f (2 / 255)
 }
-fn s16_to_f32(x: i16) -> f32 {
+pub(super) fn s16_to_f32(x: i16) -> f32 {
     f32::from(x) * (1.0 / 32768.0)
 }
 
