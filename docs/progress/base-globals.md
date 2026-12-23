@@ -16,7 +16,7 @@ events. *Any* includes the physics thread inside a tick, with the World held.
 | `plat_core/sim.rs` `DEBUG_HANDLER` | the developer lines' handler, a mutex taken for every line | main or game, once | any | **replaced** by `OnceLock` |
 | `plat_core/message.rs` `HANDLER` (POSIX) | the message box, a mutex | game, once | any | **replaced** by `OnceLock` |
 | `plat_core/sim.rs` `SIM_SEED` | the harness's start seed, a mutex | EE-SIM's driver, the fixture | the start of a game | **removed**: `World::start_seed` |
-| `util/system.rs` `SHUTDOWN` | the shutdown closures, a mutex. Not held while one runs | game, at the start | game, at the end | remove: a list the entry owns. Its nine callers are in five crates, `startup.rs` among them |
+| `util/system.rs` `SHUTDOWN` | the shutdown closures, a mutex. Not held while one runs | game, at the start | game, at the end | **removed**: the entry owns the list (`Shutdown`) and the start-up fills it |
 | `util/system.rs` `IN_PROGRESS` | the shutdown has begun, an atomic | game | game | **removed**: `SharedWorld::shutting_down` says the same, set just before |
 | `fs/handle.rs` `FILES`, `IDLE` | the files behind the `FileHandle` numbers, a mutex and a condition variable. A use from a second thread waits for the first | any | any | remove: pass the file itself. 98 files outside `ee_base` name `FileHandle` |
 | `plat_core/message.rs` `INSTANCE` (POSIX) | the single-instance lock file, a mutex | game | game | **removed**: the shutdown owns the claim (`InstanceClaim`). Windows keeps its static in `ee_game_platform` |

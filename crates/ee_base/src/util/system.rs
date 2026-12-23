@@ -1,42 +1,20 @@
 //! The engine's shutdown list and the system's language.
-//!
-//! [`shutdown`] runs the registered closures last first, each removed before it runs, so one may register another.
 
-#[cfg(not(test))]
-use std::sync::Mutex;
+/// What the start-up registered to run at the program's end. The program's entry owns it.
+#[derive(Default)]
+pub struct Shutdown(Vec<Box<dyn FnOnce()>>);
 
-/// A registered shutdown closure. It receives whether the shutdown is forced.
-type ShutdownFn = Box<dyn FnOnce(bool) + Send>;
+impl Shutdown {
+    /// Adds `function`, to run once, before everything added so far.
+    pub fn register(&mut self, function: impl FnOnce() + 'static) {
+        self.0.push(Box::new(function));
+    }
 
-#[cfg(not(test))]
-static SHUTDOWN: Mutex<Vec<ShutdownFn>> = Mutex::new(Vec::new());
-
-// This crate's tests: a list per thread. The tests of the other systems register their shutdowns (the
-// Input System's, the Time Manager's, the Thread System's) from their own test threads; with one list, the test of
-// the list here ran them all, among them the input shutdown while the Input System's tests were using its devices
-// (PORT_LEARNINGS "The ee_base heap corruption").
-#[cfg(test)]
-thread_local! {
-    static SHUTDOWN: std::cell::RefCell<Vec<ShutdownFn>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Runs `body` over the list (never while a registered function runs: one may register another).
-fn with_list<R>(body: impl FnOnce(&mut Vec<ShutdownFn>) -> R) -> R {
-    #[cfg(not(test))]
-    return body(&mut SHUTDOWN.lock().unwrap_or_else(|e| e.into_inner()));
-    #[cfg(test)]
-    SHUTDOWN.with_borrow_mut(body)
-}
-
-/// Adds `function` to the shutdown list. It runs once, at the next [`shutdown`].
-pub fn register_shutdown(function: impl FnOnce(bool) + Send + 'static) {
-    with_list(|list| list.push(Box::new(function)));
-}
-
-/// Runs the registered closures, last first.
-pub fn shutdown(forced: bool) {
-    while let Some(function) = with_list(Vec::pop) {
-        function(forced);
+    /// Runs the registered closures, last first.
+    pub fn run(mut self) {
+        while let Some(function) = self.0.pop() {
+            function();
+        }
     }
 }
 
@@ -48,54 +26,41 @@ pub fn os_language() -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static CALLS: AtomicU32 = AtomicU32::new(0);
-
-    fn first(forced: bool) {
-        assert!(forced);
-        CALLS.fetch_add(1, Ordering::SeqCst);
-        assert_eq!(CALLS.load(Ordering::SeqCst), 3, "the first registered runs last");
-    }
-    fn second(_: bool) {
-        CALLS.fetch_add(1, Ordering::SeqCst);
-        // registered during the shutdown: runs next
-        register_shutdown(third);
-    }
-    fn third(_: bool) {
-        CALLS.fetch_add(1, Ordering::SeqCst);
-        assert_eq!(CALLS.load(Ordering::SeqCst), 2);
-    }
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     #[test]
     fn shutdown_consumes_each_registered_context_once() {
         let (tx, rx) = std::sync::mpsc::channel();
-        register_shutdown(move |forced| tx.send(forced).unwrap());
-        shutdown(true);
-        assert_eq!(rx.recv(), Ok(true));
+        let mut shutdown = Shutdown::default();
+        shutdown.register(move || tx.send(()).unwrap());
+        shutdown.run();
+        assert_eq!(rx.recv(), Ok(()));
         assert!(rx.recv().is_err());
     }
 
     #[test]
     fn shutdown_runs_last_first() {
-        register_shutdown(first);
-        register_shutdown(second);
-        shutdown(true);
-        assert_eq!(CALLS.load(Ordering::SeqCst), 3);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let mut shutdown = Shutdown::default();
+        for n in 1..=3 {
+            let calls = Rc::clone(&calls);
+            shutdown.register(move || calls.borrow_mut().push(n));
+        }
+        shutdown.run();
+        assert_eq!(*calls.borrow(), [3, 2, 1]);
     }
 
-    /// A shutdown run by one test must not run what another test's thread registered: that freed the Input System's
-    /// devices under its tests (the list is per thread in this crate's tests).
+    /// Two lists share nothing: running one leaves the other's closures alone.
     #[test]
-    fn another_threads_shutdown_does_not_run_this_threads_functions() {
-        static RAN: AtomicU32 = AtomicU32::new(0);
-        fn mine(_: bool) {
-            RAN.fetch_add(1, Ordering::SeqCst);
-        }
-        register_shutdown(mine);
-        std::thread::spawn(|| shutdown(false)).join().unwrap();
-        assert_eq!(RAN.load(Ordering::SeqCst), 0);
-        shutdown(false);
-        assert_eq!(RAN.load(Ordering::SeqCst), 1);
+    fn another_lists_shutdown_does_not_run_this_lists_functions() {
+        let ran = Rc::new(RefCell::new(0));
+        let mut mine = Shutdown::default();
+        let count = Rc::clone(&ran);
+        mine.register(move || *count.borrow_mut() += 1);
+        Shutdown::default().run();
+        assert_eq!(*ran.borrow(), 0);
+        mine.run();
+        assert_eq!(*ran.borrow(), 1);
     }
 }
