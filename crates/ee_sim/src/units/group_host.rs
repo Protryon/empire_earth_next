@@ -32,7 +32,7 @@ mod live {
     #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
-    use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
+    use crate::ids::{PathRequestId, PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
     #[cfg(not(test))]
     use crate::units::group_obj::SavedPaths;
     use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit};
@@ -293,14 +293,14 @@ mod live {
                 self.world_owner(),
                 |_| (call, ()),
                 |world, reply| {
-                    let path = reply.map_or(0, |(reply, ())| reply.request());
+                    let path = reply.and_then(|(reply, ())| reply.request());
                     let ready = cluster.reply(path).take(world, g);
                     go::next_path(world, world, g, ready, Some(batch))
                 },
                 sim_world,
             )
         }
-        fn cancel_and_release(&mut self, path: u64, sim_world: &mut crate::World) {
+        fn cancel_and_release(&mut self, path: PathRequestId, sim_world: &mut crate::World) {
             request::cancel_and_release(self.world_owner(), path, sim_world);
         }
         fn set_group_path(&mut self, unit: UnitHandle, points: &[[f32; 3]], sim_world: &mut crate::World) {

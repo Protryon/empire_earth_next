@@ -312,9 +312,7 @@ pub(crate) fn project_weather(change: ee_sim::world::environment::WeatherProject
 fn clear_storms(world: &dyn GameWorld, manager: EnvironmentHandle, sim_world: &mut ee_sim::World) {
     let removed = sim_world.storms.clear_storms(manager);
     for (_, mut state) in removed.into_iter().rev() {
-        if state.request != 0 {
-            state.cancel(world, sim_world);
-        }
+        state.cancel(world, sim_world);
         release(state, sim_world);
     }
 }

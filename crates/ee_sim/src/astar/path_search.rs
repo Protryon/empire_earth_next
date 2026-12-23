@@ -1284,7 +1284,7 @@ impl SavedSearch {
     /// The legacy save skips requests and bounded machines, and only
     /// records walkers whose held ID still resolves.
     pub(super) fn capture(world: &crate::World, node: &Node) -> Option<Self> {
-        if node.unit == EE_PATH_NO_UNIT || node.request != 0 || node.path_machine == 0 {
+        if node.unit == EE_PATH_NO_UNIT || node.request.is_some() || node.path_machine == 0 {
             return None;
         }
         let search = world.tile_searches.machines.get(node.path_machine).expect("live path search handle");

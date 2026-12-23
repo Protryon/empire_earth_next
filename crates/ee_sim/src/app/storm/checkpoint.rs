@@ -7,7 +7,7 @@ mod requests;
 use super::archive::{load_footprint, save_footprint, StormRecord, WeatherArchive};
 use super::{is_rain, is_snow, StormSchedule, StormState};
 use crate::astar::{pm, request, world_view::search_terrain};
-use crate::ids::EnvironmentHandle;
+use crate::ids::{EnvironmentHandle, PathRequestId};
 #[cfg(not(test))]
 use crate::units::tick_driver::offline::GroupRoutes;
 use crate::world::game_hooks::WorldStore;
@@ -79,7 +79,7 @@ impl StormSchedule {
         &self,
         store: &WorldStore,
         manager: EnvironmentHandle,
-        requests: &[(u32, u64)],
+        requests: &[(u32, PathRequestId)],
     ) -> Result<Vec<u8>> {
         self.save_routes(store, manager, requests, false)
     }
@@ -90,7 +90,7 @@ impl StormSchedule {
         &self,
         store: &WorldStore,
         manager: EnvironmentHandle,
-        requests: &[(u32, u64)],
+        requests: &[(u32, PathRequestId)],
     ) -> Result<Vec<u8>> {
         self.save_routes(store, manager, requests, true)
     }
@@ -99,7 +99,7 @@ impl StormSchedule {
         &self,
         store: &WorldStore,
         manager: EnvironmentHandle,
-        requests: &[(u32, u64)],
+        requests: &[(u32, PathRequestId)],
         include_land: bool,
     ) -> Result<Vec<u8>> {
         store.inspect(|world| {
@@ -118,7 +118,7 @@ impl StormSchedule {
         &self,
         world: &crate::World,
         manager: EnvironmentHandle,
-        requests: &[(u32, u64)],
+        requests: &[(u32, PathRequestId)],
         include_land: bool,
         pending: Option<&BTreeSet<crate::ids::SavedUnitId>>,
         sequence: Option<u32>,
@@ -181,7 +181,7 @@ impl StormSchedule {
         max_storms: i32,
         bytes: &[u8],
         sim_world: &mut crate::World,
-    ) -> Result<(Self, BTreeMap<u32, u64>)> {
+    ) -> Result<(Self, BTreeMap<u32, PathRequestId>)> {
         Self::restore(store, manager, max_storms, bytes, RequestOwners::External, sim_world)
     }
 
@@ -255,7 +255,7 @@ impl StormSchedule {
         bytes: &[u8],
         owners: RequestOwners,
         sim_world: &mut crate::World,
-    ) -> Result<(Self, BTreeMap<u32, u64>)> {
+    ) -> Result<(Self, BTreeMap<u32, PathRequestId>)> {
         let (sequence, bytes) = if let Some(data) = bytes.strip_prefix(b"SH01") {
             let (last, data) = data.split_first_chunk::<4>().ok_or(Error::Failed)?;
             (Some(u32::from_le_bytes(*last)), data)
@@ -355,7 +355,7 @@ fn restore_routes(
     land: Option<&[u8]>,
     owners: RequestOwners,
     sim_world: &mut crate::World,
-) -> Result<BTreeMap<u32, u64>> {
+) -> Result<BTreeMap<u32, PathRequestId>> {
     let mut restored = BTreeMap::new();
     let needs_world = owners.needs_world();
     #[cfg(not(test))]
@@ -460,7 +460,12 @@ fn validate_queue(world: &crate::World, continuation: Option<Continuation>) -> R
     Ok(searches)
 }
 
-fn cancel(store: &WorldStore, records: Vec<StormRecord>, restored: BTreeMap<u32, u64>, sim_world: &mut crate::World) {
+fn cancel(
+    store: &WorldStore,
+    records: Vec<StormRecord>,
+    restored: BTreeMap<u32, PathRequestId>,
+    sim_world: &mut crate::World,
+) {
     for mut record in records {
         record.state.cancel(store, sim_world);
     }
@@ -490,21 +495,19 @@ impl Continuation {
     fn capture(
         world: &crate::World,
         records: &[StormRecord],
-        requests: &[(u32, u64)],
+        requests: &[(u32, PathRequestId)],
         land_saved: bool,
     ) -> Result<Option<Self>> {
         let mut weather = BTreeMap::new();
         for record in records {
             let state = &record.state;
-            if state.request == 0 {
-                continue;
-            }
-            let search = request::get_in(world, state.request).ok_or(Error::Failed)?;
+            let Some(id) = state.request else { continue };
+            let search = request::get_in(world, id).ok_or(Error::Failed)?;
             if !search.r.done
                 && (state.fields.mState != 2
                     || state.route.start != search.r.from
                     || state.route.goal != search.r.to
-                    || weather.insert(state.request, record.effect).is_some())
+                    || weather.insert(id, record.effect).is_some())
             {
                 return Err(Error::Failed);
             }
@@ -514,7 +517,7 @@ impl Continuation {
         for &(key, handle) in requests {
             if !keys.insert(key)
                 || external.insert(handle, key).is_some()
-                || records.iter().any(|r| r.state.request == handle)
+                || records.iter().any(|r| r.state.request == Some(handle))
             {
                 return Err(Error::Failed);
             }
@@ -526,7 +529,7 @@ impl Continuation {
             .ok_or(Error::Failed)?;
         let mut searches = Vec::new();
         for node in queue {
-            let handle = node.request;
+            let handle = node.request.ok_or(Error::Failed)?;
             if let Some(effect) = weather.remove(&handle) {
                 searches.push(Search::Weather { effect, passes: node.passes });
             } else {
@@ -614,17 +617,17 @@ fn issue_weather(
     sim_world: &mut crate::World,
 ) -> Result<()> {
     state.request = state.route.request(store, state.fields.mType.into(), sim_world);
-    if state.request == 0 || !pm::replay_graph(store, state.request, passes, sim_world) {
-        return Err(Error::Failed);
+    match state.request {
+        Some(request) if pm::replay_graph(store, request, passes, sim_world) => Ok(()),
+        _ => Err(Error::Failed),
     }
-    Ok(())
 }
 
 fn rebuild_routes(
     store: &WorldStore,
     records: &mut [StormRecord],
     searches: Vec<Search>,
-    restored: &mut BTreeMap<u32, u64>,
+    restored: &mut BTreeMap<u32, PathRequestId>,
     sim_world: &mut crate::World,
 ) -> Result<()> {
     // Only state 2 has issued a route. State 8 waits until the next sweep.
@@ -663,7 +666,11 @@ fn rebuild_routes(
 // Reuse their continuation format without creating a dummy storm manager.
 #[cfg(not(test))]
 impl StormSchedule {
-    pub(crate) fn save_group_queue(world: &crate::World, requests: &[(u32, u64)], land: bool) -> Result<Vec<u8>> {
+    pub(crate) fn save_group_queue(
+        world: &crate::World,
+        requests: &[(u32, PathRequestId)],
+        land: bool,
+    ) -> Result<Vec<u8>> {
         let queue = Continuation::capture(world, &[], requests, land)?.ok_or(Error::Failed)?;
         let mut file = MemoryBuffer::new(256, true, 1);
         queue.write(&mut file)?;

@@ -9,7 +9,7 @@
 #[path = "support/native_reference.rs"]
 mod native_reference;
 use ee_base::fs::{field_io::FileFieldIo, FsFile, MemoryBuffer};
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{PathRequestId, UnitHandle};
 use ee_sim::{
     ai::manifest,
     app::storm::StormSchedule,
@@ -987,7 +987,7 @@ fn resume_repairs(source: &WorldStore, target: &WorldStore, repairs: usize, dead
     }
 }
 
-fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: bool) -> u64 {
+fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: bool) -> PathRequestId {
     let mut flags = [true; 17];
     flags[14] = permit_gates;
     store.update(|sim_world| {
@@ -1006,6 +1006,7 @@ fn issue(store: &WorldStore, from: (i32, i32), to: (i32, i32), permit_gates: boo
             sim_world,
         )
         .request()
+        .unwrap()
     })
 }
 

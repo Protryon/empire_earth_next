@@ -2146,9 +2146,7 @@ fn route_request(
             sim_world,
         )
     });
-    if r == 0 {
-        return 0;
-    }
+    let Some(r) = r else { return 0 };
     s.with_mut(|st| {
         st.next_route = st.next_route.checked_add(1).unwrap_or(1);
         let handle = i64::from(st.next_route);

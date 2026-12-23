@@ -22,7 +22,7 @@
 //! time `unsigned long` (`u32`). No random draw, no float but the host's.
 
 use crate::astar::request;
-use crate::ids::UnitHandle;
+use crate::ids::{PathRequestId, UnitHandle};
 use std::collections::VecDeque;
 use std::ops::ControlFlow;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -181,7 +181,7 @@ pub struct Node {
     pub path_machine: u64,
     pub graph_machine: u64,
     /// referenced
-    pub request: u64,
+    pub request: Option<PathRequestId>,
     /// referenced; [`EE_PATH_NO_UNIT`] for none
     pub unit: u32,
     /// The handle of a referenced walker that has no ID yet: a trained unit asks for its first path before
@@ -242,7 +242,7 @@ pub struct EePathQueued {
     pub y: i32,
     pub passes: i32,
     pub machine: u64,
-    pub request: u64,
+    pub request: Option<PathRequestId>,
 }
 
 /// The manager.
@@ -287,7 +287,7 @@ pub(super) fn release_machine_holder(world: &mut crate::World, walker: UnitHandl
 enum MachineEnd {
     Release(Queue),
     Discard(Queue),
-    FinishRequest(u64),
+    FinishRequest(Option<PathRequestId>),
 }
 
 impl MachineEnd {
@@ -733,14 +733,14 @@ impl PathManager {
     fn new_node(
         &mut self,
         host: &mut dyn PathHost,
-        request: u64,
+        request: Option<PathRequestId>,
         unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> u32 {
         let n = self.take_node();
         self.release_unit(host, n, sim_world);
         let previous = self.node(n).request;
-        if previous != 0 || request != 0 || unit.is_some() {
+        if previous.is_some() || request.is_some() || unit.is_some() {
             let binding = request::NodeRequests { previous, next: request };
             let id = self.path_unit_id(host, unit, Some(binding), sim_world);
             let node = self.node_mut(n);
@@ -786,7 +786,7 @@ impl PathManager {
         let mut end = self
             .nodes
             .iter()
-            .rposition(|node| node.unit != EE_PATH_NO_UNIT || node.unnamed.is_some() || node.request != 0)
+            .rposition(|node| node.unit != EE_PATH_NO_UNIT || node.unnamed.is_some() || node.request.is_some())
             .map_or(0, |i| i + 1);
         let mut spares = !self.spare_paths.is_empty() || !self.spare_graphs.is_empty();
         while spares || end != 0 {
@@ -808,7 +808,7 @@ impl PathManager {
                                 return Some(last);
                             }
                         }
-                        request::release_in(world, std::mem::take(&mut node.request));
+                        request::release_in(world, node.request.take());
                         end -= 1;
                     }
                     None
@@ -1069,11 +1069,16 @@ impl PathManager {
     }
 
     /// `CancelAutoPathRequest`
-    pub fn cancel_auto_path_request(&mut self, host: &mut dyn PathHost, request: u64, sim_world: &mut crate::World) {
+    pub fn cancel_auto_path_request(
+        &mut self,
+        host: &mut dyn PathHost,
+        request: PathRequestId,
+        sim_world: &mut crate::World,
+    ) {
         if self.auto_paths.is_empty() {
             return;
         }
-        if let Some(i) = self.auto_paths.iter().position(|&n| self.node(n).request == request) {
+        if let Some(i) = self.auto_paths.iter().position(|&n| self.node(n).request == Some(request)) {
             self.dequeue(host, Queue::Graph, i, sim_world);
         }
     }
@@ -1120,11 +1125,16 @@ impl PathManager {
     }
 
     /// `CompleteAutoPath`
-    pub fn complete_auto_path(&mut self, host: &mut dyn PathHost, request: u64, sim_world: &mut crate::World) {
+    pub fn complete_auto_path(
+        &mut self,
+        host: &mut dyn PathHost,
+        request: PathRequestId,
+        sim_world: &mut crate::World,
+    ) {
         if self.auto_paths.is_empty() {
             return;
         }
-        if let Some(i) = self.auto_paths.iter().position(|&n| self.node(n).request == request) {
+        if let Some(i) = self.auto_paths.iter().position(|&n| self.node(n).request == Some(request)) {
             self.complete_search(host, Queue::Graph, self.auto_paths[i], sim_world);
         }
     }
@@ -1465,7 +1475,7 @@ impl PathManager {
             UnitSearch::Graph { player, count } => {
                 // The graph uses the raw start. Tile searches use the clamped start.
                 let start = GraphStart {
-                    target: GraphTarget { unit, request: 0 },
+                    target: GraphTarget { unit, request: None },
                     modifier,
                     tiles: [input.from, to],
                     player,
@@ -1510,7 +1520,7 @@ impl PathManager {
             from = reached;
         }
         if graph != GraphAttempt::Started {
-            let n = self.new_node(host, 0, None, sim_world);
+            let n = self.new_node(host, None, None, sim_world);
             let machine = self.new_path_machine(host, kind, map, sim_world);
             let limit = if unlimited { -1 } else { STEP_LIMIT };
             let max_revs = (revs > 0).then_some(revs as i32);
@@ -2295,11 +2305,11 @@ impl PathManager {
     /// The queues are private until a callback runs. A free slot without
     /// a walker needs no destructor, so its old request can be exchanged
     /// at the end of a successful load. Failed loads leave the slot alone.
-    fn saved_binding(&self, next: u64) -> Option<request::NodeRequests> {
+    fn saved_binding(&self, next: Option<PathRequestId>) -> Option<request::NodeRequests> {
         let previous = match self.free.last() {
             Some(&n) if self.node(n).unit != EE_PATH_NO_UNIT => return None,
             Some(&n) => self.node(n).request,
-            None => 0,
+            None => None,
         };
         Some(request::NodeRequests { previous, next })
     }
@@ -2307,7 +2317,7 @@ impl PathManager {
     fn restored_node(
         &mut self,
         host: &mut dyn PathHost,
-        request: u64,
+        request: Option<PathRequestId>,
         claim: ClaimedSearch,
         sim_world: &mut crate::World,
     ) -> u32 {
@@ -2328,7 +2338,7 @@ impl PathManager {
         let searches = std::mem::take(&mut self.loaded_searches);
         let mut restored = Vec::new();
         for s in &searches {
-            let source = TileClaim::Saved(s, self.saved_binding(0));
+            let source = TileClaim::Saved(s, self.saved_binding(None));
             let claim = host.claim_tile(&mut self.spare_paths, source, sim_world);
             if !claim.ready {
                 if claim.machine != 0 {
@@ -2336,7 +2346,7 @@ impl PathManager {
                 }
                 continue;
             }
-            let n = self.restored_node(host, 0, claim, sim_world);
+            let n = self.restored_node(host, None, claim, sim_world);
             let node = self.node_mut(n);
             node.path_machine = claim.machine;
             node.tile = (s.tile[0], s.tile[1]);
@@ -2355,7 +2365,7 @@ impl PathManager {
         &mut self,
         host: &mut dyn PathHost,
         owners: impl Iterator<Item = request::Attach>,
-        request: u64,
+        request: Option<PathRequestId>,
         sim_world: &mut crate::World,
     ) {
         #[cfg(test)]
@@ -2397,12 +2407,12 @@ impl PathManager {
         let GraphRestore { searches, mut waiting } = batch;
         let mut restored = Vec::new();
         for (s, request) in searches {
-            let request_id = if request != 0 { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
+            let request_id = if request.is_some() { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
             // A successful node can take the load's reference directly.
             // Only retain another when the waiter will receive the first.
             let waiting_id = i64::from(request_id);
-            let shared = request != 0 && waiting.contains_key(&waiting_id);
-            let retain = if shared { request } else { 0 };
+            let shared = request.is_some() && waiting.contains_key(&waiting_id);
+            let retain = request.filter(|_| shared);
             let source = GraphClaim::Saved(&s, self.saved_binding(retain));
             let claim = host.claim_graph(&mut self.spare_graphs, source, sim_world);
             let ClaimedSearch { unit, machine, ready: ok, .. } = claim;
@@ -2432,7 +2442,7 @@ impl PathManager {
             if self.retired() {
                 return;
             }
-            if !ok && request != 0 {
+            if !ok && request.is_some() {
                 // Preserve the load's reference through the retry callback.
                 request::dereference(host.session(), request, sim_world);
             } else if ok && shared {
@@ -2446,7 +2456,7 @@ impl PathManager {
         for n in restored.into_iter().rev() {
             self.auto_paths.push_front(n);
         }
-        self.attach_paths(host, waiting.into_values(), 0, sim_world);
+        self.attach_paths(host, waiting.into_values(), None, sim_world);
     }
 }
 
@@ -2588,7 +2598,7 @@ impl Installed {
     pub(crate) fn checkpoint_graphs(
         &self,
         world: &crate::World,
-        external: &[(u32, u64)],
+        external: &[(u32, PathRequestId)],
         land_saved: bool,
     ) -> Option<Vec<Node>> {
         let m = self.queues()?;
@@ -2604,7 +2614,7 @@ impl Installed {
         // Recycled nodes retain a reference until reuse. A completed
         // result can therefore have one caller and one pool reference.
         for &(_, handle) in external {
-            let held = m.nodes.iter().any(|node| node.request == handle);
+            let held = m.nodes.iter().any(|node| node.request == Some(handle));
             if request::get_in(world, handle)?.references() != 1 + u32::from(held) {
                 return None;
             }
@@ -2613,7 +2623,7 @@ impl Installed {
             .iter()
             .map(|&n| {
                 let node = *m.node(n);
-                (node.unit == EE_PATH_NO_UNIT && node.unnamed.is_none() && node.request != 0).then_some(node)
+                (node.unit == EE_PATH_NO_UNIT && node.unnamed.is_none() && node.request.is_some()).then_some(node)
             })
             .collect()
     }
@@ -2625,7 +2635,7 @@ pub(crate) fn restore_completed(
     owner: &crate::world::game_hooks::WorldStore,
     mut record: RequestRecord,
     sim_world: &mut crate::World,
-) -> Option<u64> {
+) -> Option<PathRequestId> {
     let (_, _, handle) = prepare_path(
         owner,
         |world, manager, _| {
@@ -2651,8 +2661,8 @@ impl PathManager {
 
     /// No part of the command is consumed on fallback. A pinned search
     /// owns its own retirement, so nested cancellation only unlinks it.
-    fn settle_group(&mut self, world: &mut crate::World, request: u64, complete: bool) -> bool {
-        let Some(index) = self.auto_paths.iter().position(|&n| self.node(n).request == request) else {
+    fn settle_group(&mut self, world: &mut crate::World, request: PathRequestId, complete: bool) -> bool {
+        let Some(index) = self.auto_paths.iter().position(|&n| self.node(n).request == Some(request)) else {
             return true;
         };
         let node = self.auto_paths[index];
@@ -2685,11 +2695,11 @@ impl PathManager {
     fn replay_group(
         &mut self,
         world: &mut crate::World,
-        request: u64,
+        request: PathRequestId,
         pending: Option<i32>,
     ) -> std::ops::ControlFlow<bool, u32> {
         use std::ops::ControlFlow::{Break, Continue};
-        let Some(mut index) = self.auto_paths.iter().position(|&n| self.node(n).request == request) else {
+        let Some(mut index) = self.auto_paths.iter().position(|&n| self.node(n).request == Some(request)) else {
             return Break(pending.is_none());
         };
         let n = self.auto_paths[index];
@@ -2720,7 +2730,7 @@ impl PathManager {
 /// Retain the original reservation across any captured continuation.
 pub(crate) fn replay_graph(
     owner: &crate::world::game_hooks::WorldStore,
-    request: u64,
+    request: PathRequestId,
     pending: Option<i32>,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -3114,7 +3124,7 @@ impl SavedSearches {
 /// Allocate the load's request references only now, in file order, before
 /// the first search can release a unit or notify an owner.
 struct GraphRestore {
-    searches: Vec<(SavedGraph, u64)>,
+    searches: Vec<(SavedGraph, Option<PathRequestId>)>,
     waiting: std::collections::BTreeMap<i64, request::Attach>,
 }
 
@@ -3123,7 +3133,7 @@ impl GraphRestore {
         let searches = std::mem::take(&mut manager.loaded_graphs)
             .into_iter()
             .map(|mut search| {
-                let request = search.request.as_mut().map_or(0, |r| {
+                let request = search.request.as_mut().map(|r| {
                     request::from_record_in(world, RequestRecord { r: r.r, path: std::mem::take(&mut r.path) })
                 });
                 (search, request)
@@ -3604,13 +3614,13 @@ pub enum PathCall {
         auto_paths: bool,
     },
     CancelAutoPathRequest {
-        request: u64,
+        request: PathRequestId,
     },
     CompletePath {
         unit: Option<UnitHandle>,
     },
     CompleteAutoPath {
-        request: u64,
+        request: PathRequestId,
     },
     HasAutoPath {
         unit: Option<UnitHandle>,
@@ -3659,7 +3669,7 @@ pub enum PathReply {
     /// `GetPathGoal`: the goal tile of the unit's queued tile search
     Goal(Option<(i32, i32)>),
     /// `RequestPath`: the request (one reference, the caller's)
-    Request(u64),
+    Request(Option<PathRequestId>),
 }
 
 impl PathReply {
@@ -3668,11 +3678,11 @@ impl PathReply {
         matches!(self, PathReply::Flag(true))
     }
 
-    /// The request of `RequestPath` (0 for the others).
-    pub fn request(self) -> u64 {
+    /// The request of `RequestPath` (`None` for the others).
+    pub fn request(self) -> Option<PathRequestId> {
         match self {
             PathReply::Request(r) => r,
-            _ => 0,
+            _ => None,
         }
     }
 }
@@ -3849,7 +3859,7 @@ impl PathManager {
                     request::new_graph(world, self.next_request_id, player, from.into(), to.into(), &flags.flags);
                 self.next_request_id = self.next_request_id.wrapping_add(1);
                 let start = GraphStart {
-                    target: GraphTarget { unit: None, request },
+                    target: GraphTarget { unit: None, request: Some(request) },
                     modifier,
                     tiles: [from, to],
                     player,

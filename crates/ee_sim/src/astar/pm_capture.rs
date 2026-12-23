@@ -10,7 +10,7 @@
 //! Each caller keeps its own scope. Manager calls open theirs in `pm::call`. The two bounded
 //! searches open theirs through `bounded`. Only the outermost records.
 
-use crate::ids::UnitHandle;
+use crate::ids::{PathRequestId, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 use std::sync::{Arc, Weak};
 
@@ -40,7 +40,7 @@ const KIND_RESET: u32 = 15;
 #[derive(Clone, Copy, Debug, Default)]
 struct Entry {
     words: [i32; 12],
-    request: u64,
+    request: Option<PathRequestId>,
 }
 
 impl Entry {
@@ -70,10 +70,10 @@ pub(crate) struct Scope<'a> {
 /// here for the next operation. Replacing the manager drops the whole list,
 /// so a stale entry never touches a reused request index.
 #[derive(Debug, Default)]
-pub(super) struct Captured(Vec<(Weak<()>, Vec<u64>)>);
+pub(super) struct Captured(Vec<(Weak<()>, Vec<PathRequestId>)>);
 
 impl Captured {
-    fn pin(&mut self, requests: Vec<u64>) -> Arc<()> {
+    fn pin(&mut self, requests: Vec<PathRequestId>) -> Arc<()> {
         let scope = Arc::new(());
         if !requests.is_empty() {
             self.0.push((Arc::downgrade(&scope), requests));
@@ -82,7 +82,7 @@ impl Captured {
     }
 
     /// The requests whose scope is gone, to release now.
-    pub(super) fn abandoned(&mut self) -> Vec<u64> {
+    pub(super) fn abandoned(&mut self) -> Vec<PathRequestId> {
         self.0.extract_if(.., |(scope, _)| scope.strong_count() == 0).flat_map(|(_, requests)| requests).collect()
     }
 }
@@ -106,8 +106,8 @@ impl Scope<'_> {
 
     /// Transfer the held queue references to the caller's final edit.
     /// An unwinding edit leaves them to [`Captured::abandoned`].
-    pub(super) fn take_requests(&mut self) -> impl Iterator<Item = u64> + 'static {
-        std::mem::take(&mut self.before).into_iter().map(|e| e.request)
+    pub(super) fn take_requests(&mut self) -> impl Iterator<Item = PathRequestId> + 'static {
+        std::mem::take(&mut self.before).into_iter().filter_map(|e| e.request)
     }
 }
 
@@ -120,7 +120,7 @@ fn entries(world: &crate::World, m: &PathManager) -> Vec<Entry> {
         w[2] = q.x;
         w[3] = q.y;
         w[4] = q.passes;
-        w[5] = if q.request != 0 { request::get_in(world, q.request).expect("queued path request").r.id } else { -1 };
+        w[5] = q.request.map_or(-1, |id| request::get_in(world, id).expect("queued path request").r.id);
         if q.queue == 0 && q.machine != 0 {
             let i = crate::astar::path_search::tile_info_in(world, q.machine, false);
             w[6..12].copy_from_slice(&[i.machine_type, i.revs, i.steps, i32::from(i.found), i.max_revs, i.rev_limit]);
@@ -164,11 +164,11 @@ fn write_unit(rec: &mut Record, world: &crate::World, id: u32) {
 }
 
 /// `Request(request)`: its id, path, length and done flag (-1 alone for none).
-fn write_request(world: &crate::World, rec: &mut Record, request: u64) {
-    if request == 0 {
+fn write_request(world: &crate::World, rec: &mut Record, request: Option<PathRequestId>) {
+    let Some(request) = request else {
         rec.i32(-1);
         return;
-    }
+    };
     let r = request::get_in(world, request).expect("live path request handle");
     rec.i32(r.r.id);
     rec.u32(r.path.len() as u32);
@@ -196,7 +196,7 @@ fn open<'a>(
     // snapshot. No capture output or host callback runs during this borrow.
     let before = entries(world, m);
     inputs(world, &mut rec);
-    let requests: Vec<u64> = before.iter().map(|e| e.request).filter(|&request| request != 0).collect();
+    let requests: Vec<_> = before.iter().filter_map(|e| e.request).collect();
     for &request in &requests {
         request::reference_in(world, request);
     }
@@ -260,7 +260,7 @@ fn close_in(world: &crate::World, s: &mut Scope<'_>, m: &PathManager, result: Op
                 s.rec.i32(w);
             }
             write_unit(&mut s.rec, world, e.words[1] as u32);
-            if e.request != 0 {
+            if e.request.is_some() {
                 write_request(world, &mut s.rec, e.request);
             }
         }
@@ -318,7 +318,7 @@ pub(crate) fn open_call<'a>(
                 rec.u32(u32::from(auto_paths));
             }
             C::CancelAutoPathRequest { request } | C::CompleteAutoPath { request } => {
-                write_request(world, rec, request)
+                write_request(world, rec, Some(request))
             }
             C::CompletePath { unit } => {
                 let id = unit_id_in(world, unit);
@@ -405,11 +405,12 @@ mod tests {
 
     #[test]
     fn entries_match_by_queue_unit_tile_and_request() {
-        let a = Entry { words: [0, 7, 3, 4, 1, 9, 2, 5, 6, 1, 8, 8], request: 0x10 };
+        let a =
+            Entry { words: [0, 7, 3, 4, 1, 9, 2, 5, 6, 1, 8, 8], request: Some(PathRequestId::from_parts(0x10, 1)) };
         let mut b = a;
         b.words[4..].copy_from_slice(&[9, 9, 9, 9, 9, 9, 9, 9]);
         assert!(a.same(&b), "the search's progress is not its identity");
-        b.request = 0x20;
+        b.request = Some(PathRequestId::from_parts(0x20, 1));
         assert!(!a.same(&b));
         let mut c = a;
         c.words[2] = 5;
