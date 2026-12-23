@@ -14,7 +14,7 @@ use crate::input::mouse_modes::UnitTools;
 use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
@@ -102,6 +102,10 @@ impl<'a> Host<'a> {
 
     fn unit_type(&self, line: usize) -> i32 {
         crate::editor::editor_form_ffi::unit_classes(Some(self.form)).ids.get(line).copied().unwrap_or(-1)
+    }
+
+    fn class_id(&self, line: usize) -> Option<ClassId> {
+        u16::try_from(self.unit_type(line)).ok().map(ClassId::new)
     }
 
     fn choice<'w>(&self, player: PlayerId, line: usize, world: &'w ee_sim::World) -> Choice<'w> {
@@ -318,10 +322,12 @@ impl UnitHost for Host<'_> {
     }
 
     fn post_ghost(&mut self, line: usize, player: PlayerId, sim_world: &mut ee_sim::World) {
-        traced(sim_world, EE_SCREENS_SEUN_OP_POST_GHOST, [line as i32, player.index() as i32, 0, 0], |world| {
-            let class = self.unit_type(line) as u32;
-            let job = crate::editor::editor_selt::LoadJob::Ghost { class, player: player.index() as u32 };
-            crate::editor::editor_selt_direct::post_editor(job, world);
+        traced(sim_world, EE_SCREENS_SEUN_OP_POST_GHOST, [line as i32, player.index() as i32, 0, 0], |_| {
+            let Some(class) = self.class_id(line) else { return };
+            crate::editor::editor_selt_direct::post_editor(crate::editor::editor_selt::LoadJob::Ghost {
+                class,
+                player,
+            });
         });
     }
 

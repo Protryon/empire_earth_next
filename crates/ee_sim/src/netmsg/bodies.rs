@@ -218,8 +218,8 @@ const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 const MOVEMENT_SEA: u8 = 4;
 const UNIT_SET_FANATICS: usize = 0x2f;
 
-// the message types (ee/EEMessageID.h)
-mod t {
+/// The message types (ee/EEMessageID.h).
+pub mod t {
     pub const EDICT_PROPOSAL: u8 = 0x41;
     pub const PAY_TRIBUTE: u8 = 0x44;
     pub const SELECT_UNIT: u8 = 0x48;

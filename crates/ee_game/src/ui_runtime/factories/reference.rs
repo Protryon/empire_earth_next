@@ -1,15 +1,16 @@
 //! The original lookup order used by the C++ golden and model parity tests.
 
-use super::{main_game_event_for, save_load_event_for, WON_STATS_OPEN};
+use super::{main_game_event_for, WON_STATS_OPEN};
 use crate::civilization::civ_builder::*;
-use crate::menu::campaign_editor::{EE_SCREENS_CE_CLOSE, EE_SCREENS_CE_OPEN};
+use crate::menu::campaign_editor::CampaignEditorEvent;
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
 use crate::menu::debug_sound;
 use crate::menu::diplomacy::DiplomacyEvent;
 use crate::menu::menus::MenuCommand;
 use crate::menu::post_game::PostGameEvent;
-use crate::menu::save_load::{EE_SCREENS_SCL_OPEN, EE_SCREENS_SPL_OPEN};
-use crate::menu::scenario_screens::{EE_SCREENS_SI_CLOSE, EE_SCREENS_SI_OPEN};
+use crate::menu::save_load::{PickerEvent, SaveLoadEvent};
+use crate::menu::scenario_screens::IntroEvent;
+use crate::menu::settings_form::SettingsEvent;
 
 /// WON's server select form's open event (`EEUIEWNSOpen`).
 pub const EE_SCREENS_CPP_WNS_OPEN: u32 = 0x0001_0003;
@@ -56,17 +57,17 @@ pub fn control_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
     #[allow(clippy::unnecessary_cast)] // (c_ulong is u64 on LP64)
     let small = id as u32;
     let tables: [&dyn Fn() -> u32; 12] = [
-        &|| crate::menu::campaign_editor::event_for_control(id),
+        &|| CampaignEditorEvent::of_control(id).map_or(0, CampaignEditorEvent::number),
         &|| chat_log_event_for(small),
         &|| civ_builder_event_for(small),
-        &|| crate::menu::settings_form::event_for_control(id),
-        &|| save_load_event_for(small, screen_active, in_editor),
+        &|| SettingsEvent::of_control(id).map_or(0, SettingsEvent::number),
+        &|| SaveLoadEvent::of_control(small, screen_active, in_editor).map_or(0, SaveLoadEvent::number),
         &|| main_game_event_for(small),
         &|| MenuCommand::of_control(id).map_or(0, MenuCommand::number),
         &|| PostGameEvent::of_control(id).map_or(0, PostGameEvent::number),
-        &|| crate::menu::scenario_screens::scenario_intro_event_for(small),
-        &|| crate::menu::save_load::scenario_load_event_for(small),
-        &|| crate::menu::save_load::sp_load_event_for(small),
+        &|| IntroEvent::of_control(small).map_or(0, IntroEvent::number),
+        &|| SaveLoadEvent::of_scenarios_control(small).map_or(0, SaveLoadEvent::number),
+        &|| SaveLoadEvent::of_saved_games_control(small).map_or(0, SaveLoadEvent::number),
         &|| debug_sound::Command::of_control(id, None).map_or(0, debug_sound::Command::number),
     ];
     tables.iter().map(|table| table()).find(|&code| code != 0).unwrap_or(0)
@@ -80,17 +81,17 @@ pub fn form_event_for(id: u32) -> u32 {
         4 => ChatEvent::Close.number(),
         5 | 6 => ChatEvent::Cancel.number(),
         WON_STATS_OPEN => EE_SCREENS_CPP_WNS_OPEN,
-        7 => EE_SCREENS_SI_OPEN,
-        10 => EE_SCREENS_SI_CLOSE,
-        12 => EE_SCREENS_SCL_OPEN,
-        11 => EE_SCREENS_SPL_OPEN,
+        7 => IntroEvent::Open.number(),
+        10 => IntroEvent::Close.number(),
+        12 => SaveLoadEvent::Scenarios(PickerEvent::Open).number(),
+        11 => SaveLoadEvent::SavedGames(PickerEvent::Open).number(),
         // the loading screen's
         9 => 0x1701,
         13 => PostGameEvent::Open.number(),
         14 => PostGameEvent::Close.number(),
         15 => DiplomacyEvent::Open.number(),
-        16 => EE_SCREENS_CE_OPEN,
-        17 => EE_SCREENS_CE_CLOSE,
+        16 => CampaignEditorEvent::Open.number(),
+        17 => CampaignEditorEvent::Close.number(),
         18 => ChatLogEvent::Open.number(),
         19 | 20 => ChatLogEvent::MousePressed.number(),
         _ => 0,

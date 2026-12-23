@@ -15,8 +15,8 @@ use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 #[cfg(test)]
 use crate::gfx::raster_direct;
-use crate::renderer::built_models::BuiltModelId;
 pub use crate::renderer::built_models::ModelCounts;
+use crate::renderer::built_models::{BuiltModelId, EffectPlane};
 /// The graphics system a replay holds.
 #[cfg(not(test))]
 pub use crate::renderer::system::{Graphics, System};
@@ -43,6 +43,11 @@ pub enum EeGfxModel {
 impl EeGfxModel {
     /// No model.
     pub const NULL: EeGfxModel = EeGfxModel::None;
+
+    /// A model built in Rust, none for none.
+    pub fn built(model: Option<BuiltModelId>) -> EeGfxModel {
+        model.map_or(EeGfxModel::None, EeGfxModel::Built)
+    }
 
     /// The loaded model a record keeps (a graphic object's models, an orbital's, a turret's), none for none.
     pub fn loaded(model: Option<ModelHandle>) -> EeGfxModel {
@@ -221,7 +226,7 @@ pub struct EeGfxRaster {
     /// scene's draw state is the renderer's, raster_direct.rs `scene`)
     pub can_modulate_alpha: fn() -> bool,
     /// what the lighting set-ups read now (`lighting::lighting`'s inputs: a draw list's answers follow them)
-    pub lighting_inputs: fn(&crate::media::GameMedia) -> EeGfxLightingInputs,
+    pub lighting_inputs: fn(&crate::renderer::Renderer) -> EeGfxLightingInputs,
 }
 
 /// A unit's label as the raster table's `label` draws it: the UTF-8 `text` in the labels' `font` and `color` at
@@ -258,17 +263,14 @@ pub struct EeGfxScreenLine {
 }
 
 impl EeGfxRaster {
-    /// What a draw list answers, taken now, over the scene's draw state `state`.
-    fn scene_reads_from(
-        &self,
-        media: &crate::media::GameMedia,
-        state: crate::renderer::scene_state::SceneState,
-    ) -> SceneReads {
+    /// What a draw list answers, taken now.
+    fn scene_reads_from(&self, renderer: &crate::renderer::Renderer) -> SceneReads {
+        let media = renderer.media();
         SceneReads {
-            state,
+            state: renderer.scene_state().clone(),
             camera_inverse: (self.camera_inverse)(media),
-            standing_plane: media.scene.effect_plane(true),
-            lighting: (self.lighting_inputs)(media),
+            standing_plane: EeGfxModel::built(media.built_counts.effect_plane(EffectPlane::Standing)),
+            lighting: (self.lighting_inputs)(renderer),
             fog: FogAnswer::Computed,
             screen: {
                 let (viewport, orthographic) = (self.frame_view)(media);
@@ -285,10 +287,7 @@ impl EeGfxRaster {
 
     /// Build, read and replay in the graphics system the caller holds.
     pub fn drawn_in<T>(&self, system: &mut System, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
-        let reads = draws.then(|| {
-            let state = system.renderer().scene_state_mut().clone();
-            self.scene_reads_from(system.renderer().media(), state)
-        });
+        let reads = draws.then(|| self.scene_reads_from(system.renderer()));
         let mut list = DrawList::held(self.resources(), reads, system);
         let result = f(&mut list);
         list.replay_held(self);

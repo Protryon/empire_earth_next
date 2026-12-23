@@ -11,8 +11,6 @@ use crate::input::hot_keys::IdleUnit;
 #[cfg(test)]
 use crate::menu::main_game_options::OptionsEvent;
 
-/// The save and load forms' Cancel (`EEUIECancel`: opens the main game form, or the scenario editor's out of a game).
-pub const EE_SCREENS_CPP_CANCEL_LOAD: u32 = 0x0001_0001;
 /// The main game form's debug unit reload (`EEUIELoadUnit`).
 #[cfg(test)]
 pub const EE_SCREENS_CPP_LOAD_UNIT: u32 = 0x0001_0002;
@@ -47,15 +45,6 @@ fn main_game_event_for(id: u32) -> u32 {
         249 => MainGameEvent::PreviousMessages.number(),
         _ => 0,
     }
-}
-
-/// The save and load forms' (`EECreateSaveLoadEvent`): their Cancel (`kControlEventCancelLoad`) returns to the previous form, the rest
-/// as the screen and the editor decide (save_load.rs).
-pub(crate) fn save_load_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
-    if id == 15 {
-        return EE_SCREENS_CPP_CANCEL_LOAD;
-    }
-    crate::menu::save_load::save_load_event_for(id, screen_active, in_editor)
 }
 
 #[cfg(test)]

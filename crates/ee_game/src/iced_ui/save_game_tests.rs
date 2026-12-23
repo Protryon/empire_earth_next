@@ -1,7 +1,6 @@
 //! Unit tests (Levels 1–3) for the iced In-Game Save Game dialog (form 3, `in_game_scenario_save_game_screen`).
 
 use super::*;
-use crate::menu::save_load::save_load_event_for;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -54,12 +53,24 @@ fn snapshot_read_populates_labels_files_and_edit_text() {
 fn update_actions_match_save_load_events_for_game_and_editor() {
     theme::load_test_fonts();
     let mut game_dlg = SaveGameDialog::new(Assets::synthetic(), sample_snapshot(false));
-    assert_eq!(game_dlg.update(Message::Save), vec![Action::Event(save_load_event_for(14, true, false))]);
-    assert_eq!(game_dlg.update(Message::Delete), vec![Action::Event(save_load_event_for(12, true, false))]);
-    assert_eq!(game_dlg.update(Message::Cancel), vec![Action::Event(save_load_event_for(16, true, false))]);
+    assert_eq!(
+        game_dlg.update(Message::Save),
+        vec![Action::Event(SaveLoadEvent::of_control(14, true, false).unwrap())]
+    );
+    assert_eq!(
+        game_dlg.update(Message::Delete),
+        vec![Action::Event(SaveLoadEvent::of_control(12, true, false).unwrap())]
+    );
+    assert_eq!(
+        game_dlg.update(Message::Cancel),
+        vec![Action::Event(SaveLoadEvent::of_control(16, true, false).unwrap())]
+    );
 
     let mut editor_dlg = SaveGameDialog::new(Assets::synthetic(), sample_snapshot(true));
-    assert_eq!(editor_dlg.update(Message::Save), vec![Action::Event(save_load_event_for(14, false, true))]);
+    assert_eq!(
+        editor_dlg.update(Message::Save),
+        vec![Action::Event(SaveLoadEvent::of_control(14, false, true).unwrap())]
+    );
 }
 
 #[test]
@@ -73,13 +84,13 @@ fn selecting_file_updates_edit_box_and_second_click_saves() {
     assert_eq!(first, vec![Action::SelectLine { form: FORM_SAVE_GAME, control: CONTROL_FILE_LIST, line: 2 },]);
     // Second click on the same file also dispatches Save.
     let second = dlg.update(Message::SelectFile(2));
-    assert_eq!(second.last(), Some(&Action::Event(EE_SCREENS_SL_SAVE_GAME)));
+    assert_eq!(second.last(), Some(&Action::Event(SaveLoadEvent::Save(FileKind::SavedGame))));
 }
 
 #[test]
 fn save_selection_updates_the_name_immediately_even_on_a_second_click() {
     let mut model = crate::iced_ui::nav::Model::default();
-    model.set_selection_event(CONTROL_FILE_LIST, list_selection_event());
+    model.set_selection_event(CONTROL_FILE_LIST, SaveLoadEvent::ShowSelected);
     model.list_append(CONTROL_FILE_LIST, b"Alpha");
     model.list_append(CONTROL_FILE_LIST, b"Beta");
     select_file(&mut model, 1);

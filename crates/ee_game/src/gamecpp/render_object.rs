@@ -10,7 +10,7 @@
 
 use std::collections::BTreeSet;
 use std::ffi::CStr;
-use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
@@ -20,7 +20,7 @@ use ee_render::gfx::capture;
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
-use ee_render::gfx::game_scene::GameScene;
+use ee_render::gfx::game_scene::{GameScene, SceneEnvironment};
 use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind, EeGfxRasterOps};
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit, ObjectSlot, UnitSlot};
@@ -115,20 +115,37 @@ pub(super) struct FrameInfo {
     pub(super) frame: u32,
     /// What the ambient sounds hear of the frame; `None` when no update of them is due.
     pub(super) ambient: Option<crate::app::ambient::EeAppAmbientCounts>,
+    pub(super) scene: FillScene,
+}
+
+/// What a filling reads of the renderer's scene, copied once the frame's clocks and camera are set.
+#[derive(Clone, Copy, Default)]
+pub(super) struct FillScene {
+    show_hidden: i32,
+    camera_yaw: f32,
+    sea_level: f32,
+    pub(super) sway: u32,
+    grid_phase: f32,
+    /// the area effects' ring, which the ground circles use too
+    area_effect: ee_render::gfx::raster::EeGfxTexture,
+}
+
+impl FillScene {
+    fn of(scene: &GameScene) -> FillScene {
+        let env = &scene.environment.env;
+        FillScene {
+            show_hidden: env.show_hidden_units,
+            camera_yaw: env.camera_yaw,
+            sea_level: env.sea_level,
+            sway: scene.clocks.sway.clock,
+            grid_phase: scene.clocks.grid_phase,
+            area_effect: scene.area_effect_texture(),
+        }
+    }
 }
 
 fn now() -> u32 {
     ee_base::time::current_time() as u32
-}
-
-/// The scene of the frame being drawn.
-pub(super) fn scene_of(g: &mut ee_render::renderer::system::System) -> Arc<GameScene> {
-    g.renderer().media().scene.clone()
-}
-
-/// The session's scene, from outside a frame.
-fn session_scene(owner: &crate::sim_world::WorldCell) -> Arc<GameScene> {
-    owner.graphics().media().scene.clone()
 }
 
 /// `gOrthographicView`.
@@ -186,11 +203,10 @@ fn model_in_view(
 /// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags, the effect
 /// queues, the render units' bars, once per scene, and the shared bitmap.
 pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_render::camera::GameCamera) {
-    let scene = session_scene(owner);
-    if scene.started() {
+    if scene_initialised(owner) {
         return;
     }
-    scene.reset();
+    crate::rts::render_objects::post(crate::gamecpp::graphics::RESET_SCENE, 0);
     owner.graphics().media().effects.reset_queues();
     camera.set_scene_current(false);
     camera.set_following(false);
@@ -200,18 +216,17 @@ pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_render:
             u.health_bars.resize(1, 0.0);
         }
     });
-    scene.set_started(true);
+    owner.graphics().media().scene_started.store(true, Ordering::Relaxed);
 }
 
 pub(super) fn scene_initialised(owner: &crate::sim_world::WorldCell) -> bool {
-    session_scene(owner).started()
+    owner.graphics().media().scene_started.load(Ordering::Relaxed)
 }
 
 /// EEReleaseScene: the effect queues' references dropped, the render pools and lists emptied, the shared bitmap
 /// released and the unit picker reset (only after EEInitialiseScene).
 pub fn release_scene(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let scene = session_scene(owner);
-    if !scene.started() {
+    if !scene_initialised(owner) {
         return;
     }
     super::world_read_lock(true);
@@ -224,7 +239,7 @@ pub fn release_scene(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
     unload_ghost_records();
     super::world_read_lock(false);
     crate::gamecpp::sim_calls::picker_reset(owner);
-    scene.set_started(false);
+    owner.graphics().media().scene_started.store(false, Ordering::Relaxed);
 }
 
 /// The six texture maps and the two selected lists emptied (FillRenderLists' and EEReleaseScene's order).
@@ -262,29 +277,18 @@ fn unload_ghost_records() {
     with_pools(|p| p.ghosts.clear());
 }
 
-/// EEStartLetterboxOut / EEStartLetterboxIn over a number of frames (at once for 0).
-pub fn letterbox(owner: &crate::sim_world::WorldCell, out: bool, frames: u32) {
-    let scene = session_scene(owner);
-    let zoom = scene.clocks(|c| c.letterbox_zoom);
-    scene.environment(|e| scene::start_letterbox(&mut e.fade, out, frames, zoom))
-}
-
 /// TEST ONLY (the renderer's reference scenes, fixture/scene.rs): the frame clocks restarted at time `now` (the
 /// graphics thread's frozen clock): the grid, water, ripple, cloud and sway clocks at 0 and the last frame times at `now`,
 /// so the frames show the same phases whatever the run's history.
 pub fn restart_frame_clocks(system: &mut ee_render::renderer::system::System, now: u32) {
-    let scene = scene_of(system);
-    scene.environment(|e| {
-        e.env.water_phase = 0.0;
-        e.env.cloud_offset = 0.0;
-    });
-    scene.clocks(|c| {
-        c.scene_last = Some(now);
-        c.terrain_last = Some(now);
-        c.grid_phase = 0.0;
-        // the trees' sway: its clock at 0, its last step now (it steps every period of the frozen clock: never)
-        c.sway = capture::SwayClock { clock: 0, last: now };
-    });
+    let scene = system.renderer().game_scene_mut();
+    scene.environment.env.water_phase = 0.0;
+    scene.environment.env.cloud_offset = 0.0;
+    scene.clocks.scene_last = Some(now);
+    scene.clocks.terrain_last = Some(now);
+    scene.clocks.grid_phase = 0.0;
+    // the trees' sway: its clock at 0, its last step now (it steps every period of the frozen clock: never)
+    scene.clocks.sway = capture::SwayClock { clock: 0, last: now };
     super::rast::scene_in(system, |s| {
         s.restart_terrain_water();
         s.restart_water_time();
@@ -301,8 +305,7 @@ pub fn frame_clocks_and_camera(
     sim_world: &mut ee_sim::World,
 ) {
     let time_of_day = sim_world.world_record.mTimeOfDay;
-    let frame_scene = scene_of(g);
-    let last = frame_scene.clocks(|c| *c.scene_last.get_or_insert_with(now));
+    let last = *g.renderer().game_scene_mut().clocks.scene_last.get_or_insert_with(now);
     if camera.scene_current() {
         return;
     }
@@ -311,20 +314,22 @@ pub fn frame_clocks_and_camera(
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
     let manager = sim_world.world_record.mEnvironmentManager as P;
     let wind = sim_world.environments.get(manager).expect("live weather").mWind;
-    let (grid, zoom) = frame_scene.clocks(|c| {
-        c.scene_last = Some(now);
-        (c.grid_phase, c.letterbox_zoom)
-    });
-    let (grid_next, step) = frame_scene.environment(|e| {
-        e.env.wind_speed = wind;
-        let mut clocks =
-            EeGfxSceneClocks { grid_phase: grid, water_phase: e.env.water_phase, cloud_offset: e.env.cloud_offset };
-        scene::step_clocks(&mut clocks, elapsed, e.env.wind_speed);
-        e.env.water_phase = clocks.water_phase;
-        e.env.cloud_offset = clocks.cloud_offset;
-        (clocks.grid_phase, scene::step(&mut e.fade, elapsed, zoom))
-    });
-    frame_scene.clocks(|c| c.grid_phase = grid_next);
+    let step = {
+        let GameScene { environment: SceneEnvironment { env, fade, .. }, clocks: frame, .. } =
+            g.renderer().game_scene_mut();
+        frame.scene_last = Some(now);
+        env.wind_speed = wind;
+        let mut clocks = EeGfxSceneClocks {
+            grid_phase: frame.grid_phase,
+            water_phase: env.water_phase,
+            cloud_offset: env.cloud_offset,
+        };
+        scene::step_clocks(&mut clocks, elapsed, env.wind_speed);
+        env.water_phase = clocks.water_phase;
+        env.cloud_offset = clocks.cloud_offset;
+        frame.grid_phase = clocks.grid_phase;
+        scene::step(fade, elapsed, frame.letterbox_zoom)
+    };
     let height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as i32 as f32;
     let width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as i32 as f32;
     let bars = scene::letterbox(step.zoom, height);
@@ -351,7 +356,7 @@ pub fn frame_clocks_and_camera(
             crate::frame::request_redraw();
         }
     }
-    frame_scene.clocks(|c| c.letterbox_zoom = step.zoom);
+    g.renderer().game_scene_mut().clocks.letterbox_zoom = step.zoom;
     let transformation = sim_world.rts_record.mTransformation;
     let game = super::rast::update_game_viewport(|game| {
         game.set_camera(&transformation);
@@ -363,48 +368,39 @@ pub fn frame_clocks_and_camera(
     let direction = camera_direction(sim_world);
     let wind = sim_world.world_record.mWindDirection;
     let wind_direction = [wind.x, wind.y, wind.z];
-    let changed = frame_scene.environment(|e| {
-        e.env.camera_yaw = um::um_arctan2(-direction.x, direction.y);
-        e.env.direction = wind_direction;
-        e.env.sea_level = 0.0;
-        e.env.b8c = false;
-        e.env.time_of_day != time_of_day
-    });
+    let environment = &mut g.renderer().game_scene_mut().environment;
+    environment.env.camera_yaw = um::um_arctan2(-direction.x, direction.y);
+    environment.env.direction = wind_direction;
+    environment.env.sea_level = 0.0;
+    environment.env.b8c = false;
+    let changed = environment.env.time_of_day != time_of_day;
+    environment.env.time_of_day_changed = changed;
     if changed {
-        let (ambient, sun, moon) = (
-            frame_scene.environment(|e| e.ambient),
-            sim_world.world_record.mSunDirection,
-            sim_world.world_record.mMoonDirection,
-        );
+        let ambient = environment.ambient;
         // the blend of the 17 key frames, the lit direction and the prelit colour: ee_gfx scene.rs
         let mut tables = scene::initial_tables();
         tables.ambient_color = color(ambient);
-        tables.sun = sun;
-        tables.moon = moon;
+        tables.sun = sim_world.world_record.mSunDirection;
+        tables.moon = sim_world.world_record.mMoonDirection;
         let light = scene::daylight(&tables, time_of_day);
-        frame_scene.environment(|e| {
-            e.sun = light.direction;
-            e.env.time_of_day = time_of_day;
-            e.env.time_of_day_changed = true;
-            let blend = rgb(light.light);
-            let prelit = rgb(light.prelit);
-            e.env.terrain_light_color = blend;
-            e.env.unit_light_color = blend;
-            e.env.terrain_ambient_color = ambient;
-            e.env.unit_ambient_color = ambient;
-            e.env.terrain_light_intensity = light.light_intensity;
-            e.env.unit_light_intensity = light.light_intensity;
-            e.env.terrain_ambient_intensity = light.ambient_intensity;
-            e.env.unit_ambient_intensity = light.unit_ambient_intensity;
-            e.env.prelit_color = prelit;
-            e.env.dim_prelit_color = rgb(light.dim_prelit);
-            e.env.color54 = prelit;
-        });
-    } else {
-        frame_scene.environment(|e| e.env.time_of_day_changed = false);
+        environment.sun = light.direction;
+        let (blend, prelit) = (rgb(light.light), rgb(light.prelit));
+        let env = &mut environment.env;
+        env.time_of_day = time_of_day;
+        env.terrain_light_color = blend;
+        env.unit_light_color = blend;
+        env.terrain_ambient_color = ambient;
+        env.unit_ambient_color = ambient;
+        env.terrain_light_intensity = light.light_intensity;
+        env.unit_light_intensity = light.light_intensity;
+        env.terrain_ambient_intensity = light.ambient_intensity;
+        env.unit_ambient_intensity = light.unit_ambient_intensity;
+        env.prelit_color = prelit;
+        env.dim_prelit_color = rgb(light.dim_prelit);
+        env.color54 = prelit;
     }
     if (changed || step.fade_changed) && camera.following() {
-        let ops = lighting_ops(g.renderer().media(), EeGfxLighting::Terrain);
+        let ops = lighting_ops(g.renderer(), EeGfxLighting::Terrain);
         let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
         let lights = {
             let r = g.renderer();
@@ -414,7 +410,7 @@ pub fn frame_clocks_and_camera(
         super::ro_views::te_terrain_lights(g, lights);
     }
     let hidden = super::global_objects::with_settings(|p| p.mL5BC);
-    frame_scene.environment(|e| e.env.show_hidden_units = hidden);
+    g.renderer().game_scene_mut().environment.env.show_hidden_units = hidden;
     camera.set_scene_current(true);
 }
 
@@ -426,27 +422,25 @@ pub fn terrain_setup(
     camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) {
-    let scene = scene_of(g);
-    let last = scene.clocks(|c| *c.terrain_last.get_or_insert_with(now));
+    let last = *g.renderer().game_scene_mut().clocks.terrain_last.get_or_insert_with(now);
     let viewport = game_viewport();
     let now = now();
     let elapsed = now.wrapping_sub(last);
     if !camera.following() {
         frame_clocks_and_camera(g, owner, camera, sim_world);
-        if super::map::terrain_in(sim_world).is_space_map()
-            && owner.terrain_views.read(super::map::map_in(sim_world)).space_cliff_texture_count() < 1
-        {
-            scene.load_cliff_textures(|| load_cliff_textures(&g.renderer().media().textures));
-        }
         let need_cliffs = super::map::terrain_in(sim_world).is_space_map()
             && owner.terrain_views.read(super::map::map_in(sim_world)).space_cliff_texture_count() < 1;
+        let cliffs = need_cliffs.then(|| {
+            let library = g.renderer().media().textures.clone();
+            g.renderer().game_scene_mut().cliff_textures(|| load_cliff_textures(&library))
+        });
         let mut render = owner.terrain_views.write(super::map::map_in(sim_world));
-        if need_cliffs {
-            render.set_space_cliff_textures(&scene.cliff_textures());
+        if let Some(cliffs) = cliffs {
+            render.set_space_cliff_textures(cliffs);
         }
         render.update_visible_terrain(terrain_in(sim_world), &viewport, orthographic());
         drop(render);
-        let ops = lighting_ops(g.renderer().media(), EeGfxLighting::Terrain);
+        let ops = lighting_ops(g.renderer(), EeGfxLighting::Terrain);
         let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
         let lights = {
             let r = g.renderer();
@@ -464,7 +458,7 @@ pub fn terrain_setup(
             following,
         );
         super::ro_views::te_terrain_ripple(g, ripple);
-        scene.clocks(|c| c.terrain_last = Some(now));
+        g.renderer().game_scene_mut().clocks.terrain_last = Some(now);
     }
     camera.set_following(true);
 }
@@ -515,13 +509,13 @@ pub fn queue_effects(
 /// The sky's lights for the wgpu sky pass: the light fade and the clouds' colour.
 #[cfg(not(test))]
 pub(crate) fn sky_lights(scene: &GameScene) -> (f32, EeGfxColor) {
-    scene.environment(|e| (e.fade.light_fade, color(e.env.color54)))
+    (scene.environment.fade.light_fade, color(scene.environment.env.color54))
 }
 
 /// The scene's fog (`SceneFog`'s ops): (start, end, colour), None when it is off (the orthographic view).
 #[cfg(not(test))]
-pub(crate) fn scene_fog(media: &ee_render::media::GameMedia) -> Option<(f32, f32, [f32; 3])> {
-    let ops = lighting(EeGfxLighting::SceneFog, &lighting_inputs(media));
+pub(crate) fn scene_fog(renderer: &Renderer) -> Option<(f32, f32, [f32; 3])> {
+    let ops = lighting(EeGfxLighting::SceneFog, &lighting_inputs(renderer));
     let (mut on, mut range, mut color) = (false, (0.0, 0.0), [0.0; 3]);
     for op in ops.as_slice() {
         match op.kind {
@@ -535,8 +529,9 @@ pub(crate) fn scene_fog(media: &ee_render::media::GameMedia) -> Option<(f32, f32
 }
 
 /// The lighting's inputs as the frame has them.
-pub(super) fn lighting_inputs(media: &ee_render::media::GameMedia) -> EeGfxLightingInputs {
-    media.scene.environment(|e| EeGfxLightingInputs {
+pub(super) fn lighting_inputs(renderer: &Renderer) -> EeGfxLightingInputs {
+    let e = &renderer.game_scene().environment;
+    EeGfxLightingInputs {
         light_fade: e.fade.light_fade,
         fog_color: color(e.fog),
         orthographic: super::orthographic(),
@@ -555,18 +550,16 @@ pub(super) fn lighting_inputs(media: &ee_render::media::GameMedia) -> EeGfxLight
         unit_ambient_intensity: e.env.unit_ambient_intensity,
         unit_light_intensity: e.env.unit_light_intensity,
         sun: e.sun,
-    })
+    }
 }
 
-/// The lighting set-up `kind`'s operations, from the frame's inputs. Read them before taking the renderer: the
-/// inputs' locks (the environment, the settings, the viewport) are not taken inside it.
-pub(super) fn lighting_ops(media: &ee_render::media::GameMedia, kind: EeGfxLighting) -> EeGfxRasterOps {
-    lighting(kind, &lighting_inputs(media))
+/// The lighting set-up `kind`'s operations, from the frame's inputs.
+pub(super) fn lighting_ops(renderer: &Renderer, kind: EeGfxLighting) -> EeGfxRasterOps {
+    lighting(kind, &lighting_inputs(renderer))
 }
 
 /// A lighting set-up's operations applied to the 3D scene's draw state and lights.
 pub(super) fn apply_lighting(r: &mut Renderer, ops: &EeGfxRasterOps) {
-    let scene = r.media().scene.clone();
     for op in ops.as_slice() {
         let (v, f) = (op.value, op.f);
         match op.kind {
@@ -578,19 +571,19 @@ pub(super) fn apply_lighting(r: &mut Renderer, ops: &EeGfxRasterOps) {
             EeGfxRasterOpKind::AmbientIntensity => r.scene_state_mut().set_ambient_intensity(f[0]),
             EeGfxRasterOpKind::RemoveLights => r.scene_lights_mut().clear(),
             EeGfxRasterOpKind::Lighting => r.scene_state_mut().lighting = v,
-            EeGfxRasterOpKind::LightColor => scene.light(|l| l.set_color([f[0], f[1], f[2]])),
-            EeGfxRasterOpKind::LightIntensity => scene.light(|l| l.set_intensity(f[0])),
-            EeGfxRasterOpKind::LightDirection => scene.light(|l| l.set_direction([f[0], f[1], f[2]])),
-            EeGfxRasterOpKind::AddLight => scene.add_light(r),
-            EeGfxRasterOpKind::UpdateLight => scene.update_light(r),
+            EeGfxRasterOpKind::LightColor => r.game_scene_mut().light.set_color([f[0], f[1], f[2]]),
+            EeGfxRasterOpKind::LightIntensity => r.game_scene_mut().light.set_intensity(f[0]),
+            EeGfxRasterOpKind::LightDirection => r.game_scene_mut().light.set_direction([f[0], f[1], f[2]]),
+            EeGfxRasterOpKind::AddLight => r.add_scene_light(),
+            EeGfxRasterOpKind::UpdateLight => r.update_scene_light(),
         };
     }
 }
 
 /// The raster table's `lighting`: the set-up `kind` applied in the graphics system the replay holds. The lighting's
-/// inputs are leaf reads (the environment, the settings, the viewport), which never take the system.
+/// inputs are leaf reads (the settings, the viewport), which never take the system.
 pub(crate) fn apply_lighting_kind_in(g: &mut ee_render::renderer::system::System, kind: EeGfxLighting) {
-    let ops = lighting_ops(g.renderer().media(), kind);
+    let ops = lighting_ops(g.renderer(), kind);
     apply_lighting(g.renderer(), &ops);
 }
 
@@ -791,18 +784,12 @@ fn ground_z(sim_world: &ee_sim::World, point: [f32; 3]) -> f32 {
 }
 
 /// The fill's frame (EEFillFrame): the frame state and the render globals.
-fn fill_frame(
-    scene: &GameScene,
-    sim_world: &ee_sim::World,
-    camera: &ee_render::camera::GameCamera,
-    info: &FrameInfo,
-) -> EeGfxFillFrame {
+fn fill_frame(sim_world: &ee_sim::World, camera: &ee_render::camera::GameCamera, info: &FrameInfo) -> EeGfxFillFrame {
     let picked = with_pools(|p| p.picked.clone());
-    let sea_level = scene.environment(|e| e.env.sea_level);
     EeGfxFillFrame {
         yaw: info.yaw,
         free_camera: camera.free(),
-        sway_clock: scene.clocks(|c| c.sway.clock),
+        sway_clock: info.scene.sway,
         player: PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world)),
         picked,
         world_player: PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, 0)),
@@ -810,7 +797,7 @@ fn fill_frame(
         music_follows_battle: music_follows_battle(),
         // the original's debug display of every unit's collision sphere: nothing ever turns it on
         collision_spheres: false,
-        sea_level,
+        sea_level: info.scene.sea_level,
         space_turret_height: SPACE_TURRET_HEIGHT,
         space_station_height: SPACE_STATION_HEIGHT,
     }
@@ -821,9 +808,9 @@ fn unit_opacity(
     owner: &crate::sim_world::WorldCell,
     camera: &ee_render::camera::GameCamera,
     candidate: &DrawnUnit,
+    show_hidden: i32,
     sim_world: &ee_sim::World,
 ) -> ee_render::gfx::fill::UnitOpacity {
-    let show_hidden = session_scene(owner).environment(|e| e.env.show_hidden_units);
     super::ro_units::unit_opacity(owner, camera, candidate.id, candidate.scale, show_hidden, sim_world)
 }
 
@@ -844,12 +831,12 @@ fn fill_live(
     let complex = candidate.complex;
     let (pool_index, layer) = if candidate.tree {
         let index = object_count();
-        let seen = unit_opacity(owner, camera, candidate, sim_world);
+        let seen = unit_opacity(owner, camera, candidate, info.scene.show_hidden, sim_world);
         with_pools(|p| p.objects[index as usize].opacity = seen.opacity);
         (index, Layer::drawn(seen.translucent))
     } else {
         let index = unit_count();
-        let seen = unit_opacity(owner, camera, candidate, sim_world);
+        let seen = unit_opacity(owner, camera, candidate, info.scene.show_hidden, sim_world);
         with_pools(|p| p.units[index as usize].head.opacity = seen.opacity);
         (index, Layer::drawn(seen.translucent))
     };
@@ -871,7 +858,7 @@ fn fill_live(
     } else {
         with_pools(|p| p.units[pool_index as usize].head.source = source);
     }
-    let frame = fill_frame(&session_scene(owner), sim_world, camera, info);
+    let frame = fill_frame(sim_world, camera, info);
     let filled = read_unit_in(
         UnitKey::Id(candidate.id),
         |sim_world, record| {
@@ -943,7 +930,7 @@ fn fill_live(
             info.fighting += fighting;
             if let Some((location, stats)) = circle_draw {
                 draw_ground_circle(
-                    &session_scene(owner),
+                    &info.scene,
                     sim_world,
                     &location,
                     sim_world.upgrade(stats as u64).expect("unit stats").fields.mRange,
@@ -1020,7 +1007,6 @@ fn fill_doppelganger_object(
     let index = image.animation() as u32;
     let frame = image.frame();
     let frames = super::gfxops_direct::gobj_frame_count(&owner.shared(), object, index as usize);
-    let sway = session_scene(owner).clocks(|c| c.sway.clock);
     with_pools(|p| {
         let head = &mut p.objects[p.object_count as usize];
         head.scale = shadow_scale;
@@ -1030,7 +1016,7 @@ fn fill_doppelganger_object(
         head.next_frame = frame;
         if frame.wrapping_add(1) < frames {
             head.current_frame = frame.wrapping_add(1);
-            head.fraction = capture::sway_fraction(sway, super::unit_id(unit, sim_world) as i32);
+            head.fraction = capture::sway_fraction(info.scene.sway, super::unit_id(unit, sim_world) as i32);
         } else {
             head.fraction = 0.0;
         }
@@ -1215,6 +1201,7 @@ struct DrawnAsk<'a> {
     owner: &'a crate::sim_world::WorldCell,
     unit: P,
     scale: f32,
+    camera_yaw: f32,
     drawn: &'a mut BTreeSet<P>,
     physical: Option<(ee_render::model_cache::PlacedModel, Option<ee_sim::world::unit::ModelVolumes>)>,
 }
@@ -1243,7 +1230,7 @@ impl DrawnHost for DrawnAsk<'_> {
 
     fn model_in_view(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
         let z = terrain_in(sim_world).mesh_z(x, y);
-        let t = placed(session_scene(self.owner).environment(|e| e.env.camera_yaw), x, y, z);
+        let t = placed(self.camera_yaw, x, y, z);
         let graphic = crate::gamecpp::gameops_direct::unit_model_in(self.unit, sim_world);
         let model = self.owner.shared().graphics.active().model(graphic.raw() as u64, 0);
         model_in_view(self.owner, model, &t, self.scale)
@@ -1301,6 +1288,7 @@ fn drawn_unit(
     drawn: &mut BTreeSet<P>,
     player: P,
     free_camera: bool,
+    camera_yaw: f32,
     sim_world: &ee_sim::World,
 ) -> Option<DrawnUnit> {
     let (units, objects) = (unit_count(), object_count());
@@ -1326,7 +1314,7 @@ fn drawn_unit(
         },
         sim_world,
     )?;
-    let mut ask = DrawnAsk { owner, unit, drawn, scale: facts.scale, physical };
+    let mut ask = DrawnAsk { owner, unit, drawn, scale: facts.scale, camera_yaw, physical };
     let visible =
         ee_render::gfx::walk::unit_drawn(&facts, &mut ask, sim_world) && !super::picker::contains(facts.id as u32);
     Some(DrawnUnit { id, unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
@@ -1343,16 +1331,17 @@ pub fn fill_render_lists(
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
     let player = crate::gamecpp::map::local_player(sim_world);
-    let mut info = FrameInfo { picked_unit: None, yaw: 0.0, fighting: 0.0, frame: 0, ambient: None };
+    let mut info =
+        FrameInfo { picked_unit: None, yaw: 0.0, fighting: 0.0, frame: 0, ambient: None, scene: Default::default() };
     let mut count = 0.0f32;
     let time = now();
     if session.camera.lists_current() {
         return;
     }
-    let scene = scene_of(g);
-    scene.clocks(|c| c.sway.tick(time));
+    g.renderer().game_scene_mut().clocks.sway.tick(time);
     let camera = &owner.camera;
     terrain_setup(g, owner, camera, sim_world);
+    info.scene = FillScene::of(g.renderer().game_scene());
     unload_render_objects();
     unload_render_units();
     with_pools(|p| p.lines.clear());
@@ -1394,10 +1383,9 @@ pub fn fill_render_lists(
     info.yaw = um::um_arctan2(-direction.x, direction.y) - RO_YAW_OFFSET;
     {
         let ticks = if camera.counts_own_frames() { None } else { Some(owner.physics().worker().rts.mTicksRun.get()) };
-        info.frame = scene.clocks(|c| {
-            c.frame = ticks.unwrap_or(c.frame).wrapping_add(1);
-            c.frame
-        });
+        let clocks = &mut g.renderer().game_scene_mut().clocks;
+        clocks.frame = ticks.unwrap_or(clocks.frame).wrapping_add(1);
+        info.frame = clocks.frame;
     }
     // port (R5a.3): no reference: the unit is only compared and read while the world's lock is held
     info.picked_unit = if !free_camera {
@@ -1419,7 +1407,9 @@ pub fn fill_render_lists(
             }
             for first in super::map::tile_units(tile, sim_world) {
                 let mut part = Part::Outer(first);
-                while let Some(candidate) = drawn_unit(owner, part, tile, &mut drawn, player, free_camera, sim_world) {
+                while let Some(candidate) =
+                    drawn_unit(owner, part, tile, &mut drawn, player, free_camera, info.scene.camera_yaw, sim_world)
+                {
                     part = Part::After(candidate.id);
                     if candidate.visible {
                         if !candidate.tree && candidate.complex != 0 {
@@ -1466,14 +1456,14 @@ pub fn fill_render_lists(
         with_pools(|p| p.units[i as usize].head.second_full_opacity = second);
     }
     // RFIL (TEST ONLY)
-    super::ro_views::rc_fill(owner, camera, &info, scene.clocks(|c| c.sway.clock), count, sim_world);
+    super::ro_views::rc_fill(g, owner, camera, &info, count, sim_world);
     camera.set_lists_current(true);
     let music_due = {
-        let last = scene.clocks(|c| c.music_last);
+        let last = g.renderer().game_scene().clocks.music_last;
         music_follows_battle() && time.wrapping_sub(last) >= RO_MUSIC_PERIOD
     };
     if music_due {
-        scene.clocks(|c| c.music_last = time);
+        g.renderer().game_scene_mut().clocks.music_last = time;
         let current = super::music_io::current_intensity();
         super::music_io::request_intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count));
     }
@@ -1484,16 +1474,15 @@ pub fn fill_render_lists(
 
 /// EERenderObject::DrawGroundCircle in mode 2, its only call's (the priest tower's range): a 50-segment ground circle
 /// of a radius around a location queued as a 3D line with the area-effect texture.
-fn draw_ground_circle(scene: &GameScene, sim_world: &ee_sim::World, location: &GeTransformation, radius: f32) {
-    let texture = scene.area_effect_texture();
+fn draw_ground_circle(scene: &FillScene, sim_world: &ee_sim::World, location: &GeTransformation, radius: f32) {
     // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
     let ground = ee_render::gfx::effect_common::EeGfxParticleGround::Terrain(terrain_in(sim_world));
     let (points, width) = ee_render::gfx::ffi_scene::ground_circle(&ground, location.x(), location.y(), radius);
     with_pools(|p| {
         p.lines.push(EeGfxListLine {
             points: points.iter().map(|p| [p.x, p.y, p.z, width]).collect(),
-            texture,
-            width: scene.grid_phase(),
+            texture: scene.area_effect,
+            width: scene.grid_phase,
         });
     });
 }
@@ -1573,11 +1562,6 @@ impl Fnv {
 }
 
 // the member functions' forwarders (EERenderObject.cpp)
-
-/// EERenderObject::FillUnit et al. are FillRenderLists' own; the scene's pieces the C++ still names.
-pub fn light_fade(owner: &crate::sim_world::WorldCell, down: bool, frames: u32) {
-    session_scene(owner).environment(|e| scene::start_fade(&mut e.fade, down, frames))
-}
 
 #[cfg(test)]
 mod tests {
