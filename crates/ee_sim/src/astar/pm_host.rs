@@ -12,7 +12,7 @@ use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
 use crate::astar::world_view::search_terrain;
-use crate::ids::{GroupId, UnitHandle};
+use crate::ids::{GroupId, MapHandle, UnitHandle};
 use crate::units::step::{StepUnit, UnitStep};
 use crate::world::UnitView;
 
@@ -122,7 +122,7 @@ pub(super) fn bind_walker(world: &mut crate::World, unit: UnitHandle) -> Option<
 }
 
 impl TileWorld for PathServices<'_> {
-    fn new_view(&mut self, map: u64, _: &crate::World) -> crate::astar::world_view::EeAStarWorldView {
+    fn new_view(&mut self, map: Option<MapHandle>, _: &crate::World) -> crate::astar::world_view::EeAStarWorldView {
         crate::astar::world_view::EeAStarWorldView {
             map,
             quiet: false,
@@ -490,7 +490,7 @@ impl UnitStart {
         let tiles = [from, to];
         let (endpoints, attempt) = resumed.unwrap_or_else(|| {
             (
-                step.world.map().map_or(Endpoints { map: 0, tiles }, |map| Endpoints::on_map(map, tiles)),
+                step.world.map().map_or(Endpoints { map: None, tiles }, |map| Endpoints::on_map(map, tiles)),
                 GraphAttempt::Skipped,
             )
         });

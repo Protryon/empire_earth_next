@@ -547,7 +547,7 @@ impl MoveHost for ClsGame<'_> {
                 let limit = u.map_or(50, |u| {
                     mv::detour_limit(domains, u.complex.mCollisionState, u.waypoints.as_deref().map_or(0, |p| p.len()))
                 });
-                (world.map().map_or(0, |m| m.as_handle()), mv::bounded_kind(domains), at, limit)
+                (world.map().and_then(crate::world::Map::key), mv::bounded_kind(domains), at, limit)
             },
             sim_world,
         );

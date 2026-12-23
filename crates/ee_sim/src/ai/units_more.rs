@@ -2064,7 +2064,7 @@ fn wall_path_tiles(s: StateRef, unit: UnitHandle, map: u64, ends: [[i32; 2]; 2])
         crate::astar::pm_entry::find_path(
             s.command().state().owner,
             Some(unit),
-            map,
+            crate::ids::MapHandle::from_u64(map),
             from,
             to,
             window,

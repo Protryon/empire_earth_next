@@ -23,7 +23,7 @@
 
 use super::search_pool::{GraphSearchId, TileSearchId};
 use crate::astar::request;
-use crate::ids::{PathRequestId, UnitHandle};
+use crate::ids::{MapHandle, PathRequestId, UnitHandle};
 use std::collections::VecDeque;
 use std::ops::ControlFlow;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -69,7 +69,7 @@ impl PathClock {
 /// The search map and the two endpoint tiles in that map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Endpoints {
-    pub map: u64,
+    pub map: Option<MapHandle>,
     pub tiles: [(i32, i32); 2],
 }
 
@@ -861,7 +861,7 @@ impl PathManager {
         &mut self,
         host: &mut dyn PathHost,
         kind: i64,
-        map: u64,
+        map: Option<MapHandle>,
         sim_world: &mut crate::World,
     ) -> TileSearchId {
         host.claim_tile(&mut self.spare_paths, TileClaim::Fresh(TileSpec { map, kind }), sim_world)
@@ -2508,12 +2508,12 @@ impl PathHost for PathServices<'_> {}
 
 impl Endpoints {
     pub(super) fn on_map(map: &crate::world::Map, tiles: [(i32, i32); 2]) -> Self {
-        Self { map: map.as_handle(), tiles: tiles.map(|tile| crate::astar::pm_apply::clamp(map, tile)) }
+        Self { map: map.key(), tiles: tiles.map(|tile| crate::astar::pm_apply::clamp(map, tile)) }
     }
 
-    pub(super) fn read(world: &crate::World, map: u64, tiles: [(i32, i32); 2]) -> Self {
+    pub(super) fn read(world: &crate::World, map: Option<MapHandle>, tiles: [(i32, i32); 2]) -> Self {
         use crate::units::rec::MapSource;
-        let source = if map == 0 { MapSource::Active(0) } else { MapSource::Installed(map) };
+        let source = map.map_or(MapSource::Active(0), |map| MapSource::Installed(map.raw_u64()));
         source
             .select(world)
             .map(|selected| {
@@ -2528,7 +2528,7 @@ impl Endpoints {
                 }
             })
             .unwrap_or_else(|| {
-                assert_eq!(map, 0, "path map does not belong to this session");
+                assert_eq!(map, None, "path map does not belong to this session");
                 Endpoints { map, tiles }
             })
     }

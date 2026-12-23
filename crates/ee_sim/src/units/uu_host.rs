@@ -406,7 +406,7 @@ impl UuWorld for Session<'_> {
             crate::astar::pm_entry::find_path(
                 self.0,
                 unit,
-                map,
+                crate::ids::MapHandle::from_u64(map),
                 (from[0], from[1]),
                 (to[0], to[1]),
                 window,
