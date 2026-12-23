@@ -43,7 +43,7 @@ pub(crate) fn tags_of(mods: &CivilizationMods, player: &Player, given: Option<&G
 }
 
 /// The traits of a player, in the order the mods declared them.
-fn traits_of<'a>(mods: &'a CivilizationMods, player: &Player, given: Option<&Given>) -> Vec<&'a Trait> {
+pub(crate) fn traits_of<'a>(mods: &'a CivilizationMods, player: &Player, given: Option<&Given>) -> Vec<&'a Trait> {
     if mods.traits.is_empty() {
         return Vec::new();
     }

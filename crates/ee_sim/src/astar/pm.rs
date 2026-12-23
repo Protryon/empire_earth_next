@@ -3448,7 +3448,7 @@ impl<'a, 'owner> PathMutation<'a, 'owner> {
 
 impl<'a> PathUpdate<'a> {
     pub fn begin(owner: &'a dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> Option<Self> {
-        let (_, running, (scope, work)) = prepare_path(
+        let (_, running, (scope, work)) = prepare_path_in_stage(
             owner,
             |world, m, host| {
                 let mut scope = super::pm_capture::open_update(world, m, host.owner);
@@ -3570,6 +3570,22 @@ pub(super) fn prepare_path<'a, T>(
     prepare_path_with_input(owner, |_| (), |world, manager, host, _| prepare(world, manager, host), sim_world).1
 }
 
+/// [`prepare_path`] for the tick's path stage ([`open_path_in_stage`]).
+fn prepare_path_in_stage<'a, T>(
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    prepare: impl FnOnce(&mut crate::World, &mut PathManager, &PathServices<'a>) -> T,
+    sim_world: &mut crate::World,
+) -> Option<Prepared<'a, T>> {
+    let std::ops::ControlFlow::Continue(((), prepared)) = open_path_in_stage(
+        owner,
+        Claim::New,
+        |_| std::ops::ControlFlow::Continue::<std::convert::Infallible, _>(()),
+        |world, running, host, _| running.edit(world, |world, m| prepare(world, m, host)),
+        sim_world,
+    );
+    prepared
+}
+
 /// Resolve search inputs and apply order edits before checking availability.
 /// A unit attempts its path even when an outer call owns the queues, and
 /// bounded callers still need the selected map when there is no manager.
@@ -3599,35 +3615,45 @@ fn open_path<'a, B, I, T>(
     prepare: impl FnOnce(&mut crate::World, &Running, &PathServices<'a>, &I) -> Option<T>,
     sim_world: &mut crate::World,
 ) -> std::ops::ControlFlow<B, (I, Option<Prepared<'a, T>>)> {
+    owner.update_in(sim_world, |world| open_path_in_stage(owner, claim, begin, prepare, world))
+}
+
+/// [`open_path`] for the tick's path stage, which presents its outputs itself when it ends: an earlier delivery would
+/// give a notice queued by the first one a wave before the area interval.
+fn open_path_in_stage<'a, B, I, T>(
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    claim: Claim<'_>,
+    begin: impl FnOnce(&mut crate::World) -> std::ops::ControlFlow<B, I>,
+    prepare: impl FnOnce(&mut crate::World, &Running, &PathServices<'a>, &I) -> Option<T>,
+    world: &mut crate::World,
+) -> std::ops::ControlFlow<B, (I, Option<Prepared<'a, T>>)> {
     use std::ops::ControlFlow::Continue;
-    owner.update_in(sim_world, |world| {
-        // A dropped capture cannot borrow World during unwinding. Retire
-        // its pins before the next operation on this installation.
-        if let Some(installed) = &mut world.path_manager {
-            for request in installed.captured.abandoned() {
-                request::release_in(world, request);
-            }
+    // A dropped capture cannot borrow World during unwinding. Retire
+    // its pins before the next operation on this installation.
+    if let Some(installed) = &mut world.path_manager {
+        for request in installed.captured.abandoned() {
+            request::release_in(world, request);
         }
-        let input = begin(world)?;
-        let Some(installed) = world.path_manager.as_mut() else {
-            return Continue((input, None));
-        };
-        let host = PathServices { owner, recording: installed.recording.clone() };
-        let reservation = match claim {
-            Claim::New => installed.reserve(),
-            Claim::Resume(previous) => previous.owns(installed).then(|| previous.clone()),
-            Claim::Reclaim(running) => running.same_installation(installed).then(|| {
-                assert!(installed.manager.is_some(), "nested path operation returned its queues");
-                installed.reserved = Arc::downgrade(&running.token);
-                running.clone()
-            }),
-        };
-        let queues = reservation.and_then(|running| {
-            let inputs = prepare(world, &running, &host, &input)?;
-            Some((running, inputs))
-        });
-        Continue((input, Some(Prepared { host, queues })))
-    })
+    }
+    let input = begin(world)?;
+    let Some(installed) = world.path_manager.as_mut() else {
+        return Continue((input, None));
+    };
+    let host = PathServices { owner, recording: installed.recording.clone() };
+    let reservation = match claim {
+        Claim::New => installed.reserve(),
+        Claim::Resume(previous) => previous.owns(installed).then(|| previous.clone()),
+        Claim::Reclaim(running) => running.same_installation(installed).then(|| {
+            assert!(installed.manager.is_some(), "nested path operation returned its queues");
+            installed.reserved = Arc::downgrade(&running.token);
+            running.clone()
+        }),
+    };
+    let queues = reservation.and_then(|running| {
+        let inputs = prepare(world, &running, &host, &input)?;
+        Some((running, inputs))
+    });
+    Continue((input, Some(Prepared { host, queues })))
 }
 
 /// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,

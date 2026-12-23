@@ -151,7 +151,7 @@ fn installed_classes(
                 continue;
             };
             if rename {
-                if world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats)).is_none() {
+                if world.upgrade(unit.unit.mStats).is_none() {
                     return false;
                 }
             } else {
@@ -377,7 +377,7 @@ fn check_object(
                             land_speed = Some(land_speed.unwrap_or_default().max(speed));
                         }
                         if carrier.owned_goal_queue(0).is_none()
-                            || world.upgrade(crate::ids::StatsHandle::opt_u64(carrier.unit.mStats)).is_none()
+                            || world.upgrade(carrier.unit.mStats).is_none()
                             || !crate::units::rec::standalone_orders(world)
                             || crate::astar::world_view::search_terrain(world).is_none()
                         {
@@ -480,7 +480,7 @@ fn check_object(
             {
                 return Err(unsupported);
             }
-            if world.upgrade(crate::ids::StatsHandle::opt_u64(root.unit.mStats)).is_none()
+            if world.upgrade(root.unit.mStats).is_none()
                 || class.fields.mDomains & crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8 != 0
                 || super::flies(class.fields.mCategory)
                 || unit.air

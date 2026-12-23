@@ -411,7 +411,7 @@ impl FootprintNote {
 
 enum TileWork<I> {
     Done,
-    Release { last: super::cu_records::FinalRelease, remaining: I, fixed_map: Option<u64> },
+    Release { last: super::cu_records::FinalRelease, remaining: I, fixed_map: Option<Option<crate::ids::MapHandle>> },
 }
 
 fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
@@ -419,13 +419,13 @@ fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
     unit: Option<UnitHandle>,
     mut tiles: I,
     add: bool,
-    fixed_map: Option<u64>,
+    fixed_map: Option<Option<crate::ids::MapHandle>>,
 ) -> TileWork<I> {
     // Buildings keep their initial map. Ambient units recheck the published
-    // map after teardown. A base unit's mTile uses the active map (0).
-    let map = fixed_map.unwrap_or_else(|| super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle()));
+    // map after teardown. A base unit's mTile uses the active map (`Some(None)`).
+    let map = fixed_map.unwrap_or_else(|| super::rec::MapSource::Published.select(world).and_then(|m| m.key()));
     let step = super::step::UnitStep::for_tick(world, unit);
-    if let Some(last) = super::uu_world::link_footprint(step, crate::ids::MapHandle::from_u64(map), &mut tiles, add) {
+    if let Some(last) = super::uu_world::link_footprint(step, map, &mut tiles, add) {
         TileWork::Release { last, remaining: tiles, fixed_map }
     } else {
         TileWork::Done
@@ -464,8 +464,8 @@ fn begin_tiles(
     };
     let tiles = super::uu_world::footprint_order(at, size);
     let fixed_map = match placement {
-        TilePlacement::Base => Some(0),
-        TilePlacement::Footprint => Some(super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle())),
+        TilePlacement::Base => Some(None),
+        TilePlacement::Footprint => Some(super::rec::MapSource::Published.select(world).and_then(|m| m.key())),
         _ => None,
     };
     edit_tiles(world, handle, tiles, add, fixed_map)

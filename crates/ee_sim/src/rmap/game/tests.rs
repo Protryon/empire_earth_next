@@ -449,6 +449,21 @@ fn applying_heights_clamps_flattens_and_sets_the_tiles() {
 }
 
 #[test]
+fn a_script_of_a_flat_map_makes_one() {
+    let mut f = Fixture::new(2);
+    let mut h = Fake::new(2);
+    f.state.maximum_y = 2;
+    f.state.tile_unit = 2.0;
+    (f.state.min_int_elevation, f.state.max_int_elevation) = (1, 1);
+    // what the script's elevations are once divided by the range
+    f.heights.set(0, 0, f32::NAN);
+    f.heights.set(0, 1, f32::INFINITY);
+    f.heights.set(1, 0, f32::NEG_INFINITY);
+    assert_eq!(f.height_pass().apply_heights(&mut h, &mut [0, 0]), None);
+    assert!(h.mesh.iter().all(|&z| z == 2.0), "{:?}", h.mesh);
+}
+
+#[test]
 fn space_paint_observes_only_the_finished_prefix_then_normals_run_once() {
     let mut f = Fixture::new(2);
     let mut h = Fake::new(2);

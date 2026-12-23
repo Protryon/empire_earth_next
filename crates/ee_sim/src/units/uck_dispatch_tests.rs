@@ -250,7 +250,7 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     let TileWork::Release { fixed_map, mut remaining, .. } = begin_tiles(&mut world, actor, false, &mut capture) else {
         panic!("expected final release")
     };
-    assert_eq!(fixed_map, Some(crate::units::rec::MapSource::Published.select(&world).map_or(0, |m| m.as_handle())));
+    assert_eq!(fixed_map, Some(crate::units::rec::MapSource::Published.select(&world).and_then(|m| m.key())));
     assert_eq!(remaining.next(), Some([0, 1]));
     capture.unwrap().footprint(&world).end(&world);
 }

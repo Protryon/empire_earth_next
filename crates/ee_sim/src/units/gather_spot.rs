@@ -277,7 +277,7 @@ mod game {
     /// Resolve the class and terrain mask from the same unit as the group projection.
     pub(crate) fn unit_terrain_flags_in(world: &crate::World, unit: UnitHandle) -> [bool; 17] {
         let (record, class) = crate::units::rec::unit_and_class_in(world, unit).expect("a live unit");
-        let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(record.unit.mStats));
+        let stats = world.upgrade(record.unit.mStats);
         movement_flags(world, Some(unit), class.expect("a unit's class"), stats)
     }
 
@@ -289,7 +289,7 @@ mod game {
     ) -> [bool; 17] {
         let site =
             (crate::units::unit_queries::UnitQueries { class, unit }).resolve(world).dispatch().expect("a live class");
-        let stats = site.unit.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        let stats = site.unit.and_then(|u| world.upgrade(u.unit.mStats));
         movement_flags(world, unit, site.class, stats)
     }
 

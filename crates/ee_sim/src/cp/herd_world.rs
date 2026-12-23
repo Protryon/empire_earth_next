@@ -16,7 +16,7 @@ mod k {
     pub(super) const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
     pub(super) const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 }
-use crate::ids::{AreaRef, HerdHandle, PlayerHandle, StatsHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaRef, HerdHandle, PlayerHandle, UnitClassHandle, UnitHandle};
 use k::*;
 
 /// What the herd's unit filter reads of a unit.
@@ -340,7 +340,7 @@ fn stand_nodes<'a>(
     let units = w.units();
     let handle = mover.key();
     let class = w.class(mover.unit.mUnitClass?)?;
-    let stats = w.upgrade(StatsHandle::opt_u64(mover.unit.mStats));
+    let stats = w.upgrade(mover.unit.mStats);
     if !crate::units::cls_answers::can_move_on_terrain(&class.fields, stats.map(|s| &s.fields), tile.terrain_type()) {
         return None;
     }
@@ -359,7 +359,7 @@ fn stand_nodes<'a>(
 /// Resolve all linked records through the same owner, including model and waypoints.
 fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::herd::EeHerdUnit) {
     let c = u.complex_fields();
-    let stats = w.upgrade(StatsHandle::opt_u64(u.unit_fields().mStats));
+    let stats = w.upgrade(u.unit_fields().mStats);
     r.unit_id = u.id();
     r.handle = r.unit_id;
     r.tile_x = u.rts_fields().mTileX;
@@ -404,7 +404,7 @@ impl PlayerMutation for JoinHerd {
         let unit = w.units_mut().get_mut(key).expect("retained herd member");
         unit.complex.mHerd = self.herd;
         let graze_time = unit.complex.mGrazeTime;
-        let stats = StatsHandle::opt_u64(unit.unit.mStats);
+        let stats = unit.unit.mStats;
         (w.upgrade(stats).is_some_and(|s| s.fields.mIsInitialized), graze_time)
     }
 }
