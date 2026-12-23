@@ -3,6 +3,7 @@
 use ee_sim::world::unit::Unit;
 
 use super::*;
+use crate::sim_world::WorldScope;
 
 type FakeClass = ee_sim::world::unit_class::UnitClass;
 type FakeStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
@@ -283,9 +284,8 @@ fn hud_reads_over_the_views() {
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);
     ee_sim::world::game_hooks::with_world(|w| {
         use crate::hud::status_button_calls::{class_is_gate, class_name_id, class_present};
-        let scope = WorldScope::borrowed(w, None);
-        assert_eq!(group_unit_type(&scope, 1), Some(TYPE_AIRPORT as i64));
-        assert_eq!(group_unit_type(&scope, 2), None);
+        assert_eq!(group_unit_type(1, w), Some(TYPE_AIRPORT as i64));
+        assert_eq!(group_unit_type(2, w), None);
         let [citizen, airport] = [citizen_cid, airport_cid].map(|class| class.index() as i64);
         assert!(!class_present(&form, citizen, w));
         form.owner = Some(crate::sim_world::cell());

@@ -46,9 +46,6 @@ impl<'scope> LiveHost<'_, 'scope> {
         ui15a_direct::sbt_hot_key_name(self.call, key?);
         Some(self.call.text.bytes().to_vec())
     }
-    fn views<'w>(&self, world: &'w World) -> WorldScope<'w> {
-        WorldScope::borrowed(world, self.call.owner)
-    }
 }
 
 impl ButtonHost for LiveHost<'_, '_> {
@@ -111,13 +108,13 @@ impl ButtonHost for LiveHost<'_, '_> {
     }
 
     fn group_count(&mut self, world: &World) -> Option<u32> {
-        views::group_count(&self.views(world))
+        views::group_count(world)
     }
     fn has_unit(&mut self, index: u32, world: &World) -> bool {
-        views::group_unit_type(&self.views(world), index).is_some()
+        views::group_unit_type(index, world).is_some()
     }
     fn unit_type(&mut self, index: u32, world: &World) -> i64 {
-        views::group_unit_type(&self.views(world), index).unwrap_or(0)
+        views::group_unit_type(index, world).unwrap_or(0)
     }
     fn held_power(&mut self, index: u32, world: &World) -> i64 {
         self.power(index, world)

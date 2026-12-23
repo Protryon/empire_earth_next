@@ -272,7 +272,7 @@ impl EeUiHotKey {
 
     /// Snapshot of all fields for the golden digest test.
     #[cfg(test)]
-    pub(crate) fn snapshot(&self) -> (usize, [usize; 3], [usize; 4], Option<FormKey>, u32, u32, bool, bool) {
+    pub(crate) fn snapshot(&self) -> Snapshot {
         let r = self.lock();
         (
             r.key,
@@ -287,6 +287,10 @@ impl EeUiHotKey {
         )
     }
 }
+
+/// A hot key's key, modifiers, events, form, modifier state, key count and flags.
+#[cfg(test)]
+type Snapshot = (usize, [usize; 3], [usize; 4], Option<FormKey>, u32, u32, bool, bool);
 
 /// One event member.
 struct Slot<'a>(&'a EeUiHotKey, HotKeyEvent);
