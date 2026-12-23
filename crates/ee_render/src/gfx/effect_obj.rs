@@ -1541,9 +1541,12 @@ fn facts_at(
             f.emit_flat = r.mIsEmitFlat;
             row.object
         });
-        let object = ge.object_at(GraphicObjectHandle::from_raw(object));
-        f.has_object = object.is_some();
-        f.alpha_ref = object.map_or(0.0, |o| o.alpha_reference());
+        // Only the draws read the object's alpha.
+        if op != EeGfxEffect3DOp::Step {
+            let object = ge.object_at(GraphicObjectHandle::from_raw(object));
+            f.has_object = object.is_some();
+            f.alpha_ref = object.map_or(0.0, |o| o.alpha_reference());
+        }
     }
     f
 }
@@ -1949,8 +1952,26 @@ pub(super) fn step_at(
     e: EffectRef<'_>,
     tick: EeGfxEffectTick,
     sim_world: &mut ee_sim::World,
-) -> (i32, Option<Ge3DPoint>) {
-    call_at(token, e, EeGfxEffect3DOp::Step, EffectArg::None, tick, None, sim_world)
+) -> Result<(i32, Option<Ge3DPoint>), DamageController> {
+    e.with(|fx| {
+        if fx.record.kind == kind::DAMAGED {
+            return Err(DamageController {
+                units: fx.units,
+                unit: fx.head.unit,
+                graphic_effect: fx.head.graphic_effect,
+                finished: fx.record.damaged.finished,
+            });
+        }
+        Ok(call_in(token, e, fx, EeGfxEffect3DOp::Step, EffectArg::None, tick, None, sim_world))
+    })
+}
+
+/// What a damage controller's step needs: the manager runs it, since it makes and destroys other effects.
+pub(super) struct DamageController {
+    pub units: &'static SharedOwner,
+    pub unit: EffectUnitSlot,
+    pub graphic_effect: Option<GraphicEffectId>,
+    pub finished: bool,
 }
 
 /// The ask of one operation on the borrowed effect: its head, parts and farm lent to the answers until [`restore`].
@@ -2009,36 +2030,11 @@ fn call_at(
     system: Option<&mut System>,
     sim_world: &mut ee_sim::World,
 ) -> (i32, Option<Ge3DPoint>) {
-    let w = e.world();
     let result = e.try_with(|fx| {
         if op == EeGfxEffect3DOp::Queue && fx.head.references == 0 {
             return (REMOVE, None);
         }
-        let ask = lend(e, fx, op, arg, Some(tick));
-        let (unit, graphic_effect, is_2d) = {
-            let h = ask.head();
-            (attached_unit(token, &h), h.graphic_effect, h.is_2d)
-        };
-        let g = facts_at(token, graphic_effect, unit, fx.record.kind, op, tick, sim_world);
-        let res = if is_2d {
-            let is_confirm = fx.record.kind == kind::CONFIRMATION;
-            let mut h = host2d(&ask, unit, is_confirm, sim_world);
-            drawn_by(w.raster, token.graphics, system, op.draws(), |l| {
-                effect_2d::effect2d(op, &mut fx.record, &g, &mut h, l)
-            })
-        } else {
-            let mut h = host3d(&ask, unit, sim_world);
-            drawn_by(w.raster, token.graphics, system, op.draws(), |l| {
-                effect_rising::effect3d(op, &mut fx.record, &g, &mut h, l)
-            })
-        };
-        let impact_at = ask.impact_at.get();
-        let pending = restore(fx, ask);
-        if !pending.is_empty() {
-            debug_assert_eq!(op, EeGfxEffect3DOp::Queue, "only the queue operation queues its effect");
-            queue_snapshot(token, e, fx, g, pending, sim_world);
-        }
-        (res, impact_at)
+        call_in(token, e, fx, op, arg, tick, system, sim_world)
     });
     // Queue traversal works on a copy of each region. A concurrent manager
     // update may already have retired an entry from that copy.
@@ -2047,6 +2043,46 @@ fn call_at(
     } else {
         result.expect("a live effect")
     }
+}
+
+/// [`call_at`] on the borrowed effect.
+#[expect(clippy::too_many_arguments, reason = "an operation's inputs")]
+fn call_in(
+    token: EffectScope<'_>,
+    e: EffectRef<'_>,
+    fx: &mut Effect,
+    op: EeGfxEffect3DOp,
+    arg: EffectArg,
+    tick: EeGfxEffectTick,
+    system: Option<&mut System>,
+    sim_world: &mut ee_sim::World,
+) -> (i32, Option<Ge3DPoint>) {
+    let w = e.world();
+    let ask = lend(e, fx, op, arg, Some(tick));
+    let (unit, graphic_effect, is_2d) = {
+        let h = ask.head();
+        (attached_unit(token, &h), h.graphic_effect, h.is_2d)
+    };
+    let g = facts_at(token, graphic_effect, unit, fx.record.kind, op, tick, sim_world);
+    let res = if is_2d {
+        let is_confirm = fx.record.kind == kind::CONFIRMATION;
+        let mut h = host2d(&ask, unit, is_confirm, sim_world);
+        drawn_by(w.raster, token.graphics, system, op.draws(), |l| {
+            effect_2d::effect2d(op, &mut fx.record, &g, &mut h, l)
+        })
+    } else {
+        let mut h = host3d(&ask, unit, sim_world);
+        drawn_by(w.raster, token.graphics, system, op.draws(), |l| {
+            effect_rising::effect3d(op, &mut fx.record, &g, &mut h, l)
+        })
+    };
+    let impact_at = ask.impact_at.get();
+    let pending = restore(fx, ask);
+    if !pending.is_empty() {
+        debug_assert_eq!(op, EeGfxEffect3DOp::Queue, "only the queue operation queues its effect");
+        queue_snapshot(token, e, fx, g, pending, sim_world);
+    }
+    (res, impact_at)
 }
 
 /// `f`'s list in the held graphics system ([`EeGfxRaster::drawn_in`]), else in the table's locking way
