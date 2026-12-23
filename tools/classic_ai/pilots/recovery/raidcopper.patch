@@ -1,0 +1,21 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4213,4 +4213,7 @@
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     g.raid_n, g.raid_sent = #ids, view.time
++    -- A fleeing party needs some distance from its pursuers
++    -- before trying to go around the next threat.
++    if view.era >= ERA.copper and not memory.t.deathmatch then g.direct_escape = true end
+     if view.era >= ERA.copper then
+         log_members(g, view.epoch, "party")
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -710,5 +710,7 @@
+ local function move(g, cx, cy, x, y, forced)
+     local now = ai.time()
+-    if g.route then
++    local escaping = g.direct_escape and g.task == "retreat"
++        and (not g.escape_t or now - g.escape_t < M.MOVE_MS)
++    if g.route and not escaping then
+         x, y = routed(g, cx, cy, x, y)
+     end
