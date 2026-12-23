@@ -27,6 +27,14 @@ combat and deposited 0.8% less. Two retreats still took
 more than six minutes. The army blocked other attacks
 while it was trying to get home.
 
+[Passing the rally point to the engine](CLASSIC_STALLED_RETURNS.md)
+after three minutes shortened a 39-minute walk to five.
+The next raid used 24 of the 26 survivors and Classic
+won nearly 23 minutes sooner. On a second map, rounding the
+group's position had kept 41 soldiers on the road. After
+three minutes we checked the exact mean position as well.
+They joined the home force three minutes earlier.
+
 ## Sending crews to upgrade buildings
 
 [Tracing each crew](CLASSIC_CAPITOL_CREWS.md) found five
@@ -51,8 +59,10 @@ On [two games from minute 45 to 150](CLASSIC_REPLAY_TIMING.md),
 from 23.46× to 36.27× real time and mean peak memory fell
 from 300 to 182 MiB. The last step from `855379d01a` alone
 improved these games by 15.0% and four late battles by
-17.1%. It cost about 12 MiB more per game. All 795,856
-communication checks matched across ten comparisons.
+17.1%. It cost about 12 MiB more per game. The next batch
+through `2e1a94c3c9` ran 0.60% faster in long games and
+0.33% slower in late battles. All 983,472 communication
+checks matched across 280 timed replays in 12 comparisons.
 
 ## Attacking a working mine
 
