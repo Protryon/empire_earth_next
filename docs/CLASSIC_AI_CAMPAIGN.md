@@ -49,9 +49,13 @@ gained a win, lost ten more citizens and cut deposits by
 1.8%. [Changing seats](CLASSIC_RESPONSE_CREWS.md) saved
 28 citizens and finished with 107 more soldiers in the
 weaker towns. Only 48 of 130 soldiers in five traced
-fights were idle when called. Limiting the response to
-larger threats is the most promising of the narrower
-rules in six full games. These pilots remain experimental.
+fights were idle when called. [Waiting for six raiders](CLASSIC_LARGE_RAIDS.md)
+saved 213 citizens across both directions on those 16
+maps. In 16 new starts the same rule cost 56 more citizen
+deaths and a defeat. On 997 it sent all eleven available
+soldiers to one target over nine seconds. The town had
+no soldiers left at minute 75. These pilots remain
+experimental.
 
 ## How large a town attack?
 
@@ -113,8 +117,10 @@ through `2e1a94c3c9` ran 0.60% faster in long games and
 `d4b53524c7` added 0.63% in long games. Late battles were
 flat (+0.025%). From `013c27381a` to `47154a0c78` the long
 games ran 0.34% slower and late battles ran 0.29% slower.
-All 1,358,704 simulation checks matched across 376 timed
-replays in 16 comparisons.
+The next batch through `d1b877558c` sped up the long
+games by 2.47% and late battles by 4.12%. All 1,546,320
+simulation checks matched across 424 timed replays in
+18 comparisons.
 
 ## Matching the attacker's visibility on reload
 
