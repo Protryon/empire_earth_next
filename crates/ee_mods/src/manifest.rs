@@ -5,7 +5,8 @@ use crate::ini::{Ini, Section};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-/// The Art of Conquest, which this game has built in: a mod that asks for it or requires it finds it running.
+/// The Art of Conquest, which this game has built in: a mod that asks for it or requires it finds it running, unless a
+/// mod that is on replaces it.
 pub const AOC: &str = "unearthed.aoc";
 
 /// The deepest header of a settings page.
@@ -43,6 +44,8 @@ pub struct Mod {
     pub version: String,
     pub description: String,
     pub requires: Vec<String>,
+    /// It leaves out The Art of Conquest's content (`Replaces = unearthed.aoc`), so it runs before every other mod.
+    pub replaces_aoc: bool,
     /// It changes nothing the simulation reads, so the players of a game may differ in it.
     pub cosmetic: bool,
     pub default_on: bool,
@@ -206,6 +209,7 @@ impl Mod {
             version: text("Version"),
             description: text("Description"),
             requires: s.list("Requires"),
+            replaces_aoc: s.list("Replaces").iter().any(|id| id.eq_ignore_ascii_case(AOC)),
             cosmetic,
             default_on: s.flag("DefaultOn"),
             window_title: text("WindowTitle"),
@@ -275,17 +279,26 @@ pub fn apply_order(mut mods: Vec<Mod>, order: &[(String, bool)]) -> Vec<Mod> {
     ordered
 }
 
-/// The mods that are on, each after the mods it requires and otherwise in the list's order. A mod whose requirement
-/// is missing or off has a `problem`, and so do mods that require each other in a circle.
+/// Whether The Art of Conquest's content is there with these mods running.
+pub fn has_aoc<'a>(running: impl IntoIterator<Item = &'a Mod>) -> bool {
+    !running.into_iter().any(|m| m.replaces_aoc)
+}
+
+/// The mods that are on, each after the mods it requires and otherwise in the list's order, but one that replaces The
+/// Art of Conquest first. A mod whose requirement is missing or off has a `problem`, and so do mods that require each
+/// other in a circle.
 pub fn resolve(mods: &[Mod]) -> Vec<Mod> {
     let mut pending: Vec<Mod> = mods.iter().filter(|m| m.enabled).cloned().collect();
+    pending.sort_by_key(|m| !m.replaces_aoc);
     for i in 1..pending.len() {
         if pending[..i].iter().any(|m| m.id.eq_ignore_ascii_case(&pending[i].id)) {
             pending[i].problem.get_or_insert_with(|| "another mod that is on has the same Id".to_string());
         }
     }
+    let aoc = has_aoc(pending.iter().filter(|m| m.problem.is_none()));
     let provides = |list: &[Mod], id: &str| {
-        id.eq_ignore_ascii_case(AOC) || list.iter().any(|m| m.problem.is_none() && m.id.eq_ignore_ascii_case(id))
+        (aoc && id.eq_ignore_ascii_case(AOC))
+            || list.iter().any(|m| m.problem.is_none() && m.id.eq_ignore_ascii_case(id))
     };
     // a requirement that is not there takes its mod out, and then the mods that require that one
     loop {
@@ -347,6 +360,7 @@ mod tests {
             version: String::new(),
             description: String::new(),
             requires: requires.iter().map(|r| r.to_string()).collect(),
+            replaces_aoc: false,
             cosmetic: false,
             default_on: false,
             window_title: String::new(),
@@ -366,6 +380,14 @@ mod tests {
     fn requirements_come_first_and_the_order_holds_otherwise() {
         let mods = [made("a", &["C", AOC]), made("b", &[]), made("c", &[])];
         assert_eq!(shown(&mods), ["b: runs", "c: runs", "a: runs"]);
+    }
+
+    #[test]
+    fn a_mod_that_replaces_the_expansion_runs_first_and_alone_of_its_kind() {
+        let classic = Mod { replaces_aoc: true, ..made("classic", &[]) };
+        let mods = [made("a", &[]), made("b", &[AOC]), classic];
+        let why = format!("b: it requires {AOC}, which is not on");
+        assert_eq!(shown(&mods), ["classic: runs", "a: runs", why.as_str()]);
     }
 
     #[test]

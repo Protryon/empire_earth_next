@@ -16,6 +16,15 @@ impl LobbyStrings {
         self.texts.get(&(resource.to_owned(), name.to_owned())).map(String::as_str)
     }
 
+    /// The epochs' names in their order, for `Epoch1`.. (the random choice stays after them).
+    fn set_epochs(&mut self, names: &[String]) {
+        const EPOCHS: std::ops::RangeInclusive<usize> = 1..=OWN_EPOCHS + 1;
+        let key = |n: usize| ("GameOptionsCtrl".to_owned(), format!("Epoch{n}"));
+        let own = EPOCHS.map(|n| self.texts.remove(&key(n))).last().flatten();
+        let all = names.iter().cloned().chain(own).enumerate();
+        self.texts.extend(all.map(|(at, name)| (key(at + 1), name)));
+    }
+
     /// The number of texts.
     pub fn len(&self) -> usize {
         self.texts.len()
@@ -24,6 +33,17 @@ impl LobbyStrings {
     pub fn is_empty(&self) -> bool {
         self.texts.is_empty()
     }
+}
+
+/// The epochs lobby.csv names, before the random choice.
+const OWN_EPOCHS: usize = 15;
+
+/// The names of the epochs when mods changed them.
+static MOD_EPOCHS: OnceLock<Vec<String>> = OnceLock::new();
+
+/// Names the epochs of the loaded tables, when mods changed them: before the first text is asked for.
+pub fn set_epochs(names: Vec<String>) {
+    let _ = MOD_EPOCHS.set(names);
 }
 
 fn read_lobby(path: &std::path::Path) -> Result<LobbyStrings, String> {
@@ -62,8 +82,14 @@ pub(crate) fn load_lobby(root: &std::path::Path, tag: &str) -> LobbyStrings {
 
 pub fn strings() -> &'static LobbyStrings {
     static STRINGS: OnceLock<LobbyStrings> = OnceLock::new();
-    STRINGS
-        .get_or_init(|| load_lobby(language::language_root(), &language::languages()[language::active_language()].tag))
+    STRINGS.get_or_init(|| {
+        let tag = &language::languages()[language::active_language()].tag;
+        let mut strings = load_lobby(language::language_root(), tag);
+        if let Some(names) = MOD_EPOCHS.get() {
+            strings.set_epochs(names);
+        }
+        strings
+    })
 }
 
 /// The text of `name` in `resource`, from the installed language; the id (`resource.name`) when it has none.
@@ -142,6 +168,20 @@ mod tests {
         assert_eq!(s.get("ServerListCtrl", "Add"), Some("(Add \""));
         assert_eq!(s.get("ServerListCtrl", "Nothing"), None);
         assert!(s.len() > 300);
+    }
+
+    #[test]
+    fn mods_epochs_take_the_place_of_the_games() {
+        let en = load_lobby(language::language_root(), "en");
+        for count in [2, 14, 17] {
+            let names: Vec<String> = (0..count).map(|n| format!("age {n}")).collect();
+            let mut s = en.clone();
+            s.set_epochs(&names);
+            let epoch = |n: usize| s.get("GameOptionsCtrl", &format!("Epoch{n}"));
+            assert_eq!((epoch(1), epoch(count)), (Some("age 0"), names.last().map(String::as_str)));
+            assert_eq!((epoch(count + 1), epoch(count + 2)), (Some("Random Epoch"), None));
+            assert_eq!(s.len() + OWN_EPOCHS, en.len() + count);
+        }
     }
 
     #[test]

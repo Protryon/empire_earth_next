@@ -214,7 +214,7 @@ pub fn display_logical_size(
 // ---- the user interface thread's posts (ee/EEUserInterface.h: Rust's)
 
 /// `gUserInterface->PostEvent(event, NULL)`.
-pub fn post_event(event: crate::ui_runtime::game_event::EventKey) {
+pub fn post_event(event: crate::ui_runtime::game_event::UiEvent) {
     crate::ui_runtime::ui_objects::ui_post_event(event);
 }
 

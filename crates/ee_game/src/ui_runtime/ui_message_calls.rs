@@ -7,7 +7,7 @@ use crate::menu::chat_log::ChatLogEntry;
 use crate::menu::dialog::request::Answer;
 use crate::ui_host::game_cpp::Cpp;
 use crate::ui_host::ui_calls;
-use crate::ui_runtime::game_event::Record;
+use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_game::{self, BuilderRequest, StartHost};
 use crate::ui_runtime::ui_game_calls::GameHost;
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, QueuedDialog, UI};
@@ -212,7 +212,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         crate::menu::chat_log_ffi::add(self.0.ui.owner, line);
     }
 
-    fn process_event(&mut self, event: &Record, world: &mut World) {
+    fn process_event(&mut self, event: &UiEvent, world: &mut World) {
         event.process(0, None, world);
     }
     fn quick_load(&mut self, world: &mut World) {

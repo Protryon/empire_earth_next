@@ -34,7 +34,9 @@ fn the_default_scenario() {
     for (error, ok) in [(0, true), (4, false)] {
         let mut f = Fake::default();
         f.answer("ug_save_scenario", &[error]).answer("ug_load_scendefault", &[error]);
-        assert_eq!(asked(f, |h, w| (h.save_default_scenario(w), h.load_default_scenario(w))).0, (ok, ok));
+        let mut released = crate::sim_world::ReleasedWorld::new(crate::sim_world::cell());
+        let answers = asked(f, |h, w| (h.save_default_scenario(w), h.load_default_scenario(&mut released))).0;
+        assert_eq!(answers, (ok, ok));
     }
 }
 

@@ -6,7 +6,7 @@
 
 use crate::menu::chat_log::ChatLogEntry;
 use crate::menu::dialog::request::Answer;
-use crate::ui_runtime::game_event::Record;
+use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::{QueuedDialog, UiSignal};
 use crate::ui_runtime::world_form::FormKey;
@@ -106,7 +106,7 @@ pub(crate) trait MessageHost {
 
     // ---- the thread and its queue
 
-    fn process_event(&mut self, event: &Record, world: &mut World);
+    fn process_event(&mut self, event: &UiEvent, world: &mut World);
     /// A quick load action posted.
     fn quick_load(&mut self, world: &mut World);
     fn quit(&mut self);

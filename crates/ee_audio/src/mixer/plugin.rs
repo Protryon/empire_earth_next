@@ -163,7 +163,8 @@ impl MixerPlugin for OutputMixer {
     }
 
     fn load_sample(&self, file: &FileSpec) -> Sample {
-        self.mixer.add_sample(sys::read_file(file).and_then(|bytes| SampleData::decode(&bytes)))
+        let data = sys::read_file(file).and_then(|bytes| SampleData::decode(&bytes));
+        self.mixer.add_sample(if self.unheard { data.map(|data| data.unheard()) } else { data })
     }
     fn duplicate_sample(&self, sample: Sample) -> Option<Sample> {
         self.mixer.duplicate_sample(sample)

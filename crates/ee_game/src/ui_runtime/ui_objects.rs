@@ -4,6 +4,7 @@
 
 #![allow(non_snake_case)]
 
+use super::game_event::UiEvent;
 use super::ui_posts::UiPosts;
 use super::world_form::FormKey;
 use ee_base::ts::Event;
@@ -245,9 +246,9 @@ pub(crate) fn post_dialog(owner: &crate::sim_world::WorldCell, dialog: EESMDialo
 }
 
 /// The queue holds the event itself, so its poster may release it at once.
-pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::EventKey) {
+pub(crate) fn ui_post_event(event: UiEvent) {
     #[cfg(not(test))]
-    if let (Some(ui), Some(event)) = (ui(), crate::ui_runtime::game_event::lookup(event)) {
+    if let Some(ui) = ui() {
         UiSignal::Event(event).post_to(&ui);
     }
     #[cfg(test)]

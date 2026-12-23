@@ -11,7 +11,7 @@ use super::P;
 // ---- the user interface (`gUserInterface`'s posts: ee/EEUserInterface.h)
 
 /// `gUserInterface->PostEvent(event, NULL)`.
-pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::EventKey) {
+pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::UiEvent) {
     crate::ui_runtime::ui_objects::ui_post_event(event);
 }
 
@@ -64,22 +64,17 @@ pub(crate) fn ui_swap_to_main_game(sim_world: &mut ee_sim::World) {
     crate::iced_ui::swap_toolkit_form(crate::ui_runtime::ui_objects::main_game_form(), sim_world);
 }
 
-/// `gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash))` (the splash form, 23).
-pub(crate) fn ui_swap_to_splash(sim_world: &mut ee_sim::World) {
-    crate::iced_ui::navigate(crate::iced_ui::FORM_SPLASH, true, sim_world);
-}
-
 /// `gUIManager->SwapForm(gUIManager->GetScenarioEditorForm())`.
 pub(crate) fn ui_swap_to_scenario_editor(sim_world: &mut ee_sim::World) {
     crate::iced_ui::swap_toolkit_form(crate::ui_runtime::ui_objects::editor_form(), sim_world);
 }
 
 /// `gUIManager->GetMainGameForm()->SetUIState(state)`.
-pub(crate) fn main_form_set_ui_state(state: i64, sim_world: &mut ee_sim::World) {
+pub(crate) fn main_form_set_ui_state(mode: crate::input::mouse_modes::MouseMode, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    crate::hud::main_form_ffi::set_ui_state_of(crate::ui_runtime::ui_objects::main_game_word(), state, sim_world);
+    crate::hud::main_form_ffi::set_ui_state_of(crate::ui_runtime::ui_objects::main_game_word(), mode, sim_world);
     #[cfg(test)]
-    let _ = state;
+    let _ = mode;
 }
 
 /// Reset the panel only if the command group is still current.

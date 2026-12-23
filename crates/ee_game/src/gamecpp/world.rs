@@ -1201,7 +1201,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
         }
         #[cfg(not(test))]
         startup.apply_saved(owner, sim_world.world_record.mLoadingSavedGame, sim_world);
-        ee_sim::units::uu_body::initialize_hit_points(owner, pl as u64, sim_world);
+        ee_sim::units::uu_body::initialize_hit_points(owner, PlayerHandle::from_u64(pl as u64), sim_world);
         if !media_loaded(sim_world) && i != 0 {
             load_foundations(owner, pl, sim_world);
         }

@@ -55,7 +55,7 @@ pub(crate) fn drain_editor_queue() {
 }
 
 pub(crate) fn post(thread: usize, job: LoadJob, sim_world: &mut ee_sim::World) {
-    if queue::send(thread, Command::Job(job)).is_err() {
+    if let Err(Command::Job(job)) = queue::send(thread, Command::Job(job)) {
         crate::editor::editor_selt_ffi::discard_post(job, sim_world);
     }
 }

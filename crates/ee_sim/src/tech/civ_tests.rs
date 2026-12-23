@@ -23,10 +23,13 @@ fn load_database(source: CivDatabase, bytes: &[u8]) -> i32 {
 fn database_install_targets_only_the_supplied_store() {
     let mut destination = super::store::TechStore::default();
     let before = destination.civ.clone();
-    let bytes = bytes_of(&[EeTechCivEntry { mNameID: 37, mEraNameID: 99, ..Default::default() }]);
-    assert_eq!(CivDatabase::Premade.install(&mut destination, &bytes), CIV_OK);
+    let mut made = EeTechCivEntry { mNameID: 37, mEraNameID: 99, ..Default::default() };
+    made.mFileName[0] = b'a' as _;
+    // (a row without a file is one that a mod took out)
+    let taken_out = EeTechCivEntry { mNameID: 38, mEraNameID: 98, mIndex: 1, ..Default::default() };
+    assert_eq!(CivDatabase::Premade.install(&mut destination, &bytes_of(&[made, taken_out])), CIV_OK);
     assert!(before.civilizations.is_empty());
-    assert_eq!(destination.civ.eras, [99]);
+    assert_eq!((destination.civ.eras.as_slice(), destination.civ.civilizations.len()), (&[99][..], 1));
     assert_eq!(destination.civ.civilizations[0].mNameID, 37);
 }
 

@@ -389,16 +389,16 @@ fn update_dispatches_all_controls_and_matches_toolkit_event_table() {
 
     // Verify every button with a dedicated toolkit event matches the toolkit's event constants.
     let expected_events: &[(u32, Action)] = &[
-        (CTL_OPTIONS, Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_OPTIONS)),
-        (CTL_DIPLOMACY, Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_DIPLOMACY)),
-        (CTL_CIV_BUILDER, Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CIV_BUILDER)),
-        (CTL_GAME_CLOCK, Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_CLOCK)),
+        (CTL_OPTIONS, Action::MainGameEvent(MainGameEvent::Options)),
+        (CTL_DIPLOMACY, Action::MainGameEvent(MainGameEvent::Diplomacy)),
+        (CTL_CIV_BUILDER, Action::MainGameEvent(MainGameEvent::CivBuilder)),
+        (CTL_GAME_CLOCK, Action::MainGameEvent(MainGameEvent::ToggleClock)),
         (CTL_BRIEFING, Action::OptionsEvent(EE_SCREENS_GO_DISPLAY_INTRO)),
-        (CTL_PREV_MESSAGES, Action::MainGameEvent(EE_SCREENS_MG_PREVIOUS_MESSAGES)),
-        (CTL_CHAT, Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CHAT)),
-        (CTL_HIDDEN_UNITS, Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN)),
-        (CTL_MINIMAP_FLARE, Action::MainGameEvent(EE_SCREENS_MG_FLARE)),
-        (CTL_CANCEL_UI_MODE, Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE)),
+        (CTL_PREV_MESSAGES, Action::MainGameEvent(MainGameEvent::PreviousMessages)),
+        (CTL_CHAT, Action::MainGameEvent(MainGameEvent::Chat)),
+        (CTL_HIDDEN_UNITS, Action::MainGameEvent(MainGameEvent::ToggleHidden)),
+        (CTL_MINIMAP_FLARE, Action::MainGameEvent(MainGameEvent::Flare)),
+        (CTL_CANCEL_UI_MODE, Action::MainGameEvent(MainGameEvent::CancelMode)),
         (CTL_IDLE_CITIZEN, Action::SelectIdle { unit: IdleUnit::Citizen, shift: false }),
         (CTL_ACTION_FIRST, Action::Command { control: CTL_ACTION_FIRST, right_button: false, shift: false }),
         (CTL_ACTION_FIRST + 8, Action::Command { control: CTL_ACTION_FIRST + 8, right_button: false, shift: false }),
@@ -1096,19 +1096,17 @@ fn help_uses_the_database_string_unless_a_writer_overrides_it() {
 
 #[test]
 fn top_bar_events_match_toolkit_event_for_control() {
-    use crate::hud::main_game::is_main_game_event;
     use crate::ui_runtime::factories::control_event_for;
     for (ctl_ev, expected) in [
-        (23, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_DIPLOMACY),
-        (24, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
-        (25, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_CHAT),
-        (26, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_OPTIONS),
-        (204, crate::hud::main_game::EE_SCREENS_MG_FLARE),
-        (249, crate::hud::main_game::EE_SCREENS_MG_PREVIOUS_MESSAGES),
+        (23, MainGameEvent::Diplomacy.number()),
+        (24, MainGameEvent::CivBuilder.number()),
+        (25, MainGameEvent::Chat.number()),
+        (26, MainGameEvent::Options.number()),
+        (204, MainGameEvent::Flare.number()),
+        (249, MainGameEvent::PreviousMessages.number()),
     ] {
         let ev = control_event_for(ctl_ev, true, false);
         assert_eq!(ev, expected, "control event {ctl_ev}");
-        assert!(is_main_game_event(ev), "control event {ctl_ev} -> {ev:#x}");
     }
 }
 
@@ -1502,7 +1500,8 @@ fn every_visible_form_11_button_up_binding_dispatches_its_database_event() {
         let expected = crate::ui_runtime::factories::control_event_for(get("mEventID").parse().unwrap(), true, false);
         let action = action_for_control_click(index, ButtonClick { shift: true, ..Default::default() });
         let event = match action.expect("bound button") {
-            Action::MainGameEvent(e) | Action::OptionsEvent(e) => e,
+            Action::MainGameEvent(e) => e.number(),
+            Action::OptionsEvent(e) => e,
             Action::SelectIdle { unit, shift: true } => unit.event(),
             other => panic!("slot {index} did not route its button-up event: {other:?}"),
         };
@@ -1618,7 +1617,7 @@ fn cancel_mode_binds_both_button_releases_in_iced() {
             Event::Mouse(mouse::Event::ButtonReleased(button)),
         ]);
         let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
-        assert_eq!(actions, [Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE)]);
+        assert_eq!(actions, [Action::MainGameEvent(MainGameEvent::CancelMode)]);
     }
 }
 

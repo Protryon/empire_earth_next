@@ -1,5 +1,35 @@
 # Classic AI campaign
 
+## Simulator timing
+
+On [four late saves](CLASSIC_REPLAY_TIMING.md), `1b1cb2f7f6`
+improved simulation throughput 1.47% over `6b139ebb8a`.
+Average peak memory fell from 189 to 165 MiB. The previous
+comparison with `340e483175` showed a 0.17% difference.
+Earlier simulator changes helped 31.7% on two longer games
+from minute 45. All 163,408 communication checks matched
+across the three studies.
+
+## Attacking a working mine
+
+The [raid records](CLASSIC_MINE_RAIDS.md) found only two open
+mines with visible crews in 56 departures. Classic was already
+heading there in both cases. Sending parties to remembered
+crews reduced kills of current and recent miners from 28 to
+19. Giving a nearby miner priority during a fight turned one
+stalemate into an 85-minute win. It also delayed two wins.
+On eight further maps it changed no simulation checks through
+minute 105. Keep the ordinary targets.
+
+## Defenders during an age advance
+
+In nine towns under attack, [paying for reinforcements](CLASSIC_DEFENSE_FUNDING.md)
+out of the next age's reserve halved the observations without
+land troops and prevented 168 citizen combat deaths in total.
+One town lost 92 workers relative to the control and missed
+Bronze. A single purchase can fit recent income while a string
+of them exhausts the metal supply. Keep the reserve for now.
+
 ## Holding part of a raid at home
 
 When the army [sent 14 of 16 soldiers](CLASSIC_RAID_GUARD.md)
@@ -7,8 +37,12 @@ while fighting at home, the next party left five seconds after
 the first disbanded. Holding more soldiers delayed that town's
 defeat. In four other full replays, sending half after a recent
 hit on a nearby worker saved 40 citizens in combat. One map
-accounted for the gain. Waiting for every group to finish
-moving also let enemy workers escape.
+accounted for the gain. In a fresh 32-seat comparison from
+Prehistoric, sending half saved 66 by minute 150. On 908 P2,
+the opponent had 39 extra workers by then. By minute 210
+the town lost 211 extra citizens in combat. Holding back a
+quarter cost 339 extra lives on that map. Keep the ordinary
+launch sizes and test how far the guard chases.
 
 ## Two berry bushes at one drop site
 

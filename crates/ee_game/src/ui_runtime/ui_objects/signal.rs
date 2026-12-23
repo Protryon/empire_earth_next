@@ -2,11 +2,10 @@ use super::{EeScreensUserInterfaceFields, FormKey, QueuedDialog};
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::menu::chat_log::ChatLogEntry;
 use crate::menu::dialog::request::Answer;
-use crate::ui_runtime::game_event::Record;
+use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_thread::LobbyUpdate;
 use ee_base::fs::spec::TempSpec;
-use std::sync::Arc;
 
 /// What the UI thread is asked to do, with what it needs for it. A signal that is never handled drops with its UI.
 pub(crate) enum UiSignal {
@@ -21,7 +20,7 @@ pub(crate) enum UiSignal {
     LoadingText(i32),
     /// The editor's quick save is ready to load. The save is held until then.
     QuickLoad(GameAction),
-    Event(Arc<Record>),
+    Event(UiEvent),
     EnterEditor {
         already_open: bool,
     },

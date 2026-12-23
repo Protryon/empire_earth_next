@@ -683,10 +683,11 @@ end
 -- the units being made at the own buildings (mNumInProduction: the port counts the queues)
 local function in_production_count()
     local n = 0
-    for _, id in ipairs(ai.units{category = "building", built = true}) do
-        local u = R.unit(id)
-        if u ~= nil and u.producing ~= nil and u.producing >= 15 then
-            n = n + (u.queue or 0)
+    local ids = ai.units{category = "building", built = true}
+    local c = ai.get(ids, {"producing", "queue"})
+    for k = 1, #ids do
+        if (c.producing[k] or 0) >= 15 then
+            n = n + (c.queue[k] or 0)
         end
     end
     return n

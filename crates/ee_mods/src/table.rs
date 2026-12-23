@@ -457,6 +457,23 @@ impl ModTable {
         at
     }
 
+    /// The one row of a table whose rows are all gone, with nothing in it -> its place.
+    pub fn add_first_row(&mut self) -> usize {
+        let empty = Row {
+            serial: Serial(0),
+            record: vec![0; self.spec.record.size as usize],
+            lead: vec![Vec::new(); self.spec.lead.len()],
+            list: Vec::new(),
+            is_epoch: false,
+            id: None,
+            text: None,
+            no_epoch: None,
+        };
+        let row = self.fresh(&empty, false);
+        self.rows.push(row);
+        self.rows.len() - 1
+    }
+
     /// A new epoch at the table's end, a copy of the epoch `from`'s own row, with no technologies -> its place.
     pub fn add_epoch(&mut self, from: usize) -> usize {
         let row = self.fresh(&self.rows[from].clone(), true);

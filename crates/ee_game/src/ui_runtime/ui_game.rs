@@ -33,9 +33,6 @@ pub(crate) trait StartHost {
     fn pause_graphics(&mut self);
     fn resume_graphics(&mut self);
     fn graphics_paused(&mut self) -> bool;
-    /// The world's write lock.
-    fn lock_world(&mut self);
-    fn unlock_world(&mut self);
     /// The UI's copy lock.
     fn lock_copy(&mut self);
     fn unlock_copy(&mut self);
@@ -108,7 +105,7 @@ pub(crate) trait StartHost {
     fn sleep(&mut self, milliseconds: u32);
     /// The game's load asked of the session that received the request.
     fn post_load(&mut self, skip_media: bool, clear_world: bool);
-    fn wait_for_preload(&mut self);
+    fn wait_for_preload(&mut self, world: &mut ReleasedWorld<'_>);
     /// The graphics thread's scene released, waited for.
     fn release_scene(&mut self, world: &mut World);
     /// The queued actions, the undo and the redo lists emptied.
@@ -131,8 +128,8 @@ pub(crate) trait StartHost {
     fn show_save_error(&mut self);
     /// The world's game options name ScenDefault, a scenario.
     fn select_default_scenario(&mut self, world: &mut World);
-    /// ScenDefault loaded: whether it was.
-    fn load_default_scenario(&mut self, world: &mut World) -> bool;
+    /// ScenDefault loaded in place of the running game: whether it was.
+    fn load_default_scenario(&mut self, world: &mut ReleasedWorld<'_>) -> bool;
     fn show_load_error(&mut self);
     /// The saved game's header read: whether this version can load it.
     fn header_loads(&mut self, file: FileHandle, world: &mut World) -> bool;
@@ -220,18 +217,14 @@ fn start_game(h: &mut impl StartHost) {
 /// `EEUserInterface::TestScenario` (0x276ab0): the edited scenario's world restarted, the main game form shown.
 pub(crate) fn test_scenario(h: &mut impl StartHost, world: &mut World) {
     h.pause_graphics();
-    h.lock_world();
     h.set_screen_active(true, world);
     h.rebuild_continents(world);
     // the options' AI for the seats (the editor's player tab writes the game options)
     h.apply_engines(world);
     restart_world(h, world);
-    h.unlock_world();
     h.resize_to_game(true, true, world);
     h.swap_in_main_form(world);
-    h.lock_world();
     h.redraw_mini_map(world);
-    h.unlock_world();
     h.set_game_view();
     start_game(h);
 }
@@ -240,7 +233,6 @@ pub(crate) fn test_scenario(h: &mut impl StartHost, world: &mut World) {
 /// reported) and started as a game like `TestScenario`.
 pub(crate) fn save_and_test_scenario(h: &mut impl StartHost, world: &mut World) {
     h.pause_graphics();
-    h.lock_world();
     h.set_screen_active(true, world);
     h.prepare_map_save(world);
     h.rebuild_continents(world);
@@ -253,13 +245,10 @@ pub(crate) fn save_and_test_scenario(h: &mut impl StartHost, world: &mut World) 
     h.open_every_seat(world);
     h.collect_computer_players(world);
     restart_world(h, world);
-    h.unlock_world();
     h.resize_to_game(false, true, world);
-    h.lock_world();
     h.swap_in_main_form(world);
     h.set_game_view();
     h.redraw_mini_map(world);
-    h.unlock_world();
     start_game(h);
 }
 
@@ -409,7 +398,7 @@ pub(crate) fn enter_editor_request(h: &mut impl StartHost, load: bool, world: &m
         wait_for_physics_stop(h, world);
         h.run_owed_ticks(world);
     }
-    world.command(|world| enter_scenario_editor(h, load, world));
+    enter_scenario_editor(h, load, world);
 }
 
 /// The physics' timer stopped and waited for. Its last tick takes the World, so this thread must have released it.
@@ -433,12 +422,12 @@ enum Back {
 }
 
 /// `EEUserInterface::LeaveMap` (0x277023) back to `back` (`None`: one form popped): the scene released, the action
-/// queues, the world and the game state cleared under the world's lock, the physics reset, the menu's size when
+/// queues, the world and the game state cleared, the physics reset, the menu's size when
 /// asked; then back to the main game form and the screen swapped in.
 fn leave_map(h: &mut impl StartHost, back: Option<Back>, resize: bool, world: &mut ReleasedWorld<'_>) {
     world.command(|world| release_map(h, world));
     // The loader's queued media take the World, so it is waited for between the two edits.
-    h.wait_for_preload();
+    h.wait_for_preload(world);
     world.command(|world| clear_map(h, back, resize, world));
 }
 
@@ -448,12 +437,10 @@ fn release_map(h: &mut impl StartHost, world: &mut World) {
 }
 
 fn clear_map(h: &mut impl StartHost, back: Option<Back>, resize: bool, world: &mut World) {
-    h.lock_world();
     h.clear_world(world);
     h.clear_game_state(world);
     h.init_physics(world);
     h.set_screen_active(false, world);
-    h.unlock_world();
     if resize {
         h.resize_to_menu(true, false, world);
     }
@@ -516,20 +503,25 @@ pub(crate) fn close_scenario_editor(h: &mut impl StartHost, world: &mut Released
 
 /// `EEUserInterface::EnterScenarioEditor` (0x277315): the editor form made and swapped in at the menu's size
 /// (ScenDefault reloaded when asked, a failed load reported; else the one-shot sounds stopped), the mini map
-/// redrawn, the game, music and ambient sounds paused, the graphics resumed when paused.
-pub(crate) fn enter_scenario_editor(h: &mut impl StartHost, load: bool, world: &mut World) {
-    let mut loaded = true;
+/// redrawn, the game, music and ambient sounds paused, the graphics resumed when paused. The reload waits for the
+/// loader, whose queued media take the World, so it stands between the two edits.
+fn enter_scenario_editor(h: &mut impl StartHost, load: bool, world: &mut ReleasedWorld<'_>) {
     h.pause_graphics();
-    h.create_editor(world);
-    h.resize_to_menu(false, true, world);
-    h.lock_world();
-    h.set_screen_active(false, world);
-    if load {
-        h.init_physics(world);
-        loaded = h.load_default_scenario(world);
-    } else {
-        h.stop_one_shot_sounds();
-    }
+    world.command(|world| {
+        h.create_editor(world);
+        h.resize_to_menu(false, true, world);
+        h.set_screen_active(false, world);
+        if load {
+            h.init_physics(world);
+        } else {
+            h.stop_one_shot_sounds();
+        }
+    });
+    let loaded = !load || h.load_default_scenario(world);
+    world.command(|world| show_editor(h, loaded, world));
+}
+
+fn show_editor(h: &mut impl StartHost, loaded: bool, world: &mut World) {
     if h.over_main_form() {
         h.pop_form(world);
     }
@@ -538,7 +530,6 @@ pub(crate) fn enter_scenario_editor(h: &mut impl StartHost, load: bool, world: &
         h.show_load_error();
     }
     h.redraw_mini_map(world);
-    h.unlock_world();
     h.pause_for_editor();
     if h.graphics_paused() {
         h.resume_graphics();
@@ -551,9 +542,7 @@ pub(crate) fn start_loading_from_editor(h: &mut impl StartHost, world: &mut Worl
     h.pause_graphics();
     h.resize_to_menu(true, true, world);
     h.push_loading_screen(world);
-    h.lock_world();
     h.set_screen_active(false, world);
-    h.unlock_world();
     h.post_load(false, false);
     h.resume_graphics();
 }
@@ -589,7 +578,6 @@ pub(crate) fn show_civilization_builder(h: &mut impl StartHost, request: Builder
     let music = h.builder_music();
     h.pause_graphics();
     h.lock_copy();
-    h.lock_world();
     if request != BuilderRequest::Create(CivSource::Menu) {
         h.set_builder_music(b"");
     }
@@ -604,7 +592,6 @@ pub(crate) fn show_civilization_builder(h: &mut impl StartHost, request: Builder
         BuilderRequest::Create(civ) => h.create_civilization(civ, world),
     }
     h.set_builder_music(&music);
-    h.unlock_world();
     h.unlock_copy();
     h.resume_graphics();
 }

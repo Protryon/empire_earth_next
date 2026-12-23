@@ -1,5 +1,6 @@
 use super::*;
-use crate::ui_runtime::game_event;
+use crate::civilization::CivSource;
+use crate::ui_runtime::game_event::{self, UiEvent};
 
 /// The numbers the replays were recorded with. The host is asked by name; only the records keep these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,7 +210,7 @@ impl<R: RecordHost> MessageHost for R {
     fn log_chat(&mut self, line: ChatLogEntry) {
         self.logged(line);
     }
-    fn process_event(&mut self, _: &Record, _: &mut World) {
+    fn process_event(&mut self, _: &UiEvent, _: &mut World) {
         self.ask(Op::ProcessEvent, &[]);
     }
     fn quick_load(&mut self, _: &mut World) {
@@ -402,12 +403,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
         0x40b => UiSignal::LoadingText(p1 as i32),
         0x40c => UiSignal::QuickLoad(Default::default()),
         0x40d => UiSignal::OpenForm(form),
-        0x40e => {
-            let event = game_event::event_new(0, 0, Nothing);
-            let record = game_event::lookup(event).unwrap();
-            game_event::release(event);
-            UiSignal::Event(record)
-        }
+        0x40e => UiSignal::Event(UiEvent::new(Nothing)),
         0x40f => UiSignal::SaveAndTest,
         0x413 => UiSignal::LoadFromEditor,
         0x414 => UiSignal::PushForm(form),
