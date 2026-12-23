@@ -117,7 +117,14 @@ pub(super) fn tile_save(
 
 /// EETile::SetTerrainType: the terrain type and the mesh's space flag; a tile below sea level becomes deep water when
 /// deep, else shallow water unless three of its corners are dry.
-pub fn tile_set_terrain_type(t: P, kind: i32, x: i32, y: i32, m: P, sim_world: &mut ee_sim::World) {
+pub fn tile_set_terrain_type(
+    t: P,
+    kind: i32,
+    x: i32,
+    y: i32,
+    m: ee_sim::ids::MapHandle,
+    sim_world: &mut ee_sim::World,
+) {
     let mut kind = kind;
     let height = super::map::tile_height(t, sim_world) as f64;
     super::global_objects::edit_map(

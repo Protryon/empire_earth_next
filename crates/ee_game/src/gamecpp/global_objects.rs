@@ -4,6 +4,7 @@
 #![allow(non_upper_case_globals, non_snake_case)]
 
 use core::mem::offset_of;
+use ee_sim::ids::{HandleKey, MapHandle};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -349,11 +350,19 @@ pub fn default_settings() -> usize {
 /// gGamePreferences.mSettings' plain members.
 static SETTINGS: LazyLock<Record<EeAppSettingsFields>> =
     LazyLock::new(|| Record::new("the settings", Default::default()));
-pub(crate) fn with_map<R>(m: usize, read: impl FnOnce(&ee_sim::world::Map) -> R, world: &ee_sim::World) -> R {
-    read(world.map_by_handle(m as u64).expect("installed map"))
+pub(crate) fn with_map<R>(
+    m: impl HandleKey<MapHandle>,
+    read: impl FnOnce(&ee_sim::world::Map) -> R,
+    world: &ee_sim::World,
+) -> R {
+    read(world.map_by_handle(m).expect("installed map"))
 }
-pub(crate) fn edit_map<R>(m: usize, edit: impl FnOnce(&mut ee_sim::world::Map) -> R, world: &mut ee_sim::World) -> R {
-    edit(world.map_by_handle_mut(m as u64).expect("installed map"))
+pub(crate) fn edit_map<R>(
+    m: impl HandleKey<MapHandle>,
+    edit: impl FnOnce(&mut ee_sim::world::Map) -> R,
+    world: &mut ee_sim::World,
+) -> R {
+    edit(world.map_by_handle_mut(m).expect("installed map"))
 }
 pub(crate) fn with_tile<R>(tile: usize, read: impl FnOnce(&ee_sim::world::Tile) -> R, world: &ee_sim::World) -> R {
     read(world.tile_by_handle(tile as u64).expect("installed tile"))

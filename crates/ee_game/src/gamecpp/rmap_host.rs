@@ -11,7 +11,7 @@ use ee_sim::rmap::rmv::{script_generator, script_name};
 
 struct RmapWorld<'a> {
     owner: &'a crate::sim_world::WorldCell,
-    map: usize,
+    map: MapHandle,
     directory: Vec<u8>,
     // Each attempt and every nested include sees the same first result, including a missing file.
     inputs: std::cell::RefCell<std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>>,
@@ -24,7 +24,7 @@ pub(crate) fn create_random_map(
     players: &[Option<PlayerHandle>],
     local_index: u32,
     generator: Option<&ee_sim::rmap::object::Generator>,
-    (seed, map): (u32, usize),
+    (seed, map): (u32, MapHandle),
     out_location: &mut [f32; 3],
     sim_world: &mut ee_sim::World,
 ) -> i32 {
@@ -43,8 +43,7 @@ pub(crate) fn create_random_map(
     };
     let Some(script) = generator.default_script() else { return 7 };
     let game = RmapWorld { owner, map, directory, inputs: Default::default() };
-    let installed = MapHandle::from_raw(map);
-    let world = World { owner, game: &game, players, map: installed };
+    let world = World { owner, game: &game, players, map: Some(map) };
     let mut attempts = 0;
     let mut seed = seed;
     loop {
@@ -53,7 +52,7 @@ pub(crate) fn create_random_map(
         generator.terrain_names = game.terrain_names();
         let grid = {
             let w = &mut *sim_world;
-            generator.bind(w, installed)
+            generator.bind(w, world.map)
         };
         let size = game
             .script_size(grid.height())
@@ -65,7 +64,7 @@ pub(crate) fn create_random_map(
         game.debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
         generator.create_teams(world, sim_world);
         let complete = game.generate(world, &mut generator, sim_world);
-        let start = generator.start_point(installed, local_index, complete);
+        let start = generator.start_point(world.map, local_index, complete);
         let location = {
             let w = &mut *sim_world;
             start.publish(w)

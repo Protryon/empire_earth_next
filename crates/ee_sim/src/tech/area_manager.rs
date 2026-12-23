@@ -286,7 +286,7 @@ mod tests {
         let mut player = Box::new(Player::new());
         player.objects.mSelectedGroup = Some(group);
         player.objects.mFirstUnit = Some(handle);
-        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
+        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
 
@@ -331,7 +331,7 @@ mod tests {
             player.objects.mFirstUnit = Some(handle);
             // Slot 2 has been installed but is not in the published game yet.
             if slot != 2 {
-                header.rts.mPlayers[slot] = world.name_player(&mut player).raw();
+                header.rts.mPlayers[slot] = Some(world.name_player(&mut player));
             }
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
             units.push((id, handle));

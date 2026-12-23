@@ -741,7 +741,7 @@ fn load_tech_allowed(file: Pf, _owner: &crate::sim_world::WorldCell, sim_world: 
 
 /// Take the map snapshot before any writes to the file.
 fn save_tile_types(_owner: &crate::sim_world::WorldCell, file: Pf, sim_world: &ee_sim::World) -> i64 {
-    let map = MapHandle::from_raw(super::map::map_in(sim_world));
+    let map = super::map::map_in(sim_world);
     let (size, runs) = {
         let world = sim_world;
         terrain_runs(world, map)

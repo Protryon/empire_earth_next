@@ -361,7 +361,7 @@ Lane `rust-handles4`, on top of `rust-handles3` and the class files of `rust-pat
 | `ffi.rs`, `update_views.rs` | 4 | 2 | A group's packed key in `unit_order`, a test's unit |
 | All of `units/` | 354 | 249 | |
 
-- **Maps.** `World::install_map` and `name_map` return a `MapHandle`. `MapSource` and the published world's `map_handle()` hold an `Option` of one. `MapSource::Active(None)` is the active map, whichever it is, and was 0. The maps of `uc_*` and `cls_level.rs` are still numbers (`rust-paths1`), and so is `mMap` in the records.
+- **Maps.** `World::install_map` and `name_map` return a `MapHandle`. `MapSource` and the published world's `map_handle()` hold an `Option` of one. `MapSource::Active(None)` is the active map, whichever it is, and was 0. The maps of `uc_*` and `cls_level.rs` are still numbers (`rust-paths1`), (`mMap` in the records: below).
 - **Tiles.** `rec::tile_of` gives the handle of a unit's tile. The placement checks take `Option<TileHandle>`, because off the map is an answer of its own.
 - **Continents.** A placement compares `Option<AreaHandle>`. Two tiles without a continent are not on the same one.
 - **The id table.** `UnitLookup::resolve_in` gives `Option<UnitHandle>`. All its callers turned the number into one.
@@ -405,7 +405,16 @@ A few files had open work in other lanes and still take numbers. For them these 
 | `map::world_unit` | `map::unit_by_id` | `render_object.rs`, `fixture/orders.rs` |
 | `CursorRead::target_handle`, `first_handle` | `target_unit`, `first_unit` | `ui14a_direct.rs`, `ui15a_direct.rs` |
 
-What remains there: the world record's `mPlayers` and `mMap`, the editor gate tool's `unit_class`, the maps and tiles of `gamecpp/map.rs`, and the driver's operations, which carry every argument as a number.
+### The world's players and maps
+
+`EeRtsWorldFields` holds its `mPlayers` as `Option<PlayerHandle>` and its `mMap` as `Option<MapHandle>`, and so does the staged game's `mMap`. The record is as large as before.
+
+- A function that only reads a map takes `impl HandleKey<MapHandle>`, so the world's map can be passed as it is. No map is still the panic "installed map" where it was one.
+- A function that changes, saves, loads or deletes one map takes a `MapHandle`. Callers with a map that may be missing ask first: deleting map 0 is gone.
+- `TerrainViews` keeps its resources by `MapHandle`.
+- The world's virtuals (`WorldCpp`, `PlayerLifecycle` in `rts/world.rs`) are plain traits. `seam!` can only log and answer numbers.
+
+What remains there: the editor gate tool's `unit_class`, the tiles of `gamecpp/map.rs`, and the driver's operations, which carry every argument as a number.
 
 ## Traps
 

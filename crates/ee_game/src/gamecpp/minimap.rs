@@ -5,7 +5,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_base::math::types::GeVector;
-use ee_sim::ids::{PlayerHandle, TileHandle, UnitHandle};
+use ee_sim::ids::{MapHandle, PlayerHandle, TileHandle, UnitHandle};
 
 use crate::app::minimap::{CellVisibility, EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, TileSight};
 #[cfg(not(test))]
@@ -14,8 +14,6 @@ use crate::app::world_capture::ee_app_capture_minimap_pixels;
 use ee_sim::app::minimap::{pack_a4r4g4b4, Change, Dot, PlayerColors};
 use ee_sim::units::obj_fields::DoppelgangerView;
 use ee_sim::world::camera_targets::CameraTargets;
-
-use super::P;
 
 use super::records::PublishedWorld;
 
@@ -47,8 +45,8 @@ fn tile_sight(visibility: u32, sees_all: bool, camera: &CameraTargets) -> TileSi
 struct MiniMapIoHost<'a> {
     world: &'a ee_sim::World,
     camera: &'a CameraTargets,
-    /// the world's map (its terrain and vertex colours); 0 outside a game
-    map: P,
+    /// the world's map (its terrain and vertex colours); none outside a game
+    map: Option<MapHandle>,
     player: Option<PlayerHandle>,
     sight: Option<super::map::Sight>,
 }
@@ -132,7 +130,11 @@ static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
 });
 
 /// The world has another map, or its map another size.
-pub fn ee_gamecpp_minimap_set_map(minimap: &crate::rts::minimap::Published, map: P, sim_world: &mut ee_sim::World) {
+pub fn ee_gamecpp_minimap_set_map(
+    minimap: &crate::rts::minimap::Published,
+    map: Option<MapHandle>,
+    sim_world: &mut ee_sim::World,
+) {
     let r = super::map::rts(map, sim_world);
     sim_world.minimap.push(Change::Extent { height: r.mL195610, width: r.mL195614, size: r.mSize as i32 });
     #[cfg(not(test))]
@@ -148,10 +150,8 @@ pub fn ee_gamecpp_minimap_redraw(sim_world: &mut ee_sim::World) {
 
 pub(crate) fn redraw_layers(layers: &mut EeAppMiniMap, sim_world: &ee_sim::World) {
     let world = PublishedWorld::from_world(sim_world);
-    if world.map == 0 {
-        return;
-    }
-    let r = super::map::rts(world.map, sim_world);
+    let Some(map) = world.map else { return };
+    let r = super::map::rts(map, sim_world);
     layers.width = r.mL195614;
     layers.height = r.mL195610;
     layers.redraw(&mut MiniMapIoHost::new(&world, &sim_world.shared.camera, sim_world), sim_world);

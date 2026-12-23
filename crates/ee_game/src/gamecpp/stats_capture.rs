@@ -42,7 +42,7 @@ fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: u32) {
 
 /// WSTA (`EEAppCaptureStatisticsSweep`).
 pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim_world: &mut ee_sim::World) {
-    if !shared.recording.active() || sim_world.rts_record.mMap == 0 {
+    if !shared.recording.active() || sim_world.rts_record.mMap.is_none() {
         return;
     }
     super::world_stats::record_statistics(super::records::world_handle(&sim_world.shared), sim_world);

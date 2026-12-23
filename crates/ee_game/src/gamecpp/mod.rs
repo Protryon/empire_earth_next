@@ -436,10 +436,14 @@ pub(crate) fn entry_client_start_threads() {
 }
 
 /// Replaces `world.mMap`, deleting any previous map.
-pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P, sim_world: &mut ee_sim::World) {
+pub(crate) fn world_set_map(
+    owner: &crate::sim_world::WorldCell,
+    w: P,
+    map: Option<ee_sim::ids::MapHandle>,
+    sim_world: &mut ee_sim::World,
+) {
     let _ = w;
-    let old = sim_world.rts_record.mMap as P;
-    if old != 0 {
+    if let Some(old) = sim_world.rts_record.mMap {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
     sim_world.rts_record.mMap = map;

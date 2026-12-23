@@ -62,7 +62,7 @@ fn resignation_publishes_departure_before_result_and_ignores_an_observer() {
     let player = seat(&mut world, 2);
     player.rts.mSlot = 7;
     let sender = player.handle();
-    header.rts.mPlayers[2] = sender.raw();
+    header.rts.mPlayers[2] = Some(sender);
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let pending = AcceptedResignation { slot: 7 }.begin(&mut world).unwrap();
     assert_eq!(pending.departed, Some((2, sender)));

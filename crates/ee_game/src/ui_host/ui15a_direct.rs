@@ -66,7 +66,7 @@ use crate::iced_ui::with_editor_campaign;
 
 /// Resolve the aircraft target under the viewport centre.
 pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> bool {
-    let map = sim_world.rts_record.mMap as usize;
+    let map = sim_world.rts_record.mMap;
     let (tile, point) = crate::gamecpp::map_more::location_at(map, viewport_center(), true, sim_world);
     if let Some(point) = point {
         geometry::HOT_KEY_TARGET.set(point);
@@ -76,7 +76,7 @@ pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> bool {
 
 /// Closest tile to the viewport center.
 pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
-    let map = sim_world.rts_record.mMap as usize;
+    let map = sim_world.rts_record.mMap;
     let (_, tx, ty) = crate::gamecpp::map::closest_tile(map, viewport_center(), sim_world);
     (*x.0, *y.0) = (tx, ty);
 }
@@ -256,19 +256,13 @@ pub(crate) fn preview_wall_rust(
     let mut corners = vec![0 as i32; long_tiles.len()];
     let world = sim_world.rts_record;
     let world_player = world.mPlayers[player as usize];
-    sys::ee_units_uu_pick_wall_pieces(
-        owner,
-        ee_sim::ids::MapHandle::from_raw(world.mMap),
-        &long_tiles,
-        &mut corners,
-        sim_world,
-    );
+    sys::ee_units_uu_pick_wall_pieces(owner, world.mMap, &long_tiles, &mut corners, sim_world);
     ee_sim::units::ghost_make::build_wall_ghosts(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
         &corners,
         i64::from(technology),
-        ee_sim::ids::PlayerHandle::from_raw(world_player as usize),
+        world_player,
         0.0,
         sim_world,
     );
@@ -569,7 +563,7 @@ pub(crate) fn shim_tile_height() -> f32 {
 }
 
 pub(crate) fn map_tile_height(x: u32, y: u32, height: &mut f32, sim_world: &ee_sim::World) -> bool {
-    let map = sim_world.rts_record.mMap as usize;
+    let map = sim_world.rts_record.mMap;
     let tile = crate::gamecpp::map::map_tile(map, x as i64, y as i64, sim_world);
     if tile == 0 {
         return false;

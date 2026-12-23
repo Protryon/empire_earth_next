@@ -1452,8 +1452,8 @@ pub(super) fn world_key(owner: &crate::sim_world::WorldCell, world: &ee_sim::Wor
     key.add(id(player.objects.mViewedUnit));
     key.add(id(player.objects.mSelectedViewedUnit));
     let header = ee_sim::world::WorldView::from_world(world).expect("RFIL header");
-    let map = world.map_by_handle(header.rts().get().mMap as u64).expect("published RFIL map");
-    let terrain = owner.terrain_views.read(header.rts().get().mMap as usize);
+    let map = world.map_by_handle(header.rts().get().mMap).expect("published RFIL map");
+    let terrain = owner.terrain_views.read(header.rts().get().mMap);
     for &[y, first, last] in terrain.visible_rows() {
         for x in first..=last {
             let tile = map.tile(i64::from(x as u32), i64::from(y as u32));

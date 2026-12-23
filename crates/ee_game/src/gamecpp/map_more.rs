@@ -5,6 +5,7 @@ use ee_base::fs::field_io::FileFieldIo;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::app::map as terrain;
+use ee_sim::ids::{HandleKey, MapHandle};
 use ee_sim::terrain::raise::{terrain_location_on_line, terrain_tile_on_line, Terrain};
 use ee_sim::units::map_save::{ee_units_map_load, ee_units_map_save, GridHeader, MapChange, MapIo, MapRecords};
 
@@ -28,7 +29,7 @@ const MX_MAPC_SET_CLIFF_TEXTURE: u32 = 8;
 
 /// An edit between its scope's hooks: the kind, its six arguments and the tile rectangle the hash reads.
 fn scoped(
-    m: P,
+    m: MapHandle,
     kind: u32,
     args: [i32; 6],
     rect: [i32; 4],
@@ -37,19 +38,15 @@ fn scoped(
 ) {
     let outer = crate::app::map_capture::ee_app_capture_map_enter();
     edit(sim_world);
-    if m == 0 {
-        crate::app::map_capture::capture_map_leave(outer, None, kind, args, rect);
-    } else {
-        super::global_objects::with_map(
-            m,
-            |map| crate::app::map_capture::capture_map_leave(outer, Some(map), kind, args, rect),
-            sim_world,
-        );
-    }
+    super::global_objects::with_map(
+        m,
+        |map| crate::app::map_capture::capture_map_leave(outer, Some(map), kind, args, rect),
+        sim_world,
+    );
 }
 
 /// EEMap::UpdateWater: the four tiles around a vertex re-typed, the vertex's colour set.
-fn update_water(owner: &crate::sim_world::WorldCell, map: P, x: i32, y: i32, sim_world: &mut ee_sim::World) {
+fn update_water(owner: &crate::sim_world::WorldCell, map: MapHandle, x: i32, y: i32, sim_world: &mut ee_sim::World) {
     let a = [x, y, 0, 0, 0, 0];
     scoped(
         map,
@@ -64,7 +61,7 @@ fn update_water(owner: &crate::sim_world::WorldCell, map: P, x: i32, y: i32, sim
 /// EEMap::CreateMap: a new map of the size on the base terrain.
 fn create_map(
     owner: &crate::sim_world::WorldCell,
-    map: P,
+    map: MapHandle,
     GridHeader { width, height, players }: GridHeader,
     sim_world: &mut ee_sim::World,
 ) {
@@ -81,7 +78,7 @@ fn create_map(
 /// EEMap::PaintTerrainRect: a rectangle painted, its vertices recoloured.
 pub fn paint_rect(
     owner: &crate::sim_world::WorldCell,
-    map: P,
+    map: MapHandle,
     [left, right, top, bottom]: [i32; 4],
     terrain: i32,
     cliff: i32,
@@ -108,7 +105,7 @@ pub fn paint_rect(
 /// EEMap::PaintTerrain: a tile's terrain and the textures of it and its lower-left neighbours.
 pub fn paint(
     owner: &crate::sim_world::WorldCell,
-    map: P,
+    map: MapHandle,
     [x, y]: [i32; 2],
     terrain: i32,
     sim_world: &mut ee_sim::World,
@@ -127,7 +124,7 @@ pub fn paint(
 /// EEMap::UpdateCliffs: the steep tiles of a rectangle made cliffs.
 pub fn update_cliffs(
     owner: &crate::sim_world::WorldCell,
-    map: P,
+    map: MapHandle,
     [left, right, bottom, top]: [i32; 4],
     sim_world: &mut ee_sim::World,
 ) {
@@ -145,7 +142,7 @@ pub fn update_cliffs(
 /// EEMap::RemoveFlatCliffs: the cliffs of a rectangle no longer steep back on the base terrain.
 pub fn remove_flat_cliffs(
     owner: &crate::sim_world::WorldCell,
-    map: P,
+    map: MapHandle,
     [left, right, bottom, top]: [u32; 4],
     sim_world: &mut ee_sim::World,
 ) {
@@ -178,7 +175,12 @@ fn cliff_or_first(cliff: i32, valid: impl FnOnce(u32) -> bool, first: impl FnOnc
 /// EEMap::SetCliffTexture: another cliff terrain, the cliffs re-detected over the whole map. Fixed: the original
 /// indexed the cliff table at [-1] for a script without CliffTexture; as Load does with a bad saved index, it takes
 /// the first cliff terrain.
-pub fn set_cliff_texture(owner: &crate::sim_world::WorldCell, map: P, cliff: i32, sim_world: &mut ee_sim::World) {
+pub fn set_cliff_texture(
+    owner: &crate::sim_world::WorldCell,
+    map: MapHandle,
+    cliff: i32,
+    sim_world: &mut ee_sim::World,
+) {
     let cliff = cliff_or_first(cliff, cliff_valid, super::db_media::first_cliff_terrain);
     scoped(
         map,
@@ -200,7 +202,7 @@ fn alloc_map_base(
     owner: &crate::sim_world::WorldCell,
     terrain: Option<i32>,
     sim_world: &mut ee_sim::World,
-) -> (P, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+) -> (MapHandle, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let mut map = Box::new(ee_sim::world::Map::new(0.40824828f32));
     let mut render = ee_render::renderer::terrain_state::TerrainRender::new();
     // The ground's shades, which only drawing reads: one pattern per game, so that its saves are equal (the original
@@ -225,12 +227,12 @@ fn alloc_map_base(
         let w = &mut *sim_world;
         (w.install_map(map), w.shared.clone())
     };
-    owner.terrain_views.attach(handle.raw(), render);
-    (handle.raw(), session)
+    owner.terrain_views.attach(handle, render);
+    (handle, session)
 }
 
 /// Allocates and constructs an empty `Map` owned by `owner`'s `ee_sim::World`.
-pub fn map_new_empty(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> P {
+pub fn map_new_empty(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> MapHandle {
     alloc_map_base(owner, None, sim_world).0
 }
 
@@ -240,33 +242,28 @@ pub fn map_new(
     grid: GridHeader,
     terrain: i32,
     sim_world: &mut ee_sim::World,
-) -> (P, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
+) -> (MapHandle, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let (map, session) = alloc_map_base(owner, Some(terrain), sim_world);
     create_map(owner, map, grid, sim_world);
-    sim_world.map_by_handle_mut(map as u64).expect("newly installed map").fields.mU19565C =
+    sim_world.map_by_handle_mut(map).expect("newly installed map").fields.mU19565C =
         super::db_media::first_cliff_terrain() as u32;
     (map, session)
 }
 
 /// Destroys and frees the `Map` owned by `owner`'s `ee_sim::World`.
-///
-/// A zero handle means there is no map to remove.
-pub fn map_delete(owner: &crate::sim_world::WorldCell, map: P, sim_world: &mut ee_sim::World) {
-    if map == 0 {
-        return;
-    }
+pub fn map_delete(owner: &crate::sim_world::WorldCell, map: MapHandle, sim_world: &mut ee_sim::World) {
     super::map::map_destroy(owner, map, sim_world);
     // the map itself, not whichever was installed last (a game state's and a world's live at once)
     let _ = {
         let w = &mut *sim_world;
-        w.remove_map(map as u64)
+        w.remove_map(map)
     };
 }
 
 // ---- the terrain edits' and picks' host (ee_sim terrain/raise.rs; scenario/RTS 5: was EEMap.cpp's EEMapRaiseOps)
 
 /// Brush operations on a world-owned map.
-struct RaiseTiles<'a>(P, &'a crate::sim_world::WorldCell, &'a mut ee_sim::World);
+struct RaiseTiles<'a>(MapHandle, &'a crate::sim_world::WorldCell, &'a mut ee_sim::World);
 
 // A water update or unit settlement may look up this map again. Keep each
 // terrain borrow inside the operation that uses it.
@@ -298,7 +295,7 @@ impl Terrain for RaiseTiles<'_> {
     }
     fn settle_tile(&mut self, x: u32, y: u32, height: f32) {
         let world = &mut *self.2;
-        let Some(tile) = world.map_by_handle_mut(self.0 as u64).and_then(|map| map.tile_mut(x.into(), y.into())) else {
+        let Some(tile) = world.map_by_handle_mut(self.0).and_then(|map| map.tile_mut(x.into(), y.into())) else {
             return;
         };
         tile.set_height(height);
@@ -313,7 +310,12 @@ impl Terrain for RaiseTiles<'_> {
 
 /// A screen ray can intersect the mesh outside the playable tile grid.
 /// Preserve the intersection even when there is no tile at that point.
-pub(crate) fn pick_tile(map: P, point: Ge2DPoint, water: bool, sim_world: &ee_sim::World) -> (P, Option<(i32, i32)>) {
+pub(crate) fn pick_tile(
+    map: impl HandleKey<MapHandle>,
+    point: Ge2DPoint,
+    water: bool,
+    sim_world: &ee_sim::World,
+) -> (P, Option<(i32, i32)>) {
     super::global_objects::with_map(
         map,
         |map| {
@@ -329,7 +331,7 @@ pub(crate) fn pick_tile(map: P, point: Ge2DPoint, water: bool, sim_world: &ee_si
 }
 
 pub(crate) fn location_on_line(
-    map: P,
+    map: impl HandleKey<MapHandle>,
     line: &Ge3DLine,
     water: bool,
     sim_world: &ee_sim::World,
@@ -348,14 +350,19 @@ pub(crate) fn location_on_line(
     )
 }
 
-pub(crate) fn location_at(map: P, at: Ge2DPoint, water: bool, sim_world: &ee_sim::World) -> (P, Option<Ge3DPoint>) {
+pub(crate) fn location_at(
+    map: impl HandleKey<MapHandle>,
+    at: Ge2DPoint,
+    water: bool,
+    sim_world: &ee_sim::World,
+) -> (P, Option<Ge3DPoint>) {
     location_on_line(map, &screen_line(at), water, sim_world)
 }
 
 /// Bounds are left, right, top, bottom. The terrain pass expands them in place.
 pub(crate) fn raise(
     owner: &crate::sim_world::WorldCell,
-    map: P,
+    map: MapHandle,
     bounds: &mut [i32; 4],
     [height, slope, edge_height, edge_slope]: [f32; 4],
     raise: bool,
@@ -373,7 +380,7 @@ pub(crate) fn raise(
         edge_slope,
         raise,
     );
-    let fields = &mut world.map_by_handle_mut(map as u64).expect("terrain edit on installed map").rts;
+    let fields = &mut world.map_by_handle_mut(map).expect("terrain edit on installed map").rts;
     fields.mL195600 = counters.mL195600;
     fields.mL195604 = counters.mL195604;
 }
@@ -383,7 +390,7 @@ pub(crate) fn raise(
 /// The map and terrain tables used during one load or save.
 struct MapTransfer {
     owner: &'static crate::sim_world::WorldCell,
-    map: P,
+    map: MapHandle,
     file: FileHandle,
     major: u32,
     minor: u32,
@@ -393,7 +400,7 @@ struct MapTransfer {
 
 fn context(
     owner: &'static crate::sim_world::WorldCell,
-    map: P,
+    map: MapHandle,
     file: FileHandle,
     major: u32,
     minor: u32,
@@ -404,7 +411,7 @@ fn context(
 /// EEMap::Load: the map, its base terrain, characteristics and cliff terrain.
 pub fn load(
     owner: &'static crate::sim_world::WorldCell,
-    map: P,
+    map: MapHandle,
     file: FileHandle,
     major: u32,
     minor: u32,
@@ -417,7 +424,7 @@ pub fn load(
 /// EEMap::Save: the map, its base terrain, characteristics and cliff terrain; the first error.
 pub fn save(
     owner: &'static crate::sim_world::WorldCell,
-    map: P,
+    map: MapHandle,
     file: FileHandle,
     major: u32,
     minor: u32,
@@ -436,14 +443,14 @@ impl MapIo for MapTransfer {
     fn records(&self, sim_world: &ee_sim::World) -> MapRecords {
         {
             let world = sim_world;
-            let map = world.map_by_handle(self.map as u64).expect("map save requires its installed map");
+            let map = world.map_by_handle(self.map).expect("map save requires its installed map");
             MapRecords::capture(&map.rts, &map.fields)
         }
     }
     fn apply(&mut self, change: MapChange, sim_world: &mut ee_sim::World) {
         {
             let world = &mut *sim_world;
-            let map = world.map_by_handle_mut(self.map as u64).expect("map load requires its installed map");
+            let map = world.map_by_handle_mut(self.map).expect("map load requires its installed map");
             change.apply(&mut map.rts, &mut map.fields)
         }
     }
@@ -518,9 +525,10 @@ mod tests {
 
     #[test]
     fn map_transfers_start_without_a_prior_terrain_selection() {
+        let map = MapHandle::from_raw(3).unwrap();
         let file = super::super::persistent::MemFile::new(64, 1);
-        let c = context(crate::sim_world::cell(), 3, file.handle(), 0, 239);
-        assert_eq!((c.map, c.major, c.minor), (3, 0, 239));
+        let c = context(crate::sim_world::cell(), map, file.handle(), 0, 239);
+        assert_eq!((c.map, c.major, c.minor), (map, 0, 239));
         assert!(c.default.is_none() && c.terrain.is_none());
     }
 }

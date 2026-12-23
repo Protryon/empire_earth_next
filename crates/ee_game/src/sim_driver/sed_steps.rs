@@ -293,7 +293,7 @@ pub fn two_longs(text: &str) -> Option<(i32, i32)> {
 pub fn unit_ref(owner: &'static crate::sim_world::WorldCell, word: &str, sim_world: &mut ee_sim::World) -> u32 {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as u32 };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
-    if sim_world.rts_record.mMap == 0 {
+    if sim_world.rts_record.mMap.is_none() {
         return 0xffff_ffff;
     }
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
@@ -352,7 +352,7 @@ fn put_ghosts(
         let py = gy as f32 + half;
         let mut pz = 0.0f32;
         if h(owner, O::MapGetTile, 0, &[gx as i64, gy as i64], sim_world) != 0 {
-            let map = h(owner, O::WorldMap, 0, &[], sim_world) as usize;
+            let map = crate::gamecpp::map::map_in(sim_world);
             // the tile under the point exists
             pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), sim_world);
             if pz < 0.0 {

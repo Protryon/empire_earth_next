@@ -273,7 +273,7 @@ pub(crate) fn point_tile_xy(screen: Ge2DPoint, water: bool, world: &ee_sim::Worl
 }
 
 pub(super) fn point_tile_xy_on(
-    map: P,
+    map: Option<ee_sim::ids::MapHandle>,
     screen: Ge2DPoint,
     water: bool,
     world: &ee_sim::World,
@@ -291,7 +291,7 @@ pub(crate) fn point_unit_or_tile(screen: Ge2DPoint, water: bool, world: &ee_sim:
 }
 
 pub(super) fn point_unit_or_tile_on(
-    map: P,
+    map: Option<ee_sim::ids::MapHandle>,
     screen: Ge2DPoint,
     water: bool,
     world: &ee_sim::World,
