@@ -928,7 +928,7 @@ impl Removal {
         };
         let step = if self == Self::AreaEffects {
             if u.unit_type == TYPE_HOUSE {
-                super::uu_body::mark_generated(world, PlayerHandle::opt_u64(player));
+                super::uu_body::mark_generated(world, player);
             }
             Self::Wall
         } else {
@@ -1469,7 +1469,7 @@ impl RosterWalk {
             // A movement callback may have replaced the building.
             let unit = step.roster_info();
             if unit.unit_type == TYPE_HOUSE {
-                super::uu_body::mark_generated(step.world, PlayerHandle::opt_u64(player));
+                super::uu_body::mark_generated(step.world, player);
             }
             if unit.wall {
                 if let Some(last) =
@@ -2106,8 +2106,7 @@ impl FreeUnitPower {
                 }
                 Self::Drawn(cursor, draw) => {
                     let made = if draw >= 0.5 { TYPE_CITIZEN } else { TYPE_FEMALE_CITIZEN };
-                    let source =
-                        super::unit_queries::UnitQueries { unit: cursor.previous, class: None };
+                    let source = super::unit_queries::UnitQueries { unit: cursor.previous, class: None };
                     if let Some(order) = source.resolve(world).production(made as usize) {
                         return Some(Break(FreeUnitAction::Produce(cursor, order)));
                     }

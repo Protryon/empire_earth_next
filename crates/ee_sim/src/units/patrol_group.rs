@@ -197,7 +197,7 @@ impl Repair {
             world.patrol_groups_mut().get_mut(group).expect("live patrol group").points.clone_from(&self.prefix);
         }
         for id in ids {
-            let unit = UnitQuery::WorldComplex(id).resolve(world).and_then(UnitHandle::from_u64).ok_or(3)?;
+            let unit = UnitQuery::WorldComplex(id).resolve(world).ok_or(3)?;
             let old = world.units().get_by_handle(unit).and_then(|u| u.complex.mPatrolGroup);
             match old {
                 Some(old) if old != group => return Ok(Some(unit)),
@@ -498,7 +498,7 @@ fn remove_point(world: &mut crate::World, group: PatrolGroupId, unit: UnitHandle
     if !remove_first(&mut route.points, unit) {
         return false;
     }
-    super::player::with_player_mut_in(world, super::player_units::Roster::OwnerOf(unit.raw_u64()), |player| {
+    super::player::with_player_mut_in(world, super::player_units::Roster::OwnerOf(Some(unit)), |player| {
         player.lists.as_deref_mut().expect("live player lists").remove(PlayerList::Patrols, group.to_raw());
     })
     .expect("live patrol owner");
@@ -698,8 +698,8 @@ impl PatrolGroupHost for Ffi<'_> {
         }
         crate::units::player_units::kill_unit(
             self.owner,
-            crate::units::player_units::Roster::OwnerOf(unit.raw_u64()),
-            unit.raw_u64(),
+            crate::units::player_units::Roster::OwnerOf(Some(unit)),
+            unit,
             false,
             sim_world,
         );
@@ -881,7 +881,7 @@ pub fn game_dereference(
 /// Register a finished patrol with the current leader's owner. Appending a
 /// patrol always takes a reference and never invokes the point callbacks.
 pub(crate) fn register_route(world: &mut crate::World, leader: UnitHandle, route: PatrolGroupId) {
-    let player = super::player_units::Roster::OwnerOf(leader.raw_u64()).resolve_key(world);
+    let player = super::player_units::Roster::OwnerOf(Some(leader)).resolve_key(world);
     register_player_route(world, player.expect("live patrol owner"), route);
 }
 

@@ -493,7 +493,7 @@ impl AgHost for AgGame<'_> {
         crate::combat::cg_query::is_seen_by_for(self.owner, target, player, true, sim_world)
     }
     fn can_priest_convert(&mut self, u: UnitHandle, target: UnitHandle, sim_world: &mut crate::World) -> bool {
-        crate::units::uu_body::game::can_priest_convert(self.owner, u.raw_u64(), target.raw_u64(), sim_world)
+        crate::units::uu_body::game::can_priest_convert(self.owner, Some(u), Some(target), sim_world)
     }
     fn dereference(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
         GameGroups::for_owner(self.owner).dereference_unit(u, sim_world)

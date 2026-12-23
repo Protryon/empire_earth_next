@@ -550,12 +550,9 @@ impl UnitLife for OwnedLiveUnit<'_> {
         crate::units::player_kind::unit_taken(self.owner, UnitHandle::opt_u64(self.unit), keep, sim_world);
     }
     fn remove(&mut self, sim_world: &mut crate::World) {
-        crate::units::player_units::kill_unit(
-            self.owner,
-            crate::units::player_units::Roster::OwnerOf(UnitHandle::opt_u64(self.unit)),
-            UnitHandle::opt_u64(self.unit),
-            false,
-            sim_world,
-        );
+        if let Some(unit) = self.unit {
+            let player = crate::units::player_units::Roster::OwnerOf(Some(unit));
+            crate::units::player_units::kill_unit(self.owner, player, unit, false, sim_world);
+        }
     }
 }

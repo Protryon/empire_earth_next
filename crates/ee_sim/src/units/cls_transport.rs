@@ -157,7 +157,7 @@ pub struct Un(pub TrUnit);
 
 impl Un {
     pub fn obj(&self) -> u64 {
-        self.0.uu.obj
+        crate::ids::UnitHandle::opt_u64(self.0.uu.obj)
     }
     pub fn tile(&self) -> Tile {
         self.0.tile
@@ -166,7 +166,7 @@ impl Un {
         Cls(self.0.class)
     }
     pub fn player(&self) -> u64 {
-        self.0.uu.player
+        crate::ids::PlayerHandle::opt_u64(self.0.uu.player)
     }
     fn loc(&self) -> [f32; 3] {
         self.0.uu.location

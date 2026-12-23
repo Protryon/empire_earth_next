@@ -102,7 +102,9 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
         unit_geom::complex_distance_in(&self.0, a, b).expect("live units")
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
-        crate::units::player_units::Roster::Player(PlayerHandle::from_u64(player)).handles_in(&self.0, false)
+        let units =
+            crate::units::player_units::Roster::Player(PlayerHandle::from_u64(player)).handles_in(&self.0, false);
+        units.into_iter().map(crate::ids::UnitHandle::raw_u64).collect()
     }
 }
 impl StorageRecords for Arena<&mut crate::World> {

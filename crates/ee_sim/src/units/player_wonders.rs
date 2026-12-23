@@ -263,7 +263,7 @@ impl Pause {
             }
             Callback::Health(scan) => {
                 #[cfg(not(test))]
-                scan.apply(owner, active.player.raw_u64(), active.add, sim_world);
+                scan.apply(owner, Some(active.player), active.add, sim_world);
                 #[cfg(test)]
                 {
                     let mut scan = scan;

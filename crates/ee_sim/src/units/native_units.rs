@@ -175,7 +175,7 @@ impl NativeSetup {
                 let Some(cx) = complex else { continue };
                 let player = self.world.player(owner).ok_or("missing native override owner")?;
                 let bucket = player.buckets[base.id.sequence() as usize % EE_UNITS_PLAYER_UNIT_BUCKETS];
-                let current = player_units::find_bucket_unit(self.world.units(), bucket, base.id.raw()) as u64;
+                let current = player_units::find_bucket_unit(self.world.units(), bucket, base.id.raw());
                 let unit = self.world.units().get_by_saved(base.id).ok_or("missing native override unit")?;
                 let handle = unit.as_handle();
                 let angles = crate::units::dop_load::live_apply(&mut self.world, handle, current, cx.live.clone())

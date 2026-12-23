@@ -356,13 +356,13 @@ impl DeathCount {
         use super::player_units::Roster;
         let dead = self.target(unit);
         if let Some(index) = self.loss(|q| q.get(world, dead)) {
-            series(Roster::OwnerOf(UnitHandle::opt_u64(dead)), index).raise_in(world, 1);
+            series(Roster::OwnerOf(dead), index).raise_in(world, 1);
         }
         let index = super::player_rest::death_series(world, UnitHandle::opt_u64(dead));
         if index != 0 {
             // Garrison losses belong to the building even when the passenger had another owner.
             let credited = if matches!(self, Self::Cargo { .. }) { dead } else { unit };
-            series(Roster::OwnerOf(UnitHandle::opt_u64(credited)), index).lower_in(world, 1);
+            series(Roster::OwnerOf(credited), index).lower_in(world, 1);
         }
     }
 
@@ -1130,11 +1130,7 @@ impl RecordQuery for CamouflageSet {
     type Value = u64;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> u64 {
         let power = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
-        if !super::player_civ::has_power_in(
-            world,
-            super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(unit)),
-            power,
-        ) {
+        if !super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power) {
             return 0;
         }
         let index = world.tech().civ.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
@@ -1170,11 +1166,7 @@ impl Insurance {
 impl RecordQuery for Insurance {
     type Value = Option<f32>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
-        if !super::player_civ::has_power_in(
-            world,
-            super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(unit)),
-            Self::POWER,
-        ) {
+        if !super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), Self::POWER) {
             return None;
         }
         let power = world.tech().civ.power(Self::POWER)?;
@@ -1890,7 +1882,7 @@ impl RecordQuery for FemaleCitizen {
         let class = world.class(crate::ids::ClassId::new(UNIT_TYPE_FEMALE_CITIZEN as u16))?;
         let technology = class.fields.mTechnology;
         let node = crate::tech::nodes::PlayerTechnology(technology as i32)
-            .query_in(world, super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(unit)))?;
+            .query_in(world, super::player_units::Roster::OwnerOf(unit))?;
         world.tech_available(node).then_some(i64::from(technology))
     }
     #[cfg(test)]
@@ -2336,7 +2328,7 @@ impl Completion {
                     if matches!(next, SitePhase::AfterWall) {
                         super::uu_body::space_energy_wall(
                             &mut super::uu_body::game::Game::for_owner(owner),
-                            UnitHandle::opt_u64(building),
+                            building,
                             false,
                             sim_world,
                         );
@@ -3164,7 +3156,7 @@ fn pay_insurance_in(
     let current = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
     (owner == current).then(|| {
         (
-            super::uu_cases::Attachment::capture(world, UnitHandle::opt_u64(unit)),
+            super::uu_cases::Attachment::capture(world, unit),
             NextNotice { player: PlayerHandle::from_u64(owner), before: before.totals, start: 0 },
         )
     })
@@ -3348,7 +3340,7 @@ pub mod game {
             .unwrap_or_default();
             crate::units::uu_fill::ballistic_pitch(
                 &mut crate::units::uu_line::game::Game::for_owner(self.world_owner()),
-                UnitHandle::opt_u64(unit),
+                unit,
                 stats,
                 from,
                 to,
@@ -3359,12 +3351,7 @@ pub mod game {
 
         fn line_blocked(&mut self, unit: Option<UnitHandle>, x: i64, y: i64, sim_world: &crate::World) -> bool {
             use crate::units::uu_adapt::{line_blocked_in, LineOrigin};
-            line_blocked_in(
-                self.world_owner(),
-                LineOrigin::Unit(UnitHandle::opt_u64(unit)),
-                [x as i32, y as i32],
-                sim_world,
-            )
+            line_blocked_in(self.world_owner(), LineOrigin::Unit(unit), [x as i32, y as i32], sim_world)
         }
 
         fn unload_cargo_at(
@@ -3378,12 +3365,7 @@ pub mod game {
         }
 
         fn line_from_blocked(&mut self, units: [Option<UnitHandle>; 2], sim_world: &crate::World) -> bool {
-            crate::units::uu_line::line_blocked_for(
-                self.world_owner(),
-                UnitHandle::opt_u64(units[1]),
-                UnitHandle::opt_u64(units[0]),
-                sim_world,
-            )
+            crate::units::uu_line::line_blocked_for(self.world_owner(), units[1], units[0], sim_world)
         }
     }
 

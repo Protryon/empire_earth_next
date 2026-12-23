@@ -102,7 +102,7 @@ mod live {
         }
 
         fn member_by_id(&self, id: u32) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uu_cases::saved_order_unit(self, id))
+            crate::units::uu_cases::saved_order_unit(self, id)
         }
 
         fn player_unit(&self, player: impl PlayerKey, id: u32) -> Option<UnitHandle> {
@@ -207,11 +207,7 @@ mod live {
             ((x as u32) < map.width as u32 && (y as u32) < map.height as u32).then(|| self.path_area_at(x, y))
         }
         fn player_units(&self, player: impl PlayerKey) -> Vec<UnitHandle> {
-            crate::units::player_units::Roster::from(player.key())
-                .handles_in(self, false)
-                .into_iter()
-                .filter_map(UnitHandle::from_u64)
-                .collect()
+            crate::units::player_units::Roster::from(player.key()).handles_in(self, false)
         }
         fn viewed_unit(&self, player: impl PlayerKey) -> Option<UnitHandle> {
             self.player_by_handle(player).and_then(|p| UnitHandle::from_raw(p.objects.mViewedUnit.raw()))

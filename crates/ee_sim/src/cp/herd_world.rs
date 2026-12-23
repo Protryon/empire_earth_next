@@ -485,7 +485,7 @@ impl Selection for RestoredMember {
             let slot = crate::ids::PlayerId::from_index((self.0 >> 24) as usize)?;
             let bucket = world.player(slot)?.buckets[self.0 as usize & 0x7f];
             let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, self.0);
-            let unit = world.units().get_by_handle(handle as u64)?;
+            let unit = world.units().get_by_handle(handle)?;
             return (unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT).then_some(self.0);
         }
         let handle = crate::units::player_units::UnitQuery::WorldComplex(self.0).resolve(world)?;

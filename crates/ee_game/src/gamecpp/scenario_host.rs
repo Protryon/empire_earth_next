@@ -72,10 +72,8 @@ pub(crate) fn present_camera(
                 camera.cinematic_mode(zoom, sim_world);
             }
             for (unit, duration) in keys {
-                let unit = ({
-                    let world = &*sim_world;
-                    ee_sim::units::uu_cases::world_unit_in(world, unit.raw())
-                }) as usize;
+                let unit = ee_sim::units::uu_cases::world_unit_in(sim_world, unit.raw());
+                let unit = ee_sim::ids::UnitHandle::opt_raw(unit);
                 let offset = owner.camera.edit_fields(|fields| fields.end_offset);
                 let focus = super::camera_host::unit_point_in(owner, super::records::UnitKey::Handle(unit), sim_world);
                 let key = ee_sim::scenario::media_effects::camera_key(
@@ -172,7 +170,11 @@ pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World
             let entering = matches!(cue, CinematicCue::EnterControls);
             crate::hud::main_form_ffi::set_ui_state_of(
                 crate::ui_runtime::ui_objects::main_game_word(),
-                if entering { 0x11 } else { 0 },
+                if entering {
+                    crate::input::mouse_modes::MouseMode::Cinematic
+                } else {
+                    crate::input::mouse_modes::MouseMode::Normal
+                },
                 sim_world,
             );
             crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = entering);

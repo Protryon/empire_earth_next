@@ -220,7 +220,7 @@ impl Candidate {
         if screened(world, self.unit, self.to, self.rejected) {
             return Break(TileOutcome::Skipped);
         }
-        if !super::uu_direct::can_stand_on(world, self.to.into(), self.unit.raw_u64()) {
+        if !super::uu_direct::can_stand_on(world, self.to.into(), Some(self.unit)) {
             return Break(TileOutcome::Blocked);
         }
         Continue(())

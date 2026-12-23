@@ -418,7 +418,9 @@ impl Departure {
                 return Some(DepartureAction::Remove(airport, mobile));
             }
         }
-        if let Some(notice) = crate::units::player_units::selected_panel_in(world, complex, 0) {
+        if let Some(notice) =
+            crate::units::player_units::selected_panel_in(world, crate::ids::UnitHandle::from_u64(complex), None)
+        {
             return Some(DepartureAction::Refresh(notice, mobile));
         }
         mobile.then_some(DepartureAction::TakeOff(complex))
@@ -760,7 +762,9 @@ mod live {
             scene.owner(),
             ([point.x, point.y], [point.x, point.y]),
             (class, owner),
-            units::uu_world::WallPlacement::Complete(&mut |u, sim_world| finish_building(scene.owner(), u, sim_world)),
+            units::uu_world::WallPlacement::Complete(&mut |u, sim_world| {
+                finish_building(scene.owner(), crate::ids::UnitHandle::opt_u64(u), sim_world)
+            }),
             true,
             &mut run.wall_pieces,
             sim_world,

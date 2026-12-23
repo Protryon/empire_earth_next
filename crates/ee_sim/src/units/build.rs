@@ -807,7 +807,7 @@ impl Construction for crate::World {
     }
 
     fn attack_part(&self, worker: UnitHandle, complex: UnitHandle) -> Option<UnitHandle> {
-        UnitHandle::from_u64(super::uu_spots::attack_part_in(self, worker.raw_u64(), complex.raw_u64()))
+        super::uu_spots::attack_part_in(self, Some(worker), Some(complex))
     }
     fn in_work_reach(&self, worker: UnitHandle, part: UnitHandle) -> bool {
         crate::combat::cg_query::cgq_in_work_reach(self, Some(worker), Some(part))
@@ -2430,8 +2430,8 @@ pub(crate) mod tests {
         let (key, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.goals_mut().enable_fixture_orders();
         let worker = UnitHandle::from_u64(worker).unwrap();
-        // The site is gone when the order is made.
-        let target = UnitHandle::fixture(0x900);
+        let site = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false).1;
+        let target = UnitHandle::from_u64(site).unwrap();
         let new_order =
             |world: &mut crate::World| GoalSeed::BuildByWorker { worker, target }.insert_in(world, true).unwrap();
         let missing = new_order(&mut world);

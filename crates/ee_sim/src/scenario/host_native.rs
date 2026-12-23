@@ -63,13 +63,9 @@ impl ChangeHost for LiveChange<'_> {
         resource_taken(self.scene.owner(), owner, self.unit, sim_world);
     }
     fn kill_resource(&mut self, sim_world: &mut crate::World) {
-        crate::units::player_units::kill_unit(
-            self.scene.owner(),
-            crate::units::player_units::Roster::OwnerOf(self.unit),
-            self.unit,
-            false,
-            sim_world,
-        );
+        let Some(unit) = crate::ids::UnitHandle::from_u64(self.unit) else { return };
+        let player = crate::units::player_units::Roster::OwnerOf(Some(unit));
+        crate::units::player_units::kill_unit(self.scene.owner(), player, unit, false, sim_world);
     }
     fn add_garrison(&mut self, change: GarrisonChange, sim_world: &mut crate::World) {
         crate::units::cu_cargo::add_garrison(

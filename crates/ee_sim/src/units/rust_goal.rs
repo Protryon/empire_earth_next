@@ -169,7 +169,7 @@ impl GoalPhase {
             self = match call {
                 #[cfg(not(test))]
                 GoalPause::Search { goal, state, search } => {
-                    Self::claim(goal, state, UnitHandle::from_u64(search.run(owner, unit.raw_u64(), sim_world)))
+                    Self::claim(goal, state, search.run(owner, Some(unit), sim_world))
                 }
                 GoalPause::Cast(cast) => {
                     cast.finish(owner, sim_world);
@@ -885,9 +885,7 @@ impl GoalHost for OpHost<'_> {
             .unwrap_or_default()
     }
     fn set_animation(&mut self, unit: UnitHandle, animation: i64, sim_world: &mut crate::World) {
-        crate::units::uu_direct::with_game(self.owner, |g| {
-            g.set_animation(unit.raw_u64(), animation as i32, sim_world)
-        });
+        crate::units::uu_direct::with_game(self.owner, |g| g.set_animation(Some(unit), animation as i32, sim_world));
     }
     fn new_goal(&mut self, kind: u8, arg: bool, sim_world: &mut crate::World) -> GoalId {
         goal_obj::goal_new_for(self.owner, kind, arg, sim_world)
@@ -994,7 +992,7 @@ pub(super) fn replacement_for(
         .and_then(|u| u.rts.mPlayer)
         .and_then(|id| world.player_by_handle(world.player_handle(id)))
         .map_or(0, |p| i64::from(p.rts.mPlayerID));
-    Some(super::uu_body::Replacement { unit: unit.raw_u64(), class: Some(class), player })
+    Some(super::uu_body::Replacement { unit: Some(unit), class: Some(class), player })
 }
 
 const ACTION_FIND_STORAGE: u32 = 4021;
@@ -1094,8 +1092,7 @@ impl super::step::UnitStep<'_> {
         });
         // Count the attempt even on rejection. Charge only admitted casts,
         // before any conscription can change the caster or its owner.
-        super::player_stats::series(super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(source)), 6)
-            .raise_in(self.world, 1);
+        super::player_stats::series(super::player_units::Roster::OwnerOf(source), 6).raise_in(self.world, 1);
         if matches!(&admission, Some(cast) if cast.accepted()) {
             if let Some(unit) = self.goal_unit() {
                 unit.complex.mPower = unit.complex.mPower.wrapping_sub(class.cost);
@@ -1140,7 +1137,7 @@ impl CalamityHost for OpHost<'_> {
     fn place_volcano(&mut self, unit_class: i32, unit: UnitHandle, x: i32, y: i32, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {
-            let site = super::uu_world::ClearanceSite::Volcano { caster: unit.raw_u64(), kind: unit_class, at: [x, y] };
+            let site = super::uu_world::ClearanceSite::Volcano { caster: Some(unit), kind: unit_class, at: [x, y] };
             super::uu_ffi::step_aside_in(self.owner, site, sim_world);
         }
         #[cfg(test)]
@@ -1836,7 +1833,7 @@ impl LoadHost for OpHost<'_> {
         out: &mut [f32; 3],
         sim_world: &crate::World,
     ) -> bool {
-        crate::units::uu_direct::pick_adjacent(self.owner, (unit.raw_u64(), container.raw_u64()), out, sim_world)
+        crate::units::uu_direct::pick_adjacent(self.owner, (Some(unit), Some(container)), out, sim_world)
     }
     fn rendezvous_tiles(
         &mut self,
@@ -1880,7 +1877,7 @@ impl LoadHost for OpHost<'_> {
     }
     fn center_offset(&mut self, container: UnitHandle, point: &mut [f32; 2], sim_world: &mut crate::World) {
         let (x, y) = crate::units::uu_direct::with_game(self.owner, |g| {
-            g.center_offset(container.raw_u64(), point[0], point[1], sim_world)
+            g.center_offset(Some(container), point[0], point[1], sim_world)
         });
         *point = [x, y];
     }
@@ -1918,7 +1915,7 @@ impl LoadHost for OpHost<'_> {
         sim_world: &mut crate::World,
     ) {
         use crate::units::dop_records::RecordUpdate;
-        let removal = crate::units::load::RemovePassenger { unit: unit, current_kind };
+        let removal = crate::units::load::RemovePassenger { unit, current_kind };
         let effect = removal.commit_in(self.owner, container, sim_world);
         crate::units::load::apply_references(effect, self, sim_world);
     }
@@ -1968,7 +1965,7 @@ impl LoadHost for OpHost<'_> {
     fn deposit(&mut self, unit: UnitHandle, container: Option<UnitHandle>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         if super::goal_split::deposit_allowed(self.owner, unit, container, sim_world) {
-            super::uu_direct::deposit_load(self.owner, unit.raw_u64(), UnitHandle::opt_u64(container), sim_world);
+            super::uu_direct::deposit_load(self.owner, Some(unit), container, sim_world);
         }
         #[cfg(test)]
         let _ = (unit, container);
@@ -2124,14 +2121,7 @@ impl BuildHost for OpHost<'_> {
         sim_world: &crate::World,
     ) -> Option<[f32; 3]> {
         let mut p = [0.0; 3];
-        crate::units::uu_direct::find_next_free_tile(
-            self.owner,
-            unit.raw_u64(),
-            UnitHandle::opt_u64(target),
-            &mut p,
-            sim_world,
-        )
-        .then_some(p)
+        crate::units::uu_direct::find_next_free_tile(self.owner, Some(unit), target, &mut p, sim_world).then_some(p)
     }
     fn remove_foundation(&mut self, outer: UnitHandle, sim_world: &mut crate::World) {
         #[cfg(not(test))]
@@ -2212,7 +2202,7 @@ impl BuildHost for OpHost<'_> {
         }
     }
     fn clear_site(&mut self, target: UnitHandle, sim_world: &mut crate::World) {
-        crate::units::uu_direct::clear_site(self.owner, target.raw_u64(), sim_world);
+        crate::units::uu_direct::clear_site(self.owner, Some(target), sim_world);
     }
     fn friendly(&mut self, player: Option<PlayerHandle>, unit: UnitHandle, sim_world: &crate::World) -> bool {
         // the unit is the player's, or the player is not at war with its owner
@@ -2276,7 +2266,7 @@ impl crate::units::location::LocationHost for OpHost<'_> {
         t: &ee_base::math::types::GeTransformation,
         sim_world: &mut crate::World,
     ) {
-        crate::units::uu_direct::with_game(self.owner, |g| g.set_transformation(unit.raw_u64(), t, sim_world));
+        crate::units::uu_direct::with_game(self.owner, |g| g.set_transformation(Some(unit), t, sim_world));
     }
     fn goal_queue_len(&mut self, unit: UnitHandle, sim_world: &crate::World) -> i64 {
         goals::queue_len(unit, 0, sim_world).unwrap_or_default() as i64
@@ -2319,7 +2309,7 @@ impl goal_obj::GoalMutation for GatherPath {
         let active = match end {
             PathEnd::Active(flag) => flag,
             PathEnd::Resource(resource) => {
-                super::uu_direct::within_reach_in(world, unit.raw_u64(), resource.raw_u64(), Some(point))
+                super::uu_direct::within_reach_in(world, Some(unit), Some(resource), Some(point))
             }
         };
         GoalUpdate::Active(active).apply_in(world.goals_mut(), goal);
@@ -2336,7 +2326,7 @@ impl GatherHost for OpHost<'_> {
         let (mut tiles, (cx, cy)) = read_unit_for(
             self.owner,
             near,
-            |world, n| (super::uu_direct::footprint_in(world, farm.raw_u64()), n.tile_xy()),
+            |world, n| (super::uu_direct::footprint_in(world, Some(farm)), n.tile_xy()),
             sim_world,
         );
         let d = |t: &[i32; 2]| {
@@ -2354,7 +2344,7 @@ impl GatherHost for OpHost<'_> {
         out: &mut [f32; 3],
         sim_world: &crate::World,
     ) -> bool {
-        crate::units::uu_direct::find_resource_spot(self.owner, unit.raw_u64(), resource.raw_u64(), out, sim_world)
+        crate::units::uu_direct::find_resource_spot(self.owner, Some(unit), Some(resource), out, sim_world)
     }
     fn next_resource(
         &mut self,
@@ -2401,7 +2391,7 @@ impl GatherHost for OpHost<'_> {
         out: &mut [f32; 3],
         sim_world: &crate::World,
     ) -> bool {
-        crate::units::uu_direct::find_next_free_tile(self.owner, unit.raw_u64(), storage.raw_u64(), out, sim_world)
+        crate::units::uu_direct::find_next_free_tile(self.owner, Some(unit), Some(storage), out, sim_world)
     }
     fn tile_height(&mut self, unit: UnitHandle, sim_world: &crate::World) -> f32 {
         read_unit_for(self.owner, unit, |world, u| u.tile_in(world).expect("a unit's tile").height(), sim_world)
@@ -2466,7 +2456,7 @@ impl GatherHost for OpHost<'_> {
         crate::units::world::begin_gathering(self, unit, resource, sim_world);
     }
     fn deposit_load(&mut self, unit: UnitHandle, storage: Option<UnitHandle>, sim_world: &mut crate::World) {
-        crate::units::uu_direct::deposit_load(self.owner, unit.raw_u64(), UnitHandle::opt_u64(storage), sim_world);
+        crate::units::uu_direct::deposit_load(self.owner, Some(unit), storage, sim_world);
     }
     fn next_tree(
         &mut self,
@@ -2476,12 +2466,7 @@ impl GatherHost for OpHost<'_> {
     ) -> Option<UnitHandle> {
         #[cfg(not(test))]
         {
-            UnitHandle::from_u64(super::uu_gather_tree::game::ee_units_gather_next_tree(
-                self.owner,
-                unit.raw_u64(),
-                UnitHandle::opt_u64(resource),
-                sim_world,
-            ))
+            super::uu_gather_tree::game::ee_units_gather_next_tree(self.owner, Some(unit), resource, sim_world)
         }
         #[cfg(test)]
         {
@@ -2544,7 +2529,7 @@ impl GatherHost for OpHost<'_> {
                         .is_some_and(|tile| tile.has_unit(resource.handle()))
                 });
                 let reached = occupied.unwrap_or_else(|| {
-                    super::uu_direct::within_reach_in(world, unit.raw_u64(), resource.handle(), None)
+                    super::uu_direct::within_reach_in(world, Some(unit), UnitHandle::from_u64(resource.handle()), None)
                 });
                 (reached, u.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN))
             },
@@ -2577,7 +2562,7 @@ impl GatherHost for OpHost<'_> {
     fn line_to_unit_blocked(&mut self, unit: UnitHandle, target: UnitHandle, sim_world: &crate::World) -> bool {
         #[cfg(not(test))]
         {
-            super::uu_line::line_blocked_for(self.owner, unit.raw_u64(), target.raw_u64(), sim_world)
+            super::uu_line::line_blocked_for(self.owner, Some(unit), Some(target), sim_world)
         }
         #[cfg(test)]
         {
@@ -2601,7 +2586,7 @@ impl GatherHost for OpHost<'_> {
         }
     }
     fn path_length(&mut self, unit: UnitHandle, tile: (i32, i32), sim_world: &mut crate::World) -> f32 {
-        crate::units::uu_direct::path_length_to(self.owner, unit.raw_u64(), [tile.0, tile.1], 0x10, false, sim_world)
+        crate::units::uu_direct::path_length_to(self.owner, Some(unit), [tile.0, tile.1], 0x10, false, sim_world)
     }
     fn gather_work(&mut self, unit: UnitHandle, resource: Option<UnitHandle>, sim_world: &mut crate::World) {
         crate::units::world::gather_work(self, unit, resource, sim_world);
@@ -3417,7 +3402,7 @@ mod work_site_tests {
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), crate::world::UnitClass::new());
         assert!(replacement_for(&world, UnitHandle::from_u64(unit).unwrap(), -1).is_none());
         let request = replacement_for(&world, UnitHandle::from_u64(unit).unwrap(), 5).unwrap();
-        assert_eq!((request.unit, request.class, request.player), (unit, Some(class), 3));
+        assert_eq!((request.unit, request.class, request.player), (UnitHandle::from_u64(unit), Some(class), 3));
     }
 
     #[test]

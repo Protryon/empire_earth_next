@@ -445,7 +445,7 @@ impl super::step::UnitStep<'_> {
             return Departure::Ready(rec::unit_in(world, cargo).is_some_and(|u| u.complex.mIsClearanceGranted));
         }
         UnitEdit::ExitingUnit(-1).apply_in(world, unit);
-        let target = UnitQuery::WorldId(id).resolve(world).unwrap_or_default();
+        let target = UnitQuery::WorldId(id).resolve(world);
         let plane = rec::complex_handle_in(world, target);
         if plane != 0 {
             if let Some((airport, Some(class))) = rec::unit_and_class_in(world, unit) {

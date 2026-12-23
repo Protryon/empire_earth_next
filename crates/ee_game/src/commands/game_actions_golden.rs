@@ -355,6 +355,9 @@ fn call(
     } else {
         None
     };
+    if let Some(load) = QuickLoad::of(rec).filter(|_| a[0] == "V") {
+        return load.run(host, &mut crate::sim_world::ReleasedWorld::new(crate::sim_world::cell()));
+    }
     let mut g = Ga::new(rec, host);
     match (kind, a[0]) {
         (_, "V") => g.run(sim_world),

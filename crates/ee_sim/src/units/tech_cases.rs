@@ -214,7 +214,7 @@ impl RecordQuery for ProductionFront {
         let tech = Query::Technology(0).get(world, unit);
         let flags = if matches!(self, Self::Start) { Query::FrontFlag.get(world, unit) } else { 0 };
         let node = crate::tech::nodes::PlayerTechnology(tech as i32)
-            .query_in(world, Roster::OwnerOf(crate::ids::UnitHandle::opt_u64(unit)))
+            .query_in(world, Roster::OwnerOf(unit))
             .expect("live node");
         Some(Front { tech, flags, node: node.to_raw(), available: world.tech_available(node) })
     }
@@ -298,7 +298,7 @@ impl RecordQuery for ProductionTime {
 
 pub(super) fn queued_node(world: &crate::World, unit: u64, technology: i32) -> u64 {
     crate::tech::nodes::PlayerTechnology(technology)
-        .query_in(world, Roster::OwnerOf(unit))
+        .query_in(world, Roster::OwnerOf(crate::ids::UnitHandle::from_u64(unit)))
         .map_or(0, TechNodeId::to_raw)
 }
 
@@ -484,7 +484,7 @@ impl ResearchChange {
             Self::Cancel => {
                 use super::uu_body::SiteData;
                 step.change(Change::Field(Field::ProductionTime(0)));
-                commit.non_wall = !step.world.unit_class(crate::ids::UnitHandle::opt_u64(unit)).wall;
+                commit.non_wall = !step.world.unit_class(unit).wall;
             }
             Self::Replace { technology, new } => step.finish_replacement(technology, new),
             Self::Play(_) => {}

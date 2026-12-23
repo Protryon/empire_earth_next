@@ -82,7 +82,7 @@ impl Members<'_> {
                 Some(unit)
             }
             Self::Stance(id) => {
-                let unit = rec::complex_handle_in(world, member(world, id));
+                let unit = rec::complex_handle_in(world, crate::ids::UnitHandle::opt_u64(member(world, id)));
                 let player = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer).and_then(|id| world.player_key(id));
                 if index == 0 {
                     state.mGroup = Some(group_obj::new_active_group(world, player));
@@ -479,10 +479,9 @@ impl GroupTask {
             GoalSeed::Location(EeUnitsLocationGoal { location: [x, y, 0.], forced_move, ..Default::default() })
         };
         let (seed, action) = match self {
-            Self::Gather(id) => (
-                Some(GoalSeed::Gather { resource: UnitHandle::from_u64(resolve(world, id)), storage: None }),
-                Action::kActionGatherResource,
-            ),
+            Self::Gather(id) => {
+                (Some(GoalSeed::Gather { resource: resolve(world, id), storage: None }), Action::kActionGatherResource)
+            }
             Self::Dropoff(id) => {
                 let storage = super::world_views::ScenarioUnit::PlayerBucket(id)
                     .complex_in(world)
@@ -499,7 +498,7 @@ impl GroupTask {
             Self::Attack(id) => {
                 let first = group_obj::unit_at(world, state.task_group(), 0);
                 let target = resolve(world, id);
-                return Some(GoalPlan::attack(true, first, UnitHandle::from_u64(target), false).stage(world));
+                return Some(GoalPlan::attack(true, first, target, false).stage(world));
             }
             Self::PatrolPoint(id) => {
                 let (unit, route) = super::world_views::ScenarioUnit::PlayerBucket(id)

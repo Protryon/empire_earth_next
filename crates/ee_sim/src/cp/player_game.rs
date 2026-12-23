@@ -1267,7 +1267,7 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
     });
     // The berth and its placement must refer to the same roster. Only
     // assigning the goal owner can call back into unit logic.
-    let berth = (Some(class.handle()), sorted[0].handle);
+    let berth = (Some(class.handle()), crate::ids::UnitHandle::from_u64(sorted[0].handle));
     let mut m = [[0.0f32; 4]; 4];
     for (i, row) in m.iter_mut().enumerate() {
         row[i] = 1.0;

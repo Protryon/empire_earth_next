@@ -138,16 +138,12 @@ fn tile_center(tile: [i32; 2], half: f32, height: impl FnOnce(f32, f32) -> f32) 
 pub(crate) fn restore_loaded_contacts(world: &mut crate::World, saved: Vec<(u64, u32, Vec<u32>)>) {
     use super::player_units::UnitQuery;
     for (unit, id, ids) in saved {
-        if UnitQuery::WorldId(id).resolve(world) != Some(unit) {
+        if UnitQuery::WorldId(id).resolve(world) != crate::ids::UnitHandle::from_u64(unit) {
             continue;
         }
         for id in ids.into_iter().rev() {
             if let Some(peer) = UnitQuery::WorldComplex(id).resolve(world) {
-                super::cu_cargo::add_contact_in(
-                    world,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    crate::ids::UnitHandle::from_u64(peer),
-                );
+                super::cu_cargo::add_contact_in(world, crate::ids::UnitHandle::from_u64(unit), Some(peer));
             }
         }
     }

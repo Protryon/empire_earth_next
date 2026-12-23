@@ -31,8 +31,8 @@ struct Mock {
 }
 
 fn replace(h: &mut Mock, r: crate::units::uu_body::Replacement, _: &mut crate::World) -> u64 {
-    h.replaced.push((r.unit, r.player, UnitClassHandle::opt_u64(r.class)));
-    r.unit + if r.class == Some(UnitClassHandle::fixture(42)) { 10 } else { 20 }
+    h.replaced.push((crate::ids::UnitHandle::opt_u64(r.unit), r.player, UnitClassHandle::opt_u64(r.class)));
+    crate::ids::UnitHandle::opt_u64(r.unit) + if r.class == Some(UnitClassHandle::fixture(42)) { 10 } else { 20 }
 }
 impl GateSite for Mock {
     fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]> {

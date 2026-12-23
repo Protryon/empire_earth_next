@@ -118,6 +118,7 @@ class Game:
         # mouse, which an iced screen's clicks (iclick) move too where the screen forwards its pointer
         self.pointer_at = None
         self.log_lines = []
+        self.ended = None   # the exit code of a game that this driver did not end (set by stop)
         self.deadline = deadline
         env = dict(env, EE_TEST_UI=str(self.ui))
         self.log = open(self.out / 'game.log', 'wb')
@@ -249,7 +250,10 @@ class Game:
         return None
 
     def stop(self):
-        if self.alive():
+        """End the game. One that had ended by itself keeps its exit code in `ended`."""
+        if not self.alive():
+            self.ended = self.proc.returncode
+        else:
             if WINDOWS:
                 self.proc.kill()   # TerminateProcess: the game keeps nothing the run needs
             else:
@@ -261,6 +265,17 @@ class Game:
                     os.killpg(self.proc.pid, signal.SIGKILL)
                 self.proc.wait()
         self.log.close()
+
+
+def fail_on_exit(summary, games):
+    """After the games were stopped: a game that ended by itself with an exit code other than 0 fails the run, also
+    when every step had passed (an abort while the program quits)."""
+    for g in games:
+        if g.ended:
+            error = f'the game (pid {g.proc.pid}) ended by itself with exit code {g.ended} ({g.ended & 0xffffffff:#x})'
+            g.note(f'FAIL {error}')
+            summary['result'] = 'FAIL'
+            summary['error'] = '; '.join(filter(None, [summary.get('error'), error]))
 
 
 def frame(g, name, timeout=15):

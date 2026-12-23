@@ -39,7 +39,7 @@ pub(crate) fn linked_unit(world: &World, id: u32) -> Option<u64> {
     };
     crate::units::player_units::UnitQuery::ById { player: Some(player), id }
         .resolve(world)
-        .filter(|&handle| handle != 0)
+        .map(crate::ids::UnitHandle::raw_u64)
 }
 
 /// Only commands already admitted by the transport and fast-selection checks.

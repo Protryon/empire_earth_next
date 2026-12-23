@@ -40,7 +40,14 @@ impl CheatAction {
                     if simple {
                         let u = world.units().get_by_handle(unit)?;
                         if u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mCategory == 1) {
-                            player_units::queue_kill_in(world, player_units::Roster::OwnerOf(unit), unit, false);
+                            if let Some(unit) = crate::ids::UnitHandle::from_u64(unit) {
+                                player_units::queue_kill_in(
+                                    world,
+                                    player_units::Roster::OwnerOf(Some(unit)),
+                                    unit,
+                                    false,
+                                );
+                            }
                         }
                     }
                     let following = next(world, unit)?;

@@ -496,7 +496,7 @@ mod live {
             if self.ctx.run_mut().is_some() {
                 crate::units::uu_body::game::convert(
                     self.scene.owner(),
-                    self.scene.records(|records| records.saved(id).handle, sim_world),
+                    crate::ids::UnitHandle::from_u64(self.scene.records(|records| records.saved(id).handle, sim_world)),
                     player.into(),
                     false,
                     sim_world,
@@ -786,8 +786,9 @@ impl MemberEffect {
             }
             Some(MemberAction::Kill(handle, _)) => {
                 use crate::units::player_units::{queue_kill_in, Roster};
-                if world.units().get_by_handle(handle).is_some_and(|u| u.rts.mTileNode.is_none()) {
-                    queue_kill_in(world, Roster::OwnerOf(handle), handle, false);
+                let unit = world.units().get_by_handle(handle).filter(|u| u.rts.mTileNode.is_none());
+                if let Some(unit) = unit.and_then(|u| u.key()) {
+                    queue_kill_in(world, Roster::OwnerOf(Some(unit)), unit, false);
                 }
             }
             None => {}

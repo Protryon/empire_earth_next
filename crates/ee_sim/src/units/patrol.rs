@@ -580,8 +580,7 @@ pub(super) fn restore(world: &mut crate::World, goal: GoalId) -> i32 {
         if unit.is_none() || route == u32::MAX {
             return (unit, None);
         }
-        let group = super::player_body::PatrolById(route)
-            .query_in(world, super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(unit)));
+        let group = super::player_body::PatrolById(route).query_in(world, super::player_units::Roster::OwnerOf(unit));
         if let Some(group) = group {
             world.patrol_groups_mut().get_mut(group).expect("live patrol group handle").retain();
         }

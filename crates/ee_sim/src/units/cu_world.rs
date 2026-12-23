@@ -303,7 +303,7 @@ impl SightChange {
             Self::Toggle { at, on } => return Some(SightPlan::Footprint { at, on, remove: None }),
             Self::Move { from, to } => (from, to),
         };
-        let (player, radius) = super::uu_cases::View(world).sight_source(UnitHandle::opt_u64(unit))?;
+        let (player, radius) = super::uu_cases::View(world).sight_source(unit)?;
         let old = (from.0 as u32, from.1 as u32);
         let new = (to.0 as u32, to.1 as u32);
         if i64::from(from.0) == OFF_MAP {
@@ -324,7 +324,7 @@ impl SightChange {
             to.1 as i32 as f32 + offset,
             radius,
         ];
-        Some(SightPlan::Circle { player: PlayerHandle::from_u64(player), path })
+        Some(SightPlan::Circle { player, path })
     }
 }
 
@@ -351,7 +351,7 @@ pub(super) fn is_passable_by(
         return false;
     }
     let handle = unit.as_handle();
-    if super::uu_cases::View(world).gate_side_part(handle) {
+    if super::uu_cases::View(world).gate_side_part(UnitHandle::from_u64(handle)) {
         return false;
     }
     let command = crate::world::UnitView::from_world_handle(world, handle).map_or(0, |u| u.command_type());
@@ -1066,11 +1066,7 @@ impl super::cu_records::RecordQuery for SquadronQueues {
 
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
-        let extra = super::player_civ::has_power_in(
-            world,
-            super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(unit)),
-            power,
-        );
+        let extra = super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power);
         1..=3 + i64::from(extra)
     }
 
@@ -1759,7 +1755,7 @@ impl crate::units::step::UnitStep<'_> {
     // A handle can remain allocated after its player has removed it from
     // the ID bucket. Check membership immediately before detaching.
     fn detach_loaded_contacts(&mut self, saved_id: u32) -> Option<ContactDrain> {
-        if crate::units::uu_cases::world_unit_in(self.world, saved_id) != UnitHandle::opt_u64(self.handle) {
+        if crate::units::uu_cases::world_unit_in(self.world, saved_id) != self.handle {
             return None;
         }
         self.detach_contacts()

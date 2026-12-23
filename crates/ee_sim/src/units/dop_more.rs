@@ -22,7 +22,7 @@ impl RecordUpdate for RestoreImage {
     fn apply(self, world: &mut crate::World, d: u64) -> Self::Output {
         use super::dm_body::Records;
         let saved = TakeImage.apply(world, d);
-        let unit = super::player_units::UnitQuery::WorldId(saved.unit).resolve(world).unwrap_or_default();
+        let unit = super::player_units::UnitQuery::WorldId(saved.unit).resolve(world);
         bind_source(world, d, unit);
         let player = world.player_at(i64::from(saved.player));
         let (linked, image) = bind_viewer(world, d, player);

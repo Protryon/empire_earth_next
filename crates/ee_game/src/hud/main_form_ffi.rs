@@ -5,6 +5,7 @@
 use crate::hud::hud_direct::FormCallHead;
 use crate::hud::main_form;
 use crate::hud::main_form_calls::Host;
+use crate::input::mouse_modes::MouseMode;
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::Ffi;
 use crate::ui_host::ui14a_direct::with_form_call;
@@ -63,9 +64,9 @@ pub(crate) fn construct(form: FormKey, world: &mut World) {
 }
 
 /// Set the HUD's current interaction mode.
-pub(crate) fn set_ui_state_of(form: usize, state: i64, world: &mut World) {
+pub(crate) fn set_ui_state_of(form: usize, mode: MouseMode, world: &mut World) {
     with_form_call(WorldScope::outputs(world), form, |call| {
-        with_host(call, |host| main_form::set_ui_state(host, state, world))
+        with_host(call, |host| main_form::set_ui_state(host, mode, world))
     });
 }
 
@@ -78,10 +79,7 @@ pub(crate) fn update_input(form: &WorldForm, pass: WorldInput, world: &mut World
     let form = form.key().get();
     with_form_call(WorldScope::outputs(world), form, |call| match pass {
         WorldInput::Keyboard => {
-            let mode = crate::hud::main_form_fields::with_fields(form, |record| {
-                record.mKeyboardModes.get(record.mUIState as usize).copied().unwrap_or_default()
-            })
-            .unwrap_or_default();
+            let mode = crate::hud::main_form_fields::with_fields(form, |record| record.mUIState).unwrap_or_default();
             with_host(call, |host| crate::input::mouse_modes::update_keyboard(host, mode, world))
         }
         WorldInput::Mouse => with_host(call, |host| crate::input::mouse_modes::update_mouse(host, world)),

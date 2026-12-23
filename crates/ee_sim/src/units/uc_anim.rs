@@ -303,15 +303,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     #[cfg(test)]
     let i = animation_fields(h, class, unit, sim_world);
     let o = animate_clock(&i);
-    if o.set_paused {
-        h.edit_unit(row, UnitEdit::AnimationPaused(o.paused), sim_world);
-    }
-    if o.set_frame {
-        h.set_model_frame(unit, o.frame, sim_world);
-    }
-    if o.set_time {
-        h.edit_unit(row, UnitEdit::AnimationTime(o.time), sim_world);
-    }
+    h.apply_clock(row, &o, sim_world);
     if o.stop_sound {
         #[cfg(not(test))]
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
@@ -338,7 +330,8 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     if !same && audio.current.is_some() {
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
     }
-    let params = h.sound_parameters(UnitSound { class, unit, sound }, sim_world);
+    let params =
+        if audio.catalog.unheard() { [0.; 3] } else { h.sound_parameters(UnitSound { class, unit, sound }, sim_world) };
     audio.animation(same, sound as usize, params).apply(h.action_owner(), unit, sim_world);
     steps
 }
@@ -861,7 +854,7 @@ impl HealingPass {
                 }
                 HealingStage::Finish => {
                     // Recheck selection after the last hit-point notification.
-                    if self.healed && super::player_units::selected_panel_in(world, unit, 0).is_some() {
+                    if self.healed && super::player_units::selected_panel_in(world, unit, None).is_some() {
                         crate::world::ui_posts::UiPost::ResetPanel.queue(world);
                     }
                     UnitEdit::RegenerationTimer(self.timer).apply_in(world, unit);

@@ -180,7 +180,7 @@ pub(crate) fn restore_cloaks(
             + 1;
 
         // Camouflage can outlast a cloak aura.
-        let player = super::player_units::Roster::OwnerOf(unit);
+        let player = super::player_units::Roster::OwnerOf(crate::ids::UnitHandle::from_u64(unit));
         if super::player_civ::has_power_in(world, player, POWER_CAMOUFLAGE)
             && world.tech().civ.power(POWER_CAMOUFLAGE).is_some_and(|power| {
                 let cx = &record.complex;
@@ -518,12 +518,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         );
     }
     fn set_animation_model(&mut self, unit: Option<UnitHandle>, frame: u32, sim_world: &mut crate::World) {
-        ModelSource::Animation.place(
-            self.world_owner(),
-            UnitHandle::opt_u64(unit),
-            ModelChange::Frame(frame),
-            sim_world,
-        );
+        if let Some(id) = sim_world.units().id_of_handle(unit) {
+            super::cu_small::place_animation_frame(sim_world, id, frame);
+        }
     }
     fn model_sound1(
         &mut self,

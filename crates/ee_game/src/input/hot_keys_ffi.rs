@@ -12,13 +12,10 @@ struct Shortcut<'a> {
     complexes: Vec<Option<UnitId>>,
 }
 
-/// One of the hot key events and its result; `None` for another form's.
-pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    let action = hot_keys::Shortcut::decode(event)?;
-    let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return Some(0) };
+pub(crate) fn dispatch(action: hot_keys::Shortcut, sim_world: &mut ee_sim::World) {
+    let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return };
     let mut shortcut = Shortcut { owner: manager.owner, camera: &manager.owner.camera, complexes: Vec::new() };
     action.run(&mut shortcut, sim_world);
-    Some(0)
 }
 
 pub(crate) fn select_idle(

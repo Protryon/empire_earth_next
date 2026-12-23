@@ -401,7 +401,7 @@ pub(super) fn farm_id(world: &crate::World, resource: u64) -> u32 {
         return NONE;
     }
     let Some(owner) = part.unit.mComplexUnit.and_then(|id| world.units().get(id)) else { return NONE };
-    if super::rec::standalone_orders(world) && !super::uu::installed_farm(world, owner.as_handle()) {
+    if super::rec::standalone_orders(world) && !super::uu::installed_farm(world, owner.key()) {
         return NONE;
     }
     owner.rts.mUnitID

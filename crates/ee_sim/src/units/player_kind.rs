@@ -52,7 +52,7 @@ impl crate::cp::Selection for Recipient {
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
         let player = match self {
             Self::Player(player) => player,
-            Self::Unit(unit) => super::player_units::Roster::OwnerOf(unit).resolve_key(world),
+            Self::Unit(unit) => super::player_units::Roster::OwnerOf(UnitHandle::from_u64(unit)).resolve_key(world),
             Self::Slot(slot) => Some(crate::app::active::player_at(world, slot)?),
         };
         Some((player, world.player_by_handle(player).filter(|p| p.is_computer())))

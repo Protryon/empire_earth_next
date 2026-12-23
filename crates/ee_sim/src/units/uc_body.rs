@@ -844,16 +844,42 @@ pub trait UcHost {
     fn animation_progress(&mut self, unit: u64) -> (u32, bool, u32) {
         panic!("unexpected animation state lookup for {unit}")
     }
-    fn set_model_frame(&mut self, unit: u64, frame: u32, sim_world: &mut crate::World) {
-        #[cfg(not(test))]
-        crate::units::cu_small::set_animation_frame(
-            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            crate::ids::UnitHandle::from_u64(unit),
-            i64::from(frame),
-            sim_world,
-        );
-        #[cfg(test)]
-        self.edit_unit(unit, UnitEdit::ModelFrame(frame), sim_world);
+    /// The pause, the model's frame and the time that the animation clock decided on.
+    #[cfg(not(test))]
+    fn apply_clock(
+        &mut self,
+        unit: UnitRef,
+        clock: &crate::units::animate::EeUnitsAnimateOut,
+        sim_world: &mut crate::World,
+    ) {
+        let Some(id) = unit.id_in(sim_world.units()) else { return };
+        if clock.set_frame {
+            crate::units::cu_small::place_animation_frame(sim_world, id, clock.frame);
+        }
+        let Some(unit) = sim_world.units_mut().get_mut(id) else { return };
+        if clock.set_paused {
+            unit.complex.mIsAnimationPaused = clock.paused;
+        }
+        if clock.set_time {
+            unit.complex.mAnimationTime = clock.time;
+        }
+    }
+    #[cfg(test)]
+    fn apply_clock(
+        &mut self,
+        unit: UnitRef,
+        clock: &crate::units::animate::EeUnitsAnimateOut,
+        sim_world: &mut crate::World,
+    ) {
+        if clock.set_paused {
+            self.edit_unit(unit, UnitEdit::AnimationPaused(clock.paused), sim_world);
+        }
+        if clock.set_frame {
+            self.edit_unit(unit.handle, UnitEdit::ModelFrame(clock.frame), sim_world);
+        }
+        if clock.set_time {
+            self.edit_unit(unit, UnitEdit::AnimationTime(clock.time), sim_world);
+        }
     }
     #[cfg(not(test))]
     fn start_tick(
@@ -2258,7 +2284,12 @@ pub(crate) mod game {
             class
         }
         fn update_unit_tile(&mut self, unit: u64, matrix: &[[f32; 4]; 4], sim_world: &mut crate::World) {
-            crate::units::uu_body::game::update_tile(self.placement_owner(), unit, matrix, sim_world);
+            crate::units::uu_body::game::update_tile(
+                self.placement_owner(),
+                crate::ids::UnitHandle::from_u64(unit),
+                matrix,
+                sim_world,
+            );
         }
     }
     impl TickHost for SessionGame<'_> {

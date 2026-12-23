@@ -92,7 +92,7 @@ impl Holding {
         let world = &mut *step.world;
         let from = match self {
             Self::Begin => {
-                let t = super::uu_cases::View(world).transform(crate::ids::UnitHandle::opt_u64(unit));
+                let t = super::uu_cases::View(world).transform(unit);
                 let from = Ge3DPoint::new(t.x(), t.y(), t.z());
                 let plane = super::rec::unit_in(world, unit);
                 if home_in(world, plane) == 0 {
@@ -178,7 +178,7 @@ impl super::step::UnitStep<'_> {
             .resolve(world)
             .stats()
             .map_or((0., 0.), |s| (s.mMaxVelocity, s.mMaxAngularVelocity));
-        let location = super::uu_cases::View(world).transform(crate::ids::UnitHandle::opt_u64(unit));
+        let location = super::uu_cases::View(world).transform(unit);
         let Some(side) =
             cr::CircleSide::reachable(location, rates, |tile| crate::astar::cm_unit::can_get_to_in(world, unit, tile))
         else {
@@ -219,7 +219,7 @@ fn carrier_tag(target: super::unit_queries::Target<'_>, plane: u64, index: i32) 
 /// Read the carrier position before dropping the path, then resolve the deck tag.
 pub(super) fn dock_target(step: &mut super::step::UnitStep<'_>) -> Ge3DPoint {
     let carrier = home_in(step.world, super::rec::unit_in(step.world, step.handle));
-    let at = super::uu_cases::View(step.world).transform(carrier);
+    let at = super::uu_cases::View(step.world).transform(crate::ids::UnitHandle::from_u64(carrier));
     step.drop_path();
     let target = super::unit_queries::UnitQueries { unit: carrier, class: None }.resolve(step.world);
     cr::dock_point(&at, carrier_tag(target, crate::ids::UnitHandle::opt_u64(step.handle), 2))
@@ -248,7 +248,7 @@ pub(super) fn approach(
     let deck = carrier_tag(target.resolve(step.world), crate::ids::UnitHandle::opt_u64(unit), 0)?;
     let aircraft = UnitQueries { unit, class };
     let flight = flight_in(step.world, aircraft);
-    let center = super::uu_cases::View(step.world).transform(carrier);
+    let center = super::uu_cases::View(step.world).transform(crate::ids::UnitHandle::from_u64(carrier));
     Some(flight.landing(center, deck, Ge3DPoint::new(x, y, z), steep, |braking| {
         if braking {
             cr::DeckApproach::Brake(
@@ -266,7 +266,7 @@ pub(super) fn approach(
 pub(super) fn launch(mut step: super::step::UnitStep<'_>, class: Option<UnitClassHandle>) -> cr::DeckLaunch {
     let unit = step.handle;
     let carrier = home_in(step.world, super::rec::unit_in(step.world, unit));
-    let center = super::uu_cases::View(step.world).transform(carrier);
+    let center = super::uu_cases::View(step.world).transform(crate::ids::UnitHandle::from_u64(carrier));
     step.drop_path();
     let target = UnitQueries { unit: carrier, class: None };
     let (start, end) = match carrier_tag(target.resolve(step.world), crate::ids::UnitHandle::opt_u64(unit), 0) {
@@ -284,7 +284,7 @@ pub(super) fn launch(mut step: super::step::UnitStep<'_>, class: Option<UnitClas
 pub(super) fn away_from_goal(world: &crate::World, unit: u64) -> bool {
     let plane = UnitQueries { unit, class: None }.resolve(world);
     let carrier = home_in(world, plane.unit());
-    let center = super::uu_cases::View(world).transform(carrier);
+    let center = super::uu_cases::View(world).transform(crate::ids::UnitHandle::from_u64(carrier));
     let target = UnitQueries { unit: carrier, class: None }.resolve(world);
     let deck = cr::dock_point(&center, carrier_tag(target, unit, 0));
     let goal = plane
