@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Woodcutters who change jobs
+
+Classic now forgets a trip to a tree when the entire crew
+gets an accepted order to enter a building. On [seven
+affected maps](CLASSIC_TREE_HANDOFF.md) that removed all
+nine false loss reports. Six games kept exactly the same
+simulation. On 968 Classic lost 30 fewer citizens but ended
+with nine fewer soldiers. The reason to ship this is that
+a building upgrade should never count as a raid on the woods.
+
 ## Orders for returning armies and work crews
 
 From Copper, a town attack still withdrawing after three minutes
