@@ -329,9 +329,12 @@ fn a_handler_reads_the_data_and_changes_none_of_it() {
                 function() seen = 1 end,
                 function() other = 1 end,
             }
+            ee.rules.combat.damage.minimum = 4
             ee.on("tick_end", function()
                 calls = calls + 1
                 assert(unit "h1-4 Alexander the Great (heal)".mHitPoints == 777 and seen == 0 and unit:count() > 100)
+                assert(ee.rules.combat.damage.minimum == 4)
+                assert(not pcall(function() ee.rules.combat.damage.minimum = 1 end))
                 assert(ee.epochs.bronze:name() and pcall(function() return other end) == false)
                 for i, try in ipairs(tries) do
                     local done, why = pcall(try)

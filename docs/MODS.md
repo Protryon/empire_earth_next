@@ -94,10 +94,39 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
   others, and with it on, that is false.
 - A row can be left out (`unit("Zeppelin"):remove()`). Entries of civbuilder.yaml and civpowers.yaml that name it go
   with it.
-- Two words are this game's own: `civ_power`, the rows of dbcivpowers, and `ee.leave_out_maps { "Mars" }`, which takes
-  random maps off the lists.
+- Three words are this game's own: `civ_power`, the rows of dbcivpowers; `ee.rules` (next section); and
+  `ee.leave_out_maps { "Mars" }`, which takes random maps off the lists (it adds to `ee.rules.gameoptions.maps_left_out`).
 - An epoch can be added, moved or left out (`ee.epochs.space:remove()`). Its technologies go with it, a unit of that
   epoch is of none, and what was obsolete from it on never is.
+
+## Rules
+
+`ee.rules` holds the rules documents of `data/db` ([DATA_FORMATS.md](DATA_FORMATS.md) 8.8) by the names in the files:
+`combat`, `gameoptions`, `civbuilder`, `civpowers` and `aipersonalities`. OpenEE64 has no such thing, so a mod for both
+games tests `if ee.rules then`.
+
+```lua
+local rules = ee.rules
+rules.combat.damage.minimum = 2
+rules.combat.damage { ally_factor = 0.5, fanatic_factor = "fanaticism.F2" }   -- several keys, checked together
+rules.combat.morale.buildings:append(unit "b  Town Center")                    -- a row stands for its id
+
+local options = rules.gameoptions
+options.map_sizes:append { id = "vast", name = "vast_map", tiles = 300, script_size = 5 }   -- name: a string's key
+options.map_sizes.small.tiles = 64                -- an entry of a list by its id, or by its place: map_sizes[2]
+options.map_sizes:remove("tiny")
+options.defeat_without_recovery = nil             -- a key left out has the game's default
+for _, size in ipairs(options.map_sizes) do ee.log(size.id, size.tiles) end
+```
+
+- Each write is checked by the game's own reader of the document: an unknown key, a wrong type, a number out of its
+  range, or an id that names nothing is an error at that line, and changes nothing. Two keys that depend on each other
+  (`start` and `full` of `epoch_pressure`) are changed in one block.
+- A key that a document does not say is an error to read; in an entry of a list it is nil.
+- An entry of civpowers or an effect is found by its `power` or its place. An entry that names a row goes with it when a
+  mod takes the row out.
+- Only a simulation mod changes them, while its scripts first run. A cosmetic mod and a handler can read them.
+- What epochs.yaml says (songs, the citizen's looks) belongs to the epochs, not to `ee.rules`.
 
 ## Upgrade lines, civilizations and traits
 
@@ -247,7 +276,8 @@ be deleted at any time.
 ## How it works
 
 1. `manifest` finds the mods and puts them in order: the player's, with each mod after those it requires.
-2. The scripts edit the tables' compiled rows (`table`, `things`), so a number a script sees is the game's number.
+2. The scripts edit the tables' compiled rows (`table`, `things`), so a number a script sees is the game's number, and
+   the rules documents' text (`rules`).
 3. `emit` writes each changed table as text again, with an id on every row and every reference as an id. The epochs
    are numbered by their new order, and every table that names one is written too.
 4. The result is compiled and compared with the edited rows, byte for byte. A difference fails the load.

@@ -1153,6 +1153,12 @@ impl Content {
         }
     }
 
+    /// Takes other ids for a table than those of its text: references are looked up among them from here on.
+    pub fn set_ids(&mut self, table: &'static Table, ids: BTreeMap<i64, Bytes>) {
+        let keys = ids.iter().map(|(key, id)| (id.clone(), *key)).collect();
+        self.indexes.insert(table.name, Arc::new(Index { keys, ids }));
+    }
+
     /// The number of listed rows of a table (epochs: the epoch count).
     pub fn count(&mut self, table_name: &str) -> Res<i64> {
         let Some(t) = find_table(table_name.as_bytes()) else {

@@ -11,6 +11,7 @@
 //!   database        the tables as the scripts have left them, and the epochs' chain
 //!   things          what a script does to them, by OpenEE64's rules
 //!   upgrade_line    the technologies, effects and buttons of a line of upgrades
+//!   rules           the rules documents, as scripts change them
 //!   civilizations   the traits, tags and civilizations that scripts declare
 //!   script          the Lua state over `things`
 //!   handlers        the handlers of a game's events, in states of its own
@@ -29,6 +30,7 @@ mod kinds;
 pub mod manifest;
 pub mod media;
 mod ops;
+mod rules;
 mod script;
 pub mod strings;
 mod table;
@@ -86,8 +88,6 @@ pub struct Loaded {
     pub strings: Vec<ModString>,
     /// What the mods say of civilizations.
     pub civilizations: CivilizationMods,
-    /// The random maps that are not offered, by their scripts' names.
-    pub maps_left_out: Vec<String>,
     /// The scripts, for the games to come: None when no mod has a handler or a property.
     pub scripts: Option<Scripts>,
     /// What the mods keep in a game, in the order that a [`Game`] knows them by.
@@ -204,7 +204,6 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         }
     }
     let given = strings.given();
-    let maps_left_out = declared.maps_left_out.clone();
     let mut events = EventSet::default();
     handlers.iter().for_each(|h| events.insert(h.event));
     let scripts = (!events.is_empty() || !properties.is_empty()).then(|| Scripts {
@@ -218,18 +217,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         properties: properties.clone(),
         events,
     });
-    Ok(Loaded {
-        texts,
-        strings: given,
-        civilizations,
-        maps_left_out,
-        scripts,
-        properties,
-        running,
-        found,
-        left_out,
-        log,
-    })
+    Ok(Loaded { texts, strings: given, civilizations, scripts, properties, running, found, left_out, log })
 }
 
 /// The properties' order: the same on every machine, whatever order the scripts declare them in.
