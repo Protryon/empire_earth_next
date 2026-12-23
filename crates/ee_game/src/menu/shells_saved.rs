@@ -45,26 +45,26 @@ pub(crate) fn hud_saved_group_click(
     record: impl FnOnce(u32, SavedGroup),
     sim_world: &ee_sim::World,
 ) {
-    use crate::hud::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
+    use ee_sim::game_ids::EESoundID;
     if click.right_button {
         if occupied {
             record(group, SavedGroup::default());
             c.send_saved_group_clear(group);
         }
-        c.mf_play_sound(EE_SCREENS_MF_SOUND_BUTTON2);
+        c.mf_play_sound(EESoundID::kSoundButton2);
     } else if c.current_player(sim_world).is_some() {
         if click.double {
             if occupied {
                 c.send_saved_group_select(group, true);
             }
-            c.mf_play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
+            c.mf_play_sound(EESoundID::kSoundButton1);
             return;
         }
         if !occupied {
             let unit = c.selected_first_unit(sim_world);
             record(group, face(c, unit, sim_world));
         }
-        c.mf_play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
+        c.mf_play_sound(EESoundID::kSoundButton1);
         if click.shift {
             c.send_saved_group_add_selection(group);
         } else if occupied {

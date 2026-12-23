@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1483,5 +1483,5 @@
+                 for _ = 1, i do
+                     local quote = paid and ai.improve_cost(classes[j], list[i])
+-                    if quote and draws(quote) then break end
++                    if quote and draws(quote) and #ai.units{type = classes[j], limit = 4} < 4 then break end
+                     if ai.improve(unit, list[i]) ~= "ok" then
+                         break

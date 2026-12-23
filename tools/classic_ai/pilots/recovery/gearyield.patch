@@ -1,0 +1,50 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1428,4 +1428,33 @@
+ end
+
++-- Give a common field unit a first level of attack or health if
++-- one of the planned attributes has no price. Compare the quote to
++-- 15% of the class already in play. Ignore possible future recruits.
++local function improvement_value(view, class, list, count)
++    local function total(q)
++        return q.food + q.wood + q.stone + q.gold + q.iron
++    end
++    local slot, used = nil, {}
++    for i = 1, count do
++        used[list[i]] = true
++        local q = ai.improve_cost(class, list[i])
++        if q and total(q) == 0 and not slot then slot = i end
++    end
++    if not slot then return end
++    local info = R.class_of(class)
++    if info.category ~= "soldier" or not info.cost then return end
++    local units = #ai.units{type = class}
++    local limit = total(info.cost) * units * 15 // 100
++    local food = 2 * (U.cost(C.citizen).food or 0)
++    for _, what in ipairs({1, 9}) do
++        local q = not used[what] and ai.improve_cost(class, what)
++        if q and q.level == 1 and q.max >= 1 and total(q) > 0 and total(q) <= limit
++                and view.stock.food >= food + q.food then
++            list[slot] = what
++            return slot
++        end
++    end
++end
++
+ -- CreateGroup (MakePlan, PlaceSubGroups): a sub-group of the selection, its held units taken, its slots requested
+ -- through Personnel. Returns the group, or nil
+@@ -1464,6 +1493,11 @@
+             end
+             shuffle(list)
+-            for i = 1, math.min(b.num_improved_attributes or 0, #list) do
+-                for _ = 1, i do
++            local count = math.min(b.num_improved_attributes or 0, #list)
++            local fallback
++            if view.era >= ERA.copper and U.hire_for_jobs(memory) then
++                fallback = improvement_value(view, classes[j], list, count)
++            end
++            for i = 1, count do
++                for _ = 1, i == fallback and 1 or i do
+                     if ai.improve(unit, list[i]) ~= "ok" then
+                         break

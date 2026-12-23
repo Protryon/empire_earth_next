@@ -12,6 +12,7 @@ pub(crate) mod chat;
 #[path = "hud_dialog.rs"]
 pub(crate) mod dialog;
 
+use crate::hud::main_form::{ControlGroup, UnitMenu};
 use crate::hud::status_box::{BoxBar, BoxControl};
 use std::collections::BTreeMap;
 
@@ -107,17 +108,22 @@ pub(crate) fn record_visible(index: u32, shown: bool) {
     super::mailbox::mailbox(|m| m.hud.shown.insert(index, shown));
 }
 
-pub(crate) fn record_group(group: u32, enabled: bool) {
-    super::mailbox::mailbox(|m| m.hud.groups.insert(group, enabled));
+pub(crate) fn record_group(group: ControlGroup, enabled: bool) {
+    super::mailbox::mailbox(|m| m.hud.groups.insert(group as u32, enabled));
 }
 
 #[cfg(not(test))]
-pub(crate) fn group_enabled(group: u32) -> bool {
-    super::mailbox::mailbox(|m| m.hud.group_enabled(group))
+pub(crate) fn group_enabled(group: ControlGroup) -> bool {
+    super::mailbox::mailbox(|m| m.hud.group_enabled(group as u32))
 }
 
 pub(crate) fn record_background(id: u32, shown: bool) {
     super::mailbox::mailbox(|m| m.hud.backgrounds.insert(id, shown));
+}
+
+pub(crate) fn close_menu(menu: UnitMenu) {
+    record_group(menu.controls(), false);
+    record_background(menu.background(), false);
 }
 
 /// The box's controls differ from both the form indices and the order in which the panel binds them.

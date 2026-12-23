@@ -63,23 +63,25 @@ fn replays_the_single_player_golden() {
         let player_line = a + out.len();
         let mp = if valid { "0" } else { &lines[player_line][lines[player_line].len() - 1..] };
         out.push(format!("  player {player} mp {mp}"));
-        let table = random_map_slots();
         for s in 0..16 {
             let golden = lines[player_line + 1 + s];
             if !valid {
                 out.push(golden.to_string());
                 continue;
             }
-            let t = table[s];
-            let name = match t.source {
-                EE_SCREENS_SP_HUMAN => shown.as_str(),
-                EE_SCREENS_SP_COMPUTER => COMPUTER,
-                _ => "",
+            let slot = RANDOM_MAP_SLOTS[s];
+            let name = match slot {
+                StartSlot::Human => shown.as_str(),
+                StartSlot::Computer => COMPUTER,
+                StartSlot::Closed => "",
             };
-            let kind = if t.source == EE_SCREENS_SP_CLOSED { 3 } else { t.kind };
+            let (kind, colour, place, local, ready) = match slot {
+                StartSlot::Human => (1, s, s, 1, 1),
+                StartSlot::Computer => (0, s, s, 0, 1),
+                StartSlot::Closed => (3, 0, 4, 0, 0),
+            };
             out.push(format!(
-                "  slot {s} type {kind} colour {} slot {} local {} ready {} team 0 loaded 3 b36 1 name {name}",
-                t.color, t.slot, t.local as u8, t.ready as u8
+                "  slot {s} type {kind} colour {colour} slot {place} local {local} ready {ready} team 0 loaded 3 b36 1 name {name}"
             ));
         }
         let b = starts.get(n + 1).copied().unwrap_or(lines.len());

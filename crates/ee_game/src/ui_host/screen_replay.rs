@@ -188,7 +188,7 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_MG_SHOW_DIALOG => mg_show_dialog(c),
         EE_SCREENS_GAME_MG_ENTITY_GROUP => {
-            mg_entity_group(c, form, a, sim_world);
+            mg_entity_group(c, form, crate::hud::main_form::ControlGroup::from_number(a.into()).unwrap(), sim_world);
             0
         }
         EE_SCREENS_GAME_MG_SET_HIDDEN_MODE => {

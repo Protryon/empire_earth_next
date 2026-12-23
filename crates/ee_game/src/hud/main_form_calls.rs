@@ -7,7 +7,7 @@ use crate::hud::hud_views::{self, Targets};
 use crate::hud::main_form::*;
 use crate::hud::main_form_fields::EeScreensMainFormFields;
 use crate::hud::main_game::MainGameEvent;
-use crate::hud::statistics::STATISTICS_PANEL;
+use crate::hud::resource::Resource;
 use crate::iced_ui::hud::{CTL_CONTROL_GROUP_FIRST, CTL_TITLE};
 use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
@@ -119,7 +119,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn has_player(&mut self, world: &mut World) -> bool {
         hud_views::has_player(world)
     }
-    fn resource(&mut self, resource: i64, world: &mut World) -> i32 {
+    fn resource(&mut self, resource: Resource, world: &mut World) -> i32 {
         hud_views::resource(resource, world)
     }
     fn population(&mut self, world: &mut World) -> i32 {
@@ -188,23 +188,17 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn set_tooltip_shadow(&mut self, shadow: bool) {
         self.c.mf_set_tooltip_shadow(self.rec, shadow);
     }
-    fn entity_group(&mut self) -> Option<i64> {
-        self.read(|r| r.mEntityGroupSet.then_some(i64::from(r.mEntityGroup)))
+    fn entity_group(&mut self) -> Option<ControlGroup> {
+        self.read(|r| r.mEntityGroup)
     }
-    fn set_entity_group_field(&mut self, group: i64) {
-        self.write(|r| {
-            r.mEntityGroupSet = true;
-            r.mEntityGroup = group as i32;
-        });
+    fn set_entity_group_field(&mut self, group: ControlGroup) {
+        self.write(|r| r.mEntityGroup = Some(group));
     }
     fn clear_entity_group(&mut self) {
-        self.write(|r| r.mEntityGroup = 0);
+        self.write(|r| r.mEntityGroup = None);
     }
-    fn clear_entity_group_set(&mut self) {
-        self.write(|r| r.mEntityGroupSet = false);
-    }
-    fn set_current_group(&mut self, group: u32) {
-        self.write(|r| r.mCurrentGroup = group);
+    fn set_main_panel(&mut self, panel: MainPanel) {
+        self.write(|r| r.mCurrentGroup = panel);
     }
     fn set_media_id(&mut self, media: i32) {
         self.write(|r| r.mMediaID = media);
@@ -261,22 +255,21 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the panel groups. Chat, diplomacy, options and civilization panels have none of these calls.
 
     fn reset_group(&mut self, _: &mut World) {
-        if self.c.mf_current_group(self.rec) == 0 {
+        if self.c.mf_current_group(self.rec) == MainPanel::Unit {
             self.c.mf_group_reset(self.rec);
         }
     }
     fn refresh_group(&mut self, world: &mut World) {
         match self.c.mf_current_group(self.rec) {
-            0 => self.c.mf_group_refresh(self.rec, world),
-            STATISTICS_PANEL => self.c.refresh_statistics(world),
-            _ => {}
+            MainPanel::Unit => self.c.mf_group_refresh(self.rec, world),
+            MainPanel::Statistics => self.c.refresh_statistics(world),
         }
     }
     fn group_wants_refresh(&mut self, world: &mut World) -> bool {
-        self.c.mf_current_group(self.rec) == 0 && self.c.mf_group_wants_refresh(self.rec, world)
+        self.c.mf_current_group(self.rec) == MainPanel::Unit && self.c.mf_group_wants_refresh(self.rec, world)
     }
     fn select_group(&mut self, world: &mut World) {
-        if self.c.mf_current_group(self.rec) == STATISTICS_PANEL {
+        if self.c.mf_current_group(self.rec) == MainPanel::Statistics {
             self.c.select_statistics(world);
         }
     }
@@ -427,7 +420,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn apply_master_volume(&mut self) {
         self.c.mf_master_volume();
     }
-    fn play_sound(&mut self, sound: i64) {
+    fn play_sound(&mut self, sound: ee_sim::game_ids::EESoundID) {
         self.c.mf_play_sound(sound);
     }
     fn play_time(&mut self, sample: u32) -> i32 {
@@ -540,8 +533,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         #[cfg(not(test))]
         crate::input::hud_shortcuts::live::Shortcuts::for_owner(self.form()).enable(group, enabled);
     }
-    fn enable_entity_group(&mut self, group: i64, enabled: bool) {
-        hud_model::record_group(group as u32, enabled);
+    fn enable_entity_group(&mut self, group: ControlGroup, enabled: bool) {
+        hud_model::record_group(group, enabled);
     }
     fn show_background(&mut self, id: u32, shown: bool) {
         hud_model::record_background(id, shown);
@@ -943,10 +936,10 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
             self.c.mf_gate_cancel(self.rec, world);
         }
     }
-    fn entity_group_enabled(&mut self, group: i64) -> bool {
+    fn entity_group_enabled(&mut self, group: ControlGroup) -> bool {
         self.c.md_entity_enabled(self.rec, group)
     }
-    fn select_entity_group(&mut self, group: i64, world: &mut World) {
+    fn select_entity_group(&mut self, group: ControlGroup, world: &mut World) {
         self.c.md_set_entity_group(self.rec, group, world);
     }
     fn clear_camera_targets(&mut self, world: &mut World) {
