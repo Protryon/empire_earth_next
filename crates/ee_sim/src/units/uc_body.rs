@@ -2202,7 +2202,7 @@ pub(crate) mod game {
         /// Only goals with dynamic locations need a callback. Re-resolve
         /// the model and current angles on return, keeping the goal's point.
         pub(crate) fn update_turrets(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-            crate::units::cls_status_host::turn_turrets(self.records.owner, UnitHandle::opt_u64(unit), sim_world);
+            crate::units::cls_status_host::turn_turrets(self.records.owner, unit, sim_world);
         }
 
         pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
@@ -2420,12 +2420,7 @@ pub(crate) mod game {
             unit: Option<UnitHandle>,
             sim_world: &mut crate::World,
         ) {
-            crate::units::cls_status_host::ee_units_st_camouflage_in(
-                self.records.owner,
-                class,
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            crate::units::cls_status_host::ee_units_st_camouflage_in(self.records.owner, class, unit, sim_world);
         }
         fn advance_effects(
             &mut self,

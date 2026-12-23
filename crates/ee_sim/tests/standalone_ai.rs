@@ -1590,7 +1590,7 @@ fn installed_aircraft_choose_a_reachable_holding_side_before_drawing_a_tie_break
             plane.physical_model.location.m[0][3] = x as f32 + 0.5;
             plane.complex.mCurrentPhysicsOrder = 99;
         });
-        store.update(|sim_world| ee_units_cr_circle_side(&store, handle, sim_world));
+        store.update(|sim_world| ee_units_cr_circle_side(&store, UnitHandle::from_u64(handle), sim_world));
         let order = store.inspect(|world| world.units().get(key).unwrap().complex.mCurrentPhysicsOrder);
         if let Some(chosen) = side {
             assert_eq!(order, chosen);

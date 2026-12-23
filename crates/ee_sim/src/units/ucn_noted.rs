@@ -170,7 +170,7 @@ pub(super) fn can_unload_at(
             }
             let mut view = TransportView::new(w, sim_world);
             let cls = view.class(class);
-            tr::can_unload_at(&mut view, cls, UnitHandle::opt_u64(transport), x, y, sim_world)
+            tr::can_unload_at(&mut view, cls, transport, x, y, sim_world)
         },
         sim_world,
     );
@@ -232,7 +232,7 @@ fn filter_in(
     }
     let mut view = TransportView::new(w, w);
     let cls = view.class(class);
-    tr::filter_loadable(&mut view, cls, units, transport, rejected, w);
+    tr::filter_loadable(&mut view, cls, units, UnitHandle::from_u64(transport), rejected, w);
     if n.is_on() {
         n.ul(w, units).ul(w, rejected);
     }
@@ -293,17 +293,7 @@ pub(super) fn rendezvous_tiles(
         |n, w| {
             n.c(w, class).ul(w, units).u(w, UnitHandle::opt_u64(transport));
         },
-        |map, cls| {
-            tr::rendezvous_tiles(
-                map,
-                cls,
-                units,
-                UnitHandle::opt_u64(transport),
-                &mut carrier,
-                &mut passenger,
-                sim_world,
-            )
-        },
+        |map, cls| tr::rendezvous_tiles(map, cls, units, transport, &mut carrier, &mut passenger, sim_world),
         sim_world,
     );
     n.t(carrier).t(passenger);
@@ -327,7 +317,7 @@ pub(super) fn unload_tiles(
         |n, w| {
             n.c(w, class).u(w, UnitHandle::opt_u64(transport)).t(destination);
         },
-        |map, cls| tr::Unload::read(map, cls, UnitHandle::opt_u64(transport), destination, &mut out, sim_world),
+        |map, cls| tr::Unload::read(map, cls, transport, destination, &mut out, sim_world),
         sim_world,
     );
     if let Some(plan) = plan {
@@ -351,7 +341,7 @@ pub fn height_at_in(world: &crate::World, class: Option<UnitClassHandle>, unit: 
     let r = super::cls_air::height_at(
         &mut super::uu_cases::View(world),
         &fields,
-        unit,
+        UnitHandle::from_u64(unit),
         ee_base::math::types::Ge3DPoint { x, y, z },
         world,
     );
@@ -452,12 +442,7 @@ pub(super) fn return_to_airport(
         },
         sim_world,
     );
-    let r = crate::units::cls_carrier_host::ee_units_cr_return_to_airport(
-        owner,
-        class,
-        UnitHandle::opt_u64(unit),
-        sim_world,
-    ) != 0;
+    let r = crate::units::cls_carrier_host::ee_units_cr_return_to_airport(owner, class, unit, sim_world) != 0;
     n.i(i64::from(r));
     ResultNote::State(UnitHandle::opt_u64(unit)).commit(owner, n, sim_world);
     r
@@ -516,7 +501,7 @@ pub(super) fn next_flight_state(
         },
         sim_world,
     );
-    let r = crate::units::cls_host::ee_units_cls_next_flight_state(owner, UnitHandle::opt_u64(unit), sim_world);
+    let r = crate::units::cls_host::ee_units_cls_next_flight_state(owner, unit, sim_world);
     n.i(i64::from(r));
     n.commit(sim_world);
     r
@@ -606,20 +591,28 @@ impl FlightPlan {
             Self::Runway(n, start, (dx, dy)) => {
                 let mut game = ClsGame::new(owner);
                 if landing {
-                    cls_air::approach_runway(&mut game, class, start, unit, dx, dy, sim_world);
+                    cls_air::approach_runway(&mut game, class, start, UnitHandle::from_u64(unit), dx, dy, sim_world);
                 } else {
-                    cls_air::take_off_from_runway(&mut game, class, start, unit, dx, dy, sim_world);
+                    cls_air::take_off_from_runway(
+                        &mut game,
+                        class,
+                        start,
+                        UnitHandle::from_u64(unit),
+                        dx,
+                        dy,
+                        sim_world,
+                    );
                 }
                 ResultNote::State(unit).commit(owner, n, sim_world);
             }
             Self::Land(n, approach) => {
                 if let Some(approach) = approach {
-                    ClsGame::new(owner).land(unit, approach, sim_world);
+                    ClsGame::new(owner).land(UnitHandle::from_u64(unit), approach, sim_world);
                 }
                 ResultNote::State(unit).commit(owner, n, sim_world);
             }
             Self::Launch(n, launch) => {
-                launch.finish(&mut ClsGame::new(owner), class, unit, sim_world);
+                launch.finish(&mut ClsGame::new(owner), class, UnitHandle::from_u64(unit), sim_world);
                 ResultNote::Takeoff(unit).commit(owner, n, sim_world);
             }
         }
@@ -639,7 +632,7 @@ pub(super) fn away_from_goal(
             if n.is_on() {
                 n.c(w, class).s(w, UnitHandle::opt_u64(unit)).home(w, UnitHandle::opt_u64(unit));
             }
-            super::cls_carrier_host::away_from_goal(w, UnitHandle::opt_u64(unit))
+            super::cls_carrier_host::away_from_goal(w, unit)
         },
         sim_world,
     );
@@ -912,7 +905,7 @@ pub(super) fn can_load(
         |n, w| {
             n.c(w, class).u(w, UnitHandle::opt_u64(transport)).u(w, unit);
         },
-        |map, cls| tr::Boarding::read(map, cls, UnitHandle::opt_u64(transport), unit, sim_world),
+        |map, cls| tr::Boarding::read(map, cls, transport, UnitHandle::from_u64(unit), sim_world),
         sim_world,
     );
     let r = boarding.finish(&mut ClsGame::new(owner), sim_world);
@@ -936,7 +929,7 @@ pub(super) fn can_unload_near(
         |n, w| {
             n.c(w, class).u(w, UnitHandle::opt_u64(transport)).u(w, cargo).t(unload).t(first).t(destination);
         },
-        |map, cls| tr::Trial::read(map, cls, UnitHandle::opt_u64(transport), cargo, unload, first, destination),
+        |map, cls| tr::Trial::read(map, cls, transport, UnitHandle::from_u64(cargo), unload, first, destination),
         sim_world,
     );
     let r = trial.is_some_and(|trial| trial.run(&mut ClsGame::new(owner), sim_world));
@@ -1073,9 +1066,9 @@ pub(super) fn gate_near_in(
         n.c(view.0, class).u(view.0, unit);
     }
     let result = if passers {
-        super::cls_building::passer_near(view, unit, sim_world)
+        super::cls_building::passer_near(view, UnitHandle::from_u64(unit), sim_world)
     } else {
-        super::cls_building::enemies_near(view, unit, sim_world)
+        super::cls_building::enemies_near(view, UnitHandle::from_u64(unit), sim_world)
     };
     n.i(i64::from(result));
     n.commit(view.0);
