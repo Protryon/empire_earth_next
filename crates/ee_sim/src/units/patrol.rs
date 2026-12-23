@@ -963,7 +963,7 @@ mod tests {
             if retained {
                 world.units_mut().add_holder(last_id);
             }
-            let result = PointChange::Begin { goal, unit: unit, movement: PatrolMove::Step }.prepare_in(&mut world);
+            let result = PointChange::Begin { goal, unit, movement: PatrolMove::Step }.prepare_in(&mut world);
             if retained {
                 assert!(matches!(result, ControlFlow::Break(true)));
                 assert_eq!(world.units().holders(last_id), Some(1));

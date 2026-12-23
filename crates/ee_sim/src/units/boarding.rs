@@ -9,7 +9,6 @@
 //! goal takes its units sorted by id with no id twice, and the boarding units take their clones in that order
 //! (`EEUGRust::NewLoad` sorted the caller's vector in place).
 
-use crate::ids::PlayerHandle;
 use crate::units::group::{in_formation_slot, world_unit};
 use crate::units::host::{
     EeGoalSpec, GroupGoal, GroupRef, GroupStart, Host, LoadCarrier, LoadGoalRef, EE_UNITS_LOAD_CAN_GARRISON,
@@ -240,6 +239,7 @@ pub fn load_transport(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::PlayerHandle;
     use crate::units::host::tests::{Call, MockHost};
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::units::store::EeUnitRecord;

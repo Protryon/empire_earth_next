@@ -1081,7 +1081,7 @@ pub mod game {
             sim_world: &mut crate::World,
         ) {
             if self.markers {
-                crate::units::ag_host::MarkerSource::Player { player: player, target, queue }.send(
+                crate::units::ag_host::MarkerSource::Player { player, target, queue }.send(
                     group.id(),
                     command,
                     sim_world,
@@ -1482,7 +1482,7 @@ pub mod game {
             crate::units::ag::split_calamity_casters(
                 &mut AgGame { owner: self.owner, markers: self.markers },
                 group.id(),
-                crate::units::ag::CastOrder { player: player, class, technology, target },
+                crate::units::ag::CastOrder { player, class, technology, target },
                 sim_world,
             );
         }

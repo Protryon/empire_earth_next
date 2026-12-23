@@ -51,9 +51,9 @@ pub(crate) enum WorldFixup {
     ClearGhosts,
     ReleaseContacts,
     #[cfg(not(test))]
-    Contacts(Vec<(crate::ids::UnitHandle, u32, Vec<u32>)>),
+    Contacts(Vec<(UnitHandle, u32, Vec<u32>)>),
     Unit {
-        unit: crate::ids::UnitHandle,
+        unit: UnitHandle,
         saved_id: u32,
         state: Box<crate::units::dop_load::EeUnitsLiveState>,
     },
@@ -77,7 +77,7 @@ pub(crate) enum OutsideWorld {
     #[cfg(not(test))]
     Ghosts(Vec<usize>),
     #[cfg(not(test))]
-    Contacts(Vec<(crate::ids::UnitHandle, u32, Vec<u32>)>),
+    Contacts(Vec<(UnitHandle, u32, Vec<u32>)>),
     #[cfg(not(test))]
     Model(crate::units::dop_load::LoadedTurrets, crate::units::host_fwd::UnitModel),
 }
@@ -105,11 +105,7 @@ impl OutsideWorld {
             #[cfg(not(test))]
             Self::Ghosts(units) => {
                 for unit in units {
-                    crate::units::cu_fwd_view::release_unit_ref_in(
-                        owner,
-                        crate::ids::UnitHandle::from_u64(unit as u64),
-                        sim_world,
-                    );
+                    crate::units::cu_fwd_view::release_unit_ref_in(owner, UnitHandle::from_u64(unit as u64), sim_world);
                 }
                 return Some(WorldFixup::ClearGhosts);
             }

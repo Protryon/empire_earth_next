@@ -3,7 +3,7 @@
 //! Other orders visit every eligible building and may enqueue five times.
 
 use crate::ids::PlayerHandle;
-use crate::units::host::{GroupRef, Host, EE_UNIT_ID_NONE};
+use crate::units::host::{GroupRef, Host, PlayerRef, EE_UNIT_ID_NONE};
 
 /// `kTechNone`
 const TECH_NONE: i32 = 100000;
@@ -196,6 +196,7 @@ fn research_technology(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::PlayerHandle;
     use crate::units::host::tests::{Call, MockHost};
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::units::store::EeUnitRecord;

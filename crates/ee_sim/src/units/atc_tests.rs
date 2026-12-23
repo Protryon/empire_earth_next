@@ -567,7 +567,7 @@ fn retirement_keeps_the_controller_visible_and_rechecks_generation_after_callbac
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     initialize_player(&mut world, player);
     let original = world.player_by_handle(player).unwrap().objects.mAirTraffic[0].unwrap();
-    let mut state = RetireControl { player: player, index: 0, controller: None, slot: 0 };
+    let mut state = RetireControl { player, index: 0, controller: None, slot: 0 };
     world.atcs_mut().get_mut(original).unwrap().slots.push(Slot::new(SavedUnitId::new(0)));
     assert_eq!(state.apply_in(&mut world), Some(original));
     assert_eq!(world.player_by_handle(player).unwrap().objects.mAirTraffic[0], Some(original));
@@ -794,7 +794,7 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     assert!(matches!(order.advance(&mut world), Continue(false)));
     assert!(world.unit_ids.unregister(42, unit.raw()));
     assert!(order.select(&world).is_none());
-    let mut queue = Controller::Airport { unit: unit, traffic: None };
+    let mut queue = Controller::Airport { unit, traffic: None };
     assert_eq!(Some(queue.resolve(&world).unwrap().id()), controls[0]);
     let mut request = Controller::Aircraft(unit);
     assert_eq!(Some(request.resolve(&world).unwrap().id()), controls[0]);
@@ -805,9 +805,9 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     let selected = order.queue.as_mut().unwrap();
     assert_eq!(Some(selected.source.resolve(&world).unwrap().id()), controls[0]);
     assert!(matches!(selected.phase.mode,Cancel::Idle{airport,filter:DepartureFilter::All} if airport == key));
-    let mut remove = Controller::Airport { unit: unit, traffic: Some(3) };
+    let mut remove = Controller::Airport { unit, traffic: Some(3) };
     assert_eq!(Some(remove.resolve(&world).unwrap().id()), controls[2]);
-    let mut invalid = Controller::Airport { unit: unit, traffic: Some(0) };
+    let mut invalid = Controller::Airport { unit, traffic: Some(0) };
     assert!(invalid.resolve(&world).is_none());
 }
 
