@@ -2,6 +2,7 @@
 //! the same for both.
 
 use ee_base::plat_core::utf8;
+use ee_base::string_ids;
 
 crate::menu::menu_event::screen_events! {
     /// What the form does, by the numbers of its events.

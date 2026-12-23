@@ -10,6 +10,7 @@
 
 use crate::hud::resource::Resource;
 use crate::menu::menu_event::screen_events;
+use ee_base::string_ids;
 use ee_sim::ids::PlayerId;
 
 screen_events! {

@@ -5,6 +5,7 @@ use crate::hud::main_form::{ClockMode, ControlGroup, HotKeyMode, MainPanel};
 use crate::hud::main_group::Behavior;
 use crate::iced_ui::ScreenId;
 use crate::input::mouse_modes::MouseMode;
+use ee_base::string_ids;
 
 /// What the main game form's buttons, hot keys and posted events ask for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

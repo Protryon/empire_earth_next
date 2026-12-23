@@ -298,7 +298,7 @@ fn fixture_queues_the_same_control_changes_and_rejects_unusable_targets() {
     ] {
         assert_eq!(fixture(control, input), screen.update(message));
     }
-    assert_eq!(fixture(u32::MAX, FixtureAct::Check(true)), None);
+    assert_eq!(Action::from_fixture(&controls, u32::MAX, FixtureAct::Check(true)), None);
     assert_eq!(fixture(Id::MusicVolume, FixtureAct::Click), None);
     assert_eq!(fixture(Id::MusicOff, FixtureAct::Check(false)), None);
     assert_eq!(fixture(Id::Quality, FixtureAct::Pick(6)), None);

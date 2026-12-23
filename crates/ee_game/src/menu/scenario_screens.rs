@@ -6,6 +6,7 @@
 //!
 //! Intro events are posted without a form.
 
+use ee_base::string_ids;
 use std::cell::RefCell;
 
 use ee_base::plat_core::utf8;

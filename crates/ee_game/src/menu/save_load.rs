@@ -3,6 +3,7 @@
 //! the save form activates again. Save completion can arrive synchronously.
 
 use crate::iced_ui::ScreenId;
+use ee_base::string_ids;
 use std::cell::RefCell;
 
 use ee_sim::World;

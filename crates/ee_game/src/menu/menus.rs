@@ -4,6 +4,7 @@
 //! host call because opening a screen may synchronously open another.
 
 use crate::iced_ui::ScreenId;
+use ee_base::string_ids;
 use std::cell::RefCell;
 
 use crate::menu::menu_event::MenuEvent;
