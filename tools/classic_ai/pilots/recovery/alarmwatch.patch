@@ -1,0 +1,25 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3950,4 +3950,22 @@
+                 local key = (h.x // REGION) * 1000 + h.y // REGION
+                 a.deaths[key] = (a.deaths[key] or 0) + 1
++                if view.era >= ERA.copper and not memory.t.deathmatch then
++                    local ready, close, pool, loose, staging, other, fighting = 0,0,0,0,0,0,0
++                    for _, g in ipairs(G.all(a)) do
++                        if not g.sea and not g.air and #g.units > 0 then
++                            local n = #g.units
++                            if g.role == "army" and g.mission ~= 2 and g.phase == "task" then
++                                ready = ready + n
++                                if d2(g.cx or g.x, g.cy or g.y, h.x, h.y) <= 30*30 then close = close + n end
++                            elseif g.role == "army" and g.mission ~= 2 then staging = staging + n
++                            elseif g.role == "pool" then pool = pool + n
++                            else other = other + n end
++                            if g.state == "fighting" then fighting = fighting + n
++                            elseif g.task == "defend" then loose = loose + n end
++                        end
++                    end
++                    print(string.format("classic_lua loss.area unit=%d at=%d,%d count=%d age=%d killer=%d ready=%d close=%d pool=%d idle=%d staging=%d other=%d busy=%d",
++                        e.unit,h.x,h.y,a.deaths[key],view.time-h.t,e.killer or 0,ready,close,pool,loose,staging,other,fighting))
++                end
+                 if a.deaths[key] > CITIZEN_DEATHS then
+                     a.deaths[key] = nil

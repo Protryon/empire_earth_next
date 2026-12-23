@@ -1,0 +1,9 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -422,5 +422,5 @@
+                 local watch = #ai.units{category="soldier", near={b.x,b.y,8}, limit=6}
+                 local near = #ai.seen{enemy=true, armed=true, near={b.x,b.y,8}, limit=6}
+-                hold = false
++                hold = watch == 0 and firing and bd > 12 * 12
+                 print(string.format("classic_lua repair.wall id=%d cls=%s at=%d,%d hp=%d max=%d worker=%d from=%d,%d fire=%d enemy=%s guards=%d nearby=%d wait=%d",
+                     b.id, b.type, b.x, b.y, b.hp, b.hp_max, best.id, best.x, best.y, firing and a.id or 0,
