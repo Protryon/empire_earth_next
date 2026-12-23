@@ -258,7 +258,7 @@ impl MissingUnit {
 pub(super) fn resolve(world: &crate::World, id: u32) -> Option<UnitHandle> {
     // a node holds a reference: a unit it invalidated but has not freed is still reachable (the original's
     // nodes kept the pointer)
-    UnitHandle::from_raw(crate::units::ffi::UnitLookup::Held.resolve_in(world, id))
+    crate::units::ffi::UnitLookup::Held.resolve_in(world, id)
 }
 
 /// The walker of a node: by its ID, or by the handle it was held with before it got one.

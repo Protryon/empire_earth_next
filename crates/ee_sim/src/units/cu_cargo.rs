@@ -2726,7 +2726,7 @@ impl BuildOrder {
         let target = match self {
             Self::Direct { target, .. } => target,
             Self::Live { target, .. } | Self::Linked { target, .. } => {
-                UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(step.world, target) as u64)
+                super::ffi::UnitLookup::Live.resolve_in(step.world, target)
             }
         };
         let mut queue = UnitStep::for_tick(step.world, worker);

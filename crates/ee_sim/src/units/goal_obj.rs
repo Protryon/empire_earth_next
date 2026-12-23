@@ -606,7 +606,7 @@ impl GoalMutation for (GoalId, GoalLinks) {
 }
 
 pub(super) fn retain_saved(world: &mut World, id: u32, lookup: super::ffi::UnitLookup) -> Option<UnitHandle> {
-    let handle = UnitHandle::from_raw(lookup.resolve_in(world, id));
+    let handle = lookup.resolve_in(world, id);
     super::step::UnitStep::for_tick(world, handle).retain();
     handle
 }

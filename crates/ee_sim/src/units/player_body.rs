@@ -1972,11 +1972,9 @@ pub mod game {
             let Self { mut cursor, callback } = self;
             let p = cursor.player;
             match callback {
-                Callback::Script(Pause::ReleaseUnit(unit)) => crate::units::cu_fwd_view::release_unit_ref_in(
-                    owner,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    sim_world,
-                ),
+                Callback::Script(Pause::ReleaseUnit(unit)) => {
+                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world)
+                }
                 Callback::Script(Pause::Close(vm)) => vm.close(),
                 Callback::Released(released) => {
                     drop(released);

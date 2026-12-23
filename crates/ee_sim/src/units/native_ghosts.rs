@@ -131,7 +131,7 @@ mod tests {
         assert!(world.units().is_empty());
         let handle = native_target(&mut world, attacker, true).unwrap();
         assert_eq!(native_target(&mut world, attacker, false), Ok(handle));
-        assert_eq!(UnitLookup::Live.resolve_in(&world, attacker.raw()), handle.raw());
+        assert_eq!(UnitLookup::Live.resolve_in(&world, attacker.raw()), Some(handle));
         assert!(world.units().get_by_saved(attacker).is_none());
         let key = world.units().id_of_handle(handle).unwrap();
         let ghost = world.units().get(key).unwrap();

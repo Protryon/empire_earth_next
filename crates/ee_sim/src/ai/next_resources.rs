@@ -31,7 +31,7 @@ impl CpHandle {
     }
 
     pub(super) fn centers(self, world: &World) -> impl ExactSizeIterator<Item = Center> + '_ {
-        let resolve = move |&id: &u32| UnitHandle::from_raw(UnitLookup::Live.resolve_in(world, id));
+        let resolve = move |&id: &u32| UnitLookup::Live.resolve_in(world, id);
         self.lists(world).centers.iter().map(move |c| Center {
             main: resolve(&c.main),
             active: c.active,

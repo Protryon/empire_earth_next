@@ -16,7 +16,7 @@
 //! `(epoch / step) * factor * amount` in `float`, truncated as `cvttss2si`), its `long` sums wrapping, no random
 //! draw.
 
-use crate::ids::{HerdHandle, PlayerHandle};
+use crate::ids::{HerdHandle, PlayerHandle, UnitHandle};
 use crate::units::player_save::EeUnitsPlayerSaved;
 use std::ops::Bound::{Excluded, Unbounded};
 
@@ -28,7 +28,7 @@ pub const EE_UNITS_PLAYER_HEAL_INTERVAL: f32 = 10000.0;
 pub struct HerdTick<T> {
     pub due: Option<T>,
     /// Snapshot only the terminal roster. Killing any member can reenter the simulation.
-    pub ended_members: Option<Vec<u64>>,
+    pub ended_members: Option<Vec<UnitHandle>>,
 }
 
 /// x86's `cvttss2si`: the truncation, the integer indefinite (`i32::MIN`) for NaN and out of range.
@@ -284,7 +284,7 @@ enum PlayerAction {
     },
     KillHerd {
         index: usize,
-        members: Vec<u64>,
+        members: Vec<UnitHandle>,
     },
     ReleaseGrowth {
         index: usize,

@@ -790,8 +790,13 @@ pub(super) fn camouflage_timer(units: &mut crate::world::unit::Units, target: Un
 }
 
 /// `KillHerdUnits(herd, killed)`: the herd's units, the last first, killed.
-pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, members: &[u64], killed: bool, sim_world: &mut crate::World) {
-    for u in members.iter().rev().filter_map(|&u| UnitHandle::from_u64(u)) {
+pub fn kill_herd_units<H: RestHost + ?Sized>(
+    h: &mut H,
+    members: &[UnitHandle],
+    killed: bool,
+    sim_world: &mut crate::World,
+) {
+    for &u in members.iter().rev() {
         h.kill_herd_unit(u, killed, sim_world);
     }
 }

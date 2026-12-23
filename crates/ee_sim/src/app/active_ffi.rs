@@ -34,7 +34,7 @@ pub fn active_record_ids_in(world: &crate::World, list: StepList) -> Vec<u32> {
 pub fn active_handles_in(world: &crate::World, list: StepList) -> Vec<Option<UnitHandle>> {
     list.ids(&world.active_lists, &world.update_order)
         .iter()
-        .map(|&id| UnitHandle::from_raw(world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live)))
+        .map(|&id| world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live))
         .collect()
 }
 

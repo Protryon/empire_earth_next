@@ -905,7 +905,7 @@ mod tests {
             assert_eq!(w.units().holders(key), Some(holders + 1));
             assert_eq!(w.unit_store.object_of(id), Some(unit));
             assert!(w.units().get_by_handle(unit).unwrap().rts.mInUnitStore);
-            assert_eq!(w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live), unit.raw());
+            assert_eq!(w.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live), Some(unit));
         }
         let pl = w.player_by_handle_mut(p).unwrap();
         assert_eq!(pl.saved.mPopulationCount, 21);

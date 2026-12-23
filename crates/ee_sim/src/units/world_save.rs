@@ -1294,7 +1294,7 @@ fn stepped_handles(world: &crate::World, list: StepList) -> Vec<Option<UnitHandl
     active_ffi::active_list_in(world, list)
         .into_iter()
         .map(|id| {
-            let live = UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id));
+            let live = super::ffi::UnitLookup::Live.resolve_in(world, id);
             live.or_else(|| restored_unit(world, id))
         })
         .collect()
@@ -1426,7 +1426,7 @@ impl StepRestore {
         for (kind, ids) in StepList::SAVE_ORDER.into_iter().zip(lists) {
             let mut warnings = String::new();
             let mut change = ListChange::resolved(world, kind, ids, &mut warnings, |w, id| {
-                UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(w, id))
+                super::ffi::UnitLookup::Live.resolve_in(w, id)
             });
             assert!(warnings.is_empty() && change.advance(world).is_none(), "validated portable unit activity");
         }
@@ -1797,7 +1797,7 @@ pub(crate) fn attack_target_in(world: &mut crate::World, id: u32) -> GhostReques
     #[cfg(not(test))]
     let live = super::uu_cases::world_unit_in(world, id);
     #[cfg(test)]
-    let live = UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id));
+    let live = super::ffi::UnitLookup::Live.resolve_in(world, id);
     saved_goal_target(world, id, live, false)
 }
 

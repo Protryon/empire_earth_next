@@ -14,7 +14,7 @@ fn resolve(world: &World, saved: SavedUnitId) -> Result<UnitId, &'static str> {
     let unit = world.units().get(key).ok_or("stale native center unit")?;
     if unit.rts.mUnitID != saved.raw()
         || !unit.rts.mIsValid
-        || UnitLookup::Live.resolve_in(world, saved.raw()) as u64 != unit.as_handle()
+        || UnitLookup::Live.resolve_in(world, saved.raw()) != unit.key()
     {
         return Err("invalid native center unit");
     }

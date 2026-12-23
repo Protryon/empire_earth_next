@@ -422,13 +422,13 @@ impl super::step::UnitStep<'_> {
         let world = self.world;
         for slot in slots.by_ref() {
             let camera = &world.shared.camera;
-            if UnitHandle::from_raw(UnitLookup::Live.resolve_in(world, camera.unit(slot))) != self.handle {
+            if UnitLookup::Live.resolve_in(world, camera.unit(slot)) != self.handle {
                 continue;
             }
             // The camera can change independently. Drop the holder the
             // release actually observes, which can differ from the match.
             let id = camera.unit(slot);
-            let unit = UnitHandle::from_raw(UnitLookup::Live.resolve_in(world, id));
+            let unit = UnitLookup::Live.resolve_in(world, id);
             let release = super::step::UnitStep::for_tick(world, unit).release(|_, _| ());
             match release {
                 None | Some(super::cu_records::Release::Retained(())) => world.shared.camera.finish_release(slot, id),

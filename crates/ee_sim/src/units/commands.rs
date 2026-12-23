@@ -56,10 +56,7 @@ impl super::player::PlayerQuery for SplitTarget {
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node =
             super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.technology), world, player);
-        (
-            node.map_or(0, crate::ids::TechNodeId::to_raw),
-            crate::ids::UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, self.target)),
-        )
+        (node.map_or(0, crate::ids::TechNodeId::to_raw), super::ffi::UnitLookup::Live.resolve_in(world, self.target))
     }
 }
 
@@ -115,8 +112,7 @@ impl CastChecks for &crate::World {
     type Player = Option<PlayerHandle>;
     fn target_matches(&mut self, request: CastRequest) -> bool {
         use super::ffi::UnitLookup;
-        let units = [request.unit, request.target]
-            .map(|id| crate::ids::UnitHandle::from_raw(self.unit_ids.resolve(id, UnitLookup::Live)));
+        let units = [request.unit, request.target].map(|id| self.unit_ids.resolve(id, UnitLookup::Live));
         crate::tech::calamity_cast_world::Cast::prepare(self, request.class, units)
             .is_some_and(|cast| cast.check(&[0.; 3], request.tile.map(|v| v as u32), true) == 0)
     }

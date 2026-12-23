@@ -161,7 +161,7 @@ impl<'w> UnitStep<'w> {
                 use super::unit_queries::{SavedComplex, UnitAddress};
                 SavedComplex(id).handle(world)
             }
-            StepUnit::Live(id) => UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id)),
+            StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id),
         };
         Self::for_tick(world, handle)
     }

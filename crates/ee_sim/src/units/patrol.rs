@@ -575,7 +575,7 @@ pub(super) fn restore(world: &mut crate::World, goal: GoalId) -> i32 {
         _ => Patrol { group: Held::None, target: Held::None, forward: true },
     };
     let status = patrol.restore(|point, route| {
-        let unit = UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, point));
+        let unit = super::ffi::UnitLookup::Live.resolve_in(world, point);
         super::step::UnitStep::for_tick(world, unit).retain();
         if unit.is_none() || route == u32::MAX {
             return (unit, None);

@@ -399,8 +399,7 @@ impl TurnCursor {
         }
         let p = world.player_by_handle(player).expect("registered player");
         let kills = &p.computer().expect("computer player").fields.lists().kill;
-        let resolve =
-            |index: usize| UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(world, kills[index]));
+        let resolve = |index: usize| crate::units::ffi::UnitLookup::Live.resolve_in(world, kills[index]);
         let remaining = match *self {
             Self::Start | Self::Strategy(_) | Self::Engine => unreachable!(),
             Self::Kills => kills.len(),

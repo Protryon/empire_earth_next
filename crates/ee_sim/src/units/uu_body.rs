@@ -623,7 +623,7 @@ impl SiteData for crate::World {
     }
 
     fn live_unit(&self, id: u32) -> Option<UnitHandle> {
-        UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(self, id) as u64)
+        super::ffi::UnitLookup::Live.resolve_in(self, id)
     }
     fn calamity_cast(&self, unit: Option<UnitHandle>) -> Option<Cast> {
         let goal = super::unit_queries::UnitQueries { unit, class: None }.resolve(self).current_goal();

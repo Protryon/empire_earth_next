@@ -98,7 +98,7 @@ impl UnitArchive {
                 }
                 prior = Some(bucket);
                 if world.unit_store.contains(id.raw())
-                    || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()) != 0
+                    || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()).is_some()
                 {
                     return Err("conflicting live registration");
                 }
@@ -111,7 +111,7 @@ impl UnitArchive {
         }
         for (&id, row) in self.rows.iter().filter(|(_, row)| row.is_ghost()) {
             if world.unit_store.contains(id.raw())
-                || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()) != 0
+                || crate::units::ffi::UnitLookup::Held.resolve_in(world, id.raw()).is_some()
                 || world.units().id_by_saved(id).is_some()
             {
                 return Err("conflicting ghost registration");

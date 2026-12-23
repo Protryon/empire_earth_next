@@ -222,7 +222,7 @@ fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks()
     assert_eq!(cost_b, 350);
 
     first.update(|w| {
-        assert_eq!(UnitLookup::Live.resolve_in(w, 7), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(w, 7), None);
         assert!(resolve_unit_in(w, 7).is_none());
         let _ = set_clearing_in(w, true);
         let _ = set_clearing_in(w, false);

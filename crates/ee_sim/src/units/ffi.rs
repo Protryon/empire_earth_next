@@ -59,20 +59,20 @@ impl UnitIds {
         }
     }
 
-    pub(crate) fn resolve(&self, id: u32, lookup: UnitLookup) -> usize {
+    pub(crate) fn resolve(&self, id: u32, lookup: UnitLookup) -> Option<UnitHandle> {
         if id == crate::units::host::EE_UNIT_ID_NONE {
-            return 0;
+            return None;
         }
         if self.clearing {
             if let Some(&(_, unit)) = self.shadowed.iter().find(|&&(key, _)| key == id) {
-                return unit.raw();
+                return Some(unit);
             }
         }
         let live = self.live.get(&id).copied();
         if live.is_some() || matches!(lookup, UnitLookup::Live) {
-            return UnitHandle::opt_raw(live);
+            return live;
         }
-        UnitHandle::opt_raw(self.dying.iter().rev().find(|&&(key, _)| key == id).map(|&(_, unit)| unit))
+        self.dying.iter().rev().find(|&&(key, _)| key == id).map(|&(_, unit)| unit)
     }
 }
 
@@ -99,7 +99,7 @@ pub fn set_clearing_in(
 /// The registry may retain the handle of a unit that is gone, so validate membership in the same arena.
 pub fn resolve_unit_in(world: &crate::World, id: u32) -> Option<&crate::world::unit::Unit> {
     let handle = world.unit_ids.resolve(id, UnitLookup::Live);
-    world.units().get_by_handle(handle as u64)
+    world.units().get_by_handle(handle)
 }
 
 /// Live lookups ignore invalidated units. A holder of a reference may keep
@@ -112,7 +112,7 @@ pub enum UnitLookup {
 
 impl UnitLookup {
     /// Use this world's registry, including its temporary reload mappings.
-    pub fn resolve_in(self, world: &crate::World, id: u32) -> usize {
+    pub fn resolve_in(self, world: &crate::World, id: u32) -> Option<UnitHandle> {
         world.unit_ids.resolve(id, self)
     }
 }
@@ -322,12 +322,12 @@ mod tests {
         a.unit_ids.register(1, 123);
         b.unit_ids.register(1, 456);
         assert!(a.unit_ids.unregister(1, 123));
-        assert_eq!(UnitLookup::Held.resolve_in(&a, 1), 123);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, 1), 0);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, 1), 456);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, 1), UnitHandle::from_raw(123));
+        assert_eq!(UnitLookup::Live.resolve_in(&a, 1), None);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, 1), UnitHandle::from_raw(456));
         a.clear();
-        assert_eq!(a.unit_ids.resolve(1, UnitLookup::Held), 0);
-        assert_eq!(b.unit_ids.resolve(1, UnitLookup::Live), 456);
+        assert_eq!(a.unit_ids.resolve(1, UnitLookup::Held), None);
+        assert_eq!(b.unit_ids.resolve(1, UnitLookup::Live), UnitHandle::from_raw(456));
     }
 
     #[test]
@@ -380,12 +380,12 @@ mod tests {
         let mut world = crate::World::new();
         let id = 0xfe00_0042;
         let unit = 0x1000usize;
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), None);
         world.unit_ids.register(id, unit);
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), unit);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), UnitHandle::from_raw(unit));
         assert!(!world.unit_ids.unregister(id, 0x2000));
         assert!(world.unit_ids.unregister(id, unit));
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), None);
     }
 
     #[test]
@@ -394,14 +394,14 @@ mod tests {
         let id = 0xfe00_0044;
         let unit = 0x5000usize;
         world.unit_ids.register(id, unit);
-        assert_eq!(UnitLookup::Held.resolve_in(&world, id), unit);
+        assert_eq!(UnitLookup::Held.resolve_in(&world, id), UnitHandle::from_raw(unit));
         // the invalidation's FreeNode: out of the registry, still referenced (a path node, an active list)
         assert!(world.unit_ids.unregister(id, unit));
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&world, id), unit);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&world, id), UnitHandle::from_raw(unit));
         // the freeing FreeNode: the last reference went
         assert!(!world.unit_ids.unregister(id, unit));
-        assert_eq!(UnitLookup::Held.resolve_in(&world, id), 0);
+        assert_eq!(UnitLookup::Held.resolve_in(&world, id), None);
     }
 
     #[test]
@@ -411,17 +411,17 @@ mod tests {
         let (old, new) = (0x3000usize, 0x4000usize);
         world.unit_ids.register(id, old);
         world.unit_ids.register(id, new); // a loaded unit takes the id while the old one lives
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), new);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), UnitHandle::from_raw(new));
         let (outgoing, slots) = set_clearing_in(&mut world, true);
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), old);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), UnitHandle::from_raw(old));
         world.unit_ids.register(id, new); // the same unit again: nothing new shadowed
         assert!(!world.unit_ids.unregister(id, old)); // the old one freed: the entry stays the new one's
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), new);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), UnitHandle::from_raw(new));
         let (current, after) = set_clearing_in(&mut world, false);
         assert_eq!(slots, after);
         assert!(std::sync::Arc::ptr_eq(&outgoing, &current));
         assert!(world.unit_ids.unregister(id, new));
-        assert_eq!(UnitLookup::Live.resolve_in(&world, id), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(&world, id), None);
     }
 
     #[test]
@@ -433,55 +433,55 @@ mod tests {
 
         a.unit_ids.register(EE_UNIT_ID_NONE, 0xdead);
         b.unit_ids.register(EE_UNIT_ID_NONE, 0xbeef);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, EE_UNIT_ID_NONE), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, EE_UNIT_ID_NONE), 0);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, EE_UNIT_ID_NONE), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, EE_UNIT_ID_NONE), 0);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, EE_UNIT_ID_NONE), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, EE_UNIT_ID_NONE), None);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, EE_UNIT_ID_NONE), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, EE_UNIT_ID_NONE), None);
 
         a.unit_ids.register(id, 0x1100);
         b.unit_ids.register(id, 0x2100);
         a.unit_ids.register(id, 0x1200);
         b.unit_ids.register(id, 0x2200);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0x1200);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), UnitHandle::from_raw(0x1200));
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
 
         set_clearing_in(&mut a, true);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0x1100);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1100);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, EE_UNIT_ID_NONE), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, EE_UNIT_ID_NONE), 0);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), UnitHandle::from_raw(0x1100));
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), UnitHandle::from_raw(0x1100));
+        assert_eq!(UnitLookup::Live.resolve_in(&a, EE_UNIT_ID_NONE), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, EE_UNIT_ID_NONE), None);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
 
         set_clearing_in(&mut b, true);
         assert!(!a.unit_ids.unregister(id, 0x1100));
         set_clearing_in(&mut a, false);
-        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0x1200);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1200);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2100);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2100);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), UnitHandle::from_raw(0x1200));
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), UnitHandle::from_raw(0x1200));
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), UnitHandle::from_raw(0x2100));
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), UnitHandle::from_raw(0x2100));
 
         assert!(!b.unit_ids.unregister(id, 0x2100));
         set_clearing_in(&mut b, false);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
 
         assert!(a.unit_ids.unregister(id, 0x1200));
-        assert_eq!(UnitLookup::Live.resolve_in(&a, id), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1200);
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0x2200);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
+        assert_eq!(UnitLookup::Live.resolve_in(&a, id), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), UnitHandle::from_raw(0x1200));
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
 
         assert!(b.unit_ids.unregister(id, 0x2200));
-        assert_eq!(UnitLookup::Live.resolve_in(&b, id), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
-        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0x1200);
+        assert_eq!(UnitLookup::Live.resolve_in(&b, id), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), UnitHandle::from_raw(0x1200));
 
         assert!(!a.unit_ids.unregister(id, 0x1200));
-        assert_eq!(UnitLookup::Held.resolve_in(&a, id), 0);
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0x2200);
+        assert_eq!(UnitLookup::Held.resolve_in(&a, id), None);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), UnitHandle::from_raw(0x2200));
 
         assert!(!b.unit_ids.unregister(id, 0x2200));
-        assert_eq!(UnitLookup::Held.resolve_in(&b, id), 0);
+        assert_eq!(UnitLookup::Held.resolve_in(&b, id), None);
     }
 
     #[test]

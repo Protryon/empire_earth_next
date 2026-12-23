@@ -595,7 +595,7 @@ impl Speaker {
     pub(super) fn resolve(self, world: &crate::World) -> Option<UnitHandle> {
         match self {
             Self::Unit(unit) => Some(unit),
-            Self::Live(id) => UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(world, id)),
+            Self::Live(id) => crate::units::ffi::UnitLookup::Live.resolve_in(world, id),
             Self::Member { group, index } => go::unit_at(world, group, index),
         }
     }

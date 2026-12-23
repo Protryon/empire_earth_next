@@ -579,8 +579,7 @@ impl RestoreAttack {
             a.tile = tile(w, a.target);
         }
         let id = saved.attacker;
-        a.attacker =
-            (id != NO_ID).then(|| crate::units::ffi::UnitLookup::Live.resolve_in(w, id)).and_then(UnitHandle::from_raw);
+        a.attacker = (id != NO_ID).then(|| crate::units::ffi::UnitLookup::Live.resolve_in(w, id)).flatten();
         AttackActivity::Restore { live: self.live }.apply(w, a.attacker, a.target);
         a.publish(w, self.goal);
         0

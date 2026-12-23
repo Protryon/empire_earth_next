@@ -1562,7 +1562,7 @@ impl OpHost<'_> {
 /// Recover saved transport links. A held unit can exist without a complex
 /// unit, which the save format treats differently from a missing unit.
 pub(super) fn saved_complex(world: &crate::World, id: u32) -> Option<UnitHandle> {
-    let unit = UnitHandle::from_raw(super::ffi::UnitLookup::Held.resolve_in(world, id))?;
+    let unit = super::ffi::UnitLookup::Held.resolve_in(world, id)?;
     crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").complex_key_in(world)
 }
 

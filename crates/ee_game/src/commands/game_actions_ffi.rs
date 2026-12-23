@@ -901,7 +901,7 @@ impl EditorHost for CommandContext<'_> {
     fn held_unit(&mut self, id: u32, world: &World) -> Option<UnitHandle> {
         // an action that holds a unit keeps its session
         self.owner?;
-        UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id))
+        ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)
     }
     fn unit_hold_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
         crate::rts::units::unit_handle_id(&world.units().get_by_handle(unit.raw_u64()).expect("live unit").rts)
@@ -1134,8 +1134,7 @@ pub fn set_location(r: &mut EeScreensGaFields, x: i32, y: i32, sim_world: &mut e
 /// Resolve the selection by id at dispatch. An expired unit is a no-op.
 pub(crate) fn set_camera_unit(r: &mut EeScreensGaFields, id: u32, sim_world: &mut ee_sim::World) {
     dispatch(None, crate::sim_world::WorldScope::outputs(sim_world), |h| {
-        let unit = ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id);
-        if let Some(unit) = UnitHandle::from_raw(unit) {
+        if let Some(unit) = ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id) {
             Ga::new(r, h).set_unit(unit, sim_world);
         }
     })

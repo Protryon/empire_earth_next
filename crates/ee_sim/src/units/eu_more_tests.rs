@@ -211,7 +211,7 @@ fn base_release_resets_holders_and_detaches_the_deferred_id_in_the_same_edit() {
     assert_eq!(detached.unit.rts.mObjectKind.mValue, 0);
     assert!(detached.unit.rts.mIsNodeFreed);
     assert!(h.world.units().get(id).is_none());
-    assert_eq!(h.world.unit_ids.resolve(123, crate::units::ffi::UnitLookup::Held), 0);
+    assert_eq!(h.world.unit_ids.resolve(123, crate::units::ffi::UnitLookup::Held), None);
 }
 
 #[test]
@@ -278,10 +278,10 @@ fn rts_link_and_deferred_id_are_retired_together() {
     assert!(u.tile_node.is_none() && u.rts.mTileNode.is_none() && u.rts.mIsNodeFreed);
     assert!(!u.rts.mInUnitStore);
     assert!(!h.world.unit_store.contains(key));
-    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Live), 0);
-    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), unit.raw());
+    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Live), None);
+    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), Some(unit));
     release_node(&mut h.world, unit, None).unwrap();
-    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), 0);
+    assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), None);
     initialize_rts(&mut h.world, unit, false);
     let u = h.unit(unit);
     assert!(u.rts.mIsValid && !u.rts.mIsNodeFreed && u.tile_node.is_none());
@@ -383,7 +383,7 @@ fn last_simple_release_runs_both_unregisters_before_dropping_the_record() {
     };
     assert!(!h.world.units().contains(id));
     assert!(!h.world.unit_store.contains(key));
-    assert_eq!(h.world.unit_ids.resolve(key, UnitLookup::Held), 0);
+    assert_eq!(h.world.unit_ids.resolve(key, UnitLookup::Held), None);
     assert!(base.finish().is_none());
 }
 

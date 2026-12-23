@@ -25,7 +25,7 @@ pub(crate) struct AgGame<'a> {
 
 impl ag::AgRecords for crate::World {
     fn live_handle(&self, id: u32) -> Option<UnitHandle> {
-        UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(self, id))
+        super::ffi::UnitLookup::Live.resolve_in(self, id)
     }
     fn cast_target(&self, order: ag::CastOrder) -> (u64, Option<UnitHandle>) {
         super::player::PlayerQuery::read(
@@ -158,7 +158,7 @@ impl MarkerSource {
                 (target, world.player_by_handle(player).map_or(0, crate::world::Player::raw_id), 0)
             }
             Self::Player { player, target, queue } => {
-                let unit = UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(world, target));
+                let unit = crate::units::ffi::UnitLookup::Live.resolve_in(world, target);
                 let id = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
                 (unit, id, queue)
             }

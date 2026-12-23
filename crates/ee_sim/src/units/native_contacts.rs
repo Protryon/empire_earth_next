@@ -22,7 +22,7 @@ pub(super) fn repair_contacts(world: &mut World, unit: UnitId, saved: &NativeCom
         if !peer.is_complex_alloc()
             || peer.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT
             || peer.rts.mUnitID != id
-            || UnitLookup::Live.resolve_in(world, id) as u64 != peer.as_handle()
+            || UnitLookup::Live.resolve_in(world, id) != peer.key()
         {
             return Err("invalid native contact");
         }

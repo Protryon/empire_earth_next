@@ -18,7 +18,7 @@ use std::ffi::CString;
 use crate::ai::units_lua::EeAiUnitsSortEntry;
 use crate::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
 use crate::cp::Selection;
-use crate::ids::PathRequestId;
+use crate::ids::{PathRequestId, UnitHandle};
 use crate::units::player::PlayerMutation;
 
 pub const EV_ATTACKED: i32 = 1;
@@ -309,7 +309,7 @@ impl DetachedVm {
 }
 
 pub(crate) enum Pause {
-    ReleaseUnit(u64),
+    ReleaseUnit(Option<UnitHandle>),
     Close(DetachedVm),
 }
 
@@ -338,16 +338,16 @@ impl RetirePlayer {
         }
         let resolve = |world: &crate::World, id: u32| {
             if id == crate::cp::lists::EE_CP_LISTS_NONE {
-                0
+                None
             } else {
-                crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64
+                crate::units::ffi::UnitLookup::Live.resolve_in(world, id)
             }
         };
         if let Self::Kills(kill) = self {
             // Each final release can alter later IDs and the live centre list.
             while let Some(id) = kill.pop() {
                 let unit = resolve(world, id);
-                if unit != 0 {
+                if unit.is_some() {
                     return Some(Continue(Pause::ReleaseUnit(unit)));
                 }
             }
@@ -1711,18 +1711,18 @@ mod tests {
             Pause::ReleaseUnit(unit) => Some(unit),
             Pause::Close(_) => panic!("no interpreter"),
         };
-        assert_eq!(release(&mut world), Some(202));
+        assert_eq!(release(&mut world), Some(UnitHandle::from_raw(202)));
         world.unit_ids.unregister(1, 101);
         world.unit_ids.register(1, 111);
         let f = &mut world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields;
         let mut center = crate::cp::lists::new_center();
         center.units.extend([2, 1]);
         f.lists_mut().centers.push(center);
-        assert_eq!(release(&mut world), Some(111));
-        assert_eq!(release(&mut world), Some(202));
+        assert_eq!(release(&mut world), Some(UnitHandle::from_raw(111)));
+        assert_eq!(release(&mut world), Some(UnitHandle::from_raw(202)));
         world.unit_ids.unregister(1, 111);
         world.unit_ids.register(1, 121);
-        assert_eq!(release(&mut world), Some(121));
+        assert_eq!(release(&mut world), Some(UnitHandle::from_raw(121)));
         assert_eq!(release(&mut world), None);
         assert!(!world.player_by_handle(player.0).unwrap().is_computer());
     }

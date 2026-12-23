@@ -136,7 +136,7 @@ fn disabled_units_skip_ai_but_still_receive_their_class_update() {
 /// registration of a later unit, so only the current step may use this unit.
 fn step_target(world: &mut World, index: usize) -> (u32, UnitRef, UnitTurn) {
     let id = world.update_order.ids().get(index).copied().unwrap_or(u32::MAX);
-    let handle = UnitHandle::from_raw(world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live));
+    let handle = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
     let unit = UnitRef { handle, id: world.units().id_of_handle(handle) };
     let turn = match unit.id.and_then(|id| world.units().get(id)) {
         Some(row) if !row.complex.mIsDisabled => UnitTurn::Ai,

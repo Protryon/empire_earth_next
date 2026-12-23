@@ -14,7 +14,7 @@ use crate::units::{
 
 impl Target<'_> {
     pub(super) fn target(&self, id: u32) -> Option<UnitHandle> {
-        UnitHandle::from_raw(self.world.unit_ids.resolve(id, UnitLookup::Live))
+        self.world.unit_ids.resolve(id, UnitLookup::Live)
     }
     pub(super) fn load_farm(&self) -> u32 {
         let Some(goal) = self.unit().and_then(|u| u.complex.mActiveGoal).and_then(|id| self.world.goals().get(id))
@@ -120,7 +120,7 @@ impl FarmSearch {
                 (complex, Some(first))
             }
         };
-        if let Some(site) = UnitHandle::from_raw(UnitLookup::Live.resolve_in(world, site)) {
+        if let Some(site) = UnitLookup::Live.resolve_in(world, site) {
             super::uh_body::collect_farm_ids(out, |ring| {
                 let farm = notes.free_farm(world, Some(site), ring);
                 farm.map(|farm| world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))

@@ -2352,7 +2352,7 @@ impl super::unit_queries::UnitAddress for ActionRecipient {
     fn handle(self, world: &crate::World) -> Option<UnitHandle> {
         match self {
             Self::Saved(id) => super::unit_queries::SavedComplex(id).handle(world),
-            Self::Order { id, .. } => UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id)),
+            Self::Order { id, .. } => super::ffi::UnitLookup::Live.resolve_in(world, id),
             Self::Part(part) => super::rec::complex_of(world, part),
             Self::Actor(unit) => unit,
         }

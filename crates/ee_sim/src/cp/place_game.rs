@@ -328,7 +328,7 @@ impl PlaceHost for Game<'_> {
         if id == crate::units::host::EE_UNIT_ID_NONE {
             return None;
         }
-        UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(self.world, id))
+        crate::units::ffi::UnitLookup::Live.resolve_in(self.world, id)
     }
     fn unit(&mut self, unit: impl Into<Option<UnitHandle>>) -> EeCpUnitInfo {
         unit.into().and_then(|unit| super::read_unit_in(self.world, unit, pw::unit_info_in)).unwrap_or_default()
@@ -903,7 +903,7 @@ fn center_tile(world: &crate::World, center: &lists::CpCenter, noted: bool) -> O
             if id == crate::units::host::EE_UNIT_ID_NONE {
                 return None;
             }
-            let handle = UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(world, id))?;
+            let handle = crate::units::ffi::UnitLookup::Live.resolve_in(world, id)?;
             let unit = crate::world::UnitView::from_world_handle(world, handle)
                 .map(|u| pw::unit_info_in(world, u))
                 .unwrap_or_default();
