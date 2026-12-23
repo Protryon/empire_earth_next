@@ -734,28 +734,18 @@ pub fn after_load(s: &mut EeAppSettingsFields, d: &EeAppSettingsFields, korean: 
     s.mB5C4 = false;
     s.mB5C6 = false;
     s.mAntiAliasing = false;
-    s.mFullScreen = is_full_screen(s.mWindowMode);
+    // full screen is window mode 0 (TEST ONLY: never in the test profile's build, the `test_profile` feature)
+    s.mFullScreen = !cfg!(feature = "test_profile") && s.mWindowMode == 0;
     s.mWaitForVSync = s.mFrameRateLimit == 0;
     rewrite
 }
 
-/// Whether window mode 0 fills the screen (TEST ONLY: never in the test profile's build, the `test_profile` feature).
-pub fn is_full_screen(window_mode: i32) -> bool {
-    !cfg!(feature = "test_profile") && window_mode == 0
-}
-
-/// Explicit windowed client size (`display.window_width` / `display.window_height` > 0 when windowed).
+/// Explicit windowed client size (`display.window_width` / `display.window_height` > 0 when not full screen).
 /// Returns `None` in full screen or when either dimension is 0 (auto: 80% of the display).
-pub fn pinned_window_size(s: &EeAppSettingsFields, windowed: bool) -> Option<(u32, u32)> {
-    if windowed && s.mWindowWidth > 0 && s.mWindowHeight > 0 {
+pub fn pinned_window_size(s: &EeAppSettingsFields) -> Option<(u32, u32)> {
+    if !s.mFullScreen && s.mWindowWidth > 0 && s.mWindowHeight > 0 {
         Some((s.mWindowWidth as u32, s.mWindowHeight as u32))
     } else {
         None
     }
-}
-
-/// The logical size of a window that is not full screen: the pinned one, else 80% of the display's (None: no display).
-pub fn window_client_size(s: &EeAppSettingsFields, display: Option<(i32, i32)>) -> Option<(u32, u32)> {
-    let share = |(width, height): (i32, i32)| (width > 0).then_some(((width * 4 / 5) as u32, (height * 4 / 5) as u32));
-    pinned_window_size(s, true).or_else(|| share(display?))
 }

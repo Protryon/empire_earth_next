@@ -182,6 +182,10 @@ impl Handlers for Doubling {
     fn ask(&self, _: &World, _: SimEvent, _: &[ScriptValue], _: ScriptValue) -> ScriptValue {
         YesNo(false)
     }
+    fn command(&self, _: &mut World, player: Option<PlayerId>, bytes: &[u8]) {
+        let of = player.map_or(Nil, |p| Whole(p.raw().into()));
+        self.0.lock().unwrap().push((SimEvent::PlayerTick, vec![of, Whole(bytes.len() as i64)]));
+    }
 }
 
 #[test]
@@ -250,4 +254,17 @@ fn a_conversion_is_told_when_the_new_unit_has_its_id() {
     // A new unit that has its id already is told at once.
     world.unit_converts(old, new);
     assert_eq!(handlers.0.lock().unwrap().last(), Some(&(SimEvent::UnitConverted, vec![Whole(12), Whole(40)])));
+}
+
+#[test]
+fn a_command_goes_to_the_handlers_with_the_player_of_its_slot() {
+    use crate::netmsg::bodies::AcceptedModCommand;
+    let handlers = Arc::new(Doubling::default());
+    let mut world = World::new();
+    let send = |world: &mut World| AcceptedModCommand { slot: 3, bytes: vec![1, 2] }.apply(world);
+    send(&mut world);
+    world.mods.install(Some(handlers.clone()), EventSet::default(), properties());
+    send(&mut world);
+    // (nobody plays in this world)
+    assert_eq!(*handlers.0.lock().unwrap(), [(SimEvent::PlayerTick, vec![Nil, Whole(2)])]);
 }

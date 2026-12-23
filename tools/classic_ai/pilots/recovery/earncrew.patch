@@ -1,0 +1,110 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -694,6 +694,20 @@
+ end
+
+--- A town saving for its next age can stop training altogether.
+--- Test a second pass for one immediate land defender at a free producer.
++-- When one resource will take over three income periods to save,
++-- protect it. Spare income elsewhere can pay for a single defender.
++local function relief_price(view, goal, cost)
++    if view.stock.food - (cost.food or 0) < 2 * (M.cost(C.citizen).food or 0) then return false end
++    for _, r in ipairs(RES) do
++        local price = cost[r] or 0
++        local left = view.stock[r] - price
++        if left < 0 then return false end
++        local short = (goal[r] or 0) - left
++        -- Refill the gap within one period, spending at most half
++        -- the recent income of any resource below the reserve.
++        if price > 0 and short > 0 and (view.income[r] or 0) < math.max(2 * price, short) then return false end
++    end
++    return true
++end
++
+ local function relief(view, memory, um)
+     if view.era < ERA.copper or not memory.civ or not memory.civ.advancing or not M.hire_for_jobs(memory)
+@@ -702,62 +716,30 @@
+     local share, goal = M.reserve_share(view, memory)
+     if not goal or share ~= 1000 then return end
+-    local queued = M.military_in_production_now(view)
+-    if queued > 0 then return end
+-    local far = false
++    local slow
+     for _, r in ipairs(RES) do
+-        if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then far = true end
+-    end
+-    if not far then return end
+-    local function blocked(q)
+-        if q.n < 1 or R.class_of(q.class).category ~= "soldier" or not M.is_military_class(q.class) then return end
+-        local cost = M.cost(q.class)
+-        if view.stock.food - (cost.food or 0) < 2 * (M.cost(C.citizen).food or 0) then return end
+-        for _, r in ipairs(RES) do
+-            if view.stock[r] < (cost[r] or 0) then return end
+-        end
+-        if not draws_on(view.stock, cost, 1, goal, share) or M.can_afford(view, memory, cost, 1, q.class) then return end
+-        local t = M.class_tech(view, q.class)
+-        local now = t and ai.techs{id=t.id}[1]
+-        if not now or not now.producible or not now.affordable then return end
+-        for _, u in ipairs(M.producers(view, q.class, true)) do
+-            if u.queue == 0 then return cost end
+-        end
+-    end
+-    local book = um.relief
+-    local spent = book and book.epoch == view.epoch and book.n or 0
+-    local function allow(cost)
+-        for _, r in ipairs(RES) do
+-            local price = cost[r] or 0
+-            local shortage = (goal[r] or 0) - view.stock[r] + price
+-            if price > 0 and shortage > 0 and (view.income[r] or 0) < math.max(2 * price, shortage) then return false end
+-        end
+-        return true
+-    end
+-    local printed = false
++        if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then slow = r; break end
++    end
++    if not slow or M.military_in_production_now(view) > 0 then return end
++    -- Only use an existing request at an idle producer. The ordinary
++    -- pass has already tried the normal budget and citizen orders.
+     for e = 1, view.epoch + 1 do
+         for k, q in ipairs(um.req[e]) do
+-            local cost = blocked(q)
+-            if cost then
+-                if not printed then
+-                    print(string.format("classic_lua relief.blocked class=%s army=%d queued=%d threat=%d age=%d",
+-                        q.class, view.army_count, queued, view.threat_strength, view.epoch))
+-                    printed = true
+-                end
+-                if allow(cost) and start_production(view, memory, q, 1) == 1 then
+-                    if spent == 0 then
+-                        book = {epoch=view.epoch, n=0, paid={}, start={}}
+-                        for _, r in ipairs(RES) do book.start[r] = view.income_total[r] end
+-                        um.relief = book
++            if q.n > 0 and R.class_of(q.class).category == "soldier" and M.is_military_class(q.class) then
++                local cost = M.cost(q.class)
++                local spend = draws_on(view.stock, cost, 1, goal, share)
++                if spend and relief_price(view, goal, cost) and not M.can_afford(view, memory, cost, 1, q.class) then
++                    local t = M.class_tech(view, q.class)
++                    local now = t and ai.techs{id=t.id}[1]
++                    if now and now.producible and now.affordable then
++                        for _, u in ipairs(M.producers(view, q.class, true)) do
++                            if u.queue == 0 and start_production(view, memory, q, 1) == 1 then
++                                print(string.format("classic_lua relief.train class=%s tech=%d army=%d age=%d slow=%s draw=%s cost=%d income=%d",
++                                    q.class, t.id, view.army_count, view.epoch, slow, spend, cost[spend], view.income[spend]))
++                                q.n = q.n - 1
++                                if q.n == 0 then table.remove(um.req[e], k) end
++                                return
++                            end
++                        end
+                     end
+-                    book.n = spent + 1
+-                    if spent >= 4 then
+-                        for _, r in ipairs(RES) do book.paid[r] = (book.paid[r] or 0) + (cost[r] or 0) end
+-                    end
+-                    print(string.format("classic_lua relief.order class=%s n=%d age=%d army=%d queued=%d threat=%d cost=%d/%d/%d/%d/%d",
+-                        q.class, book.n, view.epoch, view.army_count, queued, view.threat_strength, cost.food or 0,
+-                        cost.wood or 0, cost.stone or 0, cost.gold or 0, cost.iron or 0))
+-                    q.n = q.n - 1
+-                    if q.n == 0 then table.remove(um.req[e], k) end
+-                    return
+                 end
+             end

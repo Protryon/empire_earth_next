@@ -826,7 +826,7 @@ shims! {
     fn settings_window_mode() -> u32 = es_direct::settings_window_mode;
     fn window_set_fixed_size(window: GameWindow, fixed: i32) = es_direct::window_set_fixed_size;
     fn window_set_fullscreen(window: GameWindow, full: i32) = es_direct::window_set_fullscreen;
-    fn window_client_size(width: EeScreensShimI32Out, height: EeScreensShimI32Out) -> i32 = es_direct::window_client_size;
+    fn display_logical_size(width: EeScreensShimI32Out, height: EeScreensShimI32Out) -> i32 = es_direct::display_logical_size;
     fn window_set_size(window: GameWindow, size: [i32;2]) = es_direct::window_set_size;
     fn civ_clear_upgrades() = ui15a_direct::civ_clear_upgrades;
     fn civ_reset_points() = ui15a_direct::civ_reset_points;
@@ -992,6 +992,7 @@ shims! {
     // EEUserInterface.cpp's (ui_calls.rs)
     fn gfx_post_pause() = gfx_direct::post_pause;
     fn gfx_paused() -> bool = uit_direct::gfx_paused;
+    fn gfx_wait_paused(paused: bool) = crate::rts::graphics::wait_paused;
     fn sleep(milliseconds: u32) = obj_direct::sleep;
     fn game_window_width() -> u32 = obj_direct::game_window_width;
     fn game_window_height() -> u32 = obj_direct::game_window_height;
@@ -1810,7 +1811,6 @@ shims! {
     fn uim_main_form() -> Option<FormKey> = obj_direct::uim_main_form;
     @sim_world: &mut ee_sim::World; fn hud_update(main: Option<FormKey>, update: crate::hud::main_form::HudUpdate) = crate::hud::main_form_ffi::apply_update;
     fn uim_gfx_post_pause() -> bool = gfx_direct::uim_post_pause;
-    fn uim_gfx_paused() -> bool = uit_direct::uim_gfx_paused;
     fn uim_gfx_post_resume() = gfx_direct::post_resume;
     fn uim_reset_gfx_values() = crate::ui_runtime::ui_manager_ffi::ee_screens_reset_graphics_values;
     fn uim_save_screenshot(width: i32, plain: bool) = crate::gamecpp::graphics::save_screenshot_and_wait;

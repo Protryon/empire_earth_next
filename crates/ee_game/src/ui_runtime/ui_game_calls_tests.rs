@@ -81,10 +81,10 @@ fn the_scene_is_released() {
     f.answer("gfx_paused", &[1]);
     assert_eq!(asked(f, |h, w| h.release_scene(w)).1, "gfx_paused()\ngfx_wait_for_queue()\ngfx_release_scene()");
     let mut f = Fake::default();
-    f.answer("gfx_paused", &[0, 1]);
+    f.answer("gfx_paused", &[0]);
     assert_eq!(
         asked(f, |h, w| h.release_scene(w)).1,
-        "gfx_paused()\ngfx_post_pause()\ngfx_paused()\ngfx_wait_for_queue()\ngfx_release_scene()\ngfx_post_resume()"
+        "gfx_paused()\ngfx_post_pause()\ngfx_wait_paused(true)\ngfx_wait_for_queue()\ngfx_release_scene()\ngfx_post_resume()"
     );
 }
 

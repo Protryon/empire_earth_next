@@ -84,6 +84,8 @@ def cases(texts):
     add('g_scale_num', g, _sub(texts, g, 'damage_scale_human_target: difficulty_damage_scale.F', 'damage_scale_human_target: 0.5'))
     add('g_step_zero', g, _sub(texts, g, 'step: 50', 'step: 0'))
     add('g_defeat_bad', g, _sub(texts, g, 'defeat_without_recovery: true', 'defeat_without_recovery: maybe'))
+    add('g_maps', g, _sub(texts, g, 'maps_left_out: []', 'maps_left_out: [Mars, "Large Planets"]'))
+    add('g_maps_bad', g, _sub(texts, g, 'maps_left_out: []', 'maps_left_out: Mars'))
     add('g_defeat_false', g, _sub(texts, g, 'defeat_without_recovery: true', 'defeat_without_recovery: 0'))
     add('g_wonders', g, _sub(texts, g, 'default: 3', 'default: 5'))
     # civbuilder

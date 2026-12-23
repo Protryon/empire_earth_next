@@ -86,11 +86,8 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     fn post_graphics_resume(&mut self) {
         self.0.c.uim_gfx_post_resume();
     }
-    fn graphics_paused(&mut self) -> bool {
-        self.0.c.uim_gfx_paused()
-    }
-    fn sleep(&mut self) {
-        self.0.c.sleep(1);
+    fn wait_graphics_paused(&mut self, paused: bool) {
+        self.0.c.gfx_wait_paused(paused);
     }
     fn change_rasterizer(&mut self, world: &mut World) {
         ui_calls::change_rasterizer(self.0.c, world);
@@ -352,9 +349,7 @@ mod tests {
 
     #[test]
     fn the_answers_and_the_dialogs() {
-        let mut fake = Fake::default();
-        fake.answer("uim_gfx_paused", &[1]);
-        assert!(asked(fake, |h, _| h.graphics_paused()).0);
+        assert_eq!(asked(Fake::default(), |h, _| h.wait_graphics_paused(true)).1, "gfx_wait_paused(true)");
         let logged = |h: &mut Messages<'_, Fake>, _: &mut World| {
             crate::menu::chat_log_ffi::clear(h.0.ui.owner);
             let message = std::sync::Arc::new(ee_sim::scenario::elements::EESMDialogMessage::new());
