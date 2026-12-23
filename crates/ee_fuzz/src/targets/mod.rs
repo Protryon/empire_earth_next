@@ -103,7 +103,6 @@ pub static TARGETS: &[Target] = &[
     target!("unit_lists", network::unit_lists, seeds::unit_lists, &[], 1024),
     target!("tcp_datagrams", network::tcp_datagrams, seeds::tcp_datagrams, &[], 1024),
     target!("commands", network::commands, seeds::commands, &[], 1024),
-    target!("recording", network::recording, seeds::recording, &[], 1024),
     target!("discovery", network::discovery, seeds::discovery, JSON, 1024),
     target!("compression", saves::compression, seeds::compression, &[], 2048),
     target!("chunk", saves::chunk, seeds::chunk, &[], 2048),

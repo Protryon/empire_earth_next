@@ -1069,6 +1069,14 @@ impl TempSpec {
         s
     }
 
+    /// [`Self::startup`] for the file `name` of `folder`, a path below the startup directory.
+    pub fn startup_file(folder: &[u8], name: &[u8]) -> Self {
+        let mut s = Self::startup();
+        s.0.directory.assign_bytes(&[startup_directory().bytes(), folder].concat());
+        s.0.file.assign_bytes(name);
+        s
+    }
+
     /// `FSFileSpec(const FSFileSpec&)`: `from`'s names, closed.
     pub fn clone_from(from: &FileSpec) -> Self {
         let mut t = Self::new();

@@ -222,6 +222,9 @@ impl std::ops::Deref for Locked {
     }
 }
 
+/// TEST ONLY: run with the World after each physics tick ([`WorldCell::set_tick_hook`]).
+pub(crate) type TickHook = dyn Fn(&WorldCell, &mut World) + Send + Sync;
+
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
     // Only clone or detach while holding this lock. Worker callbacks can re-enter the session.
@@ -253,6 +256,8 @@ pub struct WorldCell {
     pub(crate) status: crate::gamecpp::status::Published,
     /// The slots that hold a player, for the network's threads.
     pub(crate) present: crate::rts::roster::Present,
+    /// TEST ONLY: what a test run does after every physics tick. Empty in a normal game.
+    tick_hook: OnceLock<Box<TickHook>>,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
@@ -318,6 +323,18 @@ impl WorldCell {
         self.build.get().unwrap_or(crate::gamecpp::entry::UNSUMMED_IDENTITY)
     }
 
+    /// TEST ONLY: `hook` runs after every physics tick from now on.
+    pub(crate) fn set_tick_hook(&self, hook: Box<TickHook>) {
+        assert!(self.tick_hook.set(hook).is_ok(), "one hook runs after each tick");
+    }
+
+    /// The physics thread's call after each tick, without the World in hand.
+    pub(crate) fn after_tick(&self) {
+        if let Some(hook) = self.tick_hook.get() {
+            self.command(|world| hook(self, world));
+        }
+    }
+
     pub(crate) fn set_build_identity(&self, build: crate::gamecpp::entry::BuildIdentity) {
         assert!(self.build.set(build).is_ok(), "the network starts once a session");
     }
@@ -376,6 +393,7 @@ impl WorldCell {
             minimap: Default::default(),
             status: Default::default(),
             present: Default::default(),
+            tick_hook: OnceLock::new(),
             build: OnceLock::new(),
             cheats: Default::default(),
             game_timer: Default::default(),
@@ -418,6 +436,7 @@ impl WorldCell {
             minimap: Default::default(),
             status: Default::default(),
             present: Default::default(),
+            tick_hook: OnceLock::new(),
             build: OnceLock::new(),
             cheats: Default::default(),
             game_timer: Default::default(),

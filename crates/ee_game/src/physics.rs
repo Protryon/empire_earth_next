@@ -291,7 +291,7 @@ fn program_rate(_: &EePhysicsObject, _: f32, _: &ee_sim::World) -> (u32, f32) {
     panic!("no engine in the tests")
 }
 
-/// Init, the batch driver and RecordFrames hold the receiving world's
+/// Init and the batch driver hold the receiving world's
 /// frame guard. Admit a rate even for an idle batch or unchanged interval.
 pub(crate) fn set_frame_rate(
     p: &EePhysicsObject,
@@ -1612,13 +1612,6 @@ impl Physics {
             let frame = PhysicsFrame::for_scope(scope);
             present_outcome(frame, VictoryCheck::forced(frame.view(sim_world).into(), victory), sim_world);
         })
-    }
-
-    pub(crate) fn checksum(&self, dump: bool, flags: u32, sim_world: &mut ee_sim::World) -> u32 {
-        let p = self.worker();
-        let mut scope = WorldScope::outputs(sim_world);
-        scope.owner = Some(p.owner);
-        out_of_synch_checksum(p, dump, flags, PhysicsFrame::for_scope(&scope), sim_world)
     }
 }
 

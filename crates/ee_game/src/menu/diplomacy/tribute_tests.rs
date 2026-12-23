@@ -125,7 +125,7 @@ impl Table {
             let id = PlayerId::from_index(index as usize).unwrap();
             assert!(world.set_player(id, player).is_none());
             world.initialize_player_groups(id);
-            rts.mPlayers[index as usize] = world.player_key(id).unwrap().raw();
+            rts.mPlayers[index as usize] = world.player_key(id);
         }
         let fields = EeWorldFields { mCurrentPlayer: LOCAL as i32, ..Default::default() };
         let records = PublishedWorld::standalone(rts, fields, Default::default(), Default::default());

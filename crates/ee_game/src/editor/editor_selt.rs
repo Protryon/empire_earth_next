@@ -11,7 +11,7 @@ use crate::gamecpp::db_media::TerrainIndex;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::world_form::FormKey;
-use ee_base::fs::FileHandle;
+use ee_base::fs::spec::TempSpec;
 use ee_base::string_ids;
 use ee_base::util::fp;
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId};
@@ -34,24 +34,24 @@ pub(crate) trait TextHost {
     /// The name typed on the Instructions page.
     fn typed_name(&mut self, form: Option<FormKey>) -> Vec<u8>;
     /// The file `name` of the scenarios' directory, not open yet.
-    fn new_file(&mut self, name: &[u8]) -> FileHandle;
-    fn delete_file(&mut self, file: FileHandle);
+    fn new_file(&mut self, name: &[u8]) -> TempSpec;
+    fn delete_file(&mut self, file: TempSpec);
     /// Whether the file opened.
-    fn open(&mut self, file: FileHandle, mode: OpenMode) -> bool;
-    fn close(&mut self, file: FileHandle);
+    fn open(&mut self, file: &mut TempSpec, mode: OpenMode) -> bool;
+    fn close(&mut self, file: &mut TempSpec);
     /// The next line, `None` at the end of the file.
-    fn read_line(&mut self, file: FileHandle) -> Option<Vec<u8>>;
+    fn read_line(&mut self, file: &mut TempSpec) -> Option<Vec<u8>>;
     /// Whether the version header was written.
-    fn write_header(&mut self, file: FileHandle) -> bool;
+    fn write_header(&mut self, file: &mut TempSpec) -> bool;
 
     /// The scenario's text to the file and back; whether it succeeded.
-    fn export_text(&mut self, file: FileHandle) -> bool;
-    fn import_text(&mut self, file: FileHandle, version: u32, validate: bool) -> bool;
+    fn export_text(&mut self, file: &mut TempSpec) -> bool;
+    fn import_text(&mut self, file: &mut TempSpec, version: u32, validate: bool) -> bool;
     /// What the last import that failed found.
     fn import_errors(&mut self) -> Vec<Vec<u8>>;
     /// Whether the scenario's text was last exported to another file, and the file remembered.
-    fn is_new_export_name(&mut self, file: FileHandle) -> bool;
-    fn set_export_name(&mut self, file: FileHandle);
+    fn is_new_export_name(&mut self, file: &mut TempSpec) -> bool;
+    fn set_export_name(&mut self, file: &mut TempSpec);
     /// The active tab's edits stored before an export, and the tab filled again after an import.
     fn store_group(&mut self);
     fn resume_group(&mut self);
@@ -72,13 +72,13 @@ impl Localization {
     pub(crate) fn run<H: TextHost + ?Sized>(&self, h: &mut H) {
         match self {
             Self::Export(name) => {
-                let file = h.new_file(name);
-                export(h, file);
+                let mut file = h.new_file(name);
+                export(h, &mut file);
                 h.delete_file(file);
             }
             Self::Import { file: name, validate } => {
-                let file = h.new_file(name);
-                import(h, file, name, *validate);
+                let mut file = h.new_file(name);
+                import(h, &mut file, name, *validate);
                 h.delete_file(file);
             }
         }
@@ -318,7 +318,7 @@ fn string(id: u32) -> Vec<u8> {
 
 /// `EESEIAExport::Virtual4`: the scenario's text written to the chosen file under its version header, the success
 /// (and a changed file name) or a file error shown.
-fn export<H: TextHost + ?Sized>(h: &mut H, file: FileHandle) {
+fn export<H: TextHost + ?Sized>(h: &mut H, file: &mut TempSpec) {
     let mut error = Vec::new();
     if h.open(file, OpenMode::Write) {
         h.store_group();
@@ -359,9 +359,9 @@ fn chosen_name<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey>) -> Option
 /// `EESEIEExport::ProcessEvent`: the export to `data\Scenarios\<name>.lcl`, asking first when the file exists.
 pub(crate) fn export_event<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey>) {
     let Some(name) = chosen_name(h, form) else { return };
-    let file = h.new_file(&name);
-    if h.open(file, OpenMode::Read) {
-        h.close(file);
+    let mut file = h.new_file(&name);
+    if h.open(&mut file, OpenMode::Read) {
+        h.close(&mut file);
         h.ask(Localization::Export(name), &string(string_ids::IDS_REPLACE_FILE_ON_DISK));
     } else {
         h.post(Localization::Export(name));
@@ -372,11 +372,11 @@ pub(crate) fn export_event<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey
 /// `EESEIEImport::ProcessEvent`: asks to confirm the import of `data\Scenarios\<name>.lcl` (validating first).
 pub(crate) fn import_event<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey>) {
     let Some(name) = chosen_name(h, form) else { return };
-    let file = h.new_file(&name);
-    if h.open(file, OpenMode::Read) {
+    let mut file = h.new_file(&name);
+    if h.open(&mut file, OpenMode::Read) {
         let question = string(string_ids::IDS_IMPORTING_FILE_REPLACES_ALL_TEXT);
         h.ask(Localization::Import { file: name, validate: true }, &question);
-        h.close(file);
+        h.close(&mut file);
     } else {
         h.message(&string(string_ids::IDS_FILE_NAME_NOT_FOUND));
     }
@@ -394,7 +394,7 @@ pub fn header_version(line: &[u8]) -> Option<u32> {
 
 /// `EESEIAImport::Virtual4`: the trigger text read from the file after its version header is checked; a validation
 /// run lists the errors and asks to import anyway; the file closed on every path.
-fn import<H: TextHost + ?Sized>(h: &mut H, file: FileHandle, name: &[u8], validate: bool) {
+fn import<H: TextHost + ?Sized>(h: &mut H, file: &mut TempSpec, name: &[u8], validate: bool) {
     let mut line = Vec::new();
     if h.open(file, OpenMode::Read) {
         line = h.read_line(file).unwrap_or_default();
