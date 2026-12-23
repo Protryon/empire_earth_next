@@ -11,7 +11,7 @@
 
 use super::place_capture;
 use crate::app::capture::Recording;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use std::sync::Arc;
 
 /// After path cancellation, the event's unit ID and the retained kill-list
@@ -486,13 +486,13 @@ impl crate::units::player::PlayerMutation for ReturnToBase {
 pub(super) fn next_idle_passenger(
     world: &crate::World,
     roster: &mut impl Iterator<Item = crate::ids::UnitId>,
-    passengers: &[u64],
+    passengers: &[crate::ids::UnitHandle],
 ) -> Option<u64> {
     roster.find_map(|id| {
         let u = crate::world::UnitView::from_world_id(world, id)?;
-        let complex = u.complex_unit_handle_in(world);
+        let complex = u.complex_key_in(world)?;
         let ty = u.class_in(world)?.unit_type();
-        (complex != 0 && matches!(ty, 0x20 | 0x1e0) && passengers.contains(&complex)).then_some(complex)
+        (matches!(ty, 0x20 | 0x1e0) && passengers.contains(&complex)).then(|| complex.raw_u64())
     })
 }
 
@@ -994,11 +994,21 @@ mod tests {
         let (miss, b) = insert(&mut w);
         let (last, c) = insert(&mut w);
         let mut roster = [first, removed, miss, last].into_iter();
-        assert_eq!(next_idle_passenger(&w, &mut roster, &[a, b]), Some(a));
+        assert_eq!(
+            next_idle_passenger(&w, &mut roster, &[UnitHandle::from_u64(a).unwrap(), UnitHandle::from_u64(b).unwrap()]),
+            Some(a)
+        );
         w.units_mut().remove(removed);
         let (_, replacement) = insert(&mut w);
-        assert_eq!(next_idle_passenger(&w, &mut roster, &[replacement, c]), Some(c));
-        assert_eq!(next_idle_passenger(&w, &mut roster, &[b]), None);
+        assert_eq!(
+            next_idle_passenger(
+                &w,
+                &mut roster,
+                &[UnitHandle::from_u64(replacement).unwrap(), UnitHandle::from_u64(c).unwrap()]
+            ),
+            Some(c)
+        );
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[UnitHandle::from_u64(b).unwrap()]), None);
     }
 
     #[test]

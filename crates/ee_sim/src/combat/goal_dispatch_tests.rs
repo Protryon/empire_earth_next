@@ -3,7 +3,7 @@ use crate::combat::goal_objects::test_file::File;
 use crate::combat::goals::CombatGoal;
 use crate::ids::GoalId;
 use crate::units::goal_obj::GoalFile;
-use crate::units::rust_goal::GoalAction;
+use crate::units::rust_goal::{GoalAction, GoalArgs};
 
 /// What a goal's step was called with: the kind, the unit, its goal and the target.
 pub(in crate::combat) type StepCall = (CombatGoal, Option<UnitHandle>, Option<GoalId>, Option<UnitHandle>);
@@ -64,14 +64,13 @@ fn run(
     op: GoalAction,
     kind: u8,
     goal: Option<GoalId>,
-    a: u64,
-    b: u64,
+    args: GoalArgs,
     h: &mut Log,
     point: &mut [f32; 3],
     sim_world: &mut crate::World,
 ) -> (i64, String) {
     let mut text = String::new();
-    let r = body(op, kind, goal, a, b, point, h, &mut |t: &str| text.push_str(t), sim_world);
+    let r = body(op, kind, goal, args, point, h, &mut |t: &str| text.push_str(t), sim_world);
     (r, text)
 }
 
@@ -80,21 +79,32 @@ fn the_ground_goal_through_the_dispatch() {
     let goal = Some(GoalId::fixture(0x9001));
     let mut h = Log::default();
     let mut p = [1.5f32, -2.25, 0.0];
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::NewGround, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut p, sim_world));
+    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        run(GoalAction::NewGround, GOAL_ATTACK_GROUND, goal, GoalArgs::None, &mut h, &mut p, sim_world)
+    });
     let mut q = [0.0f32; 3];
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::Location, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q, sim_world));
+    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        run(GoalAction::Location, GOAL_ATTACK_GROUND, goal, GoalArgs::None, &mut h, &mut q, sim_world)
+    });
     assert_eq!(q, p);
-    let (_, line) = (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::DebugLine, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q, sim_world));
+    let (_, line) = (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        run(GoalAction::DebugLine, GOAL_ATTACK_GROUND, goal, GoalArgs::None, &mut h, &mut q, sim_world)
+    });
     assert_eq!(line, " attack grnd 1.50,-2.25:");
     let (_, dump) = (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::Dump, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q, sim_world));
+        .update(|sim_world| run(GoalAction::Dump, GOAL_ATTACK_GROUND, goal, GoalArgs::None, &mut h, &mut q, sim_world));
     assert_eq!(dump, "OUT OF SYNCH DUMP:  Attack Ground Location(1.500000, -2.250000, 0.000000)\n");
     assert_eq!(
         (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| run(GoalAction::StartAction, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q, sim_world))
+            .update(|sim_world| run(
+                GoalAction::StartAction,
+                GOAL_ATTACK_GROUND,
+                goal,
+                GoalArgs::None,
+                &mut h,
+                &mut q,
+                sim_world
+            ))
             .0,
         2013
     );
@@ -104,8 +114,7 @@ fn the_ground_goal_through_the_dispatch() {
                 GoalAction::MaxPathAttempts,
                 GOAL_ATTACK_GROUND,
                 goal,
-                0,
-                0,
+                GoalArgs::None,
                 &mut h,
                 &mut q,
                 sim_world
@@ -137,8 +146,7 @@ fn the_ground_goal_through_the_dispatch() {
                     GoalAction::Suits,
                     GOAL_ATTACK_GROUND,
                     goal,
-                    unit,
-                    0,
+                    GoalArgs::Unit(UnitHandle::from_u64(unit)),
                     &mut h,
                     &mut q,
                     sim_world
@@ -164,15 +172,19 @@ fn the_ground_goal_through_the_dispatch() {
         assert_eq!((record.kind, record.b1c), (GOAL_ATTACK_GROUND, true));
     });
     let mut r = [0.0f32; 3];
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::Location, GOAL_ATTACK_GROUND, Some(copy), 0, 0, &mut h, &mut r, sim_world));
+    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        run(GoalAction::Location, GOAL_ATTACK_GROUND, Some(copy), GoalArgs::None, &mut h, &mut r, sim_world)
+    });
     assert_eq!(r, p);
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::Destroy, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q, sim_world));
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::Destroy, GOAL_ATTACK_GROUND, Some(copy), 0, 0, &mut h, &mut q, sim_world));
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::Location, GOAL_ATTACK_GROUND, goal, 0, 0, &mut h, &mut q, sim_world));
+    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        run(GoalAction::Destroy, GOAL_ATTACK_GROUND, goal, GoalArgs::None, &mut h, &mut q, sim_world)
+    });
+    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        run(GoalAction::Destroy, GOAL_ATTACK_GROUND, Some(copy), GoalArgs::None, &mut h, &mut q, sim_world)
+    });
+    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        run(GoalAction::Location, GOAL_ATTACK_GROUND, goal, GoalArgs::None, &mut h, &mut q, sim_world)
+    });
     assert_eq!(q, [0.0; 3], "the record went");
 }
 
@@ -182,7 +194,7 @@ fn the_attack_goal_through_the_dispatch() {
     let goal = h.session().update(|world| Some(world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0)));
     let mut p = [0.0f32; 3];
     (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        body(GoalAction::AttackNewEmpty, GOAL_ATTACK_UNIT, goal, 0, 0, &mut p, &mut h, &mut |_| {}, sim_world)
+        body(GoalAction::AttackNewEmpty, GOAL_ATTACK_UNIT, goal, GoalArgs::None, &mut p, &mut h, &mut |_| {}, sim_world)
     });
     let mut x = (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| attack_of_for(h.session.as_ref(), goal, sim_world));
@@ -191,16 +203,26 @@ fn the_attack_goal_through_the_dispatch() {
     (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| crate::combat::goal_attack::put(h.session.as_ref(), goal, x, sim_world));
     // SetPathAttempts(0) clears the sidestep count; another value keeps it
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, 5, 0, &mut h, &mut p, sim_world));
+    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        run(
+            GoalAction::SetPathAttempts,
+            GOAL_ATTACK_UNIT,
+            goal,
+            GoalArgs::Unit(UnitHandle::from_u64(5)),
+            &mut h,
+            &mut p,
+            sim_world,
+        )
+    });
     assert_eq!(
         (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| attack_of_for(h.session.as_ref(), goal, sim_world))
             .sidestep,
         4
     );
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p, sim_world));
+    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, GoalArgs::None, &mut h, &mut p, sim_world)
+    });
     assert_eq!(
         (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| attack_of_for(h.session.as_ref(), goal, sim_world))
@@ -215,8 +237,7 @@ fn the_attack_goal_through_the_dispatch() {
                 GoalAction::MaxPathAttempts,
                 GOAL_ATTACK_UNIT,
                 goal,
-                0,
-                0,
+                GoalArgs::None,
                 &mut h,
                 &mut p,
                 sim_world
@@ -225,8 +246,17 @@ fn the_attack_goal_through_the_dispatch() {
         7
     );
     // the owner
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::SetOwner, GOAL_ATTACK_UNIT, goal, 0x66, 0, &mut h, &mut p, sim_world));
+    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        run(
+            GoalAction::SetOwner,
+            GOAL_ATTACK_UNIT,
+            goal,
+            GoalArgs::Unit(Some(UnitHandle::fixture(0x66))),
+            &mut h,
+            &mut p,
+            sim_world,
+        )
+    });
     assert_eq!(
         (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| attack_of_for(h.session.as_ref(), goal, sim_world))
@@ -234,8 +264,17 @@ fn the_attack_goal_through_the_dispatch() {
         UnitHandle::from_raw(0x66)
     );
     // the step and the trigger test preserve the kind, the target and the goal
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| run(GoalAction::Step, GOAL_ATTACK_UNIT, goal, 0x66, 0, &mut h, &mut p, sim_world));
+    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        run(
+            GoalAction::Step,
+            GOAL_ATTACK_UNIT,
+            goal,
+            GoalArgs::Unit(Some(UnitHandle::fixture(0x66))),
+            &mut h,
+            &mut p,
+            sim_world,
+        )
+    });
     assert_eq!(h.step, Some((CombatGoal::AttackUnit, UnitHandle::from_raw(0x66), goal, UnitHandle::from_raw(0x77))));
     assert_eq!(
         (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -243,8 +282,7 @@ fn the_attack_goal_through_the_dispatch() {
                 GoalAction::Evaluate,
                 GOAL_ATTACK_UNIT,
                 goal,
-                0x66,
-                2013,
+                GoalArgs::Event(Some(UnitHandle::fixture(0x66)), 2013),
                 &mut h,
                 &mut p,
                 sim_world
@@ -261,7 +299,15 @@ fn the_attack_goal_through_the_dispatch() {
     h.hp = 25;
     assert_eq!(
         (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| run(GoalAction::DebugLine, GOAL_ATTACK_UNIT, goal, 0, 0, &mut h, &mut p, sim_world))
+            .update(|sim_world| run(
+                GoalAction::DebugLine,
+                GOAL_ATTACK_UNIT,
+                goal,
+                GoalArgs::None,
+                &mut h,
+                &mut p,
+                sim_world
+            ))
             .1,
         "attack unit (uid 66, hp 25):"
     );

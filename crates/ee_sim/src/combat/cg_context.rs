@@ -22,7 +22,7 @@ pub(super) fn goal_location(
     sim_world: &mut crate::World,
 ) -> ee_base::math::types::Ge3DPoint {
     let mut p = [0.; 3];
-    crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, goal, 0, &mut p, true, sim_world);
+    crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, goal, None, &mut p, true, sim_world);
     ee_base::math::types::Ge3DPoint::new(p[0], p[1], p[2])
 }
 
@@ -67,7 +67,7 @@ pub(super) fn assist(
 /// `mHelpGoal->GetStartAction()`
 fn start_action(owner: &dyn GameWorld, help_goal: Option<GoalId>, sim_world: &mut crate::World) -> i32 {
     let what = GoalAction::StartAction;
-    crate::units::goal_obj::invoke_in(owner, help_goal, what, (0, 0), sim_world) as i32
+    crate::units::goal_obj::invoke_in(owner, help_goal, what, crate::units::rust_goal::GoalArgs::None, sim_world) as i32
 }
 
 /// `body` over a new context and host of `unit`, `goal` and `class` (the call's).

@@ -62,7 +62,7 @@ impl FlightOrder {
         let state = world.goals().kind_state(goal);
         let target = match state {
             Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
-            Some(crate::world::GoalKind::Patrol(route)) => route.target_handle(),
+            Some(crate::world::GoalKind::Patrol(route)) => UnitHandle::opt_u64(route.target_handle()),
             _ => 0,
         };
         let destination = super::rec::unit_and_class_in(world, target);

@@ -241,7 +241,7 @@ pub(crate) mod game {
                 self.owner,
                 self.goal,
                 crate::units::rust_goal::GoalAction::RetargetGate,
-                (0, 0),
+                crate::units::rust_goal::GoalArgs::None,
                 sim_world,
             );
         }

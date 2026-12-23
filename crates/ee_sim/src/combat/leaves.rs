@@ -196,8 +196,7 @@ pub fn in_contact_range<H: WorldHost>(
 
 /// Calamity goals already hold their world while testing the range.
 pub(crate) fn goal_contact(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
-    let distance =
-        crate::units::goal_split::contact_distance(world, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target));
+    let distance = crate::units::goal_split::contact_distance(world, unit, target);
     let input = contact_input(world, unit, target, distance, sphere(world, target));
     let out = can_reach(&input);
     super::captured::FormulaTrace::for_session(&world.shared).record(b"CBRC", &input, &out);

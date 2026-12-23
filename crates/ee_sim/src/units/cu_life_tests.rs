@@ -674,7 +674,7 @@ fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
                 heal.target = UnitHandle::from_u64(handle);
                 heal.elapsed = 93;
             }
-            GoalKind::Calamity(cast) => cast.source = Held::Object(handle),
+            GoalKind::Calamity(cast) => cast.source = Held::Object(UnitHandle::from_u64(handle).unwrap()),
             _ => {}
         }
         world.goals_mut().set_kind_state(goal, state);
@@ -686,8 +686,9 @@ fn borrowed_goal_checksums_match_live_actions_for_every_order_kind() {
     cases.push((0, None));
     let owner = TestOwner(std::sync::Mutex::new(world));
     for (kind, goal) in cases {
-        let expected = (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| invoke_in(&owner, goal, GoalAction::Checksum, (0, 0), sim_world));
+        let expected = (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+            invoke_in(&owner, goal, GoalAction::Checksum, crate::units::rust_goal::GoalArgs::None, sim_world)
+        });
         let world = owner.0.lock().unwrap();
         assert_eq!(GoalRecord::in_world(&world, goal).checksum(), expected, "kind {kind}");
     }

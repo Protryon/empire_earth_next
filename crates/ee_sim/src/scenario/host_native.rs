@@ -1,6 +1,7 @@
 //! Scenario queries and unit changes backed by the live simulation.
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+use crate::ids::UnitHandle;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::unit_change::*;
 use crate::units::goal_calls as gc;
@@ -84,7 +85,7 @@ impl ChangeHost for LiveChange<'_> {
             self.scene.owner(),
             crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
             false,
-            cx,
+            UnitHandle::from_u64(cx),
             &mut Vec::new(),
             sim_world,
         );

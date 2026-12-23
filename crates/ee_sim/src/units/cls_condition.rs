@@ -344,7 +344,7 @@ impl TriggerState {
                     let link = crate::units::goal_obj::GoalLink::read(world, Some(id));
                     state.goal = Some(Goal::from_record(id, link.record));
                     if let Focus::Evaluate(event) = focus {
-                        state.evaluation = Some(link.evaluate(u.as_handle(), event));
+                        state.evaluation = Some(link.evaluate(u.key().expect("a live unit"), event));
                     }
                 }
             }

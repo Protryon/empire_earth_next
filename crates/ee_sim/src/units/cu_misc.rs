@@ -1007,14 +1007,15 @@ pub(super) fn gather_room(
     arrival: Option<super::gather::Arrival>,
     sim_world: &mut crate::World,
 ) -> bool {
+    let Some(unit) = worker else { return false };
     edit_claim(
         owner,
         worker.into(),
         arrival.map(|_| None),
         |_| Ok::<_, std::convert::Infallible>(()),
         |step| match arrival {
-            Some(arrival) => arrival.approach(step.world, UnitHandle::opt_u64(worker), UnitHandle::opt_u64(resource)),
-            None => super::step::UnitStep::for_tick(step.world, resource).has_gather_room(UnitHandle::opt_u64(worker)),
+            Some(arrival) => arrival.approach(step.world, unit, resource),
+            None => super::step::UnitStep::for_tick(step.world, resource).has_gather_room(unit),
         },
         sim_world,
     )

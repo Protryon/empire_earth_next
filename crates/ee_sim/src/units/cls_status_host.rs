@@ -175,7 +175,7 @@ impl StatusTick {
                         owner,
                         super::rust_goal::GoalAction::Location,
                         goal,
-                        0,
+                        None,
                         &mut target,
                         true,
                         sim_world,

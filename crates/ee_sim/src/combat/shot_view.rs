@@ -517,7 +517,7 @@ impl Shot<'_> {
             self.owner,
             goal,
             GoalAction::SetTarget,
-            (UnitHandle::opt_u64(target), 0),
+            crate::units::rust_goal::GoalArgs::Unit(target),
             sim_world,
         );
     }
@@ -527,7 +527,7 @@ impl Shot<'_> {
             self.owner,
             GoalAction::Location,
             previous,
-            0,
+            None,
             &mut point,
             true,
             sim_world,

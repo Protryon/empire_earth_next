@@ -512,7 +512,11 @@ impl CondHost for ClsGame<'_> {
     }
 
     fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::TriggerState, sim_world: &mut crate::World) -> bool {
-        active.evaluation.expect("prepared active goal").invoke_in(self.owner, (unit, u64::from(event)), sim_world) != 0
+        active.evaluation.expect("prepared active goal").invoke_in(
+            self.owner,
+            crate::units::rust_goal::GoalArgs::Event(crate::ids::UnitHandle::from_u64(unit), event.into()),
+            sim_world,
+        ) != 0
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck, sim_world: &mut crate::World) -> bool {
         crate::units::waypoints::waypoint_step(self.owner, unit, check, sim_world)

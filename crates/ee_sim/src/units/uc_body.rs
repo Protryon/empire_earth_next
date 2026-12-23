@@ -1258,7 +1258,7 @@ pub trait UcHost {
             self.action_owner(),
             crate::units::rust_goal::GoalAction::Location,
             goal,
-            0,
+            None,
             point,
             true,
             sim_world,
@@ -1368,7 +1368,7 @@ pub trait UcHost {
             self.action_owner(),
             goal,
             crate::units::rust_goal::GoalAction::Suits,
-            (unit, 0),
+            crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit)),
             sim_world,
         ) != 0
     }
@@ -2414,7 +2414,11 @@ pub(crate) mod game {
             while let Some(pause) = self.records.records(|world| pass.advance(world, unit), sim_world) {
                 match pause {
                     HealingPause::Work(call) => {
-                        call.invoke_in(self.records.owner, (unit, 0), sim_world);
+                        call.invoke_in(
+                            self.records.owner,
+                            crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit)),
+                            sim_world,
+                        );
                     }
                     HealingPause::Record(formula) => pass.calculate(unit, formula),
                     HealingPause::Refresh(panel) => panel.deliver(sim_world),

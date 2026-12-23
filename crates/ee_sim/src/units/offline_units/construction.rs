@@ -1,7 +1,7 @@
 //! A build order retains its site. Only workers that have actually begun
 //! work contribute to that site's builder count and second-tick adjustment.
 use super::UnitArchive;
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::{
     ids::{ClassId, SavedUnitId},
     units::{
@@ -29,7 +29,7 @@ pub(super) struct Construction {
 }
 
 struct Site {
-    player: u64,
+    player: PlayerHandle,
     class: UnitClassHandle,
     node: u64,
     time: i32,
@@ -39,15 +39,15 @@ impl Construction {
     // The class comes from the site, but the technology comes from the
     // worker's player. Never persist a class address or tech arena index.
     fn site(&self, w: &World, owner: SavedUnitId, id: ClassId) -> Result<Site, &'static str> {
-        let player = w.player(owner.player().ok_or("invalid builder")?).ok_or("missing builder seat")?.as_handle();
+        let player = w.player(owner.player().ok_or("invalid builder")?).ok_or("missing builder seat")?.handle();
         let class = w.class(id).ok_or("missing building class")?;
         if self.target_type != class.fields.mUnitType as i32
             || self.scale != class.fields.mTileSize
-            || self.technology != building_technology_in(w, player, class)
+            || self.technology != building_technology_in(w, Some(player), class)
         {
             return Err("mismatched building class");
         }
-        let node = building_node_in(w, player, self.technology).ok_or("missing building technology")?;
+        let node = building_node_in(w, Some(player), self.technology).ok_or("missing building technology")?;
         let data = &w.tech().node_data(node).ok_or("missing building data")?.fields;
         if data.mID != self.technology || w.tech().node(node).is_none_or(|n| n.is_epoch()) {
             return Err("invalid building technology");
@@ -57,7 +57,7 @@ impl Construction {
 
     pub fn capture(w: &World, ids: &UnitsById, owner: SavedUnitId, g: Build) -> Result<Self, &'static str> {
         let Held::Object(handle) = g.target else { return Err("missing building") };
-        let target = ids.saved(w, handle).map_err(|_| "unresolved building")?;
+        let target = ids.saved(w, handle.raw_u64()).map_err(|_| "unresolved building")?;
         let id = w.units().get_by_handle(handle).and_then(|u| u.unit.mUnitClass).ok_or("classless building")?;
         let mut order = Self {
             target,
@@ -73,7 +73,7 @@ impl Construction {
             repair: g.repair,
         };
         let site = order.site(w, owner, id)?;
-        if (g.player, g.class, g.node) != (site.player, Some(site.class), site.node) {
+        if (g.player, g.class, g.node) != (Some(site.player), Some(site.class), site.node) {
             return Err("stale building links");
         }
         order.build_time = site.time;
@@ -99,19 +99,19 @@ impl Construction {
     pub fn bind(self, w: &mut World, ids: &UnitsById, owner: SavedUnitId, fresh: bool) -> Build {
         let key = ids.resolve(self.target).expect("installed building");
         let target = w.units().get(key).unwrap();
-        let handle = target.as_handle();
+        let handle = w.units().key_of(key).unwrap();
         let site = self.site(w, owner, target.unit.mUnitClass.unwrap()).expect("validated building");
         if fresh {
             w.units_mut().add_holder(key).expect("retained building");
         }
         // In-place restore preserves references but rewrites the site fields.
         if self.counted {
-            BuilderChange::Join.update(w, handle);
+            BuilderChange::Join.update(w, Some(handle));
         }
         Build {
             location: self.location,
             center: self.center,
-            player: site.player,
+            player: Some(site.player),
             target: Held::Object(handle),
             class: Some(site.class),
             node: site.node,

@@ -1549,7 +1549,6 @@ impl<'a> RemovePass<'a> {
                 Scan { walk, groups, result } => {
                     use super::ag::Departure;
                     let (unit, call) = walk.next(world, groups)?;
-                    let unit = UnitHandle::from_u64(unit.raw_u64())?;
                     // The walk can switch to the split group while scanning.
                     self.group = walk.group;
                     match call {

@@ -520,9 +520,12 @@ impl PatrolRestore {
                     return Some(PatrolAction::Filter(group));
                 }
                 PatrolPhase::Goal { group, target } => {
-                    let goal = super::goal_obj::GoalSeed::PatrolRoute { group: target.patrol, target: target.point }
-                        .insert_in(world, true)
-                        .expect("a patrol accepts absent targets");
+                    let goal = super::goal_obj::GoalSeed::PatrolRoute {
+                        group: crate::ids::PatrolGroupId::from_raw(target.patrol),
+                        target: UnitHandle::from_u64(target.point),
+                    }
+                    .insert_in(world, true)
+                    .expect("a patrol accepts absent targets");
                     self.phase = PatrolPhase::Install { group, goal: Some(goal) };
                     // Filtering may have installed a goal. Its destructor
                     // must still see the old link and the new goal's holders.
@@ -2763,7 +2766,7 @@ fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filter
     );
     let goal = go::goal_of(&world, group);
     assert_ne!(goal, Some(old));
-    assert_eq!(super::patrol::group_in(&world, goal), route.to_raw());
+    assert_eq!(super::patrol::group_in(&world, goal), Some(route));
     let fields = go::active_group_fields(&world, group);
     assert_eq!(fields.mAction, ACTION_MOVE_TO_NEXT_PATROL_POINT);
     assert!(!fields.mIsQueued);

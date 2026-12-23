@@ -3,6 +3,7 @@
 
 use super::effect_types::TaskTarget;
 use super::run_state::{EeScenarioRunLists, EeScenarioRunState};
+use crate::ids::UnitHandle;
 use crate::tech::calamity_class::{target_kind, ClassSnapshot, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use crate::tech::calamity_record::{CastAdmission, CastOrder, CastTarget};
 
@@ -211,8 +212,8 @@ pub(super) struct CalamityChoices<'a> {
 
 struct CastGoal {
     technology: i32,
-    unit: u64,
-    destination: u64,
+    unit: Option<crate::ids::UnitHandle>,
+    destination: Option<crate::ids::UnitHandle>,
     tile: [i32; 2],
 }
 
@@ -266,7 +267,12 @@ impl<'a> CalamityChoices<'a> {
             let node = self.node(id);
             w.tech().node_data(node).expect("a loaded tech node's data").contains_class(class.fields.mUnitType as i32)
         })?;
-        Some(CastGoal { technology, unit, destination, tile })
+        Some(CastGoal {
+            technology,
+            unit: UnitHandle::from_u64(unit),
+            destination: UnitHandle::from_u64(destination),
+            tile,
+        })
     }
 }
 
@@ -310,7 +316,7 @@ mod live {
             state.mUnitGoal = Some(goal_calls::calamity_in(
                 scene.owner(),
                 true,
-                (goal.unit, goal.destination),
+                [goal.unit, goal.destination],
                 goal.tile,
                 goal.technology,
                 sim_world,
@@ -571,7 +577,7 @@ mod tests {
         assert!(state.lists().calamities.is_empty());
         if let Some(CastGoal { technology, unit, destination, tile }) = choices.goal(&mut state, 0, TaskTarget::Unit(1))
         {
-            panic!("unexpected cast of {technology} from {unit} to {destination} at {tile:?}");
+            panic!("unexpected cast of {technology} from {unit:?} to {destination:?} at {tile:?}");
         }
     }
 

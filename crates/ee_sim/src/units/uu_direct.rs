@@ -5,7 +5,7 @@
 #![allow(clippy::missing_panics_doc)]
 #![cfg_attr(test, allow(unused_variables, unused_mut, unreachable_code))]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_tiles::Tile;
 use crate::world::game_hooks::GameWorld;
 
@@ -115,38 +115,52 @@ pub(crate) fn footprint_unrecorded(world: &crate::World, unit: u64) -> Vec<Tile>
 }
 
 impl super::world::SiteRecords for super::uu_cases::View<'_> {
-    fn site_unit(&mut self, unit: u64, _sim_world: &crate::World) -> super::rust_goal::EeUnitsBuildUnit {
-        if unit == 0 {
-            return Default::default();
-        }
+    fn site_unit(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> super::rust_goal::EeUnitsBuildUnit {
+        let Some(unit) = unit else { return Default::default() };
         let view = crate::world::UnitView::from_world_handle(self.0, unit).expect("a unit handle");
         super::rust_goal::build_unit_in(self.0, &view, false)
     }
-    fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)> {
-        footprint_in(self.0, unit).into_iter().map(|[x, y]| (x, y)).collect()
+    fn footprint_tiles(&mut self, unit: Option<UnitHandle>) -> Vec<(i32, i32)> {
+        footprint_in(self.0, UnitHandle::opt_u64(unit)).into_iter().map(|[x, y]| (x, y)).collect()
     }
-    fn footprint_units(&mut self, unit: u64) -> Vec<u64> {
+    fn footprint_units(&mut self, unit: Option<UnitHandle>) -> Vec<UnitHandle> {
         game!({
-            let tiles = footprint_in(self.0, unit);
+            let tiles = footprint_in(self.0, UnitHandle::opt_u64(unit));
             let mut units = Vec::new();
             ffi::units_on_tiles(self, &tiles, &mut units, self.0);
-            units
+            units.into_iter().filter_map(UnitHandle::from_u64).collect()
         })
     }
-    fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
+    fn blocking_units(&mut self, player: Option<PlayerHandle>, unit_type: i32, x: i32, y: i32) -> Vec<UnitHandle> {
         game!({
             let tile = super::rec::TileSource::Order(x.into(), y.into());
-            ffi::standing_units(self, (player, tile), (unit_type, 2), false, self.0).finish(self.0).1
+            ffi::standing_units(self, (PlayerHandle::opt_u64(player), tile), (unit_type, 2), false, self.0)
+                .finish(self.0)
+                .1
+                .into_iter()
+                .filter_map(UnitHandle::from_u64)
+                .collect()
         })
     }
-    fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
+    fn movable_units(&mut self, player: Option<PlayerHandle>, unit_type: i32, x: i32, y: i32) -> Vec<UnitHandle> {
         game!({
             let tile = super::rec::TileSource::Order(x.into(), y.into());
-            ffi::standing_units(self, (player, tile), (unit_type, 1), false, self.0).finish(self.0).1
+            ffi::standing_units(self, (PlayerHandle::opt_u64(player), tile), (unit_type, 1), false, self.0)
+                .finish(self.0)
+                .1
+                .into_iter()
+                .filter_map(UnitHandle::from_u64)
+                .collect()
         })
     }
-    fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32, sim_world: &crate::World) -> i32 {
-        game!(ffi::tile_unit_standing_in(self, (unit, player), unit_type, sim_world))
+    fn tile_standing(
+        &mut self,
+        unit: UnitHandle,
+        player: Option<PlayerHandle>,
+        unit_type: i32,
+        sim_world: &crate::World,
+    ) -> i32 {
+        game!(ffi::tile_unit_standing_in(self, (unit.raw_u64(), PlayerHandle::opt_u64(player)), unit_type, sim_world))
     }
 }
 

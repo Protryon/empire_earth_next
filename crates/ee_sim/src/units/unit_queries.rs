@@ -312,7 +312,7 @@ impl ActionQueries<'_> {
         ) else {
             return false;
         };
-        attempts as u32 > call.invoke_in(self.owner, (0, 0), sim_world) as i32 as u32
+        attempts as u32 > call.invoke_in(self.owner, crate::units::rust_goal::GoalArgs::None, sim_world) as i32 as u32
     }
     pub(crate) fn no_heading(&self, sim_world: &crate::World) -> bool {
         self.inspect(|_, u, _| Some(u.complex_fields().mInitialContactHeading == -10000.0), sim_world)
@@ -421,7 +421,7 @@ mod tests {
         assert_ne!(id, replacement);
         let stale = query.resolve(&world).current_goal();
         assert!(!stale.is_kind(K::kGoalGather));
-        assert_eq!(stale.gather_resource(), 0);
+        assert_eq!(stale.gather_resource(), None);
         assert!(stale.movement().is_none());
         // A missing service leaves the dump's seeded point untouched.
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));

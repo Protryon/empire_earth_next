@@ -1,6 +1,8 @@
 //! Unit queries, projectile setup and sound playback for the game host.
 //! Test hosts supply recorded answers. Reject accidental live calls in those builds.
 
+use ee_sim::ids::UnitHandle;
+
 #[cfg(not(test))]
 pub(crate) use imp::*;
 #[cfg(test)]
@@ -166,7 +168,7 @@ mod imp {
         sim_world: &ee_sim::World,
     ) -> (P, P) {
         let (resource, storage) = ee_sim::units::goal_obj::gather_units_in(sim_world, goal);
-        (resource as P, storage as P)
+        (ee_sim::ids::UnitHandle::opt_raw(resource), ee_sim::ids::UnitHandle::opt_raw(storage))
     }
 
     /// Count live queues without copying their handles.

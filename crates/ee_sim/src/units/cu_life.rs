@@ -564,7 +564,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
             }
             CopyCall::Clone { queue, index, goal, unload } => {
                 if let Some(call) = unload {
-                    call.invoke_in(h.world_owner(), (UnitHandle::opt_u64(unit), 0), sim_world);
+                    call.invoke_in(h.world_owner(), crate::units::rust_goal::GoalArgs::Unit(unit), sim_world);
                 }
                 let goal = h.goal_clone(unit, goal, sim_world);
                 h.append_goal_copy(unit, crate::units::goals::QueueEntry { goal, index: queue }, sim_world);
@@ -1593,7 +1593,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
         None => return false,
         Some(Aside::Gather(goal)) => {
             #[cfg(not(test))]
-            let found = goal.invoke_in(h.world_owner(), (UnitHandle::opt_u64(unit), 0), sim_world) != 0;
+            let found = goal.invoke_in(h.world_owner(), crate::units::rust_goal::GoalArgs::Unit(unit), sim_world) != 0;
             #[cfg(test)]
             let found = h.find_gather_spot(unit, Some(goal), sim_world);
             if found {

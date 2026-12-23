@@ -3,7 +3,7 @@
 
 #![cfg(not(test))]
 
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
@@ -358,9 +358,9 @@ impl ResourceSearch {
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
 pub fn farm_drop_sites_in(world: &crate::World, unit: u64) -> Vec<u64> {
     let mut notes = super::gather_world::FarmNotes::default();
-    let sites = notes.drop_sites(world, unit);
+    let sites = notes.drop_sites(world, UnitHandle::from_u64(unit));
     notes.publish(world);
-    sites
+    sites.into_iter().map(UnitHandle::raw_u64).collect()
 }
 
 /// `EEPickWallPieces`: one piece per tile into `out`.
