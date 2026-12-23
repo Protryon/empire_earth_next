@@ -509,6 +509,15 @@ pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
     update_model(crate::ui_runtime::ui_objects::editor_form(), |model| edit(&mut model.brush));
 }
 
+/// Does what the mods asked of the editor, at each pass: it waits for no input.
+pub(crate) fn run_mods(world: &crate::ui_runtime::world_form::WorldForm, sim_world: &mut ee_sim::World) {
+    EDITORS.dispatch(world.key(), |editor| {
+        if !editor.model.lock().suspended {
+            crate::mods::editor::run_asked(sim_world);
+        }
+    });
+}
+
 pub(crate) fn update_input(
     world: &crate::ui_runtime::world_form::WorldForm,
     pass: crate::ui_runtime::ui_helpers::WorldInput,
@@ -517,9 +526,6 @@ pub(crate) fn update_input(
     use crate::ui_runtime::ui_helpers::WorldInput;
     EDITORS.dispatch(world.key(), |editor| match pass {
         WorldInput::Keyboard => {
-            if !editor.model.lock().suspended {
-                crate::mods::editor::run_asked(sim_world);
-            }
             if editor.update_keyboard(&mut Host, sim_world) {
                 crate::input::hud_shortcuts::live::Owner::Editor(editor).dispatch(sim_world);
             }
