@@ -2,10 +2,54 @@
 
 The [earlier performance work](CLASSIC_SAVE_REPLAY.md#performance-on-the-same-battles)
 also helped in longer runs through the middle of the game.
-All 152 timed replays matched their uninterrupted games,
+All 200 timed replays matched their uninterrupted games,
 including AI state and simulation checksums. We [replay
 each save](../tools/classic_ai/replay_timing.py) two or four
 times per executable.
+
+## The next simulator batch
+
+On the [same four late battles](classic_pressure_leafbench.csv)
+`e36e8e30d7` improved simulation throughput **17.14%**
+over `855379d01a`. Game speed rose from **28.38× to
+33.25×** real time, or 23.89× to 27.19× including startup.
+All 16 pairs improved. The gains by seed were 17.21% on
+914, 17.42% on 918, 15.20% on 922 and 19.50% on 928.
+Each executable repeated each game four times. All
+69,600 checks matched. Mean peak memory rose from 164.7 to
+176.3 MiB per game.
+
+| Seconds across 16 runs per build | `855379d01a` | `e36e8e30d7` | Throughput change |
+|---|---:|---:|---:|
+| Simulation | 1,048.39 | 894.96 | +17.14% |
+| With load and startup | 1,245.42 | 1,094.46 | +13.79% |
+| Child CPU | 1,224.15 | 1,073.27 | +14.06% |
+
+The batch changed unit queries from Lua, script garbage
+collection, counting workers on resources, turning to
+gather and the formation search, among other work. The
+timings measure the whole batch.
+
+### Older checkpoints on a newer release
+
+The [longer comparison](classic_pressure_widebench.csv)
+reused the two minute 45 saves made on `7b5928825a`.
+Both executables ran the original AI scripts through
+minute 150. All eight pairs improved. Seed 888 gained
+34.26% in simulation and 889 gained 35.01%. All
+118,016 checks matched. Mean peak memory fell from
+300.1 to 168.5 MiB per game.
+
+| Seconds across eight runs per build | `f540575408` | `855379d01a` | Throughput change |
+|---|---:|---:|---:|
+| Simulation | 2,132.46 | 1,584.16 | +34.61% |
+| With load and startup | 2,343.63 | 1,681.99 | +39.34% |
+| Child CPU | 2,307.69 | 1,660.37 | +38.99% |
+
+Game speed rose from 23.63× to 31.81×, or from 21.50× to
+29.96× with startup. This older build interval overlaps
+the 31.72% comparison below. The old executable has no
+debug information. The later releases keep line tables.
 
 ## Later builds on the same four saves
 
@@ -122,10 +166,20 @@ the game clock, Lua memory, end time, winners, outcome and
 complete tick stream. The [standard load comparison](../tools/sim_oracle.py)
 accounts for the local input counter resetting on load.
 
-Use the same save version for both sides of a timing pair.
-We discarded an initial check with a 0.301 file because the
-0.300 executable could not start that game. The longer test
-uses 0.300 saves. All late comparisons use 0.301 saves.
+Use a save both releases can read. We discarded an initial
+check with a 0.301 file because the 0.300 executable could
+not start that game. Both long tests use 0.300 saves. The
+later executable read these older saves. All late comparisons
+use 0.301 saves.
+
+We divide the **time actually replayed** by wall time.
+For example, a save at 7,140,506 ms reached 9,000,131 ms
+in 70.4 seconds on 914. This is 26.4× real time. The driver
+used to display 128× because it credited the entire game
+to the replay. [The fix](../crates/ee_game/src/sim_driver/driver.rs)
+subtracts the clock at load for the console speed only.
+The final game clock, reports, timings and checks are unchanged.
+
 Throughput change is the ratio of earlier to later summed
 seconds minus one. Peak memory is Linux child process maximum
 resident set size in KiB. These measurements include tracing
@@ -138,7 +192,7 @@ a new work directory with [group_base and its frozen
 runner](CLASSIC_PLAYTEST_RECHECK.md#reproduction),
 [play_pressure](CLASSIC_BUILDING_PRESSURE.md#reproduction)
 and [set_base](CLASSIC_REPAIRS_AND_STORAGE.md#reproduction).
-Set `bin` to a directory containing the seven release
+Set `bin` to a directory containing the eight release
 executables, each named `ee-sim-<commit>`. Build with the same
 profile, linker and compiler. The data path is `build/data-root`.
 Use `EE_AI_EXP=deposits,spending` for capture and timing.
@@ -219,7 +273,8 @@ original executable for validating each saved game.
 ```bash
 for pair in 'newhandles 1b1cb2f7f6 41d8679e1e' \
             'modbench 41d8679e1e 855379d01a' \
-            'netbench 340e483175 855379d01a'; do
+            'netbench 340e483175 855379d01a' \
+            'leafbench 855379d01a e36e8e30d7'; do
     read -r out before after <<<"$pair"
     jobs=()
     for spec in '914 2' '918 4' '922 10' '928 12'; do
@@ -234,4 +289,23 @@ for pair in 'newhandles 1b1cb2f7f6 41d8679e1e' \
     done
     wait_all "${jobs[@]}"
 done
+```
+
+Repeat the long comparison with the original minute 45
+saves. The newer loader reads the older checkpoint version.
+
+```bash
+group_base ebc298f42b
+jobs=()
+for spec in '888 0' '889 8'; do
+    read -r n cpu <<<"$spec"
+    python3 -I tools/classic_ai/replay_timing.py "$work/widebench/$n" \
+        --source "$work/early/selfplan/$n" --incumbent "$base" \
+        --runner "$runner" --at-ms 2700000 --rounds 4 \
+        --source-exe "$bin/ee-sim-7b5928825a" \
+        --before "$bin/ee-sim-f540575408" --after "$bin/ee-sim-855379d01a" \
+        --cpus "$cpu" "$((cpu+1))" &
+    jobs+=("$!")
+done
+wait_all "${jobs[@]}"
 ```
