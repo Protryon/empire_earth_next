@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Defenders during an age advance
+
+In nine towns under attack, [paying for reinforcements](CLASSIC_DEFENSE_FUNDING.md)
+out of the next age's reserve halved the observations without
+land troops and prevented 168 citizen combat deaths in total.
+One town lost 92 workers relative to the control and missed
+Bronze. A single purchase can fit recent income while a string
+of them exhausts the metal supply. Keep the reserve for now.
+
 ## Holding part of a raid at home
 
 When the army [sent 14 of 16 soldiers](CLASSIC_RAID_GUARD.md)
