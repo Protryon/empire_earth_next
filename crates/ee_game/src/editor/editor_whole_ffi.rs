@@ -1,6 +1,6 @@
 //! Live world and placement callbacks for shared scenario editor actions.
 
-use ee_sim::ids::{PlayerId, SavedUnitId};
+use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle};
 use ee_sim::units::map_save::GridHeader;
 use ee_sim::units::upgrade_media::{
     Request, EE_UNITS_UPGRADE_MEDIA_LOAD as LOAD, EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS as LOAD_BUTTONS,
@@ -49,7 +49,7 @@ impl Host<'_> {
 }
 
 /// Load a pending unit's media; the type of its class when it is a built land building.
-fn load_pending(owner: &WorldCell, handle: u64, world: &mut World) {
+fn load_pending(owner: &WorldCell, handle: UnitHandle, world: &mut World) {
     let unit = world.units().get_by_handle(handle).expect("live editor unit");
     let complex = unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let foundation = complex && unit.complex.mIsFoundation;
@@ -57,7 +57,7 @@ fn load_pending(owner: &WorldCell, handle: u64, world: &mut World) {
 }
 
 /// The class of a built land building, whose buttons its player loads.
-fn button_class(world: &World, handle: u64) -> Option<i32> {
+fn button_class(world: &World, handle: UnitHandle) -> Option<i32> {
     let unit = world.units().get_by_handle(handle)?;
     let class = world.class(unit.unit.mUnitClass?)?;
     let land = ee_sim::units::cls_dispatch::class_is_land_building(Some(class.as_handle()), world);
@@ -274,7 +274,6 @@ impl ActionHost for Host<'_> {
         // Queuing a unit can add units to the list.
         let mut index = 0;
         while let Some(unit) = pending_unit(world, handle, index) {
-            let unit = unit.raw_u64();
             load_pending(owner, unit, world);
             EditorPending { player: handle, index }.queue_in(world);
             if let Some(class) = button_class(world, unit) {

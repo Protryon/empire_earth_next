@@ -1314,7 +1314,7 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
         };
         assert!(waiting.is_empty(), "displaced owner must see 113 absent");
         assert_eq!(requests(world, group).len(), 4);
-        assert_eq!(units(world, group), UnitHandle::known([unit]));
+        assert_eq!(units(world, group), UnitHandle::known([unit.raw_u64()]));
         assert_eq!(world.snapshot(unit).active_group, Some(group));
         assert!(world.player_groups(player.raw_u64(), GroupList::Running).is_empty());
         request::register(world, 113, request::Attach::Group { group: GroupId::from_parts(902, 1), key: 8 });
@@ -1440,7 +1440,7 @@ fn active_groups_save_load_and_restore() {
         w.update_world(|world| {
             assert!(restore.advance(world).is_none());
             assert_eq!(world.player_groups(player.raw_u64(), GroupList::Running), [group]);
-            assert_eq!(units(world, r), UnitHandle::known([first, second]));
+            assert_eq!(units(world, r), UnitHandle::known([first.raw_u64(), second.raw_u64()]));
             assert_eq!(world.snapshot(first).active_group, Some(group));
             assert_eq!(world.snapshot(second).active_group, None);
         });

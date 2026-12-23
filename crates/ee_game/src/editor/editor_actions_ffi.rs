@@ -1,7 +1,7 @@
 //! Apply queued editor paint and selection actions to the live world.
 
 use ee_base::math::types::GeRectangle;
-use ee_sim::ids::{PlayerId, SavedUnitId, UnitId};
+use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::units::cu_body::game::Game;
 use ee_sim::units::player_units;
@@ -52,7 +52,7 @@ fn remove(owner: &WorldCell, id: UnitId, world: &mut World) {
 }
 
 fn kill(owner: &WorldCell, unit: u64, world: &mut World) {
-    ee_sim::units::unit_calls::game::kill_for(owner, unit, false, false, false, world);
+    ee_sim::units::unit_calls::game::kill_for(owner, UnitHandle::from_u64(unit), false, false, false, world);
 }
 
 impl SeaHost for Host<'_> {

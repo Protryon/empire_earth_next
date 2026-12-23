@@ -4486,6 +4486,11 @@ local function push_step(view, memory)
         if back ~= nil then
             print(string.format("classic_lua army.push back why=%s ms=%d sent=%d alive=%d own=%d foe=%d at=%d,%d", back,
                 view.time - (g.push_sent or 0), g.push_n or 0, #g.units, own, foe, g.cx, g.cy))
+            -- Give a stalled return the rally point after three
+            -- minutes. Keep waypoints for normal withdrawals.
+            if view.era >= ERA.copper and not memory.t.deathmatch then
+                g.direct_home_t = view.time + 3 * 60000
+            end
             G.retreat(view, a, g, g.home_x, g.home_y)
         end
         return

@@ -792,7 +792,7 @@ mod tests {
         let mut reused = world.units_mut().remove(old).unwrap().unit;
         reused.complex.mTurretAngles.push(12.);
         let (new, again) = world.units_mut().insert_unit(reused, false);
-        assert_eq!(handle, again);
+        assert_eq!(handle, again.raw_u64());
         assert_ne!(old, new);
         let resume = Destruction::Node(target, NodeEdit::Cleared(model, ModelPlacement::cleared()));
         let Some(Boundary::Base(base)) = resume.advance(&mut world, &mut order) else {

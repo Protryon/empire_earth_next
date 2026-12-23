@@ -6,7 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::ids::{PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::ids::{PatrolGroupId, PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::units::player_lists::PlayerList;
 use crate::units::player_upgrades::LoadedClass;
 
@@ -877,7 +877,7 @@ pub enum CloakChange {
 }
 impl CloakChange {
     /// Editor actions address a source unit, possibly a building part.
-    pub fn apply_to_complex(self, world: &mut crate::World, source: u64) {
+    pub fn apply_to_complex(self, world: &mut crate::World, source: impl UnitHandleKey) {
         let units = world.units_mut();
         let Some(complex) =
             units.get_by_handle(source).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.key_of(id))
