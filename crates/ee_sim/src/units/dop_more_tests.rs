@@ -236,7 +236,7 @@ fn model_completion_places_the_last_image_and_observes_new_registrations() {
     world.restorables.push(Restorable::Environment(crate::ids::EnvironmentHandle::fixture(7)));
     assert!(matches!(
         repairs.advance(&mut world),
-        Some(Restorable::Environment(crate::ids::EnvironmentHandle::fixture(7)))
+        Some(Restorable::Environment(manager)) if manager == crate::ids::EnvironmentHandle::fixture(7)
     ));
     let model = GraphicObjectHandle::from_raw(77);
     let repair = || ModelRepair { dop: id.to_raw(), model };
@@ -245,7 +245,7 @@ fn model_completion_places_the_last_image_and_observes_new_registrations() {
     world.restorables.push(Restorable::Calamities(crate::ids::CalamityHelperHandle::fixture(9)));
     assert!(matches!(
         repairs.advance(&mut world),
-        Some(Restorable::Calamities(crate::ids::CalamityHelperHandle::fixture(9)))
+        Some(Restorable::Calamities(helper)) if helper == crate::ids::CalamityHelperHandle::fixture(9)
     ));
     let image = world.doppelganger(id).unwrap();
     assert_eq!((image.complex.mModel.raw(), image.complex.mFrame), (77, 11));

@@ -556,7 +556,15 @@ mod tests {
             assert!(tags.insert(tag));
             assert_eq!(ChunkKind::of_tag(tag as i32), Some(kind));
             let chunk = match kind {
-                ChunkKind::Object(object) => object.borrowed(destination.owner, 0),
+                ChunkKind::Object(object) => {
+                    let saved = match object {
+                        ObjectKind::Map => SavedObject::Map(0),
+                        ObjectKind::Scenario => SavedObject::Scenario(0),
+                        ObjectKind::Effects => SavedObject::Effects(0),
+                        ObjectKind::Environment => SavedObject::Environment(EnvironmentHandle::from_raw(1).unwrap()),
+                    };
+                    saved.borrowed(destination.owner)
+                }
                 _ => kind.create(destination, world),
             };
             assert_eq!((chunk.kind(), i64::from(chunk.tag())), (kind, tag));

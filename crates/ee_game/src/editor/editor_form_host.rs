@@ -5,7 +5,7 @@ use crate::editor::editor_events::QuickFile;
 use crate::editor::editor_form::stage::{self, EditorStage};
 use crate::editor::editor_form::*;
 use crate::editor::editor_form_ffi::editor_owner;
-use crate::editor::editor_groups::TabKey;
+use crate::editor::editor_groups::{EditorPage, TabKey};
 use crate::editor::editor_groups_ffi;
 use crate::editor::editor_selt::queue::Loader;
 use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};

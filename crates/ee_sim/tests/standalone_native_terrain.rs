@@ -935,7 +935,9 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
             resume_repairs(&source, &target, repairs, deadline);
             let now = source.inspect(|world| world.saved_physics()).mGameTime as u32;
             let before = source.inspect(|world| world.gameplay_seed());
-            for (store, manager, sweep) in [(&source, 1, &mut schedule), (&target, 2, &mut restored)] {
+            for (store, manager, sweep) in
+                [(&source, weather_key(1), &mut schedule), (&target, weather_key(2), &mut restored)]
+            {
                 let shared = store.shared();
                 assert!(store.update(|sim_world| ee_sim::world::environment::Storms::advance_storms(
                     store,
