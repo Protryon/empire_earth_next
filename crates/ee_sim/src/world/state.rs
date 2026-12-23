@@ -83,6 +83,8 @@ pub struct World {
     staging_players: [Option<PlayerHandle>; PlayerId::MAX_SLOTS],
     /// Kept by [`World::clear`]: a load stages its players while the game before it is still here.
     pub staged_roster: StagedRoster,
+    /// Kept by [`World::clear`] too: one is the staged game's.
+    pub calamity_helpers: crate::tech::calamity_helper::CalamityHelpers,
     /// Kept by [`World::clear`], so no player or map gets the handle of an earlier one.
     player_keys: crate::ids::KeyIssuer<crate::ids::PlayerHandle>,
     map_keys: crate::ids::KeyIssuer<crate::ids::MapHandle>,
@@ -337,6 +339,7 @@ impl World {
             unplaced_players: Vec::new(),
             staging_players: [None; PlayerId::MAX_SLOTS],
             staged_roster: Default::default(),
+            calamity_helpers: Default::default(),
             player_keys: Default::default(),
             map_keys: Default::default(),
             cp_timers: crate::cp::timers::State::new(),

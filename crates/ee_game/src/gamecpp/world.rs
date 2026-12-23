@@ -28,6 +28,7 @@ use ee_base::math::{
     types::{GeTransformation, GeVector},
 };
 use ee_sim::ids::PlayerHandle;
+use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body as pb;
 
 use super::{state::Start, P};
@@ -989,15 +990,13 @@ pub(crate) fn start_game(
         super::weather::set_weather(owner, sim_world.world_record.mEnvironmentManager as P, enabled, sim_world);
     }
     set_calamity_helper(owner, crate::gamecpp::records::state_record(st).mCalamityHelper as P, sim_world);
-    // The loaded casts are installed outside the chunk's lock: installing reaches the world.
-    let helper = sim_world.world_record.mCalamityHelper as P;
-    let loaded = super::persist_parts::with_pch(helper, |c| {
-        c.owner = Some(environment.clone());
-        c.calamities.take()
-    });
-    if let Some(mut list) = loaded {
+    // Installing the loaded casts reaches the world, so they are out of it meanwhile.
+    let helper = sim_world.world_record.mCalamityHelper;
+    let record = sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper");
+    record.owner = Some(environment.clone());
+    if let Some(mut list) = record.calamities.take() {
         list.install(owner, &environment.calamities, sim_world);
-        super::persist_parts::with_pch(helper, |c| c.calamities = Some(list));
+        sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper").calamities = Some(list);
     }
     progress(26);
     super::music_io::request_intensity(1);
@@ -1328,14 +1327,13 @@ pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell, sim_world: &mu
 pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let w = super::records::world_handle(&sim_world.shared);
     super::app_direct::clear_effects(sim_world.world_record.mEffectManager as P, sim_world);
-    let owner = super::persist_parts::calamity_owner(sim_world.world_record.mCalamityHelper as P);
+    let owner = super::persist_parts::calamity_owner(sim_world);
     if let Some(env) = &owner {
         if sim_world.calamity_classes.loaded() {
             super::calamity_objects::calamity_destroy_all(world, env, sim_world);
         }
     }
-    let helper = super::persist_parts::new_calamities();
-    super::persist_parts::with_pch(helper, |c| c.owner = owner);
+    let helper = sim_world.calamity_helpers.insert(CalamityHelper::new(owner));
     set_calamity_helper(world, helper, sim_world);
     world_remove_all_units(world, sim_world);
     super::app_direct_ops::w_delete_scenario(world, sim_world);
@@ -1616,17 +1614,13 @@ pub(crate) mod direct {
 
 /// `EEWorld::SetCalamityHelper` (0x13c1ad): the old chunk deleted unless it is the new one.
 fn set_calamity_helper(_owner: &crate::sim_world::WorldCell, helper: P, sim_world: &mut ee_sim::World) {
-    if helper != sim_world.world_record.mCalamityHelper as P {
-        super::persist_parts::delete_calamities(sim_world.world_record.mCalamityHelper as P);
-        let contagions = if helper == 0 {
+    if helper != sim_world.world_record.mCalamityHelper {
+        drop(sim_world.calamity_helpers.remove(sim_world.world_record.mCalamityHelper));
+        sim_world.contagions = if helper == 0 {
             Default::default()
         } else {
-            super::persist_parts::with_pch(helper, |c| c.take_contagions())
+            sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper").take_contagions()
         };
-        ({
-            let world = &mut *sim_world;
-            world.contagions = contagions
-        });
         sim_world.world_record.mCalamityHelper = helper;
     }
 }

@@ -12,6 +12,7 @@
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body::StartingResources;
 use ee_sim::units::player_lists::has_human_ally;
 
@@ -184,7 +185,7 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, state: StagedGame, sim_
         let value = 0;
         crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = value)
     };
-    super::persist_parts::delete_calamities(crate::gamecpp::records::state_record(st).mCalamityHelper as P);
+    drop(sim_world.calamity_helpers.remove(crate::gamecpp::records::state_record(st).mCalamityHelper));
     {
         let value = 0;
         crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = value)
@@ -246,13 +247,13 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
 }
 
 /// EEGameState::SetCalamityHelper: the old helper reset and deleted (unless it is the new one).
-pub(crate) fn set_calamity_helper(state: StagedGame, helper: P) {
+pub(crate) fn set_calamity_helper(state: StagedGame, helper: P, sim_world: &mut ee_sim::World) {
     let st = state.address();
     let old = crate::gamecpp::records::state_record(st).mCalamityHelper as P;
     if helper == old {
         return;
     }
-    super::persist_parts::delete_calamities(old);
+    drop(sim_world.calamity_helpers.remove(old));
     crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = helper);
 }
 
@@ -654,7 +655,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = value)
     };
     {
-        let value = super::persist_parts::new_calamities();
+        let value = sim_world.calamity_helpers.insert(CalamityHelper::new(None));
         crate::gamecpp::records::edit_state(st, |r| r.mCalamityHelper = value)
     };
     {
