@@ -33,7 +33,7 @@ fn publish_asset(world: &mut crate::World, e: &crate::scenario::event::EeScenari
             }
         }
         6 => {
-            if let Some(row) = world.shared.graphics.at_index(e.mMediaIndex as u32) {
+            if let Some(row) = world.graphics().at_index(e.mMediaIndex as u32).cloned() {
                 let request = crate::geom::graphic_store::GraphicRequest { row, load };
                 crate::world::outputs::MediaRequest::graphic(request).queue(world);
             }
@@ -252,7 +252,7 @@ impl MediaWalk<'_> {
         sim_world: &mut crate::World,
     ) {
         loop {
-            match self.advance(sim_world, player, load) {
+            match owner.update_in(sim_world, |world| self.advance(world, player, load)) {
                 ControlFlow::Continue(step) => step.finish(owner, player, load, sim_world),
                 ControlFlow::Break(epoch) => {
                     if let Some((media, tree_owner)) = epoch {
@@ -393,26 +393,22 @@ mod tests {
     // The final media object repeats the first graphic. Both acquisitions
     // must survive and must be balanced on unload, even without a renderer.
     fn install_area_template(world: &mut crate::World) -> [std::sync::Arc<crate::geom::graphic_store::GraphicRow>; 2] {
-        use crate::geom::graphic_store::GraphicAllocation;
+        use crate::geom::graphic_store::GraphicDefinition;
         use crate::tech::area_effect::EeAreaEffectData;
         use crate::world::graphic_effects::EffectRow;
-        let shared = &world.shared;
-        let mut graphics = shared.graphics.next_table(None);
+        let mut graphics = world.shared.graphics.next_table();
         let handles = [1, 2].map(|index| {
-            let mut allocation = GraphicAllocation {
-                record: Default::default(),
-                names: Box::new(std::array::from_fn(|_| Box::default())),
-                parts: Default::default(),
-            };
-            allocation.record.fields.mMediaIndex = index;
-            graphics.push(allocation, &shared.collision)
+            let mut allocation = GraphicDefinition::default();
+            allocation.fields.mMediaIndex = index;
+            graphics.push(allocation)
         });
-        drop(shared.graphics.replace(graphics, |_| {}));
+        world.install_graphics(graphics);
+        let shared = &world.shared;
         let effect = |object| Some(EffectRow { fields: Default::default(), object, linked: [0; 3] });
         shared.graphic_effects.replace(vec![None, effect(handles[0]), effect(handles[1])]);
         let data = EeAreaEffectData { mID: 1, mGraphicEffect: 1, mGraphicEffect18: 2, mMedia: 1, ..Default::default() };
         world.area_templates.push(shared.areas.make_template(&data, crate::ids::AreaMediaHandle::from_raw(handles[0])));
-        handles.map(|handle| shared.graphics.lookup(handle).unwrap())
+        handles.map(|handle| world.graphics().lookup(handle).unwrap().clone())
     }
 
     fn install_button(world: &mut crate::World) -> std::sync::Arc<dyn ee_data::db_tables::Button> {

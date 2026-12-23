@@ -24,7 +24,7 @@ function U.can_afford(_, _, _, n) return n < 44 end
 
 -- Like the engine, return a snapshot. Changing a producer's actual
 -- queue does not update any unit record Lua already holds.
-ai = {}
+ai = {get = dofile("tools/classic_ai/unit_columns.lua")}
 function ai.units(filter)
     if filter.type == "barracks" or filter.type == T.C.dock or filter.category == "building" then return roster end
     return {}

@@ -1,10 +1,6 @@
-//! effect_reads.rs' tests: fake graphic objects, graphic effects and units at a layout this test registers (the
-//! world's is the fill replay's, the test binary's one), read as the effect hosts read them. The tag points'
-//! geometry over real lists is tags_tests.rs'; here the objects carry no tag store, so every reader takes its
+//! effect_reads.rs' tests: fake graphic objects, graphic effects and units, read as the effect hosts read them. The
+//! tag points' geometry over real lists is tags_tests.rs'; here the objects carry no tag store, so every reader takes its
 //! "no list" path (the unit's own location or position), as the C++ did for a model without such points.
-
-use std::mem::offset_of;
-use std::sync::Once;
 
 use super::*;
 
@@ -24,32 +20,21 @@ use crate::gfx::effect_obj::EeGfxEffectHead;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::golden_fill_replay::{FClass, FStats};
 use ee_sim::world::unit::Unit;
-use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 
-pub(crate) use ee_sim::geom::graphic_store::EeGameGraphicObject as FGobj;
-use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart, GraphicAllocation, GraphicParts, GraphicTable};
+use crate::gfx::gobj_media::{EeOrbital, EeTurretPart};
+use ee_sim::geom::graphic_store::GraphicDefinition;
 
 use crate::gfx::geffect_table::TestEffect;
 
-pub(crate) fn register() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        set_test_layout(EeGfxObjectLayout {
-            size: std::mem::size_of::<EeGfxObjectLayout>() as u64,
-            complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(EeUnitsComplexUnitFields, mTurretAngles))
-                as u64,
-            stats_model: (offset_of!(FStats, links)
-                + offset_of!(ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks, mModel))
-                as u64,
-        });
-    });
-}
-
 thread_local! {
-    static GRAPHIC: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static GRAPHIC: std::cell::Cell<GraphicObjectHandle> = const { std::cell::Cell::new(GraphicObjectHandle::NONE) };
 }
 
-pub(crate) fn unit_graphic(_: &dyn ee_sim::world::game_hooks::GameWorld, _unit: u64, _: &ee_sim::World) -> u64 {
+pub(crate) fn unit_graphic(
+    _: &dyn ee_sim::world::game_hooks::GameWorld,
+    _unit: Option<UnitHandle>,
+    _: &ee_sim::World,
+) -> GraphicObjectHandle {
     GRAPHIC.with(|g| g.get())
 }
 
@@ -80,15 +65,14 @@ struct World<'a> {
     session: std::sync::Arc<ee_sim::world::game_hooks::EffectResources>,
     token: ee_sim::world::WorldRead<'a>,
     unit_ids: Vec<ee_sim::ids::UnitId>,
-    unit_handles: Vec<u64>,
+    unit_handles: Vec<Option<UnitHandle>>,
     stats: Option<ee_sim::ids::StatsHandle>,
-    graphic: usize,
-    saved_table: GraphicTable,
+    graphic: GraphicObjectHandle,
     effect: TestEffect,
-    kept: u64,
-    unit_model: u64,
-    target: u64,
-    none: u64,
+    kept: GraphicObjectHandle,
+    unit_model: GraphicObjectHandle,
+    target: Option<UnitHandle>,
+    none: Option<UnitHandle>,
     volcano: EeGfxModel,
     plane: u64,
 }
@@ -100,7 +84,6 @@ impl Drop for World<'_> {
                 w.units_mut().remove(id);
             }
         });
-        drop(ee_sim::world::game_hooks::test_shared().graphics.replace(std::mem::take(&mut self.saved_table), |_| {}));
     }
 }
 
@@ -112,36 +95,46 @@ fn moved(x: f32, y: f32, z: f32) -> [[f32; 4]; 4] {
     t.m
 }
 
-pub(crate) fn graphic_allocation(mut record: FGobj) -> ee_sim::geom::graphic_store::GraphicAllocation {
-    record.fields.mMediaIndex = 1;
-    ee_sim::geom::graphic_store::GraphicAllocation {
-        record,
-        parts: Default::default(),
-        names: Box::new(std::array::from_fn(|_| Box::<[u8]>::default())),
-    }
+/// The geometry of a model with one attack point.
+fn attack_geometry(at: Ge3DPoint) -> ee_sim::geom::graphic::GraphicGeometry {
+    use ee_sim::geom::model_info::ModelInfo;
+    use ee_sim::geom::model_store::{CemFrame, CemModel, Counts};
+    let model = CemModel {
+        counts: Some(Counts { frame: 1, tag_point: 1, ..Default::default() }),
+        tag_point_names: vec![b"attack".to_vec()],
+        frames: vec![CemFrame { tag_points: vec![at], transform: GeTransformation::IDENTITY, ..Default::default() }],
+        ..Default::default()
+    };
+    ee_sim::geom::graphic::GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &[]))
+}
+
+/// A row whose media is loaded.
+pub(crate) fn push_loaded(table: &mut GraphicTable, mut row: GraphicDefinition, loaded: LoadedGraphic) -> usize {
+    row.fields.mMediaIndex = 1;
+    table.push_with_media(row, Default::default(), Some(GraphicMedia::with_loaded(loaded)))
 }
 
 /// A complex unit (index 0) of class tile size 2 and a plain unit (index 1), the graphic object they show, the
 /// effect's graphic effect and its own object.
 fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) -> World<'_> {
-    register();
     let mut class = FClass::new();
     class.fields.mTileSize = 2;
     class.fields.mIsLandBuildingClass = true;
     let mut stats = FStats::new(None);
     stats.fields.mScale = 1.5;
     stats.fields.mMaxHitPoints = 80;
-    let mut graphic = FGobj { mDefaultPoint: Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 }, ..Default::default() };
+    let default_point = Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 };
+    let mut loaded = LoadedGraphic { mDefaultPoint: default_point, ..Default::default() };
+    let mut graphic = GraphicDefinition::default();
     graphic.fields.mStartFrames[13] = 4;
     graphic.fields.mFrameTimes[13] = 50;
     graphic.fields.mFrameCounts[13] = 6;
     graphic.fields.mLastFrames[2] = 9;
     graphic.fields.mLoops[3] = true;
-    graphic.mTextures[1] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
-    graphic.mModels[2] = h(0x7200);
-    graphic.mModel = h(0x7300);
-    graphic.fields.mMediaIndex = 1;
-    let parts = GraphicParts {
+    loaded.mTextures[1] = crate::renderer::textures::AnimatedTextureId::from_raw(0x7100);
+    loaded.mModels[2] = h(0x7200);
+    loaded.mModel = h(0x7300);
+    loaded.parts = GraphicParts {
         turrets: [0x8100, 0x8200]
             .map(|id| EeTurretPart {
                 mModel: h(id),
@@ -152,18 +145,15 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         orbitals: vec![EeOrbital { mModel: h(0x9100), mSpeed: 2.0, mAngle: 0.25 }],
         ..Default::default()
     };
-    let mut table = GraphicTable::default();
-    table.push(
-        GraphicAllocation { record: graphic, parts, names: Box::new(std::array::from_fn(|_| Box::<[u8]>::default())) },
-        &ee_sim::world::game_hooks::test_shared().collision,
-    );
-    let graphic = table.handles().next().unwrap();
-    let effect_object = table.push(
-        graphic_allocation(FGobj { mModel: h(0x7400), ..Default::default() }),
-        &ee_sim::world::game_hooks::test_shared().collision,
-    );
-    let saved_table = ee_sim::world::game_hooks::test_shared().graphics.replace(table, |_| {});
-    stats.links.mModel = ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(graphic);
+    let mut table = ee_sim::world::game_hooks::test_shared().graphics.next_table();
+    graphic.fields.mMediaIndex = 1;
+    let media: Box<dyn ee_sim::geom::graphic_store::RowMedia> = GraphicMedia::with_loaded(loaded);
+    let graphic =
+        GraphicObjectHandle::from_raw(table.push_with_media(graphic, attack_geometry(default_point), Some(media)));
+    let plane = LoadedGraphic { mModel: h(0x7400), ..Default::default() };
+    let effect_object = push_loaded(&mut table, Default::default(), plane);
+    owner.update(|w| w.install_graphics(table));
+    stats.links.mModel = graphic;
     let effect = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
         EeDataGraphicEffectFields { mSize: 3.0, mFlag1: true, mDuration: 1500, ..Default::default() },
@@ -203,11 +193,11 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         (id0, h0, id1, h1, stats)
     });
     let unit_ids = vec![id0, id1];
-    let unit_handles = vec![h0, h1];
-    GRAPHIC.with(|g| g.set(graphic as u64));
-    let kept = graphic as u64;
+    let unit_handles = vec![UnitHandle::from_u64(h0), UnitHandle::from_u64(h1)];
+    GRAPHIC.with(|g| g.set(graphic));
+    let kept = graphic;
     World {
-        graphics: Default::default(),
+        graphics: crate::gfx::effect_obj::tests::stage(),
         session: ee_sim::world::game_hooks::test_shared().effect_resources().clone(),
         owner,
         token: ee_sim::world::WorldRead::unpublished_for(owner),
@@ -216,11 +206,10 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         stats,
         graphic,
         effect,
-        saved_table,
         kept,
         unit_model: kept,
-        target: 0,
-        none: 0,
+        target: None,
+        none: None,
         volcano: EeGfxModel::NULL,
         plane: 0x7500,
     }
@@ -267,10 +256,10 @@ fn the_kept_objects_members_and_records() {
     assert!(a.loops(3) && !a.loops(2));
     assert_eq!(a.orbital_count(), 1);
     assert_eq!(a.orbital(0), EeGfxOrbital { model: ge(0x9100), speed: 2.0, angle: 0.25 });
-    let graphics = &w.session.graphics;
+    let graphics = w.session.graphics.active();
     assert_eq!(Gobj::of(graphics, w.graphic).unwrap().turret_part(|| h(0x8200).unwrap()), Some(Some(1)));
     assert_eq!(Gobj::of(graphics, w.graphic).unwrap().turret_part(|| h(0x8300).unwrap()), Some(None));
-    assert!(Gobj::of(graphics, 0).is_none());
+    assert!(Gobj::of(graphics, GraphicObjectHandle::NONE).is_none());
     let sim_world = &mut *owner.0.lock().unwrap();
     assert_eq!(a.default_point(sim_world), Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });
 }
@@ -291,7 +280,7 @@ fn retained_ids_and_address_only_effects_resolve_the_same_live_unit() {
     }
     let missing = EffectUnit {
         token: EffectScope { graphics: &w.graphics, world: &w.token, session: &w.session },
-        handle: 0,
+        handle: None,
         id: Some(w.unit_ids[0]),
     };
     assert!(w.owner.inspect(|world| missing.with_views(world, |v| v.source().is_none())));
@@ -519,7 +508,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
         entry: EffectEntry::BetweenUnits,
         graphic_effect: w.effect.id(),
         unit: w.unit_handles[0],
-        to_unit: target,
+        to_unit: UnitHandle::from_u64(target),
         ..Default::default()
     };
     let fields = EeDataGraphicEffectFields { mKind: EE_GFX_EFFECT_KIND_TRACER_BEAM.0 as _, ..Default::default() };

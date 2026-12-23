@@ -10,7 +10,7 @@ use super::sky_tests::{clear_depth, pixel};
 use super::targets::FrameTargets;
 use super::terrain::Fog;
 use super::test_gpu;
-use super::textures::Textures;
+use super::textures::TextureLibrary;
 
 const IDENTITY: [[f32; 4]; 4] =
     [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -136,7 +136,7 @@ fn additive_glow_over_blended_smoke_keeps_its_red_whatever_the_submission_order(
     test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 1.0);
     let mut pass = EffectPass::default();
-    let mut textures = Textures::default();
+    let textures = TextureLibrary::default();
     let mut d = EffectDraws::default();
     d.models.camera_inverse = IDENTITY;
     d.models.camera_to_clip = IDENTITY;
@@ -180,7 +180,7 @@ fn additive_glow_over_blended_smoke_keeps_its_red_whatever_the_submission_order(
         })
         .collect();
     assert_eq!(order, vec![1, 0], "the smoke first, the glow over it");
-    assert_eq!(pass.draw_batches(&d, &order, &mut textures, &targets), 2);
+    assert_eq!(pass.draw_batches(&d, &order, &textures, &targets), 2);
     let px = capture::read_texture(&gpu.device, &gpu.queue, &color).unwrap();
     // BGRA: the smoke's grey 128 at alpha ~0.5 over black -> ~64; the glow then adds 200 red -> ~255 red
     let p = pixel(&px, size.0, 4, 4);
@@ -253,7 +253,7 @@ fn additive_camera_batch_and_alpha_ground_batch_render_correctly() {
     clear_depth(&gpu, &depth_view, 1.0);
 
     let mut pass = EffectPass::default();
-    let mut textures = Textures::default();
+    let textures = TextureLibrary::default();
     let mut draws = EffectDraws::default();
     draws.models.camera_inverse = IDENTITY;
     draws.models.camera_to_clip = IDENTITY;
@@ -303,7 +303,7 @@ fn additive_camera_batch_and_alpha_ground_batch_render_correctly() {
         physical: size,
     };
 
-    assert_eq!(pass.draw_batches(&draws, &[0, 1, 2], &mut textures, &targets), 3);
+    assert_eq!(pass.draw_batches(&draws, &[0, 1, 2], &textures, &targets), 3);
     let px = capture::read_texture(&gpu.device, &gpu.queue, &color).unwrap();
 
     // Left pixel (8, 16): additive R = 20 + 200 = 220, G = 50, B = 100

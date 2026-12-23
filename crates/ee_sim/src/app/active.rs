@@ -307,7 +307,7 @@ pub struct LastHolder {
 impl LastHolder {
     /// Run destruction only after leaving the edit that found the last reference.
     pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
-        owner.release_generation(self.handle, self.generation, sim_world);
+        owner.release_generation(crate::ids::UnitHandle::from_u64(self.handle), self.generation, sim_world);
     }
 }
 

@@ -113,21 +113,23 @@ impl AnimationSnapshot {
     }
 
     fn for_tick(
-        graphics: &crate::geom::graphic_store::GraphicLibrary,
+        graphics: &crate::geom::graphic_store::GraphicTable,
         mut sample: impl FnMut() -> Self,
     ) -> EeUnitsAnimateIn {
         let mut before = sample();
         if let Some(model) = before.model {
             // Freeze the clock before the first lookup. A missing graphic
             // retries against the live model, state and pause flag.
-            if let Some(input) = graphics.with_fields(model, |graphic| before.input(graphic)) {
+            if let Some(input) = graphics.fields(model).map(|graphic| before.input(graphic)) {
                 return input;
             }
             before = sample();
         }
         let mut input =
             EeUnitsAnimateIn { state: before.input.state, paused: before.input.paused, ..Default::default() };
-        graphics.with_fields(before.fallback_model, |graphic| apply_animation_model(&mut input, graphic));
+        if let Some(graphic) = graphics.fields(before.fallback_model) {
+            apply_animation_model(&mut input, graphic);
+        }
         // Foundation and retry paths read the clock after graphics.
         sample().complete_late(&mut input);
         input
@@ -245,12 +247,14 @@ fn attack_model(
         |target| {
             let graphic = UnitGraphic::read(target.world, target.unit()?);
             let (state, frame) = graphic.attack_progress()?;
-            Some((target.world.shared.graphics.clone(), graphic.model(), state, frame))
+            Some((target.world.graphics().clone(), graphic.model(), state, frame))
         },
         sim_world,
     )?;
     let mut input = EeUnitsAnimateIn { state, ..Default::default() };
-    graphics.with_fields(model, |graphic| apply_animation_model(&mut input, graphic));
+    if let Some(graphic) = graphics.fields(model) {
+        apply_animation_model(&mut input, graphic);
+    }
     Some((input, frame))
 }
 
@@ -285,7 +289,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     let (i, idle) = {
         let world = &*sim_world;
         let mut idle = None;
-        let i = AnimationSnapshot::for_tick(&world.shared.graphics, || {
+        let i = AnimationSnapshot::for_tick(world.graphics(), || {
             let sample = AnimationSnapshot::sample(world, class, row);
             // Only a paused idle loop can require a draw. The model
             // lookup may retry with a different animation.
@@ -299,15 +303,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     #[cfg(test)]
     let i = animation_fields(h, class, unit, sim_world);
     let o = animate_clock(&i);
-    if o.set_paused {
-        h.edit_unit(row, UnitEdit::AnimationPaused(o.paused), sim_world);
-    }
-    if o.set_frame {
-        h.set_model_frame(unit, o.frame, sim_world);
-    }
-    if o.set_time {
-        h.edit_unit(row, UnitEdit::AnimationTime(o.time), sim_world);
-    }
+    h.apply_clock(row, &o, sim_world);
     if o.stop_sound {
         #[cfg(not(test))]
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
@@ -334,7 +330,8 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     if !same && audio.current.is_some() {
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
     }
-    let params = h.sound_parameters(UnitSound { class, unit, sound }, sim_world);
+    let params =
+        if audio.catalog.unheard() { [0.; 3] } else { h.sound_parameters(UnitSound { class, unit, sound }, sim_world) };
     audio.animation(same, sound as usize, params).apply(h.action_owner(), unit, sim_world);
     steps
 }
@@ -376,13 +373,12 @@ pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
 }
 
 impl super::step::UnitStep<'_> {
-    /// The catalog lookup pins a single immutable layout. It never takes
-    /// the renderer's mutable storage lock or calls the goal under this borrow.
+    /// The goal is never called under this borrow.
     pub(super) fn aim_turrets(self, point: Option<[f32; 2]>) -> Option<GoalId> {
         let unit = self.world.units().get(self.key?)?;
         let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
         let handle = super::uu_body::linked_graphic(self.world, unit, class).raw();
-        let row = self.world.shared.graphics.lookup(handle)?;
+        let row = self.world.graphics().lookup(handle)?;
         let mounts = row.turret_mounts();
         if mounts.is_empty() {
             return None;
@@ -640,7 +636,7 @@ pub struct RippleSource {
 
 /// Only visible units leave ripples, at model tags below the water surface.
 fn create_ripples<H: UnitActionHost + ?Sized>(
-    _h: &mut H,
+    h: &mut H,
     class: Option<UnitClassHandle>,
     unit: u64,
     RippleSource { model, tags }: RippleSource,
@@ -659,9 +655,9 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
     };
     #[cfg(test)]
     for tag in tags {
-        let Some((location, ground, graphic)) = _h.ripple_sample(class, unit, &model, tag) else { continue };
+        let Some((location, ground, graphic)) = h.ripple_sample(class, unit, &model, tag) else { continue };
         if let Some(at) = ripple(location, ground) {
-            _h.emit_ripple(graphic, &at);
+            h.emit_ripple(graphic, &at);
         }
     }
     #[cfg(not(test))]
@@ -672,11 +668,11 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
         // Only an emitted effect can change the live frame. Batch dry tags
         // and queue one effect per borrow, then let its consumer run.
         while !remaining.as_slice().is_empty() {
-            {
-                let world = &mut *sim_world;
+            h.action_owner().update_in(sim_world, |world| {
                 let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
+                let models = world.graphics().models();
                 for tag in remaining.by_ref() {
-                    let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
+                    let location = model.apply_point(models.tag_chain(tag, frame).offset());
                     let xy = [floor(location.x) as i32, floor(location.y) as i32];
                     let ground = super::uc_body::placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
                     let Some(at) = ripple(location, ground) else { continue };
@@ -687,7 +683,7 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
                     });
                     break;
                 }
-            };
+            });
         }
     }
 }

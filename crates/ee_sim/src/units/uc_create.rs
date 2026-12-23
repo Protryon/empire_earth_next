@@ -6,7 +6,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut};
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
@@ -241,7 +241,9 @@ impl CreationEvent {
             Self::UnitMedia { unit, foundation } => {
                 crate::units::unit_calls::game::load_media(records.owner, unit, foundation, sim_world)
             }
-            Self::Release(unit) => cu_fwd_view::release_unit_ref_in(records.owner, unit, sim_world),
+            Self::Release(unit) => {
+                cu_fwd_view::release_unit_ref_in(records.owner, crate::ids::UnitHandle::from_u64(unit), sim_world)
+            }
         }
     }
 }
@@ -881,7 +883,7 @@ pub(super) fn death_spawn(
     class: Option<&crate::world::UnitClass>,
 ) -> Option<DeathSpawn> {
     use super::cu_records::RecordQuery;
-    if !super::cu_body::DeathObject::Spawn.resolve(world, unit.as_handle()) {
+    if !super::cu_body::DeathObject::Spawn.resolve(world, unit.key()) {
         return None;
     }
     super::rec::ClassUnit { world, class: class?, unit: Some(unit) }.spawn()
@@ -963,12 +965,12 @@ impl RemainsSource {
         let (unit, site) = match self {
             Self::Dying(unit) => {
                 let (u, class) = super::rec::unit_and_class_in(world, unit)?;
-                if !super::cu_body::DeathObject::Remains.resolve(world, unit) {
+                if !super::cu_body::DeathObject::Remains.resolve(world, crate::ids::UnitHandle::from_u64(unit)) {
                     return None;
                 }
                 (unit, super::rec::ClassUnit { world, class: class?, unit: Some(u) }.remains()?)
             }
-            Self::Projectile(query) => (query.unit, query.resolve(world).projectile_remains()?),
+            Self::Projectile(query) => (UnitHandle::opt_u64(query.unit), query.resolve(world).projectile_remains()?),
         };
         Some(site.placement(unit))
     }
@@ -1077,7 +1079,10 @@ impl Arming {
                         UnitEdit::OwnLauncher.apply_in(world, complex);
                     }
                 }
-                if let Some((link, last)) = PendingLink::projectile(UnitStep::for_tick(world, complex), self.source) {
+                if let Some((link, last)) = PendingLink::projectile(
+                    UnitStep::for_tick(world, complex),
+                    crate::ids::UnitHandle::from_u64(self.source),
+                ) {
                     return ArmResult::Release(link, last);
                 }
             }
@@ -1085,7 +1090,8 @@ impl Arming {
             ArmStage::Motion => return self.motion(world),
         }
         let order = match self.projectile {
-            Projectile::Weapon { target, .. } => CombatOrder::Launch { target, point }.begin(world, self.shot),
+            Projectile::Weapon { target, .. } => CombatOrder::Launch { target: UnitHandle::from_u64(target), point }
+                .begin(world, UnitHandle::from_u64(self.shot)),
             Projectile::Death => {
                 UnitEdit::ProjectileStart(point).apply_in(world, complex);
                 let goal = self.ground.expect("a ground point needs no targets");
@@ -1095,7 +1101,7 @@ impl Arming {
         if order.needs_callback() {
             ArmResult::Order(order)
         } else if matches!(self.projectile, Projectile::Death) {
-            ArmResult::Armed(complex)
+            ArmResult::Armed(crate::ids::UnitHandle::opt_u64(complex))
         } else {
             self.motion(world)
         }
@@ -1121,11 +1127,10 @@ impl Projectile {
         loop {
             // Resolve the launcher's complex link only at entry. Keep the
             // original recipient across order and final-release callbacks.
-            let (complex, next) = {
-                let world = &mut *sim_world;
+            let (complex, next) = owner.update_in(sim_world, |world| {
                 let complex = *recipient.get_or_insert_with(|| super::rec::complex_handle_in(world, shot));
                 (complex, arming.advance(super::step::UnitStep::for_tick(world, complex), stage))
-            };
+            });
             stage = match next {
                 ArmResult::Release(link, last) => {
                     #[cfg(not(test))]
@@ -1136,7 +1141,7 @@ impl Projectile {
                     #[cfg(test)]
                     {
                         let _ = link;
-                        panic!("unexpected final release of projectile owner {}", last.unit)
+                        panic!("unexpected final release of projectile owner {:?}", last.unit)
                     }
                 }
                 ArmResult::Order(order) => {
@@ -1172,7 +1177,7 @@ fn position_shot_in(
     let projectile = transferred.or(carried_class).unwrap_or(profile.projectile);
     let recipient = super::rec::complex_handle_in(world, shot);
     if transferred.is_none()
-        && super::rec::unit_and_class_in(world, source.unit)
+        && super::rec::unit_and_class_in(world, UnitHandle::opt_u64(source.unit))
             .and_then(|(_, c)| c)
             .is_some_and(|c| c.fields.mIsParatrooperBomber)
     {
@@ -1198,14 +1203,20 @@ fn arm_shot<H: UcCreateRust + ?Sized>(
         h.attach_effect(shot, effect, false, sim_world);
     }
     #[cfg(not(test))]
-    let complex = Projectile::Weapon { class, target }.arm(h.action_owner(), unit, shot, location, sim_world);
+    let complex = Projectile::Weapon { class, target }.arm(
+        h.action_owner(),
+        UnitHandle::opt_u64(unit),
+        shot,
+        location,
+        sim_world,
+    );
     #[cfg(test)]
     let complex = {
         let complex = h.complex_handle(shot, sim_world);
         h.edit_unit(complex, UnitEdit::Launcher(class), sim_world);
-        h.set_projectile_owner(complex, unit);
+        h.set_projectile_owner(complex, UnitHandle::opt_u64(unit));
         h.assign_projectile_goal(shot, target, location, sim_world);
-        h.inherit_motion(unit, shot, sim_world)
+        h.inherit_motion(UnitHandle::opt_u64(unit), shot, sim_world)
     };
     h.launch_projectile(shot_class, complex, location, sim_world);
 }
@@ -1350,7 +1361,7 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let prepared = h.prepare_launch(class, unit, false, sim_world);
-    fire(h, UnitQueries { class, unit }, prepared, target, location, cargo, sim_world);
+    fire(h, UnitQueries { class, unit: UnitHandle::from_u64(unit) }, prepared, target, location, cargo, sim_world);
 }
 
 /// `LaunchFromTurret(unit, target, location)`: the class's projectile fired from the unit's turret weapon point
@@ -1364,7 +1375,7 @@ pub fn launch_from_turret<H: PlacementHost + UcCreateRust + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let prepared = h.prepare_launch(class, unit, true, sim_world);
-    fire(h, UnitQueries { class, unit }, prepared, target, location, 0, sim_world);
+    fire(h, UnitQueries { class, unit: UnitHandle::from_u64(unit) }, prepared, target, location, 0, sim_world);
 }
 
 /// Capture the formula before looking up the projectile. A missing turret
@@ -1391,18 +1402,18 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
     let mut stage = if turret { ShotStage::Mount } else { ShotStage::Tile(out.flaming != 0) };
     loop {
         #[cfg(not(test))]
-        let call = pass.advance(sim_world, stage);
+        let call = h.action_owner().update_in(sim_world, |world| pass.advance(world, stage));
         #[cfg(test)]
         let call = pass.recorded(h, stage, sim_world);
         let unit = source.unit;
         stage = match call {
             ShotCall::Flaming(class, player) => {
                 pass.carried = Some(class);
-                pass.created = h.spawn_on_tile(class, Some(unit), pass.tile, player, sim_world);
+                pass.created = h.spawn_on_tile(class, Some(UnitHandle::opt_u64(unit)), pass.tile, player, sim_world);
                 ShotStage::Attack
             }
             ShotCall::Idle => {
-                h.start_unit_action(unit, ACTION_IDLE, sim_world);
+                h.start_unit_action(UnitHandle::opt_u64(unit), ACTION_IDLE, sim_world);
                 ShotStage::Clear
             }
             ShotCall::Publish(next) => next,
@@ -1414,7 +1425,7 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
             ShotCall::Spawn(class, player) => {
                 pass.carried = None;
                 if turret {
-                    pass.created = h.spawn_at(class, Some(unit), pass.launch.m, player, sim_world);
+                    pass.created = h.spawn_at(class, Some(UnitHandle::opt_u64(unit)), pass.launch.m, player, sim_world);
                     // The mounted projectile already has its transform.
                     // Spawn callbacks can change both the class and effect.
                     let profile = h.class_profile(source.class, sim_world);
@@ -1425,15 +1436,21 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
                     arm_shot(h, source, pass.created, class, profile.creation_effect, target, location, sim_world);
                     break;
                 } else {
-                    pass.created = h.spawn_on_tile(class, Some(unit), pass.tile, player, sim_world);
+                    pass.created =
+                        h.spawn_on_tile(class, Some(UnitHandle::opt_u64(unit)), pass.tile, player, sim_world);
                     ShotStage::Position(None)
                 }
             }
             ShotCall::Place(ShotPlacement::Transfer { recipient, projectile }) => {
                 #[cfg(not(test))]
-                crate::units::uu_body::game::transfer_passengers(h.action_owner(), recipient, unit, sim_world);
+                crate::units::uu_body::game::transfer_passengers(
+                    h.action_owner(),
+                    recipient,
+                    UnitHandle::opt_u64(unit),
+                    sim_world,
+                );
                 #[cfg(test)]
-                h.transfer_passengers(unit, recipient);
+                h.transfer_passengers(UnitHandle::opt_u64(unit), recipient);
                 ShotStage::Position(Some(projectile))
             }
             ShotCall::Place(ShotPlacement::Ready { projectile, effect }) => {
@@ -1495,7 +1512,7 @@ impl ShotPass {
                 }
                 ShotStage::Attack => {
                     let target = super::rec::unit_class_handle_in(world, self.target);
-                    if !super::uh_body::attack_class(world, unit, target) {
+                    if !super::uh_body::attack_class(world, UnitHandle::opt_u64(unit), target) {
                         return ShotCall::Idle;
                     }
                     ShotStage::Clear
@@ -1511,7 +1528,10 @@ impl ShotPass {
                 ShotStage::Choose if self.created != 0 => ShotStage::Position(None),
                 ShotStage::Choose | ShotStage::Mount => {
                     let projectile = ClassProfile::in_world(world, class).and_then(|p| p.projectile);
-                    return ShotCall::Spawn(projectile, spawn_owner_in(world, unit).unwrap_or_default() as i32);
+                    return ShotCall::Spawn(
+                        projectile,
+                        spawn_owner_in(world, UnitHandle::opt_u64(unit)).unwrap_or_default() as i32,
+                    );
                 }
                 ShotStage::Position(transferred) => {
                     return ShotCall::Place(position_shot_in(
@@ -1538,19 +1558,22 @@ impl ShotPass {
         let mut projectile = self.carried.unwrap_or_else(|| h.projectile_class(class, sim_world));
         match stage {
             ShotStage::Tile(flaming) => {
-                let (tile, special) = h.launch_site(unit, self.tile, position(&self.launch), flaming);
+                let (tile, special) =
+                    h.launch_site(UnitHandle::opt_u64(unit), self.tile, position(&self.launch), flaming);
                 assert_eq!(special, SpecialShot::Ordinary);
                 self.tile = tile;
                 if self.cargo != 0 {
                     return ShotCall::Move;
                 }
-                return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world) as i32);
+                return ShotCall::Spawn(projectile, h.unit_player_id(UnitHandle::opt_u64(unit), sim_world) as i32);
             }
-            ShotStage::Mount => return ShotCall::Spawn(projectile, h.unit_player_id(unit, sim_world) as i32),
+            ShotStage::Mount => {
+                return ShotCall::Spawn(projectile, h.unit_player_id(UnitHandle::opt_u64(unit), sim_world) as i32)
+            }
             ShotStage::Position(transferred) => {
                 if let Some(saved) = transferred {
                     projectile = saved;
-                } else if h.paratrooper_bomber(unit, sim_world) {
+                } else if h.paratrooper_bomber(UnitHandle::opt_u64(unit), sim_world) {
                     return ShotCall::Place(ShotPlacement::Transfer {
                         recipient: h.complex_handle(self.created, sim_world),
                         projectile,
@@ -1644,7 +1667,7 @@ pub fn unit_died<H: PlacementHost + ?Sized>(
         }
     }
     #[cfg(not(test))]
-    super::cu_body::ActionAnimation::Dying.play(h.action_owner(), unit, sim_world);
+    super::cu_body::ActionAnimation::Dying.play(h.action_owner(), crate::ids::UnitHandle::from_u64(unit), sim_world);
     #[cfg(test)]
     {
         if h.begin_dying_animation(unit, sim_world) {
@@ -1704,7 +1727,7 @@ impl super::step::UnitStep<'_> {
                 UnitEdit::PhysicsAction(0).apply_in(self.world, self.handle);
             }
             self.drop_path();
-            return CentreMove::Assign(TileCentre(self.handle).prepare_in(self.world));
+            return CentreMove::Assign(TileCentre(crate::ids::UnitHandle::opt_u64(self.handle)).prepare_in(self.world));
         };
         let stray = self
             .world
@@ -1765,7 +1788,8 @@ pub fn base_unit_created<H: UcHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::cu_body::CommandChange::Created { unit, class }.run(h.action_owner(), sim_world);
+    super::cu_body::CommandChange::Created { unit: crate::ids::UnitHandle::from_u64(unit), class }
+        .run(h.action_owner(), sim_world);
     #[cfg(test)]
     {
         h.initialize_health(class, unit, sim_world);

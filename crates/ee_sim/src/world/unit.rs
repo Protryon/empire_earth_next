@@ -16,7 +16,6 @@ use std::collections::BTreeMap;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 
 use crate::arena::Arena;
-use crate::geom::collision::CollisionModelId;
 use crate::ids::{KeyIssuer, SavedUnitId, UnitHandle, UnitHandleKey, UnitId};
 use crate::records::EeAreaEffectList;
 use crate::world::handle_map::HandleMap;
@@ -124,9 +123,15 @@ impl From<u64> for UnitRef {
     }
 }
 
+impl From<UnitHandle> for UnitRef {
+    fn from(handle: UnitHandle) -> Self {
+        handle.raw_u64().into()
+    }
+}
+
 impl From<Option<UnitHandle>> for UnitRef {
     fn from(handle: Option<UnitHandle>) -> Self {
-        Self::from(UnitHandle::opt_u64(handle))
+        UnitHandle::opt_u64(handle).into()
     }
 }
 
@@ -197,12 +202,11 @@ pub struct BuiltModel {
     pub mesh: Option<std::sync::Arc<crate::geom::farm::FieldMesh>>,
 }
 
-/// `GEPhysicalModel` embedded in a complex unit (`location`, `model`, `collision_model`, `scale`, `frame`).
+/// `GEPhysicalModel` embedded in a complex unit (`location`, `model`, `scale`, `frame`).
 #[derive(Debug)]
 pub struct UnitPhysicalModel {
     pub location: GeTransformation,
-    pub model: Option<crate::geom::model_handle::ModelHandle>,
-    pub collision_model: CollisionModelId,
+    pub model: Option<crate::geom::catalog::ModelId>,
     pub scale: f32,
     pub frame: u32,
     /// a built model instead of `model` (then 0): the farm's ground (`SetScaledModel`); setting a GE model (or none)
@@ -219,14 +223,7 @@ impl Default for UnitPhysicalModel {
 impl UnitPhysicalModel {
     /// Identity transformation, no model, scale `1.0`, frame `0`.
     pub const fn new() -> Self {
-        Self {
-            location: GeTransformation::IDENTITY,
-            model: None,
-            collision_model: CollisionModelId::NULL,
-            scale: 1.0,
-            frame: 0,
-            built: None,
-        }
+        Self { location: GeTransformation::IDENTITY, model: None, scale: 1.0, frame: 0, built: None }
     }
 
     /// The built model's bounding volumes.
@@ -309,7 +306,7 @@ pub struct Unit {
 impl Unit {
     /// The unit's handle, once an arena has taken it in.
     #[inline]
-    pub(crate) fn key(&self) -> Option<UnitHandle> {
+    pub fn key(&self) -> Option<UnitHandle> {
         self.key
     }
 
@@ -1206,22 +1203,25 @@ mod tests {
 
     #[test]
     fn goal_queues_push_pop_and_drain() {
-        let queue = |unit| Box::new(crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
-        let owners = |u: &Unit| -> Vec<u64> {
-            (0..u.goal_queue_count()).map(|index| u.owned_goal_queue(index).unwrap().unit).collect()
+        let queue = |unit| {
+            let unit = Some(UnitHandle::fixture(unit));
+            Box::new(crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() })
+        };
+        let owners = |u: &Unit| -> Vec<UnitHandle> {
+            (0..u.goal_queue_count()).map(|index| u.owned_goal_queue(index).unwrap().unit.unwrap()).collect()
         };
         let mut u = Unit::new(true);
         assert_eq!(u.goal_queue_count(), 0);
 
         u.push_owned_goal_queue(queue(1));
         u.push_owned_goal_queue(queue(2));
-        assert_eq!(owners(&u), [1, 2]);
-        assert_eq!(u.pop_owned_goal_queue().map(|q| q.unit), Some(2));
-        assert_eq!(owners(&u), [1]);
+        assert_eq!(owners(&u), UnitHandle::known([1, 2]));
+        assert_eq!(u.pop_owned_goal_queue().and_then(|q| q.unit), Some(UnitHandle::fixture(2)));
+        assert_eq!(owners(&u), UnitHandle::known([1]));
 
         u.push_owned_goal_queue(queue(3));
-        let drained: Vec<_> = u.drain_owned_goal_queues().into_iter().map(|q| q.unit).collect();
-        assert_eq!(drained, [1, 3]);
+        let drained: Vec<_> = u.drain_owned_goal_queues().into_iter().filter_map(|q| q.unit).collect();
+        assert_eq!(drained, UnitHandle::known([1, 3]));
         assert_eq!(u.goal_queue_count(), 0);
     }
 

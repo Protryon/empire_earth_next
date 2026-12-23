@@ -274,8 +274,7 @@ pub trait PhysicsPlat {
     /// Milliseconds.
     fn timer_set_interval(&mut self, timer: Option<&Timer>, interval: u32);
     fn timer_set_event(&mut self, timer: Option<&Timer>, event: Option<&Arc<Event>>);
-    fn fp_precision53(&mut self);
-    fn fp_check53(&mut self);
+    fn round_to_nearest(&mut self);
     fn time(&mut self) -> u32;
     fn sleep(&mut self, milliseconds: u32);
     fn sim_mode(&mut self) -> bool;
@@ -296,10 +295,6 @@ const THREAD_NOT_CREATED: i32 = 1;
 const RECEIVE_NOTHING: i32 = 3;
 /// `kThreadMessageQuit`.
 const MESSAGE_QUIT: u32 = 0x401;
-/// `kFPPrecision53`'s `_PC_53`.
-#[cfg(not(test))]
-const FP_PRECISION_53: u32 = 0x10000;
-
 #[derive(Default)]
 struct ServerMessages {
     queue: std::collections::VecDeque<usize>,
@@ -602,7 +597,7 @@ trait TickDriver: PhysicsCpp {
     /// next pass when one of them has the gate: it may be waiting for this thread to stop.
     fn draw_idle_minimap(&mut self, _: &EePhysicsObject, _: &mut WorkingMap) {}
     fn ticks_to_process(&self, physics: &EePhysicsObject) -> u32 {
-        physics.shared.clock.saved().mTicksToProcess
+        physics.ticks_to_process()
     }
 }
 
@@ -648,11 +643,10 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
     let owed = || f.mTicksOwed.load(Ordering::Relaxed);
     p.event_set(f.mThreadCreated.get().as_deref());
     p.event_wait(f.mStartThreadMainLoop.get().as_deref(), u32::MAX);
-    p.fp_precision53();
     let thread = f.mThread.get();
     while !stop() {
         let r = p.thread_receive(thread.as_deref(), &mut message, &mut first, &mut second);
-        p.fp_check53();
+        p.round_to_nearest();
         if r == OK {
             receiver.handle_message(message, first);
         }
@@ -747,7 +741,8 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
 /// TEST ONLY: the reference scenes' halt (fixture `halt`, [`crate::fixture::scene`]): no tick while it holds.
 #[cfg(not(test))]
 fn test_halted(physics: &EePhysicsObject) -> bool {
-    crate::fixture::scene::holds(physics.shared.clock.saved().mNumTicksDone as u64)
+    let ticks = physics.owner.inspect(std::panic::Location::caller(), |world| physics.saved(world).mNumTicksDone);
+    crate::fixture::scene::holds(u64::from(ticks))
 }
 #[cfg(test)]
 fn test_halted(_: &EePhysicsObject) -> bool {
@@ -845,19 +840,11 @@ impl PhysicsPlat for Plat {
     }
     fn timer_set_event(&mut self, timer: Option<&Timer>, event: Option<&Arc<Event>>) {
         if let Some(timer) = timer {
-            let _ = timer.set_target(event.cloned().map(ee_base::time::TimerTarget::Event));
+            let _ = timer.set_event(event.cloned());
         }
     }
-    fn fp_precision53(&mut self) {
-        ee_base::util::fp::set_precision(FP_PRECISION_53);
-    }
-    fn fp_check53(&mut self) {
-        if ee_base::util::fp::precision() != FP_PRECISION_53 {
-            ee_base::util::fp::set_precision(FP_PRECISION_53);
-        }
-        if ee_base::util::fp::rounding() != 0 {
-            ee_base::util::fp::round_to_nearest();
-        }
+    fn round_to_nearest(&mut self) {
+        ee_base::util::fp::round_to_nearest();
     }
     fn time(&mut self) -> u32 {
         ee_base::time::current_time() as u32
@@ -1013,8 +1000,7 @@ mod tests {
         fn timer_set_event(&mut self, _t: Option<&Timer>, _e: Option<&Arc<Event>>) {
             self.note("timer_event".into());
         }
-        fn fp_precision53(&mut self) {}
-        fn fp_check53(&mut self) {}
+        fn round_to_nearest(&mut self) {}
         fn time(&mut self) -> u32 {
             if self.times.is_empty() {
                 0
@@ -1077,7 +1063,7 @@ mod tests {
         let log = std::cell::RefCell::new(Vec::new());
         let mut p =
             FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false, abort_clear: false };
-        let timer = Arc::new(Timer::new(std::time::Duration::ZERO, true));
+        let timer = Arc::new(Timer::new());
         construct(
             &mut p,
             &object,

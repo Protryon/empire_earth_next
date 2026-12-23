@@ -21,7 +21,7 @@ fn a_record_draws_once_after_the_pending_groups() {
     world.restore_gameplay_seed(37);
     expected.set_seed(37);
     let draw = expected.generate_int(0, 0x3fff_ffff);
-    let mut pass = CapturePass::new(world.player_handle(id), crate::ids::GroupId::from_parts(11, 1), &[], &[]);
+    let mut pass = CapturePass::new(world.player_key(id).unwrap(), crate::ids::GroupId::from_parts(11, 1), &[], &[]);
     let CaptureStep::FinalDraw(sample) = pass.advance(&mut world, &mut r) else { panic!("missing draw") };
     assert!(sample.is_ok());
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
@@ -46,9 +46,10 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.complex.mGoalState = Some(goal);
-    let (id, handle) = world.units_mut().insert(unit, true);
-    let members = [handle];
-    let mut pass = CapturePass::new(world.player_handle(slot), crate::ids::GroupId::from_parts(0, 1), &members, &[]);
+    let (id, _) = world.units_mut().insert(unit, true);
+    let members = [world.units().key_of(id).unwrap()];
+    let mut pass =
+        CapturePass::new(world.player_key(slot).unwrap(), crate::ids::GroupId::from_parts(0, 1), &members, &[]);
     let mut r = capture_record::Record::for_recording(TAG, Arc::default());
     let CaptureStep::Location(call) = pass.advance(&mut world, &mut r) else { panic!("missing goal") };
     let _ = call;
@@ -112,7 +113,7 @@ fn spread_skips_pending_and_attack_publishes_before_plan() {
     player.rts.mPlayerID = 2;
     player.group_lists = Some(Default::default());
     world.set_player(id, player);
-    let owner = world.player_handle(id);
+    let owner = world.player_key(id);
     let group = go::new_active_group(&mut world, owner);
     let pending = |w: &crate::World| w.player_by_handle(owner).unwrap().group_lists.as_ref().unwrap().pending.clone();
     publish::<GameGroups>(
@@ -140,14 +141,15 @@ fn spread_skips_pending_and_attack_publishes_before_plan() {
 #[test]
 fn reserves_all_members_in_id_order_but_probes_the_first_five_in_roster_order() {
     let mut world = crate::World::new();
-    let group = go::new_active_group(&mut world, 0);
+    let group = go::new_active_group(&mut world, None);
     let mut members = Vec::new();
     for id in (1..=6).rev() {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = id;
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.physical_model.location.m[0][3] = id as f32;
-        members.push(world.units_mut().insert(unit, false).1);
+        let id = world.units_mut().insert(unit, false).0;
+        members.push(world.units().key_of(id).unwrap());
     }
     let probes = reserve_positions(&mut world, group, &members);
     assert_eq!(probes.iter().map(|p| p[0]).collect::<Vec<_>>(), [6., 5., 4., 3., 2.]);

@@ -167,7 +167,7 @@ pub fn shutdown() {
 pub(crate) mod tests {
     use super::*;
     use crate::runtime::NetRuntime;
-    use ee_net_tcp::host::{Adapter, Event, Sock, SocketError, SocketKind, SocketResult};
+    use ee_net_tcp::host::{Adapter, Event, Sock, SocketError, SocketResult};
     use std::net::{Ipv4Addr, SocketAddrV4};
 
     type Log = Arc<Mutex<Vec<String>>>;
@@ -204,7 +204,7 @@ pub(crate) mod tests {
             self.say("cleanup");
             Ok(())
         }
-        fn open(&self, _: SocketKind) -> SocketResult<Sock> {
+        fn open(&self) -> SocketResult<Sock> {
             Ok(1)
         }
         fn close(&self, _: Sock) -> SocketResult {
@@ -212,12 +212,6 @@ pub(crate) mod tests {
         }
         fn bind(&self, _: Sock, _: SocketAddrV4) -> SocketResult {
             Err(SocketError::NotASocket)
-        }
-        fn listen(&self, _: Sock, _: i32) -> SocketResult {
-            Err(SocketError::NotASocket)
-        }
-        fn accept(&self, _: Sock) -> SocketResult<(Sock, SocketAddrV4)> {
-            Err(SocketError::WouldBlock)
         }
         fn connect(&self, _: Sock, _: SocketAddrV4) -> SocketResult {
             Err(SocketError::NotASocket)
@@ -231,22 +225,13 @@ pub(crate) mod tests {
         fn set_broadcast(&self, _: Sock, _: bool) -> SocketResult {
             Err(SocketError::NotASocket)
         }
-        fn send(&self, _: Sock, _: &[u8]) -> SocketResult<usize> {
-            Err(SocketError::NotConnected)
-        }
-        fn recv(&self, _: Sock, _: &mut [u8]) -> SocketResult<usize> {
-            Err(SocketError::NotConnected)
-        }
-        fn peek(&self, _: Sock, _: &mut [u8]) -> SocketResult<usize> {
-            Err(SocketError::NotConnected)
-        }
         fn send_to(&self, _: Sock, _: &[u8], _: SocketAddrV4) -> SocketResult<usize> {
             Err(SocketError::NotConnected)
         }
         fn recv_from(&self, _: Sock, _: &mut [u8]) -> SocketResult<(usize, SocketAddrV4)> {
             Err(SocketError::WouldBlock)
         }
-        fn select_event(&self, _: Sock, _: &Event, _: u32) -> SocketResult {
+        fn select_event(&self, _: Sock, _: &Event) -> SocketResult {
             Err(SocketError::NotASocket)
         }
         fn host_name(&self) -> Option<Vec<u8>> {

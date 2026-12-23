@@ -1,13 +1,148 @@
 # Classic AI campaign
 
+## Simulator timing
+
+On [two longer replays](CLASSIC_REPLAY_TIMING.md) from
+minute 45 the earlier simulator changes improved throughput
+by 31.7%. Four late saves comparing `340e483175` with
+`6b139ebb8a` showed a 0.17% difference. All 93,808
+communication checks matched across both studies.
+
+## Attacking a working mine
+
+The [raid records](CLASSIC_MINE_RAIDS.md) found only two open
+mines with visible crews in 56 departures. Classic was already
+heading there in both cases. Sending parties to remembered
+crews reduced kills of current and recent miners from 28 to
+19. Giving a nearby miner priority during a fight turned one
+stalemate into an 85-minute win. It also delayed two wins.
+On eight further maps it changed no simulation checks through
+minute 105. Keep the ordinary targets.
+
+## Defenders during an age advance
+
+In nine towns under attack, [paying for reinforcements](CLASSIC_DEFENSE_FUNDING.md)
+out of the next age's reserve halved the observations without
+land troops and prevented 168 citizen combat deaths in total.
+One town lost 92 workers relative to the control and missed
+Bronze. A single purchase can fit recent income while a string
+of them exhausts the metal supply. Keep the reserve for now.
+
+## Holding part of a raid at home
+
+When the army [sent 14 of 16 soldiers](CLASSIC_RAID_GUARD.md)
+while fighting at home, the next party left five seconds after
+the first disbanded. Holding more soldiers delayed that town's
+defeat. In four other full replays, sending half after a recent
+hit on a nearby worker saved 40 citizens in combat. One map
+accounted for the gain. In a fresh 32-seat comparison from
+Prehistoric, sending half saved 66 by minute 150. On 908 P2,
+the opponent had 39 extra workers by then. By minute 210
+the town lost 211 extra citizens in combat. Holding back a
+quarter cost 339 extra lives on that map. Keep the ordinary
+launch sizes and test how far the guard chases.
+
+## Two berry bushes at one drop site
+
+Classic [checks every bush in a resource group](CLASSIC_SHARED_FORAGE.md).
+Previously six workers at the first could hide 2,500 food at
+the second. On seven food-poor starts the new crews gathered
+34% more food by minute 20. On 16 fresh maps the change
+affected four games. The two wins came sooner, the one loss
+reached the time limit and deposits rose 3.1%. Land combat
+deaths fell by 88 while the military exchange worsened by
+6,570 resources. On 879 the surviving town had only two
+soldiers left against 93.
+
+## Repeated losses on the way to wood
+
+Classic now [tries a different stand](CLASSIC_CUTTER_LOSSES.md)
+after losing two recently assigned cutters at the same tree
+or on its approach. Of the same 70 workers in saved-game
+tests, 17 brought wood back before reassignment instead of
+six. Across 24 full Low starts the changed seats lost 193
+fewer citizens in land combat and deposited 28,369 more.
+The last eight starts were worse for both measures, including
+25 extra citizen deaths on 864. A safer route to the
+alternative remains an open question.
+
+## Replaying the third playtest matchup
+
+The [two-seat comparison](CLASSIC_PLAYTEST_RECHECK.md) puts the
+Game 3 opponent and `7abc1c2273` on the same simulator. The
+newer scripts finished three games ahead and one behind on
+16 Low maps played from both seats. The other 28 hit minute
+150. In the same seats against a fixed opponent they lost
+1,430 fewer citizens in land combat. Wood accounts for 96%
+of the fall in deposits. The original High setup also showed
+better recovery after minute 91, though Classic in the
+player's seat still banked over twice as much.
+
+## A last visible target
+
+An intact party reaching an empty town can now attack the
+[last visible armed unit](CLASSIC_LAST_ATTACK.md) if it can
+reach the area. On 823 the troops killed an exposed Copper
+Frigate and won at 172:28 instead of 240:24. Three other
+games kept their original checksums, including the search
+for a hidden Prophet on 763. Sending earlier attacks is
+still experimental. On 840 it delayed victory by 33:31.
+
+## Priests at home
+
+In [three late defenses](CLASSIC_TEMPLE_DEFENSE.md), commanding
+idle Priests brought over 25 enemies worth 2,160 at listed prices.
+Automatic targeting brought over two worth 175. Twenty of the
+25 came on one map. On two later defenses the new orders cost
+93 more citizens in combat and lost one town before the cutoff.
+Posting Priests by existing towers also had mixed results.
+Both remain experiments. The new reports separate orders from
+confirmed changes of ownership.
+
+## A late save and the faster simulator
+
+The [minute 121 reload on 804](CLASSIC_SAVE_REPLAY.md)
+changed bow damage 16 minutes later. Save 0.300 preserves
+the values of improved classes through research replay.
+All four replays on 795 and 804 now match through minute
+150. With identical saves and checksums, the latest
+performance batch through `60307e5944` ran the simulation
+26.2% faster in the two late battles. The new
+[town search](CLASSIC_TOWN_SEARCH.md) also replayed
+through victory from a save made while pairs were looking
+for the last opponent.
+
+## Sixteen more towns
+
+The [fresh games on 793–808](CLASSIC_TOWN_DEFENSE.md)
+tested four ideas from earlier replays. Delaying a second
+distant helper on unfinished buildings cut land combat
+deaths from 747 to 639. Deaths after a distant repair order
+fell from 113 to 51. The towns lost 21 fewer completed
+buildings overall but 13 more completed wall pieces or gates.
+Food deposits and military strength fell. Limiting only
+[wall and gate helpers](CLASSIC_TOWN_DEFENSE.md#restricting-the-second-helper-to-walls-and-gates)
+saved 42 combat deaths on three selected maps. It changed
+two of the next eight windows and led to 30 more deaths
+and an earlier defeat. Keep the current repair pass.
+
+Removing Prophet requests saved 79 land combat deaths but
+left 291 fewer troops and lost the win at the 150-minute
+limit. Keep training while testing how to use those units.
+
+An [extra attack from Dark](CLASSIC_TOWN_DEFENSE.md#playing-803-to-victory)
+slowed two wins and brought a third forward by 36 minutes
+48 seconds. On 803 five extra parties lost more military
+value than they killed, yet took out 37 workers and 67
+completed buildings before the final attack.
+
 ## Repair assignments
 
 [Tracking distant helpers](CLASSIC_REPAIR_WALKS.md) saved
 204 worker combat deaths in ten selected situations. On
 16 fresh maps the same policy lost an extra town. Both
 narrower rules saved workers in the earlier problem areas.
-The next candidate only defers a second long walk while
-the building is still under construction.
+That led to the test on unfinished buildings above.
 
 [One farm](CLASSIC_FARM_HELPERS.md) received 56 orders to
 build. On 49 of those orders the town lacked enough wood
@@ -16,6 +151,13 @@ across six follow-up games with little change to staffing.
 Food delivered fell by 989. We kept the current farm rule.
 
 ## Town attacks
+
+Classic now [searches for the last enemy](CLASSIC_TOWN_SEARCH.md)
+when an intact attack party reaches an empty destination
+and has no visible or remembered target. On 763 it sent
+24 pairs to check explored land outside current vision
+and won 72 seconds later. Two other arrivals kept their
+original orders.
 
 On 32 full maps the [second attack rule](CLASSIC_TOWN_ATTACKS.md)
 sent 39 parties against towns instead of 27. The enemy lost

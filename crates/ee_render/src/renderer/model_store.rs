@@ -12,7 +12,7 @@ use std::collections::{HashSet, VecDeque};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use glam::Vec3;
 
-use crate::geval::viewport::GeViewport;
+use ee_sim::geom::viewport::GeViewport;
 
 use super::gltf_mesh::{LoadedModel, LoadedNode, ModelBounds};
 use super::ids::{Id, Table};
@@ -41,7 +41,7 @@ impl ViewPlane {
 }
 
 /// Camera and viewport frustum parameters used by the renderer-owned model walk for visibility culling and LOD screen
-/// size calculation (matching `ge/rastobj.rs`'s `perspective_visible`, `orthographic_visible`, and `pixel_size`).
+/// size calculation (the original rasterizer's `perspective_visible`, `orthographic_visible` and `pixel_size`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelView {
     pub camera_inverse: [[f32; 4]; 4],

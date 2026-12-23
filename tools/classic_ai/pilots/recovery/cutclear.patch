@@ -1,0 +1,85 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -719,6 +719,10 @@
+     memory.tower_hits = memory.tower_hits or {}
+     for _, e in ipairs(events) do
+-        if e.kind == "died" and memory.rm and memory.rm.cutting then
+-            R.cutter_lost(memory.rm, e.unit, e.killer, time)
++        if memory.rm and memory.rm.cutting then
++            if e.kind == "died" then
++                R.cutter_lost(memory.rm, e.unit, e.killer, time)
++            elseif e.kind == "swapped" then
++                memory.rm.cutting[e.unit] = nil
++            end
+         end
+         -- A lethal first hit can remove the worker before ai.unit returns it.
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -884,38 +884,39 @@
+ end
+
+--- Two recently dispatched woodcutters killed after orders to
+--- the same tree are evidence against sending a new crew there.
++-- Record the latest accepted gathering order. It includes travel
++-- to a tree, so a death can warn about the approach as well as the
++-- tree itself. A single loss is not enough to change assignments.
++local CUTTER_WINDOW_MS, TREE_REST_MS = 90000, 120000
+ function M.cutter_lost(rm, id, killer, now)
+     local trip = rm.cutting[id]
+     if not trip then return end
+     rm.cutting[id] = nil
+-    if not killer or now - trip.time > 90000 then return end
++    if not killer or now - trip.time > CUTTER_WINDOW_MS then return end
+     local danger = rm.tree_losses or {}
+     rm.tree_losses = danger
++    for _, tree in ipairs(ai.keys(danger)) do
++        if now - danger[tree].last > TREE_REST_MS then danger[tree] = nil end
++    end
+     local old = danger[trip.tree]
+-    local severe = old and now - old.last <= 90000
+-    danger[trip.tree] = {last = now, avoid = severe and now + 120000 or (old and old.avoid or 0)}
++    local repeated = old and now - old.last <= CUTTER_WINDOW_MS
++    danger[trip.tree] = {last = now, avoid = repeated and now + TREE_REST_MS or (old and old.avoid or 0)}
+     print(string.format("classic_lua cutters.loss worker=%d tree=%d order=%d until_ms=%d",
+         id, trip.tree, trip.time, danger[trip.tree].avoid))
+ end
+
++-- Try another stand with a working drop point. Leave current crews
++-- at work and keep the usual tree when there is no good alternative.
+ local function safer_tree(view, memory, unit, first, tx, ty)
+     local losses = memory.rm and memory.rm.tree_losses
+     if not losses or not unit or view.era < ERA.copper or memory.t.deathmatch then return first end
+     local now = view.time
+-    M.memo("trim_losses", function()
+-        for _, id in ipairs(ai.keys(losses)) do
+-            if now - losses[id].last > 120000 then losses[id] = nil end
+-        end
+-        return true
+-    end)
+     local risk = losses[first.id]
+     if not risk or now >= risk.avoid then return first end
+     local choices = M.memo("quiet_trees", function()
+-        local result = {}
++        local result, drops = {}, M.drops(false)
+         for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 30}, limit = 60}) do
+             local t = M.unit(id)
+             if t and (not losses[id] or now >= losses[id].avoid) and not M.danger_at(memory, t.x, t.y) then
+-                for _, d in ipairs(M.drops(false)) do
++                for _, d in ipairs(drops) do
+                     if d.built and d2(t.x, t.y, d.x, d.y) <= 8^2 and not M.danger_at(memory, d.x, d.y)
+                             and #ai.seen{enemy = true, armed = true, near = {t.x, t.y, 8}, limit = 1} == 0 then
+@@ -952,5 +953,6 @@
+         local u = M.unit(id)
+         if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u, inspect) then
+-            return inspect and u or safer_tree(view, memory, unit, u, tx, ty)
++            if inspect then return u end
++            return safer_tree(view, memory, unit, u, tx, ty)
+         end
+     end
+@@ -1129,5 +1131,5 @@
+         return false
+     end
+-    if res.kind == "wood" then
++    if res.kind == "wood" and memory.t and not memory.t.deathmatch then
+         rm.cutting = rm.cutting or {}
+         rm.cutting[id] = {tree = res.id, time = sStep.time}

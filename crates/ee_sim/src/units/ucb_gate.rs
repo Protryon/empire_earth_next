@@ -4,7 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 #[cfg(test)]
 use ee_base::math::um::floor;
 
@@ -434,7 +434,7 @@ pub(super) fn gate_unit_created<H: GateConstruction + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     h.created(building, sim_world);
-    if h.is_head(building.unit, sim_world) {
+    if h.is_head(UnitHandle::opt_u64(building.unit), sim_world) {
         h.close_head(building, sim_world);
     }
 }
@@ -446,7 +446,7 @@ pub(super) fn space_unit_created<H: GateConstruction + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     h.created(building, sim_world);
-    h.complete_space(building.unit, sim_world);
+    h.complete_space(UnitHandle::opt_u64(building.unit), sim_world);
 }
 
 /// `SpaceBuildingHasArrived(unit, value)`: already sinking, a slow request, or at the next waypoint's tile.
@@ -625,14 +625,19 @@ pub mod game {
             out
         }
         fn created(&mut self, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {
-            ucb_release::unit_created(&mut crate::units::uc_body::game::Game::for_owner(self.0), class, unit, sim_world)
+            ucb_release::unit_created(
+                &mut crate::units::uc_body::game::Game::for_owner(self.0),
+                class,
+                UnitHandle::opt_u64(unit),
+                sim_world,
+            )
         }
         fn close_head(&mut self, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {
             cu_body::start_action(&mut Game::for_owner(self.0), unit, i64::from(ACTION_CLOSED), sim_world);
-            uck_kinds::game::action_for_owner(self.0, class, unit, sim_world);
+            uck_kinds::game::action_for_owner(self.0, class, UnitHandle::opt_u64(unit), sim_world);
         }
         fn complete_space(&mut self, unit: u64, sim_world: &mut crate::World) {
-            cu_body::game::complete_building(self.0, unit, false, true, sim_world);
+            cu_body::game::complete_building(self.0, crate::ids::UnitHandle::from_u64(unit), false, true, sim_world);
         }
         fn posts(&mut self, pieces: [u64; 2], sim_world: &crate::World) -> [([f32; 3], f32); 2] {
             rec::MapSource::Order
@@ -701,7 +706,14 @@ pub mod game {
                 sim_world,
             );
             u12a_small::game::set_transformation_of(self.0, piece, &t.m, true, sim_world);
-            cu_body::set_animation(&mut Game::for_owner(self.0), piece, action.into(), -1, false, sim_world);
+            cu_body::set_animation(
+                &mut Game::for_owner(self.0),
+                crate::ids::UnitHandle::from_u64(piece),
+                action.into(),
+                -1,
+                false,
+                sim_world,
+            );
             self.face(piece, WallFacing::Turned(direction as u32), sim_world);
         }
         fn link_parts(&mut self, a: u64, b: u64, sim_world: &mut crate::World) {
@@ -715,13 +727,23 @@ pub mod game {
                 },
                 sim_world,
             );
-            cu_misc::link_part(&mut Game::for_owner(self.0), piece, previous, sim_world);
+            cu_misc::link_part(
+                &mut Game::for_owner(self.0),
+                crate::ids::UnitHandle::from_u64(piece),
+                crate::ids::UnitHandle::from_u64(previous),
+                sim_world,
+            );
         }
         fn start(&mut self, piece: u64, action: u32, sim_world: &mut crate::World) {
             let complex =
                 rec::with_unit_in(self.0, rec::UnitKey::ComplexOf(piece), crate::world::Unit::as_handle, sim_world)
                     .unwrap_or_default();
-            cu_body::start_action(&mut Game::for_owner(self.0), complex, i64::from(action as i32), sim_world);
+            cu_body::start_action(
+                &mut Game::for_owner(self.0),
+                crate::ids::UnitHandle::from_u64(complex),
+                i64::from(action as i32),
+                sim_world,
+            );
         }
         fn replacement(&mut self, unit: u64, sim_world: &crate::World) -> (Option<UnitClassHandle>, i32) {
             self.inspect_unit(
@@ -747,7 +769,11 @@ pub mod game {
                 self.0,
                 |world, head| {
                     let complex = world.units().handle_of_opt(head.and_then(|u| u.unit.mComplexUnit));
-                    let old = ucn_noted::gate_part(world, UnitQueries { class: gate.class, unit: complex }, part);
+                    let old = ucn_noted::gate_part(
+                        world,
+                        UnitQueries { class: gate.class, unit: UnitHandle::from_u64(complex) },
+                        part,
+                    );
                     if old == 0 || old == complex {
                         return None;
                     }
@@ -771,7 +797,12 @@ pub mod game {
                 },
                 sim_world,
             );
-            cu_body::start_action(&mut Game::for_owner(self.0), complex, i64::from(action as i32), sim_world);
+            cu_body::start_action(
+                &mut Game::for_owner(self.0),
+                crate::ids::UnitHandle::from_u64(complex),
+                i64::from(action as i32),
+                sim_world,
+            );
         }
         fn tile(&mut self, unit: u64, sim_world: &crate::World) -> [i32; 2] {
             self.inspect_unit(

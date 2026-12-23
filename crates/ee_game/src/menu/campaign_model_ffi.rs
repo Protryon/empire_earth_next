@@ -1,25 +1,18 @@
 //! Shared campaign model for editor events and the iced bridge.
+use crate::menu::campaign_model::CampaignModel;
 use crate::menu::campaign_model_calls::CampaignFiles;
 use crate::ui_host::game_cpp::Ffi;
-use std::sync::Mutex;
+use std::cell::RefCell;
 
-use crate::menu::campaign_model::CampaignModel;
+thread_local! {
+    /// The campaign editor's model but its campaign (the UI thread's). No host call re-enters the editor's events, so
+    /// it is borrowed across the model's host calls.
+    static MODEL: RefCell<CampaignModel> = RefCell::default();
+}
 
-/// The model (the original's `gCampaignEditor` but its campaign). No host op re-enters the editor's events, so the
-/// lock is held across the model's host calls.
-static MODEL: Mutex<CampaignModel> = Mutex::new(CampaignModel {
-    campaigns: Vec::new(),
-    available: Vec::new(),
-    password: Vec::new(),
-    is_new: false,
-    password_entered: false,
-    error: Vec::new(),
-    list_ok: false,
-});
-
-pub(super) fn model() -> std::sync::MutexGuard<'static, CampaignModel> {
-    MODEL.lock().unwrap_or_else(|e| e.into_inner())
+pub(super) fn with_model<R>(f: impl FnOnce(&mut CampaignModel) -> R) -> R {
+    MODEL.with_borrow_mut(f)
 }
 pub(crate) fn unlocked() -> bool {
-    model().unlocked(&mut CampaignFiles(Ffi))
+    with_model(|m| m.unlocked(&mut CampaignFiles(Ffi)))
 }

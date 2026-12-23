@@ -2,7 +2,7 @@
 //! owned values so the world borrow ends before actions, sounds or effects run.
 
 use crate::combat::captured::FormulaTrace;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::rec::UnitRef;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
@@ -712,10 +712,10 @@ pub(super) fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 
 
 /// Snapshot the physical frame only on ticks requiring a visibility test.
 struct SoundView {
-    models: crate::geom::model_library::ModelReader,
+    models: std::sync::Arc<crate::geom::catalog::ModelCatalog>,
     location: ee_base::math::types::GeTransformation,
     scale: f32,
-    model: Option<crate::geom::model_handle::ModelHandle>,
+    model: Option<crate::geom::catalog::ModelId>,
     frame: u32,
     built: Option<crate::world::unit::ModelVolumes>,
 }
@@ -723,7 +723,7 @@ struct SoundView {
 impl SoundView {
     fn read(world: &crate::World, model: &crate::world::UnitPhysicalModel) -> Self {
         Self {
-            models: world.shared.models.clone(),
+            models: world.graphics().models().clone(),
             location: model.location,
             scale: model.scale,
             model: model.model,
@@ -739,7 +739,7 @@ impl SoundView {
             None => self
                 .model
                 .and_then(|id| self.models.info(id))
-                .is_some_and(|info| frame_visible(&self.location, self.scale, &info, self.frame, viewport, *ortho)),
+                .is_some_and(|info| frame_visible(&self.location, self.scale, info, self.frame, viewport, *ortho)),
         }
     }
 }
@@ -770,8 +770,7 @@ fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<u64> {
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
     let graphic = super::uu_body::linked_graphic(world, u, class);
     let sounds = world
-        .shared
-        .graphics
+        .graphics()
         .part(graphic.raw() as u64, u.complex.mAnimation as usize, crate::geom::graphic::Tags::Count)
         .sounds;
     sounds.into_iter().find(|&s| s != 0 && audio.catalog.sample_id(s as usize).unwrap_or(u32::MAX) == sample)
@@ -845,16 +844,42 @@ pub trait UcHost {
     fn animation_progress(&mut self, unit: u64) -> (u32, bool, u32) {
         panic!("unexpected animation state lookup for {unit}")
     }
-    fn set_model_frame(&mut self, unit: u64, frame: u32, sim_world: &mut crate::World) {
-        #[cfg(not(test))]
-        crate::units::cu_small::set_animation_frame(
-            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            unit,
-            i64::from(frame),
-            sim_world,
-        );
-        #[cfg(test)]
-        self.edit_unit(unit, UnitEdit::ModelFrame(frame), sim_world);
+    /// The pause, the model's frame and the time that the animation clock decided on.
+    #[cfg(not(test))]
+    fn apply_clock(
+        &mut self,
+        unit: UnitRef,
+        clock: &crate::units::animate::EeUnitsAnimateOut,
+        sim_world: &mut crate::World,
+    ) {
+        let Some(id) = unit.id_in(sim_world.units()) else { return };
+        if clock.set_frame {
+            crate::units::cu_small::place_animation_frame(sim_world, id, clock.frame);
+        }
+        let Some(unit) = sim_world.units_mut().get_mut(id) else { return };
+        if clock.set_paused {
+            unit.complex.mIsAnimationPaused = clock.paused;
+        }
+        if clock.set_time {
+            unit.complex.mAnimationTime = clock.time;
+        }
+    }
+    #[cfg(test)]
+    fn apply_clock(
+        &mut self,
+        unit: UnitRef,
+        clock: &crate::units::animate::EeUnitsAnimateOut,
+        sim_world: &mut crate::World,
+    ) {
+        if clock.set_paused {
+            self.edit_unit(unit, UnitEdit::AnimationPaused(clock.paused), sim_world);
+        }
+        if clock.set_frame {
+            self.edit_unit(unit.handle, UnitEdit::ModelFrame(clock.frame), sim_world);
+        }
+        if clock.set_time {
+            self.edit_unit(unit, UnitEdit::AnimationTime(clock.time), sim_world);
+        }
     }
     #[cfg(not(test))]
     fn start_tick(
@@ -1107,7 +1132,11 @@ pub trait UcHost {
     }
     #[cfg(test)]
     fn assign_projectile_goal(&mut self, shot: u64, target: u64, point: [f32; 3], sim_world: &mut crate::World) {
-        crate::units::goals::CombatOrder::Launch { target, point }.assign(self.action_owner(), shot, sim_world);
+        crate::units::goals::CombatOrder::Launch { target: UnitHandle::from_u64(target), point }.assign(
+            self.action_owner(),
+            UnitHandle::from_u64(shot),
+            sim_world,
+        );
     }
     #[cfg(test)]
     fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
@@ -1308,7 +1337,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         crate::units::cu_misc::play_effect(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             100000,
             sim_world,
         );
@@ -1319,7 +1348,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             i64::from(action as i32),
             sim_world,
         );
@@ -1439,7 +1468,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             i64::from(animation as i32),
             -1,
             false,
@@ -1663,7 +1692,7 @@ pub trait UnitActionHost: UcHost {
             use super::cu_records::RecordQuery;
             super::uck_dispatch::SoundClass(crate::units::unit_queries::DispatchClass::Given(class), sound).live_in(
                 self.action_owner(),
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 sim_world,
             )
         }
@@ -1733,7 +1762,7 @@ pub fn heal<H: UnitActionHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::cu_body::ActionAnimation::Heal.play(h.action_owner(), unit, sim_world);
+    super::cu_body::ActionAnimation::Heal.play(h.action_owner(), crate::ids::UnitHandle::from_u64(unit), sim_world);
     #[cfg(test)]
     {
         let goal = h.current_goal(unit, sim_world);
@@ -1783,9 +1812,11 @@ impl super::step::UnitStep<'_> {
         }
         let fields = self.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
         let request =
-            heal_request(self.handle, (graphic, fields.mKind as u32), || match self.world.goals().kind_state(goal) {
-                Some(crate::world::GoalKind::Heal(h)) => crate::ids::UnitHandle::opt_u64(h.target),
-                _ => 0,
+            heal_request(crate::ids::UnitHandle::opt_u64(self.handle), (graphic, fields.mKind as u32), || {
+                match self.world.goals().kind_state(goal) {
+                    Some(crate::world::GoalKind::Heal(h)) => crate::ids::UnitHandle::opt_u64(h.target),
+                    _ => 0,
+                }
             });
         let created = request.map_or_else(EffectCreated::default, |req| self.world.create_effect(req));
         let Some(healer) = self.world.units_mut().get_mut(key) else { return };
@@ -1803,8 +1834,7 @@ impl super::step::UnitStep<'_> {
         self.drop_path();
         let handle = handle?;
         let patient = super::goal_obj::GoalRecord::in_world(self.world, handle).heal().target;
-        crate::combat::reads::heal_in_range(self.world, crate::ids::UnitHandle::from_u64(self.handle), patient)
-            .then_some(handle)
+        crate::combat::reads::heal_in_range(self.world, self.handle, patient).then_some(handle)
     }
 
     /// Heal delay and health precede the loadout. A selected unit may
@@ -1815,7 +1845,7 @@ impl super::step::UnitStep<'_> {
     ) -> Option<crate::world::ui_posts::IconRefresh> {
         UnitEdit::HealDelayFrom(class).apply_in(self.world, self.handle);
         let maximum = crate::world::UnitView::from_world_handle(self.world, self.handle)?.stats()?.max_hit_points();
-        super::eu_body::set_points_in(self.world, self.handle, maximum)
+        super::eu_body::set_points_in(self.world, crate::ids::UnitHandle::opt_u64(self.handle), maximum)
     }
 
     pub(super) fn initialize_loadout(&mut self, class: Option<UnitClassHandle>) {
@@ -2261,7 +2291,7 @@ pub(crate) mod game {
         fn fire_shot(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
             crate::units::ucn_noted::fire_shot(
                 self.records.owner,
-                crate::units::unit_queries::UnitQueries { class, unit },
+                crate::units::unit_queries::UnitQueries { class, unit: UnitHandle::from_u64(unit) },
                 sim_world,
             );
         }
@@ -2296,7 +2326,7 @@ pub(crate) mod game {
             if resume {
                 crate::units::cu_body::start_production(
                     &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                    unit,
+                    crate::ids::UnitHandle::from_u64(unit),
                     sim_world,
                 );
             }

@@ -45,8 +45,9 @@ pub trait WindowHost {
     fn minimize(&mut self);
 }
 
-/// The original's statics. A host call may come back here, so no lock is held across one.
-#[derive(Default)]
+/// The volumes to put back when the window is shown again. A host call may come back here, so no lock is held across
+/// one.
+#[derive(Debug, Default)]
 pub struct WindowState {
     /// The volumes were read (the function statics' initialisation at the first event).
     started: AtomicBool,
@@ -54,17 +55,6 @@ pub struct WindowState {
     master_volume: AtomicU32,
     music_volume: AtomicU32,
     minimized: AtomicBool,
-}
-
-impl WindowState {
-    pub const fn new() -> Self {
-        WindowState {
-            started: AtomicBool::new(false),
-            master_volume: AtomicU32::new(0),
-            music_volume: AtomicU32::new(0),
-            minimized: AtomicBool::new(false),
-        }
-    }
 }
 
 /// `EEUserInterface::HandleEvent`: one game window event.

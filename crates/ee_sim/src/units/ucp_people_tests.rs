@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -203,7 +203,7 @@ fn work_callbacks_restart_the_timer_before_color_and_research() {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mTickTimeMs: tick,
             mGameTime: 0,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         world.publish_clock();
         world.fanaticism_colors.time = u32::MAX;
@@ -372,7 +372,7 @@ impl ConversionHost for Priest {
                 },
                 trace: Default::default(),
             }
-            .resolve(|| panic!("conversion is not due"))
+            .resolve(|_| panic!("conversion is not due"))
             .unwrap(),
         )
     }
@@ -383,7 +383,7 @@ impl ConversionHost for Priest {
         sim_world: &mut crate::World,
     ) -> Option<u64> {
         target?;
-        self.release(priest.unit, sim_world);
+        self.release(UnitHandle::opt_u64(priest.unit), sim_world);
         Some(3)
     }
     fn play_full(&mut self, sound: crate::units::audio::Cue, _sim_world: &mut crate::World) {
@@ -421,6 +421,7 @@ impl ConversionHost for Priest {
         };
         self.conversion_checks.push(target);
         ConversionProgress::Continue(ConversionCheck {
+            units: [ee_data::mod_events::ScriptValue::Nil; 2],
             other,
             input: EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() },
             trace: Default::default(),
@@ -511,13 +512,13 @@ fn conversion_uses_the_dispatch_class_and_the_owning_world_clock_across_wrap() {
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 1,
         mTickSeconds: 0.25,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     world.publish_clock();
     assert!(ConversionStep::prepare(query.resolve(&world), 0).is_none());
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 2,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     let step = ConversionStep::prepare(query.resolve(&world), 0).unwrap();
     assert_eq!(step.input.work_timer, 731);
@@ -540,7 +541,7 @@ fn conversion_draws_once_when_due_and_accepts_the_exact_threshold() {
             },
             trace: Default::default(),
         }
-        .resolve(|| Some(sample))
+        .resolve(|chance| Some(sample <= chance))
         .unwrap()
     };
     let hit = attempt(0.5);
@@ -638,7 +639,7 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     world.shared.graphic_effects.replace(rows);
     let fx = ConversionEffects::read(&world, world.units().get_by_handle(unit));
     let mut setup = TowerSetup::new(unit, fx);
-    let priest = UnitQueries { unit, class };
+    let priest = UnitQueries { unit: UnitHandle::from_u64(unit), class };
     // Keep the outputs queued, as a standalone caller would.
     assert!(setup.advance(&mut world, priest).is_continue());
     assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mConversionEffect.mValue, u32::MAX);
@@ -653,9 +654,9 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     assert_ne!(smoke, 0);
     assert_ne!(swirl, smoke);
     assert_eq!(world.take_outputs().unwrap().len(), 3);
-    finish_conversion(&mut world, UnitQueries { unit, class: None }, None, sim_world);
+    finish_conversion(&mut world, UnitQueries { unit: UnitHandle::from_u64(unit), class: None }, None, sim_world);
     assert!(!world.has_outputs());
-    finish_conversion(&mut world, UnitQueries { unit, class }, None, sim_world);
+    finish_conversion(&mut world, UnitQueries { unit: UnitHandle::from_u64(unit), class }, None, sim_world);
     assert_eq!(
         world.take_outputs().unwrap(),
         [Output::DestroyEffect(EffectHandle(swirl)), Output::DestroyEffect(EffectHandle(smoke))]
@@ -671,7 +672,7 @@ fn temple_handles_preserve_the_signed_swirl_sentinel() {
     let (mut world, class, unit) = temple_world();
     UnitEdit::Cloaked(u32::MAX).apply_in(&mut world, unit);
     UnitEdit::GrowTime(u32::MAX).apply_in(&mut world, unit);
-    finish_conversion(&mut world, UnitQueries { unit, class }, None, sim_world);
+    finish_conversion(&mut world, UnitQueries { unit: UnitHandle::from_u64(unit), class }, None, sim_world);
     assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(u32::MAX))]);
     let fields = &world.units().get_by_handle(unit).unwrap().complex;
     assert_eq!((fields.mCloaked, fields.mGrowTime), (u32::MAX, 0));
@@ -865,7 +866,10 @@ fn tower_cleanup_rereads_smoke_after_the_swirl_destroy_callback() {
     UnitEdit::ConversionEffect(19).apply_in(&mut world, unit);
     let (_, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let mut sink = Sink { world, unit, seen: Vec::new() };
-    assert_eq!(finish_conversion(&mut sink, UnitQueries { unit, class }, Some(target), sim_world), Some(0));
+    assert_eq!(
+        finish_conversion(&mut sink, UnitQueries { unit: UnitHandle::from_u64(unit), class }, Some(target), sim_world),
+        Some(0)
+    );
     assert_eq!(sink.seen, [(19, 7, 8), (7, 7, 8), (11, 0, 11)]);
     let fields = &sink.world.units().get_by_handle(unit).unwrap().complex;
     assert_eq!((fields.mCloaked, fields.mGrowTime), (0, 0));

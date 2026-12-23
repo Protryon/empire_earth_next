@@ -95,19 +95,19 @@ pub(super) trait Machine: Sized {
     /// finished a host call. Keep the machine detached only for a subsequent
     /// callback (or destruction). Otherwise publish it in the same edit.
     fn phase<R>(
-        _owner: &dyn GameWorld,
+        owner: &dyn GameWorld,
         start: impl FnOnce(&mut World) -> Option<(u64, Self)>,
         edit: impl FnOnce(&mut World, u64, Self) -> (Option<Self>, R),
         sim_world: &mut crate::World,
     ) -> Option<R> {
-        (|world: &mut crate::World| {
+        owner.update_in(sim_world, |world| {
             let (h, machine) = start(world)?;
             let (machine, result) = edit(world, h, machine);
             if let Some(machine) = machine {
                 Self::pool(world).restore(h, machine);
             }
             Some(result)
-        })(sim_world)
+        })
     }
 
     const CAPTURE_TAG: u32;

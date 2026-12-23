@@ -279,7 +279,7 @@ fn still_asked(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
 /// driver checked against the original's.
 #[test]
 fn golden_window_events() {
-    let (state, mut keys) = (WindowState::new(), Keys::default());
+    let (state, mut keys) = (WindowState::default(), Keys::default());
     let mut events = 0;
     for (k, line) in GOLDEN.lines().enumerate().filter(|(_, line)| line.starts_with("E ")) {
         let mut parts = line.split('|');
@@ -319,7 +319,7 @@ impl Log {
 
 #[test]
 fn control_without_alt_swallows_typed_text() {
-    let (state, mut keys) = (WindowState::new(), Keys::default());
+    let (state, mut keys) = (WindowState::default(), Keys::default());
     let mut run = |kind, virtual_key| {
         let mut log = Log::default();
         handle(&mut log, &state, &mut keys, &Recorded { kind, virtual_key, text: b"ab" });
@@ -336,7 +336,7 @@ fn control_without_alt_swallows_typed_text() {
 
 #[test]
 fn ime_commit_is_not_replayed_as_shortcuts_and_following_typing_still_works() {
-    let (state, mut keys) = (WindowState::new(), Keys::default());
+    let (state, mut keys) = (WindowState::default(), Keys::default());
     state.started.store(true, Relaxed);
     // Each event sees a hidden lobby. Preedit and commit also see a live UI and manager.
     let mut log = Log(Vec::new(), [0, 1, 1, 0, 1, 1, 0].into());

@@ -1,0 +1,3 @@
+seed,seat,policy,from_ms,through_ms,repair_orders,lost_sites,lost_completed,lost_walls,lost_built_walls,lost_last_10m,walls_last_10m,identified,distant,repair,gather,build,attack,recent_repair,hit_before_order,wall,unknown_site,near_site,repair_targets
+1323416794,2,control,0,7200014,444,59,8,2,0,10,0,113,42,21,21,0,0,21,0,1,11,1,12
+1323416794,2,benchsweep,0,7200014,382,70,41,2,2,6,0,71,46,10,29,2,5,10,4,0,1,0,7

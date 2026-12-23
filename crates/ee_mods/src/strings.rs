@@ -15,7 +15,7 @@ use ee_base::string_ids;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// English, whose texts a mod's other languages go over.
 pub const ENGLISH: u16 = 0x0409;
@@ -51,7 +51,7 @@ pub struct ModString {
 }
 
 /// The game's own text of a string, in the language it plays in.
-pub type GameText = Rc<dyn Fn(u32) -> Option<String>>;
+pub type GameText = Arc<dyn Fn(u32) -> Option<String> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Strings {
@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn the_game_s_strings_go_by_key() {
-        let mut s = Strings::new(ENGLISH, Rc::new(|_| None));
+        let mut s = Strings::new(ENGLISH, Arc::new(|_| None));
         let arial = string_ids::IDS_ARIAL as i64;
         assert_eq!((s.find("ARIAL"), s.key(arial)), (Some(arial), Some("arial")));
         assert_eq!(s.set("arial", "Other", false), Some(arial));
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn an_upgrade_is_named_for_its_unit() {
         let text = |id| Some(if id == string_ids::IDS_MOD_UPGRADE_TO { "Upgrade to %s" } else { "Arial" }.to_string());
-        let mut s = Strings::new(ENGLISH, Rc::new(text));
+        let mut s = Strings::new(ENGLISH, Arc::new(text));
         let id = s.upgrade_name(string_ids::IDS_ARIAL as i64, 7).unwrap();
         assert_eq!((s.key(id), s.text(id).as_deref()), (Some("arial_upgrade"), Some("Upgrade to Arial")));
         assert_eq!(s.upgrade_name(string_ids::IDS_ARIAL as i64, 7), Some(id));
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn new_strings_count_up_and_a_cosmetic_mod_s_down() {
-        let mut s = Strings::new(ENGLISH, Rc::new(|_| None));
+        let mut s = Strings::new(ENGLISH, Arc::new(|_| None));
         let last = string_ids::ALL.iter().map(|(_, id)| *id as i64).max().unwrap();
         assert_eq!(s.set("zz_look", "x", true), Some(0xfffe));
         assert_eq!(s.set("zz_new", "x", false), Some(last + 1));
@@ -341,7 +341,7 @@ mod tests {
 
     #[test]
     fn a_number_is_taken_once() {
-        let mut s = Strings::new(ENGLISH, Rc::new(|_| None));
+        let mut s = Strings::new(ENGLISH, Arc::new(|_| None));
         let mut log = Vec::new();
         assert!(!s.number("zz_a", 1, "t", &mut log));
         assert!(s.number("zz_a", 60000, "t", &mut log));

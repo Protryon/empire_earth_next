@@ -106,7 +106,7 @@ impl GhostHost for Preview<'_> {
         self.read_ghosts(|world| Placement::facing_in(world, tile, airport), sim_world)
     }
     fn release(&mut self, unit: u64, sim_world: &mut ee_sim::World) {
-        ee_sim::units::cu_fwd_view::release_unit_ref_in(self.owner, unit, sim_world);
+        ee_sim::units::cu_fwd_view::release_unit_ref_in(self.owner, ee_sim::ids::UnitHandle::from_u64(unit), sim_world);
     }
     fn in_view(&self) -> bool {
         let r = super::rast::game_viewport().view_rectangle;
@@ -115,12 +115,8 @@ impl GhostHost for Preview<'_> {
     }
 
     fn ground(&mut self, sim_world: &ee_sim::World) -> (bool, [f32; 3]) {
-        let pick = super::utilities::point_unit_or_tile_on(
-            super::records::world_rts(&sim_world.shared).mMap as usize,
-            self.screen,
-            true,
-            sim_world,
-        );
+        let pick =
+            super::utilities::point_unit_or_tile_on(sim_world.rts_record.mMap as usize, self.screen, true, sim_world);
         let point = pick.position;
         (pick.hit, [point.x, point.y, point.z])
     }
@@ -130,13 +126,7 @@ impl GhostHost for Preview<'_> {
     }
 
     fn cursor_tile(&self, sim_world: &ee_sim::World) -> [i32; 2] {
-        super::utilities::point_tile_xy_on(
-            super::records::world_rts(&sim_world.shared).mMap as usize,
-            self.screen,
-            true,
-            sim_world,
-        )
-        .position
+        super::utilities::point_tile_xy_on(sim_world.rts_record.mMap as usize, self.screen, true, sim_world).position
     }
 }
 

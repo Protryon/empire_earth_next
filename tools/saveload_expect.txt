@@ -48,7 +48,8 @@ space 3 1900 END
 calamity 2 1000 END
 calamity 2 1900 END
 calamity 3 1000 END
-calamity 3 1900 -
+# 2026-12-22 (save 0.299): with the present scripts calamity seed 3 no longer ends before 1900 s, and its save there reaches the end.
+calamity 3 1900 END
 # 2026-12-14: restoring the Lua AI before its first update and reapplying defence timing let both next seed 2 saves reach the end.
 next 2 1000 END
 next 2 1900 END

@@ -14,6 +14,7 @@ looked for more by reading every record that `ee_sim`'s `World` reaches.
 | A player's population bonus and gatherer limit set by a scenario trigger, and the instant building cheat | 0.298 |
 | The lock on an epoch under research (`ai.tech_allowed`), and the next epoch's technologies came out as available | 0.298 |
 | Which groups hold one formation together. The groups of a player's orders share the selection's, and each order turns it, so a path that arrives after a later order is laid out with that order's facing. The load gave each group a copy | 0.299 |
+| An improved class's exact attributes. Rebuilding levels and civilization bonuses in another order changed a [Composite Bow hit](../CLASSIC_SAVE_REPLAY.md) from 15 to 14 | 0.300 |
 | A calamity whose caster or target had died was dropped | saves written since the fix, no new version |
 | The exhausted resource whose load a citizen still carries, which decides the drop site's bonus | saves written since the fix, no new version |
 | The AI's last scan: home resources, enemy buildings, the order of the sorted forests | AI block 7 |
@@ -111,8 +112,18 @@ can matter only when that step reaches its budget.
 python3 -I tools/sim_oracle.py saveload NAME --settings calamity --seeds 5 --at 330-2630:100 --play 45
 ```
 
-So far 74 saves of five settings (oracle, space, Mediterranean, Highlands with four AIs, all seed 9, and `next` seed 5)
-play on identically for 45 s with a program that has all but the calamity, technology, micro step and later fixes.
+Results on 2026-12-22, with the program of `95d3d514d5` (save version 0.299, every fix above):
+
+- `calamity` and `next`, seed 5, a save every 100 s from 330 s to 2630 s: all 48 play on identically for 45 s.
+- The oracle game, seeds 2-7 at 600, 1350 and 2100 s: all 18 saves reach the end (2700 s) identically. Calamity seeds
+  2-3 at 1000 and 1900 s do as well.
+- `sim_oracle.py reload` for Classic, Boom and Age of AI, seeds 2 and 5, 2700 s: each game is the same with the script
+  loaded again at every turn as with the script kept.
+- Classic asked for a dock site once a minute in games never loaded (Large Islands and the oracle map, seed 5): the
+  mode found sites on both maps, and three docks were built on them. No naval yard was built.
+
+Before that, 68 saves of oracle, space, Mediterranean and Highlands with four AIs (seed 9) played on identically with a
+program that lacked the calamity, technology, micro step and later fixes.
 
 For a failure, run the one save again with `--dump-tick MS` at the tick that the report names, and compare the two dumps.
 `--world` dumps every field, for `cargo run -p xtask -- world-diff A B`.

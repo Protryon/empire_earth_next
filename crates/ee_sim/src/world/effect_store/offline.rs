@@ -268,7 +268,7 @@ impl crate::World {
                 let attachment = match kind {
                     0xd => Attachment::Glow,
                     0x29 => Attachment::Farm,
-                    0x2e => Attachment::Particle { age: 0., last_time: self.shared.clock.saved().mGameClock, duration },
+                    0x2e => Attachment::Particle { age: 0., last_time: self.saved_physics().mGameClock, duration },
                     0x3a => Attachment::Emitter { time: 0. },
                     0x3e => Attachment::Damage { finished: false, children: Default::default() },
                     _ => return,
@@ -416,7 +416,7 @@ pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick, sim_world: &mut cr
     let mut update = EffectUpdate::new(tick);
     let mut roll: Option<crate::units::cls_status::DamageRoll> = None;
     let mut attachment = None;
-    while let Some(action) = (|world: &mut crate::World| {
+    while let Some(action) = owner.update_in(sim_world, |world| {
         if let Some(roll) = roll.take() {
             if !roll.apply_in(world) {
                 return None;
@@ -428,8 +428,7 @@ pub(crate) fn update(owner: &dyn GameWorld, tick: EffectTick, sim_world: &mut cr
             }
         }
         prepare(world, &mut update)
-    })(sim_world)
-    {
+    }) {
         match action {
             Pending::Draw(recoil) => {
                 let Some(drawn) = recoil.finish(owner, sim_world) else { return };

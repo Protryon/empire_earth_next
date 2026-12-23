@@ -174,6 +174,30 @@ mod tests {
     }
 
     #[test]
+    fn each_format_drops_the_bits_it_has_no_room_for() {
+        assert_eq!(pack_channels(PixelFormatId::X8R8G8B8, [0x12, 0x34, 0x56, 0x78]), 0x0012_3456, "no alpha");
+        assert_eq!(pack_channels(PixelFormatId::A4R4G4B4, [0xff, 0x80, 0x10, 0xf0]), 0xff81);
+        assert_eq!(pack_channels(PixelFormatId::A1R5G5B5, [0xff, 0x00, 0xff, 0xff]), 0x801f | (0x1f << 10));
+        assert_eq!(pack_channels(PixelFormatId::R5G6B5, [0, 0xff, 0, 0xff]), 0x3f << 5, "the green keeps six bits");
+        assert_eq!(pack_channels(PixelFormatId::R5G5B5A1, [0, 0xff, 0, 0]), 0x1f << 6, "here it has only five");
+    }
+
+    #[test]
+    fn a_16_bit_format_unpacks_the_high_bits() {
+        let p = pack_channels(PixelFormatId::A4R4G4B4, [0xff, 0x80, 0x10, 0xf0]);
+        assert_eq!(unpack_red(PixelFormatId::A4R4G4B4, p) & 0xf0, 0xf0);
+        assert_eq!(unpack_green(PixelFormatId::A4R4G4B4, p) & 0xf0, 0x80);
+        assert_eq!(unpack_blue(PixelFormatId::A4R4G4B4, p) & 0xf0, 0x10);
+    }
+
+    #[test]
+    fn the_float_form_rounds_as_lrintf() {
+        // 0.1 * 255 is slightly below 25.5
+        let red = lrintf(0.1f32 * 255.0) as u32;
+        assert_eq!(pack_float(PixelFormatId::A8R8G8B8, 0.1, 0.0, 0.0, 0.0), red << 16);
+    }
+
+    #[test]
     fn from_u32_is_the_value() {
         for (i, f) in PixelFormatId::ALL.iter().enumerate() {
             assert_eq!(PixelFormatId::from_u32(i as u32), Some(*f));

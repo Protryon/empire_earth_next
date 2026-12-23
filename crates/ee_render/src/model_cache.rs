@@ -1,5 +1,5 @@
 //! The loaded models' cache (R4.5b step 6): what `GEModelManager` and `GEModel` were, whole in Rust. A load finds a
-//! model's file, stores its meshes, its record ([`ModelInfo`]) and its collision geometry, one node per model and
+//! model's file, stores its meshes and its record ([`ModelInfo`]), one node per model and
 //! sub-model, and caches the root by name; the records that hold a model keep its [`ModelHandle`] (no address). The
 //! references keep the original's counting: the cache holds one on each root and a parent one on each sub-model, and
 //! a root goes when its last outside reference is given back ([`ModelCache::dereference`]).
@@ -7,16 +7,19 @@
 //! What the draws need of a node is here too: its meshes (the draws build the renderer's model from them, frame 0 as
 //! its root's draw state's vertex edits show it), its root's draw state and the renderer entries its draws made.
 //!
+//! The models a unit is hit by are the simulation's own ([`ee_sim::geom::catalog`]); nothing here reaches them.
+//!
 //! **Locks.** Acquire the model table before the draw map when both are needed.
-//! Release both before calling the collision store or GX. Loads have their own lock.
+//! Release both before calling the graphics system. Loads have their own lock.
 
-use ee_sim::geom::model_library::{ModelLibrary, ModelReader, ModelTable as Table, ModelTree};
+use crate::model_table::ModelTable;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ee_sim::geom::collision::{CollisionModelId, CollisionStore};
+use ee_sim::geom::catalog::ModelCatalog;
+use ee_sim::geom::graphic::ModelKey;
 use ee_sim::geom::model_handle::ModelHandle;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::gltf_mesh::{LoadedMaterial, LoadedNode, ModelBounds};
@@ -284,7 +287,7 @@ type DrawNodes = BTreeMap<ModelHandle, Box<Node>>;
 
 /// `h`'s root and `h`'s sub-model path from it (empty for a root). A parent that does not list its child ends
 /// the walk there.
-fn root_path(table: &Table, h: ModelHandle) -> Option<(ModelHandle, Vec<u32>)> {
+fn root_path(table: &ModelTable, h: ModelHandle) -> Option<(ModelHandle, Vec<u32>)> {
     let mut path = Vec::new();
     let mut node = h;
     while let Some(parent) = table.get(node)?.parent {
@@ -318,7 +321,7 @@ pub enum LoadError {
 pub struct ModelCache {
     /// Serializes the loads (the original's critical section around `LoadModel`).
     loading: Mutex<()>,
-    table: ModelLibrary,
+    table: RwLock<ModelTable>,
     draws: Mutex<DrawNodes>,
     /// The released roots' renderer entries, unregistered at the next frame ([`ModelCache::release_entries`]).
     released_entries: Mutex<Vec<ModelId>>,
@@ -337,17 +340,14 @@ impl ModelCache {
     pub const fn new() -> ModelCache {
         ModelCache {
             loading: Mutex::new(()),
-            table: ModelLibrary::new(),
+            table: RwLock::new(ModelTable::new()),
             draws: Mutex::new(BTreeMap::new()),
             released_entries: Mutex::new(Vec::new()),
         }
     }
 
-    /// Simulation releases retire the identity and collision data immediately.
-    /// Drain before a draw frame, before allocating more device entries, and
-    /// during teardown (including headless runs with no graphics frames).
-    pub fn release_retired(&self) {
-        let handles = self.table.take_retired();
+    /// The draw state of the nodes that went dropped, their renderer entries kept for [`Self::release_entries`].
+    fn drop_draws(&self, handles: Vec<ModelHandle>) {
         if handles.is_empty() {
             return;
         }
@@ -366,40 +366,37 @@ impl ModelCache {
         }
     }
 
-    /// `LoadModel(name, shared)`: the cached root named `name`, else the model found on `path` (the data path's
-    /// `FSPath`) with the frames it shares (frame -> offset to the frame whose vertices it uses), stored and cached.
+    /// The cached root of `key`, else the model found on `path` (the data path's `FSPath`) with the frames it shares
+    /// (frame -> offset to the frame whose vertices it uses), stored and cached. The original looked for the name alone
+    /// (`LoadModel(name, shared)`), so a graphic could get the frame list of another one that had loaded first.
     pub fn load(
         &self,
-        collision: &CollisionStore,
         path: Option<&std::sync::Mutex<ee_base::fs::path_obj::FsPath>>,
-        name: &[u8],
-        shared: &[(u32, i32)],
+        key: &ModelKey,
     ) -> Result<ModelHandle, LoadError> {
         let _loading = self.loading.lock();
-        if let Some(&h) = self.table.read().by_name.get(name) {
+        if let Some(&h) = self.table.read().roots.get(key) {
             return Ok(h);
         }
-        let model = crate::openformats::find::find_model_in_path(path, name, shared).map_err(LoadError::Find)?;
-        self.store(collision, name, &model, shared).map_err(LoadError::Model)
+        let model =
+            crate::openformats::find::find_model_in_path(path, &key.name, &key.frames).map_err(LoadError::Find)?;
+        self.store(key, &model).map_err(LoadError::Model)
     }
 
-    /// A decoded model stored and cached as `name` (its nodes, their collision geometry, its record and, with the
-    /// graphics device up, its renderer entry); nothing is kept when the model is refused.
+    /// A decoded model stored and cached as `key` (its nodes, its record and, with the graphics device up, its
+    /// renderer entry); nothing is kept when the model is refused.
     pub fn store(
         &self,
-        collision: &CollisionStore,
-        name: &[u8],
+        key: &ModelKey,
         model: &CemModel,
-        shared: &[(u32, i32)],
     ) -> Result<ModelHandle, ee_sim::geom::model_store::ModelError> {
         let mut meshes = Vec::new();
-        collect_meshes(model, shared, &mut meshes);
-        let prepared = ModelTree::from_cem(model, shared).prepare(collision);
+        collect_meshes(model, &key.frames, &mut meshes);
+        let info = ModelInfo::from_cem(model, &key.frames);
         model.result?;
-        self.release_retired();
         let mut table = self.table.write();
         let mut draws = self.draws.lock();
-        let handles = prepared.insert(&mut table);
+        let handles = table.insert_tree(&info, None);
         let root = handles[0];
         assert_eq!(handles.len(), meshes.len());
         for (h, mesh) in handles.into_iter().zip(meshes) {
@@ -416,26 +413,27 @@ impl ModelCache {
         }
         let node = draws.get_mut(&root).expect("a stored root");
         node.loaded = model.counts.is_some();
-        table.by_name.insert(name.to_vec(), root);
+        table.roots.insert(key.clone(), root);
         Ok(root)
     }
 
     /// `obj->Reference()`.
     pub fn reference(&self, h: ModelHandle) {
-        self.table.owner().reference(h);
+        self.table.write().reference(h);
     }
 
     /// `GEModel::Dereference`: one reference given back while others remain; at the last outside reference (the
     /// cache holds one on a root) the root leaves the cache and goes.
     pub fn dereference(&self, h: ModelHandle) {
-        self.table.owner().dereference(h);
-        self.release_retired();
+        let released = self.table.write().dereference(h);
+        self.drop_draws(released);
     }
 
     /// `RemoveModel(h)`: the root `h` uncached and released when the cache holds its last reference.
     pub fn remove(&self, h: ModelHandle) -> Result<(), RemoveError> {
-        let result = self.table.remove(h);
-        self.release_retired();
+        let mut released = Vec::new();
+        let result = self.table.write().remove_root(h, &mut released);
+        self.drop_draws(released);
         match result {
             Some(true) => Ok(()),
             Some(false) => Err(RemoveError::InUse),
@@ -446,8 +444,15 @@ impl ModelCache {
     /// `RemoveAllModels`: every cached root no one else holds released and uncached, in name order; `InUse` when
     /// any root stayed.
     pub fn remove_all(&self) -> Result<(), RemoveError> {
-        let removed = self.table.remove_all();
-        self.release_retired();
+        let mut released = Vec::new();
+        let mut removed = true;
+        {
+            let mut table = self.table.write();
+            for (key, h) in table.roots.clone() {
+                removed &= table.remove_entry(&key, h, &mut released);
+            }
+        }
+        self.drop_draws(released);
         if removed {
             Ok(())
         } else {
@@ -459,10 +464,10 @@ impl ModelCache {
     pub fn dump_text(&self) -> Vec<u8> {
         let table = self.table.read();
         let mut text = DUMP_HEADER.to_vec();
-        for (name, &h) in &table.by_name {
+        for (key, &h) in &table.roots {
             let count = table.get(h).map_or(0, |n| n.references) as i32;
             text.extend(b"The ");
-            text.extend(ee_base::ustring::until_nul(name));
+            text.extend(ee_base::ustring::until_nul(&key.name));
             text.extend(format!(" model file is loaded in memory with a reference count of {count}.\n").bytes());
         }
         text
@@ -473,24 +478,6 @@ impl ModelCache {
         self.table.read().get(h).map(|n| Arc::clone(&n.info))
     }
 
-    /// Shared read access to the exact immutable nodes used by this cache.
-    /// `GEPhysicalModel::SetModel` (and its constructor's and destructor's): the model in `slot` given back
-    /// (`Dereference`), `model` kept and referenced (none for none). The new model's collision geometry (NULL for
-    /// none).
-    pub fn set_placed_model(&self, slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
-        let result = self.table.owner().set_placed_model(slot, model);
-        self.release_retired();
-        result
-    }
-
-    pub fn model_reader(&self) -> ModelReader {
-        self.table.reader()
-    }
-
-    pub(crate) fn tag_models(&self) -> &ModelReader {
-        self.table.owner()
-    }
-
     /// The node's meshes; None for a stale handle.
     pub fn mesh(&self, h: ModelHandle) -> Option<Arc<NodeMesh>> {
         self.table.read().get(h)?;
@@ -499,22 +486,17 @@ impl ModelCache {
 
     /// `GetParentModel()`.
     pub fn parent(&self, h: ModelHandle) -> Option<ModelHandle> {
-        self.table.owner().parent(h)
+        self.table.read().get(h).and_then(|n| n.parent)
     }
 
     /// `mSubModels`: the sub-model slots (none for an empty one).
     pub fn sub_models(&self, h: ModelHandle) -> Vec<Option<ModelHandle>> {
-        self.table.owner().sub_models(h)
+        self.table.read().get(h).map(|n| n.subs.clone()).unwrap_or_default()
     }
 
     /// `GetSubModel(i)`.
     pub fn sub_model(&self, h: ModelHandle, i: u32) -> Option<ModelHandle> {
-        self.table.owner().sub_model(h, i)
-    }
-
-    /// The node's collision geometry in the world's store (NULL for none or a stale handle).
-    pub fn collision_id(&self, h: ModelHandle) -> CollisionModelId {
-        self.table.owner().collision_id(h)
+        self.table.read().get(h).and_then(|n| n.subs.get(i as usize).copied().flatten())
     }
 
     /// `mReferenceCount` (0 for a stale handle).
@@ -654,12 +636,11 @@ fn collect_meshes(model: &CemModel, shared: &[(u32, i32)], meshes: &mut Vec<Node
     }
 }
 
-/// A placed model (`GEPhysicalModel`: a unit's or a picked object's): its location, its model (referenced while
-/// placed), its scale and its frame.
+/// A placed model (`GEPhysicalModel`: a unit's or a picked object's): its location, its model, its scale and its frame.
 #[derive(Clone, Copy, Debug)]
 pub struct PlacedModel {
     pub location: ee_base::math::types::GeTransformation,
-    pub model: Option<ModelHandle>,
+    pub model: Option<ee_sim::geom::catalog::ModelId>,
     pub scale: f32,
     pub frame: u32,
 }
@@ -668,18 +649,18 @@ impl PlacedModel {
     /// `GEPhysicalModel::Intersects(viewport, orthographic)`: whether the placed model can be visible in the viewport
     /// (`ee_sim::geom::visibility::model_visible`: its bounding sphere against the planes, or its box against the orthographic
     /// rectangle), at its frame's internal transform, bounding radius and box (the model's record). None without a
-    /// live model in `models`.
+    /// model in `models`.
     pub fn visible(
         &self,
-        models: &ModelCache,
-        viewport: &crate::geval::viewport::GeViewport,
+        models: &ModelCatalog,
+        viewport: &ee_sim::geom::viewport::GeViewport,
         orthographic: bool,
     ) -> Option<bool> {
         let info = models.info(self.model?)?;
         Some(ee_sim::geom::visibility::frame_visible(
             &self.location,
             self.scale,
-            &info,
+            info,
             self.frame,
             viewport,
             orthographic,

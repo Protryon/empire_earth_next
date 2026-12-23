@@ -65,7 +65,7 @@ pub(crate) fn mg_minutes_seconds(
     seconds: EeScreensShimULongOut,
     world: &ee_sim::World,
 ) {
-    let time = if time == 0 { world.shared.clock.saved().mGameTime as u32 } else { time };
+    let time = if time == 0 { world.saved_physics().mGameTime as u32 } else { time };
     (*minutes.0, *seconds.0) = crate::physics::minutes_and_seconds(time);
 }
 pub(crate) fn civ_builder_button_blinking(blinking: bool, sim_world: &mut ee_sim::World) {
@@ -80,7 +80,7 @@ pub(crate) fn ug_is_client() -> bool {
     crate::gamecpp::net::global().is_client()
 }
 pub(crate) fn sbt_game_clock(world: &ee_sim::World) -> f32 {
-    world.shared.clock.saved().mGameClock
+    world.saved_physics().mGameClock
 }
 
 use crate::menu::dialog::request::Answer;

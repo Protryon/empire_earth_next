@@ -15,14 +15,15 @@
 // `c_ulong` is `u32` here but `u64` on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::approx_constant)]
 
-use crate::geval::viewport::GeViewport;
 use crate::renderer::terrain_visible::{
     update_visible_terrain, GeTextureSetView, GeVisibleInput, TextureOrder, VisiblePlan, TERRAIN_POLYGON_CAPACITY,
     WATER_POLYGON_CAPACITY,
 };
 use crate::renderer::terrain_water::water_texture_indices;
+use crate::renderer::textures::AnimatedTextureId;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeBoundingBox, GeRectangle, GeTransformation, GeVector};
+use ee_sim::geom::viewport::GeViewport;
 use ee_sim::geom::visibility::model_visible;
 use ee_sim::terrain::mesh::{flat_mesh, GeTmTile};
 use ee_sim::terrain::view::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
@@ -171,17 +172,17 @@ fn noise(x: i32, y: i32, cell: i32, seed: u32) -> f32 {
     a + (b - a) * fy
 }
 
-/// A texture handle of pool index `k`: the fake textures sit in an array, so their addresses rise with the index.
-fn handle(k: u32) -> usize {
-    ((k + 1) * 16) as usize
+/// The fake texture of pool index `k`: their ids rise with the index.
+fn handle(k: u32) -> Option<AnimatedTextureId> {
+    AnimatedTextureId::from_raw(u64::from(k + 1) * 16)
 }
 
-fn id_of(h: usize) -> u32 {
-    (h / 16) as u32
+fn id_of(texture: Option<AnimatedTextureId>) -> u32 {
+    texture.map_or(0, |t| (t.to_raw() / 16) as u32)
 }
 
 struct TextureSet {
-    textures: Vec<usize>,
+    textures: Vec<Option<AnimatedTextureId>>,
     width: u32,
     height: u32,
     coverage: u32,
@@ -195,7 +196,7 @@ struct Mesh {
     edges: [i32; 4],
     space_tile_count: u32,
     sets: Vec<TextureSet>,
-    cliffs: Vec<usize>,
+    cliffs: Vec<Option<AnimatedTextureId>>,
     water_grid: Vec<u32>,
     water_material_count: usize,
     /// `mTerrainPolygons`' texture coordinates, which a skirt polygon leaves as they were.
@@ -314,7 +315,7 @@ fn build_mesh(r: &mut Rng) -> (Mesh, u32) {
         let gw = 1 + r.next() % 4;
         let gh = 1 + r.next() % 4;
         let cov = 1 + r.next() % 6;
-        let mut textures = vec![0usize; (gw * gh) as usize];
+        let mut textures = vec![None; (gw * gh) as usize];
         for i in 0..gw {
             for j in 0..gh {
                 textures[(i * gh + j) as usize] = handle(r.next() % POOL);
@@ -326,7 +327,7 @@ fn build_mesh(r: &mut Rng) -> (Mesh, u32) {
         let gw = 1 + r.next() % 3;
         let gh = 1 + r.next() % 3;
         let cov = 1 + r.next() % 4;
-        let mut textures = vec![0usize; (gw * gh) as usize];
+        let mut textures = vec![None; (gw * gh) as usize];
         for i in 0..gw {
             for j in 0..gh {
                 textures[(i * gh + j) as usize] = handle(r.next() % POOL);
@@ -709,7 +710,7 @@ fn the_visible_terrain_the_viewport_and_the_model_test_match_the_cpp() {
                     space_cliff_textures: &mesh.cliffs,
                     water_texture_indices: &mesh.water_grid,
                     side: SIDE as u32,
-                    order: TextureOrder::Address,
+                    order: TextureOrder::Id,
                 };
                 let plan = update_visible_terrain(&input, &viewport, ortho);
                 seen_cliffs += plan.cliff_points.len();

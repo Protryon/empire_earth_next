@@ -310,14 +310,7 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
                 put!(component);
             }
         }
-        put!(
-            model.model.map_or(0, |h| h.to_raw()),
-            model.collision_model.index,
-            model.collision_model.generation,
-            model.scale,
-            model.frame,
-            u8::from(model.built.is_some())
-        );
+        put!(model.model.map_or(0, |h| h.to_raw()), model.scale, model.frame, u8::from(model.built.is_some()));
         if let Some(v) = model.built_volumes() {
             for point in [v.center, v.bbox.bottom_left_front, v.bbox.top_right_back] {
                 put!(point.x, point.y, point.z);
@@ -494,7 +487,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
     }
     let [tile_sum, physics_sum] = {
         let world = &*sim_world;
-        ee_sim::units::cu_life::tile_physics_parts(world, c as u64)
+        ee_sim::units::cu_life::tile_physics_parts(world, ee_sim::ids::UnitHandle::from_u64(c as u64))
     };
     let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone(), sim_world);
     let waypoints = h(O::DmCxWpCount, x, &[], sim_world);

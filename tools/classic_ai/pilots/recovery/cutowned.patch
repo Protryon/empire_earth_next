@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -722,5 +722,5 @@
+             if e.kind == "died" then
+                 R.cutter_lost(memory.rm, e.unit, e.killer, time)
+-            elseif e.kind == "swapped" then
++            elseif e.kind == "swapped" or e.kind == "converted" then
+                 memory.rm.cutting[e.unit] = nil
+             end

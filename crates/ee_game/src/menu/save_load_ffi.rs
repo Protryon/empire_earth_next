@@ -7,7 +7,8 @@ use ee_sim::World;
 
 use crate::hud::main_game::MainGameHost;
 use crate::iced_ui::nav::FileSource;
-use crate::menu::menus_ffi::{control_call, ControlCall, Form};
+use crate::menu::dialog::request::PendingSave;
+use crate::menu::menus_ffi::{on_model, pick_on_model, Form};
 use crate::menu::save_load::*;
 use crate::ui_host::{
     game_calls,
@@ -79,7 +80,10 @@ pub(crate) fn lines_of(names: Vec<Vec<u8>>, extension: &[u8]) -> Vec<Vec<u8>> {
 pub(crate) fn fill_files(form: u32, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
     let source = FileSource { directory: directory.to_vec(), extension: extension.to_vec() };
     let lines = file_lines(&source);
-    control_call(form, control, ControlCall::FillFiles { lines, source, select: name });
+    pick_on_model(form, |m| {
+        m.fill_files(control, lines, source);
+        m.list_find(control, name).and_then(|line| m.list_select(control, line, true))
+    });
 }
 
 /// Ask even if nothing is selected, as before. Only Yes on a valid selection carries a deletion.
@@ -100,6 +104,7 @@ pub(crate) fn delete_answered(target: crate::iced_ui::nav::DeleteFile) {
 }
 
 impl SaveLoadHost for Form {
+    type Save = PendingSave;
     fn open_screen(&mut self, id: u32, world: &mut World) {
         ui_objects_ffi::open_form(id, world);
     }
@@ -135,12 +140,11 @@ impl SaveLoadHost for Form {
         crate::iced_ui::nav_edit_text(control)
     }
     fn set_box(&mut self, form: u32, control: u32, text: &[u8]) {
-        control_call(form, control, ControlCall::SetEdit(text));
+        on_model(form, |m| m.set_edit_text(control, text));
     }
     fn selected(&mut self, form: Option<u32>, control: u32) -> Option<Vec<u8>> {
         let form = form.or_else(crate::iced_ui::nav_event_form)?;
-        let line = control_call(form, control, ControlCall::ListSelected).value();
-        (line != u32::MAX).then(|| control_call(form, control, ControlCall::ListLine(line)).text())
+        on_model(form, |m| m.list_selection_checked(control).map(|line| m.list_line(control, line)))
     }
     fn fill(&mut self, form: u32, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
         fill_files(form, control, directory, extension, name);
@@ -208,20 +212,27 @@ impl SaveLoadHost for Form {
     fn load_intro(&mut self, file: &[u8], directory: &[u8], world: &mut World) -> bool {
         game_texts::load_intro(&mut Ffi, file, directory, world)
     }
-    fn prepare_save_request(&mut self, file: &[u8]) {
-        Ffi.tp_save_message(EeScreensShimText::of(file));
+    fn save_request(&mut self, file: &[u8]) -> PendingSave {
+        PendingSave::Message(crate::editor::es_direct::save_message(file))
     }
-    fn prepare_save_action(&mut self, file: &[u8], directory: &[u8]) {
-        Ffi.tp_save_action(EeScreensShimText::of(file), EeScreensShimText::of(directory));
+    fn save_action(&mut self, file: &[u8], directory: &[u8]) -> PendingSave {
+        use crate::commands::game_actions::ActionKind;
+        PendingSave::Action(crate::gamecpp::game_actions_cpp_host::GameAction::new_with(ActionKind::SaveGame, |act| {
+            act.mFlag = true;
+            act.data.file_name = file.to_vec();
+            act.data.description = directory.to_vec();
+        }))
     }
-    fn ask_overwrite(&mut self, pending: Pending, text: &[u8], _: &mut World) {
-        Ffi.tp_save_question((pending == Pending::Action).into(), EeScreensShimText::of(text));
+    /// Only Yes hands the save to the close queue.
+    fn ask_overwrite(&mut self, save: PendingSave, text: &[u8], _: &mut World) {
+        use crate::menu::dialog::request::{Answer, Request};
+        crate::menu::dialog_inputs_ffi::show(
+            crate::menu::dialog::Display::Question,
+            Request::new(text.to_vec(), [Some(Answer::Save(save)), None]),
+        );
     }
-    fn send_save_request(&mut self, world: &mut World) {
-        game_calls::save_send(&mut Ffi, world);
-    }
-    fn post_save_action(&mut self, world: &mut World) {
-        game_calls::save_post(&mut Ffi, world);
+    fn submit_save(&mut self, save: PendingSave, world: &mut World) {
+        crate::menu::question_answers_ffi::submit_save(save, world);
     }
 }
 

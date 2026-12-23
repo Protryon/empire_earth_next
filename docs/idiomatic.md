@@ -135,13 +135,9 @@ Owners chosen, per record family:
 - Presentation reads of a player (map sight, minimap, picker, render views) can run in a draw
   pass or inside a World borrow, so they go through one audited copy,
   `records::presented_player(pl)`, which reads the fields by value without making a reference.
-- gWorld's two plain records (`RTSWorld` rts, `EEWorld` fields): their owner stays
-  global_objects. The settings lock was generalised to `RecordLock` (an `RwLock` plus a
-  per-thread mark: a nested access inside a writer panics), one per record:
-  `with_world_rts(_mut)`, `with_world_fields(_mut)`, copies `world_rts()`/`world_fields()`.
-  The two `unsafe` dereferences are `read_member`/`edit_member`. ee_sim's `WorldView` still
-  reads them by address outside the lock (documented there). **Into World later**: these are
-  sim state.
+- gWorld's two plain records (`RTSWorld` rts, `EEWorld` fields) are fields of the World,
+  `rts_record` and `world_record`, read and changed through the World a caller has. The player
+  slots change only through `WorldCell::edit_roster`, which keeps the network's mask with them.
 - Units, classes, upgrades: the World's arenas, `with_unit(_mut)`, `with_class(_mut)`,
   `with_upgrade`.
 - Handle parameters that only located gWorld were dropped (`num_players()`, `current()`,

@@ -125,7 +125,6 @@ impl<H: QHost> RecPlay<H> {
         let mut message_time = 0u32;
         let mut keep_going = true;
         let file = file(&self.playback_file);
-        self.host.fpu_start();
         let start = self.host.time();
         match self.playback_target.load(SeqCst) {
             TARGET_FILE => match self.read_u32(file) {
@@ -136,7 +135,7 @@ impl<H: QHost> RecPlay<H> {
             _ => self.host.verify(UNIT, 150),
         }
         while keep_going {
-            self.host.fpu_check();
+            self.host.round_to_nearest();
             let mut payload: Option<Vec<u8>> = None;
             match self.playback_target.load(SeqCst) {
                 TARGET_FILE => {
