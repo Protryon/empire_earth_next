@@ -608,7 +608,7 @@ pub struct UnitSound {
 /// after any slope capture or creation callback.
 #[derive(Default)]
 pub struct PlacementWorld {
-    pub(super) map: u64,
+    pub(super) map: Option<crate::ids::MapHandle>,
     pub player: Option<PlayerHandle>,
     pub land_building: bool,
     pub(super) profile: super::uc_create::ClassProfile,
@@ -626,7 +626,7 @@ impl super::player::PlayerQuery for PlacementForClass {
             .by_handle_or_pending(self.0)
             .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
         let profile = super::uc_create::ClassProfile::in_world(world, self.0).unwrap_or_default();
-        let map = super::rec::order_map(world).map_or(0, |map| map.handle());
+        let map = super::rec::order_map(world).and_then(|map| map.key());
         PlacementWorld { map, player, land_building, profile }
     }
 }
@@ -640,7 +640,7 @@ fn placement_keeps_the_resolved_player_and_pending_class() {
     let placement = PlacementForClass(Some(pending)).read(&world, Some(PlayerHandle::fixture(71)));
     assert_eq!(placement.player, Some(PlayerHandle::fixture(71)));
     assert!(placement.land_building);
-    assert_eq!(placement.map, 0);
+    assert_eq!(placement.map, None);
     assert_eq!(placement.profile.handle, None);
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
     world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mCategory = 2;
@@ -1186,8 +1186,8 @@ pub trait UcHost {
     }
 
     #[cfg(test)]
-    fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
-        panic!("unexpected map projection {map} {point:?}")
+    fn project_ground(&mut self, map: Option<crate::ids::MapHandle>, point: [f32; 3]) -> [f32; 3] {
+        panic!("unexpected map projection {map:?} {point:?}")
     }
 
     /// The forced move used to redirect produced and released units.
@@ -1327,15 +1327,15 @@ pub trait UcHost {
     fn ground_location(
         &mut self,
         class: Option<UnitClassHandle>,
-        map: Option<u64>,
+        map: Option<crate::ids::MapHandle>,
         at: &mut [f32; 3],
         sim_world: &crate::World,
     ) {
         #[cfg(not(test))]
         self.map_records(
             |world| {
-                if let Some(map) = map {
-                    *at = crate::terrain::ground::project_in(world, crate::ids::MapHandle::from_u64(map), *at);
+                if map.is_some() {
+                    *at = crate::terrain::ground::project_in(world, map, *at);
                 }
                 crate::units::uck_dispatch::game::ground_location(world, class, at);
             },
@@ -1643,14 +1643,14 @@ pub trait UcHost {
 
     fn terrain_tilt(
         &mut self,
-        map: u64,
+        map: Option<crate::ids::MapHandle>,
         location: &ee_base::math::types::GeTransformation,
         axis: crate::terrain::ground::SlopeAxis,
         sim_world: &crate::World,
     ) -> f32 {
         let (result, recording) = self.map_records(
             |world| {
-                let source = crate::units::rec::MapSource::Installed(crate::ids::MapHandle::from_u64(map));
+                let source = crate::units::rec::MapSource::Installed(map);
                 crate::terrain::ground::sample_tilt(world, source, location, axis)
             },
             sim_world,
@@ -1962,7 +1962,7 @@ pub trait PlacementHost: TileSpawn + UnitActionHost {
     fn level_ground(
         &mut self,
         class: Option<UnitClassHandle>,
-        map: u64,
+        map: Option<crate::ids::MapHandle>,
         xy: [i32; 2],
         height: &mut f32,
         sim_world: &mut crate::World,
@@ -2291,21 +2291,13 @@ pub(crate) mod game {
                     let placement = PlacementForClass(class).read(world, player);
                     match site {
                         PlacementSite::TileCenter(center) if placement.profile.needs_transform() => {
-                            *center = crate::terrain::ground::project_in(
-                                world,
-                                crate::ids::MapHandle::from_u64(placement.map),
-                                *center,
-                            );
+                            *center = crate::terrain::ground::project_in(world, placement.map, *center);
                         }
                         PlacementSite::Building(tile, point) => {
                             *point =
                                 crate::units::ucb_release::building_site(placement.profile.unit_type, tile, |center| {
                                     placement_tile(world, tile)?;
-                                    Some(crate::terrain::ground::project_in(
-                                        world,
-                                        crate::ids::MapHandle::from_u64(placement.map),
-                                        center,
-                                    ))
+                                    Some(crate::terrain::ground::project_in(world, placement.map, center))
                                 });
                         }
                         PlacementSite::Mine(tile, height) => {
@@ -2321,7 +2313,7 @@ pub(crate) mod game {
         fn level_ground(
             &mut self,
             class: Option<UnitClassHandle>,
-            map: u64,
+            map: Option<crate::ids::MapHandle>,
             xy: [i32; 2],
             height: &mut f32,
             sim_world: &mut crate::World,

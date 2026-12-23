@@ -401,7 +401,7 @@ mod terrain_tests {
         assert_eq!(super::order_player(&world, 1).unwrap().key(), handle);
         assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), Some(handle));
         assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve(&world), 0);
-        assert_eq!(super::order_map(&world).unwrap().as_map().key(), Some(map));
+        assert_eq!(super::order_map(&world).unwrap().key(), Some(map));
         assert!(MapSource::Published.select(&world).is_none());
         let header = FakeWorld::default();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());

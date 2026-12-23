@@ -222,7 +222,7 @@ pub fn compute_checksum(world: &mut crate::World) -> i32 {
     if size == 0 {
         return 0;
     }
-    let handle = map.as_handle();
+    let handle = map.key();
     let before = map.fields.mChecksumCursor;
     let start_x = before % size;
     let start_y = before / size;

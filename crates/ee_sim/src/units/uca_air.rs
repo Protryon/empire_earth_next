@@ -872,7 +872,7 @@ impl DeparturePlan {
             // not yet been published, but rejects a different published map.
             world
                 .map()
-                .filter(|map| published.is_none_or(|v| v.handle() == map.as_handle()))
+                .filter(|map| published.is_none_or(|v| v.key() == map.key()))
                 .is_some_and(|map| map.tile(i64::from(x), i64::from(y)).is_some())
         }))
     }
