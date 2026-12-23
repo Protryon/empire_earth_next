@@ -285,39 +285,41 @@ impl TextHost for Files {
         assert_eq!(form, FormKey::from_word(9));
         self.name.clone()
     }
-    fn new_file(&mut self, name: &[u8]) -> FileHandle {
+    fn new_file(&mut self, name: &[u8]) -> TempSpec {
         self.step(Text::New(name.to_vec()));
-        FileHandle::from_raw(60)
+        let mut file = TempSpec::new();
+        file.0.file.assign_bytes(b"60");
+        file
     }
-    fn delete_file(&mut self, file: FileHandle) {
-        assert_eq!(file.raw(), 60);
+    fn delete_file(&mut self, file: TempSpec) {
+        assert_eq!(file.0.file_name_bytes(), b"60");
         self.step(Text::Delete);
     }
-    fn open(&mut self, _: FileHandle, mode: OpenMode) -> bool {
+    fn open(&mut self, _: &mut TempSpec, mode: OpenMode) -> bool {
         self.step(Text::Open(mode))
     }
-    fn close(&mut self, _: FileHandle) {
+    fn close(&mut self, _: &mut TempSpec) {
         self.step(Text::Close);
     }
-    fn read_line(&mut self, _: FileHandle) -> Option<Vec<u8>> {
+    fn read_line(&mut self, _: &mut TempSpec) -> Option<Vec<u8>> {
         self.line.clone()
     }
-    fn write_header(&mut self, _: FileHandle) -> bool {
+    fn write_header(&mut self, _: &mut TempSpec) -> bool {
         self.step(Text::WriteHeader)
     }
-    fn export_text(&mut self, _: FileHandle) -> bool {
+    fn export_text(&mut self, _: &mut TempSpec) -> bool {
         self.step(Text::Export)
     }
-    fn import_text(&mut self, _: FileHandle, version: u32, validate: bool) -> bool {
+    fn import_text(&mut self, _: &mut TempSpec, version: u32, validate: bool) -> bool {
         self.step(Text::Import(version, validate))
     }
     fn import_errors(&mut self) -> Vec<Vec<u8>> {
         self.errors.clone()
     }
-    fn is_new_export_name(&mut self, _: FileHandle) -> bool {
+    fn is_new_export_name(&mut self, _: &mut TempSpec) -> bool {
         self.new_name
     }
-    fn set_export_name(&mut self, _: FileHandle) {
+    fn set_export_name(&mut self, _: &mut TempSpec) {
         self.step(Text::SetExportName);
     }
     fn store_group(&mut self) {
