@@ -15,13 +15,10 @@ use crate::ui_host::game_cpp::Fake;
 fn replay_chat_keys(c: &mut crate::ui_host::game_cpp::Fake, form: usize, a: u32) {
     const KEY_RETURN: u32 = 0x1c;
     let key = c.hot_key_new();
-    let event = c.screen_event_new(a);
+    let event = Some(c.screen_event_new(crate::ui_runtime::cpp_events::ScreenEvent::Screen(a)));
     c.hot_key_set_key(key, KEY_RETURN);
-    c.hot_key_set_just_pressed(key, event);
+    c.hot_key_set_just_pressed(key, event.clone());
     c.chat_set_enter_trigger(form, event);
-    if let Some(event) = event {
-        c.event_dereference(event);
-    }
     c.form_add_hot_key(form, key);
     c.hot_key_delete(key);
 }
@@ -116,7 +113,6 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_LE_FIND_GENERATOR => le_find_generator(c, a, sim_world),
-        EE_SCREENS_GAME_LE_XFER => le_xfer(c, a as u8, b),
         EE_SCREENS_GAME_GO_TO_EDITOR => {
             go_to_editor(c, world_cell);
             0
@@ -187,7 +183,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_MG_SET_UI_STATE => {
-            mg_set_ui_state(c, form, a as i32, sim_world);
+            mg_set_ui_state(c, form, crate::hud::main_form::golden::state_mode(a.into()), sim_world);
             0
         }
         EE_SCREENS_GAME_MG_POINTER => {
@@ -220,7 +216,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_PGS_SCI_DELETE => {
-            pgs_sci_delete(c);
+            c.intro_delete_files();
             0
         }
         EE_SCREENS_GAME_PGS_SAVE => {
@@ -329,24 +325,16 @@ pub(crate) fn call(
             c.rc_campaign_all_open(a != 0);
             0
         }
-        EE_SCREENS_GAME_SAVE_SEND => {
-            save_send(c, sim_world);
-            0
-        }
-        EE_SCREENS_GAME_SAVE_POST => {
-            save_post(c, sim_world);
-            0
-        }
         EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM => {
             open_saved_main_form(c, sim_world);
             0
         }
         EE_SCREENS_GAME_SI_BLINK_OFF => {
-            si_blink_off(c);
+            blink_briefing(c, false);
             0
         }
-        EE_SCREENS_GAME_SI_OPEN_MAP => si_open_map(c),
-        EE_SCREENS_GAME_SI_OPEN_SOUND => si_open_sound(c),
+        EE_SCREENS_GAME_SI_OPEN_MAP => c.intro_open_map().into(),
+        EE_SCREENS_GAME_SI_OPEN_SOUND => c.intro_open_sound().into(),
         EE_SCREENS_GAME_SI_GET_SCENARIO => si_get_scenario(c),
         EE_SCREENS_GAME_SI_POST_LOAD => {
             si_post_load(c);
@@ -505,8 +493,6 @@ mod tests {
             EE_SCREENS_GAME_LOBBY_END,
             EE_SCREENS_GAME_SHOW_SINGLE_PLAYER,
             EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN,
-            EE_SCREENS_GAME_SAVE_SEND,
-            EE_SCREENS_GAME_SAVE_POST,
             EE_SCREENS_GAME_SI_BLINK_OFF,
             EE_SCREENS_GAME_SI_OPEN_MAP,
             EE_SCREENS_GAME_SI_OPEN_SOUND,

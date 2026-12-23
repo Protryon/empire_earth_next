@@ -211,7 +211,16 @@ fn projectile_input(
         .copied()
         .unwrap_or(0);
     let source = world.units().handle_of_opt(u.complex.mOwner);
-    (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
+    (
+        transform,
+        Some(crate::units::uu_fill::ballistic_input(
+            world,
+            UnitHandle::from_u64(source),
+            stats,
+            position(&transform),
+            to,
+        )),
+    )
 }
 
 pub(crate) trait ShotHost: PlacementHost {
@@ -480,7 +489,11 @@ mod game {
             crate::units::uu_fill::resolve_ballistic(&mut line, input, capture)
         }
         fn unload_first(&mut self, unit: u64, sim_world: &mut crate::World) -> u64 {
-            crate::units::cu_cargo::unload_stored(self.records.owner, unit, sim_world)
+            UnitHandle::opt_u64(crate::units::cu_cargo::unload_stored(
+                self.records.owner,
+                UnitHandle::from_u64(unit),
+                sim_world,
+            ))
         }
         fn launch_cargo(&mut self, launch: CargoLaunch, sim_world: &mut crate::World) {
             let CargoLaunch { class, unit, target, at, cargo } = launch;

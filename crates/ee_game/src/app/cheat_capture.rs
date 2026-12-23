@@ -9,7 +9,7 @@
 //! nothing). Each CHEF player section uses a single borrowed world after all command callbacks return.
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
-use ee_sim::world::{PlayerView, WorldView};
+use ee_sim::world::{Header, PlayerView, WorldView};
 
 use crate::app::map_capture::{tag, Fnv, Payload};
 
@@ -32,7 +32,7 @@ pub trait CheatSweepHost {
     /// `gCheatCodes->ApplyCheatCode(code, player, parameter)`
     fn apply(&mut self, cheat: CheatCall, sim_world: &mut ee_sim::World);
     /// `gWorld.mCheatsEnabled = on`; returns the value before.
-    fn set_enabled(&mut self, on: bool, sim_world: &ee_sim::World) -> bool;
+    fn set_enabled(&mut self, on: bool, sim_world: &mut ee_sim::World) -> bool;
     /// The camera's location at its fraction (x, y, z).
     fn camera(&mut self, _world: &ee_sim::World) -> [f32; 3];
 }
@@ -148,12 +148,12 @@ pub(crate) fn append_players(world: &ee_sim::World, roster: WorldView<'_>, out: 
 }
 
 /// CHEF: after line `text`, every player's state and the camera.
-fn effect(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, text: &str, sim_world: &ee_sim::World) {
+fn effect(h: &mut impl CheatSweepHost, world: Option<Header>, text: &str, sim_world: &ee_sim::World) {
     let mut r = Payload::default();
     r.0.extend_from_slice(text.as_bytes());
     r.u32(0);
     if let Some(w) = world {
-        h.append_players(w, &mut r, sim_world);
+        h.append_players(w.of(sim_world), &mut r, sim_world);
     }
     let camera = h.camera(sim_world);
     r.f32(camera[0]).f32(camera[1]).f32(camera[2]);
@@ -161,12 +161,12 @@ fn effect(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, text: &str,
 }
 
 /// The sweep (the caller checks there are cheat codes).
-pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, sim_world: &mut ee_sim::World) {
+pub fn capture_cheat_sweep(h: &mut impl CheatSweepHost, world: Option<Header>, sim_world: &mut ee_sim::World) {
     if !h.recording_active() {
         return;
     }
     let enabled = h.set_enabled(true, sim_world);
-    let local = world.and_then(|w| w.in_arena(sim_world).current_player()).map_or(0, |p| p.id() as i32);
+    let local = world.and_then(|w| w.of(sim_world).in_arena(sim_world).current_player()).map_or(0, |p| p.id() as i32);
     for l in &CHEAT_LINES {
         let (code, parameter) = h.parse(l.text, sim_world);
         let mut r = Payload::default();
@@ -216,7 +216,7 @@ mod tests {
         fn apply(&mut self, call: CheatCall, _sim_world: &mut ee_sim::World) {
             self.calls.push((self.enabled, call.code, call.player));
         }
-        fn set_enabled(&mut self, enabled: bool, _sim_world: &ee_sim::World) -> bool {
+        fn set_enabled(&mut self, enabled: bool, _sim_world: &mut ee_sim::World) -> bool {
             std::mem::replace(&mut self.enabled, enabled)
         }
         fn camera(&mut self, _world: &ee_sim::World) -> [f32; 3] {

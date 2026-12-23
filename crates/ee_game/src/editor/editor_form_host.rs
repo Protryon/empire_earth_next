@@ -1,7 +1,7 @@
 //! The editor form's host in the game: its tabs, camera, view, units, keys and load thread on their Rust owners.
 
 use crate::commands::game_actions::ActionKind;
-use crate::editor::editor_events::{EditorEvent, QuickFile};
+use crate::editor::editor_events::QuickFile;
 use crate::editor::editor_form::stage::{self, EditorStage};
 use crate::editor::editor_form::*;
 use crate::editor::editor_form_ffi::editor_owner;
@@ -13,11 +13,11 @@ use crate::editor::editor_world::current_manager;
 use crate::rts::render_objects;
 use crate::sim_world::WorldCell;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
-use crate::ui_runtime::game_event::EventKey;
+use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::{ui_objects, world_form};
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, ResultCode as _};
-use ee_base::input::bindings::CachedBinding;
+use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeRectangle, GeTransformation};
@@ -56,11 +56,6 @@ impl TabHost for Host {
 }
 
 impl EditorFormHost for Host {
-    fn release_event(&mut self, event: usize) {
-        if let Some(event) = EventKey::from_raw(event) {
-            Ffi.event_dereference(event);
-        }
-    }
     fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World) {
         Ffi.action_dereference(action, sim_world);
     }
@@ -96,18 +91,13 @@ impl EditorFormHost for Host {
     }
 
     fn post_to_loader(&mut self, thread: usize, post: LoadPost, sim_world: &mut ee_sim::World) {
-        // (the event or the loaded object stays referenced for the thread)
+        // (the loaded object stays referenced for the thread)
         use crate::editor::editor_selt::LoadJob;
         let job = match post {
             LoadPost::Quit => LoadJob::Quit,
             LoadPost::TestFromEditor => LoadJob::TestFromEditor,
             LoadPost::TestFromGame => LoadJob::TestFromGame,
-            LoadPost::Event(event) => {
-                if let Some(event) = EventKey::from_raw(event) {
-                    crate::ui_runtime::game_event::retain(event);
-                }
-                LoadJob::PostEvent(event)
-            }
+            LoadPost::Event(event) => LoadJob::PostEvent(event),
             LoadPost::LoadedObject(object) => {
                 crate::gamecpp::game_actions_cpp_host::retain(object);
                 LoadJob::ShowLoaded(object)
@@ -160,9 +150,11 @@ impl EditorFormHost for Host {
         });
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
-        let binding = CachedBinding::empty();
-        let _ = binding.bind_key(ScanCode(key_code(key)));
-        KeyState { just_pressed: binding.test(HotKeyEvent::JustPressed), held: binding.value() != 0 }
+        let key = Entity::key(ScanCode(key_code(key))).ok().flatten();
+        KeyState {
+            just_pressed: key.is_some_and(|key| key.test(HotKeyEvent::JustPressed)),
+            held: key.is_some_and(|key| key.value() != 0),
+        }
     }
     fn step_grid(&mut self, back: bool) {
         render_objects::step_grid_mode(back);
@@ -230,13 +222,9 @@ impl EditorFormHost for Host {
         match request {
             EditorHandle::Tab { shell, group, index } => {
                 crate::gamecpp::startup::select_editor_font(group >= TAB_UNITS);
-                let parts =
-                    if group == TAB_UNITS { crate::input::mouse_modes::EeScreensSeUnitParts::register() } else { 0 };
-                editor_groups_ffi::create(group, shell, parts, index, sim_world)
+                editor_groups_ffi::create(group, shell, index, sim_world)
             }
             EditorHandle::QuickAction => crate::editor::editor_more_direct::editor_quick_action(false),
-            EditorHandle::ScreenEvent(code) => Ffi.screen_event_new(code).map_or(0, EventKey::raw),
-            EditorHandle::SaveTriggers => EditorEvent::SaveTriggers.into_handle().raw(),
             EditorHandle::Unit(id) => {
                 editor_owner(0).map_or(0, |_| ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
             }
@@ -265,14 +253,14 @@ impl EditorFormHost for Host {
         group: u32,
         key: EditorKey,
         modifiers: [Option<EditorKey>; 2],
-        events: [usize; 3],
+        [pressed, held, released]: [Option<UiEvent>; 3],
     ) {
         let [first, second] = modifiers.map(|key| key.map_or(ee_base::lle_enums::KeyCode::NoKey as u32, key_code));
         crate::input::hud_shortcuts::live::Owner::Editor(form).register(
             group,
             key_code(key),
             [first, second, ee_base::input::hotkey::KEY_NONE],
-            [events[0], events[1], events[2], 0].map(EventKey::from_raw),
+            [pressed, held, released, None],
             false,
         );
     }

@@ -6,6 +6,7 @@ use crate::ui_host::game_cpp::{
     Cpp, EeScreensShimFileOut as OutFile, EeScreensShimI32Out as OutI32, EeScreensShimOut as Out,
     EeScreensShimText as Text, EeScreensShimULongOut as OutUL, IntroFlag, PlayerInformation,
 };
+use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_base::fs::FileHandle;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
@@ -193,11 +194,7 @@ pub(crate) fn test_sound<C: Cpp + ?Sized>(c: &mut C, sound: u32) {
 
 pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
     // the settings' window mode on the game window (the caller resizes the game)
-    let game_window = c.game_window();
-    let window = if game_window != 0 { c.game_window_os(game_window) } else { 0 };
-    if window == 0 {
-        return;
-    }
+    let Some(window) = c.game_window() else { return };
     if c.settings_window_mode() == 0 {
         c.window_set_fixed_size(window, 0);
         c.window_set_fullscreen(window, 1);
@@ -213,9 +210,9 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
 }
 
 pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: u32) {
-    if let Some(event) = c.screen_event_new(event) {
+    if event != 0 {
+        let event = c.screen_event_new(ScreenEvent::Screen(event));
         c.post_event(event);
-        c.event_dereference(event);
     }
 }
 
@@ -329,7 +326,7 @@ pub(crate) fn le_lobby_rejoin<C: Cpp + ?Sized>(c: &mut C) -> u32 {
 }
 
 pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C, humans: u8, players: u8) {
-    // Start: the server closed to new players (WON's game told the humans and players), its transfers reset
+    // Start: the server closed to new players (WON's game told the humans and players)
     c.lobby_info_reset();
     c.server_allow_new_players(false);
     c.server_set_game_state(2);
@@ -343,7 +340,6 @@ pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C, humans: u8, players: u
         c.lobby_info_store();
     }
     c.server_stop_ping();
-    c.server_reset_xfer();
     c.server_set_load_state(true);
     c.server_allow_new_players(false);
 }
@@ -359,17 +355,6 @@ pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, index: u32, sim_worl
     let options = crate::lobby::lobby_calls::options_of(c, index, sim_world);
     let found = c.find_generator(options, OutUL::of(&mut line)) == 0;
     (line & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
-}
-
-pub(crate) fn le_xfer<C: Cpp + ?Sized>(c: &mut C, slot: u8, previous: u32) -> u32 {
-    // Cancel the previous transfer before assigning a new transfer ID to this slot.
-    if !c.lobby_has_file() {
-        return 0;
-    }
-    c.server_abort_xfer(previous);
-    let mut id: u32 = 0;
-    c.server_xfer_lobby_file(slot, OutUL::of(&mut id));
-    id
 }
 
 pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_world::WorldCell) {
@@ -582,8 +567,13 @@ pub(crate) fn mg_clear_gate_ghosts<C: Cpp + ?Sized>(c: &mut C, form: usize, sim_
     c.sc_mg_clear_gate_ghosts(form, sim_world);
 }
 
-pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(c: &mut C, form: usize, state: i32, sim_world: &mut ee_sim::World) {
-    c.sc_mg_set_ui_state(form, state, sim_world);
+pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(
+    c: &mut C,
+    form: usize,
+    mode: crate::input::mouse_modes::MouseMode,
+    sim_world: &mut ee_sim::World,
+) {
+    c.sc_mg_set_ui_state(form, mode, sim_world);
 }
 
 pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: i32) {
@@ -629,11 +619,6 @@ pub(crate) fn mg_zoom_style<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_
 
 pub(crate) fn pgs_set_page<C: Cpp + ?Sized>(c: &mut C, page: i32) {
     c.sc_pgs_set_page(page);
-}
-
-pub(crate) fn pgs_sci_delete<C: Cpp + ?Sized>(c: &mut C) {
-    let m = crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::delete_objects(c, m);
 }
 
 pub(crate) fn pgs_save<C: Cpp + ?Sized>(c: &mut C) {
@@ -724,14 +709,6 @@ pub(crate) fn show_single_player<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_
     c.rc_show_single_player(sim_world);
 }
 
-pub(crate) fn save_send<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    c.rc_save_send(sim_world);
-}
-
-pub(crate) fn save_post<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    c.rc_save_post(sim_world);
-}
-
 pub(crate) fn open_saved_main_form<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
     // Opening Play Scenario queues a server pause. Cancel can reactivate the
     // HUD before that request takes effect, when Activate still sees a running
@@ -742,19 +719,16 @@ pub(crate) fn open_saved_main_form<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut e
     c.rc_open_saved_main_form();
 }
 
-pub(crate) fn si_blink_off<C: Cpp + ?Sized>(c: &mut C) {
-    crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::set_blinking(c, false);
-}
-
-pub(crate) fn si_open_map<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    let m = crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::open_map(c, m) as u32
-}
-
-pub(crate) fn si_open_sound<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    let m = crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::open_sound(c, m) as u32
+/// The main game's briefing button blinking or not, the large briefing alert shown while it blinks.
+pub(crate) fn blink_briefing<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
+    use crate::hud::main_form::{EE_SCREENS_MF_CTL_BRIEFING, EE_SCREENS_MF_CTL_BRIEFING_ALERT};
+    let form = c.sci_main_form();
+    c.sci_set_info_blinking(form, blinking);
+    if form != 0 {
+        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING, blinking);
+        c.hud_visible(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
+        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
+    }
 }
 
 pub(crate) fn si_get_scenario<C: Cpp + ?Sized>(c: &mut C) -> u32 {

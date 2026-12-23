@@ -22,7 +22,7 @@ The Internet lobby is tools/harness/internet_game.py's (--with-game drives its s
 Evidence: --out (default build/lan_game/<time>[-s<K>]): host/ and joiner/ (game.log, ui/, the frames), summary.json.
 Exit 0 on PASS.
 Slot: --slot K (else EE_HARNESS_SLOT; tools/harness/slot.py run) holds both ends: they share the stage
-build/fixture_game/stage-s<K> and one port offset 16 * (K + 1) (the TCP protocol's 33334/33335, the LAN discovery
+build/fixture_game/stage-s<K> and one port offset 16 * (K + 1) (the game's port 33334, the LAN discovery
 broadcast 8585 and the lobby port 8888: the joiner reaches the host's game port by its own offset, and another slot's
 games broadcast on another port, so its LAN list shows only this slot's game); the mutexes are s<K>-host and
 s<K>-joiner. Unslotted, the ends use the default ports: then no other LAN game may run.
@@ -167,6 +167,17 @@ class End(fixture_game.Game):
         self.note(f'ICED {what}: {key} clicked')
         time.sleep(0.5)   # the click's message runs at the next frame, its action at the next lobby pass
         return form
+
+    def ichoose(self, key, index, what):
+        """Opens the drop-down list of the iced combo box `key` and clicks its entry `index`: the list opens under the
+        box, each entry as high as the box, and must fit there. Its entries have no widgets of their own."""
+        self.iclick(key, what)
+        st = self.state()
+        x, y, w, h = next(widget['rect'] for widget in st['iced'].values() if widget['key'] == key)
+        at = f'{int(x + w / 2)} {int(y + h + 1 + round(h) * (index + 0.5))}'
+        self.iced_verdict(self.command(f'lclick {st["form"]} {at}'), 'clicked', what)
+        self.note(f'ICED {what}: entry {index} of {key} clicked')
+        time.sleep(1)   # the press comes after 300 ms, the release after 200 ms more
 
     def itype(self, key, text, what):
         """Focuses the iced input `key`, clears it and types `text`."""
@@ -808,7 +819,7 @@ def choose_saved_game(host, path):
     """The staging room's Game Type: Saved Game, which lists the stage's saved games (sorted as here), the row of
     `path`, Load. -> the rows."""
     rows = sorted((p.name for p in path.parent.iterdir() if p.suffix.lower() == '.ees'), key=str.lower)
-    host.iclick('ws_game_mode', 'Game Type: Saved Game')
+    host.ichoose('ws_game_mode', 1, 'Game Type: Saved Game')
     host.iclick(f'lobby_file_row_{rows.index(path.name)}', f'the saved game {path.stem}')
     host.iclick('lobby_file_load', 'Load')
     return rows
@@ -869,6 +880,7 @@ def play(a, ends, out, summary, name='play'):
         raise RuntimeError(f'the ends see different player counts: {tel}')
     if tel['host']['world_players'] < 3:   # the two humans and Gaia
         raise RuntimeError(f'only {tel["host"]["world_players"]} world players')
+    fixture_driver.check_all_play(tel)
     for g in ends:
         g.capture('game' if name == 'play' else f'game-{name}')
     start = time.monotonic()
@@ -904,6 +916,7 @@ def play(a, ends, out, summary, name='play'):
             raise RuntimeError(f'[{g.label}] no physics tick during the play')
         if not summary['final'][g.label].get('multiplayer'):
             raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
+    fixture_driver.check_all_play(summary['final'])   # the drop can come just after the start
 
 
 def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
@@ -943,26 +956,23 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
 
 
 def wait_lobby_port_free(slot_num, timeout=75):
-    """Wait for the slot's TCP ports (33334, 33335, 8888 + offset) to leave TIME_WAIT after an earlier run."""
+    """Wait for the slot's lobby port (TCP 8888 + offset) to leave TIME_WAIT after an earlier run."""
     import slot as harness_slot
     offset = harness_slot.port_offset(slot_num)
-    ports = [33334 + offset, 33335 + offset, 33336 + offset, 8888 + offset]
+    port = 8888 + offset
     end = time.monotonic() + timeout
     announced = False
     while True:
-        busy = []
-        for port in ports:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             try:
                 s.bind(('0.0.0.0', port))
+                return
             except OSError:
-                busy.append(port)
-            finally:
-                s.close()
-        if not busy or time.monotonic() >= end:
+                pass
+        if time.monotonic() >= end:
             return
         if not announced:
-            print(f'waiting for TCP port(s) {busy} to leave TIME_WAIT...', flush=True)
+            print(f'waiting for TCP port {port} to leave TIME_WAIT...', flush=True)
             announced = True
         time.sleep(2)
 
@@ -1018,6 +1028,7 @@ def exercise_lan(a, info=None):
     finally:
         for g in ends:
             g.stop()
+        fixture_driver.fail_on_exit(summary, ends)
         try:
             summary['game_logs'] = [str(p) for p in (fixture_game.STAGE / 'Logs').glob('game-*.log')]
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)

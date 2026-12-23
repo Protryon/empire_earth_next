@@ -59,10 +59,10 @@ pub(super) enum SurfaceImpact {
 }
 
 impl SurfaceImpact {
-    pub(super) fn apply(self, _owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn apply(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         let mut pending = Some(self);
         while let Some(impact) = pending {
-            pending = impact.advance(sim_world, unit);
+            pending = owner.update_in(sim_world, |world| impact.advance(world, unit));
         }
     }
 
@@ -136,7 +136,7 @@ pub(super) fn swim_state(w: &crate::World, u: &crate::world::Unit) -> Option<boo
         return None;
     }
     let model = crate::units::host_fwd::UnitModel::linked(w, Some(u));
-    if model.graphics.with_fields(model.handle, |g| g.mFrameCounts[2])? <= 1 {
+    if model.graphics.fields(model.handle)?.mFrameCounts[2] <= 1 {
         return None;
     }
     const TERRAIN_DEEP_WATER: i64 = 1;
@@ -258,13 +258,12 @@ impl PmHost for Game<'_> {
         }
         // The movement algorithm can edit either participant after a
         // collision or a capture callback. Resolve it only at this write.
-        {
-            let world = &mut *sim_world;
+        self.owner.update_in(sim_world, |world| {
             let id = self.row(obj).id_in(world.units());
             if let Some(unit) = id.and_then(|id| world.units_mut().get_mut(id)) {
                 f(&mut unit.complex);
             }
-        };
+        });
     }
     fn rts_summary(&mut self, obj: u64, sim_world: &crate::World) -> (u32, i32, i32) {
         read_unit(
@@ -366,7 +365,7 @@ impl PmHost for Game<'_> {
         super::u12a_small::push_to(&mut super::cu_body::game::Game::for_owner(self.owner), obj, push, sim_world)
     }
     fn update_tile(&mut self, obj: u64, t: &GeTransformation, sim_world: &mut crate::World) {
-        crate::units::uu_body::game::update_tile(self.owner, obj, &t.m, sim_world);
+        crate::units::uu_body::game::update_tile(self.owner, crate::ids::UnitHandle::from_u64(obj), &t.m, sim_world);
     }
     fn aircraft_start(&mut self, _: u64, _: bool, _sim_world: &mut crate::World) -> super::pm::AircraftStart {
         self.aircraft.take().expect("prepared aircraft motion")
@@ -410,7 +409,7 @@ impl PmHost for Game<'_> {
             |world, unit, class| {
                 let has_parts = source == super::pm::TurnSource::Braking && {
                     let model = super::uu_body::linked_graphic(world, unit, class);
-                    world.shared.graphics.turret_count(model.raw() as u64) > 0
+                    world.graphics().turret_count(model.raw() as u64) > 0
                 };
                 super::pm::TurnSample {
                     input: pm_flight::turn_input_in(world, unit, class, facing),
@@ -486,7 +485,7 @@ impl PmHost for Game<'_> {
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool, sim_world: &mut crate::World) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
+            crate::ids::UnitHandle::from_u64(obj),
             a as i64,
             b as i64,
             paused,
@@ -498,7 +497,7 @@ impl PmHost for Game<'_> {
         if let Some(action) = change.run(self.owner, sim_world) {
             super::cu_body::start_action(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
-                obj,
+                crate::ids::UnitHandle::from_u64(obj),
                 i64::from(action),
                 sim_world,
             );
@@ -507,7 +506,7 @@ impl PmHost for Game<'_> {
         }
     }
     fn can_stand_on(&mut self, obj: u64, x: i32, y: i32, sim_world: &crate::World) -> bool {
-        crate::units::uu_ffi::can_stand_on_in(self.owner, [x, y], obj, sim_world)
+        crate::units::uu_ffi::can_stand_on_in(self.owner, [x, y], crate::ids::UnitHandle::from_u64(obj), sim_world)
     }
     fn resolve_contact(&mut self, pair: Contact, stage: ContactStage, sim_world: &mut crate::World) -> ContactResult {
         use std::ops::ControlFlow::Continue;
@@ -650,7 +649,9 @@ impl PmHost for Game<'_> {
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint, sim_world: &crate::World) {
         let p = [io.x, io.y, io.z];
-        io.z = crate::units::uu_world::Dive::Motion(obj).sample(self.owner, p, sim_world).1;
+        io.z = crate::units::uu_world::Dive::Motion(crate::ids::UnitHandle::from_u64(obj))
+            .sample(self.owner, p, sim_world)
+            .1;
     }
     fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact, sim_world: &mut crate::World) {
         SurfaceImpact::Aircraft(contact).apply(self.owner, obj, sim_world);
@@ -718,7 +719,7 @@ impl FlightHost for Game<'_> {
     }
     fn update_tile(&mut self, obj: u64, m: &[f32; 16], sim_world: &mut crate::World) {
         let matrix = std::array::from_fn(|r| std::array::from_fn(|c| m[4 * r + c]));
-        crate::units::uu_body::game::update_tile(self.owner, obj, &matrix, sim_world);
+        crate::units::uu_body::game::update_tile(self.owner, crate::ids::UnitHandle::from_u64(obj), &matrix, sim_world);
     }
     fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]) {
         let Some(owner) = self.recording else { return };

@@ -1,7 +1,7 @@
 //! Live aircraft interactions. Each goal, path, animation or traffic call runs
 //! after any unit and class reads that supply its arguments have finished.
 use super::*;
-use crate::ids::{AtcId, GoalId, UnitClassHandle};
+use crate::ids::{AtcId, GoalId, UnitClassHandle, UnitHandle};
 use crate::units::eu_more::UnitRecords;
 
 use crate::units::rust_goal::*;
@@ -132,7 +132,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             i64::from(action),
             sim_world,
         );
@@ -169,8 +169,8 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         let base = self.home(unit, sim_world);
         crate::units::cu_cargo::load_cargo(
             &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-            base,
-            unit,
+            crate::ids::UnitHandle::from_u64(base),
+            crate::ids::UnitHandle::from_u64(unit),
             true,
             false,
             sim_world,
@@ -179,8 +179,8 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn set_home(&mut self, unit: u64, airport: u64, sim_world: &mut crate::World) {
         crate::units::cu_world::set_home_base(
             &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-            unit,
-            airport,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(airport),
             sim_world,
         );
     }
@@ -216,7 +216,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             },
             sim_world,
         )?;
-        Some((goal, search.map(|prepared| prepared.map_or(0, |s| s.run(self.records.owner, unit, sim_world)))))
+        Some((
+            goal,
+            (search.map(|prepared| {
+                prepared.and_then(|s| s.run(self.records.owner, crate::ids::UnitHandle::from_u64(unit), sim_world))
+            }))
+            .map(crate::ids::UnitHandle::opt_u64),
+        ))
     }
     fn set_attack_target(&mut self, goal: Option<GoalId>, enemy: u64, sim_world: &mut crate::World) {
         set_attack_target_in(self.records.owner, goal, enemy, sim_world);
@@ -224,7 +230,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World) {
         crate::units::cu_life::clear_goals(
             &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             0,
             sim_world,
         );
@@ -249,7 +255,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         sim_world: &mut crate::World,
     ) -> bool {
         use crate::units::{
-            cu_records::{Link, Query},
+            cu_records::{Link, LinkedUnit},
             cu_world,
         };
         let Some(control) = control else { return false };
@@ -259,10 +265,12 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
                 self.records.owner,
                 unit,
                 |world, aircraft| {
-                    let next = scan.select(|index| atc::airport_slot(world, control, index, aircraft))?;
+                    let next = scan.select(|index| {
+                        atc::airport_slot(world, control, index, crate::ids::UnitHandle::opt_u64(aircraft))
+                    })?;
                     Some(cu_world::LinkChange {
-                        previous: Query::HomeBase.get(world, aircraft) as u64,
-                        next,
+                        previous: LinkedUnit::HomeBase.get(world, aircraft),
+                        next: crate::ids::UnitHandle::from_u64(next),
                         link: Link::HomeBase,
                     })
                 },
@@ -274,7 +282,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn kill(&mut self, unit: u64, sim_world: &mut crate::World) {
         crate::units::cu_body::kill(
             &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             true,
             false,
             false,
@@ -284,7 +292,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn return_to_airport(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         ucn_noted::return_to_airport(
             self.records.owner,
-            crate::units::unit_queries::UnitQueries { class, unit },
+            crate::units::unit_queries::UnitQueries { class, unit: UnitHandle::from_u64(unit) },
             sim_world,
         );
     }
@@ -294,7 +302,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn takeoff_animation(&mut self, unit: u64, sim_world: &mut crate::World) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             0xd,
             -1,
             false,

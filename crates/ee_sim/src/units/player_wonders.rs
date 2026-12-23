@@ -259,11 +259,11 @@ impl Pause {
                 #[cfg(not(test))]
                 release.finish(owner, sim_world);
                 #[cfg(test)]
-                panic!("final wonder release for {} needs a game host", release.unit);
+                panic!("final wonder release for {:?} needs a game host", release.unit);
             }
             Callback::Health(scan) => {
                 #[cfg(not(test))]
-                scan.apply(owner, active.player.raw_u64(), active.add, sim_world);
+                scan.apply(owner, Some(active.player), active.add, sim_world);
                 #[cfg(test)]
                 {
                     let mut scan = scan;
@@ -489,7 +489,7 @@ mod tests {
         let player = world.register_unplaced_player(p);
         let pause = Pending::removed(player, unit).advance(&mut world).expect("last holder");
         let Callback::FinalRelease(release) = pause.call else { panic!("expected teardown") };
-        assert_eq!(release.unit, unit);
+        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(unit));
         assert!(matches!(pause.active.walk, Walk::Power(Change { unit: pending, add: false, .. }) if pending == unit));
         let owner = world.player_by_handle(player).unwrap();
         assert!(owner.lists.as_ref().unwrap()[PlayerList::Wonders].is_empty());

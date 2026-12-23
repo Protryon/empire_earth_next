@@ -3,10 +3,9 @@
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_selt::*;
 use crate::sim_world::WorldScope;
-use crate::ui_runtime::game_event::EventKey;
+use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
 use ee_base::fs::FileHandle;
-use ee_base::util::fp;
 use ee_sim::units::player_objects::HumanPlayerHandle;
 use ee_sim::units::player_rest::EditorClassMedia;
 use ee_sim::units::upgrade_media::{Request, EE_UNITS_UPGRADE_MEDIA_LOAD};
@@ -183,18 +182,6 @@ struct Worker<'a> {
 }
 
 impl LoadHost for Worker<'_> {
-    fn rounding(&mut self) -> u32 {
-        self.owner.command(|_| fp::rounding())
-    }
-
-    fn reset_rounding(&mut self) {
-        self.owner.command(|_| fp::round_to_nearest());
-    }
-
-    fn sleep(&mut self) {
-        self.owner.command(|_| ee_base::plat_core::time::sleep(1));
-    }
-
     // A player lookup and a tech reload each span several commands. The guard is held outside the commands: dropping
     // an inner one must never release the writer under a nested reader.
     fn reading<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
@@ -208,7 +195,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn player(&mut self, slot: u32) -> usize {
-        self.owner.command(|world| crate::gamecpp::records::player_at(&world.shared, slot as usize) as usize)
+        self.owner.command(|world| crate::gamecpp::records::player_at(world, slot as usize) as usize)
     }
 
     fn class(&mut self, index: u32) -> Option<PlacementClass> {
@@ -229,7 +216,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn has_map(&mut self) -> bool {
-        self.owner.command(|world| crate::gamecpp::records::world_rts(&world.shared).mMap != 0)
+        self.owner.command(|world| world.rts_record.mMap != 0)
     }
 
     fn epoch_titles(&mut self) -> ee_sim::tech::tech_ids::EpochTitles {
@@ -265,7 +252,7 @@ impl LoadHost for Worker<'_> {
     fn terrain_mesh(&mut self, terrain: usize, load: bool) {
         use crate::gamecpp::db_media::{terrain_mesh, TerrainIndex};
         self.owner.command(|world| {
-            let map = crate::gamecpp::records::world_rts(&world.shared).mMap;
+            let map = world.rts_record.mMap;
             terrain_mesh(TerrainIndex::from_handle(terrain), &mut self.owner.terrain_views.write(map), load);
         });
     }
@@ -355,16 +342,8 @@ impl LoadHost for Worker<'_> {
         self.owner.command(|_| UiSignal::TestScenario.post());
     }
 
-    fn post_event(&mut self, event: usize) {
-        self.owner.command(|_| {
-            if let Some(event) = EventKey::from_raw(event) {
-                ui_objects::ui_post_event(event);
-            }
-        });
-    }
-
-    fn release_event(&mut self, event: usize) {
-        self.owner.command(|world| discard_post(LoadJob::PostEvent(event), world));
+    fn post_event(&mut self, event: UiEvent) {
+        self.owner.command(|_| ui_objects::ui_post_event(event));
     }
 
     fn show_loaded(&mut self, object: usize) {
@@ -391,14 +370,8 @@ pub(crate) fn run_worker(
 
 /// Return the reference a job holds when it will not run, or has run.
 pub(crate) fn discard_post(job: LoadJob, sim_world: &mut ee_sim::World) {
-    match job {
-        LoadJob::PostEvent(event) => {
-            if let Some(event) = EventKey::from_raw(event) {
-                crate::ui_runtime::game_event::release(event);
-            }
-        }
-        LoadJob::ShowLoaded(object) => crate::gamecpp::game_actions_cpp_host::release(object, sim_world),
-        _ => {}
+    if let LoadJob::ShowLoaded(object) = job {
+        crate::gamecpp::game_actions_cpp_host::release(object, sim_world);
     }
 }
 

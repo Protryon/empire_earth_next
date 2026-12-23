@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::host::{EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES, EE_UNITS_LOAD_TRANSPORT};
 #[cfg(test)]
 use crate::units::host::{
@@ -43,9 +43,7 @@ pub(super) struct ResearchOptions(pub i32);
 impl super::player::PlayerQuery for ResearchOptions {
     type Output = Option<ResearchProperties>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
-        if player.is_none() {
-            return None;
-        }
+        player?;
         let node = super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.0), world, player)?;
         let mut properties = ResearchProperties::from_node(world, node);
         properties.epoch = world.tech().is_epoch_id(self.0);
@@ -178,10 +176,8 @@ impl super::unit_queries::Target<'_> {
     pub(super) fn town_patrol_point(&self, capture: crate::astar::area_ops::GeometryCapture) -> Option<u32> {
         use super::cu_records::RecordQuery;
         let unit = self.unit()?;
-        let town = super::cu_world::NearestTown(capture).resolve(self.world, self.handle);
-        if town == 0 {
-            return None;
-        }
+        let handle = self.handle;
+        let town = super::cu_world::NearestTown(capture).resolve(self.world, handle)?;
         let patrol = self.world.towns().get(town)?.town.mPatrolGroup?;
         let units = self.world.units();
         let point = self
@@ -237,11 +233,11 @@ impl Target<'_> {
         let world = self.world;
         let seen = crate::combat::leaves::seen_by_in(
             world,
-            crate::ids::UnitHandle::from_u64(self.handle),
+            self.handle,
             Some(crate::ids::PlayerHandle::from_u64(viewer)),
             true,
         );
-        rally_targetable(world, id, self.handle, seen)
+        rally_targetable(world, id, UnitHandle::opt_u64(self.handle), seen)
             && aircraft.is_none_or(|actor| {
                 let Some(target) = world.command_member(id).and_then(|u| u.class_in(world)) else {
                     return false;
@@ -276,7 +272,7 @@ impl Target<'_> {
             let tile = map.and_then(|m| m.tile_by_array_index(m.array_index_of_handle(handle)? as usize));
             (x as f32 + 0.5, y as f32 + 0.5, tile)
         };
-        if self.handle != 0 {
+        if self.handle.is_some() {
             let actor = self.unit();
             let by = world.units().handle_of_opt(actor.and_then(|u| u.unit.mComplexUnit));
             let source = actor.map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
@@ -352,7 +348,7 @@ pub(super) fn sort_farms(world: &crate::World, farms: &mut [u32], x: i64, y: i64
     let mut keyed = Vec::with_capacity(farms.len());
     for &farm in farms.iter() {
         let actor = UnitQueries::order(farm).resolve(world);
-        if actor.handle == 0 {
+        if actor.handle.is_none() {
             return;
         }
         let entry = actor
@@ -399,7 +395,7 @@ pub(super) fn farm_id(world: &crate::World, resource: u64) -> u32 {
         return NONE;
     }
     let Some(owner) = part.unit.mComplexUnit.and_then(|id| world.units().get(id)) else { return NONE };
-    if super::rec::standalone_orders(world) && !super::uu::installed_farm(world, owner.as_handle()) {
+    if super::rec::standalone_orders(world) && !super::uu::installed_farm(world, owner.key()) {
         return NONE;
     }
     owner.rts.mUnitID

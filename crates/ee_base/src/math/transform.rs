@@ -3,7 +3,7 @@
 //! re-stated here, in the C++'s summation order, for the Rust algorithms.
 
 use crate::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeQuaternion, GeTransformation, GeVector};
-use crate::math::um::{sqrt, um_arccos, um_arctan2, um_cos, um_sin, HALF_PI, PI, TWO_PI};
+use crate::math::um::{sqrt, um_arccos, um_arctan2, um_sin, um_sin_cos, HALF_PI, PI, TWO_PI};
 
 /// The orientation `SetOrientation*` variants (the order the three rotations are applied in).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,12 +30,9 @@ struct Trig {
 }
 
 fn trig(yaw: f32, pitch: f32, roll: f32) -> Trig {
-    let cy = um_cos(yaw);
-    let sy = um_sin(yaw);
-    let cp = um_cos(pitch);
-    let sp = um_sin(pitch);
-    let cr = um_cos(roll);
-    let sr = um_sin(roll);
+    let (sy, cy) = um_sin_cos(yaw);
+    let (sp, cp) = um_sin_cos(pitch);
+    let (sr, cr) = um_sin_cos(roll);
     Trig { cy, sy, nsy: -sy, cp, sp, nsp: -sp, cr, sr, nsr: -sr }
 }
 

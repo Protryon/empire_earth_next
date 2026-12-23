@@ -38,14 +38,10 @@ impl Replaced {
         let source = request.unit;
         let unit = crate::units::uu_body::game::replace_for_owner(owner, request, sim_world);
         if !packed {
-            let site = crate::units::uu_world::ClearanceSite::Unpack {
-                source,
-                replacement: unit,
-                player: PlayerHandle::opt_u64(player),
-            };
+            let site = crate::units::uu_world::ClearanceSite::Unpack { source, replacement: unit, player };
             crate::units::uu_ffi::step_aside_in(owner, site, sim_world);
         }
-        Self { unit, packed }
+        Self { unit: crate::ids::UnitHandle::opt_u64(unit), packed }
     }
     pub(in crate::netmsg) fn finish(self, world: &mut crate::World) {
         world.units_mut().get_by_handle_mut(self.unit).expect("replacement unit").complex.mIsPacked = self.packed;
@@ -65,24 +61,34 @@ impl UnitCommand {
             Self::Kill => unit_calls::game::kill_for(owner, unit, true, false, false, sim_world),
             Self::Disband { .. } => unit_calls::game::kill_for(owner, unit, false, false, false, sim_world),
             Self::Halt => {
-                cu_life::clear_goals(&mut game, unit, 0, sim_world);
+                cu_life::clear_goals(&mut game, crate::ids::UnitHandle::from_u64(unit), 0, sim_world);
                 crate::units::cu_body::start_action(
                     &mut game,
-                    unit,
+                    crate::ids::UnitHandle::from_u64(unit),
                     crate::unit_ids::EEUnitActionID::kActionIdle as i64,
                     sim_world,
                 );
                 crate::units::uck_kinds::game::current_action(owner, unit, false, sim_world);
             }
             Self::Jit => {
-                cu_cargo::toggle_jit(&mut game, unit, sim_world);
-                cu_cargo::update_jit(&mut game, unit, sim_world);
+                cu_cargo::toggle_jit(&mut game, crate::ids::UnitHandle::from_u64(unit), sim_world);
+                cu_cargo::update_jit(&mut game, crate::ids::UnitHandle::from_u64(unit), sim_world);
             }
-            Self::JitToggle => cu_cargo::toggle_jit(&mut game, unit, sim_world),
-            Self::RemoveResearch { technology } => {
-                cu_cargo::remove_research(&mut game, unit, i64::from(technology as i32), 0, sim_world)
-            }
-            Self::HomeBase { base, keep } => cu_world::return_to_base(&mut game, unit, base, keep, sim_world),
+            Self::JitToggle => cu_cargo::toggle_jit(&mut game, crate::ids::UnitHandle::from_u64(unit), sim_world),
+            Self::RemoveResearch { technology } => cu_cargo::remove_research(
+                &mut game,
+                crate::ids::UnitHandle::from_u64(unit),
+                i64::from(technology as i32),
+                0,
+                sim_world,
+            ),
+            Self::HomeBase { base, keep } => cu_world::return_to_base(
+                &mut game,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(base),
+                keep,
+                sim_world,
+            ),
             Self::Scramble { x, y } => {
                 use goals::{unit_queue_goal_in, QueueEntry, TimerUpdate};
                 let goal = crate::units::goal_calls::goal_new_location_in(
@@ -94,7 +100,7 @@ impl UnitCommand {
                     },
                     sim_world,
                 );
-                cu_small::clear_all_goal_queues(&mut game, unit, sim_world);
+                cu_small::clear_all_goal_queues(&mut game, crate::ids::UnitHandle::from_u64(unit), sim_world);
                 unit_queue_goal_in(owner, unit, QueueEntry { goal: Some(goal), index: 0 }, sim_world);
                 let copy = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
                 unit_queue_goal_in(owner, unit, QueueEntry { goal: copy, index: 1 }, sim_world);
@@ -104,11 +110,19 @@ impl UnitCommand {
                 );
             }
             Self::Pack { class, player_id } => {
-                let request = Replacement { unit, class, player: i64::from(player_id as u32) };
+                let request = Replacement {
+                    unit: crate::ids::UnitHandle::from_u64(unit),
+                    class,
+                    player: i64::from(player_id as u32),
+                };
                 return Some(Replaced::replace(owner, request, None, true, sim_world));
             }
             Self::Unpack { class, player_id, owner: player } => {
-                let request = Replacement { unit, class, player: i64::from(player_id as u32) };
+                let request = Replacement {
+                    unit: crate::ids::UnitHandle::from_u64(unit),
+                    class,
+                    player: i64::from(player_id as u32),
+                };
                 return Some(Replaced::replace(owner, request, player, false, sim_world));
             }
         }

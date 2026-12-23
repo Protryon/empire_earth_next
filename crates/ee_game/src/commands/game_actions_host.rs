@@ -18,6 +18,7 @@ use ee_sim::World;
 
 use crate::commands::game_actions::{ActionValue, EeScreensGaFields, ViewCommand};
 use crate::editor::{editor_actions::PaintRef, editor_whole::SewActionRef};
+use crate::sim_world::ReleasedWorld;
 
 /// A network message by its handle.
 pub type MessageRef = NonZeroUsize;
@@ -229,7 +230,7 @@ pub trait SessionHost {
     /// Whether the physics has processed a command turn.
     fn turns_processed(&mut self) -> bool;
     fn user_paused(&mut self, world: &World) -> bool;
-    fn set_user_paused(&mut self, paused: bool, world: &World);
+    fn set_user_paused(&mut self, paused: bool, world: &mut World);
 
     fn valid_name(&mut self, name: SessionName, text: &[u8]) -> bool;
     fn has_session(&mut self) -> bool;
@@ -269,7 +270,7 @@ pub trait SessionHost {
     /// Whether the client is connected to the new host.
     fn reconnect(&mut self, old_host: &[u8], host: &NewHost) -> bool;
     fn request_reconnection(&mut self, world: &World);
-    fn clear_lag(&mut self, world: &World);
+    fn clear_lag(&mut self, world: &mut World);
 }
 
 /// Whose name a join checks.
@@ -329,7 +330,7 @@ pub trait EditorHost {
     fn close_form(&mut self);
     fn show_save_error(&mut self);
     /// The scenario `file` of the editor's folder loaded, an error shown.
-    fn quick_load(&mut self, file: &[u8], world: &mut World);
+    fn quick_load(&mut self, file: &[u8], world: &mut ReleasedWorld<'_>);
     /// The game saved into a new memory file, under the name `file`.
     fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<FileHandle>;
     /// That memory file written to `file` in the editor's folder.
@@ -376,7 +377,6 @@ pub trait EditorHost {
 pub struct GameSave<'a> {
     pub file: &'a [u8],
     pub description: &'a [u8],
-    pub quiet: bool,
 }
 
 /// All of the game an action can reach.

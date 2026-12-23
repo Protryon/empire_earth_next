@@ -148,7 +148,7 @@ impl MoveHost for Mock {
         let fields = *self.classes[(UnitClassHandle::opt_u64(class) - CLASS) as usize];
         let u = self.u(obj);
         EeUnitsUuUnit {
-            obj,
+            obj: crate::ids::UnitHandle::from_u64(obj),
             rts: *u.rts,
             cx: Some(crate::units::uu::UuComplexFields::from_fields(&u.cx)),
             class_fields: Some(fields),
@@ -1093,7 +1093,7 @@ fn repeated_detour_waits_for_blocker_release_before_stopping() {
     cx.mVelocity = 4.;
     assert!(matches!(UnitStep::for_tick(&mut world, unit).failed_detour(None, None), Ok(None)));
     let (drain, last) = UnitStep::for_tick(&mut world, unit).failed_detour(None, None).unwrap_err();
-    assert_eq!(last.unit, handle);
+    assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(handle));
     let cx = &mut world.units_mut().get_mut(source).unwrap().complex;
     assert_eq!(cx.mBlockingUnit, Some(blocker));
     assert_eq!(cx.mVelocity, 4.);

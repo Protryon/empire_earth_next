@@ -82,34 +82,12 @@ pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackd
 
 // ---- the platform: the C runtime's locale, the FPU, the game window, the mixer's mute, the mouse's lock
 
-use ee_base::plat_winit::GameWindow;
-
 pub(crate) fn set_locale_all(name: EeScreensShimText) {
     crate::native_runtime::set_startup_locale(name.bytes());
 }
 
-/// `kFPPrecision53`.
-const FP_PRECISION_53: u32 = 0x10000;
-pub(crate) fn fpu_set_precision_53() {
-    ee_base::util::fp::set_precision(FP_PRECISION_53);
-}
-pub(crate) fn fpu_precision_is_53() -> bool {
-    ee_base::util::fp::precision() == FP_PRECISION_53
-}
-pub(crate) fn fpu_rounding_mode() -> u32 {
-    ee_base::util::fp::rounding() as u32
-}
-pub(crate) fn fpu_round_to_nearest() {
-    ee_base::util::fp::round_to_nearest();
-}
-
-/// Refresh the stored client origin before a pointer update.
-pub(crate) fn game_window_client_origin(sim_world: &mut ee_sim::World) {
-    crate::gamecpp::app_direct_ops::window_client_origin(sim_world);
-}
 pub(crate) fn ui_minimize() {
-    let window = crate::ui_host::obj_direct::game_window_os(crate::ui_host::obj_direct::game_window());
-    if let Some(window) = GameWindow::from_raw(window) {
+    if let Some(window) = crate::ui_host::obj_direct::game_window() {
         window.minimize();
     }
 }
@@ -131,7 +109,7 @@ pub(crate) fn mouse_input_lock_leave() {
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)
 
 use crate::input::hotkeyobj::{hotkey, HotKey};
-use crate::ui_runtime::game_event::EventKey;
+use crate::ui_runtime::game_event::UiEvent;
 use ee_base::input::hotkey::HotKeyEvent;
 
 pub(crate) fn mg_hot_key_always_fire(key: HotKey) {
@@ -148,12 +126,12 @@ pub(crate) fn mg_hot_key_shift(key: HotKey) {
 pub(crate) fn mg_hot_key_delete(key: HotKey) {
     crate::input::hotkeyobj::EeUiHotKey::destroy(key);
 }
-pub(crate) fn mg_hot_key_pressed_event(key: HotKey, event: Option<EventKey>) {
+pub(crate) fn mg_hot_key_pressed_event(key: HotKey, event: Option<UiEvent>) {
     if let Some(k) = hotkey(key) {
         k.set_event(HotKeyEvent::JustPressed, event);
     }
 }
-pub(crate) fn mg_hot_key_unpressed_event(key: HotKey, event: Option<EventKey>) {
+pub(crate) fn mg_hot_key_unpressed_event(key: HotKey, event: Option<UiEvent>) {
     if let Some(k) = hotkey(key) {
         k.set_event(HotKeyEvent::JustUnpressed, event);
     }
@@ -179,7 +157,7 @@ pub(crate) fn mf_add_hot_key(
     m1: u32,
     m2: u32,
     m3: u32,
-    events: [Option<EventKey>; 4],
+    events: [Option<UiEvent>; 4],
     group: u32,
     always: bool,
 ) {

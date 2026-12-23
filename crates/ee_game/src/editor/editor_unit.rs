@@ -232,8 +232,9 @@ pub struct UnitTab {
     /// Owning form for model updates even while the active editor changes.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) form: usize,
-    /// the C++ shell (its build tools)
-    pub shell: usize,
+    /// The wall and the gate being built.
+    #[cfg_attr(test, allow(dead_code))]
+    pub(crate) tools: crate::input::mouse_modes::UnitTools,
     model: crate::editor::editor_form::SharedEditorModel,
     pub mouse_click: usize,
     pub lasso: usize,
@@ -321,10 +322,10 @@ pub trait UnitHost {
     fn move_build(&mut self, tool: BuildTool, at: ee_base::math::types::Ge2DPoint, sim_world: &mut ee_sim::World);
     /// Lift a gate to place it again: the tool set from it, the gate killed, the tool started.
     fn hold_gate(&mut self, unit: i32, sim_world: &mut ee_sim::World);
-    /// The player object a cancelled tool (a handle of the shell's) was placing for.
-    fn build_player(&mut self, tool: BuildTool, handle: usize, sim_world: &ee_sim::World) -> usize;
+    /// The player object a cancelled tool was placing for.
+    fn build_player(&mut self, tool: BuildTool, sim_world: &ee_sim::World) -> usize;
     /// Unload the media of a cancelled tool's class for that player.
-    fn unload_build_media(&mut self, tool: BuildTool, handle: usize, player: usize, sim_world: &mut ee_sim::World);
+    fn unload_build_media(&mut self, tool: BuildTool, player: usize, sim_world: &mut ee_sim::World);
     /// Restore the colour of the walls the gate tool highlighted.
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World);
     /// Have the load thread make the ghost of the line's class.
@@ -427,7 +428,7 @@ impl UnitTab {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new<H: UnitHost + ?Sized>(
         h: &mut H,
-        shell: usize,
+        tools: crate::input::mouse_modes::UnitTools,
         form: usize,
         index: &mut u32,
         model: crate::editor::editor_form::SharedEditorModel,
@@ -440,7 +441,7 @@ impl UnitTab {
             owner,
             form,
             model,
-            shell,
+            tools,
             session,
             under_mouse: AtomicI32::new(-1),
             mouse_click: 0,
@@ -561,18 +562,18 @@ impl UnitTab {
 
     /// The gate tool's `Cancel` (`gate` the C++ `EESEUIBuildGate`): its player read, `EndGate`, the gate class's
     /// media unloaded for that player.
-    pub fn cancel_gate<H: UnitHost + ?Sized>(&self, h: &mut H, gate: usize, sim_world: &mut ee_sim::World) {
-        let player = h.build_player(BuildTool::Gate, gate, sim_world);
+    pub fn cancel_gate<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        let player = h.build_player(BuildTool::Gate, sim_world);
         self.end_gate(h, sim_world);
-        h.unload_build_media(BuildTool::Gate, gate, player, sim_world);
+        h.unload_build_media(BuildTool::Gate, player, sim_world);
     }
 
-    /// The wall tool's `Cancel` (`wall` the C++ `EESEUIBuildWall`): its player read, `EndWall`, the wall
+    /// The wall tool's `Cancel`: its player read, `EndWall`, the wall
     /// technology's class media unloaded for that player.
-    pub fn cancel_wall<H: UnitHost + ?Sized>(&self, h: &mut H, wall: usize, sim_world: &mut ee_sim::World) {
-        let player = h.build_player(BuildTool::Wall, wall, sim_world);
+    pub fn cancel_wall<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        let player = h.build_player(BuildTool::Wall, sim_world);
         self.end_wall(h, sim_world);
-        h.unload_build_media(BuildTool::Wall, wall, player, sim_world);
+        h.unload_build_media(BuildTool::Wall, player, sim_world);
     }
 
     /// `ReselectUnitType`: the list's class picked again while placing.
@@ -989,11 +990,11 @@ mod tests {
         fn hold_gate(&mut self, unit: i32, _: &mut ee_sim::World) {
             self.log.push(Event::HoldGate(unit));
         }
-        fn build_player(&mut self, tool: BuildTool, _: usize, _: &ee_sim::World) -> usize {
+        fn build_player(&mut self, tool: BuildTool, _: &ee_sim::World) -> usize {
             self.log.push(Event::BuildPlayer(tool));
             0
         }
-        fn unload_build_media(&mut self, tool: BuildTool, _: usize, _: usize, _: &mut ee_sim::World) {
+        fn unload_build_media(&mut self, tool: BuildTool, _: usize, _: &mut ee_sim::World) {
             self.log.push(Event::UnloadMedia(tool));
         }
         fn clear_gate_highlights(&mut self, _: &mut ee_sim::World) {
@@ -1083,7 +1084,15 @@ mod tests {
     fn tab(r: &mut Rec, sim_world: &mut ee_sim::World) -> UnitTab {
         let mut index = 55;
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
-        let u = UnitTab::new(r, 1, 2, &mut index, Default::default(), session.clone(), sim_world);
+        let u = UnitTab::new(
+            r,
+            crate::input::mouse_modes::UnitTools::new(),
+            2,
+            &mut index,
+            Default::default(),
+            session.clone(),
+            sim_world,
+        );
         assert!(Arc::ptr_eq(&u.session, &session));
         u.model.lock().player_selector.reset(3);
         assert!(u.model.lock().player_selector.select(2));
@@ -1278,7 +1287,7 @@ mod tests {
         let mut r = Rec::default();
         let u = tab(&mut r, sim_world);
         r.log.clear();
-        u.cancel_gate(&mut r, 77, sim_world);
+        u.cancel_gate(&mut r, sim_world);
         assert_eq!(
             r.log,
             [
@@ -1289,7 +1298,7 @@ mod tests {
             ]
         );
         r.log.clear();
-        u.cancel_wall(&mut r, 78, sim_world);
+        u.cancel_wall(&mut r, sim_world);
         assert_eq!(
             r.log,
             [Event::BuildPlayer(BuildTool::Wall), Event::ClearGhosts, Event::UnloadMedia(BuildTool::Wall)]

@@ -98,7 +98,7 @@ impl EventSlotHost for World {
         let slot = self.slot;
         self.keys[0].events[slot] = e.map_or(-1, |e| e as i32);
     }
-    fn call(&mut self, i: usize, c: EventCall) {
+    fn call(&mut self, &i: &usize, c: EventCall) {
         match c {
             EventCall::Uninitialize => self.out.push(format!("  uninit {i}")),
             EventCall::Dereference => self.refs[i] -= 1,

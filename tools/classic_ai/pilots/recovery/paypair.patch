@@ -1,0 +1,8 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -726,4 +726,5 @@
+     local spent = book and book.epoch == view.epoch and book.n or 0
+     local function allow(cost)
++        if spent >= 2 then return false end
+         for _, r in ipairs(RES) do
+             local price = cost[r] or 0

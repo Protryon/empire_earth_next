@@ -233,11 +233,19 @@ mod game {
         }
         fn resource_tiles(&mut self, resource: u64) -> Vec<[i32; 2]> {
             let mut tiles = Vec::new();
-            crate::units::uu_ffi::resource_spots_in(self.0, resource, &mut tiles);
+            crate::units::uu_ffi::resource_spots_in(self.0, crate::ids::UnitHandle::from_u64(resource), &mut tiles);
             tiles
         }
         fn place_on_tile(&mut self, unit: u64, site: &Placement, io: &mut [f32; 3]) -> bool {
-            crate::units::uu_ffi::find_place_on_tile_in(self.0, (unit, site.class), site.tile, 1, site.tile, 1, io)
+            crate::units::uu_ffi::find_place_on_tile_in(
+                self.0,
+                (crate::ids::UnitHandle::from_u64(unit), site.class),
+                site.tile,
+                1,
+                site.tile,
+                1,
+                io,
+            )
         }
     }
 
@@ -321,7 +329,14 @@ mod game {
             },
             sim_world,
         );
-        class.is_some_and(|class| ucn_noted::has_gather_point(owner, UnitQueries { class, unit }, resource, sim_world))
+        class.is_some_and(|class| {
+            ucn_noted::has_gather_point(
+                owner,
+                UnitQueries { class, unit: crate::ids::UnitHandle::from_u64(unit) },
+                resource,
+                sim_world,
+            )
+        })
     }
 }
 

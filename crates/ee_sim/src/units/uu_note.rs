@@ -12,6 +12,7 @@
 //! audio device's real-time progress, not the game (PORT_LEARNINGS "main merge: the gates on the Lua AI").
 
 use super::notes::Call;
+use crate::ids::{PlayerHandle, UnitHandle};
 use std::cell::Cell;
 
 use super::uu;
@@ -64,7 +65,7 @@ pub(super) fn units_in_rectangle_in(
 }
 
 pub(super) fn recorded_id(record: &uu::UuView) -> i64 {
-    if record.obj() == 0 {
+    if record.obj().is_none() {
         -2
     } else {
         i64::from(record.id())
@@ -75,7 +76,7 @@ pub(super) fn recorded_id(record: &uu::UuView) -> i64 {
 pub(super) fn stand_check(
     reader: &mut super::uu_cases::View<'_>,
     [x, y]: Tile,
-    unit: u64,
+    unit: Option<UnitHandle>,
     tile: u64,
     _sim_world: &crate::World,
 ) -> bool {
@@ -133,7 +134,7 @@ pub(crate) fn recording(world: &crate::World) -> bool {
 }
 
 /// A unit's id for a note. Nothing is looked up when nothing is noted.
-pub(super) fn noted_unit(world: &crate::World, unit: u64) -> i64 {
+pub(super) fn noted_unit(world: &crate::World, unit: Option<UnitHandle>) -> i64 {
     if recording(world) {
         unit_id_in(world, unit)
     } else {
@@ -142,7 +143,7 @@ pub(super) fn noted_unit(world: &crate::World, unit: u64) -> i64 {
 }
 
 /// [`noted_unit`] of a player.
-pub(super) fn noted_player(world: &crate::World, player: u64) -> i64 {
+pub(super) fn noted_player(world: &crate::World, player: Option<PlayerHandle>) -> i64 {
     if !recording(world) {
         return -2;
     }
@@ -275,7 +276,7 @@ impl<'w> Note<'w> {
     }
     /// A unit by id (-2: none).
     #[cfg(test)]
-    pub(crate) fn u(&self, unit: u64) -> &Self {
+    pub(crate) fn u(&self, unit: Option<UnitHandle>) -> &Self {
         if self.on() {
             self.i(unit_id(unit));
         }
@@ -302,7 +303,7 @@ impl<'w> Note<'w> {
 
     /// A player by id (-2: none).
     #[cfg(test)]
-    pub(crate) fn pl(&self, player: u64) -> &Self {
+    pub(crate) fn pl(&self, player: Option<PlayerHandle>) -> &Self {
         if self.on() {
             self.i(player_id(player));
         }
@@ -364,30 +365,30 @@ pub(super) fn event(world: &crate::World, words: [i32; 3]) {
 
 /// A missing handle uses the low word of -2, including null list nodes.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn unit_id_in(w: &crate::World, unit: u64) -> i64 {
+pub(crate) fn unit_id_in(w: &crate::World, unit: Option<UnitHandle>) -> i64 {
     super::rec::unit_in(w, unit).map_or(-2, |record| i64::from(record.rts.mUnitID))
 }
 
 pub(super) fn unit_ids_in(world: &crate::World, units: &[u64]) -> Vec<u32> {
-    units.iter().map(|&u| unit_id_in(world, u) as u32).collect()
+    units.iter().map(|&u| unit_id_in(world, UnitHandle::from_u64(u)) as u32).collect()
 }
 
 // the unit tests' world: handles are ids, every tile empty
 #[cfg(test)]
-fn unit_id(unit: u64) -> i64 {
-    if unit == 0 {
+fn unit_id(unit: Option<UnitHandle>) -> i64 {
+    if unit.is_none() {
         -2
     } else {
-        unit as i64
+        UnitHandle::opt_u64(unit) as i64
     }
 }
 #[cfg(test)]
-fn player_id(player: u64) -> i64 {
-    unit_id(player)
+fn player_id(player: Option<PlayerHandle>) -> i64 {
+    player.map_or(-2, |player| player.raw_u64() as i64)
 }
 #[cfg(test)]
 fn class_type(class: crate::ids::UnitClassHandle) -> i64 {
-    unit_id(class.raw_u64())
+    class.raw_u64() as i64
 }
 
 #[cfg(test)]
@@ -402,7 +403,7 @@ mod tests {
         let clock = std::sync::Arc::downgrade(&world.shared.clock);
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mNumTicksDone: 41,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         assert_eq!(recording.unit_step.sample(), 0);
         world.publish_clock();
@@ -425,7 +426,7 @@ mod tests {
         source.set_standalone_rate(2, 1.);
         source.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mNumTicksDone: u32::MAX,
-            ..source.shared.clock.saved()
+            ..source.saved_physics()
         });
         let bytes = source.checkpoint_clock().unwrap();
         let mut restored = crate::World::new();
@@ -475,7 +476,7 @@ mod tests {
     fn set_tick(world: &mut crate::World, tick: u32) {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mNumTicksDone: tick,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         world.publish_clock();
     }
@@ -489,12 +490,12 @@ mod tests {
         let mut world = crate::World::new();
         let player = world.register_unplaced_player(Box::default());
         assert!(noted_units(&world, &[0]).is_empty());
-        assert_eq!(noted_player(&world, player.raw_u64()), -2);
+        assert_eq!(noted_player(&world, Some(player)), -2);
         world.unit_diagnostics.utility_host.active = true;
         assert_eq!(noted_units(&world, &[0, 0]), [(-2_i32) as u32; 2]);
-        assert_eq!(noted_unit(&world, 0), -2);
-        assert_eq!(noted_player(&world, player.raw_u64()), i64::from(world.player_by_handle(player).unwrap().raw_id()));
-        assert_eq!(noted_player(&noted_world(0), player.raw_u64()), -2);
+        assert_eq!(noted_unit(&world, None), -2);
+        assert_eq!(noted_player(&world, Some(player)), i64::from(world.player_by_handle(player).unwrap().raw_id()));
+        assert_eq!(noted_player(&noted_world(0), Some(player)), -2);
     }
 
     #[test]
@@ -545,7 +546,7 @@ mod tests {
         let mut world = noted_world(7);
         {
             let n = Note::begin(&world, 8);
-            n.i(3).i(-4).u(9);
+            n.i(3).i(-4).u(UnitHandle::from_raw(9));
             {
                 let inner = Note::begin(&world, 19);
                 assert!(!inner.on(), "a nested note never records");
@@ -557,7 +558,11 @@ mod tests {
         let first = [8u32, 3, (-4i32) as u32, 9, 1, 2, 3, 1];
         {
             let n = Note::begin(&world, 14);
-            n.f(1.5).t(&[[1, 2]]).ids([(-2i32) as u32, 5].into_iter()).pl(0).c(crate::ids::UnitClassHandle::fixture(4));
+            n.f(1.5)
+                .t(&[[1, 2]])
+                .ids([(-2i32) as u32, 5].into_iter())
+                .pl(None)
+                .c(crate::ids::UnitClassHandle::fixture(4));
         }
         {
             // the point, matrix and point-list words, and a footprint's empty tiles (-3 each)

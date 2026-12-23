@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
+use ee_sim::ids::UnitHandle;
 
 /// `form->GetMouseLocation()` for the other direct modules.
 pub(crate) fn sh_form_mouse(form: usize) -> (f32, f32) {
@@ -24,7 +25,7 @@ pub(crate) fn manager_unlock_for_copy() {
     crate::frame::leave();
 }
 
-use crate::hud::main_form_fields::{with_fields, with_objects};
+use crate::hud::main_form_fields::{action, with_fields};
 
 /// A cancellation must target a living unit on the map.
 pub(crate) fn portrait_unit_alive(unit: usize, sim_world: &ee_sim::World) -> bool {
@@ -318,7 +319,8 @@ pub(crate) fn mg_rally_powers(
             let has = |power: EECivPowerID| ee_sim::units::player_civ::has_power(world.data(), p, power as i32);
             RallyPowers {
                 fanaticism: has(EECivPowerID::kCivPowerFanaticism)
-                    && ee_sim::units::UnitMembership { unit: unit as u64, index: 0x2f }.resolve(world),
+                    && ee_sim::units::UnitMembership { unit: UnitHandle::from_u64(unit as u64), index: 0x2f }
+                        .resolve(world),
                 jit: has(EECivPowerID::kCivPowerJustInTimeManufacturing) && can_rally(world, unit),
                 jit_on: p.fields.mJITManufacturing,
             }
@@ -425,14 +427,14 @@ macro_rules! world_query {
 }
 
 /// `gWorld.mGameScreenActive = active` (the world's record).
-fn set_game_screen_active(active: bool, sim_world: &ee_sim::World) {
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mGameScreenActive = active);
+fn set_game_screen_active(active: bool, sim_world: &mut ee_sim::World) {
+    sim_world.world_record.mGameScreenActive = active;
 }
 
-pub(crate) fn ug_screen_active(active: bool, sim_world: &ee_sim::World) {
+pub(crate) fn ug_screen_active(active: bool, sim_world: &mut ee_sim::World) {
     set_game_screen_active(active, sim_world)
 }
-pub(crate) fn uim_screen_active(sim_world: &ee_sim::World) {
+pub(crate) fn uim_screen_active(sim_world: &mut ee_sim::World) {
     set_game_screen_active(true, sim_world)
 }
 
@@ -519,20 +521,15 @@ pub(crate) fn cur_has_target(ctx: &CursorRead) -> bool {
 }
 /// `MF(rec)->mBuild->mIsQueued = queued` (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
-    with_objects(call_form(rec), |r| {
-        if r.mBuild.handle() != 0 {
-            r.mBuild.fields().mIsQueued = queued as u8;
-        }
-    });
+    if let Some(build) = action(call_form(rec), |o| &o.mBuild) {
+        build.fields().mIsQueued = queued as u8;
+    }
 }
 /// `R(rec)->mFirst->mUnitID == MF(rec)->mCalamity->mCasterID` (false without a first unit or a calamity action).
 pub(crate) fn md_is_caster(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
     let Some(first) = rec.o.mFirst else { return false };
-    let Some(caster) =
-        with_objects(call_form(rec), |r| (r.mCalamity.handle() != 0).then(|| r.mCalamity.fields().mCasterID)).flatten()
-    else {
-        return false;
-    };
+    let Some(calamity) = action(call_form(rec), |o| &o.mCalamity) else { return false };
+    let caster = calamity.fields().mCasterID;
     read_unit_in(UnitKey::Id(first), |_, u| Some(u.rts.mUnitID == caster as u32), sim_world).unwrap_or(false)
 }
 
@@ -756,17 +753,21 @@ mod record_tests {
     #[test]
     fn uninitialized_and_retired_hud_slots_do_not_expose_payloads() {
         let sim_world = &mut ee_sim::World::new();
-        use crate::hud::main_form_fields::{register_objects, remove_objects};
+        use crate::hud::main_form_fields::with_objects;
         let scope = crate::sim_world::WorldScope::read();
         let mut call = FormCallHead::new(&scope);
-        let key = 0x7211;
+        let form = crate::ui_runtime::world_form::register_hud(
+            crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::sim_world::cell(),
+            Default::default(),
+        );
+        let key = form.get();
         call.o.mForm = key;
         let build = || with_objects(key, |r| r.mBuild.handle()).unwrap_or_default();
-        register_objects(key);
         assert_eq!(build(), 0);
         assert!(!md_is_caster(&call, sim_world));
         build_set_queued(&call, true);
-        remove_objects(key);
+        crate::ui_runtime::world_form::get(form).unwrap().unregister();
         assert_eq!(build(), 0);
         assert!(!md_is_caster(&call, sim_world));
         build_set_queued(&call, false);

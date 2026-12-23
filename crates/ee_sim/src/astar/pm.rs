@@ -660,7 +660,7 @@ impl PathManager {
             destination,
             |world, _| {
                 let unit = super::pm_host::resolve_walker(world, id, unnamed);
-                crate::units::FinalRelease::take(world, UnitHandle::opt_u64(unit))
+                crate::units::FinalRelease::take(world, unit)
             },
             sim_world,
         );
@@ -804,7 +804,7 @@ impl PathManager {
                         let node = &mut manager.nodes[end - 1];
                         if let Some((id, unnamed)) = node.detach() {
                             let unit = super::pm_host::resolve_walker(world, id, unnamed);
-                            if let Some(last) = crate::units::FinalRelease::take(world, UnitHandle::opt_u64(unit)) {
+                            if let Some(last) = crate::units::FinalRelease::take(world, unit) {
                                 return Some(last);
                             }
                         }
@@ -872,7 +872,7 @@ impl PathManager {
         let n = node?;
         if let Some((id, unnamed)) = self.node_mut(n).detach() {
             let unit = super::pm_host::resolve_walker(world, id, unnamed);
-            if let Some(last) = crate::units::FinalRelease::take(world, UnitHandle::opt_u64(unit)) {
+            if let Some(last) = crate::units::FinalRelease::take(world, unit) {
                 return Some(Retirement::Node(n, last));
             }
         }
@@ -2987,12 +2987,12 @@ impl PathManager {
     /// remaining work in place, without publishing or reclaiming anything.
     fn publish<T>(
         &mut self,
-        _owner: &dyn crate::world::game_hooks::GameWorld,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         destination: Destination<'_>,
         prepare: impl FnOnce(&mut crate::World, &mut Self) -> Option<T>,
         sim_world: &mut crate::World,
     ) -> Option<T> {
-        (|world: &mut crate::World| {
+        owner.update_in(sim_world, |world| {
             if matches!(destination, Destination::Detached) {
                 debug_assert!(self.installation.is_none());
                 return prepare(world, self);
@@ -3010,7 +3010,7 @@ impl PathManager {
                 installed.manager = Some(std::mem::take(self));
             }
             Some(value)
-        })(sim_world)
+        })
     }
 
     /// A nested search sees the live queues, including the current pin.
@@ -3557,7 +3557,7 @@ fn open_path<'a, B, I, T>(
     sim_world: &mut crate::World,
 ) -> std::ops::ControlFlow<B, (I, Option<Prepared<'a, T>>)> {
     use std::ops::ControlFlow::Continue;
-    (|world: &mut crate::World| {
+    owner.update_in(sim_world, |world| {
         // A dropped capture cannot borrow World during unwinding. Retire
         // its pins before the next operation on this installation.
         if let Some(installed) = &mut world.path_manager {
@@ -3584,7 +3584,7 @@ fn open_path<'a, B, I, T>(
             Some((running, inputs))
         });
         Continue((input, Some(Prepared { host, queues })))
-    })(sim_world)
+    })
 }
 
 /// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,
@@ -3765,7 +3765,7 @@ pub(crate) enum WaypointProbe {
 /// A partial path must not be extended while the manager is still
 /// computing its continuation. This read must also work during capture.
 pub(crate) fn pending_route(step: &crate::units::step::UnitStep<'_>) -> bool {
-    let unit = UnitHandle::from_u64(step.handle);
+    let unit = step.handle;
     step.world
         .path_manager
         .as_ref()
@@ -3781,7 +3781,7 @@ impl WaypointProbe {
             return None;
         }
         let manager = step.world.path_manager.as_mut()?.queues_mut()?;
-        let unit = UnitHandle::from_u64(step.handle);
+        let unit = step.handle;
         let done = QueueOp::IsPathDone(unit, step.id);
         let auto = QueueOp::HasAutoPath(unit, step.id);
         Some(match self {

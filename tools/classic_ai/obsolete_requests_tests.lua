@@ -13,6 +13,7 @@ function U.can_afford() return true end
 function U.class_tech(_, class) return tech[class] end
 
 ai = {
+    get = dofile("tools/classic_ai/unit_columns.lua"),
     keys = function(t) assert(not next(t)) return {} end,
     units = function(f) return (f.type == "yard" or f.category == "building") and {7} or {} end,
     unit = function(id) return {id = id, built = true, queue = paid, producing = paid > 0 and 4000 or nil} end,

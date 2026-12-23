@@ -3,7 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 
 /// the off-map tile
 pub(super) const OFF_MAP: i64 = -10000;
@@ -49,7 +49,7 @@ fn finish_collision(world: &mut crate::World, unit: u64, complex: bool) -> MoveV
     let sight_origin =
         (u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT).then_some((u.rts.mTileX, u.rts.mTileY));
     let draw = u.unit.mHitPoints != 0
-        && !viewer.is_some_and(|v| super::uu_reads::cloaked_enemy_in(world, u, v.raw_u64()))
+        && !viewer.is_some_and(|v| super::uu_reads::cloaked_enemy_in(world, u, Some(v)))
         && ((viewer.is_some() && viewer == owner) || sight_origin.is_none() || !u.complex.mIsFoundation);
     MoveVisibility { draw, sight_origin }
 }
@@ -89,7 +89,7 @@ pub(super) fn movement_map_ready(world: &crate::World) -> bool {
 
 /// The hidden-unit test must observe the new coordinates and the old tile.
 pub(super) fn write_position(world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
-    if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, unit) {
+    if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, crate::ids::UnitHandle::from_u64(unit)) {
         crate::units::hidden::update_hidden_in(world, unit);
     }
     crate::units::rec::unit_in(world, unit)?;
@@ -225,7 +225,10 @@ impl MoveEdit {
                 // Adding tiles only retains references. Within a region
                 // no callback separates that edit from activation and sort.
                 let class = super::rec::unit_class_handle_in(world, unit);
-                super::uck_dispatch::add_to_tiles(world, super::unit_queries::UnitQueries { unit, class });
+                super::uck_dispatch::add_to_tiles(
+                    world,
+                    super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class },
+                );
                 if !same_region {
                     return MoveStage::Enter { class, after };
                 }
@@ -369,7 +372,7 @@ pub(super) enum DeathPhase<S = (u32, u32)> {
 impl super::step::UnitStep<'_> {
     pub(super) fn mark_dead(&mut self, killed: bool) -> DeathPhase {
         super::eu_more::record::UnitEdit::HitPoints(0).apply_in(self.world, self.handle);
-        let complex = super::rec::complex_handle_in(self.world, self.handle) != 0;
+        let complex = super::rec::complex_handle_in(self.world, crate::ids::UnitHandle::opt_u64(self.handle)) != 0;
         if killed && !complex {
             let effect = super::rec::unit_and_class_in(self.world, self.handle)
                 .and_then(|(_, c)| c)
@@ -388,7 +391,7 @@ impl super::step::UnitStep<'_> {
     /// Resolve the cue after effects have been delivered. Without a sound
     /// there is no further callback before resource and sight changes.
     pub(super) fn death_sound(&mut self) -> DeathPhase {
-        let link = super::audio::UnitCue::Death.handle(self.world, self.handle);
+        let link = super::audio::UnitCue::Death.handle(self.world, crate::ids::UnitHandle::opt_u64(self.handle));
         if link == 0 {
             DeathPhase::Ready { complex: false, sight: self.finish_death() }
         } else {
@@ -423,7 +426,9 @@ impl super::step::UnitStep<'_> {
         let world = self.world;
         for slot in slots.by_ref() {
             let camera = &world.shared.camera;
-            if UnitLookup::Live.resolve_in(world, camera.unit(slot)) as u64 != self.handle {
+            if UnitLookup::Live.resolve_in(world, camera.unit(slot)) as u64
+                != crate::ids::UnitHandle::opt_u64(self.handle)
+            {
                 continue;
             }
             // The camera can change independently. Drop the holder the
@@ -472,9 +477,8 @@ impl Departure {
                 step.start_death(killed)
             }
             Self::Death { killed } => step.start_death(killed),
-            Self::Gather { amount } => {
-                take_resource(step.world, step.handle, amount).then_some(DepartureStart::Exhausted)
-            }
+            Self::Gather { amount } => take_resource(step.world, crate::ids::UnitHandle::opt_u64(step.handle), amount)
+                .then_some(DepartureStart::Exhausted),
         }
     }
 }
@@ -681,7 +685,7 @@ pub mod game {
     pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool, sim_world: &mut crate::World) {
         update_move(
             &mut Game::for_owner(owner),
-            &mut OwnedLiveUnit { owner, unit },
+            &mut OwnedLiveUnit { owner, unit: crate::ids::UnitHandle::from_u64(unit) },
             unit,
             MoveStage::Edit(MoveEdit::Begin { update }),
             to,
@@ -697,7 +701,7 @@ pub mod game {
     ) {
         update_move(
             &mut Game::for_owner(owner),
-            &mut OwnedLiveUnit { owner, unit },
+            &mut OwnedLiveUnit { owner, unit: crate::ids::UnitHandle::from_u64(unit) },
             unit,
             MoveStage::Origin(origin),
             to,
@@ -707,7 +711,8 @@ pub mod game {
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64, sim_world: &mut crate::World) {
         // Caller-facing health changes can refresh the currently selected
         // unit. The icon listener may read health and activation immediately.
-        crate::units::cu_body::CommandChange::Health { unit, points }.run(owner, sim_world);
+        crate::units::cu_body::CommandChange::Health { unit: crate::ids::UnitHandle::from_u64(unit), points }
+            .run(owner, sim_world);
     }
     pub(crate) fn kill_in(
         owner: &dyn GameWorld,
@@ -717,10 +722,20 @@ pub mod game {
         other: bool,
         sim_world: &mut crate::World,
     ) {
-        super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other, sim_world)
+        super::kill(
+            &mut OwnedLiveUnit { owner, unit: crate::ids::UnitHandle::from_u64(unit) },
+            killed,
+            keep_research,
+            other,
+            sim_world,
+        )
     }
     pub(crate) fn deplete_resource_in(owner: &dyn GameWorld, unit: u64, amount: i64, sim_world: &mut crate::World) {
-        super::deplete_resource(&mut OwnedLiveUnit { owner, unit }, amount, sim_world)
+        super::deplete_resource(
+            &mut OwnedLiveUnit { owner, unit: crate::ids::UnitHandle::from_u64(unit) },
+            amount,
+            sim_world,
+        )
     }
     pub(crate) fn nearest_tile_in(world: &crate::World, (unit, other): (u64, u64)) -> (f32, i64, i64) {
         nearest_tile_from(world, crate::units::rec::unit_in(world, unit), other)

@@ -345,7 +345,7 @@ impl UnitKey {
     /// Network messages follow RTSWorld::GetUnit through the player slot
     /// encoded in the high byte, including during a staged reload.
     pub(crate) fn message(id: u32, sim_world: &ee_sim::World) -> Option<Self> {
-        let roster = world_rts(&sim_world.shared);
+        let roster = sim_world.rts_record;
         let slot = id >> 24;
         if slot >= roster.mNumPlayers {
             return None;
@@ -591,11 +591,6 @@ pub fn user_interface() -> std::sync::Arc<crate::ui_runtime::ui_objects::EeScree
     crate::ui_runtime::ui_objects::ui().expect("gUserInterface")
 }
 
-// gWorld's two records (`RTSWorld`'s, `EEWorld`'s): global_objects owns them; copies to read, closures to write.
-pub use super::global_objects::{
-    with_world_fields, with_world_fields_mut, with_world_rts, with_world_rts_mut, world_fields, world_rts,
-};
-
 // `gGamePreferences`' settings (`GetSettings()`): global_objects owns them; reads are shared and writes scoped.
 pub use super::global_objects::{settings_snapshot, with_settings, with_settings_mut};
 
@@ -604,12 +599,12 @@ pub fn world_handle(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
     super::global_objects::world_key(shared)
 }
 
-pub fn player_at(shared: &ee_sim::world::game_hooks::SharedWorld, i: usize) -> P {
-    world_rts(shared).mPlayers[i] as P
+pub fn player_at(world: &ee_sim::World, i: usize) -> P {
+    world.rts_record.mPlayers[i] as P
 }
 
-pub fn current_player_in(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
-    player_at(shared, world_fields(shared).mCurrentPlayer as usize)
+pub fn current_player_in(world: &ee_sim::World) -> P {
+    player_at(world, world.world_record.mCurrentPlayer as usize)
 }
 
 #[cfg(test)]
@@ -628,7 +623,7 @@ mod tests {
             mGameOver: true,
             ..Default::default()
         });
-        assert!(clock.snapshot().is_none());
+        assert!(world.published_physics().is_none());
         let status = PhysicsStatus::of(&world);
         world.install_legacy_physics(Default::default());
         assert_eq!((status.game_ms, status.game_clock, status.ticks), (-25, 12.5, u32::MAX));
@@ -692,13 +687,13 @@ mod tests {
 
     #[test]
     fn world_records_are_isolated_between_sessions() {
-        let a = ee_sim::World::new();
+        let mut a = ee_sim::World::new();
         let b = ee_sim::World::new();
         assert_ne!(world_handle(&a.shared), world_handle(&b.shared));
-        with_world_rts_mut(&a.shared, |r| r.mPopulationLimit = 3);
-        with_world_fields_mut(&a.shared, |r| r.mCurrentPlayer = 2);
-        assert_eq!(world_rts(&b.shared).mPopulationLimit, 0);
-        assert_eq!(world_fields(&b.shared).mCurrentPlayer, 0);
+        a.rts_record.mPopulationLimit = 3;
+        a.world_record.mCurrentPlayer = 2;
+        assert_eq!(b.rts_record.mPopulationLimit, 0);
+        assert_eq!(b.world_record.mCurrentPlayer, 0);
         assert_eq!(std::mem::offset_of!(super::super::global_objects::WorldM, rts), 0);
     }
 
@@ -932,7 +927,7 @@ pub mod dop {
 
     #[derive(Clone, Copy)]
     pub struct ImageClass {
-        pub handle: P,
+        pub handle: ee_sim::ids::UnitClassHandle,
         pub tree: bool,
         pub obstacle: bool,
         pub faces_camera: bool,
@@ -955,7 +950,7 @@ pub mod dop {
         pub owner: P,
         pub class: Option<ImageClass>,
         pub live_foundation: bool,
-        pub model: P,
+        pub model: ee_sim::world::unit_class_fields::GraphicObjectHandle,
         pub maximum: Option<i32>,
     }
 
@@ -984,14 +979,14 @@ pub mod dop {
         });
         let model = object
             .complex_fields()
-            .map_or_else(|| upgrade.map_or(0, |up| up.model_handle() as P), |cx| cx.mModel.raw());
+            .map_or_else(|| upgrade.map_or(Default::default(), |up| up.links.mModel), |cx| cx.mModel);
         Image {
             object,
             owner: owner as P,
             class: class.map(|c| {
                 let f = &c.fields;
                 ImageClass {
-                    handle: c.as_handle().raw(),
+                    handle: c.as_handle(),
                     tree: f.mIsTree,
                     obstacle: f.mIsObstacle,
                     faces_camera: f.mFacesCamera,

@@ -95,7 +95,8 @@ impl ReentrantMutex {
     }
 
     /// How many times the calling thread has entered it (0 when another thread or none owns it).
-    pub fn held_by_current(&self) -> u32 {
+    #[cfg(test)]
+    fn held_by_current(&self) -> u32 {
         let s = lock(&self.state);
         if s.owner == Some(std::thread::current().id()) {
             s.count
@@ -310,9 +311,6 @@ impl ReadWriteLock {
     pub const fn new() -> Self {
         ReadWriteLock { state: Mutex::new(RwState { readers: 0, writer: false }), changed: Condvar::new() }
     }
-    fn id(&self) -> usize {
-        std::ptr::from_ref(self) as usize
-    }
     pub fn read_count(&self) -> u32 {
         lock(&self.state).readers
     }
@@ -322,11 +320,8 @@ impl ReadWriteLock {
             s = self.changed.wait(s).unwrap_or_else(PoisonError::into_inner);
         }
         s.readers += 1;
-        drop(s);
-        super::held::note(self.id(), 1, 0);
     }
     pub fn read_unlock(&self) {
-        super::held::note(self.id(), -1, 0);
         let mut s = lock(&self.state);
         if s.readers > 0 {
             s.readers -= 1;
@@ -341,11 +336,8 @@ impl ReadWriteLock {
             s = self.changed.wait(s).unwrap_or_else(PoisonError::into_inner);
         }
         s.writer = true;
-        drop(s);
-        super::held::note(self.id(), 0, 1);
     }
     pub fn write_unlock(&self) {
-        super::held::note(self.id(), 0, -1);
         let mut s = lock(&self.state);
         if s.writer {
             s.writer = false;

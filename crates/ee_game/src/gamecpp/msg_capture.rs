@@ -158,7 +158,7 @@ fn inputs(r: &mut Record, m: P) {
     for i in 0..n {
         let input = crate::lle::netrecord::input_at(m as usize, i as usize) as P;
         let input_type = i64::from(crate::lle::nemsg::message_type(input));
-        if (0x20..=0x3c).contains(&input_type) {
+        if (0x20..=0x3a).contains(&input_type) {
             engine_message(r, input);
         } else {
             exported(r, input);

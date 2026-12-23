@@ -3,11 +3,13 @@
 //! renderer's own table, never an address.
 
 use std::borrow::Cow;
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
 use super::ids::{Id, Table};
 use super::models::{AddressMode, StageOp};
 use super::texture_files::{self, TextureFiles, TexturePack, TextureRequest};
+use crate::holder::{Held, Holder};
 
 /// An RGBA image, 8 bits a channel, top row first.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +52,7 @@ impl Image {
     /// The next MIP level: half the size each way (at least 1), filtered as the classic textures' MIP levels were
     /// made (`DX7Surface::Copy32BitWithFilter`: each texel the bilinear sample at its centre, rounded to even).
     pub fn half(&self) -> Image {
-        use crate::dx7::filter::{copy_with_filter, Rect};
+        use crate::renderer::filter::{copy_with_filter, Rect};
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
         let mut out = vec![0u32; (width * height) as usize];
         let rect = |w: u32, h: u32| Rect { left: 0.0, top: 0.0, right: w as f32, bottom: h as f32 };
@@ -58,7 +60,7 @@ impl Image {
         let source: Vec<u32> =
             self.rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| u32::from_le_bytes([b, g, r, a])).collect();
         copy_with_filter(
-            &crate::dx7::surfobj::FormatOps(crate::gestate::PixelFormatId::A8R8G8B8),
+            &crate::renderer::filter::FormatOps(crate::gestate::PixelFormatId::A8R8G8B8),
             rect(self.width, self.height),
             rect(width, height),
             self.width,
@@ -104,17 +106,16 @@ pub fn levels(image: Image, load: TextureLoad) -> Vec<Image> {
 }
 
 /// Like [`levels`], packing the top level and filtering every MIP level in 16-bit `A4R4G4B4` (`DX7Surface` +
-/// `CopyWithFilter` with `kPixelFormatA4R4G4B4`), then expanding each level's 4-bit channels as `nibble * 17`
-/// (`gx/format.rs::to_bgra`) for GPU upload. Matches classic `load_cliff_textures` (`pixel_depth: 16, has_alpha: true`).
+/// `CopyWithFilter` with `kPixelFormatA4R4G4B4`), then expanding each level's 4-bit channels as `nibble * 17` for GPU upload. Matches classic `load_cliff_textures` (`pixel_depth: 16, has_alpha: true`).
 pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
-    use crate::dx7::filter::{copy_with_filter, Rect};
-    use crate::ge::pixel;
+    use crate::renderer::filter::{copy_with_filter, Rect};
+    use ee_data::pixel;
     const A4R4G4B4: crate::gestate::PixelFormatId = crate::gestate::PixelFormatId::A4R4G4B4;
 
     if load.opaque {
         image.rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
     }
-    let ops = crate::dx7::surfobj::FormatOps(A4R4G4B4);
+    let ops = crate::renderer::filter::FormatOps(A4R4G4B4);
     let mut w = image.width;
     let mut h = image.height;
     let mut buf: Vec<u16> = image
@@ -122,7 +123,7 @@ pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
         .as_chunks::<4>()
         .0
         .iter()
-        .map(|&[r, g, b, a]| pixel::pack(A4R4G4B4, u32::from(r), u32::from(g), u32::from(b), u32::from(a)) as u16)
+        .map(|&channels| pixel::pack_channels(A4R4G4B4, channels.map(u32::from)) as u16)
         .collect();
     let half_a4 = |src: &[u16], sw: u32, sh: u32| -> (Vec<u16>, u32, u32) {
         let (dw, dh) = ((sw / 2).max(1), (sh / 2).max(1));
@@ -311,7 +312,7 @@ pub struct TextureStage {
 
 impl TextureStage {
     /// The stage GE's modes ask for (`GETStage`'s colour and alpha operations, addressing and MIP bias; the bias
-    /// clamped as GX clamped it).
+    /// clamped as the original's).
     pub fn from_ge(color_mode: u32, alpha_mode: u32, addressing: u32, mip_map_bias: f32) -> TextureStage {
         TextureStage {
             mip_map_bias: mip_map_bias.clamp(-16.0, 15.99),
@@ -508,27 +509,20 @@ pub struct TextureTables {
 }
 
 /// The renderer's textures, shared with the game's loaders: a load or a release reaches them from any thread without
-/// the graphics system, and the passes borrow them while they draw. One thread holds them at a time; the graphics
-/// thread takes them only while it holds the system (system, then textures), a loader takes them alone.
+/// the graphics system, and a pass takes the views it draws with ([`TextureLibrary::views`]) before it draws. One
+/// thread holds them at a time; the graphics thread takes them only while it holds the system (system, then textures),
+/// a loader takes them alone.
 #[derive(Default)]
 pub struct TextureLibrary {
     tables: parking_lot::Mutex<TextureTables>,
-    /// the thread holding the tables (its [`thread_key`]; 0 when none), to catch a lock again on that thread
-    holder: std::sync::atomic::AtomicUsize,
-}
-
-/// This thread's key: the address of a thread-local, unique among the live threads.
-fn thread_key() -> usize {
-    thread_local! {
-        static KEY: u8 = const { 0 };
-    }
-    KEY.with(|k| std::ptr::from_ref(k) as usize)
+    holder: Holder,
 }
 
 /// Part of the texture tables, held by this thread until dropped.
 pub struct TexturesHeld<'a, T> {
+    // dropped before the lock is released
+    _holder: Held<'a>,
     held: parking_lot::MappedMutexGuard<'a, T>,
-    holder: &'a std::sync::atomic::AtomicUsize,
 }
 
 impl<T> std::ops::Deref for TexturesHeld<'_, T> {
@@ -544,24 +538,11 @@ impl<T> std::ops::DerefMut for TexturesHeld<'_, T> {
     }
 }
 
-impl<T> Drop for TexturesHeld<'_, T> {
-    fn drop(&mut self) {
-        // released before the lock is (the guard drops after this): no other thread sees its own key here
-        self.holder.store(0, std::sync::atomic::Ordering::Release);
-    }
-}
-
 impl TextureLibrary {
     fn held<T>(&self, part: impl FnOnce(&mut TextureTables) -> &mut T) -> TexturesHeld<'_, T> {
-        use std::sync::atomic::Ordering;
-        let me = thread_key();
-        assert!(
-            self.holder.load(Ordering::Acquire) != me,
-            "the texture library is locked again on the thread that holds it"
-        );
+        self.holder.check("the texture library is locked again on the thread that holds it");
         let held = parking_lot::MutexGuard::map(self.tables.lock(), part);
-        self.holder.store(me, Ordering::Release);
-        TexturesHeld { held, holder: &self.holder }
+        TexturesHeld { _holder: self.holder.mark(), held }
     }
 
     /// Load a model texture. The read which chooses the pack and counts the frames has already
@@ -633,9 +614,45 @@ impl TextureLibrary {
         self.held(|t| &mut t.textures)
     }
 
+    /// The views of `ids` on `device`, a texture uploaded at its first use. A pass takes them all before it draws, so
+    /// that no loader waits for the driver: a submit can take as long as the GPU does.
+    pub fn views(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        ids: impl IntoIterator<Item = Option<TextureId>>,
+    ) -> TextureViews {
+        let mut views = HashMap::new();
+        let mut textures = self.textures();
+        for id in ids.into_iter().flatten() {
+            if let Entry::Vacant(entry) = views.entry(id) {
+                let mip_mapped = textures.mip_mapped(id);
+                if let Some(view) = textures.view(device, queue, id) {
+                    entry.insert((view.clone(), mip_mapped));
+                }
+            }
+        }
+        TextureViews(views)
+    }
+
     /// The textures materials hold.
     pub fn animated(&self) -> TexturesHeld<'_, AnimatedTextures> {
         self.held(|t| &mut t.animated)
+    }
+}
+
+/// The views a pass draws with, its own: a texture dropped from the library meanwhile is still drawn.
+pub struct TextureViews(HashMap<TextureId, (wgpu::TextureView, bool)>);
+
+impl TextureViews {
+    /// The view of `texture` (None: untextured, or a stale id).
+    pub fn get(&self, texture: Option<TextureId>) -> Option<&wgpu::TextureView> {
+        self.0.get(&texture?).map(|(view, _)| view)
+    }
+
+    /// Whether `texture` has a MIP chain.
+    pub fn mip_mapped(&self, texture: Option<TextureId>) -> bool {
+        texture.and_then(|id| self.0.get(&id)).is_some_and(|(_, mip_mapped)| *mip_mapped)
     }
 }
 

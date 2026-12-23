@@ -18,15 +18,15 @@ use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TargetScreen {
     /// `EEFOFindNewTargetNearOldTarget(target, distance squared)`: alive and nearer to the old target
-    NearOld { target: u64, range: f32 },
+    NearOld { target: Option<UnitHandle>, range: f32 },
     /// `EEFOFindNewTargetInMeleeRange(unit, target)`: alive and nearer to the unit than its target was
     /// (`ee_units_melee_screen`; `range` the target's hit distance squared, from the constructor)
-    Melee { unit: u64, range: f32 },
+    Melee { unit: Option<UnitHandle>, range: f32 },
 }
 /// `EEIsLineToUnitBlocked`'s outputs for a search (the blocker and two tiles, from -10000).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsSrLine {
-    pub blocker: u64,
+    pub blocker: Option<UnitHandle>,
     pub x: i32,
     pub y: i32,
 }
@@ -77,12 +77,12 @@ pub(super) fn candidate(
     }
 }
 
-pub(super) fn neighbors(units: &crate::world::unit::Units, unit: u64) -> [u64; 2] {
+pub(super) fn neighbors(units: &crate::world::unit::Units, unit: Option<UnitHandle>) -> [Option<UnitHandle>; 2] {
     let links = units
         .get_by_handle(unit)
         .and_then(|u| crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)))
         .and_then(|id| units.get(id)?.tile_node);
-    links.map_or([0, 0], |links| [links.prev as u64, links.next as u64])
+    links.map_or([None; 2], |links| [links.prev, links.next].map(UnitHandle::from_raw))
 }
 
 /// Keep targeting weights with the rest of the search snapshot, even if the source unit is gone.
@@ -121,28 +121,33 @@ pub enum TargetMode {
 /// Unit links, classes and capture IDs read together between combat calls.
 /// The view cannot invoke a reachability, visibility or retarget callback.
 pub trait SearchData {
-    fn tile(&self, t: u64) -> (i32, i32);
-    fn position(&self, t: u64) -> (f32, f32);
-    fn target(&self, t: u64) -> EeCombatSearchTarget;
-    fn nature(&self, t: u64) -> bool;
-    fn wall(&self, t: u64) -> bool;
-    fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate;
-    fn attacked_by(&mut self, unit: u64, t: u64) -> bool;
-    fn visible_class(&mut self, unit: u64, t: u64, mode: TargetMode) -> Option<UnitClassHandle>;
+    fn tile(&self, t: Option<UnitHandle>) -> (i32, i32);
+    fn position(&self, t: Option<UnitHandle>) -> (f32, f32);
+    fn target(&self, t: Option<UnitHandle>) -> EeCombatSearchTarget;
+    fn nature(&self, t: Option<UnitHandle>) -> bool;
+    fn wall(&self, t: Option<UnitHandle>) -> bool;
+    fn candidate(&mut self, unit: Option<UnitHandle>, t: Option<UnitHandle>, technology: TechnologyOwner) -> Candidate;
+    fn attacked_by(&mut self, unit: Option<UnitHandle>, t: Option<UnitHandle>) -> bool;
+    fn visible_class(
+        &mut self,
+        unit: Option<UnitHandle>,
+        t: Option<UnitHandle>,
+        mode: TargetMode,
+    ) -> Option<UnitClassHandle>;
 
-    fn stats(&self, unit: u64) -> EeCombatSearchIn;
+    fn stats(&self, unit: Option<UnitHandle>) -> EeCombatSearchIn;
     fn pursuit_record(&self) -> Option<Record>;
-    fn footprint(&mut self, unit: u64, target: u64) -> (i32, i32);
-    fn neighbors(&mut self, unit: u64) -> [u64; 2];
-    fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool;
-    fn complex(&mut self, unit: u64) -> u64;
-    fn id(&mut self, unit: u64) -> i32;
-    fn class(&mut self, unit: u64) -> Option<UnitClassHandle>;
+    fn footprint(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> (i32, i32);
+    fn neighbors(&mut self, unit: Option<UnitHandle>) -> [Option<UnitHandle>; 2];
+    fn pursuing(&mut self, t: Option<UnitHandle>, unit: Option<UnitHandle>, include_gather: bool) -> bool;
+    fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle>;
+    fn id(&mut self, unit: Option<UnitHandle>) -> i32;
+    fn class(&mut self, unit: Option<UnitHandle>) -> Option<UnitClassHandle>;
     fn priest(&mut self, class: Option<UnitClassHandle>) -> bool;
-    fn can_attack_class(&mut self, unit: u64, class: Option<UnitClassHandle>) -> bool;
-    fn has_ignored(&mut self, unit: u64) -> bool;
+    fn can_attack_class(&mut self, unit: Option<UnitHandle>, class: Option<UnitClassHandle>) -> bool;
+    fn has_ignored(&mut self, unit: Option<UnitHandle>) -> bool;
 
-    fn attackable(&mut self, unit: u64, target: u64) -> bool {
+    fn attackable(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
         let class = self.class(target);
         self.can_attack_class(unit, class)
     }
@@ -151,29 +156,60 @@ pub trait SearchData {
 pub trait SrHost {
     type Data<'w>: SearchData;
     fn read<R>(&mut self, f: impl FnOnce(&mut Self::Data<'_>) -> R, sim_world: &crate::World) -> R;
-    fn list_stats(&mut self, unit: u64, sim_world: &crate::World) -> EeCombatSearchIn;
+    fn list_stats(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeCombatSearchIn;
     fn region_part_allowed(
         &mut self,
-        unit: u64,
-        target_and_class: (u64, UnitClassHandle),
+        unit: Option<UnitHandle>,
+        target_and_class: (Option<UnitHandle>, UnitClassHandle),
         sim_world: &mut crate::World,
     ) -> bool;
-    fn can_convert(&mut self, unit: u64, t: u64, sim_world: &mut crate::World) -> bool;
-    fn ignored(&mut self, unit: u64, t: u64, check_location: bool, sim_world: &mut crate::World) -> bool;
-    fn ignore(&mut self, unit: u64, t: u64, sim_world: &mut crate::World);
-    fn retarget(&mut self, unit: u64, goal: Option<GoalId>, t: u64, sim_world: &mut crate::World);
-    fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32, sim_world: &mut crate::World) -> f32;
-    fn attack_factor(&mut self, unit: u64, t: u64, sim_world: &crate::World) -> f32;
+    fn can_convert(&mut self, unit: Option<UnitHandle>, t: Option<UnitHandle>, sim_world: &mut crate::World) -> bool;
+    fn ignored(
+        &mut self,
+        unit: Option<UnitHandle>,
+        t: Option<UnitHandle>,
+        check_location: bool,
+        sim_world: &mut crate::World,
+    ) -> bool;
+    fn ignore(&mut self, unit: Option<UnitHandle>, t: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn retarget(
+        &mut self,
+        unit: Option<UnitHandle>,
+        goal: Option<GoalId>,
+        t: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    );
+    fn distance_squared(
+        &mut self,
+        unit: Option<UnitHandle>,
+        t: Option<UnitHandle>,
+        x: f32,
+        y: f32,
+        sim_world: &mut crate::World,
+    ) -> f32;
+    fn attack_factor(&mut self, unit: Option<UnitHandle>, t: Option<UnitHandle>, sim_world: &crate::World) -> f32;
     /// `EESimCaptureRecord::Active()`
     fn begin_record(&self, tag: u32) -> Option<Record>;
     /// a record's `Commit()`
     fn commit(&mut self, record: &Record);
-    fn line_blocked(&mut self, unit: u64, target: u64, line: &mut EeUnitsSrLine, sim_world: &crate::World) -> bool;
-    fn reachable(&mut self, unit: u64, target: u64, tile: &mut [i32; 2], sim_world: &mut crate::World) -> bool;
+    fn line_blocked(
+        &mut self,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        line: &mut EeUnitsSrLine,
+        sim_world: &crate::World,
+    ) -> bool;
+    fn reachable(
+        &mut self,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        tile: &mut [i32; 2],
+        sim_world: &mut crate::World,
+    ) -> bool;
     fn screen_unit(
         &mut self,
         screen: TargetScreen,
-        candidate: u64,
+        candidate: Option<UnitHandle>,
         area: &EeCombatFindTargetIn,
         sim_world: &mut crate::World,
     ) -> Option<RegionCandidate>;
@@ -190,7 +226,7 @@ enum Kind {
 struct Search<'h, H: SrHost + ?Sized> {
     h: &'h mut H,
     kind: Kind,
-    unit: u64,
+    unit: Option<UnitHandle>,
     tile: [i32; 2],
     record: Option<Record>,
     trace: Vec<i32>,
@@ -201,7 +237,7 @@ impl<H: SrHost + ?Sized> Search<'_, H> {
     /// Recheck a sorted candidate after earlier scores may have changed it.
     fn region<R>(
         &mut self,
-        t: u64,
+        t: Option<UnitHandle>,
         area: Option<&EeCombatSearchIn>,
         read: impl FnOnce(&H::Data<'_>) -> R,
         sim_world: &crate::World,
@@ -223,18 +259,18 @@ impl<H: SrHost + ?Sized> Search<'_, H> {
 
     /// A region entry is already a complex unit. For a list entry read its
     /// link, goal and goal target in the same world as the candidate.
-    fn pursuing(&mut self, t: u64, sim_world: &crate::World) -> bool {
+    fn pursuing(&mut self, t: Option<UnitHandle>, sim_world: &crate::World) -> bool {
         self.h.read(
             |data| {
                 let target = if self.kind == Kind::Regions { t } else { data.complex(t) };
-                target != 0 && data.pursuing(target, self.unit, false)
+                target.is_some() && data.pursuing(target, self.unit, false)
             },
             sim_world,
         )
     }
 
     /// a handle's complex unit: the region's own, a list unit's `mComplexUnit`
-    fn complex(&mut self, handle: u64, sim_world: &crate::World) -> u64 {
+    fn complex(&mut self, handle: Option<UnitHandle>, sim_world: &crate::World) -> Option<UnitHandle> {
         if self.kind == Kind::Regions {
             handle
         } else {
@@ -245,11 +281,9 @@ impl<H: SrHost + ?Sized> Search<'_, H> {
 
 impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
     fn unit_tile(&mut self, t: Option<UnitHandle>, sim_world: &crate::World) -> (i32, i32) {
-        let t = UnitHandle::opt_u64(t);
         self.h.read(|data| data.tile(t), sim_world)
     }
     fn target(&mut self, t: Option<UnitHandle>, sim_world: &crate::World) -> EeCombatSearchTarget {
-        let t = UnitHandle::opt_u64(t);
         self.h.read(|data| data.target(t), sim_world)
     }
     fn region_position(
@@ -258,7 +292,6 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         area: &EeCombatSearchIn,
         sim_world: &crate::World,
     ) -> Option<(f32, f32)> {
-        let t = UnitHandle::opt_u64(t);
         self.region(t, Some(area), |data| data.position(t), sim_world)
     }
     fn region_target(
@@ -267,18 +300,15 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         area: Option<&EeCombatSearchIn>,
         sim_world: &crate::World,
     ) -> Option<EeCombatSearchTarget> {
-        let t = UnitHandle::opt_u64(t);
         self.region(t, area, |data| data.target(t), sim_world)
     }
     fn list_links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [Option<UnitHandle>; 2] {
-        let unit = UnitHandle::opt_u64(unit);
-        self.h.read(|data| data.neighbors(unit), sim_world).map(UnitHandle::from_u64)
+        self.h.read(|data| data.neighbors(unit), sim_world)
     }
     fn dummy_head(&mut self, unit: Option<UnitHandle>) -> bool {
         unit == UnitHandle::from_raw(crate::units::placement::HEAD)
     }
     fn visible_target(&mut self, t: Option<UnitHandle>, list: bool, sim_world: &mut crate::World) -> bool {
-        let t = UnitHandle::opt_u64(t);
         debug_assert_eq!(list, self.kind == Kind::AlongList);
         let class = self.h.read(
             |data| {
@@ -303,7 +333,6 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         class.is_some_and(|class| list || self.h.region_part_allowed(self.unit, (t, class), sim_world))
     }
     fn priest(&mut self, t: Option<UnitHandle>, sim_world: &crate::World) -> bool {
-        let t = UnitHandle::opt_u64(t);
         // Region scoring tests the candidate. List scoring tests the searching unit.
         self.h.read(
             |data| {
@@ -314,12 +343,10 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         )
     }
     fn can_priest_convert(&mut self, t: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
-        let t = UnitHandle::opt_u64(t);
         let target = self.complex(t, sim_world);
-        target != 0 && self.h.can_convert(self.unit, target, sim_world)
+        target.is_some() && self.h.can_convert(self.unit, target, sim_world)
     }
     fn can_attack_class(&mut self, t: Option<UnitHandle>, sim_world: &crate::World) -> bool {
-        let t = UnitHandle::opt_u64(t);
         // List scoring still asks for the class of a missing complex unit.
         self.h.read(
             |data| {
@@ -330,11 +357,10 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         )
     }
     fn ignored(&mut self, t: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
-        let t = UnitHandle::opt_u64(t);
         let target = self.h.read(
             |data| {
                 if !data.has_ignored(self.unit) {
-                    return 0;
+                    return None;
                 }
                 if self.kind == Kind::Regions {
                     t
@@ -344,27 +370,22 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
             },
             sim_world,
         );
-        target != 0 && self.h.ignored(self.unit, target, true, sim_world)
+        target.is_some() && self.h.ignored(self.unit, target, true, sim_world)
     }
     fn attacks_unit(&mut self, t: Option<UnitHandle>, sim_world: &crate::World) -> bool {
-        let t = UnitHandle::opt_u64(t);
         self.pursuing(t, sim_world)
     }
     fn hit_distance_squared(&mut self, unit: Option<UnitHandle>, x: f32, y: f32, sim_world: &mut crate::World) -> f32 {
-        let unit = UnitHandle::opt_u64(unit);
         self.h.distance_squared(self.unit, unit, x, y, sim_world)
     }
     fn attack_factor(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32 {
-        let unit = UnitHandle::opt_u64(unit);
         self.h.attack_factor(self.unit, unit, sim_world)
     }
     fn line_blocked(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
-        let unit = UnitHandle::opt_u64(unit);
-        let mut line = EeUnitsSrLine { blocker: 0, x: -10000, y: -10000 };
+        let mut line = EeUnitsSrLine { blocker: None, x: -10000, y: -10000 };
         self.h.line_blocked(self.unit, unit, &mut line, sim_world)
     }
     fn reachable(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
-        let unit = UnitHandle::opt_u64(unit);
         if self.kind == Kind::Regions {
             let mut tile: [i32; 2] = [0, 0];
             return self.h.reachable(self.unit, unit, &mut tile, sim_world);
@@ -373,12 +394,10 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
         self.h.reachable(self.unit, x, &mut self.tile, sim_world)
     }
     fn ignore(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        let unit = UnitHandle::opt_u64(unit);
         let x = self.complex(unit, sim_world);
         self.h.ignore(self.unit, x, sim_world);
     }
     fn trace(&mut self, unit: Option<UnitHandle>, code: i32, score: i32, sim_world: &crate::World) {
-        let unit = UnitHandle::opt_u64(unit);
         if self.record.is_none() {
             return;
         }
@@ -387,7 +406,7 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
     }
 }
 
-fn search<H: SrHost + ?Sized>(h: &mut H, kind: Kind, unit: u64) -> Search<'_, H> {
+fn search<H: SrHost + ?Sized>(h: &mut H, kind: Kind, unit: Option<UnitHandle>) -> Search<'_, H> {
     let record = h.begin_record(match kind {
         Kind::Regions => TAG_CBST,
         Kind::AlongList => TAG_CBSL,
@@ -396,8 +415,8 @@ fn search<H: SrHost + ?Sized>(h: &mut H, kind: Kind, unit: u64) -> Search<'_, H>
 }
 
 /// a unit's id in the CB** records (-1: none)
-fn capture_id<H: SearchData + ?Sized>(h: &mut H, unit: u64) -> i32 {
-    if unit == 0 {
+fn capture_id<H: SearchData + ?Sized>(h: &mut H, unit: Option<UnitHandle>) -> i32 {
+    if unit.is_none() {
         -1
     } else {
         h.id(unit)
@@ -418,7 +437,7 @@ pub type Walk<'w> = dyn FnMut(
 #[allow(clippy::too_many_arguments)]
 pub fn search_target<H: SrHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     area: [i32; 4],
     [x, y]: [i32; 2],
     regions: Option<&crate::combat::regions::EeCombatUnitRegions>,
@@ -426,7 +445,7 @@ pub fn search_target<H: SrHost + ?Sized>(
     scale: f32,
     walk: &mut Walk<'_>,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     let i = EeCombatSearchIn {
         x,
         y,
@@ -442,8 +461,7 @@ pub fn search_target<H: SrHost + ?Sized>(
     let out = walk(&i, regions, &mut s, sim_world);
     let trace = std::mem::take(&mut s.trace);
     if let Some(mut r) = s.record {
-        let (source, best) =
-            h.read(|data| (capture_id(data, unit), capture_id(data, UnitHandle::opt_u64(out.best))), sim_world);
+        let (source, best) = h.read(|data| (capture_id(data, unit), capture_id(data, out.best)), sim_world);
         r.i32(source);
         r.i32(x);
         r.i32(y);
@@ -460,40 +478,39 @@ pub fn search_target<H: SrHost + ?Sized>(
         r.i32(out.done);
         h.commit(&r);
     }
-    UnitHandle::opt_u64(out.best)
+    out.best
 }
 
 /// `EESearchTargetAlongList(unit, x, y, scale)`: the best target around (x, y) along the x-sorted unit list (`walk`:
 /// ee_combat's `search_along_list` from the unit); CBSL records it.
 pub fn search_along_list<H: SrHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     x: i32,
     y: i32,
     scale: f32,
     walk: &mut Walk<'_>,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     let stats = h.list_stats(unit, sim_world);
     walk_list(h, unit, [x, y], scale, stats, walk, sim_world)
 }
 
 fn walk_list<H: SrHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     [x, y]: [i32; 2],
     scale: f32,
     stats: EeCombatSearchIn,
     walk: &mut Walk<'_>,
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     let i = EeCombatSearchIn { x, y, scale, ..stats };
     let mut s = search(h, Kind::AlongList, unit);
     let out = walk(&i, None, &mut s, sim_world);
     let trace = std::mem::take(&mut s.trace);
     if let Some(mut r) = s.record {
-        let (source, best) =
-            h.read(|data| (capture_id(data, unit), capture_id(data, UnitHandle::opt_u64(out.best))), sim_world);
+        let (source, best) = h.read(|data| (capture_id(data, unit), capture_id(data, out.best)), sim_world);
         r.i32(source);
         r.i32(x);
         r.i32(y);
@@ -505,31 +522,30 @@ fn walk_list<H: SrHost + ?Sized>(
         r.i32(out.score);
         h.commit(&r);
     }
-    UnitHandle::opt_u64(out.best)
+    out.best
 }
 
 /// There is no gameplay callback in a pursuer walk. Resolve both directions,
 /// the chasing goals, the nearest footprint tiles and capture IDs together.
 struct Pursuit<'a, D> {
     data: &'a mut D,
-    source: u64,
+    source: Option<UnitHandle>,
     trace: Option<Vec<(i32, i32)>>,
 }
 
 impl<D: SearchData> crate::combat::pursuer::Pursuit for Pursuit<'_, D> {
     fn links(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> [Option<UnitHandle>; 2] {
-        self.data.neighbors(UnitHandle::opt_u64(unit)).map(UnitHandle::from_u64)
+        self.data.neighbors(unit)
     }
     fn head(&mut self, unit: Option<UnitHandle>) -> bool {
         unit == UnitHandle::from_raw(crate::units::placement::HEAD)
     }
     fn pursuing_tile(&mut self, unit: Option<UnitHandle>) -> Option<(i32, i32)> {
-        let unit = UnitHandle::opt_u64(unit);
         let complex = self.data.complex(unit);
-        (complex != 0 && self.data.pursuing(complex, self.source, true)).then(|| self.data.footprint(self.source, unit))
+        (complex.is_some() && self.data.pursuing(complex, self.source, true))
+            .then(|| self.data.footprint(self.source, unit))
     }
     fn distance(&mut self, unit: Option<UnitHandle>, distance: i32, _sim_world: &crate::World) {
-        let unit = UnitHandle::opt_u64(unit);
         if let Some(trace) = &mut self.trace {
             let complex = self.data.complex(unit);
             trace.push((self.data.id(complex), distance));
@@ -537,14 +553,18 @@ impl<D: SearchData> crate::combat::pursuer::Pursuit for Pursuit<'_, D> {
     }
 }
 
-pub fn pursuer_of<H: SrHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::World) -> u64 {
+pub fn pursuer_of<H: SrHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    sim_world: &crate::World,
+) -> Option<UnitHandle> {
     let (result, record) = h.read(
         |data| {
             let EeCombatSearchIn { unit_x: x, unit_y: y, .. } = data.stats(unit);
             let mut record = data.pursuit_record();
             let mut walk = Pursuit { data, source: unit, trace: record.as_ref().map(|_| Vec::new()) };
-            let best = crate::combat::pursuer::pursuer_of(UnitHandle::from_u64(unit), x, y, &mut walk, sim_world);
-            let result = best.map_or(0, |best| walk.data.complex(best.raw_u64()));
+            let best = crate::combat::pursuer::pursuer_of(unit, x, y, &mut walk, sim_world);
+            let result = best.and_then(|best| walk.data.complex(Some(best)));
             if let (Some(r), Some(trace)) = (&mut record, walk.trace) {
                 r.i32(capture_id(walk.data, unit));
                 r.i32(x);
@@ -570,14 +590,14 @@ pub fn pursuer_of<H: SrHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::W
 /// Keep that callback outside the candidate read.
 enum ScreenCheck {
     NearOld(crate::combat::cg_query::Measurement<6>),
-    Melee { unit: u64, hp: i32, range: f32 },
+    Melee { unit: Option<UnitHandle>, hp: i32, range: f32 },
 }
 
 impl TargetScreen {
     fn prepare(
         self,
         world: &crate::World,
-        candidate: u64,
+        candidate: Option<UnitHandle>,
         area: &EeCombatFindTargetIn,
     ) -> Option<(RegionCandidate, ScreenCheck)> {
         let (u, class) = super::rec::unit_and_class_in(world, candidate).expect("a candidate unit");
@@ -586,12 +606,9 @@ impl TargetScreen {
         }
         let entry = RegionCandidate { id: u.rts.mUnitID, multiple: class.is_some_and(|c| c.fields.mTileSize > 1) };
         let check = match self {
-            Self::NearOld { target, range } => ScreenCheck::NearOld(crate::combat::cg_query::near_old_in(
-                world,
-                u,
-                [candidate, target].map(UnitHandle::from_u64),
-                range,
-            )),
+            Self::NearOld { target, range } => {
+                ScreenCheck::NearOld(crate::combat::cg_query::near_old_in(world, u, [candidate, target], range))
+            }
             Self::Melee { unit, range } => ScreenCheck::Melee { unit, hp: u.unit.mHitPoints, range },
         };
         Some((entry, check))
@@ -601,7 +618,7 @@ impl TargetScreen {
 struct NewTarget<'h, H: SrHost + ?Sized> {
     h: &'h mut H,
     screen: TargetScreen,
-    unit: u64,
+    unit: Option<UnitHandle>,
 }
 
 impl<H: SrHost + ?Sized> TargetHost for NewTarget<'_, H> {
@@ -612,10 +629,9 @@ impl<H: SrHost + ?Sized> TargetHost for NewTarget<'_, H> {
         sim_world: &mut crate::World,
     ) -> Option<RegionCandidate> {
         let candidate = UnitHandle::opt_u64(candidate);
-        self.h.screen_unit(self.screen, candidate, area, sim_world)
+        self.h.screen_unit(self.screen, UnitHandle::from_u64(candidate), area, sim_world)
     }
     fn eligible(&mut self, t: Option<UnitHandle>, skip_kind: bool, sim_world: &mut crate::World) -> bool {
-        let t = UnitHandle::opt_u64(t);
         let technology = if skip_kind { TechnologyOwner::Skip } else { TechnologyOwner::Observer };
         let has_ignored = self.h.read(
             |data| {
@@ -643,7 +659,7 @@ fn target_bounds((x, y): (i32, i32), radius: i32) -> [i32; 4] {
 pub fn find_new_target<H: SrHost + ?Sized>(
     h: &mut H,
     screen: TargetScreen,
-    (goal, unit): (Option<GoalId>, u64),
+    (goal, unit): (Option<GoalId>, Option<UnitHandle>),
     tile: (i32, i32),
     radius: i32,
     skip_kind: bool,
@@ -656,7 +672,7 @@ pub fn find_new_target<H: SrHost + ?Sized>(
     let units = regions.map(|grid| units_in_area(&area, grid, &mut target, sim_world)).unwrap_or_default();
     let choice = choose_target(&units, skip_kind, &mut target, sim_world);
     if let Some(n) = choice {
-        h.retarget(unit, goal, UnitHandle::opt_u64(units[n]), sim_world);
+        h.retarget(unit, goal, units[n], sim_world);
     }
     if let Some(mut r) = h.begin_record(TAG_CBFT) {
         // Resolve all IDs after retargeting, then release the world before committing.
@@ -670,12 +686,12 @@ pub fn find_new_target<H: SrHost + ?Sized>(
                 r.i32(i32::from(matches!(screen, TargetScreen::Melee { .. })));
                 r.i32(units.len() as i32);
                 for &u in &units {
-                    let id = capture_id(data, UnitHandle::opt_u64(u));
+                    let id = capture_id(data, u);
                     r.i32(id);
                 }
                 r.i32(i32::from(choice.is_some()));
                 let chosen = UnitHandle::opt_u64(choice.and_then(|n| units[n]));
-                r.i32(capture_id(data, chosen));
+                r.i32(capture_id(data, UnitHandle::from_u64(chosen)));
             },
             sim_world,
         );
@@ -746,7 +762,7 @@ pub mod game {
             owner: &dyn crate::world::game_hooks::GameWorld,
             screen: TargetScreen,
             goal: Option<GoalId>,
-            unit: u64,
+            unit: Option<UnitHandle>,
             skip_kind: bool,
             sim_world: &mut crate::World,
         ) -> bool {
@@ -763,15 +779,17 @@ pub mod game {
 
     use crate::units::{cu_body, cu_fwd_view, cu_small, cu_world, host_fwd, rec, uck_dispatch, uu_body};
     impl SearchData for crate::units::uu_cases::View<'_> {
-        fn tile(&self, t: u64) -> (i32, i32) {
+        fn tile(&self, t: Option<UnitHandle>) -> (i32, i32) {
             rec::unit_in(self.0, t).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY))
         }
-        fn position(&self, t: u64) -> (f32, f32) {
-            let (_, u) = rec::UnitKey::ComplexOf(t).resolve(self.0).expect("a candidate with a complex unit");
+        fn position(&self, t: Option<UnitHandle>) -> (f32, f32) {
+            let (_, u) = rec::UnitKey::ComplexOf(UnitHandle::opt_u64(t))
+                .resolve(self.0)
+                .expect("a candidate with a complex unit");
             let p = &u.physical_model.location;
             (p.x(), p.y())
         }
-        fn target(&self, t: u64) -> EeCombatSearchTarget {
+        fn target(&self, t: Option<UnitHandle>) -> EeCombatSearchTarget {
             let (u, class) = rec::unit_and_class_in(self.0, t).expect("a candidate");
             let class = &class.expect("a candidate's class").fields;
             let stats =
@@ -783,18 +801,23 @@ pub mod game {
                 max_velocity: stats.mMaxVelocity,
             }
         }
-        fn nature(&self, t: u64) -> bool {
+        fn nature(&self, t: Option<UnitHandle>) -> bool {
             crate::world::UnitView::from_world_handle(self.0, t)
                 .and_then(|u| u.player_in(self.0))
                 .expect("an owner")
                 .id()
                 == 0
         }
-        fn wall(&self, t: u64) -> bool {
+        fn wall(&self, t: Option<UnitHandle>) -> bool {
             let class = rec::unit_and_class_in(self.0, t).and_then(|(_, class)| class).expect("a candidate's class");
             class.fields.mIsWall && !class.fields.mIsTower
         }
-        fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
+        fn candidate(
+            &mut self,
+            unit: Option<UnitHandle>,
+            t: Option<UnitHandle>,
+            technology: TechnologyOwner,
+        ) -> Candidate {
             use crate::units::player::PlayerQuery;
             let w = self.0;
             let Some((target, class)) = rec::unit_and_class_in(w, t) else { return Candidate::default() };
@@ -815,21 +838,34 @@ pub mod game {
             });
             Candidate { kind_six, ..candidate(w, observer, Some(target)) }
         }
-        fn attacked_by(&mut self, unit: u64, t: u64) -> bool {
-            crate::combat::leaves::is_attacked_by(self.0, UnitHandle::from_u64(unit), UnitHandle::from_u64(t))
+        fn attacked_by(&mut self, unit: Option<UnitHandle>, t: Option<UnitHandle>) -> bool {
+            crate::combat::leaves::is_attacked_by(self.0, unit, t)
         }
-        fn visible_class(&mut self, unit: u64, t: u64, mode: TargetMode) -> Option<UnitClassHandle> {
+        fn visible_class(
+            &mut self,
+            unit: Option<UnitHandle>,
+            t: Option<UnitHandle>,
+            mode: TargetMode,
+        ) -> Option<UnitClassHandle> {
             // Along the sorted list the class and health belong to the part, while
             // foundation and visibility tests use its complex unit.
             let w = self.0;
             let (target, class) = rec::unit_and_class_in(w, t)?;
             let class = class?;
-            let input = crate::units::uh_body::targetable_input(w, unit, crate::world::ClassView::from_class(class));
+            let input = crate::units::uh_body::targetable_input(
+                w,
+                UnitHandle::opt_u64(unit),
+                crate::world::ClassView::from_class(class),
+            );
             if !crate::combat::leaves::can_target_class(&input) {
                 return None;
             }
-            let complex = if mode == TargetMode::List { rec::complex_handle_in(w, t) } else { t };
-            if (complex != 0 && cu_fwd_view::is_foundation_in(w, complex))
+            let complex = if mode == TargetMode::List {
+                rec::complex_handle_in(w, UnitHandle::opt_u64(t))
+            } else {
+                UnitHandle::opt_u64(t)
+            };
+            if (complex != 0 && cu_fwd_view::is_foundation_in(w, UnitHandle::from_u64(complex)))
                 || (mode == TargetMode::List && target.unit.mHitPoints <= 0)
             {
                 return None;
@@ -844,7 +880,7 @@ pub mod game {
             ) && (mode == TargetMode::Region || !uck_dispatch::part_left_out_in(w, Some(class), complex)))
             .then_some(class)
         }
-        fn stats(&self, unit: u64) -> EeCombatSearchIn {
+        fn stats(&self, unit: Option<UnitHandle>) -> EeCombatSearchIn {
             rec::unit_and_class_in(self.0, unit)
                 .map_or_else(|| search_defaults(self.0), |(source, class)| search_stats(self.0, source, class))
         }
@@ -852,32 +888,35 @@ pub mod game {
             let recording = &self.0.shared.recording;
             recording.active().then(|| Record::for_recording(TAG_CBPU, recording.clone()))
         }
-        fn neighbors(&mut self, unit: u64) -> [u64; 2] {
+        fn neighbors(&mut self, unit: Option<UnitHandle>) -> [Option<UnitHandle>; 2] {
             neighbors(self.0.units(), unit)
         }
-        fn footprint(&mut self, unit: u64, target: u64) -> (i32, i32) {
-            let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.0, (unit, target));
+        fn footprint(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> (i32, i32) {
+            let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(
+                self.0,
+                (UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target)),
+            );
             (x as i32, y as i32)
         }
-        fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
-            host_fwd::pursuing_in(self.0, t, unit, include_gather)
+        fn pursuing(&mut self, t: Option<UnitHandle>, unit: Option<UnitHandle>, include_gather: bool) -> bool {
+            host_fwd::pursuing_in(self.0, UnitHandle::opt_u64(t), UnitHandle::opt_u64(unit), include_gather)
         }
-        fn complex(&mut self, unit: u64) -> u64 {
-            rec::complex_handle_in(self.0, unit)
+        fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
+            UnitHandle::from_u64(rec::complex_handle_in(self.0, UnitHandle::opt_u64(unit)))
         }
-        fn id(&mut self, unit: u64) -> i32 {
+        fn id(&mut self, unit: Option<UnitHandle>) -> i32 {
             rec::unit_in(self.0, unit).map_or(0, |u| u.rts.mUnitID as i32)
         }
-        fn class(&mut self, unit: u64) -> Option<UnitClassHandle> {
+        fn class(&mut self, unit: Option<UnitHandle>) -> Option<UnitClassHandle> {
             rec::unit_class_handle_in(self.0, unit)
         }
         fn priest(&mut self, class: Option<UnitClassHandle>) -> bool {
             self.0.unit_classes().by_handle(class).is_some_and(|c| c.fields.is_priest())
         }
-        fn can_attack_class(&mut self, unit: u64, class: Option<UnitClassHandle>) -> bool {
-            crate::units::uh_body::attack_class(self.0, unit, class)
+        fn can_attack_class(&mut self, unit: Option<UnitHandle>, class: Option<UnitClassHandle>) -> bool {
+            crate::units::uh_body::attack_class(self.0, UnitHandle::opt_u64(unit), class)
         }
-        fn has_ignored(&mut self, unit: u64) -> bool {
+        fn has_ignored(&mut self, unit: Option<UnitHandle>) -> bool {
             rec::unit_in(self.0, unit).is_some_and(|u| !u.complex.mIgnoredTargets.is_empty())
         }
     }
@@ -888,25 +927,39 @@ pub mod game {
             crate::units::uu_cases::read_records_in(self.owner, f, sim_world)
         }
 
-        fn list_stats(&mut self, unit: u64, sim_world: &crate::World) -> EeCombatSearchIn {
+        fn list_stats(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeCombatSearchIn {
             let (stats, recording) = self.read(|data| (data.stats(unit), data.0.shared.recording.clone()), sim_world);
             self.recording = Some(recording);
             stats
         }
         fn region_part_allowed(
             &mut self,
-            unit: u64,
-            (t, class): (u64, UnitClassHandle),
+            unit: Option<UnitHandle>,
+            (t, class): (Option<UnitHandle>, UnitClassHandle),
             sim_world: &mut crate::World,
         ) -> bool {
             // Flight reachability may change the gate before the part test.
             !cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t, sim_world)
-                && self.read(|data| !uck_dispatch::part_left_out_in(data.0, Some(class), t), sim_world)
+                && self.read(
+                    |data| !uck_dispatch::part_left_out_in(data.0, Some(class), UnitHandle::opt_u64(t)),
+                    sim_world,
+                )
         }
-        fn can_convert(&mut self, unit: u64, t: u64, sim_world: &mut crate::World) -> bool {
+        fn can_convert(
+            &mut self,
+            unit: Option<UnitHandle>,
+            t: Option<UnitHandle>,
+            sim_world: &mut crate::World,
+        ) -> bool {
             uu_body::game::can_priest_convert(self.owner, unit, t, sim_world)
         }
-        fn ignored(&mut self, unit: u64, t: u64, check_location: bool, sim_world: &mut crate::World) -> bool {
+        fn ignored(
+            &mut self,
+            unit: Option<UnitHandle>,
+            t: Option<UnitHandle>,
+            check_location: bool,
+            sim_world: &mut crate::World,
+        ) -> bool {
             cu_small::is_target_ignored(
                 &mut cu_body::game::Game::for_owner(self.owner),
                 unit,
@@ -915,31 +968,38 @@ pub mod game {
                 sim_world,
             )
         }
-        fn ignore(&mut self, unit: u64, t: u64, sim_world: &mut crate::World) {
+        fn ignore(&mut self, unit: Option<UnitHandle>, t: Option<UnitHandle>, sim_world: &mut crate::World) {
             cu_small::ignore_target(&mut cu_body::game::Game::for_owner(self.owner), unit, t, sim_world)
         }
-        fn retarget(&mut self, unit: u64, goal: Option<GoalId>, t: u64, sim_world: &mut crate::World) {
+        fn retarget(
+            &mut self,
+            unit: Option<UnitHandle>,
+            goal: Option<GoalId>,
+            t: Option<UnitHandle>,
+            sim_world: &mut crate::World,
+        ) {
             uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.owner), unit, goal, t, sim_world)
         }
-        fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32, sim_world: &mut crate::World) -> f32 {
-            crate::combat::cg_query::hit_distance_squared_for(
-                self.owner,
-                UnitHandle::from_u64(unit),
-                UnitHandle::from_u64(t),
-                (x, y),
-                sim_world,
-            )
+        fn distance_squared(
+            &mut self,
+            unit: Option<UnitHandle>,
+            t: Option<UnitHandle>,
+            x: f32,
+            y: f32,
+            sim_world: &mut crate::World,
+        ) -> f32 {
+            crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, t, (x, y), sim_world)
         }
-        fn attack_factor(&mut self, unit: u64, t: u64, sim_world: &crate::World) -> f32 {
-            crate::combat::captured::attack_factor_for(
-                self.owner,
-                UnitHandle::from_u64(unit),
-                UnitHandle::from_u64(t),
-                None,
-                sim_world,
-            )
+        fn attack_factor(&mut self, unit: Option<UnitHandle>, t: Option<UnitHandle>, sim_world: &crate::World) -> f32 {
+            crate::combat::captured::attack_factor_for(self.owner, unit, t, None, sim_world)
         }
-        fn line_blocked(&mut self, unit: u64, target: u64, line: &mut EeUnitsSrLine, sim_world: &crate::World) -> bool {
+        fn line_blocked(
+            &mut self,
+            unit: Option<UnitHandle>,
+            target: Option<UnitHandle>,
+            line: &mut EeUnitsSrLine,
+            sim_world: &crate::World,
+        ) -> bool {
             let (blocked, blocker, x, y) =
                 crate::units::uu_line::game::line_blocked_with_blocker(self.owner, unit, target, sim_world);
             if let Some(blocker) = blocker {
@@ -949,20 +1009,20 @@ pub mod game {
             line.y = y;
             blocked
         }
-        fn reachable(&mut self, unit: u64, target: u64, tile: &mut [i32; 2], sim_world: &mut crate::World) -> bool {
+        fn reachable(
+            &mut self,
+            unit: Option<UnitHandle>,
+            target: Option<UnitHandle>,
+            tile: &mut [i32; 2],
+            sim_world: &mut crate::World,
+        ) -> bool {
             let [tx, ty] = tile;
-            crate::combat::cg_query::is_attack_reachable_for(
-                self.owner,
-                UnitHandle::from_u64(unit),
-                UnitHandle::from_u64(target),
-                (tx, ty),
-                sim_world,
-            )
+            crate::combat::cg_query::is_attack_reachable_for(self.owner, unit, target, (tx, ty), sim_world)
         }
         fn screen_unit(
             &mut self,
             screen: TargetScreen,
-            candidate: u64,
+            candidate: Option<UnitHandle>,
             area: &EeCombatFindTargetIn,
             sim_world: &mut crate::World,
         ) -> Option<RegionCandidate> {
@@ -971,13 +1031,7 @@ pub mod game {
             let accepted = match check {
                 ScreenCheck::NearOld(measurement) => measurement.finish(recording.active().then_some(recording)),
                 ScreenCheck::Melee { unit, hp, range } => crate::combat::screen::ee_units_melee_screen(
-                    self.owner,
-                    recording,
-                    UnitHandle::from_u64(unit),
-                    UnitHandle::from_u64(candidate),
-                    hp,
-                    range,
-                    sim_world,
+                    self.owner, recording, unit, candidate, hp, range, sim_world,
                 ),
             };
             accepted.then_some(entry)
@@ -1024,9 +1078,9 @@ pub mod game {
         pub(in crate::units) fn run(
             self,
             owner: &dyn crate::world::game_hooks::GameWorld,
-            unit: u64,
+            unit: Option<UnitHandle>,
             sim_world: &mut crate::World,
-        ) -> u64 {
+        ) -> Option<UnitHandle> {
             match self {
                 Self::List { tile, recording, stats } => {
                     let mut game = Game { owner, recording: Some(recording) };
@@ -1039,7 +1093,7 @@ pub mod game {
                         &mut |i, _r, calls, sim_world| {
                             crate::combat::search::search_along_list(
                                 i,
-                                UnitHandle::from_u64(unit),
+                                unit,
                                 &mut SearchWorld { unit_regions: None, calls },
                                 sim_world,
                             )
@@ -1075,11 +1129,11 @@ pub mod game {
 
     pub fn search_along_list_in(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         [x, y]: [i32; 2],
         scale: f32,
         sim_world: &mut crate::World,
-    ) -> u64 {
+    ) -> Option<UnitHandle> {
         let mut game = Game { owner, recording: None };
         search_along_list(
             &mut game,
@@ -1090,7 +1144,7 @@ pub mod game {
             &mut |i, _r, calls, sim_world| {
                 crate::combat::search::search_along_list(
                     i,
-                    UnitHandle::from_u64(unit),
+                    unit,
                     &mut SearchWorld { unit_regions: None, calls },
                     sim_world,
                 )
@@ -1099,7 +1153,11 @@ pub mod game {
         )
     }
 
-    pub fn pursuer_of_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &crate::World) -> u64 {
+    pub fn pursuer_of_in(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: Option<UnitHandle>,
+        sim_world: &crate::World,
+    ) -> Option<UnitHandle> {
         let mut game = Game { owner, recording: None };
         pursuer_of(&mut game, unit, sim_world)
     }

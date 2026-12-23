@@ -1,10 +1,9 @@
 //! Loopback integration tests for `ee_net::net::tokio_host::TokioHost` (docs/progress/c2-tokio-plan.md C2.2).
 //!
 //! Covers:
-//! - TCP listen / accept / connect / send / recv / peek / close with `ee_net::net::native` event signalling
 //! - UDP datagram send_to / recv_from with async readability event re-arming
 //! - UDP LAN query (`collect_datagrams`) with a real-time `tokio::time` window (no busy poll)
-//! - Full `ee_net_tcp::plugin::Tcp<TokioHost>` publish + UDP game channel + TCP xfer channel loopback
+//! - Full `ee_net_tcp::plugin::Tcp<TokioHost>` publish and game datagrams over the loopback
 
 #![forbid(unsafe_code)]
 
@@ -12,108 +11,17 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ee_net::net::native::{self, Event};
+use ee_net::net::native;
 use ee_net::net::qhost::Wait;
 use ee_net::net::tokio_host::TokioHost;
 use ee_net::runtime::{NetRuntime, WORKER_THREADS};
-use ee_net_tcp::host::{Host, SocketError, SocketKind, EVENT_ACCEPT, EVENT_READ, MAX_BACKLOG};
+use ee_net_tcp::host::{Host, SocketError};
 use ee_net_tcp::plugin::{ProtocolError, Publication, Status, Tcp};
 
 const OK: Status = Ok(());
 
 fn loopback_addr(port: u16) -> SocketAddrV4 {
     SocketAddrV4::new(Ipv4Addr::LOCALHOST, port)
-}
-
-// Readiness is advisory. A nonblocking peek or recv can still report SocketError::WouldBlock,
-// which rearms the watcher. Require a fresh event for each retry within the original timeout.
-fn wait_for_tcp_read(event: &Event, reason: &str, mut read: impl FnMut() -> Result<usize, SocketError>) -> usize {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        assert!(!remaining.is_zero(), "timed out waiting for {reason}");
-        assert_eq!(
-            native::event_wait(event, remaining.as_millis().max(1) as u32),
-            Wait::Set,
-            "read_ev should fire on {reason}"
-        );
-        native::event_clear(event);
-        match read() {
-            Ok(n) => return n,
-            Err(error) => assert_eq!(error, SocketError::WouldBlock, "unexpected socket error on {reason}"),
-        }
-    }
-}
-
-#[test]
-fn tcp_listen_accept_connect_send_recv_close_with_events() {
-    let rt = NetRuntime::new().expect("NetRuntime::new");
-    let host = TokioHost::new(rt.net_handle());
-    assert_eq!(host.startup(), Ok(()));
-
-    let accept_ev = native::event_new();
-    let read_ev = native::event_new();
-
-    // 1. Bind & listen on 127.0.0.1:0
-    let listener = host.open(SocketKind::Stream).expect("a socket");
-    assert_eq!(host.set_non_blocking(listener, true), Ok(()));
-    assert_eq!(host.bind(listener, loopback_addr(0)), Ok(()));
-
-    let bound = host.local_address(listener).expect("bound");
-    assert_ne!(bound.port(), 0);
-    assert_eq!(host.listen(listener, MAX_BACKLOG), Ok(()));
-    assert_eq!(host.select_event(listener, &accept_ev, EVENT_ACCEPT), Ok(()));
-
-    // No connection yet -> SocketError::WouldBlock
-    assert_eq!(host.accept(listener), Err(SocketError::WouldBlock));
-
-    // 2. Client connects -> accept_ev fires from tokio accept loop
-    let client = host.open(SocketKind::Stream).expect("a socket");
-    assert_eq!(host.connect(client, bound), Ok(()));
-
-    assert_eq!(native::event_wait(&accept_ev, 2_000), Wait::Set, "accept_ev should fire on incoming TCP connection");
-    native::event_clear(&accept_ev);
-
-    let (server_conn, peer) = host.accept(listener).expect("a pending connection");
-    assert_eq!(*peer.ip(), Ipv4Addr::LOCALHOST);
-    assert_ne!(peer.port(), 0);
-
-    // 3. Register readability event on accepted connection
-    assert_eq!(host.select_event(server_conn, &read_ev, EVENT_READ), Ok(()));
-    let mut buf = [0u8; 64];
-    assert_eq!(host.recv(server_conn, &mut buf), Err(SocketError::WouldBlock));
-
-    // Peek on open idle stream -> SocketError::WouldBlock (is_alive == true)
-    let mut peek_byte = [0u8; 1];
-    assert_eq!(host.peek(server_conn, &mut peek_byte), Err(SocketError::WouldBlock));
-
-    // 4. Client -> Server send/recv with event notification and peek
-    let msg = b"hello tokio lockstep";
-    assert_eq!(host.send(client, msg), Ok(msg.len()));
-    let peeked = wait_for_tcp_read(&read_ev, "incoming TCP data", || host.peek(server_conn, &mut peek_byte));
-    assert_eq!(peeked, 1);
-    assert_eq!(peek_byte[0], b'h');
-
-    let n = host.recv(server_conn, &mut buf).expect("the message");
-    assert_eq!(&buf[..n], msg);
-
-    // 5. Server -> Client reply
-    let reply = b"ack from server";
-    assert_eq!(host.send(server_conn, reply), Ok(reply.len()));
-    let n = host.recv(client, &mut buf).expect("the reply");
-    assert_eq!(&buf[..n], reply);
-
-    // 6. Client closes -> server observes EOF (0)
-    assert_eq!(host.close(client), Ok(()));
-    let eof = wait_for_tcp_read(&read_ev, "peer EOF", || host.recv(server_conn, &mut buf));
-    assert_eq!(eof, 0);
-
-    assert_eq!(host.close(server_conn), Ok(()));
-    assert_eq!(host.close(listener), Ok(()));
-    assert_eq!(host.cleanup(), Ok(()));
-
-    drop(read_ev);
-    drop(accept_ev);
 }
 
 #[test]
@@ -123,15 +31,15 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
 
     let rx_ev = native::event_new();
 
-    let rx = host.open(SocketKind::Datagram).expect("a socket");
-    let tx = host.open(SocketKind::Datagram).expect("a socket");
+    let rx = host.open().expect("a socket");
+    let tx = host.open().expect("a socket");
     assert_eq!(host.bind(rx, loopback_addr(0)), Ok(()));
     assert_eq!(host.bind(tx, loopback_addr(0)), Ok(()));
 
     let rx_addr = host.local_address(rx).expect("bound");
     let tx_addr = host.local_address(tx).expect("bound");
 
-    assert_eq!(host.select_event(rx, &rx_ev, EVENT_READ), Ok(()));
+    assert_eq!(host.select_event(rx, &rx_ev), Ok(()));
 
     // Empty initially -> SocketError::WouldBlock
     let mut buf = [0u8; 64];
@@ -192,7 +100,7 @@ fn udp_lan_query_collect_datagrams_real_time_window() {
     let handle = rt.net_handle();
     let host = TokioHost::new(handle.clone());
 
-    let rx = host.open(SocketKind::Datagram).expect("a socket");
+    let rx = host.open().expect("a socket");
     assert_eq!(host.bind(rx, loopback_addr(0)), Ok(()));
 
     let rx_addr = host.local_address(rx).expect("bound");
@@ -226,18 +134,14 @@ fn udp_lan_query_collect_datagrams_real_time_window() {
 }
 
 #[test]
-fn tcp_plugin_lockstep_and_xfer_loopback() {
+fn a_game_plays_over_the_loopback() {
     let rt = NetRuntime::new().expect("NetRuntime::new");
     let data_ev = native::event_new();
-    let listen_ev = native::event_new();
-    let accept_ev = native::event_new();
     let client_ev = native::event_new();
-    let xfer_ev = native::event_new();
 
-    // 1. Publish server (xfer=true -> UDP game port + TCP xfer listen port, allow_duplicates=true skips LAN broadcast)
-    // Both peers need the same offset for the adjacent UDP/TCP ports. The old fixed pair 50434/50435
-    // is in Windows' ephemeral range. Spread attempts below that range and let publish bind the pair
-    // directly so another process cannot claim it between a probe and the real bind.
+    // 1. Publish the server (allow_duplicates=true skips the LAN broadcast). Both peers need the same offset. Spread the
+    // attempts below Windows' ephemeral range and let publish bind the port directly, so another process cannot claim it
+    // between a probe and the real bind.
     // AccessDenied: Windows can reserve an entire port range.
     let mut attempt = 0;
     let (server_tcp, server, port_offset) = loop {
@@ -247,11 +151,7 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
         let published = tcp.publish(&Publication {
             name: b"EEService",
             address: b"TestHost",
-            listening: false,
-            xfer: true,
             data_event: &data_ev,
-            listen_event: &listen_ev,
-            accept_event: &accept_ev,
             allow_duplicates: true,
             announce: false,
             adapter: 0,
@@ -269,9 +169,8 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
     let client_tcp = Arc::new(Tcp::new(TokioHost::with_port_offset(rt.net_handle(), port_offset)));
     assert_eq!(client_tcp.activate(), OK);
 
-    // 2. Client connects over UDP game channel (kind = 2) to 127.0.0.1
-    let client_conn =
-        client_tcp.connect(b"127.0.0.1", b"", b"", SocketKind::Datagram, &client_ev, 0).expect("client connection");
+    // 2. Client connects to 127.0.0.1
+    let client_conn = client_tcp.connect(b"127.0.0.1", b"", b"", &client_ev, 0).expect("client connection");
 
     // 3. Client sends initial handshake packet (byte[1] == 0x22 registers the client slot on the server)
     let mut hello = vec![0u8, 0x22, 0x01, 0x02, 0x03, 0x04];
@@ -296,82 +195,52 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
     // No more packets
     assert_eq!(client_tcp.receive(&client_conn, &mut recv_buf), Err(ProtocolError::WouldBlock));
 
-    // 5. Client opens TCP xfer connection; server accepts and sends xfer payload
-    let xfer_conn = client_tcp.connect_for_xfer(&client_conn, &xfer_ev).expect("xfer connection");
-
-    assert_eq!(
-        native::event_wait(&accept_ev, 2_000),
-        Wait::Set,
-        "server accept_ev should fire on client xfer TCP connect"
-    );
-    native::event_clear(&accept_ev);
-    server_tcp.accept_for_xfer(&server).expect("accepted xfer connection");
-
-    let xfer_payload = b"scenario-transfer-chunk";
-    assert_eq!(server_tcp.xfer_send_to(&server, 0, xfer_payload), OK);
-    assert_eq!(native::event_wait(&xfer_ev, 2_000), Wait::Set, "client xfer_ev should fire on TCP xfer data");
-    native::event_clear(&xfer_ev);
-    let received = client_tcp.xfer_receive(&mut recv_buf).expect("xfer bytes");
-    assert_eq!(&recv_buf[..received], xfer_payload);
-
-    // 6. Clean teardown
-    let _ = client_tcp.close_connection(xfer_conn);
+    // 5. Clean teardown
     let _ = client_tcp.close_connection(client_conn);
     assert_eq!(server_tcp.close_server(&server), OK);
     assert_eq!(client_tcp.deactivate(), OK);
     assert_eq!(server_tcp.deactivate(), OK);
 
-    drop(xfer_ev);
     drop(client_ev);
-    drop(accept_ev);
-    drop(listen_ev);
     drop(data_ev);
 }
 
-/// A restart replaces the local server: the old one's ports are closed and the new one binds them at once. `close` left
-/// the listener to an aborted task, so the bind could come first and fail. The runtime's workers are held here, as a busy
-/// machine may hold them: the ports must be free without any help from them.
+/// A restart replaces the local server: the old one's port is closed and the new one binds it at once. `close` left
+/// the socket to an aborted task, so the bind could come first and fail. The runtime's workers are held here, as a busy
+/// machine may hold them: the port must be free without any help from them.
 #[test]
 fn a_closed_port_is_free_at_once() {
     let rt = NetRuntime::new().expect("NetRuntime::new");
     let host = TokioHost::new(rt.net_handle());
     let event = native::event_new();
-    let open = |kind, port| {
-        let socket = host.open(kind).expect("a socket");
+    let open = |port| {
+        let socket = host.open().expect("a socket");
         assert_eq!(host.set_non_blocking(socket, true), Ok(()));
         assert_eq!(host.bind(socket, loopback_addr(port)), Ok(()), "port {port}");
-        if kind == SocketKind::Stream {
-            assert_eq!(host.listen(socket, MAX_BACKLOG), Ok(()), "port {port}");
-        }
-        assert_eq!(host.select_event(socket, &event, EVENT_READ), Ok(()));
+        assert_eq!(host.select_event(socket, &event), Ok(()));
         socket
     };
-    for kind in [SocketKind::Stream, SocketKind::Datagram] {
-        let old = open(kind, 0);
-        let port = host.local_address(old).expect("bound").port();
-        std::thread::sleep(Duration::from_millis(50)); // its task waits on the socket by now
-        let (release, held) = std::sync::mpsc::channel::<()>();
-        let held = Arc::new(std::sync::Mutex::new(held));
-        let running = Arc::new(std::sync::atomic::AtomicU32::new(0));
-        for _ in 0..WORKER_THREADS {
-            let (held, running) = (Arc::clone(&held), Arc::clone(&running));
-            rt.net_handle().spawn(async move {
-                running.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(5));
-            });
-        }
-        while running.load(std::sync::atomic::Ordering::SeqCst) < WORKER_THREADS as u32 {
-            std::thread::yield_now();
-        }
-        assert_eq!(host.close(old), Ok(()));
-        let probe = std::net::SocketAddr::from(loopback_addr(port));
-        let free = match kind {
-            SocketKind::Stream => std::net::TcpListener::bind(probe).map(drop),
-            SocketKind::Datagram => std::net::UdpSocket::bind(probe).map(drop),
-        };
-        drop(release);
-        free.unwrap_or_else(|e| panic!("port {port} is still taken after close: {e}"));
-        let new = open(kind, port);
-        assert_eq!(host.close(new), Ok(()));
+    let old = open(0);
+    let port = host.local_address(old).expect("bound").port();
+    std::thread::sleep(Duration::from_millis(50)); // its task waits on the socket by now
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = Arc::new(std::sync::Mutex::new(held));
+    let running = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    for _ in 0..WORKER_THREADS {
+        let (held, running) = (Arc::clone(&held), Arc::clone(&running));
+        rt.net_handle().spawn(async move {
+            running.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(5));
+        });
     }
+    while running.load(std::sync::atomic::Ordering::SeqCst) < WORKER_THREADS as u32 {
+        std::thread::yield_now();
+    }
+    assert_eq!(host.close(old), Ok(()));
+    let probe = std::net::SocketAddr::from(loopback_addr(port));
+    let free = std::net::UdpSocket::bind(probe).map(drop);
+    drop(release);
+    free.unwrap_or_else(|e| panic!("port {port} is still taken after close: {e}"));
+    let new = open(port);
+    assert_eq!(host.close(new), Ok(()));
 }

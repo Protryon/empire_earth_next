@@ -2,6 +2,7 @@
 //! the world, as pure functions of what they read. The game's entry points (uu_ffi.rs) read the members through
 //! `ee_sim::world`'s views; the C++ keeps forwarders for its callers.
 
+use crate::ids::{PlayerHandle, UnitHandle};
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeVector;
 
@@ -92,7 +93,7 @@ pub fn is_cloaked_enemy(on_map: bool, cloakable: bool, cloaked: bool, same_playe
 
 /// The cloak bits live on the complex part, while tile membership and the
 /// allegiance belong to the original unit. Either player can still be staged.
-pub fn cloaked_enemy_in(world: &crate::World, unit: &crate::world::Unit, viewer: u64) -> bool {
+pub fn cloaked_enemy_in(world: &crate::World, unit: &crate::world::Unit, viewer: Option<PlayerHandle>) -> bool {
     let Some(viewer) = world.player_by_handle(viewer) else {
         return false;
     };
@@ -118,7 +119,7 @@ pub fn cloaked_enemy_in(world: &crate::World, unit: &crate::world::Unit, viewer:
 pub(super) fn cloaked_from_viewer(world: &crate::World, unit: &crate::world::Unit) -> bool {
     crate::world::WorldView::from_world(world)
         .and_then(|w| w.current_player())
-        .is_some_and(|viewer| cloaked_enemy_in(world, unit, viewer.handle()))
+        .is_some_and(|viewer| cloaked_enemy_in(world, unit, PlayerHandle::from_u64(viewer.handle())))
 }
 
 /// Return the published slot's lead unit, preserving the distinct
@@ -134,14 +135,14 @@ pub fn current_lead_unit_id(world: &crate::World) -> i64 {
         return -1;
     };
     let Some(p) = world.player_by_handle(player) else { return 0 };
-    let unit_id = |handle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
+    let unit_id = |handle: crate::ids::UnitHandle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
     let first = world
         .groups()
         .get_raw(p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw))
         .and_then(|g| g.units.first())
         .map(|&u| unit_id(u));
-    let viewed = p.objects.mSelectedViewedUnit.raw() as u64;
-    lead_unit_id(first, (viewed != 0).then(|| unit_id(viewed))).map_or(-1, i64::from)
+    let viewed = crate::ids::UnitHandle::from_raw(p.objects.mSelectedViewedUnit.raw());
+    lead_unit_id(first, viewed.map(unit_id)).map_or(-1, i64::from)
 }
 
 /// A volcano clears the footprint before installation. For an even size,
@@ -208,17 +209,12 @@ pub fn units_in_rectangle(
         for y in top..=bottom {
             let Some(region) = regions.region(x as u32, y as u32) else { continue };
             for &u in region.iter().rev() {
-                let ([tx, ty], _, size) = unit(crate::ids::UnitHandle::opt_u64(u));
-                if tx >= rect.0
-                    && tx <= rect.2
-                    && ty >= rect.1
-                    && ty <= rect.3
-                    && keep(crate::ids::UnitHandle::opt_u64(u))
-                {
+                let ([tx, ty], _, size) = unit(UnitHandle::opt_u64(u));
+                if tx >= rect.0 && tx <= rect.2 && ty >= rect.1 && ty <= rect.3 && keep(UnitHandle::opt_u64(u)) {
                     if size > 1 {
                         multiple = true;
                     }
-                    out.push(crate::ids::UnitHandle::opt_u64(u));
+                    out.push(UnitHandle::opt_u64(u));
                 }
             }
         }
@@ -325,11 +321,11 @@ mod tests {
         unit.unit.mComplexUnit = Some(key);
         unit.rts.mPlayer = Some(id);
         unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
-        assert!(cloaked_enemy_in(&w, &unit, other.raw_u64()));
-        assert!(!cloaked_enemy_in(&w, &unit, owner.raw_u64()));
-        assert!(!cloaked_enemy_in(&w, &unit, 0));
+        assert!(cloaked_enemy_in(&w, &unit, Some(other)));
+        assert!(!cloaked_enemy_in(&w, &unit, Some(owner)));
+        assert!(!cloaked_enemy_in(&w, &unit, None));
         w.units_mut().remove(key);
-        assert!(!cloaked_enemy_in(&w, &unit, other.raw_u64()));
+        assert!(!cloaked_enemy_in(&w, &unit, Some(other)));
     }
 
     #[test]
@@ -376,11 +372,11 @@ mod tests {
     fn the_collector_walks_regions_backwards_and_uniques_large_units() {
         // 2-tile regions on a 3 x 3 grid; units are their ids, tile (id, id), size 2 for id 7
         let mut r = EeCombatUnitRegions::new(3, 2);
-        r.add(0, 0, crate::ids::UnitHandle::from_raw(1));
-        r.add(0, 0, crate::ids::UnitHandle::from_raw(2));
-        r.add(1, 1, crate::ids::UnitHandle::from_raw(3));
-        r.add(1, 1, crate::ids::UnitHandle::from_raw(7));
-        r.add(0, 0, crate::ids::UnitHandle::from_raw(7));
+        r.add(0, 0, UnitHandle::from_raw(1));
+        r.add(0, 0, UnitHandle::from_raw(2));
+        r.add(1, 1, UnitHandle::from_raw(3));
+        r.add(1, 1, UnitHandle::from_raw(7));
+        r.add(0, 0, UnitHandle::from_raw(7));
         let info = |u: u64| ([u as i32 % 6, u as i32 % 6], u as u32, if u == 7 { 2 } else { 1 });
         let mut out = Vec::new();
         assert_eq!(units_in_rectangle(&r, (0, 0, 3, 3), info, |_| true, &mut out), 4);

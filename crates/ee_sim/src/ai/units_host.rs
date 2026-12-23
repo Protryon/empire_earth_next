@@ -36,7 +36,7 @@ pub(super) fn can_place(
     y: i32,
     sim_world: &crate::World,
 ) -> bool {
-    crate::units::uu_ffi::can_build_at(owner, me.0.raw_u64(), ty, [x, y], true, sim_world)
+    crate::units::uu_ffi::can_build_at(owner, Some(me.0), ty, [x, y], true, sim_world)
 }
 
 /// Map dimensions come from the continent manager. Its previous dimensions

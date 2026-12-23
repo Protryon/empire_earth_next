@@ -2404,14 +2404,14 @@ def scenes(g, a, summary):
                     time.sleep(2.0)
                 # the first frame presented after a request may have been begun before the camera moved (a busy machine
                 # draws a frame for seconds under WARP): with everything held, frames are taken until two in a row agree
-                first = fixture_driver.frame(g, step['shot'])
-                again = fixture_driver.frame(g, step['shot'] + '.again')
+                first = fixture_driver.frame(g, step['shot'], rs.FRAME_SECONDS)
+                again = fixture_driver.frame(g, step['shot'] + '.again', rs.FRAME_SECONDS)
                 settle = 0
                 while first != again and settle < rs.SETTLE_FRAMES:
                     settle += 1
                     g.note(f'SCENE {step["shot"]}: the frame moved; another ({settle})')
                     first = again
-                    again = fixture_driver.frame(g, step['shot'] + '.again')
+                    again = fixture_driver.frame(g, step['shot'] + '.again', rs.FRAME_SECONDS)
                 (g.out / (step['shot'] + '.bmp')).write_bytes(first)
                 (g.out / (step['shot'] + '.again.bmp')).unlink()
             finally:
@@ -2479,6 +2479,7 @@ def run(a):
         g.note(f'FAIL {e}')
     finally:
         g.stop()
+        fixture_driver.fail_on_exit(summary, [g])
         try:
             summary['game_log'] = fixture_driver.copy_game_logs(STAGE, out)
         except OSError as error:

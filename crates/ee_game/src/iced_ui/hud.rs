@@ -31,13 +31,8 @@ use iced_widget::{container, text, Space};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{ControlFont, FontCache, FontScale};
 use super::ui_db::UiDb;
-use crate::hud::main_game::{
-    EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE, EE_SCREENS_MG_BEHAVIOR_GUARD, EE_SCREENS_MG_BEHAVIOR_SCOUT,
-    EE_SCREENS_MG_BEHAVIOR_STAND_GROUND, EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_DISPLAY_CHAT,
-    EE_SCREENS_MG_DISPLAY_CIV_BUILDER, EE_SCREENS_MG_DISPLAY_DIPLOMACY, EE_SCREENS_MG_DISPLAY_OPTIONS,
-    EE_SCREENS_MG_FLARE, EE_SCREENS_MG_FORMATION, EE_SCREENS_MG_PREVIOUS_MESSAGES, EE_SCREENS_MG_RALLY_ATOMIC,
-    EE_SCREENS_MG_RALLY_BOMBER, EE_SCREENS_MG_RALLY_FIGHTER, EE_SCREENS_MG_TOGGLE_CLOCK, EE_SCREENS_MG_TOGGLE_HIDDEN,
-};
+use crate::hud::main_game::{MainGameEvent, RallyTimer};
+use crate::hud::main_group::Behavior;
 use crate::input::hot_keys::IdleUnit;
 use crate::menu::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
 
@@ -1517,7 +1512,7 @@ fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String
     Ok(out)
 }
 
-/// Cuts one `EEButtonObject` face out of `tex` matching `ee_data::tables::button_cell`:
+/// Cuts one `EEButtonObject` face out of `tex`:
 /// 40x40 texels at `(col*41 + 1, row*41 + 1)` on atlases `>= 256` wide, or `[1..w, 1..h]` for standalone icons.
 fn cut_button_cell(tex: &Rgba, col: i32, row: i32) -> Rgba {
     // logical pixels (`Rgba::cut`): a pack atlas is cut where the original is
@@ -1847,8 +1842,8 @@ pub enum Message {
 /// Actions dispatched back to the game on the UI thread.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    /// Dispatch a `hud::main_game` event (`EE_SCREENS_MG_*`).
-    MainGameEvent(u32),
+    /// Dispatch a `hud::main_game` event.
+    MainGameEvent(MainGameEvent),
     /// Dispatch a `menu::main_game_options` event (`EE_SCREENS_GO_*`).
     OptionsEvent(u32),
     /// Invoke the action or research slot with the modifiers captured by the HUD.
@@ -1890,7 +1885,7 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
     }
     if control == CTL_CANCEL_UI_MODE {
         // The original main form explicitly bound both releases when it opened.
-        return Some(Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE));
+        return Some(Action::MainGameEvent(MainGameEvent::CancelMode));
     }
     if click.right_button {
         return None;
@@ -1898,25 +1893,25 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
     Some(match control {
         CTL_IDLE_CITIZEN => Action::SelectIdle { unit: IdleUnit::Citizen, shift: click.shift },
         CTL_IDLE_MILITARY => Action::SelectIdle { unit: IdleUnit::Military, shift: click.shift },
-        CTL_RALLY_FIGHTER => Action::MainGameEvent(EE_SCREENS_MG_RALLY_FIGHTER),
-        CTL_RALLY_BOMBER => Action::MainGameEvent(EE_SCREENS_MG_RALLY_BOMBER),
-        CTL_RALLY_ATOMIC => Action::MainGameEvent(EE_SCREENS_MG_RALLY_ATOMIC),
-        CTL_BEHAVIOR_SCOUT => Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_SCOUT),
-        CTL_BEHAVIOR_GUARD => Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_GUARD),
-        CTL_BEHAVIOR_AGGRESSIVE => Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE),
-        CTL_BEHAVIOR_STAND_GROUND => Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_STAND_GROUND),
+        CTL_RALLY_FIGHTER => Action::MainGameEvent(MainGameEvent::Rally(RallyTimer::Fighter)),
+        CTL_RALLY_BOMBER => Action::MainGameEvent(MainGameEvent::Rally(RallyTimer::Bomber)),
+        CTL_RALLY_ATOMIC => Action::MainGameEvent(MainGameEvent::Rally(RallyTimer::Atomic)),
+        CTL_BEHAVIOR_SCOUT => Action::MainGameEvent(MainGameEvent::Behavior(Behavior::Scout)),
+        CTL_BEHAVIOR_GUARD => Action::MainGameEvent(MainGameEvent::Behavior(Behavior::Guard)),
+        CTL_BEHAVIOR_AGGRESSIVE => Action::MainGameEvent(MainGameEvent::Behavior(Behavior::Aggressive)),
+        CTL_BEHAVIOR_STAND_GROUND => Action::MainGameEvent(MainGameEvent::Behavior(Behavior::StandGround)),
         CTL_FORMATION_FIRST..=CTL_FORMATION_LAST => {
-            Action::MainGameEvent(EE_SCREENS_MG_FORMATION + (control - CTL_FORMATION_FIRST))
+            Action::MainGameEvent(MainGameEvent::Formation(control - CTL_FORMATION_FIRST))
         }
-        CTL_OPTIONS => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_OPTIONS),
-        CTL_DIPLOMACY => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_DIPLOMACY),
-        CTL_CIV_BUILDER | CTL_LARGE_CIV_BUILDER_ALERT => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
-        CTL_GAME_CLOCK => Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_CLOCK),
+        CTL_OPTIONS => Action::MainGameEvent(MainGameEvent::Options),
+        CTL_DIPLOMACY => Action::MainGameEvent(MainGameEvent::Diplomacy),
+        CTL_CIV_BUILDER | CTL_LARGE_CIV_BUILDER_ALERT => Action::MainGameEvent(MainGameEvent::CivBuilder),
+        CTL_GAME_CLOCK => Action::MainGameEvent(MainGameEvent::ToggleClock),
         CTL_BRIEFING | CTL_LARGE_SCEN_BRIEFING_ALERT => Action::OptionsEvent(EE_SCREENS_GO_DISPLAY_INTRO),
-        CTL_PREV_MESSAGES => Action::MainGameEvent(EE_SCREENS_MG_PREVIOUS_MESSAGES),
-        CTL_CHAT => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CHAT),
-        CTL_HIDDEN_UNITS => Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN),
-        CTL_MINIMAP_FLARE => Action::MainGameEvent(EE_SCREENS_MG_FLARE),
+        CTL_PREV_MESSAGES => Action::MainGameEvent(MainGameEvent::PreviousMessages),
+        CTL_CHAT => Action::MainGameEvent(MainGameEvent::Chat),
+        CTL_HIDDEN_UNITS => Action::MainGameEvent(MainGameEvent::ToggleHidden),
+        CTL_MINIMAP_FLARE => Action::MainGameEvent(MainGameEvent::Flare),
         _ => return None,
     })
 }

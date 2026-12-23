@@ -9,6 +9,7 @@ use ee_base::ustring::ByteText;
 use ee_sim::ids::{GroupId, PlayerId, UnitId};
 
 use crate::hud::status_box::IconCount;
+use crate::input::mouse_modes::MouseMode;
 // ------------------------------------------------------------------------------------------------ the strings
 
 /// `UResourceFile::GetString(id, out)`'s text: the language string `(uint16_t)id`, cut to 4,499 bytes; `None`
@@ -164,8 +165,8 @@ impl BoxCallHead {
 
 // The main game form's record (`main_form_fields`), `form` the event's. Without the record nothing is read or written.
 
-pub(crate) fn ui_state(form: usize) -> i32 {
-    crate::hud::main_form_fields::with_fields(form, |r| r.mUIState).unwrap_or(0)
+pub(crate) fn ui_state(form: usize) -> MouseMode {
+    crate::hud::main_form_fields::with_fields(form, |r| r.mUIState).unwrap_or_default()
 }
 
 pub(crate) fn lock_cursor(form: usize, locked: bool) {
@@ -190,7 +191,7 @@ pub struct EeScreensCursorRead<'a> {
 }
 
 impl<'a> EeScreensCursorRead<'a> {
-    pub(crate) fn members<'w>(&self, world: &'w ee_sim::World) -> &'w [u64] {
+    pub(crate) fn members<'w>(&self, world: &'w ee_sim::World) -> &'w [ee_sim::ids::UnitHandle] {
         self.group.map_or(&[], |group| ee_sim::units::group_obj::members(world, group))
     }
 

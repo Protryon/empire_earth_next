@@ -38,7 +38,8 @@ local function start(era)
     units = {
         [1] = {id = 1, x = 11, y = 20}, [2] = {id = 2, x = 9, y = 20},
         [3] = {id = 3, x = 35, y = 20},
-        [100] = {id = 100, x = 50, y = 20, hp = 1, hp_max = 1200, type = "b_granary", built = false},
+        [100] = {id = 100, x = 50, y = 20, hp = 1, hp_max = 1200,
+                 type = mode == "walljobs" and "b_wall_copper" or "b_granary", built = false},
         [101] = {id = 101, x = 12, y = 20, hp = 20, hp_max = 200, type = "b_house", built = true},
     }
     idle, buildings, tried, result = {2, 1}, {100}, {}, "ok"
@@ -81,13 +82,24 @@ if mode ~= "zonefix" then
     walking()
     units[1].action, units[1].target = "build", 100
     assert(pass() == (mode == "joinfix" and 0 or 1))
-    if mode == "followfix" or mode == "joinfix" or mode == "frontbuild" or mode == "frontstore" then
+    if mode == "followfix" or mode == "joinfix" or mode == "frontbuild" or mode == "frontstore"
+            or mode == "walljobs" then
         idle = {2}
         units[1].action, units[1].target = "move", nil
         assert(pass() == 0)
     end
 
-    if mode == "frontbuild" or mode == "frontstore" then
+    if mode == "walljobs" then
+        for _, class in ipairs({"b_gate_copper", "b_wall_copper", "b_guard_tower_copper", "b_granary", "b_house"}) do
+            start()
+            units[100].type = class
+            walking()
+            local wall = class == "b_wall_copper" or class == "b_gate_copper"
+            assert(pass() == (wall and 0 or 1))
+            units[100].built = true
+            assert(pass() == 1)
+        end
+    elseif mode == "frontbuild" or mode == "frontstore" then
         for _, class in ipairs({"b_granary", "b_dock", "b_settlement", "b_capitol", "b_town_center", "b_house"}) do
             start()
             units[100].type = class

@@ -64,7 +64,7 @@ fn install(
         let handle = handle.ok_or("missing native player group")?;
         let kind = if index == 0 { GroupKind::Selected } else { GroupKind::Saved };
         let group = world.groups().get(handle).ok_or("missing native player group")?;
-        if group.player != player.as_handle()
+        if group.player != Some(player.handle())
             || group.kind != kind
             || group.index != index as i32
             || !group.units.is_empty()
@@ -99,7 +99,7 @@ fn install(
             if kind == GroupKind::Selected && !selected.insert(key) {
                 continue;
             }
-            let unit_handle = target.as_handle();
+            let unit_handle = target.key().ok_or("unregistered native complex member")?;
             let mut member = world.snapshot(unit_handle);
             if kind == GroupKind::Saved {
                 // Load still holds a fraction until the later FinishLoad.
@@ -200,8 +200,8 @@ mod tests {
         let player = world.player_key(seat).unwrap();
         let running = world.player_groups(player.raw_u64(), go::GroupList::Running)[0];
         let pending = world.player_groups(player.raw_u64(), go::GroupList::Pending)[0];
-        assert_eq!(world.groups().get(running).unwrap().units, [second, first]);
-        assert_eq!(world.groups().get(pending).unwrap().units, [first]);
+        assert_eq!(world.groups().get(running).unwrap().units, crate::ids::UnitHandle::known([second, first]));
+        assert_eq!(world.groups().get(pending).unwrap().units, crate::ids::UnitHandle::known([first]));
         assert_eq!(world.snapshot(first).active_group, Some(pending));
         assert_eq!(world.snapshot(second).active_group, Some(running));
         use crate::astar::request;
@@ -248,11 +248,11 @@ mod tests {
         assert!(world.player(seat).unwrap().fields.mQueued.map.is_empty());
         assert_eq!(world.units().holders(key), Some(4));
         let hotkey = world.groups().get(slots.hot_keys[19].unwrap()).unwrap();
-        assert_eq!(hotkey.units, [handles[1]]);
+        assert_eq!(hotkey.units, crate::ids::UnitHandle::known([handles[1]]));
         assert_eq!(formation_fields_in(&world, hotkey.formation).mType, 5);
         for (raw, kind) in [(slots.active, 3), (slots.selected, 0)] {
             let group = world.groups().get(raw.unwrap()).unwrap();
-            assert_eq!(group.units, handles);
+            assert_eq!(group.units, crate::ids::UnitHandle::known(handles));
             assert_eq!(group.saved_group, slots.hot_keys[19].unwrap().to_raw());
             assert_eq!(group.type_counts[&2], 3);
             assert_eq!(group.kind_flags, 4);

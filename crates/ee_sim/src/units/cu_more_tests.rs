@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitHandle;
 use crate::units::cu_records::{ClassField, Query, Trace};
 use std::collections::BTreeMap;
 
@@ -30,12 +31,18 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4], sim_world: &mut crate::World) -> bool {
+    fn pm_set_location(&mut self, unit: Option<UnitHandle>, m: &[[f32; 4]; 4], sim_world: &mut crate::World) -> bool {
         self.placed = Some(*m);
         self.record(Trace::SetLocation, unit, 0, 0, 0, &mut [0.; 4], sim_world);
         true
     }
-    fn set_unit_transformation(&mut self, unit: u64, target: u64, m: &[[f32; 4]; 4], sim_world: &mut crate::World) {
+    fn set_unit_transformation(
+        &mut self,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        m: &[[f32; 4]; 4],
+        sim_world: &mut crate::World,
+    ) {
         assert_eq!(target, unit);
         self.placed = Some(*m);
         self.record(Trace::ApplyTransformation, unit, 0, 0, 0, &mut [0.; 4], sim_world);
@@ -43,13 +50,14 @@ impl CuHost for Mock {
     fn record(
         &mut self,
         op: Trace,
-        unit: u64,
+        unit: Option<UnitHandle>,
         a: u64,
         b: i64,
         c: i64,
         f: &mut [f32; 4],
         _sim_world: &crate::World,
     ) -> i64 {
+        let unit = UnitHandle::opt_u64(unit);
         assert_eq!(unit, 1);
         self.log.push((op, a, b, c, *f));
         if let Some(v) = self.floats.get(&op) {
@@ -60,12 +68,12 @@ impl CuHost for Mock {
 }
 
 impl CuMoreHost for Mock {
-    fn effect_top(&mut self, unit: u64, current_frame: bool, sim_world: &mut crate::World) -> f32 {
+    fn effect_top(&mut self, unit: Option<UnitHandle>, current_frame: bool, sim_world: &mut crate::World) -> f32 {
         let mut f = [0.; 4];
         self.record(Trace::EffectTop, unit, 0, i64::from(current_frame), 0, &mut f, sim_world);
         f[2]
     }
-    fn location_transform(&mut self, unit: u64, sim_world: &crate::World) -> GeTransformation {
+    fn location_transform(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> GeTransformation {
         let mut f = [0.; 4];
         self.record(Trace::LocationOut, unit, 0, 0, 0, &mut f, sim_world);
         let mut t = GeTransformation::IDENTITY;
@@ -74,7 +82,7 @@ impl CuMoreHost for Mock {
         }
         t
     }
-    fn ground_point(&mut self, unit: u64, p: [f32; 3], sim_world: &mut crate::World) -> [f32; 3] {
+    fn ground_point(&mut self, unit: Option<UnitHandle>, p: [f32; 3], sim_world: &mut crate::World) -> [f32; 3] {
         self.record(Trace::GroundPoint, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.], sim_world);
         p
     }
@@ -85,23 +93,47 @@ impl CuMoreHost for Mock {
             SlopeAxis::Roll => Trace::TerrainRoll,
         };
         let mut f = [0.; 4];
-        self.record(key, 1, 0, 0, 0, &mut f, sim_world);
+        self.record(key, UnitHandle::from_raw(1), 0, 0, 0, &mut f, sim_world);
         f[0]
     }
-    fn target_point(&mut self, target: u64, sim_world: &crate::World) -> TargetPoint {
+    fn target_point(&mut self, target: Option<UnitHandle>, sim_world: &crate::World) -> TargetPoint {
         let mut f = [0.; 4];
-        if self.record(Trace::TopPointOf, 1, target, 0, 0, &mut f, sim_world) != 0 {
+        if self.record(Trace::TopPointOf, UnitHandle::from_raw(1), UnitHandle::opt_u64(target), 0, 0, &mut f, sim_world)
+            != 0
+        {
             TargetPoint::ModelTop([f[0], f[1], f[2]])
         } else {
-            self.record(Trace::PositionOf, 1, target, 0, 0, &mut [0.; 4], sim_world);
+            self.record(
+                Trace::PositionOf,
+                UnitHandle::from_raw(1),
+                UnitHandle::opt_u64(target),
+                0,
+                0,
+                &mut [0.; 4],
+                sim_world,
+            );
             TargetPoint::Position([0.; 3])
         }
     }
-    fn project_target(&mut self, target: u64, point: [f32; 3], sim_world: &crate::World) -> [f32; 3] {
-        self.record(Trace::ApplyOf, 1, target, 0, 0, &mut [point[0], point[1], point[2], 0.], sim_world);
+    fn project_target(&mut self, target: Option<UnitHandle>, point: [f32; 3], sim_world: &crate::World) -> [f32; 3] {
+        self.record(
+            Trace::ApplyOf,
+            UnitHandle::from_raw(1),
+            UnitHandle::opt_u64(target),
+            0,
+            0,
+            &mut [point[0], point[1], point[2], 0.],
+            sim_world,
+        );
         point
     }
-    fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool, sim_world: &mut crate::World) {
+    fn queue_uncaptured(
+        &mut self,
+        unit: Option<UnitHandle>,
+        technology: i32,
+        front: bool,
+        sim_world: &mut crate::World,
+    ) {
         self.record(Trace::QueueUncaptured, unit, 0, i64::from(technology), i64::from(front), &mut [0.0; 4], sim_world);
     }
 }
@@ -115,14 +147,15 @@ fn the_tqrs_tag_is_the_capture_tags_order() {
 fn queue_research_records_tqrs_around_the_body() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert!(queue_research(&mut h, 1, 7, true, None, sim_world).is_none());
+    assert!(queue_research(&mut h, UnitHandle::from_raw(1), 7, true, None, sim_world).is_none());
     assert_eq!(h.ops(), vec![Trace::QueueUncaptured]);
     let mut h = Mock::default()
         .answer(Trace::Read(Query::PlayerId), 0, 2)
         .answer(Trace::Read(Query::UnitId), 0, 30)
         .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 40)
         .answer(Trace::Read(Query::QueueSize), 0, 1);
-    let record = queue_research(&mut h, 1, 7, false, Some(Default::default()), sim_world).unwrap();
+    let record =
+        queue_research(&mut h, UnitHandle::from_raw(1), 7, false, Some(Default::default()), sim_world).unwrap();
     let words: Vec<u32> = [2u32, 30, 40, 7, 0, 1, 1].to_vec();
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
     assert_eq!(record.data, bytes);
@@ -135,16 +168,16 @@ fn queue_research_records_tqrs_around_the_body() {
 fn offsets_and_heights() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::TileSize)), 0, 3);
-    assert_eq!(add_center_offset(&mut h, 1, 2.0, 5.0, sim_world), (3.5, 6.5));
+    assert_eq!(add_center_offset(&mut h, UnitHandle::from_raw(1), 2.0, 5.0, sim_world), (3.5, 6.5));
     let mut h = Mock::default();
-    assert_eq!(add_center_offset(&mut h, 1, 2.0, 5.0, sim_world), (2.5, 5.5));
+    assert_eq!(add_center_offset(&mut h, UnitHandle::from_raw(1), 2.0, 5.0, sim_world), (2.5, 5.5));
     // half built: half the scaled top
     let mut h = Mock::default()
         .float(Trace::EffectTop, [0.0, 0.0, 4.0, 0.0])
         .answer(Trace::ReadFloat(FloatField::Scale), 0, i64::from(1.5f32.to_bits()))
         .answer(Trace::Read(Query::HitPoints), 0, 5)
         .answer(Trace::Read(Query::MaxHitPoints), 0, 10);
-    assert_eq!(effect_height(&mut h, 1, true, sim_world), 3.0);
+    assert_eq!(effect_height(&mut h, UnitHandle::from_raw(1), true, sim_world), 3.0);
     assert_eq!(h.asked(Trace::EffectTop).2, 1);
 }
 
@@ -161,12 +194,12 @@ fn assert_pose(h: &Mock, p: [f32; 3], yaw: f32, roll: f32) {
 fn facing_a_point_and_a_square() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().float(Trace::LocationOut, [1.0, 1.0, 0.0, 0.0]);
-    face_toward(&mut h, 1, [1.0, 3.0, 0.0], sim_world);
+    face_toward(&mut h, UnitHandle::from_raw(1), [1.0, 3.0, 0.0], sim_world);
     assert_pose(&h, [1.0, 1.0, 0.0], um_arctan2(-0.0, 2.0), 0.0);
     assert_eq!(*h.ops().last().unwrap(), Trace::ApplyTransformation);
     // a 3x3 square at (4, 4): its centre tile (5, 5), facing from (5.5, 1.5)
     let mut h = Mock::default().float(Trace::LocationOut, [5.5, 1.5, 0.0, 0.0]);
-    face_toward_square(&mut h, 1, 4, 4, 3, sim_world);
+    face_toward_square(&mut h, UnitHandle::from_raw(1), 4, 4, 3, sim_world);
     assert_pose(&h, [5.5, 1.5, 0.0], um_arctan2(-0.0, 4.0), 0.0);
 }
 
@@ -178,7 +211,7 @@ fn facing_a_target() {
         .answer(Trace::Peer(Query::Class(ClassField::TileSize)), 9, 2)
         .answer(Trace::Peer(Query::TileX), 9, 3)
         .answer(Trace::Peer(Query::TileY), 9, 4);
-    face_target(&mut h, 1, 9, sim_world);
+    face_target(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
     assert!(h.placed.is_some());
     assert!(!h.ops().contains(&Trace::TopPointOf));
     // a modelled target: its top point scaled in x and y
@@ -187,11 +220,11 @@ fn facing_a_target() {
         9,
         i64::from(2.0f32.to_bits()),
     );
-    face_target(&mut h, 1, 9, sim_world);
+    face_target(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
     assert_eq!(h.asked(Trace::ApplyOf).4, [2.0, 4.0, 3.0, 0.0]);
     assert!(!h.ops().contains(&Trace::PositionOf));
     let mut h = Mock::default();
-    face_target(&mut h, 1, 9, sim_world);
+    face_target(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
     assert!(h.ops().windows(2).any(|pair| pair == [Trace::TopPointOf, Trace::PositionOf]));
     assert!(!h.ops().contains(&Trace::ApplyOf));
 }
@@ -263,7 +296,7 @@ fn placing_on_the_ground() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Class(ClassField::Rolls)), 0, 1)
         .float(Trace::TerrainRoll, [0.25, 0.0, 0.0, 0.0]);
-    place_on_ground(&mut h, 1, [1.0, 2.0, 3.0], sim_world);
+    place_on_ground(&mut h, UnitHandle::from_raw(1), [1.0, 2.0, 3.0], sim_world);
     assert_eq!(h.asked(Trace::GroundPoint).4, [1.0, 2.0, 3.0, 0.0]);
     assert_pose(&h, [1., 2., 3.], um_arctan2(-0.0, 1.0), 0.25);
     assert!(!h.ops().contains(&Trace::TerrainPitch));
@@ -311,8 +344,8 @@ fn pending_effect_height_releases_the_session_before_model_lookup() {
     record.complex.mIsBuilt = true;
     record.physical_model.frame = 17;
     let (key, unit) = world.units_mut().insert(record, true);
-    let height = EffectHeight::read(&world, unit, world.units().get(key));
-    assert!(std::sync::Arc::ptr_eq(&height.graphics, &world.shared.graphics));
+    let height = EffectHeight::read(&world, UnitHandle::from_u64(unit), world.units().get(key));
+    assert!(std::sync::Arc::ptr_eq(&height.graphics, world.graphics()));
     drop(world);
     assert!(session.upgrade().is_none());
     assert_eq!(height.frame, 17);

@@ -3,10 +3,6 @@
 //! the scenario editor's creation, the mini map's texture, the data paths, the exit, the preferences, the
 //! WON object's release and the camera's grab.
 
-pub fn physics_post_init(owner: &crate::sim_world::WorldCell) {
-    owner.physics().post_init();
-}
-
 pub fn physics_init(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     owner.physics().init(sim_world);
 }
@@ -64,10 +60,13 @@ pub fn ug_prepare_save(sim_world: &mut ee_sim::World, owner: &crate::sim_world::
 }
 
 /// `gWorld.RestartUnits()`.
-pub fn ug_restart_units(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
-    // The editor applied no traits. The test of its scenario does.
+pub fn ug_restart_units(sim_world: &mut ee_sim::World, owner: &'static crate::sim_world::WorldCell) {
+    // The editor applied no traits. The test of its scenario does, and is a new game to the mods' handlers.
+    let _simulating = crate::mods::running::Simulating::begin();
+    crate::mods::running::install(owner, sim_world);
     crate::gamecpp::world::apply_standing_traits(owner, sim_world);
     crate::gamecpp::world::sight_all(owner, true, sim_world);
+    crate::mods::running::announce_beginning(false, sim_world);
 }
 
 /// The world's computer players given the AI their game options name (a scenario's or the editor's seats).
@@ -87,7 +86,7 @@ pub fn sc_cl_unpause() {
 
 /// `gWorld.SetNumPlayers(gWorld.mMaxPlayers)` (game core 24: was EEUserInterface.cpp's shim).
 pub fn ug_max_players(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let max = crate::gamecpp::records::world_fields(&sim_world.shared).mMaxPlayers;
+    let max = sim_world.world_record.mMaxPlayers;
     crate::gamecpp::world::set_player_count(owner, max as u32, sim_world);
 }
 
@@ -122,9 +121,4 @@ pub fn rc_music_stop() {
 /// `gMouse->SetSensitivity(value)` (its RTSMouse record's member).
 pub fn rc_mouse_sensitivity(value: f32) {
     crate::rts::mouse::with(|m| m.set_sensitivity(value));
-}
-
-/// `EECreateScreenEvent(event)` (EEScreens.cpp's event maker, shared with the toolkit's).
-pub fn screen_event_new(event: u32) -> Option<crate::ui_runtime::game_event::EventKey> {
-    crate::gamecpp::server_direct::new_screen_event(event)
 }

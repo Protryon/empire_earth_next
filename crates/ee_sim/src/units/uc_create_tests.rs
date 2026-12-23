@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::uc_mock::Mock;
 
 #[test]
@@ -216,7 +216,7 @@ fn remains_rise_to_a_minimum_height() {
     assert!(h.find_placement(&request, &mut transform.m, sim_world));
     spawn_placed_remains(&mut h, request, transform, sim_world);
     assert_eq!(h.placements[0].flags, [false, false, false, false]);
-    assert_eq!(h.placements[0].target, 2);
+    assert_eq!(h.placements[0].target, crate::ids::UnitHandle::from_raw(2));
     assert_eq!(h.spawn_points.len(), 1);
     let (class, creator, m, _) = h.spawn_points[0];
     assert_eq!((class, creator, m[2][3]), (40, 0, 0.3));
@@ -550,7 +550,7 @@ fn buffered_launches_never_retry_tile_selection_or_clear_a_new_special_attack() 
     source.complex.mIsSpecialAttack = true;
     let (key, unit) = world.units_mut().insert(source, true);
     let mut pass = ShotPass {
-        source: UnitQueries { unit, class: None },
+        source: UnitQueries { unit: UnitHandle::from_u64(unit), class: None },
         target: 0,
         cargo: 0,
         launch: GeTransformation::IDENTITY,
@@ -809,7 +809,7 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
     let ArmResult::Release(link, last) = launch.advance(UnitStep::for_tick(&mut w, shot), ArmStage::Launcher) else {
         panic!("expected final release");
     };
-    assert_eq!(last.unit, old);
+    assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(old));
     let c = &w.units().get(id).unwrap().complex;
     assert_eq!(c.mOwner, Some(previous));
     assert_eq!(c.mLauncherClass, Some(crate::ids::ClassId::new(3)));
@@ -844,7 +844,7 @@ fn bomber_transfer_keeps_projectile_but_refreshes_effect_and_recipient() {
     let mut actor = Box::new(Unit::new(true));
     actor.unit.mUnitClass = Some(bomber);
     let (_, unit) = world.units_mut().insert(actor, false);
-    let source = UnitQueries { unit, class: Some(class) };
+    let source = UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) };
     let (id, shot) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let mut t = GeTransformation::IDENTITY;

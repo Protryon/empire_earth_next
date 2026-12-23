@@ -7,7 +7,7 @@
 //!   the toolkit runs its own events.
 //! - The graphics thread ([`draw_frame`], from `rts::graphics::render`): owns the screens and their iced runtime (the
 //!   renderer is not `Send`), loads each screen's pictures and fonts once, and draws the active screen into the frame
-//!   (GX's `draw_overlay`) at the game's pointer.
+//!   (`System::draw_overlay`) at the game's pointer.
 //! - The fixture ([`fixture_lines`], [`fixture_click`]): the active screen's probed widgets in `ui-state.txt` and a
 //!   click on one of them.
 //!
@@ -812,13 +812,13 @@ pub(crate) fn fixture_screen_event(form: u32, event: u32, sim_world: &mut ee_sim
 
 fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> {
     use crate::editor::scenario_editor as editor;
-    use crate::hud::main_game;
+    use crate::hud::main_game::MainGameEvent;
     use crate::menu::main_game_options;
     use actions::{EditorAction, InGameAction, ScreenAction};
+    if let (FORM_MAIN_GAME, Some(event)) = (form, MainGameEvent::from_number(event)) {
+        return Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(event))));
+    }
     match form {
-        FORM_MAIN_GAME if main_game::is_main_game_event(event) => {
-            Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(event))))
-        }
         FORM_MAIN_GAME if main_game_options::is_options_event(event) => {
             Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(event))))
         }
@@ -983,16 +983,17 @@ pub(crate) fn with_campaign_manager<R>(f: impl FnOnce(&mut crate::menu::form_man
     mailbox(|m| f(m.campaign_form.get_or_insert_with(crate::menu::form_managers::CampaignManager::new)))
 }
 
-/// The scenario intro screen's manager (an `EEUISCIFormManager*`), made on first use, kept as the campaign's is.
+/// Borrow the scenario's introduction, made on its first use. Make no file or host call inside.
 #[cfg(not(test))]
-pub(crate) fn sci_form_manager() -> usize {
-    mailbox(|m| m.intro_form.get_or_insert_with(crate::menu::form_managers::SciManager::new).handle())
+pub(crate) fn with_scenario_intro<R>(f: impl FnOnce(&mut crate::menu::scenario_intro::ScenarioIntro) -> R) -> R {
+    mailbox(|m| f(m.intro_form.get_or_insert_default()))
 }
 
-/// The campaign scenario selection's and the scenario intro's managers deleted (the UI manager's destructor, which
-/// deleted the forms that held them), outside the mailbox's lock.
+/// The campaign selection and the scenario's introduction dropped with the UI manager; the introduction's files are
+/// deleted outside the mailbox's lock.
 #[cfg(not(test))]
 pub(crate) fn drop_form_managers() {
+    crate::menu::scenario_intro::live::delete_files();
     drop(mailbox(|m| {
         m.nav_events.clear();
         (m.campaign_form.take(), m.intro_form.take())
@@ -1476,7 +1477,7 @@ fn hot_key_action(screen: ScreenId, event: &Event, focused: bool) -> Option<acti
     match (screen, event) {
         (ScreenId::MainMenu, Event::Keyboard(Key::KeyReleased { key, modifiers, .. })) if !focused => {
             main_menu::hot_key_event(key, *modifiers)
-                .map(|code| ScreenAction::Menu(actions::MenuAction::MainGameEvent(code)))
+                .map(|event| ScreenAction::Menu(actions::MenuAction::MainGameEvent(event)))
         }
         // the hot keys its open added on the screen's model, which fire on the key's press: the pause menu's Escape
         // (Return to Game), the chat input's Escape, Tab and Shift+Tab (the recipients) and Enter (sent)

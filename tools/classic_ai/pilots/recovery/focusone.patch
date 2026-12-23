@@ -1,0 +1,48 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4344,11 +4344,9 @@
+ end
+
+--- The enemy is still in the game, but this party reached an empty
+--- destination. Search the dark parts of explored land in pairs.
++-- The last enemy is still in play, but the town is empty. Follow
++-- a single visible, armed target or search explored land in pairs.
+ local function spread_out(view, a, g)
+     if view.era < ERA.bronze or view.threat_strength ~= 0 or #g.units < M.PUSH.min
+-            or #g.units ~= g.push_n or (g.target or 0) <= 0 or G.over_share(700)
+-            or #ai.memory{player = g.target, limit = 1} > 0
+-            or #ai.seen{player = g.target, limit = 1} > 0 then return false end
++            or #g.units ~= g.push_n or (g.target or 0) <= 0 or G.over_share(700) then return false end
+     local last
+     for _, p in ipairs(ai.players()) do
+@@ -4359,4 +4357,22 @@
+     end
+     if last ~= g.target then return false end
++    local known = ai.memory{player = last, limit = 2}
++    if #known > 1 then return false end
++    local seen = ai.seen{player = last, limit = 2}
++    if #known > 0 or #seen > 0 then
++        -- Keep the party together. Even a ship can be exposed in
++        -- the shallows. Never chase a remembered position in fog.
++        if #known ~= 1 or #seen ~= 1 or known[1].building or known[1].id ~= seen[1] then return false end
++        local u = ai.unit(seen[1])
++        if not u or u.player ~= last or u.inside or (u.attack or 0) <= 0 then return false end
++        if not ai.reach(view.town_x, view.town_y, u.x, u.y) then return false end
++        local result = ai.attack(g.units, u.id)
++        print(string.format("classic_lua sweep.focus id=%d enemy=%d unit=%d class=%s at=%d,%d result=%s",
++            g.id, g.target, u.id, u.type, u.x, u.y, result))
++        if result ~= "ok" then return false end
++        g.manual, g.search_target = true, u.id
++        g.search_end = view.time + M.PUSH.search_ms
++        return true
++    end
+     -- No more than 20 rows and 20 columns, even on a large map.
+     local m = ai.map()
+@@ -4409,5 +4425,7 @@
+                 -- A lone straggler is what the pairs are looking for. A town or
+                 -- several armed opponents call for a fresh attack as a group.
++                local target = g.search_target and ai.unit(g.search_target)
+                 if view.time < g.search_end and view.threat_strength == 0 and #g.units == g.push_n
++                        and (not g.search_target or target and target.player == g.target and not target.inside)
+                         and #ai.seen{player = g.target, category = "building", limit = 1} == 0
+                         and #ai.seen{player = g.target, armed = true, limit = 3} < 3 then

@@ -33,7 +33,7 @@ fn model(world: &crate::World, unit: &UnitView<'_>) -> usize {
 
 /// Attack points are selected by game time, independently of both RNGs.
 pub fn attack_point(world: &crate::World, unit: &UnitView<'_>, time: i32) -> Ge3DPoint {
-    let row = world.shared.graphics.lookup(model(world, unit)).expect("target graphic");
+    let row = world.graphics().lookup(model(world, unit)).expect("target graphic");
     row.attack_point(time)
 }
 
@@ -53,7 +53,7 @@ pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite)
         ..Default::default()
     };
     let graphic = model(world, unit);
-    let mounts = world.shared.graphics.weapons(graphic as u64, animation);
+    let mounts = world.graphics().weapons(graphic as u64, animation);
     let tagged = !mounts.is_empty();
     let chain = if tagged {
         let chain = mounts.chain(index, shooter.model_frame() as u32).expect("weapon tag for active animation");
@@ -74,7 +74,7 @@ pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite)
             !matches!(site, WeaponSite::MuzzleFlash | WeaponSite::BlastBetweenUnits | WeaponSite::BlastToPoint),
             "weapon tag for active animation"
         );
-        if let Some(row) = world.shared.graphics.lookup(graphic) {
+        if let Some(row) = world.graphics().lookup(graphic) {
             let point = row.default_point();
             input.top = [point.x, point.y, point.z];
         }
@@ -88,7 +88,7 @@ pub fn weapon_point(world: &crate::World, unit: &UnitView<'_>, site: WeaponSite)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom::graphic_store::{GraphicAllocation, GraphicTable};
+    use crate::geom::graphic_store::{GraphicDefinition, GraphicTable};
     use crate::ids::StatsHandle;
     use crate::world::effect_store::{
         projectile::ProjectileView,
@@ -101,14 +101,10 @@ mod tests {
 
     fn install_model(world: &mut crate::World, geometry: crate::geom::graphic::GraphicGeometry) -> Option<StatsHandle> {
         let mut table = GraphicTable::default();
-        let mut row = GraphicAllocation {
-            record: Default::default(),
-            names: Box::new(std::array::from_fn(|_| Box::default())),
-            parts: Default::default(),
-        };
-        row.record.fields.mMediaIndex = 1;
-        let handle = table.push_with_geometry(row, &world.shared.collision, geometry);
-        drop(world.shared.graphics.replace(table, |_| {}));
+        let mut row = GraphicDefinition::default();
+        row.fields.mMediaIndex = 1;
+        let handle = table.push_with_geometry(row, geometry);
+        world.install_graphics(table);
         let mut stats = UnitClassUpgrade::new(None);
         stats.links.mModel = GraphicObjectHandle::from_raw(handle);
         StatsHandle::from_u64(world.register_upgrade(stats))
@@ -181,7 +177,7 @@ mod tests {
         for (time, expected) in [(0, Ge3DPoint::new(1.5, 0., 0.)), (1, Ge3DPoint::new(2., 2., 3.))] {
             world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
                 mGameTime: time,
-                ..world.shared.clock.saved()
+                ..world.saved_physics()
             });
             let (_, view) = launch.resolve(&world, request).unwrap();
             assert_eq!(view, ProjectileView::Beam { tag: 0, point: expected });
@@ -190,20 +186,28 @@ mod tests {
 
     #[test]
     fn unrendered_shot_uses_session_points_and_preserves_physics_seed() {
+        use crate::geom::graphic::GraphicGeometry;
+        use crate::geom::model_info::ModelInfo;
+        use crate::geom::model_store::{CemFrame, CemModel, Counts};
         let mut world = crate::World::new();
         world.restore_gameplay_seed(321);
         let mut table = GraphicTable::default();
-        let mut graphic = GraphicAllocation {
-            record: Default::default(),
-            names: Box::new(std::array::from_fn(|_| Box::default())),
-            parts: Default::default(),
+        let mut graphic = GraphicDefinition::default();
+        graphic.fields.mMediaIndex = 1;
+        // One attack point and no weapon: the shot starts and ends at the default point.
+        let model = CemModel {
+            counts: Some(Counts { frame: 1, tag_point: 1, ..Default::default() }),
+            tag_point_names: vec![b"attack".to_vec()],
+            frames: vec![CemFrame {
+                tag_points: vec![Ge3DPoint::new(1., 0., 2.)],
+                transform: GeTransformation::IDENTITY,
+                ..Default::default()
+            }],
+            ..Default::default()
         };
-        graphic.record.fields.mMediaIndex = 1;
-        graphic.record.mDefaultPoint = Ge3DPoint::new(1., 0., 2.);
-        let handle = table.push(graphic, &world.shared.collision);
-        drop(world.shared.graphics.replace(table, |_| {}));
-        let row = world.shared.graphics.lookup(handle).unwrap();
-        row.storage.lock().unwrap().record.mDefaultPoint = Ge3DPoint::new(90., 90., 90.);
+        let geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &[]));
+        let handle = table.push_with_geometry(graphic, geometry);
+        world.install_graphics(table);
         let mut stats = UnitClassUpgrade::new(None);
         stats.links.mModel = GraphicObjectHandle::from_raw(handle);
         let stats = StatsHandle::from_u64(world.register_upgrade(stats));

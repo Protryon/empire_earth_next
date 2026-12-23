@@ -5,7 +5,7 @@
 //! Simulation code (RUST_PLAN 2.1): the original's world calls in its order, its reads where it read them; the
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
 
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
@@ -413,7 +413,7 @@ pub trait MsgHost {
     fn humans(&mut self) -> u8;
 
     fn sender(&mut self, message: u64, sim_world: &crate::World) -> Option<PlayerHandle>;
-    fn player(&mut self, index: i64) -> Option<PlayerHandle>;
+    fn player(&mut self, index: i64, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn current(&mut self, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> u64;
     fn decision(&mut self, kind: DecisionKind, values: &[i64]);
@@ -544,8 +544,8 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> u64 {
         self.h.group(player, sim_world)
     }
-    fn player(&mut self, index: i64) -> Option<PlayerHandle> {
-        self.h.player(index)
+    fn player(&mut self, index: i64, sim_world: &crate::World) -> Option<PlayerHandle> {
+        self.h.player(index, sim_world)
     }
     fn current(&mut self, sim_world: &crate::World) -> Option<PlayerHandle> {
         self.h.current(sim_world)
@@ -786,7 +786,7 @@ fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8, sim_wo
     let (player, group) = match order.route(&b.m) {
         OrderRoute::Independent => (None, 0),
         OrderRoute::NamedGroup(index) => {
-            let player = b.player(i64::from(index));
+            let player = b.player(i64::from(index), sim_world);
             (player, b.group(player, sim_world))
         }
         OrderRoute::Sender => (b.sender(sim_world), 0),
@@ -977,7 +977,7 @@ impl SelectedOrders {
                     if class.is_none() {
                         continue;
                     }
-                    let request = Replacement { unit: u, player: id, class };
+                    let request = Replacement { unit: crate::ids::UnitHandle::from_u64(u), player: id, class };
                     if !pack && !v.can_unpack(self.player, &request, map) {
                         return Some(SelectedAction::NoRoom);
                     }
@@ -1033,7 +1033,7 @@ impl PlacementMap {
                 && crate::units::uu_adapt::can_place_at(
                     world,
                     free_camera,
-                    (PlayerHandle::opt_u64(player), class.fields.mUnitType as i32),
+                    (player, class.fields.mUnitType as i32),
                     [at[0] as f32, at[1] as f32, 0.0],
                     tile.map(|coord| coord as i32),
                     false,
@@ -1198,7 +1198,7 @@ fn players<H: MsgHost + ?Sized>(
         }
         t::PAY_TRIBUTE => {
             let from = b.sender(sim_world);
-            let to = b.player(b.m.u8(6) as i64);
+            let to = b.player(b.m.u8(6) as i64, sim_world);
             let amounts = tribute_amounts(&b.m);
             let order = tribute_order(b.h, &amounts, false);
             PlayerOrder::Tribute { message: b.message, from, to, amounts, order }
@@ -1290,12 +1290,11 @@ impl GameSpeed {
         world: &mut crate::World,
         receiver: &crate::world::game_hooks::SharedWorld,
         ticks_per_second: u32,
-        header: &mut crate::records::EeRtsWorldFields,
     ) {
         if !std::ptr::eq(receiver, world.shared.as_ref()) {
             return;
         }
-        header.mGameSpeed = self.0;
+        world.rts_record.mGameSpeed = self.0;
         world.set_physics_rate(ticks_per_second, self.0);
     }
 }
@@ -1790,7 +1789,7 @@ impl Simulation for View<'_> {
             .is_some_and(|u| kinds::object_kinds_of(u.rts.mObjectKind.mValue) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0)
     }
     fn can_delete(&mut self, unit: u64) -> bool {
-        crate::units::cu_world::can_delete(self.0, unit)
+        crate::units::cu_world::can_delete(self.0, crate::ids::UnitHandle::from_u64(unit))
     }
     fn delete_quote(&mut self, unit: u64) -> Option<DeleteRefund> {
         use crate::units::player::PlayerQuery;
@@ -1818,10 +1817,13 @@ impl Simulation for View<'_> {
         self.0.groups().get_raw(handle).map_or(0, |g| g.units.len() as u32)
     }
     fn group_unit(&mut self, handle: u64, index: u32) -> u64 {
-        self.0.groups().get_raw(handle).and_then(|g| g.units.get(index as usize)).copied().unwrap_or(0)
+        UnitHandle::opt_u64(self.0.groups().get_raw(handle).and_then(|g| g.units.get(index as usize)).copied())
     }
     fn group_contains(&mut self, handle: u64, unit: u64) -> bool {
-        self.0.groups().get_raw(handle).is_some_and(|g| g.units.contains(&unit))
+        self.0
+            .groups()
+            .get_raw(handle)
+            .is_some_and(|g| UnitHandle::from_u64(unit).is_some_and(|unit| g.units.contains(&unit)))
     }
     fn hp(&mut self, handle: u64) -> i32 {
         self.0.units().get_by_handle(handle).map_or(0, |u| u.unit.mHitPoints)
@@ -2085,7 +2087,11 @@ mod tests {
             assert!(matches!(map, PlacementMap::Published));
             assert_eq!(
                 (player, request.unit, request.class),
-                (Some(PlayerHandle::fixture(0x50)), 0x11, Some(UnitClassHandle::fixture(0x33)))
+                (
+                    Some(PlayerHandle::fixture(0x50)),
+                    crate::ids::UnitHandle::from_raw(0x11),
+                    Some(UnitClassHandle::fixture(0x33))
+                )
             );
             self.answer(Question::CanPlace) != 0
         }
@@ -2150,7 +2156,7 @@ mod tests {
         fn sender(&mut self, _message: u64, _sim_world: &crate::World) -> Option<PlayerHandle> {
             PlayerHandle::from_u64(self.answer(Question::Sender) as u64)
         }
-        fn player(&mut self, _index: i64) -> Option<PlayerHandle> {
+        fn player(&mut self, _index: i64, _sim_world: &crate::World) -> Option<PlayerHandle> {
             PlayerHandle::from_u64(self.answer(Question::ByIndex) as u64)
         }
         fn current(&mut self, _sim_world: &crate::World) -> Option<PlayerHandle> {
@@ -2258,9 +2264,9 @@ mod tests {
             AcceptedCommand::decode(3, kind, &mut bytes).unwrap().apply_in(&mut replay);
             live.simulation_owner().inspect(|world| {
                 assert_eq!((world.voting.mEdict, world.voting.mU06), (-0x7ffd, 15));
-                assert_eq!(world.shared.clock.saved().mF84, 0.0);
+                assert_eq!(world.saved_physics().mF84, 0.0);
                 assert_eq!(replay.voting, world.voting);
-                assert_eq!(replay.shared.clock.saved().mF84, 0.0);
+                assert_eq!(replay.saved_physics().mF84, 0.0);
             });
         }
         assert!(live.world.is_empty());
@@ -2290,15 +2296,15 @@ mod tests {
             (t::TOGGLE_DAY_NIGHT, DaylightCommand::Toggle, true, None),
             (t::SNAP_TO_DAYLIGHT, DaylightCommand::Snap, false, Some(0.35)),
         ] {
-            let prior = clock.saved();
+            let prior = host.simulation_owner().inspect(|world| world.saved_physics());
             let mut bytes = record(kind, &[]);
             let Some(AcceptedEdit::Daylight(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[], sim_world) else {
                 panic!("expected a queued daylight change")
             };
             assert_eq!(input, expected);
-            assert_eq!(clock.saved(), prior);
+            assert_eq!(host.simulation_owner().inspect(|world| world.saved_physics()), prior);
             assert_eq!(clock.deliver_daylight(input), hour);
-            assert_eq!(clock.saved().mTimeOfDayRuns, running);
+            assert_eq!(host.simulation_owner().inspect(|world| world.saved_physics()).mTimeOfDayRuns, running);
         }
         assert!(host.world.is_empty());
     }
@@ -2314,14 +2320,14 @@ mod tests {
         saved.mTimeOfDayRuns = true;
         world.install_legacy_physics(saved);
         let hour = clock.deliver_daylight(Snap);
-        assert!(!clock.snapshot().unwrap().mTimeOfDayRuns);
+        assert!(!world.published_physics().unwrap().mTimeOfDayRuns);
         // Scenario startup can run while the worker waits to project the hour.
         world.set_time_of_day_running(true);
         assert_eq!(hour, Some(0.35));
-        assert!(clock.saved().mTimeOfDayRuns);
+        assert!(world.saved_physics().mTimeOfDayRuns);
         assert_eq!(world.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));
-        assert!(clock.saved().mTimeOfDayRuns);
-        assert_eq!(clock.saved().mTimeOfDayStep, 0.007);
+        assert!(world.saved_physics().mTimeOfDayRuns);
+        assert_eq!(world.saved_physics().mTimeOfDayStep, 0.007);
     }
 
     #[test]
@@ -2331,27 +2337,24 @@ mod tests {
         let mut game = crate::World::new();
         let receiver = game.shared.clone();
         let mut world = crate::World::new();
-        let mut header = crate::records::EeRtsWorldFields::default();
         let kind = t::GAME_SPEED;
-        let before = header.mGameSpeed;
-        GameSpeed(2.).apply_live(&mut game, &world.shared, 16, &mut header);
-        assert_eq!(header.mGameSpeed, before);
-        assert_eq!(game.shared.clock.saved(), Default::default());
+        let before = game.rts_record.mGameSpeed;
+        GameSpeed(2.).apply_live(&mut game, &world.shared, 16);
+        assert_eq!(game.rts_record.mGameSpeed, before);
+        assert_eq!(game.saved_physics(), Default::default());
         for speed in [1.5f32, 0.875] {
             let mut bytes = record(kind, &[(1, &speed.to_le_bytes())]);
             let Some(AcceptedEdit::Speed(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[], sim_world) else {
                 panic!("expected speed command")
             };
-            input.apply_live(&mut game, &receiver, 23, &mut header);
-            let live = &game.shared.clock;
+            input.apply_live(&mut game, &receiver, 23);
             GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply_in(&mut world, 23);
-            let offline = &world.shared.clock;
-            assert_eq!(header.mGameSpeed, speed);
-            assert_eq!(live.standalone_speed(), None);
-            assert_eq!(offline.standalone_speed(), Some(speed));
-            assert_eq!(live.saved().mTicksPerGameSecond, 23.0 / speed);
-            assert_eq!(offline.saved().mTickTime, live.saved().mTickTime);
-            assert_eq!(offline.saved().mTickTimeMs, live.saved().mTickTimeMs);
+            assert_eq!(game.rts_record.mGameSpeed, speed);
+            assert_eq!(game.standalone_speed(), None);
+            assert_eq!(world.standalone_speed(), Some(speed));
+            assert_eq!(game.saved_physics().mTicksPerGameSecond, 23.0 / speed);
+            assert_eq!(world.saved_physics().mTickTime, game.saved_physics().mTickTime);
+            assert_eq!(world.saved_physics().mTickTimeMs, game.saved_physics().mTickTimeMs);
         }
         assert!(host.world.is_empty());
     }
@@ -2999,7 +3002,9 @@ mod tests {
         assert!(AcceptedCommand::decode(3, t::PAY_TRIBUTE, &mut bytes).is_none());
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
+        let group = world
+            .groups_mut()
+            .alloc(crate::world::Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
         install_selection(&mut world, group.to_raw());
         command.apply_in(&mut world);
         assert!(world.units().get(id).unwrap().complex.mIsLocked);
@@ -3028,9 +3033,10 @@ mod tests {
             let (a, first) = world.units_mut().insert(airport, false);
             let (b, second) = world.units_mut().insert(empty, false);
             let (_, third) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-            let group = world
-                .groups_mut()
-                .alloc(crate::world::Group { units: vec![first, second, third], ..Default::default() });
+            let group = world.groups_mut().alloc(crate::world::Group {
+                units: [first, second, third].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
+                ..Default::default()
+            });
             install_selection(world, group.to_raw());
             (a, b)
         });
@@ -3070,8 +3076,10 @@ mod tests {
             first.unit.mUnitClass = Some(class_id);
             let (a, first) = world.units_mut().insert(first, false);
             let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-            let group =
-                world.groups_mut().alloc(crate::world::Group { units: vec![first, second], ..Default::default() });
+            let group = world.groups_mut().alloc(crate::world::Group {
+                units: [first, second].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
+                ..Default::default()
+            });
             install_selection(world, group.to_raw());
             (a, b)
         });
@@ -3186,7 +3194,9 @@ mod tests {
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.unit.mUnitClass = Some(id);
             let (_, handle) = world.units_mut().insert(unit, false);
-            world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() })
+            world
+                .groups_mut()
+                .alloc(crate::world::Group { units: vec![UnitHandle::from_u64(handle).unwrap()], ..Default::default() })
         });
         h.answers.push((Question::Group, group.to_raw() as i64));
         let kind = t::CHANGE_SELECTED_UNIT_COLLISION_SPHERE;
@@ -3325,7 +3335,10 @@ mod tests {
         let mut world = crate::World::new();
         let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let id = world.groups_mut().alloc(crate::world::Group { units: vec![first, second], ..Default::default() });
+        let id = world.groups_mut().alloc(crate::world::Group {
+            units: [first, second].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
+            ..Default::default()
+        });
         SelectionEdit::Gate { locked: true }.apply_in(&mut world, id.to_raw());
         assert!(world.units().get(a).unwrap().complex.mIsLocked);
         assert!(world.units().get(b).unwrap().complex.mIsLocked);
@@ -3341,7 +3354,10 @@ mod tests {
     #[test]
     fn message_group_lookups_recheck_membership_and_reject_stale_handles() {
         let mut world = crate::World::new();
-        let id = world.groups_mut().alloc(crate::world::group::Group { units: vec![11, 22], ..Default::default() });
+        let id = world.groups_mut().alloc(crate::world::group::Group {
+            units: vec![UnitHandle::fixture(11), UnitHandle::fixture(22)],
+            ..Default::default()
+        });
         let handle = id.to_raw();
         assert_eq!(View(&world).group_count(handle), 2);
         assert_eq!(View(&world).group_unit(handle, 1), 22);

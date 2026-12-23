@@ -163,12 +163,18 @@ impl GoalPhase {
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::world::{GatherCall, GatherStep};
         loop {
-            let Some(call) = self.advance(sim_world, unit) else { return };
+            let Some(call) = owner.update_in(sim_world, |world| self.advance(world, unit)) else { return };
             self = match call {
                 #[cfg(not(test))]
-                GoalPause::Search { goal, state, search } => {
-                    Self::claim(goal, state, search.run(owner, unit, sim_world))
-                }
+                GoalPause::Search { goal, state, search } => Self::claim(
+                    goal,
+                    state,
+                    crate::ids::UnitHandle::opt_u64(search.run(
+                        owner,
+                        crate::ids::UnitHandle::from_u64(unit),
+                        sim_world,
+                    )),
+                ),
                 GoalPause::Cast(cast) => {
                     cast.finish(owner, sim_world);
                     return;
@@ -182,10 +188,20 @@ impl GoalPhase {
                                 use crate::units::{cu_more, world::Facing};
                                 let game = &mut super::cu_body::game::Game::for_owner(owner);
                                 match facing {
-                                    Facing::Point(target) => cu_more::face_point_target(game, unit, target, sim_world),
-                                    Facing::Square { x, y, size } => {
-                                        cu_more::face_toward_square(game, unit, x, y, size, sim_world)
-                                    }
+                                    Facing::Point(target) => cu_more::face_point_target(
+                                        game,
+                                        crate::ids::UnitHandle::from_u64(unit),
+                                        crate::ids::UnitHandle::from_u64(target),
+                                        sim_world,
+                                    ),
+                                    Facing::Square { x, y, size } => cu_more::face_toward_square(
+                                        game,
+                                        crate::ids::UnitHandle::from_u64(unit),
+                                        x,
+                                        y,
+                                        size,
+                                        sim_world,
+                                    ),
                                 }
                             }
                             #[cfg(test)]
@@ -810,7 +826,7 @@ impl OpHost<'_> {
         #[cfg(not(test))]
         super::cu_body::start_action(
             &mut super::cu_body::game::Game::for_owner(self.owner),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             action as i32 as i64,
             sim_world,
         );
@@ -830,13 +846,13 @@ impl GoalHost for OpHost<'_> {
         #[cfg(test)]
         let _ = unit;
         #[cfg(not(test))]
-        super::cu_fwd_view::add_unit_ref_in(self.owner, unit, sim_world);
+        super::cu_fwd_view::add_unit_ref_in(self.owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
     }
     fn dereference(&mut self, unit: u64, sim_world: &mut crate::World) {
         #[cfg(test)]
         let _ = unit;
         #[cfg(not(test))]
-        super::cu_fwd_view::release_unit_ref_in(self.owner, unit, sim_world);
+        super::cu_fwd_view::release_unit_ref_in(self.owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
     }
     fn unit_id(&mut self, unit: u64, sim_world: &crate::World) -> u32 {
         read_unit_for(self.owner, unit, |_, u| u.id(), sim_world)
@@ -867,7 +883,9 @@ impl GoalHost for OpHost<'_> {
             .unwrap_or_default()
     }
     fn set_animation(&mut self, unit: u64, animation: i64, sim_world: &mut crate::World) {
-        crate::units::uu_direct::with_game(self.owner, |g| g.set_animation(unit, animation as i32, sim_world));
+        crate::units::uu_direct::with_game(self.owner, |g| {
+            g.set_animation(crate::ids::UnitHandle::from_u64(unit), animation as i32, sim_world)
+        });
     }
     fn new_goal(&mut self, kind: u8, arg: bool, sim_world: &mut crate::World) -> GoalId {
         goal_obj::goal_new_for(self.owner, kind, arg, sim_world)
@@ -970,7 +988,7 @@ pub(super) fn replacement_for(world: &crate::World, unit: u64, index: i32) -> Op
         .and_then(|u| u.rts.mPlayer)
         .and_then(|id| world.player_by_handle(world.player_handle(id)))
         .map_or(0, |p| i64::from(p.rts.mPlayerID));
-    Some(super::uu_body::Replacement { unit, class: Some(class), player })
+    Some(super::uu_body::Replacement { unit: crate::ids::UnitHandle::from_u64(unit), class: Some(class), player })
 }
 
 const ACTION_FIND_STORAGE: u32 = 4021;
@@ -1053,13 +1071,13 @@ impl super::step::UnitStep<'_> {
     ) -> Option<crate::tech::calamity_record::CastAdmission> {
         UnitEdit::PhysicsAction(6).apply_in(self.world, self.handle);
         self.drop_path();
-        let class = CastClass::read_in(self.world, self.handle, order.technology())?;
+        let class = CastClass::read_in(self.world, crate::ids::UnitHandle::opt_u64(self.handle), order.technology())?;
         let source = order.source.object();
         let admission = matches!(class.target, 1..=3).then(|| {
             let cast = PendingCast {
                 class: class.calamity as u32,
                 caster: self.world.units().get_by_handle(source).map_or(0, |u| u.rts.mUnitID),
-                payer: self.handle,
+                payer: crate::ids::UnitHandle::opt_u64(self.handle),
                 target: CastAim::from_goal(class.target, order.target.object(), (order.x, order.y)),
             }
             .resolve(self.world);
@@ -1112,7 +1130,11 @@ impl CalamityHost for OpHost<'_> {
     fn place_volcano(&mut self, unit_class: i32, unit: u64, x: i32, y: i32, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {
-            let site = super::uu_world::ClearanceSite::Volcano { caster: unit, kind: unit_class, at: [x, y] };
+            let site = super::uu_world::ClearanceSite::Volcano {
+                caster: crate::ids::UnitHandle::from_u64(unit),
+                kind: unit_class,
+                at: [x, y],
+            };
             super::uu_ffi::step_aside_in(self.owner, site, sim_world);
         }
         #[cfg(test)]
@@ -1402,7 +1424,11 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             use super::cu_records::{FloatField, RecordQuery};
-            let damage = ee_base::math::um::lrintf(FloatField::Attack.live_in(self.owner, unit, sim_world)) as i64;
+            let damage = ee_base::math::um::lrintf(FloatField::Attack.live_in(
+                self.owner,
+                crate::ids::UnitHandle::from_u64(unit),
+                sim_world,
+            )) as i64;
             super::eu_hit::game::run_take_hit(self.owner, (resource, unit), damage, 0, 1, sim_world);
         }
         #[cfg(test)]
@@ -1425,7 +1451,11 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     fn prepare_tools(&mut self, unit: u64, sim_world: &mut crate::World) -> bool {
         #[cfg(not(test))]
         {
-            super::cu_misc::prepare_tools(&mut super::cu_body::game::Game::for_owner(self.owner), unit, sim_world)
+            super::cu_misc::prepare_tools(
+                &mut super::cu_body::game::Game::for_owner(self.owner),
+                crate::ids::UnitHandle::from_u64(unit),
+                sim_world,
+            )
         }
         #[cfg(test)]
         {
@@ -1553,7 +1583,10 @@ impl UnloadHost for OpHost<'_> {
         return match self.transport_class(unit, sim_world) {
             Some(class) => super::ucn_noted::can_unload_at(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class: Some(class), unit },
+                crate::units::unit_queries::UnitQueries {
+                    class: Some(class),
+                    unit: crate::ids::UnitHandle::from_u64(unit),
+                },
                 tile.into(),
                 sim_world,
             ),
@@ -1574,10 +1607,10 @@ impl UnloadHost for OpHost<'_> {
         #[cfg(not(test))]
         {
             let [destination, unload, first, stop] = tiles.map(<[i32; 2]>::from);
-            let class = super::cu_fwd_view::class_for(self.owner, unit, sim_world);
+            let class = super::cu_fwd_view::class_for(self.owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
             let [unload, first, stop] = super::ucn_noted::unload_tiles(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class, unit },
+                crate::units::unit_queries::UnitQueries { class, unit: crate::ids::UnitHandle::from_u64(unit) },
                 destination,
                 [unload, first, stop],
                 sim_world,
@@ -1591,7 +1624,10 @@ impl UnloadHost for OpHost<'_> {
         #[cfg(not(test))]
         return super::ucn_noted::can_unload_near(
             self.owner,
-            crate::units::unit_queries::UnitQueries { class: carrier.class, unit: carrier.unit },
+            crate::units::unit_queries::UnitQueries {
+                class: carrier.class,
+                unit: crate::ids::UnitHandle::from_u64(carrier.unit),
+            },
             carrier.first,
             tiles.map(Into::into),
             sim_world,
@@ -1615,7 +1651,10 @@ impl UnloadHost for OpHost<'_> {
         #[cfg(not(test))]
         super::ucn_noted::fire_shot(
             self.owner,
-            crate::units::unit_queries::UnitQueries { class: carrier.class, unit: carrier.unit },
+            crate::units::unit_queries::UnitQueries {
+                class: carrier.class,
+                unit: crate::ids::UnitHandle::from_u64(carrier.unit),
+            },
             sim_world,
         );
         #[cfg(test)]
@@ -1710,7 +1749,10 @@ impl LoadHost for OpHost<'_> {
         return self.transport_class(container, sim_world).is_some_and(|class| {
             super::ucn_noted::can_load(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class: Some(class), unit: container },
+                crate::units::unit_queries::UnitQueries {
+                    class: Some(class),
+                    unit: crate::ids::UnitHandle::from_u64(container),
+                },
                 unit,
                 sim_world,
             )
@@ -1737,7 +1779,12 @@ impl LoadHost for OpHost<'_> {
         let _ = (unit, container, location, out);
     }
     fn pick_tile_near(&mut self, unit: u64, container: u64, out: &mut [f32; 3], sim_world: &crate::World) -> bool {
-        crate::units::uu_direct::pick_adjacent(self.owner, (unit, container), out, sim_world)
+        crate::units::uu_direct::pick_adjacent(
+            self.owner,
+            (crate::ids::UnitHandle::from_u64(unit), crate::ids::UnitHandle::from_u64(container)),
+            out,
+            sim_world,
+        )
     }
     fn rendezvous_tiles(
         &mut self,
@@ -1768,7 +1815,7 @@ impl LoadHost for OpHost<'_> {
             .unwrap_or_default();
             let [transport, passenger] = super::ucn_noted::rendezvous_tiles(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class, unit: container },
+                crate::units::unit_queries::UnitQueries { class, unit: crate::ids::UnitHandle::from_u64(container) },
                 units,
                 tiles.map(Into::into),
                 sim_world,
@@ -1780,7 +1827,7 @@ impl LoadHost for OpHost<'_> {
     }
     fn center_offset(&mut self, container: u64, point: &mut [f32; 2], sim_world: &mut crate::World) {
         let (x, y) = crate::units::uu_direct::with_game(self.owner, |g| {
-            g.center_offset(container, point[0], point[1], sim_world)
+            g.center_offset(crate::ids::UnitHandle::from_u64(container), point[0], point[1], sim_world)
         });
         *point = [x, y];
     }
@@ -1846,7 +1893,7 @@ impl LoadHost for OpHost<'_> {
         #[cfg(not(test))]
         super::cu_life::clear_goals(
             &mut super::cu_body::game::Game::for_owner(self.owner),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             index as i32 as i64,
             sim_world,
         );
@@ -1859,7 +1906,12 @@ impl LoadHost for OpHost<'_> {
     fn deposit(&mut self, unit: u64, container: u64, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         if super::goal_split::deposit_allowed(self.owner, unit, container, sim_world) {
-            super::uu_direct::deposit_load(self.owner, unit, container, sim_world);
+            super::uu_direct::deposit_load(
+                self.owner,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(container),
+                sim_world,
+            );
         }
         #[cfg(test)]
         let _ = (unit, container);
@@ -1869,8 +1921,8 @@ impl LoadHost for OpHost<'_> {
         {
             super::cu_cargo::garrison_unit(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
-                container,
-                unit,
+                crate::ids::UnitHandle::from_u64(container),
+                crate::ids::UnitHandle::from_u64(unit),
                 sim_world,
             )
         }
@@ -1885,8 +1937,8 @@ impl LoadHost for OpHost<'_> {
         {
             super::cu_cargo::load_cargo(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
-                container,
-                unit,
+                crate::ids::UnitHandle::from_u64(container),
+                crate::ids::UnitHandle::from_u64(unit),
                 false,
                 false,
                 sim_world,
@@ -1971,7 +2023,7 @@ impl BuildHost for OpHost<'_> {
         {
             super::cu_misc::play_effect(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 i64::from(effect),
                 sim_world,
             );
@@ -1994,8 +2046,8 @@ impl BuildHost for OpHost<'_> {
         {
             super::cu_more::face_target(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                target,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(target),
                 sim_world,
             );
         }
@@ -2008,13 +2060,20 @@ impl BuildHost for OpHost<'_> {
     fn fill_parts(&mut self, _outer: u64) {}
     fn next_free_tile(&mut self, unit: u64, target: u64, sim_world: &crate::World) -> Option<[f32; 3]> {
         let mut p = [0.0; 3];
-        crate::units::uu_direct::find_next_free_tile(self.owner, unit, target, &mut p, sim_world).then_some(p)
+        crate::units::uu_direct::find_next_free_tile(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(target),
+            &mut p,
+            sim_world,
+        )
+        .then_some(p)
     }
     fn remove_foundation(&mut self, outer: u64, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         super::cu_body::kill(
             &mut super::cu_body::game::Game::for_owner(self.owner),
-            outer,
+            crate::ids::UnitHandle::from_u64(outer),
             false,
             false,
             false,
@@ -2083,7 +2142,7 @@ impl BuildHost for OpHost<'_> {
         }
     }
     fn clear_site(&mut self, target: u64, sim_world: &mut crate::World) {
-        crate::units::uu_direct::clear_site(self.owner, target, sim_world);
+        crate::units::uu_direct::clear_site(self.owner, crate::ids::UnitHandle::from_u64(target), sim_world);
     }
     fn friendly(&mut self, player: u64, unit: u64, sim_world: &crate::World) -> bool {
         // the unit is the player's, or the player is not at war with its owner
@@ -2124,7 +2183,8 @@ impl crate::units::location::LocationHost for OpHost<'_> {
     ) {
         let command = super::cu_body::MovementCommand::Location(destination);
         #[cfg(not(test))]
-        super::cu_body::CommandChange::Movement { unit, command }.run(self.owner, sim_world);
+        super::cu_body::CommandChange::Movement { unit: crate::ids::UnitHandle::from_u64(unit), command }
+            .run(self.owner, sim_world);
         #[cfg(test)]
         {
             let world = &mut *sim_world;
@@ -2143,7 +2203,9 @@ impl crate::units::location::LocationHost for OpHost<'_> {
         t: &ee_base::math::types::GeTransformation,
         sim_world: &mut crate::World,
     ) {
-        crate::units::uu_direct::with_game(self.owner, |g| g.set_transformation(unit, t, sim_world));
+        crate::units::uu_direct::with_game(self.owner, |g| {
+            g.set_transformation(crate::ids::UnitHandle::from_u64(unit), t, sim_world)
+        });
     }
     fn goal_queue_len(&mut self, unit: u64, sim_world: &crate::World) -> i64 {
         goals::queue_len(unit, 0, sim_world).unwrap_or_default() as i64
@@ -2185,7 +2247,12 @@ impl goal_obj::GoalMutation for GatherPath {
         });
         let active = match end {
             PathEnd::Active(flag) => flag,
-            PathEnd::Resource(resource) => super::uu_direct::within_reach_in(world, unit, resource, Some(point)),
+            PathEnd::Resource(resource) => super::uu_direct::within_reach_in(
+                world,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(resource),
+                Some(point),
+            ),
         };
         GoalUpdate::Active(active).apply_in(world.goals_mut(), goal);
     }
@@ -2203,7 +2270,7 @@ impl GatherHost for OpHost<'_> {
         let (mut tiles, (cx, cy)) = read_unit_for(
             self.owner,
             near,
-            |world, n| (super::uu_direct::footprint_in(world, farm), n.tile_xy()),
+            |world, n| (super::uu_direct::footprint_in(world, crate::ids::UnitHandle::from_u64(farm)), n.tile_xy()),
             sim_world,
         );
         let d = |t: &[i32; 2]| {
@@ -2215,7 +2282,13 @@ impl GatherHost for OpHost<'_> {
         (tiles[0][0], tiles[0][1])
     }
     fn resource_spot(&mut self, unit: u64, resource: u64, out: &mut [f32; 3], sim_world: &crate::World) -> bool {
-        crate::units::uu_direct::find_resource_spot(self.owner, unit, resource, out, sim_world)
+        crate::units::uu_direct::find_resource_spot(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(resource),
+            out,
+            sim_world,
+        )
     }
     fn next_resource(
         &mut self,
@@ -2248,7 +2321,13 @@ impl GatherHost for OpHost<'_> {
         }
     }
     fn free_tile(&mut self, unit: u64, storage: u64, out: &mut [f32; 3], sim_world: &crate::World) -> bool {
-        crate::units::uu_direct::find_next_free_tile(self.owner, unit, storage, out, sim_world)
+        crate::units::uu_direct::find_next_free_tile(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(storage),
+            out,
+            sim_world,
+        )
     }
     fn tile_height(&mut self, unit: u64, sim_world: &crate::World) -> f32 {
         read_unit_for(self.owner, unit, |world, u| u.tile_in(world).expect("a unit's tile").height(), sim_world)
@@ -2269,7 +2348,11 @@ impl GatherHost for OpHost<'_> {
         // ReleaseFireEffect may change the command. Only its pre-release
         // value determines whether the AI selection is cleared.
         #[cfg(not(test))]
-        super::cu_misc::release_fire_effect(&mut super::cu_body::game::Game::for_owner(self.owner), unit, sim_world);
+        super::cu_misc::release_fire_effect(
+            &mut super::cu_body::game::Game::for_owner(self.owner),
+            crate::ids::UnitHandle::from_u64(unit),
+            sim_world,
+        );
         #[cfg(not(test))]
         let found = StorageRequest::Released { command }.find(self.owner, unit, sim_world);
         #[cfg(test)]
@@ -2293,12 +2376,22 @@ impl GatherHost for OpHost<'_> {
         crate::units::world::begin_gathering(self, unit, resource, sim_world);
     }
     fn deposit_load(&mut self, unit: u64, storage: u64, sim_world: &mut crate::World) {
-        crate::units::uu_direct::deposit_load(self.owner, unit, storage, sim_world);
+        crate::units::uu_direct::deposit_load(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(storage),
+            sim_world,
+        );
     }
     fn next_tree(&mut self, unit: u64, resource: u64, sim_world: &mut crate::World) -> u64 {
         #[cfg(not(test))]
         {
-            super::uu_gather_tree::game::ee_units_gather_next_tree(self.owner, unit, resource, sim_world)
+            crate::ids::UnitHandle::opt_u64(super::uu_gather_tree::game::ee_units_gather_next_tree(
+                self.owner,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(resource),
+                sim_world,
+            ))
         }
         #[cfg(test)]
         {
@@ -2322,8 +2415,8 @@ impl GatherHost for OpHost<'_> {
         {
             super::cu_misc::set_gathered_resource(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                resource,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(resource),
                 sim_world,
             );
         }
@@ -2339,7 +2432,13 @@ impl GatherHost for OpHost<'_> {
         arrival: Option<super::gather::Arrival>,
         sim_world: &mut crate::World,
     ) -> bool {
-        super::cu_misc::gather_room(self.owner, unit, resource, arrival, sim_world)
+        super::cu_misc::gather_room(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(resource),
+            arrival,
+            sim_world,
+        )
     }
     fn path_taken(&mut self, goal: GoalId, unit: u64, sim_world: &mut crate::World) {
         use goal_obj::GoalMutation;
@@ -2360,8 +2459,14 @@ impl GatherHost for OpHost<'_> {
                         .and_then(|map| map.tile(x, y))
                         .is_some_and(|tile| tile.has_unit(resource.handle()))
                 });
-                let reached =
-                    occupied.unwrap_or_else(|| super::uu_direct::within_reach_in(world, unit, resource.handle(), None));
+                let reached = occupied.unwrap_or_else(|| {
+                    super::uu_direct::within_reach_in(
+                        world,
+                        crate::ids::UnitHandle::from_u64(unit),
+                        crate::ids::UnitHandle::from_u64(resource.handle()),
+                        None,
+                    )
+                });
                 (reached, u.class_in(world).is_some_and(|c| c.category() == CATEGORY_NAVAL_CITIZEN))
             },
             sim_world,
@@ -2393,7 +2498,12 @@ impl GatherHost for OpHost<'_> {
     fn line_to_unit_blocked(&mut self, unit: u64, target: u64, sim_world: &crate::World) -> bool {
         #[cfg(not(test))]
         {
-            super::uu_line::line_blocked_for(self.owner, unit, target, sim_world)
+            super::uu_line::line_blocked_for(
+                self.owner,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(target),
+                sim_world,
+            )
         }
         #[cfg(test)]
         {
@@ -2412,7 +2522,14 @@ impl GatherHost for OpHost<'_> {
         }
     }
     fn path_length(&mut self, unit: u64, tile: (i32, i32), sim_world: &mut crate::World) -> f32 {
-        crate::units::uu_direct::path_length_to(self.owner, unit, [tile.0, tile.1], 0x10, false, sim_world)
+        crate::units::uu_direct::path_length_to(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            [tile.0, tile.1],
+            0x10,
+            false,
+            sim_world,
+        )
     }
     fn gather_work(&mut self, unit: u64, resource: u64, sim_world: &mut crate::World) {
         crate::units::world::gather_work(self, unit, resource, sim_world);
@@ -3039,7 +3156,10 @@ mod work_site_tests {
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(5), crate::world::UnitClass::new());
         assert!(replacement_for(&world, unit, -1).is_none());
         let request = replacement_for(&world, unit, 5).unwrap();
-        assert_eq!((request.unit, request.class, request.player), (unit, Some(class), 3));
+        assert_eq!(
+            (request.unit, request.class, request.player),
+            (crate::ids::UnitHandle::from_u64(unit), Some(class), 3)
+        );
     }
 
     #[test]
@@ -3069,7 +3189,7 @@ mod work_site_tests {
             StorageAction::Search(Some(UnitClassHandle::fixture(73)), true)
         );
         assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Search(None, true));
-        world.groups_mut().get_mut(group).unwrap().units.push(unit);
+        world.groups_mut().get_mut(group).unwrap().units.push(crate::ids::UnitHandle::from_u64(unit).unwrap());
         assert_eq!(next(&world, ACTION_FIND_STORAGE), StorageAction::Clear(group));
         // A group callback may reselect units. Never clear the group twice.
         assert_eq!(StorageRequest::Cleared.resolve(&world, unit), StorageAction::Search(None, true));

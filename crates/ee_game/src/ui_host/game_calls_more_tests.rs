@@ -30,8 +30,8 @@ fn the_hot_keys_and_chat() {
     replay_chat_keys(&mut f, FORM, 0x33);
     assert_eq!(
         f.calls(),
-        "hot_key_new()\nscreen_event_new(51)\nhot_key_set_key(7, 28)\nhot_key_set_just_pressed(7, Some(EventKey(8)))\n\
-         chat_set_enter_trigger(256, Some(EventKey(8)))\nevent_dereference(EventKey(8))\nform_add_hot_key(256, 7)\nhot_key_delete(7)"
+        "hot_key_new()\nscreen_event_new(Screen(51))\nhot_key_set_key(7, 28)\nhot_key_set_just_pressed(7, Some(Numbered(8)))\n\
+         chat_set_enter_trigger(256, Some(Numbered(8)))\nform_add_hot_key(256, 7)\nhot_key_delete(7)"
     );
 }
 
@@ -150,4 +150,23 @@ fn the_lobby_copy() {
         "lobby_copy_exists()\nlobby_copy_new()\nlobby_copy_from_options()\nlobby_copy_clear_load_type()\n\
          options_from_lobby_copy()"
     );
+}
+
+#[test]
+fn the_briefing_blinks_with_its_alert() {
+    for blinking in [true, false] {
+        let mut f = Fake::default();
+        f.answer("sci_main_form", &[96]);
+        blink_briefing(&mut f, blinking);
+        assert_eq!(
+            f.calls(),
+            format!(
+                "sci_main_form()\nsci_set_info_blinking(96, {blinking})\nhud_blink(109, {blinking})\n\
+                 hud_visible(235, {blinking})\nhud_blink(235, {blinking})"
+            )
+        );
+    }
+    let mut f = Fake::default();
+    blink_briefing(&mut f, true);
+    assert_eq!(f.calls(), "sci_main_form()\nsci_set_info_blinking(0, true)");
 }

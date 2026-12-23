@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use ee_base::math::types::GeRectangle;
+use ee_base::plat_winit::GameWindow;
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
 
@@ -34,22 +35,14 @@ pub(crate) fn game_window_width() -> u32 {
 pub(crate) fn game_window_height() -> u32 {
     window_size(true) as u32
 }
-/// The game window's handle (0: none).
-pub(crate) fn game_window() -> usize {
-    crate::gamecpp::game_window().map_or(0, |window| window.handle())
+/// The platform's window of the game window (`GetOSRepresentation()`), none while there is no game window. It is read
+/// without the window's lock.
+pub(crate) fn game_window() -> Option<GameWindow> {
+    crate::gamecpp::game_window().and_then(|_| GameWindow::current())
 }
 /// `gGameWindow != NULL`.
 pub(crate) fn ui_has_window() -> bool {
-    game_window() != 0
-}
-/// `window->GetOSRepresentation()`.
-pub(crate) fn game_window_os(w: usize) -> usize {
-    if w == 0 || w != game_window() {
-        return 0;
-    }
-    // The renderer receives this same raw handle at window creation. A later
-    // window gets a new one, without borrowing the GE allocation.
-    ee_base::plat_winit::GameWindow::current().map_or(0, ee_base::plat_winit::GameWindow::to_raw)
+    crate::gamecpp::game_window().is_some()
 }
 
 // ---- the main game form's (`R(rec)->mForm`)
@@ -59,11 +52,6 @@ pub(crate) fn mf_mouse_x(rec: &crate::hud::hud_direct::FormCallHead) -> f32 {
 }
 pub(crate) fn mf_mouse_y(rec: &crate::hud::hud_direct::FormCallHead) -> f32 {
     crate::ui_runtime::uit_direct::sh_form_mouse(crate::ui_runtime::uit_direct::call_form(rec)).1
-}
-
-/// `gScreenIndex`.
-pub(crate) fn screen_index() -> u32 {
-    crate::gamecpp::global_objects::with_settings(|p| p.mScreenID as u32)
 }
 
 /// The facing arrow's texture (the constructor's `LoadTexture("textures\\Unit Facing Arrow", sCUDescription)`:
@@ -196,8 +184,6 @@ pub(crate) use round13::*;
 
 #[cfg(not(test))]
 mod round13 {
-    use super::*;
-
     use crate::ui_host::scratch::geometry;
 
     pub(crate) fn sh_line_start_x() -> f32 {
@@ -224,9 +210,10 @@ mod round13 {
     pub(crate) fn cur_shielded() -> bool {
         geometry::CURSOR_SHIELDED.get()
     }
-    /// `gRasterizer->GetViewport(gScreenIndex).GetViewRectangle().Contains(GE2DPoint(x, y))`.
+    /// Whether the frame's view rectangle contains the point (false while the display is closed).
     pub(crate) fn rasterizer_view_contains(x: f32, y: f32) -> bool {
-        let r = crate::gamecpp::rast::rast_on(screen_index()).view_rectangle();
+        let graphics = crate::rts::graphics::current_graphics();
+        let Some(r) = graphics.and_then(|g| g.settings().with_screen(|screen| screen.view)) else { return false };
         x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
     }
     /// The same for `gMouse->mPosition`.
@@ -263,10 +250,8 @@ mod round13 {
 
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)
 
-    use ee_base::input::bindings::{pressed, UiKeyPress};
-
     pub(crate) fn sbt_shift() -> bool {
-        pressed(UiKeyPress::Shift)
+        ee_base::input::bindings::shift_pressed()
     }
     pub(crate) fn sleep(milliseconds: u32) {
         ee_base::plat_core::time::sleep(milliseconds)

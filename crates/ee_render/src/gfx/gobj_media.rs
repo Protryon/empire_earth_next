@@ -4,67 +4,126 @@
 //! model shares), the parts' tag points (tags.rs), the sounds and the part scan; the last use releases them in the
 //! original's order.
 //!
-//! The game lends the renderer only the fields touched during a load or unload.
-//! Part lists, model handles, texture IDs and tag storage stay with the allocation.
+//! The row's definition never changes. What a load leaves is in [`LoadedGraphic`], behind the row's own lock.
 
 #[cfg(test)]
 use ee_data::tables::GraphicFramePart;
 pub use ee_sim::geom::graphic::frame_maps;
-use ee_sim::geom::graphic::graphic_frames;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_data::tables::{EeDataGraphicObjectFields, EE_DATA_GRAPHIC_STATES};
+use ee_data::media::MediaUse;
+use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 
 use crate::gestate::StageOperation;
-use crate::gfx::effect_orbit::is_orbital_name;
 use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT};
 use crate::gfx::tags::{CacheModels, EeGfxGraphicTags, ScanPoints};
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::textures::AnimatedTextureId;
 pub use ee_sim::geom::graphic::PartModels;
-use ee_sim::geom::graphic::{is_turret_name, scan_parts};
-use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart, GraphicParts};
+use ee_sim::geom::graphic::{orbital_speed, part_kind, row_models, scan_parts, wheel_radius, ModelKey, PartKind};
+use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, RowMedia};
 use ee_sim::geom::model_handle::ModelHandle;
-use ee_sim::world::unit_fields::EeUnitsWheel;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The parts of a graphic object (`EEGraphicObject::mModels`, `mTextures`, the names, the sounds).
 const PARTS: usize = EE_DATA_GRAPHIC_STATES;
 
-/// Media fields lent to the renderer during the exclusive step of acquire or release.
-/// The use counter remains borrowed by the game and is deliberately outside this view.
-pub struct GraphicMedia<'a> {
-    pub fields: &'a EeDataGraphicObjectFields,
-    pub tags: &'a mut Option<Box<EeGfxGraphicTags>>,
-    pub default_point: &'a mut Ge3DPoint,
-    pub top_point: &'a mut Ge3DPoint,
-    pub bar: &'a mut Ge3DPoint,
-    pub model_name: &'a [u8],
-    pub texture_name: &'a [u8],
-    pub shadow_model_name: &'a [u8],
-    pub shadow_texture_name: &'a [u8],
-    pub model_names: [&'a [u8]; PARTS],
-    pub texture_names: [&'a [u8]; PARTS],
-    pub textures: &'a mut [Option<AnimatedTextureId>; PARTS],
-    pub models: &'a mut [Option<ModelHandle>; PARTS],
-    pub model: &'a mut Option<ModelHandle>,
-    pub texture: &'a mut Option<AnimatedTextureId>,
-    pub shadow_model: &'a mut Option<ModelHandle>,
-    pub shadow_texture: &'a mut Option<AnimatedTextureId>,
-    pub sounds: [&'a [usize; PARTS]; 2],
+/// The parts of the loaded shared model.
+#[derive(Default)]
+pub struct GraphicParts {
+    pub turrets: Vec<EeTurretPart>,
+    pub orbitals: Vec<EeOrbital>,
+    pub wheels: Vec<ModelHandle>,
 }
 
-impl GraphicMedia<'_> {
-    fn visit_sounds(&self, visit: fn(usize)) {
-        for part in 0..PARTS {
-            for sounds in self.sounds {
-                let sound = sounds[part];
-                if sound != 0 {
-                    visit(sound);
-                }
-            }
-        }
+/// `EETurretPart` (ee/EEGraphicObject.h).
+#[allow(non_snake_case)]
+#[derive(Clone, Copy)]
+pub struct EeTurretPart {
+    pub mPosition: Ge3DPoint,
+    pub mTransformation: GeTransformation,
+    pub mModel: Option<ModelHandle>,
+}
+
+/// `EEOrbital` (ee/EEGraphicObject.h).
+#[allow(non_snake_case)]
+pub struct EeOrbital {
+    pub mModel: Option<ModelHandle>,
+    pub mSpeed: f32,
+    pub mAngle: f32,
+}
+
+/// What the first use of a graphic loads.
+#[allow(non_snake_case)]
+#[derive(Default)]
+pub struct LoadedGraphic {
+    pub mTags: Option<Box<EeGfxGraphicTags>>,
+    pub mDefaultPoint: Ge3DPoint,
+    pub mTopPoint: Ge3DPoint,
+    pub mBar: Ge3DPoint,
+    pub mTextures: [Option<AnimatedTextureId>; PARTS],
+    pub mModels: [Option<ModelHandle>; PARTS],
+    pub mModel: Option<ModelHandle>,
+    pub mTexture: Option<AnimatedTextureId>,
+    pub mShadowModel: Option<ModelHandle>,
+    pub mShadowTexture: Option<AnimatedTextureId>,
+    pub parts: GraphicParts,
+}
+
+/// Loads and releases a row's media. The game supplies it with the table.
+pub trait GraphicMediaLoader: Send + Sync {
+    fn load(&self, row: &GraphicRow) -> i32;
+    fn unload(&self, row: &GraphicRow) -> bool;
+}
+
+/// The renderer's side of a graphic row.
+pub struct GraphicMedia {
+    pub usage: MediaUse,
+    /// None once the row is retired and its media released: the loader keeps the renderer's caches alive.
+    loader: Mutex<Option<Arc<dyn GraphicMediaLoader>>>,
+    loaded: Mutex<LoadedGraphic>,
+}
+
+impl RowMedia for GraphicMedia {
+    fn in_use(&self) -> bool {
+        self.usage.count() != 0
+    }
+}
+
+impl GraphicMedia {
+    pub fn new(loader: Arc<dyn GraphicMediaLoader>) -> Self {
+        Self { usage: Default::default(), loader: Mutex::new(Some(loader)), loaded: Default::default() }
+    }
+
+    /// Media that is loaded already and has no loader.
+    #[cfg(test)]
+    pub fn with_loaded(loaded: LoadedGraphic) -> Box<dyn RowMedia> {
+        Box::new(Self { usage: Default::default(), loader: Default::default(), loaded: Mutex::new(loaded) })
+    }
+
+    /// The media of `row`, in a table the game made.
+    pub fn of(row: &GraphicRow) -> Option<&Self> {
+        let media: &dyn std::any::Any = row.media()?;
+        media.downcast_ref()
+    }
+
+    pub fn loaded(&self) -> MutexGuard<'_, LoadedGraphic> {
+        self.loaded.lock().unwrap()
+    }
+
+    /// Whether a load or a release panicked. Its handles are not safe to give back.
+    pub fn is_broken(&self) -> bool {
+        self.loaded.is_poisoned()
+    }
+
+    pub fn loader(&self) -> Arc<dyn GraphicMediaLoader> {
+        self.loader.lock().unwrap().clone().expect("a retired graphic is not used again")
+    }
+
+    /// After the last release of a row that nothing can reach any more.
+    pub fn retire(&self) {
+        *self.loader.lock().unwrap() = None;
     }
 }
 
@@ -88,7 +147,6 @@ pub struct EeGfxGobjHost<'a> {
 /// (`gTexturePixelDepth`, `gTextureMipLevelsToDrop`, `gTrilinearFilter`) and the host.
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjLoad<'a> {
-    pub collision: &'a ee_sim::geom::collision::CollisionStore,
     pub data_path: Option<&'a std::sync::Mutex<ee_base::fs::path_obj::FsPath>>,
     pub pixel_depth: u32,
     pub mip_levels_to_drop: u32,
@@ -111,25 +169,6 @@ pub fn mip_levels_to_drop(record: i32, settings: u32, maximum: u32) -> i32 {
     }
 }
 
-/// What a model of the part scan is, by its name: a turret part ("turret_", case kept), an orbital ("orbital_cw_"
-/// or "orbital_ccw_", any case), else possibly a wheel (the host's `EEIsWheelModel`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PartKind {
-    Turret,
-    Orbital,
-    Other,
-}
-
-pub fn part_kind(name: &[u8]) -> PartKind {
-    if is_turret_name(name) {
-        PartKind::Turret
-    } else if is_orbital_name(name) {
-        PartKind::Orbital
-    } else {
-        PartKind::Other
-    }
-}
-
 /// What the part scan found, in its order.
 pub trait PartSink {
     fn turret(&mut self, position: Ge3DPoint, at: &GeTransformation, model: ModelHandle);
@@ -139,34 +178,27 @@ pub trait PartSink {
 }
 
 impl PartSink for GraphicParts {
-    fn turret(
-        &mut self,
-        position: ee_base::math::types::Ge3DPoint,
-        at: &ee_base::math::types::GeTransformation,
-        model: ModelHandle,
-    ) {
+    fn turret(&mut self, position: Ge3DPoint, at: &GeTransformation, model: ModelHandle) {
         let part = EeTurretPart { mPosition: position, mTransformation: *at, mModel: Some(model) };
         self.turrets.push(part);
     }
 
     fn orbital(&mut self, model: ModelHandle, info: &ModelInfo) {
-        let speed = crate::gfx::effect_orbit::orbital_speed(&info.name);
+        let speed = orbital_speed(&info.name);
         self.orbitals.push(EeOrbital { mModel: Some(model), mSpeed: speed, mAngle: 0.0 });
     }
 
     fn maybe_wheel(&mut self, model: ModelHandle, info: &ModelInfo) {
-        if info.name.len() < 5 || !info.name[..5].eq_ignore_ascii_case(b"wheel") {
-            return;
+        if wheel_radius(info).is_some() {
+            self.wheels.push(model);
         }
-        let radius = info.bounding_box(0).unwrap_or_default().height * 0.5;
-        self.wheels.push(EeUnitsWheel { model: Some(model), radius, angle: 0.0 });
     }
 }
 
 /// `CollectParts(model, parent)` (0xd76a1): the model under the parent's transformation, then its sub-models under
 /// that one, depth first (`info`: a model's record).
 pub fn collect_parts(
-    models: &impl PartModels,
+    models: &impl PartModels<ModelHandle>,
     info: impl Fn(ModelHandle) -> Arc<ModelInfo>,
     sink: &mut impl PartSink,
     model: ModelHandle,
@@ -191,7 +223,7 @@ impl CacheParts<'_> {
     }
 }
 
-impl PartModels for CacheParts<'_> {
+impl PartModels<ModelHandle> for CacheParts<'_> {
     fn name(&self, model: ModelHandle) -> Vec<u8> {
         self.info(model).name.clone()
     }
@@ -203,8 +235,8 @@ impl PartModels for CacheParts<'_> {
     }
 }
 
-fn load_model(load: &EeGfxGobjLoad<'_>, name: &[u8], shared: &[(u32, i32)]) -> Option<ModelHandle> {
-    let model = load.models.load(load.collision, load.data_path, name, shared).ok()?;
+fn load_model(load: &EeGfxGobjLoad<'_>, key: &ModelKey) -> Option<ModelHandle> {
+    let model = load.models.load(load.data_path, key).ok()?;
     load.models.reference(model);
     Some(model)
 }
@@ -239,20 +271,43 @@ fn texture_load(load: &EeGfxGobjLoad<'_>, has_alpha: bool, mip_maps: bool, drop:
 /// `kMipFilterLinear`.
 const MIP_FILTER_LINEAR: u32 = 2;
 
-impl GraphicMedia<'_> {
-    /// Load the shared resources, per-animation resources, sounds and parts.
-    pub fn load_media(&mut self, sink: &mut impl PartSink, load: &EeGfxGobjLoad<'_>) -> i32 {
-        let host = load.host;
-        let f = self.fields;
-        let mut result = 0;
-        let tags = self.tags.get_or_insert_with(Box::default);
-        let (frames, slots) = graphic_frames(f, self.model_names);
-        if self.model.is_none() && !self.model_name.is_empty() {
-            *self.model = load_model(load, self.model_name, &frames[PARTS]);
+fn visit_sounds(row: &GraphicDefinition, visit: fn(usize)) {
+    for part in 0..PARTS {
+        for sounds in row.sounds {
+            if sounds[part] != 0 {
+                visit(sounds[part]);
+            }
         }
-        if self.shadow_model.is_none() && !self.shadow_model_name.is_empty() {
-            *self.shadow_model = load_model(load, self.shadow_model_name, &[]);
-            if self.shadow_model.is_none() {
+    }
+}
+
+// The files of a row: the shared model and texture, a texture and a model for each animation, the shadow's two.
+const SHADOW_MODEL: usize = 30;
+const SHADOW_TEXTURE: usize = 31;
+
+fn texture_name(row: &GraphicDefinition, part: usize) -> &[u8] {
+    &row.names[2 + 2 * part]
+}
+
+fn model_names(row: &GraphicDefinition) -> [&[u8]; PARTS] {
+    std::array::from_fn(|part| &row.names[3 + 2 * part][..])
+}
+
+impl LoadedGraphic {
+    /// Load the shared resources, per-animation resources, sounds and parts.
+    pub fn load(&mut self, row: &GraphicDefinition, load: &EeGfxGobjLoad<'_>) -> i32 {
+        let host = load.host;
+        let f = &row.fields;
+        let mut result = 0;
+        let tags = self.mTags.get_or_insert_with(Box::default);
+        let model_names = model_names(row);
+        let (shared, named) = row_models(&row.names[0], model_names, f);
+        if self.mModel.is_none() && !row.names[0].is_empty() {
+            self.mModel = load_model(load, &shared);
+        }
+        if self.mShadowModel.is_none() && !row.names[SHADOW_MODEL].is_empty() {
+            self.mShadowModel = load_model(load, &ModelKey::unshared(&row.names[SHADOW_MODEL]));
+            if self.mShadowModel.is_none() {
                 result = 9;
             }
         }
@@ -260,88 +315,82 @@ impl GraphicMedia<'_> {
         let drop = mip_levels_to_drop(f.mNumMipLevelsToDrop, load.mip_levels_to_drop, f.mMaxMipLevelsToDrop);
         let d = texture_load(load, f.mHasAlpha, f.mCreateMipMaps, drop, bias);
         let shadow = texture_load(load, true, true, 0, bias);
-        load_texture(host, self.texture, self.texture_name, &d);
-        load_texture(host, self.shadow_texture, self.shadow_texture_name, &shadow);
+        load_texture(host, &mut self.mTexture, &row.names[1], &d);
+        load_texture(host, &mut self.mShadowTexture, &row.names[SHADOW_TEXTURE], &shadow);
         let identity = GeTransformation::IDENTITY;
-        for (part, &slot) in slots.iter().enumerate() {
-            if !self.texture_names[part].is_empty() {
-                load_texture(host, &mut self.textures[part], self.texture_names[part], &d);
-            } else if self.texture.is_some() {
-                self.textures[part] = *self.texture;
+        for (part, own) in named.iter().enumerate() {
+            let texture = texture_name(row, part);
+            if !texture.is_empty() {
+                load_texture(host, &mut self.mTextures[part], texture, &d);
+            } else if self.mTexture.is_some() {
+                self.mTextures[part] = self.mTexture;
             }
-            let name = self.model_names[part];
-            if !name.is_empty() {
-                let shares = f.mFrameCounts[part] > 4 && f.mSharesFrames[part];
-                let shared: &[(u32, i32)] = if shares { &frames[slot as usize] } else { &[] };
-                let model = load_model(load, name, shared);
-                self.models[part] = model;
-                if model.is_none() {
-                    result = 9;
+            self.mModels[part] = match own {
+                Some(key) => load_model(load, key),
+                None => {
+                    if let Some(shared_model) = self.mModel {
+                        load.models.reference(shared_model);
+                    }
+                    self.mModel
                 }
-            } else {
-                if let Some(shared_model) = *self.model {
-                    load.models.reference(shared_model);
-                }
-                self.models[part] = *self.model;
+            };
+            if self.mModels[part].is_none() && !model_names[part].is_empty() {
+                result = 9;
             }
-            if let Some(model) = self.models[part] {
-                let mut out = ScanPoints { default_point: *self.default_point, top: *self.top_point, bar: *self.bar };
+            if let Some(model) = self.mModels[part] {
+                let mut out = ScanPoints { default_point: self.mDefaultPoint, top: self.mTopPoint, bar: self.mBar };
                 tags.collect(
                     &CacheModels(load.models),
                     part,
                     model,
                     &identity,
-                    self.models[0],
+                    self.mModels[0],
                     f.mLastFrames[5],
                     &mut out,
                 );
-                *self.default_point = out.default_point;
-                *self.top_point = out.top;
-                *self.bar = out.bar;
+                self.mDefaultPoint = out.default_point;
+                self.mTopPoint = out.top;
+                self.mBar = out.bar;
             }
         }
-        self.visit_sounds(host.sound_load);
-        if let Some(shared_model) = *self.model {
-            let parts = CacheParts(load.models);
-            collect_parts(&parts, |m| parts.info(m), sink, shared_model, &identity);
+        visit_sounds(row, host.sound_load);
+        if let Some(shared_model) = self.mModel {
+            let models = CacheParts(load.models);
+            collect_parts(&models, |m| models.info(m), &mut self.parts, shared_model, &identity);
         }
         result
     }
-}
 
-impl GraphicMedia<'_> {
     /// Release each weapon list before its model, then drop the remaining tag
     /// lists before giving up the shared model and textures.
-    pub fn unload_media(&mut self, host: &EeGfxGobjHost, models: &ModelCache) {
-        if let Some(shadow) = self.shadow_model.take() {
+    pub fn unload(&mut self, row: &GraphicDefinition, host: &EeGfxGobjHost, models: &ModelCache) {
+        if let Some(shadow) = self.mShadowModel.take() {
             models.dereference(shadow);
         }
         for i in 0..PARTS {
-            if let Some(texture) = self.textures[i].take() {
-                if !self.texture_names[i].is_empty() {
+            if let Some(texture) = self.mTextures[i].take() {
+                if !texture_name(row, i).is_empty() {
                     (host.release_texture)(host.textures, texture);
                 }
             }
-            if let Some(tags) = self.tags.as_mut() {
+            if let Some(tags) = self.mTags.as_mut() {
                 tags.clear_weapon(&CacheModels(models), i);
             }
-            if let Some(model) = self.models[i].take() {
+            if let Some(model) = self.mModels[i].take() {
                 models.dereference(model);
             }
         }
-        if let Some(mut tags) = self.tags.take() {
+        if let Some(mut tags) = self.mTags.take() {
             tags.clear(&CacheModels(models));
         }
-        if let Some(model) = self.model.take() {
+        if let Some(model) = self.mModel.take() {
             models.dereference(model);
         }
-        if let Some(texture) = self.texture.take() {
+        for texture in [self.mTexture.take(), self.mShadowTexture.take()].into_iter().flatten() {
             (host.release_texture)(host.textures, texture);
         }
-        if let Some(texture) = self.shadow_texture.take() {
-            (host.release_texture)(host.textures, texture);
-        }
-        self.visit_sounds(host.sound_unload);
+        visit_sounds(row, host.sound_unload);
+        self.parts = GraphicParts::default();
     }
 }
 

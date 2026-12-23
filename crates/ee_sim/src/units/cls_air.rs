@@ -319,7 +319,7 @@ pub struct RunwayStart {
 }
 impl RunwayStart {
     pub(super) fn begin(mut step: super::step::UnitStep<'_>, class: Option<UnitClassHandle>, landing: bool) -> Self {
-        let mut start = Self::read(step.world, step.handle, class, landing);
+        let mut start = Self::read(step.world, crate::ids::UnitHandle::opt_u64(step.handle), class, landing);
         step.drop_path();
         if landing {
             start.speeds = turn_speeds_in(step.world, super::rec::unit_in(step.world, step.handle));
@@ -330,7 +330,7 @@ impl RunwayStart {
         use super::uu::PlacementReader;
         let cruise = super::rec::ClassRef::Handle(class).resolve(world).map_or(0., |c| c.fields.mCruiseAltitude);
         let mut view = super::uu_cases::View(world);
-        let at = view.transform(unit);
+        let at = view.transform(crate::ids::UnitHandle::from_u64(unit));
         let position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: at.m[2][3] };
         if !landing {
             return Self { speeds: (0., 0.), cruise, position, base: [0.; 2], navy_yard: false };
@@ -341,7 +341,7 @@ impl RunwayStart {
             .filter(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
             .and_then(|u| u.complex.mHomeBase);
         let handle = world.units().handle_of_opt(base);
-        let at = view.transform(handle);
+        let at = view.transform(crate::ids::UnitHandle::from_u64(handle));
         let navy_yard = super::rec::unit_and_class_in(world, handle)
             .and_then(|(_, c)| c)
             .is_some_and(|c| c.fields.mUnitType == TYPE_NAVY_YARD);

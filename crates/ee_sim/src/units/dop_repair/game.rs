@@ -158,7 +158,12 @@ impl PendingRepair {
     pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         let Self { unit, version, phase } = self;
         if matches!(phase, RepairPhase::StartIdle) {
-            cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE, sim_world);
+            cu_body::start_action(
+                &mut Game::for_owner(owner),
+                crate::ids::UnitHandle::from_u64(unit),
+                ACTION_IDLE,
+                sim_world,
+            );
         }
         if crate::save_versions::EESaveHasGhosts(version.major, version.minor) {
             use crate::units::world_save::{request_ghost, GhostRequest};
@@ -182,7 +187,12 @@ impl PendingRepair {
                     Stage::Goals(Returned::Cleared(queue))
                 }
                 Work::Idle => {
-                    cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE, sim_world);
+                    cu_body::start_action(
+                        &mut Game::for_owner(owner),
+                        crate::ids::UnitHandle::from_u64(unit),
+                        ACTION_IDLE,
+                        sim_world,
+                    );
                     Stage::Goals(Returned::Idled)
                 }
                 Work::Create(init) => Stage::Ghost(links::CreatedAttacker {
@@ -190,7 +200,12 @@ impl PendingRepair {
                     init,
                 }),
                 Work::Frame(start) => {
-                    crate::units::cu_small::set_animation_frame(&mut Game::for_owner(owner), unit, start, sim_world);
+                    crate::units::cu_small::set_animation_frame(
+                        &mut Game::for_owner(owner),
+                        crate::ids::UnitHandle::from_u64(unit),
+                        start,
+                        sim_world,
+                    );
                     Stage::Research
                 }
                 Work::Load(post) => {

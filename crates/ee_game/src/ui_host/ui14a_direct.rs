@@ -20,7 +20,7 @@ use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, For
 use crate::hud::main_form::HudUpdate;
 use crate::hud::main_form_ffi;
 use crate::hud::main_form_fields::EeScreensMainFormObjects as MfO;
-use crate::hud::main_form_fields::{main_group_key, with_group, with_objects, with_poll};
+use crate::hud::main_form_fields::{action, main_group_key, with_group, with_objects, with_poll};
 use crate::hud::main_group_ffi::Panel;
 
 // ---- the objects the shims' arguments name
@@ -68,7 +68,7 @@ fn id_of(unit: usize, sim_world: &ee_sim::World) -> V<'static> {
 }
 /// The cursor's selected unit `i` (`ee_units_group_unit(mGroup, i)`, an `EEComplexUnit*`).
 fn selected(ctx: &CursorRead, i: u32, sim_world: &ee_sim::World) -> usize {
-    ctx.members(sim_world).get(i as usize).copied().unwrap_or(0) as usize
+    ctx.members(sim_world).get(i as usize).map_or(0, |unit| unit.raw())
 }
 /// A `(long)` message value of a 64-bit argument.
 fn long(v: i64) -> V<'static> {
@@ -139,8 +139,12 @@ pub(crate) fn cur_sel_priest(ctx: &CursorRead, index: u32, sim_world: &ee_sim::W
 // ---- the main game form's calls (main_form_calls.rs)
 
 /// `mForm->SetUIState(state)`.
-pub(crate) fn mf_set_ui_state(rec: &FormCallHead, state: i32, sim_world: &mut ee_sim::World) {
-    main_form_ffi::set_ui_state_of(form(rec), state as i32 as i64, sim_world)
+pub(crate) fn mf_set_ui_state(
+    rec: &FormCallHead,
+    mode: crate::input::mouse_modes::MouseMode,
+    sim_world: &mut ee_sim::World,
+) {
+    main_form_ffi::set_ui_state_of(form(rec), mode, sim_world)
 }
 /// `gWorld.GetCurrentPlayer() == mPicked->mPlayer`.
 pub(crate) fn picked_owned_by_current(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -412,10 +416,7 @@ pub(crate) fn mm_send_flare(x: i64, y: i64) {
 }
 /// `EENewMRecord(kMessageEndCinematic, {gWorld.mSavedGameSpeed})`.
 pub(crate) fn ev_end_cinematic(sim_world: &ee_sim::World) {
-    send(
-        M::kMessageEndCinematic,
-        &[V::float(crate::gamecpp::records::world_fields(&sim_world.shared).mSavedGameSpeed)],
-    );
+    send(M::kMessageEndCinematic, &[V::float(sim_world.world_record.mSavedGameSpeed)]);
 }
 pub(crate) fn send_saved_group_select(group: u32, center_camera: bool) {
     send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(center_camera as i64)]);
@@ -456,22 +457,17 @@ pub(crate) fn mf_calamity_new(rec: &FormCallHead) {
 }
 /// `mBuild->mTechnology = value`.
 pub(crate) fn mf_set_build_tech(rec: &FormCallHead, value: i64) {
-    with_objects(form(rec), |o| {
-        if o.mBuild.handle() != 0 {
-            o.mBuild.fields().mTechnology = value as i32;
-        }
-    });
+    if let Some(build) = action(form(rec), |o| &o.mBuild) {
+        build.fields().mTechnology = value as i32;
+    }
 }
 /// `mCalamity->SetCalamity(calamity, the call's class)`.
 pub(crate) fn mf_calamity_set(rec: &FormCallHead, calamity: i32) {
-    with_objects(form(rec), |o| {
-        if o.mCalamity.handle() == 0 {
-            return;
-        }
-        let mut a = o.mCalamity.fields();
+    if let Some(action) = action(form(rec), |o| &o.mCalamity) {
+        let mut a = action.fields();
         a.mTechnology = calamity;
         a.mCalamityClass = rec.o.mCalamity;
-    });
+    }
 }
 /// `mCalamity->SetCasterID(mCaster->mUnitID)`.
 pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::World) {
@@ -480,11 +476,9 @@ pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::Wor
         |rec| rec.rts.mUnitID,
         sim_world,
     ) as i32;
-    with_objects(form(rec), |o| {
-        if o.mCalamity.handle() != 0 {
-            o.mCalamity.fields().mCasterID = id;
-        }
-    });
+    if let Some(calamity) = action(form(rec), |o| &o.mCalamity) {
+        calamity.fields().mCasterID = id;
+    }
 }
 /// `(mFirst = the selected group's first unit) != NULL`.
 pub(crate) fn mf_first_from_group(rec: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -539,7 +533,7 @@ pub(crate) fn mg_object_hot_key(index: u32) -> Option<crate::input::hotkeyobj::H
 pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim_world: &ee_sim::World) -> Option<i32> {
     use crate::hud::status_button::CommandTarget;
     let object = match target {
-        CommandTarget::Button(index) => button_at(index),
+        CommandTarget::Command(command) => button_at(command.button()),
         CommandTarget::Research(research) => {
             let node = tt::get(current_tree(sim_world), research.technology, sim_world)?;
             tt::button(node, sim_world) as usize
@@ -550,9 +544,6 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
 
 // ---- the events, the players, the mini map's flare, the texts
 
-pub(crate) fn end_cinematic_event_new() -> Option<crate::ui_runtime::game_event::EventKey> {
-    crate::ui_host::cpp_direct::screen_event_new(crate::ui_runtime::cpp_events::EE_SCREENS_EV_END_CINEMATIC)
-}
 /// Register the player’s herds or towns with the continent manager.
 fn player_register(
     player: u32,
@@ -643,9 +634,6 @@ pub(crate) fn hack_place(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim:
 pub(crate) fn mf_fill_hack(rec: &FormCallHead) {
     with_hack(form(rec), &mut Ffi, |hack, host| hack.fill_combo_box(host))
 }
-pub(crate) fn ev_load_unit(form: usize) {
-    with_hack(form, &mut Ffi, |hack, host| hack.load_unit_data(host))
-}
 
 // ---- the session's and the local player's
 
@@ -670,7 +658,7 @@ pub(crate) fn pl_unlock_cursor() {
 }
 /// `gUIManager->GetMainGameForm()->SetUIState(0)`.
 pub(crate) fn pl_main_cancel(sim_world: &mut ee_sim::World) {
-    main_form_ffi::set_ui_state_of(main_game_form(), 0, sim_world)
+    main_form_ffi::set_ui_state_of(main_game_form(), Default::default(), sim_world)
 }
 pub(crate) fn pl_gate_highlight(
     owner: &crate::sim_world::WorldCell,
@@ -680,7 +668,7 @@ pub(crate) fn pl_gate_highlight(
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(&sim_world.shared, player as usize) as u64,
+        r::player_at(sim_world, player as usize) as u64,
         i64::from(wall_type),
         sim_world,
     )
@@ -693,7 +681,7 @@ pub(crate) fn pl_gate_unhighlight(
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(&sim_world.shared, player as usize) as u64,
+        r::player_at(sim_world, player as usize) as u64,
         i64::from(wall_type),
         sim_world,
     )
@@ -1046,12 +1034,16 @@ pub(crate) fn mg_queue_key(unit: usize, index: u32, sim_world: &ee_sim::World) -
 }
 pub(crate) fn mg_remove_cloak(unit: usize, sim_world: &mut ee_sim::World) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ee_sim::units::uu_cloak::remove_cloak_effect(ui.owner, unit as u64, sim_world)
+        ee_sim::units::uu_cloak::remove_cloak_effect(
+            ui.owner,
+            ee_sim::ids::UnitHandle::from_u64(unit as u64),
+            sim_world,
+        )
     }
 }
 pub(crate) fn mg_add_cloak(unit: usize, sim_world: &mut ee_sim::World) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ee_sim::units::uu_cloak::add_cloak_effect(ui.owner, unit as u64, sim_world)
+        ee_sim::units::uu_cloak::add_cloak_effect(ui.owner, ee_sim::ids::UnitHandle::from_u64(unit as u64), sim_world)
     }
 }
 pub(crate) fn pt_researched(unit: usize, sim_world: &ee_sim::World) -> i64 {
@@ -1223,10 +1215,10 @@ pub(crate) fn update_command(
     use crate::input::input_direct;
     use crate::input::{command_units::gesture::Gesture, cu_direct as cu};
     use crate::ui_host::obj_direct;
-    use ee_base::input::bindings::{key, UiKey};
+    use ee_base::input::bindings::MouseButton;
     let at = crate::gamecpp::msg_direct::mouse_position();
     let mut drag = hud_model::command_drag();
-    let changes = key(UiKey::RightMouse).map(|button| button.button_changes()).unwrap_or_default();
+    let changes = MouseButton::Right.entity().map(|button| button.button_changes()).unwrap_or_default();
     if changes.is_empty() {
         if !input_direct::mouse_right_down() {
             drag.cancel();
@@ -1319,7 +1311,7 @@ pub(crate) fn update_selection(
     let Some(gesture) = crate::iced_ui::hud_model::with_selection(|s| s.update(at, input)) else {
         return;
     };
-    let mode = input_direct::map_modifiers(ee_base::input::bindings::UiKey::LeftMouse);
+    let mode = input_direct::map_modifiers(ee_base::input::bindings::MouseButton::Left);
     match gesture {
         Gesture::Begin => {
             tk_direct::mouse_set_bounds(view.left, view.top, view.right, view.bottom);
@@ -1399,7 +1391,7 @@ fn gate_ghost(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
         ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-        r::player_at(&sim_world.shared, gate.player as usize) as u64,
+        r::player_at(sim_world, gate.player as usize) as u64,
         sim_world,
     )
 }

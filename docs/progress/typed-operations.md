@@ -227,15 +227,43 @@ The reads of the game got tests of their own (`game_view_tests.rs`, `game_view_g
 
 ### Screenshots without the interface
 
-Shift, Control and Alt with F9 take a picture without the interface: the screen, or the whole map. Since iced draws the interface into each frame, those pictures showed it, and a map had the top bar in every tile. The live run of the fifth round's fix showed it; before that fix these keys hung the game. The capture now carries whether it shows the interface to the frames drawn for it.
+Shift, Control and Alt with F9 take a picture without the interface: the screen, or the whole map. Since iced draws the interface into each frame, those pictures showed it, and a map had the top bar in every tile. The live run of the fifth round's fix showed it; before that fix these keys hung the game. The capture now carries whether it shows the interface to the frames drawn for it. Without the interface the game's view fills the window for that one picture and then goes back; otherwise the place of the bars would show an older frame.
 
 ### Statics
 
 - The form states of the menus, the settings, the load and save screens, the options menu, the scenario screens and the camera's grab scroll were process-wide locks. Every caller was traced to the UI thread, so they are thread locals now, borrowed for one read or write.
 - The mini map's edges belong to its layout (`rts::minimap::Layout`), with the transformation of the same layout. They had a static of their own and were read one edge at a time, by number.
 
-`python3 -I tools/port/game_statics.py`, locks: `menu` from 9 to 4, `input` from 4 to 3, `hud` from 1 to 0.
+- The chat log, the percentage of the running load and the volumes from before the window was minimised belong to the World cell's UI registration (`UiRegistration`).
+- The scenario's introduction is one value, `menu/scenario_intro.rs`, owned by the screens' mailbox. It was a table under a number, reached through 23 one-line calls.
+- A save waiting for its overwrite question is handed on as a value (`SaveLoadHost::Save`).
+- The scenario editor's wall and gate tools belong to its Units tab, and the HUD's actions to the HUD's record.
+- The campaign editor's model is the UI thread's.
+
+`python3 -I tools/port/game_statics.py`, locks: `menu` from 9 to 0, `input` from 4 to 2, `hud` from 1 to 0, `ui_runtime` 5.
+
+The seven that were left then are tables looked up by a key or a number from more than one place. Each is held for one lookup or change, and no callback runs inside:
+
+| Static | What |
+| --- | --- |
+| `LIVE`, `HOT_KEYS` (`input/hotkeyobj.rs`) | the hot keys by key, and by their row in the database |
+| `EVENTS` (`ui_runtime/game_event.rs`) | the events that hot keys and queued messages name |
+| `FORMS`, `STATE` (`ui_runtime/world_form.rs`, `world_stack.rs`) | the HUD and the editor by key, and which of them are open. The graphics thread reads both |
+| `UI`, `MANAGER` (`ui_runtime/ui_objects.rs`) | the live interface and its manager. Any thread posts to them |
 
 ### Counts
 
 The `EE_*` constants, counted as in the fifth round: from 1,256 to 890.
+
+## Seventh round: events and buttons with names
+
+December 23, on `rust-ops2`.
+
+- An event is an object that its holders share: `UiEvent` (`ui_runtime/game_event.rs`). A hot key or a queued message used to hold a number, and the `EVENTS` table counted who still needed it. The table is gone.
+- What the main game's, the camera's and the hot keys' events do is in enums: `MainGameEvent`, `CameraEvent` and `Shortcut`, joined by `ScreenEvent`. Only the live tests' `screenevent` command still names one by number (`MainGameEvent::from_number`).
+- A command button names its command (`Command`), and the main form its mouse mode (`MouseMode`).
+- Nothing sent the debug event that loaded a unit's data, so it is gone.
+
+The locks of `ui_runtime` went from 5 to 4. The six tables that are left (`LIVE`, `HOT_KEYS`, `FORMS`, `STATE`, `UI`, `MANAGER`) all change while the game runs, so they cannot be built once at the start and handed down.
+
+The `EE_*` constants went from 885 to 821 (`7b5928825a` to this round).

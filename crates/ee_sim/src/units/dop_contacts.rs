@@ -21,9 +21,13 @@ impl UnitStep<'_> {
             if self.world.dop_contacts_loaded.is_empty() {
                 self.world.fixups.queue(WorldFixup::ReleaseContacts);
             }
-            self.world.dop_contacts_loaded.push((self.handle, self.id, contacts));
+            self.world.dop_contacts_loaded.push((crate::ids::UnitHandle::opt_u64(self.handle), self.id, contacts));
         }
-        self.world.fixups.queue(WorldFixup::Unit { unit: self.handle, saved_id: self.id, state: Box::new(state) });
+        self.world.fixups.queue(WorldFixup::Unit {
+            unit: crate::ids::UnitHandle::opt_u64(self.handle),
+            saved_id: self.id,
+            state: Box::new(state),
+        });
     }
 }
 

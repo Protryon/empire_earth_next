@@ -2,12 +2,12 @@
 //! statements the C++ bodies made).
 
 use super::*;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Default)]
 struct MockGroup {
-    units: Vec<u64>,
+    units: Vec<UnitHandle>,
     goal: Option<GoalId>,
     action: i32,
     queued: bool,
@@ -21,9 +21,9 @@ struct MockGoal {
     kind: i32,
     location: [f32; 3],
     fields: LocationFields,
-    target: u64,
-    storage: u64,
-    resource: u64,
+    target: Option<UnitHandle>,
+    storage: Option<UnitHandle>,
+    resource: Option<UnitHandle>,
     unload_ok: bool,
     suits: bool,
     convert: bool,
@@ -32,15 +32,15 @@ struct MockGoal {
 #[derive(Default)]
 struct Mock {
     groups: BTreeMap<crate::ids::GroupId, MockGroup>,
-    units: BTreeMap<u64, EeUnitsAgUnit>,
+    units: BTreeMap<UnitHandle, EeUnitsAgUnit>,
     goals: BTreeMap<GoalId, MockGoal>,
     slots: Vec<Slot>,
     next: u64,
     log: Vec<String>,
     plan_reads: std::cell::Cell<usize>,
-    replacement: Option<u64>,
-    disable_on_action: Option<u64>,
-    remove_effect: Option<fn(&mut Mock, u64)>,
+    replacement: Option<UnitHandle>,
+    disable_on_action: Option<UnitHandle>,
+    remove_effect: Option<fn(&mut Mock, UnitHandle)>,
     can_attack: bool,
     convert_on_check: Option<GoalId>,
     can_get_to: bool,
@@ -57,16 +57,15 @@ impl Mock {
         self.next += 1;
         self.next
     }
-    fn group_of(&mut self, units: &[u64], goal: impl Into<Option<GoalId>>, action: i32) -> crate::ids::GroupId {
+    fn group_of(&mut self, units: &[UnitHandle], goal: impl Into<Option<GoalId>>, action: i32) -> crate::ids::GroupId {
         let goal = goal.into();
         let g = crate::ids::GroupId::from_parts(self.obj() as u32, 1);
         self.groups.insert(g, MockGroup { units: units.to_vec(), goal, action, ..Default::default() });
         g
     }
-    fn soldier(&mut self, x: f32, y: f32) -> u64 {
-        let u = self.obj();
+    fn soldier(&mut self, x: f32, y: f32) -> UnitHandle {
+        let u = UnitHandle::from_u64(self.obj()).unwrap();
         let s = EeUnitsAgUnit {
-            obj: u,
             class_obj: Some(UnitClassHandle::fixture(500)),
             hit_points: 10,
             commandable: 1,
@@ -92,7 +91,7 @@ impl Mock {
         self.goals.insert(id, g);
         id
     }
-    fn set(&mut self, u: u64, f: impl FnOnce(&mut EeUnitsAgUnit)) {
+    fn set(&mut self, u: UnitHandle, f: impl FnOnce(&mut EeUnitsAgUnit)) {
         f(self.units.get_mut(&u).unwrap())
     }
     fn say(&mut self, s: String) {
@@ -104,10 +103,10 @@ impl Mock {
 }
 
 impl AgRecords for Mock {
-    fn live_handle(&self, id: u32) -> u64 {
-        self.replacement.unwrap_or(u64::from(id))
+    fn live_handle(&self, id: u32) -> Option<UnitHandle> {
+        self.replacement.or(UnitHandle::from_u64(id.into()))
     }
-    fn cast_target(&self, order: CastOrder) -> (u64, u64) {
+    fn cast_target(&self, order: CastOrder) -> (u64, Option<UnitHandle>) {
         (order.technology as u64, self.live_handle(order.target))
     }
 
@@ -125,19 +124,19 @@ impl AgRecords for Mock {
             special_attack: m.special as u8,
         }
     }
-    fn group_unit(&self, g: crate::ids::GroupId, i: u32) -> u64 {
-        self.groups[&g].units[i as usize]
+    fn group_unit(&self, g: crate::ids::GroupId, i: u32) -> Option<UnitHandle> {
+        self.groups[&g].units.get(i as usize).copied()
     }
-    fn unit(&self, u: u64) -> EeUnitsAgUnit {
-        self.units.get(&u).copied().unwrap_or_default()
+    fn unit(&self, u: impl UnitHandleKey) -> EeUnitsAgUnit {
+        u.key().and_then(|u| self.units.get(&u)).copied().unwrap_or_default()
     }
-    fn queued_goal(&self, _u: u64, _q: u32) -> Option<GoalId> {
+    fn queued_goal(&self, _u: UnitHandle, _q: u32) -> Option<GoalId> {
         None
     }
-    fn can_take(&self, _storage: u64, _t: u32) -> bool {
+    fn can_take(&self, _storage: UnitHandle, _t: u32) -> bool {
         self.can_take
     }
-    fn nearest_footprint(&self, _u: u64, target: u64) -> (i32, i32) {
+    fn nearest_footprint(&self, _u: UnitHandle, target: UnitHandle) -> (i32, i32) {
         let t = self.units[&target];
         (t.tile_x - 1, t.tile_y)
     }
@@ -147,19 +146,20 @@ impl AgRecords for Mock {
     fn tile_at(&self, _p: [f32; 3]) -> Option<(f32, i32)> {
         self.tile
     }
-    fn can_attack_class(&self, _u: u64, _c: Option<UnitClassHandle>) -> bool {
+    fn can_attack_class(&self, _u: UnitHandle, _c: Option<UnitClassHandle>) -> bool {
         self.can_attack
     }
-    fn num_cargo(&self, _u: u64) -> u32 {
+    fn num_cargo(&self, _u: UnitHandle) -> u32 {
         1
     }
-    fn tile_units(&self, x: i32, y: i32) -> Vec<u64> {
-        self.units.values().filter(|u| u.tile_x == x && u.tile_y == y && u.tile_size > 1).map(|u| u.obj).collect()
+    fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle> {
+        let on = |u: &EeUnitsAgUnit| u.tile_x == x && u.tile_y == y && u.tile_size > 1;
+        self.units.iter().filter(|(_, u)| on(u)).map(|(&unit, _)| unit).collect()
     }
-    fn passable_by(&self, _o: u64, _b: u64) -> bool {
+    fn passable_by(&self, _o: UnitHandle, _b: UnitHandle) -> bool {
         false
     }
-    fn can_cast(&self, u: u64, _spell: (u64, u64)) -> bool {
+    fn can_cast(&self, u: UnitHandle, _spell: (u64, u64)) -> bool {
         self.units[&u].power >= 5
     }
     fn location_fields(&self, goal: Option<GoalId>) -> LocationFields {
@@ -168,23 +168,23 @@ impl AgRecords for Mock {
     fn goal_b1c(&self, goal: Option<GoalId>) -> bool {
         self.goals[&goal.unwrap()].fields.b1c
     }
-    fn attack_target(&self, goal: Option<GoalId>) -> u64 {
+    fn attack_target(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
         self.goals[&goal.unwrap()].target
     }
     fn is_convert_attack(&self, goal: Option<GoalId>) -> bool {
         self.goals[&goal.unwrap()].convert
     }
-    fn heal_target(&self, goal: Option<GoalId>) -> u64 {
+    fn heal_target(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
         self.goals[&goal.unwrap()].target
     }
-    fn gather_targets(&self, goal: Option<GoalId>) -> Option<(u64, u64)> {
+    fn gather_targets(&self, goal: Option<GoalId>) -> Option<(Option<UnitHandle>, Option<UnitHandle>)> {
         let record = self.goals.get(&goal?)?;
         (record.kind == GOAL_GATHER).then_some((record.resource, record.storage))
     }
     fn has_action(&self, class: Option<UnitClassHandle>, action: i32) -> bool {
         class == Some(UnitClassHandle::fixture(99)) && action == ACTION_GET_NEXT_PATROL_POINT
     }
-    fn patrol_point(&self, goal: Option<GoalId>) -> u64 {
+    fn patrol_point(&self, goal: Option<GoalId>) -> Option<UnitHandle> {
         self.goals[&goal.unwrap()].target
     }
 }
@@ -195,7 +195,7 @@ impl AgHost for Mock {
         walk: &mut FilterWalk,
         groups: &mut SplitGroups,
         sim_world: &mut crate::World,
-    ) -> Option<(u64, Departure)> {
+    ) -> Option<(UnitHandle, Departure)> {
         self.plan_reads.set(self.plan_reads.get() + 1);
         let (unit, call) = walk.next(self, groups)?;
         if matches!(call, Departure::HoldAttacker) {
@@ -216,7 +216,7 @@ impl AgHost for Mock {
             plan.location = Some(self.goals[&goal.unwrap()].location);
         }
     }
-    fn remove(&mut self, g: crate::ids::GroupId, u: u64, _sim_world: &mut crate::World) {
+    fn remove(&mut self, g: crate::ids::GroupId, u: UnitHandle, _sim_world: &mut crate::World) {
         self.groups.get_mut(&g).unwrap().units.retain(|&x| x != u);
         self.say(format!("remove {g_id} {u}", g_id = g.index()));
         if let Some(effect) = self.remove_effect.take() {
@@ -229,11 +229,13 @@ impl AgHost for Mock {
     fn request_all_paths(&mut self, g: crate::ids::GroupId, _sim_world: &mut crate::World) {
         self.say(format!("paths {g_id}", g_id = g.index()));
     }
-    fn request_paths(&mut self, g: crate::ids::GroupId, units: &[u64], _sim_world: &mut crate::World) {
+    fn request_paths(&mut self, g: crate::ids::GroupId, units: &[UnitHandle], _sim_world: &mut crate::World) {
+        let units: Vec<_> = units.iter().map(|unit| unit.raw()).collect();
         self.say(format!("paths {g_id} {units:?}", g_id = g.index()));
     }
     fn send_command(&mut self, g: crate::ids::GroupId, marker: PlannerMarker, _sim_world: &mut crate::World) {
         let (target, command) = marker.encode();
+        let target = UnitHandle::opt_u64(target);
         self.say(format!("send {g_id} {target} {command:#x}", g_id = g.index()));
     }
     fn arrange(
@@ -279,7 +281,13 @@ impl AgHost for Mock {
             moves_together: group.moves_together,
         }))
     }
-    fn join_split(&mut self, groups: &mut SplitGroups, unit: u64, route: SplitRoute, _sim_world: &mut crate::World) {
+    fn join_split(
+        &mut self,
+        groups: &mut SplitGroups,
+        unit: UnitHandle,
+        route: SplitRoute,
+        _sim_world: &mut crate::World,
+    ) {
         assert!(!self.groups[&groups.parent].units.contains(&unit), "remove from parent before split admission");
         let Some(split) = groups.destination(self, unit, route) else { return };
         let group = *split.get_or_insert_with(|| {
@@ -304,12 +312,14 @@ impl AgHost for Mock {
                 }
                 let first = first_unit(self, ng);
                 let id = self.goal(MockGoal { kind: 2, target, ..Default::default() });
+                let (first, target) = (UnitHandle::opt_u64(first), UnitHandle::opt_u64(target));
                 self.say(format!("new attack {id} {first} {target}", id = GoalId::tag(id)));
                 id
             }
         };
         let queued = self.group(g).queued != 0;
         let (target, command) = marker.encode();
+        let target = UnitHandle::opt_u64(target);
         self.say(format!(
             "launch {g_id} {ng_id} goal {goal} {queued} {action} {target} {command:#x}",
             ng_id = ng.index(),
@@ -317,75 +327,88 @@ impl AgHost for Mock {
             goal = GoalId::tag(goal)
         ));
     }
-    fn clear_goal_queue(&mut self, u: u64, q: u32, _sim_world: &mut crate::World) {
+    fn clear_goal_queue(&mut self, u: UnitHandle, q: u32, _sim_world: &mut crate::World) {
         self.say(format!("clear queue {u} {q}"));
     }
-    fn clear_goals(&mut self, u: u64, q: u32, _sim_world: &mut crate::World) {
+    fn clear_goals(&mut self, u: UnitHandle, q: u32, _sim_world: &mut crate::World) {
         self.say(format!("clear goals {u} {q}"));
     }
-    fn queue_goal(&mut self, u: u64, QueueEntry { goal, index: q }: QueueEntry, _sim_world: &mut crate::World) {
+    fn queue_goal(&mut self, u: UnitHandle, QueueEntry { goal, index: q }: QueueEntry, _sim_world: &mut crate::World) {
         self.say(format!("queue {u} {goal} {q}", goal = GoalId::tag(goal)));
     }
-    fn set_flight_goal(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> i32 {
+    fn set_flight_goal(&mut self, unit: UnitHandle, goal: GoalId, sim_world: &mut crate::World) -> i32 {
         self.set_goal(unit, QueueEntry { goal: Some(goal), index: 0 }, sim_world);
         ACTION_IDLE
     }
-    fn set_goal(&mut self, u: u64, QueueEntry { goal, index: q }: QueueEntry, _sim_world: &mut crate::World) {
+    fn set_goal(&mut self, u: UnitHandle, QueueEntry { goal, index: q }: QueueEntry, _sim_world: &mut crate::World) {
         self.say(format!("set goal {u} {goal} {q}", goal = GoalId::tag(goal)));
     }
-    fn queue_add(&mut self, u: u64, QueueEntry { goal, index: q }: QueueEntry, _sim_world: &mut crate::World) {
+    fn queue_add(&mut self, u: UnitHandle, QueueEntry { goal, index: q }: QueueEntry, _sim_world: &mut crate::World) {
         self.say(format!("add {u} {goal} {q}", goal = GoalId::tag(goal)));
     }
-    fn add_time(&mut self, u: u64, _sim_world: &mut crate::World) {
+    fn add_time(&mut self, u: UnitHandle, _sim_world: &mut crate::World) {
         self.say(format!("time {u}"));
     }
-    fn act(&mut self, u: u64, action: i32, _sim_world: &mut crate::World) {
+    fn act(&mut self, u: UnitHandle, action: i32, _sim_world: &mut crate::World) {
         self.say(format!("act {u} {action}"));
         if let Some(next) = self.disable_on_action.take() {
             self.set(next, |s| s.commandable = 0);
         }
     }
-    fn squadron(&mut self, u: u64, goal: Option<GoalId>, flag: bool, queued: bool, _sim_world: &mut crate::World) {
+    fn squadron(
+        &mut self,
+        u: UnitHandle,
+        goal: Option<GoalId>,
+        flag: bool,
+        queued: bool,
+        _sim_world: &mut crate::World,
+    ) {
         self.say(format!("squadron {u} {goal} {flag} {queued}", goal = GoalId::tag(goal)));
     }
-    fn clear_gathered(&mut self, u: u64, _sim_world: &mut crate::World) {
+    fn clear_gathered(&mut self, u: UnitHandle, _sim_world: &mut crate::World) {
         self.say(format!("ungather {u}"));
     }
-    fn set_special_attack(&mut self, u: u64, v: bool, _sim_world: &mut crate::World) {
+    fn set_special_attack(&mut self, u: UnitHandle, v: bool, _sim_world: &mut crate::World) {
         self.say(format!("special {u} {v}"));
     }
     fn place_member(
         &mut self,
+        u: UnitHandle,
         slot: Slot,
         group: &EeUnitsAgGroup,
         (index, rank): (u32, i32),
         sim_world: &mut crate::World,
     ) -> (FormationPlace, Option<GoalId>) {
-        let u = slot.unit;
+        assert_eq!(slot.unit, Some(u));
         let place = FormationPlace::read(self, u, group, index);
         self.say(format!("place {u} {:?} {rank}", place.slot));
         let goal = place.location(slot).map(|l| self.new_location(l, sim_world));
         (place, goal)
     }
-    fn can_convert(&mut self, _u: u64, _t: u64, _sim_world: &mut crate::World) -> bool {
+    fn can_convert(&mut self, _u: UnitHandle, _t: UnitHandle, _sim_world: &mut crate::World) -> bool {
         if let Some(goal) = self.convert_on_check.take() {
             self.goals.get_mut(&goal).unwrap().convert = true;
         }
         true
     }
-    fn seen_by(&mut self, _t: u64, _p: u64, _sim_world: &crate::World) -> bool {
+    fn seen_by(&mut self, _t: Option<UnitHandle>, _p: Option<PlayerHandle>, _sim_world: &crate::World) -> bool {
         self.seen
     }
-    fn can_priest_convert(&mut self, _u: u64, _t: u64, _sim_world: &mut crate::World) -> bool {
+    fn can_priest_convert(&mut self, _u: UnitHandle, _t: UnitHandle, _sim_world: &mut crate::World) -> bool {
         true
     }
-    fn dereference(&mut self, u: u64, _sim_world: &mut crate::World) {
+    fn dereference(&mut self, u: UnitHandle, _sim_world: &mut crate::World) {
         self.say(format!("deref {u}"));
     }
     fn rect_closest(&mut self, r: Rect, p: [f32; 2]) -> [f32; 2] {
         [p[0].clamp(r.left, r.right), p[1].clamp(r.top, r.bottom)]
     }
-    fn clone_for_yard(&mut self, unit: u64, goal: GoalId, sim_world: &mut crate::World) -> (Option<GoalId>, bool) {
+    fn clone_for_yard(
+        &mut self,
+        unit: UnitHandle,
+        goal: GoalId,
+        sim_world: &mut crate::World,
+    ) -> (Option<GoalId>, bool) {
         let append = self.queued_goal(unit, 2).is_some();
         (self.clone_goal(Some(goal), sim_world), append)
     }
@@ -412,7 +435,7 @@ impl AgHost for Mock {
         ));
         g
     }
-    fn new_unload(&mut self, u: u64, [x, y]: [i32; 2], _sim_world: &mut crate::World) -> GoalId {
+    fn new_unload(&mut self, u: UnitHandle, [x, y]: [i32; 2], _sim_world: &mut crate::World) -> GoalId {
         let ok = self.goals.values().any(|g| g.unload_ok);
         let g = self.goal(MockGoal { kind: GOAL_UNLOAD_TRANSPORT, unload_ok: ok, ..Default::default() });
         self.say(format!("new unload {g} {u} {x} {y}", g = GoalId::tag(g)));
@@ -425,7 +448,7 @@ impl AgHost for Mock {
         &mut self,
         goal: GoalId,
         behind: bool,
-        carrier: Option<(u64, u32)>,
+        carrier: Option<(UnitHandle, u32)>,
         _sim_world: &mut crate::World,
     ) -> bool {
         if !behind {
@@ -435,13 +458,13 @@ impl AgHost for Mock {
         }
         carrier.is_some_and(|(unit, queue)| self.queued_goal(unit, queue).is_none())
     }
-    fn set_gather_storage(&mut self, goal: GoalId, storage: u64, _sim_world: &mut crate::World) {
+    fn set_gather_storage(&mut self, goal: GoalId, storage: UnitHandle, _sim_world: &mut crate::World) {
         self.say(format!("storage {goal} {storage}", goal = GoalId::tag(goal)));
     }
     fn clear_attacker(&mut self, goal: Option<GoalId>, _sim_world: &mut crate::World) {
         self.say(format!("no attacker {goal}", goal = GoalId::tag(goal)));
     }
-    fn suits(&mut self, goal: Option<GoalId>, _u: u64, _sim_world: &mut crate::World) -> bool {
+    fn suits(&mut self, goal: Option<GoalId>, _u: UnitHandle, _sim_world: &mut crate::World) -> bool {
         self.goals[&goal.unwrap()].suits
     }
     fn set_explore_tile(&mut self, goal: Option<GoalId>, [x, y]: [i32; 2], _sim_world: &mut crate::World) {
@@ -512,7 +535,7 @@ fn plan_dropoff_queues_takes_or_moves_beside_the_storage() {
     let mut m = Mock::new();
     let storage = m.soldier(10.0, 10.0);
     m.set(storage, |u| u.tile_size = 3);
-    let goal = m.goal(MockGoal { kind: GOAL_GATHER, storage, ..Default::default() });
+    let goal = m.goal(MockGoal { kind: GOAL_GATHER, storage: Some(storage), ..Default::default() });
     let busy = m.soldier(0.0, 0.0);
     let carrying = m.soldier(1.0, 0.0);
     let empty = m.soldier(2.0, 0.0);
@@ -547,12 +570,12 @@ fn plan_dropoff_keeps_empty_gatherers_on_their_resource() {
     let mut m = Mock::new();
     let storage = m.soldier(10.0, 10.0);
     let resource = m.soldier(4.0, 4.0);
-    let goal = m.goal(MockGoal { kind: GOAL_GATHER, storage, ..Default::default() });
+    let goal = m.goal(MockGoal { kind: GOAL_GATHER, storage: Some(storage), ..Default::default() });
     let carrying = m.soldier(1.0, 0.0);
     let waiting = m.soldier(2.0, 0.0);
     let idle = m.soldier(3.0, 0.0);
-    let carried = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
-    let waited = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
+    let carried = m.goal(MockGoal { kind: GOAL_GATHER, resource: Some(resource), ..Default::default() });
+    let waited = m.goal(MockGoal { kind: GOAL_GATHER, resource: Some(resource), ..Default::default() });
     m.set(carrying, |u| (u.resource_amount, u.goal_state) = (5, Some(carried)));
     m.set(waiting, |u| u.goal_state = Some(waited));
     m.can_take = true;
@@ -575,7 +598,7 @@ fn deferred_reachability_keeps_the_member_and_tile_selected_before_delivery() {
     let mut m = Mock::new();
     let resource = m.soldier(7., 8.);
     let worker = m.soldier(1., 0.);
-    let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
+    let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource: Some(resource), ..Default::default() });
     let group = m.group_of(&[worker], goal, ACTION_GATHER_RESOURCE);
     let mut cursor = Plan::new(group);
     assert_eq!(cursor.advance(&m), None);
@@ -593,7 +616,7 @@ fn deferred_gather_resumes_even_when_the_runner_retains_outputs() {
     let mut m = Mock::new();
     let resource = m.soldier(7., 8.);
     let worker = m.soldier(1., 0.);
-    let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
+    let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource: Some(resource), ..Default::default() });
     let group = m.group_of(&[worker], goal, ACTION_GATHER_RESOURCE);
     let mut cursor = Plan::new(group);
     cursor.prepare(&mut m, true, |_, _, _| panic!("must defer once"));
@@ -613,20 +636,19 @@ fn changing_jobs_abandons_a_suspended_hunt_unless_queued() {
             let mut world = crate::World::new();
             let mut m = Mock::new();
             let prey = m.soldier(3., 4.);
-            let attack = m.goal(MockGoal { kind: 2, target: prey, ..Default::default() });
-            let hunt = m.goal(MockGoal { kind: GOAL_GATHER, resource: prey, ..Default::default() });
+            let attack = m.goal(MockGoal { kind: 2, target: Some(prey), ..Default::default() });
+            let hunt = m.goal(MockGoal { kind: GOAL_GATHER, resource: Some(prey), ..Default::default() });
             let mut unit = Box::new(crate::world::Unit::new(true));
             unit.push_owned_goal_queue(Box::new(super::super::goals::EeUnitsGoalQueue {
                 goals: vec![Some(attack), Some(hunt)],
                 ..Default::default()
             }));
-            let (_, worker) = world.units_mut().insert(unit, false);
-            m.units.insert(
-                worker,
-                EeUnitsAgUnit { obj: worker, goal_state: Some(attack), commandable: 1, ..Default::default() },
-            );
+            let id = world.units_mut().insert(unit, false).0;
+            let worker = world.units().key_of(id).unwrap();
+            m.units.insert(worker, EeUnitsAgUnit { goal_state: Some(attack), commandable: 1, ..Default::default() });
             let site = m.soldier(7., 8.);
-            let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource: site, storage: site, ..Default::default() });
+            let goal =
+                m.goal(MockGoal { kind: GOAL_GATHER, resource: Some(site), storage: Some(site), ..Default::default() });
             let g = m.group_of(&[worker], goal, action);
             m.can_get_to = reachable;
             m.groups.get_mut(&g).unwrap().queued = queued;
@@ -643,7 +665,7 @@ fn unchanged_gather_goal_continues_to_the_next_member_in_the_same_read() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::new();
     let resource = m.soldier(7., 8.);
-    let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
+    let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource: Some(resource), ..Default::default() });
     let busy = m.soldier(1., 0.);
     let idle = m.soldier(2., 0.);
     m.set(busy, |s| s.goal_state = Some(goal));
@@ -659,12 +681,12 @@ fn plan_attack_unit_by_kind() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::new();
     let target = m.soldier(20.0, 20.0);
-    m.set(target, |u| u.complex = u.obj);
-    let goal = m.goal(MockGoal { kind: 2, target, ..Default::default() });
+    m.set(target, |u| u.complex = Some(target));
+    let goal = m.goal(MockGoal { kind: 2, target: Some(target), ..Default::default() });
     let airport = m.soldier(0.0, 0.0);
     m.set(airport, |u| u.unit_type = UNIT_TYPE_AIRPORT);
     let held = m.soldier(1.0, 0.0);
-    m.set(held, |u| (u.category, u.container) = (CATEGORY_AIRPLANE, 77));
+    m.set(held, |u| (u.category, u.container) = (CATEGORY_AIRPLANE, Some(UnitHandle::fixture(77))));
     let landed = m.soldier(2.0, 0.0);
     m.set(landed, |u| (u.category, u.velocity) = (CATEGORY_PLANET_SPACESHIP, 0.0));
     let carrier = m.soldier(3.0, 0.0);
@@ -696,7 +718,7 @@ fn plan_heal_sends_heal_or_move() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::new();
     let target = m.soldier(7.0, 8.0);
-    let goal = m.goal(MockGoal { kind: 15, target, suits: true, ..Default::default() });
+    let goal = m.goal(MockGoal { kind: 15, target: Some(target), suits: true, ..Default::default() });
     let a = m.soldier(0.0, 0.0);
     let g = m.group_of(&[a], goal, ACTION_HEAL_UNIT);
     plan(&mut m, g, sim_world);
@@ -724,8 +746,8 @@ fn lay_out_near_takes_the_nearest_free_slot_slowest_first() {
     m.set(slow, |u| u.class_max_velocity = 0.5);
     let g = m.group_of(&[fast, slow], goal, ACTION_PREPARE_TO_MOVE);
     m.slots = vec![
-        Slot { position: [6.0, 5.0, 0.0], heading: 0.1, unit: 0 },
-        Slot { position: [4.0, 5.0, 0.0], heading: 0.2, unit: 0 },
+        Slot { position: [6.0, 5.0, 0.0], heading: 0.1, unit: None },
+        Slot { position: [4.0, 5.0, 0.0], heading: 0.2, unit: None },
     ];
     plan(&mut m, g, sim_world);
     assert_eq!(m.log[0], format!("arrange {g_id} [5.0, 5.0, 0.0] Some(0.25)", g_id = g.index()));
@@ -761,7 +783,7 @@ fn lay_out_gives_held_aircraft_both_queues_and_queued_units_paths() {
     let mut m = Mock::new();
     let goal = m.goal(MockGoal { kind: GOAL_LOCATION, location: [5.0, 5.0, 0.0], ..Default::default() });
     let held = m.soldier(0.0, 0.0);
-    m.set(held, |u| (u.category, u.container) = (CATEGORY_AIRPLANE, 9));
+    m.set(held, |u| (u.category, u.container) = (CATEGORY_AIRPLANE, Some(UnitHandle::fixture(9))));
     let busy = m.soldier(4.0, 4.0);
     let idle = m.soldier(6.0, 6.0);
     let current = m.goal(MockGoal { kind: GOAL_LOCATION, ..Default::default() });
@@ -769,8 +791,8 @@ fn lay_out_gives_held_aircraft_both_queues_and_queued_units_paths() {
     let g = m.group_of(&[held, busy, idle], goal, ACTION_PREPARE_TO_MOVE);
     m.groups.get_mut(&g).unwrap().queued = true;
     m.slots = vec![
-        Slot { position: [4.0, 4.0, 0.0], unit: 0, heading: 0.0 },
-        Slot { position: [6.0, 6.0, 0.0], unit: 0, heading: 0.0 },
+        Slot { position: [4.0, 4.0, 0.0], unit: None, heading: 0.0 },
+        Slot { position: [6.0, 6.0, 0.0], unit: None, heading: 0.0 },
     ];
     plan(&mut m, g, sim_world);
     assert_eq!(m.log[0], format!("clear queue {held} 0"));
@@ -818,7 +840,7 @@ fn unit_spread_batches_the_attacker_filter_and_every_supported_member() {
     let target = m.soldier(8., 9.);
     let members = [0., 1., 2., 3.].map(|x| m.soldier(x, 0.));
     let g = m.group_of(&members, None, ACTION_IDLE);
-    spread_around_unit(&mut m, g, SpreadTarget::Handle(target), [8, 9], sim_world);
+    spread_around_unit(&mut m, g, SpreadTarget::Handle(Some(target)), [8, 9], sim_world);
     assert_eq!(m.plan_reads.get(), 1);
     assert_eq!(m.groups[&g].units, members);
     assert!(m.log.is_empty());
@@ -836,14 +858,14 @@ fn spread_around_unit_splits_the_unable() {
     m.seen = false;
     m.set(able, |u| u.unit_type = UNIT_TYPE_CP_MISSILE_BASE);
     let g = m.group_of(&[able, ranged], None, ACTION_IDLE);
-    spread_around_unit(&mut m, g, SpreadTarget::Live(target as u32), [9, 9], sim_world);
+    spread_around_unit(&mut m, g, SpreadTarget::Live(target.raw() as u32), [9, 9], sim_world);
     // the ranged unit is unseen: removed, kept out of the split (slow); nothing splits
     assert_eq!(m.groups[&g].units, vec![able]);
     assert!(!m.log.iter().any(|l| l.starts_with("new group")));
     m.set(ranged, |u| u.range = 1.0);
     m.groups.get_mut(&g).unwrap().units.push(ranged);
     m.log.clear();
-    spread_around_unit(&mut m, g, SpreadTarget::Live(target as u32), [9, 9], sim_world);
+    spread_around_unit(&mut m, g, SpreadTarget::Live(target.raw() as u32), [9, 9], sim_world);
     let ng = crate::ids::GroupId::from_parts(
         m.log.iter().find_map(|l| l.strip_prefix("new group ")).unwrap().parse().unwrap(),
         1,
@@ -889,7 +911,7 @@ fn animal_split_checks_attack_eligibility_and_destination_after_removal() {
         m.can_attack = false;
         m.units.values_mut().find(|u| u.family == FAMILY_ANIMAL).unwrap().tile_x = 7;
     });
-    spread_around_resource(&mut m, group, target, sim_world);
+    spread_around_resource(&mut m, group, Some(target), sim_world);
     assert_eq!(m.plan_reads.get(), 2);
     assert!(m.log.iter().any(|l| l.starts_with("new location") && l.contains("[7.5, 9.5, 0.0]")));
     assert!(!m.log.iter().any(|l| l.starts_with("new attack")));
@@ -902,7 +924,7 @@ fn calamity_split_rechecks_health_before_creating_the_attack_group() {
     let unit = m.soldier(1., 1.);
     let group = m.group_of(&[unit], None, ACTION_IDLE);
     m.remove_effect = Some(|m, u| m.set(u, |s| s.hit_points = 0));
-    split_calamity_casters(&mut m, group, CastOrder { class: 1, technology: 2, target: 0, player: 0 }, sim_world);
+    split_calamity_casters(&mut m, group, CastOrder { class: 1, technology: 2, target: 0, player: None }, sim_world);
     assert_eq!(
         m.log,
         [format!("ref {unit}"), format!("remove {group_id} {unit}", group_id = group.index()), format!("deref {unit}")]
@@ -925,10 +947,10 @@ fn split_calamity_casters_holds_a_reference_across_the_removal() {
     split_calamity_casters(
         &mut m,
         g,
-        CastOrder { class: 1, technology: 2, target: target as u32, player: 0 },
+        CastOrder { class: 1, technology: 2, target: target.raw() as u32, player: None },
         sim_world,
     );
-    assert_eq!(m.live_handle(target as u32), weak);
+    assert_eq!(m.live_handle(target.raw() as u32), Some(weak));
     assert!(m.log.iter().any(|l| l.starts_with("new attack ") && l.ends_with(&format!(" {target}"))));
     assert_eq!(m.groups[&g].units, vec![caster]);
     let r = m.log.iter().position(|l| *l == format!("ref {weak}")).unwrap();
@@ -976,7 +998,7 @@ fn plan_explore_and_patrol() {
     assert!(m.has(&format!("act {airport} {ACTION_FIND_UNEXPLORED_AREA}")));
     assert!(m.has(&format!("act {airport} {ACTION_AIRPORT_OPEN}")));
     let point = m.soldier(8.0, 9.0);
-    let patrol = m.goal(MockGoal { kind: 9, target: point, ..Default::default() });
+    let patrol = m.goal(MockGoal { kind: 9, target: Some(point), ..Default::default() });
     let walker = m.soldier(0.0, 0.0);
     let g = m.group_of(&[walker], patrol, ACTION_MOVE_TO_NEXT_PATROL_POINT);
     m.log.clear();
@@ -1016,8 +1038,8 @@ fn crusader_uses_the_goal_after_the_conversion_check() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::new();
     let target = m.soldier(7.0, 8.0);
-    m.set(target, |u| u.complex = u.obj);
-    let goal = m.goal(MockGoal { kind: 2, target, ..Default::default() });
+    m.set(target, |u| u.complex = Some(target));
+    let goal = m.goal(MockGoal { kind: 2, target: Some(target), ..Default::default() });
     let unit = m.soldier(0.0, 0.0);
     m.set(unit, |s| (s.is_priest, s.is_crusader) = (1, 1));
     let group = m.group_of(&[unit], goal, ACTION_ATTACK_ENEMY_UNIT);
@@ -1032,9 +1054,10 @@ fn crusader_uses_the_goal_after_the_conversion_check() {
 
 #[test]
 fn planner_markers_encode_targets_and_command_ids() {
-    assert_eq!(PlannerMarker::Move(17).encode(), (17, 0xb8));
-    assert_eq!(PlannerMarker::Move(0).encode(), (0, 0xb8));
-    assert_eq!(PlannerMarker::Attack(21).encode(), (21, 0xb9));
-    assert_eq!(PlannerMarker::Heal(17).encode(), (17, 0xba));
-    assert_eq!(PlannerMarker::Unload.encode(), (0, 0xbb));
+    let [first, second] = [17, 21].map(|n| Some(UnitHandle::fixture(n)));
+    assert_eq!(PlannerMarker::Move(first).encode(), (first, 0xb8));
+    assert_eq!(PlannerMarker::Move(None).encode(), (None, 0xb8));
+    assert_eq!(PlannerMarker::Attack(second).encode(), (second, 0xb9));
+    assert_eq!(PlannerMarker::Heal(first).encode(), (first, 0xba));
+    assert_eq!(PlannerMarker::Unload.encode(), (None, 0xbb));
 }

@@ -293,7 +293,7 @@ pub struct World<'a> {
 impl World<'_> {
     fn complete_building(&self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::cu_body::game::complete_building(self.owner, UnitHandle::opt_u64(unit), false, false, sim_world);
+        crate::units::cu_body::game::complete_building(self.owner, unit, false, false, sim_world);
         #[cfg(test)]
         unreachable!("no live buildings in map tests: {unit:?}");
     }
@@ -610,8 +610,13 @@ fn create_unit(
         heading,
         sim_world,
     );
-    crate::units::cu_fwd_view::release_and_read_in(world.owner, unit, views::Placement::read, sim_world)
-        .unwrap_or_default()
+    crate::units::cu_fwd_view::release_and_read_in(
+        world.owner,
+        UnitHandle::from_u64(unit),
+        views::Placement::read,
+        sim_world,
+    )
+    .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -715,7 +720,7 @@ mod walls {
         sim_world: &mut crate::World,
     ) {
         let units: Vec<u64> = units.iter().map(|unit| unit.raw_u64()).collect();
-        uu::make_wall_junctions(&mut Session(owner), &units, placed, PlayerHandle::opt_u64(player), map, sim_world)
+        uu::make_wall_junctions(&mut Session(owner), &units, placed, player, map, sim_world)
     }
     pub fn shape_wall(
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -724,7 +729,7 @@ mod walls {
         piece: (Tile, i32),
         sim_world: &mut crate::World,
     ) {
-        crate::units::uu_ffi::shape_wall_in(owner, UnitHandle::opt_u64(complex), map, piece, sim_world);
+        crate::units::uu_ffi::shape_wall_in(owner, complex, map, piece, sim_world);
     }
 }
 

@@ -492,7 +492,7 @@ impl EventRoster for crate::World {
         (index < p.pending_units_len()).then(|| p.pending_unit_handle(index))
     }
     fn model_progress(&self, unit: u64, class: UnitClassHandle, upgrade: StatsHandle) -> Option<AnimationProgress> {
-        let progress = AnimationProgress::read(self, unit, Some(class))?;
+        let progress = AnimationProgress::read(self, crate::ids::UnitHandle::from_u64(unit), Some(class))?;
         (self.upgrade(upgrade.raw_u64())?.fields.mMediaCount as u32 > 0).then_some(progress)
     }
     fn group_starts_with(&self, target: GroupClass, index: usize) -> bool {
@@ -501,10 +501,9 @@ impl EventRoster for crate::World {
             .and_then(|handle| self.groups().get((*handle)?))
             .and_then(|group| group.units.first())
             .is_some_and(|&first| {
-                first != 0
-                    && crate::world::UnitView::from_world_handle(self, first)
-                        .and_then(|u| u.class_in(self))
-                        .is_some_and(|class| class.handle() == target.class)
+                crate::world::UnitView::from_world_handle(self, first)
+                    .and_then(|u| u.class_in(self))
+                    .is_some_and(|class| class.handle() == target.class)
             })
     }
 }
@@ -1383,7 +1382,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 if replace {
                     new = self.h.replace_unit(
                         crate::units::uu_body::Replacement {
-                            unit: u,
+                            unit: crate::ids::UnitHandle::from_u64(u),
                             player: i64::from(index as u32),
                             class: walk.class,
                         },

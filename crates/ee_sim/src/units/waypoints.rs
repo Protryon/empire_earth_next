@@ -110,7 +110,7 @@ pub(super) fn near_fleet_waypoint(world: &crate::World, handle: u64, unit: &crat
     let [tx, ty, _] = next.location.map(um::floor);
     let from = (unit.rts.mTileX, unit.rts.mTileY);
     let mut reader = super::uu_cases::View(world);
-    clear_leg(from, (tx, ty), |pt| super::uu::can_stand_at(&mut reader, pt, handle))
+    clear_leg(from, (tx, ty), |pt| super::uu::can_stand_at(&mut reader, pt, crate::ids::UnitHandle::from_u64(handle)))
 }
 
 // A clipped search can end on the last navigable row. Look for a
@@ -455,7 +455,7 @@ impl UnitStep<'_> {
     pub(super) fn fly_check_path(&mut self) {
         let Some(mut next) = self.flight_target() else { return };
         let tile = (next[0] as i32, next[1] as i32);
-        if !crate::astar::cm_unit::can_get_to_in(self.world, crate::ids::UnitHandle::from_u64(self.handle), tile) {
+        if !crate::astar::cm_unit::can_get_to_in(self.world, self.handle, tile) {
             self.drop_path();
             self.landing_point(&mut next);
             self.append_waypoint(next, false);
@@ -643,7 +643,7 @@ impl UnitStep<'_> {
                 || !u
                     .contacts()
                     .iter()
-                    .filter(|&&id| id != self.handle)
+                    .filter(|&&id| id != crate::ids::UnitHandle::opt_u64(self.handle))
                     .filter_map(teammate)
                     .any(|p| p.rts.mTileX.abs_diff(x).max(p.rts.mTileY.abs_diff(y)) <= 3)
             {
@@ -656,7 +656,7 @@ impl UnitStep<'_> {
             !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
                 && map.tile(x.into(), y.into()).is_some_and(|t| {
                     t.units().iter().all(|&id| {
-                        id == self.handle
+                        id == crate::ids::UnitHandle::opt_u64(self.handle)
                             || self.world.units().get_by_handle(id).is_none_or(|peer| peer.complex.mIsCollidable == 0)
                     })
                 })
@@ -715,7 +715,7 @@ impl UnitStep<'_> {
                 open([x, y])
                     && map.tile(x.into(), y.into()).is_some_and(|tile| {
                         !tile.units().iter().any(|&id| {
-                            id != self.handle
+                            id != crate::ids::UnitHandle::opt_u64(self.handle)
                                 && self
                                     .world
                                     .units()
@@ -1143,22 +1143,19 @@ impl UnitStep<'_> {
         use WaypointResult::{Answer, Last, Wait};
         match check {
             WaypointCheck::Advance => {
-                if !auto_waypoint_queued(self.world, self.handle) {
+                if !auto_waypoint_queued(self.world, crate::ids::UnitHandle::opt_u64(self.handle)) {
                     return Answer(false);
                 }
                 match WaypointProbe::Advance.check(&mut self) {
-                    Some(ready) => Answer(ready && can_advance(self.world, self.handle)),
-                    None => Wait(
-                        PathCall::IsPathDone { unit: crate::ids::UnitHandle::from_u64(self.handle) },
-                        AfterPath::CheckAuto,
-                    ),
+                    Some(ready) => {
+                        Answer(ready && can_advance(self.world, crate::ids::UnitHandle::opt_u64(self.handle)))
+                    }
+                    None => Wait(PathCall::IsPathDone { unit: self.handle }, AfterPath::CheckAuto),
                 }
             }
             WaypointCheck::Empty if self.waypoint_count() == 0 => match WaypointProbe::Empty.check(&mut self) {
                 Some(ready) => AfterPath::Done.resume(self, ready),
-                None => {
-                    Wait(PathCall::HasAutoPath { unit: crate::ids::UnitHandle::from_u64(self.handle) }, AfterPath::Auto)
-                }
+                None => Wait(PathCall::HasAutoPath { unit: self.handle }, AfterPath::Auto),
             },
             WaypointCheck::Last if self.waypoint_count() == 1 => {
                 WaypointProbe::Last.check(&mut self).map_or(Last, Answer)
@@ -1193,10 +1190,7 @@ impl Refresh {
 
     fn after_group(self, step: UnitStep<'_>) -> WaypointResult {
         if step.waypoint_count() <= 2 {
-            WaypointResult::Wait(
-                PathCall::CompletePath { unit: crate::ids::UnitHandle::from_u64(step.handle) },
-                AfterPath::Unit(self),
-            )
+            WaypointResult::Wait(PathCall::CompletePath { unit: step.handle }, AfterPath::Unit(self))
         } else {
             self.finish(step)
         }
@@ -1215,16 +1209,14 @@ impl AfterPath {
         match self {
             // A recorded probe may replace the waypoint list. Only sample
             // the final route after both path replies have been published.
-            Self::CheckAuto if flag => WaypointResult::Wait(
-                PathCall::HasAutoPath { unit: crate::ids::UnitHandle::from_u64(step.handle) },
-                Self::CheckRoute,
-            ),
+            Self::CheckAuto if flag => {
+                WaypointResult::Wait(PathCall::HasAutoPath { unit: step.handle }, Self::CheckRoute)
+            }
             Self::CheckAuto => WaypointResult::Answer(false),
-            Self::CheckRoute => WaypointResult::Answer(!flag && can_advance(step.world, step.handle)),
-            Self::Auto if flag => WaypointResult::Wait(
-                PathCall::IsPathDone { unit: crate::ids::UnitHandle::from_u64(step.handle) },
-                Self::Done,
-            ),
+            Self::CheckRoute => {
+                WaypointResult::Answer(!flag && can_advance(step.world, crate::ids::UnitHandle::opt_u64(step.handle)))
+            }
+            Self::Auto if flag => WaypointResult::Wait(PathCall::IsPathDone { unit: step.handle }, Self::Done),
             Self::Done if flag => WaypointResult::Answer(
                 step.edit_path(PathEdit::ClearCollision(CollisionReset::Empty { refreshed: false })),
             ),
@@ -1323,7 +1315,7 @@ mod game {
                     }
                 }
                 Delivery::Move => {
-                    crate::units::cu_body::prepare_to_move_in(owner, unit, sim_world);
+                    crate::units::cu_body::prepare_to_move_in(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
                     goals::refresh_both_for(owner, unit, sim_world);
                     return;
                 }

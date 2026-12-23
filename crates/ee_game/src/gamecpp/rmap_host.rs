@@ -86,7 +86,7 @@ impl RmapWorld<'_> {
     fn generate(&self, world: World<'_>, map: &mut RandomMap, sim_world: &mut ee_sim::World) -> bool {
         use crate::ui_runtime::ui_objects::ui_set_load_progress as progress;
         let carbon = map.begin_terrain();
-        crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mUsingCarbon = carbon);
+        sim_world.world_record.mUsingCarbon = carbon;
         map.run_step(Step::PlayerPositions);
         progress(0.1);
         map.run_step(Step::NeutralPositions);

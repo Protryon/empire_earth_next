@@ -15,14 +15,14 @@ pub(super) fn search(
     let size = world.class(unit.unit.mUnitClass?)?.fields.mTileSize;
     Some(FindPlacement {
         point: [0.; 3],
-        unit: unit.as_handle(),
+        unit: unit.key(),
         class: None,
         x,
         y,
         size,
         rings: class.placement_range,
         flags: [true, true, false, false],
-        target: 0,
+        target: None,
     })
 }
 
@@ -50,7 +50,7 @@ pub(super) fn set_transformation(
 /// player's off-map record only once those callbacks have finished.
 pub(super) fn off_map(owner: &dyn GameWorld, unit: u64, reason: i32, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    crate::units::cu_misc::suspend_for_spell(owner, unit, reason, sim_world);
+    crate::units::cu_misc::suspend_for_spell(owner, crate::ids::UnitHandle::from_u64(unit), reason, sim_world);
     #[cfg(test)]
     owner.update(|world| {
         crate::units::player_lists::set_reason_in(world, unit, reason);
@@ -84,10 +84,10 @@ mod tests {
             world.unit_classes_mut().insert(id, class);
         });
         let request = owner.inspect(read).unwrap();
-        assert_eq!((request.unit, request.size, request.rings), (unit, 3, 8));
+        assert_eq!((request.unit, request.size, request.rings), (crate::ids::UnitHandle::from_u64(unit), 3, 8));
         assert_eq!([request.x, request.y], tile);
         assert_eq!(request.flags, [true, true, false, false]);
-        assert_eq!((request.class, request.target, request.point), (None, 0, [0.; 3]));
+        assert_eq!((request.class, request.target, request.point), (None, None, [0.; 3]));
     }
 
     #[test]

@@ -3,29 +3,13 @@
 #![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::world_form::{self, FormKey, FormSpec, Slot};
 
 // ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----
 
-/// `EECreateScreenEvent(code)` exported under the old C++ shim name for `gamecpp::server_direct`.
-///
-/// cbindgen:ignore
-pub fn ee_screenscpp_event_new(code: u32) -> Option<EventKey> {
-    crate::ui_runtime::cpp_events::screen_event(code, 0, 0)
-}
-
-pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> Option<EventKey> {
-    crate::ui_runtime::cpp_events::screen_event(
-        crate::ui_runtime::cpp_events::EE_SCREENS_EV_HOT_KEY,
-        button,
-        usize::from(pressed),
-    )
-}
-
 pub(crate) fn uh_post_screen_shot(size: i32, plain: bool) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui().filter(|ui| ui.mThread.is_some()) {
-        let id = crate::gamecpp::render_to::ScreenCapture::request(size);
+        let id = crate::gamecpp::render_to::ScreenCapture::request(size, plain);
         crate::ui_runtime::ui_objects::UiSignal::Capture { request: id, plain }.post_to(&ui);
     }
 }
@@ -49,8 +33,8 @@ pub(crate) fn drop_form(form: usize, sim_world: &mut ee_sim::World) {
     state.dispatch(Slot::Destroy, sim_world);
     crate::ui_runtime::world_stack::forget(state.key());
     state.unregister();
-    if state.id() == crate::iced_ui::FORM_MAIN_GAME {
-        crate::hud::main_form_fields::remove_objects(state.key().get());
+    if let Some(hud) = state.hud.as_ref() {
+        hud.retire();
     }
 }
 

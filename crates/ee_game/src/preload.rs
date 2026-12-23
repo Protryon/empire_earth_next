@@ -6,6 +6,7 @@ use crate::preload_queue::{
     PreloadQueue, Worker, MESSAGE_LOAD_CLASS, MESSAGE_LOAD_GAME, MESSAGE_LOAD_TECHNOLOGY, MESSAGE_QUEUE_DONE,
     MESSAGE_QUIT, MESSAGE_UNLOAD_CLASS, MESSAGE_UNLOAD_TECHNOLOGY,
 };
+use crate::sim_world::ReleasedWorld;
 use std::sync::Mutex;
 
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
@@ -79,8 +80,6 @@ const MESSAGE_START_QUEUEING: u32 = 0x407;
 const MESSAGE_FLUSH_QUEUE: u32 = 0x408;
 /// `kSlotNone`
 const SLOT_NONE: u8 = 0xff;
-/// `kFPPrecision53`.
-const FP_PRECISION_53: u32 = ee_base::lle_enums::FloatPrecision::Bits53 as u32;
 
 /// The pre-loader's state that was its `mQuit`, `mQueueing` and `mQueue`.
 struct State {
@@ -110,7 +109,7 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
         MESSAGE_START_QUEUEING => state().queueing = true,
         MESSAGE_FLUSH_QUEUE => flush_queue(dispatch),
         MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => media_edit(dispatch, |sim_world| {
-            let player = crate::gamecpp::records::player_at(&sim_world.shared, parameter1 as isize as usize);
+            let player = crate::gamecpp::records::player_at(sim_world, parameter1 as isize as usize);
             if player != 0 {
                 if let Ok(index) = u16::try_from(parameter2) {
                     ee_sim::units::upgrade_media::UpgradeRequest::class(
@@ -124,7 +123,7 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
             }
         }),
         MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => media_edit(dispatch, |sim_world| {
-            let player = crate::gamecpp::records::player_at(&sim_world.shared, parameter1 as isize as usize);
+            let player = crate::gamecpp::records::player_at(sim_world, parameter1 as isize as usize);
             if player != 0 {
                 let node = crate::tech_tree::objects::get(
                     crate::tech_tree::objects::player_tree(player, sim_world),
@@ -181,9 +180,7 @@ fn load_game(
     let load_type = crate::gamecpp::records::lobby_options(&owner.shared()).mLoadType as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;
     if saved {
-        owner.command(|sim_world| {
-            crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = true)
-        });
+        owner.command(|sim_world| sim_world.world_record.mLoadingSavedGame = true);
     }
     let state = crate::gamecpp::state::StagedGame::current();
     let created = if crate::gamecpp::net::global().is_unpublished_server() {
@@ -196,6 +193,10 @@ fn load_game(
     };
     drop(scope);
     let launched = created.is_some();
+    let resumed = created.as_ref().is_some_and(|launch| {
+        use ee_sim::save_versions::LoadSource::SavedGame;
+        matches!(launch.start, crate::gamecpp::state::Start::Loaded(SavedGame))
+    });
     if let Some(launch) = created {
         if matches!(launch.start, crate::gamecpp::state::Start::New)
             && crate::gamecpp::records::options(options.0).mLoadType == 3
@@ -205,8 +206,7 @@ fn load_game(
         if clear_world {
             // `gGraphics->PostReleaseScene()`
             #[cfg(not(test))]
-            crate::gamecpp::scenario_host::graphics_post(0x504, 0);
-            crate::gamecpp::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
+            crate::gamecpp::graphics::release_scene_and_wait(owner);
             let _scope = crate::sim_world::WorldScope::write_guard();
             owner.command(|sim_world| crate::gamecpp::world::clear_g_world(owner, sim_world));
             owner.physics().clear_server_messages();
@@ -219,9 +219,10 @@ fn load_game(
     let scope = crate::sim_world::WorldScope::write_guard();
     crate::gamecpp::state::reset(state);
     if saved {
-        owner.command(|sim_world| {
-            crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = false)
-        });
+        owner.command(|sim_world| sim_world.world_record.mLoadingSavedGame = false);
+    }
+    if launched {
+        owner.command(|sim_world| crate::mods::running::announce_beginning(resumed, sim_world));
     }
     drop(scope);
     if launched {
@@ -302,16 +303,10 @@ fn ee_preload_main(dispatch: Dispatch<'_>) {
     let Some(loader) = dispatch.queue.current() else { return };
     receive(&loader.thread);
     loader.created.set();
-    fp::set_precision(FP_PRECISION_53);
     while !state().quit {
         loop {
             let (result, message, parameter1, parameter2) = receive(&loader.thread);
-            if fp::precision() != FP_PRECISION_53 {
-                fp::set_precision(FP_PRECISION_53);
-            }
-            if fp::rounding() != 0 {
-                fp::round_to_nearest();
-            }
+            fp::round_to_nearest();
             if result == 0 {
                 if state().queueing {
                     queue_message(dispatch, message, parameter1, parameter2);
@@ -380,29 +375,17 @@ pub fn ee_preload_reset() {
 }
 
 /// `WaitForMessageQueue`: waits until the session's thread has handled every message posted so far -> the post's
-/// result.
-///
-/// If the calling thread currently holds [`crate::sim_world::WorldCell`]'s write lock (as `leave_map` and
-/// `reload_saved_game` do after pausing graphics and physics), temporarily releases it while waiting so queued
-/// class/tech media messages on the pre-loader thread can acquire [`crate::sim_world::WorldCell`] without deadlocking.
-pub fn ee_preload_wait_for_queue(queue: &PreloadQueue) -> i64 {
+/// result. The queued media take the World, so the caller must not have it.
+pub fn ee_preload_wait_for_queue(queue: &PreloadQueue, _: &mut ReleasedWorld<'_>) -> i64 {
     let Some(loader) = queue.current() else {
         return i64::from(crate::preload_queue::POST_NOT_FOUND);
     };
-    let (reads, writes) = crate::sim_world::held_depths();
-    let suspend_write = writes > 0 && reads == 0;
-    if suspend_write {
-        crate::sim_world::write_unlock();
-    }
     // Serialize admission with quit, without holding the registry while waiting.
     let result = i64::from(queue.barrier(&loader));
     if result == 0 {
         let ev = &loader.queue_done;
         ev.wait();
         ev.reset();
-    }
-    if suspend_write {
-        crate::sim_world::write_lock();
     }
     result
 }
@@ -411,10 +394,14 @@ pub fn ee_preload_wait_for_queue(queue: &PreloadQueue) -> i64 {
 mod tests {
     use super::*;
 
+    fn released() -> ReleasedWorld<'static> {
+        ReleasedWorld::new(crate::sim_world::cell())
+    }
+
     #[test]
-    fn queue_wait_rejects_a_missing_worker_before_releasing_any_locks() {
+    fn queue_wait_rejects_a_missing_worker() {
         assert_eq!(
-            ee_preload_wait_for_queue(&PreloadQueue::default()),
+            ee_preload_wait_for_queue(&PreloadQueue::default(), &mut released()),
             i64::from(crate::preload_queue::POST_NOT_FOUND)
         );
     }
@@ -434,7 +421,8 @@ mod tests {
             })
         };
         let other = first.start(start).unwrap();
-        assert_eq!(ee_preload_wait_for_queue(&second), i64::from(crate::preload_queue::POST_NOT_FOUND));
+        let waited = ee_preload_wait_for_queue(&second, &mut released());
+        assert_eq!(waited, i64::from(crate::preload_queue::POST_NOT_FOUND));
         // The first session's thread got no barrier: its own post is the next message.
         assert_eq!(first.load_game(true, false), crate::preload_queue::POST_OK);
         assert_eq!(thread.receive(&scheduler).unwrap().message, MESSAGE_LOAD_GAME);

@@ -1,12 +1,12 @@
 //! Resolve a fresh unit view for each query. The dispatching class can differ
 //! from the unit's class. Calls into goals and the random stream run separately.
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::world::UnitView;
 #[cfg(not(test))]
 use crate::world::{ClassView, WorldView};
 #[derive(Clone, Copy)]
-pub struct UnitQueries<U = u64> {
+pub struct UnitQueries<U = Option<UnitHandle>> {
     pub unit: U,
     pub class: Option<UnitClassHandle>,
 }
@@ -20,9 +20,9 @@ pub(crate) enum DispatchClass {
 }
 
 impl DispatchClass {
-    pub(crate) fn resolve(self, world: &crate::World, unit: u64) -> Option<UnitClassHandle> {
+    pub(crate) fn resolve(self, world: &crate::World, unit: impl crate::ids::UnitHandleKey) -> Option<UnitClassHandle> {
         match self {
-            Self::Own => super::rec::unit_class_handle_in(world, unit),
+            Self::Own => super::rec::unit_class_handle_in(world, UnitHandle::opt_u64(unit.key())),
             Self::Given(class) => class,
         }
     }
@@ -32,7 +32,7 @@ impl DispatchClass {
 /// may still exist after a unit vanishes, or differ from its current class.
 pub(crate) struct Target<'w> {
     pub world: &'w crate::World,
-    pub(super) handle: u64,
+    pub(super) handle: Option<UnitHandle>,
     unit: Option<crate::ids::UnitId>,
     dispatch: Option<UnitClassHandle>,
 }
@@ -123,7 +123,7 @@ impl<'w> Target<'w> {
 /// sets can still match that type.
 #[derive(Clone, Copy)]
 pub struct UnitMembership {
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
     pub index: usize,
 }
 
@@ -149,39 +149,44 @@ pub(super) struct OrderId(u32);
 pub(crate) struct SavedComplex(pub u32);
 
 impl UnitAddress for SavedComplex {
-    fn handle(self, world: &crate::World) -> u64 {
-        super::rec::complex_handle_in(world, super::uu_cases::scenario_unit_in(world, self.0))
+    fn handle(self, world: &crate::World) -> Option<UnitHandle> {
+        super::rec::complex_of(world, super::uu_cases::scenario_unit_in(world, self.0))
     }
 }
 
 pub trait UnitAddress: Copy {
-    fn handle(self, world: &crate::World) -> u64;
+    fn handle(self, world: &crate::World) -> Option<UnitHandle>;
     /// The unit at `handle`, which is this address's own.
-    fn id(self, world: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
+    fn id(self, world: &crate::World, handle: Option<UnitHandle>) -> Option<crate::ids::UnitId> {
         world.units().id_of_handle(handle)
     }
 }
 impl UnitAddress for super::rec::UnitRef {
-    fn handle(self, _: &crate::World) -> u64 {
-        self.handle
+    fn handle(self, _: &crate::World) -> Option<UnitHandle> {
+        UnitHandle::from_u64(self.handle)
     }
-    fn id(self, world: &crate::World, _: u64) -> Option<crate::ids::UnitId> {
+    fn id(self, world: &crate::World, _: Option<UnitHandle>) -> Option<crate::ids::UnitId> {
         self.id_in(world.units())
     }
 }
-impl UnitAddress for Option<crate::ids::UnitHandle> {
-    fn handle(self, _: &crate::World) -> u64 {
-        crate::ids::UnitHandle::opt_u64(self)
-    }
-}
-impl UnitAddress for u64 {
-    fn handle(self, _: &crate::World) -> u64 {
+impl UnitAddress for Option<UnitHandle> {
+    fn handle(self, _: &crate::World) -> Option<UnitHandle> {
         self
     }
 }
+impl UnitAddress for UnitHandle {
+    fn handle(self, _: &crate::World) -> Option<UnitHandle> {
+        Some(self)
+    }
+}
+impl UnitAddress for u64 {
+    fn handle(self, _: &crate::World) -> Option<UnitHandle> {
+        UnitHandle::from_u64(self)
+    }
+}
 impl UnitAddress for OrderId {
-    fn handle(self, world: &crate::World) -> u64 {
-        super::ffi::UnitLookup::Live.resolve_in(world, self.0) as u64
+    fn handle(self, world: &crate::World) -> Option<UnitHandle> {
+        UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, self.0))
     }
 }
 impl UnitQueries {
@@ -223,7 +228,7 @@ impl<U: UnitAddress> UnitQueries<U> {
 #[cfg(not(test))]
 #[derive(Clone, Copy)]
 pub(crate) struct ActionQueries<'a> {
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
     pub class: Option<UnitClassHandle>,
     pub owner: &'a dyn crate::world::game_hooks::GameWorld,
 }
@@ -285,7 +290,7 @@ impl ActionQueries<'_> {
     ) -> R {
         // Each action batch can queue presentation work. Resolve the actor
         // again after a callback before any subsequent batch.
-        apply(super::step::UnitStep::for_tick(sim_world, self.unit))
+        self.owner.update_in(sim_world, |world| apply(super::step::UnitStep::for_tick(world, self.unit)))
     }
     pub(crate) fn is_wall(&self, sim_world: &crate::World) -> bool {
         self.inspect(|_, _, class| Some(class.wall()), sim_world).unwrap_or_default()
@@ -510,28 +515,43 @@ mod tests {
 
         // RecordQuery::live_in reads each owner independently and never bleeds across worlds.
         assert_eq!(
-            (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| Query::HitPoints.live_in(&owner_a, unit_a, sim_world)),
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::HitPoints.live_in(
+                &owner_a,
+                crate::ids::UnitHandle::from_u64(unit_a),
+                sim_world
+            )),
             60
         );
         assert_eq!(
-            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| Query::HitPoints.live_in(&owner_b, unit_b, sim_world)),
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::HitPoints.live_in(
+                &owner_b,
+                crate::ids::UnitHandle::from_u64(unit_b),
+                sim_world
+            )),
             80
         );
         assert_eq!(
-            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| Query::HitPoints.live_in(&owner_b, unit_a, sim_world)),
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::HitPoints.live_in(
+                &owner_b,
+                crate::ids::UnitHandle::from_u64(unit_a),
+                sim_world
+            )),
             0
         );
         assert_eq!(
-            (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| FloatField::Growth.live_in(&owner_a, unit_a, sim_world)),
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| FloatField::Growth.live_in(
+                &owner_a,
+                crate::ids::UnitHandle::from_u64(unit_a),
+                sim_world
+            )),
             1.5
         );
         assert_eq!(
-            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| FloatField::Growth.live_in(&owner_b, unit_b, sim_world)),
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| FloatField::Growth.live_in(
+                &owner_b,
+                crate::ids::UnitHandle::from_u64(unit_b),
+                sim_world
+            )),
             3.25
         );
 
@@ -573,7 +593,7 @@ mod tests {
                 &owner_a,
                 |t| {
                     assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 7);
-                    assert!(UnitMembership { unit: unit_a, index: 0 }.resolve(t.world));
+                    assert!(UnitMembership { unit: UnitHandle::from_u64(unit_a), index: 0 }.resolve(t.world));
                 },
                 sim_world,
             )
@@ -583,20 +603,26 @@ mod tests {
                 &owner_b,
                 |t| {
                     assert_eq!(ClassProfile::in_world(t.world, ClassId::new(1)).unwrap().unit_type, 9);
-                    assert!(!UnitMembership { unit: unit_b, index: 0 }.resolve(t.world));
-                    assert!(!UnitMembership { unit: unit_a, index: 0 }.resolve(t.world));
+                    assert!(!UnitMembership { unit: UnitHandle::from_u64(unit_b), index: 0 }.resolve(t.world));
+                    assert!(!UnitMembership { unit: UnitHandle::from_u64(unit_a), index: 0 }.resolve(t.world));
                 },
                 sim_world,
             )
         });
         assert_eq!(
-            (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| Query::InUnitSet(0).live_in(&owner_a, unit_a, sim_world)),
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::InUnitSet(0).live_in(
+                &owner_a,
+                crate::ids::UnitHandle::from_u64(unit_a),
+                sim_world
+            )),
             1
         );
         assert_eq!(
-            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| Query::InUnitSet(0).live_in(&owner_b, unit_b, sim_world)),
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::InUnitSet(0).live_in(
+                &owner_b,
+                crate::ids::UnitHandle::from_u64(unit_b),
+                sim_world
+            )),
             0
         );
     }

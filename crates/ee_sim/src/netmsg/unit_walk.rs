@@ -168,7 +168,7 @@ impl Orders {
                 } else {
                     UnitCommand::Unpack { class, player_id, owner }
                 };
-                Action::Run(Step::one(unit, command))
+                Action::Run(Step::one(crate::ids::UnitHandle::opt_u64(unit), command))
             }
             SelectedAction::NoRoom => Action::NoRoom,
             SelectedAction::Research(unit, change) => Action::Research(match change {
@@ -274,7 +274,7 @@ impl Members {
             return;
         }
         if let Some(Action::Fanatic { unit, notice }) = &mut self.action {
-            *notice = crate::units::cu_world::go_fanatic(world, *unit);
+            *notice = crate::units::cu_world::go_fanatic(world, crate::ids::UnitHandle::from_u64(*unit));
             return;
         }
         let Some(Action::Run(step)) = &self.action else { return };

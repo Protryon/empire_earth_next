@@ -318,7 +318,8 @@ impl RecordUpdate for Resource {
         match self {
             Self::Gathered => {
                 let handle = resource.as_handle();
-                crate::units::step::UnitStep::for_tick(world, target).acquire_resource(handle);
+                crate::units::step::UnitStep::for_tick(world, target)
+                    .acquire_resource(crate::ids::UnitHandle::from_u64(handle));
             }
             Self::Last => {
                 let units = world.units_mut();

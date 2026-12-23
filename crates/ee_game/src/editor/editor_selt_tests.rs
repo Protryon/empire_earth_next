@@ -3,8 +3,6 @@ use super::*;
 /// What the load thread or a text action asked its host for. Reads that change nothing are not recorded.
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
-    ResetRounding,
-    Sleep,
     ReadLock,
     ReadUnlock,
     WriteLock,
@@ -26,7 +24,6 @@ enum Step {
     TestFromEditor,
     TestFromGame,
     PostEvent(usize),
-    ReleaseEvent(usize),
     ShowLoaded(usize),
     ReleaseObject(usize),
 }
@@ -36,7 +33,6 @@ use Step::*;
 #[derive(Default)]
 struct Loader {
     log: Vec<Step>,
-    roundings: Vec<u32>,
     player: usize,
     classes: Vec<(u32, PlacementClass)>,
     terrain: Option<TerrainMedia>,
@@ -44,15 +40,6 @@ struct Loader {
 }
 
 impl LoadHost for Loader {
-    fn rounding(&mut self) -> u32 {
-        self.roundings.pop().unwrap_or(0)
-    }
-    fn reset_rounding(&mut self) {
-        self.log.push(ResetRounding);
-    }
-    fn sleep(&mut self) {
-        self.log.push(Sleep);
-    }
     fn reading<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
         self.log.push(ReadLock);
         let result = work(self);
@@ -127,11 +114,8 @@ impl LoadHost for Loader {
     fn test_from_game(&mut self) {
         self.log.push(TestFromGame);
     }
-    fn post_event(&mut self, event: usize) {
-        self.log.push(PostEvent(event));
-    }
-    fn release_event(&mut self, event: usize) {
-        self.log.push(ReleaseEvent(event));
+    fn post_event(&mut self, event: UiEvent) {
+        self.log.push(PostEvent(event.number()));
     }
     fn show_loaded(&mut self, object: usize) {
         self.log.push(ShowLoaded(object));
@@ -167,44 +151,57 @@ fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
     for stop in [LoadJob::Quit, LoadJob::TestFromEditor, LoadJob::TestFromGame] {
         let inbox = Inbox::new();
         let t = inbox.id();
-        for job in [stop, LoadJob::PostEvent(41), LoadJob::ShowLoaded(42)] {
+        let event = UiEvent::numbered(41);
+        for job in [stop, LoadJob::PostEvent(event.clone()), LoadJob::ShowLoaded(42)] {
             queue::send(t, Command::Job(job)).unwrap();
         }
         let (reply, wait) = std::sync::mpsc::channel();
         queue::send(t, Command::Barrier(reply)).unwrap();
         let mut h = Loader::default();
         main(&mut h, inbox);
-        assert!(h.log.ends_with(&[ReleaseEvent(41), ReleaseObject(42)]));
+        assert_eq!(event.holders(), 1);
+        assert_eq!(h.log.last(), Some(&ReleaseObject(42)));
         assert!(!h.log.contains(&PostEvent(41)));
         assert!(!h.log.contains(&ShowLoaded(42)));
         assert_eq!(wait.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
     }
 }
 
+/// Each call of the host takes the world's write lock. When the thread slept in one, the graphics thread got no frame
+/// in and the editor's screen stood still.
 #[test]
-fn worker_checks_the_rounding_for_each_job_and_acknowledges_barriers() {
+fn worker_leaves_the_world_alone_between_jobs() {
     let inbox = Inbox::new();
-    let (reply, wait) = std::sync::mpsc::channel();
-    queue::send(inbox.id(), Command::Barrier(reply)).unwrap();
-    queue::send(inbox.id(), Command::Job(LoadJob::Quit)).unwrap();
-    let mut h = Loader { roundings: vec![2, 0], ..Default::default() };
-    main(&mut h, inbox);
-    assert_eq!(wait.try_recv(), Ok(()));
-    assert_eq!(h.log, [Sleep, ResetRounding, LeaveEditor, Sleep]);
+    let id = inbox.id();
+    let worker = std::thread::spawn(move || {
+        let mut h = Loader::default();
+        main(&mut h, inbox);
+        h.log
+    });
+    // both barriers are answered, with idle rounds between them
+    for _ in 0..2 {
+        let (reply, wait) = std::sync::mpsc::channel();
+        queue::send(id, Command::Barrier(reply)).unwrap();
+        wait.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    queue::send(id, Command::Job(LoadJob::Quit)).unwrap();
+    assert_eq!(worker.join().unwrap(), [LeaveEditor]);
 }
 
 #[test]
 fn the_jobs_dispatch() {
     let mut h = Loader::default();
-    for job in
-        [LoadJob::Quit, LoadJob::PostEvent(44), LoadJob::ShowLoaded(45), LoadJob::TestFromEditor, LoadJob::TestFromGame]
-    {
+    for job in [
+        LoadJob::Quit,
+        LoadJob::PostEvent(UiEvent::numbered(44)),
+        LoadJob::ShowLoaded(45),
+        LoadJob::TestFromEditor,
+        LoadJob::TestFromGame,
+    ] {
         run_job(&mut h, job);
     }
-    assert_eq!(
-        h.log,
-        [LeaveEditor, PostEvent(44), ReleaseEvent(44), ShowLoaded(45), ReleaseObject(45), TestFromEditor, TestFromGame,]
-    );
+    assert_eq!(h.log, [LeaveEditor, PostEvent(44), ShowLoaded(45), ReleaseObject(45), TestFromEditor, TestFromGame,]);
 }
 
 #[test]

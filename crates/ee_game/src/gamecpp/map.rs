@@ -12,7 +12,6 @@
 
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
-use ee_render::gfx::effect_obj::EffectRegions;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_sim::app::map::{self as app_map, tile_count, EeAppMapDims, MapHost, Terrain};
 use ee_sim::terrain::TerrainField;
@@ -186,7 +185,11 @@ fn release_tile_holders(owner: &crate::sim_world::WorldCell, m: P, sim_world: &m
         };
         for unit in units {
             if unit != 0 {
-                ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
+                ee_sim::units::cu_fwd_view::release_unit_ref_in(
+                    owner,
+                    ee_sim::ids::UnitHandle::from_u64(unit),
+                    sim_world,
+                );
             }
         }
     }
@@ -207,8 +210,9 @@ pub(crate) fn ground_point(m: P, at: &Ge3DPoint, sim_world: &ee_sim::World) -> G
 }
 
 /// The map's effect regions freed (`delete mEffectRegions`; the map's id is set again after).
-fn free_effect_regions(m: P, sim_world: &mut ee_sim::World) {
-    edit_map(m, |map| EffectRegions::free(map.effect_regions()), sim_world);
+fn free_effect_regions(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) {
+    let graphics = owner.graphics();
+    edit_map(m, |map| graphics.media().effects.free_regions(map.effect_regions()), sim_world);
 }
 
 /// `mTerrainMesh->GetTextureSetID(x, y)`.
@@ -222,11 +226,11 @@ fn terrain_mesh(render: &mut TerrainRender, id: i64, load: bool) {
 }
 
 /// The unit and effect region tables made again for the map's size.
-fn make_regions(m: P, sim_world: &mut ee_sim::World) {
+fn make_regions(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) {
     let size = rts(m, sim_world).mSize;
     free_unit_regions(m, sim_world);
-    free_effect_regions(m, sim_world);
-    let effect_reg = EffectRegions::create(ceil_unsigned(size as f32 / 10.0) as u32, 10);
+    free_effect_regions(owner, m, sim_world);
+    let effect_reg = owner.graphics().media().effects.create_regions(ceil_unsigned(size as f32 / 10.0) as u32, 10);
     edit_map(
         m,
         |map| {
@@ -258,7 +262,7 @@ pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee
     }
     let Some(map) = sim_world.map_by_handle_mut(m as u64) else { return };
     map.clear_unit_regions();
-    EffectRegions::free(map.effect_regions());
+    owner.graphics().media().effects.free_regions(map.effect_regions());
     release_tile_holders(owner, m, sim_world);
     let Some(map) = sim_world.map_by_handle_mut(m as u64) else { return };
     map.clear_tiles();
@@ -299,7 +303,7 @@ pub fn map_create_map(
     sim_world: &mut ee_sim::World,
 ) {
     rts_create(owner, m, width, height, players, true, sim_world);
-    make_regions(m, sim_world);
+    make_regions(owner, m, sim_world);
     let dimensions = dims(m, sim_world);
     app_map::fill_base_terrain(&mut MapIoHost { owner, map: m, world: sim_world }, &dimensions);
 }
@@ -341,19 +345,19 @@ pub(crate) fn closest_tile(m: P, at: Ge2DPoint, sim_world: &ee_sim::World) -> (P
 pub fn prepare_save(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     use ee_sim::app::sight_capture::Sight;
     crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
-        let world = scope.view().expect("save world");
+        let world = scope.header().expect("save world");
         ee_sim::app::sight_capture::whole(
             scope.token(),
-            ee_sim::app::sight_capture::map_recording(Some(world.in_arena(sim_world))).as_deref(),
+            ee_sim::app::sight_capture::map_recording(Some(world.of(sim_world).in_arena(sim_world))).as_deref(),
             Sight::PrepareSave,
             0,
             sim_world,
             |sim_world| {
                 ee_sim::units::tile_sight_host::prepare_save_in(owner, scope.token(), sim_world);
-                for i in 1..world.in_arena(sim_world).map().expect("save map").player_count() as usize {
+                for i in 1..world.of(sim_world).in_arena(sim_world).map().expect("save map").player_count() as usize {
                     let sweep = {
                         let arena = &*sim_world;
-                        let player = world.player_handle(i).unwrap_or(0);
+                        let player = world.of(sim_world).player_handle(i).unwrap_or(0);
                         ee_sim::units::dm_body::ImageSweep::prepare(arena, player)
                     };
                     sweep.apply(&mut ee_sim::units::dm_body::game::Game::for_owner(owner), sim_world);
@@ -577,7 +581,7 @@ pub fn map_save_set_default(
 
 /// FINISH: fresh region tables, the cliffs over the whole map.
 pub fn map_save_finish(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) -> i32 {
-    make_regions(m, sim_world);
+    make_regions(owner, m, sim_world);
     let size = rts(m, sim_world).mSize as i64;
     super::map_more::update_cliffs(owner, m, [0, size as i32, 0, size as i32], sim_world);
     0

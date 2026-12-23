@@ -121,6 +121,8 @@ pub const gU52A280: &[u8] = b"een1ve1s_";
 /// Version 298 keeps each player's population bonus, gatherer limit, instant building and technology
 /// permissions.
 /// Version 299 keeps which groups hold one formation together.
+/// Version 300 keeps the exact floating-point stats of improved unit classes.
+/// Version 301 keeps what the mods keep in the game.
 pub static kSaveGameMajorVersion: u32 = ee_sim::save_versions::CURRENT.0;
 /// See [`kSaveGameMajorVersion`].
 pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
@@ -426,8 +428,6 @@ impl Drop for RecordAccess {
 thread_local! {
     static STRINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static SETTINGS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-    static WORLD_RTS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
-    static WORLD_FIELDS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static OPTIONS_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static CALAMITIES_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
     static STATES_HELD: core::cell::Cell<isize> = const { core::cell::Cell::new(0) };
@@ -579,18 +579,11 @@ pub(super) fn edit_narrow<R>(address: usize, f: impl FnOnce(&mut ByteText) -> R)
 pub(super) fn default_fields() -> EeAppSettingsFields {
     Default::default()
 }
-pub(super) fn rasterizer_name() -> ByteText {
-    edit_narrow(settings_addr() + SET_RASTERIZER_NAME, |s| s.clone())
-}
 pub(super) fn set_rasterizer_name(bytes: &[u8]) {
     edit_narrow(settings_addr() + SET_RASTERIZER_NAME, |s| s.assign_bytes(bytes))
 }
 /// gGamePreferences.mSettings' plain members.
 static SETTINGS: RecordLock = RecordLock::new("the settings", &SETTINGS_HELD);
-/// the session's `RTSWorld` record.
-static WORLD_RTS: RecordLock = RecordLock::new("the session's RTSWorld record", &WORLD_RTS_HELD);
-/// the session's `EEWorld` record.
-static WORLD_FIELDS: RecordLock = RecordLock::new("the session's EEWorld record", &WORLD_FIELDS_HELD);
 /// Every `EEGameOptions` record: the session's game and lobby options, each game state's, the settings' last options and
 /// the screens' copies (one lock: an edit of one inside an access to another panics as well).
 static OPTIONS: RecordLock = RecordLock::new("the game options records", &OPTIONS_HELD);
@@ -616,67 +609,6 @@ pub fn with_settings_mut<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R 
 /// A copy of the live settings' plain members.
 pub fn settings_snapshot() -> EeAppSettingsFields {
     with_settings(|s| *s)
-}
-
-pub fn with_world_rts<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    f: impl FnOnce(&ee_sim::records::EeRtsWorldFields) -> R,
-) -> R {
-    let _access = WORLD_RTS.shared();
-    f(&shared.rts_record.read_recursive())
-}
-
-/// Change the session's `RTSWorld` record, but not its player slots (no access to it inside `f`).
-pub fn with_world_rts_mut<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    f: impl FnOnce(&mut ee_sim::records::EeRtsWorldFields) -> R,
-) -> R {
-    let _access = WORLD_RTS.exclusive();
-    let mut record = shared.rts_record.write();
-    #[cfg(debug_assertions)]
-    let before = *record;
-    let result = f(&mut record);
-    #[cfg(debug_assertions)]
-    assert!(crate::rts::roster::same(&before, &record), "the player slots change through edit_world_roster");
-    result
-}
-
-/// Change the session's player slots, and `present` with them.
-pub(crate) fn edit_world_roster<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    present: &crate::rts::roster::Present,
-    f: impl FnOnce(&mut crate::rts::roster::Roster<'_>) -> R,
-) -> R {
-    let _access = WORLD_RTS.exclusive();
-    present.edit(&mut shared.rts_record.write(), f)
-}
-
-/// Read the session's `EEWorld` record. [`world_fields`] copies it.
-pub fn with_world_fields<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    f: impl FnOnce(&ee_sim::records::EeWorldFields) -> R,
-) -> R {
-    let _access = WORLD_FIELDS.shared();
-    f(&shared.world_record.read_recursive())
-}
-
-/// Change the session's `EEWorld` record (no access to it inside `f`).
-pub fn with_world_fields_mut<R>(
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    f: impl FnOnce(&mut ee_sim::records::EeWorldFields) -> R,
-) -> R {
-    let _access = WORLD_FIELDS.exclusive();
-    f(&mut shared.world_record.write())
-}
-
-/// A copy of the session's `RTSWorld` record.
-pub fn world_rts(shared: &ee_sim::world::game_hooks::SharedWorld) -> ee_sim::records::EeRtsWorldFields {
-    with_world_rts(shared, |r| *r)
-}
-
-/// A copy of the session's `EEWorld` record.
-pub fn world_fields(shared: &ee_sim::world::game_hooks::SharedWorld) -> ee_sim::records::EeWorldFields {
-    with_world_fields(shared, |f| *f)
 }
 
 /// A copy of the calamity class record at `kl`.
@@ -1091,27 +1023,6 @@ mod tests {
     }
 
     #[test]
-    fn world_records_are_borrowed_one_writer_at_a_time() {
-        let sim_world = ee_sim::World::new();
-        // nested reads are fine; any access nested in a writer panics instead of aliasing its `&mut`
-        assert!(with_world_rts(&sim_world.shared, |a| with_world_rts(&sim_world.shared, |b| a.mNumPlayers
-            == b.mNumPlayers)));
-        assert!(panics(|| with_world_rts_mut(&sim_world.shared, |_| {
-            world_rts(&sim_world.shared);
-        })));
-        assert!(panics(|| with_world_fields_mut(&sim_world.shared, |_| with_world_fields_mut(
-            &sim_world.shared,
-            |_| ()
-        ))));
-        assert!(panics(|| with_world_fields(&sim_world.shared, |_| with_world_fields_mut(&sim_world.shared, |_| ()))));
-        // the two records are disjoint members: a writer of one may read the other
-        let current = with_world_rts_mut(&sim_world.shared, |_| world_fields(&sim_world.shared).mCurrentPlayer);
-        assert_eq!(world_fields(&sim_world.shared).mCurrentPlayer, current);
-        WORLD_RTS_HELD.with(|held| assert_eq!(held.get(), 0));
-        WORLD_FIELDS_HELD.with(|held| assert_eq!(held.get(), 0));
-    }
-
-    #[test]
     fn options_records_are_borrowed_one_writer_at_a_time() {
         let o = new_options();
         let slot = opt_slot(o, 3);
@@ -1233,7 +1144,7 @@ mod tests {
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
 
-        assert_eq!(kSaveGameMinorVersion, 299);
+        assert_eq!(kSaveGameMinorVersion, 301);
     }
 
     type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;
@@ -1264,11 +1175,11 @@ mod tests {
     }
 
     // A standalone player and a slot in the options array use the same field accessors.
-    // The optional computer difficulty moves the aligned name from byte 40 to byte 48.
+    // 38 bytes of plain fields, the optional computer difficulty last, put the aligned name at byte 40.
     #[test]
     fn player_slot_and_standalone_player_share_the_name_offset_and_stride() {
         let offset = opt_slot_name(0, 1) - opt_slot(0, 1);
-        assert_eq!(offset, 48);
+        assert_eq!(offset, 40);
         assert_eq!(offset, offset_of!(GameOptionsPlayerM, mName));
         assert_eq!(opt_slot(0, 2) - opt_slot(0, 1), core::mem::size_of::<GameOptionsPlayerM>());
     }

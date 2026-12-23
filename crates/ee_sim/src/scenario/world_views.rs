@@ -891,7 +891,9 @@ pub(super) fn matching_parent_units(
             if UnitView::from_world_handle(world, saved.handle).is_none() {
                 return false;
             }
-            let handle = view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(world, v, id));
+            let handle = view.map_or(saved.handle, |v| {
+                crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in_view(world, v, id))
+            });
             let unit = UnitView::from_world_handle(world, handle);
             let class = unit.as_ref().and_then(|u| u.class_in(world)).map_or(0, |class| class.unit_type() as u32);
             super::object::accepts_class(&mut catalog, &filter, class, sim_world)
@@ -934,7 +936,7 @@ pub(super) fn placement_source(
     let (x, y) = unit.tile_xy();
     let (x, y) = (x as i32, y as i32);
     match mode {
-        0 => PlacementSource::Radius(x, y, line_of_sight(world, handle)),
+        0 => PlacementSource::Radius(x, y, line_of_sight(world, crate::ids::UnitHandle::opt_u64(handle))),
         1 => PlacementSource::Radius(x, y, unit.stats().map_or(0., |stats| stats.range())),
         2 => PlacementSource::Adjacent(x, y, unit.class_in(world).map_or(0, |class| class.tile_size() as i32)),
         _ => PlacementSource::Clear,
@@ -1029,8 +1031,9 @@ impl<'a> ScenarioRecords<'a> {
         let saved = self.saved(id);
         let unit = object_unit(self.world, saved.handle).filter(|&u| check.eligible(u))?;
         let command = if fields.mHasStateCheck != 0 && unit.complex {
-            let handle =
-                self.view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(self.world, v, id));
+            let handle = self.view.map_or(saved.handle, |v| {
+                crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in_view(self.world, v, id))
+            });
             UnitView::from_world_handle(self.world, handle)
                 .and_then(|u| u.complex_unit_in(self.world))
                 .map_or(0, |c| c.command_type() as u32)
@@ -1110,7 +1113,7 @@ impl<'a> ScenarioRecords<'a> {
             return self.saved(unit).attribute(attribute, percent);
         }
         let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), unit);
-        super::unit_views::read_attribute(self.world, handle, attribute, percent)
+        super::unit_views::read_attribute(self.world, crate::ids::UnitHandle::opt_u64(handle), attribute, percent)
     }
 
     pub(super) fn placement_sources(&self, object: usize, mode: u32) -> Vec<super::placement::PlacementSource> {
@@ -1138,7 +1141,7 @@ impl<'a> ScenarioRecords<'a> {
             return;
         };
         let members = crate::units::group_obj::members(self.world, group);
-        load.extend(members.iter().map(|&unit| self.complex_handle(self.member_id(unit))));
+        load.extend(members.iter().map(|&unit| self.complex_handle(self.member_id(unit.raw_u64()))));
     }
 
     /// Decide whether to reuse a load goal against the same generation of
@@ -1151,7 +1154,7 @@ impl<'a> ScenarioRecords<'a> {
 
     #[cfg(not(test))]
     pub(super) fn group_worker(&self, group: crate::ids::GroupId, flags: u32) -> u64 {
-        crate::units::group_obj::find_unit_with_flags(self.world, group, flags)
+        crate::ids::UnitHandle::opt_u64(crate::units::group_obj::find_unit_with_flags(self.world, group, flags))
     }
 
     pub(super) fn group_slot(&self, group: Option<crate::ids::GroupId>, index: u32) -> super::group_orders::GroupSlot {
@@ -1573,7 +1576,7 @@ impl ScenarioRecords<'_> {
             }
             #[cfg(not(test))]
             BlockTakes(class, x, y, span) => {
-                i64::from(crate::units::uu_ffi::block_takes_at(self.world, 0, class, [x, y], [span; 2]))
+                i64::from(crate::units::uu_ffi::block_takes_at(self.world, None, class, [x, y], [span; 2]))
             }
             Population(slot) => {
                 let Some(player) = roster_player(self.world, self.view, slot) else {
@@ -1838,7 +1841,11 @@ impl ScenarioRecords<'_> {
         let handle = if self.offline.is_some() {
             self.saved(id).handle
         } else {
-            crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), id)
+            crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in_view(
+                self.world,
+                self.view.expect("live world"),
+                id,
+            ))
         };
         if handle == 0 {
             return -1;
@@ -1882,6 +1889,8 @@ impl ScenarioRecords<'_> {
 pub(crate) struct ScenarioContext<'w> {
     pub(super) inputs: super::round::OfflineInputs<'w>,
     pub(super) offline_speed: Option<f32>,
+    /// The speed and daylight of the scene's own World when the scene was made, for a capture that finds another one.
+    pub(super) offline_clock: (Option<f32>, bool),
     /// The live physics driver supplies this at scenario admission. Legacy
     /// standalone saves reconstruct it from tick duration and speed.
     pub(super) physics: Option<super::entry::ScenarioPhysics>,
@@ -1903,14 +1912,13 @@ impl From<Header> for ScenarioContext<'_> {
 }
 impl<'w> ScenarioContext<'w> {
     pub(super) fn edit<R>(self, apply: impl FnOnce(ScenarioEdit<'_, '_>) -> R, sim_world: &mut crate::World) -> R {
-        {
-            let world = &mut *sim_world;
+        self.owner().update_in(sim_world, |world| {
             apply(ScenarioEdit {
                 continents: self.inputs.continents,
                 offline: self.offline,
                 ..ScenarioEdit::new(world, self.header)
             })
-        }
+        })
     }
 
     #[cfg(not(test))]
@@ -2036,12 +2044,9 @@ fn capture_clock(
     use crate::scenario::sm_capture::CaptureClock;
     if let (Some(input), Some(shared)) = (scene.offline, scene.shared) {
         // A serializer can replace the session. Only the matching World
-        // owns this scene's clock, otherwise follow its retained publication.
-        let (speed, running) = if std::ptr::eq(shared, world.shared.as_ref()) {
-            (world.standalone_speed(), world.saved_physics().mTimeOfDayRuns)
-        } else {
-            shared.clock.standalone_daylight()
-        };
+        // owns this scene's clock, otherwise use the copy taken with the scene.
+        let own = std::ptr::eq(shared, world.shared.as_ref());
+        let (speed, running) = if own { world.standalone_daylight() } else { scene.offline_clock };
         return CaptureClock {
             time: input.time_of_day,
             speed: scene.offline_speed.or(speed).unwrap_or_default(),

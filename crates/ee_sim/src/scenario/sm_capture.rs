@@ -571,11 +571,11 @@ pub(super) fn effect<W: CaptureWorld>(
 fn effect_unit(r: &mut Record, world: &crate::World, id: u32) {
     let unit = crate::units::uu_cases::world_unit_in(world, id);
     r.u32(id);
-    r.u32(u32::from(unit != 0));
-    if unit == 0 {
+    r.u32(u32::from(unit.is_some()));
+    if unit.is_none() {
         return;
     }
-    let state = checked_unit(r, world, unit);
+    let state = checked_unit(r, world, crate::ids::UnitHandle::opt_u64(unit));
     let index = state
         .complex
         .as_ref()
@@ -610,7 +610,7 @@ fn effect_unit(r: &mut Record, world: &crate::World, id: u32) {
 }
 
 fn checked_unit(r: &mut Record, world: &crate::World, unit: u64) -> super::world_views::CaptureUnit {
-    r.u32(crate::units::cu_life::tile_physics_checksum(world, unit));
+    r.u32(crate::units::cu_life::tile_physics_checksum(world, crate::ids::UnitHandle::from_u64(unit)));
     capture_unit(world, unit)
 }
 
@@ -628,7 +628,10 @@ fn effect_units(
     let cp = loop {
         match super::world_views::capture_placed_after(world, previous) {
             ControlFlow::Continue(unit) => {
-                units = units.wrapping_add(crate::units::cu_life::tile_physics_checksum(world, unit));
+                units = units.wrapping_add(crate::units::cu_life::tile_physics_checksum(
+                    world,
+                    crate::ids::UnitHandle::from_u64(unit),
+                ));
                 count = count.wrapping_add(1);
                 previous = Some(unit);
             }

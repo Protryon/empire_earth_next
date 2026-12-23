@@ -266,7 +266,7 @@ impl Areas for OwnedPlayerAreas<'_> {
         }
     }
     fn create_herd(&mut self, animal: i32, id: u16, sim_world: &mut crate::World) -> u64 {
-        let player = Some(self.player).expect("registered player");
+        let player = self.player;
         herd_game::new_herd_in(self.owner, player, (animal, id), sim_world)
     }
     fn delete(&mut self, kind: AreaKind, area: u64, sim_world: &mut crate::World) {
@@ -282,7 +282,12 @@ impl Areas for OwnedPlayerAreas<'_> {
         route.apply(self.owner, sim_world);
     }
     fn unpatrol(&mut self, point: u64, sim_world: &mut crate::World) {
-        super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::for_owner(self.owner), point, 0, sim_world);
+        super::cu_world::set_patrol_group(
+            &mut super::cu_body::game::Game::for_owner(self.owner),
+            crate::ids::UnitHandle::from_u64(point),
+            0,
+            sim_world,
+        );
     }
     fn kill(&mut self, point: u64, sim_world: &mut crate::World) {
         super::unit_calls::game::kill_for(self.owner, point, true, false, false, sim_world);

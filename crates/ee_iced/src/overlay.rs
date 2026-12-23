@@ -22,7 +22,7 @@ use iced_runtime::user_interface::{self, UserInterface};
 use crate::probe::{FocusProbe, Probe, Probed};
 use crate::{Element, Renderer};
 
-/// What a frame draws into (GX's back buffer; see `ee_render::gx::gx::OverlayTarget`).
+/// What a frame draws into (see `ee_render::renderer::system::OverlayTarget`).
 pub struct Target<'a> {
     pub adapter: &'a wgpu::Adapter,
     pub device: &'a wgpu::Device,
@@ -36,7 +36,7 @@ pub struct Target<'a> {
 }
 
 impl Target<'_> {
-    /// The physical pixels per logical one. GX computes `render_scale` from the height
+    /// The physical pixels per logical one. The display computes `render_scale` from the height
     /// (`modes::render_scale(mode_height)`), so `physical.1 / logical.1` is the exact factor (`physical.0` can be
     /// truncated by < 1 px when `logical.0 * scale` is not whole, e.g. 1024 * 4/3 = 1365.33 -> 1365).
     pub fn scale(&self) -> f32 {

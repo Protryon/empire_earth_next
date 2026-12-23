@@ -88,7 +88,8 @@ impl UnitArchive {
                     world.units_mut().get_mut(worker).unwrap().complex.mGatheredResource = Some(resource);
                 } else {
                     let target = world.units().handle_of(resource).unwrap();
-                    crate::units::step::UnitStep::retained(world, worker).acquire_resource(target);
+                    crate::units::step::UnitStep::retained(world, worker)
+                        .acquire_resource(crate::ids::UnitHandle::from_u64(target));
                 }
             }
             if let Some(saved) = links.last {

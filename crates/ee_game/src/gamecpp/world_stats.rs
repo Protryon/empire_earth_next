@@ -32,7 +32,7 @@ pub fn world_stats_suffix(suffix: i32) -> String {
 }
 
 pub(crate) fn record_context(sim_world: &ee_sim::World) -> RecordContext {
-    let world = super::records::world_fields(&sim_world.shared);
+    let world = sim_world.world_record;
     RecordContext {
         shutdown: ee_base::util::system::shutdown_in_progress(),
         loading: world.mLoadingSavedGame,
@@ -55,7 +55,7 @@ fn record_of(mut player: PlayerScore) -> ArchivedPlayer {
 /// Preserve the RTS slot order during world replacement, including any
 /// registered players that are waiting to be installed in the arena.
 fn roster(count: usize, sim_world: &ee_sim::World) -> Vec<u64> {
-    (0..count).map(|i| super::records::player_at(&sim_world.shared, i) as u64).collect()
+    (0..count).map(|i| super::records::player_at(sim_world, i) as u64).collect()
 }
 
 /// Publish a complete summary in one replacement. Any open UI reader
@@ -66,18 +66,16 @@ pub(crate) fn record_statistics(w: P, sim_world: &mut ee_sim::World) {
     let fields = crate::gamecpp::records::options(options);
     let campaign = !super::wstr::bytes(options + gobj::OPT_CAMPAIGN_NAME).is_empty() && fields.mCampaignChecksum > 0;
     let scenario = fields.mIsScenarioGame || campaign;
-    let world = crate::gamecpp::records::world_fields(&sim_world.shared);
+    let world = sim_world.world_record;
     let (start_time, victory_enabled, teams_locked) = (world.mStartTime, world.mVictoryEnabled, world.mTeamsLocked);
-    let tile_count =
-        crate::gamecpp::map::map_tile_count(crate::gamecpp::records::world_rts(&sim_world.shared).mMap as P, sim_world)
-            as i32;
+    let tile_count = crate::gamecpp::map::map_tile_count(sim_world.rts_record.mMap as P, sim_world) as i32;
     let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
     let default_name = super::OwnedPtr::new(super::str_new(), super::str_free);
     super::wstr::resource(default_name.0, ee_base::string_ids::IDS_COMPUTER as i64);
     let default_text = super::wstr::c_string(default_name.0);
-    let count = super::records::world_rts(&sim_world.shared).mNumPlayers as usize;
+    let count = sim_world.rts_record.mNumPlayers as usize;
     let settings = ScoreSettings {
-        current: super::records::world_fields(&sim_world.shared).mCurrentPlayer,
+        current: sim_world.world_record.mCurrentPlayer,
         is_scenario: scenario,
         starting_resources: super::database::data()
             .starting_resources(fields.mResources as usize)

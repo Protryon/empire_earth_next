@@ -19,3 +19,5 @@ ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
 ee_lua = { path = "../ee_lua" }
 ee_models = { path = "../ee_models", features = ["gltf"] }
+# the functions of Lua's math that the platforms' C libraries give other last bits
+libm = "0.2.15"

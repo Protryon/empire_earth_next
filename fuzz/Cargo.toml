@@ -46,13 +46,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "client_receive"
-path = "fuzz_targets/client_receive.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "recording"
 path = "fuzz_targets/recording.rs"
 test = false

@@ -286,13 +286,18 @@ impl Helicopter {
                     &mut enemy,
                     sim_world,
                 );
-                crate::units::uu_ffi::aim_point_in(owner, unit, enemy, sim_world)
+                crate::units::uu_ffi::aim_point_in(owner, crate::ids::UnitHandle::from_u64(unit), enemy, sim_world)
             }
             Approach::Heal(point) => point,
             Approach::Destination { call, cast } => {
                 let mut target = call.destination_for(owner, unit, sim_world);
                 if cast {
-                    crate::units::uu_body::game::priest_destination(owner, unit, &mut target, sim_world);
+                    crate::units::uu_body::game::priest_destination(
+                        owner,
+                        crate::ids::UnitHandle::from_u64(unit),
+                        &mut target,
+                        sim_world,
+                    );
                 }
                 target
             }
@@ -422,7 +427,7 @@ pub(super) fn inverse_max_velocity(world: &crate::World, unit: &crate::world::Un
         .mActiveGroup
         .and_then(|id| world.groups().get(id))
         .filter(|g| g.fields.mMovesTogether)
-        .map_or_else(|| FloatField::InverseMaxVelocity.resolve(world, unit.as_handle()), |g| g.fields.mInverseSpeed)
+        .map_or_else(|| FloatField::InverseMaxVelocity.resolve(world, unit.key()), |g| g.fields.mInverseSpeed)
 }
 
 /// Toggle the high bit under the same borrow as the timer read.
@@ -540,7 +545,7 @@ impl HealingRange {
     fn resolve(self, world: &crate::World, unit: u64) -> f32 {
         use crate::units::cu_records::{FloatField, RecordQuery};
         let range = match self {
-            Self::FromStats => FloatField::LineOfSight.resolve(world, unit),
+            Self::FromStats => FloatField::LineOfSight.resolve(world, crate::ids::UnitHandle::from_u64(unit)),
             Self::Explicit(range) => range,
         };
         if range == 0. {

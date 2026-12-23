@@ -1,0 +1,13 @@
+seed,seat,policy,from_ms,through_ms,views,no_land_copper_on,exposed,blocked_steps,blocked_empty,first_block,orders,copper,later,first_order,last_order,food,wood,stone,gold,iron,classes
+884,2,control,2700232,7380020,150,2,2,0,0,,0,0,0,,,0,0,0,0,0,
+884,2,paywatch,2700232,7380020,150,2,2,144,28,5745545,0,0,0,,,0,0,0,0,0,
+884,2,payready,2700232,7380020,150,0,0,34,0,5745545,28,0,28,5745545,6892613,920,260,0,590,565,arch04_chariot_archer=1/arch05_composite_bow=1/cav03_horseman=3/cav04_bronze_spear_cavalry=2/cav05_persian_cavalry=1/inf04_short_sword=13/inf05_barbarian=5/siege04_ram=2
+888,2,control,2700232,7500005,155,18,6,0,0,,0,0,0,,,0,0,0,0,0,
+888,2,paywatch,2700232,7500005,155,18,6,226,138,5498279,0,0,0,,,0,0,0,0,0,
+888,2,payready,2700232,7500005,155,0,0,7,0,5498279,7,0,7,5498279,5577281,60,240,0,240,0,cav03_horseman=1/inf04_javelin=6
+892,1,control,2700232,6900023,139,1,1,0,0,,0,0,0,,,0,0,0,0,0,
+892,1,paywatch,2700232,6900023,139,1,1,0,0,,0,0,0,,,0,0,0,0,0,
+892,1,payready,2700232,6900023,139,1,1,0,0,,0,0,0,,,0,0,0,0,0,
+895,2,control,2700232,5880008,102,8,8,0,0,,0,0,0,,,0,0,0,0,0,
+895,2,paywatch,2700232,5880008,102,8,8,491,157,3811170,0,0,0,,,0,0,0,0,0,
+895,2,payready,2700232,5880008,102,1,1,110,0,3811170,33,33,0,3811170,5861483,690,560,0,660,450,arch03_simple_bowman=14/cav03_horseman=4/inf02_spearman=15

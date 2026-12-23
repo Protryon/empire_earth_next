@@ -128,7 +128,7 @@ impl Retaliation {
     /// Assistance can replace the original attacker. The last holder must
     /// keep the current link visible to destruction callbacks.
     fn release_attacker(self, world: &mut World) -> Option<FinalRelease> {
-        FinalRelease::take(world, attacker_in(world, self.unit)?.raw_u64())
+        FinalRelease::take(world, UnitHandle::from_u64(attacker_in(world, self.unit)?.raw_u64()))
     }
 
     fn clear_attacker(self, world: &mut World) {
@@ -141,10 +141,10 @@ impl Retaliation {
         let (response, sight) = Self::begin(world, unit);
         let seen = sight.resolve(world, response.target, true);
         let order = crate::units::goals::CombatOrder::Retaliate {
-            target: UnitHandle::opt_u64(response.target),
+            target: response.target,
             location: response.destination(world, seen),
         };
-        (response, order.begin(world, UnitHandle::opt_u64(unit)))
+        (response, order.begin(world, unit))
     }
 }
 
@@ -175,7 +175,7 @@ pub(crate) fn attacked(
     loop {
         let mut order = None;
         let mut sample = None;
-        let next = (|w: &mut crate::World| {
+        let next = owner.update_in(sim_world, |w| {
             let response = *response.get_or_insert_with(|| {
                 let (response, pending) = Retaliation::order(w, unit);
                 order = Some(pending);
@@ -223,7 +223,7 @@ pub(crate) fn attacked(
             response.clear_attacker(w);
             sample = ActionSample::read(w, unit, None);
             Next::Done(response.attacker_id)
-        })(sim_world);
+        });
         if let Some(pending) = order {
             goal = Some(pending.finish(owner, sim_world));
         }

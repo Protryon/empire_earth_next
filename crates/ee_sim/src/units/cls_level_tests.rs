@@ -243,7 +243,7 @@ fn runway_faces_parts_only_after_resuming_a_final_release() {
     let old_id = world.units().id_of_handle(old);
     world.units_mut().get_by_handle_mut(b).unwrap().complex.mPreviousPart = old_id;
     let mut construction = chain.construction();
-    assert_eq!(construction.advance(&mut world).unwrap().unit, old);
+    assert_eq!(construction.advance(&mut world).unwrap().unit, crate::ids::UnitHandle::from_u64(old));
     let c_unit = world.units().get_by_handle(c).unwrap();
     assert_eq!(c_unit.complex.mPreviousPart, world.units().id_of_handle(b));
     assert_ne!(c_unit.complex.mFacing, 3);

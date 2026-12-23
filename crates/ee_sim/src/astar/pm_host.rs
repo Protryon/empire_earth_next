@@ -188,7 +188,7 @@ pub(super) fn obstacles(
 ) -> (Vec<TilePoint>, Vec<TilePoint>) {
     #[cfg(not(test))]
     let tiles = |unit: UnitHandle, margin, domains| {
-        crate::units::uu_ffi::unit_tiles_matching(world, unit.raw_u64(), margin, domains)
+        crate::units::uu_ffi::unit_tiles_matching(world, Some(unit), margin, domains)
             .into_iter()
             .map(|[x, y]| (i64::from(x), i64::from(y)))
             .collect()
@@ -270,9 +270,9 @@ fn reference(owner: &dyn GameWorld, unit: UnitHandle, add: bool, sim_world: &mut
     use crate::units::group_obj::GroupHost;
     let mut groups = crate::units::group_host::GameGroups::for_owner(owner);
     if add {
-        groups.reference_unit(unit.raw_u64(), sim_world);
+        groups.reference_unit(unit, sim_world);
     } else {
-        groups.dereference_unit(unit.raw_u64(), sim_world);
+        groups.dereference_unit(unit, sim_world);
     }
 }
 
@@ -442,7 +442,7 @@ fn complex_unit(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHa
 /// Region pruning must follow the current owner bucket, not an older
 /// generation still retained by the path it is about to cancel.
 pub(super) fn saved_unit(world: &crate::World, id: u32) -> Option<UnitHandle> {
-    complex_unit(world, UnitHandle::from_u64(crate::units::uu_cases::saved_order_unit(world, id)))
+    complex_unit(world, crate::units::uu_cases::saved_order_unit(world, id))
 }
 
 impl TileRequest {
@@ -450,7 +450,7 @@ impl TileRequest {
         let request = Self::prepare(step.world, step.key, to, graph)?;
         let missing = MissingUnit::record(
             step.world,
-            matches!(request.history, Some((EE_PATH_NO_UNIT, _))).then(|| UnitHandle::from_u64(step.handle)).flatten(),
+            matches!(request.history, Some((EE_PATH_NO_UNIT, _))).then(|| step.handle).flatten(),
         );
         Some((request, missing))
     }
@@ -460,7 +460,7 @@ impl UnitStart {
     /// Sample endpoints and the unit's search policy together. Only a graph
     /// callback can intervene before charging the tile request to the unit.
     pub(super) fn prepare(mut step: UnitStep<'_>, origin: PathOrigin) -> Option<(Self, MissingUnit)> {
-        let unit = UnitHandle::from_u64(step.handle);
+        let unit = step.handle;
         let mut resumed = None;
         let (from, to, graph) = match origin {
             PathOrigin::AfterGraph { endpoints, attempt } => {
@@ -615,13 +615,11 @@ impl UnitStart {
         origin: PathOrigin,
     ) -> Option<(Self, MissingUnit)> {
         let source = match walker {
-            PathWalker::Handle(unit) => StepUnit::Handle(UnitHandle::opt_u64(unit)),
+            PathWalker::Handle(unit) => StepUnit::Handle(unit),
             PathWalker::Saved(id) => StepUnit::Saved(id),
         };
         let step = UnitStep::resolve(world, source);
-        if matches!(walker, PathWalker::Saved(_))
-            && complex_unit(step.world, UnitHandle::from_u64(step.handle)).is_none()
-        {
+        if matches!(walker, PathWalker::Saved(_)) && complex_unit(step.world, step.handle).is_none() {
             return None;
         }
         Self::prepare(step, origin)

@@ -8,6 +8,7 @@
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison)]
 
 use super::state::StagedGame;
+use crate::sim_world::ReleasedWorld;
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
@@ -83,7 +84,7 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
     list.push(super::persistent::new_camera(
         super::camera_io::CameraIoHost::new(sim_world, ui.owner, &ui.owner.camera).location(),
     ));
-    let fields = crate::gamecpp::records::world_fields(&sim_world.shared);
+    let fields = sim_world.world_record;
     list.push(ObjectKind::Scenario.borrowed(ui.owner, fields.mScenarioManager as P));
     list.push(ObjectKind::Effects.borrowed(ui.owner, fields.mEffectManager as P));
     list.push(ObjectKind::Environment.borrowed(ui.owner, fields.mEnvironmentManager as P));
@@ -109,10 +110,9 @@ fn player_names_text(names: &[Vec<u8>]) -> Vec<u8> {
 fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], sim_world: &ee_sim::World) {
     let players = super::message::num_players(sim_world);
     #[cfg(not(test))]
-    let scenario = crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as P;
-    let names: Vec<Vec<u8>> = (1..players)
-        .map(|i| super::player_name(super::records::player_at(&sim_world.shared, i as usize), sim_world))
-        .collect();
+    let scenario = sim_world.world_record.mScenarioManager as P;
+    let names: Vec<Vec<u8>> =
+        (1..players).map(|i| super::player_name(super::records::player_at(sim_world, i as usize), sim_world)).collect();
     let date = super::persist_text::date_text();
     header.edit(|f| {
         f.mName.assign_bytes(name);
@@ -145,7 +145,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], s
         super::records::world_options_ptr(super::records::world_handle(&sim_world.shared)),
         sim_world,
     );
-    let max_players = crate::gamecpp::records::world_fields(&sim_world.shared).mMaxPlayers as u32;
+    let max_players = sim_world.world_record.mMaxPlayers as u32;
     header.edit(|f| f.mNumPlayers = max_players);
 }
 
@@ -270,6 +270,9 @@ pub(crate) fn write_save(
     file: FileHandle,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
+    // The game goes on as if it had not been saved: the other players' do not know of it.
+    let kept = sim_world.mods.before_save();
+    sim_world.announce(ee_data::mod_events::SimEvent::GameSaving, &[]);
     let header = super::persist_parts::Header::new(sim_world);
     let list = SaveChunks(build_chunks(owner, sim_world), sim_world);
     fill_header(name, &header, &list.0, list.1);
@@ -278,65 +281,51 @@ pub(crate) fn write_save(
     if r == PF_OK {
         r = write_chunks(&list.0, file, list.1);
     }
+    drop(list);
+    sim_world.mods.after_save(kept);
     r
 }
 
-/// `LoadSavedGameFile`: a saved game validated and loaded with the sound muted (a multiplayer reload or into the game
-/// state), the graphics resumed after when asked; 9 when the file is not a valid save.
-pub fn load_file(
-    file: FileHandle,
-    reload: bool,
-    quiet: bool,
-    resume: bool,
-    sim_world: &mut ee_sim::World,
-    world_cell: &'static crate::sim_world::WorldCell,
-) -> i32 {
-    let muted = mute(true, quiet, sim_world);
-    let r = if validate(file, error_message(), sim_world) {
-        let r = load_into_game(file, reload, StagedGame::current(), sim_world, world_cell);
-        if r == 0 {
-            unmute(muted, None, true, quiet, sim_world)
-        } else {
-            r
-        }
-    } else {
-        PS_NOT_LOADED
-    };
-    if resume {
-        super::gfx_resume_pause(true);
-    }
-    r as i32
-}
-
-/// `EELoadSavedGameFile`: a saved game opened from a directory, validated and loaded into the game state with the sound
-/// muted, the graphics resumed after when asked; the first error.
-pub fn load_from_directory(
+/// `EELoadSavedGameFile`: a saved game opened from a directory, validated, and the world restarted from it with the
+/// sound muted; the first error. After a host's reload that is not `quiet` the main game form is opened and its picture
+/// waited for.
+pub fn reload_from_directory(
     name: &[u8],
-    reload: bool,
     quiet: bool,
     directory: &[u8],
-    resume: bool,
-    sim_world: &mut ee_sim::World,
-    world_cell: &'static crate::sim_world::WorldCell,
+    world: &mut ReleasedWorld<'_>,
+    owner: &'static crate::sim_world::WorldCell,
 ) -> i32 {
     let mut file = new_spec();
-    let mut r = open_save_file(&mut file.0, true, name, directory);
+    let r = open_save_file(&mut file.0, true, name, directory);
     if r != PF_OK {
         return r as i32;
     }
-    let muted = mute(false, quiet, sim_world);
-    if FileHandle::lend_spec(&mut file.0, |file| validate(file, error_message(), sim_world)) {
-        r = FileHandle::lend_spec(&mut file.0, |file| {
-            load_into_game(file, reload, StagedGame::current(), sim_world, world_cell)
-        });
-        if r == PF_OK {
-            r = unmute(muted, None, true, quiet, sim_world);
+    let r = FileHandle::lend_spec(&mut file.0, |file| reload_file(file, world, owner));
+    if i64::from(r) == PF_OK && !quiet && super::net::global().is_server() {
+        // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
+        super::server_direct::ui_open_main_game_form();
+        if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+            crate::rts::graphics::wait_render_now(graphics);
         }
-    } else {
-        r = PF_FAILED;
     }
-    if resume {
-        crate::ui_runtime::ui_objects::ui_resume_graphics();
+    r
+}
+
+/// `LoadSavedGameFile`: a saved game validated and the world restarted from it with the sound muted; 9 when the file is
+/// not a valid save.
+pub fn reload_file(
+    file: FileHandle,
+    world: &mut ReleasedWorld<'_>,
+    owner: &'static crate::sim_world::WorldCell,
+) -> i32 {
+    let muted = mute();
+    if !world.command(|sim_world| validate(file, error_message(), sim_world)) {
+        return PS_NOT_LOADED as i32;
+    }
+    let r = reload_into_game(file, world, owner);
+    if r == PF_OK {
+        unmute(muted);
     }
     r as i32
 }
@@ -346,7 +335,6 @@ pub fn save_game(
     owner: &crate::sim_world::WorldCell,
     name: &[u8],
     time: u32,
-    quiet: bool,
     directory: &[u8],
     sim_world: &mut ee_sim::World,
 ) -> i32 {
@@ -356,9 +344,10 @@ pub fn save_game(
     if r != PF_OK {
         return r as i32;
     }
-    let muted = mute(false, quiet, sim_world);
+    let muted = mute();
     r = save_to_file(owner, &mut file.0, time, sim_world);
-    unmute(muted, Some(owner), false, quiet, sim_world);
+    show_selection_areas(owner, sim_world);
+    unmute(muted);
     r as i32
 }
 
@@ -438,80 +427,80 @@ fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
     ee_audio::sound::managerobj::current()
 }
 
-/// MuteForSaveLoad: the sound and music muted (their volumes returned) and 642 ms waited before a save or a load; before a
-/// host's non-quiet load the splash form shown. (Before a save the original applied the map's queued vertex colours,
-/// which nothing queued: the queue is gone.)
-fn mute(loading: bool, quiet: bool, sim_world: &mut ee_sim::World) -> Muted {
+/// MuteForSaveLoad: the sound and music muted (their volumes returned) and 642 ms waited before a save or a load.
+/// (Before a save the original applied the map's queued vertex colours, which nothing queued: the queue is gone.)
+fn mute() -> Muted {
     let muted = Muted { master: volume(false), music: volume(true) };
     set_volume(false, 0.0);
     set_volume(true, 0.0);
     ee_base::plat_core::time::sleep(0x282);
-    if quiet || !super::net::present() || !crate::gamecpp::net::global().is_server() || loading != true {
-        return muted;
-    }
-    let _frame = crate::frame::FrameGuard::hold();
-    super::msg_direct::ui_swap_to_splash(sim_world);
     muted
 }
 
-/// UnmuteAfterSaveLoad: the volumes restored after a save or a load; after a save the selection areas shown again,
-/// after a host's non-quiet load the main game form opened and the next render waited for.
-fn unmute(
-    muted: Muted,
-    owner: Option<&crate::sim_world::WorldCell>,
-    loading: bool,
-    quiet: bool,
-    sim_world: &mut ee_sim::World,
-) -> i64 {
-    if !loading {
-        if let Some(group) = super::records::with_player(
-            crate::gamecpp::map::local_player(sim_world),
-            |p| p.objects.mActiveGroup,
-            sim_world,
-        ) {
-            ee_sim::units::group_obj::show_selection_areas(
-                &mut ee_sim::units::group_host::GameGroups::for_owner(owner.expect("live save world owner")),
-                group,
-                sim_world,
-            );
-        }
-    }
+/// UnmuteAfterSaveLoad: the volumes restored after a save or a load.
+fn unmute(muted: Muted) {
     set_volume(false, muted.master);
     set_volume(true, muted.music);
-    if !quiet && crate::gamecpp::net::global().is_server() && loading == true {
-        // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
-        super::server_direct::ui_open_main_game_form();
-        if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
-            crate::rts::graphics::wait_render_now(graphics);
-        }
-    }
-    0
 }
 
-/// LoadIntoGame: a saved game file loaded into a game state, or for a reload into the world, while the saved-game flag
-/// is set; the "save game invalid" message set on failure.
-fn load_into_game(
-    file: FileHandle,
-    reload: bool,
-    state: StagedGame,
-    sim_world: &mut ee_sim::World,
-    world_cell: &'static crate::sim_world::WorldCell,
-) -> i64 {
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = true);
-    let r = if !reload {
-        load_game_state(state, file, sim_world, world_cell)
-    } else {
-        reload_saved_game(state, file, sim_world, world_cell)
-    };
-    if r != PF_OK {
-        verify(
-            super::wstr::resource(error_message(), PS_KEESL_SAVE_GAME_INVALID) == PF_OK,
-            669,
-            c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK",
+/// The local player's selection areas shown again after a save.
+fn show_selection_areas(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    let player = crate::gamecpp::map::local_player(sim_world);
+    if let Some(group) = super::records::with_player(player, |p| p.objects.mActiveGroup, sim_world) {
+        ee_sim::units::group_obj::show_selection_areas(
+            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
+            group,
+            sim_world,
         );
     }
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = false);
-    r
+}
+
+/// LoadIntoGame and ReloadSavedGame: a saved game file loaded into the staged game state and, when it worked, the world
+/// restarted from it (the scenario editor's reload), while the saved-game flag is set; the "save game invalid" message
+/// set on failure.
+///
+/// The media loader takes the World for each media still queued, so the wait for it stands between two edits. The
+/// loading of a game ([`crate::preload`]) has the same gap: until the second edit the World is still the old one, and
+/// the loaded state is of no use to anybody but its owner.
+fn reload_into_game(
+    file: FileHandle,
+    world: &mut ReleasedWorld<'_>,
+    owner: &'static crate::sim_world::WorldCell,
+) -> i64 {
+    let state = StagedGame::current();
+    let launch = world.command(|sim_world| {
+        sim_world.world_record.mLoadingSavedGame = true;
+        super::state::clear(owner, state, sim_world);
+        let launch = load_state(state, file, sim_world, owner);
+        if launch.is_none() {
+            verify(
+                super::wstr::resource(error_message(), PS_KEESL_SAVE_GAME_INVALID) == PF_OK,
+                669,
+                c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK",
+            );
+            sim_world.world_record.mLoadingSavedGame = false;
+        } else if is_loaded_game(state) && crate::ui_runtime::ui_objects::editor_form().is_some() {
+            super::ui_editor_clear_selection(sim_world);
+        }
+        launch
+    });
+    let Some(launch) = launch else { return PS_NOT_LOADED };
+    // What that edit has asked of the loader is delivered by now, and goes ahead of the wait's own message.
+    crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
+    world.command(|sim_world| {
+        if is_loaded_game(state) {
+            super::world::clear_g_world(owner, sim_world);
+            super::world::start_game(owner, state, launch, sim_world);
+            super::state::reset(state);
+        }
+        sim_world.world_record.mLoadingSavedGame = false;
+        crate::mods::running::announce_beginning(true, sim_world);
+    });
+    PF_OK
+}
+
+fn is_loaded_game(state: StagedGame) -> bool {
+    crate::gamecpp::records::state_record(state.address()).mIsLoadedGame
 }
 
 /// SaveGameToFile: the game written into memory, then to the file (the old text twin deleted first), and "Game saved."
@@ -541,46 +530,6 @@ fn save_to_file(
         if r == PF_OK { c"Game saved.  " } else { c"Error saving game.  Please report this bug." };
     super::utilities::report_load_failure(report, false, None, sim_world);
     r
-}
-
-/// LoadGameState: a saved game file loaded into a game state; 9 when it failed.
-fn load_game_state(
-    state: StagedGame,
-    file: FileHandle,
-    sim_world: &mut ee_sim::World,
-    world_cell: &'static crate::sim_world::WorldCell,
-) -> i64 {
-    if load_state(state, file, sim_world, world_cell).is_some() {
-        PF_OK
-    } else {
-        PS_NOT_LOADED
-    }
-}
-
-/// ReloadSavedGame: a saved game file loaded into the global game state and, when it worked, the world restarted from
-/// it (the scenario editor and the multiplayer reload).
-fn reload_saved_game(
-    state: StagedGame,
-    file: FileHandle,
-    sim_world: &mut ee_sim::World,
-    world_cell: &'static crate::sim_world::WorldCell,
-) -> i64 {
-    let st = state.address();
-    let owner = world_cell;
-    super::state::clear(owner, state, sim_world);
-    let Some(launch) = load_state(state, file, sim_world, world_cell) else { return PS_NOT_LOADED };
-    if crate::gamecpp::records::state_record(st).mIsLoadedGame {
-        if crate::ui_runtime::ui_objects::editor_form().is_some() {
-            super::ui_editor_clear_selection(sim_world);
-        }
-        // What this edit has asked of the loader goes ahead of the barrier.
-        (owner as &dyn ee_sim::world::game_hooks::GameWorld).flush_outputs_in(sim_world);
-        crate::preload::ee_preload_wait_for_queue(&owner.preload);
-        super::world::clear_g_world(owner, sim_world);
-        super::world::start_game(owner, state, launch, sim_world);
-        super::state::reset(state);
-    }
-    PF_OK
 }
 
 pub(crate) struct Roster {

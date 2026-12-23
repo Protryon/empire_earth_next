@@ -13,7 +13,7 @@ pub fn placed_units(world: &World) -> (u32, u32) {
     let mut count = 0u32;
     let mut current = world.units().first_placed();
     while let Some(unit) = current {
-        sum = sum.wrapping_add(super::cu_life::tile_physics_checksum(world, unit.as_handle()));
+        sum = sum.wrapping_add(super::cu_life::tile_physics_checksum(world, unit.key()));
         count = count.wrapping_add(1);
         current = unit.tile_node.and_then(|link| world.units().get_by_handle(link.next as u64));
     }
@@ -41,6 +41,7 @@ pub struct ChecksumParts {
     seed: u32,
     processed: u32,
     ai: u32,
+    mods: u32,
 }
 
 impl ChecksumParts {
@@ -61,8 +62,8 @@ impl ChecksumParts {
         let groups = if flags & (0x200 | 0x40) != 0 {
             use super::group_obj::PlayerGroups;
             match view {
-                Some(view) => PlayerGroups::sync_checksum(world, view.published_players().map(|p| p.handle()), flags),
-                None => PlayerGroups::sync_checksum(world, world.players().map(|(_, p)| p.as_handle()), flags),
+                Some(view) => PlayerGroups::sync_checksum(world, view.published_players().map(|p| p.key()), flags),
+                None => PlayerGroups::sync_checksum(world, world.players().map(|(_, p)| p.handle()), flags),
             }
         } else {
             0
@@ -77,6 +78,7 @@ impl ChecksumParts {
             seed: world.gameplay_seed(),
             processed,
             ai,
+            mods: world.mods.checksum(),
         }
     }
 
@@ -108,6 +110,7 @@ impl ChecksumParts {
             .wrapping_add(self.seed)
             .wrapping_add(self.processed)
             .wrapping_add(self.ai)
+            .wrapping_add(self.mods)
             .wrapping_add(map)
             .wrapping_add(continents)
             .wrapping_add(calamities)
@@ -117,6 +120,7 @@ impl ChecksumParts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     #[test]
     fn replay_distinguishes_equal_sums_with_different_random_inputs() {
@@ -156,7 +160,10 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = 19;
         let handle = world.units_mut().insert(unit, true).1;
-        let active = world.groups_mut().alloc(crate::world::group::Group { units: vec![handle], ..Default::default() });
+        let active = world.groups_mut().alloc(crate::world::group::Group {
+            units: vec![UnitHandle::from_u64(handle).unwrap()],
+            ..Default::default()
+        });
         p.objects.mActiveGroup = Some(active);
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
         world.restore_gameplay_seed(9);

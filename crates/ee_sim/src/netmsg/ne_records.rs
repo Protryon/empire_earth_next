@@ -1,9 +1,9 @@
 //! The engine messages as one data class (LLE Network Engine round 6): `NEMRecord` (lle/NEMessage.h) carries any of
-//! the 28 engine message types (0x20..0x3c but 0x2c). Its fixed members sit packed in a byte record in wire order
-//! (the transfer's 1 KB block among them), then the members that never travel (the physics tick's rate); its strings
+//! the 26 engine message types (0x20..0x3a but 0x2c). Its fixed members sit packed in a byte record in wire order,
+//! then the members that never travel (the physics tick's rate); its strings
 //! are `UWideString`s by ordinal, the communications ticks' players' inputs a list. The C++ asks here for the record's
 //! layout, the type's flags (counts towards the input throttle, can be sent while paused), its send-to-all-and-wait
-//! member, its response rule and its debug label: the 28 classes' constructors, getters and one-line overrides.
+//! member, its response rule and its debug label: the 26 classes' constructors, getters and one-line overrides.
 //!
 //! The factory (`NEMessage::ConvertMemoryToMessage`, the original's `sConstructors[256]`) is ee_game's
 //! `lle::nemsg::convert_memory`: it builds by the type's range.
@@ -61,7 +61,7 @@ const fn info(message_type: u8, flags: u8, label: &'static str) -> TypeInfo {
 }
 
 /// The engine types: the original classes' overrides (`NEMessage.h`), in `ENGINE_TYPES`' order.
-static TYPE_INFO: [TypeInfo; 28] = [
+static TYPE_INFO: [TypeInfo; 26] = [
     info(0x20, T, "Add Player"),
     info(0x21, 0, "Add Player Response"),
     info(0x22, T, "Client Connection Request"),
@@ -92,8 +92,6 @@ static TYPE_INFO: [TypeInfo; 28] = [
     info(0x38, 0, "Client Reconnection Request Response"),
     info(0x39, T, "Client Request Pause"),
     info(0x3a, 0, "Server Is Alive"),
-    info(0x3b, 0, "Xfer Message"),
-    info(0x3c, 0, "Xfer Status"),
 ];
 
 fn find(message_type: u8) -> Option<(&'static MsgClass, u32, &'static TypeInfo)> {
@@ -155,8 +153,6 @@ pub const EE_NETMSG_NE_FIELD_BOOL: u8 = 2;
 pub const EE_NETMSG_NE_FIELD_STRING: u8 = 3;
 /// The players' inputs (the list).
 pub const EE_NETMSG_NE_FIELD_INPUTS: u8 = 4;
-/// A fixed block of bytes (the transfer's data): a sender copies it in.
-pub const EE_NETMSG_NE_FIELD_BLOCK: u8 = 5;
 
 /// A record member: its kind (`EE_NETMSG_NE_FIELD_*`), its offset in the record (a string's ordinal) and its size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,7 +178,6 @@ pub fn field(message_type: u8, index: u32) -> EeNetMsgNeField {
         k => EeNetMsgNeField {
             kind: match k {
                 Kind::Bool => EE_NETMSG_NE_FIELD_BOOL,
-                Kind::Raw(_) => EE_NETMSG_NE_FIELD_BLOCK,
                 _ => EE_NETMSG_NE_FIELD_INTEGER,
             },
             offset: before().map(|g| record_bytes(g.kind)).sum::<usize>() as u32,
@@ -244,7 +239,7 @@ mod tests {
         }
         assert_eq!(TYPE_INFO.len(), ENGINE_TYPES.len());
         // 0x2c and the game's types are not the engine's
-        for t in [0x1f, 0x2c, 0x3d, 0x41, 0xff] {
+        for t in [0x1f, 0x2c, 0x3b, 0x3d, 0x41, 0xff] {
             assert_eq!(type_info(t).class_id, u32::MAX);
             assert_eq!(field(t, 0).kind, EE_NETMSG_NE_FIELD_NONE);
         }
@@ -268,9 +263,6 @@ mod tests {
         let p = type_info(0x28);
         assert_eq!((p.wire_fields, p.fields, p.record_size), (4, 5, 8));
         assert_eq!(field(0x28, 4), EeNetMsgNeField { kind: EE_NETMSG_NE_FIELD_INTEGER, offset: 7, size: 1 });
-        // the transfer: id, size, block
-        assert_eq!(field(0x3b, 2), EeNetMsgNeField { kind: EE_NETMSG_NE_FIELD_BLOCK, offset: 5, size: 0x400 });
-        assert_eq!(type_info(0x3b).record_size, 0x405);
         // the ticks' inputs
         assert_eq!(field(0x26, 5).kind, EE_NETMSG_NE_FIELD_INPUTS);
         assert_eq!(field(0x27, 3).kind, EE_NETMSG_NE_FIELD_INPUTS);
@@ -295,7 +287,6 @@ mod tests {
         assert_eq!(type_info(0x35).response_type, 0x36);
         assert_eq!(type_info(0x27).response_type, 0);
         assert_eq!(label(0x35), "Un-Pause Game");
-        assert_eq!(label(0x3b), "Xfer Message");
         assert_eq!(label(0x2c), "");
     }
 }

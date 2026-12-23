@@ -341,7 +341,7 @@ pub trait GatherHost: BuildHost {
             #[cfg(not(test))]
             last.finish(self.world_owner(), sim_world);
             #[cfg(test)]
-            self.dereference(last.unit, sim_world);
+            self.dereference(crate::ids::UnitHandle::opt_u64(last.unit), sim_world);
             if matches!(link, GatherLink::ReplaceStorage(_)) {
                 return;
             }
@@ -490,7 +490,7 @@ impl super::goal_obj::GoalMutation for ChangeLink {
                 release_after = Some(old);
             } else if old != 0 {
                 // SetResource and SetStorage let the old unit see its link during destruction.
-                if let Some(last) = FinalRelease::take(world, old) {
+                if let Some(last) = FinalRelease::take(world, crate::ids::UnitHandle::from_u64(old)) {
                     return Some(last);
                 }
             }
@@ -503,7 +503,7 @@ impl super::goal_obj::GoalMutation for ChangeLink {
         if unit != 0 {
             UnitStep::for_tick(world, unit).retain();
         }
-        release_after.and_then(|old| FinalRelease::take(world, old))
+        release_after.and_then(|old| FinalRelease::take(world, crate::ids::UnitHandle::from_u64(old)))
     }
 }
 
@@ -1653,7 +1653,7 @@ mod tests {
         let before = w.units().holders(key).unwrap();
         Edit::Resource(Held::of(old)).apply_in(w.goals_mut(), goal);
         let change = ChangeLink { goal, link: GatherLink::Resource, unit: next, resumed: false };
-        assert_eq!(change.prepare_in(&mut w).unwrap().unit, old);
+        assert_eq!(change.prepare_in(&mut w).unwrap().unit, crate::ids::UnitHandle::from_u64(old));
         assert_eq!(state_in(&w, goal).handles(), (old, 0));
         assert_eq!(w.units().holders(key), Some(before));
         Edit::Wait.apply_in(w.goals_mut(), goal);
@@ -1834,7 +1834,7 @@ mod tests {
         let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
         let arrival = Arrival { goal, center: [12., 0.] };
         Edit::WaitingArea([30., 0., 0.]).apply_in(world.goals_mut(), goal);
-        crate::units::step::UnitStep::for_tick(&mut world, unit).acquire_resource(r);
+        crate::units::step::UnitStep::for_tick(&mut world, unit).acquire_resource(crate::ids::UnitHandle::from_u64(r));
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &owner);

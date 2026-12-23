@@ -165,15 +165,12 @@ impl<'a, W: ContagionRuntime> ContagionSession<'a, W> {
 
     fn release(&self, unit: u64, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit, sim_world);
+        crate::units::cu_fwd_view::release_unit_ref_in(self.owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
         #[cfg(test)]
-        {
-            let world = &mut *sim_world;
-            {
-                let id = world.units().id_of_handle(unit).unwrap();
-                assert!(world.units_mut().release_holder(id).unwrap() > 0);
-            }
-        };
+        self.owner.update_in(sim_world, |world| {
+            let id = world.units().id_of_handle(unit).unwrap();
+            assert!(world.units_mut().release_holder(id).unwrap() > 0);
+        });
     }
 
     fn near_in(&self, world: &crate::World, unit: u64, radius: f32, out: &mut Vec<u64>) {
@@ -322,7 +319,7 @@ pub(super) use tests::{add_target, create};
 
 /// A cure may reenter unit management. Remove the helper before running it.
 pub fn destroy<W: ContagionRuntime>(w: &mut ContagionSession<'_, W>, id: i32, sim_world: &mut crate::World) -> bool {
-    if let Some(mut helper) = sim_world.contagions.remove(id) {
+    if let Some(mut helper) = w.owner.update_in(sim_world, |world| world.contagions.remove(id)) {
         helper.release(w, sim_world);
     }
     true
@@ -377,9 +374,9 @@ impl EeContagionHelper {
         for id in std::mem::take(&mut self.unit_ids) {
             let unit = crate::units::uu_cases::world_unit_in(world, id);
             let Some(key) = world.units().id_of_handle(unit) else { continue };
-            mark(world.units_mut(), unit, self.class_flags, true);
+            mark(world.units_mut(), crate::ids::UnitHandle::opt_u64(unit), self.class_flags, true);
             world.units_mut().add_holder(key);
-            self.units.push(unit);
+            self.units.push(crate::ids::UnitHandle::opt_u64(unit));
         }
     }
 }
@@ -607,7 +604,7 @@ impl EeContagionHelper {
         let scan = (due && !skip).then(|| CandidateWalk::new(params, since_update, w.io.functor(self.functor)));
         let mut spread =
             Spread { helper: self, session: w, flags: params.flags, scan, pending: Default::default(), skip };
-        while let Some(pause) = spread.advance(sim_world) {
+        while let Some(pause) = owner.update_in(sim_world, |world| spread.advance(world)) {
             match pause {
                 SpreadPause::Draw { unit, id } => {
                     spread.scan.as_mut().unwrap().previous = Some((unit, id, sim_world.draw()));
@@ -634,7 +631,9 @@ impl EeContagionHelper {
             let functor = w.io.functor(self.functor);
             #[cfg(not(test))]
             let cast = w.io.cast(self.calamity, sim_world);
-            let Some((_unit, alive, tick)) = self.advance_held(sim_world, w, functor, &mut index) else {
+            let Some((_unit, alive, tick)) =
+                owner.update_in(sim_world, |world| self.advance_held(world, w, functor, &mut index))
+            else {
                 break;
             };
             if !alive {
@@ -1001,7 +1000,7 @@ impl EeContagionManager {
                 h.calamity = source.calamity;
                 h.functor = source.functor;
                 h.class_flags = source.class_flags;
-                h.restore_units(sim_world);
+                w.owner.update_in(sim_world, |world| h.restore_units(world));
                 self.next_id = self.next_id.max(h.fields.mHelperID);
             } else {
                 dead.push(h.fields.mHelperID);

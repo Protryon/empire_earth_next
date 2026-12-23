@@ -3,6 +3,7 @@ use crate::app::capture_record::Record;
 use crate::combat::decide::{can_heal, EeCombatCanHealIn};
 use crate::combat::launch::{launch, EeCombatLaunchIn, EeCombatLaunchOut, EE_COMBAT_LAUNCH_KIND_ATTACH};
 use crate::combat::{ballistic, EeCombatBallisticIn, EeCombatBallisticOut};
+use crate::ids::UnitHandle;
 use crate::units::rec::{player_handle_in, unit_in};
 use crate::units::unit_queries::UnitAddress;
 use crate::units::uu_line::*;
@@ -73,7 +74,7 @@ fn write_launch_out(r: &mut Record, v: &EeCombatLaunchOut) {
 /// whether it reaches. CBBP records it.
 pub fn ballistic_pitch<H: LfHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     stats: u64,
     from: [f32; 3],
     to: [f32; 3],
@@ -85,7 +86,7 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
 
 pub(super) fn ballistic_input(
     w: &crate::World,
-    unit: u64,
+    unit: Option<UnitHandle>,
     stats: u64,
     from: [f32; 3],
     to: [f32; 3],
@@ -101,7 +102,7 @@ pub(super) struct ArcParameters {
     pub(super) clears_walls: bool,
 }
 impl ArcParameters {
-    pub(super) fn read(w: &crate::World, unit: u64, stats: u64) -> Self {
+    pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>, stats: u64) -> Self {
         let u = unit_in(w, unit);
         let class = u.and_then(|u| w.class(u.unit.mUnitClass?));
         let upgrade = w.upgrade(stats);
@@ -164,8 +165,8 @@ pub fn can_heal_target<H: LfHost + ?Sized>(
 /// Emit CBCH only after the borrow ends, before the goal observation.
 pub(crate) fn can_heal_in(
     w: &crate::World,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     recording: CombatCapture,
 ) -> (bool, Option<Record>) {
     let healer = unit_in(w, unit);
@@ -203,7 +204,11 @@ pub(crate) fn can_heal_in(
 /// `EEApproachAttachPoint(unit, &point)`: the world position of the unit's current tag point (its model part's
 /// chain, the unit's frame), scaled by its size; false (and the point half a tile up) when the part has none.
 /// CBAP records it.
-pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::World) -> (bool, [f32; 3]) {
+pub fn approach_attach_point<H: LfHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    sim_world: &crate::World,
+) -> (bool, [f32; 3]) {
     let pose = h.read_line(|w| AttachPose::read(h, w, unit), sim_world);
     pose.resolve(h)
 }
@@ -218,7 +223,7 @@ pub(crate) struct AttachPose<M> {
 }
 
 impl<M> AttachPose<M> {
-    pub(crate) fn read<H: LfHost<Model = M> + ?Sized>(h: &H, w: &crate::World, unit: u64) -> Self {
+    pub(crate) fn read<H: LfHost<Model = M> + ?Sized>(h: &H, w: &crate::World, unit: Option<UnitHandle>) -> Self {
         let u = unit_in(w, unit);
         Self {
             model: h.model(w, u),

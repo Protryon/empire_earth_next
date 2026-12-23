@@ -48,12 +48,6 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn graphics_paused(&mut self) -> bool {
         self.c.ug_graphics_paused()
     }
-    fn lock_world(&mut self) {
-        self.c.world_write_lock();
-    }
-    fn unlock_world(&mut self) {
-        self.c.world_write_unlock();
-    }
     fn lock_copy(&mut self) {
         crate::frame::enter();
     }
@@ -186,9 +180,6 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn run_owed_ticks(&mut self, world: &mut crate::sim_world::ReleasedWorld<'_>) {
         self.ui.owner.physics().run_owed_ticks(world);
     }
-    fn post_physics_init(&mut self) {
-        self.c.physics_post_init(self.ui.owner);
-    }
     fn init_physics(&mut self, world: &mut World) {
         self.c.physics_init(world, self.ui.owner);
     }
@@ -198,8 +189,8 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
         self.ui.owner.preload.load_game(skip_media, clear_world);
     }
-    fn wait_for_preload(&mut self) {
-        self.c.ug_wait_for_preload(self.ui.owner);
+    fn wait_for_preload(&mut self, world: &mut crate::sim_world::ReleasedWorld<'_>) {
+        self.c.ug_wait_for_preload(self.ui.owner, world);
     }
     fn release_scene(&mut self, world: &mut World) {
         let resume = !self.c.gfx_paused();
@@ -251,7 +242,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         let name = [&b"ScenDefault"[..], &extension].concat();
         self.c.select_default_scenario(Text::of(&name), world);
     }
-    fn load_default_scenario(&mut self, world: &mut World) -> bool {
+    fn load_default_scenario(&mut self, world: &mut crate::sim_world::ReleasedWorld<'_>) -> bool {
         self.c.ug_load_scendefault(world, self.ui.owner) as i32 == 0
     }
     fn show_load_error(&mut self) {

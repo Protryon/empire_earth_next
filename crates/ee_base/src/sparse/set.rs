@@ -429,11 +429,6 @@ impl SparseArray {
         TilePoint::default()
     }
 
-    /// `CountContainerNodes`: the runs over all columns.
-    pub fn run_count(&self) -> i32 {
-        self.columns.iter().flatten().map(|c| c.runs.len() as i32).fold(0, i32::wrapping_add)
-    }
-
     /// `GetClosestPoint`: the point itself when it is in the set (or the set is empty), else the set's point at the
     /// least squared distance, the last of the point list's ties (walked from its end, `<=`).
     pub fn closest_point(&self, p: TilePoint) -> TilePoint {
@@ -537,7 +532,6 @@ mod tests {
         assert_eq!(s.size(), 6);
         s.insert(pt(2, 6));
         assert_eq!(s.size(), 6, "a duplicate leaves the count");
-        assert_eq!(s.run_count(), 2);
     }
 
     #[test]

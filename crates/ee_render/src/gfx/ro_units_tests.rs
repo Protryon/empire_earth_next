@@ -6,11 +6,9 @@ fn no_models(_: &mut System, _: bool) {}
 fn no_effects(_: &mut System) {}
 
 fn test_object() -> Gobj {
-    let session = ee_sim::world::game_hooks::SharedWorld::default();
-    let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(Default::default()), &session.collision);
-    session.graphics.retire(session.graphics.replace(rows, |_| {}));
-    Gobj::of(&session.graphics, handle).unwrap()
+    let mut table = ee_sim::geom::graphic_store::GraphicTable::default();
+    let handle = crate::gfx::effect_reads::tests::push_loaded(&mut table, Default::default(), Default::default());
+    Gobj::of(&table, ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(handle)).unwrap()
 }
 
 fn unit() -> EeGfxRenderUnit<'static> {
@@ -210,7 +208,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let want = [
         "alpharef 0.5",
         "zbuffer 2",
-        &format!("group {} 0.5 0.25 0.125 2", u.object.as_ref().unwrap().handle()),
+        &format!("group {} 0.5 0.25 0.125 2", u.object.as_ref().unwrap().handle().raw()),
         "opacity 0.5",
         "own texture",
         "frame textures 32 48",
@@ -218,7 +216,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
         "frame 4",
         "draw 0.4",
         "texture",
-        &format!("group {} 0.5 0.25 0.125 0", u.object2.as_ref().unwrap().handle()),
+        &format!("group {} 0.5 0.25 0.125 0", u.object2.as_ref().unwrap().handle().raw()),
         "transform 10 20 1",
         "opacity 1",
         "draw 0.8",

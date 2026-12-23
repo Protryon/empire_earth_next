@@ -276,7 +276,7 @@ impl Build {
         let player = crate::world::UnitView::from_world_handle(world, worker)
             .and_then(|u| u.player_in(world))
             .map_or(0, |p| p.handle());
-        Change::Field(Field::Paid).apply(world, outer);
+        Change::Field(Field::Paid).apply(world, crate::ids::UnitHandle::from_u64(outer));
         Some(player)
     }
 }
@@ -537,7 +537,7 @@ impl Build {
         if self.worker_counted {
             BuilderChange::Leave.update(world, target);
         }
-        super::FinalRelease::take(world, target)
+        super::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(target))
     }
 }
 
@@ -589,7 +589,12 @@ impl BuildingCheck {
         let outer = site.outer;
         if let Some((target_type, plan)) = site.new_building {
             let player = plan.finish(host.world_owner(), sim_world).player;
-            super::cu_body::game::complete_researched(host.world_owner(), (player, outer), target_type, sim_world);
+            super::cu_body::game::complete_researched(
+                host.world_owner(),
+                (crate::ids::PlayerHandle::from_u64(player), crate::ids::UnitHandle::from_u64(outer)),
+                target_type,
+                sim_world,
+            );
         }
         let end = super::tech_cases::ResearchChange::FinishProduction { technology: None };
         if end.run(host.world_owner(), unit, sim_world).expect("a unit handle") != Some(goal) {
@@ -790,7 +795,11 @@ impl Construction for crate::World {
     }
 
     fn attack_part(&self, worker: u64, complex: u64) -> u64 {
-        super::uu_spots::attack_part_in(self, worker, complex)
+        crate::ids::UnitHandle::opt_u64(super::uu_spots::attack_part_in(
+            self,
+            crate::ids::UnitHandle::from_u64(worker),
+            crate::ids::UnitHandle::from_u64(complex),
+        ))
     }
     fn in_work_reach(&self, worker: u64, part: u64) -> bool {
         crate::combat::cg_query::cgq_in_work_reach(
@@ -1088,8 +1097,8 @@ pub struct RefundPrice {
 }
 
 impl RefundPrice {
-    fn finish(mut self) -> BuildStep {
-        let cost = self.pricing.resource(self.resource, 1.);
+    fn finish(mut self, world: &crate::World) -> BuildStep {
+        let cost = self.pricing.resource(world, self.resource, 1.);
         self.refund.credit = Some((self.resource, self.computer.map_or(cost, |scale| scale.apply(cost))));
         BuildStep::Refund(self.refund)
     }
@@ -1252,7 +1261,7 @@ pub fn step(goal: GoalId, unit: u64, host: &mut dyn BuildHost, sim_world: &mut c
                 host.location_goal(unit, point, sim_world);
             }
             BuildAction::Price(price) => {
-                next = price.finish();
+                next = price.finish(sim_world);
                 continue;
             }
             BuildAction::Gather(resource) => {
@@ -2451,7 +2460,7 @@ pub(crate) mod tests {
         let GoalEffect::Final(release) = (Some(second), GoalUpdate::Delete).prepare_in(&mut world) else {
             panic!("last holder must yield to unit teardown")
         };
-        assert_eq!(release.unit, target);
+        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(target));
         assert!(matches!(world.goals().get(second).unwrap().state, GoalKind::Empty));
         assert_eq!(world.units().get(key).unwrap().complex.mNumBuilders, 0);
         // LastDereference keeps the final holder visible through model cleanup.
@@ -2535,7 +2544,7 @@ pub(crate) mod tests {
         for resource in 2..7 {
             let Some(BuildAction::Price(quote)) = next.prepare_in(&mut world) else { panic!("expected price") };
             assert_eq!(quote.resource, resource);
-            next = quote.finish();
+            next = quote.finish(&world);
             if resource == 2 {
                 world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(second);
                 world.tech_mut().data_mut(data).unwrap().fields.mCosts[3] = 25;

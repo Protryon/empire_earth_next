@@ -1,0 +1,252 @@
+//! What the simulation tells the running mods' scripts and asks them (`ee.on`, docs/MODS.md "Events"), and the values
+//! they keep in a game (`ee.properties`). `ee_sim::mods` announces the events, `ee_mods` calls the scripts' handlers;
+//! this is what the two agree on. The names, the arguments and their order are OpenEE64's.
+
+/// An event of the simulation's. The ones with an answer are questions: each handler gets the answer so far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum SimEvent {
+    /// (unit)
+    UnitPlaced,
+    /// (unit)
+    UnitCompleted,
+    /// (unit) before its player's counts change
+    UnitRemoved,
+    /// (unit, killer or nil)
+    UnitKilled,
+    /// (unit, attacker or nil, damage) before the hit points go
+    UnitDamaged,
+    /// (unit, the new unit)
+    UnitConverted,
+    /// (unit, the action or 0, the new action)
+    UnitActionChanging,
+    /// (unit, the action)
+    UnitActionChanged,
+    /// (unit, technology)
+    ResearchQueued,
+    /// (unit, technology)
+    ResearchCancelled,
+    /// (player, technology or epoch)
+    ResearchCompleted,
+    /// (player, epoch)
+    EpochAdvanced,
+    /// (unit, target or nil)
+    ShotFired,
+    /// (projectile)
+    ProjectileHit,
+    /// (container, cargo)
+    CargoLoaded,
+    /// (container, cargo)
+    CargoUnloaded,
+    /// ()
+    PlayersCreated,
+    /// (player)
+    CivilizationApplied,
+    /// (player) at each tick, before the units move
+    PlayerTick,
+    /// ()
+    GameStarted,
+    /// ()
+    GameLoaded,
+    /// ()
+    GameSaving,
+    /// ()
+    TickEnd,
+    /// (unit, target, damage) -> damage
+    DamageDealt,
+    /// (priest, target, chance) -> chance
+    ConversionChance,
+    /// (player, technology, resource, cost) -> cost
+    TechCost,
+    /// (player, technology, unit class, scale, paid) -> paid
+    Payment,
+    /// (player, technology, unit class, scale, count, one resource, affordable) -> affordable
+    CanAfford,
+    /// (priest, target, convertible) -> convertible
+    CanConvert,
+    /// (player, technology, gated) -> gated
+    AgeGate,
+    /// (unit, command, shown) -> shown
+    CommandMarker,
+}
+
+/// A value that crosses between the game and a script.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ScriptValue {
+    /// A unit that is not there.
+    Nil,
+    Whole(i64),
+    Number(f64),
+    YesNo(bool),
+}
+
+impl SimEvent {
+    pub const ALL: [SimEvent; 31] = [
+        SimEvent::UnitPlaced,
+        SimEvent::UnitCompleted,
+        SimEvent::UnitRemoved,
+        SimEvent::UnitKilled,
+        SimEvent::UnitDamaged,
+        SimEvent::UnitConverted,
+        SimEvent::UnitActionChanging,
+        SimEvent::UnitActionChanged,
+        SimEvent::ResearchQueued,
+        SimEvent::ResearchCancelled,
+        SimEvent::ResearchCompleted,
+        SimEvent::EpochAdvanced,
+        SimEvent::ShotFired,
+        SimEvent::ProjectileHit,
+        SimEvent::CargoLoaded,
+        SimEvent::CargoUnloaded,
+        SimEvent::PlayersCreated,
+        SimEvent::CivilizationApplied,
+        SimEvent::PlayerTick,
+        SimEvent::GameStarted,
+        SimEvent::GameLoaded,
+        SimEvent::GameSaving,
+        SimEvent::TickEnd,
+        SimEvent::DamageDealt,
+        SimEvent::ConversionChance,
+        SimEvent::TechCost,
+        SimEvent::Payment,
+        SimEvent::CanAfford,
+        SimEvent::CanConvert,
+        SimEvent::AgeGate,
+        SimEvent::CommandMarker,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SimEvent::UnitPlaced => "unit_placed",
+            SimEvent::UnitCompleted => "unit_completed",
+            SimEvent::UnitRemoved => "unit_removed",
+            SimEvent::UnitKilled => "unit_killed",
+            SimEvent::UnitDamaged => "unit_damaged",
+            SimEvent::UnitConverted => "unit_converted",
+            SimEvent::UnitActionChanging => "unit_action_changing",
+            SimEvent::UnitActionChanged => "unit_action_changed",
+            SimEvent::ResearchQueued => "research_queued",
+            SimEvent::ResearchCancelled => "research_cancelled",
+            SimEvent::ResearchCompleted => "research_completed",
+            SimEvent::EpochAdvanced => "epoch_advanced",
+            SimEvent::ShotFired => "shot_fired",
+            SimEvent::ProjectileHit => "projectile_hit",
+            SimEvent::CargoLoaded => "cargo_loaded",
+            SimEvent::CargoUnloaded => "cargo_unloaded",
+            SimEvent::PlayersCreated => "players_created",
+            SimEvent::CivilizationApplied => "civilization_applied",
+            SimEvent::PlayerTick => "player_tick",
+            SimEvent::GameStarted => "game_started",
+            SimEvent::GameLoaded => "game_loaded",
+            SimEvent::GameSaving => "game_saving",
+            SimEvent::TickEnd => "tick_end",
+            SimEvent::DamageDealt => "damage_dealt",
+            SimEvent::ConversionChance => "conversion_chance",
+            SimEvent::TechCost => "tech_cost",
+            SimEvent::Payment => "payment",
+            SimEvent::CanAfford => "can_afford",
+            SimEvent::CanConvert => "can_convert",
+            SimEvent::AgeGate => "age_gate",
+            SimEvent::CommandMarker => "command_marker",
+        }
+    }
+
+    pub fn find(name: &str) -> Option<SimEvent> {
+        Self::ALL.into_iter().find(|e| e.name() == name)
+    }
+
+    /// Whether a handler's return is an answer.
+    pub fn is_question(self) -> bool {
+        self >= SimEvent::DamageDealt
+    }
+
+    /// The questions that the interface asks too, for its buttons and its pointer. Their handlers change nothing in
+    /// any game: the players would differ by what each looks at.
+    pub fn interface_asks(self) -> bool {
+        matches!(self, SimEvent::TechCost | SimEvent::CanAfford | SimEvent::CanConvert | SimEvent::AgeGate)
+    }
+}
+
+/// The events that some handler hears: one test at each place that announces one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EventSet(u32);
+
+impl EventSet {
+    pub fn insert(&mut self, event: SimEvent) {
+        self.0 |= 1 << event as u8;
+    }
+
+    #[inline]
+    pub fn has(self, event: SimEvent) -> bool {
+        self.0 & 1 << event as u8 != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
+/// What a property's values belong to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum PropertyOf {
+    /// Each unit, by its id.
+    Unit,
+    /// Each player, by its number.
+    Player,
+    Game,
+}
+
+impl PropertyOf {
+    pub const ALL: [PropertyOf; 3] = [PropertyOf::Unit, PropertyOf::Player, PropertyOf::Game];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            PropertyOf::Unit => "unit",
+            PropertyOf::Player => "player",
+            PropertyOf::Game => "game",
+        }
+    }
+}
+
+/// A value that a mod keeps for each unit, for each player or for the game (`ee.properties.unit { charge = 0 }`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Property {
+    /// The mod's id: each mod has its own properties.
+    pub owner: String,
+    pub of: PropertyOf,
+    pub name: String,
+    /// The value of what no handler has set. Its type is the property's: never `Nil`.
+    pub default: ScriptValue,
+}
+
+impl Property {
+    /// Whether the property takes a value like this one.
+    pub fn takes(&self, value: ScriptValue) -> bool {
+        match (self.default, value) {
+            (ScriptValue::Whole(_), ScriptValue::Whole(n)) => i32::try_from(n).is_ok(),
+            (ScriptValue::Number(_), ScriptValue::Number(n)) => n.is_finite(),
+            (ScriptValue::YesNo(_), ScriptValue::YesNo(_)) => true,
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_event_has_its_place_and_its_name() {
+        let mut set = EventSet::default();
+        for (at, event) in SimEvent::ALL.into_iter().enumerate() {
+            assert_eq!(event as usize, at);
+            assert_eq!(SimEvent::find(event.name()), Some(event));
+            assert!(!set.has(event));
+            set.insert(event);
+            assert!(set.has(event) && (!event.interface_asks() || event.is_question()));
+        }
+        assert_eq!(SimEvent::ALL.iter().filter(|e| e.is_question()).count(), 8);
+        assert_eq!(SimEvent::find("can_gather"), None);
+    }
+}

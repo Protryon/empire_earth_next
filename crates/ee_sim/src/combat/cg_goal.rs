@@ -162,12 +162,7 @@ pub(crate) mod game {
             }
         }
         fn line_blocked(&mut self, sim_world: &crate::World) -> bool {
-            crate::units::uu_line::line_blocked_for(
-                self.owner,
-                UnitHandle::opt_u64(self.unit),
-                UnitHandle::opt_u64(self.target),
-                sim_world,
-            )
+            crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target, sim_world)
         }
         fn base(&mut self, sim_world: &mut crate::World) -> i32 {
             match self.kind {
@@ -202,13 +197,7 @@ pub(crate) mod game {
         fn can_reach_tile(&mut self, sim_world: &mut crate::World) -> bool {
             let [x, y] = self.ground.expect("attack ground has a point");
             let (x, y) = ground_tile(x, y);
-            crate::units::cu_world::can_reach_tile(
-                &mut Game::for_owner(self.owner),
-                UnitHandle::opt_u64(self.unit),
-                x,
-                y,
-                sim_world,
-            )
+            crate::units::cu_world::can_reach_tile(&mut Game::for_owner(self.owner), self.unit, x, y, sim_world)
         }
         type Surface = crate::units::ucs_impact::PreparedImpact;
         fn finish_impact(&mut self, surface: Self::Surface, sim_world: &mut crate::World) -> bool {
@@ -232,7 +221,7 @@ pub(crate) mod game {
         fn set_animation(&mut self, index: i32, sim_world: &mut crate::World) {
             crate::units::cu_body::set_animation(
                 &mut Game::for_owner(self.owner),
-                UnitHandle::opt_u64(self.unit),
+                self.unit,
                 i64::from(index),
                 -1,
                 false,
@@ -306,10 +295,8 @@ pub(crate) mod game {
             let out = test.resolve(record, found.is_some(), || {
                 w.units().get_by_handle(found).is_some() && crate::combat::reads::targetable_in(w, unit, found)
             });
-            let order = (out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT).then(|| {
-                crate::units::goals::CombatOrder::Attack { target: UnitHandle::opt_u64(found), flag: false }
-                    .begin(w, UnitHandle::opt_u64(unit))
-            });
+            let order = (out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT)
+                .then(|| crate::units::goals::CombatOrder::Attack { target: found, flag: false }.begin(w, unit));
             Impact { out, order, recording }
         }
     }
@@ -324,7 +311,8 @@ pub(crate) mod game {
         let (recording, out) = if let Some(test) = goals::ImpactTest::select(kind, event) {
             // Capture the pre-impact order before the collision walk. Only
             // destruction or binding callbacks can interrupt replacement.
-            let Impact { out, order, recording } = call.impact(sim_world, test, &mut record);
+            let Impact { out, order, recording } =
+                owner.update_in(sim_world, |world| call.impact(world, test, &mut record));
             if let Some(order) = order {
                 order.finish(owner, sim_world);
             }
@@ -426,7 +414,7 @@ pub(crate) mod game {
         let mut path = None;
         let mut capture = None;
         while let Some(ActionSample { recording, action, turn, frames, released }) =
-            call.advance(sim_world, &mut record, path.take())
+            owner.update_in(sim_world, |world| call.advance(world, &mut record, path.take()))
         {
             capture = recording;
             // Turret geometry, sound frames and capture observers run after

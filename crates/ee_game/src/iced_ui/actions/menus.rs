@@ -15,7 +15,7 @@ pub(crate) enum MenuAction {
     Command(crate::menu::menus::MenuCommand),
     /// A main game form's event a model-backed screen's hot key sends (the main menu's media dump:
     /// `hud::main_game::dispatch`).
-    MainGameEvent(u32),
+    MainGameEvent(crate::hud::main_game::MainGameEvent),
     SetEditText {
         control: u32,
         text: String,
@@ -36,6 +36,10 @@ pub(crate) enum MenuAction {
     CustomCampaign(custom_campaign::Action),
     CampaignScenario(campaign_scenario::Action),
     ModalDialog(modal_dialog::Action),
+    /// A button that did its work on the screen: only its sound is left.
+    Click,
+    /// Ends the game and starts it again, for other mods.
+    Restart,
 }
 
 impl MenuAction {
@@ -53,6 +57,7 @@ impl MenuAction {
                 | MenuAction::CustomCampaign(custom_campaign::Action::Accept | custom_campaign::Action::Cancel)
                 | MenuAction::CampaignScenario(campaign_scenario::Action::Event(_))
                 | MenuAction::ModalDialog(modal_dialog::Action::TriggerButton(_))
+                | MenuAction::Click
         )
     }
 }
@@ -72,7 +77,21 @@ pub(crate) fn single_player(
 }
 
 pub(crate) fn settings(screen: &mut settings::SettingsScreen, message: settings::Message) -> Vec<ScreenAction> {
-    super::sent(screen.update(message).map(MenuAction::Settings))
+    let mods_tab = screen.active_tab() == settings::Tab::Mods;
+    let clicks = match &message {
+        settings::Message::SelectTab(settings::Tab::Mods) => true,
+        settings::Message::RestoreDefaults => mods_tab,
+        settings::Message::Mods(message) => message.clicks(),
+        _ => false,
+    };
+    let restarts = message == settings::Message::Ok && screen.restarts();
+    let action = screen.update(message);
+    if action.is_none() && clicks {
+        return super::sent([MenuAction::Click]);
+    }
+    // (OK closes the screen, and with it goes what a batch has after it)
+    let restart = (restarts && action.is_some()).then_some(MenuAction::Restart);
+    super::sent(restart.into_iter().chain(action.map(MenuAction::Settings)))
 }
 
 pub(crate) fn campaign(screen: &mut campaign::CampaignPicker, message: campaign::Message) -> Vec<ScreenAction> {

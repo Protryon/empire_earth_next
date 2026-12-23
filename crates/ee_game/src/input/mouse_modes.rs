@@ -81,14 +81,14 @@ pub enum OrderTarget {
 }
 
 /// The mouse, the picked and first selected units, the ghosts and the orders, over the form's own host.
-pub trait MouseHost: FormHost {
+pub(crate) trait MouseHost: FormHost {
     // ---- the mouse and the keys
 
     /// `GetIsMouseCaptured()`.
     fn mode_captured(&mut self) -> bool {
         self.mouse_captured()
     }
-    /// `GetMouseLocation()` and `mMouseModes[mUIState]`.
+    /// `GetMouseLocation()` and the mode.
     fn mouse_and_mode(&mut self) -> ([f32; 2], MouseMode);
     fn buttons(&mut self) -> MouseButtons;
     /// The shift key's `GetValue()`.
@@ -200,8 +200,8 @@ pub trait MouseHost: FormHost {
 
     // ---- the form
 
-    /// `SetUIState(state)`.
-    fn switch_ui_state(&mut self, state: i64, world: &mut World);
+    /// `SetUIState(mode)`.
+    fn switch_ui_state(&mut self, mode: MouseMode, world: &mut World);
     /// The placement's `Cancel()`.
     fn cancel_placement(&mut self, world: &mut World);
     /// `GetEntityGroup(group)->GetIsEnabled()`.
@@ -255,9 +255,11 @@ pub const EE_SCREENS_MF_KEY_F1: u32 = 0x3b;
 pub const EE_SCREENS_MF_KEY_F3: u32 = 0x3d;
 pub const EE_SCREENS_MF_KEY_F9: u32 = 0x43;
 
-/// What the mouse does in an interface state (`mMouseModes[state]`), in the original's table order.
+/// What the main game form is waiting for (`mUIState`): it decides what the mouse does on the map and whose keys
+/// count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MouseMode {
+    /// Selecting units and ordering them.
     #[default]
     Normal,
     BomberRally,
@@ -276,23 +278,12 @@ pub enum MouseMode {
     TimedRally,
     Camera,
     Heal,
-    None,
+    /// A cinematic, or a view without the panels: the mouse does nothing and the keys are the cinematic's.
+    Cinematic,
     Flare,
     AttackGround,
     ParatrooperRally,
     Convert,
-}
-
-/// What the keyboard does in an interface state (`mKeyboardModes[state]`). The original had two tests that take no
-/// key; the constructor gives each to its own states.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum KeyboardMode {
-    /// `EEModeKeyboardNone`: the form's keys.
-    #[default]
-    Form,
-    /// `EEFn27C0B4B`, the camera mode's: the form's keys too.
-    Nothing,
-    Cinematic,
 }
 
 /// `kUnitTypeFarm`, `kUnitTypeRoboticFarm` (the build mode's farms may overlap when several are placed).
@@ -353,18 +344,15 @@ pub struct EeScreensBuildGateFields {
 /// A tool may remain in use while a nested UI callback closes its tab.
 /// Read a snapshot before calling a host. Only local edits take the lock.
 #[derive(Clone, Debug)]
-pub struct Placement<T> {
-    editor_tab: Option<usize>,
-    state: Arc<Mutex<T>>,
-}
+pub struct Placement<T>(Arc<Mutex<T>>);
 
 impl<T: Copy> Placement<T> {
     pub(crate) fn new(value: T) -> Self {
-        Self { editor_tab: None, state: Arc::new(Mutex::new(value)) }
+        Self(Arc::new(Mutex::new(value)))
     }
 
     pub(crate) fn snapshot(&self) -> T {
-        *self.state.lock().unwrap()
+        *self.0.lock().unwrap()
     }
 
     pub(crate) fn get<R>(&self, read: impl FnOnce(&T) -> R) -> R {
@@ -372,60 +360,29 @@ impl<T: Copy> Placement<T> {
     }
 
     pub(crate) fn set(&self, edit: impl FnOnce(&mut T)) {
-        edit(&mut self.state.lock().unwrap());
+        edit(&mut self.0.lock().unwrap());
     }
 
-    pub(crate) fn editor_tab(&self) -> Option<usize> {
-        self.editor_tab
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct EeScreensSeUnitParts {
-    pub wall: Placement<EeScreensBuildWallFields>,
-    pub gate: Placement<EeScreensBuildGateFields>,
-}
-
-/// Owns the registration passed to a Units group during editor construction.
-/// Only the last group reference releases it, including when a new group
-/// replaces a previous one before the explicit remove operation.
-pub(crate) struct UnitPartsOwner(usize);
-
-impl UnitPartsOwner {
-    pub(crate) fn take(id: usize) -> Self {
-        Self(id)
-    }
-
-    pub(crate) fn id(&self) -> usize {
-        self.0
+    /// Whether both are the same tool.
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
-impl Drop for UnitPartsOwner {
-    fn drop(&mut self) {
-        let tools = EDITOR_TOOLS.lock().unwrap().remove(&self.0);
-        drop(tools);
-    }
+/// The scenario editor's build tools. Its Units tab owns them; a copy shares them, so a call that holds one can still
+/// finish after the tab is gone.
+#[derive(Clone, Debug)]
+pub struct UnitTools {
+    pub(crate) wall: Placement<EeScreensBuildWallFields>,
+    pub(crate) gate: Placement<EeScreensBuildGateFields>,
 }
 
-static EDITOR_TOOLS: Mutex<std::collections::BTreeMap<usize, EeScreensSeUnitParts>> =
-    Mutex::new(std::collections::BTreeMap::new());
-
-impl EeScreensSeUnitParts {
-    pub(crate) fn register() -> usize {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NEXT: AtomicUsize = AtomicUsize::new(1);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let mut wall = Placement::new(EeScreensBuildWallFields::new(true));
-        let mut gate = Placement::new(EeScreensBuildGateFields::new(true));
-        wall.editor_tab = Some(id);
-        gate.editor_tab = Some(id);
-        EDITOR_TOOLS.lock().unwrap().insert(id, Self { wall, gate });
-        id
-    }
-
-    pub(crate) fn lookup(id: usize) -> Option<Self> {
-        EDITOR_TOOLS.lock().unwrap().get(&id).cloned()
+impl UnitTools {
+    pub(crate) fn new() -> Self {
+        Self {
+            wall: Placement::new(EeScreensBuildWallFields::new(true)),
+            gate: Placement::new(EeScreensBuildGateFields::new(true)),
+        }
     }
 }
 
@@ -488,8 +445,8 @@ impl AirportCommand {
     }
 }
 
-/// The mouse at `at` in the form's interface state's mode (`mMouseTests[mUIState]`).
-pub fn mouse(h: &mut impl MouseHost, mode: MouseMode, at: [f32; 2], world: &mut World) {
+/// The mouse at `at` in the form's mode.
+pub(crate) fn mouse(h: &mut impl MouseHost, mode: MouseMode, at: [f32; 2], world: &mut World) {
     let m = Modes { at };
     match mode {
         MouseMode::Normal => m.normal(h, world),
@@ -521,7 +478,7 @@ pub fn mouse(h: &mut impl MouseHost, mode: MouseMode, at: [f32; 2], world: &mut 
         MouseMode::TimedRally => m.airport(h, AirportCommand::TimedRally, world),
         MouseMode::Camera => m.camera(h, world),
         MouseMode::Heal => m.heal(h, world),
-        MouseMode::None => {}
+        MouseMode::Cinematic => {}
         MouseMode::Flare => m.flare(h, world),
         MouseMode::AttackGround => m.attack_ground(h, world),
         MouseMode::ParatrooperRally => m.airport(h, AirportCommand::Paratrooper, world),
@@ -529,11 +486,11 @@ pub fn mouse(h: &mut impl MouseHost, mode: MouseMode, at: [f32; 2], world: &mut 
     }
 }
 
-/// `EEUIFMainGame::UpdateMouse` (0x2712b8): the unit hack, the form's controls, then the interface state's mode
-/// (read after the controls ran: a button may change the state); the last `UpdateMouse` result (the modes answer 0).
-pub fn update_mouse(h: &mut impl MouseHost, world: &mut World) -> i64 {
+/// `EEUIFMainGame::UpdateMouse` (0x2712b8): the unit hack, the form's controls, then the form's mode
+/// (read after the controls ran: a button may change it); the last `UpdateMouse` result (the modes answer 0).
+pub(crate) fn update_mouse(h: &mut impl MouseHost, world: &mut World) -> i64 {
     h.set_b5f0(false);
-    if h.ui_state() == EE_SCREENS_MF_STATE_NO_SCROLL {
+    if h.ui_state() == MouseMode::Cinematic {
         return 0;
     }
     let (at, _) = h.mouse_and_mode();
@@ -550,15 +507,15 @@ pub fn update_mouse(h: &mut impl MouseHost, world: &mut World) -> i64 {
     0
 }
 
-/// `EEUIFMainGame::UpdateKeyboard` (0x271290) in the keyboard mode `mode` (`mKeyboardModes[mUIState]`): the mode's
+/// `EEUIFMainGame::UpdateKeyboard` (0x271290) in the mode `mode`: the cinematic's
 /// keys, else the form's (`UIForm::UpdateKeyboard`'s result; 0 when the mode took the keys).
-pub fn update_keyboard(h: &mut impl MouseHost, mode: KeyboardMode, world: &mut World) -> i64 {
+pub(crate) fn update_keyboard(h: &mut impl MouseHost, mode: MouseMode, world: &mut World) -> i64 {
     match mode {
-        KeyboardMode::Cinematic => {
+        MouseMode::Cinematic => {
             cinematic_keys(h, world);
             0
         }
-        KeyboardMode::Form | KeyboardMode::Nothing => h.update_shortcuts(world),
+        _ => h.update_shortcuts(world),
     }
 }
 
@@ -584,13 +541,13 @@ struct Modes {
 impl Modes {
     /// The mode's end: the normal state, the cursor free.
     fn leave(&self, h: &mut impl MouseHost, world: &mut World) {
-        h.switch_ui_state(0, world);
+        h.switch_ui_state(MouseMode::Normal, world);
         h.set_cursor_locked(false);
     }
 
     /// The end of the modes that also put the pointer back, before the cursor is free.
     fn leave_with_pointer(&self, h: &mut impl MouseHost, world: &mut World) {
-        h.switch_ui_state(0, world);
+        h.switch_ui_state(MouseMode::Normal, world);
         h.set_pointer(EE_SCREENS_MM_PTR_NORMAL);
         h.set_cursor_locked(false);
     }
@@ -711,13 +668,13 @@ impl Modes {
                 h.build(shift > 0, [x as i32 as f32, y as i32 as f32], world);
                 if shift == 0 {
                     h.clear_ghosts(world);
-                    h.switch_ui_state(0, world);
+                    h.switch_ui_state(MouseMode::Normal, world);
                 }
             }
             h.unlock_ghosts();
         } else if !b.right.down() && b.right.released {
             clear_ghosts(h, world);
-            h.switch_ui_state(0, world);
+            h.switch_ui_state(MouseMode::Normal, world);
         }
     }
 
@@ -1030,7 +987,7 @@ fn centre(tile: [i64; 2]) -> EeScreensPoint {
 
 /// `EEUIBuildWall::Update` (0x2564df): a left release in the view fixes the start (then builds each segment and
 /// chains from its end); a right release cancels; a move previews the wall ghosts along the line.
-pub fn wall_update(
+pub(crate) fn wall_update(
     h: &mut impl MouseHost,
     wall: &Placement<EeScreensBuildWallFields>,
     at: [f32; 2],
@@ -1087,7 +1044,7 @@ pub fn wall_update(
 
 /// `EEUIBuildGate::Update` (0x25627d): a gate ghost on the wall under the mouse (a picked wall's tile, else the
 /// pointed tile), built on a left release (then the mode ends), cancelled on a right release.
-pub fn gate_update(
+pub(crate) fn gate_update(
     h: &mut impl MouseHost,
     gate: &Placement<EeScreensBuildGateFields>,
     at: [f32; 2],
