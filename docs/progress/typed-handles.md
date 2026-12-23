@@ -164,12 +164,41 @@ The scenario:
 - `refresh_terrain_visibility` (`world.rs`, twice), `remove_ally` (`persist_save.rs`) and `Departure::record` (`world.rs`): nothing to change.
 - `player_clear`, `flare` (`sim_host.rs`), `notify_loaded`, `kill_all`, `restart_towns_in`, `restore_patrols`, `kill_stranded_units`, `player_alloc::delete`, `load_player`, `add_pending` (`editor_whole_ffi.rs`) and `update_population_limit`: the old code already tested for 0 before the call.
 
+## Outside units/: cp/ and tech/
+
+Lane `rust-handles1`, base `942f1ee738`. The computer player's herds, towns, resource centres and units, and in `tech/` the calamity casts, classes and contagions, the area effects' units and the tech tree's nodes. New handles in `ids.rs`: `CenterHandle`, `CastHandle`, `CalamityClassHandle` and `ContagionFunctorHandle`. Tech nodes are `Option<TechNodeId>` instead of the packed key. `units/` still takes integers in most places and converts at the call.
+
+Counts of parameters and fields named like a unit, player, group, area, class or another record but typed `u64` or `usize`. Run `census.sh DIR` with this content:
+
+```
+N='(\w+_)?(unit|target|handle|player|owner|group|area|town|herd|forest|continent|sector|sub|class|node|goal|builder|citizen|worker|site|resource|building|tech|epoch|key|obj|object|ally|enemy|civ|wonder|calamity|who|dest)s?\d?'
+grep -rnP "\b$N: *&?(mut )?(\[|Vec<|Option<|&\[|Box<|HashMap<|BTreeMap<|BTreeSet<)*(u64|usize)\b" --include=*.rs "$@"
+```
+
+| Directory | Before (`942f1ee738`) | After |
+| --- | ---: | ---: |
+| `cp/` | 162 | 3 |
+| `tech/` | 167 | 3 |
+
+Four of the six are in test code. The other two hold integers that `units/` passes in.
+
+### Declared changes: calls without a unit, town or herd
+
+| Case | Before | Now |
+|---|---|---|
+| The entry points in `cp/` and the ones it calls in `units/`, with a zero town, herd or unit | A lookup that found nothing | Do nothing |
+| A notification with a zero unit | Went to the computer player's path, which found no unit, and wrote its capture note | Goes to the plain player path, without the note |
+| A search for a house around a resource centre without a main building | Searched, and found nothing | Stops at once |
+| `order_common` in `ai/next_host.rs` for a zero unit | Every step found nothing | Returns first |
+| A calamity's drop or meteor, when the creation of its unit gave 0 | Flushed the (empty) output, then returned | Returns first |
+| An area effect for a zero unit (`AreaLinks::clear_unit`, `select`, `install_generated`) | A panic, or a load followed by a release | Does nothing |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
 - **Null and absent can differ.** A queue can hold an entry that is null. `goal(i)` returns `Option<Option<GoalId>>`: `None` is past the end, `Some(None)` is a null entry. Flattening it changes which orders a unit skips.
 - **A class can be absent in two ways.** Several functions take "use the unit's own class", "no class" or a class. `DispatchClass` in `units/unit_queries.rs` names the three. Elsewhere it is `Option<Option<UnitClassHandle>>`, for example a research slot that makes a unit of a missing class.
-- **Calamity classes are not unit classes.** A cast order's `class` is the key of a calamity class (`tech/calamity_class.rs`). It has the same name and stays a `u64`.
+- **Calamity classes are not unit classes.** A cast's class is the key of a calamity class (`tech/calamity_class.rs`), `CalamityClassHandle`. A `CastOrder` holds the class's number instead.
 - **A handle of the wrong kind.** `uu_body.rs` looked a class up by a unit's handle, which found nothing. It now passes `None`, with the same result.
 - **Zero in dispatch.** A numbered call with goal 0 still ran and did nothing. The typed version must take the `Option` and do nothing for `None`, not unwrap it.
 - **Order.** `GoalId` sorts by index, then generation. The packed `u64` sorts by generation, then index. Nothing in the simulation sorts goals or keys a map by them, apart from tables in the tests. Look again for units: a `BTreeMap` or a sort keyed on the handle changes order with the type.

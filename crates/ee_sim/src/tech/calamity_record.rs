@@ -234,9 +234,7 @@ pub(crate) fn cast_unit(world: &crate::World, id: u32) -> Option<UnitHandle> {
 
 impl CastOrder {
     fn resolve(self, world: &crate::World, class: ClassSnapshot) -> Option<ResolvedCast> {
-        if class.handle.is_none() {
-            return None;
-        }
+        class.handle?;
         let target = match (self.target, cc::target_kind(class.kind)) {
             (CastTarget::Global, cc::EE_CALAMITY_TARGET_GLOBAL) => Destination::Global,
             (CastTarget::Location(x, y), cc::EE_CALAMITY_TARGET_LOCATION) => {

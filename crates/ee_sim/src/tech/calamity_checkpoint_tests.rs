@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{CalamityClassHandle, CastHandle, ContagionFunctorHandle};
+use crate::ids::{CalamityClassHandle, ContagionFunctorHandle};
 use crate::tech::{calamity_class::ClassSnapshot, calamity_record::checksum, calamity_update::kind};
 use crate::world::{game_hooks::WorldStore, Unit};
 

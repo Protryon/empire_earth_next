@@ -884,7 +884,7 @@ fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
         let slots = [1, 2, 3, 4].map(|class| {
             let mut record = CalamityHead::empty();
             record.links.mClass = handle(class);
-            let Some(saved) = classes.stage_restore(record, version) else { return None };
+            let saved = classes.stage_restore(record, version)?;
             let restored = saved.links.mClass;
             let class = classes.class(ClassKey::Handle(restored)).unwrap();
             active.activate_order(Box::new(saved), &class);

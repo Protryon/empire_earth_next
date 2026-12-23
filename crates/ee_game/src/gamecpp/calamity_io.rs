@@ -14,7 +14,6 @@ use super::persistent::Pf;
 use ee_base::fs::FileHandle;
 use ee_data::value_codecs::{point_3d_load, point_3d_save, rect_load, rect_save};
 
-use super::P;
 use ee_base::fs::ResultCode as _;
 
 /// `kErrorOK` (lle_enums.h).

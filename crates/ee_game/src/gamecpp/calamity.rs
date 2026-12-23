@@ -1,6 +1,5 @@
 //! Camera presentation and ordered capture events for simulation-owned calamities.
 
-use super::P;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::um_cos;
 

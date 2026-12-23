@@ -75,7 +75,7 @@ impl Collection {
                 let check = world.area_effects.coverage_in(world, effect, target, Some((self.player, self.point)));
                 if check.is_some_and(|check| check.covers_global(world)) {
                     let (records, units) = world.effects_and_units();
-                    scope.apply(records, units, effect, self.source, target);
+                    scope.apply(records, units, effect, self.source, target.raw_u64());
                 }
             }
             unit = next_unit_in(world, player, unit).unwrap_or(0);
@@ -122,7 +122,8 @@ impl Cursor {
                     );
                     if check.is_some_and(|check| check.covers_in(world)) {
                         let (records, units) = world.effects_and_units();
-                        if let Some(graphic) = scope.apply(records, units, *effect, self.area.source, target) {
+                        if let Some(graphic) = scope.apply(records, units, *effect, self.area.source, target.raw_u64())
+                        {
                             return Some((target.raw_u64(), graphic));
                         }
                     }
