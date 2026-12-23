@@ -1,0 +1,3 @@
+seed,seat,policy,until_ms,spending_ms,reports,orders,low_food,cancels,citizens,soldiers,buildings,techs,epochs,boats,improve,other,food,wood,stone,gold,iron,total
+1323416794,2,control,9000017,8973341,293,213,102,0,10650,19680,9902,800,16142,1200,148,50,23304,15387,2613,6474,10794,58572
+1323416794,2,holdquarter,9000017,8973341,293,264,103,0,12700,20450,10211,200,16142,1250,148,50,26429,14861,2168,6804,10889,61151

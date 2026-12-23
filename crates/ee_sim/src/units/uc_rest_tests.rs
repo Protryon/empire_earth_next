@@ -169,7 +169,7 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
     assert_eq!(origin[0], 4.);
     assert_eq!(retained, Some(first));
     let Approach::Destination { call, cast: false } = request else { panic!("expected transport order") };
-    let mut point = owner.update(|sim_world| call.destination_for(owner, unit, sim_world));
+    let mut point = owner.update(|sim_world| call.destination_for(owner, UnitHandle::from_u64(unit), sim_world));
     assert_eq!(point, [8., 9., 3.]);
     owner.update(|world| {
         world.goals_mut().remove(first);
@@ -247,13 +247,17 @@ fn a_new_helicopter_priest_takes_its_height() {
 
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
-    let origin = ResourceOrigin { storage: 30, range: lrintf(2.5 * 5.), ..Default::default() };
+    let origin = ResourceOrigin { storage: UnitHandle::from_raw(30), range: lrintf(2.5 * 5.), ..Default::default() };
     let (first, retry) = origin.centers(UnitHandle::from_raw(2), true);
     let mut calls = Vec::new();
-    let found = std::iter::once(first).chain(retry).find_map(|center| {
+    let found = first.into_iter().chain(retry).find_map(|center| {
+        let center = center.raw_u64();
         calls.push((center, origin.range));
         if center == 30 {
-            assert_eq!(ResourceOrigin::default().centers(UnitHandle::from_raw(9), false), (9, None));
+            assert_eq!(
+                ResourceOrigin::default().centers(UnitHandle::from_raw(9), false),
+                (UnitHandle::from_raw(9), None)
+            );
             None
         } else {
             Some(44)
@@ -299,18 +303,19 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let origin = ResourceOrigin::read(&world, actor, class);
-    assert_eq!((origin.class, origin.category, origin.storage, origin.range), (Some(handle), 17, 0, 0));
-    assert_eq!(origin.centers(UnitHandle::from_u64(unit), false), (unit, None));
+    assert_eq!((origin.class, origin.category, origin.storage, origin.range), (Some(handle), 17, None, 0));
+    let actor_unit = UnitHandle::from_u64(unit);
+    assert_eq!(origin.centers(actor_unit, false), (actor_unit, None));
 
     use crate::units::{gather::Edit, rust_goal::Held};
     let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, false, 0);
-    Edit::Resource(Held::Object(30)).apply_in(world.goals_mut(), goal);
-    Edit::Storage(Held::Object(40)).apply_in(world.goals_mut(), goal);
+    Edit::Resource(Held::Object(UnitHandle::fixture(30))).apply_in(world.goals_mut(), goal);
+    Edit::Storage(Held::Object(UnitHandle::fixture(40))).apply_in(world.goals_mut(), goal);
     crate::units::rec::unit_mut_in(&mut world, unit).unwrap().complex.mGoalState = Some(goal);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let read = || ResourceOrigin::read(&world, actor, class);
-    assert_eq!(read().centers(UnitHandle::from_u64(unit), true), (30, Some(unit)));
-    assert_eq!(read().centers(UnitHandle::from_u64(unit), false), (unit, None));
+    assert_eq!(read().centers(actor_unit, true), (UnitHandle::from_raw(30), actor_unit));
+    assert_eq!(read().centers(actor_unit, false), (actor_unit, None));
 }
 
 #[test]

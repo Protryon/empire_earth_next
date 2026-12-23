@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4746,5 +4746,5 @@
+     end
+     if best then
+-        U.request(view, memory, best, 1)
++        U.request(view, memory, best, math.min(4, 12 - view.army_count))
+         print(string.format("classic_lua forces.order class=%s army=%d waiting=%d threat=%d price=%d",
+             best, view.army_count, missing, view.threat_strength, low))

@@ -271,7 +271,7 @@ impl Inheritance {
         let Some(order) = world.goals().get(queued) else { return Self::Copy(queued) };
         match order.kind {
             GOAL_BUILD_REPAIR => Self::Build(match &order.state {
-                crate::world::GoalKind::Build(build) => UnitHandle::from_u64(build.target()),
+                crate::world::GoalKind::Build(build) => build.target(),
                 _ => None,
             }),
             GOAL_LOAD_GARRISON => {
@@ -281,7 +281,7 @@ impl Inheritance {
                     return Self::Board(queued);
                 }
                 match &order.state {
-                    crate::world::GoalKind::Load(load) if load.container() != 0 => {
+                    crate::world::GoalKind::Load(load) if load.container().is_some() => {
                         Self::Approach(crate::units::unit_geom::position_of_in(world, load.container()))
                     }
                     _ => Self::Skip,
@@ -608,7 +608,7 @@ fn default_fishing_order(world: &mut crate::World, created: Option<UnitHandle>) 
     {
         return None;
     }
-    goal_obj::GoalSeed::Gather { resource: 0, storage: 0 }.insert_in(world, false)
+    goal_obj::GoalSeed::Gather { resource: None, storage: None }.insert_in(world, false)
 }
 
 use crate::units::{goal_obj, rec, rust_goal::GoalAction};
@@ -834,11 +834,15 @@ pub(crate) mod game {
                 match phase {
                     QueueStep::Assign(order) => return order,
                     QueueStep::Start(call) => {
-                        return Inheritance::Finished(Some(call.invoke_in(owner, (0, 0), sim_world) as u32))
+                        return Inheritance::Finished(Some(call.invoke_in(
+                            owner,
+                            crate::units::rust_goal::GoalArgs::None,
+                            sim_world,
+                        ) as u32))
                     }
                     QueueStep::Test(goal, suits) => {
                         *index += 1;
-                        if suits.invoke_in(owner, (UnitHandle::opt_u64(created), 0), sim_world) == 0 {
+                        if suits.invoke_in(owner, crate::units::rust_goal::GoalArgs::Unit(created), sim_world) == 0 {
                             return Inheritance::Move(goal);
                         }
                         accepted = Some(goal);
@@ -875,7 +879,7 @@ pub(crate) mod game {
                     sim_world,
                 );
                 if let Some(call) = call {
-                    call.invoke_in(self.records.owner, (UnitHandle::opt_u64(created), 0), sim_world);
+                    call.invoke_in(self.records.owner, crate::units::rust_goal::GoalArgs::Unit(created), sim_world);
                 }
             }
             goal
@@ -910,7 +914,7 @@ pub(crate) mod game {
                         }
                         Some(GOAL_ATTACK_UNIT) => {
                             let gather = gather_target(world, created, order).map(|resource| {
-                                goal_obj::GoalSeed::Gather { resource: UnitHandle::opt_u64(resource), storage: 0 }
+                                goal_obj::GoalSeed::Gather { resource: resource, storage: None }
                                     .insert_in(world, true)
                                     .expect("a gather goal accepts absent targets")
                             });

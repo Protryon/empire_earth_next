@@ -24,7 +24,7 @@ pub mod types;
 pub mod entry {
     #[cfg(not(test))]
     pub use super::shell::shutdown as lobby_shutdown;
-    pub use super::shell::{is_open as lobby_open, is_shown as lobby_shown, lobby_lock, lobby_unlock, set_quit_flag};
+    pub use super::shell::{is_open as lobby_open, is_shown as lobby_shown, set_quit_flag};
 
     /// `EEStartExternalLobby()`: asks the user interface thread to open the lobby.
     #[cfg(not(test))]

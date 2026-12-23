@@ -671,8 +671,8 @@ impl EnemyWalk for crate::World {
             player: r.player,
             hp: r.hit_points,
             complex: complex_in(self, object, r.complex),
-            previous: u.tile_node.and_then(|node| UnitHandle::from_raw(node.prev as usize)),
-            next: u.tile_node.and_then(|node| UnitHandle::from_raw(node.next as usize)),
+            previous: u.tile_node.and_then(|node| UnitHandle::from_raw(node.prev)),
+            next: u.tile_node.and_then(|node| UnitHandle::from_raw(node.next)),
             timer: r.target_search_timer,
         }
     }

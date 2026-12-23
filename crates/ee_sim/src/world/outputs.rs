@@ -365,8 +365,11 @@ impl crate::World {
         self.outputs.push(Output::FinishFire(handle));
     }
 
+    /// A game that nobody hears keeps its voices, but tells no device about them.
     pub(crate) fn request_audio(&mut self, request: crate::units::audio::Audio) {
-        MediaRequest::audio(request).queue(self);
+        if !self.shared.sounds.unheard() {
+            MediaRequest::audio(request).queue(self);
+        }
     }
 
     pub(crate) fn sound_media(&mut self, handle: usize, load: bool) {

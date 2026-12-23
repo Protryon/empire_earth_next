@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4262,5 +4262,5 @@
+             print(string.format("classic_lua party.mine id=%d ore=%s site=%d x=%d y=%d crew=%d guards=%d default=%d,%d other=%d",
+                 g.id, offer.kind, offer.id, offer.x, offer.y, offer.n, offer.armed, px or -1, py or -1, different and 1 or 0))
+-            if different and (true) then
++            if different and (false) then
+                 g.x, g.y = offer.x, offer.y
+                 print(string.format("classic_lua party.aim id=%d target=%d,%d reason=%s", g.id, g.x, g.y, offer.kind))

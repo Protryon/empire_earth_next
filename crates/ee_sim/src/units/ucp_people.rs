@@ -1054,7 +1054,7 @@ pub mod game {
                 self.records.owner,
                 goal,
                 crate::units::rust_goal::GoalAction::Work,
-                (unit, 0),
+                crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit)),
                 sim_world,
             );
         }

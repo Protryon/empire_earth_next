@@ -431,7 +431,7 @@ pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, inc
         return super::rec::UnitKey::ComplexOf(attacked).resolve(query.world).map_or(0, |(_, u)| u.as_handle())
             == target;
     }
-    include_gather && goal.is_kind(K::kGoalGather) && goal.gather_resource() == target
+    include_gather && goal.is_kind(K::kGoalGather) && goal.gather_resource() == UnitHandle::from_u64(target)
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_> {
@@ -518,12 +518,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         );
     }
     fn set_animation_model(&mut self, unit: Option<UnitHandle>, frame: u32, sim_world: &mut crate::World) {
-        ModelSource::Animation.place(
-            self.world_owner(),
-            UnitHandle::opt_u64(unit),
-            ModelChange::Frame(frame),
-            sim_world,
-        );
+        if let Some(id) = sim_world.units().id_of_handle(unit) {
+            super::cu_small::place_animation_frame(sim_world, id, frame);
+        }
     }
     fn model_sound1(
         &mut self,

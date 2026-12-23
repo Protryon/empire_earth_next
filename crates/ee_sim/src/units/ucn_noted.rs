@@ -731,14 +731,14 @@ impl<'a> ResourceCursor<'a> {
                     let origin = super::rec::unit_and_class_in(world, unit)
                         .map(|(u, c)| ResourceOrigin::read(world, u, c))
                         .unwrap_or_default();
-                    let reachable = origin.storage != 0 && {
+                    let reachable = origin.storage.is_some() && {
                         let (_, x, y) =
                             crate::astar::cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(unit));
-                        can_get_to_in(world, crate::ids::UnitHandle::from_u64(origin.storage), (x, y))
+                        can_get_to_in(world, origin.storage, (x, y))
                     };
                     let (center, retry) = origin.centers(UnitHandle::from_u64(unit), reachable);
-                    let result = (origin.class, origin.category, center, origin.range);
-                    self.fallback = retry.map(|at| (origin, at));
+                    let result = (origin.class, origin.category, UnitHandle::opt_u64(center), origin.range);
+                    self.fallback = retry.map(|at| (origin, at.raw_u64()));
                     result
                 };
                 let mut n = note(world, CaptureTag::FindResourceOfKind);
@@ -799,7 +799,7 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
             }
 
             Self::Storage(request) => {
-                let (class, any) = match request.resolve(world, unit) {
+                let (class, any) = match request.resolve(world, UnitHandle::from_u64(unit)) {
                     StorageAction::Search(class, any) => (class, any),
                     StorageAction::Clear(group) => return SearchPause::Clear(group),
                 };
@@ -811,7 +811,8 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
                     StoragePhase::Found(result) => result,
                     StoragePhase::Farm(search) => {
                         let mut notes = FarmNotes::default();
-                        let sites = notes.drop_sites(world, search.farm);
+                        let sites = notes.drop_sites(world, UnitHandle::from_u64(search.farm));
+                        let sites = sites.into_iter().map(UnitHandle::raw_u64).collect();
                         // UUTL precedes any load edit. Without a recording
                         // there is no callback to separate the two phases.
                         if notes.pending() {

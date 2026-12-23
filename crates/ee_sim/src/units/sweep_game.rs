@@ -20,7 +20,14 @@ impl UnitSweepHost<'_> {
     }
     pub fn order(&mut self, unit: u64, order: Order, sim_world: &mut crate::World) {
         let goal = match order {
-            Order::Attack(target) => goals::attack_in(self.0, true, unit, target, false, sim_world),
+            Order::Attack(target) => goals::attack_in(
+                self.0,
+                true,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(target),
+                false,
+                sim_world,
+            ),
             Order::Move([x, y, z]) => goals::goal_new_location_in(
                 self.0,
                 false,

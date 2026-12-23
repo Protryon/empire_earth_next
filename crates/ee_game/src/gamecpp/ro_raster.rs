@@ -15,12 +15,6 @@ fn model_draw(g: &mut System, model: EeGfxModel, opacity: f32) {
         held::draw_model(g, model, opacity, super::orthographic());
     }
 }
-fn camera() -> GeTransformation {
-    super::ro_views::snapshot().camera
-}
-fn camera_yaw() -> f32 {
-    super::ro_views::snapshot().camera_yaw
-}
 /// The main viewport as the frame set it and the orthographic view (what `GetScreenPoint` projects through).
 fn frame_view(media: &ee_render::media::GameMedia) -> (ee_sim::geom::viewport::GeViewport, bool) {
     (media.camera.frame.snapshot(), super::orthographic())
@@ -65,16 +59,11 @@ fn label_clips(rects: &[GeRectangle; 2], y: f32, height: f32, bottom: f32, free_
 fn camera_inverse(media: &ee_render::media::GameMedia) -> GeTransformation {
     media.camera.frame.snapshot().camera_inverse
 }
-fn camera_pitch() -> f32 {
-    super::ro_views::snapshot().camera_pitch
-}
 /// The renderer as the draw lists call it.
 static RASTER: EeGfxRaster = EeGfxRaster {
     lighting: super::render_object::apply_lighting_kind_in,
     model_draw,
-    camera,
     depth_range,
-    camera_yaw,
     frame_view,
     draw_text,
     load_texture: ro_models::load_texture,
@@ -85,7 +74,6 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     screen_lines: held::record_placement_lines,
     label,
     camera_inverse,
-    camera_pitch,
     batch_draw: held::record_batch,
     can_modulate_alpha: || true,
     lighting_inputs: super::render_object::lighting_inputs,

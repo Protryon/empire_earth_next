@@ -1,4 +1,5 @@
 //! Goal decisions that need two or more records from the same simulation tick.
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::Ge3DPoint;
 
@@ -6,7 +7,12 @@ use ee_base::math::types::Ge3DPoint;
 const RESOURCE_STONE: u64 = 4;
 /// The carrier and destination belong to the same simulation tick. Release
 /// both records before depositing, which can change the load and play audio.
-pub(super) fn deposit_allowed(owner: &dyn GameWorld, unit: u64, container: u64, sim_world: &crate::World) -> bool {
+pub(super) fn deposit_allowed(
+    owner: &dyn GameWorld,
+    unit: UnitHandle,
+    container: Option<UnitHandle>,
+    sim_world: &crate::World,
+) -> bool {
     super::rec::with_world_unit_in(
         owner,
         unit,
@@ -33,7 +39,7 @@ pub struct GatherTime {
 }
 
 impl GatherTime {
-    pub(super) fn read(world: &crate::World, unit: u64, resource: u64) -> Self {
+    pub(super) fn read(world: &crate::World, unit: UnitHandle, resource: Option<UnitHandle>) -> Self {
         use crate::world::UnitView;
         let target = UnitView::from_world_handle(world, resource).expect("a resource handle");
         let land =
@@ -49,7 +55,7 @@ impl GatherTime {
         Self { ticks, work_factor }
     }
 
-    pub(super) fn start(world: &mut crate::World, unit: u64, resource: u64) {
+    pub(super) fn start(world: &mut crate::World, unit: UnitHandle, resource: Option<UnitHandle>) {
         let ticks = Self::read(world, unit, resource).work_ticks();
         let _ = super::uc_body::UnitEdit::WorkTimer(ticks).apply_in(world, unit);
     }
@@ -60,22 +66,22 @@ impl GatherTime {
 }
 
 /// Contact uses full 3D positions, unlike planar work reach.
-pub(crate) fn contact_distance(world: &crate::World, unit: u64, target: u64) -> f32 {
+pub(crate) fn contact_distance(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> f32 {
     use super::unit_geom::{geometry_in, position, position_of_in};
     geometry_in(world, target, |world, other| {
         let [x, y, z] = position(other);
         let target = Ge3DPoint { x, y, z };
-        let [x, y, z] = position_of_in(world, unit);
+        let [x, y, z] = position_of_in(world, unit?);
         Some(Ge3DPoint { x, y, z }.distance_to_squared(target))
     })
     .expect("a live target")
 }
 
 /// Resolve the next live link again after each selected-unit UI post.
-pub(super) fn next_part_health(world: &crate::World, current: u64) -> Option<(u64, Option<i64>)> {
+pub(super) fn next_part_health(world: &crate::World, current: UnitHandle) -> Option<(UnitHandle, Option<i64>)> {
     let id = world.units().get_by_handle(current)?.complex.mNextPart?;
     let part = crate::world::UnitView::from_world_id(world, id)?;
-    Some((part.handle(), part.stats().map(|stats| stats.max_hit_points())))
+    Some((part.key(), part.stats().map(|stats| stats.max_hit_points())))
 }
 
 #[cfg(test)]

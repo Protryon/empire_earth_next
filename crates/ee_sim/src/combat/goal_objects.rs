@@ -211,10 +211,13 @@ pub trait GoalHost {
         panic!("expected a live unit host")
     }
     fn dereference(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        self.unit_host().dereference(UnitHandle::opt_u64(unit), sim_world);
+        if let Some(unit) = unit {
+            self.unit_host().dereference(unit, sim_world);
+        }
     }
     fn start_attack(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        self.unit_host().start_action(UnitHandle::opt_u64(unit), ACTION_INITIAL_ATTACK_STATE, sim_world);
+        let unit = unit.expect("the attacker's unit");
+        self.unit_host().start_action(unit, ACTION_INITIAL_ATTACK_STATE, sim_world);
     }
     fn set_hit_points(&mut self, unit: Option<UnitHandle>, hp: i32, sim_world: &mut crate::World) {
         #[cfg(not(test))]

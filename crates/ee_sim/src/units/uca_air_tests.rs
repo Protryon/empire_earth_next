@@ -818,7 +818,7 @@ fn patrol_order_reads_the_live_point_with_the_goal() {
     marker.rts.mTileX = -8;
     marker.rts.mTileY = 6;
     let (id, point) = world.units_mut().insert(marker, false);
-    crate::units::patrol::install_in(&mut world, goal, 0, point);
+    crate::units::patrol::install_in(&mut world, goal, None, crate::ids::UnitHandle::from_u64(point));
     let first = FlightOrder::read(&world, (None, 0), Some(Some(goal)));
     assert_eq!(first.target_tile, [-8, 6]);
     world.units_mut().get_mut(id).unwrap().rts.mTileX = 3;

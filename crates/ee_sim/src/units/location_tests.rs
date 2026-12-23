@@ -1,12 +1,12 @@
 //! The location goal's bodies over a mock host (each test its own goal handles: the tests share the static table).
 
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::rust_goal::GoalAction;
 use crate::units::rust_goal::*;
 use ee_base::math::types::GeTransformation;
 
-const U: u64 = 0x7100;
+const U: UnitHandle = UnitHandle::fixture(0x7100);
 
 #[derive(Default)]
 struct World {
@@ -26,42 +26,42 @@ impl GoalHost for World {
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
         crate::units::rust_goal::TEST_GOAL_OWNER
     }
-    fn reference(&mut self, o: u64, _sim_world: &mut crate::World) {
+    fn reference(&mut self, o: UnitHandle, _sim_world: &mut crate::World) {
         self.log.push(format!("ref {o:x} false"));
     }
-    fn dereference(&mut self, o: u64, _sim_world: &mut crate::World) {
+    fn dereference(&mut self, o: UnitHandle, _sim_world: &mut crate::World) {
         self.log.push(format!("deref {o:x} false"));
     }
-    fn unit_id(&mut self, u: u64, _sim_world: &crate::World) -> u32 {
-        u as u32
+    fn unit_id(&mut self, u: UnitHandle, _sim_world: &crate::World) -> u32 {
+        u.raw_u64() as u32
     }
-    fn unit_tile(&mut self, _u: u64, _sim_world: &crate::World) -> (i64, i64) {
+    fn unit_tile(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> (i64, i64) {
         (0, 0)
     }
-    fn unit_valid(&mut self, _u: u64, _sim_world: &crate::World) -> bool {
+    fn unit_valid(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> bool {
         true
     }
-    fn unit_command(&mut self, _u: u64, _sim_world: &crate::World) -> i64 {
+    fn unit_command(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> i64 {
         0
     }
     fn reset_path_attempts(&mut self, _g: GoalId, _sim_world: &mut crate::World) {
         self.log.push("attempts 0".into());
     }
-    fn start_action(&mut self, u: u64, a: i64, _sim_world: &mut crate::World) {
+    fn start_action(&mut self, u: UnitHandle, a: i64, _sim_world: &mut crate::World) {
         self.log.push(format!("start {u:x} {a}"));
     }
-    fn unit_position(&mut self, _u: u64, _sim_world: &crate::World) -> [f32; 3] {
+    fn unit_position(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> [f32; 3] {
         [0.0; 3]
     }
     fn tile_location(&mut self, _x: i64, _y: i64, _sim_world: &crate::World) -> [f32; 3] {
         [0.0; 3]
     }
-    fn tell_group(&mut self, u: u64, p: [f32; 3]) {
+    fn tell_group(&mut self, u: UnitHandle, p: [f32; 3]) {
         self.log.push(format!("tell {u:x} {p:?}"));
     }
-    fn set_physics_action(&mut self, _u: u64, _a: i64) {}
-    fn set_animation(&mut self, _u: u64, _a: i64, _sim_world: &mut crate::World) {}
-    fn drop_path(&mut self, _u: u64) {}
+    fn set_physics_action(&mut self, _u: UnitHandle, _a: i64) {}
+    fn set_animation(&mut self, _u: UnitHandle, _a: i64, _sim_world: &mut crate::World) {}
+    fn drop_path(&mut self, _u: UnitHandle) {}
     fn new_goal(&mut self, kind: u8, arg: bool, _sim_world: &mut crate::World) -> GoalId {
         self.log.push(format!("new {kind} {arg}"));
         GoalId::fixture(self.next_goal)
@@ -99,7 +99,7 @@ impl GoalHost for World {
     fn append(&mut self, text: &str) {
         self.text.push_str(text);
     }
-    fn append_class_name(&mut self, _u: u64, _sim_world: &crate::World) {}
+    fn append_class_name(&mut self, _u: UnitHandle, _sim_world: &crate::World) {}
 }
 
 impl World {
@@ -115,7 +115,7 @@ impl World {
 }
 
 impl LocationHost for World {
-    fn start_location(&mut self, u: u64, destination: EeUnitsLocationGoal, sim_world: &mut crate::World) {
+    fn start_location(&mut self, u: UnitHandle, destination: EeUnitsLocationGoal, sim_world: &mut crate::World) {
         let t = self.transformation;
         let position = (!airborne(self.category)).then(|| [t.x(), t.y(), t.z()]);
         let (action, reset) = destination.movement(position);
@@ -124,14 +124,14 @@ impl LocationHost for World {
         }
         self.start_action(u, action, sim_world);
     }
-    fn unit_transformation(&mut self, _u: u64, _sim_world: &crate::World) -> GeTransformation {
+    fn unit_transformation(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> GeTransformation {
         self.transformation
     }
-    fn set_transformation(&mut self, u: u64, t: &GeTransformation, _sim_world: &mut crate::World) {
+    fn set_transformation(&mut self, u: UnitHandle, t: &GeTransformation, _sim_world: &mut crate::World) {
         self.log.push(format!("transform {u:x}"));
         self.transformation = *t;
     }
-    fn goal_queue_len(&mut self, _u: u64, _sim_world: &crate::World) -> i64 {
+    fn goal_queue_len(&mut self, _u: UnitHandle, _sim_world: &crate::World) -> i64 {
         self.log.push("queue".into());
         self.queue_len
     }
@@ -153,20 +153,19 @@ fn new(goal: GoalId, location: [f32; 3], yaw: f32, flags: [i64; 4], sim_world: &
     io.f[..3].copy_from_slice(&location);
     io.f[3] = yaw;
     io.i[..4].copy_from_slice(&flags);
-    body(GoalAction::NewLocation, goal, 0, 0, &mut io, &mut w, sim_world);
+    body(GoalAction::NewLocation, goal, GoalArgs::None, &mut io, &mut w, sim_world);
     w
 }
 
 fn run(
     op: GoalAction,
     goal: GoalId,
-    a: u64,
-    b: u64,
+    args: GoalArgs,
     w: &mut World,
     sim_world: &mut crate::World,
 ) -> (i64, EeUnitsGoalIo) {
     let mut io = EeUnitsGoalIo::default();
-    let r = body(op, goal, a, b, &mut io, w, sim_world);
+    let r = body(op, goal, args, &mut io, w, sim_world);
     (r, io)
 }
 
@@ -184,18 +183,18 @@ fn create_clone_destroy() {
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { group_movement: true, ..x }, sim_world);
     w.next_goal = 0x71_0002;
-    let (_, io) = run(GoalAction::Clone, g, 0, 1, &mut w, sim_world);
+    let (_, io) = run(GoalAction::Clone, g, GoalArgs::Copy(true), &mut w, sim_world);
     assert_eq!(io.goal, Some(GoalId::fixture(0x71_0002)));
     assert_eq!(w.log, ["new 1 true"]);
     assert_eq!(get(GoalId::fixture(0x71_0002), sim_world), EeUnitsLocationGoal { group_movement: true, ..x });
-    let (loc, io) = run(GoalAction::Location, g, 0, 0, &mut w, sim_world);
+    let (loc, io) = run(GoalAction::Location, g, GoalArgs::None, &mut w, sim_world);
     assert_eq!(loc, 0);
     assert_eq!(io.f[..3], [1.5, 2.5, 3.0]);
-    run(GoalAction::Destination, g, U, 0, &mut w, sim_world);
+    run(GoalAction::Destination, g, GoalArgs::Unit(Some(U)), &mut w, sim_world);
     assert_eq!(w.log.last().unwrap(), "tell 7100 [1.5, 2.5, 3.0]");
-    assert_eq!(run(GoalAction::StartAction, g, 0, 0, &mut w, sim_world).0, 8000);
-    run(GoalAction::Destroy, g, 0, 0, &mut w, sim_world);
-    run(GoalAction::Destroy, GoalId::fixture(0x71_0002), 0, 0, &mut w, sim_world);
+    assert_eq!(run(GoalAction::StartAction, g, GoalArgs::None, &mut w, sim_world).0, 8000);
+    run(GoalAction::Destroy, g, GoalArgs::None, &mut w, sim_world);
+    run(GoalAction::Destroy, GoalId::fixture(0x71_0002), GoalArgs::None, &mut w, sim_world);
     assert_eq!(get(g, sim_world), EeUnitsLocationGoal::default());
     let mut out = EeUnitsLocationGoal { yaw: 9.0, ..Default::default() };
     // SAFETY: a writable record
@@ -214,14 +213,14 @@ fn checksum_and_texts() {
         .wrapping_add((-2.0f32).to_bits() as i32)
         .wrapping_add(0.5f32.to_bits() as i32)
         .wrapping_add(0.25f32.to_bits() as i32 + 1 + 1 + 1 + 3);
-    assert_eq!(run(GoalAction::Checksum, g, 0, 0, &mut w, sim_world).0, i64::from(want));
-    run(GoalAction::DebugLine, g, 0, 0, &mut w, sim_world);
+    assert_eq!(run(GoalAction::Checksum, g, GoalArgs::None, &mut w, sim_world).0, i64::from(want));
+    run(GoalAction::DebugLine, g, GoalArgs::None, &mut w, sim_world);
     assert_eq!(w.text, "loc 1.00,-2.00,0.50: auto(1)");
     w.text.clear();
-    run(GoalAction::DebugText, g, 0, 0, &mut w, sim_world);
+    run(GoalAction::DebugText, g, GoalArgs::None, &mut w, sim_world);
     assert_eq!(w.text, "Location: 1.00,-2.00,0.50\nAutoWaypoint:true\nYaw:0.2500\nAttackMove:true\nShouldFace:true\n");
     w.text.clear();
-    run(GoalAction::Dump, g, 0, 0, &mut w, sim_world);
+    run(GoalAction::Dump, g, GoalArgs::None, &mut w, sim_world);
     let p = "OUT OF SYNCH DUMP:  EEUGLocation - ";
     assert_eq!(
         w.text,
@@ -231,7 +230,7 @@ fn checksum_and_texts() {
              {p}Group Path State is 3\n"
         )
     );
-    run(GoalAction::Destroy, g, 0, 0, &mut w, sim_world);
+    run(GoalAction::Destroy, g, GoalArgs::None, &mut w, sim_world);
 }
 
 fn at(x: f32, y: f32, z: f32, yaw: f32) -> GeTransformation {
@@ -251,33 +250,33 @@ fn start_by_place_and_flags() {
     let mut w = new(g, [4.0, 5.0, 0.0], 0.0, [0, 1, 0, 0], sim_world);
     w.category = 1;
     w.transformation = at(1.0, 1.0, 0.0, 0.0);
-    run(GoalAction::Start, g, U, 0, &mut w, sim_world);
+    run(GoalAction::Start, g, GoalArgs::Unit(Some(U)), &mut w, sim_world);
     assert_eq!(w.log, ["search timer 7100 0", "start 7100 8000"]);
     // on the location: turn to face (the facing flag), else idle
     w.log.clear();
     w.transformation = at(4.0, 5.0, 0.0, 1.0);
-    run(GoalAction::Start, g, U, 0, &mut w, sim_world);
+    run(GoalAction::Start, g, GoalArgs::Unit(Some(U)), &mut w, sim_world);
     assert_eq!(w.log, ["start 7100 9006"]);
     let g2 = GoalId::fixture(0x73_0002);
     let mut w2 = new(g2, [4.0, 5.0, 0.0], 0.0, [1, 0, 0, 0], sim_world);
     w2.transformation = at(4.0, 5.0, 0.0, 0.0);
-    run(GoalAction::Start, g2, U, 0, &mut w2, sim_world);
+    run(GoalAction::Start, g2, GoalArgs::Unit(Some(U)), &mut w2, sim_world);
     assert_eq!(w2.log, ["start 7100 5000"]);
     // forced elsewhere: no timer reset
     w2.log.clear();
     w2.transformation = at(4.0, 5.5, 0.0, 0.0);
-    run(GoalAction::Start, g2, U, 0, &mut w2, sim_world);
+    run(GoalAction::Start, g2, GoalArgs::Unit(Some(U)), &mut w2, sim_world);
     assert_eq!(w2.log, ["start 7100 8000"]);
     // an aircraft prepares to move even on the location, its timer untouched
     for category in [CATEGORY_AIRPLANE, CATEGORY_PLANET_SPACESHIP] {
         w.log.clear();
         w.category = category;
         w.transformation = at(4.0, 5.0, 0.0, 0.0);
-        run(GoalAction::Start, g, U, 0, &mut w, sim_world);
+        run(GoalAction::Start, g, GoalArgs::Unit(Some(U)), &mut w, sim_world);
         assert_eq!(w.log, ["start 7100 8000"]);
     }
-    run(GoalAction::Destroy, g, 0, 0, &mut w, sim_world);
-    run(GoalAction::Destroy, g2, 0, 0, &mut w2, sim_world);
+    run(GoalAction::Destroy, g, GoalArgs::None, &mut w, sim_world);
+    run(GoalAction::Destroy, g2, GoalArgs::None, &mut w2, sim_world);
 }
 
 fn heading(t: &GeTransformation) -> f32 {
@@ -297,7 +296,7 @@ fn facing_triggers() {
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { yaw, ..get(g, sim_world) }, sim_world);
     w.transformation = t;
-    assert_eq!(run(GoalAction::Evaluate, g, U, 9015, &mut w, sim_world).0, 1);
+    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9015), &mut w, sim_world).0, 1);
     assert_eq!(w.log, ["transform 7100"]);
     let mut want = t;
     want.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
@@ -308,7 +307,7 @@ fn facing_triggers() {
     w.transformation = t;
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { yaw: h + 0.035, ..get(g, sim_world) }, sim_world);
-    assert_eq!(run(GoalAction::FaceYaw, g, U, 0, &mut w, sim_world).0, 0);
+    assert_eq!(run(GoalAction::FaceYaw, g, GoalArgs::Unit(Some(U)), &mut w, sim_world).0, 0);
     assert!(w.log.is_empty());
     // the difference wraps around the half turn
     let t = at(0.0, 0.0, 0.0, 3.13);
@@ -316,22 +315,22 @@ fn facing_triggers() {
     w.transformation = t;
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { yaw: h - TAU + 0.005, ..get(g, sim_world) }, sim_world);
-    assert_eq!(run(GoalAction::FaceYaw, g, U, 0, &mut w, sim_world).0, 1);
+    assert_eq!(run(GoalAction::FaceYaw, g, GoalArgs::Unit(Some(U)), &mut w, sim_world).0, 1);
     // facing not required: no facing, or more than one goal queued (read only when facing)
     w.log.clear();
     w.queue_len = 1;
-    assert_eq!(run(GoalAction::Evaluate, g, U, 9014, &mut w, sim_world).0, 0);
+    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 0);
     w.queue_len = 2;
-    assert_eq!(run(GoalAction::Evaluate, g, U, 9014, &mut w, sim_world).0, 1);
+    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 1);
     assert_eq!(w.log, ["queue", "queue"]);
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { should_face: false, ..get(g, sim_world) }, sim_world);
     w.log.clear();
-    assert_eq!(run(GoalAction::Evaluate, g, U, 9014, &mut w, sim_world).0, 1);
+    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9014), &mut w, sim_world).0, 1);
     assert!(w.log.is_empty());
     // any other event: the base goal's
-    assert_eq!(run(GoalAction::Evaluate, g, U, 9013, &mut w, sim_world).0, 0);
-    run(GoalAction::Destroy, g, 0, 0, &mut w, sim_world);
+    assert_eq!(run(GoalAction::Evaluate, g, GoalArgs::Event(Some(U), 9013), &mut w, sim_world).0, 0);
+    run(GoalAction::Destroy, g, GoalArgs::None, &mut w, sim_world);
 }
 
 #[test]
@@ -341,14 +340,14 @@ fn save_and_load_by_version() {
     let mut w = new(g, [1.0, 2.0, 3.0], 0.5, [1, 1, 1, 7], sim_world);
     // SAFETY: a valid record
     put(g, EeUnitsLocationGoal { group_movement: true, ..get(g, sim_world) }, sim_world);
-    assert_eq!(run(GoalAction::Save, g, 0, 0x10c, &mut w, sim_world).0, 0);
+    assert_eq!(run(GoalAction::Save, g, GoalArgs::Version(0, 0x10c), &mut w, sim_world).0, 0);
     let all = [1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits(), 1, 0.5f32.to_bits(), 1, 1, 1, 7];
     assert_eq!(w.file, all);
     // the current version reads everything back, the group path state too (from 0.282)
     let g2 = GoalId::fixture(0x75_0002);
     let mut w2 = new(g2, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
     w2.reads = all.to_vec();
-    assert_eq!(run(GoalAction::Load, g2, 0, u64::from(GROUP_PATH_STATE_MINOR), &mut w2, sim_world).0, 0);
+    assert_eq!(run(GoalAction::Load, g2, GoalArgs::Version(0, GROUP_PATH_STATE_MINOR), &mut w2, sim_world).0, 0);
     assert!(w2.reads.is_empty());
     assert_eq!(get(g2, sim_world), get(g, sim_world));
     // a 0.281 file has no group path state: the goal keeps its own (0 for a loaded goal)
@@ -356,46 +355,46 @@ fn save_and_load_by_version() {
     let mut w7 = new(g6, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
     w7.reads = all[..8].to_vec();
     w7.reads.push(0xdead);
-    assert_eq!(run(GoalAction::Load, g6, 0, 281, &mut w7, sim_world).0, 0);
+    assert_eq!(run(GoalAction::Load, g6, GoalArgs::Version(0, 281), &mut w7, sim_world).0, 0);
     assert_eq!(w7.reads, [0xdead]);
     assert_eq!(get(g6, sim_world), EeUnitsLocationGoal { group_path_state: 0, ..get(g, sim_world) });
-    run(GoalAction::Destroy, g6, 0, 0, &mut w7, sim_world);
+    run(GoalAction::Destroy, g6, GoalArgs::None, &mut w7, sim_world);
     // older files: the fields their version has
-    for (minor, count) in [(14u64, 3usize), (15, 4), (25, 4), (26, 6), (134, 6), (135, 7), (172, 7), (173, 8)] {
-        let g3 = GoalId::fixture(0x75_0100 + minor as u32);
+    for (minor, count) in [(14u32, 3usize), (15, 4), (25, 4), (26, 6), (134, 6), (135, 7), (172, 7), (173, 8)] {
+        let g3 = GoalId::fixture(0x75_0100 + minor);
         let mut w3 = new(g3, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
         w3.reads = all[..count].to_vec();
         w3.reads.push(0xdead);
-        assert_eq!(run(GoalAction::Load, g3, 0, minor, &mut w3, sim_world).0, 0);
+        assert_eq!(run(GoalAction::Load, g3, GoalArgs::Version(0, minor), &mut w3, sim_world).0, 0);
         assert_eq!(w3.reads, [0xdead], "minor {minor}");
         let x = get(g3, sim_world);
         assert_eq!(x.forced_move, count >= 4);
         assert_eq!(x.yaw, if count >= 6 { 0.5 } else { 0.0 });
         assert_eq!(x.auto_waypoint, count >= 7);
         assert_eq!(x.group_movement, count >= 8);
-        run(GoalAction::Destroy, g3, 0, 0, &mut w3, sim_world);
+        run(GoalAction::Destroy, g3, GoalArgs::None, &mut w3, sim_world);
     }
     // a later major version reads every field
     let g4 = GoalId::fixture(0x75_0003);
     let mut w4 = new(g4, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
     w4.reads = all.to_vec();
-    assert_eq!(run(GoalAction::Load, g4, 1, 0, &mut w4, sim_world).0, 0);
+    assert_eq!(run(GoalAction::Load, g4, GoalArgs::Version(1, 0), &mut w4, sim_world).0, 0);
     assert!(w4.reads.is_empty());
     // a failing read stops the rest, keeping what was read before it
     let g5 = GoalId::fixture(0x75_0004);
     let mut w5 = new(g5, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
     w5.reads = all.to_vec();
     w5.fail_read_at = Some(1);
-    assert_eq!(run(GoalAction::Load, g5, 0, 0x10c, &mut w5, sim_world).0, 2);
+    assert_eq!(run(GoalAction::Load, g5, GoalArgs::Version(0, 0x10c), &mut w5, sim_world).0, 2);
     assert_eq!(get(g5, sim_world).location, [1.0, 0.0, 0.0]);
     // a closed file: 4, nothing read or written
     let mut w6 = new(g5, [0.0; 3], 0.0, [0, 0, 0, 0], sim_world);
     w6.closed = true;
-    assert_eq!(run(GoalAction::Save, g5, 0, 0x10c, &mut w6, sim_world).0, 4);
-    assert_eq!(run(GoalAction::Load, g5, 0, 0x10c, &mut w6, sim_world).0, 4);
+    assert_eq!(run(GoalAction::Save, g5, GoalArgs::Version(0, 0x10c), &mut w6, sim_world).0, 4);
+    assert_eq!(run(GoalAction::Load, g5, GoalArgs::Version(0, 0x10c), &mut w6, sim_world).0, 4);
     assert!(w6.file.is_empty());
     for goal in [g, g2, g4, g5] {
-        run(GoalAction::Destroy, goal, 0, 0, &mut w, sim_world);
+        run(GoalAction::Destroy, goal, GoalArgs::None, &mut w, sim_world);
     }
 }
 
@@ -414,10 +413,10 @@ fn dispatch_defaults() {
         GoalAction::ReplaceUnit,
         GoalAction::Repair,
     ] {
-        assert_eq!(run(op, g, U, 0, &mut w, sim_world).0, 0);
+        assert_eq!(run(op, g, GoalArgs::Unit(Some(U)), &mut w, sim_world).0, 0);
     }
     assert!(w.log.is_empty());
-    run(GoalAction::Destroy, g, 0, 0, &mut w, sim_world);
+    run(GoalAction::Destroy, g, GoalArgs::None, &mut w, sim_world);
 }
 
 /// The base goal's record (EEUnitGoal's Save and Load, round 22): its order, the version gates, the id cleared

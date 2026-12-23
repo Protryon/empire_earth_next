@@ -850,16 +850,42 @@ pub trait UcHost {
     fn animation_progress(&mut self, unit: Option<UnitHandle>) -> (u32, bool, u32) {
         panic!("unexpected animation state lookup for {unit:?}")
     }
-    fn set_model_frame(&mut self, unit: Option<UnitHandle>, frame: u32, sim_world: &mut crate::World) {
-        #[cfg(not(test))]
-        crate::units::cu_small::set_animation_frame(
-            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            unit,
-            i64::from(frame),
-            sim_world,
-        );
-        #[cfg(test)]
-        self.edit_unit(unit, UnitEdit::ModelFrame(frame), sim_world);
+    /// The pause, the model's frame and the time that the animation clock decided on.
+    #[cfg(not(test))]
+    fn apply_clock(
+        &mut self,
+        unit: UnitRef,
+        clock: &crate::units::animate::EeUnitsAnimateOut,
+        sim_world: &mut crate::World,
+    ) {
+        let Some(id) = unit.id_in(sim_world.units()) else { return };
+        if clock.set_frame {
+            crate::units::cu_small::place_animation_frame(sim_world, id, clock.frame);
+        }
+        let Some(unit) = sim_world.units_mut().get_mut(id) else { return };
+        if clock.set_paused {
+            unit.complex.mIsAnimationPaused = clock.paused;
+        }
+        if clock.set_time {
+            unit.complex.mAnimationTime = clock.time;
+        }
+    }
+    #[cfg(test)]
+    fn apply_clock(
+        &mut self,
+        unit: UnitRef,
+        clock: &crate::units::animate::EeUnitsAnimateOut,
+        sim_world: &mut crate::World,
+    ) {
+        if clock.set_paused {
+            self.edit_unit(unit, UnitEdit::AnimationPaused(clock.paused), sim_world);
+        }
+        if clock.set_frame {
+            self.edit_unit(unit.handle, UnitEdit::ModelFrame(clock.frame), sim_world);
+        }
+        if clock.set_time {
+            self.edit_unit(unit, UnitEdit::AnimationTime(clock.time), sim_world);
+        }
     }
     #[cfg(not(test))]
     fn start_tick(
@@ -1298,7 +1324,7 @@ pub trait UcHost {
             self.action_owner(),
             crate::units::rust_goal::GoalAction::Location,
             goal,
-            0,
+            None,
             point,
             true,
             sim_world,
@@ -1418,7 +1444,7 @@ pub trait UcHost {
             self.action_owner(),
             goal,
             crate::units::rust_goal::GoalAction::Suits,
-            (UnitHandle::opt_u64(unit), 0),
+            crate::units::rust_goal::GoalArgs::Unit(unit),
             sim_world,
         ) != 0
     }
@@ -2552,7 +2578,7 @@ pub(crate) mod game {
             while let Some(pause) = self.records.records(|world| pass.advance(world, unit), sim_world) {
                 match pause {
                     HealingPause::Work(call) => {
-                        call.invoke_in(self.records.owner, (UnitHandle::opt_u64(unit), 0), sim_world);
+                        call.invoke_in(self.records.owner, crate::units::rust_goal::GoalArgs::Unit(unit), sim_world);
                     }
                     HealingPause::Record(formula) => pass.calculate(unit, formula),
                     HealingPause::Refresh(panel) => panel.deliver(sim_world),

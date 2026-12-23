@@ -25,7 +25,10 @@ def prepare(root):
             else:
                 module, rev = step.split("@")
                 path = f"classic_lua/{module}.lua"
-                data = subprocess.check_output(["git", "show", f"{rev}:data/ai/{path}"], cwd=HERE)
+                # pair.py gives each side its own copy of lib/groups.lua when the overlay includes it.
+                source = "lib/groups.lua" if module == "lib/groups" else path
+                data = subprocess.check_output(["git", "show", f"{rev}:data/ai/{source}"], cwd=HERE)
+                (target / path).parent.mkdir(parents=True, exist_ok=True)
                 (target / path).write_bytes(data)
 
 
