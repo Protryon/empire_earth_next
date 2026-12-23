@@ -11,8 +11,8 @@ use ee_sim::world::unit::Unit;
 use super::P;
 
 pub use super::global_objects::{calamity_class, contagion_functor, edit_calamity_class, edit_contagion_functor};
-pub use super::global_objects::{edit_environment, edit_state, state_record, with_environment, with_state};
 pub use super::global_objects::{edit_options, edit_options_player, options, options_player, with_options};
+pub use super::global_objects::{edit_state, state_record, with_state};
 pub use super::global_objects::{edit_state_checksum, with_state_checksum};
 
 /// A copy of the world's game options' plain members.
