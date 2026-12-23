@@ -10,7 +10,6 @@ use crate::hud::main_game::MainGameEvent;
 use crate::hud::statistics::STATISTICS_PANEL;
 use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
-use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::{ui_objects, world_form, world_stack};
@@ -33,9 +32,6 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     }
     fn write(&mut self, write: impl FnOnce(&mut EeScreensMainFormFields)) {
         self.rec.with_fields(write);
-    }
-    fn view<R>(&self, world: &mut World, view: impl FnOnce(&WorldScope) -> R) -> R {
-        view(&WorldScope::borrowed(world, self.rec.owner))
     }
     fn targets<'b>(&'b self, world: &'b World) -> Targets<'b, 'scope> {
         Targets { call: self.rec, world }
@@ -118,10 +114,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the local player and the selection
 
     fn has_player(&mut self, world: &mut World) -> bool {
-        self.view(world, hud_views::has_player)
+        hud_views::has_player(world)
     }
     fn resource(&mut self, resource: i64, world: &mut World) -> i32 {
-        self.view(world, |t| hud_views::resource(t, resource))
+        hud_views::resource(resource, world)
     }
     fn population(&mut self, world: &mut World) -> i32 {
         self.c.mf_population(world) as i32
@@ -130,7 +126,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_population_limit(self.rec, world) as i32
     }
     fn game_result(&mut self, world: &mut World) -> i32 {
-        self.view(world, hud_views::game_result)
+        hud_views::game_result(world)
     }
     fn has_technologies(&mut self, world: &mut World) -> bool {
         self.c.mf_has_techs(world)
@@ -370,7 +366,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the game's state
 
     fn victory_enabled(&mut self, world: &mut World) -> bool {
-        self.view(world, hud_views::victory_enabled)
+        hud_views::victory_enabled(world)
     }
     fn in_cinematic(&mut self, world: &mut World) -> bool {
         hud_views::in_cinematic(world)

@@ -212,7 +212,7 @@ pub(crate) fn mf_hide_messages(rec: &FormCallHead, sim_world: &mut ee_sim::World
     main_form_ffi::apply_update(form(rec), HudUpdate::HideMessages, sim_world);
 }
 pub(crate) fn mf_update_cursor(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    crate::input::cursor_ffi::ee_screens_update_cursor_kind(rec.scope, sim_world)
+    crate::input::cursor_ffi::ee_screens_update_cursor_kind(rec.owner.or(rec.scope.owner), sim_world)
 }
 pub(crate) fn mf_create_group(rec: &FormCallHead, index: i64) {
     crate::hud::hud_bodies_ffi::ee_screens_mfb_create_group(form(rec), index as u32)
@@ -618,8 +618,7 @@ pub(crate) fn mfb_unit_hack_delete(form: usize) {
 
 pub(crate) fn hack_update(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) {
     with_hack(form(rec), &mut Ffi, |hack, host| {
-        host.player =
-            crate::hud::hud_views::local_player_id(&crate::sim_world::WorldScope::borrowed(sim_world, rec.scope.owner));
+        host.player = crate::hud::hud_views::local_player_id(sim_world);
         hack.update(host, [x, y], sim_world)
     })
 }
@@ -627,8 +626,7 @@ pub(crate) fn hack_update(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim
 pub(crate) fn hack_point(_rec: &FormCallHead, _x: f32, _y: f32) {}
 pub(crate) fn hack_place(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) {
     with_hack(form(rec), &mut Ffi, |hack, host| {
-        host.player =
-            crate::hud::hud_views::local_player_id(&crate::sim_world::WorldScope::borrowed(sim_world, rec.scope.owner));
+        host.player = crate::hud::hud_views::local_player_id(sim_world);
         hack.place_unit(host, [x, y], sim_world)
     })
 }

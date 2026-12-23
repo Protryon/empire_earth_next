@@ -48,16 +48,17 @@ use crate::sim_world::WorldScope;
 /// during dispatch, so read them at the point of use.
 pub(crate) struct ScreenWorld<'t> {
     #[cfg(test)]
-    pub(crate) token: &'t WorldRead<'t>,
-    pub(crate) live: Option<ee_sim::world::WorldView<'t>>,
+    world: &'t ee_sim::World,
+    live: Option<ee_sim::world::WorldView<'t>>,
 }
 
 impl<'t> ScreenWorld<'t> {
-    pub(crate) fn new(scope: &'t WorldScope) -> Self {
+    /// Takes the World itself: the scope of a panel's call keeps no World to read from.
+    pub(crate) fn new(world: &'t ee_sim::World) -> Self {
         Self {
             #[cfg(test)]
-            token: scope.token(),
-            live: scope.token().arena().and_then(|world| scope.view_in(world)),
+            world,
+            live: ee_sim::world::WorldView::header_of(world),
         }
     }
 
@@ -72,8 +73,9 @@ impl<'t> ScreenWorld<'t> {
 
     #[cfg(test)]
     fn hud(&self) -> Option<HudWorld<'t>> {
-        let (rts, fields) = TEST_WORLD.get()?;
-        Some(HudWorld { rts, fields, token: self.token })
+        let published = || self.live.map(|view| (*view.rts().get(), *view.fields().get()));
+        let (rts, fields) = TEST_WORLD.get().or_else(published)?;
+        Some(HudWorld { rts, fields, world: self.world })
     }
 }
 
@@ -82,7 +84,7 @@ impl<'t> ScreenWorld<'t> {
 struct HudWorld<'t> {
     rts: EeRtsWorldFields,
     fields: EeWorldFields,
-    token: &'t WorldRead<'t>,
+    world: &'t ee_sim::World,
 }
 
 #[cfg(test)]
@@ -95,7 +97,7 @@ impl<'t> HudWorld<'t> {
     }
     fn player(&self, index: usize) -> Option<PlayerView<'t>> {
         let p = *self.rts.mPlayers.get(index)?;
-        PlayerView::from_world_handle(self.token.arena()?, p as u64)
+        PlayerView::from_world_handle(self.world, p as u64)
     }
     fn player_handle(&self, index: usize) -> Option<u64> {
         let handle = *self.rts.mPlayers.get(index)? as u64;
@@ -140,53 +142,46 @@ pub(crate) fn with_test_world(rts: &EeRtsWorldFields, fields: &EeWorldFields) ->
 }
 
 /// `gWorld.GetCurrentPlayer()`.
-fn current<'t>(t: &'t WorldScope<'t>) -> Option<PlayerView<'t>> {
-    PlayerView::from_world_handle(t.token().arena()?, ScreenWorld::new(t).hud()?.current_player_handle()?)
+fn current(world: &ee_sim::World) -> Option<PlayerView<'_>> {
+    PlayerView::from_world_handle(world, ScreenWorld::new(world).hud()?.current_player_handle()?)
 }
 
-fn current_handle(t: &WorldScope) -> u64 {
-    ScreenWorld::new(t).hud().and_then(|v| v.current_player_handle()).unwrap_or(0)
+fn current_handle(world: &ee_sim::World) -> u64 {
+    ScreenWorld::new(world).hud().and_then(|v| v.current_player_handle()).unwrap_or(0)
 }
 
 /// Resolve the saved player-local ID and its arena generation in one read.
-pub(crate) fn local_unit(t: &WorldScope, id: u32, sim_world: &ee_sim::World) -> Option<(u64, ee_sim::ids::UnitId)> {
-    let player = ee_sim::ids::PlayerHandle::from_u64(current_handle(t))?;
-    (|world: &ee_sim::World| {
-        let handle = ee_sim::units::player_units::player_unit_in(world, player, id)?.as_handle();
-        Some((handle, world.units().id_of_handle(handle)?))
-    })(sim_world)
+pub(crate) fn local_unit(id: u32, world: &ee_sim::World) -> Option<(u64, ee_sim::ids::UnitId)> {
+    let player = ee_sim::ids::PlayerHandle::from_u64(current_handle(world))?;
+    let handle = ee_sim::units::player_units::player_unit_in(world, player, id)?.as_handle();
+    Some((handle, world.units().id_of_handle(handle)?))
 }
 
 /// Snapshot the local selection before picking can re-enter the HUD.
 pub(crate) fn cursor_selection<'t>(
-    t: &'t WorldScope<'t>,
+    owner: Option<&'t crate::sim_world::WorldCell>,
     sim_world: &ee_sim::World,
 ) -> Option<crate::hud::hud_direct::EeScreensCursorRead<'t>> {
-    let player = PlayerView::from_world_handle(sim_world, current_handle(t))?;
+    let player = current(sim_world)?;
     let token = WorldRead::borrowed(sim_world);
     let selected = player.selected_group(&token)?;
     let player = ee_sim::ids::PlayerId::from_index(player.id() as usize);
     let group = ee_sim::ids::GroupId::from_raw(selected.handle());
     let first = sim_world.units().id_of_handle(selected.first_unit_handle());
-    Some(crate::hud::hud_direct::EeScreensCursorRead { owner: t.owner, player, group, first, target: None })
+    Some(crate::hud::hud_direct::EeScreensCursorRead { owner, player, group, first, target: None })
 }
 
-pub(crate) fn local_player_id(scope: &WorldScope) -> i32 {
-    current(scope).map_or(0, |player| player.id() as i32)
+pub(crate) fn local_player_id(world: &ee_sim::World) -> i32 {
+    current(world).map_or(0, |player| player.id() as i32)
 }
 
 pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> Option<GroupId> {
-    let t = &WorldScope::borrowed(sim_world, None);
-    GroupId::from_raw(current(t)?.hot_key_group_handle(index as usize))
+    GroupId::from_raw(current(sim_world)?.hot_key_group_handle(index as usize))
 }
 
 pub(crate) fn computer_player(index: u32, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
-    let t = &WorldScope::borrowed(sim_world, None);
-    {
-        let player =
-            PlayerView::from_world_handle(sim_world, ScreenWorld::new(t).hud()?.player_handle(index as usize)?)?;
-        player.computer_player_key()
-    }
+    let handle = ScreenWorld::new(sim_world).hud()?.player_handle(index as usize)?;
+    PlayerView::from_world_handle(sim_world, handle)?.computer_player_key()
 }
 
 /// The timer can still be nonzero after the final improvement leaves the queue.
@@ -205,7 +200,7 @@ pub(crate) fn portrait_queue(handle: UnitHandle, sim_world: &ee_sim::World) -> (
 
 /// The current player's `mSelectedGroup`.
 fn group<'t>(t: &'t WorldScope<'t>) -> Option<GroupView<'t>> {
-    current(t)?.selected_group(t.token())
+    current(t.token().arena()?)?.selected_group(t.token())
 }
 
 fn unit<'t>(t: &'t WorldScope<'t>, handle: i64) -> Option<UnitView<'t>> {
@@ -213,8 +208,8 @@ fn unit<'t>(t: &'t WorldScope<'t>, handle: i64) -> Option<UnitView<'t>> {
 }
 
 /// The unit's `mPlayer == gWorld.GetCurrentPlayer()`.
-fn is_local(t: &WorldScope, u: &UnitView<'_>) -> bool {
-    u.player().map_or(0, |p| p.handle()) == current_handle(t)
+fn is_local(u: &UnitView<'_>, world: &ee_sim::World) -> bool {
+    u.player().map_or(0, |p| p.handle()) == current_handle(world)
 }
 
 /// The unit's class's `mCategory` and `mUnitType` (0 without a class).
@@ -228,8 +223,8 @@ fn unit_type(u: &UnitView<'_>) -> u64 {
 
 /// `gWorld.mCurrentPlayer` (0 without a world).
 #[cfg(test)]
-pub(crate) fn current_player_index(scope: &WorldScope) -> i64 {
-    ScreenWorld::new(scope).hud().map_or(0, |w| w.current_player_index())
+pub(crate) fn current_player_index(world: &ee_sim::World) -> i64 {
+    ScreenWorld::new(world).hud().map_or(0, |w| w.current_player_index())
 }
 
 /// The unit `handle`'s `GetUnitID()` (0 for none).
@@ -239,18 +234,17 @@ pub(crate) fn unit_id(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
 }
 
 pub(crate) fn in_cinematic(world: &ee_sim::World) -> bool {
-    ScreenWorld::new(&WorldScope::borrowed(world, None)).in_cinematic()
+    ScreenWorld::new(world).in_cinematic()
 }
 
 /// The current player's `mSelectedViewedUnit`.
 pub(crate) fn viewed_unit(world: &ee_sim::World) -> Option<PanelUnit> {
-    let scope = WorldScope::borrowed(world, None);
-    UnitHandle::from_u64(current(&scope)?.selected_viewed_unit_handle()).map(PanelUnit)
+    UnitHandle::from_u64(current(world)?.selected_viewed_unit_handle()).map(PanelUnit)
 }
 
 /// The current player's unit with this saved ID.
 pub(crate) fn player_unit(id: u32, world: &ee_sim::World) -> Option<PanelUnit> {
-    let (handle, _) = local_unit(&WorldScope::borrowed(world, None), id, world)?;
+    let (handle, _) = local_unit(id, world)?;
     UnitHandle::from_u64(handle).map(PanelUnit)
 }
 
@@ -273,7 +267,7 @@ impl PanelUnit {
     }
 
     pub(crate) fn traits(self, world: &ee_sim::World) -> UnitTraits {
-        let local = current_handle(&WorldScope::borrowed(world, None));
+        let local = current_handle(world);
         crate::gamecpp::records::read_unit_in(
             crate::gamecpp::records::UnitKey::of(self.0),
             |world, u| {
@@ -296,7 +290,7 @@ impl PanelUnit {
     }
 
     pub(crate) fn on_map_and_local(self, world: &ee_sim::World) -> bool {
-        self.view(world).is_some_and(|unit| unit.has_tile_node() && is_local(&WorldScope::borrowed(world, None), &unit))
+        self.view(world).is_some_and(|unit| unit.has_tile_node() && is_local(&unit, world))
     }
 
     pub(crate) fn is_airport(self, world: &ee_sim::World) -> bool {
@@ -305,7 +299,7 @@ impl PanelUnit {
 
     /// The complex unit is the current player's.
     pub(crate) fn is_local(self, world: &ee_sim::World) -> bool {
-        self.complex_view(world).is_some_and(|unit| is_local(&WorldScope::borrowed(world, None), &unit))
+        self.complex_view(world).is_some_and(|unit| is_local(&unit, world))
     }
 
     pub(crate) fn is_worker(self, world: &ee_sim::World) -> bool {
@@ -389,8 +383,7 @@ impl IconUnit {
 
 /// The portrait resolves the selected complex unit on each read.
 pub(crate) fn portrait_local(handle: UnitHandle, world: &ee_sim::World) -> bool {
-    let scope = WorldScope::borrowed(world, None);
-    unit(&scope, handle.raw() as i64).is_some_and(|u| is_local(&scope, &u))
+    UnitView::from_world_handle(world, handle.raw_u64()).is_some_and(|u| is_local(&u, world))
 }
 
 pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> i32 {
@@ -473,14 +466,12 @@ impl<'a> Targets<'a, '_> {
 }
 
 pub(crate) fn own_live(handle: usize, sim_world: &ee_sim::World) -> bool {
-    let t = &WorldScope::borrowed(sim_world, None);
-    unit(t, handle as i64).is_some_and(|u| u.hit_points() > 0 && is_local(t, &u))
+    UnitView::from_world_handle(sim_world, handle as u64).is_some_and(|u| u.hit_points() > 0 && is_local(&u, sim_world))
 }
 
 pub(crate) fn selection_takes_facing(sim_world: &ee_sim::World) -> bool {
     {
-        let t = &WorldScope::borrowed(sim_world, None);
-        let Some(player) = current(t) else { return false };
+        let Some(player) = current(sim_world) else { return false };
         {
             let world = sim_world;
             PlayerGroups::in_world(world, player.handle()).is_some_and(|groups| {
@@ -492,22 +483,22 @@ pub(crate) fn selection_takes_facing(sim_world: &ee_sim::World) -> bool {
     }
 }
 
-pub(crate) fn has_player(t: &WorldScope) -> bool {
-    current(t).is_some()
+pub(crate) fn has_player(world: &ee_sim::World) -> bool {
+    current(world).is_some()
 }
 
 /// The current player's `mResourceCaps[resource + 2]`, kept in the table.
-pub(crate) fn resource(t: &WorldScope, resource: i64) -> i32 {
-    current(t).map_or(0, |p| p.player().saved.mResourceCaps[(resource + 2).clamp(0, 6) as usize])
+pub(crate) fn resource(resource: i64, world: &ee_sim::World) -> i32 {
+    current(world).map_or(0, |p| p.player().saved.mResourceCaps[(resource + 2).clamp(0, 6) as usize])
 }
 
-pub(crate) fn victory_enabled(t: &WorldScope) -> bool {
-    ScreenWorld::new(t).hud().is_some_and(|w| w.victory_enabled())
+pub(crate) fn victory_enabled(world: &ee_sim::World) -> bool {
+    ScreenWorld::new(world).hud().is_some_and(|w| w.victory_enabled())
 }
 
 /// The current player's `mGameResult`.
-pub(crate) fn game_result(t: &WorldScope) -> i32 {
-    current(t).map_or(0, |p| p.player().saved.mGameResult as i32)
+pub(crate) fn game_result(world: &ee_sim::World) -> i32 {
+    current(world).map_or(0, |p| p.player().saved.mGameResult as i32)
 }
 
 /// `ee_screenscpp_hot_key_units`' snapshot: the current player's units (its `mFirstUnit` list) as the hot keys see
@@ -522,8 +513,7 @@ pub(crate) fn hot_key_units(
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     complexes.clear();
     {
-        let t = &WorldScope::borrowed(sim_world, None);
-        let Some(player) = current(t) else { return Vec::new() };
+        let Some(player) = current(sim_world) else { return Vec::new() };
         let first = player.player().objects.mFirstUnit.raw();
         let group = player.selected_group_handle();
         let target = Ge3DPoint { x: target[0], y: target[1], z: 0.0 };
@@ -600,9 +590,11 @@ pub(crate) fn diplomacy_player(
     human: impl FnOnce() -> bool,
     sim_world: &ee_sim::World,
 ) -> Option<EeScreensDiplomacyPlayer> {
-    let t = &WorldScope::borrowed(sim_world, None);
     {
-        let p = PlayerView::from_world_handle(sim_world, ScreenWorld::new(t).hud()?.player_handle(index as usize)?)?;
+        let p = PlayerView::from_world_handle(
+            sim_world,
+            ScreenWorld::new(sim_world).hud()?.player_handle(index as usize)?,
+        )?;
         let saved = &p.player().saved;
         let caps: [i32; 7] = saved.mResourceCaps;
         let enemies: [u32; 17] = saved.mEnemies;
@@ -668,8 +660,7 @@ pub(crate) struct WorldState {
 
 /// The world's state in one read, all zero without a world.
 pub(crate) fn world_state(sim_world: &ee_sim::World) -> WorldState {
-    let scope = WorldScope::borrowed(sim_world, None);
-    let Some(w) = ScreenWorld::new(&scope).hud() else { return WorldState::default() };
+    let Some(w) = ScreenWorld::new(sim_world).hud() else { return WorldState::default() };
     #[cfg(not(test))]
     let (rts, fields) = (*w.rts().get(), *w.fields().get());
     #[cfg(test)]
@@ -689,8 +680,7 @@ pub(crate) fn world_state(sim_world: &ee_sim::World) -> WorldState {
 
 /// `read` of the current player, `None` without one.
 pub(crate) fn of_current_player<R>(sim_world: &ee_sim::World, read: impl FnOnce(PlayerView<'_>) -> R) -> Option<R> {
-    let scope = WorldScope::borrowed(sim_world, None);
-    let handle = ScreenWorld::new(&scope).hud()?.current_player_handle()?;
+    let handle = ScreenWorld::new(sim_world).hud()?.current_player_handle()?;
     PlayerView::from_world_handle(sim_world, handle).map(read)
 }
 
@@ -701,11 +691,11 @@ pub(crate) fn airport_selected(player: PlayerView<'_>, sim_world: &ee_sim::World
 }
 
 pub(crate) fn player_count(sim_world: &ee_sim::World) -> u32 {
-    ScreenWorld::new(&WorldScope::borrowed(sim_world, None)).hud().map_or(0, |w| w.num_players() as u32)
+    ScreenWorld::new(sim_world).hud().map_or(0, |w| w.num_players() as u32)
 }
 
 pub(crate) fn player_exists(index: u32, sim_world: &ee_sim::World) -> bool {
-    ScreenWorld::new(&WorldScope::borrowed(sim_world, None))
+    ScreenWorld::new(sim_world)
         .hud()
         .and_then(|w| PlayerView::from_world_handle(sim_world, w.player_handle(index as usize)?))
         .is_some()
@@ -713,7 +703,7 @@ pub(crate) fn player_exists(index: u32, sim_world: &ee_sim::World) -> bool {
 
 /// The current player's `mCivilizationChosen`.
 pub(crate) fn civilization_chosen(sim_world: &ee_sim::World) -> bool {
-    current(&WorldScope::borrowed(sim_world, None)).is_some_and(|p| p.player().saved.mCivilizationChosen)
+    current(sim_world).is_some_and(|p| p.player().saved.mCivilizationChosen)
 }
 
 /// `EEStatusBoxView`: the unit `handle`'s values the status box shows (`two_bars`: the box has its third and fourth
@@ -726,8 +716,7 @@ pub(crate) fn status_box_view(
 ) -> EeScreensHudUnit {
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     {
-        let t = &WorldScope::borrowed(sim_world, None);
-        let published = ScreenWorld::new(t).hud();
+        let published = ScreenWorld::new(sim_world).hud();
         read_unit_in(
             UnitKey::of(unit),
             |world, u| {

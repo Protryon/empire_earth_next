@@ -487,6 +487,9 @@ pub(crate) fn mf_first_clear(rec: &mut FormCallHead) {
 pub(crate) fn mf_has_first(rec: &FormCallHead) -> bool {
     rec.o.mFirst.is_some()
 }
+pub(crate) fn mf_unit_load(call: &mut FormCallHead, unit: u32, sim_world: &ee_sim::World) {
+    call.o.mUnit = crate::hud::hud_views::local_unit(unit, sim_world).map(|(_, generation)| generation);
+}
 pub(crate) fn mf_unit(rec: &FormCallHead, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     sim_world.units().key_of(rec.o.mUnit?)
 }
