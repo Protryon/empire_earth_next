@@ -1,5 +1,6 @@
 //! The running game as the mods' handlers see it. The host implements [`Game`] over its world; nothing here knows how.
 
+use crate::editor::Editor;
 use ee_data::mod_commands::CommandValue;
 use ee_data::mod_events::ScriptValue;
 use ee_data::traits::LayerChoice;
@@ -105,6 +106,10 @@ pub trait Game {
     fn watching(&self) -> Option<PlayerNumber>;
     /// Which of the 5 sets of pictures the panels of this machine's game have.
     fn panel_age(&self) -> Option<u32>;
+    /// The scenario editor, for the handlers of what this machine shows, while it is open.
+    fn editor(&self) -> Option<&dyn Editor> {
+        None
+    }
     /// Sends a command of the mod `owner` (its id) as this machine's player -> false when the game takes no input now.
     fn send(&self, owner: &str, name: &str, values: Vec<CommandValue>) -> Result<bool, String>;
     /// A property's value, by its place in [`crate::Loaded::properties`] and what it belongs to (0 for the game).

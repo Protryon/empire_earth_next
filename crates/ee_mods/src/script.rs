@@ -9,6 +9,7 @@
 //! arena, crosses back (`answer`).
 
 use crate::civilizations::{BuilderCategory, Premade, TagTrait};
+use crate::editor::{self, EditorParts};
 use crate::game::{Game, PlayerNumber};
 use crate::handlers::{CommandHandler, Event, Handler, Handlers, Kept};
 use crate::ini::Ini;
@@ -23,7 +24,7 @@ use crate::ui::ops::Asked;
 use crate::ui::screens::Screens;
 use crate::Options;
 use ee_data::mod_commands::CommandValue;
-use ee_data::mod_events::{Property, PropertyOf, ScriptValue};
+use ee_data::mod_events::{Property, PropertyOf, ScriptValue, ViewEvent};
 use ee_lua::limits::Meter;
 use ee_lua::{
     lua_upvalueindex, Callback, Context, Function, Hook, JobType, Vm, LUA_MASKCOUNT, LUA_OK, LUA_REGISTRYINDEX,
@@ -48,7 +49,7 @@ const HANDLER_LIMIT: u64 = 20_000_000;
 const MAIN_SCRIPT: &str = "main.lua";
 
 /// What OpenEE64 has in `ee` and this game has not.
-const NOT_YET: &[&str] = &["editor_actions", "machine", "net"];
+const NOT_YET: &[&str] = &["machine", "net"];
 
 /// What a run of the scripts is for, after the first one, which makes the tables. Each part has Lua states of its own.
 #[derive(Clone)]
@@ -91,6 +92,7 @@ pub struct Session {
     /// The mods' forms on this machine's screen; there are some in the presentation's states only.
     pub(crate) screens: Screens,
     pub properties: Vec<Property>,
+    pub(crate) editor: EditorParts,
     files_ran: BTreeSet<String>,
     /// The names of things that were named and are not there.
     unmade: Vec<String>,
@@ -133,6 +135,7 @@ impl Session {
             screen_handlers: Vec::new(),
             screens: Screens::default(),
             properties: Vec::new(),
+            editor: EditorParts::default(),
             files_ran: BTreeSet::new(),
             unmade: Vec::new(),
             rule_paths: vec![RulePath::default()],
@@ -160,6 +163,11 @@ impl Session {
                 cause.name()
             )),
         }
+    }
+
+    /// Whether the event's handler is the one that runs.
+    pub(crate) fn hears(&self, event: ViewEvent) -> bool {
+        self.cause == Some(Cause::Event(Event::View(event)))
     }
 
     /// One of the running mod's Lua files, as it was when it was first read.
@@ -195,6 +203,8 @@ pub(crate) struct Job<'a> {
 pub(crate) enum Cause {
     Event(Event),
     Command,
+    /// A key of the scenario editor's.
+    Key,
     /// A control or a form of a mod's.
     Screen,
 }
@@ -204,6 +214,7 @@ impl Cause {
         match self {
             Cause::Event(event) => event.name(),
             Cause::Command => "a command",
+            Cause::Key => "a key of the scenario editor",
             Cause::Screen => "a mod's screen",
         }
     }
@@ -444,7 +455,7 @@ impl Args {
         self.value(at).text().ok_or_else(|| format!("{what} is a text"))
     }
 
-    fn number(&self, at: usize, what: &str) -> Done<f64> {
+    pub(crate) fn number(&self, at: usize, what: &str) -> Done<f64> {
         if let Arg::Number(n) = self.value(at) {
             Ok(*n)
         } else {
@@ -462,7 +473,7 @@ impl Args {
 }
 
 /// What a function of a script does, apart from Lua.
-trait Op {
+pub(crate) trait Op {
     /// Whether only the scripts' first run does it.
     const DECLARES: bool;
     fn run(s: &mut Session, args: &Args) -> Done<Out>;
@@ -579,7 +590,7 @@ fn push(l: Context<'_>, flat: Flat<'_>) -> i32 {
     1
 }
 
-const fn function<T: Op>() -> Function {
+pub(crate) const fn function<T: Op>() -> Function {
     Function::new::<Native<T>>()
 }
 
@@ -689,19 +700,11 @@ ops! {
         Ok(Out::Bool((s.has_aoc() && id.eq_ignore_ascii_case(AOC)) || s.ran.iter().any(|m| m.eq_ignore_ascii_case(&id))))
     }
     /// `ee.<name>` that `ee` does not hold.
-    NoMember(s, a) {
-        let name = a.text(1, "a member of ee")?;
-        if !NOT_YET.contains(&name.as_str()) {
-            return Err(format!("there is no ee.{name}"));
-        }
-        if !s.skip_unsupported {
-            return Err(format!("ee.{name}: this game does not have it yet"));
-        }
-        s.say(&format!("SKIPPED ee.{name}: this game does not have it yet"));
-        Ok(Out::Nil)
-    }
+    NoMember(s, a) { no_member(s, &a.text(1, "a member of ee")?, "ee", NOT_YET) }
     /// `ee.ui.<name>` that `ee.ui` does not hold.
-    NoScreenMember(s, a) { crate::ui::ops::no_member(s, a) }
+    NoScreenMember(s, a) {
+        no_member(s, &a.text(1, "a member of ee.ui")?, "ee.ui", &[])
+    }
     FrozenGlobal(_s, a) {
         let name = a.value(1).text().unwrap_or_default();
         Err(format!(
@@ -889,6 +892,18 @@ ops! {
         }
         Ok(Out::Nil)
     }
+}
+
+/// The error for a member that a table of the scripts' does not hold; nil for one to go on past.
+fn no_member(s: &mut Session, name: &str, of: &str, not_yet: &[&str]) -> Done<Out> {
+    if !not_yet.contains(&name) {
+        return Err(format!("there is no {of}.{name}"));
+    }
+    if !s.skip_unsupported {
+        return Err(format!("{of}.{name}: this game does not have it yet"));
+    }
+    s.say(&format!("SKIPPED {of}.{name}: this game does not have it yet"));
+    Ok(Out::Nil)
 }
 
 fn row_get(s: &mut Session, row: RowRef, a: &Args) -> Done<Out> {
@@ -1241,7 +1256,7 @@ fn set_up(l: Context<'_>) {
     set_function(l, c"statistics", machine::SOUND_STATISTICS);
     l.set_field(-2, c"sound");
     l.new_table();
-    for (name, f) in crate::ui::ops::FUNCTIONS {
+    for (name, f) in crate::ui::ops::FUNCTIONS.into_iter().chain(editor::FUNCTIONS) {
         set_function(l, name, f);
     }
     l.new_table();
@@ -1251,6 +1266,7 @@ fn set_up(l: Context<'_>) {
     l.new_table();
     set_function(l, c"active", function::<ModsActive>());
     l.set_field(-2, c"mods");
+    editor::set_up_actions(l);
     l.new_table();
     set_function(l, c"category", function::<CivBuilderCategory>());
     l.set_field(-2, c"civ_builder");
@@ -1368,7 +1384,7 @@ pub fn run(session: Session) -> (Session, Result<Option<Kept>, String>) {
     let mut session = session;
     session.files_ran.clear();
     session.instructions = 0;
-    let asked = |s: &Session| s.handlers.len() + s.commands.len() + s.screen_handlers.len();
+    let asked = |s: &Session| s.handlers.len() + s.commands.len() + s.screen_handlers.len() + s.editor.keys.len();
     let (of, before) = (session.current, asked(&session));
     let session = RefCell::new(session);
     let mut vm = Vm::new((), MEMORY_LIMIT, HASH_SEED);

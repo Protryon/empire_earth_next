@@ -754,3 +754,33 @@ The 180-second rule can only act after satisfying the
 90-second condition. Count this as exploratory evidence.
 Keep the separate test of the three-minute timer on
 1417–1544 intact.
+
+## Repeat group destinations on unselected maps
+
+[Remembering the last retreat](CLASSIC_RETREAT_ROLLS.md)
+saved 490 citizens across the twelve selected games but
+cost one on the ordinary draws alone. It also cost military
+exchange. Test this exact rule on 1545–1560. These maps have
+not been inspected. Share the original hospital controls
+with the guard and Temple tests while keeping each candidate
+separate. Use the same seat rule, four offsets and clocks.
+Run the first four maps first as a check on the receipts.
+Keep all sixteen in the result.
+
+Look for fewer repeat selections over all workers, fewer
+deaths among the first workers kept moving, fewer deaths
+in the first two and ten minutes and a smaller worst death
+toll on each map. Check that a reduction in repeated
+destinations does not cause a rise in dangerous changes
+of direction. Count payment for Bronze, worker income,
+troop losses, military exchange and the weakest score in
+deposits after losses. Extend one-sided timeouts to 300.
+Report unchanged games and maps as well as triggers. On
+unchanged games require identical ticks and gameplay events
+except for the extra diagnostic notice.
+
+If early protection and performance on the weak rolls
+hold and there is no major outcome regression, reserve
+1577–1592 for both seats and all four offsets before
+shipping. If a failure suggests a different rule, test
+the change on known failures before using new maps.

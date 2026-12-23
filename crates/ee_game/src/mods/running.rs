@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{EventSet, ScriptValue, SimEvent};
+use ee_mods::editor::Editor;
 use ee_mods::{Change, Game, GameKind, Part, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
 use ee_sim::ids::PlayerId;
 use ee_sim::mods::PlayerChange;
@@ -128,7 +129,7 @@ pub(crate) fn send_command(owner: &str, name: &str, values: Vec<CommandValue>, w
 }
 
 /// Whether the scenario editor edits the world: a scenario that is tested from it is a game.
-fn is_edited(world: &World) -> bool {
+pub(super) fn is_edited(world: &World) -> bool {
     crate::ui_runtime::ui_objects::in_scenario_editor() && !world.world_record.mGameScreenActive
 }
 
@@ -209,17 +210,24 @@ enum Access<'a> {
 /// The game during one event's handlers.
 pub(super) struct Seen<'a> {
     world: Access<'a>,
+    /// For the handlers of what this machine shows.
+    editor: Option<Box<dyn Editor + 'a>>,
 }
 
 impl<'a> Seen<'a> {
     /// The game for a handler of the simulation's.
     fn changing(owner: &'static WorldCell, world: &'a mut World, saving: bool) -> Self {
-        Seen { world: Access::Change { owner, saving, world: RefCell::new(world) } }
+        Seen { world: Access::Change { owner, saving, world: RefCell::new(world) }, editor: None }
     }
 
     /// The game for handlers that change nothing.
     pub(super) fn reading(world: &'a World) -> Self {
-        Seen { world: Access::Read(world) }
+        Seen { world: Access::Read(world), editor: None }
+    }
+
+    /// The same with the scenario editor when it is open, for the handlers of what this machine shows.
+    pub(super) fn showing(world: &'a World) -> Self {
+        Seen { world: Access::Read(world), editor: super::open_editor(world) }
     }
 }
 
@@ -334,6 +342,10 @@ impl Game for Seen<'_> {
             Some(i64::from(world.tech().tree_fields(tree).mMediaID))
         })?;
         MEDIA.iter().position(|&m| m == media).map(|at| at as u32 + 1)
+    }
+
+    fn editor(&self) -> Option<&dyn Editor> {
+        self.editor.as_deref()
     }
 
     fn send(&self, owner: &str, name: &str, values: Vec<CommandValue>) -> Result<bool, String> {

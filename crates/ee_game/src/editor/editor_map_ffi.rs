@@ -84,7 +84,18 @@ pub(crate) fn capture_blank_map_inputs() {
 }
 
 pub(crate) fn create_from_model(sim_world: &mut ee_sim::World) {
-    if let Some(tab) = shown_tab() {
+    create_after(None, sim_world);
+}
+
+/// Makes the map unless a mod holds it back. `after` is the mod that held it and lets it go: only the ones after it
+/// are asked again.
+pub(crate) fn create_after(after: Option<usize>, sim_world: &mut ee_sim::World) {
+    let Some(tab) = shown_tab() else { return };
+    let (mode, size) = {
+        let model = tab.model.lock();
+        (model.map_mode, model.map.size_line())
+    };
+    if crate::mods::editor::creates_map(sim_world, mode, size, after) {
         tab.create_from_model(&mut Host(sim_world));
     }
 }

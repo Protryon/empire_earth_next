@@ -1,6 +1,7 @@
 //! Own scenario editor state by world form and dispatch lifecycle, input and tab callbacks.
 //! Posted actions retain the current editor for the duration of each callback.
 
+use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::string_ids;
 
@@ -42,6 +43,7 @@ pub(crate) fn construct_editor(
             crate::hud::hud_direct::resource_string(i64::from(string_ids::IDS_SE_MAP_NONE)).unwrap_or_default(),
         );
     }
+    crate::mods::editor::made(sim_world);
 }
 
 /// The reader must not call the host or reenter the registry.
@@ -69,6 +71,39 @@ pub(super) fn building_tab(
 /// A radio check can immediately run the elevation file callback. Publish the mode first.
 pub(crate) fn select_map_mode(shell: Option<FormKey>, mode: crate::editor::editor_map::MapMode) {
     update_model(shell, |model| model.map_mode = mode);
+}
+
+pub(crate) fn is_open() -> bool {
+    EDITORS.current().is_some()
+}
+
+/// The current editor's model, also while it is being made or closed.
+pub(crate) fn current_model() -> Option<EditorModel> {
+    EDITORS.current().map(|editor| editor.snapshot())
+}
+
+/// What the mods give the editor, with the shortcuts of their keys.
+pub(crate) fn take_mods(panel: crate::editor::editor_mods::ModPanel) {
+    use ee_mods::editor::KeyMoment;
+    let Some(editor) = EDITORS.current() else { return };
+    let panel = std::sync::Arc::new(panel);
+    editor.model.lock().mods = panel.clone();
+    let shortcuts = crate::input::hud_shortcuts::live::Owner::Editor(&editor);
+    // (the newest of equal shortcuts fires first, and the mods' go in their order)
+    for (at, key) in panel.heard_keys().rev() {
+        let event = Some(UiEvent::new(EditorEvent::ModKey(at)));
+        let events = match key.moment {
+            KeyMoment::Press => [event, None, None, None],
+            KeyMoment::Held => [None, event, None, None],
+            KeyMoment::Release => [None, None, event, None],
+        };
+        let modifier = |at: usize| key.modifiers.get(at).map_or(ee_base::input::hotkey::KEY_NONE, |key| *key as u32);
+        shortcuts.register(0, key.key as u32, [modifier(0), modifier(1), modifier(2)], events, true);
+    }
+}
+
+pub(crate) fn mod_panel(shell: Option<FormKey>) -> std::sync::Arc<crate::editor::editor_mods::ModPanel> {
+    read_editor(shell, |form| form.model.lock().mods.clone()).unwrap_or_default()
 }
 
 /// Edit one form's state without accessing its controls. Do not call the host from the edit.
@@ -328,6 +363,13 @@ pub(crate) fn select_unit_palette(
     change_unit_list(shell, |model| model.unit_palette = palette, sim_world);
 }
 
+/// Fills the unit list again, as another palette does.
+pub(crate) fn refill_unit_list(sim_world: &mut ee_sim::World) {
+    let shell = EDITORS.current().map(|editor| editor.shell());
+    // (no palette: the list differs from the one asked for)
+    change_unit_list(shell, |model| model.unit_state.type_mode = -1, sim_world);
+}
+
 fn change_unit_list(shell: Option<FormKey>, change: impl FnOnce(&mut EditorModel), sim_world: &mut ee_sim::World) {
     use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
     let units = read_editor(shell, |form| {
@@ -436,6 +478,10 @@ pub(crate) fn show_panels(show: bool) {
 pub(crate) fn deliver(event: EditorEvent, sim_world: &mut ee_sim::World) -> i32 {
     let Some(form) = EDITORS.current() else { return 0 };
     match event {
+        EditorEvent::ModKey(key) => {
+            crate::mods::editor::key(sim_world, key);
+            0
+        }
         EditorEvent::SaveTriggers => EditorForm::save_triggers(&mut Host, sim_world),
         EditorEvent::Viewport { rectangle, hidden } => {
             form.run(&mut Host, FormCommand::SetView { rectangle, hidden }, sim_world);
@@ -463,6 +509,9 @@ pub(crate) fn update_input(
     use crate::ui_runtime::ui_helpers::WorldInput;
     EDITORS.dispatch(world.key(), |editor| match pass {
         WorldInput::Keyboard => {
+            if !editor.model.lock().suspended {
+                crate::mods::editor::run_asked(sim_world);
+            }
             if editor.update_keyboard(&mut Host, sim_world) {
                 crate::input::hud_shortcuts::live::Owner::Editor(editor).dispatch(sim_world);
             }
@@ -505,6 +554,7 @@ pub(crate) fn editor_slot(
 
 /// Keep the editor available to action callbacks until all owned resources are released.
 fn destroy_editor(form_state: &EditorForm, sim_world: &mut ee_sim::World) {
+    crate::mods::editor::closed(sim_world);
     form_state.destroy(&mut Host, sim_world);
     crate::input::camera_ffi::reset_grab(crate::input::camera::View::Editor);
     let shortcuts = core::mem::take(&mut *form_state.shortcuts.lock().unwrap_or_else(|e| e.into_inner()));
