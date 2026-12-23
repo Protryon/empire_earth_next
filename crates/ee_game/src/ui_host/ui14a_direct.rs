@@ -6,7 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::num::NonZeroUsize;
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{PlayerHandle, UnitHandle};
 
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
@@ -276,8 +276,8 @@ pub(crate) fn uh_send_load(unit_type: i32) {
 // ---- the improvement button's (EEUIBUpgrade.cpp)
 
 /// `unit->mUnitClass->GetUnitType()` (a `long`).
-pub(crate) fn up_unit_type(unit: usize, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::with_class(class_of(unit, sim_world), |rec| rec.fields.mUnitType, sim_world) as i32 as i64
+pub(crate) fn up_unit_type(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
+    class_read(unit, |class| class.mUnitType, sim_world) as i32 as i64
 }
 pub(crate) fn up_class_exists(unit_type: i64, sim_world: &ee_sim::World) -> bool {
     r::uc_at_in(sim_world, unit_type as i32 as usize) != 0
@@ -392,17 +392,17 @@ pub(crate) fn mg_player_human(player: usize, sim_world: &ee_sim::World) -> bool 
 
 // ---- the icon bar's (EEUICUnitIconBar.cpp)
 
-pub(crate) fn ib_class_transport(unit: usize, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_transport(ee_sim::ids::UnitClassHandle::from_raw(class_of(unit, sim_world)), sim_world)
+pub(crate) fn ib_class_transport(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    uc_is::is_transport(r::class_of(unit, sim_world), sim_world)
 }
-pub(crate) fn ib_class_air_base(unit: usize, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_air_base(ee_sim::ids::UnitClassHandle::from_raw(class_of(unit, sim_world)), sim_world)
+pub(crate) fn ib_class_air_base(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    uc_is::is_air_base(r::class_of(unit, sim_world), sim_world)
 }
-pub(crate) fn ib_class_paratrooper_bomber(unit: usize, sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::records::with_class(class_of(unit, sim_world), |rec| rec.fields.mIsParatrooperBomber, sim_world)
+pub(crate) fn ib_class_paratrooper_bomber(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    class_read(unit, |class| class.mIsParatrooperBomber, sim_world)
 }
-pub(crate) fn ib_class_family(unit: usize, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::records::with_class(class_of(unit, sim_world), |rec| rec.fields.mFamily, sim_world) as i64
+pub(crate) fn ib_class_family(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
+    class_read(unit, |class| class.mFamily, sim_world) as i64
 }
 
 // ---- the mini map's and the events' sends
@@ -479,12 +479,12 @@ pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::Wor
 /// `(mFirst = the selected group's first unit) != NULL`.
 pub(crate) fn mf_first_from_group(rec: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {
     let first = crate::ui_runtime::uit_world::selected_first_unit(sim_world);
-    rec.o.mFirst = r::arena_unit_id(first as u64, sim_world);
-    first != 0
+    rec.o.mFirst = first.and_then(|unit| r::arena_unit_id(unit.raw_u64(), sim_world));
+    first.is_some()
 }
 pub(crate) fn mf_caster_first(rec: &mut FormCallHead, sim_world: &ee_sim::World) {
     let first = crate::ui_runtime::uit_world::selected_first_unit(sim_world);
-    rec.o.mCaster = r::arena_unit_id(first as u64, sim_world)
+    rec.o.mCaster = first.and_then(|unit| r::arena_unit_id(unit.raw_u64(), sim_world))
 }
 /// `gCommunications->GetIsGamePaused()`.
 pub(crate) fn mf_comms_paused() -> bool {
@@ -647,10 +647,6 @@ pub(crate) fn server_clear_load_responses() {
 pub(crate) fn ug_server_lost_after_loading() -> bool {
     crate::gamecpp::session_objs::with_current_client(|t| t.mServerLostAfterLoading)
 }
-/// `gWorld.GetCurrentPlayer()->mGroups[group]`.
-pub(crate) fn player_group(group: u32, sim_world: &ee_sim::World) -> usize {
-    crate::hud::hud_views::hot_key_group(group, sim_world)
-}
 
 // ---- the placements' world calls (placement_ffi.rs; were EEUIBuildGate.cpp's and EEUIBuildWall.cpp's shims)
 
@@ -775,22 +771,33 @@ pub(crate) fn md_set_entity_group(rec: &FormCallHead, group: i64, sim_world: &mu
 
 // ---- HUD improvement costs and eligibility
 
-fn upgrade_owner(unit: i64, sim_world: &ee_sim::World) -> (usize, u32) {
-    let ty =
-        crate::gamecpp::records::with_class(class_of(unit as usize, sim_world), |rec| rec.fields.mUnitType, sim_world);
-    (r::unit_player(unit as usize, sim_world), ty)
+/// The class of a unit that is there, read.
+fn class_read<R>(
+    unit: UnitHandle,
+    read: impl FnOnce(&ee_sim::world::unit_class_fields::EeUnitsUnitClassFields) -> R,
+    sim_world: &ee_sim::World,
+) -> R {
+    r::try_with_unit_class_in(unit, |class| read(&class.fields), sim_world).expect("live unit class")
 }
-pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ByteText, sim_world: &ee_sim::World) -> i64 {
-    let (player, ty) = upgrade_owner(unit, sim_world);
-    i64::from(player_economy(player, |e| e.can_buy(ty, attribute as i32, Some(reason), sim_world), sim_world))
+fn upgrade_owner(unit: UnitHandle, sim_world: &ee_sim::World) -> (usize, u32) {
+    (r::unit_player(unit, sim_world), class_read(unit, |class| class.mUnitType, sim_world))
 }
-pub(crate) fn improvement_maxed(unit: i64, attribute: i64, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn can_buy_improvement(
+    unit: UnitHandle,
+    attribute: i32,
+    reason: &mut ByteText,
+    sim_world: &ee_sim::World,
+) -> bool {
     let (player, ty) = upgrade_owner(unit, sim_world);
-    i64::from(player_economy(player, |e| e.maxed(ty, attribute as i32, sim_world), sim_world))
+    player_economy(player, |e| e.can_buy(ty, attribute, Some(reason), sim_world), sim_world)
 }
-pub(crate) fn improvement_level(unit: i64, attribute: i64, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn improvement_maxed(unit: UnitHandle, attribute: i32, sim_world: &ee_sim::World) -> bool {
     let (player, ty) = upgrade_owner(unit, sim_world);
-    i64::from(player_economy(player, |e| e.level(ty, attribute as i32), sim_world))
+    player_economy(player, |e| e.maxed(ty, attribute, sim_world), sim_world)
+}
+pub(crate) fn improvement_level(unit: UnitHandle, attribute: i32, sim_world: &ee_sim::World) -> i32 {
+    let (player, ty) = upgrade_owner(unit, sim_world);
+    player_economy(player, |e| e.level(ty, attribute), sim_world) as i32
 }
 
 // ---- the command buttons' production and calamity reads
@@ -935,10 +942,15 @@ pub(crate) fn hud_node_cost(rec: &mut FormCallHead, r: crate::hud::status_button
     let node = tt::live(research_node(rec, r.technology, sim_world));
     rec.text.with_wide(|text| crate::tech_tree::host::write_tech_cost(node, r.unit_type as i32, 1.0, text, sim_world))
 }
-pub(crate) fn improvement_cost(node: usize, unit: usize, factor: f32, out: &mut ByteText, sim_world: &ee_sim::World) {
-    let class =
-        crate::gamecpp::records::with_class(class_of(unit, sim_world), |rec| rec.fields.mUnitType, sim_world) as i32;
-    crate::tech_tree::host::write_tech_cost(tt::live(node), class, factor, out, sim_world)
+pub(crate) fn improvement_cost(
+    node: ee_sim::ids::TechNodeId,
+    unit: UnitHandle,
+    factor: f32,
+    out: &mut ByteText,
+    sim_world: &ee_sim::World,
+) {
+    let class = class_read(unit, |class| class.mUnitType, sim_world) as i32;
+    crate::tech_tree::host::write_tech_cost(node, class, factor, out, sim_world)
 }
 
 // ---- the media and the sounds (`EEMedia::Get`, `EESoundObject::Get`: the db tables' rows)
@@ -1405,11 +1417,11 @@ pub(crate) fn mg_time_left(unit: usize, queue: i64, sim_world: &ee_sim::World) -
     )
     .unwrap_or_default()
 }
-pub(crate) fn ib_goals_empty(unit: usize, sim_world: &ee_sim::World) -> bool {
-    ee_sim::units::goals::queue_len(unit as u64, 1, sim_world).unwrap_or(0) == 0
+pub(crate) fn ib_goals_empty(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    ee_sim::units::goals::queue_len(unit, 1, sim_world).unwrap_or(0) == 0
 }
-pub(crate) fn ib_goal_front_none(unit: usize, sim_world: &ee_sim::World) -> bool {
-    ee_sim::units::goals::queued_goal_in(unit as u64, 1, sim_world).is_none()
+pub(crate) fn ib_goal_front_none(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    ee_sim::units::goals::queued_goal_in(unit, 1, sim_world).is_none()
 }
 /// `mTarget->mTile->GetHeight()`.
 pub(crate) fn cur_t_tile_height(ctx: &CursorRead, sim_world: &ee_sim::World) -> f32 {

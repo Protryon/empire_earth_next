@@ -534,8 +534,8 @@ fn se_player_call(
 
 // ---- icon bar shims
 
-pub(crate) fn ib_queued_goal(unit: usize, goal: u64, sim_world: &ee_sim::World) -> bool {
-    ee_sim::units::goals::queued_goal_in(unit as u64, goal as u32 as usize, sim_world).is_some()
+pub(crate) fn ib_queued_goal(unit: UnitHandle, queue: u8, sim_world: &ee_sim::World) -> bool {
+    ee_sim::units::goals::queued_goal_in(unit, queue.into(), sim_world).is_some()
 }
 
 pub(crate) fn ib_select_these(ids: &[i32]) -> usize {
@@ -593,7 +593,7 @@ pub(crate) fn remove_cargo(shell: usize, sim_world: &mut ee_sim::World) {
 
 /// Turns a placed unit to `angle` where it stands.
 pub(crate) fn sh_turn_unit(
-    unit: usize,
+    unit: UnitHandle,
     angle: f32,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
@@ -608,8 +608,8 @@ pub(crate) fn sh_editor_selected_count() -> u32 {
     crate::editor::editor_form_ffi::selected_unit_count()
 }
 
-pub(crate) fn sh_editor_selected(index: u32, sim_world: &ee_sim::World) -> usize {
-    crate::editor::editor_form_ffi::selected_unit(index, sim_world)
+pub(crate) fn sh_editor_selected(index: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    UnitHandle::from_raw(crate::editor::editor_form_ffi::selected_unit(index, sim_world))
 }
 
 /// The key on the keyboard (`None` without a keyboard: it reads as released).
@@ -640,9 +640,9 @@ pub(crate) fn sh_screen_line(x: f32, y: f32) {
     geometry::SCREEN_LINE.set(crate::gamecpp::map::screen_line(p));
 }
 
-pub(crate) fn improvement_name(unit: i64, attr: i32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
     let fields = r::read_unit_in(
-        r::UnitKey::Handle(unit as usize),
+        r::UnitKey::of(unit),
         |world, u| {
             let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
             Some(world.class(upgrade.class_id()?)?.fields)
@@ -652,9 +652,9 @@ pub(crate) fn improvement_name(unit: i64, attr: i32, sim_world: &ee_sim::World) 
     ee_sim::units::improve::ee_units_improvement_name(&fields, attr)
 }
 
-pub(crate) fn improvement_gain(unit: r::UnitKey, level: i32, attr: i32, sim_world: &ee_sim::World) -> String {
+pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_world: &ee_sim::World) -> String {
     r::read_unit_in(
-        unit,
+        r::UnitKey::of(unit),
         |world, u| {
             let up = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
             let class = world.class(up.class_id()?)?;
@@ -677,13 +677,12 @@ pub(crate) fn improvement_gain(unit: r::UnitKey, level: i32, attr: i32, sim_worl
 
 pub(crate) fn begin_improvement(
     owner: &'static crate::sim_world::WorldCell,
-    unit: i64,
+    unit: UnitHandle,
     attribute: i32,
     buy: bool,
     game: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let unit = ee_sim::ids::UnitHandle::from_raw(unit as usize).expect("a unit to improve");
     let action =
         crate::gamecpp::game_actions_cpp_host::GameAction::new(crate::commands::game_actions::ActionKind::Upgrade);
     crate::commands::game_actions_ffi::upgrade_begin(

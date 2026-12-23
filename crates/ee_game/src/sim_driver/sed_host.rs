@@ -279,7 +279,8 @@ mod live {
         #[cfg(not(test))]
         {
             use crate::ui_host::ui15a_direct::{sh_editor_selected, sh_editor_selected_count};
-            (0..sh_editor_selected_count()).map(move |i| sh_editor_selected(i, sim_world))
+            (0..sh_editor_selected_count())
+                .map(move |i| ee_sim::ids::UnitHandle::opt_raw(sh_editor_selected(i, sim_world)))
         }
         #[cfg(test)]
         std::iter::empty()

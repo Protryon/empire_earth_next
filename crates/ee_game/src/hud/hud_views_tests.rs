@@ -206,7 +206,7 @@ fn hud_reads_over_the_views() {
     assert_eq!(selection_read.group, Some(group));
     assert_eq!(ee_sim::world::game_hooks::with_world(|world| selection_read.first_handle(world)), citizen_h);
     assert_eq!(ee_sim::world::game_hooks::with_world(|w| local_player_id(&WorldScope::borrowed(w, None))), 1);
-    assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_group(u32::MAX, sim_world)), 0);
+    assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_group(u32::MAX, sim_world)), None);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(1, sim_world)), None);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(u32::MAX, sim_world)), None);
     assert_eq!(
@@ -250,10 +250,10 @@ fn hud_reads_over_the_views() {
     // the icon bar, the portrait, the improvement and command buttons
     ee_sim::world::game_hooks::with_world(|world| {
         assert_eq!(icon_count(world), 2);
-        let citizen = selected_icon(0, world);
-        assert_eq!(citizen, IconUnit(c as u64));
+        let citizen = selected_icon(0, world).unwrap();
+        assert_eq!(citizen.0.raw_u64(), c as u64);
         assert_eq!(citizen.cargo_count(world), 1);
-        assert_eq!(citizen.cargo(0, world), IconUnit(cargo_h as u64));
+        assert_eq!(citizen.cargo(0, world).unwrap().0.raw_u64(), cargo_h as u64);
         assert_eq!(citizen.unit_type(world), 7);
         assert_eq!(citizen.id(world).raw(), 77);
         assert_eq!(citizen.tile(world), (5, -3));
@@ -264,7 +264,7 @@ fn hud_reads_over_the_views() {
         assert_eq!(portrait_production(c, world), 1234);
         assert_eq!(portrait_research(c, world), -1);
     });
-    assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).0, citizen_h);
+    assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).unwrap().0.raw_u64(), citizen_h);
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);
     ee_sim::world::game_hooks::with_world(|w| {
         use crate::hud::status_button_calls::{class_is_gate, class_name_id, class_present};
@@ -494,7 +494,7 @@ fn hud_reads_over_the_views() {
     let _missing_player = with_test_world(&world.rts, &world.fields);
     assert!(!ee_sim::world::game_hooks::with_world(|w| has_player(&WorldScope::borrowed(w, None))));
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 0);
-    assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).0, 0);
+    assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)), None);
     assert!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_units(false, [0.0; 2], &mut keep, sim_world))
         .is_empty());
     // SAFETY: the test's group

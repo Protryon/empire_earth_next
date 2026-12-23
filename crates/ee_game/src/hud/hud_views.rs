@@ -15,6 +15,7 @@
 // (the casts of the records' `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+use ee_sim::ids::{GroupId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::units::group_obj::PlayerGroups;
@@ -24,7 +25,7 @@ use ee_base::math::types::Ge3DPoint;
 
 use crate::computer_menu::ComputerChoice;
 use crate::hud::attributes::EeScreensHudUnit;
-use crate::hud::icon_bar::IconUnit;
+use crate::hud::icon_bar::{IconUnit, UNKNOWN_ICON};
 use crate::hud::main_group::{PanelUnit, UnitTraits};
 
 use crate::input::hot_keys::*;
@@ -174,9 +175,9 @@ pub(crate) fn local_player_id(scope: &WorldScope) -> i32 {
     current(scope).map_or(0, |player| player.id() as i32)
 }
 
-pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> usize {
+pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> Option<GroupId> {
     let t = &WorldScope::borrowed(sim_world, None);
-    current(t).map_or(0, |player| player.hot_key_group_handle(index as usize) as usize)
+    GroupId::from_raw(current(t)?.hot_key_group_handle(index as usize))
 }
 
 pub(crate) fn computer_player(index: u32, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
@@ -344,30 +345,34 @@ pub(crate) fn icon_count(world: &ee_sim::World) -> usize {
     group(&scope).map_or(0, |g| g.len())
 }
 
-pub(crate) fn selected_icon(index: usize, world: &ee_sim::World) -> IconUnit {
+pub(crate) fn selected_icon(index: usize, world: &ee_sim::World) -> Option<IconUnit> {
     let scope = WorldScope::borrowed(world, None);
-    IconUnit(group(&scope).map_or(0, |g| g.unit_handle(index)))
+    UnitHandle::from_u64(group(&scope)?.unit_handle(index)).map(IconUnit)
 }
 
 impl IconUnit {
-    pub(crate) fn cargo_count(self, world: &ee_sim::World) -> usize {
-        UnitView::from_world_handle(world, self.0).map_or(0, |unit| unit.cargo_len())
+    fn view(self, world: &ee_sim::World) -> Option<UnitView<'_>> {
+        UnitView::from_world_handle(world, self.0.raw_u64())
     }
 
-    pub(crate) fn cargo(self, index: usize, world: &ee_sim::World) -> Self {
-        Self(UnitView::from_world_handle(world, self.0).map_or(0, |unit| unit.cargo_handle(index)))
+    pub(crate) fn cargo_count(self, world: &ee_sim::World) -> usize {
+        self.view(world).map_or(0, |unit| unit.cargo_len())
+    }
+
+    pub(crate) fn cargo(self, index: usize, world: &ee_sim::World) -> Option<Self> {
+        UnitHandle::from_u64(self.view(world)?.cargo_handle(index)).map(Self)
     }
 
     pub(crate) fn unit_type(self, world: &ee_sim::World) -> u64 {
-        UnitView::from_world_handle(world, self.0).map_or(0, |unit| unit_type(&unit))
+        self.view(world).map_or(0, |unit| unit_type(&unit))
     }
 
     pub(crate) fn id(self, world: &ee_sim::World) -> ee_sim::ids::SavedUnitId {
-        ee_sim::ids::SavedUnitId::new(UnitView::from_world_handle(world, self.0).map_or(0, |unit| unit.id()))
+        ee_sim::ids::SavedUnitId::new(self.view(world).map_or(0, |unit| unit.id()))
     }
 
     pub(crate) fn tile(self, world: &ee_sim::World) -> (i32, i32) {
-        UnitView::from_world_handle(world, self.0).map_or((0, 0), |unit| {
+        self.view(world).map_or((0, 0), |unit| {
             let (x, y) = unit.tile_xy();
             (x as i32, y as i32)
         })
@@ -375,7 +380,7 @@ impl IconUnit {
 
     /// Read the button and health in one visit to the unit and its stats.
     pub(crate) fn icon(self, world: &ee_sim::World) -> (i64, f32) {
-        let Some(unit) = UnitView::from_world_handle(world, self.0) else { return (0, f32::NAN) };
+        let Some(unit) = self.view(world) else { return UNKNOWN_ICON };
         let (button, max) =
             unit.stats().map_or((0, 0), |stats| (stats.button_handle() as i64, stats.max_hit_points() as i32));
         (button, unit.hit_points() as i32 as f32 / max as f32)

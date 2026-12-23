@@ -102,7 +102,7 @@ impl GroupHost for Panel {
         hud_views::icon_count(world)
     }
     fn selected(&mut self, index: usize, world: &World) -> Option<PanelUnit> {
-        PanelUnit::from_handle(hud_views::selected_icon(index, world).0 as usize)
+        PanelUnit::from_handle(hud_views::selected_icon(index, world)?.0.raw())
     }
     fn viewed_unit(&mut self, world: &World) -> Option<PanelUnit> {
         hud_views::viewed_unit(world)

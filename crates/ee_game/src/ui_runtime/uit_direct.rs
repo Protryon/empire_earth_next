@@ -5,7 +5,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{UnitHandle, UnitHandleKey};
 
 /// `form->GetMouseLocation()` for the other direct modules.
 pub(crate) fn sh_form_mouse(form: usize) -> (f32, f32) {
@@ -145,7 +145,7 @@ pub(crate) fn mg_unit_complex(unit: usize, sim_world: &ee_sim::World) -> usize {
 pub(crate) fn mg_unit_alive(unit: usize, sim_world: &ee_sim::World) -> bool {
     records::try_with_unit_in(unit, |u| u.unit.mHitPoints != 0, sim_world).unwrap_or(false)
 }
-pub(crate) fn sh_unit_has_complex(unit: usize, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn sh_unit_has_complex(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> bool {
     records::complex_of_in(unit, sim_world) != 0
 }
 pub(crate) fn mg_unit_id(unit: usize, sim_world: &ee_sim::World) -> u32 {
@@ -245,9 +245,9 @@ pub(crate) fn portrait_build_scale(unit: usize, node: usize, sim_world: &ee_sim:
 }
 
 /// The complex unit's `mStats->mButton`.
-pub(crate) fn unit_stats_button(unit: usize, sim_world: &ee_sim::World) -> usize {
+pub(crate) fn unit_stats_button(unit: UnitHandle, sim_world: &ee_sim::World) -> usize {
     read_unit_in(
-        UnitKey::Handle(unit),
+        UnitKey::of(unit),
         |w, u| Some(w.upgrade(u.unit.mStats?.raw() as u64)?.button_handle() as usize),
         sim_world,
     )
@@ -544,8 +544,8 @@ fn with_unit_class<R>(unit: usize, default: R, f: impl FnOnce(&ClassView<'_>) ->
 }
 
 /// The unit's class turns (`mAngularAcceleration > 0`).
-pub(crate) fn sh_unit_turns(unit: usize, sim_world: &ee_sim::World) -> bool {
-    with_unit_class(unit, false, |c| c.unit_class().fields.mAngularAcceleration > 0.0, sim_world)
+pub(crate) fn sh_unit_turns(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    records::try_with_unit_class_in(unit, |class| class.fields.mAngularAcceleration > 0.0, sim_world).unwrap_or(false)
 }
 pub(crate) fn mg_complex_airport(complex: usize, sim_world: &ee_sim::World) -> bool {
     with_unit_class(complex, false, |c| c.unit_type() == EEUnitTypeID::kUnitTypeAirport as u64, sim_world)
@@ -568,10 +568,14 @@ pub(crate) fn sbt_class_naval_building(rec: &FormCallHead, index: i64, sim_world
         .unwrap_or(false)
 }
 /// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).
-fn up_factor(attribute: i64, unit: usize, sim_world: &ee_sim::World) -> Option<ee_data::tables::EeDataUpgradeFactor> {
+fn up_factor(
+    attribute: i32,
+    unit: UnitHandle,
+    sim_world: &ee_sim::World,
+) -> Option<ee_data::tables::EeDataUpgradeFactor> {
     let attribute = usize::try_from(attribute).ok()?;
     read_unit_in(
-        UnitKey::Handle(unit),
+        UnitKey::of(unit),
         |world, record| {
             let class = world.class(record.unit.mUnitClass?)?;
             let improvements = world.data().upgrade_by_addr(class.links.mImprovements.raw())?;
@@ -580,10 +584,10 @@ fn up_factor(attribute: i64, unit: usize, sim_world: &ee_sim::World) -> Option<e
         sim_world,
     )
 }
-pub(crate) fn improvement_step(unit: usize, attribute: i64, sim_world: &ee_sim::World) -> f32 {
+pub(crate) fn improvement_step(unit: UnitHandle, attribute: i32, sim_world: &ee_sim::World) -> f32 {
     up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.mOffset)
 }
-pub(crate) fn improvement_cost_factor(unit: usize, attribute: i64, sim_world: &ee_sim::World) -> f32 {
+pub(crate) fn improvement_cost_factor(unit: UnitHandle, attribute: i32, sim_world: &ee_sim::World) -> f32 {
     up_factor(attribute, unit, sim_world).map_or(0.0, |f| f.mScale)
 }
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.

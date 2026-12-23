@@ -202,3 +202,12 @@ Left:
   and screen of "change the rasterizer", and "the host has gone", which nothing ever posted, in the original either.
 - The golden replay of the original's switch still runs: its test turns each recorded message into the signal that
   replaced it and leaves out, with the reason, the calls that went.
+
+## Units by handle in the HUD's hosts
+
+- The icon bar, the improvement panel, the saved groups' faces and the editor's rotation take a `UnitHandle`; "no unit" is
+  `None`, not 0, in their host traits, their replays and the `ui_host` functions behind them. A technology's node is a
+  `TechNodeId`, a saved group a `GroupId`.
+- The accessors of `gamecpp/records.rs` take any `UnitHandleKey` (a handle, an `Option` of one, the integers still in
+  use), so their callers can change one at a time.
+- Still integers: the main group and the status buttons (`sbt_*`, `mg_*`), which another lane is changing now.

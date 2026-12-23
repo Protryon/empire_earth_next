@@ -132,10 +132,8 @@ impl PortraitHost for HudPortrait<'_> {
 
 pub(crate) fn hud_portrait(unit: usize, sim_world: &ee_sim::World) -> crate::iced_ui::hud_model::SelectedPortrait {
     use crate::iced_ui::hud::{PortraitFace, PortraitProgress};
-    if unit == 0 {
-        return Default::default();
-    }
-    let button = uit_direct::unit_stats_button(unit, sim_world);
+    let Some(handle) = ee_sim::ids::UnitHandle::from_raw(unit) else { return Default::default() };
+    let button = uit_direct::unit_stats_button(handle, sim_world);
     let icon_id = (button != 0).then(|| uit_direct::mg_object_id(button) as i32);
     let mut host = HudPortrait::new(unit, false, sim_world);
     portrait::update(&mut host);

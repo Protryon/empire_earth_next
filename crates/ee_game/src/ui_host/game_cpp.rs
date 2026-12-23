@@ -10,6 +10,7 @@ use crate::input::hotkeyobj::HotKey;
 use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::ui_objects::ManagerKey;
+use ee_sim::ids::{TechNodeId, UnitHandle};
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
@@ -264,6 +265,7 @@ plain_args!(
     Option<u32>,
     [Option<EventKey>; 4],
     HotKey,
+    UnitHandle,
     &[u32],
     &[Vec<u8>],
     &[[i32; 2]],
@@ -460,6 +462,22 @@ impl ShimRet for ArchiveKey {
 impl ShimRet for Option<ManagerKey> {
     fn from_fake(v: i64) -> Self {
         core::num::NonZeroUsize::new(v as usize).map(ee_data::keys::IssuedKey::from_issued)
+    }
+}
+
+/// The fake's answer is the handle's number (0: none).
+#[cfg(test)]
+impl ShimRet for Option<UnitHandle> {
+    fn from_fake(v: i64) -> Self {
+        UnitHandle::from_u64(v as u64)
+    }
+}
+
+/// The fake's answer is the packed key (0: none).
+#[cfg(test)]
+impl ShimRet for Option<TechNodeId> {
+    fn from_fake(v: i64) -> Self {
+        TechNodeId::from_raw(v as u64)
     }
 }
 
@@ -1063,15 +1081,13 @@ shims! {
     fn mf_fps(rec: &FormCallHead) -> f32 = ui15a_direct::mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sound_unload_media(sound: SoundObjectHandle) = ui14a_direct::sound_unload_media;
-    @sim_world: &ee_sim::World; fn selected_first_unit() -> usize = uit_world::selected_first_unit;
-    @sim_world:&ee_sim::World; fn player_group(group: u32) -> usize = ui14a_direct::player_group;
-    @sim_world: &ee_sim::World; fn group_count(group: usize) -> u32 = uit_world::group_count;
-    @sim_world: &ee_sim::World; fn group_first_unit(group: usize) -> usize = uit_world::group_first_unit;
+    @sim_world: &ee_sim::World; fn selected_first_unit() -> Option<UnitHandle> = uit_world::selected_first_unit;
+    @sim_world: &ee_sim::World; fn saved_group_first_unit(index: u32) -> Option<UnitHandle> = uit_world::saved_group_first_unit;
     fn send_saved_group_select(group: u32, center_camera: bool) = ui14a_direct::send_saved_group_select;
     fn send_saved_group_add_selection(group: u32) = ui14a_direct::send_saved_group_add_selection;
     fn send_saved_group_create(group: u32) = ui14a_direct::send_saved_group_create;
     fn send_saved_group_clear(group: u32) = ui14a_direct::send_saved_group_clear;
-    @sim_world: &ee_sim::World; fn unit_stats_button(unit: usize) -> usize = uit_direct::unit_stats_button;
+    @sim_world: &ee_sim::World; fn unit_stats_button(unit: UnitHandle) -> usize = uit_direct::unit_stats_button;
     fn shim_tile_clear() = uit_pick::shim_tile_clear;
     fn shim_point_clear() = uit_pick::shim_point_clear;
     @sim_world: &ee_sim::World; fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool = uit_pick::pick_tile_xy;
@@ -1619,10 +1635,10 @@ shims! {
     @sim_world: &mut ee_sim::World; fn md_gate_clear(rec: &FormCallHead) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sh_editor_selected_count() -> u32 = ui15a_direct::sh_editor_selected_count;
-    @sim_world: &ee_sim::World; fn sh_editor_selected(index: u32) -> usize = ui15a_direct::sh_editor_selected;
-    @sim_world: &ee_sim::World; fn sh_unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
-    @sim_world: &ee_sim::World; fn sh_unit_turns(unit: usize) -> bool = uit_direct::sh_unit_turns;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sh_turn_unit(unit: usize, angle: f32) = ui15a_direct::sh_turn_unit;
+    @sim_world: &ee_sim::World; fn sh_editor_selected(index: u32) -> Option<UnitHandle> = ui15a_direct::sh_editor_selected;
+    @sim_world: &ee_sim::World; fn sh_unit_has_complex(unit: UnitHandle) -> bool = uit_direct::sh_unit_has_complex;
+    @sim_world: &ee_sim::World; fn sh_unit_turns(unit: UnitHandle) -> bool = uit_direct::sh_unit_turns;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sh_turn_unit(unit: UnitHandle, angle: f32) = ui15a_direct::sh_turn_unit;
     fn sh_key_just_pressed(key: EditorKey) -> bool = ui15a_direct::sh_key_just_pressed;
     fn sh_key_just_unpressed(key: EditorKey) -> bool = ui15a_direct::sh_key_just_unpressed;
     fn sh_key_down(key: EditorKey) -> bool = ui15a_direct::sh_key_down;
@@ -1639,10 +1655,10 @@ shims! {
     fn hud_visible(index: u32, shown: bool) = hud_model::record_visible;
     fn sci_set_info_blinking(form: usize, blinking: bool) = scr_rec::sci_set_info_blinking;
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
-    @sim_world: &ee_sim::World; fn up_unit_type(unit: usize) -> i64 = ui14a_direct::up_unit_type;
+    @sim_world: &ee_sim::World; fn up_unit_type(unit: UnitHandle) -> i64 = ui14a_direct::up_unit_type;
     @sim_world: &ee_sim::World; fn up_class_exists(unit_type: i64) -> bool = ui14a_direct::up_class_exists;
     @sim_world: &ee_sim::World; fn up_class_technology(unit_type: i64) -> i64 = ui14a_direct::up_class_technology;
-    @sim_world: &ee_sim::World; fn up_node(technology: i64) -> usize = tech_direct::up_node;
+    @sim_world: &ee_sim::World; fn up_node(technology: i64) -> Option<TechNodeId> = tech_direct::up_node;
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
     fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) = ui14a_direct::uh_send_place;
@@ -1747,13 +1763,13 @@ shims! {
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
     // EEUIShell.cpp's icon bar (icon_bar_ops.rs)
-    @sim_world: &ee_sim::World; fn ib_class_transport(unit: usize) -> bool = ui14a_direct::ib_class_transport;
-    @sim_world: &ee_sim::World; fn ib_class_air_base(unit: usize) -> bool = ui14a_direct::ib_class_air_base;
-    @sim_world: &ee_sim::World; fn ib_class_paratrooper_bomber(unit: usize) -> bool = ui14a_direct::ib_class_paratrooper_bomber;
-    @sim_world: &ee_sim::World; fn ib_class_family(unit: usize) -> i64 = ui14a_direct::ib_class_family;
-    @sim_world: &ee_sim::World; fn ib_queued_goal(unit: usize, goal: u64) -> bool = ui15a_direct::ib_queued_goal;
-    @sim_world: &ee_sim::World; fn ib_goals_empty(unit: usize) -> bool = ui14a_direct::ib_goals_empty;
-    @sim_world: &ee_sim::World; fn ib_goal_front_none(unit: usize) -> bool = ui14a_direct::ib_goal_front_none;
+    @sim_world: &ee_sim::World; fn ib_class_transport(unit: UnitHandle) -> bool = ui14a_direct::ib_class_transport;
+    @sim_world: &ee_sim::World; fn ib_class_air_base(unit: UnitHandle) -> bool = ui14a_direct::ib_class_air_base;
+    @sim_world: &ee_sim::World; fn ib_class_paratrooper_bomber(unit: UnitHandle) -> bool = ui14a_direct::ib_class_paratrooper_bomber;
+    @sim_world: &ee_sim::World; fn ib_class_family(unit: UnitHandle) -> i64 = ui14a_direct::ib_class_family;
+    @sim_world: &ee_sim::World; fn ib_queued_goal(unit: UnitHandle, queue: u8) -> bool = ui15a_direct::ib_queued_goal;
+    @sim_world: &ee_sim::World; fn ib_goals_empty(unit: UnitHandle) -> bool = ui14a_direct::ib_goals_empty;
+    @sim_world: &ee_sim::World; fn ib_goal_front_none(unit: UnitHandle) -> bool = ui14a_direct::ib_goal_front_none;
     // Network civilization requests (gamecpp/message.rs)
     fn civf_in_scenario_editor() -> bool = scr_direct::civf_in_scenario_editor;
     fn civf_multiplayer() -> bool = civ_direct::civf_multiplayer;
