@@ -5,6 +5,7 @@ use crate::hud::command_panel::PanelMode;
 use crate::hud::main_form::{ControlGroup, HotKeyMode, MainPanel, UnitMenu};
 use crate::hud::main_form_fields::PanelKey;
 use crate::hud::resource::Resource;
+use crate::iced_ui::ScreenId;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
@@ -169,6 +170,8 @@ impl ShimRet for HotKeyMode {
 impl ShimArg for ControlGroup {}
 #[cfg(test)]
 impl ShimArg for UnitMenu {}
+#[cfg(test)]
+impl ShimArg for ScreenId {}
 #[cfg(test)]
 impl ShimArg for ee_sim::game_ids::EESoundID {}
 #[cfg(test)]
@@ -894,7 +897,7 @@ shims! {
     fn form_music(form: u32, out: EeScreensShimOut) = scr_direct::form_music;
     fn form_set_music(form: u32, text: EeScreensShimText) = scr_direct::form_set_music;
     @sim_world: &mut ee_sim::World; fn manager_pop() = scr_direct::manager_pop;
-    @sim_world: &mut ee_sim::World; fn manager_swap(form: u32) = scr_direct::manager_swap;
+    @sim_world: &mut ee_sim::World; fn manager_swap(screen: ScreenId) = scr_direct::manager_swap;
     fn save_main_game_form() = es_direct::save_main_game_form;
     // EEScreens.cpp's texts (game_texts.rs)
     fn display_rasterizer_count() -> u32 = es_direct::display_rasterizer_count;
@@ -1912,9 +1915,9 @@ shims! {
     @sim_world: &ee_sim::World; fn uh_is_campaign() -> bool = es_direct::uh_is_campaign;
     @sim_world: &ee_sim::World; fn uh_intro_media_copy() = ui15a_direct::uh_intro_media_copy;
     fn uh_intro_has_media() -> bool = crate::menu::scenario_intro::live::has_media;
-    @sim_world: &mut ee_sim::World; fn uh_switch_to_form(id: u32) = es_direct::uh_switch_to_form;
-    @sim_world: &mut ee_sim::World; fn uh_open_form(id: u32) = es_direct::uh_open_form;
-    fn uh_current_form_is(id: u32) -> bool = es_direct::uh_current_form_is;
+    @sim_world: &mut ee_sim::World; fn uh_switch_to_form(screen: ScreenId) = es_direct::uh_switch_to_form;
+    @sim_world: &mut ee_sim::World; fn uh_open_form(screen: ScreenId) = es_direct::uh_open_form;
+    fn uh_current_form_is(screen: ScreenId) -> bool = es_direct::uh_current_form_is;
     fn uh_in_game_form() -> bool = ui15a_direct::uh_in_game_form;
     fn uh_post_screen_shot(size: i32, plain: bool) = ui_make::uh_post_screen_shot;
 }

@@ -173,23 +173,23 @@ impl SaveLoadHost for Driver {
     fn cancel_load(&mut self, _: &World) {
         unreachable!("the recording has no in-game load cancelled");
     }
-    fn open_screen(&mut self, id: u32, _: &mut World) {
-        self.line(&format!("openform {id}"));
+    fn open_screen(&mut self, screen: ScreenId, _: &mut World) {
+        self.line(&format!("openform {}", screen.number()));
     }
     fn close_screen(&mut self) {
         self.line("closeform 999");
     }
-    fn push(&mut self, form: u32, _: &mut World) {
-        self.line(&format!("push {form}"));
+    fn push(&mut self, screen: ScreenId, _: &mut World) {
+        self.line(&format!("push {}", screen.number()));
     }
-    fn swap(&mut self, form: u32, _: &mut World) {
-        self.line(&format!("swap {form}"));
+    fn swap(&mut self, screen: ScreenId, _: &mut World) {
+        self.line(&format!("swap {}", screen.number()));
     }
     fn pop(&mut self, _: &mut World) {
         self.line("pop");
     }
-    fn current_form_is(&mut self, form: u32) -> bool {
-        self.current == form
+    fn current_form_is(&mut self, screen: ScreenId) -> bool {
+        self.current == screen.number()
     }
     fn message(&mut self, text: &[u8]) {
         self.bytes(&[b"display '", text, b"' 1 999 0 1"]);
@@ -198,20 +198,20 @@ impl SaveLoadHost for Driver {
         assert_eq!(control, 5);
         self.edit.clone()
     }
-    fn set_box(&mut self, form: u32, control: u32, text: &[u8]) {
-        assert_eq!((form, control), (3, 5));
+    fn set_box(&mut self, screen: ScreenId, control: u32, text: &[u8]) {
+        assert_eq!((screen, control), (ScreenId::SaveGame, 5));
         self.bytes(&[b"settext 5 '", text, b"'"]);
     }
-    fn selected(&mut self, form: Option<u32>, control: u32) -> Option<Vec<u8>> {
-        assert!(form.is_none_or(|form| (form, control) == (3, 4)));
+    fn selected(&mut self, screen: Option<ScreenId>, control: u32) -> Option<Vec<u8>> {
+        assert!(screen.is_none_or(|screen| (screen, control) == (ScreenId::SaveGame, 4)));
         let list = self.list(control);
         if list.lines.is_empty() || !list.has || list.selection == u32::MAX {
             return None;
         }
         Some(list.lines.get(list.selection as usize).cloned().unwrap_or_default())
     }
-    fn fill(&mut self, form: u32, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
-        assert_eq!(control, if form == 20 { 3 } else { 4 });
+    fn fill(&mut self, screen: ScreenId, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
+        assert_eq!(control, if screen == ScreenId::ScenarioPicker { 3 } else { 4 });
         self.line("volume 'C:'");
         self.bytes(&[b"directory '\\Game\\", directory, b"'"]);
         self.line("adddirectory 1");
