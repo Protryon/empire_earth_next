@@ -79,14 +79,16 @@ def commands(lines, seat, end):
 
 
 def clean(folder, seat, observation):
+    names = (observation,) if isinstance(observation, str) else observation
+    tags = tuple(f" p{seat} next next.print classic_lua {name} " for name in names)
     for line in audit.extension_rows.events(folder):
-        if f" p{seat} next next.print classic_lua {observation} " not in line:
+        if not any(tag in line for tag in tags):
             yield line
 
 
-def verify_survey(short, game):
-    """Compare the passive 45-minute sample to the full game it describes."""
-    if (short.seat, short.seed, short.seconds, short.offset) != (game.seat, game.seed, 2700, 0):
+def verify_survey(short, game, *, seconds=2700, observation="scout.map"):
+    """Compare a passive sample to the full game it describes."""
+    if (short.seat, short.seed, short.seconds, short.offset) != (game.seat, game.seed, seconds, 0):
         raise ValueError("wrong survey game")
     meta1, meta2 = [json.loads((g.path/"economy.json").read_text()) for g in (short, game)]
     for key in ("towns", "map", "local_civ", "upgrades", "enemy_civ", "enemy_upgrades"):
@@ -100,7 +102,7 @@ def verify_survey(short, game):
     # The 'roster' arm also has one extra print at handoff.
     full = clean(game.path, game.seat, "scout.roster")
     checked = 0
-    for event in clean(short.path, game.seat, "scout.map"):
+    for event in clean(short.path, game.seat, observation):
         if event != next(full, None):
             raise ValueError(f"survey changed event on {game.seed} at index {checked}")
         checked += 1
@@ -147,6 +149,13 @@ def survey(lines, seat, dog, tx, ty):
     return result
 
 
+def survey_arm(arm):
+    try:
+        return {"roster": "sight", "home": "sight", "draft": "trail", "ring": "track"}[arm]
+    except KeyError:
+        raise ValueError(f"no paired survey overlay for {arm}") from None
+
+
 def comparison(root, seed, reference, choices, offsets, controls=(), eyes=None):
     arms = {a: (root, () if a == "home" else ("explore.lua",)) for a in [reference, *choices]}
     groups, _ = opening.load_openings(seed, arms, offsets)
@@ -172,13 +181,14 @@ def comparison(root, seed, reference, choices, offsets, controls=(), eyes=None):
             for key in ("dog_paid_ms", "dog_id", "claim_ms"):
                 if handoff[key] != before[key]:
                     raise ValueError(f"dog acquisition changed on {seed}")
-            if arm != reference and (before["claim_ms"] is None or before["role"] == "none"):
-                audit.check_replay(base[i], game.path, observation="scout.roster")
             change = audit.compare(game, base[i], earliest=before["claim_ms"] or clock)
+            unchanged = before["claim_ms"] is None or before["role"] == "none" or change["order_ms"] is None
+            if arm != reference and unchanged:
+                audit.check_replay(base[i], game.path, observation="scout.roster" if reference == "roster" else None)
             epochs = game.game[3][game.seat]
             extra = dict(got_copper_ms=epochs.get(2), got_bronze_ms=epochs.get(3))
             if eyes and i == 0:
-                pilot = "sight" if arm == reference else "trail"
+                pilot = survey_arm(arm)
                 sample = audit.load(eyes, seed, pilot, ("explore.lua",), 0, {}, keep_openings=True)
                 extra["survey_events"] = verify_survey(sample, game)
                 town = json.loads((game.path/"economy.json").read_text())["towns"][str(game.seat)]
@@ -196,16 +206,18 @@ if __name__ == "__main__":
     parser.add_argument("--trial", action="append", required=True)
     parser.add_argument("--offsets", nargs="+", type=int, default=[0])
     parser.add_argument("--controls", type=Path, nargs="+", default=[])
-    parser.add_argument("--eyes", type=Path, help="check passive mine surveys for one pair at offset zero")
+    parser.add_argument("--eyes", type=Path, help="check the corresponding passive mine surveys at offset zero")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--plan", action="store_true")
     group.add_argument("--longer", type=Path)
     args = parser.parse_args()
     if (len(set(args.seeds)) != len(args.seeds) or len(set(args.trial)) != len(args.trial)
             or args.reference in args.trial or sorted(set(args.offsets)) != args.offsets
-            or args.offsets[0] != 0 or args.offsets[-1] > 10
-            or (args.eyes and args.trial != ["draft"])):
-        parser.error("expected distinct seeds and arms, increasing offsets from zero through ten, and surveys only for draft")
+            or args.offsets[0] != 0 or args.offsets[-1] > 10):
+        parser.error("expected distinct seeds and arms and increasing offsets from zero through ten")
+    if args.eyes:
+        for arm in [args.reference, *args.trial]:
+            survey_arm(arm)
     rows = [row for n in args.seeds for row in comparison(
         args.root, n, args.reference, args.trial, args.offsets, args.controls, args.eyes)]
     opening.output(rows, dict.fromkeys([args.reference, *args.trial], args.root),

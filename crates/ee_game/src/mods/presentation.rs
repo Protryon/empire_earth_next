@@ -7,9 +7,11 @@
 //! no drawing: the handlers hear it before the next thing they are asked, at the latest at the next frame.
 
 use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 use ee_data::mod_events::{EventSet, ScriptValue, SimEvent, ViewEvent, ViewSet};
-use ee_mods::{Answered, Handlers, Machine, Part, SoundCounts, Sounds};
+use ee_mods::ui::screens::{Did, Shown};
+use ee_mods::{Answered, Game, Handlers, Machine, Part, SoundCounts, Sounds};
 use ee_sim::World;
 use parking_lot::{Mutex, ReentrantMutex};
 
@@ -31,6 +33,8 @@ struct Presentation {
     waiting: Mutex<Vec<Heard>>,
     /// The camera that the handlers were last asked about, and their answer.
     pitch: Mutex<Option<(CameraNow, f32)>>,
+    /// When the last frame without a game was drawn.
+    menu_frame: Mutex<Option<Instant>>,
 }
 
 static PRESENTATION: OnceLock<Option<Presentation>> = OnceLock::new();
@@ -57,7 +61,7 @@ pub(crate) fn begin() {
     PRESENTATION.get_or_init(|| {
         let scripts = super::active().scripts.as_ref()?;
         let (views, watched) = (scripts.views(), scripts.watched());
-        if views.is_empty() && watched.is_empty() {
+        if views.is_empty() && watched.is_empty() && super::active().screens.is_empty() {
             return None;
         }
         match scripts.start(Part::Presentation(Arc::new(ThisMachine))) {
@@ -65,7 +69,8 @@ pub(crate) fn begin() {
                 // (its scripts say what the first run's did)
                 handlers.take_log();
                 let (handlers, waiting) = (ReentrantMutex::new(handlers), Mutex::default());
-                Some(Presentation { views, watched, handlers, waiting, pitch: Mutex::default() })
+                let (pitch, menu_frame) = (Mutex::default(), Mutex::default());
+                Some(Presentation { views, watched, handlers, waiting, pitch, menu_frame })
             }
             Err(why) => {
                 tell(vec![format!("the mods show nothing of their own: {why}")]);
@@ -122,6 +127,59 @@ impl Presentation {
         tell(handlers.take_log());
         result
     }
+}
+
+/// How the mods' screens are.
+pub(crate) struct Screens {
+    /// Whether a form is open.
+    pub open: bool,
+    /// Whether one of them holds the game.
+    pub pauses: bool,
+}
+
+/// Calls `call` for the mods' screens, with the game when one is in play. None without a mod that shows something.
+fn on_screens<R>(world: &World, call: impl FnOnce(&Handlers, Option<&dyn Game>) -> R) -> Option<R> {
+    let in_play = world.world_record.mGameScreenActive;
+    let p = presentation()?;
+    Some(p.with(world, |handlers, seen| call(handlers, in_play.then_some(seen as &dyn Game))))
+}
+
+/// Tells the scripts which of the game's own forms opened and closed: `open` are the ones that are open now, from the
+/// bottom, with which opening of each it is.
+pub(crate) fn follow_game_forms(world: &World, open: &[(u32, u64)]) {
+    if !super::active().screens.followed.is_empty() {
+        on_screens(world, |handlers, game| handlers.follow_game_forms(game, open));
+    }
+}
+
+/// Lets the scripts hear what their open forms wait for. The window has this size, and `covered` says whether a screen
+/// of the game's lies over the forms.
+pub(crate) fn run_screens(world: &World, window: (f32, f32), covered: bool) -> Option<Screens> {
+    on_screens(world, |handlers, game| {
+        handlers.set_window(window, covered);
+        handlers.run_screens(game, world.tick_count());
+        Screens { open: handlers.has_open_forms(), pauses: handlers.pauses() }
+    })
+}
+
+/// The player did something to a control of an open form.
+pub(crate) fn did(world: &World, control: usize, did: Did) {
+    on_screens(world, |handlers, game| handlers.did(game, control, did));
+}
+
+/// The form in front closes.
+pub(crate) fn close_front(world: &World) {
+    on_screens(world, |handlers, game| handlers.close_front_form(game));
+}
+
+/// Every open form closes. What a handler opens meanwhile stays.
+pub(crate) fn close_all(world: &World) {
+    on_screens(world, |handlers, game| (0..handlers.open_forms()).for_each(|_| handlers.close_front_form(game)));
+}
+
+/// The open forms and their revision, when that is not `seen`.
+pub(crate) fn shown_forms(seen: Option<u64>) -> Option<(u64, Vec<Shown>)> {
+    presentation()?.handlers.lock().shown_forms(seen)
 }
 
 /// Tells the handlers of an event of what the screen shows.
@@ -198,4 +256,18 @@ pub(crate) fn frame(world: &World, milliseconds: f32) {
             }
         });
     }
+}
+
+/// A frame of the menus is drawn: no game is there to be asked about.
+pub(crate) fn menu_frame(world: &World) {
+    let Some(p) = presentation().filter(|p| p.views.has(ViewEvent::FrameShown)) else { return };
+    if ee_sim::world::WorldView::from_world(world).is_some_and(|view| view.loading_saved_game()) {
+        return;
+    }
+    let now = Instant::now();
+    let before = p.menu_frame.lock().replace(now);
+    let milliseconds = before.map_or(0.0, |before| now.duration_since(before).as_secs_f64() * 1000.0);
+    p.with(world, |handlers, _| {
+        handlers.show(None, ViewEvent::FrameShown, &[ScriptValue::Number(milliseconds)]);
+    });
 }

@@ -1,0 +1,12 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1028,5 +1028,8 @@
+                 if u.category == "boat" then
+-                    if key == "idle" and not (memory.boat_escape and memory.boat_escape[id]) then
++                    local plan = memory.spears
++                    local leaving = plan and plan.sent_boat and plan.waiting_boat
++                        and plan.waiting_boat.boat == id and view.time < plan.waiting_boat.since + 105000
++                    if key == "idle" and not leaving and not (memory.boat_escape and memory.boat_escape[id]) then
+                         boats[#boats + 1] = u
+                     end
+                 elseif F().busy(memory, u.id) then

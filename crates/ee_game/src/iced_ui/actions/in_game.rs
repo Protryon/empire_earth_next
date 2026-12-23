@@ -1,7 +1,7 @@
 //! The in-game screens' actions (lane P3-3): the HUD, the pause menu, the chat log and input, diplomacy.
 
 use super::ScreenAction;
-use crate::iced_ui::{chat_input, chat_log, debug_sound, diplomacy, hud, pause_menu};
+use crate::iced_ui::{chat_input, chat_log, debug_sound, diplomacy, hud, mod_form, pause_menu};
 use crate::menu::{chat::ChatLogEvent, main_game_options::OptionsEvent};
 
 /// An in-game screen's action, run by `bridge::hud::run_in_game_action` on the sender's form.
@@ -14,6 +14,7 @@ pub(crate) enum InGameAction {
     Diplomacy(diplomacy::Action),
     ChatInput(chat_input::Action),
     DebugSound(debug_sound::Message),
+    ModForm(mod_form::Action),
 }
 
 impl InGameAction {
@@ -59,4 +60,8 @@ pub(crate) fn chat_input(screen: &mut chat_input::ChatInputDialog, message: chat
 
 pub(crate) fn debug_sound(screen: &mut debug_sound::Panel, message: debug_sound::Message) -> Vec<ScreenAction> {
     super::sent(screen.update(message).map(InGameAction::DebugSound))
+}
+
+pub(crate) fn mod_form(screen: &mut mod_form::ModForm, message: mod_form::Message) -> Vec<ScreenAction> {
+    super::sent(screen.update(message).into_iter().map(InGameAction::ModForm))
 }

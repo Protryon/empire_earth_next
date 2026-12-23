@@ -38,6 +38,8 @@ pub mod lan_lobby;
 mod lobby_screens;
 pub mod main_menu;
 pub(crate) mod minimap_flare;
+pub mod mod_form;
+mod mod_form_widgets;
 pub mod modal_dialog;
 pub mod pause_menu;
 pub mod post_game;
@@ -172,6 +174,8 @@ pub const FORM_CIV_CHOICE: u32 = civ_choice::FORM_CIV_CHOICE;
 pub const FORM_CHAT_INPUT: u32 = chat_input::FORM_CHAT_INPUT;
 /// The selected unit’s debug sound panel.
 pub const FORM_DEBUG_SOUND: u32 = 22;
+/// The screen of all the mods' own forms: no row of `dbuiforms`.
+pub const FORM_MOD_FORM: u32 = mod_form::FORM_MOD_FORM;
 /// The splash / loading screen (`dbuiforms.csv`, `splash_screen`).
 pub const FORM_SPLASH: u32 = splash::FORM_SPLASH;
 /// The campaign editor screen (`dbuiforms.csv`, `campaign_editor_form`).
@@ -221,9 +225,11 @@ pub enum ScreenId {
     LobbyStaging,
     ModalDialog,
     DebugSound,
+    /// The mods' own forms ([`mod_form`]): one screen for all that are open.
+    ModForm,
 }
 
-const ALL_SCREENS: [ScreenId; 35] = [
+const ALL_SCREENS: [ScreenId; 36] = [
     ScreenId::MainMenu,
     ScreenId::SinglePlayer,
     ScreenId::Settings,
@@ -259,6 +265,7 @@ const ALL_SCREENS: [ScreenId; 35] = [
     ScreenId::LobbyStaging,
     ScreenId::ModalDialog,
     ScreenId::DebugSound,
+    ScreenId::ModForm,
 ];
 
 impl ScreenId {
@@ -294,6 +301,7 @@ impl ScreenId {
             ScreenId::CivChoice => FORM_CIV_CHOICE,
             ScreenId::ChatInput => FORM_CHAT_INPUT,
             ScreenId::DebugSound => FORM_DEBUG_SOUND,
+            ScreenId::ModForm => FORM_MOD_FORM,
             ScreenId::Splash => FORM_SPLASH,
             ScreenId::CampaignEditor => FORM_CAMPAIGN_EDITOR,
             ScreenId::LanLobby => FORM_LAN_LOBBY,
@@ -339,6 +347,7 @@ impl ScreenId {
             FORM_CIV_CHOICE => Some(ScreenId::CivChoice),
             FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
             FORM_DEBUG_SOUND => Some(ScreenId::DebugSound),
+            FORM_MOD_FORM => Some(ScreenId::ModForm),
             FORM_SPLASH => Some(ScreenId::Splash),
             FORM_CAMPAIGN_EDITOR => Some(ScreenId::CampaignEditor),
             FORM_LAN_LOBBY => Some(ScreenId::LanLobby),
@@ -446,7 +455,8 @@ impl ScreenId {
             | ScreenId::LanLobby
             | ScreenId::LobbyInternet
             | ScreenId::LobbyDialogs
-            | ScreenId::LobbyStaging => [0.0, 0.0, 1.0, 1.0],
+            | ScreenId::LobbyStaging
+            | ScreenId::ModForm => [0.0, 0.0, 1.0, 1.0],
         }
     }
 
@@ -487,6 +497,7 @@ impl ScreenId {
             ScreenId::CivChoice => "civilization choice screen",
             ScreenId::ChatInput => "in-game chat input dialog",
             ScreenId::DebugSound => "debug sound panel",
+            ScreenId::ModForm => "mods' screen",
             ScreenId::Splash => "splash loading screen",
             ScreenId::EditorSubscreens => "scenario editor sub-dialogs",
             ScreenId::CampaignEditor => "campaign editor",
@@ -883,7 +894,8 @@ fn fixture_world_action(form: u32, event: u32) -> Option<actions::ScreenAction> 
 }
 
 /// The screens' pop (`EE_SCREENS_OP_POP`): the top screen of all closes when it is a model-backed one -> true (the
-/// toolkit pops nothing); false when the toolkit's top form is the top.
+/// toolkit pops nothing); false when the toolkit's top form is the top. The mods' forms are nothing to who closes a
+/// screen: those that lie over it go with it.
 pub(crate) fn nav_pop(sim_world: &mut ee_sim::World) -> bool {
     pop_screen(true, sim_world)
 }
@@ -900,10 +912,25 @@ pub(crate) fn nav_pop_swapped(sim_world: &mut ee_sim::World) -> bool {
 /// screens over them.)
 pub(crate) fn nav_pop_over_toolkit(sim_world: &mut ee_sim::World) {
     let toolkit = toolkit_stack();
+    nav_pop_mod_forms(sim_world);
     while mailbox(|m| m.nav.top(&toolkit)).is_some() && pop_screen(true, sim_world) {}
 }
 
+/// The mods' forms close, if they are the top screen of all.
+pub(crate) fn nav_pop_mod_forms(sim_world: &mut ee_sim::World) {
+    if nav_top() == Some(ScreenId::ModForm) {
+        pop_top(true, sim_world);
+    }
+}
+
 fn pop_screen(activate_below: bool, sim_world: &mut ee_sim::World) -> bool {
+    if nav_top() == Some(ScreenId::ModForm) {
+        pop_top(false, sim_world);
+    }
+    pop_top(activate_below, sim_world)
+}
+
+fn pop_top(activate_below: bool, sim_world: &mut ee_sim::World) -> bool {
     let toolkit = toolkit_stack();
     match mailbox(|m| {
         let entry = m.nav.pop_entry(&toolkit)?;
@@ -981,7 +1008,7 @@ pub(crate) fn row_music(screen: ScreenId) -> Vec<u8> {
         ScreenId::ScenarioPicker => mailbox(|m| m.scenario_music.clone().unwrap_or_else(|| INTRO_MUSIC.to_vec())),
         // The original unbound form had an empty music name. A prompt must not
         // interrupt the track on the screen underneath.
-        ScreenId::ModalDialog => Vec::new(),
+        ScreenId::ModalDialog | ScreenId::ModForm => Vec::new(),
         ScreenId::PostGame => b"sounds\\Arthurian.mp3".to_vec(),
         ScreenId::CivBuilder => with_civ_builder(|m| m.music.clone()),
         // its events set it while it is open (silent in a game)
@@ -1319,6 +1346,7 @@ pub fn await_pump(timeout: std::time::Duration) -> bool {
 #[cfg(not(test))]
 fn pump_pass(sim_world: &mut ee_sim::World) {
     hud_model::dialog::pump();
+    bridge::mod_form::run(sim_world);
     if let Some(copied) = mailbox(|m| m.clipboard_out.take()) {
         ee_base::plat_winit::set_clipboard_text(&copied);
     }
@@ -1337,7 +1365,7 @@ fn pump_pass(sim_world: &mut ee_sim::World) {
                 form_id_of(form)
             }
         });
-        if let Some(covers) = areas_over_hud(&ids) {
+        if let Some(covers) = areas_over_hud(&ids, &bridge::mod_form::areas()) {
             mailbox(|m| m.hud.covering_rects = covers);
         }
         let (was, modal_changed) = mailbox(|m| (m.stack.clone(), std::mem::take(&mut m.modal_changed)));
@@ -1415,10 +1443,12 @@ fn iced_stack() -> Vec<(ScreenId, Option<FormKey>)> {
     nav::merge(&toolkit_iced, &drawn, None)
 }
 
-/// The areas of the screens open over the HUD, `ids` being the stack from the bottom up. None without the HUD.
-fn areas_over_hud(ids: &[ScreenId]) -> Option<Vec<[f32; 4]>> {
+/// The areas of the screens open over the HUD, `ids` being the stack from the bottom up and `mod_forms` the areas of
+/// the mods' forms. None without the HUD.
+fn areas_over_hud(ids: &[ScreenId], mod_forms: &[[f32; 4]]) -> Option<Vec<[f32; 4]>> {
     let hud = ids.iter().position(|&id| id == ScreenId::Hud)?;
-    Some(ids[hud + 1..].iter().map(|id| id.area()).collect())
+    let areas = |id: &ScreenId| if *id == ScreenId::ModForm { mod_forms.to_vec() } else { vec![id.area()] };
+    Some(ids[hud + 1..].iter().flat_map(areas).collect())
 }
 
 /// The active scenario editor tab selects the shell, a sub-dialog, or the trigger page.
@@ -1551,6 +1581,9 @@ fn hot_key_action(screen: ScreenId, event: &Event, focused: bool) -> Option<acti
         (ScreenId::MainMenu, Event::Keyboard(Key::KeyReleased { key, modifiers, .. })) if !focused => {
             main_menu::hot_key_event(key, *modifiers)
                 .map(|event| ScreenAction::Menu(actions::MenuAction::MainGameEvent(event)))
+        }
+        (ScreenId::ModForm, Event::Keyboard(Key::KeyPressed { key: K::Named(Named::Escape), repeat: false, .. })) => {
+            Some(ScreenAction::InGame(InGameAction::ModForm(mod_form::Action::CloseFront)))
         }
         // the hot keys its open added on the screen's model, which fire on the key's press: the pause menu's Escape
         // (Return to Game), the chat input's Escape, Tab and Shift+Tab (the recipients) and Enter (sent)

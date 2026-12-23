@@ -1,0 +1,15 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -232,5 +232,11 @@
+         for _, id in ipairs(ai.units{type = C.dock, built = true}) do
+             local u = ai.unit(id)
+-            if u then docks[#docks+1] = string.format("%d:%d,%d", id, u.x, u.y) end
++            if u then
++                docks[#docks+1] = string.format("%d:%d,%d", id, u.x, u.y)
++                local name = T.fishing_boat_class(view.era)
++                print(string.format("classic_lua dock.queue id=%d queue=%d training=%s requested=%s",
++                    id, u.queue, tostring(U.in_production(view, name)),
++                    tostring(U.is_requested(memory, name))))
++            end
+         end
+         for _, id in ipairs(ai.units{type = T.fishing_boat_class(view.era)}) do

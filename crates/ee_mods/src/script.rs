@@ -10,7 +10,7 @@
 
 use crate::civilizations::{Premade, TagTrait};
 use crate::game::{Game, PlayerNumber};
-use crate::handlers::{CommandHandler, Event, Handler, Kept};
+use crate::handlers::{CommandHandler, Event, Handler, Handlers, Kept};
 use crate::ini::Ini;
 use crate::kinds::{KindId, KINDS};
 use crate::machine::{self, Machine};
@@ -19,6 +19,8 @@ use crate::ops;
 use crate::rules::{self, RulePath};
 use crate::table::{FieldId, Serial, Value};
 use crate::things::{Arg, Done, Got, Key, Method, RowRef, Things};
+use crate::ui::ops::Asked;
+use crate::ui::screens::Screens;
 use crate::Options;
 use ee_data::mod_commands::CommandValue;
 use ee_data::mod_events::{Property, PropertyOf, ScriptValue};
@@ -45,7 +47,7 @@ const HANDLER_LIMIT: u64 = 20_000_000;
 const MAIN_SCRIPT: &str = "main.lua";
 
 /// What OpenEE64 has in `ee` and this game has not.
-const NOT_YET: &[&str] = &["civ_builder", "editor_actions", "machine", "net", "ui"];
+const NOT_YET: &[&str] = &["civ_builder", "editor_actions", "machine", "net"];
 
 /// What a run of the scripts is for, after the first one, which makes the tables. Each part has Lua states of its own.
 #[derive(Clone)]
@@ -83,6 +85,10 @@ pub struct Session {
     /// The handlers and the properties that the scripts asked for.
     pub handlers: Vec<Handler>,
     pub commands: Vec<CommandHandler>,
+    /// The handlers of the mods' own screens (`ee.ui.on`).
+    pub(crate) screen_handlers: Vec<Asked>,
+    /// The mods' forms on this machine's screen; there are some in the presentation's states only.
+    pub(crate) screens: Screens,
     pub properties: Vec<Property>,
     files_ran: BTreeSet<String>,
     /// The names of things that were named and are not there.
@@ -123,6 +129,8 @@ impl Session {
             sources: Arc::default(),
             handlers: Vec::new(),
             commands: Vec::new(),
+            screen_handlers: Vec::new(),
+            screens: Screens::default(),
             properties: Vec::new(),
             files_ran: BTreeSet::new(),
             unmade: Vec::new(),
@@ -177,6 +185,8 @@ pub(crate) struct Job<'a> {
     pub session: &'a RefCell<Session>,
     /// The game, in a handler.
     pub game: Option<GameCall<'a>>,
+    /// The handlers that it is one of: a form that it opens calls others.
+    pub handlers: Option<&'a Handlers>,
 }
 
 /// What a handler is called for.
@@ -184,6 +194,8 @@ pub(crate) struct Job<'a> {
 pub(crate) enum Cause {
     Event(Event),
     Command,
+    /// A control or a form of a mod's.
+    Screen,
 }
 
 impl Cause {
@@ -191,6 +203,7 @@ impl Cause {
         match self {
             Cause::Event(event) => event.name(),
             Cause::Command => "a command",
+            Cause::Screen => "a mod's screen",
         }
     }
 }
@@ -295,6 +308,8 @@ pub(crate) enum Out {
     /// A number that stays one with a fraction (2.0).
     Fraction(f64),
     Function(Function),
+    /// Two numbers, one after the other.
+    Pair(f64, f64),
 }
 
 impl From<ScriptValue> for Out {
@@ -323,6 +338,7 @@ pub(crate) enum Flat<'a> {
     Handle(Handle),
     Method(Method),
     Function(Function),
+    Pair(f64, f64),
 }
 
 pub(crate) struct Args(Vec<(Option<Handle>, Arg)>);
@@ -372,6 +388,11 @@ impl Args {
 
     pub(crate) fn value(&self, at: usize) -> &Arg {
         self.0.get(at).map_or(&Arg::Nil, |(_, v)| v)
+    }
+
+    /// The arguments from this one on.
+    pub(crate) fn after(&self, at: usize) -> impl Iterator<Item = &Arg> {
+        self.0.iter().skip(at).map(|(_, value)| value)
     }
 
     pub(crate) fn handle(&self, at: usize) -> Option<Handle> {
@@ -498,6 +519,7 @@ pub(crate) fn answer_job<'a>(
             Out::Method(m) => Flat::Method(m),
             Out::Fraction(n) => Flat::Fraction(n),
             Out::Function(f) => Flat::Function(f),
+            Out::Pair(a, b) => Flat::Pair(a, b),
         }),
         Err(message) => Err(raised(l, &message)),
     }
@@ -517,6 +539,11 @@ fn push(l: Context<'_>, flat: Flat<'_>) -> i32 {
         Flat::Number(n) if n == (n as i64) as f64 => l.push_integer(n as i64),
         Flat::Number(n) => l.push_number(n),
         Flat::Fraction(n) => l.push_number(n),
+        Flat::Pair(a, b) => {
+            l.push_number(a);
+            l.push_number(b);
+            return 2;
+        }
         Flat::Text(t) => l.push_bytes(t),
         Flat::Function(f) => l.push_cfunction(f),
         Flat::Texts(bytes) => {
@@ -667,6 +694,8 @@ ops! {
         s.say(&format!("SKIPPED ee.{name}: this game does not have it yet"));
         Ok(Out::Nil)
     }
+    /// `ee.ui.<name>` that `ee.ui` does not hold.
+    NoScreenMember(s, a) { crate::ui::ops::no_member(s, a) }
     FrozenGlobal(_s, a) {
         let name = a.value(1).text().unwrap_or_default();
         Err(format!(
@@ -1184,6 +1213,14 @@ fn set_up(l: Context<'_>) {
     set_function(l, c"statistics", machine::SOUND_STATISTICS);
     l.set_field(-2, c"sound");
     l.new_table();
+    for (name, f) in crate::ui::ops::FUNCTIONS {
+        set_function(l, name, f);
+    }
+    l.new_table();
+    set_function(l, get, Function::new::<Member<NoScreenMember>>());
+    l.set_metatable(-2);
+    l.set_field(-2, c"ui");
+    l.new_table();
     set_function(l, c"active", function::<ModsActive>());
     l.set_field(-2, c"mods");
     l.new_table();
@@ -1193,7 +1230,7 @@ fn set_up(l: Context<'_>) {
     l.set_metatable(-2);
     l.set_field(-2, c"epochs");
     l.new_table();
-    set_function(l, get, Function::new::<Member>());
+    set_function(l, get, Function::new::<Member<NoMember>>());
     l.set_metatable(-2);
     l.set_field(-2, c"ee");
 
@@ -1205,13 +1242,13 @@ fn set_up(l: Context<'_>) {
 }
 
 /// `ee.<name>` that `ee` does not hold: an error, or a value that takes every use and does nothing.
-struct Member;
-impl Callback for Member {
+struct Member<Missing>(PhantomData<Missing>);
+impl<Missing: Op> Callback for Member<Missing> {
     fn invoke(l: Context<'_>) -> i32 {
         const NOTHING: &[u8] = b"local s, set = {}, ...
             return set(s, { __index = function() return s end, __call = function() return s end,
                             __newindex = function() end })";
-        if let Err(message) = answer(l, |s| NoMember::run(s, &Args::read(l))) {
+        if let Err(message) = answer(l, |s| Missing::run(s, &Args::read(l))) {
             return l.error_msg(message);
         }
         if l.load_buffer_text(NOTHING, c"=ee") != LUA_OK {
@@ -1300,7 +1337,7 @@ pub fn run(session: Session) -> (Session, Result<Option<Kept>, String>) {
     let mut session = session;
     session.files_ran.clear();
     session.instructions = 0;
-    let asked = |s: &Session| s.handlers.len() + s.commands.len();
+    let asked = |s: &Session| s.handlers.len() + s.commands.len() + s.screen_handlers.len();
     let (of, before) = (session.current, asked(&session));
     let session = RefCell::new(session);
     let mut vm = Vm::new((), MEMORY_LIMIT, HASH_SEED);
@@ -1311,7 +1348,7 @@ pub fn run(session: Session) -> (Session, Result<Option<Kept>, String>) {
     let l = vm.context();
     l.set_hook(Some(Hook::new::<Budget>()), LUA_MASKCOUNT, HOOK_STEP);
     l.push_cfunction(Function::new::<RunAll>());
-    let done = protected(&vm, &Job { session: &session, game: None }, 0, 0);
+    let done = protected(&vm, &Job { session: &session, game: None, handlers: None }, 0, 0);
     let session = session.into_inner();
     let result = match done {
         Ok(()) if asked(&session) > before => {
@@ -1398,7 +1435,12 @@ pub(crate) struct Call<'a> {
 }
 
 /// Calls a handler -> a question's answer, as it was when the handler gave none.
-pub(crate) fn call(kept: &Kept, session: &RefCell<Session>, call: &Call<'_>) -> Result<Option<ScriptValue>, String> {
+pub(crate) fn call(
+    kept: &Kept,
+    session: &RefCell<Session>,
+    handlers: &Handlers,
+    call: &Call<'_>,
+) -> Result<Option<ScriptValue>, String> {
     // (not while a handler of this state calls the game, which calls this one)
     if let Ok(mut vm) = kept.vm.try_borrow_mut() {
         vm.start_job();
@@ -1421,7 +1463,7 @@ pub(crate) fn call(kept: &Kept, session: &RefCell<Session>, call: &Call<'_>) -> 
     let count = given.clone().count() + call.values.len();
     given.for_each(|value| push_value(l, value));
     call.values.iter().for_each(|value| push_command_value(l, value));
-    let job = Job { session, game: call.game };
+    let job = Job { session, game: call.game, handlers: Some(handlers) };
     let done = protected(&vm, &job, count as i32, i32::from(call.answer.is_some()));
     let done = done.and_then(|()| match call.answer {
         Some(answer) if l.type_of(-1) != LUA_TNIL => {
