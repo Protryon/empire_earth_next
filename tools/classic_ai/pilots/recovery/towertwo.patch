@@ -1,0 +1,30 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -265,5 +265,5 @@
+         end
+     end
+-    local tower
++    local tower, cover
+     if memory.t.personality.militia_towers then
+         local best
+@@ -273,4 +273,10 @@
+                 if force <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
+                     hp, at = hp + (u.hp or 0), at + u.attack
++                    if not army_only and targeted_retreat(memory) and force == #raiders then
++                        cover = cover or {}
++                        for i, r in ipairs(raiders) do
++                            if 10000 * R.d2(u.x, u.y, r.x, r.y) <= (u.range or 0)^2 then cover[i] = true end
++                        end
++                    end
+                 end
+                 local dd = R.d2(u.x, u.y, victim.x, victim.y)
+@@ -326,6 +332,8 @@
+         end
+         nearest_first(eligible, x, y)
++        local covered = cover and cover[1] and (#raiders == 1 or cover[2])
++        local limit = covered and math.max(0, #raiders * 2 - #soldiers) or #eligible
+         for _, c in ipairs(eligible) do
+-            if nhp * nat * 1000 >= required then
++            if nhp * nat * 1000 >= required or #mobilized >= limit then
+                 break
+             end
