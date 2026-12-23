@@ -393,8 +393,8 @@ impl<T: Trace> FormHost for T {
     fn text(&mut self) -> Vec<u8> {
         self.text_get()
     }
-    fn hold_string(&mut self, id: i64) {
-        self.a(Op::TextString, id);
+    fn hold_string(&mut self, id: u32) {
+        self.a(Op::TextString, id.into());
     }
     fn hold_game_time(&mut self) {
         self.a(Op::TextTime, 0);

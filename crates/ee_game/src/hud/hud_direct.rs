@@ -104,8 +104,8 @@ impl<'a> FormCallHead<'a> {
 }
 
 /// The held text = the string `id`, kept as it was when there is none.
-pub(crate) fn hold_string(call: &mut FormCallHead, id: i64) {
-    if let Some(text) = resource_string(id) {
+pub(crate) fn hold_string(call: &mut FormCallHead, id: u32) {
+    if let Some(text) = resource_string(id.into()) {
         call.text.assign_bytes(text);
     }
 }

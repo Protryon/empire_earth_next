@@ -111,14 +111,7 @@ pub(crate) enum IntroBackground {
     HelpText = 129,
 }
 
-const SC_IDS_MENU_BRIEFING: u32 = 7075;
-const SC_IDS_MENU_HISTORY: u32 = 7076;
-const SC_IDS_MENU_HINTS: u32 = 7077;
-const SC_IDS_NO_DESCRIPTION: u32 = 7124;
-const SC_IDS_FILE_COULDNT_BE_OPENED: u32 = 7152;
-const SC_IDS_DIFFICULTIES: [u32; 3] = [30269, 30248, 30270]; // easy, medium, hard
-const SC_IDS_CAMPAIGN_COMPLETED: u32 = 31806;
-const SC_IDS_SCENARIO_COMPLETED: u32 = 31807;
+const DIFFICULTIES: [u32; 3] = [string_ids::IDS_LOBBY_EASY, string_ids::IDS_LOBBY_MEDIUM, string_ids::IDS_LOBBY_HARD];
 /// The intro's briefing sound (`sSoundID`: its close and sound-over stop it, its open resets it to none).
 pub struct ScenarioScreens {
     /// The playing instance (`None`: no sound). It starts as the original's zeroed static, instance 0.
@@ -340,7 +333,7 @@ pub fn without_suffix<'a>(name: &'a [u8], suffix: &[u8]) -> &'a [u8] {
 
 /// The text shown after a finished scenario's name: a space and the completed string.
 fn completed_suffix(host: &mut impl CampaignHost, world: &mut World) -> Vec<u8> {
-    [b" ".as_slice(), &host.string(SC_IDS_SCENARIO_COMPLETED, world)].concat()
+    [b" ".as_slice(), &host.string(string_ids::IDS_SCENARIO_COMPLETED, world)].concat()
 }
 
 fn close_campaign_message(host: &mut impl CampaignHost, error: &[u8], name: &[u8]) {
@@ -365,7 +358,7 @@ fn refresh(host: &mut impl CampaignHost, built_in: Option<u32>, show_map: bool, 
     host.show_single_player(world);
     host.clear_scenarios();
     host.clear_difficulties();
-    for id in SC_IDS_DIFFICULTIES {
+    for id in DIFFICULTIES {
         let text = host.string(id, world);
         host.append_difficulty(&text);
     }
@@ -382,7 +375,7 @@ fn refresh(host: &mut impl CampaignHost, built_in: Option<u32>, show_map: bool, 
         valid = expected == ANY_CHECKSUM || expected == host.checksum(world);
     }
     if !host.add_archive(valid, &file, world) {
-        let error = host.string(SC_IDS_FILE_COULDNT_BE_OPENED, world);
+        let error = host.string(string_ids::IDS_FILE_COULDNT_BE_OPENED, world);
         close_campaign_message(host, &error, &file);
         return;
     }
@@ -413,7 +406,7 @@ fn refresh(host: &mut impl CampaignHost, built_in: Option<u32>, show_map: bool, 
             host.show_progress(None);
         } else {
             let text = if completed.len() == scenarios.len() {
-                host.string(SC_IDS_CAMPAIGN_COMPLETED, world)
+                host.string(string_ids::IDS_CAMPAIGN_COMPLETED, world)
             } else {
                 host.progress(completed.len(), scenarios.len())
             };
@@ -450,9 +443,9 @@ fn refresh(host: &mut impl CampaignHost, built_in: Option<u32>, show_map: bool, 
 /// One page of the intro's text under its heading.
 fn page(host: &mut impl IntroHost, page: IntroPage, world: &mut World) {
     let title = match page {
-        IntroPage::Briefing => SC_IDS_MENU_BRIEFING,
-        IntroPage::Hints => SC_IDS_MENU_HINTS,
-        IntroPage::History => SC_IDS_MENU_HISTORY,
+        IntroPage::Briefing => string_ids::IDS_MENU_BRIEFING,
+        IntroPage::Hints => string_ids::IDS_MENU_HINTS,
+        IntroPage::History => string_ids::IDS_MENU_HISTORY,
     };
     let text = host.string(title, world);
     host.show_title(Some(&text));
@@ -493,7 +486,7 @@ pub(crate) fn campaign_event(host: &mut impl CampaignHost, event: CampaignEvent,
             if host.scenario_loads(&name, world) {
                 let mut text = host.description(world);
                 if text.is_empty() {
-                    text = host.string(SC_IDS_NO_DESCRIPTION, world);
+                    text = host.string(string_ids::IDS_NO_DESCRIPTION_PROVIDED, world);
                 }
                 host.set_description(&text);
                 host.set_scenario_name(&name);
@@ -509,7 +502,7 @@ pub(crate) fn campaign_event(host: &mut impl CampaignHost, event: CampaignEvent,
             if host.prepare_intro(&name, world) {
                 host.open_intro(world);
             } else {
-                let error = host.string(SC_IDS_FILE_COULDNT_BE_OPENED, world);
+                let error = host.string(string_ids::IDS_FILE_COULDNT_BE_OPENED, world);
                 close_campaign_message(host, &error, &name);
             }
         }

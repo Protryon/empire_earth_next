@@ -3,6 +3,7 @@
 //! follow-up event. That event and later presses enter the scenario picker.
 
 use crate::iced_ui::ScreenId;
+use ee_base::string_ids;
 use std::cell::RefCell;
 
 use crate::menu::menu_event::{screen_events, MenuEvent};
@@ -76,16 +77,7 @@ impl Button {
     }
 }
 
-// forms, keys and strings (ee/EEStringIDs.h)
 const GO_KEY_ESCAPE: u32 = 1;
-const GO_IDS_QUIT_AND_VIEW: u32 = 8549;
-const GO_IDS_QUIT: u32 = 10043;
-const GO_IDS_RESIGN: u32 = 10044;
-const GO_IDS_RESTART: u32 = 10045;
-const GO_IDS_TO_EDITOR: u32 = 10046;
-const GO_IDS_UNPAUSE: u32 = 30666;
-const GO_IDS_RETURN_TO_EDITOR: u32 = 31257;
-const GO_IDS_CANNOT_EXIT: u32 = 32807;
 
 /// The Play Scenario event's posted flag (`EEUIEMGOELoadScenario::mPosted`, cleared when an opening hooks the button up).
 pub struct MainGameOptions {
@@ -168,7 +160,7 @@ fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &RefCell<MainGameOptions>, sim_wo
     h.pause();
     h.stop_options_blinking();
     if h.user_paused(sim_world) {
-        let text = h.string(GO_IDS_UNPAUSE, sim_world);
+        let text = h.string(string_ids::IDS_UNPAUSE_GAME, sim_world);
         h.set_button_text(Button::Pause, &text);
     }
     // divergence: Escape closes the menu (the other half of the main game's Escape toggle); the form keeps its hot
@@ -198,12 +190,12 @@ fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &RefCell<MainGameOptions>, sim_wo
     }
     if h.in_editor() {
         h.set_button_event(Button::Exit, OptionsEvent::ReturnToEditor);
-        let text = h.string(GO_IDS_RETURN_TO_EDITOR, sim_world);
+        let text = h.string(string_ids::IDS_RETURN_TO_EDITOR, sim_world);
         h.set_button_text(Button::Exit, &text);
-        h.set_button_help(Button::Exit, GO_IDS_TO_EDITOR);
+        h.set_button_help(Button::Exit, string_ids::IDS_EXIT_TEST_MODE_AND_RETURN_TO_EDITOR);
     } else {
         h.set_button_event(Button::Exit, OptionsEvent::Exit);
-        h.set_button_help(Button::Exit, GO_IDS_QUIT_AND_VIEW);
+        h.set_button_help(Button::Exit, string_ids::IDS_QUIT_CURRENT_GAME_AND_VIEW);
     }
     if h.resign_hidden(sim_world) {
         h.show_button(Button::Resign, false);
@@ -233,14 +225,18 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
     let mut result: i32 = 0;
     match event {
         OptionsEvent::ReturnToGame => result = h.close_screen(sim_world),
-        OptionsEvent::Resign => ask(h, GO_IDS_RESIGN, OptionsEvent::ResignYes, sim_world),
+        OptionsEvent::Resign => ask(h, string_ids::IDS_DO_YOU_WISH_TO_RESIGN, OptionsEvent::ResignYes, sim_world),
         OptionsEvent::ResignYes => {
             h.resign();
             h.close_screen(sim_world);
         }
-        OptionsEvent::Restart => ask(h, GO_IDS_RESTART, OptionsEvent::RestartYes, sim_world),
+        OptionsEvent::Restart => {
+            ask(h, string_ids::IDS_DO_YOU_WISH_TO_RESTART_THIS_GAME, OptionsEvent::RestartYes, sim_world)
+        }
         OptionsEvent::RestartYes => h.restart(),
-        OptionsEvent::ReturnToEditor => ask(h, GO_IDS_TO_EDITOR, OptionsEvent::ReturnToEditorYes, sim_world),
+        OptionsEvent::ReturnToEditor => {
+            ask(h, string_ids::IDS_EXIT_TEST_MODE_AND_RETURN_TO_EDITOR, OptionsEvent::ReturnToEditorYes, sim_world)
+        }
         OptionsEvent::ReturnToEditorYes => {
             if single_player_host(h, sim_world) {
                 h.return_to_editor();
@@ -282,10 +278,10 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
         OptionsEvent::Settings => {
             result = h.open_settings(sim_world);
         }
-        OptionsEvent::Exit => ask(h, GO_IDS_QUIT, OptionsEvent::ExitYes, sim_world),
+        OptionsEvent::Exit => ask(h, string_ids::IDS_DO_YOU_WISH_TO_QUIT, OptionsEvent::ExitYes, sim_world),
         OptionsEvent::ExitYes => {
             if h.cannot_exit(sim_world) {
-                let text = h.string(GO_IDS_CANNOT_EXIT, sim_world);
+                let text = h.string(string_ids::IDS_YOU_CANNOT_EXIT_GAME_WHILE, sim_world);
                 h.message(&text);
             } else {
                 h.exit_game(sim_world);

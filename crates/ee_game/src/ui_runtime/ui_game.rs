@@ -10,6 +10,7 @@ use crate::civilization::CivSource;
 use crate::sim_world::ReleasedWorld;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::fs::FileHandle;
+use ee_base::string_ids;
 use ee_sim::ids::PlayerId;
 use ee_sim::World;
 
@@ -488,7 +489,7 @@ pub(crate) fn cancel_game(h: &mut impl StartHost, world: &mut ReleasedWorld<'_>)
     leave_map(h, (!lost).then_some(Back::PostGame), true, world);
     world.command(|world| {
         if lost {
-            h.boot_client((!lobby).then_some(IDS_HOST_GONE), world);
+            h.boot_client((!lobby).then_some(string_ids::IDS_HOST_OF_THIS_GAME_HAS_GONE), world);
         }
         h.resume_graphics();
     });
@@ -502,9 +503,6 @@ fn quit_open_lobby(h: &mut impl StartHost) -> bool {
     }
     lobby
 }
-
-/// `IDS_HOST_OF_THIS_GAME_HAS_GONE`.
-const IDS_HOST_GONE: u32 = 10011;
 
 /// `EEUserInterface::CloseScenarioEditor` (0x277290): the media unloaded, the physics stopped, a fresh client, the
 /// map left.
@@ -653,9 +651,8 @@ pub(crate) fn publish_lag_status(
     status: LagStatus,
     sim_world: &mut ee_sim::World,
 ) {
-    const IDS_WAITING_FOR_PLAYERS: u32 = 30606;
     if status == LagStatus::WaitingMessage {
-        let text = host.string(IDS_WAITING_FOR_PLAYERS, sim_world);
+        let text = host.string(string_ids::IDS_WAITING_FOR_PLAYERS, sim_world);
         host.chat_log(&text);
     }
 }

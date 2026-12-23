@@ -10,6 +10,7 @@
 // `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the host's `u32` stay
 #![allow(clippy::unnecessary_cast)]
 
+use ee_base::string_ids;
 use std::cell::RefCell;
 
 use crate::menu::settings::*;
@@ -146,9 +147,6 @@ const GS_QUALITY_RADIOS: [Id; 6] =
     [Id::QualityLowest, Id::QualityLow, Id::QualityMiddle, Id::QualityHigh, Id::QualityHighest, Id::QualityCustom];
 const GS_ERROR_OK: i32 = 0;
 const GS_ERROR_NOT_SUPPORTED: i32 = 0xd;
-const GS_IDS_ARE_YOU_SURE_YOU_WANT_TO_RESTORE: u32 = 8534;
-const GS_IDS_LOBBY_OFF: u32 = 30280;
-const GS_IDS_CIV_POWER_DEFAULT: u32 = 32813;
 /// The test sound's four samples (`EEUIEGSETestSoundVolume`).
 const GS_TEST_SOUNDS: [u32; 4] = [0x34, 0x47, 0xa0, 0x17a];
 
@@ -830,7 +828,7 @@ fn show_interface<H: SettingsActions>(host: &mut H, defaults: bool, sim_world: &
     host.set_range(Id::SideScroll, plan.side_scroll);
     host.set_range(Id::GrabScroll, plan.grab_scroll);
     host.combo_clear(Id::Adapter);
-    let default = host.string(GS_IDS_CIV_POWER_DEFAULT, sim_world);
+    let default = host.string(string_ids::IDS_CIV_POWER_DEFAULT, sim_world);
     host.combo_append(Id::Adapter, &default);
     for a in &adapters {
         host.combo_append(Id::Adapter, a);
@@ -859,7 +857,7 @@ fn open_settings_form<H: SettingsActions>(host: &mut H, state: &RefCell<Settings
     for group in SettingsTab::ALL {
         host.group(group, false);
     }
-    host.slider_label(Id::AutosaveMinutes, Id::AutosaveMinutesLabel, Some(GS_IDS_LOBBY_OFF), sim_world);
+    host.slider_label(Id::AutosaveMinutes, Id::AutosaveMinutesLabel, Some(string_ids::IDS_LOBBY_OFF), sim_world);
     host.slider_label(Id::AutosaveCount, Id::AutosaveCountLabel, None, sim_world);
     host.trigger(Id::Quality, Trigger::Selection, SettingsEvent::QualityPicked);
     for control in [Id::WindowMode, Id::UiScale, Id::RenderResolution] {
@@ -1010,7 +1008,7 @@ pub fn dispatch<H: SettingsActions>(
             state.borrow_mut().last_rasterizer = name;
         }
         SettingsEvent::RestoreDefaults => {
-            let text = host.string(GS_IDS_ARE_YOU_SURE_YOU_WANT_TO_RESTORE, sim_world);
+            let text = host.string(string_ids::IDS_ARE_YOU_SURE_YOU_WANT_TO_RESTORE, sim_world);
             host.question(&text, sim_world);
         }
         SettingsEvent::RestoreYes => {

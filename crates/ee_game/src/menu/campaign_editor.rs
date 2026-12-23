@@ -104,8 +104,6 @@ pub enum Page {
     Password = 2,
 }
 
-const IDS_SELECT_CAMPAIGN_FIRST: u32 = 7208;
-
 /// The class of the control as its form row made it.
 pub(crate) fn control_kind(control: Control) -> ControlKind {
     match control {
@@ -646,7 +644,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(
             if selected_campaign(h).is_some() {
                 ask(h, CampaignPrompt::Delete);
             } else {
-                let text = h.string(IDS_SELECT_CAMPAIGN_FIRST);
+                let text = h.string(string_ids::IDS_YOU_MUST_FIRST_SELECT_CAMPAIGN);
                 h.message(&text, true);
             }
             0

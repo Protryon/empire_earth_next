@@ -206,7 +206,7 @@ fn frame_rate_text() {
         ..Default::default()
     };
     refresh_status(&mut h, world);
-    assert!(h.calls.contains(&(Op::TextString, EE_SCREENS_MF_IDS_FPS, 0)));
+    assert!(h.calls.contains(&(Op::TextString, string_ids::IDS_FPS.into(), 0)));
     // (this Log's string call leaves the population's "0/0" held)
     assert_eq!(h.text, b"0/0: 60");
 }

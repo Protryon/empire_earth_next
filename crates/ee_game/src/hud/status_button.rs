@@ -4,6 +4,7 @@
 //! technology to research, a calamity). The decisions are here; [`ButtonHost`] reads the world and acts.
 
 use crate::rts::mouse::PointerShape;
+use ee_base::string_ids;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::ids::ClassId;
 use ee_sim::World;
@@ -197,9 +198,9 @@ pub trait ButtonHost {
     fn start_calamity(&mut self, world: &mut World);
     fn build_unit(&mut self, world: &mut World);
     /// The language's string into the chat log.
-    fn chat_string(&mut self, string: i64);
+    fn chat_string(&mut self, string: u32);
     /// The language's string as the kept reason.
-    fn set_reason(&mut self, string: i64, world: &mut World);
+    fn set_reason(&mut self, string: u32, world: &mut World);
     /// The kept reason into the chat log.
     fn chat_reason(&mut self, world: &mut World);
 
@@ -224,9 +225,6 @@ pub const EE_SCREENS_SB_CATEGORY_FORTRESS: i64 = 0x1d;
 /// `kWorldDeathmatchJitManufacturingDelay`, `kWorldRefusalMessageInterval`.
 pub const EE_SCREENS_SB_WORLD_JIT_DELAY: i64 = 94;
 pub const EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL: i64 = 75;
-/// `IDS_JUST_IN_TIME_MANUFACTURING_IS_NOT`, `IDS_INSUFFICIENT_POWER`.
-pub const EE_SCREENS_SB_IDS_JIT_NOT_YET: i64 = 31892;
-pub const EE_SCREENS_SB_IDS_INSUFFICIENT_POWER: i64 = 10062;
 
 /// The targeting mode's tail: the mode, the cancel button, the group panel refreshed.
 fn enter_mode<H: ButtonHost + ?Sized>(h: &mut H, mode: MouseMode, world: &mut World) {
@@ -344,7 +342,7 @@ fn just_in_time(h: &mut impl ButtonHost, world: &mut World) {
         let clock = h.game_clock(world);
         let delay = h.world_long(EE_SCREENS_SB_WORLD_JIT_DELAY) as i32;
         if clock < delay.wrapping_mul(1000) as f32 {
-            h.chat_string(EE_SCREENS_SB_IDS_JIT_NOT_YET);
+            h.chat_string(string_ids::IDS_JUST_IN_TIME_MANUFACTURING_IS_NOT);
             return;
         }
     }
@@ -439,7 +437,7 @@ fn tech_up(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World
             h.play_sound(EESoundID::kSoundButton1, world);
             h.start_calamity(world);
         } else {
-            h.set_reason(EE_SCREENS_SB_IDS_INSUFFICIENT_POWER, world);
+            h.set_reason(string_ids::IDS_INSUFFICIENT_POWER, world);
             refuse(h, world);
         }
         return;
@@ -531,18 +529,8 @@ pub(crate) struct Research {
 #[cfg(not(test))]
 pub(crate) use super::status_button_ffi::{dispatch_live_click, hud_command_help};
 
-/// `IDS_TRADE_BUY`, `IDS_TRADE_SELL`, `IDS_TRADE_FOR`, `IDS_RESOURCE_NAME_BASE`, `IDS_RESOURCE_NAME_GOLD`,
-/// `IDS_IMPROVEMENT_POWER`, `IDS_POP_COST`.
-pub const EE_SCREENS_SB_IDS_TRADE_BUY: i64 = 5538;
-pub const EE_SCREENS_SB_IDS_TRADE_SELL: i64 = 5539;
-pub const EE_SCREENS_SB_IDS_TRADE_FOR: i64 = 5540;
-pub const EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE: i64 = 30114;
-pub const EE_SCREENS_SB_IDS_RESOURCE_NAME_GOLD: i64 = 30119;
-pub const EE_SCREENS_SB_IDS_IMPROVEMENT_POWER: i64 = 30024;
-pub const EE_SCREENS_SB_IDS_POP_COST: i64 = 30469;
-
-fn string(h: &mut impl ButtonHost, id: i64, world: &World) -> Vec<u8> {
-    h.help_text(HelpText::String(id), world).unwrap_or_default()
+fn string(h: &mut impl ButtonHost, id: impl Into<i64>, world: &World) -> Vec<u8> {
+    h.help_text(HelpText::String(id.into()), world).unwrap_or_default()
 }
 
 /// `" (" + name + ")"` after `out` when there is a non-empty hot key name.
@@ -568,7 +556,7 @@ pub(super) fn help_bytes(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
                 && h.is_priest(0, world)
             {
                 out.extend_from_slice(b": ");
-                out.extend(string(h, EE_SCREENS_SB_IDS_IMPROVEMENT_POWER, world));
+                out.extend(string(h, string_ids::IDS_IMPROVEMENT_POWER, world));
                 out.extend_from_slice(format!(": {}", h.conversion_cost(0, world)).as_bytes());
             }
         }
@@ -585,14 +573,14 @@ pub(super) fn help_bytes(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
 /// "Buy 100 Wood for 90 Gold"
 fn trade_help(h: &mut impl ButtonHost, trade: Trade, world: &World) -> Vec<u8> {
     let trade = h.trade(trade).unwrap_or(trade);
-    let mut out = string(h, if trade.sell { EE_SCREENS_SB_IDS_TRADE_SELL } else { EE_SCREENS_SB_IDS_TRADE_BUY }, world);
+    let mut out = string(h, if trade.sell { string_ids::IDS_TRADE_SELL } else { string_ids::IDS_TRADE_BUY }, world);
     let price = h.trade_price(trade, world) as i32;
     out.extend_from_slice(b" 100 ");
-    out.extend(string(h, trade.resource as i64 + EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE, world));
+    out.extend(string(h, string_ids::IDS_RESOURCE_NAME_BASE + trade.resource as u32, world));
     out.push(b' ');
-    out.extend(string(h, EE_SCREENS_SB_IDS_TRADE_FOR, world));
+    out.extend(string(h, string_ids::IDS_TRADE_FOR, world));
     out.extend_from_slice(format!(" {price} ").as_bytes());
-    out.extend(string(h, EE_SCREENS_SB_IDS_RESOURCE_NAME_GOLD, world));
+    out.extend(string(h, string_ids::IDS_RESOURCE_NAME_GOLD, world));
     out
 }
 
@@ -615,14 +603,14 @@ fn tech_help(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
     };
     out.extend_from_slice(b": ");
     if plan.power {
-        out.extend(string(h, EE_SCREENS_SB_IDS_IMPROVEMENT_POWER, world));
+        out.extend(string(h, string_ids::IDS_IMPROVEMENT_POWER, world));
         out.extend_from_slice(format!(": {calamity_cost}").as_bytes());
     } else {
         out.extend(h.help_text(HelpText::Cost, world).unwrap_or_default());
     }
     if plan.population {
         out.push(b' ');
-        out.extend(string(h, EE_SCREENS_SB_IDS_POP_COST, world));
+        out.extend(string(h, string_ids::IDS_POP_COST, world));
         out.extend_from_slice(format!(": {population}").as_bytes());
     }
     if plan.unit_name {

@@ -19,6 +19,7 @@ use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
+use ee_base::string_ids;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::World;
 
@@ -75,8 +76,6 @@ impl HudControl {
 /// The error log's lines (`mStrings`).
 #[cfg(test)]
 pub const EE_SCREENS_MF_ERROR_LINES: i64 = 0x24;
-pub const EE_SCREENS_MF_IDS_FPS: i64 = 30324;
-pub const EE_SCREENS_MF_IDS_GAME_PAUSED: i64 = 30614;
 
 /// What the clock's label shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -243,7 +242,7 @@ pub(crate) trait FormHost {
     /// The held text's bytes.
     fn text(&mut self) -> Vec<u8>;
     /// The held text = the string `id` (`gResource->GetString`), kept as it was when there is none.
-    fn hold_string(&mut self, id: i64);
+    fn hold_string(&mut self, id: u32);
     /// The held text = `gPhysics->GetTimeString()`.
     fn hold_game_time(&mut self);
     /// The held text = `IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY` with the player's name and the seconds left.
@@ -718,7 +717,7 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
             }
             ClockMode::FrameRate => {
                 h.set_shown(clock, true);
-                h.hold_string(EE_SCREENS_MF_IDS_FPS);
+                h.hold_string(string_ids::IDS_FPS);
                 let mut text = h.text();
                 let fps = h.frames_per_second();
                 // "%s: %ld" of the (unsigned long) ceiling
@@ -733,7 +732,7 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     }
     // pause, then the game's result
     if h.has_communications() && h.game_paused() && h.has_teams(world) {
-        h.hold_string(EE_SCREENS_MF_IDS_GAME_PAUSED);
+        h.hold_string(string_ids::IDS_GAME_PAUSED);
         h.show_text(HudControl::Result);
         h.set_shown(HudControl::Result, true);
         h.set_muted(true);
@@ -1271,9 +1270,6 @@ impl HudUpdate {
     }
 }
 
-/// `IDS_YOU_ARE_VICTORIOUS`, `IDS_YOU_HAVE_BEEN_DEFEATED`.
-pub const EE_SCREENS_MF_IDS_VICTORIOUS: i64 = 30401;
-pub const EE_SCREENS_MF_IDS_DEFEATED: i64 = 30402;
 /// The form's default background media (`mMediaID` when none), the carbon one.
 pub const EE_SCREENS_MF_MEDIA_CARBON: i32 = 0x377;
 
@@ -1444,7 +1440,7 @@ pub(crate) fn hide_messages(h: &mut impl FormHost) {
 
 /// `EEUIFMainGame::SetPauseText` (0x26572f): the win/lose label shows the victory (true) or defeat text.
 pub(crate) fn set_pause_text(h: &mut impl FormHost, victory: bool) {
-    h.hold_string(if victory { EE_SCREENS_MF_IDS_VICTORIOUS } else { EE_SCREENS_MF_IDS_DEFEATED });
+    h.hold_string(if victory { string_ids::IDS_YOU_ARE_VICTORIOUS } else { string_ids::IDS_YOU_HAVE_BEEN_DEFEATED });
     h.show_text(HudControl::Result);
     h.set_shown(HudControl::Result, true);
 }

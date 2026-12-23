@@ -10,11 +10,10 @@ use crate::ui_runtime::ui_game::{LoadType, StartHost};
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields};
 use crate::ui_runtime::world_stack;
 use ee_base::fs::FileHandle;
+use ee_base::string_ids;
 use ee_sim::ids::PlayerId;
 use ee_sim::World;
 
-const IDS_SAVE_GAME_ISNT_VALID: u32 = 7153;
-const IDS_THERE_WAS_ERROR_TRYING_TO_LOAD: u32 = 10047;
 /// The physics thread's start message and its stop of the timer.
 const PHYSICS_START: u64 = 0x404;
 const PHYSICS_STOP: u64 = 0x402;
@@ -245,7 +244,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.ug_load_scendefault(world, self.ui.owner) as i32 == 0
     }
     fn show_load_error(&mut self) {
-        self.message(IDS_THERE_WAS_ERROR_TRYING_TO_LOAD);
+        self.message(string_ids::IDS_THERE_WAS_ERROR_TRYING_TO_LOAD);
     }
     fn header_loads(&mut self, file: FileHandle, world: &mut World) -> bool {
         let header = self.c.header_new(world);
@@ -256,7 +255,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         self.c.ug_file_is_scenario(file)
     }
     fn show_invalid_save(&mut self) {
-        self.message(IDS_SAVE_GAME_ISNT_VALID);
+        self.message(string_ids::IDS_SAVE_GAME_ISNT_VALID);
     }
     fn delete_file(&mut self, file: FileHandle) {
         self.c.ug_delete_file(file);

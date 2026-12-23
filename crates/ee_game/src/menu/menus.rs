@@ -239,14 +239,8 @@ pub const EE_SCREENS_TEXT_LABEL: u32 = 5; // put (control): a text label's text
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_MESSAGE: u32 = 6; // put (the last flag): the message box
 
-// the forms, controls, keys and strings the menus name (ee/EEUIManager.h, rust/base/lle_enums.h, ee/EEStringIDs.h)
-const IDS_NO_DESCRIPTION_PROVIDED: u32 = 7124;
-const IDS_PLEASE_WAIT: u32 = 31842;
 /// The control of the single player menu's name box.
 pub(super) const SP_NAME_BOX: u32 = 8;
-const IDS_PLAYER_NAME_IS_INVALID: u32 = 10004;
-const IDS_SE_HUMAN: u32 = 20552;
-const IDS_COMPUTER: u32 = 30241;
 
 /// The toolkit's and the game's calls the menus make. Texts are the game's UTF-8 bytes.
 pub trait MenuHost {
@@ -324,13 +318,13 @@ fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
     );
     let typed = guard.host.typed_name();
     let name = if typed.is_empty() {
-        guard.host.string(IDS_SE_HUMAN, guard.world)
+        guard.host.string(string_ids::IDS_SE_HUMAN, guard.world)
     } else {
         guard.host.set_player_name(&typed, guard.world);
         typed
     };
     if single_player::valid_name(&first_bytes(&name)) {
-        let computer = guard.host.string(IDS_COMPUTER, guard.world);
+        let computer = guard.host.string(string_ids::IDS_COMPUTER, guard.world);
         guard.host.lobby_fill(&single_player::RANDOM_MAP_SLOTS, &name, &computer, guard.world);
         guard.hand_off(); // lobby_fill released the lock before returning
         host.set_open_event(
@@ -340,7 +334,7 @@ fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
         );
         host.start_local_server(&name, sim_world);
     } else {
-        let text = guard.host.string(IDS_PLAYER_NAME_IS_INVALID, guard.world);
+        let text = guard.host.string(string_ids::IDS_PLAYER_NAME_IS_INVALID, guard.world);
         guard.host.message(&text, true, guard.world);
     }
 }
@@ -372,7 +366,7 @@ fn load_campaign_info<H: MenuHost>(
             s.first_scenarios[index] = first;
         }
         None => {
-            let text = host.string(IDS_NO_DESCRIPTION_PROVIDED, sim_world);
+            let text = host.string(string_ids::IDS_NO_DESCRIPTION_PROVIDED, sim_world);
             state.borrow_mut().descriptions[index] = text;
         }
     }
@@ -398,7 +392,7 @@ fn start_campaign<H: MenuHost>(
     host.set_campaign(CampaignField::FirstScenario, &first, sim_world);
     host.set_open_event(ScreenId::CampaignScenario, CampaignEvent::Open.into(), sim_world);
     host.set_close_event(ScreenId::CampaignScenario, CampaignEvent::Close.into(), sim_world);
-    match host.string_checked(IDS_PLEASE_WAIT, sim_world) {
+    match host.string_checked(string_ids::IDS_PLEASE_WAIT, sim_world) {
         Some(text) => {
             host.message(&text, false, sim_world);
             host.open_form(ScreenId::CampaignScenario, sim_world);

@@ -57,8 +57,6 @@ fn c(name: &str) -> i64 {
 /// Once EEUIFMainGame.cpp's "main_form.rs' sounds and strings" and "mouse_modes.rs' farms and keys".
 #[test]
 fn main_form_sounds_strings_farms_and_keys() {
-    assert_eq!(EE_SCREENS_MF_IDS_FPS as i64, c("IDS_FPS"));
-    assert_eq!(EE_SCREENS_MF_IDS_GAME_PAUSED as i64, c("IDS_GAME_PAUSED"));
     assert_eq!(EE_SCREENS_MF_TYPE_FARM as i64, c("kUnitTypeFarm"));
     assert_eq!(EE_SCREENS_MF_TYPE_ROBOTIC_FARM as i64, c("kUnitTypeRoboticFarm"));
     assert_eq!(EE_SCREENS_MF_KEY_ESCAPE as i64, ee_base::lle_enums::KeyCode::Escape as i64);
@@ -73,7 +71,6 @@ fn status_box_constants() {
     assert_eq!(EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER as i64, c("kImprovementFlightTimeOrPower"));
     assert_eq!(EE_SCREENS_BOX_IMPROVEMENT_HIT_POINTS as i64, c("kImprovementHitPoints"));
     assert_eq!(EE_SCREENS_BOX_IMPROVEMENT_TRANSPORT as i64, c("kImprovementTransport"));
-    assert_eq!(EE_SCREENS_BOX_IDS_GARRISON as i64, c("IDS_IMPROVEMENT_GARRISON"));
 }
 
 /// Once EEUIFMGStatusButton.cpp's "status_button.rs's constants".
@@ -83,15 +80,6 @@ fn status_button_constants() {
     assert_eq!(EE_SCREENS_SB_CATEGORY_FORTRESS as i64, c("kUnitCategoryFortress"));
     assert_eq!(EE_SCREENS_SB_WORLD_JIT_DELAY as i64, c("kWorldDeathmatchJitManufacturingDelay"));
     assert_eq!(EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL as i64, c("kWorldRefusalMessageInterval"));
-    assert_eq!(EE_SCREENS_SB_IDS_JIT_NOT_YET as i64, c("IDS_JUST_IN_TIME_MANUFACTURING_IS_NOT"));
-    assert_eq!(EE_SCREENS_SB_IDS_INSUFFICIENT_POWER as i64, c("IDS_INSUFFICIENT_POWER"));
-    assert_eq!(EE_SCREENS_SB_IDS_TRADE_BUY as i64, c("IDS_TRADE_BUY"));
-    assert_eq!(EE_SCREENS_SB_IDS_TRADE_SELL as i64, c("IDS_TRADE_SELL"));
-    assert_eq!(EE_SCREENS_SB_IDS_TRADE_FOR as i64, c("IDS_TRADE_FOR"));
-    assert_eq!(EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE as i64, c("IDS_RESOURCE_NAME_BASE"));
-    assert_eq!(EE_SCREENS_SB_IDS_RESOURCE_NAME_GOLD as i64, c("IDS_RESOURCE_NAME_GOLD"));
-    assert_eq!(EE_SCREENS_SB_IDS_IMPROVEMENT_POWER as i64, c("IDS_IMPROVEMENT_POWER"));
-    assert_eq!(EE_SCREENS_SB_IDS_POP_COST as i64, c("IDS_POP_COST"));
 }
 
 /// Once EEUIManager.cpp's "ui_manager_calls.rs' ids".

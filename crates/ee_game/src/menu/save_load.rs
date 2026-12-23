@@ -114,11 +114,6 @@ pub const EE_SCREENS_TEXT_LOAD_SCENARIO_NAME: u32 = 0x43; // gLoadScenarioName; 
 #[cfg(test)]
 pub const EE_SCREENS_TEXT_FILE_LIST: u32 = 0x44; // put (form << 16 | control, extension\0directory\0name): the fill
 
-const SL_IDS_SAVE_GAME_ISNT_VALID: u32 = 7153;
-const SL_IDS_DELETE_SELECTED_FILE: u32 = 10013;
-const SL_IDS_YOU_MUST_ENTER_FILE_NAME: u32 = 10015;
-const SL_IDS_FILE_ALREADY_EXISTS: u32 = 10051;
-
 /// The file list of a screen, by its control's number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FileList {
@@ -327,7 +322,7 @@ fn fill(
 }
 
 fn delete(host: &mut impl SaveLoadHost, list: FileList, world: &mut World) {
-    let text = host.string(SL_IDS_DELETE_SELECTED_FILE, world);
+    let text = host.string(string_ids::IDS_DELETE_SELECTED_FILE, world);
     host.ask_delete(list, &text);
 }
 
@@ -339,7 +334,7 @@ fn message(host: &mut impl SaveLoadHost, id: u32, world: &mut World) {
 /// Submit `save`, or ask first when it writes over a file.
 fn hand_on<H: SaveLoadHost>(host: &mut H, save: H::Save, overwrites: bool, world: &mut World) {
     if overwrites {
-        let text = host.string(SL_IDS_FILE_ALREADY_EXISTS, world);
+        let text = host.string(string_ids::IDS_FILE_ALREADY_EXISTS, world);
         host.ask_overwrite(save, &text, world);
     } else {
         host.submit_save(save, world);
@@ -356,7 +351,7 @@ fn save(host: &mut impl SaveLoadHost, state: &RefCell<SaveLoad>, kind: FileKind,
     let directory = if kind == FileKind::Scenario { kind.directory() } else { b"" };
     let name = host.typed();
     if name.is_empty() {
-        message(host, SL_IDS_YOU_MUST_ENTER_FILE_NAME, world);
+        message(host, string_ids::IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE, world);
         return;
     }
     let file = [name.as_slice(), &host.extension(kind, world)].concat();
@@ -469,7 +464,7 @@ pub(crate) fn dispatch(
             if host.load_intro(&file, kind.load_directory(), world) {
                 host.open_screen(ScreenId::ScenarioIntro, world);
             } else {
-                message(host, SL_IDS_SAVE_GAME_ISNT_VALID, world);
+                message(host, string_ids::IDS_SAVE_GAME_ISNT_VALID, world);
             }
         }
         SaveLoadEvent::Scenarios(PickerEvent::Cancel) => {

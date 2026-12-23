@@ -4,6 +4,7 @@
 //! The numbers are [`crate::hud::attributes`]'s; here is the order in which the box's controls take them. The host
 //! ([`StatusBoxHost`]) keeps the box's fields and controls and reads the shown unit.
 
+use ee_base::string_ids;
 use ee_sim::World;
 
 use crate::hud::attributes::{self as hud, ComplexBar, EeScreensHudIcon, EeScreensHudUnit};
@@ -138,7 +139,7 @@ pub trait StatusBoxHost {
     fn set_face(&mut self, icon: u32, sized_as: u32, cell: usize);
     /// The same, setting only a face that changes.
     fn update_face(&mut self, icon: u32, cell: usize);
-    fn set_help(&mut self, bar: BoxBar, string: i64);
+    fn set_help(&mut self, bar: BoxBar, string: u32);
 
     fn set_bar_face(&mut self, bar: BoxBar, face: BarFace);
     fn set_bar_range(&mut self, bar: BoxBar, max: i32);
@@ -164,8 +165,6 @@ pub const EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER: i32 = 8;
 pub const EE_SCREENS_BOX_IMPROVEMENT_HIT_POINTS: i32 = 9;
 /// `kImprovementTransport`.
 pub const EE_SCREENS_BOX_IMPROVEMENT_TRANSPORT: i32 = 15;
-/// `IDS_IMPROVEMENT_GARRISON`.
-pub const EE_SCREENS_BOX_IDS_GARRISON: i64 = 30023;
 
 /// The background panels `fill` and `hide_backgrounds` show or hide (the last, 124, is always shown).
 const BACKGROUNDS: [u32; 5] = [100, 111, 112, 113, 124];
@@ -315,13 +314,13 @@ fn fill_unit<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
     } else if let Some(ComplexBar::Power(bar)) = bars.complex {
         let face = BarFace { cell: 42, color: Some(BarColor::Blue), max: bars.max, current: bars.current };
         fill_bar(h, bar, face, EE_SCREENS_BOX_IMPROVEMENT_FLIGHT_OR_POWER, true);
-        h.set_help(bar, EE_SCREENS_BOX_IDS_GARRISON);
+        h.set_help(bar, string_ids::IDS_IMPROVEMENT_GARRISON);
     }
     if bars.garrison {
         let color = Some(BarColor::Yellow);
         let face = BarFace { cell: 44, color, max: bars.garrison_max, current: bars.garrison_current };
         fill_bar(h, BoxBar::Middle, face, EE_SCREENS_BOX_IMPROVEMENT_TRANSPORT, false);
-        h.set_help(BoxBar::Middle, EE_SCREENS_BOX_IDS_GARRISON);
+        h.set_help(BoxBar::Middle, string_ids::IDS_IMPROVEMENT_GARRISON);
     }
     let count = h.count(IconCount::All);
     if count > ICONS {

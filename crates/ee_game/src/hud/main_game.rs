@@ -147,15 +147,6 @@ const MG_COMMAND_BEHAVIOR: u32 = 0x1d;
 const MG_COMMAND_FORMATION: u32 = 30;
 /// The formation menu's buttons, one per formation type (`kMainGameFormationShortLine` ..).
 const MG_FORMATION_BUTTONS: u32 = 236;
-const IDS_FILE_NAME_NOT_FOUND: u32 = 10019;
-const IDS_QUICK_LOAD_IS_FOR_SINGLE_PLAYER: u32 = 30664;
-const IDS_QUICK_SAVE_AND_LOAD_ARE_ONLY: u32 = 30665;
-const IDS_NORMAL_HIDDEN_UNITS_MODE: u32 = 8618;
-const IDS_BUILDINGS_ALWAYS_TRANSPARENT: u32 = 8619;
-const IDS_BUILDINGS_ALWAYS_OPAQUE: u32 = 8620;
-const IDS_EPIC_ZOOM_MODE: u32 = 8616;
-const IDS_ISOMETRIC_ZOOM_MODE: u32 = 8617;
-const IDS_NORMAL_ZOOM_MODE: u32 = 8615;
 
 /// The airport's three rally timers, by the number their message carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,13 +384,13 @@ fn load_and_save<H: MainGameHost + ?Sized>(h: &mut H, load: Option<QuickSave>, s
             return;
         };
         if h.is_multiplayer(sim_world) {
-            chat_log(h, IDS_QUICK_LOAD_IS_FOR_SINGLE_PLAYER, sim_world);
+            chat_log(h, string_ids::IDS_QUICK_LOAD_IS_FOR_SINGLE_PLAYER, sim_world);
         } else {
-            let text = h.string(IDS_FILE_NAME_NOT_FOUND, sim_world);
+            let text = h.string(string_ids::IDS_FILE_NAME_NOT_FOUND, sim_world);
             h.quick_load(save, &text);
         }
     } else if h.is_client(sim_world) && h.ticks_processed(sim_world) > 0 {
-        chat_log(h, IDS_QUICK_SAVE_AND_LOAD_ARE_ONLY, sim_world);
+        chat_log(h, string_ids::IDS_QUICK_SAVE_AND_LOAD_ARE_ONLY, sim_world);
     }
 }
 
@@ -484,9 +475,9 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         }
         MainGameEvent::ToggleHidden => {
             let (next, id) = match h.hidden_mode(sim_world) {
-                HiddenUnits::Opaque => (HiddenUnits::Normal, IDS_NORMAL_HIDDEN_UNITS_MODE),
-                HiddenUnits::Normal => (HiddenUnits::Transparent, IDS_BUILDINGS_ALWAYS_TRANSPARENT),
-                HiddenUnits::Transparent => (HiddenUnits::Opaque, IDS_BUILDINGS_ALWAYS_OPAQUE),
+                HiddenUnits::Opaque => (HiddenUnits::Normal, string_ids::IDS_NORMAL_HIDDEN_UNITS_MODE),
+                HiddenUnits::Normal => (HiddenUnits::Transparent, string_ids::IDS_BUILDINGS_ALWAYS_TRANSPARENT),
+                HiddenUnits::Transparent => (HiddenUnits::Opaque, string_ids::IDS_BUILDINGS_ALWAYS_OPAQUE),
             };
             h.set_hidden_mode(next, sim_world);
             let text = h.string(id, sim_world);
@@ -500,9 +491,9 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         }
         MainGameEvent::Perspective => {
             let (next, id) = match h.camera_mode(sim_world) {
-                ZoomMode::Normal => (ZoomMode::Epic, IDS_EPIC_ZOOM_MODE),
-                ZoomMode::Epic => (ZoomMode::Isometric, IDS_ISOMETRIC_ZOOM_MODE),
-                ZoomMode::Isometric => (ZoomMode::Normal, IDS_NORMAL_ZOOM_MODE),
+                ZoomMode::Normal => (ZoomMode::Epic, string_ids::IDS_EPIC_ZOOM_MODE),
+                ZoomMode::Epic => (ZoomMode::Isometric, string_ids::IDS_ISOMETRIC_ZOOM_MODE),
+                ZoomMode::Isometric => (ZoomMode::Normal, string_ids::IDS_NORMAL_ZOOM_MODE),
             };
             h.set_camera_mode(next, sim_world);
             let text = h.string(id, sim_world);

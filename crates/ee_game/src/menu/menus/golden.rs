@@ -136,7 +136,7 @@ impl MenuHost for Driver {
         self.line(format!("openform {}", screen.number()));
     }
     fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        (!(self.missing && id == IDS_PLEASE_WAIT)).then(|| self.string(id, sim_world))
+        (!(self.missing && id == string_ids::IDS_PLEASE_WAIT)).then(|| self.string(id, sim_world))
     }
     fn set_campaign(&mut self, field: CampaignField, text: &[u8], _sim_world: &mut ee_sim::World) {
         let index = match field {

@@ -30,8 +30,8 @@ pub(crate) fn is_priest(c: &mut impl Cpp, index: u32, world: &World) -> bool {
     c.sbt_unit(index, world).is_some_and(|unit| c.sbt_unit_is_priest(unit, world))
 }
 
-pub(crate) fn chat_string(c: &mut impl Cpp, string: i64) {
-    c.sbt_chat_add_string(string);
+pub(crate) fn chat_string(c: &mut impl Cpp, string: u32) {
+    c.sbt_chat_add_string(string.into());
 }
 
 /// The main panel refills its unit, its flag set or cleared.

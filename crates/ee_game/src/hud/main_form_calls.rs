@@ -77,7 +77,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn text(&mut self) -> Vec<u8> {
         self.rec.text.bytes().to_vec()
     }
-    fn hold_string(&mut self, id: i64) {
+    fn hold_string(&mut self, id: u32) {
         crate::hud::hud_direct::hold_string(self.rec, id);
     }
     fn hold_game_time(&mut self) {

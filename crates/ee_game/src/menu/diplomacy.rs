@@ -161,8 +161,6 @@ impl Control {
     }
 }
 
-const IDS_FRIENDLY: u32 = 29513;
-const IDS_HOSTILE: u32 = 29514;
 const SLOT_NONE: u8 = 0xff;
 
 /// What the diplomacy form reads and does.
@@ -255,8 +253,8 @@ const COMPUTER_COLOUR: [f32; 3] = [0.85, 0.85, 0.85];
 fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let Some(current) = h.current_player(sim_world) else { return };
     let Some(local) = h.player(current, sim_world) else { return };
-    let friend = h.string(IDS_FRIENDLY, sim_world);
-    let enemy = h.string(IDS_HOSTILE, sim_world);
+    let friend = h.string(string_ids::IDS_FRIENDLY, sim_world);
+    let enemy = h.string(string_ids::IDS_HOSTILE, sim_world);
     let icon = if local.game_result == 2 {
         ICON_DEFEATED
     } else if local.observer {
