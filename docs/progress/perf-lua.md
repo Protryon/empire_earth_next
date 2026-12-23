@@ -57,8 +57,17 @@ creating tables 9, reading the nodes 19, `can_produce` 5, prices 5. In `ai.unit`
 | `d69589c30b` | The script's memory is checked at every 16th step, not after each: -3.7% ±0.5 processor time |
 | `531c5e5228` | `ai.techs` and `ai.class` write their records' fields in batches |
 | `e9a7257ff1` | The collector waits for six times the live memory; with the change before it -0.9% ±0.4 processor time |
+| `e4a79751a9` | `units.tree` keeps its technology list, and `ai.techs` brings it up to date and packs it: -5.3% ±0.5 processor time in 30-minute games, -2.6% ±0.5 in one hour with four players |
 
-The commit messages hold each one's effect; the last three are measured with release builds from one tree.
+The commit messages hold each one's effect; the last four are measured with release builds from one tree.
+
+**The technology list, measured before it was changed** (`units.tree` reads 778 technologies every 30 s for each
+computer player; timers in a release build, 244 rebuilds in two 30-minute games, 5.6 ms each, 6.4% of the game's time):
+packing the copy for the save in Lua 48%, making the records and setting their fields 15, reading the nodes 7,
+producers 8, price tables 7, reading prices 7, the index by id and class 4, `can_produce` twice 4. The list was also 27%
+of all the memory the scripts asked for, which the collector then swept. The profile had shown only `ai.techs`' 2.6%:
+the packing ran in the VM and was counted there. What is left of `ai.techs` is about 2.0% ±0.3 in a profile of
+45-minute games, the packing included.
 
 ## What is left over 1% of the thread
 
@@ -91,7 +100,8 @@ The commit messages hold each one's effect; the last three are measured with rel
 - **Releasing the world gate's state before waking its waiters:** the hand-over stays at 0.6% of the thread. The
   wake-up itself is the cost.
 - **Larger tables for `ai.unit`'s records:** they are made with 32 slots and never grow (81% hold 24 fields or fewer).
-- **Changing the scripts** to ask `ai.techs` for less: it changes `ai.used()`, and with it decisions.
+- **Changing the scripts** to ask `ai.techs` for less: it changes `ai.used()`, and with it decisions can change. (The
+  kept list of `units.tree` does too, but no game compared came out different.)
 
 ## Suggestions, not done
 
@@ -102,10 +112,6 @@ The commit messages hold each one's effect; the last three are measured with rel
   needs: one place for the two flags that every build reads (the game on Windows, Linux and macOS, `cargo test`), that
   reaches only Lua's C and makes Lua compile again when it changes, so a build script of ours; and new byte counts in
   the two Lua goldens, since each script's state grows by some 7 KB.
-- **Reading the whole technology tree less often, up to 2.6% of the thread.** `ai.techs` was called only 274 times in
-  those two games. About 240 of them must be `M.tree` in `data/ai/classic_lua/units.lua`, which reads
-  every epoch's nodes again at each new epoch and every 30 seconds (four players, 30 minutes). Asking for less changes `ai.used()`, and the scripts decide from that:
-  other games, so it needs the owner's yes and new references.
 
 Two traps when Lua's C flags are changed:
 
