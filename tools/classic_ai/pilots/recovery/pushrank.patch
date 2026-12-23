@@ -1,0 +1,19 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4535,4 +4535,16 @@
+     local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
+     local n = math.min(o.max, #ids - keep)
++    if n == o.max and #ids - keep > n and e.town_x >= 0 and view.era >= ERA.bronze and not memory.t.deathmatch then
++        local who = ai.get(ids, {"hp", "attack"})
++        local weight, first = {}, {}
++        for k, id in ipairs(ids) do
++            weight[id] = (who.hp[k] or 0) * (who.attack[k] or 0)
++            first[id] = k
++        end
++        table.sort(ids, function(x, y)
++            if weight[x] == weight[y] then return first[x] < first[y] end
++            return weight[x] > weight[y]
++        end)
++    end
+     if n < o.min then
+         return

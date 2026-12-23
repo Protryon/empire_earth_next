@@ -457,11 +457,9 @@ impl CalamityHost for CommandContext<'_> {
         [at.x, at.y, at.z]
     }
     fn default_target(&mut self, class: Option<NonZeroUsize>, world: &mut World) -> i32 {
-        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_default_target(
-            self.action_owner(),
-            &records::calamity_class(class.map_or(0, NonZeroUsize::get)),
-            world,
-        )
+        let class = CalamityClassHandle::from_raw(class.map_or(0, NonZeroUsize::get));
+        let class = *records::calamity_class(class, world);
+        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_default_target(self.action_owner(), &class, world)
     }
     fn show_order(&mut self, [x, y]: [f32; 2], unit: Option<UnitHandle>, world: &mut World) {
         let owner = self.action_owner();
