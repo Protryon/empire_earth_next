@@ -44,7 +44,7 @@ the same steps take three to six times as long, probably because each hand-over 
 
 ## Open suggestions
 
-None of these has been built or timed.
+None of these has been built or timed. (The thread priority below has been tested.)
 
 - **The interface looks once a millisecond.** `sed_run::on_ui` posts an action that does not end the interface's pause
   (`UiPosts::wait`). If it did, most of the 8% above would go: at best about 18 ms a game.
@@ -52,14 +52,31 @@ None of these has been built or timed.
   means new unsafe code and a store that outlives a game, for about 28 ms.
 - **The map generator** is the largest piece. It draws random numbers all the way, so a change must keep every draw
   and its order.
-- **The simulation's thread runs above everything else.** It is `TimeCritical` (`crates/ee_game/src/physics.rs`), which
-  Windows turns into base priority 15 even in a process below normal; a normal program has 8, the other threads of
-  EE-SIM have 6. This was read from a running game. So `sim_bench`'s "below normal" does not hold for the thread that
-  does the work, and a game that starts probably waits behind the ticks of the others. A normal priority in EE-SIM
-  should be kinder to the starts and to everything else on the machine. The benches themselves could then take longer
-  beside a build. That is a choice, not only a speed-up.
 - **`ee_sim` at opt-level 2.** A tick misses the first-level code cache about three times as often as the data cache
   (sim-cache-misses.md), so smaller code could win more than the extra inlining. To try it, add
   `[profile.release.package.ee_sim]` with `opt-level = 2`. Time it with ten processes at once as well as one, and
   compare the checksums of seeds 2 to 7. A build was started and stopped before it finished, so nothing is known about
   its size or speed.
+
+## The simulation thread's priority: tested, left as it is
+
+The simulation's thread is `TimeCritical` (`crates/ee_game/src/physics.rs`). Windows turns that into base priority 15
+even in a process below normal; a normal program has 8, a build below normal and the other threads of EE-SIM have 6.
+So `sim_bench`'s "below normal" does not hold for the thread that does the work. The same exe was played with that
+thread lowered from outside, ten games at once, whole rounds in turns. The machine ran up to eight compilers besides,
+and in the rows "busy" also eight processes below normal that only compute. Clock and processor time are per game,
+without a process's first game. "Late" is how late a normal program wakes from a sleep of 1 ms.
+
+| thread | load | clock, unchanged -> lowered | processor time | late, worst 1% begin at | late, worst |
+|---|---|---|---|---|---|
+| Normal (6) | builds | 7.9 -> 13.9 s | +13% ±1.4 | 15 -> 3 ms | 5.0 -> 0.5 s |
+| Normal (6) | busy | 8.7 -> 20.8 s | +14% ±1.0 | 6 -> 1 ms | 2.2 -> 0.07 s |
+| Above normal (7) | builds | 9.1 -> 8.8 s | +7% ±1.5 | 19 -> 2 ms | 3.4 -> 0.04 s |
+| Above normal (7) | busy | 8.3 -> 9.4 s | +13% ±1.6 | 2 -> 3 ms | 0.6 -> 0.1 s |
+
+- One game at a time beside 3 to 11 compilers, Normal: 6.7 -> 12.3 s (5 games each).
+- Below normal (5): on the full machine the games were starved. The round was stopped after ten minutes.
+- Above normal stays above the builds and below normal programs. A whole round of ten processes took longer in three of
+  four pairs (58.6 -> 69.9 s with builds, 65.0 -> 70.5 s busy, two rounds each). That is too few rounds to settle it,
+  but it does not show that the benches lose nothing.
+- No round ran on a quiet machine. Every game played out the same with every setting that finished.
