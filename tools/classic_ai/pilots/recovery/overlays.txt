@@ -656,3 +656,15 @@ raidcopper postcenter +
 homedirect turnprecise civ@855379d01a +capready +capdirect
 turnstall turnprecise +
 stallcrew turnstall civ@855379d01a +capready +capdirect
+pushtrace postcenter +
+pushwide postcenter +
+pushrank postcenter +
+earlycall - militia@855379d01a +
+earlyidle - militia@855379d01a +
+earlysight - militia@855379d01a +
+earlygroup earlycall +
+earlybalance earlycall +
+earlystand earlycall +
+earlyanchor earlycall +
+earlybusy earlycall +
+earlyclose earlycall +

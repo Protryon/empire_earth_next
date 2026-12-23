@@ -8,22 +8,23 @@
 //! the icon, the custom chat check box, the name, the civilization, the stance, the allied check box and the five
 //! tribute buttons (food, wood, stone, gold, iron); 184 OK, 185 Clear Tributes, 186 Cancel.
 
-// ---- the events (EEScreenEvent::mEvent)
+use crate::menu::menu_event::screen_events;
 
-/// The form's open event (`EECreateFormEvent`'s `kFormEventDSOpen`).
-pub const EE_SCREENS_DS_OPEN: u32 = 0x1b01;
-/// The allied and custom chat check boxes' events (empty: OK reads the boxes).
-pub const EE_SCREENS_DS_ALLIED: u32 = 0x1b02;
-pub const EE_SCREENS_DS_CUSTOM_CHAT: u32 = 0x1b03;
-/// A tribute button's left click (raise) and right click (lower).
-pub const EE_SCREENS_DS_TRIBUTE_RAISE: u32 = 0x1b04;
-pub const EE_SCREENS_DS_TRIBUTE_LOWER: u32 = 0x1b05;
-pub const EE_SCREENS_DS_OK: u32 = 0x1b06;
-pub const EE_SCREENS_DS_CLEAR: u32 = 0x1b07;
-pub const EE_SCREENS_DS_CANCEL: u32 = 0x1b08;
-
-pub fn is_diplomacy_event(event: u32) -> bool {
-    (EE_SCREENS_DS_OPEN..=EE_SCREENS_DS_CANCEL).contains(&event)
+screen_events! {
+    /// The events of the diplomacy form.
+    pub enum DiplomacyEvent {
+        /// The form's open event (`EECreateFormEvent`'s `kFormEventDSOpen`).
+        Open = 0x1b01,
+        /// The allied and custom chat check boxes' events (empty: OK reads the boxes).
+        Allied = 0x1b02,
+        CustomChat = 0x1b03,
+        /// A tribute button's left click (raise) and right click (lower).
+        TributeRaise = 0x1b04,
+        TributeLower = 0x1b05,
+        Accept = 0x1b06,
+        Clear = 0x1b07,
+        Cancel = 0x1b08,
+    }
 }
 
 // The numbers of the shared view's reads (`ui_host::game_view`).
@@ -79,10 +80,10 @@ pub trait DiplomacyHost {
     fn checked(&mut self, control: u32) -> bool;
     fn set_checked(&mut self, control: u32, checked: bool);
     /// The check box's change, either way, fires `event`.
-    fn set_toggle_event(&mut self, control: u32, event: u32);
+    fn set_toggle_event(&mut self, control: u32, event: DiplomacyEvent);
     /// The button's left click fires `event`.
-    fn set_click_event(&mut self, control: u32, event: u32);
-    fn set_right_click_event(&mut self, control: u32, event: u32);
+    fn set_click_event(&mut self, control: u32, event: DiplomacyEvent);
+    fn set_right_click_event(&mut self, control: u32, event: DiplomacyEvent);
     fn set_label(&mut self, control: u32, text: &[u8]);
     fn label_number(&mut self, control: u32) -> i32;
     fn tribute(&mut self, control: u32) -> i32;
@@ -174,9 +175,9 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
         h.set_label(control, amount.to_string().as_bytes());
         h.foreground(control, current_index, false);
     }
-    h.set_click_event(DS_OK, EE_SCREENS_DS_OK);
-    h.set_click_event(DS_CLEAR, EE_SCREENS_DS_CLEAR);
-    h.set_click_event(DS_CANCEL, EE_SCREENS_DS_CANCEL);
+    h.set_click_event(DS_OK, DiplomacyEvent::Accept);
+    h.set_click_event(DS_CLEAR, DiplomacyEvent::Clear);
+    h.set_click_event(DS_CANCEL, DiplomacyEvent::Cancel);
     let mut index = DS_FIRST_ROW;
     if opponent == local_slot {
         opponent += 1;
@@ -224,7 +225,7 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
         if hide {
             h.hide(index);
         }
-        h.set_toggle_event(index, EE_SCREENS_DS_CUSTOM_CHAT);
+        h.set_toggle_event(index, DiplomacyEvent::CustomChat);
         // the name, the civilization, the stance
         index += 1;
         let name = if other.is_some() { h.player_name(opponent, sim_world) } else { Vec::new() };
@@ -250,7 +251,7 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
             h.hide(index);
         }
         if !h.teams_locked(sim_world) {
-            h.set_toggle_event(index, EE_SCREENS_DS_ALLIED);
+            h.set_toggle_event(index, DiplomacyEvent::Allied);
         } else {
             h.disable(index);
         }
@@ -259,8 +260,8 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
             index += 1;
             h.set_tribute(index, 0);
             hide_or_colour(h, index, true);
-            h.set_click_event(index, EE_SCREENS_DS_TRIBUTE_RAISE);
-            h.set_right_click_event(index, EE_SCREENS_DS_TRIBUTE_LOWER);
+            h.set_click_event(index, DiplomacyEvent::TributeRaise);
+            h.set_right_click_event(index, DiplomacyEvent::TributeLower);
         }
         index += 1;
         opponent += 1;
@@ -395,24 +396,22 @@ fn clear<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     }
 }
 
-/// One of the diplomacy form's events; `None` for another form's, else its `ProcessEvent` result (always 0).
-pub fn dispatch<H: DiplomacyHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
+/// One of the diplomacy form's events.
+pub fn dispatch<H: DiplomacyHost + ?Sized>(h: &mut H, event: DiplomacyEvent, sim_world: &mut ee_sim::World) {
     match event {
-        EE_SCREENS_DS_OPEN => open(h, sim_world),
-        EE_SCREENS_DS_ALLIED | EE_SCREENS_DS_CUSTOM_CHAT => {}
-        EE_SCREENS_DS_TRIBUTE_RAISE => tribute_click(h, true, sim_world),
-        EE_SCREENS_DS_TRIBUTE_LOWER => tribute_click(h, false, sim_world),
-        EE_SCREENS_DS_OK => ok(h, sim_world),
-        EE_SCREENS_DS_CLEAR => clear(h, sim_world),
-        EE_SCREENS_DS_CANCEL => {
+        DiplomacyEvent::Open => open(h, sim_world),
+        DiplomacyEvent::Allied | DiplomacyEvent::CustomChat => {}
+        DiplomacyEvent::TributeRaise => tribute_click(h, true, sim_world),
+        DiplomacyEvent::TributeLower => tribute_click(h, false, sim_world),
+        DiplomacyEvent::Accept => ok(h, sim_world),
+        DiplomacyEvent::Clear => clear(h, sim_world),
+        DiplomacyEvent::Cancel => {
             if h.has_player(sim_world) {
                 refund(h, sim_world);
                 h.close_screen();
             }
         }
-        _ => return None,
     }
-    Some(0)
 }
 
 #[cfg(test)]
@@ -421,12 +420,6 @@ mod golden;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn events() {
-        assert!(is_diplomacy_event(EE_SCREENS_DS_OPEN) && is_diplomacy_event(EE_SCREENS_DS_CANCEL));
-        assert!(!is_diplomacy_event(0x1b00) && !is_diplomacy_event(0x1b09));
-    }
 
     #[test]
     fn rows_and_resources() {

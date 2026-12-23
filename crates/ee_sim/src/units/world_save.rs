@@ -1664,8 +1664,9 @@ impl GhostHandle {
     }
 }
 
-/// Restore the saved fields after initialization has run. A used-up resource
-/// keeps its tile for terrain queries without joining the tile's chain.
+/// A used-up resource needs its tile for terrain queries. A dead attacker
+/// held by a surviving unit needs it for sight checks. Neither rejoins the
+/// tile's unit list.
 impl RecordUpdate for EeUnitsWorldGhost {
     type Output = GhostHandle;
     fn apply(self, world: &mut crate::World, unit: u64) -> GhostHandle {
@@ -1681,7 +1682,8 @@ impl RecordUpdate for EeUnitsWorldGhost {
             if let Some(scale) = g.model_scale {
                 u.physical_model.scale = scale;
             }
-        } else if let Some(tile) = tile {
+        }
+        if let Some(tile) = tile {
             u.rts.mTile = tile;
         }
         u.rts.mUnitID = g.id;

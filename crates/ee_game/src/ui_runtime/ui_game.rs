@@ -316,6 +316,8 @@ pub(crate) trait LoopHost: StartHost {
     fn wait_signal(&mut self);
     /// The oldest signal of the queue.
     fn receive(&mut self) -> Option<UiSignal>;
+    /// One window event handled. It also runs the interface's own pass, without which no screen has a widget.
+    fn pump_window(&mut self);
     /// The next signal starts: the session's presentation clock moves to now.
     fn begin_message(&mut self);
     /// The screen capture, waited for here: the graphics thread enters the World to draw it.
@@ -359,6 +361,9 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
     while !h.quitting() {
         loop {
             let signal = h.receive();
+            if signal.is_none() {
+                h.pump_window();
+            }
             h.round_to_nearest();
             let Some(signal) = signal else { break };
             signals.push(signal);

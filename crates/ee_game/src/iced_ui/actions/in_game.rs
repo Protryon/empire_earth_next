@@ -2,14 +2,14 @@
 
 use super::ScreenAction;
 use crate::iced_ui::{chat_input, chat_log, debug_sound, diplomacy, hud, pause_menu};
+use crate::menu::{chat::ChatLogEvent, main_game_options::OptionsEvent};
 
 /// An in-game screen's action, run by `bridge::hud::run_in_game_action` on the sender's form.
 #[derive(Debug, PartialEq)]
 pub(crate) enum InGameAction {
     /// The pause menu's event (`menu::main_game_options_ffi::dispatch`).
-    PauseMenuEvent(u32),
-    /// The chat log's event (`menu::chat_ffi::dispatch`).
-    ChatEvent(u32),
+    PauseMenuEvent(OptionsEvent),
+    ChatLog(ChatLogEvent),
     Hud(hud::Action),
     Diplomacy(diplomacy::Action),
     ChatInput(chat_input::Action),
@@ -27,7 +27,7 @@ impl InGameAction {
                     | hud::Action::Command { .. }
                     | hud::Action::Upgrade { .. },
             ) | InGameAction::PauseMenuEvent(_)
-                | InGameAction::ChatEvent(_)
+                | InGameAction::ChatLog(_)
                 | InGameAction::DebugSound(debug_sound::Message::Close)
                 | InGameAction::Diplomacy(
                     diplomacy::Action::Event(_) | diplomacy::Action::TributeClick { .. } | diplomacy::Action::Ok { .. }
@@ -42,7 +42,7 @@ pub(crate) fn pause_menu(screen: &mut pause_menu::PauseMenu, message: pause_menu
 }
 
 pub(crate) fn chat_log(screen: &mut chat_log::ChatLogDialog, message: chat_log::Message) -> Vec<ScreenAction> {
-    super::sent(screen.update(message).map(InGameAction::ChatEvent))
+    super::sent(screen.update(message).map(InGameAction::ChatLog))
 }
 
 pub(crate) fn hud(screen: &mut hud::HudScreen, message: hud::Message) -> Vec<ScreenAction> {

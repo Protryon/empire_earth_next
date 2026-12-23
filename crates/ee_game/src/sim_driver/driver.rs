@@ -12,6 +12,9 @@ use super::host::*;
 use super::lobby::{self, PLAYER_TYPE, VISIBLE_SLOTS};
 use super::options::{self, Options, Process};
 use super::report::{self, Chosen, Defeat, PlayerSample, ReportInput, Sample};
+use crate::menu::menu_event::MenuEvent;
+use crate::menu::menus::{BuiltInCampaign, MenuCommand};
+use crate::menu::post_game::PostGameEvent;
 use crate::sim_world::ReleasedWorld;
 
 /// The forms the driver goes through (their ids) and the screen events of their buttons (ee_screens' codes).
@@ -30,16 +33,9 @@ pub const FORM_EDITORS: u32 = 9;
 /// ee_screens' own).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeSimDriverEvents {
-    pub sp_load_game: u32,
     pub spl_load: u32,
-    pub pc_learning: u32,
-    pub sp_campaign: u32,
-    pub pc_campaign: [u32; 3],
     pub cs_start: u32,
     pub si_start: u32,
-    pub editors_open: u32,
-    pub editors_scenario_editor: u32,
-    pub pgs_exit: u32,
     /// the post-game summary's form id
     pub form_post_game_summary: u32,
     /// the play scenario screen's Load button (kLoadGameLoadButton)
@@ -49,19 +45,12 @@ pub struct EeSimDriverEvents {
 impl EeSimDriverEvents {
     /// The game's screen events and ids (ee_game screens; were EESim.cpp's table).
     pub fn game() -> Self {
-        use crate::menu::{menus as m, post_game, save_load, scenario_screens as sc};
+        use crate::menu::{save_load, scenario_screens as sc};
         use crate::ui_runtime::ui_ids;
         EeSimDriverEvents {
-            sp_load_game: m::EE_SCREENS_SP_LOAD_GAME,
             spl_load: save_load::EE_SCREENS_SPL_LOAD,
-            pc_learning: m::EE_SCREENS_PC_LEARNING,
-            sp_campaign: m::EE_SCREENS_SP_CAMPAIGN,
-            pc_campaign: [m::EE_SCREENS_PC_CAMPAIGN_1, m::EE_SCREENS_PC_CAMPAIGN_2, m::EE_SCREENS_PC_CAMPAIGN_3],
             cs_start: sc::EE_SCREENS_CS_START,
             si_start: sc::EE_SCREENS_SI_START,
-            editors_open: m::EE_SCREENS_EDITORS_OPEN,
-            editors_scenario_editor: m::EE_SCREENS_EDITORS_SCENARIO_EDITOR,
-            pgs_exit: post_game::EE_SCREENS_PGS_EXIT,
             form_post_game_summary: ui_ids::EEFormID::kFormPostGameSummary as u32,
             load_scenario_button: ui_ids::EELoadGameControl::kLoadGameLoadButton as u32,
         }
@@ -1056,7 +1045,7 @@ impl Driver {
             self.fail(&format!("--load-save: cannot copy {load} to {staged}"));
         }
         let button = session_cell
-            .command(|sim_world| self.game.control_with_event(FORM_SINGLE, self.events.sp_load_game, sim_world));
+            .command(|sim_world| self.game.control_with_event(FORM_SINGLE, MenuCommand::LoadGame.into(), sim_world));
         if button < 0 {
             self.fail("--load-save: no Load Game button on the single-player form");
         }
@@ -1069,8 +1058,8 @@ impl Driver {
             "the load selection to stick",
             "--load-save: the load screen went away",
         );
-        let button =
-            session_cell.command(|sim_world| self.game.control_with_event(FORM_LOAD, self.events.spl_load, sim_world));
+        let button = session_cell
+            .command(|sim_world| self.game.control_with_event(FORM_LOAD, self.events.spl_load.into(), sim_world));
         if button < 0 {
             self.fail("--load-save: no Load button on the load screen");
         }
@@ -1112,10 +1101,17 @@ impl Driver {
         self.note("UI start (scenario)");
     }
 
-    fn click_screen_event(&self, form: u32, code: u32, what: &str, session_cell: &crate::sim_world::WorldCell) {
+    fn click_screen_event(
+        &self,
+        form: u32,
+        event: impl Into<MenuEvent>,
+        what: &str,
+        session_cell: &crate::sim_world::WorldCell,
+    ) {
+        let event = event.into();
         let mut button = -1;
         self.wait_for(what, 60.0, || {
-            button = session_cell.command(|sim_world| self.game.control_with_event(form, code, sim_world));
+            button = session_cell.command(|sim_world| self.game.control_with_event(form, event, sim_world));
             button >= 0
         });
         self.click(form, button as u32, session_cell);
@@ -1129,16 +1125,26 @@ impl Driver {
         };
         let e = self.events;
         if name == "learning" {
-            self.click_screen_event(FORM_SINGLE, e.pc_learning, "the Learn to Play button", session_cell);
+            self.click_screen_event(
+                FORM_SINGLE,
+                MenuCommand::Play(BuiltInCampaign::Tutorial),
+                "the Learn to Play button",
+                session_cell,
+            );
         } else {
-            self.click_screen_event(FORM_SINGLE, e.sp_campaign, "the Campaign button", session_cell);
+            self.click_screen_event(FORM_SINGLE, MenuCommand::CampaignPicker, "the Campaign button", session_cell);
             self.wait_form(FORM_PLAY_CAMPAIGN, 120.0);
-            let code = match name.as_str() {
-                "roman" => e.pc_campaign[0],
-                "pacific" => e.pc_campaign[1],
-                _ => e.pc_campaign[2],
+            let campaign = match name.as_str() {
+                "roman" => BuiltInCampaign::Roman,
+                "pacific" => BuiltInCampaign::Pacific,
+                _ => BuiltInCampaign::Asian,
             };
-            self.click_screen_event(FORM_PLAY_CAMPAIGN, code, "the campaign's button", session_cell);
+            self.click_screen_event(
+                FORM_PLAY_CAMPAIGN,
+                MenuCommand::Play(campaign),
+                "the campaign's button",
+                session_cell,
+            );
         }
         self.wait_form(FORM_CAMPAIGN_SELECT, 120.0);
         let mut count = 0;
@@ -1178,16 +1184,16 @@ impl Driver {
 
     /// --editor-script: Editors, Scenario Editor, the editor form over its default map, the script, the exit.
     fn run_editor(&self, session_cell: &crate::sim_world::WorldCell) -> ! {
-        let e = self.events;
-        let button =
-            session_cell.command(|sim_world| self.game.control_with_event(FORM_MAIN, e.editors_open, sim_world));
+        let button = session_cell
+            .command(|sim_world| self.game.control_with_event(FORM_MAIN, MenuCommand::GameTools.into(), sim_world));
         if button < 0 {
             self.fail("--editor-script: no Editors button on the main menu");
         }
         self.click(FORM_MAIN, button as u32, session_cell);
         self.wait_form(FORM_EDITORS, 120.0);
-        let button = session_cell
-            .command(|sim_world| self.game.control_with_event(FORM_EDITORS, e.editors_scenario_editor, sim_world));
+        let button = session_cell.command(|sim_world| {
+            self.game.control_with_event(FORM_EDITORS, MenuCommand::ScenarioEditor.into(), sim_world)
+        });
         if button < 0 {
             self.fail("--editor-script: no Scenario Editor button on the editors' menu");
         }
@@ -1560,7 +1566,7 @@ impl Driver {
             }
             if top == summary && !exited {
                 let exit = session_cell
-                    .command(|sim_world| self.game.control_with_event(summary, self.events.pgs_exit, sim_world));
+                    .command(|sim_world| self.game.control_with_event(summary, PostGameEvent::Exit.into(), sim_world));
                 if exit >= 0 {
                     exited = true;
                     self.click(summary, exit as u32, session_cell);

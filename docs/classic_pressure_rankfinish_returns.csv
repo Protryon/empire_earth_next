@@ -1,0 +1,8 @@
+seed,seat,policy,through_ms,at_ms,group,phase,aim,sent,members,swaps,first_ms,contacts,hits,incoming,flee_ms,duration_ms,why,back,citizens,iron,gold,boats,buildings,foundations,killed,lost,killed_value,lost_value,by_tile,retreat,alive,own,foe,lost_10s,lost_moving,lost_to_towers,after_incoming,after_hits,after_lost,after_lost_value,after_killed,after_killed_value,after_citizens,after_buildings
+970,2,control,6870041,3282033,10,2,ordinary,29,29,26,25197,22,4346,30,903006,1210766,home,26,3,0,0,0,3,0,8,3,480,180,0,time,26,83805,18969,0,0,0,0,0,0,0,0,0,0,0
+970,2,control,6870041,4919615,24,3,ordinary,42,42,0,124830,31,570,81,311904,562248,home,24,13,0,0,0,2,0,2,18,120,1080,0,bled,27,84225,55875,2,3,3,9,0,3,180,0,0,0,0
+970,2,control,6870041,5908679,29,4,ordinary,48,48,42,179208,52,413,114,,484272,nowhere,43,35,4,0,0,2,1,1,5,60,525,0,,,,,0,0,0,0,0,0,0,0,0,0,0
+970,2,control,6870041,6823871,34,5,ordinary,48,48,0,,0,0,0,,46170,cutoff,,0,0,0,0,0,0,0,0,0,0,0,,,,,0,0,0,0,0,0,0,0,0,0,0
+970,2,pushrank,6870041,3282033,10,2,ordinary,29,29,26,25197,22,4346,30,903006,1210766,home,26,3,0,0,0,3,0,8,3,480,180,0,time,26,83805,18969,0,0,0,0,0,0,0,0,0,0,0
+970,2,pushrank,6870041,4919615,24,3,ordinary,42,42,0,124830,31,570,81,311904,562248,home,24,13,0,0,0,2,0,2,18,120,1080,0,bled,27,84225,55875,2,3,3,9,0,3,180,0,0,0,0
+970,2,pushrank,6870041,5908679,29,4,ordinary,48,48,38,198759,109,4231,424,902880,961362,cutoff,,72,1,1,0,16,1,15,24,3515,1725,0,time,24,168255,0,0,0,0,0,0,0,0,0,0,0,0

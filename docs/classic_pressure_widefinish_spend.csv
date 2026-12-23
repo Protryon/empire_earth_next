@@ -1,0 +1,3 @@
+seed,seat,policy,until_ms,spending_ms,reports,orders,low_food,cancels,citizens,soldiers,buildings,techs,epochs,boats,improve,other,food,wood,stone,gold,iron,total
+970,2,control,6870041,6849521,224,190,71,0,9500,20180,15702,1775,23798,700,719,50,31914,14950,3352,11508,10700,72424
+970,2,pushwide,6870041,6849521,224,190,71,0,9500,20495,14331,1575,23798,700,703,50,32016,13451,3320,11583,10782,71152

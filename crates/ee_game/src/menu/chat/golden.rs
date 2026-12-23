@@ -11,27 +11,28 @@
 use std::collections::VecDeque;
 
 use super::*;
+use crate::menu::menu_event::MenuEvent;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_chat.txt");
 
-fn event_name(event: u32) -> &'static str {
-    match event {
-        EE_SCREENS_CH_SEND => "class EEUIECESendMessage",
-        EE_SCREENS_CH_KEYBOARD_FOCUS => "class EEUIECEChatKeyboardFocus",
-        EE_SCREENS_CH_SEND_TYPE_ALL => "class EEUIECEChangeSendMessageType(0)",
-        EE_SCREENS_CH_SEND_TYPE_ALLIES => "class EEUIECEChangeSendMessageType(1)",
-        EE_SCREENS_CH_SEND_TYPE_ENEMIES => "class EEUIECEChangeSendMessageType(2)",
-        EE_SCREENS_CH_SEND_TYPE_CUSTOM => "class EEUIECEChangeSendMessageType(3)",
-        EE_SCREENS_CH_ESCAPE => "class EEUIECEEscape",
-        EE_SCREENS_CH_NEXT_TYPE => "class EEUIECEChangeUserChatType(0)",
-        EE_SCREENS_CH_PREVIOUS_TYPE => "class EEUIECEChangeUserChatType(1)",
-        EE_SCREENS_CH_CLOSE => "class EEUIECECloseChat",
-        EE_SCREENS_CH_OPEN => "class EEUIECEOpenChat",
-        EE_SCREENS_CH_CANCEL => "class EEUIECECancel",
-        EE_SCREENS_CL_OPEN => "class EEUIECLEOpenChatLog",
-        EE_SCREENS_CL_CLOSE => "class EEUIECLECloseChatLog",
-        EE_SCREENS_CL_MOUSE_PRESSED => "class EEUIECLEMousePressed",
-        other => panic!("no name for {other:#x}"),
+fn event_name(event: impl Into<MenuEvent>) -> &'static str {
+    match event.into() {
+        MenuEvent::Chat(ChatEvent::Send) => "class EEUIECESendMessage",
+        MenuEvent::Chat(ChatEvent::KeyboardFocus) => "class EEUIECEChatKeyboardFocus",
+        MenuEvent::Chat(ChatEvent::ToAll) => "class EEUIECEChangeSendMessageType(0)",
+        MenuEvent::Chat(ChatEvent::ToAllies) => "class EEUIECEChangeSendMessageType(1)",
+        MenuEvent::Chat(ChatEvent::ToEnemies) => "class EEUIECEChangeSendMessageType(2)",
+        MenuEvent::Chat(ChatEvent::ToCustom) => "class EEUIECEChangeSendMessageType(3)",
+        MenuEvent::Chat(ChatEvent::Escape) => "class EEUIECEEscape",
+        MenuEvent::Chat(ChatEvent::NextType) => "class EEUIECEChangeUserChatType(0)",
+        MenuEvent::Chat(ChatEvent::PreviousType) => "class EEUIECEChangeUserChatType(1)",
+        MenuEvent::Chat(ChatEvent::Close) => "class EEUIECECloseChat",
+        MenuEvent::Chat(ChatEvent::Open) => "class EEUIECEOpenChat",
+        MenuEvent::Chat(ChatEvent::Cancel) => "class EEUIECECancel",
+        MenuEvent::ChatLog(ChatLogEvent::Open) => "class EEUIECLEOpenChatLog",
+        MenuEvent::ChatLog(ChatLogEvent::Close) => "class EEUIECLECloseChatLog",
+        MenuEvent::ChatLog(ChatLogEvent::MousePressed) => "class EEUIECLEMousePressed",
+        other => panic!("no name for {other:?}"),
     }
 }
 
@@ -52,8 +53,8 @@ struct Driver {
     name: Vec<u8>,
     entries: Vec<(Vec<u8>, Vec<u8>)>,
     /// The stored hot keys, triggers and keyboard event: (what, form, code).
-    stored: Vec<(String, u32, u32)>,
-    posted: VecDeque<u32>,
+    stored: Vec<(String, u32, MenuEvent)>,
+    posted: VecDeque<ChatLogEvent>,
     lines: u32,
     align: u32,
 }
@@ -66,11 +67,11 @@ impl Driver {
         self.line(format!("  contains -> {}", self.inside as i32));
         self.inside
     }
-    fn keep(&mut self, what: String, form: u32, event: u32) {
+    fn keep(&mut self, what: String, form: u32, event: impl Into<MenuEvent>) {
         if let Some(i) = self.stored.iter().position(|s| s.0 == what && s.1 == form) {
             self.stored.remove(i);
         }
-        self.stored.push((what, form, event));
+        self.stored.push((what, form, event.into()));
     }
 }
 
@@ -92,7 +93,7 @@ impl ChatInputView for Driver {
 }
 
 impl ChatInputHost for Driver {
-    fn send_on_enter(&mut self, event: u32) {
+    fn send_on_enter(&mut self, event: ChatEvent) {
         self.line(format!("  trigger 1 1009 {}", event_name(event)));
         self.keep("trigger 1 1009".into(), 18, event);
         self.line(format!("  hotkeyobject 18 28 0 0 0 {} 0", event_name(event)));
@@ -112,7 +113,7 @@ impl ChatInputHost for Driver {
             self.radios[r as usize] = r == recipient.control();
         }
     }
-    fn on_check(&mut self, recipient: Recipient, event: u32) {
+    fn on_check(&mut self, recipient: Recipient, event: ChatEvent) {
         let trigger = format!("trigger {} 1001", recipient.control());
         self.line(format!("  {trigger} {}", event_name(event)));
         self.keep(trigger, 18, event);
@@ -123,7 +124,7 @@ impl ChatInputHost for Driver {
     fn focus_edit_box(&mut self) {
         self.line("  tabbedto 1".into());
     }
-    fn on_keyboard(&mut self, event: u32) {
+    fn on_keyboard(&mut self, event: ChatEvent) {
         self.line(format!("  keyboardevent 18 {}", event_name(event)));
         self.keep("keyboard".into(), 18, event);
     }
@@ -194,7 +195,7 @@ impl ChatLogHost for Driver {
     fn pop(&mut self, _: &mut World) {
         self.line("  pop".into());
     }
-    fn post_event(&mut self, event: u32) {
+    fn post_event(&mut self, event: ChatLogEvent) {
         self.line(format!("  postevent {} 999", event_name(event)));
         self.posted.push_back(event);
     }
@@ -271,13 +272,13 @@ fn golden_chat() {
         let action = words(action_line);
         w.out.clear();
         let event = match action[0].as_str() {
-            "open" => Some(EE_SCREENS_CH_OPEN),
-            "close" => Some(EE_SCREENS_CH_CLOSE),
-            "cancel" => Some(EE_SCREENS_CH_CANCEL),
-            "logopen" => Some(EE_SCREENS_CL_OPEN),
-            "logpressed" => Some(EE_SCREENS_CL_MOUSE_PRESSED),
+            "open" => Some(ChatEvent::Open.into()),
+            "close" => Some(ChatEvent::Close.into()),
+            "cancel" => Some(ChatEvent::Cancel.into()),
+            "logopen" => Some(ChatLogEvent::Open.into()),
+            "logpressed" => Some(ChatLogEvent::MousePressed.into()),
             "entries" => None,
-            "posted" => Some(w.posted.pop_front().unwrap()),
+            "posted" => Some(w.posted.pop_front().unwrap().into()),
             "fire" => {
                 let found = w.stored.iter().find(|st| {
                     let fire = format!(" fire {} {}", st.0, event_name(st.2));
@@ -288,11 +289,18 @@ fn golden_chat() {
             other => panic!("case {n}: {other}"),
         };
         if let Some(e) = event {
-            kinds.insert(e);
+            kinds.insert(e.number());
             if action[0] != "fire" {
                 assert_eq!(event_name(e), action[1..].join(" "), "case {n}");
             }
-            let result = dispatch(&mut w, e, sim_world).unwrap();
+            let result = match e {
+                MenuEvent::Chat(event) => input_event(&mut w, event, sim_world),
+                MenuEvent::ChatLog(event) => {
+                    log_event(&mut w, event, sim_world);
+                    0
+                }
+                other => panic!("case {n}: {other:?}"),
+            };
             w.line(format!("  result {result}"));
         }
         let r = |i: usize| w.radios[RADIO_ORDER[i] as usize] as i32;
@@ -317,7 +325,7 @@ fn playtest_note_is_flushed_locally_and_never_sent_as_chat_or_cheat() {
     crate::game_log::start(&world.shared.log, std::fs::File::create_new(&path).unwrap());
     let mut host =
         Driver { edit: "/note p2 raid → mills\ncheck".as_bytes().to_vec(), cheats: true, ..Default::default() };
-    dispatch(&mut host, EE_SCREENS_CH_SEND, &mut world);
+    input_event(&mut host, ChatEvent::Send, &mut world);
     world.shared.log.sync();
     let line = std::fs::read_to_string(&path).unwrap();
     world.shared.log.close();
@@ -326,6 +334,6 @@ fn playtest_note_is_flushed_locally_and_never_sent_as_chat_or_cheat() {
     assert_eq!(line, format!("EE-GAME 12345 p0 note text=p2 raid → mills check{newline}"));
     assert!(host.out.iter().all(|s| !s.contains("raid")));
     host.edit = b"normal chat".to_vec();
-    dispatch(&mut host, EE_SCREENS_CH_SEND, &mut world);
+    input_event(&mut host, ChatEvent::Send, &mut world);
     assert!(host.out.iter().any(|s| s.contains("local 125 255 'normal chat'")));
 }

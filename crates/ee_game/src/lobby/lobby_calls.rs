@@ -368,7 +368,7 @@ mod tests {
         let mut f = Fake::default();
         f.answer("screen_event_new", &[42]);
         post_open(&mut f);
-        assert_eq!(f.calls(), "screen_event_new(Screen(6696))\npost_event(Numbered(42))");
+        assert_eq!(f.calls(), "screen_event_new(Screen(Numbered(6696)))\npost_event(Numbered(42))");
     }
 
     #[test]

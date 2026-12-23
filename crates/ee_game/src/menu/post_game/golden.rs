@@ -222,7 +222,7 @@ fn golden_post_game() {
     let mut calls = 0usize;
     for (n, case) in cases.iter().enumerate() {
         let event = u32::from_str_radix(case[0].split(' ').nth(2).unwrap(), 16).unwrap();
-        let kind = if (EE_SCREENS_PGS_CHECKED..EE_SCREENS_PGS_OPEN).contains(&event) { event & !0xf } else { event };
+        let kind = if (0x1910..0x1930).contains(&event) { event & !0xf } else { event };
         events.insert(kind);
         let mut r = Replay {
             hash: 1469598103934665603,
@@ -255,7 +255,7 @@ fn golden_post_game() {
             }
         }
         calls += r.answers.len();
-        assert_eq!(dispatch(&mut r, &state, event, sim_world), Some(0), "case {n}");
+        dispatch(&mut r, &state, PostGameEvent::from_number(event).unwrap(), sim_world);
         assert!(r.answers.is_empty(), "case {n}: {} calls fewer than the log", r.answers.len());
         assert!(r.texts.is_empty(), "case {n}: {} texts fewer than the log", r.texts.len());
         assert_eq!(r.hash, expected, "case {n} ({})", case[0]);

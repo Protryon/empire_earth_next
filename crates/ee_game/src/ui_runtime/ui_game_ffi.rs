@@ -88,6 +88,9 @@ impl LoopHost for GameHost<'_, Ffi> {
     fn receive(&mut self) -> Option<UiSignal> {
         self.ui.posts.next()
     }
+    fn pump_window(&mut self) {
+        ee_base::ts::SCHEDULER.pump_here();
+    }
     fn begin_message(&mut self) {
         self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());
     }
