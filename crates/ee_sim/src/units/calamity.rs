@@ -158,7 +158,7 @@ impl Cast {
             return if range == 0 {
                 crate::combat::leaves::goal_contact(world, Some(unit), Some(t))
             } else {
-                distance_squared_to_unit_of_in(world, unit.raw_u64(), t.raw_u64()) <= limit
+                distance_squared_to_unit_of_in(world, unit, t) <= limit
             };
         }
         let from = position_of_in(world, unit);

@@ -342,7 +342,7 @@ pub mod game {
 
     fn idle_defender(world: &crate::World, unit: UnitHandle) -> Option<crate::units::cu_body::CommandChange> {
         use crate::unit_ids::EEUnitActionID;
-        let (_, cx) = rec::UnitKey::ComplexOf(unit).resolve(world)?;
+        let (_, cx) = rec::UnitKey::ComplexOf(unit.raw_u64()).resolve(world)?;
         let action = crate::ids::ActionHandle::opt_u64(cx.complex.mCommand);
         if crate::units::script::action_kind_in(&world.scripts, action) != Some(EEUnitActionID::kActionIdle as u32) {
             return None;
@@ -417,7 +417,7 @@ pub mod game {
                             return Some(Continue(graphic));
                         }
                         // A graphic may have replaced the original target's complex link.
-                        let (positive, negative) = rec::UnitKey::ComplexOf(self.unit)
+                        let (positive, negative) = rec::UnitKey::ComplexOf(UnitHandle::opt_u64(self.unit))
                             .resolve(world)
                             .map(|(_, current)| (current.complex.mPositiveMorale, current.complex.mNegativeMorale))
                             .unwrap_or_default();

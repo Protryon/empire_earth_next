@@ -3,6 +3,7 @@
 //! `DistanceSquaredToUnit`, `DistanceSquaredTo`, `DistanceSquared2D`), one Rust copy each. The float arithmetic is
 //! the members' in their order (RUST_PLAN 2.1: no FMA, the long tile coordinates converted to float first).
 
+use crate::ids::UnitHandle;
 use crate::world::{unit::UnitKey, UnitView};
 
 /// `EEUnit::GetPosition` of a simple unit: its tile's centre at the tile's height.
@@ -124,7 +125,12 @@ pub fn position_of_for(
     geometry_for(owner, unit, |_, source| Some(position(source)), sim_world).expect("a live unit")
 }
 
-pub fn distance_squared_to_unit_of_in(world: &crate::World, complex: u64, other: u64) -> f32 {
+pub fn distance_squared_to_unit_of_in(
+    world: &crate::World,
+    complex: impl Into<Option<UnitHandle>>,
+    other: impl Into<Option<UnitHandle>>,
+) -> f32 {
+    let (complex, other) = (complex.into(), other.into());
     geometry_in(world, complex, |world, source| {
         let target = UnitView::from_world_handle(world, other)?;
         Some(distance_squared_to_unit(world, source, &target))
@@ -134,8 +140,8 @@ pub fn distance_squared_to_unit_of_in(world: &crate::World, complex: u64, other:
 
 pub fn distance_squared_to_unit_of_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    complex: u64,
-    other: u64,
+    complex: Option<UnitHandle>,
+    other: Option<UnitHandle>,
     sim_world: &crate::World,
 ) -> f32 {
     geometry_for(
@@ -151,7 +157,7 @@ pub fn distance_squared_to_unit_of_for(
 }
 
 /// Squared distance between two complex units in `world`.
-pub fn complex_distance_in(world: &crate::World, a: u64, b: u64) -> Option<f32> {
+pub fn complex_distance_in(world: &crate::World, a: UnitHandle, b: UnitHandle) -> Option<f32> {
     geometry_in(world, a, |world, first| Some(distance_squared_to(first, &UnitView::from_world_handle(world, b)?)))
 }
 
@@ -195,9 +201,10 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, handle) = w.units_mut().insert(unit, false);
+        let [handle, missing] = [handle, u64::MAX].map(|unit| UnitHandle::from_u64(unit).unwrap());
         assert_eq!(complex_distance_in(&w, handle, handle), Some(0.0));
-        assert_eq!(complex_distance_in(&w, handle, 0), None);
-        assert_eq!(complex_distance_in(&w, 0, handle), None);
+        assert_eq!(complex_distance_in(&w, handle, missing), None);
+        assert_eq!(complex_distance_in(&w, missing, handle), None);
     }
 
     #[test]
@@ -279,13 +286,13 @@ mod tests {
                 let (pid, phandle) = w.units_mut().insert(peer, false);
                 w.units_mut().get_mut(pid).unwrap().unit.mComplexUnit = Some(pid);
 
-                (chandle, shandle, phandle)
+                [chandle, shandle, phandle].map(|unit| UnitHandle::from_u64(unit).unwrap())
             });
             (cell, handles)
         };
 
-        let (cell_a, (cx_a, simple_a, peer_a)) = seed([1.0, 2.0, 3.0], (4, 6), [4.0, 6.0, 0.0]);
-        let (cell_b, (cx_b, simple_b, peer_b)) = seed([10.0, 20.0, 30.0], (16, 28), [15.0, 32.0, 0.0]);
+        let (cell_a, [cx_a, simple_a, peer_a]) = seed([1.0, 2.0, 3.0], (4, 6), [4.0, 6.0, 0.0]);
+        let (cell_b, [cx_b, simple_b, peer_b]) = seed([10.0, 20.0, 30.0], (16, 28), [15.0, 32.0, 0.0]);
         let first: &dyn crate::world::game_hooks::GameWorld = &cell_a;
         let second: &dyn crate::world::game_hooks::GameWorld = &cell_b;
 
@@ -313,16 +320,19 @@ mod tests {
         });
 
         assert_eq!(
-            first.update(|sim_world| position_of_for(first, UnitKey::ComplexOf(cx_a), sim_world)),
+            first.update(|sim_world| position_of_for(first, UnitKey::ComplexOf(cx_a.raw_u64()), sim_world)),
             [1.0, 2.0, 3.0]
         );
         assert_eq!(
-            second.update(|sim_world| position_of_for(second, UnitKey::ComplexOf(cx_b), sim_world)),
+            second.update(|sim_world| position_of_for(second, UnitKey::ComplexOf(cx_b.raw_u64()), sim_world)),
             [10.0, 20.0, 30.0]
         );
-        assert_eq!(first.update(|sim_world| distance_squared_to_unit_of_for(first, cx_a, simple_a, sim_world)), 25.0);
         assert_eq!(
-            second.update(|sim_world| distance_squared_to_unit_of_for(second, cx_b, simple_b, sim_world)),
+            first.update(|sim_world| distance_squared_to_unit_of_for(first, Some(cx_a), Some(simple_a), sim_world)),
+            25.0
+        );
+        assert_eq!(
+            second.update(|sim_world| distance_squared_to_unit_of_for(second, Some(cx_b), Some(simple_b), sim_world)),
             100.0
         );
     }

@@ -545,11 +545,7 @@ impl super::uu_world::DepositReader for View<'_> {
         (UnitHandle::from_u64(resource), Attachment::capture(self.0, unit))
     }
     fn distance_squared_to_unit(&mut self, complex: Option<UnitHandle>, other: Option<UnitHandle>) -> f32 {
-        super::unit_geom::distance_squared_to_unit_of_in(
-            self.0,
-            UnitHandle::opt_u64(complex),
-            UnitHandle::opt_u64(other),
-        )
+        super::unit_geom::distance_squared_to_unit_of_in(self.0, complex, other)
     }
 }
 

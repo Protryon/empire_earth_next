@@ -388,7 +388,7 @@ pub struct AttackTarget {
 
 impl AttackTarget {
     pub(super) fn read(world: &crate::World, unit: Option<UnitHandle>) -> Self {
-        if let Some((_, body)) = crate::world::unit::UnitKey::ComplexOf(unit).resolve(world) {
+        if let Some((_, body)) = crate::world::unit::UnitKey::ComplexOf(unit.raw_u64()).resolve(world) {
             let t = &body.physical_model.location;
             let planet = body
                 .unit
