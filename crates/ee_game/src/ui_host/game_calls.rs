@@ -6,6 +6,7 @@ use crate::ui_host::game_cpp::{
     Cpp, EeScreensShimFileOut as OutFile, EeScreensShimI32Out as OutI32, EeScreensShimOut as Out,
     EeScreensShimText as Text, EeScreensShimULongOut as OutUL, IntroFlag, PlayerInformation,
 };
+use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_base::fs::FileHandle;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
@@ -213,7 +214,8 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
 }
 
 pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: u32) {
-    if let Some(event) = c.screen_event_new(event) {
+    if event != 0 {
+        let event = c.screen_event_new(ScreenEvent::Screen(event));
         c.post_event(event);
     }
 }

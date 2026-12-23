@@ -81,7 +81,7 @@ pub enum OrderTarget {
 }
 
 /// The mouse, the picked and first selected units, the ghosts and the orders, over the form's own host.
-pub trait MouseHost: FormHost {
+pub(crate) trait MouseHost: FormHost {
     // ---- the mouse and the keys
 
     /// `GetIsMouseCaptured()`.
@@ -446,7 +446,7 @@ impl AirportCommand {
 }
 
 /// The mouse at `at` in the form's mode.
-pub fn mouse(h: &mut impl MouseHost, mode: MouseMode, at: [f32; 2], world: &mut World) {
+pub(crate) fn mouse(h: &mut impl MouseHost, mode: MouseMode, at: [f32; 2], world: &mut World) {
     let m = Modes { at };
     match mode {
         MouseMode::Normal => m.normal(h, world),
@@ -488,7 +488,7 @@ pub fn mouse(h: &mut impl MouseHost, mode: MouseMode, at: [f32; 2], world: &mut 
 
 /// `EEUIFMainGame::UpdateMouse` (0x2712b8): the unit hack, the form's controls, then the form's mode
 /// (read after the controls ran: a button may change it); the last `UpdateMouse` result (the modes answer 0).
-pub fn update_mouse(h: &mut impl MouseHost, world: &mut World) -> i64 {
+pub(crate) fn update_mouse(h: &mut impl MouseHost, world: &mut World) -> i64 {
     h.set_b5f0(false);
     if h.ui_state() == MouseMode::Cinematic {
         return 0;
@@ -509,7 +509,7 @@ pub fn update_mouse(h: &mut impl MouseHost, world: &mut World) -> i64 {
 
 /// `EEUIFMainGame::UpdateKeyboard` (0x271290) in the mode `mode`: the cinematic's
 /// keys, else the form's (`UIForm::UpdateKeyboard`'s result; 0 when the mode took the keys).
-pub fn update_keyboard(h: &mut impl MouseHost, mode: MouseMode, world: &mut World) -> i64 {
+pub(crate) fn update_keyboard(h: &mut impl MouseHost, mode: MouseMode, world: &mut World) -> i64 {
     match mode {
         MouseMode::Cinematic => {
             cinematic_keys(h, world);
@@ -987,7 +987,7 @@ fn centre(tile: [i64; 2]) -> EeScreensPoint {
 
 /// `EEUIBuildWall::Update` (0x2564df): a left release in the view fixes the start (then builds each segment and
 /// chains from its end); a right release cancels; a move previews the wall ghosts along the line.
-pub fn wall_update(
+pub(crate) fn wall_update(
     h: &mut impl MouseHost,
     wall: &Placement<EeScreensBuildWallFields>,
     at: [f32; 2],
@@ -1044,7 +1044,7 @@ pub fn wall_update(
 
 /// `EEUIBuildGate::Update` (0x25627d): a gate ghost on the wall under the mouse (a picked wall's tile, else the
 /// pointed tile), built on a left release (then the mode ends), cancelled on a right release.
-pub fn gate_update(
+pub(crate) fn gate_update(
     h: &mut impl MouseHost,
     gate: &Placement<EeScreensBuildGateFields>,
     at: [f32; 2],

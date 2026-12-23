@@ -1,6 +1,7 @@
 //! Screen host calls. The production implementation dispatches directly to Rust functions.
 //! Tests use a recording fake generated from the same list of signatures.
 
+use crate::ui_runtime::cpp_events::ScreenEvent;
 use core::fmt;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge2DPoint;
@@ -140,6 +141,8 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
 impl ShimArg for ee_sim::formations::units::Formation {}
 #[cfg(test)]
 impl ShimArg for crate::hud::main_form::HudUpdate {}
+#[cfg(test)]
+impl ShimArg for ScreenEvent {}
 #[cfg(test)]
 impl ShimArg for crate::ui_runtime::ui_objects::QueuedDialog {}
 #[cfg(test)]
@@ -428,9 +431,9 @@ impl ShimRet for SoundObjectHandle {
         Self::from_raw(v as usize)
     }
 }
-/// The fake's answer is the event's number (0: none).
+/// The fake's answer is the event's number.
 #[cfg(test)]
-impl ShimRet for Option<UiEvent> {
+impl ShimRet for UiEvent {
     fn from_fake(v: i64) -> Self {
         UiEvent::numbered(v as usize)
     }
@@ -689,7 +692,7 @@ shims! {
     fn open_civ_builder() = ui15a_direct::open_civ_builder;
     @sim_world: &ee_sim::World; fn lobby_options_write_lock() = es_direct::lobby_options_write_lock;
     @sim_world: &ee_sim::World; fn options_from_last_game() = ui15a_direct::options_from_last_game;
-    fn screen_event_new(event: u32) -> Option<UiEvent> = cpp_direct::screen_event_new;
+    fn screen_event_new(event: ScreenEvent) -> UiEvent = UiEvent::new;
     fn post_event(event: UiEvent) = es_direct::post_event;
     fn server_dynamic() -> usize = es_direct::server_dynamic;
     fn server_paused(server: usize) -> bool = es_direct::server_paused;
@@ -988,7 +991,6 @@ shims! {
     fn mf_mouse_y(rec: &FormCallHead) -> f32 = obj_direct::mf_mouse_y;
     @sim_world: &ee_sim::World; fn cinematic_ending() -> bool = ui15a_direct::cinematic_ending;
     fn post_cinematic_screen_shot() = ui_make::post_cinematic_screen_shot;
-    fn end_cinematic_event_new() -> Option<UiEvent> = ui14a_direct::end_cinematic_event_new;
     @sim_world: &mut ee_sim::World; fn mf_start_selection(rec: &FormCallHead) = ui15a_direct::mf_start_selection;
     @sim_world: &mut ee_sim::World; fn mf_start_command(rec: &FormCallHead) = ui15a_direct::mf_start_command;
     @sim_world: &mut ee_sim::World; fn mf_wall_build(rec: &FormCallHead) = uit_direct::mf_wall_build;
@@ -1195,12 +1197,10 @@ shims! {
     fn mg_hot_key_copy(group: usize, key: HotKey) -> HotKey = ui15a_direct::mg_hot_key_copy;
     fn mg_hot_key_shift(key: HotKey) = tk_direct::mg_hot_key_shift;
     fn mg_hot_key_delete(key: HotKey) = tk_direct::mg_hot_key_delete;
-    fn mg_hot_key_event_new(button: usize, pressed: bool) -> Option<UiEvent> = ui_make::mg_hot_key_event_new;
     fn mg_hot_key_pressed_event(key: HotKey, event: Option<UiEvent>) = tk_direct::mg_hot_key_pressed_event;
     fn mg_hot_key_unpressed_event(key: HotKey, event: Option<UiEvent>) = tk_direct::mg_hot_key_unpressed_event;
     // the screen events with arguments (cpp_events.rs)
     fn ev_open_form(form: usize) -> i32 = ui14a_direct::ev_open_form;
-    fn ev_load_unit(form: usize) = ui14a_direct::ev_load_unit;
     @sim_world: &mut ee_sim::World; fn ev_timer_expired() -> i32 = crate::civilization::civ_whole_ffi::ee_screens_cb_timer_expired;
     @sim_world: &ee_sim::World; fn ev_end_cinematic() = ui14a_direct::ev_end_cinematic;
     @sim_world: &mut ee_sim::World; fn mg_saved_groups_reset() = ui15a_direct::mg_saved_groups_reset;

@@ -77,7 +77,7 @@ mod tests {
     fn closed_and_stale_handles_return_the_message_to_its_owner() {
         let old = Inbox::new();
         let id = old.id();
-        let event = crate::ui_runtime::game_event::UiEvent::numbered(7).unwrap();
+        let event = crate::ui_runtime::game_event::UiEvent::numbered(7);
         send(id, Command::Job(LoadJob::PostEvent(event.clone()))).unwrap();
         old.close();
         let next = Inbox::new();

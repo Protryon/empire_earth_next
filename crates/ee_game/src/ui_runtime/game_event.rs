@@ -53,9 +53,8 @@ pub(crate) mod numbered {
     }
 
     impl UiEvent {
-        /// The event `number`, none for 0.
-        pub(crate) fn numbered(number: usize) -> Option<Self> {
-            (number != 0).then(|| Self::new(Numbered(number)))
+        pub(crate) fn numbered(number: usize) -> Self {
+            Self::new(Numbered(number))
         }
 
         pub(crate) fn number(&self) -> usize {

@@ -163,7 +163,7 @@ fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
     for stop in [LoadJob::Quit, LoadJob::TestFromEditor, LoadJob::TestFromGame] {
         let inbox = Inbox::new();
         let t = inbox.id();
-        let event = UiEvent::numbered(41).unwrap();
+        let event = UiEvent::numbered(41);
         for job in [stop, LoadJob::PostEvent(event.clone()), LoadJob::ShowLoaded(42)] {
             queue::send(t, Command::Job(job)).unwrap();
         }
@@ -196,7 +196,7 @@ fn the_jobs_dispatch() {
     let mut h = Loader::default();
     for job in [
         LoadJob::Quit,
-        LoadJob::PostEvent(UiEvent::numbered(44).unwrap()),
+        LoadJob::PostEvent(UiEvent::numbered(44)),
         LoadJob::ShowLoaded(45),
         LoadJob::TestFromEditor,
         LoadJob::TestFromGame,

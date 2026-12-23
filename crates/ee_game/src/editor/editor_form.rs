@@ -11,7 +11,9 @@
 //! selection stores unit ids resolved by the host on each read. Host calls can
 //! synchronously change tabs, so release model locks before calling out.
 
-use crate::editor::editor_events::QuickFile;
+use crate::editor::editor_events::{EditorEvent, QuickFile};
+use crate::hud::main_game::MainGameEvent;
+use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::game_event::UiEvent;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -369,9 +371,6 @@ pub(crate) trait EditorFormHost: TabHost {
         sim_world: &mut ee_sim::World,
     ) -> usize;
     fn handle(&mut self, request: EditorHandle<'_>, sim_world: &mut ee_sim::World) -> usize;
-    /// The event that runs the screen event `code`.
-    fn screen_event(&mut self, code: u32) -> Option<UiEvent>;
-    fn save_triggers_event(&mut self) -> UiEvent;
     fn write_trigger_report(&mut self, text: &[u8]);
     fn post_initial_tab(&mut self, tab: &EditorTab) -> bool;
     fn quick_file(&mut self, command: QuickFile, sim_world: &mut ee_sim::World);
@@ -552,31 +551,24 @@ impl EditorForm {
     /// Camera keys, trigger-only save and load, and debug shortcuts.
     fn create_camera_keys<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
         use crate::editor::scenario_editor::{EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_TRIGGERS_ONLY};
-        use crate::hud::main_game::{
-            EE_SCREENS_MG_DUMP_MEDIA_EDITOR, EE_SCREENS_MG_DUMP_MEDIA_EDITOR_ALL, EE_SCREENS_MG_TOGGLE_HIDDEN,
-        };
-        use crate::input::camera::*;
-        let zoom_in = h.screen_event(EE_SCREENS_CAM_ZOOM_IN);
-        h.shortcut(self, 0, EditorKey::RBracket, [None; 2], [None, zoom_in, None]);
-        let zoom_out = h.screen_event(EE_SCREENS_CAM_ZOOM_OUT);
-        h.shortcut(self, 0, EditorKey::LBracket, [None; 2], [None, zoom_out, None]);
-        let rotate = [EE_SCREENS_CAM_DISABLE_MOUSE_MOVE, EE_SCREENS_CAM_ROTATE, EE_SCREENS_CAM_ENABLE_MOUSE_MOVE]
-            .map(|code| h.screen_event(code));
-        h.shortcut(self, 0, EditorKey::Grave, [None; 2], rotate);
-        let home = h.screen_event(EE_SCREENS_SE_HOME_ROTATION);
-        h.shortcut(self, 0, EditorKey::Home, [None; 2], [home, None, None]);
+        use crate::input::camera::CameraEvent;
+        use ScreenEvent::{Camera, Game, Screen};
+        let event = |event: ScreenEvent| Some(UiEvent::new(event));
+        let zoom = |out| [None, event(Camera(CameraEvent::Zoom { out })), None];
+        h.shortcut(self, 0, EditorKey::RBracket, [None; 2], zoom(false));
+        h.shortcut(self, 0, EditorKey::LBracket, [None; 2], zoom(true));
+        let rotate = [CameraEvent::Freeze(true), CameraEvent::Rotate, CameraEvent::Freeze(false)];
+        h.shortcut(self, 0, EditorKey::Grave, [None; 2], rotate.map(|e| event(Camera(e))));
+        h.shortcut(self, 0, EditorKey::Home, [None; 2], [event(Screen(EE_SCREENS_SE_HOME_ROTATION)), None, None]);
 
         let ctrl = [Some(EditorKey::Control), None];
-        let save = h.save_triggers_event();
-        h.shortcut(self, 0, EditorKey::S, ctrl, [None, None, Some(save)]);
-        let load = h.screen_event(EE_SCREENS_SE_LOAD_TRIGGERS_ONLY);
-        h.shortcut(self, 0, EditorKey::L, ctrl, [None, None, load]);
-        let toggle = h.screen_event(EE_SCREENS_MG_TOGGLE_HIDDEN);
-        h.shortcut(self, 0, EditorKey::Tab, [None; 2], [toggle, None, None]);
-        let dump = h.screen_event(EE_SCREENS_MG_DUMP_MEDIA_EDITOR);
-        h.shortcut(self, 1, EditorKey::D, ctrl, [None, None, dump]);
-        let dump_all = h.screen_event(EE_SCREENS_MG_DUMP_MEDIA_EDITOR_ALL);
-        h.shortcut(self, 1, EditorKey::D, [Some(EditorKey::Control), Some(EditorKey::Shift)], [None, None, dump_all]);
+        let released = |event| [None, None, event];
+        h.shortcut(self, 0, EditorKey::S, ctrl, released(Some(UiEvent::new(EditorEvent::SaveTriggers))));
+        h.shortcut(self, 0, EditorKey::L, ctrl, released(event(Screen(EE_SCREENS_SE_LOAD_TRIGGERS_ONLY))));
+        h.shortcut(self, 0, EditorKey::Tab, [None; 2], [event(Game(MainGameEvent::ToggleHidden)), None, None]);
+        let dump = |replace| released(event(Game(MainGameEvent::DumpMedia { replace, leaks: false })));
+        h.shortcut(self, 1, EditorKey::D, ctrl, dump(false));
+        h.shortcut(self, 1, EditorKey::D, [Some(EditorKey::Control), Some(EditorKey::Shift)], dump(true));
     }
 
     /// `CreatePanels`: the brush group and the seven tab groups.

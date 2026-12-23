@@ -6,13 +6,13 @@ use crate::hud::hud_sends;
 use crate::hud::hud_views::{self, Targets};
 use crate::hud::main_form::*;
 use crate::hud::main_form_fields::EeScreensMainFormFields;
-use crate::hud::main_game::EE_SCREENS_MG_PAUSE;
+use crate::hud::main_game::MainGameEvent;
 use crate::hud::statistics::STATISTICS_PANEL;
 use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
-use crate::ui_runtime::game_event::UiEvent;
+use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::{ui_objects, world_form, world_stack};
 use ee_audio::sound::managerobj::current as sound_manager;
 use ee_sim::World;
@@ -44,10 +44,9 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     fn has_session(&self) -> bool {
         self.rec.session.is_some()
     }
-    fn post_event(&mut self, event: Option<UiEvent>) {
-        if let Some(event) = event {
-            self.c.post_event(event);
-        }
+    fn post_event(&mut self, event: ScreenEvent) {
+        let event = self.c.screen_event_new(event);
+        self.c.post_event(event);
     }
     fn camera(&self, world: &mut World, act: impl FnOnce(&mut crate::gamecpp::camera_io::CameraIoHost, &mut World)) {
         if let Some(owner) = self.rec.owner.filter(|_| self.has_session()) {
@@ -532,8 +531,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         }
     }
     fn add_hot_key(&mut self, key: &FormHotKey) {
-        let events =
-            key.events.map(|code| if code == EE_SCREENS_MF_NO_EVENT { None } else { self.c.screen_event_new(code) });
+        let events = key.events.map(|event| event.map(|event| self.c.screen_event_new(event)));
         let [m1, m2, m3] = key.modifiers.map(u32::from);
         // (every one of the form's own keys is in the first group)
         self.c.mf_add_hot_key(self.rec, key.key.into(), m1, m2, m3, events, 0, key.always);
@@ -1004,15 +1002,13 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     // ---- the cinematic
 
     fn end_cinematic(&mut self) {
-        let event = self.c.end_cinematic_event_new();
-        self.post_event(event);
+        self.post_event(ScreenEvent::EndCinematic);
     }
     fn cinematic_ending(&mut self, world: &mut World) -> bool {
         self.c.cinematic_ending(world)
     }
     fn pause_cinematic(&mut self) {
-        let event = self.c.screen_event_new(EE_SCREENS_MG_PAUSE);
-        self.post_event(event);
+        self.post_event(ScreenEvent::Game(MainGameEvent::Pause));
     }
     fn take_screenshot(&mut self) {
         self.c.post_cinematic_screen_shot();

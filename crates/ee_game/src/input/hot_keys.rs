@@ -1,20 +1,5 @@
-//! Gameplay shortcuts. Form bindings retain the original event numbers.
-//! Decode once when a binding fires, then use typed actions and a unit snapshot.
-//! HUD idle buttons bypass event encoding and preserve Shift from the click.
-
-/// `EEUIEHKSelectGroup(group, false)` / `(group, true)`: the number keys (with Alt: the true one).
-pub const EE_SCREENS_HK_SELECT_GROUP: u32 = 0x0e00;
-pub const EE_SCREENS_HK_SELECT_GROUP_ADD: u32 = 0x0e10;
-/// `EEUIEHKAddSelectionToGroup(group)` (Shift) and `EEUIEHKCreateGroup(group)` (Ctrl).
-pub const EE_SCREENS_HK_ADD_TO_GROUP: u32 = 0x0e20;
-pub const EE_SCREENS_HK_CREATE_GROUP: u32 = 0x0e30;
-/// Space: the player event action.
-pub const EE_SCREENS_HK_PLAYER_EVENT: u32 = 0x0e40;
-/// `EEUIESelectClosestAircraft(kind)` (kinds 0..5).
-pub const EE_SCREENS_HK_AIRCRAFT: u32 = 0x0e50;
-/// `EEUIEHKUnitSelection(type, idle workers, idle military, select all)`: this base, the flags in bits 16..18, the
-/// unit type in the low 16 bits ([`selection_event`]).
-pub const EE_SCREENS_HK_UNIT_SELECTION: u32 = 0x0f00_0000;
+//! Gameplay shortcuts: typed actions over a snapshot of the units.
+//! HUD idle buttons preserve Shift from the click.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupAction {
@@ -31,7 +16,7 @@ pub enum Selection {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct UnitSelection {
+pub(crate) struct UnitSelection {
     unit_type: i32,
     idle_workers: bool,
     idle_military: bool,
@@ -39,7 +24,7 @@ pub(super) struct UnitSelection {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Aircraft {
+pub(crate) enum Aircraft {
     Bomber,
     AtomicBomber,
     Fighter,
@@ -49,45 +34,47 @@ pub(super) enum Aircraft {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Shortcut {
+pub(crate) enum Shortcut {
     Group { action: GroupAction, group: u8 },
     PlayerEvent,
     Aircraft(Aircraft),
     Units(UnitSelection),
 }
 
+impl Aircraft {
+    /// In the order of their keys.
+    pub(crate) const ALL: [Self; 6] =
+        [Self::Bomber, Self::AtomicBomber, Self::Fighter, Self::OtherFighter, Self::Space, Self::Planetary];
+}
+
 impl Shortcut {
-    pub(super) fn decode(event: u32) -> Option<Self> {
-        if event == EE_SCREENS_HK_PLAYER_EVENT {
-            return Some(Self::PlayerEvent);
+    pub(crate) fn units(unit_type: i32, idle_workers: bool, idle_military: bool, select_all: bool) -> Self {
+        Self::Units(UnitSelection { unit_type, idle_workers, idle_military, select_all })
+    }
+
+    /// The number the recorded forms knew the shortcut by.
+    #[cfg(test)]
+    pub(crate) fn number(self) -> u32 {
+        match self {
+            Self::Group { action, group } => {
+                u32::from(group)
+                    + match action {
+                        GroupAction::Select { add: false } => 0x0e00,
+                        GroupAction::Select { add: true } => 0x0e10,
+                        GroupAction::AddSelection => 0x0e20,
+                        GroupAction::Create => 0x0e30,
+                    }
+            }
+            Self::PlayerEvent => 0x0e40,
+            Self::Aircraft(aircraft) => 0x0e50 + aircraft as u32,
+            Self::Units(units) => {
+                0x0f00_0000
+                    | (units.idle_workers as u32) << 16
+                    | (units.idle_military as u32) << 17
+                    | (units.select_all as u32) << 18
+                    | (units.unit_type as u32 & 0xffff)
+            }
         }
-        if event & 0xff00_0000 == EE_SCREENS_HK_UNIT_SELECTION {
-            return Some(Self::Units(UnitSelection {
-                unit_type: i32::from(event as u16),
-                idle_workers: event & (1 << 16) != 0,
-                idle_military: event & (1 << 17) != 0,
-                select_all: event & (1 << 18) != 0,
-            }));
-        }
-        if let Some(index) = event.checked_sub(EE_SCREENS_HK_AIRCRAFT) {
-            use Aircraft::*;
-            return [Bomber, AtomicBomber, Fighter, OtherFighter, Space, Planetary]
-                .get(index as usize)
-                .copied()
-                .map(Self::Aircraft);
-        }
-        let group = (event & 0xf) as u8;
-        if group >= 10 {
-            return None;
-        }
-        let action = match event & !0xf {
-            EE_SCREENS_HK_SELECT_GROUP => GroupAction::Select { add: false },
-            EE_SCREENS_HK_SELECT_GROUP_ADD => GroupAction::Select { add: true },
-            EE_SCREENS_HK_ADD_TO_GROUP => GroupAction::AddSelection,
-            EE_SCREENS_HK_CREATE_GROUP => GroupAction::Create,
-            _ => return None,
-        };
-        Some(Self::Group { action, group })
     }
 
     pub(super) fn run(self, h: &mut (impl HotKeyHost + ?Sized), world: &mut ee_sim::World) {
@@ -105,15 +92,6 @@ impl Shortcut {
             Self::Units(selection) => select_units(h, selection, None, world),
         }
     }
-}
-
-/// The unit selection hot key's code for its constructor's arguments (the unit type a 16-bit type id).
-pub fn selection_event(unit_type: i32, idle_workers: bool, idle_military: bool, select_all: bool) -> u32 {
-    EE_SCREENS_HK_UNIT_SELECTION
-        | (idle_workers as u32) << 16
-        | (idle_military as u32) << 17
-        | (select_all as u32) << 18
-        | (unit_type as u32 & 0xffff)
 }
 
 // Retained for the recorded screen operation trace.
@@ -206,8 +184,7 @@ impl IdleUnit {
 
     #[cfg(test)]
     pub(crate) fn event(self) -> u32 {
-        let selection = self.selection();
-        selection_event(selection.unit_type, selection.idle_workers, selection.idle_military, selection.select_all)
+        Shortcut::Units(self.selection()).number()
     }
 
     /// The HUD captures Shift on click. A later key release must not change an add into a replacement.
@@ -354,12 +331,6 @@ pub(super) fn play_alarm(host: &mut impl crate::ui_host::game_cpp::Cpp) {
     }
 }
 
-/// Unknown form events continue through the form event chain.
-pub fn dispatch<H: HotKeyHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    Shortcut::decode(event)?.run(h, sim_world);
-    Some(0)
-}
-
 #[cfg(test)]
 mod golden;
 
@@ -379,24 +350,9 @@ mod tests {
     }
 
     #[test]
-    fn codes() {
-        let code = selection_event(0x20, true, false, true);
-        assert_eq!(code, 0x0f05_0020);
-        assert_eq!(
-            Shortcut::decode(code),
-            Some(Shortcut::Units(UnitSelection {
-                unit_type: 0x20,
-                idle_workers: true,
-                idle_military: false,
-                select_all: true
-            }))
-        );
-        assert_eq!(Shortcut::decode(EE_SCREENS_HK_AIRCRAFT + 5), Some(Shortcut::Aircraft(Aircraft::Planetary)));
-        for invalid in [EE_SCREENS_HK_AIRCRAFT + 6, 0x0e0a, 0x0e1a, 0x0e2a, 0x0e3a, 0x0e41, u32::MAX] {
-            assert_eq!(Shortcut::decode(invalid), None);
-        }
-        for key in [IdleUnit::Citizen, IdleUnit::Military] {
-            assert_eq!(Shortcut::decode(key.event()), Some(Shortcut::Units(key.selection())));
-        }
+    fn numbers() {
+        assert_eq!(Shortcut::units(0x20, true, false, true).number(), 0x0f05_0020);
+        assert_eq!(Shortcut::Aircraft(Aircraft::Planetary).number(), 0x0e55);
+        assert_eq!(Shortcut::Group { action: GroupAction::Create, group: 9 }.number(), 0x0e39);
     }
 }

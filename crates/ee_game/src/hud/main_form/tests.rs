@@ -252,15 +252,13 @@ fn golden_main_form_modes() {
     }
 }
 
-/// The hot key table: 40 control group keys, then 73 more, every event a code or none.
+/// The hot key table: 40 control group keys, then 73 more.
 #[test]
 fn hot_key_table() {
     let keys = hot_keys();
     assert_eq!(keys.len(), 113);
-    assert_eq!(
-        keys[0].events,
-        [EE_SCREENS_HK_SELECT_GROUP, EE_SCREENS_MF_NO_EVENT, EE_SCREENS_MF_NO_EVENT, EE_SCREENS_HK_SELECT_GROUP_ADD]
-    );
+    let select = |add| ScreenEvent::Shortcut(Shortcut::Group { action: GroupAction::Select { add }, group: 0 });
+    assert_eq!(keys[0].events, [Some(select(false)), None, None, Some(select(true))]);
     assert!(keys.iter().all(|k| k.modifiers[2] == 0x7fff));
     assert_eq!(keys.iter().filter(|k| k.always).count(), 9);
 }

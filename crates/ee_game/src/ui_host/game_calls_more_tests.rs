@@ -30,7 +30,7 @@ fn the_hot_keys_and_chat() {
     replay_chat_keys(&mut f, FORM, 0x33);
     assert_eq!(
         f.calls(),
-        "hot_key_new()\nscreen_event_new(51)\nhot_key_set_key(7, 28)\nhot_key_set_just_pressed(7, Some(Numbered(8)))\n\
+        "hot_key_new()\nscreen_event_new(Screen(51))\nhot_key_set_key(7, 28)\nhot_key_set_just_pressed(7, Some(Numbered(8)))\n\
          chat_set_enter_trigger(256, Some(Numbered(8)))\nform_add_hot_key(256, 7)\nhot_key_delete(7)"
     );
 }

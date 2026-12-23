@@ -9,8 +9,8 @@ use crate::ui_host::{game_calls, game_cpp::Ffi, game_view, sgvw};
 use crate::ui_runtime::ui_objects;
 use ee_sim::world::WorldView;
 
-/// One of the main game form's events and its result; `None` for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
+/// Runs one of the main game form's events: its result.
+pub(crate) fn dispatch(host: &mut Form, event: MainGameEvent, sim_world: &mut ee_sim::World) -> i32 {
     crate::hud::main_game::dispatch(host, event, sim_world)
 }
 

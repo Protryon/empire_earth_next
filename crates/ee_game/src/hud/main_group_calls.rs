@@ -12,6 +12,7 @@ use crate::hud::status_button::{CommandTarget, Research, TRADES};
 use crate::iced_ui::hud_model::bind_command;
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, EeScreensShimULongOut};
+use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::ui_ids::EEMainGameControl;
 
 /// `kMainGameActionButton1`: the stop button's control.
@@ -61,13 +62,13 @@ pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: HotKey, button: usize
 
 /// A hot key's pressed and released events (`EEUIEMGHotKeyStatusButton`) on the button.
 fn hot_key_events(c: &mut impl Cpp, key: HotKey, button: usize) {
-    let event = c.mg_hot_key_event_new(button, true);
-    c.mg_hot_key_pressed_event(key, event);
-    let event = c.mg_hot_key_event_new(button, false);
-    c.mg_hot_key_unpressed_event(key, event);
+    let event = c.screen_event_new(ScreenEvent::Command { button, pressed: true });
+    c.mg_hot_key_pressed_event(key, Some(event));
+    let event = c.screen_event_new(ScreenEvent::Command { button, pressed: false });
+    c.mg_hot_key_unpressed_event(key, Some(event));
 }
 
-/// `EEUIEMGHotKeyStatusButton::ProcessEvent` (now the screen event `EE_SCREENS_EV_HOT_KEY`, cpp_events.rs): the
+/// `EEUIEMGHotKeyStatusButton::ProcessEvent` (now [`ScreenEvent::Command`]): the
 /// button pressed (the saved groups' state reset) or released.
 pub(crate) fn hot_key_event(c: &mut impl Cpp, button: usize, pressed: bool, sim_world: &mut ee_sim::World) {
     if button == 0 {

@@ -15,7 +15,7 @@ pub(crate) enum MenuAction {
     Command(crate::menu::menus::MenuCommand),
     /// A main game form's event a model-backed screen's hot key sends (the main menu's media dump:
     /// `hud::main_game::dispatch`).
-    MainGameEvent(u32),
+    MainGameEvent(crate::hud::main_game::MainGameEvent),
     SetEditText {
         control: u32,
         text: String,

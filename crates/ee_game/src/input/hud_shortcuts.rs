@@ -156,9 +156,9 @@ pub(crate) mod live {
         let scan = K::D as u32;
         let modifiers = [K::Control as u32, K::NoKey as u32, K::NoKey as u32];
         if let Some(unit) = unit {
-            let id = crate::input::hot_keys::selection_event(unit, false, false, false);
-            let event = crate::ui_host::cpp_direct::screen_event_new(id);
-            form.bind(0, scan, modifiers, [event, None, None, None], false);
+            let select = crate::input::hot_keys::Shortcut::units(unit, false, false, false);
+            let event = UiEvent::new(crate::ui_runtime::cpp_events::ScreenEvent::Shortcut(select));
+            form.bind(0, scan, modifiers, [Some(event), None, None, None], false);
             return;
         }
         let entity = |code| Entity::key(ScanCode(code)).ok().flatten().map_or(0, Entity::to_raw);

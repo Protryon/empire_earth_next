@@ -4,7 +4,9 @@
 
 use crate::hud::main_form::{ChatHost, FormAction, FormHost, HeldUnit, MessageSound, Picked, Retired, StatusHost};
 use crate::hud::main_form::{FormHotKey, EE_SCREENS_MF_ERROR_LINES};
+use crate::input::camera::CameraEvent;
 use crate::input::mouse_modes::*;
+use crate::ui_runtime::cpp_events::ScreenEvent;
 use ee_sim::World;
 
 /// The recorded calls. 130 and 141 are retired and never asked.
@@ -361,8 +363,8 @@ impl<T: Trace> FormHost for T {
             Retired::SetDirty(control) => {
                 self.a(Op::SetDirty, control.into());
             }
-            Retired::WheelZoom(event) => {
-                self.a(Op::WheelZoom, event.into());
+            Retired::WheelZoom => {
+                self.a(Op::WheelZoom, number(ScreenEvent::Camera(CameraEvent::Wheel)).into());
             }
             Retired::GrabScroll => {
                 self.a(Op::GrabScroll, 0);
@@ -753,7 +755,7 @@ impl<T: Trace> FormHost for T {
     fn add_hot_key(&mut self, key: &FormHotKey) {
         let words = |k: [u32; 2]| (u64::from(k[0]) | u64::from(k[1]) << 32) as i64;
         let [m1, m2, m3] = key.modifiers.map(i64::from);
-        let [pressed, held, released, double] = key.events;
+        let [pressed, held, released, double] = key.events.map(|event| event.map_or(u32::MAX, number));
         let keys = i64::from(key.key) | m1 << 16 | m2 << 32 | m3 << 48;
         let events = Io::n([words([pressed, held]), words([released, double])]);
         self.io(Op::AddHotKey, keys, i64::from(key.always) << 32, events);
@@ -1193,4 +1195,22 @@ pub(crate) fn state_mode(state: i64) -> MouseMode {
 /// The recorded number of `mode`.
 pub(crate) fn mode_state(mode: MouseMode) -> i64 {
     STATES.iter().find(|(_, m)| *m == mode).unwrap().0
+}
+
+/// The number the recorded form knew a hot key's event by.
+fn number(event: ScreenEvent) -> u32 {
+    match event {
+        ScreenEvent::Game(event) => event.number(),
+        ScreenEvent::Shortcut(shortcut) => shortcut.number(),
+        ScreenEvent::Camera(event) => match event {
+            CameraEvent::Freeze(true) => 0x0b40,
+            CameraEvent::Freeze(false) => 0x0b41,
+            CameraEvent::Rotate => 0x0b43,
+            CameraEvent::Scroll(direction) => 0x0b44 + direction as u32,
+            CameraEvent::Zoom { out } => 0x0b48 + u32::from(out),
+            CameraEvent::Wheel => 0x0b4a,
+            CameraEvent::Revolve | CameraEvent::Grab(_) => panic!("no hot key of {event:?}"),
+        },
+        other => panic!("no hot key of {other:?}"),
+    }
 }

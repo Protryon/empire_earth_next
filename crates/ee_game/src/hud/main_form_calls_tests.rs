@@ -1,6 +1,7 @@
 //! main_form_calls.rs over the recording fake: each call's shims, in the original's order.
 
 use super::*;
+use crate::input::camera::CameraEvent;
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::Fake;
 
@@ -120,9 +121,9 @@ fn the_mouse_modes_actions() {
         "md_calamity_effect(form, 1.0, 2.0, 3.0)"
     );
     let mut f = Fake::default();
-    f.answer("end_cinematic_event_new", &[9]);
+    f.answer("screen_event_new", &[9]);
     run(&mut f, |h, _| h.end_cinematic());
-    assert_eq!(f.calls(), "end_cinematic_event_new()\npost_event(Numbered(9))");
+    assert_eq!(f.calls(), "screen_event_new(EndCinematic)\npost_event(Numbered(9))");
     let mut f = Fake::default();
     f.out("gate_preview", 3);
     assert_eq!(run(&mut f, |h, world| h.preview_gate(AT, 7, world)), 3);
@@ -185,11 +186,13 @@ fn the_dialog_message() {
 fn a_hot_key_makes_an_event_for_each_code() {
     let mut f = Fake::default();
     f.answer("screen_event_new", &[50, 51]);
-    let key = FormHotKey { key: 1, modifiers: [2, 3, 4], events: [EE_SCREENS_MF_NO_EVENT, 3, 4, 0], always: true };
+    let [first, second] = [ScreenEvent::Screen(3), ScreenEvent::Camera(CameraEvent::Rotate)];
+    let key =
+        FormHotKey { key: 1, modifiers: [2, 3, 4], events: [None, Some(first), Some(second), None], always: true };
     run(&mut f, |h, _| h.add_hot_key(&key));
     assert_eq!(
         f.calls(),
-        "screen_event_new(3)\nscreen_event_new(4)\nscreen_event_new(0)\nmf_add_hot_key(form, 1, 2, 3, 4, \
+        "screen_event_new(Screen(3))\nscreen_event_new(Camera(Rotate))\nmf_add_hot_key(form, 1, 2, 3, 4, \
          [None, Some(Numbered(50)), Some(Numbered(51)), None], 0, true)"
     );
 }

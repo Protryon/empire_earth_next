@@ -1,7 +1,7 @@
 //! The editor form's host in the game: its tabs, camera, view, units, keys and load thread on their Rust owners.
 
 use crate::commands::game_actions::ActionKind;
-use crate::editor::editor_events::{EditorEvent, QuickFile};
+use crate::editor::editor_events::QuickFile;
 use crate::editor::editor_form::stage::{self, EditorStage};
 use crate::editor::editor_form::*;
 use crate::editor::editor_form_ffi::editor_owner;
@@ -229,13 +229,6 @@ impl EditorFormHost for Host {
                 editor_owner(0).map_or(0, |_| ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
             }
         }
-    }
-
-    fn screen_event(&mut self, code: u32) -> Option<UiEvent> {
-        Ffi.screen_event_new(code)
-    }
-    fn save_triggers_event(&mut self) -> UiEvent {
-        UiEvent::new(EditorEvent::SaveTriggers)
     }
 
     /// Preserve platform text-mode output for the trigger report.

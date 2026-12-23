@@ -1,5 +1,6 @@
 //! Dispatch editor commands to the live form without a control entity.
 
+use crate::ui_runtime::{cpp_events::ScreenEvent, game_event::UiEvent};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 
@@ -117,9 +118,8 @@ impl SeHost for Editor {
         crate::ui_runtime::ui_objects::in_scenario_editor()
     }
     fn post_load_event(&mut self, screen: u32, sim_world: &mut ee_sim::World) {
-        if let Some(event) = Ffi.screen_event_new(screen) {
-            calls::run_form_command(FormCommand::PostLoad(event), sim_world);
-        }
+        let event = UiEvent::new(ScreenEvent::Screen(screen));
+        calls::run_form_command(FormCommand::PostLoad(event), sim_world);
     }
     fn post_action(&mut self, action: EditorAction, sim_world: &mut ee_sim::World) {
         let kind = match action {

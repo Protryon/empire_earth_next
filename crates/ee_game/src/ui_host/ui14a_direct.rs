@@ -547,9 +547,6 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
 
 // ---- the events, the players, the mini map's flare, the texts
 
-pub(crate) fn end_cinematic_event_new() -> Option<crate::ui_runtime::game_event::UiEvent> {
-    crate::ui_host::cpp_direct::screen_event_new(crate::ui_runtime::cpp_events::EE_SCREENS_EV_END_CINEMATIC)
-}
 /// Register the player’s herds or towns with the continent manager.
 fn player_register(
     player: u32,
@@ -639,9 +636,6 @@ pub(crate) fn hack_place(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim:
 }
 pub(crate) fn mf_fill_hack(rec: &FormCallHead) {
     with_hack(form(rec), &mut Ffi, |hack, host| hack.fill_combo_box(host))
-}
-pub(crate) fn ev_load_unit(form: usize) {
-    with_hack(form, &mut Ffi, |hack, host| hack.load_unit_data(host))
 }
 
 // ---- the session's and the local player's

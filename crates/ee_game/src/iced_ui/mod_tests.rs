@@ -474,7 +474,7 @@ fn a_model_backed_screens_hot_keys_are_its_forms() {
     // the main menu's media dump on the key's release, Ctrl+D the loaded media, Ctrl+Shift+D all of it
     assert_eq!(
         hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::CTRL), false),
-        dump(crate::hud::main_game::EE_SCREENS_MG_DUMP_MEDIA)
+        dump(crate::hud::main_game::MainGameEvent::DumpMedia { replace: false, leaks: true })
     );
     assert_eq!(
         hot_key_action(
@@ -482,7 +482,7 @@ fn a_model_backed_screens_hot_keys_are_its_forms() {
             &released(Key::Character("D".into()), Modifiers::CTRL | Modifiers::SHIFT),
             false
         ),
-        dump(crate::hud::main_game::EE_SCREENS_MG_DUMP_MEDIA_ALL)
+        dump(crate::hud::main_game::MainGameEvent::DumpMedia { replace: true, leaks: true })
     );
     // D alone, another key, a press, another screen: none
     assert_eq!(hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::empty()), false), None);
@@ -2221,11 +2221,11 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
 #[test]
 fn fixture_world_events_use_the_action_for_their_screen() {
     use crate::editor::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO as play;
-    use crate::hud::main_game::EE_SCREENS_MG_CANCEL_UI_MODE as cancel;
+    let cancel = crate::hud::main_game::MainGameEvent::CancelMode;
     use crate::menu::main_game_options::EE_SCREENS_GO_RETURN_TO_EDITOR_YES as resume;
     use actions::{EditorAction, InGameAction};
     assert_eq!(
-        fixture_world_action(FORM_MAIN_GAME, cancel),
+        fixture_world_action(FORM_MAIN_GAME, cancel.number()),
         Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(cancel))))
     );
     assert_eq!(
@@ -2238,7 +2238,7 @@ fn fixture_world_events_use_the_action_for_their_screen() {
     );
     assert_eq!(fixture_world_action(FORM_SETTINGS, play), None);
     assert_eq!(fixture_world_action(FORM_MAIN_GAME, play), None);
-    assert_eq!(fixture_world_action(FORM_SCENARIO_EDITOR, cancel), None);
+    assert_eq!(fixture_world_action(FORM_SCENARIO_EDITOR, cancel.number()), None);
 }
 
 #[test]

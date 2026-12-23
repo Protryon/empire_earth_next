@@ -41,7 +41,7 @@ struct Trace(fn(Option<HotKey>, Op, isize, isize) -> isize);
 
 /// The event the golden numbers `n` (0: none).
 fn event(n: usize) -> Option<UiEvent> {
-    UiEvent::numbered(n)
+    (n != 0).then(|| UiEvent::numbered(n))
 }
 
 impl Trace {
