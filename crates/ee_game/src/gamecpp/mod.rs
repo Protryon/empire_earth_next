@@ -818,14 +818,14 @@ pub(crate) fn set_directory_startup(spec: FileHandle, tail: &[u8]) {
     let _ = (spec, tail);
 }
 
-/// Returns the scenario editor form handle (0 when absent or under tests).
-pub(crate) fn editor_form() -> P {
+/// The scenario editor's form (none under tests).
+pub(crate) fn editor_form() -> Option<crate::ui_runtime::world_form::FormKey> {
     #[cfg(not(test))]
     {
-        crate::ui_runtime::ui_objects::editor_word()
+        crate::ui_runtime::ui_objects::editor_form()
     }
     #[cfg(test)]
-    0
+    None
 }
 
 /// Constructs `gMouse` (`ge_direct::mouse_new`).

@@ -275,7 +275,7 @@ pub(crate) fn ee_screens_event(event: u32, form: Option<FormKey>, sim_world: &mu
     if let Some(result) = crate::menu::campaign_editor_ffi::dispatch(event, sim_world) {
         return result;
     }
-    if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(host.word(), event, sim_world) {
+    if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world) {
         return result;
     }
     if let Some(result) = crate::menu::splash_ffi::dispatch(&mut host, event, sim_world) {

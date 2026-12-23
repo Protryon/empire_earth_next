@@ -1356,7 +1356,10 @@ fn iced_stack() -> Vec<(ScreenId, Option<FormKey>)> {
 fn screen_for(id: u32) -> Option<ScreenId> {
     if id == FORM_SCENARIO_EDITOR {
         let tab = crate::editor::editor_form_ffi::editor_snapshot().current_tab;
-        return Some(editor_screen(tab == 4, editor_subscreens::is_subscreen_tab(tab)));
+        return Some(editor_screen(
+            tab == crate::editor::editor_groups::EditorPage::Triggers,
+            editor_subscreens::is_subscreen_tab(tab),
+        ));
     }
     ScreenId::from_form(id)
 }

@@ -5,10 +5,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::civilization::CivSource;
+use crate::editor::editor_groups::EditorPage;
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::scratch::geometry;
 use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::UiSignal;
+use crate::ui_runtime::world_form::FormKey;
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::spec::TempSpec;
@@ -491,7 +493,7 @@ fn sea_new_and_release(kind: SewKind, sim_world: &mut ee_sim::World) {
 
 /// Live camera bounds in editor coordinate order.
 pub(crate) fn editor_scroll_edges() -> [f32; 4] {
-    let scroll = crate::editor::editor_form_ffi::editor_handle(crate::editor::editor_form::EE_SCREENS_SEFM_EDGE_SCROLL);
+    let scroll = crate::editor::editor_form_ffi::shown_edge_scroll();
     crate::gamecpp::game_actions_cpp_host::with_fields(scroll, |r| {
         let e = r.data.edges;
         [e.left, e.top, e.right, e.bottom]
@@ -523,10 +525,8 @@ pub(crate) fn choose_player_count(line: usize, sim_world: &mut ee_sim::World) {
 fn se_player_call(
     run: impl FnOnce(&crate::editor::editor_players::Players, &mut dyn crate::editor::editor_players::PlayersHost),
 ) {
-    let group = crate::editor::editor_form_ffi::editor_handle(
-        crate::editor::editor_form::EE_SCREENS_SEFM_GROUP + crate::editor::editor_groups::TAB_PLAYERS,
-    );
-    crate::editor::editor_calls::with_players(group, run);
+    let players = crate::editor::editor_form_ffi::shown_tab(EditorPage::Players);
+    crate::editor::editor_calls::with_players(players, run);
 }
 
 // ---- icon bar shims
@@ -559,7 +559,7 @@ pub(crate) fn map_tile_height(x: u32, y: u32, height: &mut f32, sim_world: &ee_s
 
 /// Resolve the live list on every repeat so the previous transfer can change its selection.
 pub(crate) fn move_technology(
-    form: usize,
+    form: Option<FormKey>,
     arrow: crate::editor::editor_players::TechArrow,
     sim_world: &mut ee_sim::World,
 ) {
@@ -581,7 +581,7 @@ pub(crate) fn sh_tree_mark_player(tree: usize, sim_world: &ee_sim::World) {
     se_player_call(|tab, _| tab.mark_changed(pid, false));
 }
 
-pub(crate) fn remove_cargo(shell: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn remove_cargo(shell: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let cargo = crate::editor::editor_form_ffi::cargo(shell);
     if let Some(id) = cargo.selected_id().filter(|_| cargo.shown) {
         sea_new_and_release(SewKind::delete_unit(id as u32), sim_world);
@@ -606,7 +606,7 @@ pub(crate) fn sh_editor_selected_count() -> u32 {
 }
 
 pub(crate) fn sh_editor_selected(index: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
-    UnitHandle::from_raw(crate::editor::editor_form_ffi::selected_unit(index, sim_world))
+    crate::editor::editor_form_ffi::selected_unit(index, sim_world)
 }
 
 /// The key on the keyboard (`None` without a keyboard: it reads as released).
@@ -1653,8 +1653,8 @@ pub(crate) fn uim_show_information(
 
 /// `gUIManager->GetScenarioEditorForm()->SelectTab(tab, b)`.
 pub(crate) fn uim_select_tab(tab: u8, page: i32, sim_world: &mut ee_sim::World) {
-    if let Ok(index) = usize::try_from(page) {
-        crate::editor::editor_form_ffi::select_group(tab.into(), index, sim_world);
+    if let Some(page) = usize::try_from(page).ok().and_then(EditorPage::from_index) {
+        crate::editor::editor_form_ffi::select_group(tab.into(), page, sim_world);
     }
 }
 

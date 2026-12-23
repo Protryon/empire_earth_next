@@ -33,7 +33,7 @@ impl Host<'_> {
     /// The world of the placement, else of the running action, else of the open editor.
     pub(super) fn world(&self) -> Option<&WorldCell> {
         let own = self.0.as_ref().map(|placement| placement.world).or(self.1);
-        own.or_else(|| crate::editor::editor_form_ffi::editor_owner(0))
+        own.or_else(|| crate::editor::editor_form_ffi::editor_owner(None))
     }
 }
 
@@ -97,7 +97,7 @@ impl ActionHost for Host<'_> {
     fn fill_tech_list(&mut self, left: bool, first: i32, last: i32, world: &mut World) {
         use crate::editor::editor_players::tech::{live::transfer, Side};
         let side = if left { Side::Enabled } else { Side::Disabled };
-        let editor = crate::ui_runtime::ui_objects::editor_word();
+        let editor = crate::ui_runtime::ui_objects::editor_form();
         transfer(editor, side, first as usize..=last as usize, world);
     }
     fn rotate_selection(&mut self, yaw: f32, world: &mut World) {

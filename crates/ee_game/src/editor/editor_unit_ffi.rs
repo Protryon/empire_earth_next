@@ -1,6 +1,7 @@
 //! Connect the Units tab to placement actions, the world picker and the editor model.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+use crate::editor::editor_groups::{EditorPage, TabKey};
 use crate::editor::editor_unit::build::{self, BuildTool, PlaceChoice, Placing};
 use crate::editor::editor_unit::*;
 use crate::editor::editor_whole::{SewActionRef, SewGate, SewKind, SewWall};
@@ -9,19 +10,20 @@ use crate::gamecpp::ghost_preview::PlacementOwner;
 use crate::gamecpp::records::{player_at, try_with_unit_class_in, try_with_unit_in, unit_class_in, unit_player_in};
 use crate::input::mouse_modes::UnitTools;
 use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
+use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::ids::{PlayerId, SavedUnitId};
+use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle};
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
-pub(crate) fn rotate(form: usize, input: RotationInput, sim_world: &mut ee_sim::World) {
+pub(crate) fn rotate(form: FormKey, input: RotationInput, sim_world: &mut ee_sim::World) {
     if let Some((angle, owner)) = crate::editor::editor_form_ffi::rotate_units(form, input) {
         // Turning the selection may reenter the editor. Release both model locks first.
         crate::menu::shell_calls::rotate(&mut crate::ui_host::game_cpp::Ffi, angle, owner, sim_world);
     }
 }
 
-fn rotation_keys(form: usize, sim_world: &mut ee_sim::World) {
+fn rotation_keys(form: FormKey, sim_world: &mut ee_sim::World) {
     for (key, direction) in [(EditorKey::TurnLeft, -1), (EditorKey::TurnRight, 1)] {
         if Ffi.sh_key_just_pressed(key) {
             rotate(form, RotationInput::Press(direction), sim_world);
@@ -76,7 +78,7 @@ struct Host<'a> {
     /// The build tools the tab drives.
     tools: &'a UnitTools,
     /// The form of its class list.
-    form: usize,
+    form: FormKey,
 }
 
 /// The tech tree id of no technology (`kTechNone`).
@@ -95,7 +97,7 @@ struct Choice<'w> {
 
 impl Host<'_> {
     fn unit_type(&self, line: usize) -> i32 {
-        crate::editor::editor_form_ffi::unit_classes(self.form).ids.get(line).copied().unwrap_or(-1)
+        crate::editor::editor_form_ffi::unit_classes(Some(self.form)).ids.get(line).copied().unwrap_or(-1)
     }
 
     fn choice<'w>(&self, player: i32, line: usize, world: &'w ee_sim::World) -> Choice<'w> {
@@ -541,7 +543,7 @@ impl UnitHost for Host<'_> {
             );
         }
     }
-    fn unit_status(&mut self, unit: usize, sim_world: &ee_sim::World) -> status::UnitStatus {
+    fn unit_status(&mut self, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> status::UnitStatus {
         traced(sim_world, EE_SCREENS_SEUN_OP_SHOW_UNIT, [0; 4], |world| {
             crate::editor::editor_more_direct::unit_status(unit, world)
         })
@@ -579,7 +581,7 @@ use crate::editor::editor_groups_ffi::unit_tab;
 use std::sync::Arc;
 
 /// Initialize the Units tab for the live form and reserve its logical replay slots.
-pub(crate) fn ee_screens_seun_new(form: usize, index: &mut u32, sim_world: &mut ee_sim::World) -> Arc<UnitTab> {
+pub(crate) fn ee_screens_seun_new(form: FormKey, index: &mut u32, sim_world: &mut ee_sim::World) -> Arc<UnitTab> {
     let (model, owner, session) = crate::editor::editor_form_ffi::building_tab(form);
     let tools = UnitTools::new();
     let host = &mut Host { session: &session, owner, tools: &tools, form };
@@ -603,16 +605,14 @@ pub(crate) enum UnitEvent {
     Refresh,
     ShowCargo(bool),
     MouseMove([f32; 2]),
-    ShowUnit(usize),
+    ShowUnit(Option<UnitHandle>),
     CancelGate,
     CancelWall,
 }
 
 /// The units tab of the open editor.
 pub(crate) fn open_tab() -> Option<Arc<UnitTab>> {
-    use crate::editor::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS;
-    let group = crate::editor::editor_form::EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32;
-    unit_tab(crate::editor::editor_calls::segr_tab(crate::editor::editor_form_ffi::active_handle(group)))
+    unit_tab(crate::editor::editor_form_ffi::current_tab(EditorPage::Units)?)
 }
 
 pub(super) fn send_to_unit_tab(event: UnitEvent, sim_world: &mut ee_sim::World) {
@@ -626,8 +626,8 @@ pub(super) fn unit_under_mouse() -> Option<SavedUnitId> {
     (unit != -1).then(|| SavedUnitId::new(unit as u32))
 }
 
-pub(crate) fn send_unit_event(group: usize, event: UnitEvent, sim_world: &mut ee_sim::World) {
-    if let Some(tab) = unit_tab(group) {
+pub(crate) fn send_unit_event(tab: Option<TabKey>, event: UnitEvent, sim_world: &mut ee_sim::World) {
+    if let Some(tab) = tab.and_then(unit_tab) {
         dispatch_unit(&tab, event, sim_world);
     }
 }
@@ -659,8 +659,7 @@ pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent, sim_world: &mut ee_si
     }
 }
 
-pub(crate) fn ee_screens_seun_angle(tab: usize) -> f32 {
-    let Some(u) = unit_tab(tab) else { return 0. };
-    let form = u.form;
-    crate::editor::editor_form_ffi::unit_rotation(form).yaw()
+/// The angle new units are placed at, from the current editor's Units tab.
+pub(crate) fn placement_angle() -> f32 {
+    open_tab().map_or(0., |tab| crate::editor::editor_form_ffi::unit_rotation(Some(tab.form)).yaw())
 }

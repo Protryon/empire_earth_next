@@ -14,6 +14,7 @@ use super::super::{
     lobby_internet, lobby_staging, main_menu, modal_dialog, pause_menu, post_game, random_map, save_game,
     scenario_editor, scenario_intro, settings, single_player, splash, theme,
 };
+use crate::editor::editor_groups::EditorPage;
 
 type AuditR = FontAuditRenderer<iced_tiny_skia::Renderer>;
 
@@ -427,8 +428,8 @@ impl scenario_editor::ScenarioEditorHost for RealAuditHost {
     fn list_lines(&mut self, _control: u32) -> Vec<String> {
         vec!["Grass".into(), "Desert Sand".into()]
     }
-    fn active_tab_index(&mut self) -> usize {
-        2
+    fn active_page(&mut self) -> EditorPage {
+        EditorPage::Terrain
     }
 }
 
@@ -442,8 +443,8 @@ impl editor_subscreens::EditorSubscreensHost for RealAuditHost {
     fn list_lines(&mut self, _control: u32) -> Vec<String> {
         vec!["Rome".into(), "Greece".into()]
     }
-    fn active_tab_index(&mut self) -> usize {
-        5
+    fn active_page(&mut self) -> EditorPage {
+        EditorPage::Players
     }
 }
 

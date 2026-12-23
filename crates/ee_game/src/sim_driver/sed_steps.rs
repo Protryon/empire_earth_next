@@ -5,6 +5,8 @@
 //! [`super::editor`]'s; the C++ objects are reached through [`super::sed_host`].
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+#[cfg(not(test))]
+use crate::editor::editor_groups::EditorPage;
 use crate::gamecpp as gc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -530,7 +532,9 @@ fn with_command(
     let code: Code = match c {
         "tab" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
-            crate::editor::editor_form_ffi::select_tab(l(1) as u32, sim_world);
+            if let Some(page) = EditorPage::from_index(l(1) as usize) {
+                crate::editor::editor_form_ffi::select_page(page, sim_world);
+            }
         }),
         "blank" => Box::new(|_, sim_world| {
             #[cfg(not(test))]
@@ -1195,7 +1199,7 @@ fn with_command(
                 #[cfg(not(test))]
                 if let Some(crate::editor::editor_form::ToolbarRow::Tab(tab)) = x::toolbar_row(w1) {
                     if x::editor_snapshot().current_tab != tab {
-                        crate::editor::editor_form_ffi::select_tab(tab as u32, sim_world);
+                        crate::editor::editor_form_ffi::select_page(tab, sim_world);
                     }
                     return;
                 }
@@ -1739,7 +1743,7 @@ fn with_command(
                 Some(0x3f4) => return crate::ui_host::ui15a_direct::remove_cargo(x::editor(), sim_world),
                 Some(0x3f1) => {
                     return crate::editor::editor_unit_ffi::send_unit_event(
-                        x::tab_group(3),
+                        x::tab(EditorPage::Units),
                         crate::editor::editor_unit_ffi::UnitEvent::Select,
                         sim_world,
                     )
@@ -1988,12 +1992,12 @@ fn with_command(
                     let id = unit_ref(target().0, w.get(2).map_or("", |s| s.as_str()), sim_world) as u32;
                     let u = {
                         let world = &*sim_world;
-                        ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id)
+                        ee_sim::ids::UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(world, id))
                     };
-                    if u != 0 && w1 == "add" {
-                        x::form_call(FormCommand::Select(u), sim_world);
-                    } else if u != 0 {
-                        x::form_call(FormCommand::Deselect(u), sim_world);
+                    match u {
+                        Some(u) if w1 == "add" => x::form_call(FormCommand::Select(u), sim_world),
+                        Some(_) => x::form_call(FormCommand::Deselect(u), sim_world),
+                        None => {}
                     }
                 }
             }
@@ -2043,7 +2047,9 @@ fn with_command(
             {
                 use crate::editor::editor_form::GroupCall;
                 let call = if w1 == "update" { GroupCall::Update } else { GroupCall::MouseMove([f(1), f(2)]) };
-                crate::editor::editor_groups_ffi::dispatch(x::tab_group(2), call, sim_world);
+                if let Some(tab) = x::tab(EditorPage::Terrain) {
+                    crate::editor::editor_groups_ffi::dispatch(tab, call, sim_world);
+                }
             }
         }),
         "brushhl" => Box::new(|_, _| {

@@ -28,7 +28,7 @@ use iced_widget::{button, column, container, image, mouse_area, row, scrollable,
 use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, ToolbarCommand};
 use super::theme;
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
-use crate::editor::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
+use crate::editor::editor_groups::EditorPage;
 use crate::editor::editor_players::{
     PlayerPage, TechArrow, TechFilter, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES,
     EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS, EE_SCREENS_SEPL_IDS_ENABLE_TECHNOLOGIES, EE_SCREENS_SEPL_IDS_END_EPOCH,
@@ -159,10 +159,10 @@ const IDS_CPU: u32 = 30455;
 /// Layout bounds of the centered sub-dialog frame (fractional 1024 x 768 coordinates).
 pub const RECT_DIALOG: [f32; 4] = [0.04, 0.05, 0.96, 0.95];
 
-/// Returns `true` when `form_tab` (`editor::editor_groups::TAB_*`) is a full-view sub-screen tab
-/// (`editor_form.rs`: only `TAB_PLAYERS` and `TAB_INSTRUCTIONS` have `full_view: true`).
-pub const fn is_subscreen_tab(form_tab: usize) -> bool {
-    matches!(form_tab as u32, TAB_PLAYERS | TAB_INSTRUCTIONS)
+/// Whether the editor's page is a full-view sub-screen (`editor_form.rs`: only Players and Instructions have
+/// `full_view: true`).
+pub const fn is_subscreen_tab(page: EditorPage) -> bool {
+    matches!(page, EditorPage::Players | EditorPage::Instructions)
 }
 
 /// The six Scenario Editor sub-dialogs handled by [`EditorSubscreensScreen`].
@@ -197,26 +197,26 @@ impl SubscreenKind {
         }
     }
 
-    /// Underlying `EEUIFScenarioEditor` tab group index (`editor_groups::TAB_*`), if backed by a form tab.
-    pub const fn form_tab_index(self) -> Option<u32> {
+    /// The editor page the sub-screen shows on.
+    pub const fn form_page(self) -> EditorPage {
         match self {
-            SubscreenKind::Map => Some(TAB_MAP),
-            SubscreenKind::Players | SubscreenKind::Tech => Some(TAB_PLAYERS),
-            SubscreenKind::Areas => Some(TAB_TRIGGERS),
-            SubscreenKind::Instructions => Some(TAB_INSTRUCTIONS),
-            SubscreenKind::Groups => Some(TAB_UNITS),
+            SubscreenKind::Map => EditorPage::Map,
+            SubscreenKind::Players | SubscreenKind::Tech => EditorPage::Players,
+            SubscreenKind::Areas => EditorPage::Triggers,
+            SubscreenKind::Instructions => EditorPage::Instructions,
+            SubscreenKind::Groups => EditorPage::Units,
         }
     }
 
-    /// Maps an `EEUIFScenarioEditor` tab group index to the corresponding [`SubscreenKind`].
-    pub const fn from_form_tab_index(idx: usize) -> Self {
-        match idx as u32 {
-            TAB_MAP => SubscreenKind::Map,
-            TAB_PLAYERS => SubscreenKind::Players,
-            TAB_INSTRUCTIONS => SubscreenKind::Instructions,
-            TAB_TRIGGERS => SubscreenKind::Areas,
-            TAB_UNITS => SubscreenKind::Groups,
-            _ => SubscreenKind::Map,
+    /// The sub-screen of an editor page.
+    pub const fn from_form_page(page: EditorPage) -> Self {
+        match page {
+            EditorPage::Map => SubscreenKind::Map,
+            EditorPage::Players => SubscreenKind::Players,
+            EditorPage::Instructions => SubscreenKind::Instructions,
+            EditorPage::Triggers => SubscreenKind::Areas,
+            EditorPage::Units => SubscreenKind::Groups,
+            EditorPage::Elevation | EditorPage::Terrain => SubscreenKind::Map,
         }
     }
 }
@@ -315,7 +315,7 @@ pub trait EditorSubscreensHost {
     fn players_page(&mut self) -> usize {
         0
     }
-    fn active_tab_index(&mut self) -> usize;
+    fn active_page(&mut self) -> EditorPage;
     fn game_options(&mut self) -> Option<crate::editor::editor_players::options::GameOptions> {
         None
     }
@@ -581,7 +581,7 @@ fn read_number_edit(host: &mut impl EditorSubscreensHost, control: u32) -> i32 {
 impl Snapshot {
     /// Reads the live Scenario Editor sub-dialogs state from `host`. Empty live lists stay empty (no demo/placeholder data).
     pub fn read(host: &mut impl EditorSubscreensHost, sim_world: &ee_sim::World) -> Self {
-        let mut active_subscreen = SubscreenKind::from_form_tab_index(host.active_tab_index());
+        let mut active_subscreen = SubscreenKind::from_form_page(host.active_page());
         let live_players_page = host.players_page();
         let players_page = if active_subscreen == SubscreenKind::Players {
             match live_players_page {
@@ -1260,7 +1260,7 @@ pub enum Message {
         y: i32,
     },
     // Switch directly to a scenario editor form tab (0..=6)
-    SwitchFormTab(usize),
+    SwitchFormTab(EditorPage),
     // Dialog close
     CloseDialog,
     /// A toolbar button (the editor form's own: the same call as on the other tabs).
@@ -1488,10 +1488,7 @@ impl EditorSubscreensScreen {
                 if kind == SubscreenKind::Tech {
                     return vec![Action::SelectPlayerPage(PlayerPage::Tech)];
                 }
-                let mut actions = Vec::new();
-                if let Some(tab) = kind.form_tab_index() {
-                    actions.push(Action::Toolbar(ToolbarCommand::Tab(tab)));
-                }
+                let mut actions = vec![Action::Toolbar(ToolbarCommand::Tab(kind.form_page()))];
                 if kind == SubscreenKind::Areas {
                     actions.push(Action::ShowTriggerTab(super::editor_triggers::TriggerSubScreen::Areas));
                 }
@@ -1709,8 +1706,8 @@ impl EditorSubscreensScreen {
                     Vec::new()
                 }
             }
-            Message::SwitchFormTab(idx) => vec![Action::Toolbar(ToolbarCommand::Tab(idx as u32))],
-            Message::CloseDialog => vec![Action::Toolbar(ToolbarCommand::Tab(2))], // Return to Terrain view
+            Message::SwitchFormTab(page) => vec![Action::Toolbar(ToolbarCommand::Tab(page))],
+            Message::CloseDialog => vec![Action::Toolbar(ToolbarCommand::Tab(EditorPage::Terrain))],
             Message::Toolbar(act) => match scenario_editor::toolbar_call(act) {
                 scenario_editor::ToolbarCall::Event(ev) => vec![Action::ScenarioEvent(ev)],
                 scenario_editor::ToolbarCall::Command(command) => vec![Action::Toolbar(command)],
@@ -1777,12 +1774,11 @@ impl EditorSubscreensScreen {
         }
 
         // 3. Bottom-left 7 tab icons + Civ Builder + bottom-right 6 toolbar icons (`se buttons.png`, no minimap)
-        let active_tab_idx = self.snapshot.active_subscreen.form_tab_index().map(|i| i as usize);
         layers.extend(scenario_editor::view_editor_icon_strip::<Message, R>(
             &self.assets.chrome,
             sx,
             sy,
-            active_tab_idx,
+            self.snapshot.active_subscreen.form_page(),
             Message::SwitchFormTab,
             Message::OpenCivBuilder,
             Message::Toolbar,

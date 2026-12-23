@@ -6,6 +6,7 @@
 //!
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
+use ee_sim::ids::UnitHandle;
 use std::sync::{
     atomic::{AtomicI32, Ordering},
     Arc,
@@ -18,6 +19,7 @@ pub mod status;
 use build::{BuildTool, PlaceChoice, Placing};
 
 use crate::editor::editor_object::selection::{Button, Gesture, Pointer, Selection};
+use crate::ui_runtime::world_form::FormKey;
 
 use crate::editor::editor_players::*;
 
@@ -231,7 +233,7 @@ pub struct UnitTab {
     under_mouse: AtomicI32,
     /// Owning form for model updates even while the active editor changes.
     #[cfg_attr(test, allow(dead_code))]
-    pub(crate) form: usize,
+    pub(crate) form: FormKey,
     /// The wall and the gate being built.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) tools: crate::input::mouse_modes::UnitTools,
@@ -371,7 +373,7 @@ pub trait UnitHost {
     /// Delete the current player's selected units, with their groups when `group`.
     fn delete_selection(&mut self, group: bool, sim_world: &mut ee_sim::World);
     fn selected_count(&mut self, sim_world: &ee_sim::World) -> i32;
-    fn unit_status(&mut self, unit: usize, sim_world: &ee_sim::World) -> status::UnitStatus;
+    fn unit_status(&mut self, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> status::UnitStatus;
     /// The cargo of a selected unit: its size, and an item's unit id and name.
     fn cargo_count(&mut self, carrier: i32, sim_world: &ee_sim::World) -> i32;
     fn cargo_row(&mut self, carrier: i32, index: i32, sim_world: &ee_sim::World) -> Option<(u32, Vec<u8>)>;
@@ -429,7 +431,7 @@ impl UnitTab {
     pub(crate) fn new<H: UnitHost + ?Sized>(
         h: &mut H,
         tools: crate::input::mouse_modes::UnitTools,
-        form: usize,
+        form: FormKey,
         index: &mut u32,
         model: crate::editor::editor_form::SharedEditorModel,
         session: Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -606,11 +608,16 @@ impl UnitTab {
         self.model.lock().cargo.shown = show;
     }
 
-    /// `ShowUnitStatus`: the upgrade panel shows the unit (0: none).
-    pub fn show_unit_status<H: UnitHost + ?Sized>(&self, h: &mut H, unit: usize, sim_world: &ee_sim::World) {
+    /// `ShowUnitStatus`: the upgrade panel shows the unit.
+    pub fn show_unit_status<H: UnitHost + ?Sized>(
+        &self,
+        h: &mut H,
+        unit: Option<UnitHandle>,
+        sim_world: &ee_sim::World,
+    ) {
         let mut panel = h.unit_status(unit, sim_world);
         let mut state = self.model.lock();
-        if unit == 0 {
+        if unit.is_none() {
             // Hiding the old label did not clear its line.
             panel.name.clone_from(&state.unit_status.name);
         }
@@ -1061,7 +1068,7 @@ mod tests {
         fn selected_count(&mut self, _: &ee_sim::World) -> i32 {
             self.cargo.len() as i32
         }
-        fn unit_status(&mut self, _: usize, _: &ee_sim::World) -> status::UnitStatus {
+        fn unit_status(&mut self, _: Option<UnitHandle>, _: &ee_sim::World) -> status::UnitStatus {
             Default::default()
         }
         fn cargo_count(&mut self, carrier: i32, _: &ee_sim::World) -> i32 {
@@ -1087,7 +1094,7 @@ mod tests {
         let u = UnitTab::new(
             r,
             crate::input::mouse_modes::UnitTools::new(),
-            2,
+            FormKey::from_word(2).unwrap(),
             &mut index,
             Default::default(),
             session.clone(),

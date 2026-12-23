@@ -1,13 +1,14 @@
 //! Synchronize the editor's Instructions draft with scenario media and localization actions.
 use crate::editor::editor_form::SharedEditorModel;
-use crate::editor::editor_instructions::{Instructions, LOCALIZATION};
+use crate::editor::editor_instructions::LOCALIZATION;
 pub(crate) use crate::editor::editor_selt_ffi::{export_localization, import_localization};
 use crate::ui_runtime::startup_files::{directory, file_names, native};
+use crate::ui_runtime::world_form::FormKey;
 
 const SOURCES: [(&[u8], &[u8]); 3] =
     [(b"data\\Scenarios\\", b".jpg"), (b"data\\Movies\\", b".mpg"), (b"data\\Sounds\\", b".mp3")];
 
-pub(super) fn create(form: usize, index: &mut u32) -> (SharedEditorModel, &'static crate::sim_world::WorldCell) {
+pub(super) fn create(form: FormKey, index: &mut u32) -> (SharedEditorModel, &'static crate::sim_world::WorldCell) {
     // Keep the original script indices of any controls constructed after this tab.
     let (model, owner, _) = crate::editor::editor_form_ffi::building_tab(form);
     model.lock().instructions_mut().first_index = *index;
@@ -73,16 +74,12 @@ pub(super) fn store(model: &SharedEditorModel, sim_world: &mut ee_sim::World) {
     })(sim_world);
 }
 
-pub(crate) fn draft(form: usize) -> std::sync::Arc<Instructions> {
-    crate::editor::editor_form_ffi::building_model(form).lock().instructions.clone()
-}
-
-pub(crate) fn submit(form: usize, id: u32) {
+pub(crate) fn submit(form: Option<FormKey>, id: u32) {
     use crate::editor::scenario_editor::{lookup_text, LookupText};
     if id == LOCALIZATION {
         return;
     }
-    let draft = draft(form);
+    let draft = crate::editor::editor_form_ffi::instructions(form);
     let Some(field) = draft.field(id) else { return };
     let text = lookup_text(1, |text| match text {
         LookupText::Line(_) => field.to_vec(),
