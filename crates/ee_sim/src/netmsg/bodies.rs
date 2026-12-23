@@ -771,6 +771,29 @@ pub(super) enum OrderRoute {
 }
 
 impl Order {
+    /// Whether the order names places and a facing that a game can send. The largest map ends far before `FARTHEST`,
+    /// and a click beside the map stays near it.
+    pub(super) fn is_near(&self) -> bool {
+        const FARTHEST: i32 = 0x4000;
+        // (a facing is an angle in radians; a comparison with no number is false)
+        const LARGEST_FACING: f32 = 100.0;
+        let tiles = |at: [i64; 2]| at.iter().all(|v| v.unsigned_abs() <= FARTHEST.unsigned_abs().into());
+        let point = |at: [f32; 2]| at.iter().all(|v| v.abs() <= FARTHEST as f32);
+        match *self {
+            Self::AddPatrolPoint { x, y }
+            | Self::AttackGround { x, y }
+            | Self::SetAirportCommand { x, y, .. }
+            | Self::SetRallyGoal { x, y, .. }
+            | Self::HackNewUnit { x, y, .. } => point([x, y]),
+            Self::PathTo { x, y, facing, .. } => point([x, y]) && facing.abs() <= LARGEST_FACING,
+            Self::BuildWall { start, end, .. } => point(start.into()) && point(end.into()),
+            Self::BuildUnit { x, y, .. } | Self::UnloadTransport { x, y } => tiles([x, y]),
+            Self::BuildGate(GateOrder { tile, .. }) => tiles(tile.map(i64::from)),
+            Self::CastCalamity { x, y, .. } => tiles([x, y].map(i64::from)),
+            _ => true,
+        }
+    }
+
     pub(super) fn route(self, record: &Record<'_>) -> OrderRoute {
         match self {
             Self::BuildGate(_) => OrderRoute::Independent,
@@ -796,6 +819,9 @@ impl OrderResult {
 
 fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8, sim_world: &mut crate::World) -> bool {
     let Some(order) = decode_order(&b.m, message_type) else { return false };
+    if !order.is_near() {
+        return true;
+    }
     let (player, group) = match order.route(&b.m) {
         OrderRoute::Independent => (None, None),
         OrderRoute::NamedGroup(index) => {
@@ -1115,6 +1141,8 @@ impl PlayerOrder {
                 *world.player_by_handle_mut(sender)?.saved.mSendChatMessage.get_mut(player)? = record.bool(2);
             }
             Self::Tribute { message, from, to, mut amounts, ref order } => {
+                // (no such player: nothing leaves the form)
+                to?;
                 for &r in order {
                     let paid = from.map_or(0, |p| accepted::pay_from_held(world, p, i32::from(r), amounts[r as usize]));
                     amounts[r as usize] = paid;
@@ -2650,6 +2678,61 @@ mod tests {
     }
 
     #[test]
+    fn an_order_far_beside_the_map_is_skipped() {
+        let sim_world = &mut crate::World::new();
+        let point = |x: f32, y: f32| [x.to_le_bytes(), y.to_le_bytes()].concat();
+        let far = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e9, -1e30];
+        let orders = |kind, fields: &[(u32, &[u8])], sim_world: &mut crate::World| {
+            let mut host = Script::default().on(Question::Sender, 0x50).on(Question::ByIndex, 0x40);
+            run(&mut host, kind, &mut record(kind, fields), &[], sim_world);
+            host.orders.len()
+        };
+        for (v, sent) in far.map(|v| (v, 0)).into_iter().chain([(-3.5, 1), (900.0, 1)]) {
+            for at in [point(v, 5.0), point(5.0, v)] {
+                assert_eq!(orders(t::SET_RALLY_GOAL, &[(1, &at)], sim_world), sent, "rally point {v}");
+                assert_eq!(orders(t::SET_AIRPORT_COMMAND, &[(1, &at)], sim_world), sent, "airport {v}");
+                assert_eq!(orders(t::BUILD_UNIT, &[(1, &at)], sim_world), sent, "{v}");
+                for wall in [[&at, &point(1.0, 1.0)], [&point(1.0, 1.0), &at]] {
+                    let fields: [(u32, &[u8]); 2] = [(1, wall[0]), (2, wall[1])];
+                    assert_eq!(orders(t::BUILD_WALL, &fields, sim_world), sent, "wall {v}");
+                }
+            }
+            for fields in [[v, 5.0], [5.0, v]].map(|at| at.map(f32::to_le_bytes)) {
+                assert_eq!(orders(t::ATTACK_GROUND, &[(1, &fields[0]), (2, &fields[1])], sim_world), sent, "{v}");
+                assert_eq!(orders(t::PATH_TO, &[(2, &fields[0]), (3, &fields[1])], sim_world), sent, "path {v}");
+            }
+        }
+        for (facing, sent) in far.map(|v| (v, 0)).into_iter().chain([(-3.2, 1), (6.3, 1)]) {
+            assert_eq!(orders(t::PATH_TO, &[(1, &facing.to_le_bytes())], sim_world), sent, "facing {facing}");
+        }
+        for (v, sent) in [(i32::MIN, 0), (i32::MAX, 0), (-1, 1), (900, 1)] {
+            for (kind, field) in [(t::UNLOAD_TRANSPORT, 2), (t::UNLOAD_TRANSPORT, 3), (t::CAST_CALAMITY, 3)] {
+                assert_eq!(orders(kind, &[(field, &v.to_le_bytes())], sim_world), sent, "message {kind:#x}, tile {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_market_trades_only_the_store_s_resources() {
+        let sim_world = &mut crate::World::new();
+        let (mut h, sender) = market(250, 400);
+        let store = |h: &Script| {
+            h.simulation_owner().inspect(|world| {
+                let s = &world.player_by_handle(sender).unwrap().saved;
+                (s.mResourceCaps, s.mResourceTrade)
+            })
+        };
+        let before = store(&h);
+        for resource in [i32::MIN, -1, 0, 1, 7, i32::MAX] {
+            for sell in [0, 1] {
+                let mut r = record(t::EXCHANGE_RESOURCES, &[(1, &[sell]), (2, &resource.to_le_bytes()), (3, &[1])]);
+                run(&mut h, t::EXCHANGE_RESOURCES, &mut r, &[], sim_world);
+                assert_eq!(store(&h), before, "resource {resource}, sell {sell}");
+            }
+        }
+    }
+
+    #[test]
     fn five_sales_reprice_each_lot_and_capture_empty_attempts() {
         let sim_world = &mut crate::World::new();
         let (mut h, sender) = market(250, 0);
@@ -2706,6 +2789,15 @@ mod tests {
             AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(&mut world);
             assert_eq!(stores(&world), left, "player {index}, add {add}");
         }
+        for resource in [i32::MIN, -1, 0, 1, 7, i32::MAX] {
+            for add in [0, 1] {
+                let fields: [(u32, &[u8]); 4] =
+                    [(1, &1u32.to_le_bytes()), (2, &2i32.to_le_bytes()), (3, &resource.to_le_bytes()), (4, &[add])];
+                let mut r = record(t::ADD_REMOVE_RESOURCES, &fields);
+                AcceptedCommand::decode(3, t::ADD_REMOVE_RESOURCES, &mut r).unwrap().apply_in(&mut world);
+                assert_eq!(stores(&world), [300, 300], "resource {resource}, add {add}");
+            }
+        }
     }
 
     /// A form with a fee of 0.4: 100 food (140 with the fee) taken for a tribute, one of 60 paid, the rest given back.
@@ -2749,12 +2841,6 @@ mod tests {
         // more than the form holds: what it holds is paid
         stock(&mut world, 2, 50, 0);
         assert!(pay(&mut world, u32::MAX));
-        assert_eq!(food(&world), [166, 410]);
-        // a number that names no resource
-        for resource in [i32::MIN, -1, 0, 1, 7, i32::MAX] {
-            stock(&mut world, resource, 1, 0);
-            stock(&mut world, resource, 1, 1);
-        }
         assert_eq!(food(&world), [166, 410]);
     }
 
@@ -3206,7 +3292,10 @@ mod tests {
                 world.install_legacy_physics(saved);
                 world.publish_clock();
             });
-            run(&mut h, kind, &mut record(kind, &[(1, &[1])]), &[], sim_world);
+            // (the airports have two queues)
+            for queue in [1, 2, u8::MAX] {
+                run(&mut h, kind, &mut record(kind, &[(1, &[queue])]), &[], sim_world);
+            }
         }
         assert!(h.commands.is_empty());
         h.simulation_owner().inspect(|world| {

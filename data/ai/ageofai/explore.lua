@@ -7,7 +7,7 @@
 -- Upstream's decisions, ported:
 --   THE MAP UNEXPLORED - upstream counts an 8-tile cell's unexplored tiles (2048 tiles a look, a cell all explored
 --     never counted again, a dark cell's edge is a goal). Here the map is read through the engine's own scout hook,
---     ai.unexplored (EECPNextArmy's scout; docs/AI_LUA_UNITS.md §4): the unexplored grid point of a land mass
+--     ai.unexplored (EECPNextArmy's scout; docs/Ai/AI_LUA_UNITS.md §4): the unexplored grid point of a land mass
 --     nearest a tile on its 8-tile grid - upstream's edge tile without the per-tile count.
 --   A GOAL (xp_goal) - the unexplored point of the unit's own land, the base's ring first (ai.unexplored's scoring is
 --     the distance to the base less half the way from `away`, so the base's rings come out; upstream's base + half
@@ -37,7 +37,7 @@
 -- The explorers are claimed (ai.take): the verbs library, the towns and the other modules leave them alone, as
 -- upstream's claims.c ClW_EXPLORE routine claim did; a released citizen is the library's again at its next pass.
 --
--- Deviations (the Lua budget, docs/AI_LUA_UNITS.md §2.1):
+-- Deviations (the Lua budget, docs/Ai/AI_LUA_UNITS.md §2.1):
 -- - the map: ai.unexplored per goal (about 17k of charge a search, 12 searches a look at most) instead of upstream's
 --   per-cell tile count, so there is no per-cell `dark` count and no territory mask (xp_ter_dark): the goal search
 --   itself is the "is there anything left for it" test;

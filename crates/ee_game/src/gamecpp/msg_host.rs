@@ -102,7 +102,7 @@ impl MsgHost for Network<'_> {
         crate::gamecpp::map::local(sim_world)
     }
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> Option<ee_sim::ids::GroupId> {
-        super::records::with_player(player, |p| p.objects.mActiveGroup, sim_world)
+        super::records::try_with_player(player, |p| p.objects.mActiveGroup, sim_world)?
     }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
@@ -271,5 +271,23 @@ mod tests {
         assert!(option(&mut o, 18, 1));
         assert!(o.mLockDifficulty);
         assert!(!option(&mut o, 19, 1));
+    }
+
+    /// The number comes from another machine.
+    #[test]
+    fn a_number_that_names_no_player_has_no_player_and_no_group() {
+        let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let shared = owner.shared();
+        let mut host = Network { owner, shared: &shared };
+        let mut world = ee_sim::World::new();
+        let mut player = Box::new(ee_sim::world::Player::new());
+        let handle = world.name_player(&mut player);
+        world.register_unplaced_player(player);
+        world.rts_record.mPlayers[1] = handle.raw();
+        assert_eq!(host.player(1, &world), Some(handle));
+        for index in [-1, 0, 2, 17, 255, i64::from(i32::MAX)] {
+            let player = host.player(index, &world);
+            assert_eq!((player, host.group(player, &world)), (None, None), "player {index}");
+        }
     }
 }

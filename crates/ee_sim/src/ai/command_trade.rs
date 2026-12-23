@@ -6,6 +6,8 @@ use crate::netmsg::execute::{exchange_step, ffi::player_trade_price_in};
 use crate::units::player_kind::{add_resource_in, take_resource_in};
 
 const GOLD: i32 = 5;
+/// food, wood, stone, gold, iron
+const RESOURCES: std::ops::RangeInclusive<i32> = 2..=6;
 
 pub(crate) struct Exchange {
     pub sell: u8,
@@ -17,6 +19,12 @@ pub(crate) struct Exchange {
 /// lot observes the previous lot's balance before calculating a new price.
 pub(crate) fn exchange_in(world: &mut crate::World, sender: Option<PlayerHandle>, order: Exchange) {
     let Exchange { sell, resource, bulk } = order;
+    // The store trades what it keeps a balance of; another number is no order.
+    let Some(balance) =
+        usize::try_from(resource.wrapping_sub(*RESOURCES.start())).ok().filter(|_| RESOURCES.contains(&resource))
+    else {
+        return;
+    };
     let count = if bulk { 5 } else { 1 };
     let payment = if sell != 0 { resource } else { GOLD };
     for _ in 0..count {
@@ -51,8 +59,8 @@ pub(crate) fn exchange_in(world: &mut crate::World, sender: Option<PlayerHandle>
         }
         let delta = if sell != 0 { quantity.wrapping_neg() } else { quantity };
         if let Some(player) = world.player_by_handle_mut(sender) {
-            let balance = &mut player.saved.mResourceTrade[(resource - 2) as usize];
-            *balance = balance.wrapping_add(delta);
+            let total = &mut player.saved.mResourceTrade[balance];
+            *total = total.wrapping_add(delta);
         }
     }
 }

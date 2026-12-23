@@ -438,6 +438,9 @@ impl Message<'_> {
                     return Ok(super::UnitPass::Members(pass).advance(world).and_then(Work::unit));
                 }
                 if let Some(order) = decode_order(&record, self.kind) {
+                    if !order.is_near() {
+                        return Ok(None);
+                    }
                     return Ok(order
                         .route(&record)
                         .resolve(world, slot)

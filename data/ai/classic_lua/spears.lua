@@ -1,6 +1,6 @@
 -- Classic's Prehistoric land opening with either kind of drop site.
 -- Start on two nearby patches, pay for Stone and leave wood for fishing.
--- Placement uses the seat's resource map. See docs/CLASSIC_SPEAR_OPENING.md.
+-- Placement uses the seat's resource map. See docs/Ai/CLASSIC_SPEAR_OPENING.md.
 local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")

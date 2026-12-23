@@ -29,6 +29,7 @@ mutex's name) and `EE_TEST_PORT_OFFSET` (the harness slot's ports, below); `--no
 python -I tools/harness/fixture_game.py --exercise tour --input-check --play-seconds 120 [--data TREE]
 python -I tools/harness/fixture_game.py --exercise ai-game --ai-players 2 --map-size Small --difficulty Hard        --max-game-seconds 600 --time-factor 32 --no-render --seed 2 --pt-rate 40 [--data TREE]
 python -I tools/harness/fixture_game.py --exercise iced [--data TREE]
+python -I tools/harness/fixture_game.py --exercise screens --part menus|save|second [--data TREE]
 python -I tools/iced_compare.py --exercise iced --reference [--data TREE]
 ```
 
@@ -41,6 +42,12 @@ and `itype`, then records `stack`, `pt` and `selection` per milestone in `summar
 each exercise with normal and blank glyphs against `tests/iced_references`. It verifies gameplay state and
 pixel differences at the frozen limits and writes Markdown, JSON and side-by-side PNG reports. Use
 `--a DIR --b DIR` to compare two archived runs. Run `python3 -I tools/iced_compare_tests.py` for the comparison tests.
+
+**The way through the screens (`--exercise screens`)**: run its three parts after a change to the screens or to the
+navigation between them. Each starts its own random map and takes less than five minutes. `menus` covers the pause menu,
+the settings and the chat log; `save` a save, its overwriting, a load and the list in the menus; `second` Exit game, a
+second game and Resign. After Resign the game stays on the screen, halted, until the player leaves it with Exit game.
+Not covered: multiplayer, and a player's own way to the chat log (a single player game has no button for it).
 
 The stage is `build/fixture_game/stage` (the exe, the tree as hard links, a fresh `config.yaml` with the pins), the
 evidence `build/fixture_game/<time>/` (`summary.json`, `game.log`, `ui/`, the frames, `rendering.json`,
@@ -124,7 +131,7 @@ lockstep (EEPhysics::DrainInput: the same in multiplayer and replays), and `EE-G
 human's selection changes. The verbs and fields are in `include/ee/EEGameLog.h`. It only reads; the sim (no game
 log) is unchanged by it. Off in the headless simulation.
 
-**AI decision trace and benchmark** (docs/AI_RESEARCH.md stage 0). `EE_AI_TRACE=1` in the environment makes the
+**AI decision trace and benchmark** (docs/Ai/AI_RESEARCH.md stage 0). `EE_AI_TRACE=1` in the environment makes the
 game write one `EE-AI` debug string per computer-player decision (`ee/EECPTrace.h`); `EE_AI_CHEATS` keeps only the
 named AI cheats (`none` turns every one off; sets separated by `/` go to the players in turn from player 1, the idle
 human, so `none/all` makes p2 cheat and p3 honest; TEST ONLY). `EE_AI_DEMAND` (`0`, `1`, or per player

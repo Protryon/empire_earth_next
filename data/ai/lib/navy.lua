@@ -1,4 +1,4 @@
--- The navy on the per-unit interface (docs/AI_LUA_UNITS.md §8 L6): transports and landings, warships.
+-- The navy on the per-unit interface (docs/Ai/AI_LUA_UNITS.md §8 L6): transports and landings, warships.
 -- require("lib.navy"). Plain Lua over the primitives; the state is the caller's memory table.
 --
 -- A landing (N.landing_step) is a state machine in mem.landing:

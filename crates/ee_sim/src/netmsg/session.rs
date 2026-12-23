@@ -2078,7 +2078,7 @@ mod tests {
             let mut player = Box::new(crate::world::Player::new());
             player.rts.mSlot = slot;
             if human {
-                player.objects.mHumanPlayer = crate::ids::HumanPlayerHandle::from_raw(1);
+                player.objects.mHumanPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(1);
             }
             assert!(world.set_player(PlayerId::new(index).unwrap(), player).is_none());
         }

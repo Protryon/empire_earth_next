@@ -24,7 +24,7 @@
 -- 8 a ferry's passengers, 16 the muster's soldiers. settings.claims (default 31) is the mask.
 --
 -- Deviations and gaps:
---   - The engine's ids are stable and never reused (docs/AI_LUA_UNITS.md §6), so an id keys the claim; a unit that
+--   - The engine's ids are stable and never reused (docs/Ai/AI_LUA_UNITS.md §6), so an id keys the claim; a unit that
 --     died or was swapped away is found by M.live's ai.unit test (the engine forwards swapped ids itself).
 --   - Upstream's "the player's own orders come first" (pc_held) does not exist here: a human cannot order a computer
 --     player's units, so the engine's own ownership test is all there is.
