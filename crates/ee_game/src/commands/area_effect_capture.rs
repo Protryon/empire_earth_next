@@ -271,6 +271,19 @@ mod tests {
         w.rts_record.mPlayers[1] = w.name_player(&mut player).raw();
         w.rts_record.mNumPlayers = 2;
         w.set_player(ee_sim::ids::PlayerId::new(1).unwrap(), player);
+        // the capture walks the players that the running game has published
+        let rts = ee_sim::records::EeRtsWorldFields {
+            mNumPlayers: w.rts_record.mNumPlayers,
+            mPlayers: w.rts_record.mPlayers,
+            ..Default::default()
+        };
+        let records = ee_sim::world::view::PublishedWorld::standalone(
+            rts,
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        );
+        let _session = ee_sim::world::game_hooks::GameSession::publish(&mut w, records);
 
         let mut state = Record::default();
         own(&mut state, effect, &w);
