@@ -1040,7 +1040,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
-        fn player_name(&mut self, _player: ee_sim::ids::PlayerId) -> Vec<u8> {
+        fn player_name(&mut self, _: u32) -> Vec<u8> {
             Vec::new()
         }
         fn history(&mut self, _sim_world: &ee_sim::World) -> crate::menu::post_game::EeScreensPgsHistory {

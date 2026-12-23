@@ -552,7 +552,7 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
 
 /// Register the player’s herds or towns with the continent manager.
 fn player_register(
-    player: u32,
+    player: PlayerId,
     kind: ee_sim::units::player_areas::AreaKind,
     sim_world: &mut ee_sim::World,
     owner: &crate::sim_world::WorldCell,
