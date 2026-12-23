@@ -1,8 +1,10 @@
 //! Main game events from the HUD, hot keys and posted requests.
 //! Actions run on the originating form and borrow the world held for the event.
 
+use crate::hud::command_panel::Command;
 use crate::hud::main_form::{ClockMode, ControlGroup, HotKeyMode, MainPanel};
 use crate::hud::main_group::Behavior;
+use crate::iced_ui::hud;
 use crate::iced_ui::ScreenId;
 use crate::input::mouse_modes::MouseMode;
 use ee_base::string_ids;
@@ -139,15 +141,6 @@ pub const EE_SCREENS_GAME_MG_GAME_SPEED: u32 = 0x233; // (float bits)
 pub const EE_SCREENS_GAME_MG_SPEED_TABLE: u32 = 0x234; // (0 step, 1 lowest, 2 highest) -> float bits
 
 // the controls (ee/EEUIManager.h), forms and strings (ee/EEStringIDs.h)
-const MG_BEHAVIOR_STAND_GROUND: u32 = 228;
-const MG_BEHAVIOR_AGGRESSIVE: u32 = 229;
-const MG_BEHAVIOR_SCOUT: u32 = 232;
-const MG_BEHAVIOR_GUARD: u32 = 233;
-const MG_COMMAND_BUTTONS: u32 = 0x4e;
-const MG_COMMAND_BEHAVIOR: u32 = 0x1d;
-const MG_COMMAND_FORMATION: u32 = 30;
-/// The formation menu's buttons, one per formation type (`kMainGameFormationShortLine` ..).
-const MG_FORMATION_BUTTONS: u32 = 236;
 
 /// The airport's three rally timers, by the number their message carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,16 +335,10 @@ fn unit_behavior<H: MainGameHost + ?Sized>(h: &mut H, behavior: Behavior, sim_wo
     let commands = selected_commands(h, sim_world);
     h.send(MainGameMessage::SetBehavior(behavior), sim_world);
     h.close_behaviors();
-    let Some(i) = commands.iter().position(|&c| c == MG_COMMAND_BEHAVIOR) else {
+    let Some(i) = commands.iter().position(|&c| Command::from_button(c) == Command::Behaviors) else {
         return;
     };
-    let from = match behavior {
-        Behavior::Scout => MG_BEHAVIOR_SCOUT,
-        Behavior::StandGround => MG_BEHAVIOR_STAND_GROUND,
-        Behavior::Guard => MG_BEHAVIOR_GUARD,
-        Behavior::Aggressive => MG_BEHAVIOR_AGGRESSIVE,
-    };
-    h.copy_button_look(MG_COMMAND_BUTTONS + i as u32, from);
+    h.copy_button_look(hud::CTL_ACTION_FIRST + i as u32, behavior.button());
 }
 
 /// `EEUIEFormationChange`: the formation set and posted, the menu closed, the chosen formation's bitmaps on the
@@ -360,8 +347,8 @@ fn formation_change<H: MainGameHost + ?Sized>(h: &mut H, formation: u32, sim_wor
     // (the unit as the original took it: before the formation; its class's commands do not change)
     let commands = selected_commands(h, sim_world);
     h.set_formation(formation as i32, sim_world);
-    if let Some(i) = commands.iter().position(|&c| c == MG_COMMAND_FORMATION) {
-        h.copy_button_look(MG_COMMAND_BUTTONS + i as u32, MG_FORMATION_BUTTONS + formation);
+    if let Some(i) = commands.iter().position(|&c| Command::from_button(c) == Command::Formations) {
+        h.copy_button_look(hud::CTL_ACTION_FIRST + i as u32, hud::CTL_FORMATION_FIRST + formation);
     }
 }
 
@@ -545,12 +532,13 @@ mod tests {
 
     #[test]
     fn formation_reads_all_nine_commands_before_replacing_the_group() {
+        const FORMATIONS: u32 = 30;
         struct Selection(Vec<(u32, u32, u32)>);
         impl Numbered for Selection {
             fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
                 self.0.push((op, a, b));
                 if op == EE_SCREENS_GAME_MG_SELECTED_COMMAND && matches!(a, 2 | 6) {
-                    MG_COMMAND_FORMATION
+                    FORMATIONS
                 } else {
                     0
                 }
@@ -560,9 +548,9 @@ mod tests {
         dispatch(&mut selection, MainGameEvent::Formation(7), &mut ee_sim::World::new());
         let mut expected: Vec<_> = (0..9).map(|i| (EE_SCREENS_GAME_MG_SELECTED_COMMAND, i, 0)).collect();
         expected.push((EE_SCREENS_GAME_MG_SET_FORMATION, 7, 0));
-        expected.push((EE_SCREENS_GAME_MG_COPY_BITMAPS, MG_COMMAND_BUTTONS + 2, MG_FORMATION_BUTTONS + 7));
+        expected.push((EE_SCREENS_GAME_MG_COPY_BITMAPS, hud::CTL_ACTION_FIRST + 2, hud::CTL_FORMATION_FIRST + 7));
         assert_eq!(selection.0, expected);
-        assert_eq!(selected_command_record(2, MG_COMMAND_FORMATION), "C selected_command 2 -> 30");
+        assert_eq!(selected_command_record(2, FORMATIONS), "C selected_command 2 -> 30");
     }
 
     #[test]
