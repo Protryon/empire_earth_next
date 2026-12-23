@@ -2,6 +2,7 @@
 
 use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{PropertyOf, ScriptValue, SimEvent};
+use ee_data::traits::{LayerChoice, LayerMode, TextureLayer};
 use ee_mods::{load, strings, Change, Game, GameKind, Handlers, Loaded, Options, PlayerFacts, PlayerNumber};
 use ee_mods::{Resource, TechnologyFacts};
 use std::cell::{Cell, RefCell};
@@ -228,7 +229,7 @@ fn a_player_is_read_and_changed() {
         &[(
             "one",
             "",
-            r#"
+            r##"
             ee.trait("riders", { tags = { "nomads" }, replace_unit = { "h1-4 Alexander the Great (heal)", "s08 Imperial Battleship" } })
             ee.on("player_tick", function(n)
                 local p = ee.player(n)
@@ -248,14 +249,19 @@ fn a_player_is_read_and_changed() {
                 p:add_tag("Nomads")
                 p:give_trait("Riders")
                 p:replace_unit("h1-4 Alexander the Great (heal)", 9)
+                p:texture_layer("Skin", { color = "#8d5524", units = { "s08 Imperial Battleship" },
+                    from = ee.epochs.bronze, to = ee.epochs.dark })
+                p:texture_layer("cloth", { color = { 1, 2, 3 }, mode = "paint" })
+                p:texture_layer("skin", false)
+                p:texture_layer("skin")
             end)
             ee.on("research_completed", function(n, id) ee.log(n, id) end)
             ee.on("unit_placed", function() ee.player(1):research(78) end)
             ee.on("unit_removed", function() ee.player(1):researched(500) end)
             ee.on("unit_completed", function() ee.player(1):spend { silver = 1 } end)
-            ee.on("tick_end", function() ee.player(1):texture_layer("skin") end)
+            ee.on("tick_end", function() ee.player(1):texture_layer("skin", 5) end)
             ee.on("game_saving", function() ee.player(1):give_trait("walkers") end)
-            ee.on("age_gate", function(player) ee.player(player):research(5) end)"#,
+            ee.on("age_gate", function(player) ee.player(player):research(5) end)"##,
         )],
     );
     let handlers = start(&loaded);
@@ -289,12 +295,23 @@ fn a_player_is_read_and_changed() {
         Change::GiveTrait("one/riders".into()),
         Change::ReplaceUnit { from, to: 9 },
     ];
-    assert_eq!(changes, want);
+    assert_eq!(changes[..want.len()], want);
+    let layer = |name: &str, mode, color, units, epochs| {
+        let laid = LayerChoice::Laid(TextureLayer { name: name.into(), mode, color: Some(color), units, epochs });
+        Change::TextureLayer { name: name.into(), choice: laid }
+    };
+    let want = [
+        layer("skin", LayerMode::Recolor, [0x8d, 0x55, 0x24], vec![to], vec![3, 4]),
+        layer("cloth", LayerMode::Paint, [1, 2, 3], Vec::new(), (0..=14).collect()),
+        Change::TextureLayer { name: "skin".into(), choice: LayerChoice::Hidden },
+        Change::TextureLayer { name: "skin".into(), choice: LayerChoice::Declared },
+    ];
+    assert_eq!(changes[11..], want);
     let refused = [
         (SimEvent::UnitPlaced, "player:research(): the technology is obsolete (the handler of unit_placed)"),
         (SimEvent::UnitRemoved, "player:researched(500): the player has no technology of that id"),
         (SimEvent::UnitCompleted, "no resource \"silver\""),
-        (SimEvent::TickEnd, "does not have it yet"),
+        (SimEvent::TickEnd, "takes a table, false (none) or nil"),
         (SimEvent::GameSaving, "no trait \"walkers\""),
     ];
     for (event, why) in refused {

@@ -1366,6 +1366,9 @@ pub struct ScriptGenerator {
     /// `StringTableID <id>`: the display name's string id (the last such line; a value that does not parse keeps the
     /// one before, 0 at first).
     pub string_id: Option<i32>,
+    /// A value of `StringTableID` that starts with a letter: the string's key (a mod's string has no number that a
+    /// script could name).
+    pub string_key: Option<Vec<u8>>,
 }
 
 /// `EERandomMap::Initialize`'s read of a script: its lines as `fgets` with a 0x400 buffer gave them (at most 1,023
@@ -1376,6 +1379,7 @@ pub fn script_generator(file: &[u8], text: &[u8]) -> Option<ScriptGenerator> {
     const STRING_TABLE_ID: &[u8] = b"StringTableID";
     let mut found: Option<ScriptGenerator> = None;
     let mut string_id: Option<i32> = None;
+    let mut string_key = None;
     let mut at = 0;
     while at < text.len() {
         let mut end = at;
@@ -1392,14 +1396,17 @@ pub fn script_generator(file: &[u8], text: &[u8]) -> Option<ScriptGenerator> {
         if quoted.len() >= 2 && quoted[0].starts_with(USE_MAP_GENERATOR) {
             let lower = file.to_ascii_lowercase();
             let cut = lower.windows(4).rposition(|w| w == b".rmv").unwrap_or(file.len());
-            found = Some(ScriptGenerator { name: file[..cut].to_vec(), module: quoted[1].clone(), string_id: None });
+            let (name, module) = (file[..cut].to_vec(), quoted[1].clone());
+            found = Some(ScriptGenerator { name, module, ..Default::default() });
         }
         let words = nested_tokens(line, b" \t\n,");
         if words.len() >= 2 && words[0].starts_with(STRING_TABLE_ID) {
-            string_id = Some(scan_long(&words[1]).unwrap_or(string_id.unwrap_or(0)));
+            let value = &words[1];
+            string_key = value.first().is_some_and(u8::is_ascii_alphabetic).then(|| value.clone());
+            string_id = Some(scan_long(value).unwrap_or(string_id.unwrap_or(0)));
         }
     }
-    found.map(|g| ScriptGenerator { string_id, ..g })
+    found.map(|g| ScriptGenerator { string_id, string_key, ..g })
 }
 
 /// A unit's, terrain's or cliff's name as the scripts name it (`EERandomMap::InitializeValues`): its space-separated
@@ -1427,6 +1434,11 @@ mod generator_list_tests {
         assert_eq!((g.module.as_slice(), g.string_id), (&b"c"[..], Some(7)));
         let g = script_generator(b"a.rmv", b"UseMapGenerator \"m\"\nStringTableID\n").unwrap();
         assert_eq!(g.string_id, None);
+        // a mod's map names its title by the string's key
+        let g = script_generator(b"a.rmv", b"UseMapGenerator \"m\"\nStringTableID map_title // its name\n").unwrap();
+        assert_eq!(g.string_key.as_deref(), Some(&b"map_title"[..]));
+        let g = script_generator(b"a.rmv", b"StringTableID map_title\nUseMapGenerator \"m\"\nStringTableID 4").unwrap();
+        assert_eq!((g.string_key, g.string_id), (None, Some(4)));
     }
 
     #[test]

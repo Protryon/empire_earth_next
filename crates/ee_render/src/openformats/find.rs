@@ -260,6 +260,13 @@ pub fn find_texture_in_path(path: Option<&FsPath>, name: &[u8]) -> Result<PngTex
     found
 }
 
+/// A picture without frames on the game's search path, by its file: a texture layer's. None: there is none, or it is no
+/// PNG.
+pub fn find_picture_in_path(path: Option<&FsPath>, file: &str) -> Option<ee_base::png::PngFrame> {
+    let bytes = FsPathHost(path).read(file.as_bytes())?;
+    png_to_texture(&[&bytes]).ok()?.frames.pop()
+}
+
 /// [`find_texture_in_path`]'s report to the texture pack's log.
 fn report_texture_read(path: Option<&FsPath>, name: &[u8]) {
     use crate::renderer::texture_pack_log as log;

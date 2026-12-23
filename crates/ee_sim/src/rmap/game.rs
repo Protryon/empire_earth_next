@@ -244,7 +244,9 @@ impl HeightPass<'_> {
                 let mut z = range * self.heights.get(x, y) + minimum;
                 if z > max_z {
                     z = max_z;
-                } else if z < min_z {
+                } else if z < min_z || z.is_nan() {
+                    // (a script of a flat map, MinIntElevation = MaxIntElevation: its scaled heights are no numbers,
+                    // which the original's compare took for lower)
                     z = min_z;
                 }
                 if z < 0.0 && (z > -0.25 || self.space) {

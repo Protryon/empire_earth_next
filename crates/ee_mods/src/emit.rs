@@ -33,7 +33,8 @@ pub fn words(text: &str) -> String {
     parts.collect::<Vec<_>>().join("_")
 }
 
-fn next_id(name: &str, word: &str, used: &mut BTreeSet<Bytes>) -> Bytes {
+/// An id made from a name, that is not `used` yet; `word` goes in front of one that no id starts like.
+pub fn next_id(name: &str, word: &str, used: &mut BTreeSet<Bytes>) -> Bytes {
     let mut base = words(name);
     if !is_id(base.as_bytes()) {
         base = format!("{word}_{base}").trim_end_matches('_').to_string();

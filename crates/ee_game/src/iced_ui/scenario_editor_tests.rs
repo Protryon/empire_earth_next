@@ -811,6 +811,18 @@ fn the_map_tab_reads_the_shown_controls_only_while_it_shows() {
 }
 
 #[test]
+fn the_lines_of_an_open_list_take_the_click_over_the_canvas() {
+    let mut screen = map_screen(false);
+    let is_taken =
+        |screen: &ScenarioEditorScreen| is_point_over_editor_ui(Point::new(200.0, 500.0), &screen.hit_rects(SIZE));
+    assert!(!is_taken(&screen));
+    screen.update(Message::ToggleCombo(CTL_MAP_WIDTH));
+    assert!(is_taken(&screen));
+    screen.update(Message::CloseCombo);
+    assert!(!is_taken(&screen));
+}
+
+#[test]
 fn map_tab_radios_combos_boxes_and_create_reach_the_toolkit() {
     let mut screen = map_screen(false);
     assert_eq!(
