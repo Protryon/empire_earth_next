@@ -1,0 +1,8 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -938,4 +938,4 @@
+     print(string.format("classic_lua cutters.offer worker=%d tree=%d dest=%d start=%d,%d site=%d,%d",
+         unit.id, first.id, best and best.id or 0, unit.x, unit.y, first.x, first.y))
+-    return first
++    return best or first
+ end

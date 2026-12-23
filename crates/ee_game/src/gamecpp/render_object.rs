@@ -703,7 +703,10 @@ impl FillHost for GameFill<'_> {
         let complex = self.complex_handle(unit);
         let Some(p) = self.player_rec(player) else { return false };
         let g = p.objects.mSelectedGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
-        self.world.groups().get_raw(g).is_some_and(|gr| gr.units.contains(&complex))
+        self.world
+            .groups()
+            .get_raw(g)
+            .is_some_and(|gr| ee_sim::ids::UnitHandle::from_u64(complex).is_some_and(|unit| gr.units.contains(&unit)))
     }
     fn parts(&mut self, ru: &mut EeGfxListUnit, unit: UnitId) {
         let cx = &self.complex_rec(unit).complex;
@@ -1547,7 +1550,7 @@ pub(super) fn world_key(owner: &crate::sim_world::WorldCell, world: &ee_sim::Wor
                 key.bytes(&cx.complex.mAnimationFraction.to_le_bytes());
                 key.add(cx.complex.mAnimation);
                 key.add(ee_sim::units::script::command_kind(world, cx.complex.mCommand));
-                let member = selected.contains(&cx.as_handle());
+                let member = cx.key().is_some_and(|unit| selected.contains(&unit));
                 key.add(cx.complex.mIsBuilt as u32 | (member as u32) << 1);
             }
         }

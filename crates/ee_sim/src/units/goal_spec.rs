@@ -5,7 +5,7 @@
 //! [`plan`] is the pure part: what a spec makes (the kind, the argument, the body operation and its handles and
 //! block), the units resolved by id; [`make_in`] carries a plan out.
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::rust_goal::GoalAction;
 
 use crate::units::build::GOAL_BUILD_REPAIR;
@@ -210,7 +210,7 @@ impl<U: super::unit_queries::UnitAddress> GoalMutation for Construction<'_, U> {
             Self::Plan(plan) => plan.clone(),
             Self::Seed(seed, arg) => return insert_seed(world, (seed, arg, None)),
             Self::Heal { patient, arg } => {
-                let seed = GoalSeed::Heal(patient.handle(world));
+                let seed = GoalSeed::Heal(UnitHandle::opt_u64(patient.handle(world)));
                 return insert_seed(world, (seed, arg, None));
             }
             Self::Unload(order) => return Some(prepare_unload(world, order)),

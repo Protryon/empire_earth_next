@@ -152,8 +152,17 @@ pub fn can_heal_target<H: LfHost + ?Sized>(
     target: impl UnitAddress,
     sim_world: &crate::World,
 ) -> bool {
-    let (result, record) =
-        h.read_line(|w| can_heal_in(w, unit.handle(w), target.handle(w), h.active_capture(w)), sim_world);
+    let (result, record) = h.read_line(
+        |w| {
+            can_heal_in(
+                w,
+                crate::ids::UnitHandle::opt_u64(unit.handle(w)),
+                crate::ids::UnitHandle::opt_u64(target.handle(w)),
+                h.active_capture(w),
+            )
+        },
+        sim_world,
+    );
     if let Some(r) = record {
         h.commit(&r);
     }
@@ -188,7 +197,7 @@ pub(crate) fn can_heal_in(
             player_handle_in(w, healer.and_then(|u| u.rts.mPlayer))
                 == player_handle_in(w, other.and_then(|u| u.rts.mPlayer)),
         ),
-        allied: i32::from(super::cu_records::Query::Stance(unit).get(w, target) == 0),
+        allied: i32::from(super::cu_records::Query::Stance(crate::ids::UnitHandle::from_u64(unit)).get(w, target) == 0),
         in_set: i32::from(in_set),
     };
     let result = can_heal(&input);

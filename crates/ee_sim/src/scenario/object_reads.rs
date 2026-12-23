@@ -19,11 +19,12 @@ pub(super) fn selected_by(world: &crate::World, player: Option<crate::ids::Playe
     let complex = world
         .unit_id_of_handle(unit)
         .and_then(|id| world.units().get(id))
-        .map_or(0, |u| world.units().handle_of_opt(u.unit.mComplexUnit));
+        .and_then(|u| world.units().key_of(u.unit.mComplexUnit?));
     world
         .groups()
         .get_raw(p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
-        .is_some_and(|group| group.units.contains(&complex))
+        .zip(complex)
+        .is_some_and(|(group, complex)| group.units.contains(&complex))
         || p.objects.mViewedUnit.raw() as u64 == unit
 }
 
@@ -94,6 +95,7 @@ pub fn ee_scenario_tiles_hash(tiles: &[(i32, i32)]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     #[test]
     fn tile_queries_keep_geometry_order_without_sharing_a_scratch_list() {
@@ -130,7 +132,9 @@ mod tests {
         super::super::world_views::write_world(|world| {
             assert!(!selected_by(world, player, unit));
             assert!(selected_by(world, player, 0x55));
-            let id = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
+            let id = world
+                .groups_mut()
+                .alloc(Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
             world.player_by_handle_mut(player).unwrap().objects.mActiveGroup = Some(id);
             assert!(selected_by(world, player, unit));
             world.groups_mut().remove(id);

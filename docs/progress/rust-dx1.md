@@ -190,6 +190,26 @@ holds the lock while it records or submits. A texture dropped meanwhile is still
 - Pictures at 036d9fe1d9 (slices 4 to 7, the lock, landing 942f1ee738), core set at the default size: all 27 frames
   within tolerance of the build before slice 3 (d4fec742cd), largest channel difference 5. This also covers slice 3 as it
   landed. Against slice 3's own merged build: 21 of 21 frames within tolerance; that build's editor session failed.
-- That failure is "no frame presented within 90 s" for the second picture of an editor scene. It came up on three
-  different builds, only ever in the editor. Its cause is not known yet.
+- That failure is "no frame presented within 90 s" for the second picture of an editor scene: see "The editor's missing
+  frames".
 - Not checked: pictures after the merge with f1392b0a54, a live game, Windows, macOS, the 4x texture pack.
+
+## The editor's missing frames
+
+The scenario editor showed a frame every few seconds, or none for minutes. Its load thread slept one millisecond a round
+inside a command on the World, that is under the World's write lock (since 76194087f7). New readers wait behind waiting
+writers, so the graphics thread, which only tries for its read lock, seldom got it. The software driver was idle.
+
+Now the thread waits on its queue and enters the World only for a job. The time from the harness asking for a frame to
+getting it, over the eight pictures of the core set's editor session, on the same busy machine:
+
+| Build | Sessions | Time for a frame |
+|---|---|---|
+| 036d9fe1d9, before | 3, one of them failed | 2.8 s to more than 90 s |
+| ae12fbad5d, sleeps without the World | 3 | 0.5 to 0.9 s |
+
+## Reading an effect's head
+
+`EeGfxEffectAsk::head` lent the head, and an `if let` kept the loan for its whole block: an emitter with a sound read it
+again there and the game stopped (1d609c9de3, fixed in ee83d20bd0). `head` now gives a copy without a way to write to
+it, and `edit_head` changes the effect's own. A test steps an emitter, an impact and rain through the game's own answers.

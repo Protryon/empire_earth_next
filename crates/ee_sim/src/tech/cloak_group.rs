@@ -1,4 +1,5 @@
 //! Capitol cloaking propagates through a chain of overlapping squares.
+use crate::ids::UnitHandle;
 use crate::{
     ids::AreaEffectHandle,
     units::{
@@ -101,7 +102,7 @@ impl Propagation {
             Self::Members(members) => return next_order(world, members, cost, visual),
         };
         let range = world.area_effects.radius_in(world, area) * 2.;
-        let mut members = group(world, caster, &candidates, range).into_iter().skip(1);
+        let mut members = group(world, crate::ids::UnitHandle::opt_u64(caster), &candidates, range).into_iter().skip(1);
         let event = next_order(world, &mut members, cost, visual);
         *self = Self::Members(members);
         event
@@ -117,8 +118,8 @@ fn next_order(
     for member in members {
         let Some(id) = world.units().id_of_handle(member) else { continue };
         if let Some(tile) = prepare(UnitStep::retained(world, id), cost) {
-            let order = CombatOrder::Cast { target: 0, tile, technology: CLOAK_TECHNOLOGY };
-            return Some(Event::Order(member, order.begin(world, member)));
+            let order = CombatOrder::Cast { target: None, tile, technology: CLOAK_TECHNOLOGY };
+            return Some(Event::Order(member, order.begin(world, UnitHandle::from_u64(member))));
         }
     }
     world.emit_effect(visual);

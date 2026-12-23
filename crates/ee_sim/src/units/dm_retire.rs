@@ -82,7 +82,7 @@ impl RecordUpdate for &mut Retirement<'_> {
                         Pass::Destructor => Stage::Retire(RetireImage::Unlink),
                     };
                     if unit != 0 {
-                        if let Some(last) = FinalRelease::take(world, unit) {
+                        if let Some(last) = FinalRelease::take(world, crate::ids::UnitHandle::from_u64(unit)) {
                             return Some(Delivery::Final(last));
                         }
                     }
@@ -137,7 +137,7 @@ mod tests {
         let Some(Delivery::Final(last)) = (&mut retirement).apply(&mut world, target) else {
             panic!("missing final release");
         };
-        assert_eq!(last.unit, unit);
+        assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(unit));
         assert_eq!(world.units().holders(key), Some(1)); // the final holder lives through the destructor
         assert_eq!(world.image(target).unit, unit);
         assert!((&mut retirement).apply(&mut world, target).is_none());
@@ -171,7 +171,7 @@ mod tests {
         let Some(Delivery::Final(last)) = (&mut retirement).apply(&mut world, target) else {
             panic!("missing second release");
         };
-        assert_eq!(last.unit, replacement);
+        assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(replacement));
         assert_eq!(world.units().holders(second), Some(1));
         let record = &mut world.doppelganger_mut(id).unwrap().complex;
         assert_eq!((record.mTileX, record.mTileY, record.mFrame), (-10000, -10000, 0));

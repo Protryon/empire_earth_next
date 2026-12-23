@@ -28,12 +28,12 @@ pub(crate) fn never() -> ! {
 }
 
 pub trait MockEffectOwner: ee_sim::world::game_hooks::GameWorld {
-    fn retain_effect_unit(&self, unit: u64, sim_world: &mut ee_sim::World) -> Option<UnitId>;
-    fn release_effect_unit(&self, unit: u64, generation: Option<UnitId>, sim_world: &mut ee_sim::World);
+    fn retain_effect_unit(&self, unit: Option<UnitHandle>, sim_world: &mut ee_sim::World) -> Option<UnitId>;
+    fn release_effect_unit(&self, unit: Option<UnitHandle>, generation: Option<UnitId>, sim_world: &mut ee_sim::World);
     fn effect_unit_by_id(&self, id: u32) -> u64;
-    fn restore_effect_unit(&self, id: u32, sim_world: &mut ee_sim::World) -> (u64, Option<UnitId>) {
-        let unit = self.effect_unit_by_id(id);
-        (unit, if unit == 0 { None } else { self.retain_effect_unit(unit, sim_world) })
+    fn restore_effect_unit(&self, id: u32, sim_world: &mut ee_sim::World) -> (Option<UnitHandle>, Option<UnitId>) {
+        let unit = UnitHandle::from_u64(self.effect_unit_by_id(id));
+        (unit, if unit.is_none() { None } else { self.retain_effect_unit(unit, sim_world) })
     }
 }
 
@@ -48,12 +48,13 @@ impl ee_sim::world::game_hooks::GameWorld for MockUnits {
 }
 
 impl MockEffectOwner for MockUnits {
-    fn retain_effect_unit(&self, u: u64, _sim_world: &mut ee_sim::World) -> Option<UnitId> {
+    fn retain_effect_unit(&self, u: Option<UnitHandle>, _sim_world: &mut ee_sim::World) -> Option<UnitId> {
+        let u = UnitHandle::opt_u64(u);
         log(format!("unit+ {u:x}"));
         Some(UnitId::from_parts(u as u32, 3))
     }
-    fn release_effect_unit(&self, u: u64, _: Option<UnitId>, _sim_world: &mut ee_sim::World) {
-        log(format!("unit- {u:x}"));
+    fn release_effect_unit(&self, u: Option<UnitHandle>, _: Option<UnitId>, _sim_world: &mut ee_sim::World) {
+        log(format!("unit- {:x}", UnitHandle::opt_u64(u)));
     }
     fn effect_unit_by_id(&self, id: u32) -> u64 {
         log(format!("unit? {id}"));
@@ -545,7 +546,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
-        ask.head().graphic_effect = GraphicEffectId::from_handle(fallback);
+        ask.edit_head(|head| head.graphic_effect = GraphicEffectId::from_handle(fallback));
         assert_eq!(a_reload_media(token, ask, sim_world), 0);
         assert_eq!(ask.head().graphic_object, handle);
     });
@@ -640,11 +641,11 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
 }
 
 impl MockEffectOwner for crate::gfx::effect_reads::tests::TestArena {
-    fn retain_effect_unit(&self, unit: u64, _sim_world: &mut ee_sim::World) -> Option<UnitId> {
-        Some(UnitId::from_parts(unit as u32, 9))
+    fn retain_effect_unit(&self, unit: Option<UnitHandle>, _sim_world: &mut ee_sim::World) -> Option<UnitId> {
+        Some(UnitId::from_parts(UnitHandle::opt_u64(unit) as u32, 9))
     }
-    fn release_effect_unit(&self, unit: u64, _: Option<UnitId>, _sim_world: &mut ee_sim::World) {
-        log(format!("released {unit}"));
+    fn release_effect_unit(&self, unit: Option<UnitHandle>, _: Option<UnitId>, _sim_world: &mut ee_sim::World) {
+        log(format!("released {}", UnitHandle::opt_u64(unit)));
     }
     fn effect_unit_by_id(&self, id: u32) -> u64 {
         u64::from(id) + 100

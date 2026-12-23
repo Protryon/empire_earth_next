@@ -248,7 +248,7 @@ pub fn first_selected_unit(
     sim_world: &ee_sim::World,
 ) -> Option<u64> {
     let player = crate::gamecpp::map::local_player(sim_world);
-    super::message::with_selected_members(player, |members| members.first().copied(), sim_world)
+    super::message::with_selected_members(player, |members| members.first().map(|unit| unit.raw_u64()), sim_world)
 }
 
 /// A miss still has a position and may have a closest tile. Only a direct

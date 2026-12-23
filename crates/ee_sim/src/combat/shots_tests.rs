@@ -164,6 +164,7 @@ impl Shot<'_> {
     pub(super) fn action_changed(&mut self, _sim_world: &mut crate::World) {
         self.events.push(ActionChanged);
     }
+    pub(super) fn announce_hit(&mut self, _sim_world: &mut crate::World) {}
     pub(super) fn create_remains(&mut self, _sim_world: &mut crate::World) {
         if self.remains {
             self.events.push(Remains);

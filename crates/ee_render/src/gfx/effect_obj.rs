@@ -133,7 +133,7 @@ impl EffectUnitSlot {
 pub struct SoundNode(pub std::num::NonZeroUsize);
 
 /// What the effects and their host read of an effect (`EEEffect`'s members).
-#[derive(Debug, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxEffectHead {
     /// `mUnit` (an `EEUnit*`, referenced; its saved id from `Load` to `RepairPointers`)
     pub unit: EffectUnitSlot,
@@ -159,6 +159,18 @@ pub struct EeGfxEffectHead {
     pub references: u32,
     /// a 2D kind (`effect_kinds.rs`)
     pub is_2d: bool,
+}
+
+/// The effect's head as [`EeGfxEffectAsk::head`] found it: a copy that cannot be written, so that nothing meant for the
+/// effect is lost in it ([`EeGfxEffectAsk::edit_head`] writes).
+#[derive(Clone, Copy, Debug)]
+pub struct HeadNow(EeGfxEffectHead);
+
+impl std::ops::Deref for HeadNow {
+    type Target = EeGfxEffectHead;
+    fn deref(&self) -> &EeGfxEffectHead {
+        &self.0
+    }
 }
 
 /// One sprite of a 2D effect (`EEEffect2D::mParts`' element).
@@ -268,9 +280,15 @@ impl EeGfxEffectAsk<'_> {
         token.world.effect_media_setup(token.session, graphic_handle(graphic))
     }
 
-    /// The effect's head, for the length of one answer's read or write.
-    pub fn head(&self) -> std::cell::RefMut<'_, EeGfxEffectHead> {
-        self.head.borrow_mut()
+    /// The effect's head as it is now. A copy: an answer reads the head several times, also while it holds what an
+    /// earlier read gave it.
+    pub fn head(&self) -> HeadNow {
+        HeadNow(*self.head.borrow())
+    }
+
+    /// Changes the effect's head. `edit` must not ask for the head itself.
+    pub fn edit_head(&self, edit: impl FnOnce(&mut EeGfxEffectHead)) {
+        edit(&mut self.head.borrow_mut());
     }
 
     /// The graphic object of the 2D part `index` (the impact's sound reads the first one's).
@@ -295,9 +313,9 @@ pub type SharedOwner = dyn tests::MockEffectOwner + Sync;
 fn release_endpoint(owner: &EffectOwner, unit: UnitHandle, sim_world: &mut ee_sim::World) {
     // The legacy marching-line endpoints are stored without generation IDs.
     #[cfg(not(test))]
-    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit.raw_u64(), sim_world);
+    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, Some(unit), sim_world);
     #[cfg(test)]
-    owner.release_effect_unit(unit.raw_u64(), None, sim_world);
+    owner.release_effect_unit(Some(unit), None, sim_world);
 }
 
 /// Which retained unit supplies the remembered silhouette on a hidden tile.
@@ -515,7 +533,7 @@ impl EffectRef<'_> {
     ) {
         let w = token.effects().world();
         let units = effect_units(self);
-        let unit_id = unit.and_then(|unit| units.retain_effect_unit(unit.raw_u64(), sim_world));
+        let unit_id = unit.and_then(|unit| units.retain_effect_unit(Some(unit), sim_world));
         let slot = EffectUnitSlot::held(unit, unit_id);
         let media = graphic_effect.map(|g| EffectMedia::attach(token, g));
         let replaced = self.with(|fx| {
@@ -668,7 +686,7 @@ fn destroy(e: EffectRef<'_>, fx: &mut Effect, mut system: Option<&mut System>, s
 fn release_targets(units: &EffectOwner, h: &EeGfxEffectHead, sim_world: &mut ee_sim::World) {
     // a saved target holds no generation: nothing to release
     if let EffectUnitSlot::Held { handle, id } = h.target {
-        units.release_effect_unit(handle.raw_u64(), id, sim_world);
+        units.release_effect_unit(Some(handle), id, sim_world);
     }
     // the marching line's units (not referenced by a repair: as the original); still saved ids after a load that
     // failed before the repair: no units
@@ -681,7 +699,7 @@ fn release_targets(units: &EffectOwner, h: &EeGfxEffectHead, sim_world: &mut ee_
 
 fn release_attachment(units: &EffectOwner, h: &EeGfxEffectHead, sim_world: &mut ee_sim::World) {
     if let EffectUnitSlot::Held { handle, id } = h.unit {
-        units.release_effect_unit(handle.raw_u64(), id, sim_world);
+        units.release_effect_unit(Some(handle), id, sim_world);
     }
 }
 
@@ -1065,9 +1083,9 @@ fn replace_unit(fx: &mut Effect, old: UnitHandle, new: UnitHandle, sim_world: &m
     }
     let keeps = fx.record.keeps_unit;
     let h = &mut fx.head;
-    let retain = |world: &mut ee_sim::World| units.retain_effect_unit(new.raw_u64(), world);
+    let retain = |world: &mut ee_sim::World| units.retain_effect_unit(Some(new), world);
     if h.unit.handle() == Some(old) && !keeps {
-        units.release_effect_unit(old.raw_u64(), h.unit.id(), sim_world);
+        units.release_effect_unit(Some(old), h.unit.id(), sim_world);
         h.unit = EffectUnitSlot::held(Some(new), retain(sim_world));
     }
     for i in 0..3 {
@@ -1079,7 +1097,7 @@ fn replace_unit(fx: &mut Effect, old: UnitHandle, new: UnitHandle, sim_world: &m
         };
         if moves && end.handle() == Some(old) {
             if i == 2 {
-                units.release_effect_unit(old.raw_u64(), end.id(), sim_world);
+                units.release_effect_unit(Some(old), end.id(), sim_world);
             } else {
                 release_endpoint(units, old, sim_world);
             }
@@ -1259,12 +1277,6 @@ impl EffectRef<'_> {
     }
 }
 
-/// The unit with the saved id, retained for the effect.
-fn restore_unit(units: &EffectOwner, id: u32, sim_world: &mut ee_sim::World) -> (Option<UnitHandle>, Option<UnitId>) {
-    let (unit, generation) = units.restore_effect_unit(id, sim_world);
-    (UnitHandle::from_u64(unit), generation)
-}
-
 fn repair_line(ends: [EffectUnitSlot; 2], lookup: impl Fn(u32) -> Option<UnitHandle>) -> [EffectUnitSlot; 2] {
     ends.map(|end| match end.saved_value() {
         0 => end,
@@ -1283,7 +1295,7 @@ impl EffectRef<'_> {
         }
         let mut res = 0;
         let id = self.with(|fx| fx.head.unit.saved_value());
-        let (unit, unit_id) = if id == NO_UNIT_SAVED { (None, None) } else { restore_unit(units, id, sim_world) };
+        let (unit, unit_id) = if id == NO_UNIT_SAVED { (None, None) } else { units.restore_effect_unit(id, sim_world) };
         if id != NO_UNIT_SAVED && unit.is_none() {
             res = REMOVE;
         }
@@ -1302,7 +1314,7 @@ impl EffectRef<'_> {
         }
         if k == kind::TRACER_BEAM {
             let (target, target_id) = if res == 0 && target != EffectUnitSlot::Saved(NO_UNIT_SAVED) {
-                let restored = restore_unit(units, target.saved_value(), sim_world);
+                let restored = units.restore_effect_unit(target.saved_value(), sim_world);
                 if restored.0.is_none() {
                     res = REMOVE;
                 }
@@ -1591,14 +1603,14 @@ pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index
 pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &mut ee_sim::World) -> i32 {
     let Some(media) = ask.media_setup(token) else { return 10 };
     let object = GraphicObjectHandle::from_raw(media.select(sim_world));
-    ask.head().graphic_object = object;
+    ask.edit_head(|head| head.graphic_object = object);
     (ask.effect.world().media_load)(object)
 }
 /// the graphic object is the graphic effect's own (not `GetGraphicObject`); its `LoadMedia`
 pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
     let g = ask.head().graphic_effect;
     let object = token.graphic(g).object().map_or(GraphicObjectHandle::NONE, |o| o.handle());
-    ask.head().graphic_object = object;
+    ask.edit_head(|head| head.graphic_object = object);
     (ask.effect.world().media_load)(object)
 }
 /// the icon's set-up: the new object loaded, then the one it replaces unloaded (shared media stays loaded)
@@ -1606,7 +1618,7 @@ pub(super) fn a_reload_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_w
     let Some(media) = ask.media_setup(token) else { return 10 };
     let previous = ask.head().graphic_object;
     let object = GraphicObjectHandle::from_raw(media.select(sim_world));
-    ask.head().graphic_object = object;
+    ask.edit_head(|head| head.graphic_object = object);
     let res = (ask.effect.world().media_load)(object);
     if !previous.is_null() {
         (ask.effect.world().media_unload)(previous);
@@ -1617,19 +1629,18 @@ pub(super) fn a_reload_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_w
 pub(super) fn a_unit_model_media(ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> i32 {
     let unit = ask.head().unit.handle();
     let model = (ask.effect.world().unit_graphic)(ask.owner, unit, sim_world);
-    ask.head().unit_model = model;
+    ask.edit_head(|head| head.unit_model = model);
     (ask.effect.world().media_load)(model)
 }
 /// the tracer beam's target as its saved id (`USavedPointer`: sign-extended, so a saved "none" is the -1 pointer)
 pub(super) fn a_tracer_saved_target(ask: &EeGfxEffectAsk, id: u32) {
-    ask.head().target = EffectUnitSlot::Saved(id);
+    ask.edit_head(|head| head.target = EffectUnitSlot::Saved(id));
 }
 pub(super) fn a_march_set_unit(ask: &EeGfxEffectAsk, end: effect_rising::LineEnd, id: u32) {
-    let mut h = ask.head();
-    match end {
-        effect_rising::LineEnd::From => h.from_unit = EffectUnitSlot::Saved(id),
-        effect_rising::LineEnd::To => h.to_unit = EffectUnitSlot::Saved(id),
-    }
+    ask.edit_head(|head| match end {
+        effect_rising::LineEnd::From => head.from_unit = EffectUnitSlot::Saved(id),
+        effect_rising::LineEnd::To => head.to_unit = EffectUnitSlot::Saved(id),
+    });
 }
 pub(super) fn a_create_parts(
     token: EffectScope<'_>,

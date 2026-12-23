@@ -343,10 +343,10 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
         let key = groups.mGroups[3].map_or(0, ee_sim::ids::GroupId::to_raw);
         let saved = world.groups().get_raw(key).unwrap();
         assert_eq!(active.saved_group, key);
-        assert_ne!(active.formation, 0);
+        assert!(active.formation.is_some());
         assert_eq!(active.formation, saved.formation);
         assert_eq!(active.units, saved.units);
-        assert_eq!(active.units, [world.units().get(second).unwrap().as_handle()]);
+        assert_eq!(active.units, [world.units().get(second).unwrap().key().unwrap()]);
         assert!(!world.units().get(first).unwrap().complex.mIsLocked);
         assert!(world.units().get(second).unwrap().complex.mIsLocked);
         assert_eq!(world.units().holders(first), Some(1));
@@ -809,6 +809,7 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
         let p = world.player(player_id).unwrap();
         let pending = &p.group_lists.as_ref().unwrap().pending;
         let group = world.groups().get(*pending.last().expect("pending construction")).unwrap();
+        let worker = ee_sim::ids::UnitHandle::from_u64(worker).unwrap();
         assert_eq!(group.units, [worker]);
         assert_eq!(
             world.groups().get_raw(p.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap().units,

@@ -5,10 +5,10 @@ use ee_data::content::{Content, Index, Reader};
 use ee_data::node::{Kind, Node};
 use ee_data::spec::{table, Container, Table};
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// The game's own texts, by table or document name.
-pub type Source = Rc<dyn Fn(&str) -> Option<Vec<u8>>>;
+pub type Source = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 
 pub const TECH_TREE: &str = "dbtechtree";
 pub const UNITS: &str = "dbobjects";
@@ -19,6 +19,7 @@ pub struct Database {
 }
 
 /// What a failed mod's scripts changed is undone with this.
+#[derive(Clone)]
 pub struct Snapshot(BTreeMap<&'static str, ModTable>);
 
 pub fn failure_text(e: &ee_data::text::Failure) -> String {
@@ -86,7 +87,7 @@ impl Database {
     }
 
     /// The ids of a table's rows in the game's own text.
-    pub fn ids(&mut self, name: &str) -> Result<Rc<Index>, String> {
+    pub fn ids(&mut self, name: &str) -> Result<Arc<Index>, String> {
         self.content.ids(name).map_err(|e| failure_text(&e))
     }
 
@@ -129,11 +130,11 @@ impl Database {
     }
 
     /// The mappings of a YAML table's records, in the file's order.
-    pub fn records(&mut self, name: &str) -> Result<Vec<Rc<Node>>, String> {
+    pub fn records(&mut self, name: &str) -> Result<Vec<Arc<Node>>, String> {
         let text = self.content.read_text(name).ok_or_else(|| format!("{name} has no text"))?;
         let mut doc = ee_data::text::parse_yaml(&text).map_err(|e| failure_text(&e))?;
         let at = doc.keys.iter().position(|k| k.as_ref() == b"records").ok_or_else(|| format!("{name}: no records"))?;
-        Ok(std::mem::take(&mut doc.items[at].items).into_iter().map(Rc::new).collect())
+        Ok(std::mem::take(&mut doc.items[at].items).into_iter().map(Arc::new).collect())
     }
 
     fn attach_texts(&mut self, t: &mut ModTable) -> Result<(), String> {

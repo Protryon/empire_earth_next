@@ -381,6 +381,11 @@ impl AiStep {
                 }
                 Phase::AfterCamouflage(action) => {
                     self.phase = Phase::CheckIdle;
+                    #[cfg(not(test))]
+                    if let Some(kind) = crate::units::script::action_kind_in(&step.world.scripts, action) {
+                        let handle = step.handle;
+                        crate::units::cu_body::announce_action(step.world, handle, kind as i32);
+                    }
                     return Some(Effect::Changed(Box::new(step.change_command(action))));
                 }
                 Phase::CheckIdle => {
@@ -423,7 +428,7 @@ impl Effect {
             Effect::Camouflage(action) => {
                 crate::units::cu_misc::update_camouflage(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    unit,
+                    crate::ids::UnitHandle::from_u64(unit),
                     crate::units::cu_misc::CamouflageCommand::Script(action),
                     sim_world,
                 );

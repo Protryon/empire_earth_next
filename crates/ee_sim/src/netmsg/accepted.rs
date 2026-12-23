@@ -217,7 +217,11 @@ impl LocalOrder {
         match self {
             Self::Collision(command) => world.collision_settings.apply(command),
             Self::Exchange(order) => exchange_in(world, player, order),
-            Self::Formation(order) => order.apply_in(world, PlayerHandle::opt_u64(player)),
+            Self::Formation(order) => {
+                if let Some(player) = player {
+                    order.apply_in(world, player);
+                }
+            }
             Self::RemoveImprovement { target, index } => {
                 sender.cancel_selected(world, target, index);
             }

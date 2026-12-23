@@ -168,7 +168,7 @@ fn borrowed_infection_preserves_effect_order_and_defers_flag_changes() {
     assert_eq!(world.units().get(id).unwrap().complex.mNegativeMorale, before.wrapping_add(1));
     assert_eq!(
         victim.finish_in(UnitStep::retained(&mut world, victim.key), AfterEffect::MindControl),
-        Some(FollowUp::Halt { cx: unit, change: Some((unit, 0)) })
+        Some(FollowUp::Halt { cx: unit, change: Some((crate::ids::UnitHandle::from_u64(unit), 0)) })
     );
 }
 

@@ -5,7 +5,7 @@
 use ee_data::content::lead_spec;
 use ee_data::node::{Bytes, Node};
 use ee_data::spec::{Container, Field, Table, Type};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// A field's value on its way in or out.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,7 +56,7 @@ pub struct Row {
     /// The row's id in the table's text; None for a new row and for a place no row is listed at.
     pub id: Option<Bytes>,
     /// The row's YAML mapping, for what its text says and the record does not hold.
-    pub text: Option<Rc<Node>>,
+    pub text: Option<Arc<Node>>,
     /// A script said whether the technology belongs to no epoch.
     pub no_epoch: Option<bool>,
 }
@@ -66,7 +66,7 @@ pub struct ModTable {
     pub spec: &'static Table,
     pub rows: Vec<Row>,
     pub changed: bool,
-    names: Rc<[Name]>,
+    names: Arc<[Name]>,
     next_serial: u64,
 }
 
@@ -98,7 +98,7 @@ pub fn holds_string_id(layout: &str) -> bool {
     layout.contains("String") || (layout.len() > END.len() && layout.to_ascii_lowercase().ends_with(END))
 }
 
-fn names_of(spec: &'static Table) -> Rc<[Name]> {
+fn names_of(spec: &'static Table) -> Arc<[Name]> {
     let mut names = Vec::new();
     let mut add = |layout: &'static str, slot| names.push(Name { layout, script: script_name(layout), slot });
     let mut first = 0;

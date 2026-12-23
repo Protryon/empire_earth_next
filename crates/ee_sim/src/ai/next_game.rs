@@ -1268,7 +1268,7 @@ impl ViewInputs {
     }
 
     /// Resolve all producer and epoch prices after the final uninterrupted
-    /// site scan. The caller emits TCST records outside this borrow.
+    /// site scan.
     fn prices_in(&self, world: &crate::World, me: CpHandle, current: i32, epoch_end: i32) -> Option<ViewPrices> {
         let tr = self.tree?;
         let epochs = self.epochs;

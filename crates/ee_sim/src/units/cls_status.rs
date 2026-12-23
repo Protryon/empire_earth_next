@@ -277,8 +277,12 @@ impl UnitStep<'_> {
         let units = self.world.units_mut();
         for &event in events {
             match event {
-                CamouflageEvent::Cloakable(on) => CloakChange::Cloakable(on).apply_in(units, self.handle),
-                CamouflageEvent::Cloaked(on) => CloakChange::Cloaked(on).apply_in(units, self.handle),
+                CamouflageEvent::Cloakable(on) => {
+                    CloakChange::Cloakable(on).apply_in(units, crate::ids::UnitHandle::opt_u64(self.handle))
+                }
+                CamouflageEvent::Cloaked(on) => {
+                    CloakChange::Cloaked(on).apply_in(units, crate::ids::UnitHandle::opt_u64(self.handle))
+                }
                 _ => set_timer(&mut units.get_mut(key).expect("camouflage source").complex, event),
             }
         }

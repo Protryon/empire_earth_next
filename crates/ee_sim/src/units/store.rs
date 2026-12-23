@@ -327,7 +327,7 @@ impl crate::World {
             .all()
             .filter_map(|l| units.get(l.unit))
             .filter(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT && on_map(units, u))
-            .map(|u| super::cu_life::tile_physics_parts(self, u.as_handle()))
+            .map(|u| super::cu_life::tile_physics_parts(self, u.key()))
             .fold([0; 2], |sum, part| std::array::from_fn(|i| u32::wrapping_add(sum[i], part[i])))
     }
 
@@ -526,7 +526,7 @@ mod tests {
             u.unit.mHitPoints = 40;
         }
         let part = |w: &crate::World, object| crate::units::cu_life::tile_physics_parts(w, object);
-        let [first, second] = [on, shot].map(|object| part(&w, object));
+        let [first, second] = [on, shot].map(|object| part(&w, crate::ids::UnitHandle::from_u64(object)));
         let sum: [u32; 2] = std::array::from_fn(|i| u32::wrapping_add(first[i], second[i]));
         assert_eq!(w.listed_checksums(), sum);
         assert_eq!(w.checksum_inputs(1).0, sum[0]);
