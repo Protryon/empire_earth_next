@@ -228,6 +228,7 @@ fn take_hit(h: &mut impl Combatant, hit: Hit, sim_world: &mut crate::World) {
 pub mod game {
     use super::*;
     use crate::units::{cu_fwd_view::OwnedLiveUnit, cu_view::UnitEdit, host_fwd, rec};
+    use ee_data::mod_events::{ScriptValue, SimEvent};
 
     // Capture at health settlement, before report can suspend or re-enter. Use
     // the actual HP delta so a finishing blow never counts overkill.
@@ -640,6 +641,11 @@ pub mod game {
                     u8::try_from(self.hit.player).ok().filter(|&id| id != 0).and_then(crate::ids::PlayerId::new)
                 {
                     crate::ai::units_bind::on_dealt_in(world, id, self.damage, unit);
+                }
+                if world.hears(SimEvent::UnitDamaged) {
+                    let attacker = world.script_unit(self.hit.attacker);
+                    let damage = ScriptValue::Whole(self.damage.into());
+                    world.announce_unit(SimEvent::UnitDamaged, unit, &[attacker, damage]);
                 }
                 self.events = Some(EventBatch::unit(world, unit, UnitAlert::Attack(self.hit.attacker)));
             }

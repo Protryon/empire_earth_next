@@ -64,10 +64,13 @@ pub fn ug_prepare_save(sim_world: &mut ee_sim::World, owner: &crate::sim_world::
 }
 
 /// `gWorld.RestartUnits()`.
-pub fn ug_restart_units(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
-    // The editor applied no traits. The test of its scenario does.
+pub fn ug_restart_units(sim_world: &mut ee_sim::World, owner: &'static crate::sim_world::WorldCell) {
+    // The editor applied no traits. The test of its scenario does, and is a new game to the mods' handlers.
+    let _simulating = crate::mods::running::Simulating::begin();
+    crate::mods::running::install(owner, sim_world);
     crate::gamecpp::world::apply_standing_traits(owner, sim_world);
     crate::gamecpp::world::sight_all(owner, true, sim_world);
+    crate::mods::running::announce_beginning(false, sim_world);
 }
 
 /// The world's computer players given the AI their game options name (a scenario's or the editor's seats).
