@@ -2132,6 +2132,7 @@ mod tests {
         for name in ["Player 1", "Player 0"] {
             asks(&mut h, name, 17);
             assert_eq!((h.slots, h.unregistered), (seats, None), "{name}: the players stay");
+            assert_eq!(h.registered, Some(7), "{name}: the refused connection has nothing here");
             let refusal = ConnectionReply {
                 slot: 17,
                 error: CONNECTION_GAME_FULL as i32,
