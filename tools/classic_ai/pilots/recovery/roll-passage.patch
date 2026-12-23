@@ -1,0 +1,44 @@
+--- a/classic_lua/spears.lua
++++ b/classic_lua/spears.lua
+@@ -218,8 +218,41 @@
++-- A boat fishing beside its dock can occupy the only launch
++-- channel. Let it explore briefly, once, if the next boat has
++-- spent far longer in production than it should.
++local function clear_launch(view, plan)
++    local waiting = plan.launch
++    if waiting and waiting.resume then return end
++    plan.launch = nil
++    if view.boats ~= 1 or view.population + 2 >= view.population_cap then return end
++    local name = T.fishing_boat_class(view.era)
++    local id = ai.units{type = name}[1]
++    local boat = id and ai.unit(id)
++    if not boat or boat.action ~= "gather" then return end
++    local dock = R.nearest_dock(boat)
++    if not dock or R.d2(boat.x, boat.y, dock.x, dock.y) > 36 then return end
++    local tech = U.class_tech(view, name)
++    if not tech or dock.producing ~= tech.id then return end
++    if not waiting or waiting.dock ~= dock.id or waiting.boat ~= id then
++        plan.launch = {dock = dock.id, boat = id, since = view.time}
++        return
++    end
++    plan.launch = waiting
++    if view.time - waiting.since < 90000 then return end
++    print(string.format("classic_lua dock.berth dock=%d x=%d y=%d boat=%d bx=%d by=%d queue=%d target=%d since=%d",
++        dock.id, dock.x, dock.y, id, boat.x, boat.y, dock.queue, boat.target or -1, waiting.since))
++    if ai.explore({id}) == "ok" then
++        waiting.resume = waiting.since + 105000
++        R.touch(id)
++    else
++        waiting.resume = view.time
++    end
++end
++
+ -- Coast demand is two boats per known fish. Allow a third in the first
+ -- fleet, in batches of three even if there are no idle land workers.
+ function M.boats(view, memory, coast)
+     local plan = memory.spears
+     if view.time < (plan.next_boats or 0) then return end
+     plan.next_boats = view.time + 10000
++    clear_launch(view, plan)
+     local wanted = math.min(BOATS, coast(view, memory) * 3 // 2)
+     if wanted == 0 or #ai.units{type = C.dock, built = true} == 0 then return end

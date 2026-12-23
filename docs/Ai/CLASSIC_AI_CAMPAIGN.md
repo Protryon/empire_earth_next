@@ -2,6 +2,51 @@
 
 ## Retesting close decisions
 
+On one [Copper town under siege](CLASSIC_COPPER_TRAINING.md),
+limiting the Temple queue saved 725 gold in a single update.
+The town bought six Horsemen and reached Bronze. Ordering
+defenders earlier cut the number of observations with a threat
+and no soldiers from 18 to two across three affected rolls.
+One of those rolls lost more citizens. Both rules remain trials.
+
+On [eight stalled docks](CLASSIC_DOCK_LAUNCH.md), moving
+the first fishing boat briefly brought the second one out
+35 minutes sooner on average. Food gathered by minute 60
+rose 19.4%. All eight were known stalls. An independent
+sample will measure how often the rule applies.
+
+The [local scout route](CLASSIC_SCOUT_ROUTE.md) found no
+additional iron or gold sites close to town across ten selected
+starts. Fewer sites got workers. Retain ordinary exploration
+for the test of handing off the Canine Scout.
+
+In the [Stone tests](CLASSIC_STONE_RESCUES.md), two emergency
+defenders turned one early loss into four games still contested
+after 300 minutes. On another map, [limiting emergency orders](CLASSIC_STONE_BUDGETS.md)
+to four let the town reach Copper on all four rolls. It
+eventually lost all four games. Keep the exception experimental.
+
+When [scouting for a third mine](CLASSIC_ROLL_REFINEMENTS.md)
+the idle explorer now checks whether a metal the town needs
+has fewer than three crews assigned. In the pilot this kept
+the gain on the selected shortage maps and left five of six
+well-supplied games unchanged. We are testing this rule,
+earlier defense and wall repair delays on 16 further maps.
+
+The [scout handoff](CLASSIC_SCOUT_HANDOFF.md) eliminated every
+recorded attack naming the dog first. On 16 fresh maps Classic
+knew about 79 iron sites by minute 30, up from 63. Only one
+more local site was known by minute 45. Citizen losses rose
+and the win count stayed the same. We are testing both seats
+before changing the default.
+
+The [first screen](CLASSIC_ROLL_SCREEN.md) found a gain from
+local scouting when metal was scarce. On five selected maps
+the number of games with three fully staffed iron sites by
+minute 90 rose from three to eight out of ten. On the fresh
+maps, which already had enough metal by the time scouts went
+out, the detour delayed wins. These are pilot results.
+
 The [roll protocol](CLASSIC_ROLL_PROTOCOL.md) separates stress
 tests from fresh maps, scores the weaker games as well as the
 average, and checks whether each change did its intended job.

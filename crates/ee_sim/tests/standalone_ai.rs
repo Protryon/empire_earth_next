@@ -280,7 +280,7 @@ fn session_with_module(
     if let Some(header) = header {
         seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player.raw());
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut seat).raw();
+        header.rts.mPlayers[1] = Some(world.name_player(&mut seat));
         let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
         GameSession::publish(&mut world, publication);
     }
@@ -615,7 +615,7 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
                 }
                 if published {
                     header.rts.mNumPlayers = 4;
-                    header.rts.mPlayers[id.index()] = world.name_player(&mut p).raw();
+                    header.rts.mPlayers[id.index()] = Some(world.name_player(&mut p));
                     world.rts_record = header.rts;
                 }
                 world.set_player(*id, p);
@@ -679,7 +679,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         if published {
             p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle.raw());
             header.rts.mNumPlayers = 4;
-            header.rts.mPlayers[3] = world.name_player(&mut p).raw();
+            header.rts.mPlayers[3] = Some(world.name_player(&mut p));
             world.rts_record = header.rts;
         }
         world.set_player(receiver, p);
@@ -3691,7 +3691,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             owner.objects.mTechnologies = Some(tree);
             if published {
                 header.rts.mNumPlayers = 5;
-                header.rts.mPlayers[4] = world.name_player(&mut owner).raw();
+                header.rts.mPlayers[4] = Some(world.name_player(&mut owner));
                 world.rts_record = header.rts;
             }
             world.set_player(slot, owner);

@@ -133,7 +133,7 @@ impl SurfaceImpact {
 /// Missing swim support differs from an available animation on dry ground.
 pub(super) fn swim_state(w: &crate::World, u: &crate::world::Unit) -> Option<bool> {
     let c = w.class(u.unit.mUnitClass?)?;
-    let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+    let stats = w.upgrade(u.unit.mStats);
     if !crate::units::cls_answers::can_move_on_terrain(&c.fields, stats.map(|s| &s.fields), 1) {
         return None;
     }
@@ -675,7 +675,7 @@ impl PmHost for Game<'_> {
             self.owner,
             carrier,
             |world, _, unit| {
-                let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+                let stats = unit.unit.mStats;
                 let scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mScale);
                 (crate::units::host_fwd::UnitModel::linked(world, Some(unit)), unit.physical_model.location, scale)
             },

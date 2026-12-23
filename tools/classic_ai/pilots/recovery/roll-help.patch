@@ -1,0 +1,38 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -427,6 +427,35 @@
+                     b.id, b.type, b.x, b.y, b.hp, b.hp_max, best.id, best.x, best.y, firing and a.id or 0,
+                     firing and a.type or "-", watch, near, hold and 1 or 0))
++                if hold then
++                    -- Try a nearby woodcutter on the far side from the attacker.
++                    local used = R.memo("repair_helpers", function() return {} end)
++                    local help, distance
++                    for _, id in ipairs(ai.units{category="citizen", near={b.x,b.y,8}}) do
++                        local u = R.unit(id)
++                        if u and not used[id] and not u.inside and not u.attacker
++                            and u.action == "gather" and u.gathers == "wood" then
++                            local dot = (u.x-b.x)*(a.x-b.x) + (u.y-b.y)*(a.y-b.y)
++                            local d = R.d2(u.x, u.y, b.x, b.y)
++                            if dot <= 0 and d <= 8*8 and (not help or d < distance or (d == distance and id < help.id))
++                                and ai.reach(u.x, u.y, b.x, b.y) then
++                                help, distance = u, d
++                            end
++                        end
++                    end
++                    if help then
++                        print(string.format("classic_lua repair.wall id=%d cls=%s at=%d,%d hp=%d max=%d worker=%d from=%d,%d fire=%d enemy=%s guards=%d nearby=%d wait=0 help=1",
++                            b.id, b.type, b.x, b.y, b.hp, b.hp_max, help.id, help.x, help.y, a.id, a.type, watch, near))
++                        local status, _, sent = ai.repair({help.id}, b.id)
++                        if status == "ok" and sent == 1 then
++                            used[help.id] = true
++                            local rm = R.state(memory)
++                            R.remove_gatherer(rm, help.id)
++                            if rm.cutting then rm.cutting[help.id] = nil end
++                            R.touch(help.id)
++                        end
++                    end
++                end
+             end
+             if not hold then
+                 table.remove(workers, bk)
+                 ai.repair({best.id}, b.id)

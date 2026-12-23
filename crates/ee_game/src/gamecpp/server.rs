@@ -376,10 +376,10 @@ impl SessHost for session_objs::Frame {
     }
 
     fn player(&mut self, index: usize, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, index))
+        crate::gamecpp::records::player_in(sim_world, index)
     }
     fn player_by_slot(&mut self, slot: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(super::message::player_by_slot(slot, sim_world))
+        super::message::player_by_slot(slot, sim_world)
     }
     fn human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
@@ -412,7 +412,7 @@ impl SessHost for session_objs::Frame {
     fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
         super::records::with_player_mut(
-            crate::gamecpp::records::player_at(sim_world, index),
+            crate::gamecpp::records::player_in(sim_world, index),
             |p| p.rts.mSlot = slot,
             sim_world,
         );
@@ -431,7 +431,7 @@ impl SessHost for session_objs::Frame {
         let _scope = crate::sim_world::WorldScope::read_guard();
         let Some(owner) = self.owner() else { return };
         let Some(shared) = self.message_world(&owner.shared()) else { return };
-        let local = ee_sim::ids::PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world));
+        let local = crate::gamecpp::map::local(sim_world);
         ee_sim::units::player_body::LocalSelection::server(local).execute(
             &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
             |sim_world| crate::lle::nemsg::execute(owner, m as usize, &shared, sim_world),

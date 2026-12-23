@@ -165,7 +165,7 @@ pub(super) fn run(
         }
         Op::Camera => {
             // The scroll check compares polls a second apart.
-            if crate::sim_driver::sim_host::world_map_and_lock(sim_world).0 == 0 {
+            if crate::sim_driver::sim_host::world_map_and_lock(sim_world).0.is_none() {
                 0
             } else {
                 let Some(cam) = fixture_owner.camera.snapshot() else { return Some(0) };
@@ -236,7 +236,7 @@ pub(super) fn run(
             let point = if route != 0 {
                 use crate::gamecpp::records::{read_unit_in, UnitKey};
                 read_unit_in(
-                    UnitKey::Handle(c.h as usize),
+                    UnitKey::of(c.h as usize),
                     |world, unit| {
                         let route = world.patrol_groups().get(ee_sim::ids::PatrolGroupId::from_raw(route)?)?;
                         let point = route.closest(world.units(), [unit.rts.mTileX, unit.rts.mTileY]);

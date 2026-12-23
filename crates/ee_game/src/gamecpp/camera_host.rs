@@ -38,7 +38,7 @@ fn read_focus(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> Option
         return Some(Focus::Tile(unit.rts.mTileX, unit.rts.mTileY));
     };
     let pm = &complex.physical_model;
-    let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
+    let stats = world.upgrade(unit.unit.mStats)?;
     Some(Focus::Model {
         model: pm.model.and_then(|id| world.graphics().models().info(id).cloned()),
         volumes: pm.built_volumes(),

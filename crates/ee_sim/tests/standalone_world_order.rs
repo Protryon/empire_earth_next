@@ -12,6 +12,7 @@ use ee_sim::units::{
 };
 use ee_sim::world::{
     game_hooks::{LoadQueue, WorldStore},
+    unit::Before,
     Map, Player, Unit,
 };
 use ee_sim::World;
@@ -43,8 +44,8 @@ fn session(ids: [u32; 2]) -> WorldStore {
     player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(a);
     player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(b);
     world.set_player(slot, player);
-    placement::link_in(&mut world, UnitHandle::from_u64(a).unwrap(), placement::HEAD);
-    placement::link_in(&mut world, UnitHandle::from_u64(b).unwrap(), a as usize);
+    placement::link_in(&mut world, UnitHandle::from_u64(a).unwrap(), Before::Head);
+    placement::link_in(&mut world, UnitHandle::from_u64(b).unwrap(), Before::Unit(UnitHandle::from_u64(a).unwrap()));
     let mut map = Box::new(Map::new(1.));
     map.rts.mSize = 1;
     map.reserve_tiles(1);

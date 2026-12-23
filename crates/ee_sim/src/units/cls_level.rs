@@ -2,7 +2,7 @@
 //! can reenter the simulation, so it consumes a plan after that borrow ends.
 
 use super::rec::MapSource;
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{MapHandle, UnitClassHandle, UnitHandle};
 use crate::World;
 
 /// Unit types with special terrain rules.
@@ -24,13 +24,20 @@ use k::*;
 
 /// The original sums granary corners in x-major order. For a larger land
 /// building the lowest nonnegative corner wins, and underwater tiles survive.
-pub fn level_ground(world: &mut World, cls: Option<UnitClassHandle>, mesh: u64, x0: u64, y0: u64, z: &mut f32) {
+pub fn level_ground(
+    world: &mut World,
+    cls: Option<UnitClassHandle>,
+    mesh: Option<MapHandle>,
+    x0: u64,
+    y0: u64,
+    z: &mut f32,
+) {
     let Some(map) = MapSource::Order.select(world) else { return };
     if map.tile(i64::from(x0 as i32), i64::from(y0 as i32)).is_none() {
         return;
     }
-    let selected = map.as_handle();
-    let mesh = if mesh == 0 { selected } else { mesh };
+    let selected = map.key();
+    let mesh = mesh.or(selected);
     let Some(class) = world.unit_classes().by_handle(cls) else { return };
     let c = &class.fields;
     let land = super::cls_dispatch::is_land_building(c.mCategory as usize);
@@ -70,7 +77,7 @@ pub fn level_ground(world: &mut World, cls: Option<UnitClassHandle>, mesh: u64, 
             }
         }
         // An editor map can remain published while a test map is active.
-        if let Some(map) = world.map_mut().filter(|map| map.as_handle() == selected) {
+        if let Some(map) = world.map_mut().filter(|map| map.key() == selected) {
             for x in x0..xe {
                 for y in y0..ye {
                     if let Some(tile) =
@@ -102,7 +109,7 @@ pub enum LevelSite {
 }
 
 impl LevelSite {
-    pub fn level(self, world: &mut World, mesh: u64, z: &mut f32) {
+    pub fn level(self, world: &mut World, mesh: Option<MapHandle>, z: &mut f32) {
         let (unit, [x, y]) = match self {
             Self::Placed(handle) => {
                 let Some(unit) = world.units().get_by_handle(handle) else { return };
@@ -126,8 +133,8 @@ impl LevelSite {
 fn level_runway(world: &mut World, [x, y]: [i64; 2], size: i64, heading: u64) {
     let Some(map) = MapSource::Order.select(world) else { return };
     let Some(tile) = map.tile(x, y) else { return };
-    let mesh = map.as_handle();
-    let active = world.map().is_some_and(|m| m.as_handle() == mesh);
+    let mesh = map.key();
+    let active = world.map().is_some_and(|m| m.key() == mesh);
     // The origin height historically resolves through the active tile array.
     let height = if active { tile.height() } else { 0. };
     let (xs, ys) = match heading {
