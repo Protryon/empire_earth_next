@@ -221,13 +221,13 @@ grep -rnP "\b$N: *&?(mut )?(\[|Vec<|Option<|&\[|Box<|HashMap<|BTreeMap<|BTreeSet
 | Directory | Before (`942f1ee738`) | After |
 | --- | ---: | ---: |
 | `cp/` | 162 | 2 |
-| `tech/` | 167 | 3 |
+| `tech/` | 167 | 6 |
 | `scenario/` | 85 | 11 |
 | `netmsg/` | 69 | 1 |
 | `ai/` | 27 | 5 |
 | `app/` | 24 | 1 |
 
-What is left there is not a handle: slot numbers, counts and masks of players, the number of a saved group, an area's packed fields, and plain numbers in tests.
+What is left there is not a handle: slot numbers, counts and masks of players, the number of a saved group, an area's packed fields, and plain numbers in tests. The exception is the key of a calamity helper (three functions in `tech/calamity_helper.rs`, added by a later merge): it is still a `usize`.
 
 A network message keeps its bytes. Its readers and writers still use the 32-bit ids of the wire. Only what a message became after the lookup changed its type.
 
