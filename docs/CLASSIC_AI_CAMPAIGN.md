@@ -8,7 +8,8 @@ heading there in both cases. Sending parties to remembered
 crews reduced kills of current and recent miners from 28 to
 19. Giving a nearby miner priority during a fight turned one
 stalemate into an 85-minute win. It also delayed two wins.
-Keep the ordinary targets while checking more maps.
+On eight further maps it changed no simulation checks through
+minute 105. Keep the ordinary targets.
 
 ## Defenders during an age advance
 
@@ -26,8 +27,12 @@ while fighting at home, the next party left five seconds after
 the first disbanded. Holding more soldiers delayed that town's
 defeat. In four other full replays, sending half after a recent
 hit on a nearby worker saved 40 citizens in combat. One map
-accounted for the gain. Waiting for every group to finish
-moving also let enemy workers escape.
+accounted for the gain. In a fresh 32-seat comparison from
+Prehistoric, sending half saved 66 by minute 150. On 908 P2,
+the opponent had 39 extra workers by then. By minute 210
+the town lost 211 extra citizens in combat. Holding back a
+quarter cost 339 extra lives on that map. Keep the ordinary
+launch sizes and test how far the guard chases.
 
 ## Two berry bushes at one drop site
 

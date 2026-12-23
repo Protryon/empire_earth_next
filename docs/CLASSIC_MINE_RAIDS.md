@@ -245,3 +245,33 @@ done
 cmp docs/classic_pressure_minesight.csv "$work/minesight.csv"
 cmp docs/classic_pressure_orerepeat_spend.csv "$work/orerepeat_spend.csv"
 ```
+
+## Eight further openings
+
+On 913, 914 and 916–921 a [second screen](classic_pressure_autumncontact.csv)
+ran from minute 45 through 105. The candidate controlled P1
+on even seeds, P2 on odd seeds. The eight games matched
+**all 33,752 lines** of the resumed traces, including one
+load marker per game. Only 916 reported a mixed choice. In
+the [26 recorded raids](classic_pressure_autumncontact_raid_parties.csv)
+on each side, eight citizen kills included five current or
+recent miners. The preference rarely has an opportunity to
+change the order.
+
+Use `340e483175`, `group_base cede6555d2` and the helpers above
+with an empty `$work/saves`.
+
+```bash
+games=()
+for n in 913 914 {916..921}; do
+    seat=$((1+n%2))
+    play_pressure "$work/saves" selfplan "$n" "$seat" 9000 2700000
+    play_window autumncontact "$n" "$seat" 45 105 orecontact
+    t=$work/autumncontact/orecontact/$n/ticks
+    cmp -n "$(wc -c <"$t")" "$t" "$work/saves/selfplan/$n/resume-2700000/ticks"
+done
+mine_score autumncontact
+for f in docs/classic_pressure_autumncontact{,_raid_parties}.csv; do
+    cmp "$f" "$work/${f#docs/classic_pressure_}"
+done
+```
