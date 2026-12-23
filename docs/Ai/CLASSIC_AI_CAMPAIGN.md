@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+The [first screen](CLASSIC_ROLL_SCREEN.md) found a gain from
+local scouting when metal was scarce. On five selected maps
+the number of games with three fully staffed iron sites by
+minute 90 rose from three to eight out of ten. On the fresh
+maps, which already had enough metal by the time scouts went
+out, the detour delayed wins. These are pilot results.
+
 The [roll protocol](CLASSIC_ROLL_PROTOCOL.md) separates stress
 tests from fresh maps, scores the weaker games as well as the
 average, and checks whether each change did its intended job.
