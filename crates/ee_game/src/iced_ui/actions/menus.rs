@@ -7,6 +7,8 @@ use crate::iced_ui::{
     campaign, campaign_scenario, custom_campaign, file_picker, main_menu, modal_dialog, save_game, scenario_intro,
     settings, single_player, splash,
 };
+use crate::menu::save_load::SaveLoadEvent;
+use crate::menu::scenario_screens::IntroEvent;
 
 /// A front-end screen's action, run by `bridge::menus::run_menu_action` on the sender's form.
 #[derive(Debug, PartialEq)]
@@ -22,7 +24,7 @@ pub(crate) enum MenuAction {
     },
     Settings(settings::Action),
     /// A load or save screen's event (`menu::save_load_ffi::dispatch`).
-    SaveLoadEvent(u32),
+    SaveLoadEvent(SaveLoadEvent),
     /// A button of the model-backed screen pressed (`iced_ui::nav_press`: the event its opener hung on it, else its
     /// form's factory's).
     Press(u32),
@@ -31,8 +33,8 @@ pub(crate) enum MenuAction {
         control: u32,
         line: u32,
     },
-    /// The scenario intro's event (`menu::scenario_screens_ffi::dispatch`).
-    ScenarioIntroEvent(u32),
+    /// The scenario intro's event (`menu::scenario_screens_ffi::run_intro_event`).
+    ScenarioIntroEvent(IntroEvent),
     CustomCampaign(custom_campaign::Action),
     CampaignScenario(campaign_scenario::Action),
     ModalDialog(modal_dialog::Action),

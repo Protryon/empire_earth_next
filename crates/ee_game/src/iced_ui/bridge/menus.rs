@@ -19,6 +19,10 @@ use super::editor::{read_editor_subscreens_snapshot, read_editor_triggers_snapsh
 use super::hud::read_hud_snapshot;
 #[cfg(not(test))]
 use super::setup::{read_civ_builder_snapshot, read_civ_choice_snapshot, read_random_map_snapshot};
+#[cfg(not(test))]
+use crate::menu::save_load::{PickerEvent, SaveLoadEvent};
+#[cfg(not(test))]
+use crate::menu::scenario_screens::{CampaignEvent, IntroEvent};
 
 /// Read the opening screen model.
 #[cfg(not(test))]
@@ -381,12 +385,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
         // its lists' and difficulty box's events, the campaign's scenarios listed and the next one chosen, the
         // difficulty and the campaign's map (the screen's model's): the open event its openers set on form 33
         ScreenId::CampaignScenario => {
-            let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::scenario_screens_ffi::dispatch(
-                &mut host,
-                crate::menu::scenario_screens::EE_SCREENS_CS_OPEN,
-                sim_world,
-            );
+            crate::menu::scenario_screens_ffi::run_campaign_event(CampaignEvent::Open, sim_world);
         }
         ScreenId::CampaignEditor => super::campaign_editor::opened(sim_world),
         // the game paused, its buttons' texts, visibility, help strings and events, its Escape (the screen's model's)
@@ -410,12 +409,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
         // the map backdrop, the buttons that apply, then the sound, the briefing or the start (the screen's model's):
         // the intro form's open event (its factory's)
         ScreenId::ScenarioIntro => {
-            let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::scenario_screens_ffi::dispatch(
-                &mut host,
-                crate::menu::scenario_screens::EE_SCREENS_SI_OPEN,
-                sim_world,
-            );
+            crate::menu::scenario_screens_ffi::run_intro_event(IntroEvent::Open, sim_world);
         }
         // the loading screen's open: its two lines, its humans' names and bars (the screen's model's)
         ScreenId::Splash => {
@@ -423,8 +417,8 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
             crate::menu::splash::open(&mut host, sim_world);
         }
         // the single player load screen's and the scenario load screen's opens (their fills posted)
-        ScreenId::LoadSave => run_save_load_event(crate::menu::save_load::EE_SCREENS_SPL_OPEN, sim_world),
-        ScreenId::ScenarioPicker => run_save_load_event(crate::menu::save_load::EE_SCREENS_SCL_OPEN, sim_world),
+        ScreenId::LoadSave => run_save_load_event(SaveLoadEvent::SavedGames(PickerEvent::Open), sim_world),
+        ScreenId::ScenarioPicker => run_save_load_event(SaveLoadEvent::Scenarios(PickerEvent::Open), sim_world),
         // the open event its opener set (the lobby's load screens: the list filled, Load and Cancel hung, the title)
         ScreenId::InGameLoad => {
             if let Some(event) = super::super::nav_open_event(super::super::FORM_IN_GAME_LOAD) {
@@ -437,12 +431,12 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
             }
         }
         // the event its factory hung on its file list's selection change (the selected name into the name box), then
-        // its activation (`SL_ACTIVATE`: a save may be handed on again)
+        // its activation (a save may be handed on again)
         ScreenId::SaveGame => {
             super::super::with_nav_model(super::super::FORM_SAVE_GAME, |m| {
-                m.set_selection_event(save_game::CONTROL_FILE_LIST, save_game::list_selection_event())
+                m.set_selection_event(save_game::CONTROL_FILE_LIST, SaveLoadEvent::ShowSelected)
             });
-            run_save_load_event(crate::menu::save_load::EE_SCREENS_SL_ACTIVATE, sim_world);
+            run_save_load_event(SaveLoadEvent::Activate, sim_world);
         }
         _ => {}
     }
@@ -450,7 +444,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
 
 /// A load or save screen's event run now (no form: the event's form is the screen pushed last).
 #[cfg(not(test))]
-fn run_save_load_event(event: u32, sim_world: &mut ee_sim::World) {
+fn run_save_load_event(event: SaveLoadEvent, sim_world: &mut ee_sim::World) {
     let mut host = crate::menu::menus_ffi::Form::model();
     crate::menu::save_load_ffi::dispatch(&mut host, event, sim_world);
 }
@@ -494,8 +488,7 @@ pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World)
             });
         }
         MenuAction::ScenarioIntroEvent(event) => {
-            let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::scenario_screens_ffi::dispatch(&mut host, event, sim_world);
+            crate::menu::scenario_screens_ffi::run_intro_event(event, sim_world);
         }
         // Selection changes return the model's trigger directly. Dispatch it before a following OK or Start,
         // outside the mailbox lock, without also queueing the same event on the UI manager.
@@ -507,8 +500,7 @@ pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World)
         }
         MenuAction::CampaignScenario(act) => {
             if let Some(event) = super::super::with_nav_model(FORM_CAMPAIGN_SCENARIO, |m| act.apply(m)).flatten() {
-                let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::scenario_screens_ffi::dispatch(&mut host, event, sim_world);
+                crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
             }
         }
         MenuAction::ModalDialog(act) => {

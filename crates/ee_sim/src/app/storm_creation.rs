@@ -195,7 +195,7 @@ impl super::StormState {
     /// the manager once all initial storms have submitted their route requests.
     pub fn spawn_standalone(
         store: &crate::world::game_hooks::WorldStore,
-        manager: usize,
+        manager: crate::ids::EnvironmentHandle,
         kind: super::StormKind,
         last_slot: PlayerId,
         terrain: &EeAStarCmRecord,

@@ -85,6 +85,7 @@ pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
 use crate::menu::dialog::request::{Answer, Question, Request, ScreenAnswer};
 use crate::menu::dialog::Display;
 use crate::menu::main_game_options::OptionsEvent;
+use crate::menu::menu_event::MenuEvent;
 use crate::ui_host::scratch::WideSlot as S;
 
 fn question(t: &[u8], answers: [Option<Question>; 2]) {
@@ -108,12 +109,12 @@ fn scratch_text(slot: S) -> Vec<u8> {
 
 /// Campaign messages have no associated form. Settings operates on the current options.
 pub(crate) fn screen_answer(action: ScreenAnswer, sim_world: &mut ee_sim::World) {
-    let event = match action {
-        ScreenAnswer::NoCustomCampaigns => crate::menu::custom_campaign::EE_SCREENS_CC_NONE_FOUND,
-        ScreenAnswer::CloseCampaign => crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE_CALLBACK,
-        ScreenAnswer::RestoreDefaults => crate::menu::settings_form::EE_SCREENS_GS_RESTORE_YES,
+    let event: MenuEvent = match action {
+        ScreenAnswer::NoCustomCampaigns => crate::menu::custom_campaign::Command::NoneFound.into(),
+        ScreenAnswer::CloseCampaign => crate::menu::scenario_screens::CampaignEvent::MessageClosed.into(),
+        ScreenAnswer::RestoreDefaults => crate::menu::settings_form::SettingsEvent::RestoreYes.into(),
     };
-    crate::menu::menus_ffi::ee_screens_event(event.into(), None, sim_world);
+    crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
 }
 
 pub(crate) fn tp_message_none_found(t: EeScreensShimText) {

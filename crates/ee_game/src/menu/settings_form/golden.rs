@@ -352,12 +352,13 @@ impl SettingsHost for Driver {
     fn control_id(&mut self, control: u32) -> u32 {
         1000 + control as u32
     }
-    fn trigger(&mut self, control: u32, trigger: u32, event: u32) {
+    fn trigger(&mut self, control: u32, trigger: Trigger, event: SettingsEvent) {
+        let trigger = trigger.number();
         let name = match event {
-            EE_SCREENS_GS_PORT_QUALITY => "class EEUIEGSEPortQuality",
-            EE_SCREENS_GS_IN_GAME_OK => "class EEUIEGSEInGameOk",
-            EE_SCREENS_GS_OUT_OF_GAME_OK => "class EEUIEGSEOutOfGameOk",
-            _ => panic!("trigger {event:#x}"),
+            SettingsEvent::QualityPicked => "class EEUIEGSEPortQuality",
+            SettingsEvent::AcceptInGame => "class EEUIEGSEInGameOk",
+            SettingsEvent::AcceptInMenu => "class EEUIEGSEOutOfGameOk",
+            _ => panic!("trigger {event:?}"),
         };
         self.line(format!("trigger {control} {trigger} {name}"));
     }
@@ -431,26 +432,26 @@ impl SettingsHost for Driver {
     }
 }
 
-const KINDS: [u32; 19] = [
-    EE_SCREENS_GS_OUT_OF_GAME_OPEN,
-    EE_SCREENS_GS_IN_GAME_OPEN,
-    EE_SCREENS_GS_OUT_OF_GAME_OK,
-    EE_SCREENS_GS_IN_GAME_OK,
-    EE_SCREENS_GS_CANCEL,
-    EE_SCREENS_GS_RESTORE_DEFAULT,
-    EE_SCREENS_GS_VIDEO_TAB,
-    EE_SCREENS_GS_AUDIO_TAB,
-    EE_SCREENS_GS_INTERFACE_TAB,
-    EE_SCREENS_GS_VIDEO_CARD,
-    EE_SCREENS_GS_RENDERING_SYSTEM,
-    EE_SCREENS_GS_MUSIC_VOLUME,
-    EE_SCREENS_GS_SOUND_VOLUME,
-    EE_SCREENS_GS_MUSIC_QUALITY,
-    EE_SCREENS_GS_TEST_SOUND,
-    EE_SCREENS_GS_GRAPHICS_QUALITY,
-    EE_SCREENS_GS_ADVANCED_CHANGED,
-    EE_SCREENS_GS_PORT_QUALITY,
-    EE_SCREENS_GS_RESTORE_YES,
+const KINDS: [SettingsEvent; 19] = [
+    SettingsEvent::OpenInMenu,
+    SettingsEvent::OpenInGame,
+    SettingsEvent::AcceptInMenu,
+    SettingsEvent::AcceptInGame,
+    SettingsEvent::Cancel,
+    SettingsEvent::RestoreDefaults,
+    SettingsEvent::VideoTab,
+    SettingsEvent::AudioTab,
+    SettingsEvent::InterfaceTab,
+    SettingsEvent::VideoCard,
+    SettingsEvent::RenderingSystem,
+    SettingsEvent::MusicVolume,
+    SettingsEvent::SoundVolume,
+    SettingsEvent::MusicQuality,
+    SettingsEvent::TestSound,
+    SettingsEvent::QualityRadio,
+    SettingsEvent::DetailChanged,
+    SettingsEvent::QualityPicked,
+    SettingsEvent::RestoreYes,
 ];
 
 fn fields(line: &str) -> HashMap<&str, &str> {
@@ -524,7 +525,7 @@ fn replays_the_cpp_golden() {
         d.displays = parse_displays(lines[a + 8]);
         d.out = lines[a..a + 9].iter().map(|x| x.to_string()).collect();
         d.sliders_set.clear();
-        let result = dispatch(&mut d, &state, KINDS[kind], sim_world).unwrap();
+        let result = dispatch(&mut d, &state, KINDS[kind], sim_world);
         let music = d.music.clone();
         let sens = d.sensitivity;
         let (cond, cs, mixer) = (d.conductor, d.conductor_state, d.mixer);

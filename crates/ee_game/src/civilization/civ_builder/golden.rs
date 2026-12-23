@@ -227,29 +227,56 @@ fn read_state(w: &mut World, line: &str) {
     w.modes = [9; 4];
 }
 
-fn event_of(kind: &str) -> u32 {
-    match kind {
-        "showchangename" => EE_SCREENS_CB_SHOW_CHANGE_NAME,
-        "acceptchangename" => EE_SCREENS_CB_ACCEPT_CHANGE_NAME,
-        "showload" => EE_SCREENS_CB_SHOW_LOAD,
-        "acceptload" => EE_SCREENS_CB_ACCEPT_LOAD,
-        "showsave" => EE_SCREENS_CB_SHOW_SAVE,
-        "cancelsave" => EE_SCREENS_CB_CANCEL_SAVE,
-        "cancelload" => EE_SCREENS_CB_CANCEL_LOAD,
-        "cancelname" => EE_SCREENS_CB_CANCEL_NAME,
-        "acceptsave" => EE_SCREENS_CB_ACCEPT_SAVE,
-        "savenameselected" => EE_SCREENS_CB_SAVE_NAME_SELECTED,
-        "purchasedselected" => EE_SCREENS_CB_PURCHASED_SELECTED,
-        "potentialselected" => EE_SCREENS_CB_POTENTIAL_SELECTED,
-        "purchase" => EE_SCREENS_CB_PURCHASE,
-        "returned" => EE_SCREENS_CB_RETURNED,
-        "updatecontrols" => EE_SCREENS_CB_UPDATE_CONTROLS,
-        "cancelchanges" => EE_SCREENS_CB_CANCEL_CHANGES,
-        "acceptchanges" => EE_SCREENS_CB_ACCEPT_CHANGES,
-        "deleteinload" | "deleteinsave" => EE_SCREENS_CB_DELETE,
-        "cleanup" => EE_SCREENS_CB_CLEAN_UP,
-        _ => EE_SCREENS_CB_BUTTONS + kind.strip_prefix("buttons").unwrap().parse::<u32>().unwrap(),
+/// What a case of the original's does to the builder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Event(CivBuilderEvent),
+    Open(u32),
+    Close,
+}
+
+fn step_of(kind: &str) -> Step {
+    let event = match kind {
+        "showchangename" => CivBuilderEvent::ShowChangeName,
+        "acceptchangename" => CivBuilderEvent::AcceptChangeName,
+        "showload" => CivBuilderEvent::ShowLoad,
+        "acceptload" => CivBuilderEvent::AcceptLoad,
+        "showsave" => CivBuilderEvent::ShowSave,
+        "cancelsave" => CivBuilderEvent::CancelSave,
+        "cancelload" => CivBuilderEvent::CancelLoad,
+        "cancelname" => CivBuilderEvent::CancelName,
+        "acceptsave" => CivBuilderEvent::AcceptSave,
+        "savenameselected" => CivBuilderEvent::SaveNameSelected,
+        "purchasedselected" => CivBuilderEvent::PurchasedSelected,
+        "potentialselected" => CivBuilderEvent::PotentialSelected,
+        "purchase" => CivBuilderEvent::Purchase,
+        "returned" => CivBuilderEvent::Returned,
+        "updatecontrols" => CivBuilderEvent::UpdateControls,
+        "cancelchanges" => CivBuilderEvent::CancelChanges,
+        "acceptchanges" => CivBuilderEvent::AcceptChanges,
+        "deleteinload" | "deleteinsave" => CivBuilderEvent::Delete,
+        "cleanup" => return Step::Close,
+        _ => return Step::Open(kind.strip_prefix("buttons").unwrap().parse().unwrap()),
+    };
+    Step::Event(event)
+}
+
+fn run(w: &mut World, step: Step, sim_world: &mut ee_sim::World) -> i32 {
+    match step {
+        Step::Event(event) => return dispatch(w, event, sim_world),
+        Step::Open(flags) => opened(
+            w,
+            OpenButtons {
+                accept: flags & 1 != 0,
+                exit: flags & 2 != 0,
+                load: flags & 4 != 0,
+                save: flags & 8 != 0,
+                hide_points: flags & 16 != 0,
+            },
+        ),
+        Step::Close => w.clean_up(),
     }
+    0
 }
 
 #[test]
@@ -269,13 +296,13 @@ fn golden_civ_builder() {
     for (n, case) in cases.iter().enumerate() {
         // case N KIND form F entity E
         let head: Vec<&str> = case[0].split(' ').collect();
-        let event = event_of(head[2]);
-        kinds.insert(event);
+        let step = step_of(head[2]);
+        kinds.insert(format!("{step:?}"));
         w.form = head[4].parse().unwrap();
         w.entity = head[6] == "1";
         read_state(&mut w, case[1]);
         w.out.clear();
-        let result = dispatch(&mut w, event, sim_world).unwrap();
+        let result = run(&mut w, step, sim_world);
         w.out.push(format!("  result {result}"));
         w.out.push(format!(
             "  after civ {} modes {} {} {} {}",

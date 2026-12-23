@@ -80,7 +80,7 @@ To delete at the end:
 
 | What | Where | Goes when |
 | --- | --- | --- |
-| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (565 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
+| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (556 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
 
 The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
 
@@ -115,7 +115,7 @@ To delete at the end:
 - `Relations` in `units/player_diplomacy.rs` takes an `Option` where 0 meant "the player of this edit", in `view`, `ally` and `sight`.
 - A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
-Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files, 344 with the goal bodies, 116 with the rest of the player, patrol, gathering and image files.
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files, 344 with the goal bodies, 95 with the rest of the player, patrol, gathering and image files.
 
 ### Groups and the selection
 
@@ -135,7 +135,7 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - `Cast::new` takes the caster and the target one by one.
 - A gatherer's `storage_search` answers `Option<Option<UnitHandle>>`: `None` is "no search was made" and leaves the storage, `Some(None)` is "searched and found nothing" and clears it.
 - `Units::insert` still gives a `u64`. `Units::insert_unit` gives the `UnitHandle`.
-- Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after, 565 with the slice below, `rust-paths1`'s files and the typed `world/`.
+- Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after, 556 with the slice below, `rust-paths1`'s files and the typed `world/`.
 
 ### Patrols, the player's bookkeeping, hits, images and models
 

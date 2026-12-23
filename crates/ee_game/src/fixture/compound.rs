@@ -5,7 +5,7 @@
 //!
 //! Only harness sessions (the tour, gates.sh's games) run the fixture.
 
-use ee_base::plat_core::sim::{set_sim_seed, SIM_PORT_OFFSET};
+use ee_base::plat_core::sim::SIM_PORT_OFFSET;
 
 use super::host::{Call, EeFixtureCall, EeFixtureOp as Op, EeFixtureSink};
 use crate::gamecpp as gc;
@@ -46,7 +46,7 @@ pub(super) fn run(
     let result = match c.op {
         Op::SetSwitch => {
             if i[0] == 0 {
-                set_sim_seed(Some(i[1] as u32));
+                sim_world.start_seed = Some(i[1] as u32);
             } else {
                 SIM_PORT_OFFSET.set(i[1] as i32);
             }
@@ -55,7 +55,7 @@ pub(super) fn run(
         Op::Install => {
             if i[0] == 0 {
                 // the game's debug output (PlatDebugOutput: the renderer's log, EE-AI lines, ...) to stderr
-                ee_base::plat_core::sim::set_debug_handler(Some(debug_to_stderr));
+                ee_base::plat_core::sim::set_debug_handler(debug_to_stderr);
                 // the fault report (sim_driver fault.rs, EE-SIM's own)
                 crate::sim_driver::fault::install("EE-AOC");
             } else {

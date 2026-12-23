@@ -66,7 +66,11 @@ fn is_double_press(pressed: bool, time: u32, window: u32, last_press: &mut u32) 
     double
 }
 
-fn read_records(dev: Option<&Device>, out: Option<&mut [InputRecord]>, count: u32) -> Result<RecordsRead, NotAcquired> {
+fn read_records(
+    dev: Option<&mut Device>,
+    out: Option<&mut [InputRecord]>,
+    count: u32,
+) -> Result<RecordsRead, NotAcquired> {
     match dev {
         Some(d) => d.read_records(out, count),
         None => Err(NotAcquired),
@@ -100,7 +104,7 @@ pub struct Keyboard {
 impl Keyboard {
     /// The constructor: the keys named by `names` (UTF-8, in `KEY_CODES`' order; `None`: the English table), resumed (the
     /// state read), then the either-side keys "<left> and <right>"; left suspended.
-    pub fn new(names: Option<&[Vec<u8>]>, dev: Option<&Device>, time: u32, window: u32) -> Keyboard {
+    pub fn new(names: Option<&[Vec<u8>]>, mut dev: Option<&mut Device>, time: u32, window: u32) -> Keyboard {
         let mut k = Keyboard {
             names: vec![None; 256],
             status: [0; 256],
@@ -120,7 +124,7 @@ impl Keyboard {
             };
             k.names[code as usize] = Some(name);
         }
-        k.resume(dev, time, window);
+        k.resume(dev.as_deref_mut(), time, window);
         k.status = [0; 256];
         k.last = [0; 256];
         for (index, left, right) in EXTENDED {
@@ -177,7 +181,7 @@ impl Keyboard {
     }
 
     /// `Refresh`: the buffered key events since the last call.
-    pub fn refresh(&mut self, dev: Option<&Device>, time: u32, window: u32) {
+    pub fn refresh(&mut self, mut dev: Option<&mut Device>, time: u32, window: u32) {
         self.last_keys_down = self.keys_down;
         self.last = self.status;
         if self.overflowed {
@@ -191,7 +195,7 @@ impl Keyboard {
         }
         self.overflowed = false;
         let mut data = [InputRecord::default(); 256];
-        let Ok(RecordsRead { count, overflowed }) = read_records(dev, Some(&mut data), 256) else {
+        let Ok(RecordsRead { count, overflowed }) = read_records(dev.as_deref_mut(), Some(&mut data), 256) else {
             return;
         };
         if overflowed {
@@ -228,7 +232,7 @@ impl Keyboard {
     }
 
     /// Rereads the whole state (the buffered events discarded, the modifiers reset).
-    fn recompute(&mut self, dev: Option<&Device>, time: u32, window: u32) {
+    fn recompute(&mut self, dev: Option<&mut Device>, time: u32, window: u32) {
         self.status = [0; 256];
         self.last = [0; 256];
         self.modifiers = 0;
@@ -251,15 +255,15 @@ impl Keyboard {
         }
     }
 
-    pub fn resume(&mut self, dev: Option<&Device>, time: u32, window: u32) {
-        if let Some(d) = dev {
+    pub fn resume(&mut self, mut dev: Option<&mut Device>, time: u32, window: u32) {
+        if let Some(d) = dev.as_deref_mut() {
             d.acquire();
         }
         self.suspended = false;
         self.recompute(dev, time, window);
     }
 
-    pub fn suspend(&mut self, dev: Option<&Device>) {
+    pub fn suspend(&mut self, dev: Option<&mut Device>) {
         if let Some(d) = dev {
             d.unacquire();
         }
@@ -357,7 +361,7 @@ pub struct Mouse {
 
 impl Mouse {
     /// The constructor: resumed (the state read), the buttons cleared, left suspended.
-    pub fn new(dev: Option<&Device>) -> Mouse {
+    pub fn new(mut dev: Option<&mut Device>) -> Mouse {
         let mut m = Mouse {
             buttons: [0; 4],
             last_buttons: [0; 4],
@@ -371,7 +375,7 @@ impl Mouse {
             press_time: [0; 4],
             double: [false; 4],
         };
-        m.resume(dev);
+        m.resume(dev.as_deref_mut());
         m.buttons = [0; 4];
         m.last_buttons = [0; 4];
         m.overflowed = false;
@@ -409,7 +413,7 @@ impl Mouse {
     }
 
     /// Clears the state, then reads the device's buttons and motion directly and flushes its buffer.
-    fn recompute(&mut self, dev: Option<&Device>) {
+    fn recompute(&mut self, dev: Option<&mut Device>) {
         self.state = MouseState::default();
         self.last_state = MouseState::default();
         self.buttons = [0; 4];
@@ -435,12 +439,12 @@ impl Mouse {
     }
 
     /// `Refresh`: the motion since the last call, the wheel and the buttons' presses and releases from the buffer.
-    pub fn refresh(&mut self, dev: Option<&Device>, time: u32, window: u32) {
+    pub fn refresh(&mut self, mut dev: Option<&mut Device>, time: u32, window: u32) {
         self.last_state = self.state;
         self.last_buttons = self.buttons;
         self.changes.iter_mut().for_each(Vec::clear);
         let mut data = [InputRecord::default(); 256];
-        let read = read_records(dev, Some(&mut data), 256);
+        let read = read_records(dev.as_deref_mut(), Some(&mut data), 256);
         self.state.x = 0;
         self.state.y = 0;
         self.state.z = 0;
@@ -487,7 +491,7 @@ impl Mouse {
     }
 
     /// `RefreshXY`: the motion since the last read (zero when buffered movement is off).
-    pub fn refresh_xy(&mut self, dev: Option<&Device>) {
+    pub fn refresh_xy(&mut self, dev: Option<&mut Device>) {
         if let Some(Ok(s)) = dev.map(Device::mouse_state) {
             self.state.x = s.x;
             self.state.y = s.y;
@@ -498,15 +502,15 @@ impl Mouse {
         }
     }
 
-    pub fn resume(&mut self, dev: Option<&Device>) {
-        if let Some(d) = dev {
+    pub fn resume(&mut self, mut dev: Option<&mut Device>) {
+        if let Some(d) = dev.as_deref_mut() {
             d.acquire();
         }
         self.suspended = false;
         self.recompute(dev);
     }
 
-    pub fn suspend(&mut self, dev: Option<&Device>) {
+    pub fn suspend(&mut self, dev: Option<&mut Device>) {
         if let Some(d) = dev {
             d.unacquire();
         }
@@ -602,37 +606,37 @@ mod tests {
 
     #[test]
     fn press_release_and_double_press() {
-        let d = Device::new();
-        let mut k = Keyboard::new(None, Some(&d), 0, 250);
-        k.resume(Some(&d), 0, 250);
+        let mut d = Device::new();
+        let mut k = Keyboard::new(None, Some(&mut d), 0, 250);
+        k.resume(Some(&mut d), 0, 250);
         d.key(0x2a, true);
-        k.refresh(Some(&d), 1000, 250);
+        k.refresh(Some(&mut d), 1000, 250);
         assert!(k.just_pressed(0x2a) && k.just_pressed(0xe1) && k.value(0xe1) == 1);
         assert_eq!(k.modifiers(), 1);
         assert_eq!(k.normalized_value(0xe1), 0x7fff);
         d.key(0x2a, false);
         d.key(0x2a, true);
-        k.refresh(Some(&d), 1300, 250);
+        k.refresh(Some(&mut d), 1300, 250);
         assert_eq!((k.pressed_amount(0x2a), k.unpressed_amount(0x2a)), (1, 1));
         assert!(k.just_double_pressed(0x2a) && !k.just_double_pressed(0xe1));
-        k.refresh(Some(&d), 1400, 250);
+        k.refresh(Some(&mut d), 1400, 250);
         assert!(!k.just_double_pressed(0x2a) && k.value(0x2a) == 1 && k.should_update());
     }
 
     #[test]
     fn mouse_wheel_and_buttons() {
-        let d = Device::new();
-        let mut m = Mouse::new(Some(&d));
-        m.resume(Some(&d));
+        let mut d = Device::new();
+        let mut m = Mouse::new(Some(&mut d));
+        m.resume(Some(&mut d));
         d.mouse_wheel(-240);
         d.mouse_move(3, -4);
         d.mouse_button(1, true);
-        m.refresh(Some(&d), 10, 250);
+        m.refresh(Some(&mut d), 10, 250);
         assert_eq!((m.value(0), m.value(1), m.value(2), m.normalized_value(2)), (3, -4, -240, -2));
         assert!(m.pressed_amount(4) == 1 && m.value(4) == 1 && m.should_update());
         m.set_use_buffered_movement(false);
         d.mouse_move(5, 5);
-        m.refresh_xy(Some(&d));
+        m.refresh_xy(Some(&mut d));
         assert_eq!((m.value(0), m.value(1)), (0, 0));
     }
 }

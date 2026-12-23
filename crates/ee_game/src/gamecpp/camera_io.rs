@@ -78,7 +78,7 @@ impl ScenarioCamera<'_> {
         self.owner.camera.zoom()
     }
     pub(super) fn path_progress(&self) -> (u32, u32) {
-        let count = self.owner.camera.keys().len() as u32;
+        let count = self.owner.camera.edit_keys(|keys| keys.len()) as u32;
         (count, edit_target_fields(&self.owner.camera, |f| f.path_index as u32))
     }
     pub(super) fn reset_path(&self, sim_world: &mut ee_sim::World) {
@@ -597,13 +597,13 @@ impl CameraHost for CameraIoHost<'_> {
             )
     }
     fn key_count(&mut self) -> usize {
-        self.targets.keys().len()
+        self.targets.edit_keys(|keys| keys.len())
     }
     fn key(&mut self, index: usize) -> EeAppCameraKey {
-        self.targets.keys().get(index).copied().unwrap_or_default()
+        self.targets.edit_keys(|keys| keys.get(index).copied()).unwrap_or_default()
     }
     fn clear_keys(&mut self) {
-        self.targets.keys().clear();
+        self.targets.edit_keys(Vec::clear);
     }
     fn flags(&mut self, sim_world: &ee_sim::World) -> u32 {
         switches(
@@ -668,7 +668,7 @@ impl CameraHost for CameraIoHost<'_> {
 #[cfg(not(test))]
 pub(super) fn add_key(owner: &crate::sim_world::WorldCell, key: EeAppCameraKey) {
     if !edit_fields(owner, |f| f.locked) {
-        owner.camera.keys().push(key);
+        owner.camera.edit_keys(|keys| keys.push(key));
     }
 }
 
@@ -946,8 +946,8 @@ mod reading_tests {
         publish(&camera, &targets);
         assert_eq!(targets.zoom(), 0.8125);
         assert_eq!(targets.snapshot().unwrap().mode, 3);
-        targets.keys().push(EeAppCameraKey::default());
-        assert!(other.keys().is_empty());
+        targets.edit_keys(|keys| keys.push(EeAppCameraKey::default()));
+        assert!(other.edit_keys(|keys| keys.is_empty()));
         assert!(other.snapshot().is_none());
         assert_eq!(other.zoom(), 0.0);
         let updated = targets.snapshot().unwrap();

@@ -1,0 +1,8 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -578,4 +578,5 @@
+         end
+     end
++    if #available < #band then return end
+     local ids = {}
+     nearest_first(available, target.x, target.y)

@@ -1,13 +1,11 @@
-//! The open editors' tabs by editor and page. Dispatch clones a tab before
-//! calling reentrant host code.
+//! An editor's tabs by page. Dispatch clones a tab before calling reentrant host code.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use crate::editor::editor_elevation::*;
 use crate::editor::editor_elevation_ffi::*;
 use crate::editor::editor_form::*;
-use crate::editor::editor_form_ffi::current_tab;
+use crate::editor::editor_form_ffi::{current_tab, editor};
 use crate::editor::editor_groups::*;
 use crate::editor::editor_instructions_ffi;
 use crate::editor::editor_map::*;
@@ -20,6 +18,7 @@ use crate::editor::editor_tscreen_ffi::TriggerPages;
 use crate::editor::editor_unit::UnitTab;
 use crate::editor::editor_unit_ffi::*;
 
+#[derive(Clone)]
 enum TabObj {
     Map(Arc<MapTab>),
     Instructions((crate::editor::editor_form::SharedEditorModel, &'static crate::sim_world::WorldCell)),
@@ -30,81 +29,81 @@ enum TabObj {
     Triggers(Arc<TriggerPages>),
 }
 
-/// A registered tab. Registration precedes construction: reentrant reads during setup see no tab.
-type Slot = Arc<OnceLock<TabObj>>;
+/// The tabs an editor form has made and not deleted. The lock is held for one copy or change.
+#[derive(Default)]
+pub(crate) struct Tabs(Mutex<[Option<TabObj>; EditorPage::ALL.len()]>);
 
-static TABS: Mutex<BTreeMap<TabKey, Slot>> = Mutex::new(BTreeMap::new());
+impl Tabs {
+    fn get(&self, page: EditorPage) -> Option<TabObj> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())[page.index()].clone()
+    }
 
-fn tabs() -> MutexGuard<'static, BTreeMap<TabKey, Slot>> {
-    TABS.lock().unwrap_or_else(|e| e.into_inner())
+    /// The tab that was there goes back to the caller: dropping trigger pages can come back here.
+    fn replace(&self, page: EditorPage, tab: Option<TabObj>) -> Option<TabObj> {
+        std::mem::replace(&mut self.0.lock().unwrap_or_else(|e| e.into_inner())[page.index()], tab)
+    }
 }
 
-fn find(key: TabKey) -> Option<Slot> {
-    tabs().get(&key).cloned()
+fn find(key: TabKey) -> Option<TabObj> {
+    editor(key.form)?.tabs.get(key.page)
 }
 
 /// The map tab `key`, if it is one and made.
 pub(crate) fn map_tab(key: TabKey) -> Option<Arc<MapTab>> {
-    match find(key)?.get()? {
-        TabObj::Map(t) => Some(t.clone()),
+    match find(key)? {
+        TabObj::Map(t) => Some(t),
         _ => None,
     }
 }
 
 /// Elevation actions re-anchor the current stroke after the map height changes.
 pub(crate) fn store_mouse_tile(sim_world: &ee_sim::World) {
-    let Some(tab) = current_tab(EditorPage::Elevation).and_then(find) else { return };
-    if let Some(TabObj::Elevation(t)) = tab.get() {
+    if let Some(TabObj::Elevation(t)) = current_tab(EditorPage::Elevation).and_then(find) {
         t.canvas.store_mouse_tile(sim_world);
     }
 }
 
 /// The terrain tab `key`, if it is one and made.
 pub(crate) fn terrain_tab(key: TabKey) -> Option<Arc<TerrainTab>> {
-    match find(key)?.get()? {
-        TabObj::Terrain(t) => Some(t.clone()),
+    match find(key)? {
+        TabObj::Terrain(t) => Some(t),
         _ => None,
     }
 }
 
-/// Clone the tab before dispatch. Build and cancellation callbacks can reenter
-/// the registry, and the form may already be gone when a queued update arrives.
+/// The unit tab `key`, if it is one and made. The form may already be gone when a queued update arrives.
 pub(crate) fn unit_tab(key: TabKey) -> Option<Arc<UnitTab>> {
-    match find(key)?.get()? {
-        TabObj::Units(t) => Some(t.clone()),
+    match find(key)? {
+        TabObj::Units(t) => Some(t),
         _ => None,
     }
 }
 
-/// Return a shared tab without retaining the registry lock across a callback.
+/// The players' tab `key`, if it is one and made.
 pub(crate) fn players_tab(key: TabKey) -> Option<Arc<editor_players_ffi::Tab>> {
-    match find(key)?.get()? {
-        TabObj::Players(t) => Some(t.clone()),
+    match find(key)? {
+        TabObj::Players(t) => Some(t),
         _ => None,
     }
 }
 
-/// Keep all detail pages alive during trigger dispatch and release the
-/// group registry before entering any of the five page callbacks.
+/// The triggers' tab `key`, if it is one and made: all its detail pages stay alive during a dispatch.
 pub(crate) fn trigger_tab(key: TabKey) -> Option<Arc<TriggerPages>> {
-    match find(key)?.get()? {
-        TabObj::Triggers(t) => Some(t.clone()),
+    match find(key)? {
+        TabObj::Triggers(t) => Some(t),
         _ => None,
     }
 }
 
-/// Register the tab `key`, then construct its model without retaining the registry lock.
-pub(crate) fn create(key: TabKey, index: &mut u32, sim_world: &mut ee_sim::World) {
-    let form = key.form;
-    let slot = Slot::default();
-    // The guard ends here: dropping trigger pages can call back into the registry.
-    let previous = tabs().insert(key, slot.clone());
-    drop(previous);
-    if key.page == EditorPage::Units {
+/// Make the tab `page` of `editor`. Reads that come back here during its setup see no tab.
+pub(crate) fn create(editor: &EditorForm, page: EditorPage, index: &mut u32, sim_world: &mut ee_sim::World) {
+    let form = editor.shell();
+    drop(editor.tabs.replace(page, None));
+    if page == EditorPage::Units {
         sim_world.editor.unit_under_mouse = None;
     }
 
-    let obj = match key.page {
+    let tab = match page {
         EditorPage::Map => TabObj::Map(mount_map(form, index)),
         EditorPage::Elevation => TabObj::Elevation(mount_elevation(form, index)),
         EditorPage::Terrain => TabObj::Terrain(mount_terrain(form, index, sim_world)),
@@ -113,15 +112,12 @@ pub(crate) fn create(key: TabKey, index: &mut u32, sim_world: &mut ee_sim::World
         EditorPage::Players => TabObj::Players(editor_players_ffi::create(form, index, sim_world)),
         EditorPage::Instructions => TabObj::Instructions(editor_instructions_ffi::create(form, index)),
     };
-    // Only this constructor can initialize this particular slot.
-    let _ = slot.set(obj);
+    editor.tabs.replace(page, Some(tab));
 }
 
 /// Unregister before callbacks.
-pub(crate) fn remove(key: TabKey, sim_world: &mut ee_sim::World) {
-    let removed = tabs().remove(&key);
-    let Some(slot) = removed else { return };
-    match slot.get() {
+pub(crate) fn remove(editor: &EditorForm, page: EditorPage, sim_world: &mut ee_sim::World) {
+    match &editor.tabs.replace(page, None) {
         Some(TabObj::Elevation(t)) => t.canvas.cancel(),
         Some(TabObj::Terrain(t)) => t.canvas.cancel(),
         Some(TabObj::Units(t)) => {
@@ -136,9 +132,8 @@ pub(crate) fn dispatch(key: TabKey, call: GroupCall, sim_world: &mut ee_sim::Wor
     if !overrides(key.page, call) {
         return;
     }
-    let Some(slot) = find(key) else { return };
-    let Some(obj) = slot.get() else { return };
-    match (obj, call) {
+    let Some(tab) = find(key) else { return };
+    match (&tab, call) {
         (TabObj::Map(t), _) => refresh_files(t),
         (TabObj::Elevation(t), GroupCall::Leave) => t.canvas.cancel(),
         (TabObj::Elevation(t), GroupCall::MouseMove(at)) => {

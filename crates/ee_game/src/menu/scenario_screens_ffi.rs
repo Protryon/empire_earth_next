@@ -20,11 +20,14 @@ thread_local! {
     static SCENARIO_SCREENS: RefCell<ScenarioScreens> = const { RefCell::new(ScenarioScreens::new()) };
 }
 
-/// One of the two forms' events; false for another form's.
-pub(crate) fn dispatch(_host: &mut Form, event: u32, world: &mut World) -> bool {
-    is_scenario_event(event)
-        && SCENARIO_SCREENS
-            .with(|state| crate::menu::scenario_screens::dispatch(&mut Form::model(), state, event, world))
+/// An event of the campaign scenario select form.
+pub(crate) fn run_campaign_event(event: CampaignEvent, world: &mut World) {
+    campaign_event(&mut Form::model(), event, world);
+}
+
+/// An event of the scenario intro form.
+pub(crate) fn run_intro_event(event: IntroEvent, world: &mut World) {
+    SCENARIO_SCREENS.with(|state| intro_event(&mut Form::model(), state, event, world));
 }
 
 /// `f` on the campaign scenario select screen's model.
@@ -66,7 +69,7 @@ impl CampaignHost for Form {
         select(|m| m.set_display_mode(SC_CS_DIFFICULTY, 1));
         select(|m| m.set_display_mode(SC_CS_DIFFICULTY_LABEL, 1));
     }
-    fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: u32) {
+    fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: CampaignEvent) {
         // (a button's press is the iced screen's)
         if trigger == CampaignTrigger::SelectionChanged {
             select(|m| m.set_selection_event(control, event));
@@ -237,10 +240,10 @@ impl IntroHost for Form {
             }
         }
     }
-    fn post_event(&mut self, event: u32, _: &mut World) {
+    fn post_event(&mut self, event: IntroEvent, _: &mut World) {
         game_calls::post_event(&mut Ffi, event);
     }
-    fn queue_event(&mut self, event: u32) {
+    fn queue_event(&mut self, event: IntroEvent) {
         crate::iced_ui::queue_nav_event(event);
     }
     fn open_scenario_load(&mut self, world: &mut World) {

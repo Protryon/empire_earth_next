@@ -459,7 +459,6 @@ fn alerts_resolve_owner_and_distinguish_a_projectile_from_a_converter() {
     source.rts.mTileX = -5;
     source.rts.mTileY = 6;
     let (id, attacker) = w.units_mut().insert_unit(source, false);
-    let attacker = attacker;
     let text = UnitAlert::Text(19).prepare(&w, &victim).unwrap();
     assert_eq!((text.player, text.kind, text.text, text.from), (handle, 2, 19, (-10000, -10000)));
     let damage = UnitAlert::Attack(Some(attacker)).prepare(&w, &victim).unwrap();
@@ -497,7 +496,6 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
     unit.rts.mTileX = 10;
     unit.rts.mTileY = 11;
     let (_, u) = w.units_mut().insert_unit(unit, false);
-    let u = u;
     let missing = crate::ids::UnitHandle::fixture(usize::MAX);
     assert!(UnitAlert::Conversion(missing).begin(&mut w, u).is_none());
     assert!(w.player(slot).unwrap().events.deferred.is_none());

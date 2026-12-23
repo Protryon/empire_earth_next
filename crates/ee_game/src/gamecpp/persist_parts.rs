@@ -15,7 +15,7 @@ use std::ffi::CStr;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
-use ee_sim::ids::CastHandle;
+use ee_sim::ids::{CalamityHelperHandle, CastHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::tech::calamity_record::RepairedCasts;
 use ee_sim::wide_text::WideText;
@@ -843,7 +843,11 @@ pub fn pch_load(
 
 /// `EEPCalamityHelper::RepairPointers`: the loaded calamities reconnected to their caster and target units and their
 /// media loaded (those whose units are gone deleted); then the contagions reconnected.
-pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P, sim_world: &mut ee_sim::World) -> i32 {
+pub fn pch_repair(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    helper: CalamityHelperHandle,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let Some(staged) = live(helper, sim_world).staged.take() else {
         return 0;
     };
@@ -858,7 +862,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P, s
 }
 
 /// The helper of the staged game or of the world.
-fn live(helper: P, sim_world: &mut ee_sim::World) -> &mut CalamityHelper {
+fn live(helper: CalamityHelperHandle, sim_world: &mut ee_sim::World) -> &mut CalamityHelper {
     sim_world.calamity_helpers.get_mut(helper).expect("live calamity helper")
 }
 
@@ -911,10 +915,7 @@ fn save_active_calamities(list: &[CastHandle], file: Pf, sim_world: &ee_sim::Wor
 pub(crate) fn calamity_owner(
     sim_world: &ee_sim::World,
 ) -> Option<std::sync::Arc<ee_sim::world::environment::Environment>> {
-    let helper = sim_world.world_record.mCalamityHelper;
-    if helper == 0 {
-        return None;
-    }
+    let helper = sim_world.world_record.mCalamityHelper?;
     sim_world.calamity_helpers.get(helper).expect("live calamity helper").owner.clone()
 }
 
@@ -1002,13 +1003,13 @@ mod tests {
         for (world, owner) in [(&mut first, true), (&mut second, false)] {
             assert!(calamity_owner(world).is_none());
             let owner = owner.then(|| world.shared.environment.clone());
-            world.world_record.mCalamityHelper = world.calamity_helpers.insert(CalamityHelper::new(owner));
+            world.world_record.mCalamityHelper = Some(world.calamity_helpers.insert(CalamityHelper::new(owner)));
         }
         assert!(calamity_owner(&second).is_none());
         let in_flight = calamity_owner(&first).unwrap();
         let retired = Arc::downgrade(&in_flight);
-        drop(first.calamity_helpers.remove(first.world_record.mCalamityHelper));
-        let pending = second.world_record.mCalamityHelper;
+        drop(first.calamity_helpers.remove(first.world_record.mCalamityHelper.unwrap()));
+        let pending = second.world_record.mCalamityHelper.unwrap();
         live(pending, &mut second).owner = Some(second.shared.environment.clone());
         assert!(!Arc::ptr_eq(&in_flight, &calamity_owner(&second).unwrap()));
         assert_eq!(first.active_casts.active_handles(), [live_handle]);

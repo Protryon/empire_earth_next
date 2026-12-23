@@ -21,12 +21,7 @@ use iced_widget::{button, column, container, image, row, text_input, Space, Stac
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::civilization::civ_builder::{
-    EE_SCREENS_CB_ACCEPT_CHANGES, EE_SCREENS_CB_ACCEPT_CHANGE_NAME, EE_SCREENS_CB_ACCEPT_LOAD,
-    EE_SCREENS_CB_ACCEPT_SAVE, EE_SCREENS_CB_CANCEL_CHANGES, EE_SCREENS_CB_CANCEL_LOAD, EE_SCREENS_CB_CANCEL_NAME,
-    EE_SCREENS_CB_CANCEL_SAVE, EE_SCREENS_CB_DELETE, EE_SCREENS_CB_SAVE_NAME_SELECTED, EE_SCREENS_CB_SHOW_CHANGE_NAME,
-    EE_SCREENS_CB_SHOW_LOAD, EE_SCREENS_CB_SHOW_SAVE,
-};
+use crate::civilization::civ_builder::CivBuilderEvent;
 use crate::civilization::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_POINTS, TOKEN_UPGRADE, TOKEN_VALUE};
 use crate::civilization::civ_whole::IDS_SPECIAL_POWERS;
 
@@ -1129,7 +1124,7 @@ pub enum HelpTarget {
 /// Messages produced by Civilization Builder widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
-    Press(u32),
+    Press(CivBuilderEvent),
     Hover(HelpTarget, bool),
     BuyUpgrade(u32),
     ReturnUpgrade(u32),
@@ -1145,7 +1140,7 @@ pub enum Message {
 /// Actions returned to the UI thread for dispatch through `civilization::civ_builder` / `civilization::civ_whole`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    Event(u32),
+    Event(CivBuilderEvent),
     BuyUpgrade {
         line: u32,
     },
@@ -1161,7 +1156,7 @@ pub enum Action {
         form: u32,
         control: u32,
         line: u32,
-        event: Option<u32>,
+        event: Option<CivBuilderEvent>,
     },
     /// The list's first line shown (form, control) set (its scroll bar moved).
     Scroll {
@@ -1478,14 +1473,14 @@ impl CivBuilderScreen {
                 }
                 vec![Action::SetEditText { form: FORM_CIV_NAME, control: CTL_NEW_NAME_EDIT, text }]
             }
-            Message::NameDialogSubmit => vec![Action::Event(EE_SCREENS_CB_ACCEPT_CHANGE_NAME)],
+            Message::NameDialogSubmit => vec![Action::Event(CivBuilderEvent::AcceptChangeName)],
             Message::SaveNameInput(text) => {
                 if let DialogSnapshot::Save { name, .. } = &mut self.snap.dialog {
                     *name = text.clone();
                 }
                 vec![Action::SetEditText { form: FORM_CIV_SAVE, control: CTL_SAVE_NAME_EDIT, text }]
             }
-            Message::SaveNameSubmit => vec![Action::Event(EE_SCREENS_CB_ACCEPT_SAVE)],
+            Message::SaveNameSubmit => vec![Action::Event(CivBuilderEvent::AcceptSave)],
             Message::SelectSaveFile(idx) => {
                 if let DialogSnapshot::Save { files, selected, name, .. } = &mut self.snap.dialog {
                     *selected = Some(idx);
@@ -1497,7 +1492,7 @@ impl CivBuilderScreen {
                     form: FORM_CIV_SAVE,
                     control: CTL_SAVE_FILE_LIST,
                     line: idx as u32,
-                    event: Some(EE_SCREENS_CB_SAVE_NAME_SELECTED),
+                    event: Some(CivBuilderEvent::SaveNameSelected),
                 }]
             }
             Message::SelectLoadFile(idx) => {
@@ -1734,7 +1729,7 @@ impl CivBuilderScreen {
             let elem: Element<'_, Message, R> = if interactive {
                 let flat = theme::flat_button_skin(0.75, 13.0 * sy);
                 FlatButton::new(flat, "new_civ", main.new_civ_label.clone())
-                    .on_press(Message::Press(EE_SCREENS_CB_SHOW_CHANGE_NAME))
+                    .on_press(Message::Press(CivBuilderEvent::ShowChangeName))
                     .into()
             } else {
                 container(placed(tk.label(
@@ -1763,7 +1758,7 @@ impl CivBuilderScreen {
             let r = bitmap_rect(RECT_LOAD_BTN, size);
             let elem: Element<'_, Message, R> = if interactive {
                 SkinnedButton::new(self.assets.load_skin.clone(), "load_civ", "")
-                    .on_press(Message::Press(EE_SCREENS_CB_SHOW_LOAD))
+                    .on_press(Message::Press(CivBuilderEvent::ShowLoad))
                     .on_hover(|over| Message::Hover(HelpTarget::Load, over))
                     .into()
             } else {
@@ -1956,7 +1951,7 @@ impl CivBuilderScreen {
             let r = bitmap_rect(RECT_SAVE_BTN, size);
             let elem: Element<'_, Message, R> = if interactive {
                 SkinnedButton::new(self.assets.save_skin.clone(), "save_civ", "")
-                    .on_press(Message::Press(EE_SCREENS_CB_SHOW_SAVE))
+                    .on_press(Message::Press(CivBuilderEvent::ShowSave))
                     .on_hover(|over| Message::Hover(HelpTarget::Save, over))
                     .into()
             } else {
@@ -1974,7 +1969,7 @@ impl CivBuilderScreen {
             let r = bitmap_rect(RECT_EXIT_BTN, size);
             let elem: Element<'_, Message, R> = if interactive {
                 SkinnedButton::new(self.assets.exit_skin.clone(), "exit_civ", "")
-                    .on_press(Message::Press(EE_SCREENS_CB_CANCEL_CHANGES))
+                    .on_press(Message::Press(CivBuilderEvent::CancelChanges))
                     .on_hover(|over| Message::Hover(HelpTarget::Exit, over))
                     .into()
             } else {
@@ -1992,7 +1987,7 @@ impl CivBuilderScreen {
             let r = bitmap_rect(RECT_ACCEPT_BTN, size);
             let elem: Element<'_, Message, R> = if interactive {
                 SkinnedButton::new(self.assets.accept_skin.clone(), "accept_civ", "")
-                    .on_press(Message::Press(EE_SCREENS_CB_ACCEPT_CHANGES))
+                    .on_press(Message::Press(CivBuilderEvent::AcceptChanges))
                     .on_hover(|over| Message::Hover(HelpTarget::Accept, over))
                     .into()
             } else {
@@ -2260,7 +2255,7 @@ impl CivBuilderScreen {
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "new_civ_ok", ok_label.clone())
                         .placed_label(tk.button(ok_label, r, btn_font(2), 2.0, Color::WHITE))
-                        .on_press(Message::Press(EE_SCREENS_CB_ACCEPT_CHANGE_NAME)),
+                        .on_press(Message::Press(CivBuilderEvent::AcceptChangeName)),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -2271,7 +2266,7 @@ impl CivBuilderScreen {
                 layers.push(theme::place(
                     FlatButton::new(flat, "new_civ_cancel", cancel_label.clone())
                         .placed_label(tk.button(cancel_label, r, btn_font(3), 2.0, Color::WHITE))
-                        .on_press(Message::Press(EE_SCREENS_CB_CANCEL_NAME)),
+                        .on_press(Message::Press(CivBuilderEvent::CancelName)),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -2351,7 +2346,7 @@ impl CivBuilderScreen {
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "save_delete", delete_label.clone())
                         .placed_label(tk.button(delete_label, r, btn_font(2), 2.0, Color::WHITE))
-                        .on_press(Message::Press(EE_SCREENS_CB_DELETE)),
+                        .on_press(Message::Press(CivBuilderEvent::Delete)),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -2362,7 +2357,7 @@ impl CivBuilderScreen {
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "save_ok", save_label.clone())
                         .placed_label(tk.button(save_label, r, btn_font(3), 2.0, Color::WHITE))
-                        .on_press(Message::Press(EE_SCREENS_CB_ACCEPT_SAVE)),
+                        .on_press(Message::Press(CivBuilderEvent::AcceptSave)),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -2373,7 +2368,7 @@ impl CivBuilderScreen {
                 layers.push(theme::place(
                     FlatButton::new(flat, "save_cancel", cancel_label.clone())
                         .placed_label(tk.button(cancel_label, r, btn_font(4), 2.0, Color::WHITE))
-                        .on_press(Message::Press(EE_SCREENS_CB_CANCEL_SAVE)),
+                        .on_press(Message::Press(CivBuilderEvent::CancelSave)),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -2434,7 +2429,7 @@ impl CivBuilderScreen {
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "load_delete", delete_label.clone())
                         .placed_label(tk.button(delete_label, r, btn_font(2), 2.0, Color::WHITE))
-                        .on_press(Message::Press(EE_SCREENS_CB_DELETE)),
+                        .on_press(Message::Press(CivBuilderEvent::Delete)),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -2445,7 +2440,7 @@ impl CivBuilderScreen {
                 layers.push(theme::place(
                     FlatButton::new(flat.clone(), "load_ok", load_label.clone())
                         .placed_label(tk.button(load_label, r, btn_font(3), 2.0, Color::WHITE))
-                        .on_press(Message::Press(EE_SCREENS_CB_ACCEPT_LOAD)),
+                        .on_press(Message::Press(CivBuilderEvent::AcceptLoad)),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),
@@ -2456,7 +2451,7 @@ impl CivBuilderScreen {
                 layers.push(theme::place(
                     FlatButton::new(flat, "load_cancel", cancel_label.clone())
                         .placed_label(tk.button(cancel_label, r, btn_font(3), 2.0, Color::WHITE))
-                        .on_press(Message::Press(EE_SCREENS_CB_CANCEL_LOAD)),
+                        .on_press(Message::Press(CivBuilderEvent::CancelLoad)),
                     r.x,
                     r.y,
                     Length::Fixed(r.width),

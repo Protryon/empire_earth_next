@@ -15,7 +15,7 @@ pub use super::global_objects::{edit_options, edit_options_player, options, opti
 
 /// The numbers of a live calamity class.
 pub fn calamity_class(class: Option<CalamityClassHandle>, sim_world: &ee_sim::World) -> &EeCalamityClassFields {
-    &sim_world.calamity_class_records.get(CalamityClassHandle::opt_raw(class)).expect("live record key").fields
+    &class.and_then(|class| sim_world.calamity_class_records.get(class)).expect("live record key").fields
 }
 
 /// A copy of the world's game options' plain members.

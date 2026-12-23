@@ -8,6 +8,7 @@ use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId};
 
 /// Acquires [`crate::gamecpp::world_write_lock`] when the calling thread holds no [`crate::sim_world`] guard yet.
 pub(crate) struct WorldWriteIfUnlocked {
@@ -184,13 +185,14 @@ impl LoadHost for Worker<'_> {
         work(self)
     }
 
-    fn player(&mut self, slot: u32) -> usize {
-        self.owner.command(|world| crate::gamecpp::records::player_at(world, slot as usize) as usize)
+    fn player(&mut self, id: PlayerId) -> Option<PlayerHandle> {
+        self.owner
+            .command(|world| PlayerHandle::from_raw(crate::gamecpp::records::player_at(world, id.index()) as usize))
     }
 
-    fn class(&mut self, index: u32) -> Option<PlacementClass> {
+    fn class(&mut self, class: ClassId) -> Option<PlacementClass> {
         self.owner.command(|world| {
-            crate::gamecpp::records::with_class_at_in(world, index as usize, |class| PlacementClass {
+            crate::gamecpp::records::with_class_at_in(world, class.index(), |class| PlacementClass {
                 name_id: class.fields().get().mNameStringID as i64,
                 unit_type: class.unit_type() as i32,
                 land_building: is_land_building(class.category() as u32),
@@ -217,24 +219,16 @@ impl LoadHost for Worker<'_> {
         });
     }
 
-    fn make_ghost(&mut self, player: usize, unit_type: i32, turned: bool) {
+    fn make_ghost(&mut self, player: PlayerHandle, unit_type: i32, turned: bool) {
         self.owner.command(|world| {
             let angle = if turned { crate::editor::editor_unit_ffi::placement_angle() } else { 0.0 };
             let ghosts = &mut crate::gamecpp::ghost_preview::footprint(self.owner, self.preview);
-            ee_sim::units::ghost_make::create(
-                ghosts,
-                i64::from(unit_type),
-                ee_sim::ids::PlayerHandle::from_raw(player),
-                angle,
-                false,
-                world,
-            );
+            ee_sim::units::ghost_make::create(ghosts, i64::from(unit_type), Some(player), angle, false, world);
         });
     }
 
-    fn reload_tech(&mut self, player: usize, full: bool) {
+    fn reload_tech(&mut self, player: PlayerHandle, full: bool) {
         use ee_sim::units::player_rest::{ReloadProgress, TechTreeReload};
-        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
         self.owner.command(|world| {
             let mut reload = TechTreeReload::new(player, full);
             loop {
@@ -256,22 +250,19 @@ impl LoadHost for Worker<'_> {
         });
     }
 
-    fn add_pending_units(&mut self, player: usize) {
-        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
+    fn add_pending_units(&mut self, player: PlayerHandle) {
         self.owner.command(|world| {
             ee_sim::units::player_units::add_pending_units(self.owner, player, false, false, world);
         });
     }
 
-    fn remove_killed_units(&mut self, player: usize) {
-        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
+    fn remove_killed_units(&mut self, player: PlayerHandle) {
         self.owner.command(|world| {
             ee_sim::units::player_roster::remove_killed_units(self.owner, player, world);
         });
     }
 
-    fn release_pending_units(&mut self, player: usize) {
-        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
+    fn release_pending_units(&mut self, player: PlayerHandle) {
         self.owner.command(|world| {
             ee_sim::units::player_units::release_pending_units(self.owner, player, world);
         });
@@ -305,16 +296,12 @@ impl LoadHost for Worker<'_> {
         self.owner.command(|_| ui_objects::ui_post_event(event));
     }
 
-    fn show_loaded(&mut self, object: usize) {
+    fn show_loaded(&mut self, load: GameAction) {
         self.owner.command(|_| {
             if let Some(ui) = ui_objects::ui() {
-                UiSignal::QuickLoad(GameAction::held(object)).post_to(&ui);
+                UiSignal::QuickLoad(load).post_to(&ui);
             }
         });
-    }
-
-    fn release_object(&mut self, object: usize) {
-        self.owner.command(|world| discard_post(LoadJob::ShowLoaded(object), world));
     }
 }
 
@@ -324,13 +311,6 @@ pub(crate) fn run_worker(
     preview: &ee_sim::app::ghosts::GhostPreview,
 ) {
     main(&mut Worker { owner, preview }, inbox);
-}
-
-/// Return the reference a job holds when it will not run, or has run.
-pub(crate) fn discard_post(job: LoadJob, sim_world: &mut ee_sim::World) {
-    if let LoadJob::ShowLoaded(object) = job {
-        crate::gamecpp::game_actions_cpp_host::release(object, sim_world);
-    }
 }
 
 pub(crate) fn run_localization(

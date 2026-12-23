@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 
 use crate::menu::menu_event::MenuEvent;
+use crate::menu::scenario_screens::CampaignEvent;
 use crate::menu::single_player::{self, EeScreensSinglePlayerSlot};
 
 /// The picker preloads the three regular campaigns. The tutorial loads on demand.
@@ -404,8 +405,8 @@ fn start_campaign<H: MenuHost>(
     host.set_campaign(CampaignField::Description, &description, sim_world);
     host.apply(MenuEffect::UnlockScenarios(campaign == BuiltInCampaign::Tutorial), sim_world);
     host.set_campaign(CampaignField::FirstScenario, &first, sim_world);
-    host.set_open_event(FORM_CAMPAIGN_SELECT, crate::menu::scenario_screens::EE_SCREENS_CS_OPEN.into(), sim_world);
-    host.set_close_event(FORM_CAMPAIGN_SELECT, crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE.into(), sim_world);
+    host.set_open_event(FORM_CAMPAIGN_SELECT, CampaignEvent::Open.into(), sim_world);
+    host.set_close_event(FORM_CAMPAIGN_SELECT, CampaignEvent::Close.into(), sim_world);
     match host.string_checked(IDS_PLEASE_WAIT, sim_world) {
         Some(text) => {
             host.message(&text, false, sim_world);
@@ -426,7 +427,7 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
         MenuCommand::Settings => {
             host.set_open_event(
                 FORM_GAME_SETTINGS,
-                crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN.into(),
+                crate::menu::settings_form::SettingsEvent::OpenInMenu.into(),
                 sim_world,
             );
             host.push(FORM_GAME_SETTINGS, sim_world);
@@ -494,16 +495,8 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
             }
         }
         MenuCommand::CustomCampaign => {
-            host.set_open_event(
-                FORM_CUSTOM_CAMPAIGN,
-                crate::menu::custom_campaign::EE_SCREENS_CC_OPEN.into(),
-                sim_world,
-            );
-            host.set_close_event(
-                FORM_CUSTOM_CAMPAIGN,
-                crate::menu::custom_campaign::EE_SCREENS_CC_CLOSE.into(),
-                sim_world,
-            );
+            host.set_open_event(FORM_CUSTOM_CAMPAIGN, crate::menu::custom_campaign::Command::Open.into(), sim_world);
+            host.set_close_event(FORM_CUSTOM_CAMPAIGN, crate::menu::custom_campaign::Command::Closed.into(), sim_world);
             host.switch_to(FORM_CUSTOM_CAMPAIGN, sim_world);
         }
     }

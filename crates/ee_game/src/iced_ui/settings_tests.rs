@@ -4,11 +4,8 @@
 
 use super::*;
 use crate::menu::settings::EeScreensVideoMode;
-use crate::menu::settings_form::{
-    event_for_control, EeScreensSettingsRecord, EE_SCREENS_GS_ADVANCED_CHANGED, EE_SCREENS_GS_IN_GAME_OK,
-    EE_SCREENS_GS_OUT_OF_GAME_OK, EE_SCREENS_GS_PORT_QUALITY,
-};
-use crate::menu::settings_model::{specs, SettingsControls, Trigger, TRIGGER_BUTTON_UP, TRIGGER_SELECTION};
+use crate::menu::settings_form::{EeScreensSettingsRecord, SettingsEvent};
+use crate::menu::settings_model::{specs, SettingsControls, Trigger};
 use iced_core::{Rectangle, Settings, Theme};
 use iced_test::simulator::Simulator;
 use SettingsAct::{Check, Click, Pick, Radio, Range};
@@ -211,7 +208,7 @@ impl SettingsHost for FakeSettingsHost {
     fn control_id(&mut self, _: u32) -> u32 {
         0
     }
-    fn trigger(&mut self, _: u32, _: u32, _: u32) {
+    fn trigger(&mut self, _: u32, _: Trigger, _: SettingsEvent) {
         self.mutations += 1;
     }
     fn slider_label(&mut self, _: u32, _: u32, _: Option<u32>, _sim_world: &mut ee_sim::World) {
@@ -276,11 +273,11 @@ impl SettingsHost for FakeSettingsHost {
 fn settings_model() -> SettingsControls {
     let mut controls = SettingsControls::default();
     controls.build(specs(&UiDb::repo(), FORM_SETTINGS, &mut |_| Vec::new()));
-    controls.set_trigger(CTL_QUALITY, Trigger { kind: TRIGGER_SELECTION, event: EE_SCREENS_GS_PORT_QUALITY });
+    controls.set_trigger(CTL_QUALITY, Trigger::Selection, SettingsEvent::QualityPicked);
     controls
 }
 
-fn check_event(screen: &mut SettingsScreen, model: &mut SettingsControls, message: Message, expected: u32) {
+fn check_event(screen: &mut SettingsScreen, model: &mut SettingsControls, message: Message, expected: SettingsEvent) {
     let action = screen.update(message).expect("a control operation");
     assert!(action.plays_click_sound());
     model.act(action.control, action.act);
@@ -317,14 +314,14 @@ fn tab_and_button_events_come_from_the_model() {
     let mut controls = settings_model();
     assert_eq!(s.active_tab(), Tab::Video);
     for (tab, event) in [(Tab::Audio, 49), (Tab::Interface, 50), (Tab::Video, 48)] {
-        check_event(&mut s, &mut controls, Message::SelectTab(tab), event_for_control(event));
+        check_event(&mut s, &mut controls, Message::SelectTab(tab), SettingsEvent::of_control(event).unwrap());
         assert_eq!(s.active_tab(), tab);
     }
     for (message, event) in [(Message::Cancel, 46), (Message::RestoreDefaults, 47), (Message::TestSound, 84)] {
-        check_event(&mut s, &mut controls, message, event_for_control(event));
+        check_event(&mut s, &mut controls, message, SettingsEvent::of_control(event).unwrap());
     }
-    for event in [EE_SCREENS_GS_OUT_OF_GAME_OK, EE_SCREENS_GS_IN_GAME_OK] {
-        controls.set_trigger(18, Trigger { kind: TRIGGER_BUTTON_UP, event });
+    for event in [SettingsEvent::AcceptInMenu, SettingsEvent::AcceptInGame] {
+        controls.set_trigger(18, Trigger::ButtonUp, event);
         check_event(&mut s, &mut controls, Message::Ok, event);
     }
     assert_eq!(s.update(Message::Hover(None)), None);
@@ -342,11 +339,11 @@ fn one_trigger_per_detail_or_music_quality_change() {
         Message::BattlefieldAmbients(false),
         Message::BattlefieldAmbients(true),
     ] {
-        check_event(&mut s, &mut controls, message, EE_SCREENS_GS_ADVANCED_CHANGED);
+        check_event(&mut s, &mut controls, message, SettingsEvent::DetailChanged);
     }
-    check_event(&mut s, &mut controls, Message::QualityPreset(2), EE_SCREENS_GS_PORT_QUALITY);
+    check_event(&mut s, &mut controls, Message::QualityPreset(2), SettingsEvent::QualityPicked);
     for (quality, event) in [(MusicQuality::Off, 78), (MusicQuality::Low, 77), (MusicQuality::High, 76)] {
-        check_event(&mut s, &mut controls, Message::MusicQuality(quality), event_for_control(event));
+        check_event(&mut s, &mut controls, Message::MusicQuality(quality), SettingsEvent::of_control(event).unwrap());
         let again = s.update(Message::MusicQuality(quality)).unwrap();
         controls.act(again.control, again.act);
         assert!(controls.fired.is_empty());
@@ -424,7 +421,10 @@ fn volume_drags_fire_one_model_event_per_change_and_no_button_click() {
             assert!(!actions[0].plays_click_sound());
             assert_eq!(*action, Action::new(control, Range(value)));
             controls.act(action.control, action.act);
-            assert_eq!(controls.fired.pop_front(), changed.then_some((event_for_control(event), control)));
+            assert_eq!(
+                controls.fired.pop_front(),
+                changed.then_some((SettingsEvent::of_control(event).unwrap(), control))
+            );
             assert!(controls.fired.is_empty());
         }
     }

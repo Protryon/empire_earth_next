@@ -194,7 +194,7 @@ pub(super) fn resume(
     driver: Driver,
     saved: MatchArchive<'_>,
     reservations: u32,
-    weather: (usize, i32),
+    weather: (ee_sim::ids::EnvironmentHandle, i32),
 ) -> io::Result<(Driver, Match)> {
     let ai = saved.ai.as_ref().ok_or(io::ErrorKind::InvalidData)?;
     let opponent = Opponent::install(&driver.store, Some(ai))?;

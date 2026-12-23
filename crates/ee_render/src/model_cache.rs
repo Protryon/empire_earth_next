@@ -384,11 +384,7 @@ impl ModelCache {
     /// The cached root of `key`, else the model found on `path` (the data path's `FSPath`) with the frames it shares
     /// (frame -> offset to the frame whose vertices it uses), stored and cached. The original looked for the name alone
     /// (`LoadModel(name, shared)`), so a graphic could get the frame list of another one that had loaded first.
-    pub fn load(
-        &self,
-        path: Option<&std::sync::Mutex<ee_base::fs::path_obj::FsPath>>,
-        key: &ModelKey,
-    ) -> Result<ModelHandle, LoadError> {
+    pub fn load(&self, path: Option<&ee_base::fs::path_obj::FsPath>, key: &ModelKey) -> Result<ModelHandle, LoadError> {
         let _loading = self.loading.lock();
         if let Some(&h) = self.nodes().roots.get(key) {
             return Ok(h);

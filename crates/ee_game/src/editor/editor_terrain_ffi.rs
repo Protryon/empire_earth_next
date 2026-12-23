@@ -10,12 +10,12 @@ use super::editor_selt::LoadJob;
 use super::editor_terrain::{TerrainChange, TerrainHost, TerrainTab};
 
 impl TerrainHost for CanvasHost {
-    fn post(&mut self, change: TerrainChange, world: &mut ee_sim::World) {
+    fn post(&mut self, change: TerrainChange, _: &mut ee_sim::World) {
         let job = match change {
             TerrainChange::Load(id) => LoadJob::LoadTerrain(id as u32),
             TerrainChange::Unload(id) => LoadJob::UnloadTerrain(id as u32),
         };
-        super::editor_selt_direct::post_editor(job, world);
+        super::editor_selt_direct::post_editor(job);
     }
 }
 

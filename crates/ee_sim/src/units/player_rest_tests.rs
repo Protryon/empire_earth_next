@@ -236,7 +236,6 @@ fn goal_completion_decides_on_the_live_group_before_callbacks() {
 fn a_zero_camouflage_delay_is_distinct_from_disabling_the_power() {
     let mut w = crate::World::new();
     let (id, unit) = w.units_mut().insert_unit(Box::new(crate::world::unit::Unit::new(true)), false);
-    let unit = unit;
     let c = &mut w.units_mut().get_mut(id).unwrap().complex;
     c.mIsCloakable = true;
     c.mIsCloaked = true;
@@ -761,7 +760,6 @@ fn death_series_reads_the_live_class_and_ignores_missing_units() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(id);
     let (id, unit) = world.units_mut().insert_unit(unit, false);
-    let unit = unit;
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     assert_eq!(death_series(&world, unit), 14);
     world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
