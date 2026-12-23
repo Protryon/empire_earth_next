@@ -378,7 +378,7 @@ fn world_replace_player(
     w: P,
     index: u32,
     (major, minor): (u32, u32),
-    map_handle: u64,
+    map: Option<ee_sim::ids::MapHandle>,
     sim_world: &mut ee_sim::World,
 ) {
     let memory = super::persistent::MemFile::new(1000, 1);
@@ -420,7 +420,7 @@ fn world_replace_player(
     let mut pending = ee_sim::units::player_units::PlayerStartup::new(replacement, tree, None);
     ({
         let world = &mut *sim_world;
-        pending.resume_in(world, map_handle, false)
+        pending.resume_in(world, map, false)
     });
     rts_release_pending(owner, new, sim_world);
     #[cfg(not(test))]
@@ -1025,8 +1025,10 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
         };
         let mut startup = ee_sim::units::player_units::PlayerStartup::new(player, tree, Some(epochs));
         loop {
-            let (map, effects) =
-                (sim_world.staged_game.fields.mMap as u64, !sim_world.staged_game.fields.mIsLoadedGame);
+            let (map, effects) = (
+                ee_sim::ids::MapHandle::from_raw(sim_world.staged_game.fields.mMap),
+                !sim_world.staged_game.fields.mIsLoadedGame,
+            );
             let next = {
                 let world = &mut *sim_world;
                 startup.resume_in(world, map, effects)
@@ -1075,7 +1077,14 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
             let player = sim_world.staged_game.players[i].expect("loaded player");
             repair_loaded_player(owner, player, &mut roster, sim_world);
             if pb::RosterRepair::needs_replacement(sim_world, player) {
-                world_replace_player(owner, w, i as u32, version, sim_world.staged_game.fields.mMap as u64, sim_world);
+                world_replace_player(
+                    owner,
+                    w,
+                    i as u32,
+                    version,
+                    ee_sim::ids::MapHandle::from_raw(sim_world.staged_game.fields.mMap),
+                    sim_world,
+                );
             }
             i += 1;
         }

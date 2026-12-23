@@ -135,7 +135,7 @@ impl Herds {
                 let mut f = world.areas().herd_fields(handle).ok_or("missing herd")?.clone();
                 if !seen.insert(handle)
                     || f.mPlayer != player.as_handle()
-                    || f.mPathRequest != 0
+                    || f.mPathRequest.is_some()
                     || f.mLists.loaded_tiles.is_some()
                     || f.mAnimal != world.data().animal_handle(f.mAnimalID as i32)
                 {

@@ -256,7 +256,13 @@ pub(crate) fn preview_wall_rust(
     let mut corners = vec![0 as i32; long_tiles.len()];
     let world = sim_world.rts_record;
     let world_player = world.mPlayers[player as usize];
-    sys::ee_units_uu_pick_wall_pieces(owner, world.mMap as usize as u64, &long_tiles, &mut corners, sim_world);
+    sys::ee_units_uu_pick_wall_pieces(
+        owner,
+        ee_sim::ids::MapHandle::from_raw(world.mMap),
+        &long_tiles,
+        &mut corners,
+        sim_world,
+    );
     ee_sim::units::ghost_make::build_wall_ghosts(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
@@ -847,7 +853,7 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32, sim_world: &ee_sim::W
             Some(
                 ee_sim::units::eu_body::gather_class_in(
                     world,
-                    (UnitHandle::opt_u64(worker), target as u64),
+                    (worker, UnitHandle::from_raw(target)),
                     tile,
                     (false, false),
                 )
@@ -926,11 +932,9 @@ pub(crate) fn mf_first_selected(call: &mut FormCallHead, sim_world: &ee_sim::Wor
 
 pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32, sim_world: &ee_sim::World) -> f32 {
     let owner = call.owner.or(call.scope.owner).expect("selected unit requires world owner");
-    let cx = (|w: &ee_sim::World| {
-        let Some(first) = call.o.mFirst.and_then(|id| w.units().get(id)) else { return 0 };
-        w.units().handle_of_opt(first.unit.mComplexUnit)
-    })(sim_world);
-    ee_sim::units::uc_rest::game::distance_3d(owner, UnitHandle::from_u64(cx), [x, y, z], sim_world)
+    let units = sim_world.units();
+    let cx = call.o.mFirst.and_then(|id| units.key_of_opt(units.get(id)?.unit.mComplexUnit));
+    ee_sim::units::uc_rest::game::distance_3d(owner, cx, [x, y, z], sim_world)
 }
 
 pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim::World) {

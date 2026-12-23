@@ -1,0 +1,19 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4595,5 +4595,8 @@
+     local column = not ahead or short
+     if column then
+-        if not surplus or tower_foe == 0 or #ids < 60 then return end
++        if not surplus or tower_foe == 0 then return end
++        local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
++        local count = math.min(o.max, #ids - keep)
++        if count < o.min then return end
+         local strongest = 0
+         for _, t in ipairs(towers) do
+@@ -4601,5 +4604,5 @@
+         end
+         local party = {}
+-        for i = 1, o.max do party[i] = ids[i] end
++        for i = 1, count do party[i] = ids[i] end
+         local cols, power = ai.get(party, {"hp", "attack"}), 0
+         for i = 1, #party do power = power + (cols.hp[i] or 0) * (cols.attack[i] or 0) end

@@ -146,7 +146,7 @@ pub struct Mock {
     pub creation_reads: Vec<(usize, u64)>,
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
-    pub tile_units: BTreeMap<u64, Vec<u64>>,
+    pub tile_units: BTreeMap<u64, Vec<UnitHandle>>,
     pub tag_reads: Vec<u64>,
     pub weapon_count: Option<usize>,
     pub turret: Option<u32>,
@@ -324,8 +324,8 @@ impl Mock {
         self.edits.iter().find(|e| e.2 == change).expect("unit edit").0
     }
 
-    pub fn units_at(mut self, tile: u64, units: &[u64]) -> Self {
-        self.tile_units.insert(tile, units.to_vec());
+    pub fn units_at(mut self, tile: u64, units: &[usize]) -> Self {
+        self.tile_units.insert(tile, units.iter().map(|&unit| UnitHandle::fixture(unit)).collect());
         self
     }
 
@@ -1028,7 +1028,7 @@ impl UcHost for Mock {
         self.edits.push((self.log.len(), UnitHandle::opt_u64(unit), edit));
     }
 
-    fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+    fn snapshot_units(&mut self, tile: u64) -> Vec<UnitHandle> {
         self.tile_units.get(&tile).cloned().unwrap_or_default()
     }
 

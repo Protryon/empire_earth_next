@@ -185,7 +185,7 @@ impl SightChange {
             #[cfg(not(test))]
             projection: crate::units::sight_host::PreparedSight::complex(
                 world,
-                world.units().handle_of_opt(unit.unit.mComplexUnit),
+                crate::ids::UnitHandle::opt_u64(world.units().key_of_opt(unit.unit.mComplexUnit)),
                 None,
             ),
         };

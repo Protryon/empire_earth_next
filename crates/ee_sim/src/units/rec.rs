@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{MapHandle, TileHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::{UnitKey, UnitRef};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
@@ -25,12 +25,6 @@ pub(crate) fn with_units_mut<R>(f: impl FnOnce(&mut crate::world::unit::Units) -
 #[inline]
 pub(crate) fn unit_id_in(w: &crate::World, handle: impl UnitHandleKey) -> Option<crate::ids::UnitId> {
     w.units().id_of_handle(handle)
-}
-
-/// Resolves `handle`'s `mComplexUnit` in `w` (`0` when `None` or absent).
-#[inline]
-pub(crate) fn complex_handle_in(w: &crate::World, handle: u64) -> u64 {
-    UnitHandle::opt_u64(complex_of(w, UnitHandle::from_u64(handle)))
 }
 
 /// The complex unit of `unit`, when both are still in the arena.
@@ -150,20 +144,20 @@ pub(crate) fn unit_class_handle_in(w: &crate::World, handle: impl UnitHandleKey)
     unit_and_class_in(w, handle).and_then(|(_, cls)| cls).map(crate::world::UnitClass::as_handle)
 }
 
-/// Resolves an `Option<TilePos>` to its transitional `u64` handle (`0` when `None` or absent) in `w`.
+/// The active map's tile at `pos`, a unit's stored position.
 #[inline]
-pub(crate) fn tile_handle_in(w: &crate::World, pos: Option<crate::ids::TilePos>) -> u64 {
-    pos.and_then(|p| w.map()?.tile_at_pos(p)).map_or(0, crate::world::map::Tile::as_handle)
+pub(crate) fn tile_of(w: &crate::World, pos: Option<crate::ids::TilePos>) -> Option<TileHandle> {
+    w.map()?.tile_at_pos(pos?)?.key()
 }
 
-/// Raw handles can refer to an editor map. Coordinate queries use the order
+/// A tile's handle can refer to an editor map. Coordinate queries use the order
 /// map, with a published RTS header taking precedence over standalone terrain.
 /// A unit's stored tile uses the active map.
 #[derive(Clone, Copy)]
 pub(super) enum TileSource {
-    Handle(u64),
+    Handle(Option<TileHandle>),
     Order(i64, i64),
-    Unit(u64),
+    Unit(Option<UnitHandle>),
 }
 
 impl TileSource {
@@ -171,7 +165,7 @@ impl TileSource {
         match self {
             Self::Handle(handle) => MapSource::ContainingTile(handle),
             Self::Order(..) => MapSource::Order,
-            Self::Unit(_) => MapSource::Active(0),
+            Self::Unit(_) => MapSource::Active(None),
         }
     }
 
@@ -187,10 +181,10 @@ impl TileSource {
         self.resolve(world, self.source().select(world)?)
     }
 
-    /// Preserve one position per entry, including null and stale handles.
-    pub(super) fn unit_handles_in(self, world: &crate::World) -> Option<Vec<u64>> {
+    /// Preserve one position per entry: `None` for a unit that is gone.
+    pub(super) fn unit_handles_in(self, world: &crate::World) -> Option<Vec<Option<UnitHandle>>> {
         let tile = self.in_world(world)?;
-        Some(crate::world::TileView::from_tile(tile).units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect())
+        Some(crate::world::TileView::from_tile(tile).units_in(world).map(|u| u.map(|u| u.key())).collect())
     }
 }
 
@@ -199,14 +193,15 @@ impl TileSource {
 /// the exact installed handle, including an editor map behind a test game.
 #[derive(Clone, Copy)]
 pub(crate) enum MapSource {
-    Active(u64),
+    /// The active map, if it is still the named one. None accepts any.
+    Active(Option<MapHandle>),
     /// RTS publication can lag behind terrain installation, or select a
     /// different map while the editor is testing a game.
     Published,
     /// Orders can also run on the installed terrain of a standalone match.
     Order,
-    Installed(u64),
-    ContainingTile(u64),
+    Installed(Option<MapHandle>),
+    ContainingTile(Option<TileHandle>),
 }
 
 /// Live startup can install a map before publishing the RTS header. Only
@@ -249,15 +244,15 @@ pub(super) fn order_player(world: &crate::World, slot: usize) -> Option<crate::w
 
 impl MapSource {
     /// Keep explicit meshes authoritative, including inactive editor terrain.
-    pub(crate) fn order_terrain(handle: u64) -> Self {
-        if handle == 0 {
+    pub(crate) fn order_terrain(handle: Option<MapHandle>) -> Self {
+        if handle.is_none() {
             Self::Order
         } else {
             Self::Installed(handle)
         }
     }
 
-    fn published_handle(world: &crate::World) -> Option<u64> {
+    fn published_handle(world: &crate::World) -> Option<MapHandle> {
         // Only take the handle. The arena validates it before any map read.
         WorldView::from_world(world)?.map_handle()
     }
@@ -268,7 +263,7 @@ impl MapSource {
             Self::Order | Self::Published => world.map_by_handle(Self::published_handle(world)?),
             Self::Installed(handle) => world.map_by_handle(handle),
             Self::ContainingTile(tile) => world.map_for_tile(tile),
-            Self::Active(expected) => world.map().filter(|m| expected == 0 || m.as_handle() == expected),
+            Self::Active(expected) => world.map().filter(|m| expected.is_none() || m.key() == expected),
         }
     }
 
@@ -286,8 +281,8 @@ impl MapSource {
             Self::Order if standalone_orders(world) => world.map_mut(),
             Self::Order | Self::Published => world.map_by_handle_mut(MapSource::published_handle(world)?),
             MapSource::Installed(handle) => world.map_by_handle_mut(handle),
-            MapSource::ContainingTile(tile) => world.map_by_handle_mut(world.map_for_tile(tile)?.as_handle()),
-            MapSource::Active(expected) => world.map_mut().filter(|m| expected == 0 || m.as_handle() == expected),
+            MapSource::ContainingTile(tile) => world.map_by_handle_mut(world.map_for_tile(tile)?.key()),
+            MapSource::Active(expected) => world.map_mut().filter(|m| expected.is_none() || m.key() == expected),
         }
     }
 }
@@ -296,7 +291,7 @@ impl MapSource {
 /// map has disappeared. No host callbacks run while selecting the map.
 pub(crate) enum MapWrite {
     Plain(MapSource),
-    ShowOutlines(Option<u64>),
+    ShowOutlines(Option<MapHandle>),
     ClearOutlines,
 }
 
@@ -306,13 +301,13 @@ impl MapWrite {
             Self::Plain(source) => source,
             Self::ShowOutlines(handle) => {
                 world.groups_mut().areas_shown = true;
-                MapSource::Installed(handle?)
+                MapSource::Installed(Some(handle?))
             }
             Self::ClearOutlines => {
                 if !std::mem::take(&mut world.groups_mut().areas_shown) {
                     return None;
                 }
-                MapSource::Active(0)
+                MapSource::Active(None)
             }
         };
         source.select_mut(world)
@@ -387,6 +382,7 @@ pub(super) struct ClassUnit<'w> {
 #[cfg(test)]
 mod terrain_tests {
     use super::{MapSource, MapWrite, TileSource};
+    use crate::ids::{TileHandle, UnitHandle};
 
     #[test]
     fn order_inputs_require_standalone_rate_and_yield_to_empty_publication() {
@@ -401,11 +397,11 @@ mod terrain_tests {
         assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), 0);
         assert!(super::order_map(&world).is_none());
         world.set_standalone_rate(2, 1.);
-        assert_eq!(MapSource::Order.select(&world).unwrap().as_handle(), map);
+        assert_eq!(MapSource::Order.select(&world).unwrap().key(), Some(map));
         assert_eq!(super::order_player(&world, 1).unwrap().key(), handle);
         assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), Some(handle));
         assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve(&world), 0);
-        assert_eq!(super::order_map(&world).unwrap().handle(), map);
+        assert_eq!(super::order_map(&world).unwrap().as_map().key(), Some(map));
         assert!(MapSource::Published.select(&world).is_none());
         let header = FakeWorld::default();
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
@@ -418,8 +414,8 @@ mod terrain_tests {
     #[test]
     fn units_follow_the_stored_position_on_the_active_map() {
         let mut world = crate::World::new();
-        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        let source = TileSource::Unit(unit);
+        let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let source = TileSource::Unit(Some(unit));
         let resolve = |w: &crate::World| {
             let map = source.source().select(w)?;
             source.resolve(w, map).map(|tile| tile.height())
@@ -471,7 +467,7 @@ mod terrain_tests {
         a.update(|w| w.set_standalone_rate(10, 1.));
         assert_eq!(a.inspect(|w| order.in_world(w).unwrap().as_handle()), tile);
         assert!(b.inspect(|w| order.in_world(w).is_none()));
-        let src = TileSource::Handle(tile);
+        let src = TileSource::Handle(TileHandle::from_u64(tile));
         assert_eq!(a.inspect(|w| src.in_world(w).unwrap().as_handle()), tile);
         assert!(b.inspect(|w| src.in_world(w).is_none()));
         assert_eq!(a.inspect(|w| src.unit_handles_in(w)), Some(vec![]));
@@ -489,33 +485,36 @@ mod terrain_tests {
             handle
         });
         b.update(|world| world.set_standalone_rate(10, 1.));
-        assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![occupant]));
+        assert_eq!(a.inspect(|w| order.unit_handles_in(w)), Some(vec![UnitHandle::from_u64(occupant)]));
         assert_eq!(b.inspect(|w| order.unit_handles_in(w)), Some(vec![]));
-        let source = MapSource::Installed(map);
+        let source = MapSource::Installed(Some(map));
         assert!(source.read(b, |_, _| (), sim_world).is_none());
         assert!(b.update(|w| source.select_mut(w).is_none()));
         a.update(|w| source.select_mut(w).unwrap().tile_mut(0, 0).unwrap().set_height(4.0));
         assert_eq!(a.inspect(|w| src.in_world(w).map(|t| t.height())), Some(4.0));
-        assert_eq!(b.inspect(|w| TileSource::Handle(other).in_world(w).map(|t| t.height())), Some(8.0));
+        assert_eq!(
+            b.inspect(|w| TileSource::Handle(TileHandle::from_u64(other)).in_world(w).map(|t| t.height())),
+            Some(8.0)
+        );
     }
 
     #[test]
     fn selection_publication_targets_the_drawn_map_but_clears_the_active_map_once() {
         use crate::world::map_fields::EeMapTileRun;
         let mut w = crate::World::new();
-        let first = w.install_map(Box::new(crate::world::Map::new(1.0)));
+        let first = Some(w.install_map(Box::new(crate::world::Map::new(1.0))));
         let second = w.install_map(Box::new(crate::world::Map::new(2.0)));
         let run = EeMapTileRun::default();
         w.map_mut().unwrap().tile_runs.push(run);
-        MapWrite::ShowOutlines(Some(first)).target(&mut w).unwrap().tile_runs.push(run);
+        MapWrite::ShowOutlines(first).target(&mut w).unwrap().tile_runs.push(run);
         assert_eq!(w.map_by_handle(first).unwrap().tile_runs, [run]);
         let clear = MapWrite::ClearOutlines.target(&mut w).unwrap();
-        assert_eq!(clear.as_handle(), second);
+        assert_eq!(clear.key(), Some(second));
         clear.tile_runs.clear();
         assert!(MapWrite::ClearOutlines.target(&mut w).is_none());
         assert_eq!(w.map_by_handle(first).unwrap().tile_runs, [run]);
         w.remove_map(first);
-        for dropped in [Some(first), None] {
+        for dropped in [first, None] {
             assert!(MapWrite::ShowOutlines(dropped).target(&mut w).is_none());
             assert!(MapWrite::ClearOutlines.target(&mut w).is_some());
             assert!(MapWrite::ClearOutlines.target(&mut w).is_none());
@@ -551,21 +550,21 @@ mod terrain_tests {
     #[test]
     fn editor_and_test_maps_keep_independent_terrain_handles() {
         let mut w = crate::World::new();
-        let first = w.install_map(Box::new(crate::world::Map::new(1.0)));
+        let first = Some(w.install_map(Box::new(crate::world::Map::new(1.0))));
         let editor = w.map_by_handle_mut(first).unwrap();
         editor.reserve_tiles(1);
         let (_, tile) = editor.take_next_tile(0.0).unwrap();
         let second = w.install_map(Box::new(crate::world::Map::new(2.0)));
         // No RTS world has been published. A terrain request without a
         // specific handle must not silently use the last installed map.
-        assert!(MapSource::order_terrain(0).select(&w).is_none());
+        assert!(MapSource::order_terrain(None).select(&w).is_none());
         let named = MapSource::order_terrain(first);
-        assert_eq!(named.select(&w).unwrap().as_handle(), first);
-        assert_eq!(MapSource::Active(0).select(&w).unwrap().as_handle(), second);
+        assert_eq!(named.select(&w).unwrap().key(), first);
+        assert_eq!(MapSource::Active(None).select(&w).unwrap().key(), Some(second));
         assert!(MapSource::Active(first).select(&w).is_none());
-        let by_tile = MapSource::ContainingTile(tile);
-        assert_eq!(by_tile.select(&w).unwrap().as_handle(), first);
-        assert!(MapSource::ContainingTile(tile + 1).select(&w).is_none());
+        let by_tile = MapSource::ContainingTile(TileHandle::from_u64(tile));
+        assert_eq!(by_tile.select(&w).unwrap().key(), first);
+        assert!(MapSource::ContainingTile(TileHandle::from_u64(tile + 1)).select(&w).is_none());
         w.remove_map(first);
         assert!(by_tile.select(&w).is_none());
         assert!(named.select(&w).is_none());

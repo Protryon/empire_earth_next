@@ -238,7 +238,7 @@ pub trait UnitProperties {
     );
 
     #[cfg(test)]
-    fn unit_tile(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> u64;
+    fn unit_tile(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<crate::ids::TileHandle>;
     #[cfg(test)]
     fn goal_queue_count(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> usize;
     #[cfg(test)]
@@ -619,7 +619,12 @@ pub trait UnitActions {
         sim_world: &mut crate::World,
     );
     #[cfg(test)]
-    fn follow_waypoint(&mut self, unit: Option<UnitHandle>, old_tile: u64, sim_world: &crate::World);
+    fn follow_waypoint(
+        &mut self,
+        unit: Option<UnitHandle>,
+        old_tile: Option<crate::ids::TileHandle>,
+        sim_world: &crate::World,
+    );
     #[cfg(test)]
     fn initialize_collision(
         &mut self,
@@ -933,7 +938,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     }
 
     #[cfg(test)]
-    fn take_contacts(&mut self, _unit: Option<UnitHandle>) -> Vec<Option<UnitHandle>> {
+    fn take_contacts(&mut self, _unit: Option<UnitHandle>) -> Vec<UnitHandle> {
         Vec::new()
     }
 
@@ -1305,7 +1310,7 @@ impl DeathPass {
 fn death_activity(step: &mut super::step::UnitStep<'_>, killed: bool, suppress: bool) -> Option<f32> {
     let unit = step.handle;
     if Query::Class(ClassField::Inactive).get(step.world, unit) != 0 {
-        crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(unit), true);
+        crate::app::active_ffi::queue_unit_in(step.world, unit, true);
     }
     if let Some(count) = DeathCount::dying_unit(killed, DeathSwap(None).resolve(step.world, unit)) {
         count.apply(step.world, unit);
@@ -2352,7 +2357,7 @@ impl super::unit_queries::UnitAddress for ActionRecipient {
     fn handle(self, world: &crate::World) -> Option<UnitHandle> {
         match self {
             Self::Saved(id) => super::unit_queries::SavedComplex(id).handle(world),
-            Self::Order { id, .. } => UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id)),
+            Self::Order { id, .. } => super::ffi::UnitLookup::Live.resolve_in(world, id),
             Self::Part(part) => super::rec::complex_of(world, part),
             Self::Actor(unit) => unit,
         }
@@ -2460,7 +2465,7 @@ impl CommandPass {
         let mut actor = step.handle;
         let command = match self.request.take() {
             Some(CommandChange::Health { points, .. }) => {
-                return match super::eu_body::set_points_in(step.world, UnitHandle::opt_u64(actor), points) {
+                return match super::eu_body::set_points_in(step.world, actor, points) {
                     Some(panel) => ControlFlow::Continue((actor, CommandPause::Health(panel))),
                     None => ControlFlow::Break(None),
                 }

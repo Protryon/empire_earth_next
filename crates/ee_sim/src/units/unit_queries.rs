@@ -186,7 +186,7 @@ impl UnitAddress for u64 {
 }
 impl UnitAddress for OrderId {
     fn handle(self, world: &crate::World) -> Option<UnitHandle> {
-        UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, self.0))
+        super::ffi::UnitLookup::Live.resolve_in(world, self.0)
     }
 }
 impl UnitQueries {

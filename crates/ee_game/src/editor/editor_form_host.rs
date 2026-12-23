@@ -31,7 +31,7 @@ use ee_sim::world::game_hooks::SharedWorld;
 pub(super) struct Host;
 
 fn live_unit(id: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
-    UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
+    ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id)
 }
 
 fn mark_unit(owner: &WorldCell, unit: UnitHandle, change: SelectionChange, sim_world: &mut ee_sim::World) {

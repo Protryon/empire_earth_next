@@ -145,7 +145,7 @@ impl TileQuery<'_> {
     }
 
     fn with_view<R>(&self, f: impl FnOnce(&mut SearchView<'_>) -> R) -> R {
-        let map = self.world.map().map_or(0, |map| map.as_handle());
+        let map = self.world.map().and_then(crate::world::Map::key);
         let mut view = EeAStarWorldView { map, ..Default::default() };
         f(&mut view.bind(self.world))
     }

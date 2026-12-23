@@ -32,7 +32,7 @@ mod live {
     #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
-    use crate::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
+    use crate::ids::{PathRequestId, PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
     #[cfg(not(test))]
     use crate::units::group_obj::SavedPaths;
     use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit};
@@ -293,14 +293,14 @@ mod live {
                 self.world_owner(),
                 |_| (call, ()),
                 |world, reply| {
-                    let path = reply.map_or(0, |(reply, ())| reply.request());
+                    let path = reply.and_then(|(reply, ())| reply.request());
                     let ready = cluster.reply(path).take(world, g);
                     go::next_path(world, world, g, ready, Some(batch))
                 },
                 sim_world,
             )
         }
-        fn cancel_and_release(&mut self, path: u64, sim_world: &mut crate::World) {
+        fn cancel_and_release(&mut self, path: PathRequestId, sim_world: &mut crate::World) {
             request::cancel_and_release(self.world_owner(), path, sim_world);
         }
         fn set_group_path(&mut self, unit: UnitHandle, points: &[[f32; 3]], sim_world: &mut crate::World) {
@@ -360,7 +360,7 @@ mod live {
             go::Outlines::Draw { areas, continents } => (areas, continents),
         };
         let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published)
-            .edit_in(world, |map| (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
+            .edit_in(world, |map| (map.key(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
         else {
             MapWrite::ShowOutlines(None).edit_in(world, |_| ());
             return;
@@ -378,7 +378,7 @@ mod live {
             },
             &mut runs,
         );
-        MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
+        MapWrite::ShowOutlines(handle).edit_in(world, |map| map.tile_runs = runs);
     }
 
     #[cfg(not(test))]
@@ -394,9 +394,9 @@ mod live {
         }
         fn has_doppelganger(&self, player: PlayerHandle, unit: UnitHandle) -> bool {
             let position = self.units().get_by_handle(unit).and_then(|u| u.rts.mTile);
-            let tile = crate::units::rec::tile_handle_in(self, position);
+            let tile = position.and_then(|pos| self.map()?.tile_at_pos(pos)?.key());
             let id = self.player_by_handle(player).map_or(0, |p| p.raw_id());
-            tile != 0 && crate::units::dm_body::get_doppelganger(self, tile, unit.raw_u64(), i64::from(id)).is_some()
+            tile.is_some_and(|tile| crate::units::dm_body::has_doppelganger_of(self, tile, unit, i64::from(id)))
         }
         fn sees_all(&self, player: impl PlayerKey) -> bool {
             self.player_by_handle(player).is_some_and(|p| p.rts.mSeesAll)

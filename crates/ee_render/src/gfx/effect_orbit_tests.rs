@@ -2,10 +2,12 @@
 
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
+use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 
 #[derive(Default)]
 struct Host {
@@ -207,68 +209,29 @@ fn the_projectile_draws_its_orbitals_and_fades_at_the_end() {
     }
 }
 
-/// A file of typed values.
-#[derive(Default)]
-struct Mem(Vec<u32>, usize);
-
-impl EffectFile for Mem {
-    fn is_open(&mut self) -> bool {
-        true
-    }
-    fn read_u32(&mut self, v: &mut u32) -> i32 {
-        if self.1 >= self.0.len() {
-            return 9;
-        }
-        self.1 += 1;
-        *v = self.0[self.1 - 1];
-        0
-    }
-    fn read_i32(&mut self, v: &mut i32) -> i32 {
-        let mut u = 0;
-        let res = self.read_u32(&mut u);
-        *v = u as i32;
-        res
-    }
-    fn read_f32(&mut self, v: &mut f32) -> i32 {
-        let mut u = v.to_bits();
-        let res = self.read_u32(&mut u);
-        *v = f32::from_bits(u);
-        res
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut u = 0;
-        let res = self.read_u32(&mut u);
-        *v = u != 0;
-        res
-    }
-    fn write_u32(&mut self, v: u32) -> i32 {
-        self.0.push(v);
-        0
-    }
-    fn write_i32(&mut self, v: i32) -> i32 {
-        self.write_u32(v as u32)
-    }
-    fn write_f32(&mut self, v: f32) -> i32 {
-        self.write_u32(v.to_bits())
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.write_u32(v as u32)
-    }
-}
-
 #[test]
 fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
     let mut h = host();
     let mut r = projectile(&mut h);
     r.shot.position = 0.25;
-    let mut m = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
-    assert_eq!(m.0.len(), 8);
+    let mut m = WordFile::default();
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Save, Err(Error::AlreadyOpen), &mut r, &mut m, SaveVersion::default(), &mut h),
+        Ok(())
+    );
+    assert_eq!(m.items.len(), 8);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
     h.calls.clear();
     assert_eq!(
-        effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), SaveVersion::default(), &mut h),
-        0
+        effect3d_file(
+            EeGfxEffect3DOp::Load,
+            Err(Error::AlreadyOpen),
+            &mut back,
+            &mut WordFile::new(m.items.clone()),
+            SaveVersion::default(),
+            &mut h
+        ),
+        Ok(())
     );
     let mut expected = ee_base::random::URandom::new(1);
     expected.generate(); // projectile speed
@@ -284,13 +247,13 @@ fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
     assert_eq!(
         effect3d_file(
             EeGfxEffect3DOp::Load,
-            0,
+            Ok(()),
             &mut short,
-            &mut Mem(m.0[..3].to_vec(), 0),
+            &mut WordFile::new(m.items[..3].to_vec()),
             SaveVersion::default(),
             &mut h
         ),
-        9
+        Err(Error::EndOfFile)
     );
     // the record frees its orbitals
     drop((back, short));
@@ -398,20 +361,30 @@ fn the_disease_and_the_virus_save_and_load_time_frame_age_and_scroll() {
         r.orbit.frame = 3;
         r.aged.age = 0.5;
         r.orbit.scroll = 0.75;
-        let mut m = Mem::default();
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
-        assert_eq!(m.0.len(), words);
+        let mut m = WordFile::default();
+        assert_eq!(
+            effect3d_file(
+                EeGfxEffect3DOp::Save,
+                Err(Error::AlreadyOpen),
+                &mut r,
+                &mut m,
+                SaveVersion::default(),
+                &mut h
+            ),
+            Ok(())
+        );
+        assert_eq!(m.items.len(), words);
         let mut back = EeGfxEffectRecord::new(kind);
         assert_eq!(
             effect3d_file(
                 EeGfxEffect3DOp::Load,
-                5,
+                Err(Error::AlreadyOpen),
                 &mut back,
-                &mut Mem(m.0.clone(), 0),
+                &mut WordFile::new(m.items.clone()),
                 SaveVersion::default(),
                 &mut h
             ),
-            0
+            Ok(())
         );
         assert_eq!((back.orbit.time, back.orbit.frame, back.aged.age), (12.5, 3, 0.5));
         assert_eq!(back.orbit.scroll, if words == 4 { 0.75 } else { 0.0 });
@@ -420,13 +393,13 @@ fn the_disease_and_the_virus_save_and_load_time_frame_age_and_scroll() {
         assert_eq!(
             effect3d_file(
                 EeGfxEffect3DOp::Load,
-                0,
+                Ok(()),
                 &mut short,
-                &mut Mem(m.0[..2].to_vec(), 0),
+                &mut WordFile::new(m.items[..2].to_vec()),
                 SaveVersion::default(),
                 &mut h
             ),
-            9
+            Err(Error::EndOfFile)
         );
     }
 }

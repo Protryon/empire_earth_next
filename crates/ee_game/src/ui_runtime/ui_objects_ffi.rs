@@ -1,4 +1,5 @@
 //! UI thread registration, posting, and dispatch.
+use crate::iced_ui::ScreenId;
 use crate::ui_runtime::world_form::FormKey;
 use std::sync::atomic::Ordering;
 
@@ -64,24 +65,24 @@ pub(crate) fn manager_forms(sim_world: &mut ee_sim::World) {
 
 /// Model-backed screens enqueue a request before waking the UI. World forms
 /// still use the form registry. Switching replaces the current screen.
-pub(crate) fn switch_to(id: u32) {
-    if crate::iced_ui::request_screen(id, false) {
+pub(crate) fn switch_to(screen: ScreenId) {
+    if crate::iced_ui::request_screen(screen, false) {
         UiSignal::ScreenRequest.post();
     } else {
-        UiSignal::PushForm(crate::iced_ui::world_form_by_id(id)).post();
+        UiSignal::PushForm(crate::iced_ui::world_form(screen)).post();
     }
 }
 
 /// Opening the lobby must also reset its model and run its open event.
-pub(crate) fn open_form(id: u32, _world: &mut ee_sim::World) -> u32 {
-    if id == crate::lobby::lobby_form::LE_FORM_LOBBY {
+pub(crate) fn open_form(screen: ScreenId, _world: &mut ee_sim::World) -> u32 {
+    if screen == ScreenId::RandomMap {
         crate::lobby::lobby_form_ffi::post_open();
         0
-    } else if crate::iced_ui::request_screen(id, true) {
+    } else if crate::iced_ui::request_screen(screen, true) {
         UiSignal::ScreenRequest.post();
         0
     } else {
-        UiSignal::OpenForm(crate::iced_ui::world_form_by_id(id)).post();
+        UiSignal::OpenForm(crate::iced_ui::world_form(screen)).post();
         0
     }
 }

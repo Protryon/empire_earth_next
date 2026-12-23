@@ -1,0 +1,23 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4536,5 +4536,5 @@
+         elseif own * 100 < (g.push_str or 0) * o.bleed_pct then
+             back = "bled"
+-        elseif view.time - (g.push_sent or 0) >= o.out_ms then
++        elseif view.time - (g.push_sent or 0) >= o.out_ms * (g.column and 2 or 1) then
+             back = "time"
+         end
+@@ -4593,5 +4593,6 @@
+             a.cit_seen[e.player], view.epoch, e.epoch or 0, ahead and " ahead" or ""))
+     end
+-    if not ahead or short then
++    local column = not ahead or short
++    if column then
+         if not surplus or tower_foe == 0 or #ids < 60 then return end
+         local strongest = 0
+@@ -4624,4 +4625,5 @@
+     G.add(a, g, take)
+     g.cover_max = o.cover_max
++    if column then g.column = true end
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     local cols = ai.get(take, {"hp", "attack"})

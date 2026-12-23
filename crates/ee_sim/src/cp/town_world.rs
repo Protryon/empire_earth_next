@@ -57,7 +57,7 @@ fn area_tile<'w>(
     unit: crate::world::UnitView<'_>,
 ) -> (&'w crate::astar::cm::EeAStarCmRecord, (i32, i32)) {
     let cm = search_terrain(world).expect("town units require installed continent terrain");
-    let (x, y) = crate::units::eu_body::area_tile_in(world, cm, unit.handle(), true, 1, unit.is_complex());
+    let (x, y) = crate::units::eu_body::area_tile_in(world, cm, unit.key(), true, 1, unit.is_complex());
     (cm, (x as i32, y as i32))
 }
 

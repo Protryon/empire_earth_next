@@ -20,10 +20,10 @@ impl<'a> ImpactTarget<'a> {
     fn read(world: &'a crate::World, unit: Option<UnitHandle>) -> Self {
         let goal = super::rec::unit_in(world, unit).and_then(|u| u.complex.mGoalState);
         let target = match world.goals().kind_state(goal) {
-            Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
-            _ => 0,
+            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            _ => None,
         };
-        Self { world, unit, target: UnitHandle::from_u64(target) }
+        Self { world, unit, target }
     }
 
     fn summary(&self) -> EeCombatImpactTarget {
@@ -41,17 +41,17 @@ impl<'a> ImpactTarget<'a> {
 
     fn contains_projectile(&self) -> bool {
         use super::rec::{self, MapSource};
-        let tile = |id| rec::tile_handle_in(self.world, rec::unit_in(self.world, id).and_then(|u| u.rts.mTile));
+        let tile = |id| rec::tile_of(self.world, rec::unit_in(self.world, id).and_then(|u| u.rts.mTile));
         let projectile = tile(self.unit);
         if rec::complex_of(self.world, self.target).is_none() {
             return projectile == tile(self.target);
         }
-        let handle = MapSource::Published.select(self.world).map_or(0, |m| m.as_handle());
+        let handle = MapSource::Published.select(self.world).and_then(|m| m.key());
         let map = MapSource::Active(handle).select(self.world);
         super::uc_rest::linked_parts(self.world, self.target).any(|part| {
             let size = part.unit.mUnitClass.and_then(|id| self.world.class(id)).map_or(0, |c| c.fields.mTileSize);
             if size == 1 {
-                return projectile == rec::tile_handle_in(self.world, part.rts.mTile);
+                return projectile == rec::tile_of(self.world, part.rts.mTile);
             }
             // Preserve the unsigned bounds, including empty wrapped ranges.
             let x = part.rts.mTileX as u32;
@@ -59,7 +59,7 @@ impl<'a> ImpactTarget<'a> {
             (x..x.wrapping_add(size as u32)).any(|i| {
                 (y..y.wrapping_add(size as u32)).any(|j| {
                     let at = map.and_then(|m| m.tile(i64::from(i as i32), i64::from(j as i32)));
-                    projectile == at.map_or(0, |t| t.as_handle())
+                    projectile == at.and_then(|t| t.key())
                 })
             })
         })
@@ -86,7 +86,7 @@ impl ImpactHost for Terrain<'_> {
             let (tx, ty) = (ee_base::random::float_to_long(x), ee_base::random::float_to_long(y));
             ImpactSite::for_order(self.world, self.unit).is_some_and(|site| site.same_tile(tx, ty))
         });
-        GroundSample { height: crate::terrain::ground::project_in(self.world, 0, p)[2], same_tile }
+        GroundSample { height: crate::terrain::ground::project_in(self.world, None, p)[2], same_tile }
     }
     fn tile_height(&mut self) -> f32 {
         crate::world::UnitView::from_world_handle(self.world, self.unit)

@@ -18,7 +18,7 @@ use ee_base::math::um::floor;
 
 /// `EEGetUnitsNearTile` (0x24c003): the units on the tiles within `radius` of the point whose position (a complex
 /// unit's location, else its tile's centre) lies within it too.
-pub fn units_near_tile(h: &mut dyn PlacementReader, center: [f32; 3], radius: f32) -> Vec<u64> {
+pub fn units_near_tile(h: &mut dyn PlacementReader, center: [f32; 3], radius: f32) -> Vec<UnitHandle> {
     let squared = radius * radius;
     let mut tiles = Vec::new();
     tiles_near_point(center[0], center[1], radius, &mut tiles);
@@ -26,7 +26,7 @@ pub fn units_near_tile(h: &mut dyn PlacementReader, center: [f32; 3], radius: f3
     units_on_tiles_in(h, &tiles, &mut units);
     let c = Ge2DPoint { x: center[0], y: center[1] };
     units.retain(|&u| {
-        let unit = h.record(UnitHandle::from_u64(u));
+        let unit = h.record(Some(u));
         let p = if unit.0.complex.is_none() {
             Ge2DPoint { x: unit.tile_x() as f32 + 0.5, y: unit.tile_y() as f32 + 0.5 }
         } else {
@@ -148,8 +148,8 @@ pub fn find_open_spot<H: SearchHost + ?Sized>(
         loop {
             let p = points[i];
             // The original samples the reservation first, but ignores the answer.
-            if me.0.active_group != 0 {
-                h.reservation(me.0.active_group, [p[0], p[1], 0.]);
+            if let Some(group) = me.0.active_group {
+                h.reservation(group, [p[0], p[1], 0.]);
             }
             let tile: Tile = [crate::units::uu_tiles::trunc_long(p[0]), crate::units::uu_tiles::trunc_long(p[1])];
             free = can_stand_at(h, tile, unit);
@@ -157,12 +157,12 @@ pub fn find_open_spot<H: SearchHost + ?Sized>(
                 if !free {
                     break;
                 }
-                let o = h.record(UnitHandle::from_u64(u));
+                let o = h.record(Some(u));
                 let oc = o.class();
                 if oc.is_tree() && o.tile_x() == floor(p[0]) && o.tile_y() == floor(p[1]) {
                     free = false;
                 } else if o.hit_points() > 0 && (oc.blocks_tile() || oc.is_collidable()) {
-                    let q = h.unit_point(UnitHandle::from_u64(u));
+                    let q = h.unit_point(Some(u));
                     let squared = Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(Ge2DPoint { x: q[0], y: q[1] });
                     let reach = (oc.inner() + radius) * 0.5;
                     free = !(squared + 0.1 * radius < reach * reach);

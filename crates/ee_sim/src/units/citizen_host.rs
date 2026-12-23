@@ -27,7 +27,7 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn can_gather(&mut self, u: UnitHandle, target: UnitHandle, [x, y]: CzTile) -> bool {
         crate::units::eu_body::gather_class_in(
             &self.0,
-            (u.raw_u64(), target.raw_u64()),
+            (Some(u), Some(target)),
             (i64::from(x), i64::from(y)),
             (false, false),
         )
@@ -53,8 +53,8 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         self.0.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))).map_or(0, |t| t.as_handle())
     }
-    fn tile_units(&mut self, tile: u64) -> Vec<u64> {
-        self.tile_record(tile).map(|t| t.units().iter().map(|unit| unit.raw_u64()).collect()).unwrap_or_default()
+    fn tile_units(&mut self, tile: u64) -> Vec<UnitHandle> {
+        self.tile_record(tile).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
         self.tile_record(tile).map(|v| v.terrain_type()).unwrap_or(0)
