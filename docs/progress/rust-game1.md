@@ -230,7 +230,7 @@ locks and the numbers go. The bytes on the wire, their checks on import and the 
 | the tick a pause waits for | `send_communications_tick`, on the first of the waiting messages | the queue owns it. Whoever asked for the pause only drops its own |
 | the number of a fast selection | `prepare_local_input` | before the message goes to the recorder |
 | the inputs of a tick | while it is built | as now |
-| the fields a running message writes back | `mrecord::execute_body` | the test below decides: who reads them after the run must get the new ones |
+| the fields a running message writes back | `mrecord::execute_body` | settled: a run changes only its own copy. Three kinds wrote back (a move its adjusted place, a loading report its cap, the test command for a new unit its class) and nobody read it, but the server's kept tick changed with it |
 
 `Arc::get_mut` makes a change of a shared message a refusal (a verify), not a race. "The same message" in the ring of
 sent messages (`msgmgr.rs` `store`) compares the pointers.
@@ -251,10 +251,8 @@ change to name in the commit.
 2. `ee_sim::netmsg::session` and the queues of `ee_game` (`PendingMessage`, the server's queue, `OwnedMessage`, which then goes).
 3. The two kinds become values, the tables go.
 
-**Tests.** First of all, before any slice, one for the fields that a running message writes back: for every kind, a message
-held by two owners runs, and each later read (the tape, the capture, the export, a second run) must see what it sees
-today. It is written against the tables and passes there. It must fail when the run is given a copy whose result is
-thrown away. The queue tests of `ee_net` count what lives, not only the calls. The LAN game of two instances, with a pause
+**Tests.** For the fields a run changes: a tick sent again after its orders ran has the same bytes, for every kind of
+message (`a_tick_sent_again_after_its_orders_ran_has_the_same_bytes`). The queue tests of `ee_net` count what lives, not only the calls. The LAN game of two instances, with a pause
 and a save. The bytes of a recorded game's messages before and after.
 
 ## The statics of this lane
