@@ -626,7 +626,7 @@ impl StrandedCleanup {
             if let Some(unit) = UnitHandle::from_u64(unit) {
                 self.killed = Some(unit);
                 return Some(StrandedAction::Kill(super::unit_calls::LifecycleUnit::read(
-                    unit.raw_u64(),
+                    unit,
                     world.units().get_by_handle(unit),
                 )));
             }
