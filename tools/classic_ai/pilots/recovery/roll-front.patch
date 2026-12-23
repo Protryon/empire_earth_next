@@ -1,0 +1,12 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4770,5 +4770,8 @@
+     local um = U.state(memory)
+     local reserve, goal = U.reserve_share(view, memory)
+-    local queued = U.military_in_production_now(view)
++    local jobs = {0, 0, 0, 0}
++    local queued = U.military_in_production_now(view, jobs)
++    print(string.format("classic_lua forces.jobs land=%d waiting=%d other=%d later=%d heads=%s",
++        jobs[1], jobs[2], jobs[3], jobs[4], #jobs > 4 and table.concat(jobs, ",", 5) or "-"))
+     local cost_keys = {"food", "wood", "stone", "gold", "iron"}
+     local function fmt(t)
