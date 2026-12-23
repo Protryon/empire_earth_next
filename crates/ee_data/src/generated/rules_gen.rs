@@ -263,6 +263,8 @@ pub struct GameOptionRules {
     /// stock is defeated (it cannot come back; random maps); false: the original rule, every vital unit and building
     /// gone (EEWorld::CheckGameOver)
     pub defeat_without_recovery: bool,
+    /// new: the random maps that are not offered, by their scripts' names
+    pub maps_left_out: Vec<Vec<u8>>,
 }
 impl Default for GameOptionRules {
     fn default() -> Self {
@@ -279,6 +281,7 @@ impl Default for GameOptionRules {
             wonders_maximum: RuleNumber::world(77, 2),
             wonders_default: 3,
             defeat_without_recovery: true,
+            maps_left_out: Default::default(),
         }
     }
 }
@@ -296,6 +299,7 @@ impl GameOptionRules {
         j.number(b"wonders_maximum", &self.wonders_maximum);
         j.int(b"wonders_default", self.wonders_default);
         j.int(b"defeat_without_recovery", i32::from(self.defeat_without_recovery));
+        j.strings(b"maps_left_out", &self.maps_left_out);
     }
 }
 

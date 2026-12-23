@@ -1,5 +1,42 @@
 # Classic AI campaign
 
+## Repairing the wall during a raid
+
+[Keeping distant workers away from attacked walls](CLASSIC_REPAIR_CREWS.md)
+reduced the deaths linked to those dispatches from 80 to 16.
+The towns lost six more citizens overall and ended with 42 fewer
+soldiers. One section fell 25 minutes sooner. Changing the approach
+or trying to build a tower mid-attack also failed to protect the
+towns consistently. Keep current repairs.
+
+## Repeated trips to a blocked town
+
+Classic now [paces attempts to fill an upgrade](CLASSIC_UPGRADE_TRIPS.md)
+when citizens keep starting near the entrance and occupancy stalls.
+On two blocked sites, accepted orders after the first pause fell from
+779 to 37. The same 34 workers deposited 1,081 resources in ten
+minutes versus 274, with one extra death. Both sites remained blocked.
+All 16 further Pre games kept the original ticks.
+
+## Guards at striking distance
+
+The [guard targeting experiment](CLASSIC_GUARD_TARGETS.md) increased
+damage by the first seven affected soldiers in fresh games from
+210 to 508. Their towns lost six more citizens in the first ten
+minutes. One apparent rescue at minute 150 was a loss at minute
+172. In four extensions military exchange improved by 13,540,
+but the players lost 73 more citizens and deposited 62,951 less.
+Keep existing guard targeting.
+
+## Choosing a worker close to a vacant farm
+
+The [nearest idle worker](CLASSIC_JOB_DISTANCE.md) got the
+first load home 18 to 51 seconds sooner in five matched farm
+assignments. The same people brought in exactly as much in three
+minutes in all eight towns. The first four towns lost 33 fewer
+citizens and the second four lost 33 more. Keep this off pending
+a better way to avoid sending workers back and forth.
+
 ## Stone shortages at working mines
 
 We tested [wooden towers](CLASSIC_WOODEN_TOWERS.md) when a

@@ -7,6 +7,10 @@ use std::path::Path;
 
 pub(crate) fn lua_modules() -> LuaModules {
     let mut modules = snapshot(super::resolve_native(b"Data\\ai").as_deref());
+    // (none of them is there already: ee_mods::computers)
+    for (name, text) in crate::mods::active().computers.iter().flat_map(|mods| &mods.scripts) {
+        modules.insert(format!("ai\\{}", name.replace('/', "\\")), Some(text.clone()));
+    }
     if let Some(path) = std::env::var("EE_AI_SCRIPTS").ok().filter(|s| !s.is_empty()) {
         modules.overlay(snapshot(super::resolve_native(path.as_bytes()).as_deref()));
     }

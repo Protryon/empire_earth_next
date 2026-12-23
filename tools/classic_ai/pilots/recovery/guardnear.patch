@@ -1,0 +1,8 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -565,4 +565,5 @@
+                             u.id, u.type, u.action or "none", u.x, u.y, reach, keep.u.id, keep.u.type, distance,
+                             best.u.id, best.u.type, ds))
++                        keep = best
+                     end
+                 end
