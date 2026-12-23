@@ -129,13 +129,13 @@ fn header_version_reads_the_braces() {
 fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
     for stop in [LoadJob::Quit, LoadJob::TestFromEditor, LoadJob::TestFromGame] {
         let inbox = Inbox::new();
-        let t = inbox.id();
+        let queue = inbox.loader();
         let event = UiEvent::numbered(41);
         for job in [stop, LoadJob::PostEvent(event.clone()), LoadJob::ShowLoaded(42)] {
-            queue::send(t, Command::Job(job)).unwrap();
+            queue.send(Command::Job(job)).unwrap();
         }
         let (reply, wait) = std::sync::mpsc::channel();
-        queue::send(t, Command::Barrier(reply)).unwrap();
+        queue.send(Command::Barrier(reply)).unwrap();
         let mut h = Loader::default();
         main(&mut h, inbox);
         assert_eq!(event.holders(), 1);
@@ -151,7 +151,7 @@ fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
 #[test]
 fn worker_leaves_the_world_alone_between_jobs() {
     let inbox = Inbox::new();
-    let id = inbox.id();
+    let queue = inbox.loader();
     let worker = std::thread::spawn(move || {
         let mut h = Loader::default();
         main(&mut h, inbox);
@@ -160,11 +160,11 @@ fn worker_leaves_the_world_alone_between_jobs() {
     // both barriers are answered, with idle rounds between them
     for _ in 0..2 {
         let (reply, wait) = std::sync::mpsc::channel();
-        queue::send(id, Command::Barrier(reply)).unwrap();
+        queue.send(Command::Barrier(reply)).unwrap();
         wait.recv().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    queue::send(id, Command::Job(LoadJob::Quit)).unwrap();
+    queue.send(Command::Job(LoadJob::Quit)).unwrap();
     assert_eq!(worker.join().unwrap(), [LeaveEditor]);
 }
 

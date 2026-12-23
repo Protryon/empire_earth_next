@@ -7,7 +7,7 @@ use crate::editor::editor_form::*;
 use crate::editor::editor_form_ffi::editor_owner;
 use crate::editor::editor_groups::TabKey;
 use crate::editor::editor_groups_ffi;
-use crate::editor::editor_selt::queue::LoaderId;
+use crate::editor::editor_selt::queue::Loader;
 use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
 use crate::editor::editor_world::current_manager;
@@ -62,11 +62,11 @@ impl EditorFormHost for Host {
     fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World) {
         Ffi.action_dereference(action, sim_world);
     }
-    fn make_tab(&mut self, tab: TabKey, index: &mut u32, sim_world: &mut ee_sim::World) {
-        editor_groups_ffi::create(tab, index, sim_world);
+    fn make_tab(&mut self, editor: &EditorForm, page: EditorPage, index: &mut u32, sim_world: &mut ee_sim::World) {
+        editor_groups_ffi::create(editor, page, index, sim_world);
     }
-    fn delete_tab(&mut self, tab: TabKey, sim_world: &mut ee_sim::World) {
-        editor_groups_ffi::remove(tab, sim_world);
+    fn delete_tab(&mut self, editor: &EditorForm, page: EditorPage, sim_world: &mut ee_sim::World) {
+        editor_groups_ffi::remove(editor, page, sim_world);
     }
     fn player_changed(&mut self, sim_world: &mut ee_sim::World) {
         crate::editor::editor_form_ffi::player_changed(sim_world);
@@ -96,7 +96,7 @@ impl EditorFormHost for Host {
         send_unit_event(Some(tab), UnitEvent::ShowUnit(unit), sim_world);
     }
 
-    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost, sim_world: &mut ee_sim::World) {
+    fn post_to_loader(&mut self, loader: Option<Loader>, post: LoadPost, sim_world: &mut ee_sim::World) {
         // (the loaded object stays referenced for the thread)
         use crate::editor::editor_selt::LoadJob;
         let job = match post {
@@ -219,7 +219,7 @@ impl EditorFormHost for Host {
         owner: &'static WorldCell,
         preview: std::sync::Arc<ee_sim::app::ghosts::GhostPreview>,
         _sim_world: &mut ee_sim::World,
-    ) -> Option<LoaderId> {
+    ) -> Option<Loader> {
         crate::editor::editor_selt_direct::new(owner, preview)
     }
     fn quick_action(&mut self) -> usize {

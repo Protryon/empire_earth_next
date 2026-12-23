@@ -149,7 +149,7 @@ struct Rec {
     loader_preview: Option<std::sync::Arc<ee_sim::app::ghosts::GhostPreview>>,
     log: Vec<String>,
     /// The load thread each post went to.
-    posted_to: Vec<Option<LoaderId>>,
+    posted_to: Vec<Option<Loader>>,
     keys: Vec<(EditorKey, KeyState)>,
     shortcuts: Vec<Shortcut>,
 }
@@ -210,12 +210,12 @@ impl EditorFormHost for Rec {
     fn release_action(&mut self, action: usize, _: &mut ee_sim::World) {
         self.number(819, action, 1);
     }
-    fn make_tab(&mut self, tab: TabKey, index: &mut u32, _: &mut ee_sim::World) {
-        self.log.push(format!("Tab {} at {}", tab.page.index(), *index));
+    fn make_tab(&mut self, _: &EditorForm, page: EditorPage, index: &mut u32, _: &mut ee_sim::World) {
+        self.log.push(format!("Tab {} at {}", page.index(), *index));
         *index += 3;
     }
-    fn delete_tab(&mut self, tab: TabKey, _: &mut ee_sim::World) {
-        self.number(820, logged(tab), 1);
+    fn delete_tab(&mut self, editor: &EditorForm, page: EditorPage, _: &mut ee_sim::World) {
+        self.number(820, logged(editor.tab(page)), 1);
     }
     fn player_changed(&mut self, _sim_world: &mut ee_sim::World) {
         self.log.push("PlayerChanged".into());
@@ -234,7 +234,7 @@ impl EditorFormHost for Rec {
         self.record(830, [logged(tab), UnitHandle::opt_raw(unit), 0], [0; 4], [0.0; 4]);
     }
 
-    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost, _: &mut ee_sim::World) {
+    fn post_to_loader(&mut self, loader: Option<Loader>, post: LoadPost, _: &mut ee_sim::World) {
         self.posted_to.push(loader);
         let (post, object) = match post {
             LoadPost::Quit => (1, 0),
@@ -306,10 +306,10 @@ impl EditorFormHost for Rec {
         &mut self,
         preview: std::sync::Arc<ee_sim::app::ghosts::GhostPreview>,
         _sim_world: &mut ee_sim::World,
-    ) -> Option<LoaderId> {
+    ) -> Option<Loader> {
         self.loader_preview = Some(preview);
         self.log.push("LoadThread".into());
-        Some(Inbox::new().id())
+        Some(Inbox::new().loader())
     }
     fn quick_action(&mut self) -> usize {
         self.log.push("QuickAction".into());
@@ -535,8 +535,8 @@ fn exit_editor_posts_and_suspends() {
     let sim_world = &mut ee_sim::World::new();
     let form = EditorForm::alone();
     form.model().current_tab = EditorPage::Terrain;
-    let loader = Inbox::new().id();
-    form.set_load_thread(Some(loader));
+    let loader = Inbox::new().loader();
+    form.set_load_thread(Some(loader.clone()));
     let mut h = Rec::default();
     form.run(&mut h, FormCommand::Exit { test: false }, sim_world);
     assert_eq!(form.snapshot().current_tab, EditorPage::Map);
@@ -556,8 +556,8 @@ fn form_commands_preserve_view_state_and_the_load_event_handle() {
     form.run(&mut h, FormCommand::SetView { rectangle, hidden: true }, world);
     assert!(form.snapshot().ui_hidden);
     assert!(h.log.iter().any(|line| line.ends_with("[3.0, 5.0, 1000.0, 606.0]")));
-    let loader = Inbox::new().id();
-    form.set_load_thread(Some(loader));
+    let loader = Inbox::new().loader();
+    form.set_load_thread(Some(loader.clone()));
     form.run(&mut h, FormCommand::PostLoad(UiEvent::numbered(0xabc)), world);
     assert!(form.snapshot().suspended);
     assert!(h.log.last().unwrap().contains("0xabc"));

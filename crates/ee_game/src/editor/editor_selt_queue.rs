@@ -1,13 +1,17 @@
-//! One FIFO per load worker. Editor handles are never recycled. Only the
-//! worker holds the receiving end, and every flush has its own reply channel.
-use std::collections::BTreeMap;
-use std::sync::{mpsc, Mutex};
+//! One FIFO per load worker. Only the worker holds the receiving end, and every flush has its own reply channel.
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 
 use super::LoadJob;
 
-/// One load worker's queue, never used again after the worker ends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct LoaderId(usize);
+/// The sending end of one load worker's queue.
+#[derive(Clone, Debug)]
+pub(crate) struct Loader(Arc<Mutex<Option<mpsc::Sender<Command>>>>);
+
+impl PartialEq for Loader {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 #[derive(Debug)]
 pub(crate) enum Command {
@@ -15,30 +19,19 @@ pub(crate) enum Command {
     Barrier(mpsc::Sender<()>),
 }
 
-struct Registry {
-    last: usize,
-    senders: BTreeMap<LoaderId, mpsc::Sender<Command>>,
-}
-
-static REGISTRY: Mutex<Registry> = Mutex::new(Registry { last: 0, senders: BTreeMap::new() });
-
 pub(crate) struct Inbox {
-    id: LoaderId,
+    loader: Loader,
     messages: mpsc::Receiver<Command>,
 }
 
 impl Inbox {
     pub(crate) fn new() -> Self {
         let (sender, messages) = mpsc::channel();
-        let mut registry = REGISTRY.lock().unwrap();
-        registry.last = registry.last.checked_add(1).expect("editor loader id exhausted");
-        let id = LoaderId(registry.last);
-        registry.senders.insert(id, sender);
-        Self { id, messages }
+        Self { loader: Loader(Arc::new(Mutex::new(Some(sender)))), messages }
     }
 
-    pub(crate) fn id(&self) -> LoaderId {
-        self.id
+    pub(crate) fn loader(&self) -> Loader {
+        self.loader.clone()
     }
 
     /// The next command, waited for. `None` once the inbox is closed and empty.
@@ -53,7 +46,7 @@ impl Inbox {
     /// Remove the sender before draining any references still in the queue.
     /// A concurrent post either gets drained or returns its payload to the caller.
     pub(crate) fn close(&self) {
-        REGISTRY.lock().unwrap().senders.remove(&self.id);
+        self.loader.sender().take();
     }
 }
 
@@ -63,18 +56,27 @@ impl Drop for Inbox {
     }
 }
 
-pub(crate) fn send(id: LoaderId, item: Command) -> Result<(), Command> {
-    let registry = REGISTRY.lock().unwrap();
-    let Some(sender) = registry.senders.get(&id) else { return Err(item) };
-    sender.send(item).map_err(|err| err.0)
-}
+impl Loader {
+    fn sender(&self) -> MutexGuard<'_, Option<mpsc::Sender<Command>>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
-pub(crate) fn drain(id: LoaderId) {
-    let (reply, wait) = mpsc::channel();
-    if send(id, Command::Barrier(reply)).is_ok() {
-        // Dropping the inbox cancels any outstanding waits, including one
-        // queued just after the worker received a request to exit.
-        let _ = wait.recv();
+    /// Post `item`, or give it back when the worker takes no more.
+    pub(crate) fn send(&self, item: Command) -> Result<(), Command> {
+        // Held for the post: the worker drains its queue after it has closed it.
+        let sender = self.sender();
+        let Some(sender) = &*sender else { return Err(item) };
+        sender.send(item).map_err(|err| err.0)
+    }
+
+    /// Wait until the worker has done everything posted so far, or has ended.
+    pub(crate) fn drain(&self) {
+        let (reply, wait) = mpsc::channel();
+        if self.send(Command::Barrier(reply)).is_ok() {
+            // Dropping the inbox cancels any outstanding waits, including one
+            // queued just after the worker received a request to exit.
+            let _ = wait.recv();
+        }
     }
 }
 
@@ -83,29 +85,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn closed_and_stale_handles_return_the_message_to_its_owner() {
+    fn a_closed_queue_returns_the_message_to_its_owner() {
         let old = Inbox::new();
-        let id = old.id();
+        let loader = old.loader();
         let event = crate::ui_runtime::game_event::UiEvent::numbered(7);
-        send(id, Command::Job(LoadJob::PostEvent(event.clone()))).unwrap();
+        loader.send(Command::Job(LoadJob::PostEvent(event.clone()))).unwrap();
         old.close();
         let next = Inbox::new();
-        assert_ne!(id, next.id());
-        let stale = send(id, Command::Job(LoadJob::ShowLoaded(8)));
+        assert_ne!(loader, next.loader());
+        let stale = loader.send(Command::Job(LoadJob::ShowLoaded(8)));
         assert!(matches!(stale, Err(Command::Job(LoadJob::ShowLoaded(8)))));
         assert!(matches!(old.receive(), Some(Command::Job(LoadJob::PostEvent(e))) if e == event));
         assert!(old.receive().is_none() && next.receive().is_none());
-        drain(id);
+        loader.drain();
     }
 
     #[test]
     fn concurrent_barriers_get_independent_replies_and_shutdown_cancels_waiters() {
         let inbox = Inbox::new();
-        let id = inbox.id();
+        let loader = inbox.loader();
         let (a, ack_a) = mpsc::channel();
         let (b, ack_b) = mpsc::channel();
-        send(id, Command::Barrier(a)).unwrap();
-        send(id, Command::Barrier(b)).unwrap();
+        loader.send(Command::Barrier(a)).unwrap();
+        loader.send(Command::Barrier(b)).unwrap();
         let Some(Command::Barrier(reply)) = inbox.receive() else { panic!() };
         reply.send(()).unwrap();
         assert_eq!(ack_a.try_recv(), Ok(()));
