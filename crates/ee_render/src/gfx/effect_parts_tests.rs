@@ -212,7 +212,7 @@ fn exhaust_trail_spins_and_grows() {
     let _ = run(EeGfxEffect3DOp::DrawPass5, &mut r, &g, &mut h, &mut x);
     // (2 - 1) / 4 * 2 * 6 + 2
     assert!(x.calls.contains(&"scale 5".to_string()));
-    assert_eq!(x.calls[3], "lighting Prelit");
+    assert_eq!(x.calls[3..5], ["shading 0", "lighting Prelit"]);
 }
 
 #[test]

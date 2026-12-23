@@ -342,8 +342,6 @@ fn the_disease_and_the_virus_draw_their_frame_and_orbitals_fading_at_the_end() {
         want.extend([fade.as_str(), "draw 1", "opacity 1", "restore u"]);
         if kind == EE_GFX_EFFECT_KIND_DISEASE {
             want.retain(|c| !c.contains(" u"));
-        } else {
-            want.retain(|c| *c != "shading 0");
         }
         assert_eq!(x.calls, want);
         for op in [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass4, EeGfxEffect3DOp::DrawPass6] {

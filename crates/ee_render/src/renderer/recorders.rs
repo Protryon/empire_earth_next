@@ -12,12 +12,14 @@ use ee_sim::geom::viewport::GeViewport;
 use super::effects::{EffectBatchKind, EffectVertex};
 use super::frame::{Rect, Rgba};
 use super::model_store::{MaterialDrawOverride, ModelDrawState, ModelId, ModelView};
+use super::models::ModelState;
 use super::sky::viewport_pixels;
 use super::system::System;
 use super::terrain::{scene_matrices, TerrainSampler};
 use super::textures::{TextureLoad, TextureStage};
 use super::world2d::{BarSlot, World2dAlign, World2dLabel};
 use super::{Pass, RecordTarget, Renderer};
+use crate::gestate::CompareFunction;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, LabelFont};
 use crate::gfx::units::label_targets;
@@ -107,12 +109,6 @@ impl System {
         self.renderer().scene_state_mut().set_viewport(viewport.view_rectangle, near, far);
     }
 
-    /// The depths the frame's viewport draws between from now.
-    pub fn set_depth_range(&mut self, near: f32, far: f32) {
-        let viewport = self.renderer().media().camera.frame.set_depth_range(near, far);
-        self.set_scene_viewport(&viewport);
-    }
-
     // ---- the blocks
 
     /// A scene block's recording begins: into `target` from now, with the frame's viewport and settings.
@@ -157,13 +153,18 @@ impl System {
         }
     }
 
-    /// An effect's quads with `texture`, in the effects' block (outside it none are recorded).
-    pub fn record_batch(&mut self, batch: EffectBatchKind, vertices: &[EffectVertex], texture: EeGfxTexture) {
+    /// An effect's quads with `texture` in `state`, in the effects' block (outside it none are recorded).
+    pub fn record_batch(
+        &mut self,
+        batch: EffectBatchKind,
+        vertices: &[EffectVertex],
+        texture: EeGfxTexture,
+        state: ModelState,
+    ) {
         let r = self.renderer();
         if vertices.len() < 4 || r.recording() != RecordTarget::Effects {
             return;
         }
-        let state = r.model_state();
         let (texture, stage) = texture
             .material()
             .and_then(|m| r.texture_library().animated().resolve(m))
@@ -184,22 +185,22 @@ impl System {
 
     // ---- the models
 
-    /// A model's draw with `detail`: recorded into the block in progress, else drawn now by itself.
-    pub fn draw_model(&mut self, model: EeGfxModel, detail: f32) {
+    /// A model's draw with `detail` in `state`: recorded into the block in progress, else drawn now by itself.
+    pub fn draw_model(&mut self, model: EeGfxModel, detail: f32, state: ModelState) {
         if model.is_null() {
             return;
         }
         let target = self.renderer().recording();
         if target != RecordTarget::None {
-            self.record_model(model, detail, target);
+            self.record_model(model, detail, state, target);
             return;
         }
         self.models_view();
-        self.record_model(model, detail, RecordTarget::Models);
+        self.record_model(model, detail, state, RecordTarget::Models);
         self.draw_recorded_models();
     }
 
-    /// A model built in Rust drawn now by itself with the state `draw` and, when it has one, `texture`, not with the
+    /// A model built in Rust drawn now by itself in `state`, with the pose `draw` and, when it has one, `texture`, not with the
     /// model's own transform, frame and materials.
     pub fn draw_model_with_state(
         &mut self,
@@ -207,6 +208,7 @@ impl System {
         mut draw: ModelDrawState,
         texture: EeGfxTexture,
         detail: f32,
+        state: ModelState,
     ) {
         let EeGfxModel::Built(id) = model else { return };
         if draw.materials.is_empty() && !texture.is_none() {
@@ -216,7 +218,6 @@ impl System {
         self.models_view();
         let r = self.renderer();
         let camera = r.model_view();
-        let state = r.model_state();
         r.built_models_mut().set_draw_state(id, draw);
         r.record_built_for(RecordTarget::Models, id, &camera, detail, state);
         self.draw_recorded_models();
@@ -240,10 +241,9 @@ impl System {
         }
     }
 
-    fn record_model(&mut self, model: EeGfxModel, detail: f32, target: RecordTarget) {
+    fn record_model(&mut self, model: EeGfxModel, detail: f32, state: ModelState, target: RecordTarget) {
         let r = self.renderer();
         let view = r.model_view();
-        let state = r.model_state();
         let handle = match model {
             // a model built in Rust is the renderer's: its draw is recorded from its table
             EeGfxModel::Built(id) => {
@@ -311,11 +311,15 @@ impl System {
     }
 
     /// An effect's screen line (the marching order's), from `start` to `end` in the scene viewport's pixels, its opacity
-    /// going from the first to the second, drawn now.
-    pub fn draw_effect_line(&mut self, start: [f32; 2], end: [f32; 2], opacity: (f32, f32)) {
+    /// going from the first to the second, drawn now with `alpha_test`.
+    pub fn draw_effect_line(
+        &mut self,
+        start: [f32; 2],
+        end: [f32; 2],
+        opacity: (f32, f32),
+        alpha_test: Option<(CompareFunction, f32)>,
+    ) {
         let r = self.renderer();
-        // drawn in the scene's states as the effect left them: its graphic object's alpha test
-        let alpha_test = r.scene_state_mut().alpha_test();
         if let Some(frame) = r.frame_mut() {
             // the viewport of the effects' block (this frame's main view): the line is an effect's
             frame.world2d.viewport = Some(frame.effects.models.viewport);

@@ -800,7 +800,7 @@ pub fn render_scene(
         d.set_culling(CullMode::None);
     });
     (s.draw_effects)(system);
-    drawn(system, false, &mut |d| d.set_alpha_ref(alpha_ref));
+    drawn(system, true, &mut |d| d.set_alpha_ref(alpha_ref));
 }
 
 /// `DrawLabels` (0x516692): the units' labels (a command's name starting with a blank at the unit, the debug label

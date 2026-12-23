@@ -8,20 +8,9 @@ use crate::ui_host::obj_direct;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_render::camera::{FrameViewport, GameCamera};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
+use ee_render::renderer::model_store::ModelDrawState;
 use ee_render::renderer::system::System;
 use ee_render::renderer::textures::AnimatedTextureId;
-
-// ---- the facing arrow's draw
-
-/// The arrow model drawn now at `transform` and `scale`, with `texture` (`Pass::Models`).
-fn draw_model(g: &mut System, m: EeGfxModel, transform: GeTransformation, scale: f32, texture: EeGfxTexture) {
-    let draw = ee_render::renderer::model_store::ModelDrawState {
-        world_transform: Some(transform.m),
-        scale,
-        ..Default::default()
-    };
-    g.draw_model_with_state(m, draw, texture, 1.0);
-}
 
 // ---- the ground point under the mouse
 
@@ -103,17 +92,15 @@ impl Arrow {
         ground(&self.camera.frame, at, height)
     }
 
-    /// The arrow drawn facing `angle` at `at`, over the world: the scene's states set for it, then put back.
+    /// The arrow drawn facing `angle` at `at`, over the world.
     pub fn draw(&self, g: &mut System, angle: f32, at: Ge3DPoint) {
-        let viewport = self.camera.frame.set_depth_range(0., 0.);
-        let saved = command_units_ops::ArrowScene::enter(g.renderer().scene_state_mut(), &viewport);
+        let state = command_units_ops::arrow_state(g.renderer().scene_state());
         let mut transform = GeTransformation::IDENTITY;
         transform.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
         (transform.m[0][3], transform.m[1][3], transform.m[2][3]) = (at.x, at.y, at.z);
         let scale = command_units_ops::arrow_scale(&self.camera);
-        draw_model(g, self.model, transform, scale, EeGfxTexture::loaded(self.texture));
-        self.camera.frame.set_depth_range(0., 1.);
-        saved.leave(g.renderer().scene_state_mut());
+        let pose = ModelDrawState { world_transform: Some(transform.m), scale, ..Default::default() };
+        g.draw_model_with_state(self.model, pose, EeGfxTexture::loaded(self.texture), 1.0, state);
     }
 }
 

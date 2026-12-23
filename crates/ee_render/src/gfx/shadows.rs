@@ -136,7 +136,7 @@ pub fn render_scene<C>(
         }
     });
     (s.draw_effects)(cx);
-    drawn(cx, false, &mut |l| l.set_alpha_ref(alpha_ref));
+    drawn(cx, true, &mut |l| l.set_alpha_ref(alpha_ref));
 }
 
 /// `DrawShadows` (0x5121c8): each shadow with a positive scale as the quad just above its location.

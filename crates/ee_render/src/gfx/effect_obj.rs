@@ -2289,7 +2289,7 @@ fn resolve_texture(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
 fn draw_queued_effect(system: &mut System, queued: &QueuedEffect, op: EeGfxEffect3DOp, game: &dyn EffectGame) {
     let mut record = queued.record.clone();
     let mut host = DrawQueuedHost { queued, game, ground_cursor: 0 };
-    system.drawn(op.draws(), |l| {
+    system.drawn_apart(op.draws(), |l| {
         if queued.is_2d {
             let _ = effect_2d::effect2d(op, &mut record, &queued.facts, &mut host, l);
         } else {
@@ -2302,6 +2302,7 @@ fn draw_queued_effect(system: &mut System, queued: &QueuedEffect, op: EeGfxEffec
 /// graphics system the caller holds (nothing here locks it).
 /// Draws purely from Pass 0's immutable [`QueuedEffect`] snapshots without touching `World` or live tick-mutated
 /// effect records (the queued effects' references keep their media until [`LiveEffects::clear_queues`]).
+/// Every effect starts from the states that the pass has set, whatever is drawn before it.
 pub fn queues_draw(system: &mut System, pass: u32) {
     let index = (pass - 2) as usize;
     let op = match pass {
@@ -2332,3 +2333,7 @@ pub fn queues_draw(system: &mut System, pass: u32) {
 #[cfg(test)]
 #[path = "effect_obj_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "effect_states_tests.rs"]
+mod states_tests;

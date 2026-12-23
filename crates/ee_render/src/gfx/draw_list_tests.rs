@@ -36,7 +36,7 @@ fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
     l.set_fog(true);
     l.lighting(EeGfxLighting::FogOff);
     assert!(!l.get_fog());
-    assert_eq!(l.items().last(), Some(&DrawItem::Lighting(EeGfxLighting::FogOff)));
+    assert_eq!(l.items().last(), Some(&DrawItem::Note("lighting FogOff".to_owned())));
 }
 
 #[test]
@@ -93,11 +93,11 @@ fn a_replay_logs_what_direct_calls_logged() {
 fn an_operation_without_reads_replays_its_items() {
     let mut x = LogRaster::default();
     let result = x.drawn(false, |l| {
-        l.depth_range(0.0, 0.5);
+        l.model_scale(EeGfxModel::NULL, 0.5);
         7
     });
     assert_eq!(result, 7);
-    assert_eq!(x.calls, ["depth 0 0.5"]);
+    assert_eq!(x.calls, ["scale 0.5"]);
 }
 
 #[test]
@@ -141,7 +141,6 @@ fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
 
 #[test]
 fn replay_keeps_typed_states_and_their_device_values() {
-    use crate::renderer::lights::SceneLights;
     use crate::renderer::models::Blend;
 
     held(|system| {
@@ -153,7 +152,7 @@ fn replay_keeps_typed_states_and_their_device_values() {
             assert_eq!(list.get_culling(), CullMode::Cw);
             assert_eq!(list.get_zcompare(), CompareFunction::LessEqual);
         });
-        let state = system.renderer().scene_state().model_state(&SceneLights::default());
+        let state = system.renderer().scene_state().model_state();
         assert_eq!(state.culling, CullMode::Cw);
         assert_eq!(state.blend, Blend::Other(BlendFactor::InvDestAlpha, BlendFactor::DestColor));
         assert_eq!(state.depth.test, Some(CompareFunction::LessEqual));

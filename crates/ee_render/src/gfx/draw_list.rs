@@ -1,16 +1,15 @@
 //! The effects' draw list: what an effect's draw does, as values (renderer plan, R4 step 5 "typed draw lists").
 //!
-//! An effect kind no longer calls the rasterizer: it pushes its state changes, its model operations and draws, and its
-//! sprites, ground quads and strips into a [`DrawList`], in the order it made them. What it reads while drawing (the
-//! camera, the scene's states as its own changes left them, the fog factor at a point) the list answers from a
-//! [`SceneReads`] taken before the draw, so recording touches nothing outside the list. The list is then consumed in
-//! one go, in its order: [`DrawList::replay`] hands each item to the renderer's recorders (the scene's draw state, the
-//! models', the effect batches' and the 2D over the world's) or, in the tests, `DrawList::log_lines` prints each as the
+//! An effect kind no longer calls the rasterizer: it pushes its model operations and draws, and its sprites, ground
+//! quads and strips into a [`DrawList`], in the order it made them. What it reads while drawing (the camera, the
+//! scene's states as its own changes left them, the fog factor at a point) the list answers from a [`SceneReads`] taken
+//! before the draw, so recording touches nothing outside the list. The list is then consumed in one go, in its order:
+//! [`DrawList::replay`] hands each item to the renderer's recorders (the models', the effect batches' and the 2D over
+//! the world's) or, in the tests, `DrawList::log_lines` prints each as the
 //! kinds' pins read it.
 //!
-//! The scene's states the list answers are the renderer's `SceneState` as the draw found it, changed by every state
-//! change the list holds (a lighting set-up's too: `lighting::lighting`'s ops), as the rasterizer's record was when the
-//! effects called it directly.
+//! The list has the scene's states ([`SceneState`]) as the draw found them, and its changes are made in its own copy. A
+//! draw takes the states with it, so what it is drawn in is settled when it is recorded.
 //!
 //! Drawn only (the renderer's thread).
 
@@ -20,7 +19,7 @@ use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 use crate::gfx::effect_batch::BatchRecorder;
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp};
+use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{
     EeGfxFogAttributes, EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, LabelFont,
@@ -30,6 +29,7 @@ use crate::gfx::raster::{
 use crate::gfx::raster_direct;
 use crate::gfx::raster_direct::RasterTables;
 use crate::renderer::built_models::{EffectPlane, ModelCounts};
+use crate::renderer::models::ModelState;
 use crate::renderer::scene_state::{FogAttributes, SceneState, ShadingSource};
 use crate::renderer::system::System;
 use crate::renderer::textures::MaterialTexture;
@@ -185,10 +185,6 @@ pub enum ModelOp {
     Unstretch,
     /// its materials' textures framed as `texture`'s frames (`frame_textures`)
     FrameTextures(EeGfxTexture),
-    /// the model drawn at `opacity` (`Draw(model, screen, opacity, ...)`)
-    Draw {
-        opacity: f32,
-    },
 }
 
 /// Which effect batch a sprite goes to (`AddGlowSprite`: the camera batch, `AddGroundSprite`, `AddBlendedSprite`).
@@ -249,58 +245,35 @@ pub struct GroundStrip {
     pub alpha_ref: f32,
 }
 
-/// One item of a draw list: a state change, a model's operation or draw, a texture's, a batch's sprite, quad or strip,
+/// One item of a draw list: a model's operation or draw, a texture's, a batch's sprite, quad or strip,
 /// a screen-space line or text.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DrawItem {
-    AlphaRef(f32),
-    Fog(bool),
-    Ambient(EeGfxColor),
-    ZBuffer(ZBufferMode),
-    ZCompare(CompareFunction),
-    Blending(BlendFactor, BlendFactor),
-    Shading(ShadingSource),
-    AlphaTesting(bool),
-    Culling(CullMode),
-    /// one of the capture's lighting set-ups
-    Lighting(EeGfxLighting),
-    /// `GetFogFactor` at a point: its answer was the list's; the rasterizer's fog is turned off when `fog` is on
-    FogFactor {
-        at: Ge3DPoint,
-        fog: bool,
-    },
-    /// the main viewport's depth range
-    DepthRange {
-        near: f32,
-        far: f32,
-    },
     Model(EeGfxModel, ModelOp),
+    /// the model drawn with `detail` (`Draw(model, screen, detail, ...)`) in `state`, the scene's as the list left it
+    Draw {
+        model: EeGfxModel,
+        detail: f32,
+        state: Box<ModelState>,
+    },
     TextureFrame(EeGfxTexture, u32),
     TextureWrap(EeGfxTexture),
     Sprite(Sprite),
     GroundQuad(GroundQuad),
     GroundStrip(GroundStrip),
-    /// `GetScreenPoint` of a point: its answer was the list's (kept for the log)
-    ScreenPoint(Ge3DPoint),
-    /// a line between two screen points, its opacity from `opacity.0` to `opacity.1` (the marching order lines)
+    /// a line between two screen points, its opacity from `opacity.0` to `opacity.1` (the marching order lines), in the
+    /// alpha test the list had set
     ScreenLine {
         from: (f32, f32),
         to: (f32, f32),
         opacity: (f32, f32),
+        alpha_test: Option<(CompareFunction, f32)>,
     },
-    FogType(u32),
-    FogColor(EeGfxColor),
-    FogRange(f32, f32),
     /// a graphic object's colour group `part` coloured (its tag store's)
     GroupColor {
         object: Gobj,
         color: EeGfxColor,
         part: u32,
-    },
-    /// a loaded model's sub-model offset read (its answer was the list's)
-    SubModelOffset {
-        model: EeGfxModel,
-        scale: f32,
     },
     /// a bar rhombus set (its rectangle and corner colours, each kept when none)
     BarSet {
@@ -335,6 +308,9 @@ pub enum DrawItem {
     },
     /// a model built or a texture loaded at once (done when recorded; replayed to the log only)
     Built(BuildOp),
+    /// a state changed or an answer given, for the tests' log
+    #[cfg(test)]
+    Note(String),
     /// a centred transparent text at a screen point (the 3D goal's)
     Text {
         x: f32,
@@ -364,13 +340,27 @@ impl SceneReads {
 }
 
 impl System {
-    /// `f`'s list built, read and replayed in this system; `draws`: with a draw's reads.
+    /// `f`'s list built, read and replayed in this system; `draws`: with a draw's reads, and the scene's states are then
+    /// as the list left them.
     pub fn drawn<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
+        let (result, state) = self.replayed(draws, f);
+        if let Some(state) = state {
+            *self.renderer().scene_state_mut() = state;
+        }
+        result
+    }
+
+    /// [`System::drawn`] that leaves the scene's states as they are: the next draw finds what this one found.
+    pub fn drawn_apart<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
+        self.replayed(draws, f).0
+    }
+
+    /// `f`'s result and the states as its list left them, the list replayed.
+    fn replayed<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> (T, Option<SceneState>) {
         let reads = draws.then(|| SceneReads::of(self.renderer()));
         let mut list = DrawList::held(Resources::Live, reads, self);
         let result = f(&mut list);
-        list.replay_held();
-        result
+        (result, list.replay_held())
     }
 }
 
@@ -399,7 +389,7 @@ impl DrawList<'static> {
         DrawList { resources, reads: Some(reads), items: Vec::new(), held: None }
     }
 
-    /// A list for an operation that draws nothing (a step, a load) or that only changes states: it answers no read.
+    /// A list for an operation that draws nothing (a step, a load): it answers no read and changes no state.
     pub fn unread(resources: Resources) -> DrawList<'static> {
         DrawList { resources, reads: None, items: Vec::new(), held: None }
     }
@@ -412,10 +402,12 @@ impl<'s> DrawList<'s> {
         DrawList { resources, reads, items: Vec::new(), held: Some(Held(std::cell::RefCell::new(system))) }
     }
 
-    /// Consume the same borrow used for the list's reads and builds.
-    fn replay_held(mut self) {
+    /// The list replayed in the borrow used for its reads and builds; the states as it left them, when it has any.
+    fn replay_held(mut self) -> Option<SceneState> {
         let Some(Held(system)) = self.held.take() else { unreachable!("held list") };
+        let state = self.reads.take().map(|reads| reads.state);
         self.replay(system.into_inner());
+        state
     }
 }
 
@@ -524,11 +516,17 @@ impl DrawList<'_> {
         self.reads.as_ref().expect("a draw list read outside a draw")
     }
 
-    /// `f` on the tracked scene state (a list without reads tracks none: nothing reads it).
-    fn track(&mut self, f: impl FnOnce(&mut SceneState)) {
-        if let Some(reads) = self.reads.as_mut() {
-            f(&mut reads.state);
-        }
+    /// The scene's states to change. Only a draw's list has them.
+    fn state(&mut self) -> &mut SceneState {
+        &mut self.reads.as_mut().expect("a state changed outside a draw").state
+    }
+
+    /// A line of the tests' log (nothing in the game).
+    fn note(&mut self, line: impl FnOnce() -> String) {
+        #[cfg(test)]
+        self.items.push(DrawItem::Note(line()));
+        #[cfg(not(test))]
+        let _ = line;
     }
 
     fn push(&mut self, item: DrawItem) {
@@ -552,8 +550,8 @@ impl DrawList<'_> {
         self.tables(|t| f(t.media))
     }
 
-    /// The list's items handed in order to the renderer's recorders, in the graphics system the caller holds: the 3D
-    /// scene's draw state, the models' and textures' (`raster_direct`), the effect batches' ([`BatchRecorder`]) and
+    /// The list's items handed in order to the renderer's recorders, in the graphics system the caller holds: the
+    /// models' and textures' (`raster_direct`), the effect batches' ([`BatchRecorder`]) and
     /// the frame's (`renderer::recorders`). Nothing here locks the system.
     pub fn replay(self, system: &mut System) {
         for item in self.items {
@@ -561,11 +559,11 @@ impl DrawList<'_> {
         }
     }
 
-    // ---- the scene's states (the list's answers follow its own changes)
+    // ---- the scene's states: the list's own copy
 
     pub fn set_alpha_ref(&mut self, value: f32) {
-        self.track(|s| s.alpha_ref = value);
-        self.push(DrawItem::AlphaRef(value));
+        self.state().alpha_ref = value;
+        self.note(|| format!("alpharef {value}"));
     }
     pub fn get_alpha_ref(&mut self) -> f32 {
         self.reads().state.alpha_ref
@@ -574,55 +572,55 @@ impl DrawList<'_> {
         self.reads().state.fog_on
     }
     pub fn set_fog(&mut self, on: bool) {
-        self.track(|s| s.fog_on = on);
-        self.push(DrawItem::Fog(on));
+        self.state().fog_on = on;
+        self.note(|| format!("fog {}", on as u32));
     }
     pub fn get_ambient(&mut self) -> EeGfxColor {
         let [red, green, blue] = self.reads().state.ambient_color();
         EeGfxColor { red, green, blue }
     }
     pub fn set_ambient(&mut self, color: EeGfxColor) {
-        self.track(|s| s.set_ambient_color([color.red, color.green, color.blue]));
-        self.push(DrawItem::Ambient(color));
+        self.state().set_ambient_color([color.red, color.green, color.blue]);
+        self.note(|| format!("ambient {} {} {}", color.red, color.green, color.blue));
     }
     pub fn get_zbuffer(&mut self) -> ZBufferMode {
         self.reads().state.z_buffer
     }
     pub fn set_zbuffer(&mut self, mode: ZBufferMode) {
-        self.track(|s| s.z_buffer = mode);
-        self.push(DrawItem::ZBuffer(mode));
+        self.state().z_buffer = mode;
+        self.note(|| format!("zbuffer {}", mode as u32));
     }
     pub fn get_zcompare(&mut self) -> CompareFunction {
         self.reads().state.z_compare
     }
     pub fn set_zcompare(&mut self, mode: CompareFunction) {
-        self.track(|s| s.z_compare = mode);
-        self.push(DrawItem::ZCompare(mode));
+        self.state().z_compare = mode;
+        self.note(|| format!("zcompare {}", mode as u32));
     }
     pub fn get_blending(&mut self) -> (BlendFactor, BlendFactor) {
         self.reads().state.blending
     }
     pub fn set_blending(&mut self, source: BlendFactor, destination: BlendFactor) {
-        self.track(|s| s.blending = (source, destination));
-        self.push(DrawItem::Blending(source, destination));
+        self.state().blending = (source, destination);
+        self.note(|| format!("blend {} {}", source as u32, destination as u32));
     }
     pub fn set_shading_source(&mut self, source: ShadingSource) {
-        self.track(|s| s.shading = source);
-        self.push(DrawItem::Shading(source));
+        self.state().shading = source;
+        self.note(|| format!("shading {}", source as u32));
     }
     pub fn get_alpha_testing(&mut self) -> bool {
         self.reads().state.alpha_testing
     }
     pub fn set_alpha_testing(&mut self, on: bool) {
-        self.track(|s| s.alpha_testing = on);
-        self.push(DrawItem::AlphaTesting(on));
+        self.state().alpha_testing = on;
+        self.note(|| format!("alphatest {}", on as u32));
     }
     pub fn get_culling(&mut self) -> CullMode {
         self.reads().state.culling
     }
     pub fn set_culling(&mut self, mode: CullMode) {
-        self.track(|s| s.culling = mode);
-        self.push(DrawItem::Culling(mode));
+        self.state().culling = mode;
+        self.note(|| format!("culling {}", mode as u32));
     }
     pub fn get_fog_attributes(&mut self) -> EeGfxFogAttributes {
         let f = self.reads().state.fog;
@@ -638,34 +636,16 @@ impl DrawList<'_> {
 
     /// One of the capture's lighting set-ups: its changes of the scene's states made on the list's answers too.
     pub fn lighting(&mut self, kind: EeGfxLighting) {
-        let Some(reads) = self.reads.as_mut() else {
-            self.push(DrawItem::Lighting(kind));
-            return;
-        };
-        let s = &mut reads.state;
-        lighting(kind, &reads.lighting, |op| match op {
-            LightingOp::Fog(on) => s.fog_on = on,
-            LightingOp::FogColor(color) => s.set_fog_color(color),
-            LightingOp::FogRange(start, end) => s.set_fog_range(start, end),
-            LightingOp::FogType(kind) => s.fog.kind = kind,
-            LightingOp::AmbientColor(color) => s.set_ambient_color(color),
-            LightingOp::AmbientIntensity(value) => s.set_ambient_intensity(value),
-            LightingOp::Lighting(on) => s.lighting = on,
-            // the scene's lights: not a state the draws read
-            LightingOp::RemoveLights
-            | LightingOp::LightColor(_)
-            | LightingOp::LightIntensity(_)
-            | LightingOp::LightDirection(_)
-            | LightingOp::AddLight
-            | LightingOp::UpdateLight => {}
-        });
-        self.push(DrawItem::Lighting(kind));
+        let reads = self.reads.as_mut().expect("a light set outside a draw");
+        reads.state.set_lighting(kind, &reads.lighting);
+        self.note(|| format!("lighting {kind:?}"));
     }
 
     /// `GetFogFactor` (the picker's `fog_factor`): 1 unless `fog` is on; else the fog's fade at the point's
     /// distance from the camera, and the scene's fog turned off.
     pub fn fog_factor(&mut self, location: &Ge3DPoint, fog: bool) -> f32 {
-        self.push(DrawItem::FogFactor { at: *location, fog });
+        let l = location;
+        self.note(|| format!("fogfactor {} {} {} {}", l.x, l.y, l.z, fog as u32));
         if !fog {
             return match self.reads().fog {
                 FogAnswer::Computed => 1.0,
@@ -688,18 +668,18 @@ impl DrawList<'_> {
     /// The fog's attributes set back as one value (`SetFogType`, `SetFogColor`, `SetFogRange`, in that order).
     pub fn set_fog_attributes(&mut self, fog: &EeGfxFogAttributes) {
         let kind = fog.kind;
-        self.track(|s| s.fog.kind = kind);
-        self.push(DrawItem::FogType(kind));
+        self.state().fog.kind = kind;
+        self.note(|| format!("fog type {kind}"));
         self.set_fog_color(fog.color);
         self.set_fog_range(fog.start, fog.end);
     }
     pub fn set_fog_color(&mut self, color: EeGfxColor) {
-        self.track(|s| s.set_fog_color([color.red, color.green, color.blue]));
-        self.push(DrawItem::FogColor(color));
+        self.state().set_fog_color([color.red, color.green, color.blue]);
+        self.note(|| format!("fog color {} {} {}", color.red, color.green, color.blue));
     }
     pub fn set_fog_range(&mut self, start: f32, end: f32) {
-        self.track(|s| s.set_fog_range(start, end));
-        self.push(DrawItem::FogRange(start, end));
+        self.state().set_fog_range(start, end);
+        self.note(|| format!("fog range {start} {end}"));
     }
     /// A graphic object's colour group `part` coloured (none: nothing).
     pub fn group_color(&mut self, object: Option<Gobj>, color: EeGfxColor, part: u32) {
@@ -709,7 +689,8 @@ impl DrawList<'_> {
     }
     /// A loaded model's sub-model offset at `scale` (its geometry, read now).
     pub fn sub_model_offset(&mut self, model: EeGfxModel, scale: f32) -> GeTransformation {
-        self.push(DrawItem::SubModelOffset { model, scale });
+        #[cfg(test)]
+        self.push(DrawItem::Note(format!("offset {} {scale}", crate::gfx::raster::log_id(model))));
         match self.resources {
             Resources::Live => self.tables(|t| t.sub_model_offset(model, scale)),
             #[cfg(test)]
@@ -746,7 +727,7 @@ impl DrawList<'_> {
 
     /// The world point's place on the screen (`GetScreenPoint`: the camera, then the main viewport).
     pub fn screen_point(&mut self, point: &Ge3DPoint) -> (f32, f32) {
-        self.push(DrawItem::ScreenPoint(*point));
+        self.note(|| format!("screen {} {} {}", point.x, point.y, point.z));
         match &self.reads().screen {
             ScreenAnswer::Viewport { viewport, orthographic } => {
                 let p = crate::gfx::units::screen_point(viewport, *orthographic, *point);
@@ -758,7 +739,8 @@ impl DrawList<'_> {
     }
     /// A line between two screen points, its opacity per end.
     pub fn screen_line(&mut self, from: (f32, f32), to: (f32, f32), opacity0: f32, opacity1: f32) {
-        self.push(DrawItem::ScreenLine { from, to, opacity: (opacity0, opacity1) });
+        let alpha_test = self.reads().state.alpha_test();
+        self.push(DrawItem::ScreenLine { from, to, opacity: (opacity0, opacity1), alpha_test });
     }
     /// A centred transparent text in Tahoma 10 at a screen point, clipped to the view.
     pub fn draw_text(&mut self, x: f32, y: f32, text: &str, color: EeGfxColor) {
@@ -783,7 +765,8 @@ impl DrawList<'_> {
         self.reads().standing_plane
     }
     pub fn depth_range(&mut self, near: f32, far: f32) {
-        self.push(DrawItem::DepthRange { near, far });
+        self.state().depth_range = (near, far);
+        self.note(|| format!("depth {near} {far}"));
     }
 
     // ---- the models
@@ -860,9 +843,10 @@ impl DrawList<'_> {
     pub fn model_unstretch(&mut self, model: EeGfxModel) {
         self.model(model, ModelOp::Unstretch);
     }
-    /// The model drawn.
-    pub fn model_draw(&mut self, model: EeGfxModel, opacity: f32) {
-        self.model(model, ModelOp::Draw { opacity });
+    /// The model drawn, in the states as they are now.
+    pub fn model_draw(&mut self, model: EeGfxModel, detail: f32) {
+        let state = Box::new(self.reads().state.model_state());
+        self.push(DrawItem::Draw { model, detail, state });
     }
 
     // ---- the textures
@@ -970,23 +954,6 @@ fn live<R>(system: &mut System, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R
 /// One item handed to the renderer's recorders, in the held system.
 fn replay_item(system: &mut System, item: DrawItem) {
     match item {
-        DrawItem::AlphaRef(v) => live(system, |r| r.scene.alpha_ref = v),
-        DrawItem::Fog(v) => live(system, |r| r.scene.fog_on = v),
-        DrawItem::Ambient(c) => live(system, |r| r.scene.set_ambient_color([c.red, c.green, c.blue])),
-        DrawItem::ZBuffer(v) => live(system, |r| r.scene.z_buffer = v),
-        DrawItem::ZCompare(v) => live(system, |r| r.scene.z_compare = v),
-        DrawItem::Blending(source, destination) => live(system, |r| r.scene.blending = (source, destination)),
-        DrawItem::Shading(v) => live(system, |r| r.scene.shading = v),
-        DrawItem::AlphaTesting(v) => live(system, |r| r.scene.alpha_testing = v),
-        DrawItem::Culling(v) => live(system, |r| r.scene.culling = v),
-        DrawItem::Lighting(kind) => system.renderer().apply_lighting(kind),
-        DrawItem::FogFactor { fog, .. } => {
-            // the answer was the list's; the scene's fog turned off as the call does
-            if fog {
-                live(system, |r| r.scene.fog_on = false);
-            }
-        }
-        DrawItem::DepthRange { near, far } => system.set_depth_range(near, far),
         DrawItem::Model(m, op) => match op {
             ModelOp::Opacity(v) => live(system, |r| r.opacity(m, v)),
             ModelOp::Transform(t) => live(system, |r| r.transform(m, &t)),
@@ -1007,24 +974,21 @@ fn replay_item(system: &mut System, item: DrawItem) {
             ModelOp::Stretch { length, width, scroll } => live(system, |r| r.stretch(m, length, width, scroll)),
             ModelOp::Unstretch => live(system, |r| r.unstretch(m)),
             ModelOp::FrameTextures(t) => live(system, |r| r.frame_textures(m, t)),
-            ModelOp::Draw { opacity } => {
-                system.draw_model(m, opacity);
-            }
         },
+        DrawItem::Draw { model, detail, state } => system.draw_model(model, detail, *state),
         DrawItem::TextureFrame(t, f) => live(system, |r| r.texture_frame(t, f)),
         DrawItem::TextureWrap(t) => live(system, |r| r.texture_wrap(t)),
-        // answered by the list, done when recorded: nothing left to hand on
-        DrawItem::ScreenPoint(_) | DrawItem::SubModelOffset { .. } | DrawItem::Built(_) => {}
-        DrawItem::ScreenLine { from, to, opacity } => {
-            system.draw_effect_line(from.into(), to.into(), opacity);
+        // done when recorded
+        DrawItem::Built(_) => {}
+        #[cfg(test)]
+        DrawItem::Note(_) => {}
+        DrawItem::ScreenLine { from, to, opacity, alpha_test } => {
+            system.draw_effect_line(from.into(), to.into(), opacity, alpha_test);
         }
         DrawItem::Text { x, y, text, color } => system.record_scene_text(visible_text(text.as_bytes()), (x, y), color),
         DrawItem::StoreMesh { model, vertices, triangles } => {
             live(system, |r| r.store_mesh(model, &vertices, &triangles))
         }
-        DrawItem::FogType(v) => live(system, |r| r.scene.fog.kind = v),
-        DrawItem::FogColor(c) => live(system, |r| r.scene.set_fog_color([c.red, c.green, c.blue])),
-        DrawItem::FogRange(start, end) => live(system, |r| r.scene.set_fog_range(start, end)),
         DrawItem::GroupColor { object, color, part } => live(system, |r| r.group_color(object, color, part)),
         DrawItem::BarSet { slot, rect, colors } => system.set_bar(slot, rect, colors),
         DrawItem::BarDraw(slot) => system.record_bar(slot),
@@ -1075,18 +1039,7 @@ impl DrawItem {
     fn log(&self, out: &mut Vec<String>) {
         use crate::gfx::raster::log_id;
         let line = match self {
-            DrawItem::AlphaRef(v) => format!("alpharef {v}"),
-            DrawItem::Fog(v) => format!("fog {}", *v as u32),
-            DrawItem::Ambient(c) => format!("ambient {} {} {}", c.red, c.green, c.blue),
-            DrawItem::ZBuffer(v) => format!("zbuffer {}", *v as u32),
-            DrawItem::ZCompare(v) => format!("zcompare {}", *v as u32),
-            DrawItem::Blending(source, destination) => format!("blend {} {}", *source as u32, *destination as u32),
-            DrawItem::Shading(v) => format!("shading {}", *v as u32),
-            DrawItem::AlphaTesting(v) => format!("alphatest {}", *v as u32),
-            DrawItem::Culling(v) => format!("culling {}", *v as u32),
-            DrawItem::Lighting(kind) => format!("lighting {kind:?}"),
-            DrawItem::FogFactor { at: l, fog } => format!("fogfactor {} {} {} {}", l.x, l.y, l.z, *fog as u32),
-            DrawItem::DepthRange { near, far } => format!("depth {near} {far}"),
+            DrawItem::Note(line) => line.clone(),
             DrawItem::Model(m, op) => match op {
                 ModelOp::Opacity(v) => format!("opacity {v}"),
                 ModelOp::Transform(t) => format!("transform {} {} {}", t.m[0][3], t.m[1][3], t.m[2][3]),
@@ -1109,12 +1062,11 @@ impl DrawItem {
                 ModelOp::Stretch { length, width, scroll } => format!("stretch {length} {width} {scroll}"),
                 ModelOp::Unstretch => "unstretch".into(),
                 ModelOp::FrameTextures(t) => format!("frame textures {} {}", log_id(*m), t.log_value()),
-                ModelOp::Draw { opacity } => format!("draw {opacity}"),
             },
+            DrawItem::Draw { detail, .. } => format!("draw {detail}"),
             DrawItem::TextureFrame(_, f) => format!("frame {f}"),
             DrawItem::TextureWrap(_) => "wrap".into(),
-            DrawItem::ScreenPoint(p) => format!("screen {} {} {}", p.x, p.y, p.z),
-            DrawItem::ScreenLine { from, to, opacity } => {
+            DrawItem::ScreenLine { from, to, opacity, .. } => {
                 format!("line {} {} {} {} {} {}", from.0, from.1, to.0, to.1, opacity.0, opacity.1)
             }
             DrawItem::Text { x, y, text, color: k } => {
@@ -1124,13 +1076,9 @@ impl DrawItem {
                 format!("store {} {} {}", log_id(*model), vertices.len(), triangles.len())
             }
             DrawItem::Built(op) => op.to_string(),
-            DrawItem::FogType(v) => format!("fog type {v}"),
-            DrawItem::FogColor(c) => format!("fog color {} {} {}", c.red, c.green, c.blue),
-            DrawItem::FogRange(start, end) => format!("fog range {start} {end}"),
             DrawItem::GroupColor { object, color: c, part } => {
                 format!("group {} {} {} {} {part}", object.handle().raw(), c.red, c.green, c.blue)
             }
-            DrawItem::SubModelOffset { model, scale } => format!("offset {} {scale}", log_id(*model)),
             DrawItem::BarSet { slot, rect, colors } => {
                 let which = slot.index();
                 if let Some(r) = rect {

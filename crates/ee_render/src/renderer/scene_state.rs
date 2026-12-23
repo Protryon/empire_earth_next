@@ -8,7 +8,8 @@
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{GeRectangle, GeTransformation};
 
-use crate::renderer::lights::SceneLights;
+use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp};
+use crate::renderer::lights::SceneLight;
 use crate::renderer::models::{Blend, Depth, Lighting, ModelState};
 use crate::renderer::terrain::{Fog, Ripple, TerrainLights};
 
@@ -50,6 +51,8 @@ pub enum ShadingSource {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneState {
     pub lighting: bool,
+    /// the scene's one light
+    pub light: SceneLight,
     /// the ambient colour as set, its intensity, and their product (`GetComputedAmbientColor`)
     ambient_color: [f32; 3],
     ambient_intensity: f32,
@@ -86,6 +89,7 @@ impl Default for SceneState {
     fn default() -> SceneState {
         SceneState {
             lighting: false,
+            light: SceneLight::default(),
             ambient_color: [1.0; 3],
             ambient_intensity: 0.0,
             computed_ambient: [1.0; 3],
@@ -144,6 +148,23 @@ impl SceneState {
         self.computed_ambient
     }
 
+    /// The lighting set-up `kind` from `inputs`.
+    pub fn set_lighting(&mut self, kind: EeGfxLighting, inputs: &EeGfxLightingInputs) {
+        lighting(kind, inputs, |op| match op {
+            LightingOp::Fog(on) => self.fog_on = on,
+            LightingOp::FogColor(color) => self.set_fog_color(color),
+            LightingOp::FogRange(start, end) => self.set_fog_range(start, end),
+            LightingOp::FogType(kind) => self.fog.kind = kind,
+            LightingOp::AmbientColor(color) => self.set_ambient_color(color),
+            LightingOp::AmbientIntensity(value) => self.set_ambient_intensity(value),
+            LightingOp::Lighting(on) => self.lighting = on,
+            LightingOp::LightColor(color) => self.light.set_color(color),
+            LightingOp::LightIntensity(value) => self.light.set_intensity(value),
+            LightingOp::LightDirection(direction) => self.light.set_direction(direction),
+            LightingOp::Light(on) => self.light.on = on,
+        });
+    }
+
     /// `SetViewport`: the viewport's view rectangle and depth range.
     pub fn set_viewport(&mut self, view_rectangle: GeRectangle, near: f32, far: f32) {
         self.view_rectangle = view_rectangle;
@@ -162,12 +183,12 @@ impl SceneState {
         self.fog.scale = 1.0 / (end - start);
     }
 
-    /// The state a model, an effect or a shadow is drawn in now, lit by `lights` when the lighting is on: the
-    /// ambient as the device took it (each channel a byte).
-    pub fn model_state(&self, lights: &SceneLights) -> ModelState {
+    /// The state a model, an effect or a shadow is drawn in now, lit when the lighting is on: the ambient as
+    /// the device took it (each channel a byte).
+    pub fn model_state(&self) -> ModelState {
         let lighting = self.lighting.then(|| {
             let byte = |v: f32| crate::renderer::vertex_color::unit_to_byte(v).clamp(0, 255) as f32 / 255.0;
-            Lighting { ambient: self.computed_ambient.map(byte), lights: lights.model_lights() }
+            Lighting { ambient: self.computed_ambient.map(byte), lights: self.light.model_lights() }
         });
         let fog = self.fog_on.then(|| Fog {
             start: self.fog.start,
@@ -198,9 +219,13 @@ impl SceneState {
         self.alpha_testing.then_some((self.alpha_compare, (self.alpha_ref * 255.0) as i32 as f32))
     }
 
-    /// `Light(mesh)`: the terrain's lights (the computed ambient and `lights`), none with no visible tile row.
-    pub fn terrain_lights(&self, lights: &SceneLights, visible_rows: usize) -> Option<TerrainLights> {
-        (visible_rows != 0).then(|| TerrainLights::gather(self.computed_ambient, lights.terrain_lights()))
+    /// `Light(mesh)`: the terrain's lights (the computed ambient and the scene's light), none with no visible tile
+    /// row.
+    pub fn terrain_lights(&self, visible_rows: usize) -> Option<TerrainLights> {
+        (visible_rows != 0).then(|| TerrainLights {
+            ambient: self.computed_ambient,
+            lights: self.light.shining().into_iter().collect(),
+        })
     }
 
     /// `TransformToCamera(mesh, ...)`'s water clock: advanced by `scale` times the ripple's rate when a tile row is

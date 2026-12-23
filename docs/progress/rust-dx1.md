@@ -402,8 +402,12 @@ pictures, and each commit says what a mod could do or no longer do after it.
 4. Done. The effects' answer tables (`EeGfxEffectWorld`, the 3D and 2D answers, `EeGfxManagerWorld`) are gone: what only
    reads the World reads it (`gfx/effect_world.rs`, `goal_reads.rs`), and the rest, sounds, the player's settings and the
    pictures, is one trait of 13 functions, `EffectGame` (`gfx/effect_game.rs`), which `ee_game` implements once.
-5. A draw carries its whole state. First a test that records the state each draw really gets now, then every kind says
-   it, then the shared `SceneState` between the effects goes.
+5. Done. A draw carries its whole state (`ModelState`), and a batch states its own. Every effect starts from what its
+   pass sets, not from what the effect drawn before it left. `gfx/effect_states_tests.rs` lists what each kind takes
+   from its pass; the rest it says itself. Two draws can look different by it:
+   - The exhaust trail (kind 0x3) and the virus (0x42) never said how they are shaded. They now say it: the material's
+     colour, as the other effects of their pass.
+   - What is drawn after a volcano in its pass keeps the pass's depth range. The volcano left its own there.
 6. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
 7. The render objects (`ro_units`, `ro_terrain`, `shadows`, `units`, `scene`, `fill`): a new survey after 6.
 

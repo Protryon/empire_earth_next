@@ -112,7 +112,6 @@ pub struct Renderer {
     /// the terrain's lights as the classic `Light` last gathered them (kept between frames, as its lit colours)
     terrain_lights: terrain::TerrainLights,
     /// the scene's light slots (`AddLight`, `UpdateLight`, `RemoveAllLights`)
-    scene_lights: lights::SceneLights,
     /// the 3D scene's draw state (the render states, ambient, fog, depth range and water clock the 3D draws set)
     scene_state: scene_state::SceneState,
     /// what the player's settings ask of the frame's 3D scene
@@ -214,7 +213,7 @@ impl Renderer {
     }
 
     /// The tables a draw list's model, material and texture operations act on (gfx's raster operations): the built
-    /// models, the animated textures, the 3D scene's draw state and the model store, borrowed together.
+    /// models, the animated textures and the model store, borrowed together.
     #[cfg_attr(test, allow(dead_code))] // the tests have their own tables (raster_direct::TestTables)
     pub(crate) fn raster_tables(&mut self) -> crate::gfx::raster_direct::RasterTables<'_> {
         for model in self.media.built_counts.apply(&mut self.built) {
@@ -223,7 +222,6 @@ impl Renderer {
         crate::gfx::raster_direct::RasterTables {
             built: &mut self.built,
             animated: self.media.textures.animated(),
-            scene: &mut self.scene_state,
             model_store: Some(&mut self.model_store),
             media: &mut self.ro_media,
             models: &self.media.models,
@@ -599,16 +597,6 @@ impl Renderer {
         &self.terrain_lights
     }
 
-    /// The scene's light slots.
-    pub fn scene_lights(&self) -> &lights::SceneLights {
-        &self.scene_lights
-    }
-
-    /// The scene's light slots, to add, update or remove lights.
-    pub fn scene_lights_mut(&mut self) -> &mut lights::SceneLights {
-        &mut self.scene_lights
-    }
-
     /// What the 3D scene keeps between frames.
     pub fn game_scene(&self) -> &crate::gfx::game_scene::GameScene {
         &self.game_scene
@@ -632,14 +620,9 @@ impl Renderer {
         &mut self.effect_batches
     }
 
-    /// The state a 3D draw recorded now is drawn in (the scene's draw state, lit by the scene's lights).
-    pub fn model_state(&self) -> models::ModelState {
-        self.scene_state.model_state(&self.scene_lights)
-    }
-
-    /// The terrain's lights from the scene's draw state and lights (`Light(mesh)`), none with no visible tile row.
+    /// The terrain's lights from the scene's draw state (`Light(mesh)`), none with no visible tile row.
     pub fn gather_terrain_lights(&self, visible_rows: usize) -> Option<terrain::TerrainLights> {
-        self.scene_state.terrain_lights(&self.scene_lights, visible_rows)
+        self.scene_state.terrain_lights(visible_rows)
     }
 
     /// The chunks of the map's points under `view` to upload this frame (new or changed since uploaded).

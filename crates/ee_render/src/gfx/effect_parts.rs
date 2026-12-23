@@ -219,6 +219,7 @@ pub fn parts<H: Effect2DHost>(
             let mut t = x.camera().compose(&spin);
             x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::Prelit);
             for i in 0..count {
                 let texture = h.part_texture(i);

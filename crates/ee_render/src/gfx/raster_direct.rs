@@ -22,16 +22,14 @@ use crate::openformats::model_info::ModelInfo;
 use crate::renderer::built_models::{BuiltModelId, BuiltModels, ModelCounts, TexAxis};
 use crate::renderer::model_store::{ModelDrawState, ModelStore};
 use crate::renderer::models::AddressMode;
-use crate::renderer::scene_state::SceneState;
 use crate::renderer::textures::{AnimatedTextures, MaterialTexture, TexturesHeld};
 
 /// The renderer's tables a draw list's model, material and texture operations act on: the models built in Rust, the
-/// animated textures, the 3D scene's draw state and (live) the model store a built model's draws leave entries in.
+/// animated textures and (live) the model store a built model's draws leave entries in.
 /// The live ones are the renderer's; the tests' are a `LogRaster`'s own ([`TestTables`]).
 pub(crate) struct RasterTables<'a> {
     pub(crate) built: &'a mut BuiltModels,
     pub(crate) animated: TexturesHeld<'a, AnimatedTextures>,
-    pub(crate) scene: &'a mut SceneState,
     pub(crate) model_store: Option<&'a mut ModelStore>,
     pub(crate) media: &'a mut RoMedia,
     /// The loaded models (the session's model cache).
@@ -45,7 +43,6 @@ pub struct TestTables {
     models: ModelCache,
     pub(crate) built: BuiltModels,
     pub(crate) textures: crate::renderer::textures::TextureLibrary,
-    pub(crate) scene: SceneState,
     pub(crate) media: RoMedia,
 }
 
@@ -62,7 +59,6 @@ impl TestTables {
         RasterTables {
             built: &mut self.built,
             animated: self.textures.animated(),
-            scene: &mut self.scene,
             model_store: None,
             media: &mut self.media,
             models: &self.models,
