@@ -60,7 +60,7 @@ impl civ_builder::CivUiHost for CivBuilderForms {
     }
 
     fn is_locked(&mut self) -> bool {
-        crate::civilization::civ_whole::state().locked
+        self.state.locked
     }
 }
 

@@ -1,13 +1,8 @@
 //! Civilization builder events use the screen stack and the builder model's form ids.
 
-use std::sync::Mutex;
-
-use crate::civilization::civ_builder::CivBuilder;
 use crate::civilization::civ_builder_model::is_builder_form;
 use crate::civilization::civ_whole::BuilderEvent;
 use crate::civilization::civ_whole_ffi::Host;
-
-static CIV_BUILDER: Mutex<CivBuilder> = Mutex::new(CivBuilder::new());
 
 /// The current builder screen is the sender for button and posted events.
 pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
@@ -21,7 +16,6 @@ pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32>
 fn dispatch_on(form: u32, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     crate::civilization::civ_builder::dispatch(
         &mut BuilderEvent { host: Host::for_event(sim_world)?, form: i64::from(form) },
-        &CIV_BUILDER,
         event,
         sim_world,
     )
