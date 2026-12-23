@@ -124,9 +124,9 @@ fn a_save_from_before_the_texture_layers_is_read_to_its_end() {
     saved.given.iter_mut().for_each(|(_, given)| given.layers.clear());
     let mut file = File::default();
     assert_eq!(saved.save(&mut file), 0);
-    // (the last player's empty list of layers ends the file)
+    // (the only player's empty list of layers, one word, ends the file)
     assert_eq!(saved.given.len(), 1);
-    file.0.truncate(file.0.len() - 4);
+    file.0.truncate(file.0.len() - 1);
     assert_eq!(SavedMods::load(&mut file, false).unwrap(), saved);
     assert!(file.0.is_empty());
 }
