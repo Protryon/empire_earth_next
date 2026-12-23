@@ -513,7 +513,8 @@ impl SavedMods {
         Ok(())
     }
 
-    pub(crate) fn load<F: SaveIo + ?Sized>(file: &mut F) -> Result<Self, i32> {
+    /// `has_layers`: the save's version has the texture layers ([`crate::save_versions::EESaveHasTextureLayers`]).
+    pub(crate) fn load<F: SaveIo + ?Sized>(file: &mut F, has_layers: bool) -> Result<Self, i32> {
         let mut state = Self::default();
         for _ in 0..read_word(file)? {
             let (owner, name) = (read_text(file)?, read_text(file)?);
@@ -538,7 +539,7 @@ impl SavedMods {
                 let (old, new) = (read_word(file)? as i32, read_word(file)? as i32);
                 given.replacements.push(ReplacedUnit { old, new });
             }
-            for _ in 0..read_word(file)? {
+            for _ in 0..if has_layers { read_word(file)? } else { 0 } {
                 given.layers.push(read_layer(file)?);
             }
             state.given.push((player, given));

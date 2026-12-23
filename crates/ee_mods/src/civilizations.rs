@@ -36,6 +36,8 @@ pub struct Declarations {
     /// The retextures that every player has (`ee.retexture`), in the mods' order.
     retextures: Vec<Painted>,
     pub camera: CameraShape,
+    /// The map sizes that scripts added (`rules`): the mod's id, and the name.
+    pub map_sizes: Vec<(String, String)>,
 }
 
 /// What mods say of the camera (`ee.camera_shape`): of each field what the last one said.
@@ -143,7 +145,7 @@ fn places(value: &Arg) -> Vec<&Arg> {
     (1..).map_while(at).collect()
 }
 
-fn table<'a>(value: &'a Arg, what: &str) -> Done<&'a [(Key, Arg)]> {
+pub fn table<'a>(value: &'a Arg, what: &str) -> Done<&'a [(Key, Arg)]> {
     if let Arg::Table(entries) = value {
         Ok(entries)
     } else {

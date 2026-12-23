@@ -87,7 +87,7 @@ fn a_save_brings_back_the_values_and_the_gifts() {
     let mut file = File::default();
     assert_eq!(SavedMods::capture(&world).save(&mut file), 0);
     let whole_file = file.0.clone();
-    let saved = SavedMods::load(&mut file).unwrap();
+    let saved = SavedMods::load(&mut file, true).unwrap();
     assert!(file.0.is_empty());
     assert_eq!(saved, SavedMods::capture(&world));
 
@@ -111,8 +111,24 @@ fn a_save_brings_back_the_values_and_the_gifts() {
 
     // A file that ends too soon is an error at every length.
     for length in 0..whole_file.len() {
-        assert!(SavedMods::load(&mut File(whole_file.iter().take(length).copied().collect())).is_err(), "{length}");
+        assert!(
+            SavedMods::load(&mut File(whole_file.iter().take(length).copied().collect()), true).is_err(),
+            "{length}"
+        );
     }
+}
+
+#[test]
+fn a_save_from_before_the_texture_layers_is_read_to_its_end() {
+    let mut saved = SavedMods::capture(&played());
+    saved.given.iter_mut().for_each(|(_, given)| given.layers.clear());
+    let mut file = File::default();
+    assert_eq!(saved.save(&mut file), 0);
+    // (the last player's empty list of layers ends the file)
+    assert_eq!(saved.given.len(), 1);
+    file.0.truncate(file.0.len() - 4);
+    assert_eq!(SavedMods::load(&mut file, false).unwrap(), saved);
+    assert!(file.0.is_empty());
 }
 
 #[test]

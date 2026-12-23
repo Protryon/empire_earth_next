@@ -1,6 +1,6 @@
 # The mod features still missing: plan
 
-Status (2026-12-23): stage 11 is built ([MODS.md](MODS.md), "What the screen shows"). Stages 1 to 7 are done
+Status (2026-12-23): stages 8 to 12 are done, the others are a plan. Stages 1 to 7 are done too
 ([OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md) section 5); what works today is in [MODS.md](MODS.md). Compared
 with OpenEE64 `develop` 3bbb546d (2026-12-18).
 
@@ -10,8 +10,6 @@ A mod that uses one of these is refused by name, so nothing here fails silently.
 
 | Missing | What it is for | Public mods that use it |
 |---|---|---|
-| Random map scripts from a mod (`Data/Random Map Scripts`) | New maps | NeoEE: 115 files, and more in its folders for each game |
-| `ee.map_size` | Maps larger than Gigantic, up to 500 tiles a side | none |
 | 2 set-up events: `can_buy_civ_attribute`, `unit_limit_step` | Rules of the set-up screens | none |
 | `ee.civ_builder`, a unit's `roles` | A mod's upgrades in the civilization builder | none |
 | `ee.ui` (about 35 functions), `ee.command` | A mod's own screens, and orders from them to the game | none |
@@ -33,22 +31,27 @@ message, M about stage 3 (media), L about stage 5 (events), XL more than any sta
 
 | Stage | Delivers | Size | Needs | Done when |
 |---|---|---|---|---|
-| 8 | **Maps**: a mod's random map scripts and `ee.map_size` | M | - | NeoEE's maps are in the list and each one generates; two machines make the same map |
+| 8 (done) | **Maps**: a mod's random map scripts and `ee.map_size` | M | - | NeoEE's maps are in the list and each one generates; two machines make the same map |
 | 9 (done) | **Rules documents** and **computer players** from a mod | M | - | `ee.leave_out_maps` is a use of the general way, and Classic's tables and documents stay the same |
 | 10 (done) | **API version and drift check** | S | - | `eedata.py check` fails when a field, string key or original row number changes |
 | 11 (done) | **Presentation**: a third script state, the 9 events, camera, retexture, sound counts, `ee.store` | L | - | A cosmetic mod with every event leaves the simulation's checksum trace unchanged |
-| 12 | **Texture layers** | M | - | One model shows two colours for two civilizations, at the original and the 4x size |
+| 12 (done) | **Texture layers** | M | - | One model shows two colours for two civilizations, at the original and the 4x size |
 | 13 | **Commands and screens**: `ee.command`, then a first part of `ee.ui` | XL | 11 | A mod's screen spends a player's resources in a LAN game without a desync |
 | 14 | **Set-up and civilization builder**: 2 events, `ee.civ_builder`, `roles` | M | 9 | A mod's upgrade can be bought, saved in a civilization and used by a computer player |
 | 15 | **Scenario editor**: 20 events and its controls | XL | 13 | - |
 
 ### Stage 8: maps
 
-- `ee_mods::media` takes `Data/Random Map Scripts` like the other folders. `ee_game::gamecpp::rmap_host` reads one
-  directory today; it asks the active mods first, for a script and for each file the script includes.
-- The scripts run in the simulation, so their hash goes into the mods' sum for the join check.
-- `ee.map_size` becomes an entry of `gameoptions.yaml`'s `map_sizes`, which already has any number of sizes with a
-  script size for each. A side over 220 tiles needs a test of path finding, the minimap, saves and memory first.
+Done ([MODS.md](MODS.md) "Random maps and map sizes").
+
+- `ee_mods::media` takes `Data/Random Map Scripts` like the other folders, and `ee_game::gamecpp::rmap_host` looks for a
+  script, and for each file it includes, in the mods' folders first. The scripts' hash is in the mods' sum.
+- `ee.map_size` is an entry of `gameoptions.yaml`'s `map_sizes` (`ee_mods::map_size`).
+- Checked: NeoEE's 28 maps are in the list, and each one generates at 58 and at 300 tiles. The same seed gives the same
+  checksum trace. A game on 500 tiles plays at 8 times real time or more on a busy machine, with a right minimap. A game
+  saved on 300 tiles goes on with the same trace, with the mod or without it. The two runs were on one machine: a game
+  between two is not tried.
+- Open: maps that are not square. OpenEE64 has them; the game's map has one side length throughout.
 
 ### Stage 9: rules documents and computer players
 

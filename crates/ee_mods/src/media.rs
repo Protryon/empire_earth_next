@@ -1,5 +1,5 @@
-//! A mod's models, pictures and sounds: the files of its `Data` folders in the forms the game reads (glTF, PNG), kept
-//! in a folder of the game's own that its search path has in front of `Data`.
+//! A mod's models, pictures, sounds and random map scripts: the files of its `Data` folders in the forms the game reads
+//! (glTF, PNG), kept in a folder of the game's own that its search path has in front of `Data`.
 //!
 //! glTF and PNG are the forms for a mod; `.cem`, `.sst` and `.tga`, the original game's, are read for the mods that
 //! exist. A model of either form is checked here and becomes one `.glb`.
@@ -19,12 +19,16 @@ const CONVERSION: u32 = 1;
 const LISTING: &str = "imported.txt";
 /// The folders of `Data` a mod may have files in, each with the forms it takes: the best first, for a file that is
 /// there in more than one.
-const KINDS: [(&str, &[&str]); 4] = [
+const KINDS: [(&str, &[&str]); 5] = [
     ("models", &["glb", "gltf", "cem", BUFFER]),
     ("textures", &["png", "tga", "sst"]),
     ("sounds", &["wav", "mp3"]),
     ("layers", &["png"]),
+    (MAPS, &["rmv"]),
 ];
+
+/// The random maps' scripts, and those that they include from folders below.
+pub const MAPS: &str = "random map scripts";
 
 /// A glTF's buffer: not a file of its own, but the mod has changed when it has.
 const BUFFER: &str = "bin";
@@ -36,6 +40,16 @@ pub struct Media {
     pub folder: PathBuf,
     /// The mod's files, by their names in lower case (`models/amb_bear_00.cem`), each with a hash of its bytes.
     pub files: BTreeMap<String, u64>,
+    /// Its random maps' scripts, without their extension, as the mod writes them.
+    pub maps: Vec<String>,
+}
+
+/// What a mod's media may be.
+pub struct Rules {
+    /// Another player may not run it: its random map scripts are not read.
+    pub cosmetic: bool,
+    /// The folders of `Data` this game does not read from a mod are passed over.
+    pub skip_unsupported: bool,
 }
 
 /// FNV-1a, 64 bits.
@@ -109,6 +123,15 @@ fn convert(source: &Source, data: Vec<u8>) -> Result<Vec<(String, Vec<u8>)>, Str
     })
 }
 
+/// The random maps among a mod's files: the scripts that are in no folder below.
+fn maps(files: &BTreeMap<String, Source>) -> Vec<String> {
+    let map = |source: &Source| {
+        let name = source.stem.strip_prefix(MAPS)?.strip_prefix('/')?;
+        (!name.contains('/')).then(|| source.path.file_stem()?.to_str().map(str::to_string))?
+    };
+    files.values().filter_map(map).collect()
+}
+
 fn write(file: &Path, data: &[u8]) -> Result<(), String> {
     let folder = file.parent().unwrap_or(file);
     let written = fs::create_dir_all(folder).and_then(|()| fs::write(file, data));
@@ -129,11 +152,11 @@ fn end_frames(media: &Media) -> Result<(), String> {
 }
 
 /// Brings the media of a mod's `folders` (its own, then those it uses on top, which win) into `into`. None: it has
-/// none. With `skip_unsupported` the folders of `Data` this game does not read from a mod are passed over.
+/// none.
 pub(crate) fn import(
     folders: &[PathBuf],
     into: &Path,
-    skip_unsupported: bool,
+    rules: &Rules,
     log: &mut Vec<String>,
 ) -> Result<Option<Media>, String> {
     let mut files: BTreeMap<String, Source> = BTreeMap::new();
@@ -141,10 +164,13 @@ pub(crate) fn import(
         let mut found = Vec::new();
         for (name, path) in entries(&data) {
             match KINDS.iter().find(|(kind, _)| name.eq_ignore_ascii_case(kind) && path.is_dir()) {
+                Some((MAPS, _)) if rules.cosmetic => {
+                    log.push(format!("Data/{name}: not read, a cosmetic mod brings no random map"));
+                }
                 Some((kind, forms)) => sources(&path, kind, forms, &mut found, log),
                 None if name.eq_ignore_ascii_case("ai") && path.is_dir() => {} // (`computers` reads it)
                 None if path.is_file() => log.push(format!("Data/{name}: not a file the game reads")),
-                None if skip_unsupported => log.push(format!("SKIPPED its Data/{name}")),
+                None if rules.skip_unsupported => log.push(format!("SKIPPED its Data/{name}")),
                 None => return Err(format!("its Data/{name}: this game does not read that from a mod yet")),
             }
         }
@@ -162,7 +188,7 @@ pub(crate) fn import(
     if files.is_empty() {
         return Ok(None);
     }
-    let mut media = Media { folder: into.join("Data"), files: BTreeMap::new() };
+    let mut media = Media { folder: into.join("Data"), files: BTreeMap::new(), maps: maps(&files) };
     let mut read = Vec::with_capacity(files.len());
     for source in files.into_values() {
         let data = fs::read(&source.path).map_err(|e| format!("{}: {e}", source.path.display()))?;
