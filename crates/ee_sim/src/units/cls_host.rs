@@ -507,10 +507,9 @@ impl ConditionAction {
                     let (kind, search) = *plan;
                     (kind, search.and_then(|plan| plan.run(h.owner, crate::ids::UnitHandle::from_u64(unit), sim_world)))
                 });
-                let result = result.map(|(kind, target)| (kind, crate::ids::UnitHandle::opt_u64(target)));
-                uai_cond::attack_nearby(h, unit, goal, result, sim_world)
+                UnitHandle::from_u64(unit).is_some_and(|unit| uai_cond::attack_nearby(h, unit, goal, result, sim_world))
             }
-            ConditionEffect::Launch(next) => next.finish(h.owner, unit, sim_world),
+            ConditionEffect::Launch(next) => next.finish(h.owner, UnitHandle::from_u64(unit), sim_world),
             ConditionEffect::Select(next) => next.finish(h.owner, unit, sim_world),
         }
     }
@@ -586,10 +585,12 @@ impl CondHost for ClsGame<'_> {
             .top_z()
     }
     fn drop_location(&mut self, unit: u64, sim_world: &mut crate::World) -> (u64, [f32; 3]) {
-        uai_cond::drop_location(self, unit, sim_world)
+        let Some(unit) = UnitHandle::from_u64(unit) else { return (0, [0.; 3]) };
+        let (target, point) = uai_cond::drop_location(self, unit, sim_world);
+        (UnitHandle::opt_u64(target), point)
     }
     fn obstacle(&mut self, unit: u64, sim_world: &mut crate::World) -> bool {
-        uai_cond::obstacle(self.owner, unit, sim_world)
+        UnitHandle::from_u64(unit).is_some_and(|unit| uai_cond::obstacle(self.owner, unit, sim_world))
     }
     fn attack_nearby(
         &mut self,
@@ -603,7 +604,7 @@ impl CondHost for ClsGame<'_> {
         ConditionAction::Attack(request).run(self, unit, sim_world)
     }
     fn start_next_build(&mut self, unit: u64, sim_world: &mut crate::World) -> bool {
-        uai_cond::start_next_build(self, unit, sim_world)
+        UnitHandle::from_u64(unit).is_some_and(|unit| uai_cond::start_next_build(self, unit, sim_world))
     }
     fn member(
         &mut self,
@@ -612,7 +613,7 @@ impl CondHost for ClsGame<'_> {
         member: Member,
         sim_world: &mut crate::World,
     ) -> bool {
-        uai_cond::member(self, unit, class, member, sim_world)
+        UnitHandle::from_u64(unit).is_some_and(|unit| uai_cond::member(self, unit, class, member, sim_world))
     }
     fn launch(&mut self, unit: u64, clearance: bool, sim_world: &mut crate::World) -> bool {
         ConditionAction::Launch(clearance).run(self, unit, sim_world)
