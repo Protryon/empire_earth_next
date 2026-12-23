@@ -81,16 +81,12 @@ impl<'a> FormCallHead<'a> {
     /// Copy the requested facts from the catalog retained by this form's owner.
     pub(crate) fn class_at<R>(
         &self,
-        index: i64,
+        class: ee_sim::ids::ClassId,
         read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
         sim_world: &ee_sim::World,
     ) -> Option<R> {
         self.owner?;
-        let slot = ee_sim::ids::ClassId::new(u16::try_from(index).ok()?);
-        {
-            let world = sim_world;
-            world.class(slot).map(read)
-        }
+        sim_world.class(class).map(read)
     }
 
     /// The first operation on a live form retains its placement session across

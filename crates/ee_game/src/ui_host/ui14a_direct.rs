@@ -8,7 +8,7 @@
 use crate::ui_runtime::world_form::FormKey;
 use core::num::NonZeroUsize;
 use ee_sim::ids::{
-    CalamityClassHandle, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey,
+    CalamityClassHandle, ClassId, PlayerHandle, PlayerId, TechNodeId, UnitClassHandle, UnitHandle, UnitHandleKey,
 };
 
 use ee_base::time::TimePoll;
@@ -365,8 +365,8 @@ pub(crate) fn send_remove_research(unit: u32, technology: i32, shift: bool) {
     send(M::kMessageRemoveTechnology, &values);
 }
 /// `gUnitClassTable[index]`.
-pub(crate) fn sbt_class(rec: &FormCallHead, index: i64, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
-    rec.class_at(index, |c| c.as_handle(), sim_world)
+pub(crate) fn sbt_class(rec: &FormCallHead, class: ClassId, sim_world: &ee_sim::World) -> Option<UnitClassHandle> {
+    rec.class_at(class, |c| c.as_handle(), sim_world)
 }
 /// `class->IsLandBuilding()` (the class kinds' dispatch).
 pub(crate) fn sbt_class_is_land_building(class: UnitClassHandle, sim_world: &ee_sim::World) -> bool {

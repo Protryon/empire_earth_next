@@ -292,13 +292,13 @@ fn hud_reads_over_the_views() {
         use crate::hud::status_button_calls::{class_is_gate, class_name_id, class_present};
         assert_eq!(group_unit_type(1, w), Some(TYPE_AIRPORT as i64));
         assert_eq!(group_unit_type(2, w), None);
-        let [citizen, airport] = [citizen_cid, airport_cid].map(|class| class.index() as i64);
+        let [citizen, airport] = [citizen_cid, airport_cid];
         assert!(!class_present(&form, citizen, w));
         form.owner = Some(crate::sim_world::cell());
         assert!(class_present(&form, citizen, w));
         assert!(class_is_gate(&form, airport, w));
         assert_eq!(class_name_id(&form, citizen, w), 4321);
-        assert!(!class_present(&form, citizen + 65536, w));
+        assert!(!class_present(&form, ee_sim::ids::ClassId::new(u16::MAX), w));
     });
 
     // the main form

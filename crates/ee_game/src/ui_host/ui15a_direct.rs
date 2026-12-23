@@ -1498,11 +1498,9 @@ pub(crate) fn sbt_class_upgrade_named(class: ee_sim::ids::UnitClassHandle, sim_w
         .is_some_and(|name| !name.is_empty())
 }
 
-pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: i64, sim_world: &ee_sim::World) {
+pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: ee_sim::ids::ClassId, sim_world: &ee_sim::World) {
     let owner = call.owner.or(call.scope.owner).unwrap_or_else(|| r::user_interface().owner);
-    let name = ee_sim::units::rec::ClassRef::at(class as usize)
-        .and_then(|key| class_upgrade_name(owner, key, sim_world))
-        .unwrap_or_default();
+    let name = class_upgrade_name(owner, class.into(), sim_world).unwrap_or_default();
     call.text.assign_bytes(&name);
 }
 
