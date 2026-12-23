@@ -25,6 +25,8 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
         // (all ones: the sender's selection)
         t::REPLANT_FARMS => record.u32(1) == u32::MAX || own_unit(record.u32(1)),
         t::CAST_CALAMITY => own_unit(record.u32(1)),
+        // A friend's transport shows its passengers too.
+        t::IMMEDIATE_CARGO_UNLOAD => own_unit(record.u32(1)) || own_unit(record.u32(2)),
         _ => true,
     }
 }
@@ -144,6 +146,16 @@ mod tests {
     fn the_sender_casts_only_with_own_units() {
         for (unit, runs) in UNITS {
             check(t::CAST_CALAMITY, 1, unit, runs);
+        }
+    }
+
+    #[test]
+    fn the_sender_unloads_an_own_transport_or_an_own_passenger() {
+        for (unit, runs) in UNITS {
+            check(t::IMMEDIATE_CARGO_UNLOAD, 1, unit, runs);
+        }
+        for (unit, runs) in UNITS {
+            check(t::IMMEDIATE_CARGO_UNLOAD, 2, unit, runs);
         }
     }
 }
