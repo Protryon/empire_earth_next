@@ -8,6 +8,7 @@
 //! and this crate prints the same file, and the same on seeds 2-4 at 25,000 cases.
 
 use super::*;
+use crate::hud::main_group::Behavior;
 use crate::lobby::lobby_form::EE_SCREENS_GAME_LE_IS_CLIENT;
 use crate::menu::main_game_options::EE_SCREENS_GAME_GO_USER_PAUSE;
 use crate::menu::menus::{EE_SCREENS_OP_SHOW, EE_SCREENS_OP_SWITCH};
@@ -272,46 +273,46 @@ fn words(line: &str) -> Vec<String> {
 }
 
 /// The event of a driver's kind name.
-fn event_of(name: &str) -> u32 {
+fn event_of(name: &str) -> MainGameEvent {
     match name {
-        "cancel_ui_mode" => EE_SCREENS_MG_CANCEL_UI_MODE,
-        "dump_media" => EE_SCREENS_MG_DUMP_MEDIA,
-        "dump_media_all" => EE_SCREENS_MG_DUMP_MEDIA_ALL,
-        "dump_media_editor" => EE_SCREENS_MG_DUMP_MEDIA_EDITOR,
-        "dump_media_editor_all" => EE_SCREENS_MG_DUMP_MEDIA_EDITOR_ALL,
-        "end_scenario_dialog" => EE_SCREENS_MG_END_SCENARIO_DIALOG,
-        "statistics" => EE_SCREENS_MG_DISPLAY_STATISTICS,
-        "civ_builder" => EE_SCREENS_MG_DISPLAY_CIV_BUILDER,
-        "chat" => EE_SCREENS_MG_DISPLAY_CHAT,
-        "diplomacy" => EE_SCREENS_MG_DISPLAY_DIPLOMACY,
-        "options" => EE_SCREENS_MG_DISPLAY_OPTIONS,
-        "enter_shift" => EE_SCREENS_MG_ENTER_SHIFT,
-        "exit_shift" => EE_SCREENS_MG_EXIT_SHIFT,
-        "flare" => EE_SCREENS_MG_FLARE,
-        "rally_fighter" => EE_SCREENS_MG_RALLY_FIGHTER,
-        "rally_bomber" => EE_SCREENS_MG_RALLY_BOMBER,
-        "rally_atomic" => EE_SCREENS_MG_RALLY_ATOMIC,
-        "enter_editor" => EE_SCREENS_MG_ENTER_EDITOR,
-        "quick_save" => EE_SCREENS_MG_QUICK_SAVE,
-        "quick_load" => EE_SCREENS_MG_QUICK_LOAD,
-        "auto_load" => EE_SCREENS_MG_AUTO_LOAD,
-        "pause" => EE_SCREENS_MG_PAUSE,
-        "cancel_update_state" => EE_SCREENS_MG_CANCEL_UPDATE_STATE,
-        "clock" => EE_SCREENS_MG_TOGGLE_CLOCK,
-        "kill" => EE_SCREENS_MG_KILL,
-        "kill_all" => EE_SCREENS_MG_KILL_ALL,
-        "attack" => EE_SCREENS_MG_ATTACK,
-        "attack_allies" => EE_SCREENS_MG_ATTACK_ALLIES,
-        "hidden" => EE_SCREENS_MG_TOGGLE_HIDDEN,
-        "follow" => EE_SCREENS_MG_FOLLOW,
-        "perspective" => EE_SCREENS_MG_PERSPECTIVE,
-        "faster" => EE_SCREENS_MG_FASTER,
-        "slower" => EE_SCREENS_MG_SLOWER,
-        "scout" => EE_SCREENS_MG_BEHAVIOR_SCOUT,
-        "stand_ground" => EE_SCREENS_MG_BEHAVIOR_STAND_GROUND,
-        "guard" => EE_SCREENS_MG_BEHAVIOR_GUARD,
-        "aggressive" => EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE,
-        "previous_messages" => EE_SCREENS_MG_PREVIOUS_MESSAGES,
+        "cancel_ui_mode" => MainGameEvent::CancelMode,
+        "dump_media" => MainGameEvent::DumpMedia { replace: false, leaks: true },
+        "dump_media_all" => MainGameEvent::DumpMedia { replace: true, leaks: true },
+        "dump_media_editor" => MainGameEvent::DumpMedia { replace: false, leaks: false },
+        "dump_media_editor_all" => MainGameEvent::DumpMedia { replace: true, leaks: false },
+        "end_scenario_dialog" => MainGameEvent::ScenarioDialog,
+        "statistics" => MainGameEvent::Statistics,
+        "civ_builder" => MainGameEvent::CivBuilder,
+        "chat" => MainGameEvent::Chat,
+        "diplomacy" => MainGameEvent::Diplomacy,
+        "options" => MainGameEvent::Options,
+        "enter_shift" => MainGameEvent::Shift(true),
+        "exit_shift" => MainGameEvent::Shift(false),
+        "flare" => MainGameEvent::Flare,
+        "rally_fighter" => MainGameEvent::Rally(RallyTimer::Fighter),
+        "rally_bomber" => MainGameEvent::Rally(RallyTimer::Bomber),
+        "rally_atomic" => MainGameEvent::Rally(RallyTimer::Atomic),
+        "enter_editor" => MainGameEvent::EnterEditor,
+        "quick_save" => MainGameEvent::QuickSave,
+        "quick_load" => MainGameEvent::QuickLoad(QuickSave::Last),
+        "auto_load" => MainGameEvent::QuickLoad(QuickSave::Auto),
+        "pause" => MainGameEvent::Pause,
+        "cancel_update_state" => MainGameEvent::Escape,
+        "clock" => MainGameEvent::ToggleClock,
+        "kill" => MainGameEvent::Kill { all: false },
+        "kill_all" => MainGameEvent::Kill { all: true },
+        "attack" => MainGameEvent::Attack { allies: false },
+        "attack_allies" => MainGameEvent::Attack { allies: true },
+        "hidden" => MainGameEvent::ToggleHidden,
+        "follow" => MainGameEvent::Follow,
+        "perspective" => MainGameEvent::Perspective,
+        "faster" => MainGameEvent::Speed { faster: true },
+        "slower" => MainGameEvent::Speed { faster: false },
+        "scout" => MainGameEvent::Behavior(Behavior::Scout),
+        "stand_ground" => MainGameEvent::Behavior(Behavior::StandGround),
+        "guard" => MainGameEvent::Behavior(Behavior::Guard),
+        "aggressive" => MainGameEvent::Behavior(Behavior::Aggressive),
+        "previous_messages" => MainGameEvent::PreviousMessages,
         other => panic!("kind {other}"),
     }
 }
@@ -390,7 +391,7 @@ fn golden_main_game() {
         kinds.insert(kind.clone());
         read_state(&mut w, case[1]);
         w.out.clear();
-        let result = dispatch(&mut w, event_of(&kind), sim_world).unwrap();
+        let result = dispatch(&mut w, event_of(&kind), sim_world);
         w.line(format!("  result {result}"));
         let bitmaps: Vec<String> = w.bitmaps.iter().map(|(a, b)| format!("{a}/{b}")).collect();
         let after = format!(

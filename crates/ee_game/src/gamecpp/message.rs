@@ -297,7 +297,7 @@ fn load_main_screen(
                 f.mInfoBlinking = false;
                 f.mIsButtonBlinking = false;
             });
-            md::main_form_set_ui_state(0x11, sim_world);
+            md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Cinematic, sim_world);
         } else {
             md::ui_swap_to_scenario_editor(sim_world);
         }
@@ -440,7 +440,7 @@ pub(super) fn apply_selection(
         crate::rts::mouse::with(|m| m.set_pointer(0));
         md::game_ui_show_commands(main_group, sim_world);
         md::main_group_reset(main_group);
-        md::main_form_set_ui_state(0, sim_world);
+        md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
         super::records::with_main_form(|f| {
             f.mIsCursorLocked = false;
         });
@@ -747,11 +747,9 @@ pub fn msg_world_act(
             md::ui_lobby_update_player(slot_index, field);
         }
         WorldCommand::TimerExpired => {
-            let code = crate::ui_runtime::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED;
-            if let Some(event) = super::server_direct::new_screen_event(code) {
-                md::ui_post_event(event);
-                crate::ui_runtime::game_event::release(event);
-            }
+            md::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(
+                crate::ui_runtime::cpp_events::ScreenEvent::TimerExpired,
+            ));
         }
         WorldCommand::StartGame => {
             // every human has shown the main screen: the start at the offset time

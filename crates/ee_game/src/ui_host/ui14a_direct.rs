@@ -139,8 +139,12 @@ pub(crate) fn cur_sel_priest(ctx: &CursorRead, index: u32, sim_world: &ee_sim::W
 // ---- the main game form's calls (main_form_calls.rs)
 
 /// `mForm->SetUIState(state)`.
-pub(crate) fn mf_set_ui_state(rec: &FormCallHead, state: i32, sim_world: &mut ee_sim::World) {
-    main_form_ffi::set_ui_state_of(form(rec), state as i32 as i64, sim_world)
+pub(crate) fn mf_set_ui_state(
+    rec: &FormCallHead,
+    mode: crate::input::mouse_modes::MouseMode,
+    sim_world: &mut ee_sim::World,
+) {
+    main_form_ffi::set_ui_state_of(form(rec), mode, sim_world)
 }
 /// `gWorld.GetCurrentPlayer() == mPicked->mPlayer`.
 pub(crate) fn picked_owned_by_current(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -529,7 +533,7 @@ pub(crate) fn mg_object_hot_key(index: u32) -> Option<crate::input::hotkeyobj::H
 pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim_world: &ee_sim::World) -> Option<i32> {
     use crate::hud::status_button::CommandTarget;
     let object = match target {
-        CommandTarget::Button(index) => button_at(index),
+        CommandTarget::Command(command) => button_at(command.button()),
         CommandTarget::Research(research) => {
             let node = tt::get(current_tree(sim_world), research.technology, sim_world)?;
             tt::button(node, sim_world) as usize
@@ -540,9 +544,6 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
 
 // ---- the events, the players, the mini map's flare, the texts
 
-pub(crate) fn end_cinematic_event_new() -> Option<crate::ui_runtime::game_event::EventKey> {
-    crate::ui_host::cpp_direct::screen_event_new(crate::ui_runtime::cpp_events::EE_SCREENS_EV_END_CINEMATIC)
-}
 /// Register the player’s herds or towns with the continent manager.
 fn player_register(
     player: u32,
@@ -633,9 +634,6 @@ pub(crate) fn hack_place(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim:
 pub(crate) fn mf_fill_hack(rec: &FormCallHead) {
     with_hack(form(rec), &mut Ffi, |hack, host| hack.fill_combo_box(host))
 }
-pub(crate) fn ev_load_unit(form: usize) {
-    with_hack(form, &mut Ffi, |hack, host| hack.load_unit_data(host))
-}
 
 // ---- the session's and the local player's
 
@@ -660,7 +658,7 @@ pub(crate) fn pl_unlock_cursor() {
 }
 /// `gUIManager->GetMainGameForm()->SetUIState(0)`.
 pub(crate) fn pl_main_cancel(sim_world: &mut ee_sim::World) {
-    main_form_ffi::set_ui_state_of(main_game_form(), 0, sim_world)
+    main_form_ffi::set_ui_state_of(main_game_form(), Default::default(), sim_world)
 }
 pub(crate) fn pl_gate_highlight(
     owner: &crate::sim_world::WorldCell,

@@ -56,8 +56,8 @@ fn event_name(event: u32) -> &'static str {
         crate::menu::custom_campaign::EE_SCREENS_CC_OPEN => "class EEUIECCCEFormOpen",
         crate::menu::custom_campaign::EE_SCREENS_CC_CLOSE => "class EEUIECCCEFormClose",
         crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE => "class EEUIELEActivateSinglePlayer",
-        crate::hud::main_game::EE_SCREENS_MG_DUMP_MEDIA => "class EEUIEMGDumpLoadedMedia(0,1)",
-        crate::hud::main_game::EE_SCREENS_MG_DUMP_MEDIA_ALL => "class EEUIEMGDumpLoadedMedia(1,1)",
+        0x0b02 => "class EEUIEMGDumpLoadedMedia(0,1)",
+        0x0b03 => "class EEUIEMGDumpLoadedMedia(1,1)",
         _ => panic!("no name for {event:#x}"),
     }
 }
@@ -77,7 +77,13 @@ impl Driver {
         self.out.push(cat(&[format!("  label {BUILD_LABEL} '").as_bytes(), &version, b"' 1"]));
         let form = self.form;
         for k in &HOT_KEYS {
-            self.line(format!("hotkey {form} {} {} {} null null {} null 0 0", k.key, k.m1, k.m2, event_name(k.event)));
+            self.line(format!(
+                "hotkey {form} {} {} {} null null {} null 0 0",
+                k.key,
+                k.m1,
+                k.m2,
+                event_name(k.event.number())
+            ));
         }
     }
 }

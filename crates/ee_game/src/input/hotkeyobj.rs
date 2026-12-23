@@ -6,8 +6,10 @@ use ee_base::fs::ResultCode as _;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use super::shortcut_table::{self as hotkey, CreateHost, EventCall, EventSlotHost, KeysHost, KEY_SLOT};
-use crate::ui_runtime::game_event::EventKey;
+#[cfg(test)]
+use super::shortcut_table::EventCall;
+use super::shortcut_table::{self as hotkey, CreateHost, EventSlotHost, KeysHost, KEY_SLOT};
+use crate::ui_runtime::game_event::UiEvent;
 use ee_base::input::{
     devices,
     entity::{self, Entity},
@@ -21,11 +23,13 @@ ee_data::issued_keys! {
     pub HotKey = HotKey;
 }
 
-/// The keyboard reads use the system keyboard. A form only supplies its event lifetime and delivery. Entities are
+/// The keyboard reads use the system keyboard. A form only delivers its events. Entities are
 /// carried as integers ([`Entity::to_raw`], 0 for none) so the golden trace can supply its own.
 pub trait HotKeyHost: std::fmt::Debug + Sync {
-    fn event_call(&self, key: HotKey, event: EventKey, call: EventCall);
-    fn process(&self, key: HotKey, event: EventKey, sim_world: &mut ee_sim::World);
+    /// A call of the original on an event, for the recorded hosts.
+    #[cfg(test)]
+    fn event_call(&self, _: HotKey, _: &UiEvent, _: EventCall) {}
+    fn process(&self, key: HotKey, event: &UiEvent, sim_world: &mut ee_sim::World);
     /// `GetEntity`: the entity (0 for a code without a key) and the lookup's status (0, or the error's code).
     fn binding(&self, scan: ScanCode) -> (usize, i32) {
         match Entity::key(scan) {
@@ -85,10 +89,10 @@ pub fn display_name(handle: HotKey) -> Vec<u8> {
 struct HotKeyState {
     key: usize,
     modifiers: [usize; 3],
-    double_pressed: Option<EventKey>,
-    just_pressed: Option<EventKey>,
-    just_unpressed: Option<EventKey>,
-    pressed: Option<EventKey>,
+    double_pressed: Option<UiEvent>,
+    just_pressed: Option<UiEvent>,
+    just_unpressed: Option<UiEvent>,
+    pressed: Option<UiEvent>,
     form: usize,
     modifier_state: u32,
     key_count: u32,
@@ -179,18 +183,19 @@ impl EeUiHotKey {
         }
     }
 
-    fn event(&self, e: HotKeyEvent) -> Option<EventKey> {
+    pub(crate) fn event(&self, e: HotKeyEvent) -> Option<UiEvent> {
         let r = self.lock();
-        match e {
-            HotKeyEvent::DoublePressed => r.double_pressed,
-            HotKeyEvent::JustPressed => r.just_pressed,
-            HotKeyEvent::Pressed => r.pressed,
-            HotKeyEvent::JustUnpressed => r.just_unpressed,
-        }
+        let event = match e {
+            HotKeyEvent::DoublePressed => &r.double_pressed,
+            HotKeyEvent::JustPressed => &r.just_pressed,
+            HotKeyEvent::Pressed => &r.pressed,
+            HotKeyEvent::JustUnpressed => &r.just_unpressed,
+        };
+        event.clone()
     }
 
-    /// Sets one of the four event slots, updating event refcounts.
-    pub fn set_event(&self, e: HotKeyEvent, event: Option<EventKey>) {
+    /// Sets one of the four event slots.
+    pub fn set_event(&self, e: HotKeyEvent, event: Option<UiEvent>) {
         hotkey::set_event(&mut Slot(self, e), event);
     }
 
@@ -271,7 +276,8 @@ impl EeUiHotKey {
         (
             r.key,
             r.modifiers,
-            [r.double_pressed, r.just_pressed, r.just_unpressed, r.pressed].map(|e| e.map_or(0, EventKey::raw)),
+            [&r.double_pressed, &r.just_pressed, &r.just_unpressed, &r.pressed]
+                .map(|e| e.as_ref().map_or(0, UiEvent::number)),
             r.form,
             r.modifier_state,
             r.key_count,
@@ -285,21 +291,26 @@ impl EeUiHotKey {
 struct Slot<'a>(&'a EeUiHotKey, HotKeyEvent);
 
 impl EventSlotHost for Slot<'_> {
-    type Event = EventKey;
-    fn get(&self) -> Option<EventKey> {
+    type Event = UiEvent;
+    #[cfg(test)]
+    fn get(&self) -> Option<UiEvent> {
         self.0.event(self.1)
     }
-    fn set(&mut self, e: Option<EventKey>) {
-        let which = self.1;
+    fn set(&mut self, e: Option<UiEvent>) {
         let mut r = self.0.lock();
-        match which {
-            HotKeyEvent::DoublePressed => r.double_pressed = e,
-            HotKeyEvent::JustPressed => r.just_pressed = e,
-            HotKeyEvent::Pressed => r.pressed = e,
-            HotKeyEvent::JustUnpressed => r.just_unpressed = e,
-        }
+        let slot = match self.1 {
+            HotKeyEvent::DoublePressed => &mut r.double_pressed,
+            HotKeyEvent::JustPressed => &mut r.just_pressed,
+            HotKeyEvent::Pressed => &mut r.pressed,
+            HotKeyEvent::JustUnpressed => &mut r.just_unpressed,
+        };
+        let old = std::mem::replace(slot, e);
+        // The old event may be the last of its kind: drop it with the hot key unlocked.
+        drop(r);
+        drop(old);
     }
-    fn call(&mut self, e: EventKey, c: EventCall) {
+    #[cfg(test)]
+    fn call(&mut self, e: &UiEvent, c: EventCall) {
         self.0.host.event_call(self.0.key, e, c);
     }
 }
@@ -332,7 +343,7 @@ impl FireHost for Fire<'_> {
     }
     fn process(&mut self, e: HotKeyEvent) {
         if let Some(event) = self.0.event(e) {
-            self.0.host.process(self.0.key, event, self.1);
+            self.0.host.process(self.0.key, &event, self.1);
         }
     }
 }

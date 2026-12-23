@@ -92,7 +92,7 @@ fn replays_the_cpp_golden() {
                     ..Default::default()
                 };
                 let test = if command {
-                    command_test(button)
+                    command_test(Command::from_button(button))
                 } else {
                     if count != 0 {
                         out.push(format!("  queuetext {count}"));
@@ -128,7 +128,7 @@ fn replays_the_cpp_golden() {
                     })
                     .collect();
                 let available = available(test, &facts, &views);
-                let icon = icon(object, button, state, bitmaps[0], bitmaps[1], bitmaps[2]);
+                let icon = icon(object, Some(Command::from_button(button)), state, bitmaps[0], bitmaps[1], bitmaps[2]);
                 match icon {
                     Some(ButtonIcon::Pressed) => out.push(format!("  pressedicon {ctl}")),
                     Some(ButtonIcon::Face) => out.push(format!("  faceicon {ctl}")),
@@ -158,8 +158,8 @@ fn replays_the_cpp_golden() {
                             resource + IDS_RESOURCE_NAME_BASE
                         );
                     } else {
-                        s = format!("S{}", command_help_string(button));
-                        if command_help_priest(button) && (has_group || forced) {
+                        s = format!("S{}", command_help_string(Command::from_button(button)));
+                        if command_help_priest(Command::from_button(button)) && (has_group || forced) {
                             if let Some(Some(_)) = units.first() {
                                 if priest {
                                     s += &format!(": S{IDS_IMPROVEMENT_POWER}: 77");
@@ -208,12 +208,12 @@ fn replays_the_cpp_golden() {
                 ops[2] += 1;
                 let button: u32 = case[1].split(' ').nth(2).unwrap().parse().unwrap();
                 let (mut locked, mut pointer, mut refresh) = (false, 0, false);
-                if let Some(mode) = command_mode(button) {
-                    if mode.lock_cursor {
+                if let Some(mode) = command_mode(Command::from_button(button)) {
+                    if let Some(shape) = mode.pointer {
                         locked = true;
-                        pointer = mode.pointer;
+                        pointer = shape;
                     }
-                    out.push(format!("  uistate {}", mode.ui_state));
+                    out.push(format!("  uistate {}", crate::hud::main_form::golden::mode_state(mode.mode)));
                     out.push("  mode 244 1".into());
                     refresh = true;
                 } else if button == 0x1b || button == 0x22 {
