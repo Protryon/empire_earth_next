@@ -168,6 +168,11 @@ impl<T> Lock<T> {
         LockGuard { id, value }
     }
 
+    /// The value for the replay's own look, which the original did without its lock.
+    pub(crate) fn untraced(&self) -> parking_lot::MutexGuard<'_, T> {
+        self.value.lock()
+    }
+
     pub(crate) fn record_destroy(&self) {
         self.destroyed.store(true, Ordering::SeqCst);
         t(format!("cs-{}/0", self.id));
@@ -500,7 +505,6 @@ impl MixerPlugin for FakePlugin {
 // ---- the music engine
 pub(crate) struct Loader {
     id: i32,
-    resolve: RefCell<Resolve>,
 }
 /// Its clones are the same segment.
 #[derive(Clone)]
@@ -528,7 +532,7 @@ fn mark(fail: bool) -> &'static str {
 }
 
 impl Loader {
-    pub(crate) fn new(resolve: Resolve) -> Option<Loader> {
+    pub(crate) fn new() -> Option<Loader> {
         let f = w(|w| w.fail_loader);
         t(format!("dmloader1{}", mark(f)));
         if f {
@@ -536,10 +540,10 @@ impl Loader {
         }
         let id = next_dm();
         t("resolver".into());
-        Some(Loader { id, resolve: RefCell::new(resolve) })
+        Some(Loader { id })
     }
-    pub(crate) fn segment(&self, name: &str) -> Option<Segment> {
-        let data = (*self.resolve.borrow_mut())(name);
+    pub(crate) fn segment(&mut self, name: &str, resolve: Resolve) -> Option<Segment> {
+        let data = resolve(name);
         let len = data.as_ref().map_or(99, |d| d.len());
         let mut text = data.clone().unwrap_or_else(|| b"-".to_vec());
         for b in &mut text {
