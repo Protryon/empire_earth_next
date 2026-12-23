@@ -1592,9 +1592,9 @@ mod tests {
                 f(&mut self.0.try_lock().expect("no outstanding area borrow"));
             }
         }
-        const TOWN: TownHandle = TownHandle::fixture(0x7100);
-        const COMPANION: TownHandle = TownHandle::fixture(0x7101);
-        const HERD: HerdHandle = HerdHandle::fixture(0x8100);
+        const TOWN: TownHandle = TownHandle::issued(0x7100);
+        const COMPANION: TownHandle = TownHandle::issued(0x7101);
+        const HERD: HerdHandle = HerdHandle::issued(0x8100);
         let make_owner = |town_id: i32, value: u32, birth_timer: u32| {
             let cell = Owner(std::sync::Mutex::new(crate::World::new()));
             let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
@@ -1683,10 +1683,10 @@ mod tests {
     fn explicit_area_inspectors_and_mutators_isolate_equal_handles_across_worlds() {
         use crate::astar::continent_grid::TilePoint;
 
-        const CONT: AreaHandle = AreaHandle::fixture(0x9100);
-        const SEC: AreaHandle = AreaHandle::fixture(0x9101);
-        const TOWN: TownHandle = TownHandle::fixture(0x9102);
-        const HERD: HerdHandle = HerdHandle::fixture(0x9103);
+        const CONT: AreaHandle = AreaHandle::issued(0x9100);
+        const SEC: AreaHandle = AreaHandle::issued(0x9101);
+        const TOWN: TownHandle = TownHandle::issued(0x9102);
+        const HERD: HerdHandle = HerdHandle::issued(0x9103);
 
         let make_world = |cont_id: u16, cat: u8, sec_id: u16, serial_base: u32| {
             let mut world = crate::World::new();
