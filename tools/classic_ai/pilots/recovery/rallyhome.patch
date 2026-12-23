@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -420,5 +420,5 @@
+             -- A raid on the town edge can disappear from the town
+             -- threat estimate while workers are still withdrawing.
+-            if army_only and not remote and nearby > DEFENDERS and #raiders > DEFENDERS and #raiders > #soldiers then
++            if army_only and not remote and nearby > DEFENDERS and force > DEFENDERS and force > #soldiers then
+                 mi.home_evacuation = time
+                 print(string.format("classic_lua militia.evacuate at=%d,%d workers=%d soldiers=%d raiders=%d",

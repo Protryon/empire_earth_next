@@ -172,7 +172,7 @@ fn game() -> EeGfxEffectWorld {
             confirm_goal: |_, _, _, _| never(),
             animation_sound: |_, _, _, _, _, _| never(),
             effect_visibility: || never(),
-            tile_blocked: |_, _, _| never(),
+            tile_blocked: |_, x, _| x < 9,
             ground_point: |_, _| never(),
             glow_area: |_, _| never(),
         },
@@ -762,6 +762,70 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
         );
         e.release(sim_world);
         assert!(region(graphics, 2, 0).is_empty());
+    }
+}
+
+/// The short way of the effects that only age gives the same results and saves as the whole operation.
+#[test]
+fn a_plain_step_matches_the_whole_operation() {
+    let graphics = &stage();
+    let sim_world = &mut world_with_a_map();
+    let (_lock, _g, _o) = setup();
+    let store = ee_sim::world::game_hooks::WorldStore::default();
+    let session = store.shared();
+    let read = ee_sim::world::WorldRead::unpublished_for(&store);
+    let token = EffectScope { graphics, world: &read, session: session.effect_resources() };
+    let plume = effect_state::EE_GFX_EFFECT_KIND_SMOKE_PLUME;
+    // (the ripple at x 9 stands on dry land)
+    for (k, x) in [(kind::PARTICLE_2D, 2.0), (kind::PARTICLE_3D, 2.0), (kind::DECAL, 2.0), (kind::WATER_RIPPLE, 2.0)]
+        .into_iter()
+        .chain([(kind::WATER_RIPPLE, 9.0), (plume, 2.0)])
+    {
+        let graphic = session.graphic_effects.fixture(
+            ee_data::tables::EeDataGraphicEffectFields {
+                mKind: k.0,
+                mDuration: 1000,
+                mParam3: 0.5,
+                ..Default::default()
+            },
+            0,
+        );
+        let [plain, whole] = [(); 2].map(|()| {
+            let e = EffectRef::new(regions(), &MockUnits, graphics);
+            e.attach(token, None, GraphicEffectId::from_handle(graphic), k, false, sim_world);
+            fx(e, |fx| {
+                fx.record.particle.duration = 1000.0;
+                fx.record.aged.transformation = GeTransformation::IDENTITY;
+                fx.record.aged.transformation.m[0][3] = x;
+            });
+            e
+        });
+        let save = |e: EffectRef<'_>, sim_world: &mut ee_sim::World| {
+            let mut f = file();
+            assert_eq!(e.save(token, &mut f, SaveVersion::minor(0x100), sim_world), Ok(()));
+            f.contents().to_vec()
+        };
+        let mut steps = 0;
+        loop {
+            steps += 1;
+            let tick = EeGfxEffectTick {
+                game_clock: steps as f32 * 300.0,
+                tick_seconds: 0.3,
+                tick_time: 300.0,
+                wind: Ge3DPoint { x: 0.25, y: -0.5, z: 0.125 },
+                ..Default::default()
+            };
+            let short = fx(plain, |fx| plain_step(token, plain, fx, &tick, sim_world)).expect("a plain kind");
+            let long = call_at(token, whole, EeGfxEffect3DOp::Step, EffectArg::None, tick, None, sim_world);
+            assert_eq!((short, None), long, "{k:?} step {steps}");
+            assert_eq!(save(plain, sim_world), save(whole, sim_world), "{k:?} step {steps}");
+            if short.is_err() {
+                break;
+            }
+        }
+        assert_eq!(steps, if x == 9.0 { 1 } else { 4 }, "{k:?}");
+        plain.release(sim_world);
+        whole.release(sim_world);
     }
 }
 

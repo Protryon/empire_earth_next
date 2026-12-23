@@ -14,7 +14,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_sim::save_versions::LoadSource;
 use ee_sim::world::restore::Restorable;
 
-use super::persistent::{Pf, SaveChunk, SavedObject, PF_FAILED, PF_OK};
+use super::persistent::{Pf, SaveChunk, SavedObject, PF_OK};
 use super::P;
 
 use ee_base::fs::ResultCode as _;
@@ -333,35 +333,65 @@ pub fn save_game(
         return r as i32;
     }
     let muted = mute();
-    r = save_to_file(owner, &mut file.0, time, sim_world);
+    r = save_to_file(owner, &mut file.0, name, time, sim_world);
     show_selection_areas(owner, sim_world);
     unmute(muted);
     r as i32
 }
 
-/// OpenSaveFile: a file spec pointed at the startup directory plus a subdirectory and name and opened (recreated
-/// first for a save); the load/save error message set on failure.
+/// What a save's file is called until it is whole: its name and this.
+const UNFINISHED: &[u8] = b".tmp";
+
+/// OpenSaveFile: a file spec pointed at the startup directory plus a subdirectory and name and opened (for a save, a new
+/// file beside the old one, which stays until [`finish_file`]); the load/save error message set on failure.
 fn open_save_file(file: &mut ee_base::fs::spec::FileSpec, loading: bool, name: &[u8], directory: &[u8]) -> i64 {
-    let mut r = PF_OK;
     file.directory.append_bytes(directory);
-    file.file.assign_bytes(name);
-    let access = if loading { PS_READ } else { PS_WRITE };
-    if access == PS_WRITE {
-        let _ = file.basic_delete();
-        r = i64::from(file.create().code());
-        if r != PF_OK {
-            if r == PF_FAILED {
-                super::wstr::resource(error_message(), PS_IDS_INVALID_FILE_NAME);
-            } else {
-                super::wstr::resource(error_message(), PS_IDS_ERROR_CREATING_FILE);
-            }
+    match open_named(file, loading, name) {
+        Ok(()) => PF_OK,
+        Err((error, message)) => {
+            super::wstr::resource(error_message(), message);
+            i64::from(error.code())
         }
     }
-    if r == PF_OK {
-        r = i64::from(file.open(access as u32).code());
-        if r != PF_OK {
-            super::wstr::resource(error_message(), PS_IDS_FILE_COULDNT_BE_OPENED);
+}
+
+/// [`open_save_file`] in the spec's directory; the error with its message. The name can come from another player's
+/// machine, so nothing is done with one that is not a plain file name.
+fn open_named(
+    file: &mut ee_base::fs::spec::FileSpec,
+    loading: bool,
+    name: &[u8],
+) -> Result<(), (ee_base::fs::Error, i64)> {
+    use ee_base::fs::Error;
+    if !ee_base::fs::is_plain_file_name(name) {
+        return Err((Error::Failed, PS_IDS_INVALID_FILE_NAME));
+    }
+    file.file.assign_bytes(name);
+    if !loading {
+        file.file.append_bytes(UNFINISHED);
+        let _ = file.basic_delete(); // left by a save that never ended
+        file.create()
+            .map_err(|e| (e, if e == Error::Failed { PS_IDS_INVALID_FILE_NAME } else { PS_IDS_ERROR_CREATING_FILE }))?;
+    }
+    let access = if loading { PS_READ } else { PS_WRITE };
+    file.open(access as u32).map_err(|e| {
+        if !loading {
+            let _ = file.basic_delete();
         }
+        (e, PS_IDS_FILE_COULDNT_BE_OPENED)
+    })
+}
+
+/// The end of a save: the `written` file takes the place of the old one of its name. A save that failed is removed
+/// instead, and the old file stays.
+fn finish_file(file: &mut ee_base::fs::spec::FileSpec, name: &[u8], written: i64) -> i64 {
+    let closed = i64::from(file.close().code());
+    let mut r = if written == PF_OK { closed } else { written };
+    if r == PF_OK {
+        r = i64::from(file.rename_over(name).code());
+    }
+    if r != PF_OK {
+        let _ = file.basic_delete();
     }
     r
 }
@@ -491,21 +521,18 @@ fn reload_into_game(
 fn save_to_file(
     owner: &crate::sim_world::WorldCell,
     spec: &mut ee_base::fs::spec::FileSpec,
+    name: &[u8],
     time: u32,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
     let mut memory = super::persistent::MemFile::new(0x400, 1000);
-    delete_text_twin(spec);
-    let mut r = write_save(owner, spec.file.bytes(), time, memory.handle(), sim_world);
+    let mut r = write_save(owner, name, time, memory.handle(), sim_world);
     if r == PF_OK {
-        r = FileHandle::lend_spec(spec, |file| {
-            let r = memory.save(file);
-            if r == PF_OK {
-                Pf(file).close()
-            } else {
-                r
-            }
-        });
+        r = FileHandle::lend_spec(spec, |file| memory.save(file));
+    }
+    r = finish_file(spec, name, r);
+    if r == PF_OK {
+        delete_text_twin(spec);
     } else {
         super::wstr::resource(error_message(), PS_IDS_ERROR_SAVING_FILE);
     }
@@ -962,7 +989,7 @@ fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee
         if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
             let staged = &mut sim_world.staged_game;
             staged.closed.push(player);
-            let retained: Vec<_> = staged.players.iter().flatten().map(|p| p.raw_u64()).collect();
+            let retained: Vec<_> = staged.players.iter().flatten().copied().collect();
             ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
         }
         let options = crate::gamecpp::records::state_options_ptr();
@@ -1057,6 +1084,119 @@ fn delete_text_twin(s: &ee_base::fs::spec::FileSpec) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder of its own under the system's, as a spec of its directory; removed at the end.
+    struct Folder(std::path::PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("ee_{name}_{}", std::process::id()));
+            std::fs::create_dir_all(path.join("saves")).unwrap();
+            Self(path)
+        }
+
+        fn saves(&self) -> ee_base::fs::spec::TempSpec {
+            let native = format!("{}{}", self.0.join("saves").display(), std::path::MAIN_SEPARATOR);
+            // the game's form: a volume of 2 bytes, then the directory (the POSIX layer maps it back)
+            let game = if cfg!(windows) { native } else { format!("C:{}", native.replace('/', "\\")) };
+            let mut spec = new_spec();
+            spec.0.volume.assign_bytes(&game.as_bytes()[..2]);
+            spec.0.directory.assign_bytes(&game.as_bytes()[2..]);
+            spec
+        }
+
+        /// Every file in the folder and in the one for saves, with its contents.
+        fn files(&self) -> Vec<(String, String)> {
+            let mut files = Vec::new();
+            for folder in ["", "saves"] {
+                for entry in std::fs::read_dir(self.0.join(folder)).unwrap().map(Result::unwrap) {
+                    if entry.path().is_file() {
+                        let name = entry.file_name().into_string().unwrap();
+                        files.push((format!("{folder}/{name}"), std::fs::read_to_string(entry.path()).unwrap()));
+                    }
+                }
+            }
+            files.sort();
+            files
+        }
+
+        fn put(&self, file: &str, text: &str) {
+            std::fs::write(self.0.join(file), text).unwrap();
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The name as it arrives in the message that asks for a save.
+    fn received(name: &[u8]) -> std::sync::Arc<[u8]> {
+        use super::super::mrecord::{new_record, string, EeGamecppMrValue as V};
+        let numbers = [0, 1, 3, 6, 0, 0].map(V::integer);
+        let values = [&numbers[..], &[V::string(name)]].concat();
+        let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+        let name = string(message);
+        crate::lle::nemsg::release(message);
+        name
+    }
+
+    #[test]
+    fn a_save_or_load_under_a_name_that_leaves_the_folder_touches_no_file() {
+        let folder = Folder::new("save_names");
+        folder.put("outside.txt", "mine");
+        folder.put("saves/old.ees", "old");
+        let before = folder.files();
+        for name in [&b"..\\outside.txt"[..], b"../outside.txt", b".\\old.ees", b"old.ees:x", b"..", b"", b"NUL.ees"] {
+            for loading in [false, true] {
+                let mut spec = folder.saves();
+                let refused = open_named(&mut spec.0, loading, &received(name));
+                assert_eq!(
+                    refused,
+                    Err((ee_base::fs::Error::Failed, PS_IDS_INVALID_FILE_NAME)),
+                    "{}",
+                    name.escape_ascii()
+                );
+                assert_eq!(folder.files(), before, "{}", name.escape_ascii());
+            }
+        }
+        assert_eq!(open_named(&mut folder.saves().0, true, &received(b"old.ees")), Ok(()));
+    }
+
+    #[test]
+    fn a_save_replaces_the_old_file_only_when_it_is_whole() {
+        let folder = Folder::new("save_whole");
+        folder.put("saves/game.ees", "old");
+        // (what a game that stopped in the middle of a save left)
+        folder.put("saves/game.ees.tmp", "part of a save");
+        let old = vec![("saves/game.ees".to_string(), "old".to_string())];
+        let mut spec = folder.saves();
+        assert_eq!(open_named(&mut spec.0, false, b"game.ees"), Ok(()));
+        assert_eq!(spec.0.write_bytes(b"ne"), Ok(2));
+        assert_eq!(folder.files()[0], old[0]);
+        assert_eq!(finish_file(&mut spec.0, b"game.ees", PS_NOT_LOADED), PS_NOT_LOADED);
+        assert_eq!(folder.files(), old);
+
+        let mut spec = folder.saves();
+        assert_eq!(open_named(&mut spec.0, false, b"game.ees"), Ok(()));
+        assert_eq!(spec.0.write_bytes(b"new"), Ok(3));
+        assert_eq!(finish_file(&mut spec.0, b"game.ees", PF_OK), PF_OK);
+        assert_eq!(spec.0.file.bytes(), b"game.ees");
+        assert_eq!(folder.files(), [("saves/game.ees".to_string(), "new".to_string())]);
+
+        // A file marked as read-only is kept.
+        let path = folder.0.join("saves/game.ees");
+        let writable = std::fs::metadata(&path).unwrap().permissions();
+        let mut read_only = writable.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).unwrap();
+        let mut spec = folder.saves();
+        assert_eq!(open_named(&mut spec.0, false, b"game.ees"), Ok(()));
+        assert_ne!(finish_file(&mut spec.0, b"game.ees", PF_OK), PF_OK);
+        std::fs::set_permissions(&path, writable).unwrap();
+        assert_eq!(folder.files(), [("saves/game.ees".to_string(), "new".to_string())]);
+    }
 
     /// The saved bytes: the header was built in a fixed buffer, and saves hold what fitted.
     #[test]

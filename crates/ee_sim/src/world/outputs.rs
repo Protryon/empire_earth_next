@@ -349,7 +349,7 @@ impl crate::World {
 
     #[cfg(not(test))]
     pub(crate) fn local_feedback(&mut self, player: Option<PlayerHandle>, event: Output) {
-        if crate::units::player_units::Roster::Current.resolve(self) == PlayerHandle::opt_u64(player) {
+        if crate::units::player_units::Roster::Current.resolve_key(self) == player {
             self.outputs.push(event);
         }
     }

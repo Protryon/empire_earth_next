@@ -2,6 +2,7 @@
 //! only store since game core round 16), with stances read from its player slots.
 
 use super::teams::{self, Teams};
+use crate::ids::UnitHandle;
 use std::sync::Arc;
 
 /// The team count (`mTeams.size()`).
@@ -50,12 +51,11 @@ pub struct Standing {
     pub wonders: Vec<(u32, u32)>,
 }
 
-fn wonders(world: &crate::World, slot: u32) -> &[u64] {
-    use crate::units::player_lists::PlayerList;
+fn wonders(world: &crate::World, slot: u32) -> &[UnitHandle] {
     let lists = crate::ids::PlayerId::from_index(slot as usize)
         .and_then(|id| world.player(id))
         .and_then(|player| player.lists.as_deref());
-    lists.map_or(&[][..], |l| l[PlayerList::Wonders].as_slice())
+    lists.map_or(&[][..], |l| l.wonders.as_slice())
 }
 
 fn standings_in(world: &crate::World, needed: usize) -> Vec<Standing> {
@@ -268,10 +268,11 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.mCloaked = u32::MAX;
         let (_, handle) = world.units_mut().insert(unit, false);
-        use crate::units::player_lists::PlayerList;
-        for (index, values) in [(3, vec![handle, 0]), (2, vec![0])] {
+        let handle = UnitHandle::from_u64(handle).unwrap();
+        let gone = UnitHandle::fixture(0xdead);
+        for (index, values) in [(3, vec![handle, gone]), (2, vec![gone])] {
             let mut p = Box::new(crate::world::player::Player::new());
-            p.lists.get_or_insert_with(Default::default)[PlayerList::Wonders] = values;
+            p.lists.get_or_insert_with(Default::default).wonders = values;
             world.set_player(crate::ids::PlayerId::new(index).unwrap(), p);
         }
         set_team_in(&mut world, 1, &[1]);

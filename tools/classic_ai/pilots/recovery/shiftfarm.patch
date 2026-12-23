@@ -1,0 +1,16 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1101,5 +1101,5 @@
+                             if u == nil then break end
+                             if not R.tower_risk(memory, u, f) then
+-                                u = table.remove(idle, nearer(f, "farm", false))
++                                u = table.remove(idle, nearer(f, "farm", true))
+                                 R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
+                                 wanted = wanted - 1
+@@ -1139,5 +1139,5 @@
+                             if u == nil then break end
+                             if not R.tower_risk(memory, u, f) then
+-                                u = table.remove(idle, nearer(f, "plot", false))
++                                u = table.remove(idle, nearer(f, "plot", true))
+                                 ai.repair({u.id}, f.id)
+                                 wanted = wanted - 1

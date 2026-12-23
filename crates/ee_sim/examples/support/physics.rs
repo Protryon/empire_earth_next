@@ -424,7 +424,11 @@ impl Driver {
                 actor.rts.mTileNode = ee_sim::ids::TileNodeHandle::from_u64(key.to_raw());
                 // Real tile-chain membership makes both actors contribute to the
                 // normal network checksum once registered in the player roster.
-                ee_sim::units::placement::link_in(&mut world, handle, ee_sim::units::placement::HEAD);
+                ee_sim::units::placement::link_in(
+                    &mut world,
+                    UnitHandle::from_u64(handle).unwrap(),
+                    ee_sim::units::placement::HEAD,
+                );
                 handle
             })
         };

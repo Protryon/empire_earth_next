@@ -1427,6 +1427,36 @@ local function rally_point(view)
     return view.town_x, view.town_y
 end
 
+-- A class may have a quote for an attribute it cannot improve.
+-- After a refusal with no price, try one first level of attack or
+-- health. Value the improvement at 15% of the troops already fielded.
+local function improve_line(view, unit, class, failed, list, count)
+    local function price(cost)
+        return cost.food + cost.wood + cost.stone + cost.gold + cost.iron
+    end
+    local quote = ai.improve_cost(class, failed)
+    if not quote or price(quote) ~= 0 then return false end
+    local info = ai.class(class)
+    if not info or info.category ~= "soldier" or not info.cost then return false end
+    local used = {}
+    for k = 1, count do used[list[k]] = true end
+    local n = #ai.units{type = class}
+    local limit = price(info.cost) * n * 15 // 100
+    local citizen = ai.class(C.citizen)
+    if not citizen or not citizen.cost then return false end
+    for _, what in ipairs({1, 9}) do
+        local q = not used[what] and ai.improve_cost(class, what)
+        if q and q.level == 1 and q.max >= 1 and price(q) > 0 and price(q) <= limit
+                and view.stock.food >= 2 * citizen.cost.food + q.food then
+            if ai.improve(unit, what) ~= "ok" then return false end
+            print(string.format("classic_lua army.upgrade class=%s units=%d attribute=%d replaced=%d price=%d limit=%d",
+                class, n, what, failed, price(q), limit))
+            return true
+        end
+    end
+    return false
+end
+
 -- CreateGroup (MakePlan, PlaceSubGroups): a sub-group of the selection, its held units taken, its slots requested
 -- through Personnel. Returns the group, or nil
 -- GiveImprovements (MakePlan, with the improvements enabled, not on Easy): num_improved_unit_types random classes of
@@ -1463,9 +1493,16 @@ local function give_improvements(view, memory, sel)
                 end
             end
             shuffle(list)
-            for i = 1, math.min(b.num_improved_attributes or 0, #list) do
-                for _ = 1, i do
+            local count = math.min(b.num_improved_attributes or 0, #list)
+            local extra = false
+            for i = 1, count do
+                for attempt = 1, i do
                     if ai.improve(unit, list[i]) ~= "ok" then
+                        if attempt == 1 and not extra and view.era >= ERA.copper and U.hire_for_jobs(memory)
+                                and improve_line(view, unit, classes[j], list[i], list, count) then
+                            extra = true
+                            bought = bought + 1
+                        end
                         break
                     end
                     bought = bought + 1
@@ -4252,8 +4289,12 @@ M.PUSH = {start = 30 * 60000, check_ms = 10000, min = 20, max = 48, ratio = 200,
 local function foe_strength(recs, tower_k)
     local s = 0
     for _, m in ipairs(recs) do
-        local c = ai.class(m.type)
-        local atk = c ~= nil and (c.attack or 0) or 0
+        -- The class has our upgrades. A visible enemy has its own.
+        local atk = m.attack
+        if atk == nil then
+            local c = ai.class(m.type)
+            atk = c and c.attack or 0
+        end
         if atk > 0 then
             local v = (m.hp or 0) * atk
             if m.category == "building" or m.building then
@@ -4403,6 +4444,18 @@ local function spread_out(view, a, g)
     return true
 end
 
+-- A remembered soldier can still be visible. Use its actual attack
+-- when the current record is for that same opponent and unit type.
+local function seen_weapons(units, player)
+    if #units == 0 then return end
+    local ids = {}
+    for i, m in ipairs(units) do ids[i] = m.id end
+    local fields = ai.get(ids, {"player", "type", "attack"})
+    for i, m in ipairs(units) do
+        if fields.player[i] == player and fields.type[i] == m.type then m.attack = fields.attack[i] end
+    end
+end
+
 local function push_step(view, memory)
     local a = army(memory)
     local o = M.PUSH
@@ -4451,11 +4504,13 @@ local function push_step(view, memory)
         local foes = ai.seen{enemy = true, armed = true, near = {g.cx, g.cy, o.judge_r}}
         local recs = {}
         if #foes > 0 then
-            local cols = ai.get(foes, {"type", "hp", "category"})
+            local cols = ai.get(foes, {"type", "hp", "category", "attack"})
             for k = 1, #foes do
                 if cols.type[k] ~= nil and (cols.category[k] == "soldier" or cols.category[k] == "building"
                         or cols.category[k] == "siege" or cols.category[k] == "hero") then
-                    recs[#recs + 1] = {type = cols.type[k], hp = cols.hp[k], category = cols.category[k]}
+                    local known = view.era >= ERA.copper and not memory.t.deathmatch
+                    recs[#recs + 1] = {type = cols.type[k], hp = cols.hp[k], category = cols.category[k],
+                        attack = known and cols.attack[k] or nil}
                 end
             end
         end
@@ -4517,7 +4572,9 @@ local function push_step(view, memory)
     if #ids < o.min then
         return
     end
-    local army_foe = foe_strength(ai.memory{player = e.player, category = "soldier"}, o.tower_k)
+    local troops = ai.memory{player = e.player, category = "soldier"}
+    if view.era >= ERA.copper and not memory.t.deathmatch then seen_weapons(troops, e.player) end
+    local army_foe = foe_strength(troops, o.tower_k)
     army_foe = math.max(army_foe, e.seen_strength or 0)
     local towers = {}
     for _, m in ipairs(ai.memory{player = e.player, buildings = true, near = {bx, by, o.town_r}}) do

@@ -82,7 +82,8 @@ impl UpgradeHost for Call<'_> {
         self.resource(30022);
     }
     fn play_feedback(&mut self, accepted: bool) {
-        crate::ui_runtime::uit_sound::up_sound(u32::from(accepted));
+        use ee_sim::game_ids::EESoundID::{kSoundButton1, kSoundButton2};
+        crate::ui_runtime::uit_sound::mf_play_sound(if accepted { kSoundButton1 } else { kSoundButton2 });
     }
     fn apply(&mut self, unit: Unit, change: Change) {
         ui15a_direct::begin_improvement(

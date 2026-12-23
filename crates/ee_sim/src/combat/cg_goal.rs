@@ -82,7 +82,7 @@ pub(crate) mod game {
     impl LocalConditions for Borrowed<'_> {
         type Surface = crate::units::ucs_impact::PreparedImpact;
         fn surface(&mut self, water: bool) -> Self::Surface {
-            Self::Surface::read(self.state.world, self.class, UnitHandle::opt_u64(self.unit), water)
+            Self::Surface::read(self.state.world, self.class, self.unit, water)
         }
         type Aim = Option<Aim>;
         type Reach = PendingReach;

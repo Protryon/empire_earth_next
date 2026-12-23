@@ -46,11 +46,7 @@ impl ActionEntry {
         sim_world: &mut crate::World,
     ) {
         let target = self.target.expect("a live unit");
-        let host = crate::units::unit_queries::ActionQueries {
-            unit: crate::ids::UnitHandle::from_u64(target.unit.handle),
-            class,
-            owner,
-        };
+        let host = crate::units::unit_queries::ActionQueries { unit: target.unit.handle, class, owner };
         let Some(session) = self.session.upgrade() else { return };
         let capture = self.capture;
         action_scope(
@@ -98,7 +94,7 @@ mod tests {
         unit.rts.mUnitID = 88;
         unit.physical_model.frame = 7;
         assert_eq!(target.id, 33);
-        assert_eq!(target.unit.handle, handle);
+        assert_eq!(target.unit.handle, crate::ids::UnitHandle::from_u64(handle));
         assert_eq!(target.frame, u32::MAX);
     }
     #[test]
@@ -110,7 +106,7 @@ mod tests {
             &mut crate::World::new(),
             |id, _| events.borrow_mut().push(format!("begin {id}")),
             |UpdateTarget { id, unit, .. }, _| {
-                events.borrow_mut().push(format!("action {id} {}", unit.handle));
+                events.borrow_mut().push(format!("action {id} {}", crate::ids::UnitHandle::opt_u64(unit.handle)));
                 false
             },
             |_| events.borrow_mut().push("end".to_owned()),

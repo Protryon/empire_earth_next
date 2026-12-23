@@ -762,6 +762,20 @@ fn pulse_wave<H: Effect2DHost>(
     }
 }
 
+/// The ripple's age; ended once over or when its tile is no longer blocked.
+pub(super) fn ripple_step(
+    r: &mut EeGfxEffectRecord,
+    tick_seconds: f32,
+    duration: u32,
+    blocked: impl FnOnce([i32; 2]) -> bool,
+) -> OpResult {
+    match aged_step(r, tick_seconds, duration) {
+        AgeStep::Active => Ok(()),
+        AgeStep::CheckBlocked([x, y]) if blocked([x, y]) => Ok(()),
+        AgeStep::CheckBlocked(_) | AgeStep::Finished => Err(Stop::Ended),
+    }
+}
+
 /// The water ripple (its state the aged record's).
 ///
 /// # Safety
@@ -817,11 +831,7 @@ fn ripple<H: Effect2DHost>(
             Ok(())
         }
         // 0xe80c0: the age; 7 once over or when its tile is no longer blocked
-        EeGfxEffect3DOp::Step => match aged_step(r, g.tick_seconds, g.duration) {
-            AgeStep::CheckBlocked([x, y]) if h.tile_blocked(x, y) => Ok(()),
-            AgeStep::Active => Ok(()),
-            AgeStep::CheckBlocked(_) | AgeStep::Finished => Err(Stop::Ended),
-        },
+        EeGfxEffect3DOp::Step => ripple_step(r, g.tick_seconds, g.duration, |[x, y]| h.tile_blocked(x, y)),
         _ => Ok(()),
     }
 }

@@ -1,11 +1,11 @@
 //! RTS unit ID resolution, active unit selection, and orders.
 //! Each World reserves 0xffffffff for units without an assigned ID.
 
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::netmsg::bodies::{Order, OrderResult};
 #[cfg(not(test))]
-use crate::units::host::{GameHost, GroupRef, PlayerRef};
+use crate::units::host::{GameHost, GroupRef};
 use std::collections::HashMap;
 
 /// Units are named by their issued handles. Each registration and its deferred references are
@@ -119,8 +119,8 @@ impl UnitLookup {
 
 /// A pick returns unit IDs. A formation fill returns positions in the input list.
 pub(super) enum Selection {
-    Pick(u64),
-    Fill { player: Option<u64>, slot: i64 },
+    Pick(PlayerHandle),
+    Fill { player: Option<PlayerHandle>, slot: i64 },
 }
 
 /// A filter only needs a reference to the current refreshed row. Keep
@@ -188,7 +188,7 @@ impl Selection {
         let mut result = SelectedMembers::unrecorded(Vec::with_capacity(ids.len()));
         let player = match self {
             Self::Pick(player) => {
-                crate::units::select::select_pick(&mut rows, player, ids, &mut result.members);
+                crate::units::select::select_pick(&mut rows, Some(player), ids, &mut result.members);
                 Some(player)
             }
             Self::Fill { player, slot } => {
@@ -197,7 +197,7 @@ impl Selection {
             }
         };
         if let Some(player) = player.filter(|_| world.shared.recording.active()) {
-            let index = crate::world::WorldView::from_world(world).map_or(-1, |v| player_index(&v, player));
+            let index = crate::world::WorldView::from_world(world).map_or(-1, |v| player_index(&v, Some(player)));
             let (tag, bytes) = match self {
                 Self::Pick(_) => (PICK_TAG, pick_record(100, index, ids, &result.members)),
                 Self::Fill { slot, .. } => (FILL_TAG, fill_record(100, index, slot, ids, &result.members)),
@@ -226,7 +226,7 @@ pub(super) fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
 #[cfg(not(test))]
 pub fn unit_order(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: Option<PlayerHandle>,
     group: u64,
     order: Order,
     sim_world: &mut crate::World,
@@ -234,37 +234,41 @@ pub fn unit_order(
     use crate::units::{boarding, commands, group, hack, rally, research};
     let h = &mut GameHost::orders(owner);
     use Order::*;
-    let p = PlayerRef(player);
     let g = crate::ids::GroupId::from_raw(group).map_or(GroupRef::Missing, GroupRef::Live);
     match order {
-        AddPatrolPoint { x, y } => group::add_patrol_point(h, p, g, x, y, sim_world),
-        AttackGround { x, y } => group::attack_ground(h, p, g, x, y, sim_world),
-        AttackUnit { target, queued, convert } => group::attack_unit(h, p, g, target, queued, convert, sim_world),
+        AddPatrolPoint { x, y } => group::add_patrol_point(h, player, g, x, y, sim_world),
+        AttackGround { x, y } => group::attack_ground(h, player, g, x, y, sim_world),
+        AttackUnit { target, queued, convert } => group::attack_unit(h, player, g, target, queued, convert, sim_world),
         BuildGate(gate) => gate.apply(owner, sim_world),
-        BuildUnit { technology, x, y, queued } => commands::build_unit(h, p, g, technology, x, y, queued, sim_world),
-        BuildWall { technology, start, end } => group::build_wall(h, p, g, technology, start, end, sim_world),
+        BuildUnit { technology, x, y, queued } => {
+            commands::build_unit(h, player, g, technology, x, y, queued, sim_world)
+        }
+        BuildWall { technology, start, end } => group::build_wall(h, player, g, technology, start, end, sim_world),
         CastCalamity { caster, target, x, y, technology } => {
-            commands::cast_calamity(h, p, g, caster, target, x, y, technology, sim_world)
+            commands::cast_calamity(h, player, g, caster, target, x, y, technology, sim_world)
         }
         ClearAirportCommands => rally::clear_airport_commands(h, g, sim_world),
-        DropoffResource { target } => group::dropoff_resource(h, p, g, target, sim_world),
-        Explore => group::explore(h, p, g, sim_world),
-        Gather { target, queued } => group::gather(h, p, g, target, queued, sim_world),
+        DropoffResource { target } => group::dropoff_resource(h, player, g, target, sim_world),
+        Explore => group::explore(h, player, g, sim_world),
+        Gather { target, queued } => group::gather(h, player, g, target, queued, sim_world),
         HackNewUnit { unit_type, x, y, player_id } => {
-            return OrderResult::Created(hack::hack_new_unit(h, p, unit_type, x, y, player_id, sim_world))
+            return OrderResult::Created(hack::hack_new_unit(h, player, unit_type, x, y, player_id, sim_world))
         }
-        HealUnit { target } => group::heal_unit(h, p, g, target, sim_world),
-        LoadGarrison { target } => boarding::load_garrison(h, p, g, target, sim_world),
-        LoadTransport { transport, passenger } => boarding::load_transport(h, p, g, transport, passenger, sim_world),
+        HealUnit { target } => group::heal_unit(h, player, g, target, sim_world),
+        LoadGarrison { target } => boarding::load_garrison(h, player, g, target, sim_world),
+        LoadTransport { transport, passenger } => {
+            boarding::load_transport(h, player, g, transport, passenger, sim_world)
+        }
         PathTo { x, y, facing, forced, rotating, queued, group_movement } => {
             let opts = group::PathToOptions { facing, forced, rotating, queued, group_movement };
-            let (x, y) = group::path_to(h, p, g, x, y, opts, sim_world).unwrap_or((x, y));
+            let (x, y) = group::path_to(h, player, g, x, y, opts, sim_world).unwrap_or((x, y));
             return OrderResult::Moved { x, y };
         }
-        Patrol { target } => group::patrol(h, p, g, target, sim_world),
-        Repair { target, queued } => group::repair(h, p, g, target, queued, sim_world),
+        Patrol { target } => group::patrol(h, player, g, target, sim_world),
+        Repair { target, queued } => group::repair(h, player, g, target, queued, sim_world),
         Research { building, technology, five } => {
-            let mut order = research::Research::new(p, research::Selection::Group(g), building, technology, five != 0);
+            let mut order =
+                research::Research::new(player, research::Selection::Group(g), building, technology, five != 0);
             while let Some(queue) = {
                 let mut world = &*sim_world;
                 order.next(&mut world, |_, _| {})
@@ -273,14 +277,14 @@ pub fn unit_order(
             }
         }
         SetAirportCommand { x, y, command, target, queued } => {
-            rally::set_airport_command(h, p, g, x, y, command, target, queued != 0, sim_world)
+            rally::set_airport_command(h, player, g, x, y, command, target, queued != 0, sim_world)
         }
         SetRallyGoal { building, x, y, target, queued } => {
-            rally::set_rally_goal(h, p, building, x, y, target, queued != 0, sim_world)
+            rally::set_rally_goal(h, player, building, x, y, target, queued != 0, sim_world)
         }
-        SmartFarmers { target } => commands::smart_farmers(h, p, g, target, sim_world),
+        SmartFarmers { target } => commands::smart_farmers(h, player, g, target, sim_world),
         StopActiveGroup => rally::stop_active_group(h, g, sim_world),
-        UnloadTransport { x, y } => group::unload_transport(h, p, g, x, y, sim_world),
+        UnloadTransport { x, y } => group::unload_transport(h, player, g, x, y, sim_world),
     }
     OrderResult::Done
 }
@@ -292,10 +296,8 @@ mod tests {
     use crate::units::store::{stage, EeUnitRecord};
     use crate::world::game_hooks::with_world_mut;
 
-    fn clear_player(player: u64) -> u32 {
-        crate::world::game_hooks::with_world_mut(|w| {
-            crate::units::us_fill::clear_player(w, PlayerHandle::from_u64(player).unwrap())
-        })
+    fn clear_player(player: PlayerHandle) -> u32 {
+        crate::world::game_hooks::with_world_mut(|w| crate::units::us_fill::clear_player(w, player))
     }
 
     #[test]
@@ -561,7 +563,9 @@ mod tests {
         };
         stage(&mut world, unit);
         let ids = [15, 8, 15];
-        let pick = |world: &crate::World, ids: &[u32]| Selection::Pick(0x55).read(world, ids).into_unrecorded();
+        let pick = |world: &crate::World, ids: &[u32]| {
+            Selection::Pick(PlayerHandle::fixture(0x55)).read(world, ids).into_unrecorded()
+        };
         assert!(matches!(pick(&world,&ids),Ok(result) if result==[15]));
         let bytes = recorded_on("pick", world.shared.recording.clone(), |_| {
             let recorded = pick(&world, &ids).unwrap_err();
@@ -592,9 +596,9 @@ mod tests {
             with_world_mut(|w| stage(w, rec(id)));
         }
         let ids = [0xfb00_0002u32, 0xfb00_0009, 0xfb00_0001, 0xfb00_0002];
-        assert_eq!(Selection::Pick(0xfb00).collect(&ids), &[0xfb00_0002, 0xfb00_0001]);
-        assert!(Selection::Pick(0xfb00).collect(&[]).is_empty());
-        assert_eq!(clear_player(0xfb00), 2);
+        assert_eq!(Selection::Pick(PlayerHandle::fixture(0xfb00)).collect(&ids), &[0xfb00_0002, 0xfb00_0001]);
+        assert!(Selection::Pick(PlayerHandle::fixture(0xfb00)).collect(&[]).is_empty());
+        assert_eq!(clear_player(PlayerHandle::fixture(0xfb00)), 2);
     }
 
     #[test]
@@ -616,9 +620,9 @@ mod tests {
         assert_eq!(fill_members(&ids, 2), &[2]);
         assert!(fill_members(&ids, 1).is_empty());
         assert!(fill_members(&[], 0).is_empty());
-        assert_eq!(Selection::Fill { player: Some(0xfb00), slot: 2 }.collect(&ids), &[2]);
-        assert!(Selection::Fill { player: Some(0xfb00), slot: 0 }.collect(&[]).is_empty());
-        assert_eq!(clear_player(0xfa00), 2);
+        assert_eq!(Selection::Fill { player: Some(PlayerHandle::fixture(0xfb00)), slot: 2 }.collect(&ids), &[2]);
+        assert!(Selection::Fill { player: Some(PlayerHandle::fixture(0xfb00)), slot: 0 }.collect(&[]).is_empty());
+        assert_eq!(clear_player(PlayerHandle::fixture(0xfa00)), 2);
     }
 
     #[test]
@@ -635,7 +639,7 @@ mod tests {
         let keeps = |id| crate::units::group::keeps_ground_attacker(live_record(id).as_ref());
         assert!(keeps(0xf900_0001));
         assert!(!keeps(0xf900_0002));
-        assert_eq!(clear_player(0xf900), 1);
+        assert_eq!(clear_player(PlayerHandle::fixture(0xf900)), 1);
         assert!(!keeps(0xf900_0001));
     }
 }

@@ -213,7 +213,7 @@ fn native_spells_keep_helper_slots_through_missing_units_and_preserve_member_ord
     let mut player = Box::new(crate::world::Player::new());
     for id in [71, 82] {
         let (_, handle) = insert(&mut world, id);
-        player.buckets[id as usize].first = handle.raw();
+        player.buckets[id as usize].first = Some(handle);
         player.buckets[id as usize].count = 1;
     }
     world.set_player(crate::ids::PlayerId::new(0).unwrap(), player);

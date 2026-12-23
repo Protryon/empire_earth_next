@@ -1,5 +1,5 @@
 //! Menu and lobby randomness follows the target CRT sequence independently
-//! of the simulation generator and any foreign library's use of rand.
+//! of the simulation generator and any foreign library's use of rand. It belongs to the UI thread.
 pub(crate) use ee_game_platform::locale::set_startup_locale;
 
 pub(crate) fn seed_ui_random_from_clock() {
@@ -24,8 +24,7 @@ mod stream {
 
 #[cfg(all(unix, target_env = "gnu"))]
 mod stream {
-    use std::sync::{LazyLock, Mutex};
-    static STATE: LazyLock<Mutex<Stream>> = LazyLock::new(|| Mutex::new(Stream::new(1)));
+    thread_local! { static STATE: std::cell::RefCell<Stream> = std::cell::RefCell::new(Stream::new(1)); }
     struct Stream {
         words: [u32; 31],
         cursor: usize,
@@ -70,35 +69,34 @@ mod stream {
         }
     }
     pub fn seed(seed: u32) {
-        *STATE.lock().unwrap() = Stream::new(seed)
+        STATE.set(Stream::new(seed))
     }
     pub fn draw() -> u32 {
-        STATE.lock().unwrap().draw()
+        STATE.with_borrow_mut(Stream::draw)
     }
 }
 
 #[cfg(all(unix, not(target_env = "gnu")))]
 mod stream {
-    use std::sync::Mutex;
-    static STATE: Mutex<u64> = Mutex::new(1);
+    thread_local! { static STATE: std::cell::Cell<u64> = const { std::cell::Cell::new(1) }; }
     pub fn seed(value: u32) {
-        *STATE.lock().unwrap() = u64::from(value);
+        STATE.set(u64::from(value));
     }
     #[cfg(target_env = "musl")]
     pub fn draw() -> u32 {
-        let mut state = STATE.lock().unwrap();
-        let next = state.wrapping_sub(1).wrapping_mul(6364136223846793005).wrapping_add(1);
-        *state = next.wrapping_add(1);
+        let next = STATE.get().wrapping_sub(1).wrapping_mul(6364136223846793005).wrapping_add(1);
+        STATE.set(next.wrapping_add(1));
         (next >> 33) as u32
     }
     #[cfg(not(target_env = "musl"))]
     pub fn draw() -> u32 {
-        let mut state = STATE.lock().unwrap();
-        if *state == 0 {
-            *state = 123459876;
-        }
-        *state = (*state * 16807) % 2147483647;
-        *state as u32
+        let state = match STATE.get() {
+            0 => 123459876,
+            state => state,
+        };
+        let next = (state * 16807) % 2147483647;
+        STATE.set(next);
+        next as u32
     }
 }
 

@@ -267,7 +267,7 @@ fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
     let (key, handle) = world.units_mut().insert(unit, false);
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 2;
-    player.buckets[5].first = handle as usize;
+    player.buckets[5].first = ee_sim::ids::UnitHandle::from_u64(handle);
     player.buckets[5].count = 1;
     world.set_player(seat, player);
 
@@ -453,7 +453,7 @@ fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
     let mut seller = Box::new(Player::new());
     seller.rts.mPlayerID = 2;
     seller.saved.mResourceCaps[5] = 21;
-    seller.buckets[5].first = handle as usize;
+    seller.buckets[5].first = ee_sim::ids::UnitHandle::from_u64(handle);
     seller.buckets[5].count = 1;
     world.set_player(second, seller);
     let store = world.scenario_mut();
@@ -539,7 +539,7 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
         unit.unit.mHitPoints = 20;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-        player.buckets[number as usize].first = handle as usize;
+        player.buckets[number as usize].first = ee_sim::ids::UnitHandle::from_u64(handle);
         player.buckets[number as usize].count = 1;
         (id.raw(), key)
     };
@@ -1050,7 +1050,7 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     player.rts.mPlayerID = 1;
     player.rts.mObserverMode = false;
     player.kind.mKind = EeUnitsPlayerKindTag::Human;
-    player.buckets[5].first = handle as usize;
+    player.buckets[5].first = ee_sim::ids::UnitHandle::from_u64(handle);
     player.buckets[5].count = 1;
     world.set_player(slot, player);
     world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.saved_physics() });
