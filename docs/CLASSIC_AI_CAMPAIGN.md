@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## The game 3 rematch through four hours
+
+Classic through `a0f71d8ec4` reached Dark as Rome on the High
+map where playtest Classic stalled in Copper. With the seats
+reversed on 16 Low maps it won five, lost four and left 23 games
+unfinished. In the [same-seat comparisons](CLASSIC_GAME3_REMATCH.md)
+citizen combat deaths fell 34% and deposits fell 17%. Wood
+accounted for 85% of the drop in deposits. The playtest version
+still led in strength in 14 of the 23 unfinished games.
+
 ## Temple orders after a mine evacuation
 
 The [training receipts](CLASSIC_MINE_QUEUES.md) show how easily
