@@ -704,12 +704,10 @@ pub(crate) fn confirm_delete(target: nav::DeleteFile, remove: impl FnOnce(&[u8])
     }
 }
 
-/// The event a form's opener hangs on it before the push (0: none): the settings, the lobby and the in-game load
-/// screen take one, the other screens' lifecycle is fixed (`nav`).
+/// The event a form's opener hangs on it before the push (0: none): the lobby and the in-game load screen
+/// take one, the other screens' lifecycle is fixed (`nav`).
 pub(crate) fn set_open_event(form: u32, event: u32) {
     match form {
-        #[cfg(not(test))]
-        FORM_SETTINGS => crate::menu::settings_form_ffi::set_open_event(event),
         #[cfg(not(test))]
         FORM_RANDOM_MAP => crate::lobby::lobby_form_ffi::set_open_event(event),
         FORM_IN_GAME_LOAD => set_nav_open_event(form, event),

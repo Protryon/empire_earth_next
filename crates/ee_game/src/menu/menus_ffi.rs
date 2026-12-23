@@ -166,7 +166,10 @@ impl MenuHost for Form {
         crate::ui_runtime::ui_objects_ffi::switch_to(form);
     }
     fn set_open_event(&mut self, form: u32, event: MenuEvent, _: &mut ee_sim::World) {
-        crate::iced_ui::set_open_event(form, event.number());
+        match event {
+            MenuEvent::Settings(event) => crate::menu::settings_form_ffi::set_open_event(event),
+            event => crate::iced_ui::set_open_event(form, event.number()),
+        }
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
         crate::iced_ui::nav_edit_text(control)
@@ -310,6 +313,7 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
             return 0;
         }
         MenuEvent::CampaignEditor(event) => return crate::menu::campaign_editor_ffi::dispatch(event, sim_world),
+        MenuEvent::Settings(event) => return crate::menu::settings_form_ffi::dispatch(event, sim_world),
         MenuEvent::Numbered(number) => number,
     };
     // (first: its posted loads' codes carry a slot in bits 16..23)
@@ -317,9 +321,6 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
         return result;
     }
     if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(host.word(), event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::menu::settings_form_ffi::dispatch(event, sim_world) {
         return result;
     }
     if crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {

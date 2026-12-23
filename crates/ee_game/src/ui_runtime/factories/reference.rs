@@ -10,6 +10,7 @@ use crate::menu::menus::MenuCommand;
 use crate::menu::post_game::PostGameEvent;
 use crate::menu::save_load::{PickerEvent, SaveLoadEvent};
 use crate::menu::scenario_screens::IntroEvent;
+use crate::menu::settings_form::SettingsEvent;
 
 /// WON's server select form's open event (`EEUIEWNSOpen`).
 pub const EE_SCREENS_CPP_WNS_OPEN: u32 = 0x0001_0003;
@@ -59,7 +60,7 @@ pub fn control_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
         &|| CampaignEditorEvent::of_control(id).map_or(0, CampaignEditorEvent::number),
         &|| chat_log_event_for(small),
         &|| civ_builder_event_for(small),
-        &|| crate::menu::settings_form::event_for_control(id),
+        &|| SettingsEvent::of_control(id).map_or(0, SettingsEvent::number),
         &|| SaveLoadEvent::of_control(small, screen_active, in_editor).map_or(0, SaveLoadEvent::number),
         &|| main_game_event_for(small),
         &|| MenuCommand::of_control(id).map_or(0, MenuCommand::number),

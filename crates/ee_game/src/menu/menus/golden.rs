@@ -14,6 +14,7 @@
 
 use super::*;
 use crate::menu::custom_campaign::Command;
+use crate::menu::settings_form::SettingsEvent;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_menus.txt");
 const CAMPAIGN: &[u8] = include_bytes!("../golden_campaign.txt");
@@ -54,8 +55,8 @@ fn event_name(event: impl Into<MenuEvent>) -> &'static str {
         MenuEvent::CampaignScenarios(CampaignEvent::Close) => "class EEUIECSSEFormClose",
         MenuEvent::CustomCampaign(Command::Open) => "class EEUIECCCEFormOpen",
         MenuEvent::CustomCampaign(Command::Closed) => "class EEUIECCCEFormClose",
+        MenuEvent::Settings(SettingsEvent::OpenInMenu) => "class EEUIEGSEOutOfGameOpen",
         MenuEvent::Numbered(number) => match number {
-            crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN => "class EEUIEGSEOutOfGameOpen",
             PC_MOUSE_OVER => "class EEUIEPCEMouseOver",
             crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE => "class EEUIELEActivateSinglePlayer",
             0x0b02 => "class EEUIEMGDumpLoadedMedia(0,1)",

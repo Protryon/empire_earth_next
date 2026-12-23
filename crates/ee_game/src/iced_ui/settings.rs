@@ -181,7 +181,7 @@ impl Action {
         input: super::FixtureAct,
     ) -> Option<Self> {
         use super::FixtureAct;
-        use crate::menu::settings_model::{Kind, TRIGGER_BUTTON_UP};
+        use crate::menu::settings_model::{Kind, Trigger};
         let row = model.controls.get(&control)?;
         let act = match (row.kind, input) {
             (Kind::Combo | Kind::List, FixtureAct::Pick(line)) if (line as usize) < row.lines.len() => {
@@ -190,9 +190,7 @@ impl Action {
             (Kind::Radio, FixtureAct::Check(true)) => SettingsAct::Radio,
             (Kind::Check, FixtureAct::Check(checked)) => SettingsAct::Check(checked),
             (Kind::Slider { .. }, FixtureAct::Range(value)) => SettingsAct::Range(value),
-            (_, FixtureAct::Click) if row.triggers.get(&TRIGGER_BUTTON_UP).is_some_and(|&e| e != 0) => {
-                SettingsAct::Click
-            }
+            (_, FixtureAct::Click) if row.triggers.contains_key(&Trigger::ButtonUp) => SettingsAct::Click,
             _ => return None,
         };
         Some(Self::new(control, act))

@@ -1257,7 +1257,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn close_screen(&mut self, _: &mut ee_sim::World) -> i32 {
             0
         }
-        fn set_settings_open_event(&mut self, _: u32) {}
+        fn open_settings(&mut self, _: &mut ee_sim::World) -> i32 {
+            0
+        }
         fn is_server(&mut self, _: &ee_sim::World) -> bool {
             false
         }
@@ -1412,7 +1414,13 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn control_id(&mut self, _control: u32) -> u32 {
             0
         }
-        fn trigger(&mut self, _control: u32, _trigger: u32, _event: u32) {}
+        fn trigger(
+            &mut self,
+            _: u32,
+            _: crate::menu::settings_model::Trigger,
+            _: crate::menu::settings_form::SettingsEvent,
+        ) {
+        }
         fn slider_label(&mut self, _slider: u32, _label: u32, _off: Option<u32>, _sim_world: &mut ee_sim::World) {}
         fn music_file(&mut self) -> Vec<u8> {
             Vec::new()

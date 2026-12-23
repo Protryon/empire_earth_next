@@ -112,7 +112,7 @@ pub(crate) fn screen_answer(action: ScreenAnswer, sim_world: &mut ee_sim::World)
     let event: MenuEvent = match action {
         ScreenAnswer::NoCustomCampaigns => crate::menu::custom_campaign::Command::NoneFound.into(),
         ScreenAnswer::CloseCampaign => crate::menu::scenario_screens::CampaignEvent::MessageClosed.into(),
-        ScreenAnswer::RestoreDefaults => crate::menu::settings_form::EE_SCREENS_GS_RESTORE_YES.into(),
+        ScreenAnswer::RestoreDefaults => crate::menu::settings_form::SettingsEvent::RestoreYes.into(),
     };
     crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
 }

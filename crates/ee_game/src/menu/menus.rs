@@ -427,7 +427,7 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
         MenuCommand::Settings => {
             host.set_open_event(
                 FORM_GAME_SETTINGS,
-                crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN.into(),
+                crate::menu::settings_form::SettingsEvent::OpenInMenu.into(),
                 sim_world,
             );
             host.push(FORM_GAME_SETTINGS, sim_world);

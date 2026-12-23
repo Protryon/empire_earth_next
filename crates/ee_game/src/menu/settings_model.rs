@@ -15,15 +15,48 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use crate::menu::settings_form::SettingsEvent;
+
 /// The form's row's music (`dbuiforms` row 5's `mMusicFile`).
 pub const FORM_MUSIC: &[u8] = b"sounds\\EEIntro.mp3";
 
-/// The toolkit's trigger kinds (lle/UIControl.h).
-pub const TRIGGER_RANGE: u32 = 0x3e8;
-pub const TRIGGER_CHECKED: u32 = 0x3e9;
-pub const TRIGGER_UNCHECKED: u32 = 0x3ea;
-pub const TRIGGER_SELECTION: u32 = 0x3eb;
-pub const TRIGGER_BUTTON_UP: u32 = 0x3f0;
+/// What a control does to fire its event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Trigger {
+    /// A slider moved.
+    Range,
+    Checked,
+    Unchecked,
+    /// A line picked.
+    Selection,
+    /// A button released.
+    ButtonUp,
+}
+
+impl Trigger {
+    /// The trigger of a `dbuicontrolevents` row.
+    fn from_number(number: u32) -> Option<Self> {
+        match number {
+            0x3e8 => Some(Self::Range),
+            0x3e9 => Some(Self::Checked),
+            0x3ea => Some(Self::Unchecked),
+            0x3eb => Some(Self::Selection),
+            0x3f0 => Some(Self::ButtonUp),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn number(self) -> u32 {
+        match self {
+            Self::Range => 0x3e8,
+            Self::Checked => 0x3e9,
+            Self::Unchecked => 0x3ea,
+            Self::Selection => 0x3eb,
+            Self::ButtonUp => 0x3f0,
+        }
+    }
+}
 
 /// `GetCurrentSelection`'s failures: a combo box without a selection, a list box without lines or a selection.
 pub const COMBO_NO_SELECTION: i32 = 9;
@@ -56,8 +89,8 @@ pub struct ControlSpec {
     pub range: i32,
     /// A combo or list box's lines (its strings), a label's text.
     pub lines: Vec<Vec<u8>>,
-    /// Its trigger events from the control events table: (trigger kind, event).
-    pub events: Vec<(u32, u32)>,
+    /// Its events from the control events table.
+    pub events: Vec<(Trigger, SettingsEvent)>,
 }
 
 /// One control of the form.
@@ -73,8 +106,7 @@ pub struct SettingsControl {
     pub has_selection: bool,
     /// A label's text.
     pub text: Vec<u8>,
-    /// Its trigger events by kind (0: none).
-    pub triggers: BTreeMap<u32, u32>,
+    pub triggers: BTreeMap<Trigger, SettingsEvent>,
 }
 
 impl SettingsControl {
@@ -124,9 +156,9 @@ pub struct SettingsControls {
     pub backgrounds: BTreeMap<u32, bool>,
     slider_labels: BTreeMap<u32, SliderLabel>,
     /// The form's open event (`SetEvent`: from the main menu or from the game).
-    pub open_event: u32,
+    pub open_event: Option<SettingsEvent>,
     /// The trigger events fired (an event and the control it came from), run after the call that fired them.
-    pub fired: VecDeque<(u32, u32)>,
+    pub fired: VecDeque<(SettingsEvent, u32)>,
     /// The control of the event being run (its entity), none for an event without one.
     pub entity: Option<u32>,
     /// The form's music (its row's `mMusicFile`; the form's events set it while it is open).
@@ -162,22 +194,21 @@ impl SettingsControls {
     }
 
     /// Control `index`'s trigger of kind `trigger` fired, when it has an event.
-    fn fire(&mut self, index: u32, trigger: u32) {
-        let event = self.control(index).triggers.get(&trigger).copied().unwrap_or(0);
-        if event != 0 {
+    fn fire(&mut self, index: u32, trigger: Trigger) {
+        if let Some(&event) = self.control(index).triggers.get(&trigger) {
             self.fired.push_back((event, index));
         }
     }
 
     /// `SetTriggerEvent(trigger, event)`.
-    pub fn set_trigger(&mut self, index: u32, trigger: Trigger) {
-        self.control(index).triggers.insert(trigger.kind, trigger.event);
+    pub fn set_trigger(&mut self, index: u32, trigger: Trigger, event: SettingsEvent) {
+        self.control(index).triggers.insert(trigger, event);
     }
 
     /// `UICheckBox::SetChecked`: set, its checked or unchecked trigger fired.
     pub fn set_checked(&mut self, index: u32, checked: bool) {
         self.control(index).checked = checked;
-        self.fire(index, if checked { TRIGGER_CHECKED } else { TRIGGER_UNCHECKED });
+        self.fire(index, if checked { Trigger::Checked } else { Trigger::Unchecked });
     }
 
     /// `UIRadioButton::Check`: the checked neighbour among the adjacent radio buttons (before, then after) unchecked
@@ -192,10 +223,10 @@ impl SettingsControls {
         let neighbour = before.or_else(|| (index + 1..).take_while(|&i| is_radio(self, i)).find(|&i| checked(self, i)));
         if let Some(i) = neighbour {
             self.control(i).checked = false;
-            self.fire(i, TRIGGER_UNCHECKED);
+            self.fire(i, Trigger::Unchecked);
         }
         self.control(index).checked = true;
-        self.fire(index, TRIGGER_CHECKED);
+        self.fire(index, Trigger::Checked);
     }
 
     /// `SetCurrentRangeValue`: clamped to the slider's range; when it changed, its label and its range trigger.
@@ -216,7 +247,7 @@ impl SettingsControls {
             };
             self.control(label.label).text = text;
         }
-        self.fire(index, TRIGGER_RANGE);
+        self.fire(index, Trigger::Range);
     }
 
     /// A `UIESliderChange` on slider `slider`'s range trigger: `label` shows its value (`off` at 0).
@@ -231,7 +262,7 @@ impl SettingsControls {
             return;
         }
         c.select(line);
-        self.fire(index, TRIGGER_SELECTION);
+        self.fire(index, Trigger::Selection);
     }
 
     /// A list box's `ChangeSelectionIndex(line, false, true)`: no event.
@@ -268,7 +299,7 @@ impl SettingsControls {
             SettingsAct::Radio => self.check_radio(index),
             SettingsAct::Range(value) => self.set_range(index, value),
             SettingsAct::Pick(line) => self.pick(index, line),
-            SettingsAct::Click => self.fire(index, TRIGGER_BUTTON_UP),
+            SettingsAct::Click => self.fire(index, Trigger::ButtonUp),
         }
     }
 
@@ -313,13 +344,6 @@ pub struct FixtureView {
     pub ranges: Vec<(u32, i32)>,
 }
 
-/// A trigger and its event (`SetTriggerEvent`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Trigger {
-    pub kind: u32,
-    pub event: u32,
-}
-
 /// A table row's control type (`mControlType`) as the model's kind; a slider's range from its row.
 pub fn kind_of(control_type: u32, range: std::ops::RangeInclusive<i32>) -> Kind {
     let (min, max) = range.into_inner();
@@ -334,7 +358,7 @@ pub fn kind_of(control_type: u32, range: std::ops::RangeInclusive<i32>) -> Kind 
 }
 
 /// The form's controls as the toolkit made them: the table's rows of form `form` with their control events (each
-/// event id as the form's event: `settings_form::event_for_control`), then the controls the port adds (a copy of
+/// event id as the form's event: [`SettingsEvent::of_control`]), then the controls the port adds (a copy of
 /// its template row, its own strings, no events). A combo or list box's strings are its lines, another control's
 /// first string its text; `string` reads a string.
 pub fn specs(db: &crate::iced_ui::ui_db::UiDb, form: u32, string: &mut dyn FnMut(u32) -> Vec<u8>) -> Vec<ControlSpec> {
@@ -364,13 +388,12 @@ pub fn specs(db: &crate::iced_ui::ui_db::UiDb, form: u32, string: &mut dyn FnMut
         // Battlefield ambients participates in the preset calculation but has no check or
         // uncheck event in dbuicontrolevents. Explicit table entries still take precedence.
         if row.form_index == crate::menu::settings::BATTLEFIELD_AMBIENTS {
-            let event = crate::menu::settings_form::EE_SCREENS_GS_ADVANCED_CHANGED;
-            spec.events.extend([(TRIGGER_CHECKED, event), (TRIGGER_UNCHECKED, event)]);
+            let event = SettingsEvent::DetailChanged;
+            spec.events.extend([(Trigger::Checked, event), (Trigger::Unchecked, event)]);
         }
         spec.events.extend(
             db.control_events_at(form, row.form_index)
-                .map(|e| (e.trigger, crate::menu::settings_form::event_for_control(e.event_id)))
-                .filter(|&(_, event)| event != 0),
+                .filter_map(|e| Some((Trigger::from_number(e.trigger)?, SettingsEvent::of_control(e.event_id)?))),
         );
         out.push(spec);
     }

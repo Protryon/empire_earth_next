@@ -6,7 +6,6 @@ use std::cell::RefCell;
 
 use crate::menu::menu_event::{screen_events, MenuEvent};
 use crate::menu::save_load::{FileKind, SaveLoadEvent};
-use crate::menu::settings_form::EE_SCREENS_GS_IN_GAME_OPEN;
 
 screen_events! {
     /// The events of the menu and of its questions, answered yes, and the briefing of the main game form.
@@ -77,7 +76,7 @@ impl Button {
 }
 
 // forms, keys and strings (ee/EEStringIDs.h)
-const GO_FORM_SETTINGS: u32 = 5;
+pub(crate) const GO_FORM_SETTINGS: u32 = 5;
 const GO_FORM_CHAT_LOG: u32 = 29;
 const GO_KEY_ESCAPE: u32 = 1;
 const GO_IDS_QUIT_AND_VIEW: u32 = 8549;
@@ -124,7 +123,8 @@ pub trait OptionsHost {
     fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) -> i32;
     fn close_screen(&mut self, world: &mut ee_sim::World) -> i32;
     /// The event the settings screen runs when it opens.
-    fn set_settings_open_event(&mut self, event: u32);
+    /// The settings opened over the game.
+    fn open_settings(&mut self, world: &mut ee_sim::World) -> i32;
 
     fn is_server(&mut self, world: &ee_sim::World) -> bool;
     fn is_multiplayer(&mut self, world: &ee_sim::World) -> bool;
@@ -281,8 +281,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
             h.show_briefing(sim_world);
         }
         OptionsEvent::Settings => {
-            h.set_settings_open_event(EE_SCREENS_GS_IN_GAME_OPEN);
-            result = h.open_screen(GO_FORM_SETTINGS, sim_world);
+            result = h.open_settings(sim_world);
         }
         OptionsEvent::Exit => ask(h, GO_IDS_QUIT, OptionsEvent::ExitYes, sim_world),
         OptionsEvent::ExitYes => {
