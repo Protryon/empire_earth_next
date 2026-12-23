@@ -6,11 +6,6 @@ use crate::menu::menus_ffi::Form;
 use crate::menu::splash::*;
 use crate::ui_host::{game_calls, game_cpp::Ffi, game_view, texts_calls};
 
-/// The loading screen's event and its result; `None` for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    crate::menu::splash::dispatch(host, event, sim_world)
-}
-
 impl SplashHost for Form {
     fn lock_options(&mut self, world: &mut ee_sim::World) {
         game_calls::ss_lock(&mut Ffi, true, world);

@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::iced_ui::{nav, ScreenId};
-use crate::menu::post_game::{dispatch_model, event_for_control, StatsServer, EE_SCREENS_PGS_OPEN};
+use crate::menu::menu_event::MenuEvent;
+use crate::menu::post_game::{dispatch, StatsServer};
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -222,16 +223,16 @@ fn tab_exit_next_graph_and_checkbox_events_match_toolkit_control_events() {
     let mut s = screen(true);
     for (k, tab) in Tab::ALL.iter().enumerate() {
         let ev = s.update(Message::SelectTab(*tab));
-        assert_eq!(ev, Some(event_for_control(144 + k as u32)), "{tab:?}");
+        assert_eq!(ev, PostGameEvent::of_control(144 + k as u32), "{tab:?}");
         assert_eq!(s.active_tab(), *tab);
     }
-    assert_eq!(s.update(Message::Exit), Some(event_for_control(151)));
-    assert_eq!(s.update(Message::NextGraph), Some(event_for_control(184)));
+    assert_eq!(s.update(Message::Exit), PostGameEvent::of_control(151));
+    assert_eq!(s.update(Message::NextGraph), PostGameEvent::of_control(184));
     assert_eq!(s.graph_index(), 1);
 
     // Toggle player 0 off -> unchecked (168), then on -> checked (152)
-    assert_eq!(s.update(Message::TogglePlayer(0)), Some(event_for_control(168)));
-    assert_eq!(s.update(Message::TogglePlayer(0)), Some(event_for_control(152)));
+    assert_eq!(s.update(Message::TogglePlayer(0)), PostGameEvent::of_control(168));
+    assert_eq!(s.update(Message::TogglePlayer(0)), PostGameEvent::of_control(152));
     // Out of range player index is ignored
     assert_eq!(s.update(Message::TogglePlayer(99)), None);
 }
@@ -343,7 +344,7 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
         ..Default::default()
     };
     let event = screen(true).update(Message::Exit).unwrap();
-    assert_eq!(dispatch_model(&mut host, event, sim_world), Some(0));
+    dispatch(&mut host, event, sim_world);
     assert_eq!(host.actions, [Load, Name, Setup, Open(ScreenId::CampaignScenario)]);
 
     // The UI thread replaces form 25 with the requested screen, retaining the campaign menu below it.
@@ -359,14 +360,13 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
 
     host.campaign_loads = false;
     host.actions.clear();
-    assert_eq!(dispatch_model(&mut host, event, sim_world), Some(0));
+    dispatch(&mut host, event, sim_world);
     assert_eq!(host.actions, [Load, Clear, Close]);
 }
 
 #[test]
 fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
     let sim_world = &mut ee_sim::World::new();
-    use crate::menu::post_game::EE_SCREENS_PGS_CLOSE;
     use CampaignAction::*;
     let mut host = FakePostGameHost {
         history: EeScreensPgsHistory { records: 2, is_scenario: true, ..Default::default() },
@@ -374,13 +374,13 @@ fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
         ..Default::default()
     };
     for ev in [
-        EE_SCREENS_PGS_OPEN,
-        EE_SCREENS_PGS_TAB + 1,
-        EE_SCREENS_PGS_NEXT_GRAPH,
-        EE_SCREENS_PGS_UNCHECKED,
-        EE_SCREENS_PGS_CLOSE,
+        PostGameEvent::Open,
+        PostGameEvent::Page(Tab::TimeLine),
+        PostGameEvent::NextGraph,
+        PostGameEvent::Player { row: 0, shown: false },
+        PostGameEvent::Close,
     ] {
-        assert_eq!(dispatch_model(&mut host, ev, sim_world), Some(0));
+        dispatch(&mut host, ev, sim_world);
     }
     assert_eq!(host.actions, [Page(1), Cleanup, Page(2), Save, Rejoin]);
 }
@@ -426,7 +426,7 @@ fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
         bytes.extend_from_slice(tail);
         Send(bytes)
     };
-    assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN, sim_world), Some(0));
+    dispatch(&mut host, PostGameEvent::Open, sim_world);
     assert_eq!(
         host.actions,
         [
@@ -451,7 +451,7 @@ fn summary_skips_report_graphs_when_no_report_will_be_sent() {
     hosts[3].records[2].result = 0;
     hosts[4].server = None;
     for mut host in hosts {
-        assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN, sim_world), Some(0));
+        dispatch(&mut host, PostGameEvent::Open, sim_world);
         assert!(host.series_reads.is_empty());
         assert_eq!(host.actions, [Page(1), Cleanup]);
     }
@@ -462,11 +462,12 @@ fn summary_skips_report_graphs_when_no_report_will_be_sent() {
 #[test]
 fn summary_navigation_uses_the_original_control_events() {
     let event = |control| nav::control_event(ScreenId::PostGame, control, nav::GameState::default());
+    let original = |id| PostGameEvent::of_control(id).map(MenuEvent::PostGame);
     for index in 0..7 {
-        assert_eq!(event(34 + index), Some(event_for_control(144 + index)));
+        assert_eq!(event(34 + index), original(144 + index));
     }
-    assert_eq!(event(33), Some(event_for_control(151)));
-    assert_eq!(event(42), Some(event_for_control(184)));
+    assert_eq!(event(33), original(151));
+    assert_eq!(event(42), original(184));
     for unrelated in [0, 32, 41, 43, u32::MAX] {
         assert_eq!(event(unrelated), None);
     }
@@ -484,7 +485,7 @@ fn scenario_summary_aligns_the_six_remaining_tabs_and_ignores_hidden_economy() {
     s.set_texts(Texts::read(&mut host, sim_world));
     assert_eq!(s.update(Message::SelectTab(Tab::Economy)), None);
     assert_eq!(s.active_tab(), Tab::Summary);
-    assert_eq!(dispatch_model(&mut host, Tab::Economy.event(), sim_world), Some(0));
+    dispatch(&mut host, PostGameEvent::Page(Tab::Economy), sim_world);
     assert!(host.actions.is_empty());
 
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
@@ -512,7 +513,7 @@ fn scenario_summary_aligns_the_six_remaining_tabs_and_ignores_hidden_economy() {
     host.history.is_scenario = false;
     s.set_texts(Texts::read(&mut host, sim_world));
     assert_eq!(s.active_tab(), Tab::Economy);
-    assert_eq!(dispatch_model(&mut host, Tab::Economy.event(), sim_world), Some(0));
+    dispatch(&mut host, PostGameEvent::Page(Tab::Economy), sim_world);
     assert_eq!(host.actions, [CampaignAction::Page(4)]);
     let found = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
     for def in TABS {

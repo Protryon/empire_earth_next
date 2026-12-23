@@ -909,7 +909,7 @@ pub(crate) mod game {
                         }
                         Some(GOAL_ATTACK_UNIT) => {
                             let gather = gather_target(world, created, order).map(|resource| {
-                                goal_obj::GoalSeed::Gather { resource: resource, storage: None }
+                                goal_obj::GoalSeed::Gather { resource, storage: None }
                                     .insert_in(world, true)
                                     .expect("a gather goal accepts absent targets")
                             });
