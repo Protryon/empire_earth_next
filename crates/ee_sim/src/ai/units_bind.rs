@@ -2370,7 +2370,7 @@ fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(
             // Keep the existing diagnostic order for bucket-only actors.
             if (!matches!(test, Test::Gate | Test::CanAttack)
                 && g.t.header().is_none()
-                && world.unit_store.object_of(c.id() as u32) != Some(c.handle()))
+                && world.unit_store.object_of(c.id() as u32) != Some(c.key()))
                 || c.complex_fields().mIsDisabled
                 || (!inside && (contained(world, &c) || c.tile_xy().0 == NO_TILE))
                 || !passes_test(world, &c, class, test)
@@ -2581,7 +2581,7 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         // An installed order must resolve the same target in the group
         // command roster as it did in the player's bucket. Check this only
         // after visibility, so hidden targets cannot reveal registration.
-        if input.header.is_none() && world.unit_store.object_of(id as u32) != Some(target.handle()) {
+        if input.header.is_none() && world.unit_store.object_of(id as u32) != Some(target.key()) {
             return (id, BAD_ARGUMENT);
         }
         (id, OK)
@@ -2814,7 +2814,7 @@ fn repair_heal(l: LuaCtx<'_>, input: BindingWorld<'_>, heal: bool) -> i32 {
         if !g.is_ally(&target.player_in(world)?) {
             return None;
         }
-        (input.header.is_some() || world.unit_store.object_of(id as u32) == Some(target.handle())).then_some(id)
+        (input.header.is_some() || world.unit_store.object_of(id as u32) == Some(target.key())).then_some(id)
     }) else {
         return result(l, BAD_ARGUMENT, 0, 0);
     };
@@ -2856,7 +2856,7 @@ fn load_into(l: LuaCtx<'_>, input: BindingWorld<'_>, garrison: bool) -> i32 {
         // Boarding resolves a live container by saved ID after the selection
         // is installed. Reject stale links before detaching passengers.
         if input.header.is_none()
-            && (world.unit_store.object_of(id as u32) != Some(carrier.handle())
+            && (world.unit_store.object_of(id as u32) != Some(carrier.key())
                 || !carrier.has_tile_node()
                 || carrier.tile_in(world).is_none()
                 || (!garrison && crate::units::rec::order_terrain(world).is_none()))
@@ -3100,7 +3100,7 @@ fn place_or_unit(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, order: TargetC
             (-1, raw, y)
         } else {
             let u = g.known_in(world, state, raw).ok_or(NOT_SEEN)?.unit;
-            if installed && world.unit_store.object_of(u.id()) != Some(u.handle()) {
+            if installed && world.unit_store.object_of(u.id()) != Some(u.key()) {
                 return Err(BAD_ARGUMENT);
             }
             let (x, y) = u.tile_xy();
@@ -3316,7 +3316,7 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             return None;
         }
         if input.header.is_none()
-            && (world.unit_store.object_of(id as u32) != Some(c.handle())
+            && (world.unit_store.object_of(id as u32) != Some(c.key())
                 || !crate::units::uc_create::FarmPlot::installed(world, c.handle(), g.me.key().raw_u64()))
         {
             return None;

@@ -3,7 +3,7 @@
 //! so the decision layer keeps no arena borrow across them. Live goals carry an arena
 //! generation while dry runs use a local vector of simulated goals.
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, PlayerHandle};
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::group::RallySource;
 use crate::units::hack;
@@ -363,7 +363,7 @@ pub trait Host {
     fn command_unit(
         &mut self,
         id: u32,
-        viewer: Option<u64>,
+        viewer: Option<PlayerHandle>,
         sim_world: &crate::World,
     ) -> crate::units::group::CommandUnit;
     fn read_group(
@@ -391,7 +391,7 @@ pub trait Host {
         let complex = self.unit_complex_id(part.id, sim_world);
         let building = self.unit(complex, sim_world)?;
         let target = match target {
-            Some(id) => Some(self.command_unit(id, Some(building.player), sim_world).target(id)?),
+            Some(id) => Some(self.command_unit(id, building.player, sim_world).target(id)?),
             None => None,
         };
         Some(RallySource { building, target })
@@ -887,7 +887,7 @@ pub mod game {
         fn command_unit(
             &mut self,
             id: u32,
-            viewer: Option<u64>,
+            viewer: Option<PlayerHandle>,
             sim_world: &crate::World,
         ) -> crate::units::group::CommandUnit {
             sim_world.command_unit(id, viewer)
@@ -2040,7 +2040,7 @@ pub(crate) mod tests {
         pub cost: i32,
         pub object_hp: BTreeMap<u32, i32>,
         /// the players' diplomacy tables by object; the players' selections (by object)
-        pub players: BTreeMap<u64, PlayerRecord>,
+        pub players: BTreeMap<PlayerHandle, PlayerRecord>,
         pub selections: BTreeMap<usize, usize>,
         /// the units seen, with a seen doppelganger, attackable (and attackable by a class), targetable classes
         pub seen: Vec<u32>,
@@ -2103,13 +2103,14 @@ pub(crate) mod tests {
         fn command_unit(
             &mut self,
             id: u32,
-            viewer: Option<u64>,
+            viewer: Option<PlayerHandle>,
             _sim_world: &crate::World,
         ) -> crate::units::group::CommandUnit {
             let record = self.units.get(&id).copied();
             let hostile = record
+                .and_then(|u| u.player)
                 .zip(viewer)
-                .is_some_and(|(u, p)| u.player != p && crate::units::players::hostile_to(&self.players, u.player, p));
+                .is_some_and(|(u, p)| u != p && crate::units::players::hostile_to(&self.players, u, p));
             let unit_type =
                 record.map_or_else(|| self.object_types.get(&id).map_or(-1, |&kind| i64::from(kind)), |u| u.unit_type);
             crate::units::group::CommandUnit { record, hostile, unit_type }
@@ -2643,7 +2644,8 @@ pub(crate) mod tests {
                 self.group_ids(selection, ids, sim_world);
             }
             let request = target?;
-            let (target, hostile) = self.command_unit(request.id, Some(player.raw()), sim_world).target(request.id)?;
+            let (target, hostile) =
+                self.command_unit(request.id, PlayerHandle::from_u64(player.raw()), sim_world).target(request.id)?;
             let attack = hostile
                 && {
                     self.calls.push(Call::SeenBy(target.id, player));

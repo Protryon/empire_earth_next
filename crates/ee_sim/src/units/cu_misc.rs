@@ -154,7 +154,7 @@ impl CleanupEnd {
             }
             Self::Single | Self::Detached => {}
             Self::Spell(reason) => {
-                super::player_lists::set_reason_in(step.world, UnitHandle::opt_u64(unit), reason);
+                unit.and_then(|unit| super::player_lists::set_reason_in(step.world, unit, reason));
             }
             Self::Cargo { carrier, method } => {
                 method.apply(step.world, carrier, unit);

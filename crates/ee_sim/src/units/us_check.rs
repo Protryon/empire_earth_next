@@ -3,6 +3,7 @@
 
 use crate::app::capture::Divergence;
 use crate::app::capture_record::Record;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::players::PlayerRecord;
 use crate::units::store::{EeUnitStoreCheck, Listing};
 use crate::units::us_fill::Roster;
@@ -23,20 +24,20 @@ fn checksum_parts(world: &crate::World, u: &crate::world::unit::Unit) -> [u32; 2
 /// The AI trace follows the link owned by each unit itself, independently
 /// of the tile-node field checked by the store diagnostic below.
 pub(crate) fn chain_hash(world: &crate::World) -> (u32, u32) {
-    let mut current = crate::units::placement::first_in(world.units()) as u64;
+    let mut current = UnitHandle::from_raw(crate::units::placement::first_in(world.units()));
     let (mut count, mut sum) = (0u32, 0u32);
-    while let Some(u) = world.units().get_by_handle(current) {
+    while let Some(u) = current.and_then(|unit| world.units().get_by_handle(unit)) {
         let [tile, physics] = checksum_parts(world, u);
         sum = sum.wrapping_add(tile).wrapping_add(physics);
         count = count.wrapping_add(1);
-        current = u.tile_node.map_or(0, |link| link.next as u64);
+        current = u.tile_node.and_then(|link| UnitHandle::from_raw(link.next));
     }
     (count, sum)
 }
 
-fn chain_entry(world: &crate::World, u: &crate::world::unit::Unit) -> (u32, [u32; 2], u64) {
+fn chain_entry(world: &crate::World, u: &crate::world::unit::Unit) -> (u32, [u32; 2], Option<UnitHandle>) {
     let flags = checksum_parts(world, u);
-    let next = crate::units::us_fill::tile_link(world.units(), u).map_or(0, |l| l.next as u64);
+    let next = crate::units::us_fill::tile_link(world.units(), u).and_then(|l| UnitHandle::from_raw(l.next));
     (u.rts.mUnitID, flags, next)
 }
 
@@ -50,18 +51,22 @@ struct OrderCheck {
 trait UsHost {
     fn roster(&mut self, slot: usize) -> Option<Roster>;
     /// A unit's id, the entry it should have and the next unit of its list.
-    fn listing(&mut self, unit: u64, list: Option<(u32, u64)>) -> Option<(u32, Listing, u64)>;
-    fn chain_first(&mut self) -> u64;
-    fn chain_entry(&mut self, unit: u64) -> (u32, [u32; 2], u64);
+    fn listing(
+        &mut self,
+        unit: UnitHandle,
+        list: Option<(u32, Option<PlayerHandle>)>,
+    ) -> Option<(u32, Listing, Option<UnitHandle>)>;
+    fn chain_first(&mut self) -> Option<UnitHandle>;
+    fn chain_entry(&mut self, unit: UnitHandle) -> (u32, [u32; 2], Option<UnitHandle>);
     fn update_order(&mut self) -> Vec<u32>;
     /// Compare the listed units and collect the next group under the same borrow.
-    fn store_check(&mut self, objects: &[(u32, Listing)]) -> (EeUnitStoreCheck, Vec<u64>);
+    fn store_check(&mut self, objects: &[(u32, Listing)]) -> (EeUnitStoreCheck, Vec<UnitHandle>);
     fn store_check_unlisted(&mut self, objects: &[Listing]) -> u32;
-    fn store_check_on_map(&mut self, chain: &[(u32, u64)]) -> u32;
+    fn store_check_on_map(&mut self, chain: &[(u32, UnitHandle)]) -> u32;
     /// Both store checksums in a single traversal.
     fn store_checksum_flags(&mut self) -> [u32; 2];
     /// `ee_units_player_check`
-    fn player_check(&mut self, players: &[(u64, PlayerRecord)]) -> u32;
+    fn player_check(&mut self, players: &[(PlayerHandle, PlayerRecord)]) -> u32;
     fn order_check(&mut self, ids: &[u32]) -> OrderCheck;
 }
 
@@ -85,9 +90,10 @@ fn inspect(h: &mut impl UsHost) -> Report {
     let mut objects = Vec::new();
     for i in 0..crate::units::players::EE_UNITS_PLAYER_COUNT {
         let Some(list) = h.roster(i) else { continue };
-        players.push((list.player, PlayerRecord { id: list.owner, enemies: list.enemies }));
+        let Some(player) = list.player else { continue };
+        players.push((player, PlayerRecord { id: list.owner, enemies: list.enemies }));
         let mut unit = list.first;
-        while let Some((id, entry, next)) = h.listing(unit, Some((list.owner, list.player))) {
+        while let Some((id, entry, next)) = unit.and_then(|unit| h.listing(unit, Some((list.owner, list.player)))) {
             objects.push((id, entry));
             unit = next;
         }
@@ -109,13 +115,13 @@ fn inspect(h: &mut impl UsHost) -> Report {
     let mut chain = Vec::new();
     let mut flag1: u32 = 0;
     let mut flag2: u32 = 0;
-    let mut unit = h.chain_first();
-    while unit != 0 {
-        let (id, flags, next) = h.chain_entry(unit);
+    let mut next = h.chain_first();
+    while let Some(unit) = next {
+        let (id, flags, after) = h.chain_entry(unit);
         chain.push((id, unit));
         flag1 = flag1.wrapping_add(flags[0]);
         flag2 = flag2.wrapping_add(flags[1]);
-        unit = next;
+        next = after;
     }
     let off_map = h.store_check_on_map(&chain);
     let [store1, store2] = h.store_checksum_flags();
@@ -185,32 +191,36 @@ impl UsHost for crate::World {
     fn roster(&mut self, slot: usize) -> Option<Roster> {
         self.player(crate::ids::PlayerId::from_index(slot)?).map(Roster::read)
     }
-    fn listing(&mut self, unit: u64, list: Option<(u32, u64)>) -> Option<(u32, Listing, u64)> {
+    fn listing(
+        &mut self,
+        unit: UnitHandle,
+        list: Option<(u32, Option<PlayerHandle>)>,
+    ) -> Option<(u32, Listing, Option<UnitHandle>)> {
         let (entry, next) = crate::units::us_fill::listing(self, unit, list)?;
         Some((self.units().get(entry.unit)?.rts.mUnitID, entry, next))
     }
-    fn chain_first(&mut self) -> u64 {
-        crate::units::placement::first_in(self.units()) as u64
+    fn chain_first(&mut self) -> Option<UnitHandle> {
+        UnitHandle::from_raw(crate::units::placement::first_in(self.units()))
     }
-    fn chain_entry(&mut self, unit: u64) -> (u32, [u32; 2], u64) {
+    fn chain_entry(&mut self, unit: UnitHandle) -> (u32, [u32; 2], Option<UnitHandle>) {
         self.units().get_by_handle(unit).map(|u| chain_entry(self, u)).unwrap_or_default()
     }
     fn update_order(&mut self) -> Vec<u32> {
         crate::app::active_ffi::active_list_in(self, crate::app::active::StepList::Update)
     }
-    fn store_check(&mut self, objects: &[(u32, Listing)]) -> (EeUnitStoreCheck, Vec<u64>) {
+    fn store_check(&mut self, objects: &[(u32, Listing)]) -> (EeUnitStoreCheck, Vec<UnitHandle>) {
         (self.unit_store.check(objects), self.unit_store.unlisted_objects())
     }
     fn store_check_unlisted(&mut self, objects: &[Listing]) -> u32 {
         self.unit_store.check_unlisted(objects)
     }
-    fn store_check_on_map(&mut self, chain: &[(u32, u64)]) -> u32 {
+    fn store_check_on_map(&mut self, chain: &[(u32, UnitHandle)]) -> u32 {
         self.unit_store.check_on_map(self.units(), chain)
     }
     fn store_checksum_flags(&mut self) -> [u32; 2] {
         self.listed_checksums()
     }
-    fn player_check(&mut self, players: &[(u64, PlayerRecord)]) -> u32 {
+    fn player_check(&mut self, players: &[(PlayerHandle, PlayerRecord)]) -> u32 {
         self.unit_players.check(players)
     }
     fn order_check(&mut self, ids: &[u32]) -> OrderCheck {

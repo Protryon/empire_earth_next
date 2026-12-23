@@ -134,7 +134,7 @@ impl NativeSetup {
                 links::Resource::Last.stage(&mut self.world, key)?;
             }
             state.stage_patrols(&mut self.world)?;
-            crate::units::atc::restore_native(&mut self.world, player.raw_u64(), &state.air)?;
+            crate::units::atc::restore_native(&mut self.world, player, &state.air)?;
             state.link_herds(&mut self.world)?;
             state.stage_groups(&mut self.world)?;
             let owner = state.staged.player.player;
@@ -418,7 +418,7 @@ impl NativePlayerState {
         player.statistics.mName.assign_bytes(&self.statistics_name);
         player.statistics.mEndTime = self.end_time;
         player.stats_store.as_mut().clone_from(&self.statistics);
-        players::load_stances(world, handle.raw_u64(), self.saved.mEnemies, self.saved.mSendChatMessage);
+        players::load_stances(world, handle, self.saved.mEnemies, self.saved.mSendChatMessage);
         world.goals_mut().set_counter(self.staged.goal_counter);
 
         for (&class, input) in &saved.upgrades {

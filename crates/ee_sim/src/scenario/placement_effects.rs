@@ -404,7 +404,7 @@ impl Departure {
                 if let Some(info) = player
                     .and_then(|p| world.player_mut(p))
                     .and_then(|p| p.lists.as_deref_mut())
-                    .and_then(|l| l.off_map_find(complex))
+                    .and_then(|l| l.off_map_find(UnitHandle::from_u64(complex)?))
                 {
                     info.mReason = 2;
                 }

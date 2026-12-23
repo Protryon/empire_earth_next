@@ -236,10 +236,12 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         );
     }
     fn atc_remove_airport(&mut self, unit: Option<UnitHandle>, traffic_type: i64, sim_world: &mut crate::World) {
-        atc::remove_airport(self.world_owner(), UnitHandle::opt_u64(unit), traffic_type, sim_world);
+        let Some(unit) = unit else { return };
+        atc::remove_airport(self.world_owner(), unit, traffic_type, sim_world);
     }
     fn atc_clear_airport_queue(&mut self, unit: Option<UnitHandle>, queue: i64, sim_world: &mut crate::World) {
-        atc::clear_airport_queue(self.world_owner(), UnitHandle::opt_u64(unit), (queue as i32).into(), sim_world);
+        let Some(unit) = unit else { return };
+        atc::clear_airport_queue(self.world_owner(), unit, (queue as i32).into(), sim_world);
     }
     fn approach_attach(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) {
         crate::units::uu_fill::approach_attach_point(

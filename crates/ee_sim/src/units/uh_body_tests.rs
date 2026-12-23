@@ -535,7 +535,7 @@ fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     let rts = &mut w.units_mut().get_mut(carrier_id).unwrap().rts;
     rts.mUnitID = 9;
     rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    crate::units::us_fill::insert(&mut w, carrier, Some((0, 0)));
+    crate::units::us_fill::insert(&mut w, carrier, Some((0, None)));
     load(&mut w, 0);
     assert!(!accepts_delivery(&w, carrier, site, Some(9)));
     load(&mut w, 1);

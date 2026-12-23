@@ -940,8 +940,8 @@ impl Stow {
             let class = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c);
             (class.is_some_and(|c| c.fields.is_transport()), Query::Class(ClassField::UnitType).get(world, unit))
         });
-        if let Some(reason) = reason {
-            super::player_lists::set_reason_in(world, UnitHandle::opt_u64(cargo), reason);
+        if let Some((cargo, reason)) = cargo.zip(reason) {
+            super::player_lists::set_reason_in(world, cargo, reason);
         }
         if matches!(self, Self::Load { preserve_population: false }) {
             super::uck_dispatch::adjust_population(world, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(cargo), false);

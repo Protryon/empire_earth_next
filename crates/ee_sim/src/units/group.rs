@@ -12,6 +12,7 @@
 //! a unit leaves its list only dead (`RTSPlayer::RemoveKilledUnits`), and the capture of the C++ test found no
 //! such unit it would take (PORT_LEARNINGS "R5b.4, fifth round").
 
+use crate::ids::PlayerHandle;
 use crate::units::host::{
     EeGoalSpec, Formation, GroupGoal, GroupRef, GroupStart, Host, OrderMember, PlayerRef, EE_UNIT_ID_NONE,
 };
@@ -170,7 +171,7 @@ impl crate::World {
             self.command_member(part.id).and_then(|u| u.complex_unit_in(self)).map_or(EE_UNIT_ID_NONE, |u| u.id());
         let building = self.unit_record(complex)?;
         let target = match target {
-            Some(id) => Some(self.command_unit(id, Some(building.player)).target(id)?),
+            Some(id) => Some(self.command_unit(id, building.player).target(id)?),
             None => None,
         };
         Some(RallySource { building, target })
@@ -187,10 +188,12 @@ impl crate::World {
         Some(selected.record.map_or(-1, |u| u.category))
     }
 
-    pub(super) fn command_unit(&self, id: u32, viewer: Option<u64>) -> CommandUnit {
+    pub(super) fn command_unit(&self, id: u32, viewer: Option<PlayerHandle>) -> CommandUnit {
         let record = self.unit_record(id);
-        let hostile =
-            record.zip(viewer).is_some_and(|(u, p)| u.player != p && self.unit_players.hostile_to(u.player, p));
+        let hostile = record
+            .and_then(|u| u.player)
+            .zip(viewer)
+            .is_some_and(|(u, p)| u != p && self.unit_players.hostile_to(u, p));
         let unit_type = record.map_or_else(
             || {
                 if id == EE_UNIT_ID_NONE {
@@ -800,16 +803,16 @@ mod tests {
         w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
         assert_eq!(w.rally_member_category(7, 0x41), Some(-1));
         w.unit_classes_mut().get_mut(cid).unwrap().fields.mCategory = 5;
-        crate::units::us_fill::insert(&mut w, member, Some((0, 0)));
+        crate::units::us_fill::insert(&mut w, member, Some((0, None)));
         assert!(w.rally_source(7, None).is_none());
-        crate::units::us_fill::insert(&mut w, handle, Some((0, 0)));
+        crate::units::us_fill::insert(&mut w, handle, Some((0, None)));
         assert_eq!(w.rally_source(7, None).unwrap().building.id, 9);
         assert!(w.rally_source(7, Some(8)).is_none());
         assert_eq!(w.rally_source(7, Some(7)).unwrap().target.unwrap().0.id, 7);
         assert_eq!(w.rally_member_category(7, 0x24), Some(5));
         assert_eq!(w.rally_member_category(7, 0x41), Some(5));
         assert_eq!(w.rally_member_category(7, 0x42), None);
-        crate::units::us_fill::insert(&mut w, member, Some((2, 0)));
+        crate::units::us_fill::insert(&mut w, member, Some((2, None)));
         assert!(w.rally_source(7, None).is_none());
     }
 
@@ -830,7 +833,7 @@ mod tests {
         assert_eq!(world.command_unit(7, None).unit_type, 42);
         assert_eq!(world.command_unit(EE_UNIT_ID_NONE, None).unit_type, -1);
         assert!(world.command_unit(7, None).record.is_none());
-        crate::units::us_fill::insert(&mut world, handle, Some((0, 0)));
+        crate::units::us_fill::insert(&mut world, handle, Some((0, None)));
         assert_eq!(world.command_unit(7, None).record.unwrap().unit_type, 42);
         let mut members = vec![7, 8, 7];
         assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 2);
@@ -850,13 +853,16 @@ mod tests {
         let id = 0x0200_0001;
         let mut target = PlayerRecord { id: 2, ..Default::default() };
         target.enemies[1] = 1;
-        world.unit_players.set(22, target);
-        world.unit_players.set(11, PlayerRecord { id: 1, ..Default::default() });
-        crate::units::store::stage(&mut world, EeUnitRecord { id, owner: 2, player: 22, ..Default::default() });
-        let (_, enemy) = world.command_unit(id, Some(11)).target(id).unwrap();
+        world.unit_players.set(PlayerHandle::fixture(22), target);
+        world.unit_players.set(PlayerHandle::fixture(11), PlayerRecord { id: 1, ..Default::default() });
+        crate::units::store::stage(
+            &mut world,
+            EeUnitRecord { id, owner: 2, player: PlayerHandle::from_raw(22), ..Default::default() },
+        );
+        let (_, enemy) = world.command_unit(id, PlayerHandle::from_raw(11)).target(id).unwrap();
         assert!(enemy);
-        assert!(!world.command_unit(id, Some(22)).hostile);
-        assert!(world.command_unit(id, Some(11)).target(0x0100_0001).is_none());
+        assert!(!world.command_unit(id, PlayerHandle::from_raw(22)).hostile);
+        assert!(world.command_unit(id, PlayerHandle::from_raw(11)).target(0x0100_0001).is_none());
     }
 
     #[test]

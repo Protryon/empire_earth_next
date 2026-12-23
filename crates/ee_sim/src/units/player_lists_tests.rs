@@ -124,20 +124,18 @@ fn the_id_and_media_lists_push_find_and_remove() {
 fn the_off_map_records_find_the_last_remove_and_repair() {
     let mut h = Units::default();
     let mut l = EeUnitsPlayerLists::default();
-    l.off_map_add(&mut h, 0, 1, 2, 3);
-    assert!(l.off_map.is_empty());
-    l.off_map_add(&mut h, 0x110, 4, 5, 600);
-    l.off_map_add(&mut h, 0x120, 6, 7, 700);
-    l.off_map_add(&mut h, 0x110, 8, 9, 800);
+    l.off_map_add(&mut h, UnitHandle::fixture(0x110), 4, 5, 600);
+    l.off_map_add(&mut h, UnitHandle::fixture(0x120), 6, 7, 700);
+    l.off_map_add(&mut h, UnitHandle::fixture(0x110), 8, 9, 800);
     assert_eq!(h.counts[&0x110], 2);
-    let r = l.off_map_find(0x110).unwrap();
+    let r = l.off_map_find(UnitHandle::fixture(0x110)).unwrap();
     assert_eq!((r.mLocation, r.mTime), ([8, 9], 800));
     r.mReason = 5;
-    assert!(l.off_map_find(0).is_none() && l.off_map_find(0x130).is_none());
-    l.off_map_remove(&mut h, 0x110);
+    assert!(l.off_map_find(UnitHandle::fixture(0x130)).is_none());
+    l.off_map_remove(&mut h, UnitHandle::fixture(0x110));
     assert_eq!(h.counts[&0x110], 1);
     assert_eq!(l.off_map.len(), 2);
-    assert_eq!(l.off_map_find(0x110).unwrap().mTime, 600);
+    assert_eq!(l.off_map_find(UnitHandle::fixture(0x110)).unwrap().mTime, 600);
     // the repair: the ids back to units, the gone one dropped
     for r in l.off_map.iter_mut() {
         r.mUnit = RtsUnitHandle::from_raw((r.mUnit.raw() as u64 / 0x10) as usize);

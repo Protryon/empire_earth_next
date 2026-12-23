@@ -1977,7 +1977,7 @@ pub(super) fn lua_wall_path(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let map = order_map_in(world, input, standalone)?;
         let unit = g.own_in(world, state, id)?;
         if input.header.is_none()
-            && (world.path_manager.is_none() || world.unit_store.object_of(unit.id() as u32) != Some(unit.handle()))
+            && (world.path_manager.is_none() || world.unit_store.object_of(unit.id() as u32) != Some(unit.key()))
         {
             return None;
         }

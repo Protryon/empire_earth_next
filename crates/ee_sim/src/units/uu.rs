@@ -1388,7 +1388,7 @@ pub fn farm_drop_sites(h: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<
 /// tile centres. An installed grid can extend beyond the playable mesh.
 pub(crate) fn installed_harvest_target(world: &crate::World, id: u32, target: UnitView<'_>) -> bool {
     let (x, y) = target.tile_xy();
-    world.unit_store.object_of(id) == Some(target.handle())
+    world.unit_store.object_of(id) == Some(target.key())
         && target.class_in(world).is_some()
         && target.tile_in(world).is_some()
         && world.map().is_some_and(|map| map.terrain.is_valid_tile(x as u32, y as u32))

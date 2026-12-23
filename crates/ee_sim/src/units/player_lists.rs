@@ -15,7 +15,7 @@
 
 #![allow(non_snake_case)]
 
-use crate::ids::{PatrolGroupId, PlayerHandle};
+use crate::ids::{PatrolGroupId, PlayerHandle, UnitHandle};
 use crate::units::player_objects::RtsUnitHandle;
 use crate::units::save_prim::SaveIo;
 
@@ -241,31 +241,22 @@ impl EeUnitsPlayerLists {
     }
 
     /// `AddOffMapUnit`: a record of `unit` (referenced) at its tile and the game time.
-    pub fn off_map_add(&mut self, h: &mut dyn ListReferences, unit: u64, x: i32, y: i32, time: u32) {
-        if unit == 0 {
-            return;
-        }
-        h.change(RefChange::Retain(ListReference::Unit(unit)));
+    pub fn off_map_add(&mut self, h: &mut dyn ListReferences, unit: UnitHandle, x: i32, y: i32, time: u32) {
+        h.change(RefChange::Retain(ListReference::Unit(unit.raw_u64())));
         self.off_map.push(EeUnitsOffMapInfo {
             mLocation: [x, y],
-            mUnit: RtsUnitHandle::from_raw(crate::ids::UnitHandle::opt_raw(crate::ids::UnitHandle::from_u64(unit))),
+            mUnit: RtsUnitHandle::from_raw(unit.raw()),
             mTime: time,
             mReason: 0,
         });
     }
-    /// `GetOffMapInfo`: the last record of `unit` (none for 0).
-    pub fn off_map_find(&mut self, unit: u64) -> Option<&mut EeUnitsOffMapInfo> {
-        if unit == 0 {
-            return None;
-        }
-        self.off_map.iter_mut().rev().find(|r| r.mUnit.raw() as u64 == unit)
+    /// `GetOffMapInfo`: the last record of `unit`.
+    pub fn off_map_find(&mut self, unit: UnitHandle) -> Option<&mut EeUnitsOffMapInfo> {
+        self.off_map.iter_mut().rev().find(|r| r.mUnit.raw() == unit.raw())
     }
     /// `RemoveOffMapUnit`: the last record of `unit` deleted (its reference released).
-    pub fn off_map_remove(&mut self, h: &mut dyn ListReferences, unit: u64) {
-        if unit == 0 {
-            return;
-        }
-        if let Some(i) = self.off_map.iter().rposition(|r| r.mUnit.raw() as u64 == unit) {
+    pub fn off_map_remove(&mut self, h: &mut dyn ListReferences, unit: UnitHandle) {
+        if let Some(i) = self.off_map.iter().rposition(|r| r.mUnit.raw() == unit.raw()) {
             let r = self.off_map.remove(i);
             release(h, &r);
         }
@@ -285,8 +276,7 @@ impl EeUnitsPlayerLists {
             if unit != 0 {
                 h.change(RefChange::Retain(ListReference::Unit(unit)));
             }
-            self.off_map[i].mUnit =
-                RtsUnitHandle::from_raw(crate::ids::UnitHandle::opt_raw(crate::ids::UnitHandle::from_u64(unit)));
+            self.off_map[i].mUnit = RtsUnitHandle::from_raw(UnitHandle::opt_raw(UnitHandle::from_u64(unit)));
             if unit == 0 {
                 self.off_map.remove(i);
             }
@@ -365,7 +355,7 @@ pub(super) enum ListEdit {
     Swap(PlayerListSwap),
     Entry(super::player::PlayerLookup, PlayerList, ListOp),
     OffMap(PlayerHandle, OffMapOp),
-    RegisterSite(u64),
+    RegisterSite(UnitHandle),
 }
 
 impl ListEdit {
@@ -395,11 +385,11 @@ impl ListEdit {
                 0
             }
             Self::RegisterSite(unit) => {
-                let owner = super::player_units::Roster::OwnerOf(crate::ids::UnitHandle::from_u64(unit));
+                let owner = super::player_units::Roster::OwnerOf(Some(unit));
                 with_player_mut_in(world, owner, |pl| {
                     let lists = pl.lists.as_deref_mut().expect("live player lists");
-                    if !lists.has(PlayerList::Sites, unit) {
-                        lists.add(changes, PlayerList::Sites, unit);
+                    if !lists.has(PlayerList::Sites, unit.raw_u64()) {
+                        lists.add(changes, PlayerList::Sites, unit.raw_u64());
                     }
                 })
                 .expect("live player for mLists");
@@ -462,9 +452,7 @@ fn advance_references(world: &mut crate::World, changes: &mut std::vec::IntoIter
         retain_prefix(world, changes);
         match changes.next()? {
             RefChange::Release(ListReference::Unit(unit)) => {
-                if let Some(release) =
-                    super::cu_records::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(unit))
-                {
+                if let Some(release) = super::cu_records::FinalRelease::take(world, UnitHandle::from_u64(unit)) {
                     return Some(ListRelease::Unit(release));
                 }
             }
@@ -499,7 +487,7 @@ impl WonderReleases {
             .units
             .by_ref()
             .filter(|&unit| unit != 0)
-            .find_map(|unit| super::cu_records::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(unit)));
+            .find_map(|unit| super::cu_records::FinalRelease::take(world, UnitHandle::from_u64(unit)));
     }
 
     #[cfg(not(test))]
@@ -514,7 +502,7 @@ impl WonderReleases {
 pub(super) fn change_wonder(
     world: &mut crate::World,
     player: PlayerHandle,
-    unit: crate::ids::UnitHandle,
+    unit: UnitHandle,
     add: bool,
 ) -> Option<super::cu_records::FinalRelease> {
     let unit = unit.raw_u64();
@@ -525,7 +513,7 @@ pub(super) fn change_wonder(
 pub(super) fn remove_site(
     world: &mut crate::World,
     player: PlayerHandle,
-    unit: crate::ids::UnitHandle,
+    unit: UnitHandle,
 ) -> Option<super::cu_records::FinalRelease> {
     unit_entry(world, player, PlayerList::Sites, ListOp::Remove(unit.raw_u64()))
 }
@@ -670,7 +658,7 @@ pub struct AreaSnapshot {
 struct Areas;
 impl PlayerQuery for Areas {
     type Output = AreaSnapshot;
-    fn read(self, world: &crate::World, owner: Option<crate::ids::PlayerHandle>) -> AreaSnapshot {
+    fn read(self, world: &crate::World, owner: Option<PlayerHandle>) -> AreaSnapshot {
         let Some(lists) = world.player_by_handle(owner).and_then(|pl| pl.lists.as_deref()) else {
             return AreaSnapshot::default();
         };
@@ -722,7 +710,7 @@ pub fn active_group(world: &crate::World, player: PlayerHandle) -> Option<crate:
 
 /// The owner can be staged during reload. Resolve the unit and the most
 /// recent matching record using the same generation of the player table.
-pub fn set_reason_in(world: &mut crate::World, unit: u64, reason: i32) -> Option<()> {
+pub fn set_reason_in(world: &mut crate::World, unit: UnitHandle, reason: i32) -> Option<()> {
     let id = super::rec::unit_in(world, unit)?.rts.mPlayer?;
     let player = world.player_key(id);
     let lists = world.player_by_handle_mut(player)?.lists.as_deref_mut()?;
@@ -740,7 +728,7 @@ pub(super) fn repair_off_map(world: &mut crate::World, player: PlayerHandle) -> 
         let unit = super::uu_cases::world_unit_in(world, record.mUnit.raw() as u32);
         if let Some(id) = world.units().id_of_handle(unit) {
             let mut record = *record;
-            record.mUnit = RtsUnitHandle::from_raw(crate::ids::UnitHandle::opt_raw(unit));
+            record.mUnit = RtsUnitHandle::from_raw(UnitHandle::opt_raw(unit));
             repaired.push((id, record));
         }
     }
@@ -770,7 +758,7 @@ pub(super) fn move_off_map(
     }
 }
 
-pub(super) fn register_site(world: &mut crate::World, unit: u64) {
+pub(super) fn register_site(world: &mut crate::World, unit: UnitHandle) {
     let mut drain = ListDrain::new([ListEdit::RegisterSite(unit)]);
     let release = drain.advance(world);
     debug_assert!(release.is_none());
@@ -852,17 +840,17 @@ pub fn has_human_ally(world: &crate::World, player: PlayerHandle) -> bool {
 #[cfg(test)]
 #[derive(Default)]
 pub struct FakeLists {
-    pub players: std::collections::BTreeMap<u64, EeUnitsPlayerLists>,
+    pub players: std::collections::BTreeMap<PlayerHandle, EeUnitsPlayerLists>,
     pub refs: Vec<RefChange>,
 }
 
 #[cfg(test)]
 impl FakeLists {
-    pub fn op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
+    pub fn op(&mut self, p: PlayerHandle, list: PlayerList, op: ListOp) -> u64 {
         self.players.entry(p).or_default().apply(&mut self.refs, list, op)
     }
     /// player `p`'s list `list`
-    pub fn list(&mut self, p: u64, list: PlayerList) -> &mut Vec<u64> {
+    pub fn list(&mut self, p: PlayerHandle, list: PlayerList) -> &mut Vec<u64> {
         &mut self.players.entry(p).or_default()[list]
     }
 }
@@ -871,9 +859,9 @@ impl FakeLists {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OffMapOp {
     /// `AddOffMapUnit(unit)` at (`x`, `y`) and `time`
-    Add { unit: u64, x: i32, y: i32, time: u32 },
+    Add { unit: UnitHandle, x: i32, y: i32, time: u32 },
     /// `RemoveOffMapUnit(unit)`
-    Remove { unit: u64 },
+    Remove { unit: UnitHandle },
     /// the records deleted
     Clear,
 }

@@ -395,7 +395,7 @@ impl PlayerSweep {
         match self.herds(world, herds.unwrap_or_default(), end, recheck) {
             Some(PlayerAction::UpdateHerd { index, herd }) => self.grow(world, index, herd),
             Some(action) => action,
-            None => PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player.raw_u64())),
+            None => PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player)),
         }
     }
 

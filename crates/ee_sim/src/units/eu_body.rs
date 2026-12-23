@@ -39,7 +39,7 @@ pub(super) struct MoveVisibility {
     pub sight_origin: Option<(i32, i32)>,
 }
 
-fn finish_collision(world: &mut crate::World, unit: u64, complex: bool) -> MoveVisibility {
+fn finish_collision(world: &mut crate::World, unit: UnitHandle, complex: bool) -> MoveVisibility {
     if complex {
         crate::units::eu_more::record::UnitEdit::FinishCollisionPass.apply_in(world, unit);
     }
@@ -88,11 +88,9 @@ pub(super) fn movement_map_ready(world: &crate::World) -> bool {
 }
 
 /// The hidden-unit test must observe the new coordinates and the old tile.
-pub(super) fn write_position(world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
-    if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, crate::ids::UnitHandle::from_u64(unit)) {
-        if let Some(unit) = crate::ids::UnitHandle::from_u64(unit) {
-            crate::units::hidden::update_hidden_in(world, unit);
-        }
+pub(super) fn write_position(world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Option<bool> {
+    if crate::units::cu_records::Change::MoveCoordinates(to).apply(world, Some(unit)) {
+        crate::units::hidden::update_hidden_in(world, unit);
     }
     crate::units::rec::unit_in(world, unit)?;
     if !movement_map_ready(world) {
@@ -116,17 +114,17 @@ pub(super) fn begin_move(
         return None;
     }
     if !update {
-        write_position(world, unit, to);
+        write_position(world, UnitHandle::from_u64(unit)?, to);
         return None;
     }
     let origin = record.map(|u| MoveOrigin::read(world, u)).unwrap_or_default();
-    Some(origin.prepare(world, unit, to))
+    Some(origin.prepare(world, UnitHandle::from_u64(unit)?, to))
 }
 
 impl MoveOrigin {
     /// Only a final release interrupts the collision pass. List maintenance
     /// itself needs no callback and shares the origin read.
-    fn prepare(mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Self {
+    fn prepare(mut self, world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Self {
         use super::player_lists::{move_off_map, OffMapOp};
         if to.0 == OFF_MAP {
             let (x, y) = self.coords;

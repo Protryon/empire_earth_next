@@ -49,10 +49,10 @@ pub(super) fn install(
         // StartGame restores Gaia hostility only on the rebuild path.
         // The saved ally lists are installed after these writes.
         for slot in 1..seats.len() {
-            players::set_stance(world, gaia.raw_u64(), slot, 1);
+            players::set_stance(world, gaia, slot, 1);
         }
         for player in roster {
-            players::set_stance(world, player.raw_u64(), 0, 1);
+            players::set_stance(world, player, 0, 1);
         }
     } else {
         teams_ffi::append_in(world, teams.to_vec());

@@ -439,9 +439,9 @@ impl UnitLife for OwnedLiveUnit<'_> {
                             return Some(Pause::Exhausted(departing_dot(step.world, record)));
                         }
                         DepartureStart::OffMap { tile, player } => {
-                            let release = player.and_then(|player| {
-                                move_off_map(step.world, player, OffMapOp::Remove { unit: UnitHandle::opt_u64(unit) })
-                            });
+                            let release = player
+                                .zip(unit)
+                                .and_then(|(player, unit)| move_off_map(step.world, player, OffMapOp::Remove { unit }));
                             return Some(Pause::Remove(tile, release));
                         }
                         DepartureStart::Sight { tile, at } => {

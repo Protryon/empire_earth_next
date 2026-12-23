@@ -9,6 +9,7 @@
 //!
 //! Determinism: the goals are created, cloned and queued in the original's order (each `Clone` makes a goal id).
 
+use crate::ids::PlayerHandle;
 use crate::units::group::unit_type;
 use crate::units::host::{EeGoalSpec, GoalHandle, GroupRef, Host, PlayerRef, EE_UNIT_ID_NONE};
 use crate::units::store::EeUnitRecord;
@@ -79,16 +80,12 @@ pub struct AirportTarget {
 }
 
 impl AirportTarget {
-    pub(super) fn resolve(&self, world: &crate::World, viewer: u64) -> Option<(EeUnitRecord, bool)> {
+    pub(super) fn resolve(&self, world: &crate::World, viewer: PlayerHandle) -> Option<(EeUnitRecord, bool)> {
         let (target, hostile) = world.command_unit(self.id, Some(viewer)).target(self.id)?;
         let attack = hostile && {
             let order = super::unit_queries::UnitQueries::order(target.id).resolve(world);
-            crate::combat::leaves::seen_by_in(
-                world,
-                order.handle,
-                Some(crate::ids::PlayerHandle::from_u64(viewer)),
-                true,
-            ) && (order.attackable(self.damage_index) || self.any_visible)
+            crate::combat::leaves::seen_by_in(world, order.handle, Some(Some(viewer)), true)
+                && (order.attackable(self.damage_index) || self.any_visible)
         };
         Some((target, attack))
     }
@@ -100,16 +97,16 @@ fn airport_override_still_requires_a_listed_enemy() {
     let mut world = crate::World::new();
     let mut target = PlayerRecord { id: 2, ..Default::default() };
     target.enemies[1] = 1;
-    world.unit_players.set(22, target);
-    world.unit_players.set(11, PlayerRecord { id: 1, ..Default::default() });
+    world.unit_players.set(PlayerHandle::fixture(22), target);
+    world.unit_players.set(PlayerHandle::fixture(11), PlayerRecord { id: 1, ..Default::default() });
     let mut order = AirportTarget { id: 0x0200_0001, damage_index: 0, any_visible: true };
-    assert!(order.resolve(&world, 11).is_none());
-    let target = EeUnitRecord { id: order.id, owner: 2, player: 22, ..Default::default() };
+    assert!(order.resolve(&world, PlayerHandle::fixture(11)).is_none());
+    let target = EeUnitRecord { id: order.id, owner: 2, player: PlayerHandle::from_raw(22), ..Default::default() };
     crate::units::store::stage(&mut world, target);
-    assert!(order.resolve(&world, 11).unwrap().1);
-    assert!(!order.resolve(&world, 22).unwrap().1);
+    assert!(order.resolve(&world, PlayerHandle::fixture(11)).unwrap().1);
+    assert!(!order.resolve(&world, PlayerHandle::fixture(22)).unwrap().1);
     order.any_visible = false;
-    assert!(!order.resolve(&world, 11).unwrap().1);
+    assert!(!order.resolve(&world, PlayerHandle::fixture(11)).unwrap().1);
 }
 
 /// `EEMSetAirportCommand::Execute`: the sender's selected airports get an order for their aircraft. The goal is an
@@ -350,7 +347,7 @@ pub fn set_rally_goal(
         return;
     };
     let building = source.building;
-    let owner = PlayerRef(building.player);
+    let owner = PlayerRef(PlayerHandle::opt_u64(building.player));
     let rally = if let Some((target, hostile)) = source.target {
         rally_goal(host, &building, owner, x, y, &target, hostile, sim_world)
     } else {

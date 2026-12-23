@@ -214,7 +214,7 @@ impl Action {
         if registered != u32::MAX {
             w.unit_ids.register(registered, unit.raw());
         }
-        super::us_fill::insert(w, unit.raw_u64(), Some((owner, player.raw_u64())));
+        super::us_fill::insert(w, unit, Some((owner, Some(player))));
         insert(w, player, unit, SavedUnitId::new(registered));
         // The complex part was selected before sight. Its activation depends
         // on the live placement and ID after sight and roster registration.
