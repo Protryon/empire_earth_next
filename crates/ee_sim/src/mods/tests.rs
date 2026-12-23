@@ -214,3 +214,40 @@ fn a_unit_that_left_keeps_its_values_to_the_end_of_the_tick() {
     world.end_mods_tick(false);
     assert_eq!((world.mods.property(0, 12), world.mods.property(1, 2)), (Whole(0), Number(0.1)));
 }
+
+#[test]
+fn a_conversion_is_told_when_the_new_unit_has_its_id() {
+    use crate::world::unit::Unit;
+    let handlers = Arc::new(Doubling::default());
+    let mut events = EventSet::default();
+    for event in [SimEvent::UnitConverted, SimEvent::UnitPlaced, SimEvent::UnitActionChanged] {
+        events.insert(event);
+    }
+    let mut world = World::new();
+    world.mods.install(Some(handlers.clone()), events, properties());
+    let mut add = |id| {
+        let mut unit = Unit::new(true);
+        unit.rts.mUnitID = id;
+        crate::ids::UnitHandle::from_u64(world.units_mut().insert(Box::new(unit), false).1).unwrap()
+    };
+    let (old, new) = (add(12), add(u32::MAX));
+    world.mods.set_property(0, 12, Whole(5));
+    world.unit_converts(old, new);
+    // Without an id it is no unit to a script.
+    world.announce_unit(SimEvent::UnitActionChanged, new, &[Whole(5000)]);
+    world.mods.left.push(12);
+    world.end_mods_tick(false);
+    assert!(handlers.0.lock().unwrap().is_empty());
+    assert_eq!(world.mods.property(0, 12), Whole(5));
+
+    world.units_mut().get_by_handle_mut(new).unwrap().rts.mUnitID = 40;
+    world.unit_arrives(new);
+    let told = [(SimEvent::UnitPlaced, vec![Whole(40)]), (SimEvent::UnitConverted, vec![Whole(12), Whole(40)])];
+    assert_eq!(*handlers.0.lock().unwrap(), told);
+    assert_eq!(world.mods.property(0, 12), Whole(5));
+    world.end_mods_tick(false);
+    assert_eq!(world.mods.property(0, 12), Whole(0));
+    // A new unit that has its id already is told at once.
+    world.unit_converts(old, new);
+    assert_eq!(handlers.0.lock().unwrap().last(), Some(&(SimEvent::UnitConverted, vec![Whole(12), Whole(40)])));
+}

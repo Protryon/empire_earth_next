@@ -9,7 +9,7 @@ pub use changes::PlayerChange;
 #[cfg(test)]
 mod tests;
 
-use crate::ids::{PlayerId, TechNodeId, TechTreeId, UnitHandleKey};
+use crate::ids::{PlayerId, TechNodeId, TechTreeId, UnitHandle, UnitHandleKey};
 use crate::tech::traits::ReplacedUnit;
 use crate::units::save_prim::SaveIo;
 use crate::world::Player;
@@ -68,6 +68,8 @@ pub struct ModState {
     loaded: Option<SavedMods>,
     /// The units that left the game in this tick. Their values go at its end, once the last handlers have read them.
     left: Vec<i64>,
+    /// The converted units whose new unit is not on the map yet, and that unit. It has no id before.
+    converted: Vec<(i64, UnitHandle)>,
 }
 
 impl std::fmt::Debug for ModState {
@@ -136,6 +138,7 @@ impl ModState {
         self.values.clear();
         self.given.clear();
         self.left.clear();
+        self.converted.clear();
     }
 
     /// The values before the mods bring them up to date for a save, for [`Self::after_save`].
@@ -152,10 +155,12 @@ impl ModState {
     }
 
     fn drop_left(&mut self) {
-        if self.left.is_empty() {
+        let is_awaited = |unit: &i64| self.converted.iter().any(|(old, _)| old == unit);
+        let (awaited, left): (Vec<_>, Vec<_>) = std::mem::take(&mut self.left).into_iter().partition(is_awaited);
+        self.left = awaited;
+        if left.is_empty() {
             return;
         }
-        let left = std::mem::take(&mut self.left);
         for property in (0..self.properties.len()).filter(|&p| self.is_units(p)).collect::<Vec<_>>() {
             for &unit in &left {
                 self.values.remove(&(property, unit));
@@ -245,11 +250,26 @@ impl World {
         handlers.call(self, event, args, None);
     }
 
-    /// [`Self::announce`] with the unit in front of the arguments.
+    /// [`Self::announce`] with the unit in front of the arguments. Not one that is still being made: a script could not
+    /// tell it from the next.
     pub fn announce_unit(&mut self, event: SimEvent, unit: impl UnitHandleKey, rest: &[ScriptValue]) {
         if self.hears(event) {
-            let args: Vec<_> = std::iter::once(self.script_unit(unit)).chain(rest.iter().copied()).collect();
-            self.announce(event, &args);
+            let unit = self.script_unit(unit);
+            if unit != ScriptValue::Nil {
+                let args: Vec<_> = std::iter::once(unit).chain(rest.iter().copied()).collect();
+                self.announce(event, &args);
+            }
+        }
+    }
+
+    /// A unit went over to another player, or became another one: told once the new unit is on the map.
+    pub(crate) fn unit_converts(&mut self, unit: impl UnitHandleKey, new: impl UnitHandleKey) {
+        if !self.hears(SimEvent::UnitConverted) {
+            return;
+        }
+        match (self.script_unit(unit), self.script_unit(new), new.key()) {
+            (ScriptValue::Whole(old), ScriptValue::Nil, Some(new)) => self.mods.converted.push((old, new)),
+            (_, new, _) => self.announce_unit(SimEvent::UnitConverted, unit, &[new]),
         }
     }
 
@@ -271,9 +291,10 @@ impl World {
         self.inquire_mods(event, args, ScriptValue::YesNo(answer)) == ScriptValue::YesNo(true)
     }
 
-    /// A unit as the scripts have it: its saved id, nil for none.
+    /// A unit as the scripts have it: its saved id, nil for none and for one that has no id yet.
     pub fn script_unit(&self, unit: impl UnitHandleKey) -> ScriptValue {
-        self.units().get_by_handle(unit).map_or(ScriptValue::Nil, |u| whole(u.rts.mUnitID))
+        let id = self.units().get_by_handle(unit).map(|u| u.rts.mUnitID).filter(|&id| id != u32::MAX);
+        id.map_or(ScriptValue::Nil, whole)
     }
 
     /// A player as the scripts have it: its number.
@@ -310,6 +331,11 @@ impl World {
             self.mods.left.retain(|&left| left != id);
         }
         self.announce_unit(SimEvent::UnitPlaced, unit, &[]);
+        let new = unit.key();
+        if let Some(at) = self.mods.converted.iter().position(|(_, unit)| Some(*unit) == new) {
+            let (old, _) = self.mods.converted.remove(at);
+            self.announce(SimEvent::UnitConverted, &[whole(old), self.script_unit(unit)]);
+        }
     }
 
     /// Each player in turn, nature too.
@@ -325,6 +351,12 @@ impl World {
     pub fn end_mods_tick(&mut self, over: bool) {
         if !over {
             self.announce(SimEvent::TickEnd, &[]);
+        }
+        if !self.mods.converted.is_empty() {
+            // (a new unit that never came to the map)
+            let mut converted = std::mem::take(&mut self.mods.converted);
+            converted.retain(|(_, new)| self.units().get_by_handle(*new).is_some());
+            self.mods.converted = converted;
         }
         self.mods.drop_left();
     }

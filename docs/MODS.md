@@ -146,7 +146,7 @@ end)
 | `unit_removed` | unit | It is about to leave its player's counts |
 | `unit_killed` | unit, killer or nil | |
 | `unit_damaged` | unit, attacker or nil, damage | Before the hit points go |
-| `unit_converted` | unit, the new unit | |
+| `unit_converted` | unit, the new unit | It went over to another player, or became another unit |
 | `unit_action_changing` | unit, its action or 0, the new action | |
 | `unit_action_changed` | unit, action | After an action that an order or a rule started. The ones that follow by themselves (walking on, the next swing) have only `unit_action_changing` |
 | `research_queued`, `research_cancelled` | unit, technology | |
@@ -154,7 +154,7 @@ end)
 | `epoch_advanced` | player, epoch | |
 | `shot_fired` | unit, target or nil | |
 | `projectile_hit` | projectile | |
-| `cargo_loaded`, `cargo_unloaded` | carrier, cargo | |
+| `cargo_loaded`, `cargo_unloaded` | carrier, cargo | Not when the cargo is lost with its carrier |
 
 | Question | Arguments, the answer so far last |
 |---|---|
@@ -190,6 +190,10 @@ Different from OpenEE64:
 - `civilization` of a player with a premade civilization is its file's name.
 - `player:replace_unit` with a pair that no trait declares leaves the button of the old unit on the panel.
 - `player:texture_layer` is refused.
+- A unit that is still being made has no number yet: there it is `nil`, and nothing is told of it. OpenEE64 gives
+  4294967295 for each.
+- `unit_converted` comes when the new unit is on the map, after its `unit_placed`, so that a script can carry the old
+  unit's properties over. They stay until the end of that tick.
 
 The simulation tells its events through `ee_sim::mods` (`World::announce`, `ask_mods`, `inquire_mods`); `ee_game::mods`
 joins them to the scripts (`ee_mods::handlers`). Each game starts the scripts again, twice: one state for the
