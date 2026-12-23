@@ -671,11 +671,13 @@ def catch_up(g, what, timeout=300):
         g.note(f'CATCH UP {what}: the input was {lead} PTs ahead of the simulation')
 
 
-def box_settle(g, seq, name, mode, box, timeout=None):
-    """Waits for box command `seq`'s selection to settle on the expected units -> the step's evidence (box_step)."""
+def box_settle(g, seq, name, mode, box, timeout=None, held=False):
+    """Waits for box command `seq`'s selection to settle on the expected units -> the step's evidence (box_step).
+    `held`: the caller let the simulation run past the input and halted it there, so there is nothing to catch up."""
     if timeout is None:
         timeout = 120 if mode == 'dead' else 30
-    catch_up(g, f'box {name}')
+    if not held:
+        catch_up(g, f'box {name}')
     x0, y0, x1, y1 = (int(v) for v in box)
     end = time.monotonic() + timeout
     matched, last, seen = 0, None, []
