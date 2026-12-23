@@ -264,7 +264,6 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
     use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit};
 
