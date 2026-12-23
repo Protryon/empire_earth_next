@@ -5,9 +5,6 @@ enum Call {
     ContinentId,
     TownContinent,
     TownClosest,
-    ClassStats,
-    StatsMediaCount,
-    ButtonLoads,
     SetManagerContains,
     Waypoints,
     NextWaypoint,
@@ -15,7 +12,6 @@ enum Call {
     TileEmpty,
     MeshValid,
     TechApplySaved,
-    UnloadClassMedia,
     KillKilled,
 }
 use Call::*;
@@ -28,12 +24,8 @@ use crate::units::player_lists::PlayerList;
 struct World {
     towns: Vec<u64>,
     closest: Vec<(u64, (i32, i32))>,
-    warnings: Vec<std::ffi::CString>,
-
     continent: u16,
     town_continents: Vec<(u64, u16)>,
-    stats: Vec<u64>,
-    media: Vec<(u64, i32)>,
     waypoint_unit: Option<u64>,
     valid_mesh_x: Option<i32>,
     tiles_empty: bool,
@@ -59,16 +51,12 @@ impl ReloadHost for World {
     fn apply_research(&mut self, _: crate::tech::nodes::BoundTree, research: bool, _sim_world: &mut crate::World) {
         self.observe(TechApplySaved, 0, research as i64, 0);
     }
-    fn unload_player_class(&mut self, _: PlayerHandle, class: i32, _sim_world: &mut crate::World) {
-        self.observe(UnloadClassMedia, 0, class as i64, 0);
-    }
     fn copy_database(&mut self, tree: crate::ids::TechTreeId, _sim_world: &mut crate::World) {
         self.copied_tree = Some(tree);
         self.refs.push(('t', 0));
     }
-    fn deliver_upgrade(&mut self, action: crate::units::selection::UpgradeAction, _sim_world: &mut crate::World) {
-        let crate::units::selection::UpgradeAction::Media(handle, _) = action else { panic!("expected class media") };
-        self.refs.push(('u', handle.raw_u64()));
+    fn deliver_upgrade(&mut self, _: crate::units::selection::UpgradeAction, _sim_world: &mut crate::World) {
+        unreachable!("no unit of the class")
     }
 }
 
@@ -108,20 +96,6 @@ impl FootprintRecords for World {
     }
 }
 
-impl MediaCheck for World {
-    fn missing_media(&mut self, _p: PlayerHandle, class: i32, buttons: bool) -> Option<Vec<u8>> {
-        self.observe(ClassStats, 0, class as i64, 0);
-        let stats = *self.stats.get(class as u32 as usize)?;
-        if stats == 0 {
-            return None;
-        }
-        self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0);
-        (buttons || !self.media.iter().any(|v| v.0 == stats && v.1 != 0)).then(|| media_warning(b"Archer", buttons, 3))
-    }
-    fn media_warning(&mut self, _: PlayerHandle, text: Vec<u8>) {
-        self.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap());
-    }
-}
 impl TownSearch for World {
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
         self.observe(ContinentId, 0, x as i64, y as i64);
@@ -250,40 +224,6 @@ fn goal_completion_decides_on_the_live_group_before_callbacks() {
     assert!(!cx.mIsDetachedFromAI);
     cx.mCitizenBuildQueue.clear();
     assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Leave(group));
-}
-
-#[test]
-fn class_media_load_and_unload() {
-    use crate::world::{Player, UnitClass, UnitClassUpgrade};
-    let mut w = crate::World::new();
-    let id = crate::ids::ClassId::new(3);
-    w.unit_classes_mut().insert(id, UnitClass::new());
-    let up = w.register_upgrade(UnitClassUpgrade::new(Some(id)));
-    w.upgrade_mut(up).unwrap().fields.mMediaCount = 1;
-    let mut p = Box::new(Player::new());
-    p.lists = Some(Box::default());
-    p.objects.upgrades = vec![0, 0, up.raw_u64(), up.raw_u64()];
-    let owner = w.register_unplaced_player(p);
-    let mut load = EditorClassMedia::load(owner);
-    let work = load.advance(&mut w).unwrap();
-    assert!(work.load);
-    assert!(std::sync::Arc::ptr_eq(&work.catalog, &w.shared.areas));
-    assert!(work.links.mModel.is_null());
-    let slots =
-        |w: &crate::World| w.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::SoundClasses].clone();
-    assert!(slots(&w).is_empty());
-    let handle = w.class(id).unwrap().as_handle();
-    w.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mUnitType = 3;
-    w.upgrade_mut(up).unwrap().fields.mMediaCount = 0;
-    assert!(load.advance(&mut w).is_none());
-    assert_eq!(slots(&w), [3]);
-    let mut unload = EditorClassMedia::unload(owner);
-    assert!(!unload.advance(&mut w).unwrap().load);
-    assert_eq!(slots(&w), [3]);
-    w.player_by_handle_mut(owner).unwrap().lists.as_mut().unwrap()[PlayerList::SoundClasses].extend([999, 3]);
-    assert!(!unload.advance(&mut w).unwrap().load);
-    assert!(unload.advance(&mut w).is_none());
-    assert!(slots(&w).is_empty());
 }
 
 #[test]
@@ -492,7 +432,6 @@ fn the_tech_tree_reloads_through_a_memory_file() {
             data.mUnitClass = class;
             data.mID = 1000 + key as i32;
             store.index_database_node(epoch, key as i32, node);
-            store.fields_mut(node).mIsUnitMediaLoaded = true;
         }
         let class = crate::ids::ClassId::new(1);
         let mut base = crate::world::UnitClass::new();
@@ -515,16 +454,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         loop {
             let work = owner.update(|world| reload.advance(world));
             match reload.apply_with(&mut host, work, sim_world) {
-                ReloadProgress::Continue => {
-                    if matches!(reload.step, ReloadStep::Refresh) {
-                        owner.update(|w| {
-                            assert_eq!(w.upgrade(upgrade).unwrap().fields.mMaxHitPoints, 42);
-                            let p = w.player_by_handle_mut(player).unwrap();
-                            assert_eq!(p.fields.mPopulationLimitBonus, 0);
-                            p.fields.mPopulationLimitBonus = 11;
-                        });
-                    }
-                }
+                ReloadProgress::Continue => {}
                 ReloadProgress::Finished => break,
                 ReloadProgress::RefreshPurchased => {
                     assert!(!refreshed);
@@ -538,7 +468,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
                         assert_eq!(w.tech().tree_fields(tree).mPlayer.raw(), player.raw());
                         assert_eq!(w.upgrade(upgrade).unwrap().fields.mMaxHitPoints, 73);
                         let p = w.player_by_handle_mut(player).unwrap();
-                        assert_eq!(p.fields.mPopulationLimitBonus, 11);
+                        assert_eq!(p.fields.mPopulationLimitBonus, 0);
                         p.objects.mTechnologies = Some(replacement);
                     });
                 }
@@ -546,11 +476,8 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         }
         assert!(refreshed);
         assert_eq!(host.copied_tree, Some(tree));
-        assert_eq!(host.refs, [('t', 0), ('u', upgrade)]);
+        assert_eq!(host.refs, [('t', 0)]);
         assert_eq!(host.calls.contains(&(TechApplySaved, 0, 1, 0)), status == 0);
-        let unloads: Vec<i64> = host.calls.iter().filter(|c| c.0 == UnloadClassMedia).map(|c| c.2).collect();
-        assert_eq!(unloads, [31, 32]);
-        assert_eq!(host.calls.last(), Some(&(UnloadClassMedia, 0, 32, 0)));
         owner.inspect(|w| {
             let fields = w.tech().tree_fields(replacement);
             if status == 0 {
@@ -561,23 +488,6 @@ fn the_tech_tree_reloads_through_a_memory_file() {
             }
         });
     }
-}
-
-#[test]
-fn a_class_not_preloaded_leaves_a_warning() {
-    let mut w = World { stats: vec![0x90; 8], ..Default::default() };
-    media_check(&mut w, PlayerHandle::fixture(1), 7, true);
-    assert_eq!(w.warnings.len(), 1);
-    assert_eq!(
-        media_warning(b"Archer", true, 3),
-        b"The unit Archer BUTTONS might not have been preloaded for player 3 - have a programmer verify this.\n\0"
-            .to_vec()
-    );
-    assert_eq!(&media_warning(b"Archer", false, 3)[..22], b"The unit Archer might ");
-    // loaded media: no warning
-    let mut w = World { stats: vec![0x90; 8], media: vec![(0x90, 2)], ..Default::default() };
-    media_check(&mut w, PlayerHandle::fixture(1), 7, false);
-    assert!(w.warnings.is_empty());
 }
 
 /// Parts 1 -> 2 -> 3 with their flags.
@@ -635,39 +545,22 @@ fn a_herd_dies_from_its_last_unit() {
 }
 
 #[test]
-fn media_report_owns_player_lines_and_walks_only_pooled_units_in_reverse() {
-    use crate::ids::{ClassId, PlayerId};
-    use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
+fn a_leak_report_walks_only_pooled_units_the_last_first() {
+    use crate::world::{Unit, UnitClass};
     let mut world = crate::World::new();
-    let class = ClassId::new(7);
+    let class = crate::ids::ClassId::new(7);
     let mut knight = UnitClass::new();
     knight.set_name_bytes(b"Knight");
     world.unit_classes_mut().insert(class, knight);
-    let mut upgrade = UnitClassUpgrade::new(Some(class));
-    upgrade.fields.mMediaCount = 7;
-    let handle = world.register_upgrade(upgrade);
-    let mut p = Box::new(Player::new());
-    p.rts.mPlayerID = 3;
-    p.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
-    p.objects.upgrades = vec![0, handle.raw_u64(), 0];
-    p.lists.get_or_insert_with(Default::default).warnings = vec![c"one".to_owned(), c"two".to_owned()];
-    let players = [0, world.name_player(&mut p).raw_u64()];
-    world.set_player(PlayerId::new(3).unwrap(), p);
     for id in 1..=3 {
-        let mut u = Box::new(Unit::new(true));
-        u.unit.mUnitClass = Some(class);
-        u.rts.mUnitID = id;
-        world.units_mut().insert(u, id != 2);
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mUnitClass = Some(class);
+        unit.rts.mUnitID = id;
+        world.units_mut().insert(unit, id != 2);
     }
-    assert!(MediaReport::capture(&world, players, false).leaks.is_empty());
-    let report = MediaReport::capture(&world, players, true);
-    drop(world);
-    assert!(report.players[0].is_none());
-    assert_eq!(report.leaks.iter().map(|row| row.id).collect::<Vec<_>>(), [3, 1]);
-    assert_eq!(report.leaks[0].class_name, "Knight");
-    let mut out = Vec::new();
-    report.players[1].as_ref().unwrap().write(|bytes| out.extend_from_slice(bytes));
-    assert_eq!(out, b"Media Information For Player 3, The Players Name is Ann\n\n\tKnight has a media count of 7\n\n\n\t\tMedia that might not have been loaded correctly:\n\t\tone\t\ttwo");
+    let leaks = leaked_units(&world);
+    assert_eq!(leaks.iter().map(|leak| leak.id).collect::<Vec<_>>(), [3, 1]);
+    assert_eq!(leaks[0].class_name, "Knight");
 }
 
 #[test]
@@ -751,7 +644,7 @@ fn cloak_chain_uses_live_part_links_and_clears_both_flags() {
 }
 
 #[test]
-fn finish_load_rechecks_the_roster_after_legacy_foundation_media() {
+fn finish_load_rebuilds_the_foundations_of_old_saves_only() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(3);
     let mut class = crate::world::UnitClass::new();
@@ -768,23 +661,19 @@ fn finish_load_rechecks_the_roster_after_legacy_foundation_media() {
         world.units_mut().insert(unit, false)
     };
     let (key, first) = foundation();
-    let (skipped, _) = foundation();
-    let (replacement, last) = foundation();
-    world.units_mut().get_mut(key).unwrap().rts.mNext = Some(skipped);
+    let (last, _) = foundation();
+    let (unlisted, _) = foundation();
+    world.units_mut().get_mut(key).unwrap().rts.mNext = Some(last);
     let mut player = Box::new(crate::world::Player::new());
     player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(first as usize);
     let handle = world.register_unplaced_player(player);
 
-    let mut current = LoadUnits::new(handle, (0, 201));
-    assert!(current.advance(&mut world).is_none());
-    assert!(!world.units().get(key).unwrap().complex.mIsFoundation);
-    let mut old = LoadUnits::new(handle, (0, 200));
-    let reload = old.advance(&mut world).unwrap();
-    assert_eq!((reload.unit, reload.media.kind), (first, 43));
-    world.units_mut().get_mut(key).unwrap().rts.mNext = Some(replacement);
-    assert_eq!(old.advance(&mut world).unwrap().unit, last);
-    assert!(old.advance(&mut world).is_none());
-    assert!(!world.units().get(skipped).unwrap().complex.mIsFoundation);
+    let foundations =
+        |world: &crate::World| [key, last, unlisted].map(|id| world.units().get(id).unwrap().complex.mIsFoundation);
+    finish_units(&mut world, handle, (0, 201));
+    assert_eq!(foundations(&world), [false; 3]);
+    finish_units(&mut world, handle, (0, 200));
+    assert_eq!(foundations(&world), [true, true, false]);
 }
 
 #[test]

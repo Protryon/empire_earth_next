@@ -442,22 +442,10 @@ impl PlayersHost for Host {
         });
     }
 
-    fn post_job(&mut self, job: PlayerJob, player: PlayerId, sim_world: &mut ee_sim::World) {
+    fn reload_tech_tree(&mut self, player: PlayerId, full: bool, sim_world: &mut ee_sim::World) {
         use crate::editor::editor_selt::LoadJob;
-        let (number, full) = match job {
-            PlayerJob::LoadEpochs => (406, false),
-            PlayerJob::ReloadTechTree { full } => (403, full),
-            PlayerJob::UnloadEpochs => (407, false),
-        };
-        let args = [number, slot(player), i32::from(full), 0];
-        traced(sim_world, EE_SCREENS_SEPL_OP_LOAD_THREAD, args, |world| {
-            let count = || records::epochs(player, world).start;
-            let job = match job {
-                PlayerJob::LoadEpochs => LoadJob::LoadEpochs { player, count: count() },
-                PlayerJob::ReloadTechTree { full } => LoadJob::ReloadTech { player, full },
-                PlayerJob::UnloadEpochs => LoadJob::UnloadEpochs { player, count: count() },
-            };
-            crate::editor::editor_selt_direct::post_editor(job);
+        traced(sim_world, EE_SCREENS_SEPL_OP_LOAD_THREAD, [403, slot(player), i32::from(full), 0], |_| {
+            crate::editor::editor_selt_direct::post_editor(LoadJob::ReloadTech { player, full });
         });
     }
 

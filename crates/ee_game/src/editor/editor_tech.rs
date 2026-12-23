@@ -45,19 +45,14 @@ fn linked(player: &Player) -> bool {
 
 // Players are read and changed through the published slot, which includes a staged player during a load.
 
-/// A player's tree: its start, current and end epoch.
+/// A player's tree: its current and end epoch.
 pub(crate) struct TreeEpochs {
-    pub start: u32,
     pub current: u32,
     pub end: u32,
 }
 
 pub(crate) fn epochs(player: PlayerId, sim_world: &ee_sim::World) -> TreeEpochs {
-    let read = |t: &EeTechTreeFields| TreeEpochs {
-        start: t.mStartEpoch as u32,
-        current: t.mCurrentEpoch as u32,
-        end: t.mEndEpoch as u32,
-    };
+    let read = |t: &EeTechTreeFields| TreeEpochs { current: t.mCurrentEpoch as u32, end: t.mEndEpoch as u32 };
     with_player_tree(to::world_player(player.raw().into(), sim_world) as usize, read, sim_world)
 }
 
