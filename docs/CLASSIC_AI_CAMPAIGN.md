@@ -27,6 +27,14 @@ combat and deposited 0.8% less. Two retreats still took
 more than six minutes. The army blocked other attacks
 while it was trying to get home.
 
+[Passing the rally point to the engine](CLASSIC_STALLED_RETURNS.md)
+after three minutes shortened a 39-minute walk to five.
+The next raid used 24 of the 26 survivors and Classic
+won nearly 23 minutes sooner. On a second map, rounding the
+group's position had kept 41 soldiers on the road. After
+three minutes we checked the exact mean position as well.
+They joined the home force three minutes earlier.
+
 ## Sending crews to upgrade buildings
 
 [Tracing each crew](CLASSIC_CAPITOL_CREWS.md) found five
