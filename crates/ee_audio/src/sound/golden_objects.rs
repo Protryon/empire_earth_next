@@ -132,15 +132,13 @@ fn next_ts() -> i32 {
 /// The fakes `sound::sys` hands to the objects under `cfg(test)`.
 pub(crate) mod fakes {
     pub(crate) use super::{
-        ee_soundcpp_verify, ee_util_register_shutdown, event_clear, event_free, event_new, event_set, event_wait,
-        event_wait_any, first_module, general_midi_set, load_plugin, module_unload, next_module, pool_used, read_file,
-        read_plat_file, round_to_nearest, sleep, thread_free, thread_set_name, thread_spawn, Event, Loader, Lock,
-        Performance, Segment, Thread,
+        ee_soundcpp_verify, event_clear, event_free, event_new, event_set, event_wait, event_wait_any, first_module,
+        general_midi_set, load_plugin, module_unload, next_module, pool_used, read_file, read_plat_file,
+        round_to_nearest, sleep, thread_free, thread_set_name, thread_spawn, Event, Loader, Lock, Performance, Segment,
+        Thread,
     };
 }
 
-/// ee_util's shutdown list: `mixerobj::initialize` is not part of the golden.
-pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) {}
 /// The fakes' Thread System objects: indexes into the world's tables (1-based).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Event(usize);

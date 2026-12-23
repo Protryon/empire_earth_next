@@ -739,3 +739,8 @@ rallyhome rallysize +
 rallycount rallysize +
 rallyreach rallycount +
 steelguard gearline militia@47154a0c78 +rallysize +rallycount
+enemywatch - army@47154a0c78 +
+sightfight - army@47154a0c78 +
+sightboth sightfight +
+sightunitwatch enemywatch +
+seenguard steelguard +sightfight +sightboth

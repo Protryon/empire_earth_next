@@ -451,7 +451,7 @@ pub(crate) fn place_entry(
                 game::region_membership(
                     owner,
                     class,
-                    unit.raw_u64(),
+                    Some(unit),
                     crate::cp::influence::InfluenceChange::Place,
                     sim_world,
                 );

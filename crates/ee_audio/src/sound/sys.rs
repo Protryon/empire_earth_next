@@ -83,10 +83,6 @@ mod platform {
         ee_base::fs::spec::read_spec_bytes(file.as_file().as_spec()).map(|(_name, bytes)| bytes)
     }
 
-    pub(crate) fn ee_util_register_shutdown(function: fn(bool)) {
-        ee_base::util::system::register_shutdown(function);
-    }
-
     /// The game's one mixer. The headless simulation's mixes on the game's clock, so its sounds end at the same game
     /// time in every run.
     pub(crate) fn load_plugin(settings: &Arc<OutputSettings>) -> Arc<dyn MixerPlugin> {

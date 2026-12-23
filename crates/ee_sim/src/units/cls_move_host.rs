@@ -154,11 +154,11 @@ impl RoutePlan {
             Self::Dock(class) => class,
             Self::OrientAndDock(orientation) => step.orient_on_deck(orientation),
         };
-        let mut note = super::ucn_noted::dock_inputs(step.world, class, UnitHandle::opt_u64(unit));
+        let mut note = super::ucn_noted::dock_inputs(step.world, class, unit);
         let to = super::cls_carrier_host::dock_target(&mut step);
         mv::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
         if note.is_on() {
-            note.s(step.world, UnitHandle::opt_u64(unit));
+            note.s(step.world, unit);
         }
         Some(FollowUp::Dock(note))
     }
@@ -181,9 +181,7 @@ impl RoutePlan {
                         sim_world,
                     );
                 }
-                Some(FollowUp::Airfield(class, flight, start)) => {
-                    start.finish(owner, class, UnitHandle::opt_u64(unit), flight, sim_world)
-                }
+                Some(FollowUp::Airfield(class, flight, start)) => start.finish(owner, class, unit, flight, sim_world),
                 Some(FollowUp::Centre(action)) => match action {
                     super::uc_create::CentreMove::Step(t) => {
                         super::uu_body::game::update_tile(owner, unit, &t.m, sim_world);
@@ -579,7 +577,7 @@ impl MoveHost for ClsGame<'_> {
         unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
-        crate::units::uck_kinds::game::action_changed_in(self.owner, class, UnitHandle::opt_u64(unit), sim_world);
+        crate::units::uck_kinds::game::action_changed_in(self.owner, class, unit, sim_world);
     }
     fn route_to_goal(
         &mut self,
