@@ -239,3 +239,33 @@ the visible attacker. Skip workers with an attacker of their
 own. Update the job list only on an accepted order. The likely
 failure modes are finding no one nearby, losing a more useful
 worker or interrupting construction by delaying wood deliveries.
+
+## Second independent comparison
+
+Keep the registered 1225–1240 seats, time limit and four offsets
+and use current hospital Classic on both sides. Run the control
+and three separate interventions. Lock them before inspecting these
+games. Verify matching openings, including the ineffective cases.
+Extend one-sided timeouts and compare all four rolls with zero alone.
+
+* The primary economic test is a local survey with fewer than
+  three crews on a needed metal (Third). If it fails to trigger on
+  the five shortage cases, use the earlier two-crew rule (Search).
+  Count mines with full crews by minute 90, first assignments to
+  new sites, iron and gold deliveries and any delay to Bronze.
+  Check towns that already have enough metal for unnecessary trips.
+* Test the earlier response to six raiders (Call). Count deaths
+  in the two and ten minutes after a new order on both sides,
+  later launches by the opponent, and the worst citizen toll
+  over four rolls. Track military losses too.
+* Repeat waiting on a distant wall repair under fire (Hold).
+  Count exposed workers, breaches, later losses elsewhere and
+  buildings. Test the woodcutter alternative on its development
+  cases separately.
+
+Retain all 16 maps for each comparison. Use one reporting clock
+per map across the policies and offsets. Repeat with just the
+control and each alternative to check whether a different
+policy's early finish truncated the comparison. Reserve 1241–1256
+for a single frozen policy if justified. Treat the secondary tests
+and all subgroup comparisons as exploratory.

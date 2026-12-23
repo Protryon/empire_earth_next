@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+The [scout handoff](CLASSIC_SCOUT_HANDOFF.md) eliminated every
+recorded attack naming the dog first. On 16 fresh maps Classic
+knew about 79 iron sites by minute 30, up from 63. Only one
+more local site was known by minute 45. Citizen losses rose
+and the win count stayed the same. We are testing both seats
+before changing the default.
+
 The [first screen](CLASSIC_ROLL_SCREEN.md) found a gain from
 local scouting when metal was scarce. On five selected maps
 the number of games with three fully staffed iron sites by

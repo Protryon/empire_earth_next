@@ -172,9 +172,10 @@ def comparison(root, seed, reference, choices, offsets, controls=(), eyes=None):
             for key in ("dog_paid_ms", "dog_id", "claim_ms"):
                 if handoff[key] != before[key]:
                     raise ValueError(f"dog acquisition changed on {seed}")
-            if arm != reference and (before["claim_ms"] is None or before["role"] == "none"):
-                audit.check_replay(base[i], game.path, observation="scout.roster")
             change = audit.compare(game, base[i], earliest=before["claim_ms"] or clock)
+            unchanged = before["claim_ms"] is None or before["role"] == "none" or change["order_ms"] is None
+            if arm != reference and unchanged:
+                audit.check_replay(base[i], game.path, observation="scout.roster" if reference == "roster" else None)
             epochs = game.game[3][game.seat]
             extra = dict(got_copper_ms=epochs.get(2), got_bronze_ms=epochs.get(3))
             if eyes and i == 0:
