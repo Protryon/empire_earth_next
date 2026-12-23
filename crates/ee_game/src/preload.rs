@@ -293,7 +293,7 @@ pub fn ee_preload_construct(
     let loader = owner.preload.start(|| {
         let queue = owner.preload.clone();
         let thread = SCHEDULER
-            .spawn(0, move || {
+            .spawn("loader", 0, move || {
                 ee_preload_main(Dispatch { owner, queue: &queue });
             })
             .map_err(|_| ())?;
@@ -308,7 +308,6 @@ pub fn ee_preload_construct(
     };
     loader.thread.set_priority(priority);
     loader.created.wait();
-    loader.thread.set_name("DataPreLd");
 }
 
 /// Unregister the preloader that was shut down.

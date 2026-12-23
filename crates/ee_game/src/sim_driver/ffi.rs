@@ -98,7 +98,8 @@ pub fn sim_main(owner: &'static crate::sim_world::WorldCell, args: &[String]) ->
 /// The driver's thread started (EERun, after the engine and the threads are up, before the UI loop).
 pub fn ee_sim_driver_start(owner: &'static crate::sim_world::WorldCell) {
     if let Some(d) = driver::driver() {
-        std::thread::spawn(move || d.drive(owner));
+        let driver = std::thread::Builder::new().name("driver".into());
+        driver.spawn(move || d.drive(owner)).expect("the driver's thread");
     }
 }
 

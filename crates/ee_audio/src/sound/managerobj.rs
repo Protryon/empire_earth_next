@@ -318,15 +318,12 @@ fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: u
     });
 
     let scavenged = Arc::clone(&manager);
-    let thread = sys::thread_spawn(Box::new(move || scavenger(&scavenged)), 0);
+    let thread = sys::thread_spawn("SoundScavngr", Box::new(move || scavenger(&scavenged)), 0);
     sys::verify(
         thread.is_some(),
         "TSScheduler::CreateThread(this->mScavengerThread, SESoundManager::Scavenger, this) == keseOK",
         255,
     );
-    if let Some(thread) = &thread {
-        sys::thread_set_name(thread, "SoundScavngr");
-    }
     *manager.thread.lock() = thread;
     Some(engine().managers.lock().insert(manager))
 }

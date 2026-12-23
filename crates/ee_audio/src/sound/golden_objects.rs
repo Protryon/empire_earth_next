@@ -134,8 +134,7 @@ pub(crate) mod fakes {
     pub(crate) use super::{
         ee_soundcpp_verify, event_clear, event_free, event_new, event_set, event_wait, event_wait_any, first_module,
         general_midi_set, load_plugin, module_unload, next_module, pool_used, read_file, read_plat_file,
-        round_to_nearest, sleep, thread_free, thread_set_name, thread_spawn, Event, Loader, Lock, Performance, Segment,
-        Thread,
+        round_to_nearest, sleep, thread_free, thread_spawn, Event, Loader, Lock, Performance, Segment, Thread,
     };
 }
 
@@ -253,9 +252,10 @@ pub(crate) fn event_wait_any(events: &[&Event], timeout: u32) -> WaitAny {
         r => WaitAny::Set(r as usize),
     }
 }
-pub(crate) fn thread_spawn(f: Box<dyn Fn() + Send + 'static>, stack: u32) -> Option<Thread> {
+pub(crate) fn thread_spawn(name: &str, f: Box<dyn Fn() + Send + 'static>, stack: u32) -> Option<Thread> {
     let id = next_ts();
     t(format!("th+{id}/{stack}/0"));
+    t(format!("name{id}={name}")); // the original's next step
     let f = std::sync::Mutex::new(f);
     w(|w| w.last_thread = Some(Arc::new(move || (f.lock().unwrap_or_else(|e| e.into_inner()))())));
     Some(Thread(w(|w| alloc(&mut w.threads, TsThread { id }))))
@@ -264,10 +264,6 @@ pub(crate) fn thread_free(th: &Thread) {
     if let Some(th) = w(|w| w.threads.get_mut(th.0 - 1).and_then(Option::take)) {
         t(format!("th-{}", th.id));
     }
-}
-pub(crate) fn thread_set_name(th: &Thread, name: &str) {
-    let id = w(|w| w.threads[th.0 - 1].as_ref().unwrap().id);
-    t(format!("name{id}={name}"));
 }
 
 // ---- the platform, the engine's leaves
