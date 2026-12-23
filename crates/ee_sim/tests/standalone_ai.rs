@@ -3153,12 +3153,19 @@ fn install_test_graphics<const N: usize>(world: &mut World, names: [&[u8]; N]) {
 
 #[test]
 fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
-    use ee_sim::{ids::ClassId, world::unit_class_fields::GraphicObjectHandle};
+    use ee_sim::{
+        ids::ClassId,
+        units::{
+            goal_calls, goal_obj,
+            rust_goal::{GoalAction, GoalArgs},
+        },
+        world::unit_class_fields::GraphicObjectHandle,
+    };
     const FOUNDATION_1: usize = 0x136;
     let (store, player, worker) = citizen_session(10, true);
     let me = PlayerId::new(1).unwrap();
     let [(_, foundation), (_, wall)] = store.update(|world| {
-        // Half the wall's 100 points for each second of work.
+        // Twenty steps of work build the wall.
         let stats = world.player(me).unwrap().objects.upgrades.clone();
         world.upgrade_mut(stats[17]).unwrap().fields.mWorkRate = 100;
         world.upgrade_mut(stats[32]).unwrap().fields.mBuildTimeScale = 1.;
@@ -3186,28 +3193,19 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
             Some((unit.unit.mHitPoints, unit.physical_model.model))
         })
     };
-    let mut replies = ReplyReplay::default();
-    play(&store, 1, &mut replies);
+    play(&store, 1, &mut ReplyReplay::default());
     assert_eq!(piece(), Some((1, Some(foundation))));
-    let worked = (2..200).find_map(|tick| {
-        play(&store, tick, &mut replies);
-        if tick < 6 || tick % 40 == 0 {
-            store.inspect(|world| {
-                let u = world.units().get_by_handle(worker).unwrap();
-                eprintln!("DIAG {tick} at {:?} act {}", (u.rts.mTileX, u.rts.mTileY), u.complex.mCurrentPhysicsAction);
-                for q in 0..2 {
-                    if let Some(q) = u.owned_goal_queue(q) {
-                        eprintln!("  queue {:?}", q.timer);
-                        for g in &q.goals {
-                            eprintln!("  goal {:?}", g.and_then(|g| world.goals().get(g)));
-                        }
-                    }
-                }
-            });
-        }
-        piece().filter(|&(points, _)| points > 1)
+    // The fixture's citizen has no unit script, so nothing moves it to the site. Its work is asked for directly.
+    let worker = UnitHandle::from_u64(worker);
+    store.update(|world| {
+        let site = world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32))).unwrap().1;
+        let site = UnitHandle::from_u64(site.as_handle());
+        let goal = goal_calls::build_in(store.as_ref(), true, Some(player), site, world);
+        goal_obj::invoke_in(store.as_ref(), goal, GoalAction::Work, GoalArgs::Unit(worker), world);
     });
-    assert_eq!(worked.expect("work on the foundation").1, Some(wall));
+    let (points, model) = piece().unwrap();
+    assert!((2..100).contains(&points), "{points}");
+    assert_eq!(model, Some(wall));
     retire(&store, player);
 }
 
