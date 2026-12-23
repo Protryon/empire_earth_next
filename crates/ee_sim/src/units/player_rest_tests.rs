@@ -585,7 +585,7 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
         let mut pl = Box::new(crate::world::Player::new());
         pl.lists = Some(Box::default());
         let handle = world.register_unplaced_player(pl);
-        world.stage_player(slot, handle.raw());
+        world.stage_player(slot, handle);
         slot
     });
     let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
@@ -594,7 +594,7 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
         add_to_repatrol(&mut world, unit);
     }
     for slot in [first, second] {
-        let pl = world.player_by_handle(world.player_handle(slot)).unwrap();
+        let pl = world.player_by_handle(world.player_key(slot)).unwrap();
         assert_eq!(pl.lists.as_ref().unwrap().repatrol, [unit]);
     }
     assert_eq!(world.units().holders(id), Some(3));

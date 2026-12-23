@@ -1161,11 +1161,11 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x40), 16);
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x240), 25);
     world.groups_mut().remove(id);
-    let dump = PlayerGroups::in_world(&world, handle.raw_u64()).unwrap().dump();
+    let dump = PlayerGroups::in_world(&world, handle).unwrap().dump();
     assert_eq!(dump.selected, Some(Vec::new()));
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 0);
     world.player_by_handle_mut(handle).unwrap().objects.mActiveGroup = Default::default();
-    assert_eq!(PlayerGroups::in_world(&world, handle.raw_u64()).unwrap().dump().selected, None);
+    assert_eq!(PlayerGroups::in_world(&world, handle).unwrap().dump().selected, None);
 }
 
 /// Wire IDs keep empty slots distinct from stale, nonzero handles.

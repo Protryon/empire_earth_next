@@ -366,7 +366,7 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
 
     let second_staged_handle =
         crate::ids::PlayerHandle::from_u64(second.register_unplaced_player(make_cp(22)).raw_u64()).unwrap();
-    second.stage_player(slot, second_staged_handle.raw());
+    second.stage_player(slot, second_staged_handle);
 
     // Same slot index in both worlds resolves only installed players for `Slot`/`Installed`,
     // while `Owner::Player` also finds staged players in its owning world only.

@@ -198,8 +198,8 @@ mod tests {
         let mut groups = go::GroupRestore::new(vec![vec![], vec![], vec![running], vec![pending]]);
         assert!(groups.advance(&mut world).is_none());
         let player = world.player_key(seat).unwrap();
-        let running = world.player_groups(player.raw_u64(), go::GroupList::Running)[0];
-        let pending = world.player_groups(player.raw_u64(), go::GroupList::Pending)[0];
+        let running = world.player_groups(player, go::GroupList::Running)[0];
+        let pending = world.player_groups(player, go::GroupList::Pending)[0];
         assert_eq!(world.groups().get(running).unwrap().units, crate::ids::UnitHandle::known([second, first]));
         assert_eq!(world.groups().get(pending).unwrap().units, crate::ids::UnitHandle::known([first]));
         assert_eq!(world.snapshot(first).active_group, Some(pending));
@@ -223,7 +223,7 @@ mod tests {
             world.set_player(owner, Box::new(Player::new()));
             world.initialize_player_groups(owner);
         }
-        let slots = world.player_group_slots(world.player_handle(seat));
+        let slots = world.player_group_slots(world.player_key(seat));
         let own = register(&mut world, seat, 1, 0.001);
         let zero = register(&mut world, seat, 2, 0.);
         let foreign = register(&mut world, other, 1, 1.);

@@ -743,7 +743,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     let mut p = Box::new(crate::world::Player::new());
     p.lists = Some(Box::default());
     w.set_player(id, p);
-    let player = w.player_handle(id);
+    let player = w.player_key(id);
     let (key, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (other, second) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let start = w.units().holders(key).unwrap();
@@ -751,11 +751,11 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     let mut record = crate::world::UnitClass::new();
     record.links.mAttachedEffect = crate::world::unit_class_fields::GraphicEffectHandle::from_raw(55);
     let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(2), record);
-    assert!(Publication::Pending { player: PlayerHandle::from_u64(player), unit: UnitHandle::from_u64(unit) }
+    assert!(Publication::Pending { player: player, unit: UnitHandle::from_u64(unit) }
         .publish(&mut w, Some(class))
         .is_none());
     assert!(Publication::Place {
-        player: PlayerHandle::from_u64(player),
+        player: player,
         unit: UnitHandle::from_u64(second),
         creator: None,
         complex: UnitHandle::from_u64(second),
@@ -793,7 +793,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mUnitType = UNIT_TYPE_AIRPORT as u32;
     let (_, third) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let Airport { unit, keep, foundation, player: slot, plan } = Publication::Place {
-        player: PlayerHandle::from_u64(player),
+        player: player,
         unit: UnitHandle::from_u64(third),
         creator: None,
         complex: UnitHandle::from_u64(third),

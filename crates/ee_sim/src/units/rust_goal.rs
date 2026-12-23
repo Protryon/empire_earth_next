@@ -3565,7 +3565,7 @@ mod work_site_tests {
         let mut human = Box::new(crate::world::Player::new());
         human.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
         let owner_handle = world.name_player(&mut human);
-        world.stage_player(owner, owner_handle.raw());
+        world.stage_player(owner, owner_handle);
         let (first, first_handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let (second, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         for id in [first, second] {

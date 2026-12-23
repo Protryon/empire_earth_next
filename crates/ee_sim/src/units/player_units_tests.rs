@@ -890,7 +890,7 @@ fn pending_entries_are_reloaded_after_each_add() {
         assert_eq!(UnitQuery::Pending { player: Some(player), index: 2 }.resolve(w), UnitHandle::from_u64(13));
         assert_eq!(UnitQuery::Pending { player: Some(player), index: 3 }.resolve(w), None);
     });
-    owner.update(|w| drop(w.take_player_by_addr(player.raw())));
+    owner.update(|w| drop(w.take_player_by_addr(player)));
 }
 
 #[test]
@@ -928,7 +928,7 @@ fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
     });
     visit_pending(owner, player.raw_u64(), add, |_, _| panic!("no units queued"));
     owner.update(|w| {
-        let p = w.take_player_by_addr(player.raw()).unwrap();
+        let p = w.take_player_by_addr(player).unwrap();
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running, [crate::ids::GroupId::from_parts(20, 1), crate::ids::GroupId::from_parts(21, 1)]);
         assert!(groups.pending.is_empty());
@@ -1230,7 +1230,7 @@ fn deferred_owner_follows_staged_installed_and_removed_players() {
     player.rts.mPlayerID = 7;
     player.lists = Some(Box::<EeUnitsPlayerLists>::default());
     let staged = world.register_unplaced_player(player);
-    world.stage_player(slot, staged.raw());
+    world.stage_player(slot, staged);
     assert_eq!(source().resolve_key(&world), Some(staged));
     assert_eq!(query.resolve(&world).owner().unwrap().raw_id(), 7);
     assert_eq!(queue_kill_in(&mut world, source(), handle, false), Some(()));

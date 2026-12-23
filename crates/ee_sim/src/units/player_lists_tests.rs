@@ -175,7 +175,7 @@ fn off_map_edits_follow_the_staged_owner_and_the_last_matching_entry() {
     p.lists = Some(lists);
     let handle = world.register_unplaced_player(p);
     assert_eq!(set_reason_in(&mut world, unit, -7), None);
-    world.stage_player(slot, handle.raw());
+    world.stage_player(slot, handle);
     assert_eq!(set_reason_in(&mut world, unit, -7), Some(()));
     let records = &world.player_by_handle(handle).unwrap().lists.as_deref().unwrap().off_map;
     assert_eq!((records[0].mReason, records[1].mReason), (0, -7));
@@ -198,7 +198,7 @@ fn initial_chat_checks_staged_allies_and_ignores_stale_handles() {
     assert!(!has_human_ally(&world, player));
     world.player_by_handle_mut(ally).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
     assert!(has_human_ally(&world, player));
-    let _removed = world.take_player_by_addr(ally.raw()).unwrap();
+    let _removed = world.take_player_by_addr(ally).unwrap();
     assert!(!has_human_ally(&world, player));
     assert!(!has_human_ally(&world, PlayerHandle::fixture(999)));
 }
@@ -249,7 +249,7 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
     assert!(owner.inspect(|world| player_area_snapshot(world, player).towns).is_empty());
     assert_eq!(snapshot[0].hull, [vertex]);
     owner.update(|world| {
-        world.take_player_by_addr(player.raw()).unwrap();
+        world.take_player_by_addr(player).unwrap();
     });
     assert_eq!(center_x(1), None);
     assert_eq!(owner.inspect(|world| active_group(world, player)), None);

@@ -187,13 +187,13 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
         player.lists = Some(Box::default());
         player.lists.as_mut().unwrap().herds.push(Some(herd));
         world.set_player(slot, player);
-        (world.player_handle(slot), herd)
+        (world.player_key(slot).unwrap(), herd)
     };
     let mut source = crate::World::new();
     let (owner, herd) = install(&mut source);
     let (_, town) = source.towns_mut().alloc_town(owner);
     source.towns_mut().get_mut(town).unwrap().town.mTownID = 17;
-    slots_mut(&mut source, PlayerHandle::from_u64(owner).unwrap()).push(Some(town));
+    slots_mut(&mut source, owner).push(Some(town));
     let mut record = EeAStarCmRecord::new();
     record.last_serial = 101;
     for (handle, serial) in [(crate::ids::AreaRef::Town(town), 43), (crate::ids::AreaRef::Herd(herd), 22)] {
@@ -211,11 +211,11 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     let mut restored = EeAStarCmRecord::new();
     let unmatched = restored.restore_loaded_in(&mut dst, &encoded).unwrap();
     assert!(!unmatched.all_player_areas_matched());
-    stage_native(&mut dst, PlayerHandle::from_u64(owner).unwrap(), &[saved]).unwrap();
+    stage_native(&mut dst, owner, &[saved]).unwrap();
     let status = restored.restore_loaded_in(&mut dst, &encoded).unwrap();
     assert!(status.all_player_areas_matched());
     restored.finish_region_restore(status);
-    assert_eq!(restored.tables().area(43), slots(&dst, PlayerHandle::from_u64(owner).unwrap())[0].map(Into::into));
+    assert_eq!(restored.tables().area(43), slots(&dst, owner)[0].map(Into::into));
     assert_eq!(restored.tables().area(22), Some(herd.into()));
     assert_eq!(restored.last_serial, 101);
 }

@@ -210,7 +210,7 @@ fn staged_owner_visibility_keeps_exploration_distinct_from_raw_tile_counts() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
     let player = w.register_unplaced_player(player);
-    w.stage_player(id, player.raw());
+    w.stage_player(id, player);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mPlayer = Some(id);
     let (_, unit) = w.units_mut().insert(unit, true);

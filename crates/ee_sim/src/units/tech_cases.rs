@@ -708,7 +708,7 @@ mod slot_tests {
         let mut owner = Box::new(crate::world::Player::new());
         owner.objects.mTechnologies = Some(tree);
         let player = world.register_unplaced_player(owner);
-        world.stage_player(slot, player.raw());
+        world.stage_player(slot, player);
         let staged = ResearchOwner::read(&world, handle).unwrap();
         assert_eq!(staged.player, player);
         assert_eq!(staged.current(&world), Some((0, None)));

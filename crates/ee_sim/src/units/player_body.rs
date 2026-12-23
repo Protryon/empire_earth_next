@@ -2467,8 +2467,8 @@ mod selection_transaction_tests {
                 let handle = w.name_player(&mut pl);
                 w.set_player(slot, pl);
 
-                w.towns_mut().insert_town_for_test(TOWN_A, handle.raw_u64());
-                w.towns_mut().insert_town_for_test(TOWN_B, handle.raw_u64());
+                w.towns_mut().insert_town_for_test(TOWN_A, handle);
+                w.towns_mut().insert_town_for_test(TOWN_B, handle);
                 w.towns_mut().get_mut(TOWN_A).unwrap().town.mValue = town_val;
                 w.towns_mut().get_mut(TOWN_B).unwrap().town.mValue = town_val + 1;
                 w.areas_mut().insert_herd_for_test(HERD, 9);

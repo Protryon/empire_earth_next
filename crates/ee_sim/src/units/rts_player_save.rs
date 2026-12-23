@@ -559,7 +559,7 @@ mod tests {
 
     use crate::world::game_hooks::TestOwner;
 
-    fn roster(fields: EeUnitsRtsPlayerFields, count: usize) -> (TestOwner, u64, Vec<u64>) {
+    fn roster(fields: EeUnitsRtsPlayerFields, count: usize) -> (TestOwner, PlayerHandle, Vec<u64>) {
         let mut world = crate::World::new();
         let class = crate::ids::ClassId::new(5);
         let mut cls = crate::world::unit_class::UnitClass::new();
@@ -585,22 +585,20 @@ mod tests {
             pl.buckets[5] = EeRtsUnitBucket { first: crate::ids::UnitHandle::from_u64(first), count: count as u32 };
         }
         let player = world.register_unplaced_player(pl);
-        (TestOwner(std::sync::Mutex::new(world)), player.raw_u64(), units)
+        (TestOwner(std::sync::Mutex::new(world)), player, units)
     }
 
     fn load(file: &mut File, fields: &mut EeUnitsRtsPlayerFields, major: u32, minor: u32) -> i32 {
         let (owner, player, _) = roster(*fields, 0);
-        let result = (&owner as &dyn GameWorld).update(|sim_world| {
-            load_player(&owner, PlayerHandle::from_u64(player).unwrap(), file, (major, minor), sim_world)
-        });
+        let result =
+            (&owner as &dyn GameWorld).update(|sim_world| load_player(&owner, player, file, (major, minor), sim_world));
         *fields = owner.0.lock().unwrap().player_by_handle(player).unwrap().rts;
         result
     }
 
     fn save(file: &mut File, fields: &EeUnitsRtsPlayerFields) -> i32 {
         let (owner, player, _) = roster(*fields, fields.mUnitCount as usize);
-        (&owner as &dyn GameWorld)
-            .update(|sim_world| save_player(&owner, PlayerHandle::from_u64(player).unwrap(), file, sim_world))
+        (&owner as &dyn GameWorld).update(|sim_world| save_player(&owner, player, file, sim_world))
     }
 
     #[test]
@@ -609,12 +607,8 @@ mod tests {
             let (owner, player, mut units) = roster(sample(), count);
             let mut file = File::default();
             assert_eq!(
-                (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| save_player(
-                    &owner,
-                    PlayerHandle::from_u64(player).unwrap(),
-                    &mut file,
-                    sim_world
-                )),
+                (&owner as &dyn crate::world::game_hooks::GameWorld)
+                    .update(|sim_world| save_player(&owner, player, &mut file, sim_world)),
                 OK
             );
             if count > 1 {
@@ -625,12 +619,8 @@ mod tests {
         let (owner, player, units) = roster(sample(), 4);
         let mut file = File { fail_unit: Some(units[3]), ..Default::default() };
         assert_eq!(
-            (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| save_player(
-                &owner,
-                PlayerHandle::from_u64(player).unwrap(),
-                &mut file,
-                sim_world
-            )),
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| save_player(&owner, player, &mut file, sim_world)),
             7
         );
         assert_eq!(file.saved, [units[0], units[3]]);
@@ -642,12 +632,8 @@ mod tests {
         let (owner, player, units) = roster(sample(), 4);
         let mut file = File { relink: true, ..Default::default() };
         assert_eq!(
-            (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| save_player(
-                &owner,
-                PlayerHandle::from_u64(player).unwrap(),
-                &mut file,
-                sim_world
-            )),
+            (&owner as &dyn crate::world::game_hooks::GameWorld)
+                .update(|sim_world| save_player(&owner, player, &mut file, sim_world)),
             OK
         );
         assert_eq!(file.saved, [units[0], units[2], units[0], units[1]]);
@@ -861,16 +847,7 @@ mod tests {
         let (owner, player, _) = roster(Default::default(), 0);
         let session: &dyn GameWorld = &owner;
         session.update(|world| world.player_by_handle_mut(player).unwrap().lists = Some(Box::default()));
-        assert_eq!(
-            session.update(|sim_world| load_player(
-                session,
-                PlayerHandle::from_u64(player).unwrap(),
-                &mut f,
-                (0, 0x118),
-                sim_world
-            )),
-            7
-        );
+        assert_eq!(session.update(|sim_world| load_player(session, player, &mut f, (0, 0x118), sim_world)), 7);
         assert!(f.log.ends_with(&[LoadUnit, Repair, AddPending]));
         session.inspect(|world| {
             let pl = world.player_by_handle(player).unwrap();

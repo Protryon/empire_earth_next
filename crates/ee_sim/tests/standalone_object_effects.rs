@@ -2892,7 +2892,7 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
         world.set_standalone_rate(2, 1.);
         install_task_map(&mut world);
         install_path_point(&mut world, slot);
-        let player = world.player_handle(slot);
+        let player = world.player_key(slot);
         let (_, handle) = world.towns_mut().alloc_town(player);
         let town = world.towns_mut().get_mut(handle).unwrap();
         town.town.mTownID = id;
@@ -2901,21 +2901,11 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
         (world, handle)
     };
     let (mut source, original) = make(3);
-    let player = source.player_handle(slot);
+    let player = source.player_key(slot).unwrap();
     let manager = source.scenario_mut().new_manager();
     let owner = WorldStore::new(source);
-    owner.update(|sim_world| {
-        refresh_town_groups_in(&owner, ee_sim::ids::PlayerHandle::from_u64(player).unwrap(), sim_world)
-    });
-    owner.update(|sim_world| {
-        ee_sim::units::player_units::add_pending_units(
-            &owner,
-            ee_sim::ids::PlayerHandle::from_u64(player).unwrap(),
-            false,
-            true,
-            sim_world,
-        )
-    });
+    owner.update(|sim_world| refresh_town_groups_in(&owner, player, sim_world));
+    owner.update(|sim_world| ee_sim::units::player_units::add_pending_units(&owner, player, false, true, sim_world));
     owner.update(|sim_world| ee_sim::app::active::flush_scenario(&owner, manager, sim_world));
     owner.update(|sim_world| ee_sim::app::active::update_active_units(&owner, sim_world));
     let bytes = owner.inspect(|world| {

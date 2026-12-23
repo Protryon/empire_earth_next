@@ -725,7 +725,7 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     let mut pl = Box::new(crate::world::player::Player::new());
     pl.rts.mPlayerID = 2;
     world.set_player(pid, pl);
-    let pl_handle = world.player_handle(pid);
+    let pl_handle = world.player_key(pid);
 
     let mut map = Box::new(crate::world::map::Map::new(1.0));
     map.rts.mSize = 2;
@@ -911,7 +911,7 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     assert_eq!(read(&first, player), Some(3));
     assert_eq!(read(&second, player), None);
     let slot = crate::ids::PlayerId::new(1).unwrap();
-    first.stage_player(slot, handle.raw());
+    first.stage_player(slot, handle);
     assert_eq!(read(&first, player), Some(3));
     first.install_player_from_handle(slot, handle);
     assert_eq!(read(&first, player), Some(3));
@@ -946,7 +946,7 @@ fn player_view_validates_staged_slots_before_install() {
     world.stage_player(slot, crate::ids::PlayerHandle::fixture(1));
     assert!(PlayerView::from_slot_in(&world, slot).is_none());
     let addr = world.register_unplaced_player(Box::new(crate::world::player::Player::new()));
-    world.stage_player(slot, addr.raw());
+    world.stage_player(slot, addr);
     assert!(PlayerView::from_world(&world, slot).is_none());
     assert_eq!(PlayerView::from_slot_in(&world, slot).unwrap().key(), addr);
     world.install_player_from_handle(slot, addr);
