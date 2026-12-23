@@ -879,11 +879,7 @@ fn load_game_variant(f: FileHandle) -> i32 {
 }
 fn load_world(f: FileHandle) -> i32 {
     let (status, rows) = read_rows(f, EeDataWorldEntry::SIZE, true, EeDataWorldEntry::from_bytes);
-    let speed = database::edit(|data| {
-        data.world_entries = rows;
-        data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedDefault as u32).mFloatValue
-    });
-    crate::gamecpp::records::edit_state(super::global_objects::state(), |r| r.mGameSpeed = speed);
+    database::edit(|data| data.world_entries = rows);
     status
 }
 fn load_family(

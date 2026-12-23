@@ -2,7 +2,6 @@
 //! interaction on the CPU renderer, fixture probe order, and pixel snapshots in `crates/ee_game/snapshots/`.
 
 use super::*;
-use crate::menu::menus::event_for_control;
 use iced_core::{Point, Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -81,7 +80,7 @@ fn new_texts_drop_hovered_campaign() {
 #[test]
 fn the_buttons_send_the_toolkit_forms_events() {
     for (b, id) in BUTTONS.iter().zip(TOOLKIT_EVENTS) {
-        assert_eq!(b.command.event(), event_for_control(id), "{}", b.key);
+        assert_eq!(MenuCommand::of_control(id), Some(b.command), "{}", b.key);
     }
 }
 
@@ -91,7 +90,7 @@ fn texts_come_from_the_host_in_the_games_language() {
     // the descriptions as the screen's open loaded them (the Pacific campaign's file does not load)
     let mut host = crate::menu::menus::fake::Rec::default();
     let menus = std::cell::RefCell::default();
-    crate::menu::menus::dispatch(&mut host, &menus, crate::menu::menus::EE_SCREENS_PC_OPEN, sim_world);
+    crate::menu::menus::execute(&mut host, &menus, MenuCommand::CampaignOpened, sim_world);
     host.calls.clear();
     let t = Texts::read(&mut host, &menus.borrow(), sim_world);
     assert_eq!(t.title, "S7056");
