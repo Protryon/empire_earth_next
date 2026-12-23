@@ -545,9 +545,7 @@ fn departure_rechecks_effects_after_each_destructor_before_stowing() {
 
 #[test]
 fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
-    use crate::units::{
-        cu_cargo::Stow, player_lists::EeUnitsOffMapInfo, player_objects::RtsUnitHandle, step::UnitStep,
-    };
+    use crate::units::{cu_cargo::Stow, obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo, step::UnitStep};
     let mut world = crate::World::new();
     let owner = crate::ids::PlayerId::new(1).unwrap();
     let mut piece = Box::new(crate::world::Unit::new(true));
@@ -558,7 +556,7 @@ fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
         .lists
         .get_or_insert_with(Default::default)
         .off_map
-        .push(EeUnitsOffMapInfo { mUnit: RtsUnitHandle::from_raw(unit as usize), ..Default::default() });
+        .push(EeUnitsOffMapInfo { mUnit: ImageLink::to(UnitHandle::from_u64(unit)), ..Default::default() });
     world.set_player(owner, player);
     for (destination, reason) in
         [(CleanupEnd::Spell(3), 3), (CleanupEnd::Cargo { carrier: None, method: Stow::Garrison }, 7)]

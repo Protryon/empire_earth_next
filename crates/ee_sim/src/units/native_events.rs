@@ -3,9 +3,9 @@
 use crate::{
     ids::{PlayerId, SavedUnitId},
     units::{
+        obj_fields::ImageLink,
         player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEvents},
         player_lists::EeUnitsOffMapInfo,
-        player_objects::RtsUnitHandle,
         player_units::player_unit_in,
     },
     World,
@@ -49,7 +49,11 @@ fn install(
     // entry has no reference. Duplicate entries hold independent references.
     let mut repaired = Vec::with_capacity(records.len());
     for mut record in records.iter().rev().copied() {
-        let raw = u32::try_from(record.mUnit.raw()).map_err(|_| "invalid native off-map ID")?;
+        let raw = match record.mUnit {
+            ImageLink::Saved(raw) => raw,
+            ImageLink::None => 0,
+            ImageLink::Live(_) => return Err("invalid native off-map ID"),
+        };
         if raw == u32::MAX {
             continue;
         }
@@ -63,7 +67,7 @@ fn install(
         if member.rts.mPlayer != Some(owner) || world.units().key_of(key) != member.key() {
             return Err("inconsistent native off-map member");
         }
-        record.mUnit = RtsUnitHandle::from_raw(member.as_handle() as usize);
+        record.mUnit = ImageLink::to(member.key());
         repaired.push((key, record));
     }
 
@@ -219,19 +223,15 @@ mod tests {
         player.buckets[7].first = crate::ids::UnitHandle::from_u64(handle);
         player.buckets[7].count = 1;
         world.set_player(seat, player);
-        let record = |id, time| EeUnitsOffMapInfo {
-            mUnit: RtsUnitHandle::from_raw(id as usize),
-            mTime: time,
-            mReason: 3,
-            mLocation: [4, 5],
-        };
+        let record =
+            |id, time| EeUnitsOffMapInfo { mUnit: ImageLink::Saved(id), mTime: time, mReason: 3, mLocation: [4, 5] };
         let a = record(saved.raw(), 10);
         let b = record(saved.raw(), 20);
         assert!(install(&mut world, seat, &[], &[record(saved.raw() + 1, 0), a]).is_err());
         assert_eq!(world.units().holders(key), Some(1));
         install(&mut world, seat, &[], &[a, record(u32::MAX, 0), b]).unwrap();
         let entries = &world.player(seat).unwrap().lists.as_ref().unwrap().off_map;
-        let resolved = crate::units::player_objects::RtsUnitHandle::from_raw(handle as usize);
+        let resolved = ImageLink::to(crate::ids::UnitHandle::from_u64(handle));
         assert_eq!(entries, &[EeUnitsOffMapInfo { mUnit: resolved, ..a }, EeUnitsOffMapInfo { mUnit: resolved, ..b }]);
         assert_eq!(world.units().holders(key), Some(3));
     }

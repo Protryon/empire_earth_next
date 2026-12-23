@@ -117,9 +117,7 @@ impl PreySearch {
             .handle_in(world)
             .or_else(|| fields.mLists.units.first().and_then(|&id| SavedMember(id).handle_in(world)));
         let mut herds = Vec::new();
-        if let Some(owner) =
-            PlayerHandle::from_u64(fields.mPlayer).and_then(|p| super::Owner::Installed(p).select_in(world))
-        {
+        if let Some(owner) = fields.mPlayer.live().and_then(|p| super::Owner::Installed(p).select_in(world)) {
             let p = crate::world::PlayerView::from_player(owner);
             for &handle in p.herds().iter().rev() {
                 if handle == hunter {
@@ -513,7 +511,9 @@ fn restore_link(world: &mut crate::World, saved: u32, herd: Option<HerdHandle>) 
 /// The unit holder increment and the herd link have no callbacks. Restore
 /// in reverse order, retaining the leader's separate reference last.
 pub(super) fn restore_roster(world: &mut crate::World, herd: Option<HerdHandle>, f: &mut super::herd::EeHerdFields) {
-    f.mPlayer = super::Owner::Slot(f.mPlayer as u32).select_in(world).map_or(0, |p| p.as_handle());
+    f.mPlayer = crate::units::obj_fields::ImageLink::to(
+        super::Owner::Slot(f.mPlayer.saved()).select_in(world).and_then(|p| p.key()),
+    );
     f.mAnimal = world.data().animal_handle(f.mAnimal as i32);
     let animal = world.data().animal_fields(f.mAnimal);
     if let Some(a) = animal {
@@ -1783,7 +1783,7 @@ mod tests {
         let mut player = Box::new(crate::world::Player::new());
         player.lists.get_or_insert_default().herds = vec![Some(prey)];
         let fields = crate::cp::herd::EeHerdFields {
-            mPlayer: w.name_player(&mut player).raw_u64(),
+            mPlayer: crate::units::obj_fields::ImageLink::Live(w.name_player(&mut player)),
             mLeader: 8,
             mTarget: 7,
             mAnimalID: 1,
@@ -2072,7 +2072,7 @@ mod tests {
         assert!(herd.mIsActive);
         assert_eq!(herd.mLists.units, [17]);
         assert_eq!((herd.mLeader, herd.mTarget, herd.mNumYoung, herd.mContinent), (17, 17, 1, 4));
-        assert_eq!(herd.mPlayer, world.player_handle(slot));
+        assert_eq!(herd.mPlayer, crate::units::obj_fields::ImageLink::to(world.player_key(slot)));
         assert_eq!(world.units().holders(key), Some(before + 3));
         assert_eq!(world.units().get(key).unwrap().complex.mHerd, Some(area));
     }
@@ -2085,10 +2085,15 @@ mod tests {
         let mut data = ee_data::tables::SimulationData::default();
         data.animals.push((ee_data::tables::EeDataAnimalFields { mHerdRadius: 9, ..Default::default() }, 0));
         world.install_data(std::sync::Arc::new(data));
-        let mut f = crate::cp::herd::EeHerdFields { mPlayer: 2, mAnimal: 0, mLeader: 42, ..Default::default() };
+        let mut f = crate::cp::herd::EeHerdFields {
+            mPlayer: crate::units::obj_fields::ImageLink::Saved(2),
+            mAnimal: 0,
+            mLeader: 42,
+            ..Default::default()
+        };
         f.mLists.units = vec![42, u32::MAX, 13];
         restore_roster(&mut world, Some(HerdHandle::fixture(37)), &mut f);
-        assert_eq!(f.mPlayer, world.player_handle(slot));
+        assert_eq!(f.mPlayer, crate::units::obj_fields::ImageLink::to(world.player_key(slot)));
         assert_eq!((f.mAnimal, f.mRadiusSquared, f.mLeader), (1, 81, u32::MAX));
         assert!(f.mLists.units.is_empty());
     }

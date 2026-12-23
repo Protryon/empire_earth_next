@@ -4,7 +4,7 @@
 use super::{Row, UnitArchive};
 use crate::{
     ids::{PlayerId, SavedUnitId, UnitHandle},
-    units::{player_lists::EeUnitsOffMapInfo, player_objects::RtsUnitHandle},
+    units::{obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo},
     world::unit::UnitsById,
     World,
 };
@@ -105,8 +105,7 @@ impl Cargo {
         for (seat, p) in world.players().filter(|(seat, _)| player.is_none_or(|slot| slot == *seat)) {
             let Some(lists) = p.lists.as_deref() else { continue };
             for rec in &lists.off_map {
-                let unit =
-                    ids.saved(world, UnitHandle::from_raw(rec.mUnit.raw())).map_err(|_| "unresolved off-map unit")?;
+                let unit = ids.saved(world, rec.mUnit.live()).map_err(|_| "unresolved off-map unit")?;
                 if unit.player() != Some(seat) {
                     return Err("foreign off-map passenger");
                 }
@@ -239,7 +238,7 @@ impl Cargo {
             }
             records.push(EeUnitsOffMapInfo {
                 mLocation: rec.tile,
-                mUnit: RtsUnitHandle::from_raw(handle.raw()),
+                mUnit: ImageLink::Live(handle),
                 mTime: rec.time,
                 mReason: rec.reason,
             });

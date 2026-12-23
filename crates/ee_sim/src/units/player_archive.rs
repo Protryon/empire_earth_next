@@ -263,7 +263,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             .off_map
             .iter()
             .map(|&r| {
-                let id = UnitHandle::from_raw(r.mUnit.raw()).map_or(u32::MAX, |unit| unit_id_in(w, unit) as u32);
+                let id = r.mUnit.live().map_or(u32::MAX, |unit| unit_id_in(w, unit) as u32);
                 (r, id)
             })
             .collect();

@@ -30,7 +30,8 @@ pub struct EeUnitsGhostFields {
     pub mU332: i16,
 }
 
-/// Whom an image shows, or who sees it. A loaded image has the number of its file until the first tick's repair.
+/// Whom an image shows, or who sees it; the player of a herd; a unit off the map. A loaded record has the number of its
+/// file until the first tick's repair.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ImageLink<H> {
     #[default]
@@ -53,7 +54,7 @@ impl<H: Copy> ImageLink<H> {
     }
 
     /// The number read from the file, 0 for a link that has none.
-    pub(super) fn saved(self) -> u32 {
+    pub(crate) fn saved(self) -> u32 {
         match self {
             Self::Saved(number) => number,
             Self::None | Self::Live(_) => 0,

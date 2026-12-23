@@ -17,17 +17,6 @@ pub const EE_UNITS_PLAYER_HOT_KEY_GROUPS: usize = 20;
 /// The air traffic controls, one per airport kind (`mAirTraffic`, indexed by a class's `mAirTrafficType - 1`)
 pub const EE_UNITS_PLAYER_AIR_TRAFFIC: usize = 4;
 
-pub(crate) use crate::world::unit_class_fields::define_opaque_handle as define_player_handle;
-
-define_player_handle! {
-    /// Opaque handle to the unit of an image: its handle, or its saved id while a game loads.
-    UnitPtrHandle;
-    /// Opaque handle to the unit of an off-map record: its handle, or its saved id while a game loads.
-    RtsUnitHandle;
-    /// Opaque handle to the player's `mUnitClassUpgrades` array.
-    UnitClassUpgradesHandle;
-}
-
 /// A player's owned narrow civilization filename. A missing record in an
 /// unconstructed player ignores writes and consumes no file data.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

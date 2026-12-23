@@ -1550,7 +1550,7 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
 }
 
 fn loaded_fortress() -> (World, [UnitId; 3]) {
-    use ee_sim::units::{player_lists::EeUnitsOffMapInfo, player_objects::RtsUnitHandle};
+    use ee_sim::units::{obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo};
     let (mut w, first) = actor();
     boarding_content(&mut w, false);
     let second = append_boarding_unit(&mut w, first, SavedUnitId::from_parts(owner(), 7), ClassId::new(18));
@@ -1566,7 +1566,7 @@ fn loaded_fortress() -> (World, [UnitId; 3]) {
         passenger.complex.mContainer = Some(carrier);
         let record = EeUnitsOffMapInfo {
             mLocation: [passenger.rts.mTileX, passenger.rts.mTileY],
-            mUnit: RtsUnitHandle::from_raw(passenger.as_handle() as usize),
+            mUnit: ImageLink::to(passenger.key()),
             mTime: time,
             mReason: 6,
         };
@@ -1614,7 +1614,7 @@ fn cargo_rebinds_both_directions_and_off_map_order_then_releases_once() {
         for (i, key) in [first, second].into_iter().enumerate() {
             assert_eq!(dest.units().get(key).unwrap().complex.mContainer, Some(carrier));
             assert_eq!(dest.units().holders(key), Some(3));
-            assert_eq!(records[i].mUnit.raw(), handles[i + 1].raw());
+            assert_eq!(records[i].mUnit, ImageLink::Live(handles[i + 1]));
             assert_eq!((records[i].mTime, records[i].mReason), (42 + i as u32, 6));
         }
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
