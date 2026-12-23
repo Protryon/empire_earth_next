@@ -1,4 +1,4 @@
--- TEST ONLY: a raid that retreats (docs/AI_LUA_UNITS.md §8, L2). Needs EE_AI_TEST_SPAWN=1 and the test folder as
+-- TEST ONLY: a raid that retreats (docs/Ai/AI_LUA_UNITS.md §8, L2). Needs EE_AI_TEST_SPAWN=1 and the test folder as
 -- EE_AI_SCRIPTS (sim_bench --ai-scripts tests/ai_units).
 --
 -- At 60 s the script puts 6 clubmen of its own 14 tiles from the idle human's town (on its own side) and sends them

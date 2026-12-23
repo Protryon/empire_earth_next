@@ -38,7 +38,7 @@ measures "further ahead at the cap", not winning. Default gains 0,0.2: ahead in 
 about their nominal values; the truncation at --max lowers both and turns the missing power into inconclusive runs.
 `oc` measures them on the benches' own outcome distribution: it resamples pairs from their pentanomial tilted to a
 mean gain of G0 - (G1 - G0), G0, the middle, G1 and G1 + (G1 - G0) and runs the truncated test --trials times each.
-On the 959 pairs of the recorded benches of docs/AI_RESEARCH.md §8.86-8.94 (W-L-C, defaults): gain -0.1: H0 always,
+On the 959 pairs of the recorded benches of docs/Ai/AI_RESEARCH.md §8.86-8.94 (W-L-C, defaults): gain -0.1: H0 always,
 after 22 pairs on average; 0: H1 0.3%, H0 94%, inconclusive 6%, 31 pairs; +0.05: H1 17%, H0 38%; +0.1: H1 58%, H0
 9%, inconclusive 33%, 48 pairs; +0.2: H1 97%, 35 pairs. With --stat ahead: 0: H1 4.5%; +0.2: H0 3.8%.
 """

@@ -1,4 +1,4 @@
--- The economy on the per-unit interface (docs/AI_LUA_UNITS.md §3, §11): the parts of a boom's economy that order
+-- The economy on the per-unit interface (docs/Ai/AI_LUA_UNITS.md §3, §11): the parts of a boom's economy that order
 -- single citizens. require("lib.econ_units"). Each function is called from the strategy step and keeps its state in
 -- a table of the script's memory (mem below); every one prints its own trace lines.
 local ERA = require("lib.era")
@@ -12,7 +12,7 @@ local function d2(x1, y1, x2, y2)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- A second town centre (balanced's economy.early_town_centers: 2, docs/AI_RESEARCH.md §8.29; STRATEGY_RESEARCH §4.2
+-- A second town centre (balanced's economy.early_town_centers: 2, docs/Ai/AI_RESEARCH.md §8.29; STRATEGY_RESEARCH §4.2
 -- item 5: "upgrade a settlement to a town centre for a second citizen producer"). A settlement filled with citizens
 -- (its garrison capacity, 5) becomes a town centre; the citizens are used up. Before the Bronze Age only up to `want`
 -- town centres and capitols (the owner: "one or two town centres are okay"; "upgrading a settlement to a capitol

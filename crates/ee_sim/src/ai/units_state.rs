@@ -1,4 +1,4 @@
-//! The per-unit Lua interface's state (`EECPUnitsState`, EECPNextUnits.cpp before; docs/AI_LUA_UNITS.md): the
+//! The per-unit Lua interface's state (`EECPUnitsState`, EECPNextUnits.cpp before; docs/Ai/AI_LUA_UNITS.md): the
 //! held set, the events, the swap forwarding, the enemy memory, the reflex switches, the per-step limits, the danger
 //! layers (threat, lost, influence) and the route over their cells, and the save block's state. The world owns
 //! each state. The computer player holds a generational key in `EEComputerPlayer::mUnitsState`.
