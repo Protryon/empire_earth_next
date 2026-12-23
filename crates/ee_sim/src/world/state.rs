@@ -87,6 +87,8 @@ pub struct World {
     /// the scenario editor's and its Test game's); the last is the active one.
     #[allow(clippy::vec_box)] // a map is large and the list hands it back whole
     maps: Vec<Box<Map>>,
+    /// The loaded game's maps while the game it replaces is torn down.
+    incoming_maps: Vec<Box<Map>>,
     areas: AreaTable,
 
     // ---- WP-D: Goals and groups (Arena<GoalId, _>, Arena<GroupId, _>, Arena<PatrolGroupId, _>) ----
@@ -329,6 +331,7 @@ impl World {
             map_keys: Default::default(),
             cp_timers: crate::cp::timers::State::new(),
             maps: Vec::new(),
+            incoming_maps: Vec::new(),
             areas: AreaTable::default(),
             goals: Goals::new(),
             groups: Groups::new(),
@@ -883,6 +886,20 @@ impl World {
         let handle = self.name_map(&mut map);
         self.maps.push(map);
         handle
+    }
+
+    /// While the current game is torn down (`on`), its map is the only one: its players find their images and units by
+    /// tile there, and must not touch a map that a load has already installed.
+    pub(crate) fn set_aside_incoming_maps(&mut self, on: bool) {
+        if on {
+            let current = self.rts_record.mMap as u64;
+            let (current, incoming) =
+                std::mem::take(&mut self.maps).into_iter().partition(|m| m.as_handle() == current);
+            self.maps = current;
+            self.incoming_maps.extend(incoming);
+        } else {
+            self.maps.append(&mut self.incoming_maps);
+        }
     }
 
     /// Removes and returns the map whose handle is `handle`, if it is one of this world's.
