@@ -495,15 +495,15 @@ fn close<H: CbHost>(h: &mut H, apply: bool, sim_world: &mut ee_sim::World) {
     h.unload_sound(refused);
 }
 
-/// `CivBuilderLoadSounds`: the buy/sell and refused sounds; whether both loaded.
-fn load_sounds<H: CbHost>(h: &mut H) -> bool {
+/// `CivBuilderLoadSounds`: the buy/sell and refused sounds. Without one the builder is only silent (the original then
+/// left its lists empty).
+fn load_sounds<H: CbHost>(h: &mut H) {
     let buy = h.load_sound(BuilderSound::Moved);
     let refused = h.load_sound(BuilderSound::Refused);
     with_state(h, |s| {
         s.buy_sound = buy;
         s.refused_sound = refused;
     });
-    buy != 0 && refused != 0
 }
 
 /// The overwrite question's close flag: the original passed a local bool's address that the answer read after the
@@ -641,9 +641,7 @@ fn open_form<H: CbHost>(h: &mut H, camera: &ee_render::camera::GameCamera, sim_w
     };
     h.forms(|m| m.open_buttons = Some(buttons));
     h.push(BuilderForm::Builder, sim_world);
-    if !load_sounds(h) {
-        return ERROR_FAILED;
-    }
+    load_sounds(h);
     let Some(e) = h.edited() else { return ERROR_FAILED };
     let upgrades = e.civilization_upgrades(h, sim_world);
     fill_upgrade_lists(h, &upgrades, sim_world);
