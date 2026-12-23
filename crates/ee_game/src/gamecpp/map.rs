@@ -19,7 +19,8 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 use super::db_media;
-use super::{fwrite_bytes, P};
+use super::P;
+use ee_base::fs::spec::FileSpec;
 use ee_base::fs::FileHandle;
 
 use super::global_objects::{edit_map, edit_tile, with_map, with_tile};
@@ -441,21 +442,21 @@ pub fn map_load_tile(
 pub fn map_dump(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     m: MapHandle,
-    file: FileHandle,
+    file: &mut FileSpec,
     sim_world: &mut ee_sim::World,
 ) {
-    fwrite_bytes(
-        file,
-        b"OUT OF SYNCH DUMP: ************************************************* MAP *********************************\n\n", sim_world
+    file.write_stream(
+        b"OUT OF SYNCH DUMP: ************************************************* MAP *********************************\n\n",
     );
     let size = rts(m, sim_world).mSize;
     for y in 0..size {
         for x in 0..size {
             let Some(tile) = super::map::map_tile(m, x as i64, y as i64, sim_world) else { continue };
             let title = format!("Tile X({}), Y({})\n", x, y);
-            fwrite_bytes(file, title.as_bytes(), sim_world);
-            super::tile::tile_dump(owner, tile, file, rts(m, sim_world).mU19561C as u32, sim_world);
-            fwrite_bytes(file, b"\n", sim_world);
+            file.write_stream(title.as_bytes());
+            let players = rts(m, sim_world).mU19561C as u32;
+            file.write_stream(super::tile::tile_dump(owner, tile, players, sim_world).as_bytes());
+            file.write_stream(b"\n");
         }
     }
 }

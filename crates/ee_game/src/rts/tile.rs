@@ -23,13 +23,12 @@ pub trait TileCpp {
         sim_world: &mut ee_sim::World,
     ) -> i32;
     fn write_visibility(&mut self, tile: TileHandle, file: FileHandle, bytes: &u32, sim_world: &ee_sim::World) -> i32;
-    fn write_line(&mut self, file: FileHandle, line: &str, sim_world: &mut ee_sim::World);
 }
 
 #[cfg(not(test))]
 use crate::gamecpp::global_objects::{edit_tile, with_tile};
 /// The calls [`TileCpp`] answers in Rust over [`ee_sim::world::Tile`], the C++ file through
-/// [`CppFile`], and the dump's lines through the game's shared file writer.
+/// [`CppFile`].
 #[cfg(not(test))]
 impl TileCpp for ee_base::seam::Live {
     fn terrain_type(&mut self, tile: TileHandle, sim_world: &ee_sim::World) -> i32 {
@@ -89,9 +88,6 @@ impl TileCpp for ee_base::seam::Live {
         let status = file.write_text(&buf).code();
         status as i32
     }
-    fn write_line(&mut self, file: FileHandle, line: &str, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::fwrite_bytes(file, line.as_bytes(), sim_world);
-    }
 }
 
 #[cfg(test)]
@@ -117,9 +113,6 @@ impl TileCpp for ee_base::seam::Fake {
     }
     fn write_visibility(&mut self, _: TileHandle, _: FileHandle, _: &u32, _sim_world: &ee_sim::World) -> i32 {
         self.next("write_visibility") as i32
-    }
-    fn write_line(&mut self, _: FileHandle, line: &str, _sim_world: &mut ee_sim::World) {
-        self.log.push(line.to_owned());
     }
 }
 
@@ -166,13 +159,14 @@ pub fn save<C: TileCpp>(c: &mut C, tile: TileHandle, file: FileHandle, players: 
 }
 
 /// `RTSTile::Dump`: every player's visibility count, then the terrain type.
-pub fn dump<C: TileCpp>(c: &mut C, tile: TileHandle, file: FileHandle, players: u32, sim_world: &mut ee_sim::World) {
+pub fn dump<C: TileCpp>(c: &mut C, tile: TileHandle, players: u32, sim_world: &ee_sim::World) -> String {
+    let mut text = String::new();
     for i in 0..players {
         let count = visibility_of(c, tile, i, sim_world);
-        c.write_line(file, &format!("Tile Vis Count For Player {i} has a value of {count}\n"), sim_world);
+        text += &format!("Tile Vis Count For Player {i} has a value of {count}\n");
     }
     let terrain = c.terrain_type(tile, sim_world);
-    c.write_line(file, &format!("Tile Terrain Type has value {terrain}\n"), sim_world);
+    text + &format!("Tile Terrain Type has value {terrain}\n")
 }
 
 /// No-op: `Tile::units` is a `Vec<u64>` directly on each tile (retired `NODE_POOL`).
@@ -193,9 +187,8 @@ mod tests {
         let mut c = ee_base::seam::Fake::default();
         c.answer("visibility_word", &[0x0203_0105, 0x0203_0105]);
         c.answer("terrain_type", &[-1]);
-        dump(&mut c, TileHandle::from_raw(1).unwrap(), FileHandle::NULL, 2, sim_world);
         assert_eq!(
-            c.log.concat(),
+            dump(&mut c, TileHandle::from_raw(1).unwrap(), 2, sim_world),
             "Tile Vis Count For Player 0 has a value of 5\nTile Vis Count For Player 1 has a value of 3\nTile Terrain Type has value -1\n"
         );
     }

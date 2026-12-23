@@ -238,7 +238,6 @@ pub(crate) fn unit_dereference(
 }
 
 enum HostCmd<'a> {
-    FwriteBytes(FileHandle, &'a [u8]),
     #[cfg(not(test))]
     UiEditorClearSelection,
     MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
@@ -246,7 +245,6 @@ enum HostCmd<'a> {
 
 fn exec_host(cmd: HostCmd<'_>, sim_world: &mut ee_sim::World) -> isize {
     match cmd {
-        HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
         #[cfg(not(test))]
         HostCmd::UiEditorClearSelection => {
             crate::editor::editor_form_ffi::run_form_command(
@@ -310,13 +308,6 @@ pub(crate) fn set_player_color(pl: PlayerHandle, color_index: usize, sim_world: 
     );
 }
 
-/// Writes `bytes` to the `FOpen` stream of a live `FSFileSpec*` (`fwrite`).
-pub(crate) fn fwrite_bytes(file: FileHandle, bytes: &[u8], sim_world: &mut ee_sim::World) {
-    if !file.is_null() && !bytes.is_empty() {
-        exec_host(HostCmd::FwriteBytes(file, bytes), sim_world);
-    }
-}
-
 /// Generates a uniform float in `[0, 1)` from a live `LcgRandom`.
 pub(crate) fn urandom_generate(rng: &mut ee_base::random::LcgRandom) -> f32 {
     rng.generate()
@@ -375,11 +366,6 @@ pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
 /// Quits the data preloading thread.
 pub(crate) fn preload_shutdown(preload: &crate::preload_queue::PreloadQueue) {
     crate::preload::shutdown(preload);
-}
-
-/// Write the same prefix as fputs, bounded by the borrowed string.
-pub(crate) fn write_dump_text(file: FileHandle, text: &str, sim_world: &mut ee_sim::World) {
-    fwrite_bytes(file, text.split('\0').next().unwrap_or_default().as_bytes(), sim_world);
 }
 
 pub(crate) fn options_player_new() -> P {

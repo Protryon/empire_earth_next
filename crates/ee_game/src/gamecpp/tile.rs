@@ -17,7 +17,6 @@ use ee_sim::units::dop_calls;
 use ee_sim::units::obj_fields::DoppelgangerView;
 use ee_sim::world::game_hooks::GameWorld;
 
-use super::fwrite_bytes;
 use crate::rts::tile as rts_tile;
 use ee_base::fs::ResultCode as _;
 
@@ -81,13 +80,13 @@ pub fn tile_load(
     result
 }
 
-/// EETile::Dump: the building images' unit ids, then the base state, to the out-of-sync dump.
-pub fn tile_dump(owner: &dyn GameWorld, t: TileHandle, file: FileHandle, players: u32, sim_world: &mut ee_sim::World) {
+/// EETile::Dump: the building images' unit ids, then the base state, for the out-of-sync dump.
+pub fn tile_dump(owner: &dyn GameWorld, t: TileHandle, players: u32, sim_world: &mut ee_sim::World) -> String {
+    let mut text = String::new();
     for (i, id) in image_unit_ids(owner, t, sim_world).into_iter().enumerate() {
-        let s = format!("Doppelganger {} has unit id of {}\n", i as u32, id);
-        fwrite_bytes(file, s.as_bytes(), sim_world);
+        text += &format!("Doppelganger {} has unit id of {}\n", i as u32, id);
     }
-    base(|c| rts_tile::dump(c, t, file, players, sim_world));
+    text + &base(|c| rts_tile::dump(c, t, players, sim_world))
 }
 
 /// EETile::Save: the tile and its valid building images that belong to it (or to none); the first error.

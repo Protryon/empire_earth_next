@@ -44,7 +44,6 @@ struct Log {
     log: Vec<String>,
     file: Vec<u8>,
     at: usize,
-    text: String,
 }
 
 // Fixture callbacks only append to the replay log. Exercise the live admission
@@ -150,11 +149,8 @@ impl ContagionIo for Log {
     fn calamity_checksum(&mut self, calamity: Option<CastHandle>, _: &crate::World) -> i32 {
         CastHandle::opt_raw(calamity) as i32 * 1000
     }
-    fn calamity_dump(&mut self, calamity: Option<CastHandle>, _file: FileHandle, _sim_world: &mut crate::World) {
-        self.text += &format!("[calamity {}]\n", CastHandle::opt_raw(calamity));
-    }
-    fn text(&mut self, _file: FileHandle, text: &str, _sim_world: &mut crate::World) {
-        self.text += text;
+    fn calamity_dump(&mut self, calamity: Option<CastHandle>, _: &crate::World) -> String {
+        format!("[calamity {}]\n", CastHandle::opt_raw(calamity))
     }
     fn number(&mut self, _file: FileHandle, number: ContagionNumber<'_>) -> i32 {
         let mut read = || {
@@ -396,9 +392,9 @@ fn the_dump_writes_the_helpers_their_units_and_calamities() {
     let mut w = ContagionSession::new(&arena, Log::default());
     let mut m = EeContagionManager::default();
     arena.update(|sim_world| m.create(&mut w, functor(50), cast(9), Some(u[1]), sim_world));
-    arena.inspect(|world| m.archive(world.units())).dump(&mut w.io, FileHandle::NULL, sim_world);
+    let archive = arena.inspect(|world| m.archive(world.units()));
     assert_eq!(
-        w.io.text,
+        archive.dump(&mut w.io, sim_world),
         "\nOUT OF SYNCH DUMP:  Contangion Manager Dump\n\nOUT OF SYNCH DUMP:  Contangion Manager Help list size 1\n\
          \nOUT OF SYNCH DUMP:  Contangion Helper id is 1\nOUT OF SYNCH DUMP:  Contangion Helper time since last spread: \
          0.000000\nOUT OF SYNCH DUMP:  Contangion Helper unit list size is 1\nOUT OF SYNCH DUMP:  Contangion Helper Unit \

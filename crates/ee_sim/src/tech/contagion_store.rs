@@ -118,10 +118,8 @@ pub trait ContagionRuntime {
 pub trait ContagionIo: ContagionRuntime {
     /// The calamity's `GetOutOfSynchChecksum`.
     fn calamity_checksum(&mut self, calamity: Option<CastHandle>, sim_world: &crate::World) -> i32;
-    /// The calamity's `DumpOutOfSynch` to the file.
-    fn calamity_dump(&mut self, calamity: Option<CastHandle>, file: FileHandle, sim_world: &mut crate::World);
-    /// The text written to the out-of-sync dump file.
-    fn text(&mut self, file: FileHandle, text: &str, sim_world: &mut crate::World);
+    /// The calamity's part of the out-of-sync dump.
+    fn calamity_dump(&mut self, calamity: Option<CastHandle>, sim_world: &crate::World) -> String;
     /// A number read from or written to the file; the `FSFile` result.
     fn number(&mut self, file: FileHandle, number: ContagionNumber<'_>) -> i32;
 }
@@ -770,7 +768,7 @@ impl HelperArchive {
     }
 
     /// `DumpOutOfSynch`.
-    pub fn dump<W: ContagionIo>(&self, io: &mut W, file: FileHandle, sim_world: &mut crate::World) {
+    pub fn dump<W: ContagionIo>(&self, io: &mut W, sim_world: &crate::World) -> String {
         let mut s = format!(
             "\nOUT OF SYNCH DUMP:  Contangion Helper id is {}\nOUT OF SYNCH DUMP:  Contangion Helper time since last \
              spread: {:.6}\nOUT OF SYNCH DUMP:  Contangion Helper unit list size is {}\n",
@@ -781,8 +779,7 @@ impl HelperArchive {
         for (i, id) in self.ids.iter().copied().enumerate() {
             s += &format!("OUT OF SYNCH DUMP:  Contangion Helper Unit ID for index {} is #{:08x}\n", i, id);
         }
-        io.text(file, &s, sim_world);
-        io.calamity_dump(self.calamity, file, sim_world);
+        s + &io.calamity_dump(self.calamity, sim_world)
     }
 
     pub fn save<W: ContagionIo>(&self, io: &mut W, file: FileHandle) -> i32 {
@@ -1052,22 +1049,15 @@ impl ContagionArchive {
     }
 
     /// `DumpOutOfSynch`.
-    pub fn dump<W: ContagionIo>(&self, io: &mut W, file: FileHandle, sim_world: &mut crate::World) {
-        io.text(
-            file,
-            &format!(
-                "\nOUT OF SYNCH DUMP:  Contangion Manager Dump\n\nOUT OF SYNCH DUMP:  Contangion Manager Help list size {}\n",
-                self.helpers.len()
-            ), sim_world
+    pub fn dump<W: ContagionIo>(&self, io: &mut W, sim_world: &crate::World) -> String {
+        let mut text = format!(
+            "\nOUT OF SYNCH DUMP:  Contangion Manager Dump\n\nOUT OF SYNCH DUMP:  Contangion Manager Help list size {}\n",
+            self.helpers.len()
         );
         for h in self.helpers() {
-            h.dump(io, file, sim_world);
+            text += &h.dump(io, sim_world);
         }
-        io.text(
-            file,
-            &format!("OUT OF SYNCH DUMP:  EEContagionManager-Unique Number is {}\n", self.next_id),
-            sim_world,
-        );
+        text + &format!("OUT OF SYNCH DUMP:  EEContagionManager-Unique Number is {}\n", self.next_id)
     }
 
     /// Keep the original active-calamity ordering, counter version and first error.

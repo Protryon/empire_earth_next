@@ -211,11 +211,8 @@ impl ContagionIo for GameContagion {
             sim_world,
         ))
     }
-    fn calamity_dump(&mut self, calamity: Option<CastHandle>, file: FileHandle, sim_world: &mut ee_sim::World) {
-        super::calamity_objects::calamity_dump(calamity.expect(HELPED), file, sim_world);
-    }
-    fn text(&mut self, file: FileHandle, text: &str, sim_world: &mut ee_sim::World) {
-        super::write_dump_text(file, text, sim_world);
+    fn calamity_dump(&mut self, calamity: Option<CastHandle>, sim_world: &ee_sim::World) -> String {
+        super::calamity_objects::calamity_dump(calamity.expect(HELPED), sim_world)
     }
     fn number(&mut self, file: FileHandle, number: ContagionNumber<'_>) -> i32 {
         let f = Pf(file);
