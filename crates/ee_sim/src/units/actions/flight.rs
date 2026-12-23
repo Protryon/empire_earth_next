@@ -126,20 +126,9 @@ impl ActionReads<'_> {
         {
             let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
             if airplane {
-                air::death_roll(
-                    &mut Game::for_owner(self.owner),
-                    pair.0,
-                    UnitHandle::opt_u64(UnitHandle::from_u64(pair.1)),
-                    false,
-                    sim_world,
-                );
+                air::death_roll(&mut Game::for_owner(self.owner), pair.0, pair.1, false, sim_world);
             } else {
-                air::air_animal_death_roll(
-                    &mut Game::for_owner(self.owner),
-                    pair.0,
-                    UnitHandle::opt_u64(UnitHandle::from_u64(pair.1)),
-                    sim_world,
-                );
+                air::air_animal_death_roll(&mut Game::for_owner(self.owner), pair.0, pair.1, sim_world);
             }
         }
     }
@@ -149,17 +138,14 @@ impl ActionReads<'_> {
         {
             let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
             match variant {
-                super::Helicopter::Basic => air::helicopter_path(
-                    &mut Game::for_owner(self.owner),
-                    pair.0,
-                    UnitHandle::opt_u64(UnitHandle::from_u64(pair.1)),
-                    sim_world,
-                ),
+                super::Helicopter::Basic => {
+                    air::helicopter_path(&mut Game::for_owner(self.owner), pair.0, pair.1, sim_world)
+                }
                 super::Helicopter::Transport => {
                     crate::units::ucx_transports::helicopter_path(
                         &mut Game::for_owner(self.owner),
                         pair.0,
-                        UnitHandle::opt_u64(UnitHandle::from_u64(pair.1)),
+                        pair.1,
                         sim_world,
                     );
                 }
@@ -167,7 +153,7 @@ impl ActionReads<'_> {
                     crate::units::uc_rest::helicopter_priest_path(
                         &mut Game::for_owner(self.owner),
                         pair.0,
-                        UnitHandle::opt_u64(UnitHandle::from_u64(pair.1)),
+                        pair.1,
                         sim_world,
                     );
                 }
@@ -180,19 +166,9 @@ impl ActionReads<'_> {
         {
             let pair = (self.host.class, UnitHandle::opt_u64(self.host.unit));
             if spaceship {
-                air::spaceship_holding(
-                    &mut Game::for_owner(self.owner),
-                    pair.0,
-                    UnitHandle::opt_u64(UnitHandle::from_u64(pair.1)),
-                    sim_world,
-                );
+                air::spaceship_holding(&mut Game::for_owner(self.owner), pair.0, pair.1, sim_world);
             } else {
-                crate::units::cls_carrier_host::ee_units_cr_holding_pattern(
-                    self.owner,
-                    pair.0,
-                    UnitHandle::opt_u64(UnitHandle::from_u64(pair.1)),
-                    sim_world,
-                );
+                crate::units::cls_carrier_host::ee_units_cr_holding_pattern(self.owner, pair.0, pair.1, sim_world);
             }
         }
     }

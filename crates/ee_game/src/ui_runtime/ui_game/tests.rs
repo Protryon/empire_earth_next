@@ -140,12 +140,6 @@ impl<R: Record> StartHost for R {
     fn graphics_paused(&mut self) -> bool {
         self.ask(Op::GraphicsPaused, &[]) != 0
     }
-    fn lock_world(&mut self) {
-        self.ask(Op::WorldLock, &[1]);
-    }
-    fn unlock_world(&mut self) {
-        self.ask(Op::WorldLock, &[]);
-    }
     fn lock_copy(&mut self) {
         self.ask(Op::CopyLock, &[1]);
     }
@@ -275,7 +269,7 @@ impl<R: Record> StartHost for R {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
         self.ask(Op::PostLoad, &[i64::from(skip_media), i64::from(clear_world)]);
     }
-    fn wait_for_preload(&mut self) {
+    fn wait_for_preload(&mut self, _: &mut ReleasedWorld<'_>) {
         self.ask(Op::WaitPreload, &[]);
     }
     fn release_scene(&mut self, _: &mut World) {
@@ -313,7 +307,7 @@ impl<R: Record> StartHost for R {
     fn select_default_scenario(&mut self, _: &mut World) {
         self.ask(Op::ScenarioOptions, &[]);
     }
-    fn load_default_scenario(&mut self, _: &mut World) -> bool {
+    fn load_default_scenario(&mut self, _: &mut ReleasedWorld<'_>) -> bool {
         self.ask(Op::LoadScenDefault, &[]) == 0
     }
     fn show_load_error(&mut self) {
@@ -456,14 +450,10 @@ fn released() -> ReleasedWorld<'static> {
     ReleasedWorld::new(crate::sim_world::cell())
 }
 
-/// The original waited for the media loader under the World's lock. It is waited for before the lock now, because the
-/// loader's last media take the World.
-fn loader_before_lock(mut ops: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
-    let lock = [Op::WorldLock as i64, 1];
-    let wait = Op::WaitPreload as i64;
-    let at = ops.windows(2).position(|pair| pair[0][..2] == lock && pair[1][0] == wait).expect("the loader's wait");
-    ops.swap(at, at + 1);
-    ops
+/// The original took the World's lock for a part of each member. The caller's edit holds the World here, and the waits
+/// for other threads, which may need it, take a `ReleasedWorld`.
+fn unlocked(op: &[i64]) -> bool {
+    op[0] != Op::WorldLock as i64
 }
 
 /// The original posted the reset of the physics to their thread, where it could run after the next game's load.
@@ -608,7 +598,7 @@ fn golden_ui_game() {
             .split('|')
             .skip(1)
             .map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect::<Vec<i64>>())
-            .filter(|op| !RETIRED.contains(&op[0]))
+            .filter(|op| !RETIRED.contains(&op[0]) && unlocked(op))
             .collect();
         ops.iter_mut().for_each(|op| plain_message(op));
         let mut h = Replay { ops, at: 0, line: k + 1 };
@@ -662,7 +652,10 @@ fn golden_ui_members() {
         let mut fields = line.split('|');
         let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
         let args: Vec<i64> = head[1..4].iter().map(|x| x.parse().unwrap()).collect();
-        let mut ops: Vec<Vec<i64>> = fields.map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect()).collect();
+        let mut ops: Vec<Vec<i64>> = fields
+            .map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect::<Vec<_>>())
+            .filter(|op| unlocked(op))
+            .collect();
         let (splash, summary) = (form(&ops, SPLASH), form(&ops, SUMMARY));
         match head[0] {
             // `LeaveMap` took any form: the summary has its own way back, every other form is swapped in as it is
@@ -675,7 +668,6 @@ fn golden_ui_members() {
             _ => {}
         }
         if matches!(head[0], "M" | "C" | "X" | "R") {
-            ops = loader_before_lock(ops);
             physics_reset_at_once(&mut ops);
         }
         let mut h = Replay { ops, at: 0, line: k + 1 };
@@ -690,7 +682,7 @@ fn golden_ui_members() {
             }
             "C" => cancel_game(&mut h, &mut released()),
             "X" => close_scenario_editor(&mut h, &mut released()),
-            "E" => enter_scenario_editor(&mut h, args[0] != 0, world),
+            "E" => enter_scenario_editor(&mut h, args[0] != 0, &mut released()),
             "L" => start_loading_from_editor(&mut h, world),
             "B" => {
                 let request = if args[2] != 0 {
@@ -788,28 +780,15 @@ fn only_active_game_lag_posts_the_localized_waiting_message() {
 }
 
 #[test]
-fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world() {
+fn returning_from_play_waits_for_the_outstanding_tick_before_the_load() {
     let mut timer = [1, 1, 0].into_iter();
     let mut h = Log::new(|op| if op == Op::TimerRunning { timer.next().unwrap() } else { 0 });
     enter_editor_request(&mut h, true, &mut released());
-    let shown = [Op::TimerRunning, Op::Sleep, Op::PhysicsPost, Op::OwedTicks, Op::WorldLock, Op::LoadScenDefault];
+    let shown = [Op::TimerRunning, Op::Sleep, Op::PhysicsPost, Op::OwedTicks, Op::LoadScenDefault];
     let events: Vec<_> = h.ops.iter().filter(|o| shown.contains(&o.0)).map(|&(op, a, _)| (op, a)).collect();
     let poll = (Op::TimerRunning, 0);
     let wait = (Op::Sleep, 1);
-    assert_eq!(
-        events,
-        [
-            poll,
-            wait,
-            poll,
-            wait,
-            poll,
-            (Op::OwedTicks, 0),
-            (Op::WorldLock, 1),
-            (Op::LoadScenDefault, 0),
-            (Op::WorldLock, 0)
-        ]
-    );
+    assert_eq!(events, [poll, wait, poll, wait, poll, (Op::OwedTicks, 0), (Op::LoadScenDefault, 0),]);
     h.ops.clear();
     enter_editor_request(&mut h, false, &mut released());
     assert!(!h.has(Op::LoadScenDefault));
@@ -863,7 +842,7 @@ impl Record for RunningGame {
                 return i64::from(self.ticking.load(std::sync::atomic::Ordering::Acquire));
             }
             Op::Sleep => std::thread::sleep(std::time::Duration::from_millis(1)),
-            Op::NewServer | Op::NewClient | Op::WaitPreload => {
+            Op::NewServer | Op::NewClient | Op::WaitPreload | Op::LoadScenDefault => {
                 self.worker().join().unwrap();
                 self.joined.push(op);
             }
@@ -908,11 +887,42 @@ fn a_message_that_stops_the_game_lets_the_other_threads_finish() {
             .unwrap_or_else(|e| panic!("message {message:#x} never finished: {e}"));
         let session_and_loader = match message {
             0x408 => 1, // the load clears the map itself, later, on the loader
-            0x411 => 0,
+            0x411 => 1, // the editor's scenario is read again, which waits for the loader
             _ => 2,
         };
         assert_eq!(joined, session_and_loader, "message {message:#x}");
     }
+}
+
+/// Returning to the editor from a scenario's test hung the game: the reload waited for the media loader inside an edit.
+/// It let the gate go for the wait, so the next thread that wanted the World passed the gate and waited for the World
+/// itself, the loader waited behind that thread, and the reload never got the gate back. Here another thread asks for
+/// the World all the time.
+#[test]
+fn the_editors_reload_lets_the_loader_and_every_other_thread_have_the_world() {
+    use std::sync::atomic::{AtomicBool, Ordering::*};
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let owner: &'static crate::sim_world::WorldCell = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let busy = std::thread::spawn({
+            let stop = stop.clone();
+            move || {
+                while !stop.load(Acquire) {
+                    owner.command(|_| ());
+                }
+            }
+        });
+        let ticking = std::sync::Arc::new(AtomicBool::new(true));
+        let mut h = RunningGame { owner, ticking, joined: Vec::new() };
+        h.last_tick(); // the request's sender has posted the stop already
+        enter_editor_request(&mut h, true, &mut ReleasedWorld::new(owner));
+        stop.store(true, Release);
+        busy.join().unwrap();
+        done.send(h.joined).unwrap();
+    });
+    let joined = finished.recv_timeout(std::time::Duration::from_secs(20)).expect("the editor's reload never finished");
+    assert_eq!(joined, [Op::LoadScenDefault]);
 }
 
 /// F9 hung the game for good: the UI thread waited for the picture with the World held, and the graphics thread waited

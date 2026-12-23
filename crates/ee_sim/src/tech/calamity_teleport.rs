@@ -186,7 +186,7 @@ fn arrive(
 ) -> Option<Arrival> {
     let unit = request.unit;
     let transform = calamity_placement::find_placement(owner, &request, sim_world)?;
-    calamity_placement::set_transformation(owner, unit, &transform, sim_world);
+    calamity_placement::set_transformation(owner, UnitHandle::opt_u64(unit), &transform, sim_world);
     let destination = [transform.x(), transform.y(), transform.z()];
     let effect = visual(caster, class.effects[1]);
     Some(Arrival { key, share: class.teleport_damage_share, phase: Landing::Visual(destination, effect) })

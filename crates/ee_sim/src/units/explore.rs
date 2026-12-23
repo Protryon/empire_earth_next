@@ -224,7 +224,7 @@ impl Candidate {
         if screened(world, self.unit, self.to, self.rejected) {
             return Break(TileOutcome::Skipped);
         }
-        if !super::uu_direct::can_stand_on(world, self.to.into(), self.unit) {
+        if !super::uu_direct::can_stand_on(world, self.to.into(), crate::ids::UnitHandle::from_u64(self.unit)) {
             return Break(TileOutcome::Blocked);
         }
         Continue(())

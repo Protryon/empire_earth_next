@@ -911,11 +911,10 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     ) -> [bool; N] {
         #[cfg(not(test))]
         {
-            {
-                let world = &mut *sim_world;
+            self.world_owner().update_in(sim_world, |world| {
                 let mut step = super::step::UnitStep::for_tick(world, unit);
                 changes.map(|change| step.change(change))
-            }
+            })
         }
         #[cfg(test)]
         {
@@ -1646,7 +1645,7 @@ impl UnitRelease {
         let mut source = source.into();
         let mut pass = DrainPass { release: self, slots, before, death: DeathPass::default() };
         loop {
-            let (unit, call) = pass.advance(sim_world, source);
+            let (unit, call) = h.world_owner().update_in(sim_world, |world| pass.advance(world, source));
             source = unit.into();
             match call {
                 DrainPause::Done(sound) => return sound,
@@ -2329,13 +2328,13 @@ impl Completion {
         let site = media.map(|(player, _)| (player, building));
         let mut phase = SitePhase::Start;
         loop {
-            let action = self.advance_site(sim_world, media.take(), site, phase);
+            let action = owner.update_in(sim_world, |world| self.advance_site(world, media.take(), site, phase));
             match action {
                 PartAction::Site(next) => {
                     if matches!(next, SitePhase::AfterWall) {
                         super::uu_body::space_energy_wall(
                             &mut super::uu_body::game::Game::for_owner(owner),
-                            UnitHandle::opt_u64(building),
+                            building,
                             false,
                             sim_world,
                         );
@@ -2658,7 +2657,7 @@ impl CommandChange {
         };
         let mut pass = CommandPass { health, request: Some(self), recipient: None, install: None };
         loop {
-            let result = pass.advance(sim_world, source);
+            let result = owner.update_in(sim_world, |world| pass.advance(world, source));
             match result {
                 ControlFlow::Continue((actor, pause)) => {
                     match pause {
@@ -2907,7 +2906,7 @@ impl AnimationChange {
         let mut phase = Phase::Begin;
         let mut after = None;
         loop {
-            let change = advance(sim_world, phase, &mut after);
+            let change = h.world_owner().update_in(sim_world, |world| advance(world, phase, &mut after));
             phase = match change {
                 None => return,
                 Some(ControlFlow::Continue((model, frame, target))) => Phase::Install(model, frame, target.replace()),
@@ -3163,7 +3162,7 @@ fn pay_insurance_in(
     let current = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
     (owner == current).then(|| {
         (
-            super::uu_cases::Attachment::capture(world, UnitHandle::opt_u64(unit)),
+            super::uu_cases::Attachment::capture(world, unit),
             NextNotice { player: PlayerHandle::from_u64(owner), before: before.totals, start: 0 },
         )
     })
@@ -3347,7 +3346,7 @@ pub mod game {
             .unwrap_or_default();
             crate::units::uu_fill::ballistic_pitch(
                 &mut crate::units::uu_line::game::Game::for_owner(self.world_owner()),
-                UnitHandle::opt_u64(unit),
+                unit,
                 stats,
                 from,
                 to,
@@ -3358,12 +3357,7 @@ pub mod game {
 
         fn line_blocked(&mut self, unit: Option<UnitHandle>, x: i64, y: i64, sim_world: &crate::World) -> bool {
             use crate::units::uu_adapt::{line_blocked_in, LineOrigin};
-            line_blocked_in(
-                self.world_owner(),
-                LineOrigin::Unit(UnitHandle::opt_u64(unit)),
-                [x as i32, y as i32],
-                sim_world,
-            )
+            line_blocked_in(self.world_owner(), LineOrigin::Unit(unit), [x as i32, y as i32], sim_world)
         }
 
         fn unload_cargo_at(
@@ -3377,12 +3371,7 @@ pub mod game {
         }
 
         fn line_from_blocked(&mut self, units: [Option<UnitHandle>; 2], sim_world: &crate::World) -> bool {
-            crate::units::uu_line::line_blocked_for(
-                self.world_owner(),
-                UnitHandle::opt_u64(units[1]),
-                UnitHandle::opt_u64(units[0]),
-                sim_world,
-            )
+            crate::units::uu_line::line_blocked_for(self.world_owner(), units[1], units[0], sim_world)
         }
     }
 

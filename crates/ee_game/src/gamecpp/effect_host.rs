@@ -334,7 +334,7 @@ fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Option<(i32, i
     let units = world.units();
     let source = units.get_by_handle(ask.head().unit.handle()?.raw_u64())?;
     let farm = units.handle_of(source.unit.mComplexUnit?)?;
-    let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm);
+    let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, ee_sim::ids::UnitHandle::from_u64(farm));
     let first = units.get_by_handle(*sites.first()?)?;
     let site = units.get(first.unit.mComplexUnit?)?;
     Some((site.rts.mTileX, site.rts.mTileY))
@@ -458,7 +458,7 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
         return EeGfxConfirmGoal::NoUnit;
     };
     if let Some(goal) = goal {
-        if !can_stand_on_in(ask.owner, [tx, ty], cx, sim_world)
+        if !can_stand_on_in(ask.owner, [tx, ty], ee_sim::ids::UnitHandle::from_u64(cx), sim_world)
             && tile(sim_world, tx, ty).is_some_and(|tile| {
                 ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64)
                     .and_then(|u| u.player_in(sim_world))
@@ -892,16 +892,40 @@ mod tests {
         );
     }
 
-    /// Effects of the kinds whose sounds need no unit, each made and stepped by a manager with the game's own answers.
     /// An emitter's sound once read the head while an earlier read still held it, and the game stopped.
     #[test]
-    fn effects_with_a_sound_step_through_the_games_answers() {
+    fn an_emitters_sound_steps_through_the_games_answers() {
+        step_through_the_games_answers(0x3a);
+    }
+
+    #[test]
+    fn an_impact_steps_through_the_games_answers() {
+        step_through_the_games_answers(6);
+    }
+
+    #[test]
+    fn rains_sounds_step_through_the_games_answers() {
+        step_through_the_games_answers(0x2a);
+    }
+
+    /// An effect of a kind that needs no unit, made and stepped twice by a manager with the game's own answers.
+    fn step_through_the_games_answers(kind: i32) {
         use crate::gamecpp::fx_world::{self, EffectSite};
         use ee_data::tables::EeDataGraphicEffectFields;
         use ee_render::gfx::effect_reads::GraphicEffectId;
-        use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicTable};
+        use ee_render::gfx::gobj_media::{GraphicMedia, GraphicMediaLoader};
+        use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, GraphicTable};
         use ee_sim::world::{game_hooks::GameSession, view::PublishedWorld};
 
+        struct NoFiles;
+        impl GraphicMediaLoader for NoFiles {
+            fn load(&self, _: &GraphicRow) -> i32 {
+                0
+            }
+            fn unload(&self, _: &GraphicRow) -> bool {
+                true
+            }
+        }
         let cell: &'static crate::sim_world::WorldCell = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let session = cell.shared();
         let owner: &dyn GameWorld = cell;
@@ -909,30 +933,32 @@ mod tests {
             let mut table = GraphicTable::default();
             let mut row = GraphicDefinition::default();
             row.fields.mMediaIndex = 1;
-            let object = table.push(row);
+            let media = GraphicMedia::new(std::sync::Arc::new(NoFiles));
+            let object = table.push_with_media(row, Default::default(), Some(Box::new(media)));
             world.install_graphics(table);
             let map = world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
-            let rts = ee_sim::records::EeRtsWorldFields { mMap: map as _, ..Default::default() };
+            let player = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
+            world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), player);
+            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: map as _, mNumPlayers: 2, ..Default::default() };
+            rts.mPlayers[1] = player.raw_u64() as _;
+            let fields = ee_sim::records::EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
             GameSession::publish(
                 world,
-                PublishedWorld::standalone(rts, Default::default(), Default::default(), Default::default()),
+                PublishedWorld::standalone(rts, fields, Default::default(), Default::default()),
             );
             let slot = super::super::persistent::new_effect_manager(cell, &session);
             world.world_record.mEffectManager = slot as _;
-            for (kind, name) in [(0x3a, "emitter"), (6, "impact"), (0x2a, "rain")] {
-                let fields = EeDataGraphicEffectFields { mKind: kind, mDuration: 5000, ..Default::default() };
-                let graphic = GraphicEffectId::from_handle(session.graphic_effects.fixture(fields, object));
-                let at = Ge3DPoint::new(1.5, 1.5, 0.0);
-                let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
-                let made = fx_world::create(graphic, site, world).handle.expect(name);
-                let manager = fx_world::current(world).unwrap();
-                for _ in 0..2 {
-                    let tick = fx_world::with_display(world.effect_tick(), world);
-                    crate::sim_world::WorldScope::outputs(world)
-                        .apply(|scope| manager.update(scope.token(), tick, world));
-                }
-                assert!(manager.find(made).is_some(), "{name}");
+            let fields = EeDataGraphicEffectFields { mKind: kind, mDuration: 5000, ..Default::default() };
+            let graphic = GraphicEffectId::from_handle(session.graphic_effects.fixture(fields, object));
+            let at = Ge3DPoint::new(1.5, 1.5, 0.0);
+            let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
+            let made = fx_world::create(graphic, site, world).handle.expect("an effect");
+            let manager = fx_world::current(world).unwrap();
+            for _ in 0..2 {
+                let tick = fx_world::with_display(world.effect_tick(), world);
+                crate::sim_world::WorldScope::outputs(world).apply(|scope| manager.update(scope.token(), tick, world));
             }
+            assert!(manager.find(made).is_some());
         });
     }
 }

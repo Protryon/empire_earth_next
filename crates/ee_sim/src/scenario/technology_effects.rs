@@ -360,7 +360,7 @@ mod live {
                 |handle, class, sim_world| {
                     crate::units::uu_body::replace_queued_technology(
                         &mut crate::units::uu_body::game::Game::for_owner(owner),
-                        crate::ids::PlayerHandle::opt_u64(handle),
+                        handle,
                         class,
                         100000,
                         sim_world,

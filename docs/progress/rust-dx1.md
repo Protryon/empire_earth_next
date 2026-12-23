@@ -207,9 +207,15 @@ getting it, over the eight pictures of the core set's editor session, on the sam
 |---|---|---|
 | 036d9fe1d9, before | 3, one of them failed | 2.8 s to more than 90 s |
 | ae12fbad5d, sleeps without the World | 3 | 0.5 to 0.9 s |
+| b6c98a4dd2, waits on its queue | 2 | 0.5 to 0.8 s |
+
+The editor exercise without its test game (b6c98a4dd2: opened, used, closed, then the campaign editor) passes, so the
+request to quit reaches the waiting thread. With its test game it stops at Return to Editor, with either build: another
+bug, in the wait for the media loader.
 
 ## Reading an effect's head
 
 `EeGfxEffectAsk::head` lent the head, and an `if let` kept the loan for its whole block: an emitter with a sound read it
 again there and the game stopped (1d609c9de3, fixed in ee83d20bd0). `head` now gives a copy without a way to write to
-it, and `edit_head` changes the effect's own. A test steps an emitter, an impact and rain through the game's own answers.
+it, and `edit_head` changes the effect's own. Three tests step
+an emitter, an impact and rain through the game's own answers.

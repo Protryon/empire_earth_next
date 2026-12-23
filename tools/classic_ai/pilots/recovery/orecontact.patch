@@ -1,0 +1,52 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -402,4 +402,35 @@
+ end
+
++-- Prefer a working miner to a different citizen at similar range.
++-- Candidate selection has already excluded workers under tower fire.
++local function mark_ore(g, cands, cx, cy)
++    local workers = 0
++    for _, c in ipairs(cands) do
++        if c.kind == "citizen" then workers = workers + 1 end
++    end
++    if workers < 2 then return end
++    local marked = 0
++    for _, kind in ipairs({"gold", "iron"}) do
++        local mines = ai.resources{kind=kind, near={cx, cy, M.ENGAGE + 2}}
++        if #mines > 0 then
++            local m = ai.get(mines, {"x", "y", "amount"})
++            for i in ipairs(mines) do
++                if m.x[i] and (m.amount[i] or 0) > 0 then
++                    for _, c in ipairs(cands) do
++                        if not c.ore and c.kind == "citizen" and c.u.action == "busy"
++                            and near(m.x[i], m.y[i], c.u.x, c.u.y, 2) then
++                            c.ore = kind
++                            marked = marked + 1
++                        end
++                    end
++                end
++            end
++        end
++    end
++    if marked > 0 and marked < workers then
++        print(string.format("classic_lua party.mixed id=%d miners=%d workers=%d", g.id, marked, workers))
++    end
++end
++
+ -- the candidates a group would fight now: records with kind and priority, nearest first
+ local function candidates(g, cx, cy, radius)
+@@ -600,4 +631,5 @@
+                         s = s + (taken[c.u.id] or 0)
+                     end
++                    if c.ore then s = s - 60 end
+                     if bs == nil or s < bs then
+                         best, bs = c, s
+@@ -951,4 +983,7 @@
+     end
+     local cands = candidates(g, cx, cy, g.task == "defend" and 6 or M.ENGAGE)
++    if g.task == "raid" and g.role == "raid" and view.era >= require("lib.era").copper then
++        mark_ore(g, cands, cx, cy)
++    end
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then

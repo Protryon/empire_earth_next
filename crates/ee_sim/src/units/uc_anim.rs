@@ -643,7 +643,7 @@ pub struct RippleSource {
 
 /// Only visible units leave ripples, at model tags below the water surface.
 fn create_ripples<H: UnitActionHost + ?Sized>(
-    _h: &mut H,
+    h: &mut H,
     class: Option<UnitClassHandle>,
     unit: u64,
     RippleSource { model, tags }: RippleSource,
@@ -662,9 +662,9 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
     };
     #[cfg(test)]
     for tag in tags {
-        let Some((location, ground, graphic)) = _h.ripple_sample(class, unit, &model, tag) else { continue };
+        let Some((location, ground, graphic)) = h.ripple_sample(class, unit, &model, tag) else { continue };
         if let Some(at) = ripple(location, ground) {
-            _h.emit_ripple(graphic, &at);
+            h.emit_ripple(graphic, &at);
         }
     }
     #[cfg(not(test))]
@@ -675,8 +675,7 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
         // Only an emitted effect can change the live frame. Batch dry tags
         // and queue one effect per borrow, then let its consumer run.
         while !remaining.as_slice().is_empty() {
-            {
-                let world = &mut *sim_world;
+            h.action_owner().update_in(sim_world, |world| {
                 let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
                 let models = world.graphics().models();
                 for tag in remaining.by_ref() {
@@ -691,7 +690,7 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
                     });
                     break;
                 }
-            };
+            });
         }
     }
 }

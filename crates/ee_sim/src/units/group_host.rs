@@ -102,7 +102,7 @@ mod live {
         }
 
         fn member_by_id(&self, id: u32) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uu_cases::saved_order_unit(self, id))
+            crate::units::uu_cases::saved_order_unit(self, id)
         }
 
         fn player_unit(&self, player: impl PlayerKey, id: u32) -> Option<UnitHandle> {
@@ -258,11 +258,10 @@ mod live {
         ) -> Option<UnitHandle> {
             let mut pending = None;
             loop {
-                let release = {
-                    let world = &mut *sim_world;
+                let release = self.world_owner().update_in(sim_world, |world| {
                     let (copy, _) = pending.get_or_insert_with(|| source.prepare(world, world));
                     copy.as_mut().and_then(|copy| copy.advance(world))
-                };
+                });
                 let Some(last) = release else {
                     return pending.expect("prepared selection").1;
                 };
@@ -276,7 +275,8 @@ mod live {
             #[cfg(not(test))]
             crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), Some(unit), sim_world);
             #[cfg(test)]
-            crate::units::step::UnitStep::for_tick(sim_world, unit).retain();
+            self.world_owner()
+                .update_in(sim_world, |world| crate::units::step::UnitStep::for_tick(world, unit).retain());
         }
         fn dereference_unit(&mut self, unit: UnitHandle, sim_world: &mut crate::World) {
             #[cfg(not(test))]
@@ -316,21 +316,22 @@ mod live {
         }
         fn release_groups(&mut self, player: PlayerHandle, which: go::GroupTeardown, sim_world: &mut crate::World) {
             let mut release = None;
-            while let Some(callback) = {
-                let world = &mut *sim_world;
+            while let Some(callback) = self.world_owner().update_in(sim_world, |world| {
                 let pass = release.get_or_insert_with(|| which.begin(world, player));
                 let callback = pass.advance(world);
                 if callback.is_none() && matches!(which, go::GroupTeardown::Running) {
                     lists_mut(world, player).running.clear();
                 }
                 callback
-            } {
+            }) {
                 callback.deliver(self, sim_world);
             }
         }
         fn end_order(&mut self, group: crate::ids::GroupId, end: go::OrderEnd, sim_world: &mut crate::World) {
             let mut released = None;
-            while let Some(pending) = end.retire(sim_world, group, released) {
+            while let Some(pending) =
+                self.world_owner().update_in(sim_world, |world| end.retire(world, group, released))
+            {
                 released = Some(pending.release(self.world_owner(), sim_world));
             }
         }
@@ -416,7 +417,7 @@ mod live {
         ) -> Option<crate::ids::GroupId> {
             let mut change = crate::units::selection::ViewReplacement::new(player, unit);
             loop {
-                match change.advance(sim_world) {
+                match self.world_owner().update_in(sim_world, |world| change.advance(world)) {
                     Ok(group) => return group,
                     Err(last) => last.finish(self.world_owner(), sim_world),
                 }
@@ -429,7 +430,7 @@ mod live {
             cue: crate::units::selection::Sound,
             sim_world: &mut crate::World,
         ) {
-            speaker.queue(sim_world, player, cue)
+            self.world_owner().update_in(sim_world, |world| speaker.queue(world, player, cue))
         }
     }
 
