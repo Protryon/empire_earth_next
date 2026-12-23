@@ -16,8 +16,12 @@ use ee_sim::world::Player;
 use std::panic::Location;
 
 /// Runs `f` on `player->GetTechTree()`'s record.
-fn with_player_tree<R>(player: usize, f: impl FnOnce(&EeTechTreeFields) -> R, sim_world: &ee_sim::World) -> R {
-    to::with_tree(to::player_tree(player as _, sim_world), f, sim_world)
+fn with_player_tree<R>(
+    player: Option<ee_sim::ids::PlayerHandle>,
+    f: impl FnOnce(&EeTechTreeFields) -> R,
+    sim_world: &ee_sim::World,
+) -> R {
+    to::with_tree(to::player_tree(player, sim_world), f, sim_world)
 }
 
 /// The computer player's flags in the order of the editor's AI page.
@@ -53,7 +57,7 @@ pub(crate) struct TreeEpochs {
 
 pub(crate) fn epochs(player: PlayerId, sim_world: &ee_sim::World) -> TreeEpochs {
     let read = |t: &EeTechTreeFields| TreeEpochs { current: t.mCurrentEpoch as u32, end: t.mEndEpoch as u32 };
-    with_player_tree(to::world_player(player.raw().into(), sim_world) as usize, read, sim_world)
+    with_player_tree(to::world_player(player.raw().into(), sim_world), read, sim_world)
 }
 
 pub(crate) fn set_epochs(

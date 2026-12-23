@@ -524,7 +524,10 @@ pub fn text_elements(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<
     let mut s = "  players".to_string();
     for p in 0..gc::map::num_players(sim_world) {
         let player = crate::tech_tree::objects::world_player(p, sim_world);
-        s += &format!(" |{}", if player != 0 { ht(owner, O::PlayerName, player, 0, sim_world) } else { "-".into() });
+        s += &format!(
+            " |{}",
+            if player.is_some() { ht(owner, O::PlayerName, player, 0, sim_world) } else { "-".into() }
+        );
     }
     out.push(s);
 }
@@ -1549,7 +1552,7 @@ pub fn players_digest(
     let n = super::sim_ops::h(super::sim_ops::EeSimDriverSim::NumPlayers, 0, &[], sim_world) as u32;
     for p in 0..n {
         let q = crate::tech_tree::objects::world_player(p as i64, sim_world);
-        if q == 0 {
+        if q.is_none() {
             out.push(format!("  player {p} none"));
             continue;
         }
@@ -1564,7 +1567,7 @@ pub fn players_digest(
             (0..n).map(|j| (h(owner, O::PlayerEnemy, q, &[j as i64], sim_world) as i32).to_string()).collect();
         let (upgrades, points, shared_los) = ({
             let world = &*sim_world;
-            ee_sim::units::player::with_player_in(world, ee_sim::ids::PlayerHandle::from_u64(q as u64), |player| {
+            ee_sim::units::player::with_player_in(world, ee_sim::ids::PlayerHandle::from_u64(q), |player| {
                 let civ = &player.civilization;
                 (civ.mPurchasedUpgrades.mCount, civ.mAvailablePoints, player.saved.mSharedLOS)
             })

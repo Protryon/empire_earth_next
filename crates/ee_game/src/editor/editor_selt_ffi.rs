@@ -183,8 +183,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn player(&mut self, id: PlayerId) -> Option<PlayerHandle> {
-        self.owner
-            .command(|world| PlayerHandle::from_raw(crate::gamecpp::records::player_at(world, id.index()) as usize))
+        self.owner.command(|world| crate::gamecpp::records::player_at(world, id.index()))
     }
 
     fn class(&mut self, class: ClassId) -> Option<PlacementClass> {

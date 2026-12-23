@@ -36,11 +36,11 @@ pub(crate) fn answer(op: O<'_>, output: &mut Vec<u8>, sim_world: &mut ee_sim::Wo
         }
         O::AvailablePoints => {
             let pl = crate::gamecpp::map::local_player(sim_world);
-            i64::from(crate::civilization::profile::points(pl as u64, sim_world).0)
+            i64::from(crate::civilization::profile::points(pl, sim_world).0)
         }
         O::AddPoints(points) => {
             let pl = crate::gamecpp::map::local_player(sim_world);
-            crate::civilization::ee_gamecpp_civ_add_points(pl as u64, points as i32, sim_world);
+            crate::civilization::ee_gamecpp_civ_add_points(pl, points as i32, sim_world);
             0
         }
         O::SaveCivilization(name) => {

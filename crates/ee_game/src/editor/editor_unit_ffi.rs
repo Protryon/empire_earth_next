@@ -106,11 +106,11 @@ impl<'a> Host<'a> {
 
     fn choice<'w>(&self, player: PlayerId, line: usize, world: &'w ee_sim::World) -> Choice<'w> {
         use crate::tech_tree::objects::{get, player_tree};
-        let player = player_at(world, player.index()) as usize;
+        let player = player_at(world, player.index());
         let class = self.class_id(line).and_then(|class| world.class(class));
         let technology = class.map_or(TECH_NONE, |c| c.fields.mTechnology);
         Choice {
-            player: (player != 0)
+            player: (player.is_some())
                 .then(|| crate::gamecpp::player_id(player, world))
                 .and_then(|id| PlayerId::from_index(id as usize)),
             class,
@@ -166,7 +166,7 @@ impl<'a> Host<'a> {
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
             ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-            PlayerHandle::from_raw(player),
+            player,
             sim_world,
         );
         // The preview can turn the gate from the direction of the wall it was found on.
@@ -288,7 +288,7 @@ impl UnitHost for Host<'_> {
             if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.mTechnology, world) {
                 gate.set(|tool| tool.technology = technology);
                 let player = unit_player_in(unit, world);
-                if player != 0 {
+                if player.is_some() {
                     let node = get(player_tree(player, world), technology, world).expect("the tree's tech node");
                     let wall_type = unit_class(node, 0, world);
                     gate.set(|tool| tool.wall_type = wall_type);
@@ -312,7 +312,7 @@ impl UnitHost for Host<'_> {
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
-            let player = PlayerHandle::from_raw(player_at(world, gate.player as u32 as usize));
+            let player = player_at(world, gate.player as u32 as usize);
             ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
         });
     }

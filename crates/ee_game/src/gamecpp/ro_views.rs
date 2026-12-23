@@ -41,7 +41,7 @@ const GS_SUBMERGED_NAVAL: i32 = 0xa;
 pub fn ui_frame_starting(s: &mut Snapshot, sim_world: &mut ee_sim::World) {
     crate::ui_runtime::ui_objects::copy_forms(sim_world);
     let player = crate::gamecpp::map::local_player(sim_world);
-    s.unit_panel = player != 0
+    s.unit_panel = player.is_some()
         && (super::message::with_selected_members(player, |members| !members.is_empty(), sim_world)
             || super::records::with_player(
                 crate::gamecpp::map::local_player(sim_world),

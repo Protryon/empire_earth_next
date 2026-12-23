@@ -69,7 +69,8 @@ impl PlayerChunk {
 
     /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
     pub(super) fn of_world(owner: &'static crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Self {
-        let players = (0..17).map(|i| crate::gamecpp::records::player_at(sim_world, i)).filter(|&pl| pl != 0).collect();
+        let players =
+            (0..17).map(|i| crate::gamecpp::records::player_at(sim_world, i)).filter(|&pl| pl.is_some()).collect();
         let fields = EePPlayerHelperFields {
             mLocalPlayerIndex: sim_world.world_record.mCurrentPlayer as u32,
             mMaxPlayers: sim_world.world_record.mMaxPlayers as u32,

@@ -368,7 +368,7 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
 /// The player's first living building (0: none).
 fn first_building(player: u32, sim_world: &mut ee_sim::World) -> usize {
     let p = crate::tech_tree::objects::world_player(player as i64, sim_world);
-    let mut u = if p != 0 {
+    let mut u = if p.is_some() {
         crate::gamecpp::records::with_player(p, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
     } else {
         0
@@ -394,7 +394,7 @@ pub fn flare(
 ) -> EeSimDriverSpot {
     let human = crate::gamecpp::map::local_player(sim_world);
     let spot = first_building(player, sim_world);
-    let Some(human) = ee_sim::ids::PlayerHandle::from_raw(human).filter(|_| spot != 0) else {
+    let Some(human) = human.filter(|_| spot != 0) else {
         return EeSimDriverSpot::default();
     };
     owner.update_in(sim_world, |world| {
@@ -446,7 +446,7 @@ pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
     let mut out = Vec::new();
     for i in 0..h(O::NumPlayers, 0, &[], sim_world) {
         let p = crate::tech_tree::objects::world_player(i, sim_world);
-        let mut u = if p != 0 {
+        let mut u = if p.is_some() {
             crate::gamecpp::records::with_player(
                 p,
                 |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
@@ -582,7 +582,7 @@ fn list_search_sweep(
     capture_only(recording, tag(b"CBSL"));
     for p in 1..h(O::NumPlayers, 0, &[], sim_world) {
         let player = crate::tech_tree::objects::world_player(p, sim_world);
-        if player == 0 {
+        if player.is_none() {
             continue;
         }
         let all = armed_units(player, sim_world);
@@ -814,7 +814,7 @@ fn missile_sweep(
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
                 ee_sim::units::placement::flush_in(arena, sim_world);
-                if let Some(owner) = ee_sim::ids::PlayerHandle::from_raw(owner) {
+                if let Some(owner) = owner {
                     ee_sim::units::player_units::add_pending_units(arena, owner, false, true, sim_world);
                 }
                 let mut t = 0;
@@ -874,7 +874,7 @@ pub fn sight_capture_sweep(
     let n = gc::map::num_players(sim_world) as u32;
     for p in 1..n {
         let player = crate::gamecpp::records::player_at(sim_world, p as usize);
-        let player = ee_sim::ids::PlayerHandle::from_raw(player);
+        let player = player;
         if player.is_none() {
             continue;
         }
@@ -888,7 +888,7 @@ pub fn sight_capture_sweep(
         sight_near_in(arena, player, shared(points[0]), radius * 0.5, true, false, sim_world);
     }
     if n > 1 {
-        let last = ee_sim::ids::PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, (n - 1) as usize));
+        let last = crate::gamecpp::records::player_at(sim_world, (n - 1) as usize);
         if let Some(last) = last {
             ee_sim::units::tile_sight_host::explore_unseen_in(arena, last, sim_world);
         }

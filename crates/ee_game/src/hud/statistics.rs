@@ -65,7 +65,7 @@ pub(crate) fn select(world: &ee_sim::World) {
 #[cfg(not(test))]
 pub(crate) fn refresh(world: &ee_sim::World) {
     use crate::iced_ui::hud_model::{label_changed, record_label};
-    if crate::editor::es_direct::current_player(world) == 0 {
+    if crate::editor::es_direct::current_player(world).is_none() {
         return;
     }
     let conversions = crate::ui_host::ui15a_direct::group_conversions(world);

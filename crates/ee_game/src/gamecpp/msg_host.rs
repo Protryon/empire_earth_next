@@ -93,13 +93,13 @@ impl MsgHost for Network<'_> {
         super::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) as u8
     }
     fn sender(&mut self, message: u64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P)), sim_world))
+        player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P)), sim_world)
     }
     fn player(&mut self, index: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, index as usize))
+        crate::gamecpp::records::player_at(sim_world, index as usize)
     }
     fn current(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world))
+        crate::gamecpp::map::local_player(sim_world)
     }
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> Option<ee_sim::ids::GroupId> {
         super::records::with_player(player, |p| p.objects.mActiveGroup, sim_world)

@@ -58,7 +58,7 @@ fn record_of(mut player: PlayerScore) -> ArchivedPlayer {
 /// Preserve the RTS slot order during world replacement, including any
 /// registered players that are waiting to be installed in the arena.
 fn roster(count: usize, sim_world: &ee_sim::World) -> Vec<ee_sim::ids::PlayerHandle> {
-    let player = |i| ee_sim::ids::PlayerHandle::from_raw(super::records::player_at(sim_world, i));
+    let player = |i| super::records::player_at(sim_world, i);
     (0..count).map(|i| player(i).expect("score player")).collect()
 }
 

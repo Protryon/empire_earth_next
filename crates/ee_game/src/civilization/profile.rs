@@ -1,5 +1,7 @@
 //! Game-side player profile text and point adjustments.
 
+use ee_sim::ids::PlayerKey;
+
 pub(crate) enum Text {
     Name,
     Human,
@@ -8,7 +10,7 @@ pub(crate) enum Text {
 }
 
 impl Text {
-    pub(crate) fn read(self, player: u64, sim_world: &ee_sim::World) -> Vec<u8> {
+    pub(crate) fn read(self, player: impl PlayerKey, sim_world: &ee_sim::World) -> Vec<u8> {
         (|world: &ee_sim::World| {
             let Some(p) = world.player_by_handle(player) else { return Vec::new() };
             match self {
@@ -29,7 +31,7 @@ pub(crate) enum Change<'a> {
 }
 
 impl Change<'_> {
-    pub(crate) fn apply(self, player: u64, sim_world: &mut ee_sim::World) {
+    pub(crate) fn apply(self, player: impl PlayerKey, sim_world: &mut ee_sim::World) {
         (|world: &mut ee_sim::World| {
             let Some(p) = world.player_by_handle_mut(player) else { return };
             let civ = &mut p.civilization;
@@ -51,7 +53,7 @@ impl Change<'_> {
 }
 
 #[cfg(not(test))]
-pub(crate) fn points(player: u64, sim_world: &ee_sim::World) -> (u32, u32) {
+pub(crate) fn points(player: impl PlayerKey, sim_world: &ee_sim::World) -> (u32, u32) {
     {
         let world = sim_world;
         world

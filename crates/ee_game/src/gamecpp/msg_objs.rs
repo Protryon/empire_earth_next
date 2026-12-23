@@ -83,13 +83,7 @@ pub fn ee_gamecpp_msg_select_units(
 ) -> P {
     let current = crate::gamecpp::map::local_player(sim_world);
     // the local player's units of the type (only the low 32 (24) bits of an id count)
-    let ids = super::picker::pick_ids(
-        session,
-        &rectangle,
-        super::picker::PickScope::Owned(ee_sim::ids::PlayerHandle::from_raw(current)),
-        class,
-        sim_world,
-    );
+    let ids = super::picker::pick_ids(session, &rectangle, super::picker::PickScope::Owned(current), class, sim_world);
     let owner = super::records::player_id(crate::gamecpp::map::local_player(sim_world), sim_world);
     let packets = selection_packets(&ids, owner, kind);
     if crate::fixture::boxsel::LASSO_ON.load(std::sync::atomic::Ordering::SeqCst) {

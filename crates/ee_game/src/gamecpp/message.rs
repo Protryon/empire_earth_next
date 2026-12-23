@@ -75,14 +75,11 @@ const RESOURCE_NAMES: [i64; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
 
 /// Use a single borrow for the player, the selection and its members.
 pub(crate) fn with_selected_members<R>(
-    pl: P,
+    pl: Option<ee_sim::ids::PlayerHandle>,
     read: impl FnOnce(&[ee_sim::ids::UnitHandle]) -> R,
     world: &ee_sim::World,
 ) -> R {
-    let selected = ee_sim::units::player::with_player_in(world, ee_sim::ids::PlayerHandle::from_u64(pl as u64), |p| {
-        p.objects.mSelectedGroup
-    })
-    .flatten();
+    let selected = ee_sim::units::player::with_player_in(world, pl, |p| p.objects.mSelectedGroup).flatten();
     read(selected.map_or(&[], |id| group_obj::members(world, id)))
 }
 
@@ -102,20 +99,20 @@ pub(super) fn world(sim_world: &ee_sim::World) -> P {
     crate::gamecpp::records::world_handle(&sim_world.shared)
 }
 
-fn current(sim_world: &ee_sim::World) -> P {
+fn current(sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
     crate::gamecpp::map::local_player(sim_world)
 }
 
-fn world_player(i: i64, sim_world: &ee_sim::World) -> P {
+fn world_player(i: i64, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
     crate::gamecpp::records::player_at(sim_world, i as usize)
 }
 
-fn sender(m: P, sim_world: &ee_sim::World) -> P {
+fn sender(m: P, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
     player_by_slot(i64::from(crate::lle::nemsg::originating_slot(m)), sim_world)
 }
 
 /// `gWorld.GetPlayerBySlot(slot)` (gamecpp world.rs, which the inline member calls).
-pub(super) fn player_by_slot(slot: i64, sim_world: &ee_sim::World) -> P {
+pub(super) fn player_by_slot(slot: i64, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
     super::world::player_by_slot(slot as u8, sim_world)
 }
 
@@ -220,8 +217,8 @@ pub(crate) fn civ_upgrades_requested(
 ) {
     use ee_sim::tech::civ_file::{RequestRules, UpgradeRequest};
     let index = get_byte(m, 1);
-    let requester = ee_sim::ids::PlayerHandle::from_raw(world_player(i64::from(index), sim_world));
-    let local = ee_sim::ids::PlayerHandle::from_raw(current(sim_world));
+    let requester = world_player(i64::from(index), sim_world);
+    let local = current(sim_world);
     let name = super::mrecord::string(m);
     let upgrades = civ_upgrades(m);
     let request = UpgradeRequest { name: &name, upgrades: &upgrades };
@@ -365,16 +362,14 @@ pub(super) fn apply_selection(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    let local = input.recall().and_then(|recall| {
-        let pl = player_by_slot(i64::from(recall.slot), sim_world);
-        let form = crate::ui_runtime::ui_objects::main_game_form();
-        let panel = crate::hud::main_form_fields::main_group_key(form);
-        (pl != 0 && recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot).then_some((
-            pl,
-            panel,
-            recall.center_camera,
-        ))
-    });
+    let local =
+        input.recall().and_then(|recall| {
+            let pl = player_by_slot(i64::from(recall.slot), sim_world);
+            let form = crate::ui_runtime::ui_objects::main_game_form();
+            let panel = crate::hud::main_form_fields::main_group_key(form);
+            (pl.is_some() && recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot)
+                .then_some((pl, panel, recall.center_camera))
+        });
     input.apply(owner, sim_world);
     let Some((pl, panel, center_camera)) = local else { return };
     if sim_world.executing_local_selection {
@@ -400,7 +395,7 @@ pub(super) fn apply_selection(
             ({
                 let world = &mut *sim_world;
                 ee_sim::units::upgrade_media::GroupCue::SavedSelection(ee_sim::ids::UnitHandle::from_u64(unit as u64))
-                    .queue_in(world, ee_sim::ids::PlayerHandle::from_u64(pl as u64))
+                    .queue_in(world, ee_sim::ids::PlayerHandle::from_u64(pl))
             });
         }
     }
@@ -408,7 +403,7 @@ pub(super) fn apply_selection(
 
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
 fn send_flare(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim::World) {
-    let Some(sender) = ee_sim::ids::PlayerHandle::from_raw(sender(m, sim_world)) else { return };
+    let Some(sender) = sender(m, sim_world) else { return };
     let batch = ee_sim::units::player_events::EventBatch::flare(sender, (get_i32(m, 1), get_i32(m, 2)));
     super::player_hosts::deliver_events(owner, batch, sim_world);
 }
@@ -504,7 +499,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
     };
     let civilization = crate::civilization::profile::Text::Civilization.read(player.raw_u64(), sim_world);
     let player_name =
-        if civilization.is_empty() { crate::gamecpp::player_name(player.raw(), sim_world) } else { civilization };
+        if civilization.is_empty() { crate::gamecpp::player_name(Some(player), sim_world) } else { civilization };
     let difficulty_name = string(i64::from(difficulty_id));
     let text = WStr::new();
     if switched {
@@ -768,12 +763,10 @@ pub fn msg_world_act(
             let text = WStr::new();
             res(&you, if viewer == 1 { IDS_YOU_TRIBUTE } else { IDS_TRIBUTES_YOU });
             if viewer == 1 {
-                let (you, to) =
-                    (wstr::bytes(you.0), crate::gamecpp::player_name(PlayerHandle::opt_raw(to_player), sim_world));
+                let (you, to) = (wstr::bytes(you.0), crate::gamecpp::player_name(to_player, sim_world));
                 format_into(text.0, b"%s %s ", &[&you, &to]);
             } else {
-                let (from, you) =
-                    (crate::gamecpp::player_name(PlayerHandle::opt_raw(from), sim_world), wstr::bytes(you.0));
+                let (from, you) = (crate::gamecpp::player_name(from, sim_world), wstr::bytes(you.0));
                 format_into(text.0, b"%s %s ", &[&from, &you]);
             }
             for resource in order {
@@ -794,11 +787,7 @@ pub fn msg_world_act(
             let text = new_str();
             let format = new_str();
             res(&format, IDS_PLAYER_HAS_RESIGNED_FROM_GAME);
-            format_into(
-                text.0,
-                &wstr::bytes(format.0),
-                &[&crate::gamecpp::player_name(PlayerHandle::opt_raw(player), sim_world)],
-            );
+            format_into(text.0, &wstr::bytes(format.0), &[&crate::gamecpp::player_name(player, sim_world)]);
             chat_game_line(text.0);
         }
     }

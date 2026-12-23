@@ -189,7 +189,7 @@ impl PickHost for Walk {
         sim_world: &ee_sim::World,
     ) -> Option<(Self::Candidate, EeGfxPickFindUnit)> {
         let key = super::records::UnitKey::message(id, sim_world)?;
-        let gaia = super::records::player_at(sim_world, 0) as u64;
+        let gaia = super::records::player_at(sim_world, 0);
         super::records::read_unit_in(
             key,
             |world, u| {

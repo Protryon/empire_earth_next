@@ -292,7 +292,7 @@ pub(crate) fn up_class_exists(unit_type: i64, sim_world: &ee_sim::World) -> bool
 /// `gUnitClassTable[unit_type]->GetTechnology()`, or the current player's technology of the unit that this one
 /// replaces.
 pub(crate) fn up_class_technology(unit_type: i64, sim_world: &ee_sim::World) -> i64 {
-    let player = sim_world.player_by_handle(crate::gamecpp::map::local_player(sim_world) as u64);
+    let player = sim_world.player_by_handle(crate::gamecpp::map::local_player(sim_world));
     crate::gamecpp::records::with_class(
         r::uc_at_in(sim_world, unit_type as i32 as usize),
         |rec| sim_world.technology_of(player, rec),
@@ -499,13 +499,13 @@ pub(crate) fn mf_population(sim_world: &ee_sim::World) -> i64 {
     player_economy(es_direct::current_player(sim_world), |e| i64::from(e.total_population(false, false)), sim_world)
 }
 fn player_economy<R>(
-    player: usize,
+    player: Option<PlayerHandle>,
     read: impl FnOnce(ee_sim::units::player_econ::game::EconomyView<'_>) -> R,
     sim_world: &ee_sim::World,
 ) -> R {
     {
         let world = sim_world;
-        read(ee_sim::units::player_econ::game::EconomyView { world, player: PlayerHandle::from_u64(player as u64) })
+        read(ee_sim::units::player_econ::game::EconomyView { world, player })
     }
 }
 /// `mComplex->GetPlayer()`'s count of queued improvements.
@@ -557,7 +557,7 @@ fn player_register(
 ) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+    if let Some(player) = world.at(player as i64) {
         ee_sim::units::player_native::OwnedPlayerAreas { player, owner }.register_areas(kind, sim_world)
     }
 }
@@ -567,7 +567,7 @@ pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+    if let Some(player) = world.at(player as i64) {
         ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_herds(sim_world)
     }
 }
@@ -577,7 +577,7 @@ pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+    if let Some(player) = world.at(player as i64) {
         ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_towns(sim_world)
     }
 }
@@ -666,7 +666,7 @@ pub(crate) fn pl_gate_highlight(
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        PlayerHandle::from_raw(r::player_at(sim_world, player as usize)),
+        r::player_at(sim_world, player as usize),
         i64::from(wall_type),
         sim_world,
     )
@@ -679,7 +679,7 @@ pub(crate) fn pl_gate_unhighlight(
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        PlayerHandle::from_raw(r::player_at(sim_world, player as usize)),
+        r::player_at(sim_world, player as usize),
         i64::from(wall_type),
         sim_world,
     )
@@ -812,7 +812,7 @@ fn can_produce(
     reason: Option<&mut ByteText>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let Some(player) = PlayerHandle::from_raw(es_direct::current_player(sim_world)) else { return false };
+    let Some(player) = es_direct::current_player(sim_world) else { return false };
     ee_sim::units::player_kind::can_produce(owner, player, (technology, class, count), true, 3, reason, sim_world)
 }
 pub(crate) fn can_produce_research(
@@ -863,7 +863,7 @@ pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::Wo
     class.map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.fields.mClassEnum) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: crate::hud::resource::Resource, buy: bool, sim_world: &ee_sim::World) -> i64 {
-    let player = ee_sim::ids::PlayerHandle::from_raw(es_direct::current_player(sim_world));
+    let player = es_direct::current_player(sim_world);
     i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(sim_world, player, resource as i32, buy))
 }
 
@@ -1370,7 +1370,7 @@ fn gate_ghost(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
         ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-        ee_sim::ids::PlayerHandle::from_raw(r::player_at(sim_world, gate.player as usize)),
+        r::player_at(sim_world, gate.player as usize),
         sim_world,
     )
 }

@@ -244,7 +244,7 @@ impl SessHost for session_objs::Frame {
     }
     fn player_name_matches(&self, name: &[u8], player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
-        sd::mbs_iequal(name, &super::player_name(player.raw(), sim_world))
+        sd::mbs_iequal(name, &super::player_name(Some(player), sim_world))
     }
     fn record_name(&self, message: u64) -> Vec<u8> {
         super::mrecord::string(message as P).to_vec()
@@ -376,10 +376,10 @@ impl SessHost for session_objs::Frame {
     }
 
     fn player(&mut self, index: usize, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, index))
+        crate::gamecpp::records::player_at(sim_world, index)
     }
     fn player_by_slot(&mut self, slot: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(super::message::player_by_slot(slot, sim_world))
+        super::message::player_by_slot(slot, sim_world)
     }
     fn human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
@@ -431,7 +431,7 @@ impl SessHost for session_objs::Frame {
         let _scope = crate::sim_world::WorldScope::read_guard();
         let Some(owner) = self.owner() else { return };
         let Some(shared) = self.message_world(&owner.shared()) else { return };
-        let local = ee_sim::ids::PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world));
+        let local = crate::gamecpp::map::local_player(sim_world);
         ee_sim::units::player_body::LocalSelection::server(local).execute(
             &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
             |sim_world| crate::lle::nemsg::execute(owner, m as usize, &shared, sim_world),
@@ -572,11 +572,7 @@ impl SessHost for session_objs::Frame {
         // Format the lobby line using the player's name.
         let (text, format, name) = (WStr::new(), WStr::new(), WStr::new());
         wstr::resource(format.0, text_id);
-        sd::sprintf(
-            text.0,
-            &wstr::bytes(format.0),
-            &[Arg::Text(&super::player_name(PlayerHandle::opt_raw(player), sim_world))],
-        );
+        sd::sprintf(text.0, &wstr::bytes(format.0), &[Arg::Text(&super::player_name(player, sim_world))]);
         wstr::resource(name.0, SS_IDS_MSG_GAME);
         wstr::add_chat_game_line(text.0, name.0);
     }

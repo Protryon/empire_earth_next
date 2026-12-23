@@ -733,7 +733,7 @@ pub(super) fn send_slot_info(server: SessionId, sim_world: &ee_sim::World) {
 /// `IsPlayerPresent`: a world player index that holds a player.
 fn player_present(player: u8, sim_world: &ee_sim::World) -> bool {
     (player as u32) < sim_world.rts_record.mNumPlayers
-        && crate::gamecpp::records::player_at(sim_world, player as usize) != 0
+        && crate::gamecpp::records::player_at(sim_world, player as usize).is_some()
 }
 
 /// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.

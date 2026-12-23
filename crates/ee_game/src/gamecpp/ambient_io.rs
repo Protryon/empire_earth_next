@@ -264,11 +264,7 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::W
         super::records::UnitKey::Handle(u),
         |world, unit| {
             let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.mTileX, unit.rts.mTileY);
-            Some(ee_sim::units::player_lists::town_contains_in(
-                world,
-                ee_sim::ids::PlayerHandle::from_raw(local)?,
-                point,
-            ))
+            Some(ee_sim::units::player_lists::town_contains_in(world, local?, point))
         },
         sim_world,
     )

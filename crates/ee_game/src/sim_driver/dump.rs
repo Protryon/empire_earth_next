@@ -353,7 +353,7 @@ pub fn dump_state(owner: &crate::sim_world::WorldCell, path: &str, sim_world: &m
         ticks_to_process as i32
     ));
     let roster = gc::records::PublishedWorld::from_world(sim_world);
-    let slots: Vec<_> = (0..roster.count).map(|i| roster.at(i64::from(i)) as u64).collect();
+    let slots: Vec<_> = (0..roster.count).map(|i| roster.at(i64::from(i))).collect();
     let (players, searches, casts) = {
         let world = &*sim_world;
         (roster_dump(world, &slots), ee_sim::astar::pm::dump_sim(world), dump_calamities(world))

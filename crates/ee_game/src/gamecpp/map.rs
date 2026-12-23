@@ -54,8 +54,8 @@ pub(crate) fn num_players(sim_world: &ee_sim::World) -> i64 {
     i64::from(super::records::PublishedWorld::from_world(sim_world).count)
 }
 
-/// `gWorld.mPlayers[gWorld.mCurrentPlayer]` (0: none).
-pub(crate) fn local_player(sim_world: &ee_sim::World) -> P {
+/// `gWorld.mPlayers[gWorld.mCurrentPlayer]`.
+pub(crate) fn local_player(sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
     super::records::PublishedWorld::from_world(sim_world).current()
 }
 
@@ -142,7 +142,7 @@ pub(crate) struct Sight {
     all: bool,
 }
 impl Sight {
-    pub(crate) fn capture(player: P, world: &ee_sim::World) -> Self {
+    pub(crate) fn capture(player: impl ee_sim::ids::PlayerKey, world: &ee_sim::World) -> Self {
         super::records::with_player(player, |p| Self { id: p.rts.mPlayerID as usize, all: p.rts.mSeesAll }, world)
     }
     pub(crate) fn word(self, tile: P, sim_world: &ee_sim::World) -> (u32, bool) {
@@ -156,7 +156,11 @@ impl Sight {
     }
 }
 
-pub(crate) fn player_is_ally(player: P, other: P, world: &ee_sim::World) -> bool {
+pub(crate) fn player_is_ally(
+    player: Option<ee_sim::ids::PlayerHandle>,
+    other: Option<ee_sim::ids::PlayerHandle>,
+    world: &ee_sim::World,
+) -> bool {
     if player == other {
         return true;
     }

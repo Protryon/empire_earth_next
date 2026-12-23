@@ -46,7 +46,7 @@ fn remove(owner: &WorldCell, id: UnitId, world: &mut World) {
     }
     kill(owner, unit, world);
     let player = crate::gamecpp::records::unit_player_in(unit as usize, world);
-    let player = ee_sim::ids::PlayerHandle::from_u64(player as u64);
+    let player = ee_sim::ids::PlayerHandle::from_u64(player);
     if let Some(unit) = ee_sim::ids::UnitHandle::from_u64(unit) {
         player_units::kill_unit(owner, player, unit, false, world);
     }
@@ -101,7 +101,7 @@ impl SeaHost for Host<'_> {
         let player = player_at(world, 0);
         if ee_sim::units::uu_ffi::can_build_at(
             self.owner(),
-            ee_sim::ids::PlayerHandle::from_u64(player as u64),
+            ee_sim::ids::PlayerHandle::from_u64(player),
             class.raw().into(),
             tile,
             false,
@@ -200,7 +200,7 @@ impl SelectionHost for Selection<'_> {
     }
     fn player_unit(&self, player: PlayerId, id: SavedUnitId, world: &World) -> Option<UnitId> {
         let player = player_at(world, player.index());
-        let unit = player_units::player_unit_in(world, ee_sim::ids::PlayerHandle::from_raw(player)?, id.raw())?;
+        let unit = player_units::player_unit_in(world, player?, id.raw())?;
         world.units().id_of_handle(unit.as_handle())
     }
     fn pick(&mut self, rectangle: GeRectangle, class: Option<ClassId>, world: &World) -> Vec<SavedUnitId> {

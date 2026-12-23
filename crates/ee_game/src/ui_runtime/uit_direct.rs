@@ -449,7 +449,7 @@ pub(crate) fn map_dimensions(sim_world: &ee_sim::World) -> crate::hud::mini_map:
 
 /// The unit's `mPlayer`.
 pub(crate) fn mg_unit_player(unit: UnitHandle, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
-    PlayerHandle::from_raw(records::unit_player_in(unit, sim_world))
+    records::unit_player_in(unit, sim_world)
 }
 /// `CR(ctx)->mTarget->mTileNode != NULL`.
 pub(crate) fn cur_t_on_tile(ctx: &CursorRead, sim_world: &ee_sim::World) -> bool {

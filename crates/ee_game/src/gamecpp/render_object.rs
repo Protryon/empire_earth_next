@@ -768,9 +768,9 @@ fn fill_frame(
         yaw: info.yaw,
         free_camera: camera.free(),
         sway_clock: info.scene.sway,
-        player: PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world)),
+        player: crate::gamecpp::map::local_player(sim_world),
         picked: lists.picked.clone(),
-        world_player: PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, 0)),
+        world_player: crate::gamecpp::records::player_at(sim_world, 0),
         pointed: info.picked_unit,
         music_follows_battle: music_follows_battle(),
         // the original's debug display of every unit's collision sphere: nothing ever turns it on
@@ -1311,8 +1311,8 @@ pub fn fill_render_lists(
     let free_camera = camera.free();
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let (rectangle, scope) = if !free_camera {
-        let scope = PlayerHandle::from_raw(player)
-            .map_or(super::picker::PickScope::Pickable, |player| super::picker::PickScope::Owned(Some(player)));
+        let scope =
+            player.map_or(super::picker::PickScope::Pickable, |player| super::picker::PickScope::Owned(Some(player)));
         (crate::iced_ui::hud_model::world_selection().outline(), scope)
     } else {
         #[cfg(not(test))]

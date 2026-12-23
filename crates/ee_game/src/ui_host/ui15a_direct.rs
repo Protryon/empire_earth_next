@@ -354,7 +354,7 @@ pub(crate) fn selected_group_take_formation(
     sim_world: &mut ee_sim::World,
 ) {
     use ee_sim::units::group_obj::{set_player_formation_in, FormationOrder};
-    let Some(player) = ee_sim::ids::PlayerHandle::from_raw(es_direct::current_player(sim_world)) else { return };
+    let Some(player) = es_direct::current_player(sim_world) else { return };
     set_player_formation_in(player, FormationOrder::Menu(formation), sim_world);
 }
 
@@ -914,12 +914,12 @@ pub(crate) fn cur_cargo_can_attack(ctx: &CursorRead, index: u32, cargo: u32, sim
 
 pub(crate) fn picked_seen_by_current(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {
     let picked = r::unit_handle_opt(call.o.mPicked, sim_world) as u64;
-    let player = es_direct::current_player(sim_world) as u64;
+    let player = es_direct::current_player(sim_world);
     call.owner.or(call.scope.owner).is_some_and(|owner| {
         ee_sim::combat::cg_query::is_seen_by_for(
             owner,
             ee_sim::ids::UnitHandle::from_u64(picked),
-            ee_sim::ids::PlayerHandle::from_u64(player),
+            player,
             true,
             sim_world,
         )
@@ -945,7 +945,7 @@ pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32
 }
 
 pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim::World) {
-    let Some(player) = ee_sim::ids::PlayerHandle::from_raw(es_direct::current_player(sim_world)) else { return };
+    let Some(player) = es_direct::current_player(sim_world) else { return };
     let Some(ui) = crate::ui_runtime::ui_objects::ui() else { return };
     let batch = ee_sim::units::player_events::EventBatch::message(player, (x as i32, y as i32), kind);
     crate::gamecpp::player_hosts::deliver_events(ui.owner, batch, sim_world);
@@ -1063,7 +1063,7 @@ pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::Worl
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
     let node = call.o.mNode.expect("the form's tech node");
     let unit_class = crate::tech_tree::objects::nd(node, sim_world).mUnitClass as i64;
-    let pl = ee_sim::ids::PlayerHandle::from_raw(es_direct::current_player(sim_world));
+    let pl = es_direct::current_player(sim_world);
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         unit_class,
@@ -1079,7 +1079,7 @@ pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead, sim_world: &mut ee_sim::
     let kl = call.o.mCalamity.map_or(0, core::num::NonZeroUsize::get);
     let unit_class = crate::gamecpp::records::calamity_class(ee_sim::ids::CalamityClassHandle::from_raw(kl), sim_world)
         .mUnitClassIndex as i64;
-    let pl = ee_sim::ids::PlayerHandle::from_raw(es_direct::current_player(sim_world));
+    let pl = es_direct::current_player(sim_world);
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         unit_class,
@@ -1182,7 +1182,7 @@ pub(crate) fn mf_text_time(call: &mut FormCallHead) {
 
 pub(crate) fn mf_lag_color(_call: &FormCallHead, control: i64, player: i64, sim_world: &ee_sim::World) {
     let pl = r::player_at(sim_world, player as usize);
-    let rgb = if pl == 0 { [1.0; 3] } else { crate::gamecpp::pcolor(pl, sim_world) };
+    let rgb = if pl.is_none() { [1.0; 3] } else { crate::gamecpp::pcolor(pl, sim_world) };
     crate::iced_ui::hud_model::record_player_color(control as u32, rgb);
 }
 
@@ -1463,7 +1463,7 @@ pub(crate) fn sb_text_stats_name(call: &mut BoxCallHead, sim_world: &ee_sim::Wor
 pub(crate) fn sb_text_civ(call: &mut BoxCallHead, sim_world: &ee_sim::World) {
     let pl = r::unit_player_in(box_unit(call, sim_world), sim_world);
     let mut name = Vec::new();
-    if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+    if let Some(player) = pl {
         es_direct::gt_player_civilization(player, EeScreensShimOut(&mut name), sim_world);
     }
     call.text.assign_bytes(&name);

@@ -567,7 +567,7 @@ impl WorldHost for PwCtx<'_> {
             } else {
                 u32::MAX
             },
-            player: if pl != 0 { super::records::player_rts(pl, sim_world).mPlayerID as u32 } else { u32::MAX },
+            player: if pl.is_some() { super::records::player_rts(pl, sim_world).mPlayerID as u32 } else { u32::MAX },
             hit_points: f.mHitPoints as i32,
             tile_x: r.mTileX as i32,
             tile_y: r.mTileY as i32,
@@ -626,7 +626,7 @@ fn gather_ghosts(
     let players = roster.count;
     for p in 0..players as u64 {
         let pl = roster.at(p as i64);
-        let mut u = if pl != 0 {
+        let mut u = if pl.is_some() {
             super::records::with_player(pl, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
         } else {
             0
@@ -646,7 +646,7 @@ fn gather_ghosts(
     }
     for p in 0..players as u64 {
         let pl = roster.at(p as i64);
-        let mut u = if pl != 0 {
+        let mut u = if pl.is_some() {
             super::records::with_player(pl, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
         } else {
             0

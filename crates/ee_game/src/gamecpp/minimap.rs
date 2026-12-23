@@ -56,7 +56,7 @@ impl<'a> MiniMapIoHost<'a> {
         // The tile walk cannot replace the world. Reacquire both handles on
         // each pass so a player change or a map reload takes effect together.
         let player = world.current();
-        let sight = (player != 0).then(|| super::map::Sight::capture(player, sim_world));
+        let sight = (player.is_some()).then(|| super::map::Sight::capture(player, sim_world));
         Self { world: sim_world, map: world.map, player, camera, sight }
     }
 }

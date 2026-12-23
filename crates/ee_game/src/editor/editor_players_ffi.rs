@@ -29,11 +29,11 @@ impl CivHost for Host {
     }
 
     fn file(&self, player: PlayerId, sim_world: &ee_sim::World) -> Vec<u8> {
-        crate::civilization::profile::Text::File.read(player_at(sim_world, player.index()) as u64, sim_world)
+        crate::civilization::profile::Text::File.read(player_at(sim_world, player.index()), sim_world)
     }
 
     fn set_file(&mut self, player: PlayerId, file: &[u8], sim_world: &mut ee_sim::World) {
-        crate::civilization::profile::Change::File(file).apply(player_at(sim_world, player.index()) as u64, sim_world);
+        crate::civilization::profile::Change::File(file).apply(player_at(sim_world, player.index()), sim_world);
     }
 
     fn apply_file(&mut self, player: PlayerId, sim_world: &mut ee_sim::World) {
@@ -49,7 +49,7 @@ fn slot(player: PlayerId) -> i32 {
 
 /// The player's own name.
 fn name(player: PlayerId, sim_world: &ee_sim::World) -> Vec<u8> {
-    crate::civilization::profile::Text::Name.read(player_at(sim_world, player.index()) as u64, sim_world)
+    crate::civilization::profile::Text::Name.read(player_at(sim_world, player.index()), sim_world)
 }
 
 /// The world's players, or the default while the editor is made without a live world.
@@ -139,7 +139,7 @@ impl PlayersHost for Host {
     fn set_player_name(&mut self, player: PlayerId, name: &[u8], sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEPL_OP_NAME_FROM_EDIT, [slot(player), 0, 0, 0], |world| {
             let player = player_at(world, player.index());
-            crate::civilization::profile::Change::Name(name).apply(player as u64, world);
+            crate::civilization::profile::Change::Name(name).apply(player, world);
         });
     }
 
@@ -234,12 +234,10 @@ impl PlayersHost for Host {
 
     fn set_shared_los(&mut self, player: PlayerId, shared: bool, sim_world: &mut ee_sim::World) {
         change(sim_world, player, (EE_SCREENS_SEPL_PV_SHARED_LOS, 0, i32::from(shared)), |world| {
-            let handle = player_at(world, player.index()) as u64;
+            let handle = player_at(world, player.index());
             let owner = crate::editor::editor_form_ffi::editor_owner(None)
                 .or_else(|| crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner));
-            let refs = owner
-                .filter(|_| handle != 0)
-                .and_then(|o| ee_sim::units::player::refs_of(o, PlayerHandle::from_u64(handle)));
+            let refs = owner.filter(|_| handle.is_some()).and_then(|o| ee_sim::units::player::refs_of(o, handle));
             if let Some(refs) = refs {
                 ee_sim::units::player_diplomacy::set_shared_los(&refs, shared, world);
             }
@@ -251,7 +249,7 @@ impl PlayersHost for Host {
         traced(sim_world, EE_SCREENS_SEPL_OP_APPLY_COLOR, [slot(player), color as i32, 0, 0], |world| {
             let rgb = crate::gamecpp::database::data().player_color(color as usize, 0);
             let player = player_at(world, player.index());
-            if player == 0 {
+            if player.is_none() {
                 return false;
             }
             crate::gamecpp::records::with_player_mut(

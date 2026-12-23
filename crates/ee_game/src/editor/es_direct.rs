@@ -441,7 +441,7 @@ pub fn sc_dsu_has_sound() -> bool {
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
 
 /// `gWorld.GetCurrentPlayer()`.
-pub fn current_player(sim_world: &ee_sim::World) -> usize {
+pub fn current_player(sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     records::current_player_in(sim_world)
 }
 
@@ -633,7 +633,7 @@ pub fn tp_load_scenario_name(text: EeScreensShimText) {
 // ---- the selection
 
 pub fn sc_hk_update_selection(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
-    let Some(player) = PlayerHandle::from_raw(current_player(sim_world)) else { return };
+    let Some(player) = current_player(sim_world) else { return };
     ee_sim::units::selection::update_selection(
         &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
         player,
@@ -881,7 +881,7 @@ pub fn gt_player_civilization(player: PlayerHandle, out: EeScreensShimOut, sim_w
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
 pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
-    let p = crate::gamecpp::records::player_at(sim_world, index as usize) as u64;
+    let p = crate::gamecpp::records::player_at(sim_world, index as usize);
     p != 0
         && crate::ui_runtime::ui_objects::ui()
             .is_some_and(|_ui| crate::gamecpp::records::player_is_human(p as usize, sim_world))

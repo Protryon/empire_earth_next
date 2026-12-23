@@ -63,7 +63,7 @@ pub fn fixture_direct(
                 return Some(0);
             }
             let cur = crate::gamecpp::map::local_player(sim_world);
-            if cur != 0 {
+            if cur.is_some() {
                 let slot = crate::lle::nemsg::originating_slot(c.h as usize);
                 let by_slot = gc::world::player_by_slot(slot, sim_world);
                 i64::from(by_slot == cur)

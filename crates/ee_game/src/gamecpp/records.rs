@@ -3,7 +3,7 @@
 //! Copy facts out before callbacks can replace an object or switch sessions.
 
 use ee_sim::app::options_fields::EeAppOptionsFields;
-use ee_sim::ids::{CalamityClassHandle, PlayerKey, UnitClassHandle, UnitHandle, UnitHandleKey};
+use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerKey, UnitClassHandle, UnitHandle, UnitHandleKey};
 use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
@@ -163,11 +163,11 @@ impl PublishedWorld {
         Self { map: rts.mMap, slots: rts.mPlayers, count: rts.mNumPlayers, current_index }
     }
 
-    pub fn at(&self, index: i64) -> P {
-        usize::try_from(index).ok().and_then(|i| self.slots.get(i)).copied().unwrap_or(0)
+    pub fn at(&self, index: i64) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(*self.slots.get(usize::try_from(index).ok()?)?)
     }
 
-    pub fn current(&self) -> P {
+    pub fn current(&self) -> Option<PlayerHandle> {
         self.at(i64::from(self.current_index))
     }
 }
@@ -180,10 +180,10 @@ fn roster_preserves_staged_slots_and_rejects_out_of_range_indices() {
     rts.mMap = 0;
     rts.mPlayers[16] = 0;
     let second = PublishedWorld::from_fields(&rts, -1);
-    assert_eq!((first.map, first.count, first.current()), (1234, 2, 42));
-    assert_eq!(first.at(17), 0);
-    assert_eq!(first.at(i64::MAX), 0);
-    assert_eq!((second.map, second.at(16), second.current()), (0, 0, 0));
+    assert_eq!((first.map, first.count, first.current()), (1234, 2, PlayerHandle::from_raw(42)));
+    assert_eq!(first.at(17), None);
+    assert_eq!(first.at(i64::MAX), None);
+    assert_eq!((second.map, second.at(16), second.current()), (0, None, None));
 }
 
 use ee_sim::units::rec::ClassRef;
@@ -417,25 +417,24 @@ pub(crate) fn visit_player_units(
     visit_player_units_in(player, visit, sim_world);
 }
 
-/// `u->mPlayer` in `owner` as a transitional handle (`0` when `None` or absent).
+/// The owner of unit `u`, a staged player included.
 #[track_caller]
-pub fn unit_player_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    read_unit_in(UnitKey::of(u), |world, unit| Some(world.player_handle(unit.rts.mPlayer?) as P), sim_world)
-        .unwrap_or(0)
+pub fn unit_player_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+    read_unit_in(UnitKey::of(u), |world, unit| world.player_key(unit.rts.mPlayer?), sim_world)
 }
 
-/// `u->mPlayer` as a transitional handle (`0` when `None` or absent).
-pub fn unit_player(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
+/// The owner of unit `u`, a staged player included.
+pub fn unit_player(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     unit_player_in(u, sim_world)
 }
 
 /// Preserve staged player handles while reading the class of the same unit.
 #[cfg(not(test))]
-pub(crate) fn owner_and_type(u: P, sim_world: &ee_sim::World) -> Option<(P, u32)> {
+pub(crate) fn owner_and_type(u: P, sim_world: &ee_sim::World) -> Option<(Option<PlayerHandle>, u32)> {
     read_unit_in(
         UnitKey::Handle(u),
         |world, unit| {
-            let owner = unit.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P);
+            let owner = unit.rts.mPlayer.and_then(|id| world.player_key(id));
             Some((owner, world.class(unit.unit.mUnitClass?)?.fields.mUnitType))
         },
         sim_world,
@@ -617,11 +616,11 @@ pub fn world_handle(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
     super::global_objects::world_key(shared)
 }
 
-pub fn player_at(world: &ee_sim::World, i: usize) -> P {
-    world.rts_record.mPlayers[i] as P
+pub fn player_at(world: &ee_sim::World, i: usize) -> Option<PlayerHandle> {
+    PlayerHandle::from_raw(world.rts_record.mPlayers[i])
 }
 
-pub fn current_player_in(world: &ee_sim::World) -> P {
+pub fn current_player_in(world: &ee_sim::World) -> Option<PlayerHandle> {
     player_at(world, world.world_record.mCurrentPlayer as usize)
 }
 

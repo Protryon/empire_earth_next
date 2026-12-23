@@ -44,7 +44,7 @@ fn num_players(sim_world: &ee_sim::World) -> u32 {
     sim_world.rts_record.mNumPlayers
 }
 
-fn player(i: u32, sim_world: &ee_sim::World) -> P {
+fn player(i: u32, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     super::records::player_at(sim_world, i as usize)
 }
 
@@ -295,7 +295,9 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     let n = num_players(sim_world);
     for i in 1..n {
         let pi = player(i, sim_world);
-        if pi == 0 || super::records::with_player(pi, |p| p.fields.mHackUnitClass, sim_world) as usize >= class_count {
+        if pi.is_none()
+            || super::records::with_player(pi, |p| p.fields.mHackUnitClass, sim_world) as usize >= class_count
+        {
             continue;
         }
         // kNoUnitClass
@@ -336,7 +338,7 @@ pub fn sight_all(owner: &crate::sim_world::WorldCell, on: bool, sim_world: &mut 
         ee_sim::units::unit_calls::game::sight_here_in(owner, unit, on, sim_world);
         u = tile_next(u, sim_world);
     }
-    if let Some(player) = PlayerHandle::from_raw(super::records::current_player_in(sim_world)) {
+    if let Some(player) = super::records::current_player_in(sim_world) {
         pb::refresh_terrain_visibility(sim_world, player);
     }
 }
@@ -412,8 +414,7 @@ fn world_replace_player(
     );
     ee_sim::units::player_roster::kill_all(owner, replaced, sim_world);
     drop_queued(owner, sim_world);
-    let players: Vec<_> =
-        (0..num_players(sim_world)).filter_map(|i| PlayerHandle::from_raw(player(i, sim_world))).collect();
+    let players: Vec<_> = (0..num_players(sim_world)).filter_map(|i| player(i, sim_world)).collect();
     ee_sim::units::player_lists::transfer_allies(sim_world, &players, replaced, replacement);
     let tech = set_player(owner, w, index as i32, new, pb::TreeBinding::Bind, sim_world);
     let tree = ee_sim::tech::nodes::BoundTree::live(&owner.shared(), tech.expect("replacement technology tree"));
@@ -440,7 +441,7 @@ fn world_remove_all_units(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     let count = num_players(sim_world);
     for n in 0..count {
         let pl = player(n, sim_world);
-        let Some(handle) = PlayerHandle::from_raw(pl) else { continue };
+        let Some(handle) = pl else { continue };
         super::app_direct_ops::pl_add_pending_units(owner, pl, false, true, sim_world);
         ee_sim::units::player_roster::kill_all(owner, handle, sim_world);
     }
@@ -469,8 +470,7 @@ pub fn set_stance(
     stance: i32,
     sim_world: &mut ee_sim::World,
 ) {
-    let [Some(player), Some(target)] = [id, other as u32].map(|slot| PlayerHandle::from_raw(player(slot, sim_world)))
-    else {
+    let [Some(player), Some(target)] = [id, other as u32].map(|slot| player(slot, sim_world)) else {
         return;
     };
     ee_sim::units::player_diplomacy::WorldStance {
@@ -489,7 +489,7 @@ pub fn gaia_stances(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
         super::app_direct::set_stance(owner, gaia, player(k, sim_world), 1, map(sim_world) != 0, sim_world);
     }
     for m in 1..num_players(sim_world) {
-        if player(m, sim_world) != 0 {
+        if player(m, sim_world).is_some() {
             super::app_direct::set_stance(
                 owner,
                 player(m, sim_world),
@@ -539,7 +539,7 @@ pub fn ee_gamecpp_world_remove_player(
             scenario: crate::gamecpp::records::world_options(w).mIsScenarioGame,
             time: if owner.try_physics().is_none() { 0 } else { arena.saved_physics().mGameTime as u32 },
         };
-        PlayerHandle::from_raw(pl).is_some_and(|player| departure.record(arena, player, id)).then_some(pl)
+        pl.is_some_and(|player| departure.record(arena, player, id)).then_some(pl)
     };
     if let Some(pl) = removed {
         mark_options_out(id, sim_world);
@@ -590,7 +590,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mu
     }
     let mut i = sim_world.staged_game.players.len() as u32;
     while i <= 16 {
-        if player(i, sim_world) != 0 {
+        if player(i, sim_world).is_some() {
             i += 1;
             continue;
         }
@@ -637,7 +637,7 @@ pub(crate) fn apply_engines(
     let opt = crate::gamecpp::records::world_options_ptr(w);
     for i in 1..num_players(sim_world) {
         let pl = player(i, sim_world);
-        let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl as u64) else {
+        let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl) else {
             continue;
         };
         // the options' slot is the seat's player id less one (the editor's player rows and the lobby use it so)
@@ -660,7 +660,7 @@ fn start_teams(owner: &crate::sim_world::WorldCell, teams: ee_sim::app::teams::T
         ee_sim::app::teams_ffi::append_in(sim_world, teams);
         let mut i = num_players(sim_world);
         while i <= 16 {
-            if player(i, sim_world) == 0 {
+            if player(i, sim_world).is_none() {
                 ({
                     let world = &mut *sim_world;
                     ee_sim::app::teams_ffi::remove_player_in(world, i)
@@ -752,7 +752,7 @@ pub(crate) fn start_game(
     progress(21);
     install_roster_size(owner, sim_world);
     for i in 0..num_players(sim_world) {
-        crate::civilization::ee_gamecpp_civ_apply_deferred(owner, player(i, sim_world) as u64, sim_world);
+        crate::civilization::ee_gamecpp_civ_apply_deferred(owner, player(i, sim_world), sim_world);
     }
     // a scenario's, a campaign's or the scenario editor's seats play the AI the game options name
     apply_engines(owner, map_seed as u32, launch.start, sim_world);
@@ -836,7 +836,7 @@ pub(crate) fn start_game(
                             super::app_direct::mesh_reference_tile(sim_world, x, y, true);
                             for p in 1..num_players(sim_world) {
                                 use ee_sim::units::tile_sight_host as ts;
-                                let pl = PlayerHandle::from_raw(player(p, sim_world));
+                                let pl = player(p, sim_world);
                                 let tile = ee_sim::ids::TileHandle::from_raw(tile);
                                 ts::player_sight_in(owner, pl, tile, [x, y], false, true, sim_world);
                                 ts::player_sight_in(owner, pl, tile, [x, y], false, false, sim_world);
@@ -889,7 +889,7 @@ pub(crate) fn start_game(
     progress(27);
     for i in 1..num_players(sim_world) {
         let pl = super::records::player_at(sim_world, i as usize);
-        let Some(player) = PlayerHandle::from_raw(pl) else { continue };
+        let Some(player) = pl else { continue };
         if let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, player) {
             ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle(), sim_world);
         } else {
@@ -951,7 +951,7 @@ pub(crate) fn start_game(
         );
     }
     for i in 0..num_players(sim_world) {
-        if let Some(player) = PlayerHandle::from_raw(player(i, sim_world)) {
+        if let Some(player) = player(i, sim_world) {
             ee_sim::units::player_native::restart_towns_in(owner, player, sim_world);
             ee_sim::units::player_body::restore_patrols(
                 &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
@@ -961,7 +961,7 @@ pub(crate) fn start_game(
         }
     }
     for i in 0..num_players(sim_world) {
-        if let Some(player) = PlayerHandle::from_raw(player(i, sim_world)) {
+        if let Some(player) = player(i, sim_world) {
             ee_sim::units::player_body::kill_stranded_units(
                 &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
                 player,
@@ -1178,7 +1178,7 @@ pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World)
 /// EEWorld::NotifyPlayersLoaded: every player finishes loading its units.
 fn world_notify_loaded(major: u32, minor: u32, sim_world: &mut ee_sim::World) {
     for i in 0..num_players(sim_world) {
-        if let Some(player) = PlayerHandle::from_raw(player(i, sim_world)) {
+        if let Some(player) = player(i, sim_world) {
             ee_sim::units::player_rest::finish_units(sim_world, player, (major, minor));
         }
     }
@@ -1188,9 +1188,9 @@ fn world_notify_loaded(major: u32, minor: u32, sim_world: &mut ee_sim::World) {
 fn refresh_bonuses(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut ee_sim::World) {
     for i in 1..17 {
         let pl = player(i, sim_world);
-        if pl != 0 {
+        if pl.is_some() {
             super::records::with_player_mut(pl, |p| p.fields.mShareBonus = 0, sim_world);
-            crate::civilization::ee_gamecpp_civ_apply_level21(owner, pl as u64, sim_world);
+            crate::civilization::ee_gamecpp_civ_apply_level21(owner, pl, sim_world);
         }
     }
     #[cfg(not(test))]
@@ -1278,10 +1278,10 @@ pub fn move_to_slot(
         super::minimap::ee_gamecpp_minimap_redraw(sim_world);
         ({
             let world = &mut *sim_world;
-            if let Some(player) = PlayerHandle::from_raw(pl) {
+            if let Some(player) = pl {
                 pb::refresh_terrain_visibility(world, player);
             }
-            let tree = ee_sim::tech::nodes::active_tree(world, pl as u64).expect("local player's technology tree");
+            let tree = ee_sim::tech::nodes::active_tree(world, pl).expect("local player's technology tree");
             world.update_tech_interface(tree, true);
         });
         ui_post_update_background();
@@ -1300,11 +1300,10 @@ pub fn move_to_slot(
 }
 
 /// Find the player occupying a lobby slot, skipping Gaia.
-pub fn player_by_slot(slot: u8, sim_world: &ee_sim::World) -> P {
+pub fn player_by_slot(slot: u8, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     (1..num_players(sim_world))
         .map(|i| player(i, sim_world))
-        .find(|&p| super::records::player_rts(p, sim_world).mSlot == slot)
-        .unwrap_or_default()
+        .find(|&p| super::records::player_rts(p, sim_world).mSlot == slot)?
 }
 
 /// Project the screen point onto the orthographic view plane. Both axes

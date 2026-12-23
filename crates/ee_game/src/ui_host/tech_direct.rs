@@ -34,7 +34,7 @@ pub(crate) fn mf_player_media_id(sim_world: &ee_sim::World) -> i64 {
 
 /// `player->GetTechTree()->Get(technology)`.
 pub(crate) fn mg_player_node(player: PlayerHandle, technology: i32, sim_world: &ee_sim::World) -> Option<TechNodeId> {
-    get(player_tree(player.raw(), sim_world), technology, sim_world)
+    get(player_tree(Some(player), sim_world), technology, sim_world)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetTechTree()->Get(technology)` (the upgrade button's and the portrait's).

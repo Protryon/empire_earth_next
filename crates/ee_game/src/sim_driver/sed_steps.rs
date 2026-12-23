@@ -654,7 +654,7 @@ fn with_command(
             ee_sim::app::active::flush_world(target().0, sim_world);
             for i in 0..gc::map::num_players(sim_world) {
                 let p = crate::gamecpp::records::player_at(sim_world, i as usize);
-                if p == 0 {
+                if p.is_none() {
                     continue;
                 }
                 let mut u = crate::gamecpp::records::with_player(
@@ -788,7 +788,7 @@ fn with_command(
                 ee_sim::units::ghost_make::create(
                     &mut gc::ghost_preview::footprint(target().0, &owner().ghost_units),
                     i64::from(l(2) as i32),
-                    ee_sim::ids::PlayerHandle::from_raw(player),
+                    player,
                     f(5),
                     false,
                     sim_world,

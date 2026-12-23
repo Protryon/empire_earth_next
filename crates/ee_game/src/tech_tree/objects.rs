@@ -75,16 +75,11 @@ pub(crate) fn tree_data(tree: P, id: i32, sim_world: &ee_sim::World) -> EeTechNo
 }
 
 /// The player's tree (`mTechnologies`; 0 without one).
-pub(crate) fn player_tree(player: P, sim_world: &ee_sim::World) -> P {
-    if player == 0 {
-        return 0;
-    }
-    {
-        sim_world
-            .player_id_of_addr(player)
-            .and_then(|id| sim_world.player(id))
-            .map_or(0, |p| to::tree_raw(p.objects.mTechnologies))
-    }
+pub(crate) fn player_tree(player: Option<ee_sim::ids::PlayerHandle>, sim_world: &ee_sim::World) -> P {
+    sim_world
+        .player_id_of_addr(player)
+        .and_then(|id| sim_world.player(id))
+        .map_or(0, |p| to::tree_raw(p.objects.mTechnologies))
 }
 
 /// The virtual `GetIsAvailable` (an epoch's answer is the walk's too).
@@ -135,8 +130,8 @@ pub(crate) fn class_at(i: i64, sim_world: &ee_sim::World) -> P {
         .unwrap_or(0)
 }
 
-/// `gWorld.GetPlayer(i)` (0: none).
-pub fn world_player(i: i64, sim_world: &ee_sim::World) -> P {
+/// `gWorld.GetPlayer(i)`.
+pub fn world_player(i: i64, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
     crate::gamecpp::records::PublishedWorld::from_world(sim_world).at(i)
 }
 

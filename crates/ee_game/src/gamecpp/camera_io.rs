@@ -587,7 +587,7 @@ impl CameraHost for CameraIoHost<'_> {
         ) else {
             return false;
         };
-        let current = super::records::PublishedWorld::from_world(sim_world).current() as u64;
+        let current = super::records::PublishedWorld::from_world(sim_world).current();
         current != 0
             && owner != current
             && !ee_sim::combat::cg_query::is_seen_by_for(

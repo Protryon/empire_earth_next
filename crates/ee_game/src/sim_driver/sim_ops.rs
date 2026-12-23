@@ -104,7 +104,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], sim_world: &mut ee_sim::W
         // the state dump's (dump.rs)
         O::DmUnitPlayerId => {
             let pl = rec::unit_player(p, sim_world);
-            if pl == 0 {
+            if pl.is_none() {
                 -1
             } else {
                 crate::gamecpp::records::player_rts(pl, sim_world).mPlayerID as i64
