@@ -1,6 +1,7 @@
 """Regression cases for idle producers and alternative soldiers."""
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,6 +30,13 @@ class Alternative(unittest.TestCase):
         counts = self.count(self.demand.replace("threat=28906", "threat=0"), self.gold, self.iron)
         self.assertEqual((counts["alternative"], counts["weak"]), (1, 0))
 
+    def test_replacement_time(self):
+        units = [dict(name="bow", cost=[0, 40, 0, 30, 0]), dict(name="blade", cost=[30, 0, 0, 0, 30])]
+        self.assertEqual(supply.replacement_choice(units, [120, 160, 0, 100, 0]), ("blade", "bow"))
+        self.assertEqual(supply.replacement_choice(units, [120, 160, 0, 100, 60]), ("blade", "bow"))
+        self.assertEqual(supply.replacement_choice(units, [120, 160, 0, 100, 100]), ("blade", "blade"))
+        self.assertEqual(supply.replacement_choice(units, [0] * 5), ("blade", "blade"))
+
     def test_already_requested_or_busy(self):
         counts = self.count(self.demand, self.gold, self.iron.replace(":0:", ":1:"))
         self.assertEqual((counts["requested_in_budget"], counts["alternative"]), (1, 0))
@@ -46,6 +54,31 @@ class Alternative(unittest.TestCase):
                       [self.demand, self.gold, self.iron[:-2]]):
             with self.assertRaises(ValueError):
                 self.count(*lines)
+
+    def test_standing_guard(self):
+        def check(size, allow_idle=False):
+            order = self.order.replace("threat=28906", "threat=0").replace("army=1", f"army={size}")
+            return supply.requests([self.view, order, self.train], 1, 10000, {"3003": "sword"}, allow_idle)
+        with self.assertRaises(ValueError):
+            check(0)
+        with self.assertRaises(ValueError):
+            check(6, True)
+        self.assertEqual(check(5, True)["followed"], 1)
+
+    def test_complete_pair(self):
+        with TemporaryDirectory() as tmp:
+            before, after, positions = (Path(tmp) / name for name in ("before", "after", "positions.csv"))
+            for folder, lines in ((before, [self.view]), (after, [self.view, self.order, self.train])):
+                (folder / "7").mkdir(parents=True)
+                (folder / "7/game.log").write_text("\n".join(lines))
+            def read(change):
+                positions.write_text("seed,policy,seat,last_sample_ms,first_changed_tick_ms\n"
+                                     f"7,control,1,9000,{change}\n7,after,1,9000,{change}\n")
+                return list(supply.full_games(positions, before, after, {"3003": "sword"}))
+            old, trial = read(8400)
+            self.assertEqual((old["decisions"], trial["followed"]), (0, 1))
+            with self.assertRaises(ValueError):
+                read(6000)
 
     def test_acceptance(self):
         def counts(*commands):

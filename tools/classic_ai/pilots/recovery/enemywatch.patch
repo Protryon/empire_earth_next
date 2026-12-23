@@ -1,0 +1,84 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4251,17 +4251,27 @@
+ -- hit points x attack of seen or remembered records (towers / tower_k); ids: seen units, recs: memory records
+ local function foe_strength(recs, tower_k)
+-    local s = 0
+-    for _, m in ipairs(recs) do
++    local s, observed, visible, different = 0, 0, 0, 0
++    local worst, name, old, new = 0, "-", 0, 0
++    local ids = {}
++    for i, m in ipairs(recs) do ids[i] = m.id end
++    local cols = #ids > 0 and ai.get(ids, {"type", "attack"})
++    for i, m in ipairs(recs) do
+         local c = ai.class(m.type)
+         local atk = c ~= nil and (c.attack or 0) or 0
+-        if atk > 0 then
+-            local v = (m.hp or 0) * atk
+-            if m.category == "building" or m.building then
+-                v = v // tower_k
+-            end
+-            s = s + v
+-        end
+-    end
+-    return s
++        local other = atk
++        if cols and cols.type[i] == m.type and cols.attack[i] ~= nil then
++            visible = visible + 1
++            other = cols.attack[i]
++            if atk ~= other then different = different + 1 end
++        end
++        local divisor = (m.category == "building" or m.building) and tower_k or 1
++        local v = (m.hp or 0) * math.max(atk, 0) // divisor
++        local actual = (m.hp or 0) * math.max(other, 0) // divisor
++        s, observed = s + v, observed + actual
++        if math.abs(v - actual) > worst then
++            worst, name, old, new = math.abs(v - actual), m.type, atk, other
++        end
++    end
++    return s, observed, visible, different, name, old, new
+ end
+
+@@ -4456,10 +4466,14 @@
+                 if cols.type[k] ~= nil and (cols.category[k] == "soldier" or cols.category[k] == "building"
+                         or cols.category[k] == "siege" or cols.category[k] == "hero") then
+-                    recs[#recs + 1] = {type = cols.type[k], hp = cols.hp[k], category = cols.category[k]}
+-                end
+-            end
+-        end
+-        local foe = foe_strength(recs, o.tower_k)
++                    recs[#recs + 1] = {id = foes[k], type = cols.type[k], hp = cols.hp[k], category = cols.category[k]}
++                end
++            end
++        end
++        local foe, actual, shown, diff, name, ours, theirs = foe_strength(recs, o.tower_k)
+         local own = g.strength or 0
++        if view.era >= ERA.copper and #recs > 0 then
++            print(string.format("classic_lua push.sight role=battle own=%d estimate=%d observed=%d seen=%d diff=%d type=%s ours=%d theirs=%d losing=%d",
++                own, foe, actual, shown, diff, name, ours, theirs, g.losing or 0))
++        end
+         -- (the strength a few looks ago: the attrition test)
+         g.hist = g.hist or {}
+@@ -4518,11 +4532,18 @@
+         return
+     end
+-    local army_foe = foe_strength(ai.memory{player = e.player, category = "soldier"}, o.tower_k)
++    local army_foe, men, ns, ds, class, ours, theirs =
++        foe_strength(ai.memory{player = e.player, category = "soldier"}, o.tower_k)
+     army_foe = math.max(army_foe, e.seen_strength or 0)
+     local towers = {}
+     for _, m in ipairs(ai.memory{player = e.player, buildings = true, near = {bx, by, o.town_r}}) do
+-        towers[#towers + 1] = {type = m.type, hp = m.hp, building = true}
+-    end
+-    local tower_foe = foe_strength(towers, o.tower_k)
++        towers[#towers + 1] = {id = m.id, type = m.type, hp = m.hp, building = true}
++    end
++    local tower_foe, forts, nt, dt, tower, own_at, enemy_at = foe_strength(towers, o.tower_k)
++    if view.era >= ERA.copper then
++        local seen = e.seen_strength or 0
++        print(string.format("classic_lua push.sight role=launch own=%d estimate=%d observed=%d seen=%d diff=%d type=%s ours=%d theirs=%d tower=%s tower_ours=%d tower_theirs=%d changed_towers=%d n=%d raid=%d",
++            own, army_foe + tower_foe, math.max(men, seen) + forts, ns + nt, ds + dt, class, ours, theirs, tower,
++            own_at, enemy_at, dt, #ids, G.role(a, "raid") and 1 or 0))
++    end
+     local ahead = own * 100 >= (army_foe + tower_foe) * o.ratio
+     if view.time % 60000 < o.check_ms then
