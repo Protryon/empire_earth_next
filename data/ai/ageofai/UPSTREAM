@@ -14,7 +14,7 @@ The port forward is measured in stages (see the paragraph after the map).
 How to port forward: diff the upstream files below against that commit (git diff 0ac6495..HEAD -- dll/ai/<file>)
 and carry the changed decisions into the Lua module named. The port keeps the decisions (budgets, targets, timings,
 the force's rules), not the engine patches: what upstream patches into the original exe (danger routes, honest
-vision, the group move, the unload retries) is a C++ helper of this engine (docs/AI_LUA_UNITS.md §4, §11).
+vision, the group move, the unload retries) is a C++ helper of this engine (docs/Ai/AI_LUA_UNITS.md §4, §11).
 
 From 0ac6495 to 7a17182 upstream added ~20k lines and 24 files. Most of the newer AI plays only with the game's own
 computer player off ([ai_base] game_ai = 0, upstream's default since 2026-11-14): its own economy (work.c, build.c,
@@ -148,7 +148,7 @@ C++ helper of this engine stands in, nothing to port) or NOT STARTED.
                 centre, or the drop site farthest from the attack; once every 4 s). The towers' part is upstream's
                 "cover" (a tower's strength counted makes the fight under it), the 1.5 x odds stand for upstream's
                 3 x and its no-loss estimate (stats.lua has no damage tables). The reflex has no switch for a script
-                (ai.reflex takes naval_flee, danger and memory_ms; the militia key of docs/AI_LUA_UNITS.md §4 is not
+                (ai.reflex takes naval_flee, danger and memory_ms; the militia key of docs/Ai/AI_LUA_UNITS.md §4 is not
                 built): an interface gap. A Lua militia in the micro step would compete with the reflex's orders.
   food.c        PORTED -> econ.lua (workers, claims), work.lua (port forward 7a17182): food_plan_needs (the citizens'
                 food, the real wood need), the hunters, the patches (the engine's claims stand in for the site lists);
@@ -670,7 +670,7 @@ C++ helper of this engine stands in, nothing to port) or NOT STARTED.
                 sp_hand_over (its buildings to whoever did 20% of that damage in the last 10 minutes, by their
                 value and nearness - unit_give, the scenario effect's owner change, which no ai.* call does). The
                 conquerors decide nothing (the shares fall out of the game's damage sums). This engine's defeat rule
-                (EEWorld::CheckGameOver, gameoptions.yaml defeat_without_recovery, docs/AI_RESEARCH.md): a player with
+                (EEWorld::CheckGameOver, gameoptions.yaml defeat_without_recovery, docs/Ai/AI_RESEARCH.md): a player with
                 no unit that is not a building and no finished town centre it can train a citizen at is removed
                 from the game (RemovePlayerFromGame: observer mode), so no roaming army is left to spend waves on,
                 which was upstream's reason for the file (P4 out with 117 soldiers). Its buildings stay as they

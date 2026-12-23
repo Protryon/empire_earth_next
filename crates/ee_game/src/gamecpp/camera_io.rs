@@ -19,6 +19,8 @@ use crate::app::camera::{
 };
 
 use super::records::UnitKey;
+use ee_sim::ids::UnitHandle;
+
 use super::P;
 
 /// The tile coordinate of a unit off the map.
@@ -148,15 +150,12 @@ pub(crate) fn unit(
     targets: &GameCamera,
     slot: u32,
     sim_world: &ee_sim::World,
-) -> P {
+) -> Option<UnitHandle> {
     let id = targets.unit(slot);
     if id == EE_APP_CAMERA_NO_UNIT {
-        return 0;
+        return None;
     }
-    {
-        let w = sim_world;
-        ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id))
-    }
+    ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id)
 }
 
 // ---- the world's camera by path (were the hosts' `gWorld.mCameraControl.X()` cases)
@@ -193,18 +192,22 @@ pub fn set_offset_turn(
         .apply(|c, h| camera::set_offset_turn(c, h, t, immediate, sim_world));
 }
 
+/// `GetHandleID` of the unit, or the camera's id for none.
+#[cfg(not(test))]
+fn handle_id(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
+    unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| {
+        super::records::with_unit(unit, |unit| crate::rts::units::unit_handle_id(&unit.rts), sim_world)
+    })
+}
+
 /// The offset turn that looks at this unit, or the no-unit target.
 #[cfg(not(test))]
 pub(super) fn unit_turn(
-    unit: usize,
+    unit: Option<UnitHandle>,
     sim_world: &ee_sim::World,
     owner: &crate::sim_world::WorldCell,
 ) -> GeTransformation {
-    let id = if unit == 0 {
-        EE_APP_CAMERA_NO_UNIT
-    } else {
-        crate::rts::units::unit_handle_id(&super::records::with_unit(unit, |rec| rec.rts, sim_world))
-    };
+    let id = handle_id(unit, sim_world);
     CameraIoHost::new(sim_world, owner, &owner.camera).apply(|c, h| camera::unit_turn(c, h, id, sim_world))
 }
 
@@ -241,17 +244,15 @@ pub fn set_location(
 }
 
 /// `EECameraID`: a unit's handle id, or none.
-fn unit_id(_owner: &crate::sim_world::WorldCell, unit: P, sim_world: &ee_sim::World) -> u32 {
-    if unit != 0 {
+fn unit_id(_owner: &crate::sim_world::WorldCell, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> u32 {
+    unit.map_or(EE_APP_CAMERA_NO_UNIT, |unit| {
         crate::gamecpp::records::with_unit_in(unit, |u| u.rts.mUnitID as u32, sim_world)
-    } else {
-        EE_APP_CAMERA_NO_UNIT
-    }
+    })
 }
 
 /// `Follow(unit, flag, duration, turn yaw, turn pitch)` (an EEUnit, or none).
 pub fn follow(
-    unit: P,
+    unit: Option<UnitHandle>,
     flag: bool,
     duration: f32,
     yaw: f32,
@@ -270,36 +271,27 @@ pub fn follow(
 pub(crate) fn swap_unit(
     owner: &crate::sim_world::WorldCell,
     targets: &GameCamera,
-    old: P,
-    new: P,
+    old: UnitHandle,
+    new: UnitHandle,
     sim_world: &mut ee_sim::World,
 ) {
     let mut host = CameraIoHost::new(sim_world, owner, targets);
     let (a, b) = {
         let w = &*sim_world;
-        let resolve = |slot| {
-            ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, targets.unit(slot)))
-        };
+        let resolve = |slot| ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, targets.unit(slot));
         (resolve(EE_APP_CAMERA_UNIT_A), resolve(EE_APP_CAMERA_UNIT_B))
     };
-    if b == old && a == old {
-        let id = if new == 0 {
-            EE_APP_CAMERA_NO_UNIT
-        } else {
-            {
-                let w = &*sim_world;
-                w.units().get_by_handle(new as u64).expect("replacement unit").rts.mUnitID
-            }
-        };
+    if b == Some(old) && a == Some(old) {
+        let id = sim_world.units().get_by_handle(new).expect("replacement unit").rts.mUnitID;
         host.apply(|c, h| {
             let (face, yaw, pitch) = (c.follows_unit_b, c.turn_yaw, c.turn_pitch);
             camera::follow(c, h, id, face, 1., yaw, pitch, sim_world)
         });
     } else {
-        if a == old {
+        if a == Some(old) {
             camera::clear_unit_a(&mut host, sim_world);
         }
-        if unit(owner, targets, EE_APP_CAMERA_UNIT_B, sim_world) == old {
+        if unit(owner, targets, EE_APP_CAMERA_UNIT_B, sim_world) == Some(old) {
             host.apply(|c, h| camera::clear_unit_b(c, h, sim_world));
         }
     }
@@ -332,7 +324,7 @@ pub fn ee_screenscpp_camera_follow(
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    follow(ee_sim::ids::UnitHandle::opt_raw(unit), flag, 1.0, 0.0, 0.0, sim_world, world_cell);
+    follow(unit, flag, 1.0, 0.0, 0.0, sim_world, world_cell);
 }
 
 /// A unit's state bits (`EE_APP_CAMERA_EXISTS`, `_ALIVE`, `_ON_MAP`): 0 for none.
@@ -365,7 +357,7 @@ pub(crate) struct CameraIoHost<'a> {
     targets: &'a GameCamera,
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
-    refs: Option<&'a dyn Fn(bool, u32, usize, &mut ee_sim::World)>,
+    refs: Option<&'a dyn Fn(bool, u32, Option<UnitHandle>, &mut ee_sim::World)>,
 }
 
 impl<'a> CameraIoHost<'a> {
@@ -383,11 +375,11 @@ impl<'a> CameraIoHost<'a> {
         }
     }
 
-    fn resolve_live(&self, id: u32, sim_world: &ee_sim::World) -> usize {
+    fn resolve_live(&self, id: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
         if id == EE_APP_CAMERA_NO_UNIT {
-            return 0;
+            return None;
         }
-        ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
+        ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id)
     }
 
     fn read_active<R>(
@@ -425,12 +417,8 @@ impl CameraIoHost<'_> {
     /// The camera-object action targets the same unit in both slots, with
     /// no follow transition and no explicit location.
     #[cfg(not(test))]
-    pub(crate) fn focus_unit(&mut self, unit: P, sim_world: &mut ee_sim::World) {
-        let id = if unit == 0 {
-            EE_APP_CAMERA_NO_UNIT
-        } else {
-            crate::rts::units::unit_handle_id(&super::records::with_unit(unit, |rec| rec.rts, sim_world))
-        };
+    pub(crate) fn focus_unit(&mut self, unit: Option<UnitHandle>, sim_world: &mut ee_sim::World) {
+        let id = handle_id(unit, sim_world);
         let off = Ge3DPoint::new(-10000., 0., 0.);
         let target = EeAppCameraMove {
             unit_a: id,
@@ -474,14 +462,36 @@ impl CameraIoHost<'_> {
         self.apply(|c, h| camera::set_location(c, h, location, immediate, follow_terrain, sim_world));
     }
 
+    /// Whether a press on the map lets go of the unit that the camera follows: a mod may keep it.
+    fn follow_ends(&mut self, sim_world: &ee_sim::World) -> bool {
+        use crate::mods::presentation;
+        use ee_data::mod_events::{ScriptValue, ViewEvent};
+        if !presentation::hears(ViewEvent::CameraFollowEnds) {
+            return true;
+        }
+        match self.unit(EE_APP_CAMERA_UNIT_A, sim_world) {
+            EE_APP_CAMERA_NO_UNIT => true,
+            id => {
+                let unit = [ScriptValue::Whole(id.into())];
+                presentation::ask_yes(sim_world, ViewEvent::CameraFollowEnds, &unit, true)
+            }
+        }
+    }
+
     /// Hack mode releases both targets before the map point is inspected.
     pub(crate) fn clear_targets(&mut self, sim_world: &mut ee_sim::World) {
+        if !self.follow_ends(sim_world) {
+            return;
+        }
         camera::clear_unit_a(self, sim_world);
         self.apply(|c, h| camera::clear_unit_b(c, h, sim_world));
     }
 
     /// Camera mode starts the original one-second transition to no unit.
     pub(crate) fn stop_following(&mut self, sim_world: &mut ee_sim::World) {
+        if !self.follow_ends(sim_world) {
+            return;
+        }
         self.apply(|c, h| camera::follow(c, h, EE_APP_CAMERA_NO_UNIT, false, 1., 0., 0., sim_world));
     }
 
@@ -513,9 +523,15 @@ impl CameraIoHost<'_> {
 }
 
 impl CameraHost for CameraIoHost<'_> {
+    fn shown_pitch(&mut self, zoom: f32, mode: i32, pitch: f32, sim_world: &ee_sim::World) -> f32 {
+        crate::mods::presentation::pitch(sim_world, zoom, mode, pitch)
+    }
+    fn view_distance(&mut self) -> f32 {
+        crate::mods::active().camera.view_distance.unwrap_or(ee_render::gfx::camera::REAR_NORMAL)
+    }
     fn unit(&mut self, slot: u32, sim_world: &ee_sim::World) -> u32 {
         let id = self.targets.unit(slot);
-        if self.resolve_live(id, sim_world) != 0 {
+        if self.resolve_live(id, sim_world).is_some() {
             id
         } else {
             EE_APP_CAMERA_NO_UNIT
@@ -582,18 +598,18 @@ impl CameraHost for CameraIoHost<'_> {
     fn hidden(&mut self, id: u32, sim_world: &ee_sim::World) -> bool {
         let Some((unit, owner)) = self.read_active(
             id,
-            |world, unit| Some((unit.as_handle(), unit.rts.mPlayer.map_or(0, |pid| world.player_handle(pid)))),
+            |world, unit| Some((unit.as_handle(), unit.rts.mPlayer.and_then(|id| world.player_key(id)))),
             sim_world,
         ) else {
             return false;
         };
-        let current = super::records::PublishedWorld::from_world(sim_world).current() as u64;
-        current != 0
+        let current = super::records::PublishedWorld::from_world(sim_world).current();
+        current.is_some()
             && owner != current
             && !ee_sim::combat::cg_query::is_seen_by_for(
                 self.owner,
                 ee_sim::ids::UnitHandle::from_u64(unit),
-                ee_sim::ids::PlayerHandle::from_u64(current),
+                current,
                 true,
                 sim_world,
             )
@@ -768,7 +784,7 @@ mod reading_tests {
         use std::cell::RefCell;
         use std::collections::BTreeMap;
 
-        fn build_world(serial: u32, specs: &[(u32, i32, (i32, i32), f32)]) -> (TestOwner, Vec<usize>) {
+        fn build_world(serial: u32, specs: &[(u32, i32, (i32, i32), f32)]) -> (TestOwner, Vec<Option<UnitHandle>>) {
             let mut world = ee_sim::World::new();
             // Two worlds number their records alike: the second one leaves out the first serials.
             world.skip_handles(serial);
@@ -825,7 +841,7 @@ mod reading_tests {
                         .unwrap()
                         .pending
                         .push(ee_sim::ids::UnitHandle::from_u64(handle).unwrap());
-                    out.push(handle as usize);
+                    out.push(UnitHandle::from_u64(handle));
                 }
                 (player, out)
             };
@@ -875,14 +891,13 @@ mod reading_tests {
             0
         );
 
-        let counts: RefCell<BTreeMap<(u32, usize), i32>> = RefCell::new(BTreeMap::new());
+        let counts: RefCell<BTreeMap<(u32, Option<UnitHandle>), i32>> = RefCell::new(BTreeMap::new());
         let switched = std::cell::Cell::new(false);
         let first_owner: &dyn ee_sim::world::game_hooks::GameWorld = &first_world;
-        let callback = |is_ref: bool, id: u32, handle: usize, sim_world: &mut ee_sim::World| {
+        let callback = |is_ref: bool, id: u32, handle: Option<UnitHandle>, sim_world: &mut ee_sim::World| {
             // Verify the callback sees the same live generation.
-            assert_ne!(handle, 0);
-            let verified =
-                ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id));
+            assert!(handle.is_some());
+            let verified = ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id);
             assert_eq!(verified, handle);
             *counts.borrow_mut().entry((id, handle)).or_default() += if is_ref { 1 } else { -1 };
             if !is_ref && id == shared_id && !switched.replace(true) {

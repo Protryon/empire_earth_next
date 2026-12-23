@@ -1,4 +1,4 @@
-//! port: the computer player menu (docs/AI_LUA_PLAN.md 3.3) the LAN lobby's player menu and Diplomacy's computer
+//! port: the computer player menu (docs/Ai/AI_LUA_PLAN.md 3.3) the LAN lobby's player menu and Diplomacy's computer
 //! rows share: each AI of the manifest with `lobby_difficulties` at each of them, named "<AI> (<difficulty>)".
 
 use crate::cp_engine;

@@ -124,7 +124,7 @@ lockstep (EEPhysics::DrainInput: the same in multiplayer and replays), and `EE-G
 human's selection changes. The verbs and fields are in `include/ee/EEGameLog.h`. It only reads; the sim (no game
 log) is unchanged by it. Off in the headless simulation.
 
-**AI decision trace and benchmark** (docs/AI_RESEARCH.md stage 0). `EE_AI_TRACE=1` in the environment makes the
+**AI decision trace and benchmark** (docs/Ai/AI_RESEARCH.md stage 0). `EE_AI_TRACE=1` in the environment makes the
 game write one `EE-AI` debug string per computer-player decision (`ee/EECPTrace.h`); `EE_AI_CHEATS` keeps only the
 named AI cheats (`none` turns every one off; sets separated by `/` go to the players in turn from player 1, the idle
 human, so `none/all` makes p2 cheat and p3 honest; TEST ONLY). `EE_AI_DEMAND` (`0`, `1`, or per player

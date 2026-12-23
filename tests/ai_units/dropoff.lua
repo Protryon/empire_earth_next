@@ -1,5 +1,5 @@
 -- TEST ONLY: a drop-off order to a gathering group, as a human's right click on the town centre sends it
--- (EEMDropoffResource; docs/AI_LUA_UNITS.md §3.3 ai.dropoff). Needs the test folder as EE_AI_SCRIPTS:
+-- (EEMDropoffResource; docs/Ai/AI_LUA_UNITS.md §3.3 ai.dropoff). Needs the test folder as EE_AI_SCRIPTS:
 --   EE_AI_NEXT_SCRIPT=dropoff python3 -I tools/sim.py --ai-scripts tests/ai_units -- --seed 4 --engine next,next
 --       --difficulty Hard --cheats none --game-seconds 130 --ai-trace --trace T
 --

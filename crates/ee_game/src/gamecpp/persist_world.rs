@@ -16,7 +16,7 @@ use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
-use ee_sim::ids::{MapHandle, UnitHandle, UnitId};
+use ee_sim::ids::{MapHandle, PlayerHandle, UnitHandle, UnitId};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
@@ -61,12 +61,8 @@ impl<'a> PwCtx<'a> {
     }
 }
 
-fn unit_id(u: P, sim_world: &ee_sim::World) -> u32 {
+fn unit_id(u: UnitHandle, sim_world: &ee_sim::World) -> u32 {
     crate::gamecpp::records::with_unit(u, |rec| rec.rts.mUnitID, sim_world)
-}
-
-fn world_unit(id: u32, sim_world: &ee_sim::World) -> P {
-    crate::gamecpp::map::world_unit(id as u32 as i64, sim_world) as usize
 }
 
 /// A chunk owns the membership and area counters from a single world snapshot.
@@ -556,19 +552,14 @@ impl WorldHost for PwCtx<'_> {
         (units, complex)
     }
     fn ghost_fields(&self, unit: UnitHandle, complex: bool, sim_world: &ee_sim::World) -> EeUnitsWorldGhost {
-        let u = unit.raw();
-        let r = crate::gamecpp::records::with_unit(u, |rec| rec.rts, sim_world);
-        let class = super::records::unit_class(u, sim_world);
-        let pl = super::records::unit_player(u, sim_world);
-        let f = crate::gamecpp::records::with_unit(u, |rec| rec.unit, sim_world);
+        let r = crate::gamecpp::records::with_unit(unit, |rec| rec.rts, sim_world);
+        let unit_type = super::records::try_with_unit_class_in(unit, |class| class.fields.mUnitType, sim_world);
+        let pl = super::records::owner_of(unit, sim_world);
+        let f = crate::gamecpp::records::with_unit(unit, |rec| rec.unit, sim_world);
         let mut ghost = EeUnitsWorldGhost {
             id: r.mUnitID as u32,
-            unit_type: if class != 0 {
-                crate::gamecpp::records::with_class(class, |rec| rec.fields.mUnitType, sim_world) as u32
-            } else {
-                u32::MAX
-            },
-            player: if pl != 0 { super::records::player_rts(pl, sim_world).mPlayerID as u32 } else { u32::MAX },
+            unit_type: unit_type.map_or(u32::MAX, |unit_type| unit_type as u32),
+            player: pl.map_or(u32::MAX, |pl| super::records::player_rts(pl, sim_world).mPlayerID as u32),
             hit_points: f.mHitPoints as i32,
             tile_x: r.mTileX as i32,
             tile_y: r.mTileY as i32,
@@ -579,7 +570,7 @@ impl WorldHost for PwCtx<'_> {
         };
         if complex {
             super::records::with_unit_in(
-                u,
+                unit,
                 |unit| {
                     ghost.is_built = unit.complex.mIsBuilt;
                     ghost.placement = unit.physical_model.location.m;
@@ -602,7 +593,7 @@ fn add_held_ghost(
 ) {
     let Some(unit) = unit.filter(|&unit| !in_the_world(unit, sim_world)) else { return };
     // (a removed unit's store fields read 0)
-    let list = if super::complex_cast(unit.raw(), sim_world) != 0 { complex } else { simple };
+    let list = if super::complex_cast(unit, sim_world).is_some() { complex } else { simple };
     if !list.contains(&unit) {
         list.push(unit);
     }
@@ -610,7 +601,7 @@ fn add_held_ghost(
 
 /// Whether the unit's saved id still names it.
 fn in_the_world(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
-    world_unit(unit_id(unit.raw(), sim_world), sim_world) == unit.raw()
+    super::map::unit_by_id(unit_id(unit, sim_world), sim_world) == Some(unit)
 }
 
 /// 0.262: the dead attackers the units hold, then (0.272, 0.275) the goals' resources, drop sites and attack targets
@@ -627,14 +618,9 @@ fn gather_ghosts(
     let players = roster.count;
     for p in 0..players as u64 {
         let pl = roster.at(p as i64);
-        let mut u = if pl != 0 {
-            super::records::with_player(pl, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
-        } else {
-            0
-        };
-        while u != 0 {
-            let cx = crate::gamecpp::records::complex_of(u, sim_world);
-            if cx != 0 {
+        let mut next = super::records::first_unit(pl, sim_world);
+        while let Some(u) = next {
+            if let Some(cx) = crate::gamecpp::records::complex_unit(u, sim_world) {
                 let attacker = super::records::with_unit(cx, |rec| rec.complex.mLastAttacker, sim_world);
                 if let Some(attacker) = key_of(attacker).filter(|&unit| !in_the_world(unit, sim_world)) {
                     if !dead.contains(&attacker) {
@@ -642,50 +628,44 @@ fn gather_ghosts(
                     }
                 }
             }
-            u = crate::gamecpp::records::unit_next(u, sim_world);
+            next = super::records::next_unit(u, sim_world);
         }
     }
     for p in 0..players as u64 {
         let pl = roster.at(p as i64);
-        let mut u = if pl != 0 {
-            super::records::with_player(pl, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
-        } else {
-            0
-        };
-        while u != 0 {
-            let cx = crate::gamecpp::records::complex_of(u, sim_world);
-            if cx != 0 {
+        let mut next = super::records::first_unit(pl, sim_world);
+        while let Some(u) = next {
+            if let Some(cx) = crate::gamecpp::records::complex_unit(u, sim_world) {
                 let launcher = super::records::with_unit(cx, |rec| rec.complex.mOwner, sim_world);
                 add_held_ghost(key_of(launcher), &mut dead, &mut simple, sim_world);
                 // the exhausted resource whose load a citizen still carries home: the drop site's bonus asks for it
                 let last = super::records::with_unit(cx, |rec| rec.complex.mLastResource, sim_world);
                 add_held_ghost(key_of(last), &mut dead, &mut simple, sim_world);
-            }
-            let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, sim_world) } else { 0 };
-            for q in 0..queues {
-                let goals = super::with_goal_queue(owner, cx, q, |queue| queue.len(), sim_world);
-                for g in 0..goals {
-                    let goal = super::with_goal_queue(owner, cx, q, |queue| queue.goal(g).flatten(), sim_world);
-                    let attack = super::goal_cast(owner, goal, 2, sim_world);
-                    if attack.is_some() {
-                        add_held_ghost(
-                            ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target,
-                            &mut dead,
-                            &mut simple,
-                            sim_world,
-                        );
-                    } else {
-                        let gather = crate::gamecpp::gameops_direct::pw_gather_goal(owner, goal, sim_world);
-                        if let Some(gather) = gather {
-                            let (resource, storage) =
-                                crate::gamecpp::gameops_direct::pw_gather_units(owner, gather, sim_world);
-                            add_held_ghost(UnitHandle::from_raw(resource), &mut dead, &mut simple, sim_world);
-                            add_held_ghost(UnitHandle::from_raw(storage), &mut dead, &mut simple, sim_world);
+                for q in 0..crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, sim_world) {
+                    let goals = super::with_goal_queue(owner, cx, q, |queue| queue.len(), sim_world);
+                    for g in 0..goals {
+                        let goal = super::with_goal_queue(owner, cx, q, |queue| queue.goal(g).flatten(), sim_world);
+                        let attack = super::goal_cast(owner, goal, 2, sim_world);
+                        if attack.is_some() {
+                            add_held_ghost(
+                                ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target,
+                                &mut dead,
+                                &mut simple,
+                                sim_world,
+                            );
+                        } else {
+                            let gather = crate::gamecpp::gameops_direct::pw_gather_goal(owner, goal, sim_world);
+                            if let Some(gather) = gather {
+                                let (resource, storage) =
+                                    crate::gamecpp::gameops_direct::pw_gather_units(owner, gather, sim_world);
+                                add_held_ghost(resource, &mut dead, &mut simple, sim_world);
+                                add_held_ghost(storage, &mut dead, &mut simple, sim_world);
+                            }
                         }
                     }
                 }
             }
-            u = crate::gamecpp::records::unit_next(u, sim_world);
+            next = super::records::next_unit(u, sim_world);
         }
     }
     for cast in sim_world.active_casts.iter() {
@@ -696,8 +676,8 @@ fn gather_ghosts(
 }
 
 /// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree (0 for none).
-fn tree_ids(pl: P, sim_world: &ee_sim::World) -> (P, Vec<i32>) {
-    let tree = if pl != 0 { crate::tech_tree::objects::player_tree(pl, sim_world) } else { 0 };
+fn tree_ids(pl: Option<PlayerHandle>, sim_world: &ee_sim::World) -> (P, Vec<i32>) {
+    let tree = crate::tech_tree::objects::player_tree(pl, sim_world);
     let ids = if tree != 0 { crate::tech_tree::host::node_ids(tree, sim_world) } else { Vec::new() };
     (tree, ids)
 }

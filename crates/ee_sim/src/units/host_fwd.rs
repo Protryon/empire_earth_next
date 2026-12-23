@@ -94,11 +94,6 @@ impl UnitModel {
     }
 }
 
-/// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
-pub(crate) fn is_dummy_head(link: u64) -> bool {
-    link == crate::units::placement::HEAD as u64
-}
-
 /// Resolve and pay for the placed class after creation callbacks. The
 /// lookup and debit must both use the player's current technology tree.
 pub(super) fn pay_class(

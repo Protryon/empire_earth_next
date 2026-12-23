@@ -11,7 +11,7 @@ its gates at every commit. This document covers:
 - an ordered plan and the decisions it needs from the owner.
 
 Companion documents: PORT.md (the port, the platform layer, GX), docs/MODDING_PLAN.md (schemas, rules as data;
-several items there are deferred "to the Rust rewrite"), docs/AI_RESEARCH.md (the AI and its scripting runtime: mlua is
+several items there are deferred "to the Rust rewrite"), docs/Ai/AI_RESEARCH.md (the AI and its scripting runtime: mlua is
 the chosen Rust path), PORT_LEARNINGS.md.
 
 ## Progress

@@ -1,4 +1,4 @@
-//! The computer player's engine per computer seat and the AI manifest (`ee/EECPEngine.h`; docs/AI_LUA_PLAN.md §5 S0,
+//! The computer player's engine per computer seat and the AI manifest (`ee/EECPEngine.h`; docs/Ai/AI_LUA_PLAN.md §5 S0,
 //! "AI manifest"), whole in Rust since the game's leaves round 1 (EECPEngine.cpp): the manifest's files (EE_AI_SCRIPTS's
 //! folder, TEST ONLY, before Data\ai), its read once per process (the document's checks are ee_sim ai manifest.rs),
 //! the lobby's choices, EE_AI_ENGINE's overrides (TEST ONLY), the resolve of random (ee_sim ai seat.rs), the AI

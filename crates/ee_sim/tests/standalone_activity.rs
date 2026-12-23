@@ -256,7 +256,7 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
             bodies::{AcceptedCommand, AcceptedSelection, Record},
             records::{record_member, EE_NETMSG_RECORD_BYTES},
         },
-        units::placement::{link_in, HEAD},
+        units::placement::link_in,
     };
     const SELECT: u8 = EEMessageID::kMessageSelectTheseUnits as u8;
     const SAVE: u8 = EEMessageID::kMessageSavedGroupCreate as u8;
@@ -280,15 +280,16 @@ fn saved_and_network_selections_resume_shared_formation_orders() {
     let source = registered();
     source.update(|sim_world| update_active_units(&source, sim_world));
     let sender = source.update(|w| {
-        let mut after = HEAD;
+        let mut after = ee_sim::world::unit::Before::Head;
         for id in [A, B] {
             let key = w.units().id_by_saved(SavedUnitId::new(id)).unwrap();
             let row = w.units_mut().get_mut(key).unwrap();
             row.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
             row.tile_node = Some(Default::default());
             let handle = row.as_handle();
-            link_in(w, UnitHandle::from_u64(handle).unwrap(), after);
-            after = handle as usize;
+            let handle = UnitHandle::from_u64(handle).unwrap();
+            link_in(w, handle, after);
+            after = ee_sim::world::unit::Before::Unit(handle);
         }
         w.player_key(slot()).unwrap()
     });

@@ -8,11 +8,9 @@ use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUni
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::catalog::ModelCatalog;
 use ee_sim::geom::viewport::GeViewport;
-use ee_sim::ids::ClassId;
+use ee_sim::ids::{ClassId, UnitHandle, UnitHandleKey};
 use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use std::sync::{Arc, Weak};
-
-use super::P;
 
 /// The unit picker (was EEGraphics.cpp's `EEUnitPicker gUnitPicker(0x600)`): the units the last fill drew, for the pointer
 /// and the selection box. The session's cell owns it (`WorldCell::picker`). A frame's units are put in and a unit is
@@ -62,10 +60,10 @@ pub(crate) fn pick_default_at(
     prefer_resources: i32,
     reference: bool,
     sim_world: &mut ee_sim::World,
-) -> P {
+) -> Option<UnitHandle> {
     let _world = super::WorldReadGuard::acquire();
     let unit = find_unit(owner, Ge2DPoint { x: at[0], y: at[1] }, prefer_resources, sim_world);
-    if reference && unit != 0 {
+    if reference && unit.is_some() {
         super::unit_reference(owner, unit, sim_world);
     }
     unit
@@ -91,7 +89,7 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
 /// at its stats' scale.
 pub fn add_unit(
     owner: &crate::sim_world::WorldCell,
-    unit: P,
+    unit: impl UnitHandleKey,
     loc: &GeTransformation,
     pixel_size: f32,
     sim_world: &ee_sim::World,
@@ -100,7 +98,7 @@ pub fn add_unit(
     let index = picker.count;
     let free_camera = owner.camera.free();
     let (admitted, id, model, simple_graphic) = super::records::read_unit_in(
-        super::records::UnitKey::Handle(unit),
+        super::records::UnitKey::of(unit),
         |world, u| {
             let class = &world.class(u.unit.mUnitClass?)?.fields;
             let add = EeGfxPickAdd {
@@ -171,17 +169,17 @@ struct Candidate {
 }
 
 impl Candidate {
-    fn carrier(self, units: &ee_sim::world::unit::Units) -> Option<P> {
+    fn carrier(self, units: &ee_sim::world::unit::Units) -> Option<UnitHandle> {
         // Geometric tests and ranking happen after releasing the arena.
-        // Reject a successor that reused a previous hit's address.
-        let handle = units.key_of(self.id)?;
-        Some(super::records::outer_part_with_id_in(units, self.id, handle.raw()).0)
+        // A unit removed since then is no candidate.
+        units.get(self.id)?;
+        Some(units.key_of(super::records::outer_part(units, self.id)).expect("live carrier"))
     }
 }
 
 impl PickHost for Walk {
     type Candidate = Candidate;
-    type Picked = P;
+    type Picked = UnitHandle;
     fn find_unit(
         &mut self,
         _: u32,
@@ -189,12 +187,12 @@ impl PickHost for Walk {
         sim_world: &ee_sim::World,
     ) -> Option<(Self::Candidate, EeGfxPickFindUnit)> {
         let key = super::records::UnitKey::message(id, sim_world)?;
-        let gaia = super::records::player_at(sim_world, 0) as u64;
+        let gaia = super::records::player_in(sim_world, 0);
         super::records::read_unit_in(
             key,
             |world, u| {
                 let class = &world.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
-                let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
+                let owner = u.rts.mPlayer.and_then(|id| world.player_key(id));
                 let facts = EeGfxPickUnit {
                     complex: u.unit.mComplexUnit.is_some_and(|id| world.units().get(id).is_some()),
                     gaia: owner == gaia,
@@ -211,7 +209,7 @@ impl PickHost for Walk {
                 };
                 Some((
                     Candidate {
-                        ally: super::map::player_is_ally(super::map::local_player(world), owner as P, world),
+                        ally: super::map::player_is_ally(super::map::local(world), owner, world),
                         id: world.units().id_of_handle(u.as_handle())?,
                         land_building: ee_sim::units::cls_dispatch::is_land_building(class.mCategory as usize),
                     },
@@ -230,7 +228,7 @@ impl PickHost for Walk {
     }
 
     fn group_nonempty(&mut self, sim_world: &ee_sim::World) -> bool {
-        let player = crate::gamecpp::map::local_player(sim_world);
+        let player = crate::gamecpp::map::local(sim_world);
         super::message::with_selected_members(player, |members| !members.is_empty(), sim_world)
     }
 
@@ -259,7 +257,7 @@ impl PickHost for Walk {
         )
     }
 
-    fn carrier(&mut self, unit: Self::Candidate, sim_world: &ee_sim::World) -> Option<P> {
+    fn carrier(&mut self, unit: Self::Candidate, sim_world: &ee_sim::World) -> Option<UnitHandle> {
         super::records::read_unit_in(
             super::records::UnitKey::Id(unit.id),
             |world, _| unit.carrier(world.units()),
@@ -274,7 +272,7 @@ impl PickHost for Walk {
             |w, u| {
                 let units = w.units();
                 let uid = units.id_of_handle(u.as_handle())?;
-                let (_, oid) = super::records::outer_part_with_id_in(units, uid, u.as_handle() as P);
+                let oid = super::records::outer_part(units, uid);
                 let outer = units.get(oid).expect("live outer unit");
                 let class = &w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
                 let player = u.rts.mPlayer.and_then(|pid| w.player(pid)).map(|p| p.handle());
@@ -321,14 +319,14 @@ fn find_unit(
     point: Ge2DPoint,
     prefer_resources: i32,
     sim_world: &ee_sim::World,
-) -> P {
+) -> Option<UnitHandle> {
     #[cfg(test)]
     if let Some((hit, expected_preference)) = TEST_HIT.get() {
         assert_eq!(prefer_resources, expected_preference, "resource preference is not a reference flag");
-        return hit;
+        return Some(hit);
     }
     let mut k = owner.picker.lock();
-    let Some(models) = k.models.upgrade() else { return 0 };
+    let models = k.models.upgrade()?;
     let view = EeGfxPickView {
         viewport: k.viewport,
         orthographic: k.orthographic,
@@ -338,7 +336,6 @@ fn find_unit(
     };
     let (mut host, entries) = k.walk(models.clone());
     pick_walk::find_unit(&mut host, &*models, entries, &view, point, prefer_resources != 0, sim_world)
-        .unwrap_or_default()
 }
 
 /// Whose units a box pick takes.
@@ -406,7 +403,7 @@ mod tests {
         let mut units = Units::new();
         let (id, handle) = units.insert(Box::new(Unit::new(false)), false);
         let hit = Candidate { ally: true, id, land_building: false };
-        assert_eq!(hit.carrier(&units), Some(handle as P));
+        assert_eq!(hit.carrier(&units), UnitHandle::from_u64(handle));
         units.remove(id).unwrap();
         let (next, _) = units.insert(Box::new(Unit::new(false)), false);
         assert_ne!(id, next);
@@ -416,5 +413,5 @@ mod tests {
 
 #[cfg(test)]
 thread_local! {
-    pub(super) static TEST_HIT: std::cell::Cell<Option<(P, i32)>> = const { std::cell::Cell::new(None) };
+    pub(super) static TEST_HIT: std::cell::Cell<Option<(UnitHandle, i32)>> = const { std::cell::Cell::new(None) };
 }

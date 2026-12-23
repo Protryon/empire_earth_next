@@ -271,6 +271,20 @@ pub struct SoundManager {
     pub next_instance_id: u32,
     /// What became of the plays since the last [`SoundManager::take_stats`] (`EE_SOUND_STATS`).
     pub stats: PlayStats,
+    /// What became of each sample's plays, by its number, since the manager was made.
+    pub counts: Vec<PlayCounts>,
+}
+
+/// What became of one sample's plays. A silent one is not asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayCounts {
+    pub asked: u32,
+    pub played: u32,
+    /// Played in the place of another of the sample, or of its category, at their limit.
+    pub replaced: u32,
+    /// Looping, and waiting for a channel.
+    pub paused: u32,
+    pub dropped: u32,
 }
 
 /// The outcomes of [`SoundManager::play`].
@@ -312,6 +326,7 @@ impl SoundManager {
             available_channels,
             next_instance_id: 0,
             stats: PlayStats::default(),
+            counts: Vec::new(),
         };
         for i in 0..category_count {
             m.set_category_percentage(CategoryId(i), 1.0);
@@ -734,7 +749,7 @@ impl SoundManager {
         if self.instances(sample_id).is_none() || (volume == 0.0 && !looping) {
             return None;
         }
-        let mut node = None;
+        let (mut node, mut replaces) = (None, false);
         if self.number_of_instances(h, sample_id) >= self.max_instances(sample_id)
             || self.number_of_category_instances(h, sample_id) >= self.max_category_instances(h, sample_id)
         {
@@ -763,14 +778,36 @@ impl SoundManager {
             };
             if let Some(channel) = channel {
                 node = self.really_play_it(h, channel, sample_id, volume, pan, pitch, looping);
+                replaces = true;
             }
         }
+        let place = sample_id.index();
+        if self.counts.len() <= place {
+            self.counts.resize(place + 1, PlayCounts::default());
+        }
+        let counts = &mut self.counts[place];
+        counts.asked += 1;
         match node {
-            Some(n) if h.node(n).place == Place::Paused => self.stats.queued += 1,
-            Some(_) => self.stats.started += 1,
-            None => self.stats.dropped += 1,
+            Some(n) if h.node(n).place == Place::Paused => {
+                self.stats.queued += 1;
+                counts.paused += 1;
+            }
+            Some(_) => {
+                self.stats.started += 1;
+                *(if replaces { &mut counts.replaced } else { &mut counts.played }) += 1;
+            }
+            None => {
+                self.stats.dropped += 1;
+                counts.dropped += 1;
+            }
         }
         node
+    }
+
+    /// Each sample that was asked for with its counts.
+    pub fn play_counts(&self) -> impl Iterator<Item = (SampleId, PlayCounts)> + '_ {
+        let asked = self.counts.iter().enumerate().filter(|(_, counts)| counts.asked > 0);
+        asked.map(|(place, counts)| (SampleId(place as u32), *counts))
     }
 
     /// The play outcomes since the last call, and a fresh count.
@@ -1381,6 +1418,8 @@ mod tests {
         // a silent one-shot is not played at all
         assert!(m.play(&mut h, s, 0.0, 0.0, 1.0, false).is_none());
         assert!(m.play(&mut h, SampleId(9), 1.0, 0.0, 1.0, false).is_none());
+        let counts = PlayCounts { asked: 3, played: 2, replaced: 1, paused: 0, dropped: 0 };
+        assert_eq!(m.play_counts().collect::<Vec<_>>(), [(s, counts)]);
     }
 
     #[test]
@@ -1395,6 +1434,8 @@ mod tests {
         assert!(h.node(b).sample.is_some());
         assert_eq!(m.paused, vec![b]);
         assert_eq!(m.paused_instances.get(&h.node(b).instance_id.unwrap()), Some(&b));
+        let counts = PlayCounts { asked: 1, paused: 1, ..Default::default() };
+        assert!(m.play_counts().any(|of| of == (t, counts)));
         // the one-shot ends: the scavenger frees its channel and starts the looping sound there
         h.set_state(h.channel_of(h.node(a).sample.unwrap()).unwrap(), ChannelState::Idle);
         m.scavenge(&mut h, false);

@@ -1,0 +1,177 @@
+# Saving a late Classic game without changing bow damage
+
+A save made at 121 minutes on seed 804 changed a single hit
+more than 16 game minutes later. Classic had already bought
+the attack improvement. The loaded game returned the level
+but calculated the new attack in a different order. This can
+happen when an improvement, an epoch change and a civilization
+bonus affect the same class.
+
+At 8,232,398 ms P2's Composite Bow (33560208) hit P1's
+Longbow (16789291) for **15** in continuous play and **14**
+from the 0.299 save. The unit and world checksums first
+differed at 8,233,196 ms. The AI and RNG still matched.
+The same discrepancy occurred with the earlier group scripts.
+
+World dumps from an exact 102-minute continuation and the
+121-minute reload showed the difference already present just
+after loading. The player 2 attack field was `19.500002` in
+play and `19.5` on reload. An earlier save replayed exactly
+through this fight because it preceded the relevant changes.
+
+## What changed in the save
+
+[Save 0.300](../../crates/ee_sim/src/units/world_save.rs) adds
+a count to each player's existing rules record and 52 bytes
+for each class with a purchased improvement. The fields are
+the class number, area effect, attack, leadership, range, sight,
+speed and six armor values. The save stores the bits of the
+floating point fields. After the load rebuilds the tech tree,
+classes and improvements, it restores those fields. The usual
+range and speed setters also update the dependent values.
+
+Older games still load. A 0.299 file missing this precision
+still gives 14 for that hit in the new reader. Loading the
+earlier 0.299 save and writing a new 0.300 save at minute 121
+gave 15 and matched all 1,146 continuation checks through
+8,240,036 ms. The reader tests cover truncated records,
+out-of-range class numbers, nonfinite numbers, old records and
+a damage rounding case.
+
+## Replay checks
+
+Both players ran Classic from Pre. The 0.299 and 0.300
+executables produced byte-identical uninterrupted traces on
+795 and 804, 10,544 checks per game. The first 0.300 checks
+at `f540575408` were as follows. A row counts only the
+checks after the save. The windows overlap.
+
+| Seed | Save time in ms | Checks matched | End in ms |
+|---|---:|---:|---:|
+| 795 | 7,260,206 | 2,035 | 9,000,131 |
+| 804 | 2,700,232 | 7,376 | 9,000,131 |
+| 804 | 6,120,491 | 3,368 | 9,000,131 |
+| 804 | 7,260,206 | 2,035 | 9,000,131 |
+
+With the faster simulator at `aa31a60a73` and the
+[town search](CLASSIC_TOWN_SEARCH.md) enabled for both
+sides, all 21,088 checks still matched. Both minute 121
+saves replayed to 150. On 763 the search started at
+11,397,779 ms. A save at 11,415,506 ms preserved the pairs
+and matched 63 further checks through the win at 11,469,371 ms.
+All 13,432 checks from Pre matched the earlier full game with
+the search enabled for P2 only.
+
+## Performance on the same battles
+
+The [eight timings](results/classic_pressure_reloadspeed.csv) compare
+release executables `f540575408` and `aa31a60a73` using the
+same 0.300 minute 121 saves, scripts and tracing. Each seed
+ran on two adjacent logical CPUs, one process per version.
+The second pass swapped their CPU assignments. Other games
+were running concurrently. All eight runs matched 2,035
+checks each. These are summed seconds for four runs per
+executable. Throughput gain uses old seconds divided by new
+seconds, minus one.
+
+| Measure | Before | After | Throughput gain |
+|---|---:|---:|---:|
+| Game only, 795 | 160.57 | 126.12 | 27.3% |
+| Game only, 804 | 173.00 | 138.14 | 25.2% |
+| Game only, combined | 333.57 | 264.26 | 26.2% |
+| Including startup and load | 434.87 | 310.71 | 40.0% |
+| Child CPU seconds | 428.75 | 306.23 | 40.0% |
+
+This saved 20.8% of the time spent simulating and 28.6% of
+the measured wall time including startup. The latter depends
+on how much of the run goes into loading. A full game from
+Pre has a different balance. The comparison includes the
+whole performance merge.
+
+## Reproduction
+
+Use a fresh Bash shell at the repository root. Set `old`,
+`fixed` and `fast` to absolute release `ee-sim` paths for
+`caa65b9f5c`, `f540575408` and `aa31a60a73` respectively.
+Use the same `build/data-root` throughout.
+
+```bash
+set -euo pipefail
+work=$(mktemp -d)
+runner=$work/run299
+mkdir -p "$runner"
+git archive e362e762cc data/ai data/db data/lang tools | tar -xf - -C "$runner"
+export EE_AI_EXP=deposits,spending
+use_classic() {
+    base=$work/classic-$1
+    mkdir -p "$base/lib"
+    git archive "$1":data/ai/classic_lua | tar -xf - -C "$base"
+    git show "$1":data/ai/lib/groups.lua >"$base/lib/groups.lua"
+}
+check_game() {
+    local bin=$1 label=$2 seed=$3 seconds=$4
+    shift 4
+    mkdir -p "$work/$label"
+    python3 -I "$runner/tools/classic_ai/local_duel.py" "$work/$label/$seed" \
+        --exe "$bin" --seed "$seed" --seconds "$seconds" --incumbent "$base" \
+        --random-civ --verify-save-at-ms "$@"
+}
+use_classic 9c7ba6631f
+check_game "$fixed" fixed 795 9000 7260000
+check_game "$fixed" fixed 804 9000 2700000 6120000 7260000
+use_classic 7abc1c2273
+for n in 795 804; do
+    check_game "$fast" fast "$n" 9000 7260000
+    cmp "$work/fixed/$n/ticks" "$work/fast/$n/ticks"
+done
+check_game "$fast" fast 763 12600 11415000
+```
+
+The original failure can be reproduced separately. Expect a
+failed verification after the 1,137 matching checks.
+
+```bash
+use_classic 9c7ba6631f
+check_game "$old" old 804 9000 7260000
+```
+
+For the timings, keep `fixed` saves and script directories
+from the successful checks above. Run the following command
+on Linux with logical CPUs 4, 5, 12 and 13 available.
+
+```bash
+python3 -I - "$runner" "$work" "$fixed" "$fast" <<'PY'
+import json, os, resource, sys
+from pathlib import Path
+from types import SimpleNamespace
+runner, work, *bins = map(Path, sys.argv[1:])
+sys.path.insert(0, str(runner / "tools/classic_ai"))
+import local_duel as duel
+import sim_oracle as oracle
+for repeat in range(2):
+    jobs = []
+    for i, cpu in enumerate((4, 5, 12, 13)):
+        pid = os.fork()
+        if pid:
+            jobs.append(pid)
+            continue
+        os.sched_setaffinity(0, {cpu})
+        seed = (795, 804)[i // 2]
+        exe = bins[(i + repeat) % 2]
+        src = work / "fixed" / str(seed)
+        out = work / f"timing-{repeat}-{cpu}"
+        out.mkdir()
+        args = SimpleNamespace(seed=seed, seconds=9000, exe=exe, data="build/data-root")
+        duel.simulate(args, out, src / "scripts", load=src / "checkpoint-7260000.sav")
+        c = resource.getrusage(resource.RUSAGE_CHILDREN)
+        saved = oracle.tick_lines(src / "ticks")
+        played = oracle.tick_lines(out / "ticks")
+        assert oracle.load_difference(saved, played)[0] == "ok" and len(played) == 2035
+        r = json.loads((out / "report.json").read_text())
+        print(repeat, cpu, seed, exe, r["wall_seconds_game"], r["wall_seconds"],
+              round(c.ru_utime + c.ru_stime, 2), c.ru_maxrss, flush=True)
+        sys.exit(0)
+    statuses = [os.waitpid(pid, 0)[1] for pid in jobs]
+    assert statuses == [0] * len(jobs)
+PY
+```
