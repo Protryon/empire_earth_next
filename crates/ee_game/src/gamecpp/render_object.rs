@@ -30,7 +30,7 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::renderer::Renderer;
 
 use super::map::terrain_in;
-use super::rast::{game_viewport, rast};
+use super::rast::game_viewport;
 use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{
     insert_object, insert_unit, object_count, set_object_count, set_unit_count, unit_count, with_pools, Layer,
@@ -138,18 +138,6 @@ pub(crate) fn orthographic() -> bool {
     super::orthographic()
 }
 
-/// `gUnitPicker.AddUnit(unit, transformation, pixel size)`.
-fn picker_add(
-    owner: &crate::sim_world::WorldCell,
-    camera: &ee_render::camera::GameCamera,
-    unit: P,
-    t: &GeTransformation,
-    size: f32,
-    sim_world: &ee_sim::World,
-) {
-    super::picker::add_unit(owner, camera, unit, t, size, sim_world);
-}
-
 fn color(c: [f32; 3]) -> EeGfxColor {
     EeGfxColor { red: c[0], green: c[1], blue: c[2] }
 }
@@ -174,19 +162,21 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 
 /// The camera's yaw: the world's forward (0, 1, 0) through the camera transformation.
 fn camera_direction(sim_world: &ee_sim::World) -> GeVector {
-    let t = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation;
+    let t = sim_world.rts_record.mTransformation;
     t.apply_vector(GeVector::new(0.0, 1.0, 0.0))
 }
 
 /// `GEPhysicalModel::Intersects(gViewport, gOrthographicView)` (false without a model).
 fn placed_visible(owner: &crate::sim_world::WorldCell, placed: &ee_render::model_cache::PlacedModel) -> bool {
-    placed.visible(&owner.graphics().media().models, &super::rast::game_viewport(), orthographic()).unwrap_or(false)
+    placed
+        .visible(owner.shared().graphics.active().models(), &super::rast::game_viewport(), orthographic())
+        .unwrap_or(false)
 }
 
 /// `GEPhysicalModel(model, location, scale).Intersects(gViewport, gOrthographicView)`.
 fn model_in_view(
     owner: &crate::sim_world::WorldCell,
-    model: Option<ee_sim::geom::model_handle::ModelHandle>,
+    model: Option<ee_sim::geom::catalog::ModelId>,
     t: &GeTransformation,
     scale: f32,
 ) -> bool {
@@ -324,7 +314,7 @@ pub fn frame_clocks_and_camera(
     camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) {
-    let time_of_day = crate::gamecpp::records::world_fields(&sim_world.shared).mTimeOfDay;
+    let time_of_day = sim_world.world_record.mTimeOfDay;
     let frame_scene = scene_of(g);
     let last = frame_scene.clocks(|c| *c.scene_last.get_or_insert_with(now));
     if camera.scene_current() {
@@ -333,7 +323,7 @@ pub fn frame_clocks_and_camera(
     let now = now();
     let elapsed = now.wrapping_sub(last) as f32;
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
-    let manager = crate::gamecpp::records::world_fields(&sim_world.shared).mEnvironmentManager as P;
+    let manager = sim_world.world_record.mEnvironmentManager as P;
     let wind = crate::gamecpp::records::with_environment(manager, |e| e.mWind);
     let (grid, zoom) = frame_scene.clocks(|c| {
         c.scene_last = Some(now);
@@ -354,7 +344,7 @@ pub fn frame_clocks_and_camera(
     let bars = scene::letterbox(step.zoom, height);
     let mut clear = |top: f32, bottom: f32| {
         let r = GeRectangle { bottom, left: 0.0, right: width, top };
-        rast().clear_black_on(&mut g.gx(), &r);
+        g.clear_color(&r, [0.0; 3]);
     };
     if step.clear_bars {
         clear(0.0, bars.top_bar_end);
@@ -376,17 +366,16 @@ pub fn frame_clocks_and_camera(
         }
     }
     frame_scene.clocks(|c| c.letterbox_zoom = step.zoom);
-    let transformation = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation;
+    let transformation = sim_world.rts_record.mTransformation;
     let game = super::rast::update_game_viewport(|game| {
         game.set_camera(&transformation);
         *game
     });
     super::rast::publish_projection(camera, &game);
-    rast().set_viewport_in(g, &game);
-    super::rast::scene_viewport(g.renderer(), &game);
+    super::rast::scene_viewport(g, &game);
     camera.frame.publish(game);
     let direction = camera_direction(sim_world);
-    let wind = crate::gamecpp::records::world_fields(&sim_world.shared).mWindDirection;
+    let wind = sim_world.world_record.mWindDirection;
     let wind_direction = [wind.x, wind.y, wind.z];
     let changed = frame_scene.environment(|e| {
         e.env.camera_yaw = um::um_arctan2(-direction.x, direction.y);
@@ -398,8 +387,8 @@ pub fn frame_clocks_and_camera(
     if changed {
         let (ambient, sun, moon) = (
             frame_scene.environment(|e| e.ambient),
-            crate::gamecpp::records::world_fields(&sim_world.shared).mSunDirection,
-            crate::gamecpp::records::world_fields(&sim_world.shared).mMoonDirection,
+            sim_world.world_record.mSunDirection,
+            sim_world.world_record.mMoonDirection,
         );
         // the blend of the 17 key frames, the lit direction and the prelit colour: ee_gfx scene.rs
         let mut tables = scene::initial_tables();
@@ -723,8 +712,22 @@ impl FillHost for GameFill<'_> {
     }
     fn parts(&mut self, ru: &mut EeGfxListUnit, unit: UnitId) {
         let cx = &self.complex_rec(unit).complex;
-        let Some(object) = Gobj::of(&self.world.shared.graphics, ru.head.source as usize) else { return };
+        let Some(object) = Gobj::of(self.world.graphics(), ru.head.source as usize) else { return };
+        // the unit's parts are the simulation's: the drawn part is the one at the same place in the graphic
+        let models = object.row().models();
         object.with_parts(|parts| {
+            let orbital = |id| {
+                let index = models?.orbitals.iter().position(|part| part.model == id)?;
+                parts.orbitals.get(index)?.mModel
+            };
+            let wheel = |id| {
+                let index = models?.wheels.iter().position(|part| part.model == id)?;
+                parts.wheels.get(index).copied()
+            };
+            ru.orbital_angles = cx.mOrbitals.iter().map(|o| o.angle).collect();
+            ru.orbital_models = cx.mOrbitals.iter().map(|o| orbital(o.model)).collect();
+            ru.wheel_angles = cx.mWheels.iter().map(|w| w.angle).collect();
+            ru.wheel_models = cx.mWheels.iter().map(|w| wheel(w.model)).collect();
             ru.turret_angles.resize(parts.turrets.len(), 0.0);
             ru.turret_models.resize(parts.turrets.len(), None);
             for (i, part) in parts.turrets.iter().enumerate() {
@@ -732,20 +735,6 @@ impl FillHost for GameFill<'_> {
                 ru.turret_models[i] = part.mModel;
             }
         });
-        let orbitals = cx.mOrbitals.len();
-        ru.orbital_angles.resize(orbitals, 0.0);
-        ru.orbital_models.resize(orbitals, None);
-        for (i, o) in cx.mOrbitals.iter().enumerate() {
-            ru.orbital_angles[i] = o.angle;
-            ru.orbital_models[i] = o.model;
-        }
-        let wheels = cx.mWheels.len();
-        ru.wheel_angles.resize(wheels, 0.0);
-        ru.wheel_models.resize(wheels, None);
-        for (i, w) in cx.mWheels.iter().enumerate() {
-            ru.wheel_angles[i] = w.angle;
-            ru.wheel_models[i] = w.model;
-        }
     }
     fn stats_name(&mut self, unit: UnitId) -> Vec<u8> {
         let stats = ee_sim::ids::StatsHandle::opt_u64(self.unit_rec(unit).unit.mStats);
@@ -818,9 +807,9 @@ fn fill_frame(
         free_camera: camera.free(),
         sway_clock: scene.clocks(|c| c.sway.clock),
         player: crate::gamecpp::map::local_player(sim_world) as u64,
-        map: crate::gamecpp::records::world_rts(&sim_world.shared).mMap as u64,
+        map: sim_world.rts_record.mMap as u64,
         picked,
-        world_player: crate::gamecpp::records::player_at(&sim_world.shared, 0) as u64,
+        world_player: crate::gamecpp::records::player_at(sim_world, 0) as u64,
         pointed: info.picked_unit as u64,
         music_follows_battle: music_follows_battle(),
         // the original's debug display of every unit's collision sphere: nothing ever turns it on
@@ -876,7 +865,7 @@ fn fill_live(
         }
     }
     let source = crate::gamecpp::gameops_direct::unit_model_in(unit, sim_world);
-    let Some(graphic) = Gobj::of(&owner.shared().graphics, source) else { return };
+    let Some(graphic) = Gobj::of(owner.shared().graphics.active(), source) else { return };
     if candidate.tree {
         with_pools(|p| p.objects[pool_index as usize].object = source as u64);
     } else {
@@ -949,7 +938,7 @@ fn fill_live(
                 (head.model_index, head.opacity)
             });
             insert_object(layer, graphic.texture(index as usize), slot);
-            picker_add(owner, camera, unit, &transformation, opacity, sim_world);
+            super::picker::add_unit(camera, unit, &transformation, opacity, sim_world);
             insert_object(Layer::Shadow, graphic.shadow_texture(), slot);
             set_object_count(pool_index + 1);
         }
@@ -969,7 +958,7 @@ fn fill_live(
             if source2 != 0 {
                 super::media_load(source2, true);
             }
-            picker_add(owner, camera, unit, &transformation, opacity, sim_world);
+            super::picker::add_unit(camera, unit, &transformation, opacity, sim_world);
             let slot = UnitSlot(pool_index);
             insert_unit(layer, graphic.texture(animation as usize), slot);
             if complex != 0 && !is_foundation {
@@ -1006,8 +995,8 @@ fn fill_doppelganger_object(
     let place = capture::object_place(id, size, x as i32, y as i32);
     let z = terrain_in(sim_world).mesh_z(place.0, place.1);
     let t = placed(info.yaw, place.0, place.1, z);
-    let Some(graphic) = Gobj::of(&owner.shared().graphics, image.model) else { return };
-    let model = graphic.model(image.animation() as usize);
+    let Some(graphic) = Gobj::of(owner.shared().graphics.active(), image.model) else { return };
+    let model = owner.shared().graphics.active().model(image.model as u64, image.animation() as usize);
     if object_count() >= RO_OBJECT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
@@ -1056,7 +1045,7 @@ fn fill_doppelganger_object(
     }
     let slot = ObjectSlot(object_count());
     insert_object(Layer::Solid, graphic.texture(0), slot);
-    picker_add(owner, camera, unit, &t, 1.0, sim_world);
+    super::picker::add_unit(camera, unit, &t, 1.0, sim_world);
     insert_object(Layer::Shadow, graphic.shadow_texture(), slot);
     set_object_count(slot.0 + 1);
 }
@@ -1096,8 +1085,8 @@ fn fill_doppelganger_unit(
     if class.faces_camera {
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
-    let Some(graphic) = Gobj::of(&owner.shared().graphics, image.model) else { return };
-    let model = graphic.model(image.animation() as usize);
+    let Some(graphic) = Gobj::of(owner.shared().graphics.active(), image.model) else { return };
+    let model = owner.shared().graphics.active().model(image.model as u64, image.animation() as usize);
     if unit_count() >= RO_UNIT_POOL || !model_in_view(owner, model, &t, scale) {
         return;
     }
@@ -1160,7 +1149,7 @@ fn fill_doppelganger_unit(
         head.animation = animation;
         head.command_type = 0;
     });
-    picker_add(owner, camera, unit, &t, 1.0, sim_world);
+    super::picker::add_unit(camera, unit, &t, 1.0, sim_world);
     let slot = UnitSlot(unit_count());
     insert_unit(layer, graphic.texture(0), slot);
     insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
@@ -1271,11 +1260,8 @@ impl DrawnHost for DrawnAsk<'_> {
     fn model_in_view(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
         let z = terrain_in(sim_world).mesh_z(x, y);
         let t = placed(session_scene(self.owner).environment(|e| e.env.camera_yaw), x, y, z);
-        let model = ee_render::gfx::effect_reads::Gobj::of(
-            &self.owner.shared().graphics,
-            crate::gamecpp::gameops_direct::unit_model_in(self.unit, sim_world),
-        )
-        .and_then(|g| g.model(0));
+        let graphic = crate::gamecpp::gameops_direct::unit_model_in(self.unit, sim_world);
+        let model = self.owner.shared().graphics.active().model(graphic as u64, 0);
         model_in_view(self.owner, model, &t, self.scale)
     }
 }

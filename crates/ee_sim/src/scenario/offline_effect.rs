@@ -1022,6 +1022,7 @@ impl EffectCall {
                         .._inputs
                     },
                     offline_speed: speed,
+                    offline_clock: sim_world.standalone_daylight(),
                     offline_local: local,
                     offline: Some(trigger),
                     owner: Some(_owner),

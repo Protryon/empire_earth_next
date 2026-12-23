@@ -18,7 +18,7 @@ pub fn yaml(data: &[u8]) {
         assert!(depth(&node) <= data.len() + 1);
         assert!(node.kind != Kind::Map || node.keys.len() == node.items.len());
     }
-    let _ = ee_data::ffi::civ_read(data, b"test.civ");
+    let _ = ee_data::civ_text::civ_read(data, b"test.civ");
 }
 
 /// A CSV table: every row as wide as the header, and no cell bytes from nowhere.

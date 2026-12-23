@@ -35,7 +35,6 @@ pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &
             game::le_player_info(c, PlayerInformation { field, slot, value: value as i32 })
         }
         FindGenerator(source) => return Some(game::le_find_generator(c, source, world)),
-        Xfer { slot, transfer } => return Some(game::le_xfer(c, slot as u8, transfer)),
         SetOption { option, value } => game::le_set_option(c, option, value as i32, world),
         ApplySaved => game::le_apply_saved(c, world),
         FullPlayer(slot) => game::le_full_player(c, slot, world),
@@ -99,7 +98,6 @@ pub(crate) fn player<C: Cpp + ?Sized>(c: &mut C, source: u32, index: u32, sim_wo
         color: c.lp_color(p) as u32,
         team: c.lp_team(p) as u32,
         citizens: c.lp_citizens(p) as u32,
-        transfer: c.lp_transfer(p) as u32,
         is_local: c.lp_is_local(p),
         is_ready: c.lp_is_ready(p),
         b36: c.lp_b36(p),
@@ -135,7 +133,6 @@ pub(crate) fn write_slot<C: Cpp + ?Sized>(c: &mut C, p: usize, player: &LobbyPla
     c.lp_set_color(p, r.color as u64);
     c.lp_set_team(p, r.team as u64);
     c.lp_set_citizens(p, r.citizens as u64);
-    c.lp_set_transfer(p, r.transfer as u64);
     c.lp_set_is_local(p, r.is_local);
     c.lp_set_is_ready(p, r.is_ready);
     c.lp_set_b36(p, r.b36);
@@ -253,15 +250,17 @@ pub(crate) fn lobby_load<C: Cpp + ?Sized>(
         LobbyLoad::Start => None,
     };
     let header = c.header_new(sim_world);
-    let (result, spec) = match c.ll_open(Text::of(file), Text::of(directory)) {
-        Ok(spec) => (ll_check(c, &header, spec, load_type, sim_world), spec),
-        Err(_) => (EE_SCREENS_LE_LOAD_NOT_FOUND, FileHandle::NULL),
+    let result = match c.ll_open(Text::of(file), Text::of(directory)) {
+        Ok(spec) => {
+            let result = ll_check(c, &header, spec, load_type, sim_world);
+            c.spec_delete(spec);
+            result
+        }
+        Err(_) => EE_SCREENS_LE_LOAD_NOT_FOUND,
     };
-    match how {
-        // the lobby keeps the header whatever came of the load
-        LobbyLoad::Lobby(_) => c.lobby_keep_save(header, spec),
-        LobbyLoad::Start if !spec.is_null() => c.spec_delete(spec),
-        LobbyLoad::Start => {}
+    // the lobby keeps the header whatever came of the load
+    if let LobbyLoad::Lobby(_) = how {
+        c.lobby_keep_save(header);
     }
     result
 }
@@ -302,10 +301,8 @@ mod tests {
             f.answer("lobby_header_options", &[24])
                 .answer("lobby_net", &[1])
                 .answer("lobby_info_flags", &[7])
-                .answer("lobby_has_file", &[1])
                 .answer("find_generator", &[1])
                 .out("find_generator", 6)
-                .out("server_xfer_lobby_file", 77)
                 .answer("rc_rand", &[123])
                 .answer("rc_le_rule", &[42]);
             f
@@ -318,7 +315,6 @@ mod tests {
             Rule { table: 3, index: 7 },
             PlayerInfo { field: 4, slot: 12, value: u32::MAX },
             FindGenerator(EE_SCREENS_LE_SOURCE_HEADER),
-            Xfer { slot: 0x103, transfer: 93 },
             SetOption { option: 1, value: u32::MAX },
             ApplySaved,
             FullPlayer(15),
@@ -454,7 +450,7 @@ mod tests {
         let mut f = Fake::default();
         f.answer("ll_open", &[-1]);
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2), sim_world), EE_SCREENS_LE_LOAD_NOT_FOUND);
-        assert_eq!(f.calls(), "header_new()\nll_open(\"a\", \"b\")\nlobby_keep_save(header, FileHandle(0))");
+        assert_eq!(f.calls(), "header_new()\nll_open(\"a\", \"b\")\nlobby_keep_save(header)");
         let mut f = Fake::default();
         f.answer("ll_open", &[0x80]);
         f.text("ll_problems", b"a").text("ll_problems", b"b");
@@ -462,7 +458,7 @@ mod tests {
         let calls = f.calls();
         assert!(calls.contains("header_load(header, FileHandle(128))\nll_problems(header, Some(2), []"), "{calls}");
         assert!(
-            calls.ends_with("lobby_missing_set([[97], [98]])\nlobby_keep_save(header, FileHandle(128))"),
+            calls.ends_with("lobby_missing_set([[97], [98]])\nspec_delete(FileHandle(128))\nlobby_keep_save(header)"),
             "{calls}"
         );
         let mut f = Fake::default();

@@ -40,8 +40,6 @@ impl Drop for HostRegistration {
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
-    pub rts_record: parking_lot::RwLock<crate::records::EeRtsWorldFields>,
-    pub world_record: parking_lot::RwLock<crate::records::EeWorldFields>,
     pub(super) host_world: std::sync::OnceLock<HostRegistration>,
     pub(crate) shutdown: Arc<Shutdown>,
     /// Spans game resets while this session remains alive.
@@ -53,8 +51,6 @@ pub struct SharedWorld {
     pub effect_random: Arc<super::effects::EffectRandom>,
     pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
     pub graphics: Arc<crate::geom::graphic_store::GraphicLibrary>,
-    pub models: crate::geom::model_library::ModelReader,
-    pub collision: crate::geom::collision::CollisionStore,
     pub areas: Arc<AreaRecords>,
     pub environment: Arc<super::environment::Environment>,
     pub camera: Arc<super::camera_targets::CameraTargets>,
@@ -68,11 +64,10 @@ pub struct SharedWorld {
 }
 
 /// A manager can outlive the worker while releasing media. Its resources
-/// keep the original catalogs alive, but only observe
-/// the clock and never retain the session or an editable physics record.
+/// keep the original catalogs alive, but never
+/// retain the session, its clock or an editable physics record.
 #[derive(Debug)]
 pub struct EffectResources {
-    pub clock: crate::units::physics_save::ClockObservation,
     pub recording: Arc<Recording>,
     pub farm_sway: std::sync::OnceLock<crate::geom::farm::SwayCircle>,
     pub effect_handles: super::effect_store::EffectHandles,
@@ -97,7 +92,6 @@ impl SharedWorld {
     pub fn effect_resources(&self) -> &Arc<EffectResources> {
         self.effect_resources.get_or_init(|| {
             Arc::new(EffectResources {
-                clock: crate::units::physics_save::ClockObservation::new(&self.clock),
                 recording: self.recording.clone(),
                 farm_sway: Default::default(),
                 effect_handles: self.effect_handles.clone(),
@@ -133,8 +127,6 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
-            rts_record: Default::default(),
-            world_record: Default::default(),
             host_world: Default::default(),
             shutdown: Default::default(),
             recording: environment.calamities.recording.clone(),
@@ -149,8 +141,6 @@ impl Default for SharedWorld {
             sounds: areas.sounds.clone(),
             areas,
             log: Default::default(),
-            models: Default::default(),
-            collision: Default::default(),
             environment,
             camera: Default::default(),
             ghost_units: Default::default(),
@@ -400,7 +390,8 @@ pub enum Access<'a> {
     Fixture,
 }
 
-/// A scenario's change to the published header, visible to its next instruction.
+/// A scenario's change to the published records, visible to its next
+/// instruction ([`crate::World::project_header`]).
 #[derive(Clone, Copy, Debug)]
 pub enum ScenarioHeader {
     Cinematic(bool),
@@ -1001,7 +992,7 @@ impl GameSession {
     /// Publish this session's stable RTS records before host initialization.
     /// Release the arena before database compilation or network callbacks.
     pub fn publish(world: &mut crate::World, records: super::view::PublishedWorld) -> Self {
-        world.published_rts = Some(records);
+        world.publish(records);
         Self { ai: world.ai_session.clone(), shared: world.shared.clone() }
     }
 }

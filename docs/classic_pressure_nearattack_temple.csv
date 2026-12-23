@@ -1,0 +1,10 @@
+seed,seat,policy,from_ms,through_ms,priest_first_ms,priest_distinct,priest,priest_batch,priest_lost,priest_attack,priest_move,priest_none,priest_other,priest_checks,priest_counter,priest_requested,priest_seen,priest_engine,priest_idle,priest_busy,priest_casting,prophet_first_ms,prophet_distinct,prophet,prophet_batch,prophet_lost,prophet_attack,prophet_move,prophet_none,prophet_other,prophet_checks,prophet_counter,prophet_requested,prophet_seen,prophet_engine,prophet_idle,prophet_busy,prophet_casting,refused,cast_attempts,cast_accepted,converted_away
+819,1,control,2700232,7320056,3426576,0,11,1,0,0,0,0,0,0,0,0,0,0,0,0,0,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,7,0,0,0
+819,1,convertnear,2700232,7320056,3426576,0,11,1,0,0,0,0,0,0,0,0,0,0,0,0,0,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,7,0,0,0
+819,1,vigil,2700232,7320056,3426576,0,11,1,0,0,0,0,0,0,0,0,0,0,0,0,0,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,7,0,0,0
+822,2,control,2700232,7320056,3061389,0,9,1,0,0,0,0,0,0,0,0,0,0,0,0,0,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+822,2,convertnear,2700232,7320056,3061389,0,9,1,0,0,0,0,0,0,0,0,0,0,0,0,0,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+822,2,vigil,2700232,7320056,3061389,0,9,1,0,0,0,0,0,0,0,0,0,0,0,0,0,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+823,2,control,2700232,8700026,4264001,0,7,1,8,2,4,2,0,0,0,0,0,0,0,0,0,5354639,0,3,1,3,0,3,0,0,0,0,0,0,0,0,0,0,1,0,0,0
+823,2,convertnear,2700232,8700026,4264001,0,13,5,15,4,11,0,0,0,0,0,0,0,0,0,0,5311547,0,2,1,2,0,2,0,0,0,0,0,0,0,0,0,0,2,0,0,0
+823,2,vigil,2700232,8700026,4264001,0,13,5,15,4,11,0,0,0,0,0,0,0,0,0,0,5311547,0,2,1,2,0,2,0,0,0,0,0,0,0,0,0,0,2,0,0,0

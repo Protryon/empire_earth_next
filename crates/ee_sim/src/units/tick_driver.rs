@@ -8,7 +8,7 @@ use crate::astar::pm::{PathMutation, PathUpdate};
 use crate::tech::calamity_record::CalamityTick;
 use crate::world::environment::StormProjection;
 use crate::world::game_hooks::{GameWorld, TickHost};
-use crate::world::{Player, WorldView};
+use crate::world::Player;
 use ee_data::tables::SimulationData;
 use ee_data::world_constants::EEWorldConstant;
 use std::sync::Arc;
@@ -475,7 +475,7 @@ impl<'a> PlayerUpdate<'a> {
     /// capture result separately so delivery finishes before error handling.
     pub fn update_units(
         self,
-        roster: Option<WorldView<'_>>,
+        roster: Option<crate::world::Header>,
         sim_world: &mut crate::World,
     ) -> (AfterUnits<'a>, Result<(), Divergence>) {
         let owner = self.tick.owner;
@@ -485,7 +485,7 @@ impl<'a> PlayerUpdate<'a> {
         }
         // Only the capture footer needs the post-callback tick count.
         let result = if self.tick.recording.active() {
-            updates.finish(self.tick.clock.saved().mNumTicksDone, sim_world)
+            updates.finish(sim_world.saved_physics().mNumTicksDone, sim_world)
         } else {
             drop(updates);
             Ok(())
@@ -497,12 +497,12 @@ impl<'a> PlayerUpdate<'a> {
 impl<'a> AfterUnits<'a> {
     /// Sample the admitted simulation after unit notifications. The renderer
     /// adds the viewer, world speed and wind to this same clock sample.
-    pub fn effect_tick(&self) -> crate::world::effect_store::EffectTick {
-        self.0.clock.effect_tick()
+    pub fn effect_tick(&self, sim_world: &crate::World) -> crate::world::effect_store::EffectTick {
+        sim_world.effect_tick()
     }
 
-    pub fn after_effects(self) -> CalamityPhase<'a> {
-        let elapsed = self.0.clock.saved().mTickTime;
+    pub fn after_effects(self, sim_world: &crate::World) -> CalamityPhase<'a> {
+        let elapsed = sim_world.saved_physics().mTickTime;
         let casts = CalamityTick::begin(self.0.calamities, elapsed);
         CalamityPhase { tick: self.0, casts }
     }
@@ -513,7 +513,7 @@ impl<'a> CalamityPhase<'a> {
     /// before sampling the clock for logging and AI.
     pub fn after_calamities(mut self, sim_world: &mut crate::World) -> TickLog<'a> {
         self.casts.advance(self.tick.owner, sim_world);
-        TickLog { time: self.tick.clock.saved().mGameTime as u32, tick: self.tick }
+        TickLog { time: sim_world.saved_physics().mGameTime as u32, tick: self.tick }
     }
 }
 

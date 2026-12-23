@@ -300,6 +300,15 @@ pub(crate) fn ui_set_load_progress(fraction: f32) {
     let _ = fraction;
 }
 
+/// Wait until the interface has handled every signal posted so far, up to `timeout_ms` -> whether it has.
+pub(crate) fn wait_for_queue(timeout_ms: u32) -> bool {
+    let Some(rec) = ui() else { return false };
+    let Some(done) = &rec.mMessageQueueDone else { return false };
+    done.reset();
+    UiSignal::QueueDone.post_to(&rec);
+    done.wait_timeout(timeout_ms)
+}
+
 pub(crate) fn ui_set_loading_text(id: i32) {
     UiSignal::LoadingText(id).post();
 }
@@ -482,22 +491,6 @@ pub(crate) fn start_loading_message(in_editor: bool) -> u32 {
     } else {
         EE_SCREENS_UI_POST_START_LOADING
     }
-}
-
-/// `SetLoadProgress`'s last percentage (0x565370).
-static LAST_LOAD_PERCENT: AtomicU32 = AtomicU32::new(0);
-
-/// `SetLoadProgress(fraction)`: the percentage (the fraction clamped to [0, 1], times 100, truncated) and whether
-/// the others are told (a new 20 percent step), the last percentage updated.
-pub(crate) fn load_progress(fraction: f32) -> (u32, bool) {
-    let percent = (fraction.clamp(0.0, 1.0) * 100.0) as u32;
-    let last = LAST_LOAD_PERCENT.swap(percent, Ordering::Relaxed);
-    (percent, last / 20 < percent / 20)
-}
-
-#[cfg(test)]
-pub(crate) fn reset_load_progress() {
-    LAST_LOAD_PERCENT.store(0, Ordering::Relaxed);
 }
 
 #[cfg(test)]
@@ -734,13 +727,13 @@ mod tests {
 
     #[test]
     fn load_progress_clamps_and_steps() {
-        reset_load_progress();
-        assert_eq!(load_progress(-1.0), (0, false));
-        assert_eq!(load_progress(0.19), (19, false));
-        assert_eq!(load_progress(0.2), (20, true));
-        assert_eq!(load_progress(0.39), (39, false));
-        assert_eq!(load_progress(2.0), (100, true));
-        assert_eq!(load_progress(0.5), (50, false));
-        assert_eq!(load_progress(0.61), (61, true));
+        let ui = crate::ui_runtime::ui_posts::UiRegistration::default();
+        assert_eq!(ui.load_progress(-1.0), (0, false));
+        assert_eq!(ui.load_progress(0.19), (19, false));
+        assert_eq!(ui.load_progress(0.2), (20, true));
+        assert_eq!(ui.load_progress(0.39), (39, false));
+        assert_eq!(ui.load_progress(2.0), (100, true));
+        assert_eq!(ui.load_progress(0.5), (50, false));
+        assert_eq!(ui.load_progress(0.61), (61, true));
     }
 }

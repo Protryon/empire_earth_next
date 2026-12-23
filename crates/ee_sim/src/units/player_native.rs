@@ -266,7 +266,7 @@ impl Areas for OwnedPlayerAreas<'_> {
         }
     }
     fn create_herd(&mut self, animal: i32, id: u16, sim_world: &mut crate::World) -> u64 {
-        let player = Some(self.player).expect("registered player");
+        let player = self.player;
         herd_game::new_herd_in(self.owner, player, (animal, id), sim_world)
     }
     fn delete(&mut self, kind: AreaKind, area: u64, sim_world: &mut crate::World) {

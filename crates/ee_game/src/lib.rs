@@ -38,12 +38,11 @@ use ee_base as _;
 // the Graphics Engine's math and the table trigonometry (ee_ge/src/ffi.rs), called by the C++ GE classes and UMath.cpp
 use ee_render as _;
 // the Graphics Thread's and the camera's math (ee_gfx/src/ffi.rs), called by EECameraControl.cpp
-use ee_render as _;
-// the DX7 renderer plug-in behind the C++ trampolines (ee_dx7/src/ffi.rs); it imports them, absent from a test binary
 #[cfg(not(test))] // its FFI imports the C++ shim
 use ee_audio as _;
 #[cfg(not(test))] // its FFI imports the platform layer, absent from a test binary
 use ee_net_tcp as _;
+use ee_render as _;
 #[cfg(not(test))]
 use ee_render as _;
 #[cfg(not(test))] // its FFI imports the platform layer's window functions (absent from a test binary)

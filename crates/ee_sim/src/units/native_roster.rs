@@ -98,7 +98,8 @@ impl NativeWorldTail {
         }
         let mut rules = Vec::new();
         if save_versions::EESaveHasPlayerRules(version.0, version.1) {
-            rules = super::PlayerRules::load(input).map_err(|_| "invalid native player rules")?;
+            let improved_stats = save_versions::EESaveHasImprovedStats(version.0, version.1);
+            rules = super::PlayerRules::load(input, improved_stats).map_err(|_| "invalid native player rules")?;
             if rules.len() != seats.count {
                 return Err("native player rules count mismatch");
             }
@@ -271,6 +272,14 @@ mod tests {
                 data.push(u8::from(bonus != 0));
                 // One technology of the second seat: available, not allowed.
                 words(&mut data, if bonus == 0 { &[0] } else { &[1, 101, 2 | 0x1e << 2] });
+                if version >= 300 {
+                    if bonus == 0 {
+                        words(&mut data, &[0]);
+                    } else {
+                        words(&mut data, &[1, 15, 0, 19.500002f32.to_bits()]);
+                        words(&mut data, &[0; 10]);
+                    }
+                }
             }
         }
         if version >= 299 {
@@ -285,7 +294,7 @@ mod tests {
 
     #[test]
     fn native_roster_stages_saved_ids_in_order_through_tech_allowed() {
-        for version in [283, 285, 297, 298, 299] {
+        for version in [283, 285, 297, 298, 299, 300] {
             let mut data = sample(version, 0x1000001);
             data.extend(b"tiles");
             let mut input = data.as_slice();
@@ -297,6 +306,15 @@ mod tests {
                 population_bonus,
                 gatherer_limit,
                 instant_build,
+                improvements: if instant_build && version >= 300 {
+                    vec![super::super::ImprovedStats {
+                        class: crate::ids::ClassId::new(15),
+                        values: [0, 19.500002f32.to_bits(), 0, 0, 0, 0],
+                        armor: [0; 6],
+                    }]
+                } else {
+                    Vec::new()
+                },
                 technologies: if instant_build {
                     vec![super::super::TechnologyState {
                         id: 101,

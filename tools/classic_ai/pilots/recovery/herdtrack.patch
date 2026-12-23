@@ -1,0 +1,51 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -657,4 +657,11 @@
+ -- toward safety if their distance from the tower increases throughout.
+ function M.watch_tower(memory, who, worker, b)
++    if worker and b then
++        memory.site_trip = memory.site_trip or {}
++        local x, y = worker.x, worker.y
++        local d = d2(x, y, b.x, b.y)
++        memory.site_trip[worker.id] = {site=b.id, x=b.x, y=b.y, from_x=x, from_y=y,
++            source=who, t=sStep.time, best=d, far=0}
++    end
+     if not memory.worker_towers or not worker or not b then return end
+     local w, best
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -731,4 +731,34 @@
+     end
+     local humans = memory.humans or {}
++    local trips = memory.site_trip
++    if trips then
++        for _, e in ipairs(events) do
++            local a = trips[e.unit]
++            if e.kind == "died" and a then
++                print(string.format("classic_lua repair.end worker=%d source=%s to=%d age=%d best=%d far=%d",
++                    e.unit, a.source, a.site, time-a.t, a.best, a.far))
++                trips[e.unit] = nil
++            end
++        end
++        if time >= (memory.next_trip or 0) then
++            memory.next_trip = time + 4000
++            for _, id in ipairs(ai.keys(trips)) do
++                local a = trips[id]
++                local u = ai.unit(id)
++                if not u or time-a.t > 240000 then
++                    trips[id] = nil
++                else
++                    local d = R.d2(u.x,u.y,a.x,a.y)
++                    a.best = math.min(a.best, d)
++                    a.far = math.max(a.far, R.d2(u.x,u.y,a.from_x,a.from_y))
++                    if R.d2(a.x,a.y,a.from_x,a.from_y) > 15^2 and a.best > 9 then
++                        print(string.format("classic_lua repair.walk worker=%d source=%s to=%d age=%d at=%d,%d"
++                            .. " dest=%d,%d action=%s target=%s",
++                            id, a.source, a.site, time-a.t, u.x, u.y, a.x,a.y, tostring(u.action), tostring(u.target)))
++                    end
++                end
++            end
++        end
++    end
+     -- the herds given up (resource.lua herd_banned): a hunter hit by an enemy tower is remembered for 5 s; if it dies
+     -- in that time, the herd there is given up

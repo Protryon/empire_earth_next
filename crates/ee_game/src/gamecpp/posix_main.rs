@@ -148,13 +148,9 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, args: &[String]) -> i32 
 
 #[cfg(not(test))]
 fn smoke_test(graphics: &ee_render::renderer::system::Graphics) -> i32 {
-    use ee_render::dx7::api::{Gx, IRect, PixelFormat, SurfaceDesc};
-    use ee_render::dx7::gx::SystemGx;
-    use ee_render::gx::abi::*;
+    use ee_base::math::types::GeRectangle;
     use sys as plat;
 
-    const GXSCAPS_OFFSCREENPLAIN: u32 = 0x40;
-    const GXSCL_NORMAL: u32 = 0x08;
     let (present, root) = data_present();
     plat::set_app_name("Empire Earth Expansion", 0);
     plat::start_window_system();
@@ -166,65 +162,32 @@ fn smoke_test(graphics: &ee_render::renderer::system::Graphics) -> i32 {
             return 2;
         }
     };
-    // the whole test holds the graphics system: nothing below locks it again
-    let failed = match graphics.with_gx(|gx| -> Result<bool, i32> {
-        let Ok(dd) = gx.create_display() else {
+    let drawn = graphics.access(|g| -> Result<bool, i32> {
+        if !g.open_display() {
             eprintln!("smoke test: no wgpu device (no GPU adapter)");
             return Err(2);
-        };
-        let _ = gx.set_cooperative_level(dd, Some(window), GXSCL_NORMAL);
-        let format = GxPixelFormat::rgb(32, 0xff_0000, 0xff00, 0xff);
-        let surface = |gx: &mut SystemGx<'_>, caps: u32, width: u32, height: u32| {
-            let desc = SurfaceDesc {
-                dwFlags: GXSD_CAPS | GXSD_WIDTH | GXSD_HEIGHT | GXSD_PIXELFORMAT,
-                dwWidth: width,
-                dwHeight: height,
-                format: PixelFormat {
-                    dwFlags: format.dwFlags as u32,
-                    dwFourCC: 0,
-                    dwRGBBitCount: format.dwRGBBitCount as u32,
-                    dwRBitMask: format.dwRBitMask as u32,
-                    dwGBitMask: format.dwGBitMask as u32,
-                    dwBBitMask: format.dwBBitMask as u32,
-                    dwRGBAlphaBitMask: format.dwRGBAlphaBitMask as u32,
-                },
-                ddsCaps: caps,
-                ..SurfaceDesc::default()
-            };
-            gx.create_surface(dd, &desc).ok().flatten()
-        };
-        let (Some(primary), Some(back)) = (
-            surface(gx, GXSCAPS_PRIMARYSURFACE, 0, 0),
-            surface(gx, GXSCAPS_OFFSCREENPLAIN | GXSCAPS_3DDEVICE, 640, 480),
-        ) else {
-            eprintln!("smoke test: FAIL surfaces");
+        }
+        g.attach_window(window, false);
+        if !g.make_frame((640, 480), true) {
+            eprintln!("smoke test: FAIL frame");
             return Err(1);
-        };
+        }
         let mut failed = false;
-        let all = IRect { left: 0, top: 0, right: 640, bottom: 480 };
+        let all = GeRectangle { bottom: 480.0, left: 0.0, right: 640.0, top: 0.0 };
         for frame in 0..30u32 {
-            let fill = 0x0010_2030u32.wrapping_mul(frame % 8);
-            let _ = gx.fill_surface(back, None, fill);
-            match gx.lock_surface(back) {
-                Ok(locked) => {
-                    let offset = 10 * locked.pitch as usize + 40;
-                    let pixel = gx.with_surface_bytes(back, |bytes| {
-                        Some(u32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?))
-                    });
-                    let _ = gx.unlock_surface(back);
-                    failed |= pixel.is_none_or(|pixel| pixel & 0xff_ffff != fill & 0xff_ffff);
-                }
-                Err(_) => failed = true,
-            }
-            let _ = gx.copy_surface(primary, all, back, all, 0); // presents into the window
+            let [blue, green, red, _] = 0x0010_2030u32.wrapping_mul(frame % 8).to_le_bytes();
+            g.clear_color(&all, [red, green, blue].map(|c| f32::from(c) / 255.0));
+            let picture = g.read_frame();
+            let pixel = picture.as_ref().and_then(|p| p.bgra.get((10 * p.width as usize + 10) * 4..)?.first_chunk());
+            failed |= pixel != Some(&[blue, green, red, 255]);
+            g.show();
             while plat::poll_event().is_some() {}
             plat::sleep(16);
         }
-        gx.release_surface(back);
-        gx.release_surface(primary);
-        gx.release_display(dd);
+        g.close_display();
         Ok(failed)
-    }) {
+    });
+    let failed = match drawn {
         Ok(failed) => failed,
         Err(code) => return code,
     };

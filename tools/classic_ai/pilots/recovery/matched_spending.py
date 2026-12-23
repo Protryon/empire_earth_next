@@ -16,12 +16,16 @@ KINDS = ("citizens", "soldiers", "buildings", "techs", "epochs", "boats", "impro
 RESOURCES = ("food", "wood", "stone", "gold", "iron")
 
 
-def spending(lines, seat, end):
+def spending(lines, seat, end, *, pre_jobs=False):
     """cp spend contains deltas. The last sample can trail the economic cutoff by one period."""
     clock, totals = [], Counter()
 
     def scan():
         for line in lines:
+            if pre_jobs and "classic_lua labor.jobs " in line:
+                event = worker_orders.EVENT.match(line)
+                if event and int(event[2]) == seat and int(event[1]) <= end:
+                    raise ValueError("job reports found in a pre-jobs script")
             if " cp spend " in line:
                 event = worker_orders.EVENT.match(line)
                 if event and int(event[2]) == seat and int(event[1]) <= end:
@@ -35,7 +39,9 @@ def spending(lines, seat, end):
                         totals.update(dict(zip(RESOURCES, amounts, strict=True)))
             yield line
 
-    hires = labor.measure(scan(), seat, 0, end, check_jobs=True)
+    hires = labor.measure(scan(), seat, 0, end, check_jobs=not pre_jobs)
+    if pre_jobs and not hires["targets"]:
+        raise ValueError("missing pre-jobs workforce trace")
     if not clock or clock[0] > 2_000 or end - clock[-1] > 32_000 or any(
             not 0 < b - a <= 32_000 for a, b in zip(clock, clock[1:])):
         raise ValueError("expected a complete spending trace from the start of the game")
@@ -44,12 +50,14 @@ def spending(lines, seat, end):
                        **{k: totals[k] for k in KINDS + RESOURCES}, total=sum(totals[k] for k in KINDS))
 
 
-def compare(a, b, prices, label, modules, audit_army=None):
-    rows = [r for r, _ in granary_pairs.compare(a, b, prices, label, modules, audit_army=audit_army)]
+def compare(a, b, prices, label, modules, audit_army=None, *, pre_jobs=None):
+    rows = [r for r, _ in granary_pairs.compare(a, b, prices, label, modules,
+                                               audit_army=audit_army)]
     clocks = []
-    for folder, score in zip((a, b), rows, strict=True):
+    for folder, score, side in zip((a, b), rows, ("control", "trial"), strict=True):
         seat = score["seat"]
-        times, payments = spending(game_log.path_lines(folder / "game.log"), seat, int(score["last_sample_ms"]))
+        times, payments = spending(game_log.path_lines(folder / "game.log"), seat, int(score["last_sample_ms"]),
+                                   pre_jobs=side == pre_jobs)
         clocks.append(times)
         yield dict(seed=score["seed"], seat=seat, policy=score["policy"], **payments)
     if clocks[0] != clocks[1]:
@@ -62,9 +70,12 @@ if __name__ == "__main__":
     parser.add_argument("--label", required=True)
     parser.add_argument("--module", required=True, action="append")
     parser.add_argument("--audit-army", choices=("retire", "assembly", "both"))
+    parser.add_argument("--pre-jobs", choices=("control", "trial"),
+                        help="compare one historical population-based AI with one jobs-based AI")
     args = parser.parse_args()
     prices = granary_pairs.bank.exchange.prices()
-    rows = [r for a, b in args.pair for r in compare(a, b, prices, args.label, args.module, args.audit_army)]
+    rows = [r for a, b in args.pair for r in compare(a, b, prices, args.label, args.module, args.audit_army,
+                                                     pre_jobs=args.pre_jobs)]
     if len({(r["seed"], r["seat"], r["policy"]) for r in rows}) != len(rows):
         parser.error("duplicate comparison")
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")

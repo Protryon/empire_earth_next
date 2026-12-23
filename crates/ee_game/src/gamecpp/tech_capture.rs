@@ -20,7 +20,7 @@ pub fn capture_sweep(
     token: &ee_sim::world::WorldRead,
     sim_world: &ee_sim::World,
 ) {
-    let Some(view) = token.view() else { return };
+    let Some(view) = token.view_in(sim_world) else { return };
     let count = view.num_players() as usize;
     let mut classes = None;
     for p in 1..count {

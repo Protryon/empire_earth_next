@@ -271,7 +271,6 @@ impl<R: RecordHost> MessageHost for R {
         let args = match update {
             LobbyUpdate::Player { slot, flags } => [0, slot.into(), flags.into()],
             LobbyUpdate::Options => [1, 0, 0],
-            LobbyUpdate::TransferProgress { slot, progress } => [2, slot.into(), progress.into()],
             LobbyUpdate::Form => [3, 0, 0],
         };
         self.ask(Op::Lobby, &args);
@@ -419,15 +418,14 @@ fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
     out
 }
 
-/// Messages the original answered and nothing posts: the updating flag, the queue's end alone, the message of the day,
-/// the server picker.
-const RETIRED: [u32; 4] = [0x402, 0x431, 0x440, 0x441];
+/// Messages the original answered and nothing posts: the updating flag, the message of the day, the server picker.
+const RETIRED: [u32; 3] = [0x402, 0x440, 0x441];
 
 /// The screen capture's recorded ops (35 the graphics values reset, 36 the capture itself, 37 the values posted again,
 /// 16 the redraw) as `take_capture` makes them now.
 fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
     let mut fake = crate::ui_host::game_cpp::Fake::default();
-    fake.answer("uim_capture_event", &[1]).answer("uim_capture_width", &[-1]);
+    fake.answer("uim_capture_event", &[1]);
     crate::ui_runtime::ui_message_calls::take_capture(&mut fake, capture as usize, plain);
     let calls = fake.calls();
     let made: Vec<[i64; 5]> = calls
@@ -445,7 +443,8 @@ fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
 
 /// `build/sc22/ui/driver.cpp 1 3000 golden`: per message, the new host's ops and answers; the driver checked them
 /// against the original's calls. The play-movie (0x41c) and movie-done (0x41d) messages' ops were taken out when movies
-/// left the game (2026-11-17): nothing posts them, and the thread ignores them. The window events, the `E` lines, are
+/// left the game (2026-11-17), and the lobby's transfer progress (0x439) with the engine's file transfer: nothing posts
+/// them, and the thread ignores them. The window events, the `E` lines, are
 /// `window_events/tests.rs`'.
 #[test]
 fn golden_ui_thread() {
@@ -492,8 +491,8 @@ fn golden_reaches_every_message() {
     }
     for m in [
         0x12, 0x401, 0x403, 0x404, 0x407, 0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x413, 0x414, 0x415, 0x416, 0x417,
-        0x418, 0x419, 0x41b, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x429, 0x430, 0x432, 0x435, 0x436,
-        0x437, 0x438, 0x439, 0x442, 0x443,
+        0x418, 0x419, 0x41b, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x429, 0x430, 0x431, 0x432, 0x435,
+        0x436, 0x437, 0x438, 0x442, 0x443,
     ] {
         assert!(seen.contains(&m), "message {m:#x} never in the golden");
     }

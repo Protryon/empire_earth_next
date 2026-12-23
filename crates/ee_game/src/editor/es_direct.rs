@@ -6,7 +6,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ui_host::game_cpp::{IntroFlag, PlayerInformation};
+use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::fs::FileHandle;
@@ -390,84 +390,6 @@ pub fn server_set_game_state(state: u32) {
     net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::GameState, state as u8 as u32)
 }
 
-/// `->AbortXfer(id)`.
-pub fn server_abort_xfer(id: u32) {
-    if let Some(s) = server() {
-        s.abort_xfer(id).ok();
-    }
-}
-
-// ---- the scenario intro's manager (`EEUISCIFormManager::Get()`: its record's flags and Rust members)
-
-use crate::hud::hud_fields::EeScreensSciFormFields as SciF;
-use crate::menu::form_managers::with_sci_fields;
-use crate::menu::sci_calls::ffi as sci;
-
-/// `EEUISCIFormManager::Get()`'s record over `f`.
-fn with_intro<R>(f: impl FnOnce(&mut SciF) -> R) -> R {
-    let m = sci::ee_screens_sci_get();
-    with_sci_fields(m, f)
-}
-
-/// `->mIsInGame`.
-pub fn gv_intro_in_game() -> bool {
-    with_intro(|r| r.mIsInGame)
-}
-
-/// `->mIsLoadingFromGame`.
-pub fn gv_intro_loading() -> bool {
-    with_intro(|r| r.mIsLoadingFromGame)
-}
-
-/// `->mIsCampaign`.
-pub fn gv_intro_campaign() -> bool {
-    with_intro(|r| r.mIsCampaign)
-}
-
-/// `->mScrollBriefingToEnd`.
-pub fn gv_intro_scroll() -> bool {
-    with_intro(|r| r.mScrollBriefingToEnd)
-}
-
-/// `->mIsLoadingFromGame = value`.
-pub fn uh_intro_set_loading_from_game(value: bool) {
-    with_intro(|r| r.mIsLoadingFromGame = value)
-}
-
-/// `->mIsInGame = value`.
-pub fn uh_intro_set_in_game(value: bool) {
-    with_intro(|r| r.mIsInGame = value)
-}
-
-pub(crate) fn intro_set_flag(flag: IntroFlag, value: bool) {
-    with_intro(|r| match flag {
-        IntroFlag::InGame => r.mIsInGame = value,
-        IntroFlag::LoadingFromGame => r.mIsLoadingFromGame = value,
-        IntroFlag::Campaign => r.mIsCampaign = value,
-        IntroFlag::ScrollToEnd => r.mScrollBriefingToEnd = value,
-    })
-}
-
-/// `ee_screens_sci_get_map(Get(), spec)`.
-pub fn intro_get_map(spec: FileHandle) {
-    sci::ee_screens_sci_get_map(sci::ee_screens_sci_get(), spec);
-}
-
-/// `ee_screens_sci_get_sound(Get(), spec)`.
-pub fn intro_get_sound(spec: FileHandle) {
-    sci::ee_screens_sci_get_sound(sci::ee_screens_sci_get(), spec);
-}
-
-/// `ee_screens_sci_open_map(Get())`.
-pub fn intro_open_map() -> bool {
-    sci::ee_screens_sci_open_map(sci::ee_screens_sci_get())
-}
-
-/// `ee_screens_sci_has_media(Get())`.
-pub fn uh_intro_has_media() -> bool {
-    sci::ee_screens_sci_has_media(sci::ee_screens_sci_get())
-}
-
 // ---- the chat log's system lines (`gUserInterface->AddChatLogEntry(text, y)`: EEUserInterface.h, Rust's)
 
 /// `AddChatLogEntry(GEColor(1, 1, 1), " > ", text, kWorldChatLogDisplayTime * 3, 2)`: posted as message 0x418.
@@ -530,7 +452,7 @@ pub fn settings_set_last_quick_save(name: EeScreensShimText) {
 // ---- the scratch slots of plain values (pointers and numbers: their zeros are their value)
 
 pub fn lobby_copy() -> usize {
-    slots::LOBBY_COPY.get()
+    slots::kept().lobby_copy
 }
 
 pub fn lobby_copy_exists() -> bool {
@@ -538,22 +460,22 @@ pub fn lobby_copy_exists() -> bool {
 }
 
 pub fn sc_dsu_clear() {
-    slots::DEBUG_SOUND.set(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
+    set_debug_sound(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
 }
 
 pub fn sc_dsu_unit_clear() {
-    slots::DSU_UNIT.set(0)
+    slots::keep(|k| k.debug_unit = 0)
 }
 
 pub fn sc_dsu_has_sound() -> bool {
-    !slots::DEBUG_SOUND.get().is_null()
+    !slots::kept().debug_sound.is_null()
 }
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
 
 /// `gWorld.GetCurrentPlayer()`.
 pub fn current_player(sim_world: &ee_sim::World) -> usize {
-    records::current_player_in(&sim_world.shared)
+    records::current_player_in(sim_world)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
@@ -598,9 +520,9 @@ pub fn tp_campaign_built_in(text: EeScreensShimText, sim_world: &mut ee_sim::Wor
     cem_built_in(text, sim_world)
 }
 
-/// `GERasterizer::GetRasterizerCount()`.
+/// The renderers the settings list: one.
 pub fn rasterizer_count() -> u32 {
-    ee_render::ge::rastobj::list::count() as u32
+    1
 }
 
 pub fn gv_rasterizer_count() -> u32 {
@@ -686,7 +608,7 @@ pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
 
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager != 0
+    sim_world.world_record.mScenarioManager != 0
 }
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
@@ -704,7 +626,7 @@ pub fn gv_conductor() -> usize {
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.
 pub fn gv_rasterizer_is_current(index: u32) -> bool {
-    ee_render::ge::rastobj::list::get(index as usize) == crate::gamecpp::rast::current()
+    index == 0
 }
 
 /// Fixed-size output names shared between enumeration and selection.
@@ -739,7 +661,7 @@ fn out_c_string(out: EeScreensShimOut, text: &[u8]) {
 pub fn sc_dsu_first_selected(sim_world: &ee_sim::World) -> bool {
     let unit = crate::gamecpp::utilities::first_selected_unit(records::user_interface().owner, sim_world);
     if let Some(unit) = unit {
-        slots::DSU_UNIT.set(unit as usize);
+        slots::keep(|k| k.debug_unit = unit as usize);
     }
     unit.is_some()
 }
@@ -779,16 +701,6 @@ pub fn tp_load_scenario_name(text: EeScreensShimText) {
     gobj::LoadName::Scenario.assign_bytes(text.bytes());
 }
 
-pub fn rc_save_send(sim_world: &mut ee_sim::World) {
-    if let Some(save) = crate::menu::question_answers_ffi::SAVE.take() {
-        crate::menu::question_answers_ffi::submit_save(save, sim_world);
-    }
-}
-
-pub fn rc_save_post(sim_world: &mut ee_sim::World) {
-    rc_save_send(sim_world);
-}
-
 // ---- the selection
 
 pub fn sc_hk_update_selection(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
@@ -806,57 +718,42 @@ pub fn gt_map_type(options: usize, out: EeScreensShimOut) {
     str_direct::out_wide(out, options + gobj::OPT_MAP_TYPE);
 }
 
-// ---- the display devices (LLE/UI round 11: the list is Rust's, gamecpp utilities.rs `display_list`; the C++
-// vector `gDisplayRasterizers` and its shims are gone)
+// ---- the display devices: one renderer on one display (gamecpp utilities.rs)
 
-use crate::gamecpp::utilities::display_list;
+use crate::gamecpp::utilities::{DISPLAY_NAME, RENDERER_NAME};
 
 /// `EEShimOut(out, text)` of bytes.
 fn shim_out(o: EeScreensShimOut, text: &[u8]) {
     o.0.extend_from_slice(text);
 }
 
-/// The display list's rasterizer count (`gDisplayRasterizers.size()`).
-fn rasterizers() -> usize {
-    display_list(|d| d.len())
-}
-
-/// Screen `s` of rasterizer `r`'s screen count (0 past the end).
-fn screens_of(r: usize) -> usize {
-    display_list(|d| d.get(r).map_or(0, |z| z.screens.len()))
-}
-
-/// `gDisplayRasterizers.size()`.
+/// The renderers the settings list.
 pub fn display_rasterizer_count() -> u32 {
-    rasterizers() as u32
+    rasterizer_count()
 }
 
-/// `gDisplayRasterizers[index].mName`.
+/// The renderer's name ("" past the end).
 pub fn display_rasterizer_name(index: u32, o: EeScreensShimOut) {
-    let name = display_list(|d| d.get(index as usize).map(|z| z.name.clone()).unwrap_or_default());
-    shim_out(o, &name);
+    rasterizer_name(index, o);
 }
 
-/// `gDisplayRasterizers[rasterizer].mScreens.size()`.
+/// The displays of renderer `rasterizer`.
 pub fn display_screen_count(rasterizer: u32) -> u32 {
-    screens_of(rasterizer as usize) as u32
+    u32::from(rasterizer < rasterizer_count())
 }
 
-/// `gDisplayRasterizers[rasterizer].mScreens[screen].mName`.
+/// The display's name ("" past the end).
 pub fn display_screen_name(rasterizer: u32, screen: u32, o: EeScreensShimOut) {
-    let name = display_list(|d| {
-        d.get(rasterizer as usize)
-            .and_then(|z| z.screens.get(screen as usize))
-            .map(|c| c.name.clone())
-            .unwrap_or_default()
-    });
-    shim_out(o, &name);
+    if (rasterizer, screen) == (0, 0) {
+        shim_out(o, DISPLAY_NAME.as_bytes());
+    }
 }
 
-/// `GERasterizer::GetRasterizer(index)->GetName()`.
+/// The renderer's name ("" past the end).
 pub fn rasterizer_name(index: u32, o: EeScreensShimOut) {
-    let r = ee_render::ge::rastobj::list::get(index as usize);
-    shim_out(o, &crate::gamecpp::rast::rast_of(r, 0).name());
+    if index == 0 {
+        shim_out(o, RENDERER_NAME.as_bytes());
+    }
 }
 
 pub fn gv_display_rasterizers() -> u32 {
@@ -1065,7 +962,7 @@ pub fn gt_player(index: u32, sim_world: &ee_sim::World) -> usize {
     if index < 17 {
         // the world's players, not the game state's list: a loaded scenario's state entries can be absent while the
         // world's players (whose names, civilizations and colours the view wants) are installed
-        records::player_at(&sim_world.shared, index as usize)
+        records::player_at(sim_world, index as usize)
     } else {
         0
     }
@@ -1091,7 +988,7 @@ pub fn gt_player_civilization(player: usize, out: EeScreensShimOut, sim_world: &
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
 pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
-    let p = crate::gamecpp::records::player_at(&sim_world.shared, index as usize) as u64;
+    let p = crate::gamecpp::records::player_at(sim_world, index as usize) as u64;
     p != 0
         && crate::ui_runtime::ui_objects::ui()
             .is_some_and(|_ui| crate::gamecpp::records::player_is_human(p as usize, sim_world))
@@ -1261,10 +1158,9 @@ pub fn send_save_to_all(name: EeScreensShimText) {
     save_send_wait(save_record(1, name));
 }
 
-/// Stage a game save until submitted immediately or handed to its overwrite question.
-pub fn tp_save_message(text: EeScreensShimText) {
-    let m = save_record(0, text);
-    crate::menu::question_answers_ffi::SAVE.set(crate::menu::dialog::request::PendingSave::Message(m));
+/// The message that asks the server to save the game as `name`.
+pub(crate) fn save_message(name: &[u8]) -> ee_net::net::server::OwnedMessage {
+    save_record(0, EeScreensShimText::of(name))
 }
 
 pub(crate) fn sc_send_player_information(PlayerInformation { field, slot, value }: PlayerInformation) {
@@ -1366,12 +1262,6 @@ pub fn last_quick_save(o: EeScreensShimOut) {
 pub fn tt_spec_installed_directory(spec: FileHandle) {
     let directory = wstr::narrow::bytes(settings_member(gobj::SET_INSTALLED_DIRECTORY));
     spec.with(|f| f.spec_mut().directory.assign_bytes(&directory));
-}
-
-/// `EEScreensMedia::Prefix(EEUISCIFormManager::Get()->mMediaStrings)` (the same shim as the UI helpers').
-pub fn intro_prefix_media() {
-    #[cfg(not(test))]
-    crate::ui_host::game_cpp::Cpp::uh_intro_media_prefix(&mut crate::ui_host::game_cpp::Ffi);
 }
 
 // ---- the random map generators, the save checks and the world's media dump (LLE/UI round 12: were EEScreens.cpp's
@@ -1485,7 +1375,7 @@ pub fn options_map_type_from_intro(sim_world: &ee_sim::World) {
 /// `ee_screens_sci_get_scenario(EEUISCIFormManager::Get(), &EEScratch<FSFileSpec>(kScratchScenario))`.
 pub fn rc_si_get_scenario() -> u32 {
     let spec = crate::ui_host::fs_direct::spec_slot(crate::ui_host::scratch::SpecSlot::kScratchScenario);
-    sci::ee_screens_sci_get_scenario(sci::ee_screens_sci_get(), spec) as u32
+    crate::menu::scenario_intro::live::scenario_into(spec) as u32
 }
 
 // The campaign editor uses the same record for text edits, scenario lists and save/load.
@@ -1548,13 +1438,13 @@ pub fn cem_password(o: EeScreensShimOut) {
 
 /// `dsu->mComplexUnit != NULL`.
 pub fn sc_dsu_has_complex(sim_world: &ee_sim::World) -> bool {
-    let unit = slots::DSU_UNIT.get();
+    let unit = slots::kept().debug_unit;
     crate::gamecpp::records::with_unit_in(unit, |u| u.unit.mComplexUnit.is_some(), sim_world)
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
 fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
-    let unit = slots::DSU_UNIT.get();
+    let unit = slots::kept().debug_unit;
     crate::gamecpp::records::with_class(
         crate::gamecpp::records::unit_complex_class(unit, sim_world),
         |c| c.links,
@@ -1564,7 +1454,7 @@ fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeU
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.
 fn set_debug_sound(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
-    slots::DEBUG_SOUND.set(sound)
+    slots::keep(|k| k.debug_sound = sound)
 }
 
 pub fn sc_dsu_sound1(sim_world: &ee_sim::World) {
