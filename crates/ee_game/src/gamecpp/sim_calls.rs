@@ -50,7 +50,7 @@ pub fn ae_clear(owner: &crate::sim_world::WorldCell, effects_only: bool, sim_wor
 
 /// `clear(&gGameState)`
 pub fn game_state_clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    super::state::clear(owner, super::state::StagedGame::current(), sim_world);
+    super::state::clear(owner, sim_world);
 }
 
 #[test]

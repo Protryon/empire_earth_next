@@ -12,13 +12,27 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
-/// The players of a game that is being made or loaded, until the World starts with them.
-#[derive(Debug, Default)]
-pub struct StagedRoster {
-    /// By slot.
+/// A game that is being made or loaded, until the World starts with it.
+#[derive(Debug)]
+pub struct StagedGame {
+    pub fields: crate::records::EeGameStateFields,
+    /// What a loaded game's save holds; a new game's has no entries.
+    pub checksum: ee_base::error::checksum::ErrorChecksum,
+    /// The players by slot.
     pub players: Vec<Option<PlayerHandle>>,
     /// A loaded game's players past its slots. The start deletes them.
     pub closed: Vec<PlayerHandle>,
+}
+
+impl Default for StagedGame {
+    fn default() -> Self {
+        Self {
+            fields: Default::default(),
+            checksum: ee_base::error::checksum::ErrorChecksum::new(true),
+            players: Vec::new(),
+            closed: Vec::new(),
+        }
+    }
 }
 
 use crate::ai::units_state::{UnitsState, UnitsStateId};
@@ -82,8 +96,8 @@ pub struct World {
     /// Handles of the players staged in `EEGameState` during map generation or save loading,
     /// before `set_player` transfers ownership into `players`.
     staging_players: [Option<PlayerHandle>; PlayerId::MAX_SLOTS],
-    /// Kept by [`World::clear`]: a load stages its players while the game before it is still here.
-    pub staged_roster: StagedRoster,
+    /// Kept by [`World::clear`]: a load stages the new game while the game before it is still here.
+    pub staged_game: StagedGame,
     /// Kept by [`World::clear`] too: one is the staged game's.
     pub calamity_helpers: Keyed<crate::tech::calamity_helper::CalamityHelper>,
     /// The environment managers' records. Kept by [`World::clear`] too.
@@ -184,6 +198,8 @@ pub struct World {
     pub active_casts: crate::tech::calamity_record::ActiveCasts,
     /// The loaded calamity classes. Clearing the world for another game keeps them.
     pub calamity_classes: crate::tech::calamity_record::CalamityClasses,
+    /// The game's record of each, by the class's handle.
+    pub calamity_class_records: Keyed<crate::tech::calamity_class::CalamityClassRecord>,
     /// Not part of a match: a cleared World keeps it.
     pub editor: super::ui_posts::EditorInput,
     /// Where the player looks from, for placing sounds. A cleared World keeps it too.
@@ -344,7 +360,7 @@ impl World {
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
             staging_players: [None; PlayerId::MAX_SLOTS],
-            staged_roster: Default::default(),
+            staged_game: Default::default(),
             calamity_helpers: Default::default(),
             environments: Default::default(),
             player_keys: Default::default(),
@@ -394,6 +410,7 @@ impl World {
             defeat_guard: Default::default(),
             active_casts: Default::default(),
             calamity_classes: Default::default(),
+            calamity_class_records: Default::default(),
             editor: Default::default(),
             camera: Default::default(),
             contagions: Default::default(),
