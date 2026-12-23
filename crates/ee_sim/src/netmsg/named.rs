@@ -21,6 +21,7 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
         t::BUILD_GATE => own_seat(record.gate_order().player),
         t::IMPROVE_UNIT => own_unit(record.u32(1)),
         t::SET_RALLY_GOAL => own_unit(record.u32(3)),
+        t::SCRAMBLE_AIRCRAFT => own_unit(record.u32(3)),
         _ => true,
     }
 }
@@ -115,6 +116,13 @@ mod tests {
     fn the_sender_sets_only_an_own_rally_point() {
         for (unit, runs) in UNITS {
             check(t::SET_RALLY_GOAL, 3, unit, runs);
+        }
+    }
+
+    #[test]
+    fn the_sender_sends_off_only_own_aircraft() {
+        for (unit, runs) in UNITS {
+            check(t::SCRAMBLE_AIRCRAFT, 3, unit, runs);
         }
     }
 }
