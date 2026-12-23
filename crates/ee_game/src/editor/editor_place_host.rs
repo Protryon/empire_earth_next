@@ -259,7 +259,7 @@ impl PlacementHost for Host<'_> {
                 break;
             }
             turn(part, facing, world);
-            LevelSite::Placed(ee_sim::ids::UnitHandle::from_raw(part)).level(world, mesh, &mut z);
+            LevelSite::Placed(UnitHandle::from_u64(part as u64)).level(world, mesh, &mut z);
             next = with_unit_in(part, |unit| unit.complex.mNextPart, world);
         }
         z

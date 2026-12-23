@@ -346,7 +346,7 @@ impl MoveHost for Mock {
         }
     }
     fn ignore_target(&mut self, _unit: Option<UnitHandle>, target: Option<UnitHandle>, _sim_world: &mut crate::World) {
-        self.say(format!("ignore {target:?}"));
+        self.say(format!("ignore {}", UnitHandle::opt_u64(target)));
     }
     fn melee_retarget(
         &mut self,
@@ -364,7 +364,7 @@ impl MoveHost for Mock {
         _sim_world: &mut crate::World,
     ) {
         self.u(UnitHandle::opt_u64(unit)).blocking = UnitHandle::opt_u64(blocker);
-        self.say(format!("blocking {blocker:?}"));
+        self.say(format!("blocking {}", UnitHandle::opt_u64(blocker)));
     }
     fn drop_path(&mut self, unit: Option<UnitHandle>) {
         self.u(UnitHandle::opt_u64(unit)).waypoints.clear();
