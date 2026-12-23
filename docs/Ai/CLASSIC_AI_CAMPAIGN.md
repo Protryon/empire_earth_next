@@ -2,6 +2,33 @@
 
 ## Retesting close decisions
 
+[Preferring enemy mining crews](CLASSIC_RAID_CONTACT.md)
+won one extra game on four selected maps. Enemy iron and
+gold deposits fell by 6,718. On one roll the main army took
+just two returning raiders to fill requests. The next raid
+left in 51 seconds. On three other runs it took eight or nine
+of the same party and the next raid waited 14 to 53 minutes.
+Test the targeting and the transfer separately.
+
+[Training from surplus income](CLASSIC_REPLACEMENT_TRAINING.md)
+helped a town with long gaps in its army queue. With a
+half-income limit on the purchase, the land force grew from
+105 to 159 soldiers across four rolls at minute 150. Citizen
+deaths fell from 194 to 157. Raids fell too, military losses
+cost more and by minute 300 the town had fewer workers. Test
+both spending limits on other maps with ordinary docks.
+
+On [five selected maps](CLASSIC_METAL_JOBS.md) a local survey
+with a check for open jobs lifted iron deliveries 31% across
+twenty games. Almost all the benefit came from surveying.
+Use fresh maps to check early gold and military losses.
+
+On [128 new openings](CLASSIC_DOCK_CLEARANCE.md) a
+three-minute wait identified three blocked docks. Every
+second boat arrived over 36 minutes earlier. One of the
+three towns still ended with a much smaller army on land.
+Check the other seats and the late training decisions.
+
 In the [first half hour of Copper](CLASSIC_ROLL_GROWTH.md)
 the stronger rolls had more workers on 12 of 15 maps.
 One scouting order reproduced the stronger roll's 22-boat
@@ -12,8 +39,10 @@ On [16 fresh maps](CLASSIC_RETREAT_FRESH.md) remembering a
 retreat destination saved 24 citizens in the first ten
 minutes after it acted but lost 35 more later. Even after
 collapsing repeated orders the workers got 189 more
-instructions to turn back. Test a narrower response to
-changes of direction before promoting this rule.
+instructions to turn back. A [narrower response](CLASSIC_RETREAT_TURNS.md)
+on three towns reduced returns from 391 to 142. Among
+the first 64 workers affected, deaths rose from 24 to 27.
+Keep the current partial withdrawal.
 
 [The fleet audit](CLASSIC_DOCK_COSTS.md) found that the
 three-minute launch rule brought in 32,831 more fishing
@@ -38,7 +67,7 @@ minutes also worked on every stall and avoided an
 unnecessary move on 1300 P1. The [90-second screen](CLASSIC_DOCK_FRESH.md)
 found two long stalls and that slow launch on 128 maps.
 Deaths fell on ordinary draws alone and rose across four
-rolls. Keep the longer timer for a separate fresh test.
+rolls. The [longer timer](CLASSIC_DOCK_CLEARANCE.md) has a separate test.
 
 [Waiting for the last guard to fall](CLASSIC_LAST_GUARD.md)
 before buying emergency troops recovered a Bronze arrival.

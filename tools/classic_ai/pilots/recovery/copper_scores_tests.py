@@ -10,6 +10,17 @@ import copper_stability as stats
 
 
 class Copper(unittest.TestCase):
+    def test_private_group_module_requires_the_same_source(self):
+        overlay = {"main.lua": "probe", "lib/groups.lua": "private"}
+        scripts = {"main.lua": "probe", "trial_groups.lua": "private"}
+        self.assertEqual(audit.overlay_files(overlay, scripts), set(scripts))
+        self.assertEqual(audit.overlay_files({"main.lua": "probe"}, scripts), {"main.lua"})
+        for bad in [{}, {"trial_groups.lua": "base"}]:
+            with self.assertRaises(ValueError):
+                audit.overlay_files(overlay, bad)
+        with self.assertRaises(ValueError):
+            audit.overlay_files(overlay | scripts, scripts)
+
     def test_opening_and_selection_order(self):
         main = (Path(__file__).resolve().parents[4] / "data/ai/classic_lua/main.lua").read_bytes()
         probe = roll.inject(main, 3)

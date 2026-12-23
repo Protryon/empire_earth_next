@@ -15,9 +15,13 @@ to its own [result tables](results/).
 * [Compare stronger and weaker Copper openings and test scouting by sea](CLASSIC_ROLL_GROWTH.md).
 * [Follow the Canine Scout from army duty to exploration](CLASSIC_SCOUT_HANDOFF.md).
 * [Check whether scouting close to home finds more metal](CLASSIC_SCOUT_ROUTE.md).
+* [Check for jobs at known mines before sending an explorer](CLASSIC_METAL_JOBS.md).
+* [Choose enemy mining crews and follow the raiders into their next group](CLASSIC_RAID_CONTACT.md).
 * [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).
 * [Compare 90 seconds with three minutes before clearing the launch](CLASSIC_DOCK_TIMING.md).
 * [Check fishing launches on 128 fresh openings](CLASSIC_DOCK_FRESH.md).
+* [Follow the longer wait through 128 more openings and 300 minutes on a difficult coast](CLASSIC_DOCK_CLEARANCE.md).
+* [Train replacements without spending the slowest resource for the next age](CLASSIC_REPLACEMENT_TRAINING.md).
 * [Count replacement boats and losses before the first delivery](CLASSIC_DOCK_COSTS.md).
 * [Test two ways to pause production under fire](CLASSIC_DOCK_FIRE.md).
 * [Test emergency training and iron shortages before Copper](CLASSIC_STONE_RESCUES.md).
@@ -28,6 +32,7 @@ to its own [result tables](results/).
 * [Check Temple spending after losing a metal crew](CLASSIC_TEMPLE_ROLLS.md).
 * [Test whether repeated retreat orders cost lives](CLASSIC_RETREAT_ROLLS.md).
 * [Recheck retreats and changes of direction on 16 new maps](CLASSIC_RETREAT_FRESH.md).
+* [Trace the workers spared a second turn under fire](CLASSIC_RETREAT_TURNS.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
 * [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
 * [Read the third playtest](CLASSIC_GAME_3.md) and [what changed afterward](CLASSIC_SINCE_GAME3.md).
