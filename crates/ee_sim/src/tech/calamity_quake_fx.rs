@@ -28,7 +28,7 @@ pub(super) fn launch(
     links: &super::calamity_record::EeCalamityLinks,
     graphic_effect: u64,
 ) -> Option<Ge3DPoint> {
-    let (_, unit) = UnitKey::ComplexOf(links.mCasterUnit as u64).resolve(world)?;
+    let (_, unit) = UnitKey::ComplexOf(crate::ids::UnitHandle::opt_u64(links.mCasterUnit)).resolve(world)?;
     let t = &unit.physical_model.location;
     let from = Ge3DPoint::new(t.x(), t.y(), t.z());
     if graphic_effect != 0 {
@@ -41,7 +41,7 @@ pub(super) fn launch(
 /// The source graphic may retire the caster. Use the sampled point even
 /// then, and only publish the travel time after delivery.
 pub(super) fn travel(step: &mut DisasterStep<'_>, from: Option<Ge3DPoint>, sim_world: &mut crate::World) {
-    if step.links.mCasterUnit == 0 {
+    if step.links.mCasterUnit.is_none() {
         step.fields.mFloatPlaceHolder2 = 0.;
         return;
     }
@@ -156,14 +156,14 @@ mod tests {
         head.physical_model.location.m[0][3] = 4.;
         head.physical_model.location.m[1][3] = 5.;
         head.physical_model.location.m[2][3] = 6.;
-        let (id, _) = world.units_mut().insert(head, false);
+        let (id, _) = world.units_mut().insert_unit(head, false);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(id);
-        let (_, caster) = world.units_mut().insert(part, false);
+        let (_, caster) = world.units_mut().insert_unit(part, false);
         let store = WorldStore::new(world);
         let class = ClassSnapshot { effects: [11, 12, 0, 0], radius: 3., quake_source_speed: 2., ..Default::default() };
         let mut links = CalamityHead::empty().links;
-        links.mCasterUnit = caster as usize;
+        links.mCasterUnit = Some(caster);
         let to = Ge3DPoint::new(7., 5., 2.);
         links.mTargetLocation = to;
         let mut step = DisasterStep::fixture(&store, &class, links);
@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(step.fields.mFloatPlaceHolder2, 2.5);
         assert_eq!(step.links.mRectangle, GeRectangle { left: 4., right: 10., top: 2., bottom: 8. });
         assert_eq!(store.update(World::take_outputs).unwrap(), [beam(12, Ge3DPoint::new(4., 5., 6.), to)]);
-        step.links.mCasterUnit = 0;
+        step.links.mCasterUnit = None;
         source(&mut step, sim_world);
         assert_eq!(step.fields.mFloatPlaceHolder2, 0.);
         assert!(store.update(World::take_outputs).is_none());
@@ -204,14 +204,14 @@ mod tests {
             }
         }
         let mut world = World::new();
-        let (key, caster) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (key, caster) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.unit.mComplexUnit = Some(key);
         crate::units::pm::set_position(&mut unit.physical_model.location, Ge3DPoint::default());
         let scene = Retire { store: WorldStore::new(world), key };
         let class = ClassSnapshot { effects: [0, 12, 0, 0], quake_source_speed: 2., ..Default::default() };
         let mut links = CalamityHead::empty().links;
-        links.mCasterUnit = caster as usize;
+        links.mCasterUnit = Some(caster);
         links.mTargetLocation = Ge3DPoint::new(0., 6., 8.);
         let mut step = DisasterStep::fixture(&scene, &class, links);
         source(&mut step, sim_world);

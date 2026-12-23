@@ -25,8 +25,6 @@ define_player_handle! {
     ComputerPlayerHandle;
     /// Opaque handle to a human `EEPlayer`.
     HumanPlayerHandle;
-    /// A unit set's id (`app::unit_sets::set_handle`: its table index + 1; not an address).
-    UnitSetHandle;
     /// Opaque handle to an `RTSUnit` (`mViewedUnit`, `mSelectedViewedUnit`).
     RtsUnitHandle;
     /// Opaque handle to the player's `mUnitClassUpgrades` array.
@@ -93,7 +91,7 @@ pub struct EeUnitsPlayerObjects {
     pub mActiveGroup: Option<crate::ids::GroupId>,
     pub mSelectedGroup: Option<crate::ids::GroupId>,
     /// the unit types its healing heals (`ComputeLoadDistance`)
-    pub mHealedUnitSet: UnitSetHandle,
+    pub mHealedUnitSet: Option<crate::ids::UnitSetHandle>,
     /// the air traffic controls (atc.rs)
     pub mAirTraffic: [Option<crate::ids::AtcId>; EE_UNITS_PLAYER_AIR_TRAFFIC],
     /// its tech tree
@@ -123,7 +121,7 @@ impl Default for EeUnitsPlayerObjects {
             mHumanPlayer: HumanPlayerHandle::NONE,
             mActiveGroup: None,
             mSelectedGroup: None,
-            mHealedUnitSet: UnitSetHandle::NONE,
+            mHealedUnitSet: None,
             mAirTraffic: [None; EE_UNITS_PLAYER_AIR_TRAFFIC],
             mTechnologies: None,
             mViewedUnit: RtsUnitHandle::NONE,

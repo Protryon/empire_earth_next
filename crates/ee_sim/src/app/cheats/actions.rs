@@ -1,7 +1,7 @@
 //! Actions accepted by the cheat decoder. Only message delivery and
 //! presentation need the application, including for the capture sweep.
 use super::CheatAction;
-use crate::ids::{PlayerHandle, PlayerId, StatsHandle};
+use crate::ids::{PlayerHandle, PlayerId, StatsHandle, UnitHandle};
 use crate::units::player::ImprovementOrder;
 use crate::units::player_units;
 use crate::units::player_upgrades::{next_research_class, ResearchClass};
@@ -18,12 +18,12 @@ pub enum CheatOutput {
 
 enum Resume {
     Start(PlayerId),
-    AfterUnit { unit: u64, local: Option<PlayerHandle>, simple: bool },
+    AfterUnit { unit: UnitHandle, local: Option<PlayerHandle>, simple: bool },
     AfterUpgrade { player: PlayerHandle, slot: ResearchClass, index: i32 },
 }
 
 enum Pending {
-    Unit { unit: u64, local: Option<PlayerHandle>, pause: Pause },
+    Unit { unit: UnitHandle, local: Option<PlayerHandle>, pause: Pause },
     Explore(PlayerHandle),
     Upgrade { player: PlayerHandle, slot: ResearchClass, index: i32, count: i32 },
     Epoch(crate::tech::nodes::BoundTree, i32),
@@ -40,14 +40,7 @@ impl CheatAction {
                     if simple {
                         let u = world.units().get_by_handle(unit)?;
                         if u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mCategory == 1) {
-                            if let Some(unit) = crate::ids::UnitHandle::from_u64(unit) {
-                                player_units::queue_kill_in(
-                                    world,
-                                    player_units::Roster::OwnerOf(Some(unit)),
-                                    unit,
-                                    false,
-                                );
-                            }
+                            player_units::queue_kill_in(world, player_units::Roster::OwnerOf(Some(unit)), unit, false);
                         }
                     }
                     let following = next(world, unit)?;
@@ -60,17 +53,12 @@ impl CheatAction {
                     let simple = matches!(pause, Pause::KillSimple);
                     match pause {
                         Pause::Heal(ui) => ui.deliver(sim_world),
-                        Pause::KillSimple => crate::units::unit_calls::game::kill_for(
-                            owner,
-                            crate::ids::UnitHandle::from_u64(unit),
-                            false,
-                            false,
-                            false,
-                            sim_world,
-                        ),
+                        Pause::KillSimple => {
+                            crate::units::unit_calls::game::kill_for(owner, Some(unit), false, false, false, sim_world)
+                        }
                         Pause::KillComplex(target) => crate::units::unit_calls::game::kill_for(
                             owner,
-                            crate::ids::UnitHandle::from_u64(target),
+                            Some(target),
                             false,
                             false,
                             false,
@@ -111,7 +99,7 @@ impl CheatAction {
         };
         match self {
             Self::Kill { .. } | Self::Heal | Self::RestorePower | Self::Refuel => {
-                let first = world.player_by_handle(pl)?.objects.mFirstUnit.raw() as u64;
+                let first = UnitHandle::from_raw(world.player_by_handle(pl)?.objects.mFirstUnit.raw())?;
                 walk_units(world, self, first, local)
             }
             Self::Explore => Some(Pending::Explore(pl)),
@@ -157,13 +145,18 @@ impl CheatAction {
 
 enum Pause {
     Heal(crate::world::ui_posts::IconRefresh),
-    KillComplex(u64),
+    KillComplex(UnitHandle),
     KillSimple,
 }
 
 /// Read mNext after the body, including after a kill changes the list.
 /// Repairing an unselected unit and restoring power or fuel never reenter.
-fn walk_units(world: &mut World, action: CheatAction, mut unit: u64, local: Option<PlayerHandle>) -> Option<Pending> {
+fn walk_units(
+    world: &mut World,
+    action: CheatAction,
+    mut unit: UnitHandle,
+    local: Option<PlayerHandle>,
+) -> Option<Pending> {
     loop {
         if let Some(pause) = edit_unit(world, action, unit, local) {
             return Some(Pending::Unit { unit, local, pause });
@@ -172,18 +165,18 @@ fn walk_units(world: &mut World, action: CheatAction, mut unit: u64, local: Opti
     }
 }
 
-fn next(world: &World, unit: u64) -> Option<u64> {
-    world.units().handle_of(world.units().get_by_handle(unit)?.rts.mNext?)
+fn next(world: &World, unit: UnitHandle) -> Option<UnitHandle> {
+    world.units().key_of(world.units().get_by_handle(unit)?.rts.mNext?)
 }
 
-fn edit_unit(world: &mut World, action: CheatAction, unit: u64, local: Option<PlayerHandle>) -> Option<Pause> {
+fn edit_unit(world: &mut World, action: CheatAction, unit: UnitHandle, local: Option<PlayerHandle>) -> Option<Pause> {
     let u = world.units().get_by_handle(unit)?;
     let complex = u.unit.mComplexUnit.and_then(|id| world.units().key_of(id));
     if let CheatAction::Kill { all } = action {
         if !all {
             if let Some(p) = local.and_then(|h| world.player_by_handle(h)) {
-                let active = world.groups().get_raw(p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw));
-                if p.objects.mViewedUnit.raw() as u64 == unit
+                let active = p.objects.mActiveGroup.and_then(|id| world.groups().get(id));
+                if p.objects.mViewedUnit.raw() == unit.raw()
                     || complex.is_some_and(|cx| active.is_some_and(|g| g.units.contains(&cx)))
                 {
                     return None;
@@ -191,7 +184,7 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: u64, local: Option<Pl
             }
         }
         if let Some(target) = complex {
-            return Some(Pause::KillComplex(target.raw_u64()));
+            return Some(Pause::KillComplex(target));
         }
         world.units_mut().get_by_handle_mut(unit)?.unit.mResourceAmount = 0;
         return Some(Pause::KillSimple);
@@ -203,7 +196,7 @@ fn edit_unit(world: &mut World, action: CheatAction, unit: u64, local: Option<Pl
     match action {
         CheatAction::Heal => {
             let points = i64::from(stats.mMaxHitPoints);
-            crate::units::eu_body::set_points_in(world, unit, points).map(Pause::Heal)
+            crate::units::eu_body::set_points_in(world, unit.raw_u64(), points).map(Pause::Heal)
         }
         CheatAction::RestorePower => {
             let power = stats.mPower;

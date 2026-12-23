@@ -877,8 +877,7 @@ pub fn msg_player_act(
             }
         }
         PlayerCommand::Acknowledge { unit } => {
-            let player = ee_sim::ids::PlayerHandle::from_raw(pl);
-            if let Some((player, unit)) = player.zip(ee_sim::ids::UnitHandle::from_u64(unit)) {
+            if let Some((player, unit)) = ee_sim::ids::PlayerHandle::from_raw(pl).zip(unit) {
                 selection::play_acknowledgement(&mut gh::GameGroups::for_owner(owner), player, unit, sim_world);
             }
         }
@@ -941,7 +940,7 @@ mod tests {
     fn loading_seeds_only_the_receiving_game_and_its_interface() {
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let shared = owner.shared();
-        let ui = crate::ui_runtime::ui_objects::construct(owner, None, 5, Default::default(), shared.clone());
+        let ui = crate::ui_runtime::ui_objects::construct(owner, 5, Default::default(), shared.clone());
         let other = crate::sim_world::WorldCell::isolated();
         let seed = |cell: &crate::sim_world::WorldCell| {
             (cell as &dyn ee_sim::world::game_hooks::GameWorld).inspect(|world| world.gameplay_seed())

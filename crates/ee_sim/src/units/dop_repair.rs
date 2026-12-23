@@ -470,11 +470,8 @@ pub(super) fn stage_effects(
     while let Some(work) = tail.advance(world, unit, version, auto) {
         match work {
             TailWork::Effects(EffectWork::Install(owner, template)) => {
-                crate::tech::area_records::AreaRecords::stage_generated(
-                    world,
-                    UnitHandle::opt_u64(owner),
-                    template.variant,
-                )?;
+                let owner = owner.ok_or("missing native effect owner")?;
+                crate::tech::area_records::AreaRecords::stage_generated(world, owner, template.variant)?;
             }
             TailWork::Effects(EffectWork::Release(_)) => return Err("occupied native generated list"),
             TailWork::Pop => super::goals::pop_restored_waypoint(world, unit)?,
@@ -488,7 +485,7 @@ impl RepairTail {
         use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
         let record = world.units().get_by_handle(unit).expect("live effect owner");
         if record.unit.mHitPoints < 1 {
-            return Self::Expired(AreaLinks::clear_unit(world, unit.raw_u64(), UnitEffectList::Generated));
+            return Self::Expired(AreaLinks::clear_unit(world, unit, UnitEffectList::Generated));
         }
         let saved = crate::save_versions::EESaveHasRunningState(version.major, version.minor)
             .then_some(record.complex.mNumAreaEffects);

@@ -19,8 +19,8 @@ impl<'a> Call<'a> {
         Self { owner: None, improvement, reason: ByteText::new(), world, help: String::new() }
     }
 
-    fn selected(&self) -> Unit {
-        Unit(crate::hud::hud_views::selected_icon(0, self.world).0 as usize)
+    fn selected(&self) -> Option<Unit> {
+        crate::hud::hud_views::selected_icon(0, self.world).map(|icon| Unit(icon.0))
     }
 
     fn resource(&mut self, id: i64) {
@@ -33,57 +33,43 @@ impl UpgradeHost for Call<'_> {
         self.improvement.attribute
     }
     fn selection(&mut self) -> Option<Unit> {
-        let unit = self.selected();
-        (unit.0 != 0).then_some(unit)
+        self.selected()
     }
     fn has_selection(&mut self) -> bool {
         crate::hud::hud_views::icon_count(self.world) > 0
     }
-    fn help_unit(&mut self) -> Unit {
+    fn help_unit(&mut self) -> Option<Unit> {
         self.selected()
     }
     fn allowed(&mut self) -> bool {
         crate::ui_runtime::uit_world::improvements_allowed(self.world)
     }
     fn can_buy(&mut self, unit: Unit) -> bool {
-        ui14a_direct::can_buy_improvement(
-            unit.0 as i64,
-            self.improvement.attribute.into(),
-            &mut self.reason,
-            self.world,
-        ) != 0
+        ui14a_direct::can_buy_improvement(unit.0, self.improvement.attribute, &mut self.reason, self.world)
     }
     fn maxed(&mut self, unit: Unit) -> bool {
-        ui14a_direct::improvement_maxed(unit.0 as i64, self.improvement.attribute.into(), self.world) != 0
+        ui14a_direct::improvement_maxed(unit.0, self.improvement.attribute, self.world)
     }
     fn step(&mut self, unit: Unit) -> f32 {
-        uit_direct::improvement_step(unit.0, self.improvement.attribute.into(), self.world)
+        uit_direct::improvement_step(unit.0, self.improvement.attribute, self.world)
     }
     fn level(&mut self, unit: Unit) -> i32 {
-        ui14a_direct::improvement_level(unit.0 as i64, self.improvement.attribute.into(), self.world) as i32
+        ui14a_direct::improvement_level(unit.0, self.improvement.attribute, self.world)
     }
     fn name(&mut self, unit: Unit) {
-        let name =
-            ui15a_direct::improvement_name(unit.0 as i64, self.improvement.attribute, self.world).unwrap_or_default();
+        let name = ui15a_direct::improvement_name(unit.0, self.improvement.attribute, self.world).unwrap_or_default();
         self.help.push_str(String::from_utf8_lossy(&name).trim_end_matches('\0'));
     }
     fn gain(&mut self, unit: Unit, level: i32) {
-        self.help.push_str(&ui15a_direct::improvement_gain(
-            crate::gamecpp::records::UnitKey::Handle(unit.0),
-            level,
-            self.improvement.attribute,
-            self.world,
-        ));
+        self.help.push_str(&ui15a_direct::improvement_gain(unit.0, level, self.improvement.attribute, self.world));
     }
     fn cost(&mut self, unit: Unit, level: i32) {
         self.help.push_str(": ");
-        let node = crate::hud::upgrade_calls::node(&mut crate::ui_host::game_cpp::Ffi, unit.0, self.world);
-        if node == 0 {
+        let Some(node) = crate::hud::upgrade_calls::node(&mut crate::ui_host::game_cpp::Ffi, unit.0, self.world) else {
             self.help.push_str(upgrade::NO_TECHNOLOGY_NODE);
             return;
-        }
-        let scale =
-            uit_direct::improvement_cost_factor(unit.0, self.improvement.attribute.into(), self.world) * level as f32;
+        };
+        let scale = uit_direct::improvement_cost_factor(unit.0, self.improvement.attribute, self.world) * level as f32;
         ui14a_direct::improvement_cost(node, unit.0, scale, &mut self.reason, self.world);
         self.help.push_str(&String::from_utf8_lossy(self.reason.bytes()));
     }
@@ -101,7 +87,7 @@ impl UpgradeHost for Call<'_> {
     fn apply(&mut self, unit: Unit, change: Change) {
         ui15a_direct::begin_improvement(
             self.owner.expect("improvement click session"),
-            unit.0 as i64,
+            unit.0,
             self.improvement.attribute,
             matches!(change, Change::Buy),
             true,

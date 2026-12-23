@@ -148,10 +148,10 @@ impl AreaRoster for PlayerEdit<'_> {
             .find(|&(_, area)| tile.is_none_or(|t| contains_tile(world, area, t)))
     }
     fn town_tile(&self, unit: UnitHandle) -> Option<(i32, i32)> {
-        crate::cp::town_world::town_tile(self.world, unit.raw_u64())
+        crate::cp::town_world::town_tile(self.world, unit)
     }
     fn town_accepts(&mut self, town: u64, unit: UnitHandle) -> bool {
-        town_game::can_take(self.world, town, unit.raw_u64())
+        TownHandle::from_u64(town).is_some_and(|town| town_game::can_take(self.world, town, unit))
     }
     fn animal(&self, unit: UnitHandle) -> bool {
         self.world.units().get_by_handle(unit).is_some_and(|u| crate::cp::herd_world::is_placed_animal(self.world, u))
@@ -162,7 +162,7 @@ impl AreaRoster for PlayerEdit<'_> {
     fn herd_choice(&mut self, unit: UnitHandle) -> AreaChoice {
         use std::ops::ControlFlow::Break;
         let world = &*self.world;
-        let Some(animal) = crate::cp::herd_world::placed_animal(world, unit.raw_u64()) else {
+        let Some(animal) = crate::cp::herd_world::placed_animal(world, unit) else {
             return Break(Membership::Rejected);
         };
         let herds = world
@@ -172,8 +172,8 @@ impl AreaRoster for PlayerEdit<'_> {
         if let Some(choice) = super::player_areas::herd_choice(
             herds,
             unit,
-            UnitHandle::from_u64(animal.holder),
-            |herd| crate::cp::herd_world::can_join(world, herd, &animal),
+            animal.holder,
+            |herd| HerdHandle::from_u64(herd).is_some_and(|herd| crate::cp::herd_world::can_join(world, herd, &animal)),
             |herd, member| herd_has(world, herd, member),
         ) {
             return choice;
@@ -248,32 +248,50 @@ impl Areas for OwnedPlayerAreas<'_> {
     }
     fn add(&mut self, kind: AreaKind, area: u64, unit: UnitHandle, sim_world: &mut crate::World) -> bool {
         match kind {
-            Town => town_game::add_unit_in(self.owner, area, unit.raw_u64(), sim_world),
-            Herd => herd_game::add_unit_in(self.owner, area, unit.raw_u64(), sim_world),
+            Town => {
+                TownHandle::from_u64(area).is_some_and(|town| town_game::add_unit_in(self.owner, town, unit, sim_world))
+            }
+            Herd => {
+                HerdHandle::from_u64(area).is_some_and(|herd| herd_game::add_unit_in(self.owner, herd, unit, sim_world))
+            }
         }
     }
     fn remove(&mut self, kind: AreaKind, area: u64, unit: UnitHandle, sim_world: &mut crate::World) {
         match kind {
             Town => {
-                town_game::remove_unit_in(self.owner, area, unit.raw_u64(), sim_world);
+                if let Some(town) = TownHandle::from_u64(area) {
+                    town_game::remove_unit_in(self.owner, town, unit, sim_world);
+                }
             }
             Herd => {
-                herd_game::remove_unit_in(self.owner, area, unit.raw_u64(), sim_world);
+                if let Some(herd) = HerdHandle::from_u64(area) {
+                    herd_game::remove_unit_in(self.owner, herd, unit, sim_world);
+                }
             }
         }
     }
     fn create_herd(&mut self, animal: i32, id: u16, sim_world: &mut crate::World) -> u64 {
         let player = self.player;
-        herd_game::new_herd_in(self.owner, player, (animal, id), sim_world)
+        herd_game::new_herd_in(self.owner, player, (animal, id), sim_world).raw_u64()
     }
     fn delete(&mut self, kind: AreaKind, area: u64, sim_world: &mut crate::World) {
         match kind {
-            Town => town_game::delete_town_in(self.owner, area, sim_world),
-            Herd => herd_game::delete_herd_in(self.owner, area, sim_world),
+            Town => {
+                if let Some(town) = TownHandle::from_u64(area) {
+                    town_game::delete_town_in(self.owner, town, sim_world);
+                }
+            }
+            Herd => {
+                if let Some(herd) = HerdHandle::from_u64(area) {
+                    herd_game::delete_herd_in(self.owner, herd, sim_world);
+                }
+            }
         }
     }
     fn merge_members(&mut self, town: u64, old: u64, sim_world: &mut crate::World) {
-        town_game::merge_in(self.owner, town, old, sim_world);
+        if let (Some(town), Some(old)) = (TownHandle::from_u64(town), TownHandle::from_u64(old)) {
+            town_game::merge_in(self.owner, town, old, sim_world);
+        }
     }
     fn refresh(&mut self, route: Self::Patrol, sim_world: &mut crate::World) {
         route.apply(self.owner, sim_world);

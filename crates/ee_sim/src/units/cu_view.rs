@@ -105,7 +105,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         class: Option<UnitClassHandle>,
         sim_world: &mut crate::World,
     ) -> bool {
-        crate::units::uc_rest::game::erupt_volcano(self.owner, class, unit.raw_u64(), sim_world)
+        crate::units::uc_rest::game::erupt_volcano(self.owner, class, Some(unit), sim_world)
     }
     fn has_sunk(&mut self, unit: UnitHandle, class: Option<UnitClassHandle>, sim_world: &crate::World) -> bool {
         crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit.raw_u64(), sim_world)
@@ -174,7 +174,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
             super::uc_body::create_death_unit(
                 &mut super::uc_body::game::Game::for_owner(owner),
                 spawn,
-                UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }

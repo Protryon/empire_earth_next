@@ -12,7 +12,7 @@
 
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use std::ffi::{c_int, CStr, CString};
 
 use crate::ai::lua_api::*;
@@ -535,9 +535,9 @@ impl<'t> CommandSeat<'t> {
             return None;
         }
         let handle = if self.t.header().is_some() {
-            crate::units::uu_cases::world_unit_in(world, id as u32)
+            crate::units::uu_cases::world_unit_in(world, id as u32)?
         } else {
-            crate::ids::UnitHandle::from_u64(crate::netmsg::bodies::linked_unit(world, id as u32)?)
+            crate::netmsg::bodies::linked_unit(world, id as u32)?
         };
         UnitView::from_world_handle(world, handle)
     }
@@ -899,7 +899,7 @@ impl MicroScan {
 use crate::units::player::PlayerMutation;
 
 /// Transfer held IDs before the player updates its resource centres.
-pub(crate) fn swaps_notice(me: CpHandle, swaps: &[(u64, u64)]) -> impl PlayerMutation<Output = ()> + '_ {
+pub(crate) fn swaps_notice(me: CpHandle, swaps: &[(UnitHandle, UnitHandle)]) -> impl PlayerMutation<Output = ()> + '_ {
     Notification::To(me, Event::Swaps(swaps))
 }
 
@@ -909,19 +909,19 @@ pub(crate) struct DamageNotice {
     pub me: CpHandle,
     pub attacker_player: i32,
     pub amount: i32,
-    pub unit: u64,
+    pub unit: UnitHandle,
     pub uid: Option<crate::ids::UnitId>,
 }
 
 impl PlayerMutation for DamageNotice {
-    type Output = (bool, u64);
+    type Output = (bool, Option<UnitHandle>);
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let hit = Notice::Damage { attacker_player: self.attacker_player, amount: self.amount, lost: 0 };
         Notification::To(self.me, Event::Unit(self.unit, hit)).apply_in(world);
-        let Some(u) = self.uid.and_then(|id| UnitView::from_world_id(world, id)) else { return (false, 0) };
+        let Some(u) = self.uid.and_then(|id| UnitView::from_world_id(world, id)) else { return (false, None) };
         let building = u.class_in(world).is_some_and(|c| c.land_building());
-        let complex = u.complex_unit_handle_in(world);
+        let complex = u.complex_key_in(world);
         if building {
             let player = world.player_by_handle_mut(self.me.0).expect("registered player");
             player.computer_mut().expect("computer player").fields.mBuildingDamaged = true;
@@ -931,17 +931,17 @@ impl PlayerMutation for DamageNotice {
 }
 
 /// `EECPUnitsOnDealt`: credit the attacking player for damage to an enemy unit.
-pub(crate) fn on_dealt_in(world: &mut crate::World, attacker: crate::ids::PlayerId, amount: i32, victim: u64) {
+pub(crate) fn on_dealt_in(world: &mut crate::World, attacker: crate::ids::PlayerId, amount: i32, victim: UnitHandle) {
     Notification::Dealt { attacker, amount, victim }.apply_in(world);
 }
 
 /// Placed, completed (buildings only) and idle (held only).
-pub(crate) fn unit_notice(me: CpHandle, ev_kind: i32, unit: u64) -> impl PlayerMutation<Output = ()> {
+pub(crate) fn unit_notice(me: CpHandle, ev_kind: i32, unit: UnitHandle) -> impl PlayerMutation<Output = ()> {
     Notification::To(me, Event::Unit(unit, Notice::Status(ev_kind)))
 }
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
-pub(crate) fn on_taken_in(world: &mut crate::World, player: CpHandle, unit: u64) {
+pub(crate) fn on_taken_in(world: &mut crate::World, player: CpHandle, unit: UnitHandle) {
     Notification::To(player, Event::Unit(unit, Notice::Taken)).apply_in(world);
 }
 
@@ -1302,7 +1302,7 @@ impl PlayerMutation for ResourceList<'_, '_> {
                     continue;
                 }
                 let Some(key) = passes(&u, &f, u.class_in(world), || true) else { continue };
-                let (handle, id) = (u.handle(), u.id() as i32);
+                let (handle, id) = (u.key(), u.id() as i32);
                 if counts.as_ref().is_some_and(|a| !a.has_room(world, g.me_handle, g.mining_limit(), handle)) {
                     continue;
                 }
@@ -1317,7 +1317,7 @@ impl PlayerMutation for ResourceList<'_, '_> {
 }
 
 /// A resource's assigned workers, and whether it has room for another.
-fn resource_workers(world: &mut crate::World, g: &CommandSeat<'_>, resource: u64) -> (i32, bool) {
+fn resource_workers(world: &mut crate::World, g: &CommandSeat<'_>, resource: UnitHandle) -> (i32, bool) {
     let me = g.me.view(world).expect("registered player");
     let counts = super::next_game::Assignments::for_resource(world, me, resource);
     (counts.count(resource), counts.has_room(world, g.me_handle, g.mining_limit(), resource))
@@ -1342,7 +1342,7 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// Scalar results may cross Lua calls. Goal callbacks resolve their unit
 /// again because a callback may change the owning arena.
 struct UnitReport {
-    handle: u64,
+    handle: UnitHandle,
     id: i32,
     tile: (i64, i64),
     gaia: Option<PlayerHandle>,
@@ -1359,7 +1359,7 @@ struct UnitReport {
 }
 
 struct ComplexReport {
-    handle: u64,
+    handle: UnitHandle,
     position: [i32; 2],
     power: Option<(i32, i32)>,
     built: bool,
@@ -1400,7 +1400,7 @@ impl<'t> CommandSeat<'t> {
                 (maximum > 0 && matches!(relation, Relation::Own)).then(|| (c.power() as i32, maximum))
             });
             ComplexReport {
-                handle: c.handle(),
+                handle: c.key(),
                 position: [centi(at[0]), centi(at[1])],
                 power,
                 built: c.is_built(),
@@ -1416,7 +1416,7 @@ impl<'t> CommandSeat<'t> {
             category: category_class(&class, u.resource_amount() > 0),
             resource,
             complex,
-            handle: u.handle(),
+            handle: u.key(),
             id: u.id() as i32,
             tile: u.tile_xy(),
             gaia: record.gaia,
@@ -1481,7 +1481,7 @@ struct Record {
     values: [Option<Scalar<'static>>; Field::ALL.len()],
     type_name: Option<StackCStr>,
     /// the complex unit and the length of its build queue ([`Field::Queued`], when it is not empty)
-    queue: (u64, usize),
+    queue: (Option<UnitHandle>, usize),
 }
 
 impl Record {
@@ -1557,7 +1557,7 @@ impl Record {
 /// fields that cost a search are left out when they are not `wanted`. The goal is asked for its place all the same:
 /// it may run its own logic.
 fn record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: UnitReport, wanted: Fields) -> Record {
-    let mut r = Record { values: [None; Field::ALL.len()], type_name: None, queue: (0, 0) };
+    let mut r = Record { values: [None; Field::ALL.len()], type_name: None, queue: (None, 0) };
     r.int(Field::Id, report.id);
     if wanted.has(Field::Type) {
         r.type_name = Some(report.type_name.resolve(l, s));
@@ -1660,7 +1660,7 @@ fn record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: UnitReport, w
         if producing {
             r.int(Field::Producing, research as i32);
         }
-        r.queue = (handle, n);
+        r.queue = (Some(handle), n);
     }
     r.int(Field::Stance, f.stance);
     if own {
@@ -3086,7 +3086,7 @@ fn place_or_unit(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, order: TargetC
             if installed {
                 let data = world.tech().node_data(node).ok_or(BAD_ARGUMENT)?;
                 let class = crate::tech::calamity_class::ClassKey::Index(data.fields.mCalamity);
-                if world.calamity_classes.class(class).is_none_or(|c| c.handle == 0) {
+                if world.calamity_classes.class(class).is_none_or(|c| c.handle.is_none()) {
                     return Err(BAD_ARGUMENT);
                 }
             }
@@ -3317,7 +3317,7 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         if input.header.is_none()
             && (world.unit_store.object_of(id as u32) != Some(c.key())
-                || !crate::units::uc_create::FarmPlot::installed(world, c.handle(), g.me.key().raw_u64()))
+                || !crate::units::uc_create::FarmPlot::installed(world, Some(c.key()), Some(g.me.key())))
         {
             return None;
         }
@@ -3461,7 +3461,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             .map(|node| {
                 let player = world.player_by_handle(g.me_handle.0).expect("wall builder");
                 let query = crate::cp::player_game::AffordQuery {
-                    node: node.to_raw(),
+                    node: Some(node),
                     unit_type: ee_data::known::unit::CITIZEN as _,
                     count: 1,
                 };
@@ -3822,7 +3822,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                         return Some((tx, ty, 0));
                     }
                     let count =
-                        crate::units::uc_create::FarmPlot::available(world, me_handle.0.raw_u64(), [tx, ty], explored);
+                        crate::units::uc_create::FarmPlot::available(world, Some(me_handle.0), [tx, ty], explored);
                     if count > most {
                         most = count;
                         best = Some((tx, ty, count));

@@ -292,7 +292,9 @@ impl Relocation for OwnedLiveUnit<'_> {
         use crate::app::minimap::live::{move_unit, Movement};
         let unit = self.unit;
         if draw {
-            move_unit(self.owner, UnitHandle::opt_u64(unit), Movement::MoveTo([x as i32, y as i32]), sim_world);
+            if let Some(unit) = unit {
+                move_unit(self.owner, unit, Movement::MoveTo([x as i32, y as i32]), sim_world);
+            }
         }
         if let Some(from) = sight_origin {
             super::cu_world::SightChange::Move { from, to: (x, y) }.run(

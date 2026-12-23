@@ -4,6 +4,7 @@ use super::calamity_cast::EeCalamityOp as Op;
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
 use crate::astar::cm_query::PathRegion;
+use crate::ids::{CalamityClassHandle, UnitHandle};
 use crate::units::rec;
 use crate::world::{Map, Unit, WorldView};
 use crate::World;
@@ -67,7 +68,7 @@ pub struct Cast<'a> {
     world: &'a World,
     immunity: super::area_records::AreaSearch,
     class: ClassSnapshot,
-    caster: u64,
+    caster: Option<UnitHandle>,
     #[cfg(not(test))]
     player: Option<crate::ids::PlayerHandle>,
     player_index: i32,
@@ -81,11 +82,17 @@ pub struct Cast<'a> {
     sphere: f32,
     tile_size: i32,
     ids: [u32; 2],
-    near: Vec<u64>,
+    near: Vec<UnitHandle>,
 }
 
 impl<'a> Cast<'a> {
-    pub(crate) fn read(w: &'a World, class: ClassSnapshot, caster: u64, target: u64, lookup: bool) -> Self {
+    pub(crate) fn read(
+        w: &'a World,
+        class: ClassSnapshot,
+        caster: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+        lookup: bool,
+    ) -> Self {
         let unit = rec::unit_in(w, caster);
         let player_id = unit.and_then(|u| u.rts.mPlayer);
         let player = player_id.and_then(|id| w.player_key(id));
@@ -102,7 +109,7 @@ impl<'a> Cast<'a> {
         Self {
             world: w,
             immunity: if class.cast.blocked_by_immunity {
-                let source = if caster == 0 { 0 } else { player_index as u32 };
+                let source = if caster.is_none() { 0 } else { player_index as u32 };
                 w.area_effects.search_in(w, super::area_records::Search::Immunity(3), source, None)
             } else {
                 Default::default()
@@ -110,7 +117,11 @@ impl<'a> Cast<'a> {
             class,
             caster,
             #[cfg(not(test))]
-            player: if caster == 0 { crate::ids::PlayerId::new(0).and_then(|id| w.player_key(id)) } else { player },
+            player: if caster.is_none() {
+                crate::ids::PlayerId::new(0).and_then(|id| w.player_key(id))
+            } else {
+                player
+            },
             player_index,
             player_id: owner.map_or(0, |p| p.raw_id() as usize),
             sees_all: owner.is_some_and(|p| p.rts.mSeesAll),
@@ -139,7 +150,7 @@ impl<'a> Cast<'a> {
     }
 
     pub(crate) fn location(&mut self, x: u32, y: u32) -> bool {
-        let cast = EeCalamityCast { x, y, has_caster: self.caster != 0, ..self.class.cast };
+        let cast = EeCalamityCast { x, y, has_caster: self.caster.is_some(), ..self.class.cast };
         valid_location(self, &cast)
     }
 }
@@ -183,7 +194,7 @@ impl CastQueries for Cast<'_> {
                 use crate::astar::{cm_queries::unit_facts_in, continent_grid::TilePoint};
                 let manager = world.continent_record.as_deref().expect("the continent manager's record is registered");
                 let tile = if c.op == Op::CasterContinent {
-                    let (_, x, y) = unit_facts_in(world, crate::ids::UnitHandle::from_u64(self.caster));
+                    let (_, x, y) = unit_facts_in(world, self.caster);
                     TilePoint { x, y }
                 } else {
                     TilePoint { x: c.index, y: c.index2 }
@@ -195,13 +206,14 @@ impl CastQueries for Cast<'_> {
             Op::UnitsNear => {
                 use crate::units::uu_ffi::{collect_matching, RegionFilter};
                 let center = [c.x, c.y, c.z];
-                self.near.clear();
+                let mut near = Vec::new();
                 collect_matching(
                     self.world,
                     crate::units::uu_reads::near_rect(center, c.w),
                     RegionFilter::Near(center, c.w),
-                    &mut self.near,
+                    &mut near,
                 );
+                self.near = UnitHandle::list(near);
                 out.id = self.near.len() as u32;
                 out.value = out.id as i32;
             }
@@ -237,14 +249,18 @@ impl CastQueries for Cast<'_> {
 
 impl<'a> Cast<'a> {
     /// Both the class and all subsequent queries belong to this world.
-    pub fn prepare(world: &'a World, [handle, caster, target]: [u64; 3]) -> Option<Self> {
-        let class = world.calamity_classes.class(ClassKey::Handle(handle))?;
+    pub fn prepare(
+        world: &'a World,
+        class: Option<CalamityClassHandle>,
+        [caster, target]: [Option<UnitHandle>; 2],
+    ) -> Option<Self> {
+        let class = world.calamity_classes.class(ClassKey::Handle(class))?;
         Some(Self::read(world, class, caster, target, true))
     }
 
     pub fn check(mut self, at: &[f32; 3], [x, y]: [u32; 2], check: bool) -> i32 {
         let outermost = self.world.shared.environment.calamities.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
-        let args = EeCalamityCast { x, y, check, has_caster: self.caster != 0, ..self.class.cast };
+        let args = EeCalamityCast { x, y, check, has_caster: self.caster.is_some(), ..self.class.cast };
         let result = can_cast_at(&mut self, &args);
         let recording = &self.world.shared.recording;
         if outermost && recording.active() {
@@ -289,27 +305,29 @@ impl CastRecord {
 
 #[derive(Clone, Copy)]
 struct Participant {
-    handle: u64,
-    complex: u64,
+    unit: UnitHandle,
+    complex: Option<UnitHandle>,
     tile: [i32; 2],
 }
 
-fn living_units(world: &World, first: u64) -> impl Iterator<Item = &Unit> {
+fn living_units(world: &World, first: Option<UnitHandle>) -> impl Iterator<Item = &Unit> {
     std::iter::successors(rec::unit_in(world, first), move |u| world.units().get(u.rts.mNext?))
         .filter(|u| u.unit.mComplexUnit.is_some() && u.unit.mHitPoints > 0)
 }
 
-fn participants(world: &World, first: u64) -> [Option<Participant>; 4] {
-    let mut living = living_units(world, first).map(|u| Participant {
-        handle: u.as_handle(),
-        complex: world.units().handle_of_opt(u.unit.mComplexUnit),
-        tile: [u.rts.mTileX, u.rts.mTileY],
+fn participants(world: &World, first: Option<UnitHandle>) -> [Option<Participant>; 4] {
+    let mut living = living_units(world, first).filter_map(|u| {
+        Some(Participant {
+            unit: u.key()?,
+            complex: u.unit.mComplexUnit.and_then(|id| world.units().key_of(id)),
+            tile: [u.rts.mTileX, u.rts.mTileY],
+        })
     });
     std::array::from_fn(|_| living.next())
 }
 
 struct Probe {
-    units: [u64; 2],
+    units: [Option<UnitHandle>; 2],
     tile: [i32; 2],
     check: bool,
 }
@@ -321,7 +339,7 @@ impl Probe {
         let at = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
         let coords = self.tile.map(|v| v as u32);
         let result =
-            Cast::prepare(world, [class.handle, caster, target]).map_or(1, |cast| cast.check(&at, coords, self.check));
+            Cast::prepare(world, class.handle, [caster, target]).map_or(1, |cast| cast.check(&at, coords, self.check));
         // Cast::check emits the direct record first, including for nature.
         let ids = self.units.map(|u| rec::unit_in(world, u).map_or(u32::MAX, |u| u.rts.mUnitID));
         let args = EeCalamityCast { x: coords[0], y: coords[1], check: self.check, ..class.cast };
@@ -350,7 +368,7 @@ fn probes(
         other[3].map_or([1, size / 2], |u| u.tile),
         [size + 5, size + 5],
     ];
-    let targets = [None, other[0], own[0], own[1]].map(|u| u.map_or(0, |v| v.handle));
+    let targets = [None, other[0], own[0], own[1]].map(|u| u.map(|v| v.unit));
     for (i, tile) in points.into_iter().enumerate() {
         for (t, target) in targets.into_iter().enumerate() {
             let units = [caster.complex, target];
@@ -359,7 +377,7 @@ fn probes(
                 visit(Probe { units, tile, check: false });
             }
             if t == 0 && global {
-                visit(Probe { units: [0, 0], tile, check: true });
+                visit(Probe { units: [None, None], tile, check: true });
             }
         }
     }
@@ -377,10 +395,12 @@ pub fn capture_sweep(world: &World) {
     let Some(map) = view.map() else { return };
     let size = map.size() as i32;
     let players: Vec<_> = (1..view.num_players() as usize)
-        .map(|p| view.player(p).map(|pl| participants(world, pl.player().objects.mFirstUnit.raw() as u64)))
+        .map(|p| {
+            view.player(p).map(|pl| participants(world, UnitHandle::from_raw(pl.player().objects.mFirstUnit.raw())))
+        })
         .collect();
     for row in 0..db.class_count() {
-        let Some(class) = db.class(ClassKey::Index(row)).filter(|c| c.handle != 0) else { continue };
+        let Some(class) = db.class(ClassKey::Index(row)).filter(|c| c.handle.is_some()) else { continue };
         let global = cc::target_kind(class.kind) == cc::EE_CALAMITY_TARGET_GLOBAL;
         for (player, other) in players.iter().zip(players.iter().cycle().skip(1)) {
             if let (Some(own), Some(other)) = (player, other) {
@@ -411,7 +431,9 @@ impl CastSweep {
         use super::calamity_record::{CastOrder, CastTarget};
         let view = WorldView::from_world(world)?;
         let n = *self.count.get_or_insert_with(|| view.num_players() as usize);
-        let living = |slot| living_units(world, view.player(slot)?.player().objects.mFirstUnit.raw() as u64).next();
+        let living = |slot| {
+            living_units(world, UnitHandle::from_raw(view.player(slot)?.player().objects.mFirstUnit.raw())).next()
+        };
         loop {
             for p in self.slots.by_ref() {
                 let next = if p + 1 < n { p + 1 } else { 2 };
@@ -427,7 +449,7 @@ impl CastSweep {
                 return Some(CastOrder { class: self.class, caster: caster.rts.mUnitID, player: player.id(), target });
             }
             let row = self.rows.next()?;
-            let Some(class) = world.calamity_classes.class(ClassKey::Index(row)).filter(|c| c.handle != 0) else {
+            let Some(class) = world.calamity_classes.class(ClassKey::Index(row)).filter(|c| c.handle.is_some()) else {
                 continue;
             };
             self.class = row;
@@ -451,22 +473,23 @@ mod tests {
 
     #[test]
     fn sweep_keeps_linked_caster_and_target_distinct_and_repeats_checks_in_place() {
-        let caster = Participant { handle: 3, complex: 4, tile: [2, 1] };
-        let enemy = Participant { handle: 7, complex: 8, tile: [8, 9] };
+        let caster = Participant { unit: UnitHandle::fixture(3), complex: Some(UnitHandle::fixture(4)), tile: [2, 1] };
+        let enemy = Participant { unit: UnitHandle::fixture(7), complex: Some(UnitHandle::fixture(8)), tile: [8, 9] };
         let mut checks = Vec::new();
         probes(40, [Some(caster), None, None, None], [Some(enemy), None, None, None], true, |p| {
             checks.push((p.units, p.tile, p.check))
         });
         assert_eq!(checks.len(), 32);
-        assert_eq!(checks[0], ([4, 0], [2, 1], true));
-        assert_eq!(checks[1], ([0, 0], [2, 1], true));
-        assert_eq!(checks[2], ([4, 7], [2, 1], true));
-        assert_eq!(checks[3], ([4, 7], [2, 1], false));
-        assert_eq!(checks[4], ([4, 3], [2, 1], true));
-        assert_eq!(checks[9], ([4, 7], [8, 9], false));
-        assert_eq!(checks[17], ([4, 0], [5, -1], true));
-        assert_eq!(checks[22], ([4, 0], [1, 20], true));
-        assert_eq!(checks[31], ([4, 0], [45, 45], true));
+        let unit = |tag| Some(UnitHandle::fixture(tag));
+        assert_eq!(checks[0], ([unit(4), None], [2, 1], true));
+        assert_eq!(checks[1], ([None, None], [2, 1], true));
+        assert_eq!(checks[2], ([unit(4), unit(7)], [2, 1], true));
+        assert_eq!(checks[3], ([unit(4), unit(7)], [2, 1], false));
+        assert_eq!(checks[4], ([unit(4), unit(3)], [2, 1], true));
+        assert_eq!(checks[9], ([unit(4), unit(7)], [8, 9], false));
+        assert_eq!(checks[17], ([unit(4), None], [5, -1], true));
+        assert_eq!(checks[22], ([unit(4), None], [1, 20], true));
+        assert_eq!(checks[31], ([unit(4), None], [45, 45], true));
     }
 
     #[test]
@@ -474,11 +497,11 @@ mod tests {
         use crate::app::capture::{record_bytes, tests::recorded_on};
         let mut world = World::new();
         let fields = cc::EeCalamityClassFields { mClassEnum: kind::CLOAKING, ..Default::default() };
-        let class = ClassSnapshot::read(8, &fields);
+        let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(8)), &fields);
         let db = &world.shared.environment.calamities;
         world.calamity_classes.replace_classes(vec![Some(class)]);
         let bytes = recorded_on("CCAS", world.shared.recording.clone(), |_| {
-            Probe { tile: [4, -2], units: [0, 0], check: true }.run(&world, &class, &db.recording);
+            Probe { tile: [4, -2], units: [None, None], check: true }.run(&world, &class, &db.recording);
         });
         let expected = [0, 1].map(|record| {
             let words = [
@@ -509,8 +532,8 @@ mod tests {
         let mut world = World::new();
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 4;
-        let (first, h) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let (second, h2) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (first, h) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (second, h2) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         for (slot, id, handle) in [(2, first, h), (3, second, h2)] {
             let unit = world.units_mut().get_mut(id).unwrap();
             unit.rts.mUnitID = slot as u32 + 40;
@@ -518,13 +541,13 @@ mod tests {
             unit.unit.mComplexUnit = Some(id);
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = slot as u32;
-            player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
             header.rts.mPlayers[slot] = world.name_player(&mut player).raw();
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
         }
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let fields = cc::EeCalamityClassFields { mClassEnum: kind::CLOAKING, ..Default::default() };
-        let class = ClassSnapshot::read(8, &fields);
+        let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(8)), &fields);
         let env = world.shared.environment.clone();
         let db = &env.calamities;
         world.calamity_classes.replace_classes(vec![None, Some(class)]);
@@ -539,7 +562,9 @@ mod tests {
         // Without a map neither volcano can resolve its location. A refusal
         // for the first player must still let the next player attempt a cast.
         let fields = cc::EeCalamityClassFields { mClassEnum: kind::VOLCANO, ..Default::default() };
-        world.calamity_classes.replace_classes(vec![None, Some(ClassSnapshot::read(8, &fields))]);
+        world
+            .calamity_classes
+            .replace_classes(vec![None, Some(ClassSnapshot::read(Some(CalamityClassHandle::fixture(8)), &fields))]);
         let mut sweep = CastSweep::new(9);
         for _ in 0..2 {
             assert!(!sweep.advance(&mut world).expect("attempt for a living caster").accepted());
@@ -565,7 +590,7 @@ mod tests {
     #[test]
     fn resolved_cast_keeps_placement_fields_and_target_state() {
         let mut world = World::new();
-        let (id, h) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (id, h) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let t = world.units_mut().get_mut(id).unwrap();
         t.rts.mUnitID = 43;
         t.unit.mComplexUnit = Some(id);
@@ -580,11 +605,11 @@ mod tests {
             mCost: 49,
             ..Default::default()
         };
-        let class = ClassSnapshot::read(15, &fields);
+        let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(15)), &fields);
         let other = World::new();
         let map = world.install_map(Box::new(Map::new(1.0)));
-        let host = Cast::read(&world, class, h, h, false);
-        let other_cast = Cast::read(&other, class, 0, 0, false);
+        let host = Cast::read(&world, class, Some(h), Some(h), false);
+        let other_cast = Cast::read(&other, class, None, None, false);
         assert_eq!(host.world.map().map(Map::as_handle), Some(map));
         assert!(other_cast.world.map().is_none());
         assert_eq!(host.ids, [43, 43]);

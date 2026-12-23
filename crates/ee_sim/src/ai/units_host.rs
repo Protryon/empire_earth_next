@@ -5,7 +5,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::rust_goal::GoalAction;
 
 use super::more::EeAiUnitsTuning;
@@ -73,7 +73,7 @@ pub(super) fn facts(
     seat: &CommandSeat<'_>,
     gaia: Option<PlayerHandle>,
     own_id: Option<i32>,
-    handle: u64,
+    handle: UnitHandle,
     f: &mut EeAiUnitsFacts,
     sim_world: &mut crate::World,
 ) -> Option<i32> {

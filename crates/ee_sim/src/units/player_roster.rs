@@ -1000,7 +1000,7 @@ mod tests {
         assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 0);
         let pending =
             |world: &mut World| crate::app::active::Lists::InWorld(&std::cell::RefCell::new(world)).take_unborn();
-        assert_eq!(pending(&mut world), [unit]);
+        assert_eq!(pending(&mut world), crate::ids::UnitHandle::list(vec![unit]));
         assert_eq!(warning.advance(&mut world, None), Done);
         assert!(pending(&mut world).is_empty());
     }

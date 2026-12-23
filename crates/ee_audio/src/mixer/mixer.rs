@@ -6,9 +6,6 @@ use std::sync::Arc;
 
 use parking_lot::{Mutex, MutexGuard};
 
-/// A channel's "no sample", and a sample's "no channel".
-pub const CHANNEL_NONE: u32 = u32::MAX;
-
 /// A sample of a mixer: its slot, counted from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample(pub usize);
@@ -210,8 +207,7 @@ struct SampleSlot {
     pitch: f32,
     volume: f32,
     looping: bool,
-    /// [`CHANNEL_NONE`]: on none.
-    channel: u32,
+    channel: Option<u32>,
 }
 
 /// What a sample is and does, as [`Mixer::sample`] read it.
@@ -221,8 +217,7 @@ pub struct SampleState {
     pub pitch: f32,
     pub volume: f32,
     pub looping: bool,
-    /// [`CHANNEL_NONE`]: on none.
-    pub channel: u32,
+    pub channel: Option<u32>,
     /// The wave's frames and rate (0 without one).
     pub frames: u32,
     pub rate: u32,
@@ -265,7 +260,7 @@ struct State {
 impl State {
     /// The sample's channel, when the channel holds it.
     fn channel_of(&mut self, sample: Sample) -> Option<&mut Channel> {
-        let index = self.samples.get(sample)?.channel;
+        let index = self.samples.get(sample)?.channel?;
         self.channels.get_mut(index as usize).filter(|c| c.sample == Some(sample))
     }
 
@@ -276,7 +271,7 @@ impl State {
         c.playing = false;
         let data = c.data.take();
         if let Some(s) = self.samples.get_mut(sample) {
-            s.channel = CHANNEL_NONE;
+            s.channel = None;
         }
         Ok(data)
     }
@@ -435,7 +430,7 @@ impl Mixer {
         let channels = std::mem::take(&mut state.channels);
         for sample in channels.iter().filter_map(|c| c.sample) {
             if let Some(s) = state.samples.get_mut(sample) {
-                s.channel = CHANNEL_NONE;
+                s.channel = None;
             }
         }
         drop(state);
@@ -493,12 +488,10 @@ impl Mixer {
             ChannelState::Playing => return Err(MixerRefusal::ChannelPlaying),
             ChannelState::Idle => {}
         }
-        let bound = state.samples.get(sample).map_or(CHANNEL_NONE, |s| s.channel);
-        if bound == channel {
-            return Ok(());
-        }
-        if bound != CHANNEL_NONE {
-            return Err(MixerRefusal::SampleOnOtherChannel);
+        match state.samples.get(sample).and_then(|s| s.channel) {
+            Some(bound) if bound == channel => return Ok(()),
+            Some(_) => return Err(MixerRefusal::SampleOnOtherChannel),
+            None => {}
         }
         let freed = state.stop_channel(channel);
         let State { channels, samples, device_rate, .. } = &mut *state;
@@ -508,7 +501,7 @@ impl Mixer {
         // (a deleted sample plays as one without a wave: silence)
         c.sample = Some(sample);
         if let Some(s) = samples.get_mut(sample) {
-            s.channel = channel;
+            s.channel = Some(channel);
             c.data = s.data.clone();
             c.looping = s.looping;
             c.set_gains(s.volume, s.pan);
@@ -521,14 +514,14 @@ impl Mixer {
 
     /// A new sample of a wave (None: it could not be loaded): full volume, centred, normal pitch, on no channel.
     pub fn add_sample(&self, data: Option<Arc<SampleData>>) -> Sample {
-        let slot = SampleSlot { data, pan: 0.0, pitch: 1.0, volume: 1.0, looping: false, channel: CHANNEL_NONE };
+        let slot = SampleSlot { data, pan: 0.0, pitch: 1.0, volume: 1.0, looping: false, channel: None };
         self.state().samples.insert(slot)
     }
 
     /// A copy of the sample, on no channel; it shares the wave.
     pub fn duplicate_sample(&self, sample: Sample) -> Option<Sample> {
         let mut state = self.state();
-        let copy = SampleSlot { channel: CHANNEL_NONE, ..state.samples.get(sample)?.clone() };
+        let copy = SampleSlot { channel: None, ..state.samples.get(sample)?.clone() };
         Some(state.samples.insert(copy))
     }
 
@@ -538,8 +531,7 @@ impl Mixer {
         let Some(slot) = state.samples.get(sample) else {
             return;
         };
-        let channel = slot.channel;
-        let freed = state.stop_channel(channel);
+        let freed = slot.channel.map(|channel| state.stop_channel(channel));
         let slot = state.samples.remove(sample);
         drop(state);
         drop((freed, slot));
@@ -562,7 +554,7 @@ impl Mixer {
     }
 
     /// The sample's own mark of its channel, without a change to the channel.
-    pub fn mark_sample_channel(&self, sample: Sample, channel: u32) {
+    pub fn mark_sample_channel(&self, sample: Sample, channel: Option<u32>) {
         if let Some(s) = self.state().samples.get_mut(sample) {
             s.channel = channel;
         }
@@ -1015,7 +1007,7 @@ mod tests {
         let s = sample(&m, &data);
         m.set_sample_pitch(s, 2.0);
         assert_eq!(m.set_channel_sample(3, s), Ok(()));
-        assert_eq!(state_of(&m, s).channel, 3);
+        assert_eq!(state_of(&m, s).channel, Some(3));
         let state = m.state();
         let c = &state.channels[3];
         assert!(!c.playing);
@@ -1036,8 +1028,8 @@ mod tests {
         assert_eq!(m.set_channel_sample(0, s), Err(MixerRefusal::ChannelPlaying));
         assert_eq!(m.stop_channel(0), Ok(()));
         assert_eq!(m.stop_channel(0), Err(MixerRefusal::ChannelBusy), "already empty");
-        assert_eq!(state_of(&m, s).channel, CHANNEL_NONE);
-        assert_eq!(m.stop_channel(CHANNEL_NONE), Err(MixerRefusal::BadParameter));
+        assert_eq!(state_of(&m, s).channel, None);
+        assert_eq!(m.stop_channel(99), Err(MixerRefusal::BadParameter));
     }
 
     #[test]
@@ -1121,7 +1113,7 @@ mod tests {
         m.set_sample_looping(s, true);
         m.set_channel_sample(3, s).unwrap();
         let copy = m.duplicate_sample(s).unwrap();
-        assert_eq!(m.sample(copy), Some(SampleState { channel: CHANNEL_NONE, ..state_of(&m, s) }));
+        assert_eq!(m.sample(copy), Some(SampleState { channel: None, ..state_of(&m, s) }));
         assert_eq!(Arc::strong_count(&data), 4, "the test's, both samples' and the channel's");
 
         // deleting the first stops its channel; the copy keeps playing the wave
@@ -1142,7 +1134,7 @@ mod tests {
             m.set_sample_pitch(s, 0.5);
             m.set_sample_looping(s, true);
             m.set_sample_offset(s, 8);
-            m.mark_sample_channel(s, 0);
+            m.mark_sample_channel(s, Some(0));
             m.delete_sample(s);
         }
         // a file that was no sound: a silent sample, which may still take a channel
@@ -1181,10 +1173,10 @@ mod tests {
         let s = sample(&m, &data);
         m.set_channel_sample(0, s).unwrap();
         m.stop_all_channels();
-        assert_eq!(state_of(&m, s).channel, CHANNEL_NONE);
+        assert_eq!(state_of(&m, s).channel, None);
         m.set_channel_sample(0, s).unwrap();
         m.destroy_channels();
-        assert_eq!(state_of(&m, s).channel, CHANNEL_NONE);
+        assert_eq!(state_of(&m, s).channel, None);
         assert_eq!(m.channel_count(), 0);
         assert_eq!(m.create_channels(100), Ok(()));
         assert_eq!(m.channel_count(), MAXIMUM_CHANNELS, "capped");

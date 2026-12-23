@@ -106,12 +106,7 @@ impl DamageSample {
         if call.form != DAMAGE_TRAMPLE && hit_factor(&input) > 0. {
             // Stored queries treat a linked part as its own complex target.
             let complex = target.filter(|_| victim.complex == EE_COMBAT_STORED_COMPLEX_SELF);
-            let site = crate::units::uc_rest::ElevationSite::read(
-                world,
-                class.into(),
-                UnitHandle::opt_u64(unit),
-                UnitHandle::opt_u64(complex),
-            );
+            let site = crate::units::uc_rest::ElevationSite::read(world, class.into(), unit, complex);
             let e = site.input(complex.is_some(), rules, |row| data.entry(row as u32).mFloatValue);
             input.elevation = super::elevation(&e);
             elevation = Some(e);

@@ -390,6 +390,7 @@ pub mod game {
         } else if k & EE_CLASS_KIND_BUILDING != 0 {
             ucb_release::game::collect_surrounding(world, objects, corners, append, tiles);
         } else {
+            let objects = (objects.0, UnitHandle::from_u64(objects.1));
             crate::units::uc_rest::game::base_ring(world, objects, corners, append, tiles);
         }
     }
@@ -563,7 +564,7 @@ pub mod game {
                         }
                         let u = ctx.unit?;
                         return (u.unit.mHitPoints > 0 && u.complex.mVelocity != 0.0)
-                            .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail.raw() as u64)));
+                            .then(|| Emission::Trail(ClassEffect::new(ctx.world, trail)));
                     }
                     Effect::Dock
                         if ![ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD]
@@ -589,15 +590,18 @@ pub mod game {
                 };
                 // Most units stand on dry land: skip their effect's detail check.
                 let due = due && crate::units::uc_anim::RippleStep::on_water(ctx.world, u);
-                due.then(|| Emission::Ripples(ClassEffect::new(ctx.world, ripple.raw() as u64)))
+                due.then(|| Emission::Ripples(ClassEffect::new(ctx.world, ripple)))
             },
             sim_world,
         );
         match effect {
             Some(Emission::Projectile(step)) => step.emit(&mut Game::for_owner(owner), class, unit, sim_world),
-            Some(Emission::Trail(link)) if link.detailed() => {
-                crate::units::uc_anim::update_trail(&mut Game::for_owner(owner), class, unit, sim_world)
-            }
+            Some(Emission::Trail(link)) if link.detailed() => crate::units::uc_anim::update_trail(
+                &mut Game::for_owner(owner),
+                class,
+                UnitHandle::from_u64(unit),
+                sim_world,
+            ),
             Some(Emission::Ripples(link)) if link.detailed() => {
                 crate::units::uc_anim::update_ripples(&mut Game::for_owner(owner), class, row, sim_world)
             }
