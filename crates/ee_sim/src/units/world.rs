@@ -569,7 +569,8 @@ impl crate::units::dop_records::RecordUpdate<UnitHandle> for AdoptResource {
     type Output = Option<Facing>;
     fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         use crate::units::cu_records::{ClassField, Query};
-        if self.beam {
+        // The unit keeps its beam, so that leaving the ore or the next gathering ends it.
+        let beam = self.beam.then(|| {
             use crate::world::effects::{EffectPlace, EffectRequest};
             let resource = self.face.expect("ore gathering faces the resource");
             let [x, y, z] = super::unit_geom::position_of_in(world, resource);
@@ -578,18 +579,19 @@ impl crate::units::dop_records::RecordUpdate<UnitHandle> for AdoptResource {
                 .graphic_effects
                 .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32)
                 as u64;
-            world.emit_effect(EffectRequest {
+            let request = EffectRequest {
                 graphic_effect,
                 place: EffectPlace::UnitToPoint {
                     unit: Some(unit),
                     at: ee_base::math::types::Ge3DPoint { x, y, z },
                     goal_index: 0,
                 },
-            });
-        }
+            };
+            world.create_effect(request).handle
+        });
         if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
-            if self.beam {
-                u.complex.mFireEffect.mValue = 0;
+            if let Some(beam) = beam {
+                u.complex.mFireEffect.mValue = beam.0;
             }
             u.unit.mResourceType = self.kind as u32;
         }
