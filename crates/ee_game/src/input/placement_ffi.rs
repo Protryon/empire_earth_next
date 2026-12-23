@@ -7,51 +7,6 @@ use crate::editor::editor_unit_ffi::UnitEvent;
 use crate::hud::hud_ctl::EeScreensPoint;
 use crate::input::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement, UnitTools};
 
-fn pl_wall_media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: i32,
-    technology: i32,
-    load: bool,
-    sim_world: &mut ee_sim::World,
-) {
-    let p = crate::gamecpp::records::player_at(sim_world, player as usize);
-    let tree = crate::tech_tree::objects::player_tree(p, sim_world);
-    let unit_class = crate::tech_tree::objects::tree_data(tree, technology, sim_world).mUnitClass as i64;
-    if load {
-        crate::preload::set_unit_class_media(owner, p, unit_class, sim_world);
-    } else {
-        crate::gamecpp::player_class_media(
-            owner,
-            p,
-            unit_class as i32,
-            ee_sim::units::upgrade_media::Request::Unload,
-            sim_world,
-        );
-    }
-}
-
-fn pl_gate_media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: i32,
-    unit_class: usize,
-    load: bool,
-    sim_world: &mut ee_sim::World,
-) {
-    let p = crate::gamecpp::records::player_at(sim_world, player as usize);
-    let unit_type = crate::gamecpp::records::with_class(unit_class, |rec| rec.fields.mUnitType, sim_world) as i64;
-    if load {
-        crate::preload::set_unit_class_media(owner, p, unit_type, sim_world);
-    } else {
-        crate::gamecpp::player_class_media(
-            owner,
-            p,
-            unit_type as i32,
-            ee_sim::units::upgrade_media::Request::Unload,
-            sim_world,
-        );
-    }
-}
-
 /// The open editor's Units tab gets `event` for the tool `own` picks from its tools. A nested callback may have
 /// replaced the editor: a retained placement can still finish its own update but cannot dispatch to a different tab.
 fn se_unit_call<T: Copy>(
@@ -112,29 +67,17 @@ pub fn ee_screens_gate_build(
 /// No point yet (-99, -99).
 const NO_POINT: EeScreensPoint = EeScreensPoint { x: -99.0, y: -99.0 };
 
-pub fn ee_screens_wall_initialize(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    wall: &Placement<EeScreensBuildWallFields>,
-    player: i32,
-    sim_world: &mut ee_sim::World,
-) {
+pub fn ee_screens_wall_initialize(wall: &Placement<EeScreensBuildWallFields>, player: i32) {
     wall.set(|w| {
         w.start = NO_POINT;
         w.end = NO_POINT;
         w.state = 0;
+        w.player = player;
     });
-    pl_wall_media(owner, player, wall.get(|w| w.technology), true, sim_world);
-    wall.set(|w| w.player = player);
 }
 
-pub fn ee_screens_wall_terminate(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    wall: &Placement<EeScreensBuildWallFields>,
-    sim_world: &mut ee_sim::World,
-) {
+pub fn ee_screens_wall_terminate() {
     crate::ui_host::ui14a_direct::pl_unlock_cursor();
-    let (player, technology) = wall.get(|w| (w.player, w.technology));
-    pl_wall_media(owner, player, technology, false, sim_world);
 }
 
 pub fn ee_screens_gate_clear_ghosts(
@@ -161,7 +104,6 @@ pub fn ee_screens_gate_initialize(
         g.direction = 2;
         g.player = player;
     });
-    pl_gate_media(owner, player, gate.get(|g| g.unit_class), true, sim_world);
 }
 
 pub fn ee_screens_gate_terminate(
@@ -171,6 +113,4 @@ pub fn ee_screens_gate_terminate(
 ) {
     ee_screens_gate_clear_ghosts(gate, owner, sim_world);
     crate::ui_host::ui14a_direct::pl_unlock_cursor();
-    let (player, unit_class) = gate.get(|g| (g.player, g.unit_class));
-    pl_gate_media(owner, player, unit_class, false, sim_world);
 }

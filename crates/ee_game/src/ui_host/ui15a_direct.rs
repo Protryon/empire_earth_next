@@ -709,7 +709,7 @@ pub(crate) fn delete_unit(unit: usize, sim_world: &mut ee_sim::World) {
 pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics) -> ee_render::gfx::raster::EeGfxModel {
     use ee_render::renderer::built_models::ModelCounts;
     crate::gamecpp::ro_raster::media(graphics, |x| {
-        let model = x.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "Unit Direction Model", 1);
+        let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "Unit Direction Model", 1);
         let (vertices, triangles) = crate::input::command_units_calls::arrow_mesh();
         x.store_mesh(model, &vertices, &triangles);
         x.material_ranges(model, 2, 4);
@@ -1607,29 +1607,6 @@ pub(crate) fn ug_load_scendefault(
 }
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)
-
-use crate::gamecpp::render_to::ScreenCapture;
-
-pub(crate) fn uim_capture_event(capture: usize) -> bool {
-    ScreenCapture::prepare(capture)
-}
-
-pub(crate) fn uim_capture_wait(capture: usize) {
-    ScreenCapture::wait(capture);
-}
-
-pub(crate) fn uim_capture_event_free(capture: usize) {
-    ScreenCapture::release_event(capture);
-}
-
-/// `ESVerify(__FILE__, line, "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK")`.
-pub(crate) fn uim_verify(line: u32) {
-    ee_base::error::verify(
-        "C:\\EEX\\Empire Earth\\User Interface Thread\\EEUserInterface.cpp",
-        line,
-        "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK",
-    );
-}
 
 /// `((EEUIFMainGame*)main)->ShowInformation(info)`.
 pub(crate) fn uim_show_information(

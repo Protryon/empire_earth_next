@@ -55,7 +55,7 @@ impl GhostHost for Mock {
         assert!(self.locked.get());
         self.ghosts.clear();
     }
-    fn create(&mut self, class: Class, _: Option<PlayerHandle>, no_media: bool, sim_world: &mut crate::World) -> u64 {
+    fn create(&mut self, class: Class, _: Option<PlayerHandle>, sim_world: &mut crate::World) -> u64 {
         if self.records.is_empty() {
             if let Some(inner) = self.nested.as_deref_mut() {
                 crate::units::ghost_make::build_wall_ghosts(
@@ -71,7 +71,6 @@ impl GhostHost for Mock {
         }
         let mut o = GhostObj::default();
         o.reset();
-        o.fields.mNoMedia = no_media;
         self.records.push((class, o));
         self.records.len() as u64
     }
@@ -223,7 +222,7 @@ impl GhostRecords for Mock {
 
 fn building(kind: i64, size: i64, sim_world: &mut crate::World) -> Mock {
     let mut h = Mock::default();
-    let g = h.create(Class { size, ..h.class(kind) }, Some(PlayerHandle::fixture(9)), false, sim_world);
+    let g = h.create(Class { size, ..h.class(kind) }, Some(PlayerHandle::fixture(9)), sim_world);
     h.edit(g, |o| o.tile(10, 10));
     h.add(g);
     h
@@ -397,7 +396,7 @@ fn both_farm_types_take_their_slot_from_the_initial_cursor_tile() {
     let sim_world = &mut crate::World::new();
     let mut h = building(0, 1, sim_world);
     for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
-        let g = h.create(h.class(kind), Some(PlayerHandle::fixture(9)), false, sim_world);
+        let g = h.create(h.class(kind), Some(PlayerHandle::fixture(9)), sim_world);
         h.add(g);
     }
     preview_placement(&mut h, sim_world);

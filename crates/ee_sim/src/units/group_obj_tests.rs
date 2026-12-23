@@ -1969,7 +1969,6 @@ impl World {
     }
 }
 impl crate::units::player_body::PlayerBodyHost for World {
-    type MediaOwner = ();
     fn delete_town(&mut self, town: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("delete town {town:#x}"));
     }
@@ -2003,13 +2002,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_events(&mut self, _player: PlayerHandle, owned: bool, _sim_world: &mut crate::World) {
         self.log.push(format!("body events_clear 0x0 {} 0", i64::from(owned)));
     }
-    fn graphic_effect(&mut self, _: &Self::MediaOwner, id: i64) -> u64 {
-        self.log.push(format!("body effect 0x0 {} 0", id));
-        self.answer("effect") as u64
-    }
-    fn media_unload(&mut self, _: &Self::MediaOwner, media: u64) {
-        self.log.push(format!("body media_unload {:#x} 0 0", media));
-    }
     fn herd_repair(&mut self, herd: u64, version: (u32, u32), _sim_world: &mut crate::World) {
         self.log.push(format!("body herd_repair {:#x} {} {}", herd, version.0 as i32, version.1 as i32));
     }
@@ -2027,9 +2019,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push("body requeue 0x0 0 0".to_owned());
         copy_player_selection(self, player, sim_world);
         result
-    }
-    fn media_batch(&mut self, player: PlayerHandle, sim_world: &mut crate::World) -> (Self::MediaOwner, usize) {
-        ((), self.list_len(player, PlayerList::Media, sim_world))
     }
     fn next_entry(
         &mut self,
@@ -2493,23 +2482,6 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
         w.inspect(|world, _| saved_group_of(world, active)),
         w.hot_keys[2],
         "blink success overrides air traffic failure"
-    );
-}
-
-#[test]
-fn the_media_unload_last_first() {
-    let sim_world = &mut crate::World::new();
-    use crate::units::player_body::*;
-    let mut w = World::default();
-    w.body_lists.insert(PlayerList::Media, vec![0xa, 0xb]);
-    unload_all_media(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), sim_world);
-    assert_eq!(
-        bodies(&w.log),
-        vec![
-            "body media_unload 0xb 0 0".to_owned(),
-            "body media_unload 0xa 0 0".to_owned(),
-            format!("list clear {:?} false", PlayerList::Media),
-        ]
     );
 }
 

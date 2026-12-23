@@ -122,6 +122,6 @@ impl ChangeHost for LiveChange<'_> {
         );
     }
     fn built(&mut self, complex: Option<UnitHandle>, built: bool, sim_world: &mut crate::World) {
-        crate::units::cu_body::game::set_built(self.scene.owner(), complex, built, true, true, sim_world);
+        crate::units::cu_body::game::set_built(self.scene.owner(), complex, built, true, sim_world);
     }
 }

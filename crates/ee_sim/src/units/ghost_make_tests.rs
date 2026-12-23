@@ -40,7 +40,6 @@ fn a_gate_has_three_turned_parts() {
     create_gate(&mut h, 0.25, Some(UnitClassHandle::fixture(50)), Some(PlayerHandle::fixture(9)), sim_world);
     assert_eq!(h.turns, [(2, 0), (2, 2), (2, 4)]);
     assert_eq!(h.count(), 3);
-    assert!(h.records.iter().all(|(_, o)| o.fields.mNoMedia));
 }
 
 #[test]

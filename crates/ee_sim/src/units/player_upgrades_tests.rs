@@ -240,32 +240,6 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
 }
 
 #[test]
-fn loaded_media_skips_holes_and_rechecks_counts_after_a_load() {
-    let mut w = crate::World::new();
-    let id = ClassId::new(3);
-    w.unit_classes_mut().insert(id, UnitClass::new());
-    let up = w.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
-    w.upgrade_mut(up).unwrap().fields.mMediaCount = 2;
-    let mut p = player(up.raw_u64());
-    p.objects.upgrades.push(up.raw_u64());
-    let owner = w.register_unplaced_player(p);
-    let media = next_loaded_media(&mut w, Some(owner), None).unwrap();
-    assert_eq!(media, LoadedClass { index: 2, stats: up.raw_u64(), class: Some(w.class(id).unwrap().as_handle()) });
-    w.player_by_handle_mut(owner).unwrap().lists = Some(Box::default());
-    w.unit_classes_mut().by_handle_mut(media.class).unwrap().fields.mUnitType = 42;
-    let next = next_loaded_media(&mut w, Some(owner), Some(media)).unwrap();
-    assert_eq!(next.index, 3);
-    let lists = w.player_by_handle(owner).unwrap().lists.as_ref().unwrap();
-    assert_eq!(lists[crate::units::player_lists::PlayerList::SoundClasses], [42]);
-    assert_eq!(MissingMedia { class: 2, buttons: false }.read(&w, Some(owner)), None);
-    assert!(MissingMedia { class: 2, buttons: true }.read(&w, Some(owner)).is_some());
-    w.upgrade_mut(up).unwrap().fields.mMediaCount = 0;
-    assert_eq!(LoadedMedia(3).read(&w, Some(owner)), None);
-    assert!(MissingMedia { class: 3, buttons: false }.read(&w, Some(owner)).is_some());
-    assert_eq!(MissingMedia { class: -1, buttons: true }.read(&w, Some(owner)), None);
-}
-
-#[test]
 fn unit_and_launcher_stats_require_a_live_upgrade() {
     use crate::world::UnitClassUpgrade;
     let (unit, weapon, base) = with_world_mut(|w| {

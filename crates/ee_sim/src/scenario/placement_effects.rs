@@ -754,7 +754,7 @@ mod live {
         unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
-        units::cu_body::game::complete_building(owner, unit, false, true, sim_world);
+        units::cu_body::game::complete_building(owner, unit, false, sim_world);
     }
 
     fn create_wall(

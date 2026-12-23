@@ -1,7 +1,6 @@
 //! `EEPlayer`'s bodies over its C++ members (the groups lane, round 2; were EEPlayer.cpp): the destructor, `Reset`,
 //! `Clear`, `RepairPointers`, `ExecuteSelectionMessage`, `SetSelectedViewedUnit`, `UnitsSwapped`,
-//! `UnselectAllUnits`, `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`, the player effects' and the loaded
-//! media's loads and unloads. Group and selection operations share their original sequencing with
+//! `UnselectAllUnits`, `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original sequencing with
 //! the other player actions exposed by [`PlayerBodyHost`].
 
 use crate::ids::{PatrolGroupId, PlayerHandle, UnitHandle};
@@ -14,8 +13,6 @@ const ACTION_MOVE_TO_NEXT_PATROL_POINT: i32 = 8013;
 /// `kWorldStartingCitizensDefault`, `kWorldGatherersPerResourceMax` (the world table's rows)
 pub(super) const WORLD_STARTING_CITIZENS: u32 = 48;
 pub(super) const WORLD_GATHERERS_MAX: u32 = 22;
-/// the effects every player loads (`sPlayerEffects`, 0x4429c0)
-const PLAYER_EFFECTS: [i64; 3] = [271, 274, 275];
 /// `kTechTownCenter`, `kTechSettlement`, `kTechCapitol`
 const TECH_TOWN_CENTER: i64 = ee_data::known::tech::B_TOWN_CENTER as i64;
 const TECH_SETTLEMENT: i64 = ee_data::known::tech::B_SETTLEMENT as i64;
@@ -61,8 +58,6 @@ impl ListWalk {
 
 /// Player lifecycle and gameplay operations beyond groups and selection.
 pub trait PlayerBodyHost: SelectionHost {
-    #[cfg(test)]
-    type MediaOwner;
     fn delete_town(&mut self, town: u64, sim_world: &mut crate::World);
     fn delete_herd(&mut self, herd: u64, sim_world: &mut crate::World);
     #[cfg(test)]
@@ -70,10 +65,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn swap_player_lists(&mut self, swap: PlayerListSwap, sim_world: &mut crate::World);
     fn unregister_doppelgangers(&mut self, player: PlayerHandle, sim_world: &mut crate::World);
     fn clear_events(&mut self, player: PlayerHandle, owned: bool, sim_world: &mut crate::World);
-    #[cfg(test)]
-    fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64;
-    #[cfg(test)]
-    fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64);
     fn herd_repair(&mut self, herd: u64, version: (u32, u32), sim_world: &mut crate::World);
     fn register_herds(&mut self, player: PlayerHandle, sim_world: &mut crate::World);
     fn repair_events_and_selection(
@@ -82,8 +73,6 @@ pub trait PlayerBodyHost: SelectionHost {
         version: (u32, u32),
         sim_world: &mut crate::World,
     ) -> i32;
-    #[cfg(test)]
-    fn media_batch(&mut self, player: PlayerHandle, sim_world: &mut crate::World) -> (Self::MediaOwner, usize);
     fn keep_mobile(&mut self, group: crate::ids::GroupId, sim_world: &mut crate::World);
     fn plan_patrol(&mut self, group: crate::ids::GroupId, sim_world: &mut crate::World);
     fn apply_camouflage(&mut self, player: PlayerHandle, on: bool, sim_world: &mut crate::World);
@@ -353,53 +342,6 @@ pub fn unselect_all_units<H: PlayerBodyHost>(h: &mut H, p: PlayerHandle, sim_wor
 /// `ClearSavedGroup(index)`: the hot-key group emptied, the interface told (index + 1).
 pub fn clear_saved_group<H: PlayerBodyHost>(h: &mut H, p: PlayerHandle, index: i32, sim_world: &mut crate::World) {
     go::clear_saved_button(h, p, index, sim_world);
-}
-
-/// Retain the original catalog across a media call. Resolve each effect
-/// only after the previous load has returned and its handle has been
-/// appended to the current list. Media entries do not retain unit references.
-struct PlayerEffects {
-    assets: std::sync::Arc<crate::tech::area_records::AreaRecords>,
-    remaining: std::array::IntoIter<i64, 3>,
-    loaded: Option<u64>,
-}
-
-impl PlayerEffects {
-    fn begin(world: &mut crate::World, player: PlayerHandle) -> Self {
-        if let Some(pl) = world.player_by_handle_mut(player) {
-            super::player_tick::reset_trade_and_buildings(&mut pl.saved);
-        }
-        Self { assets: world.shared.areas.clone(), remaining: PLAYER_EFFECTS.into_iter(), loaded: None }
-    }
-
-    fn advance(&mut self, world: &mut crate::World, player: PlayerHandle) -> Option<u64> {
-        if let Some(media) = self.loaded.take() {
-            let lists = world.player_by_handle_mut(player).and_then(|p| p.lists.as_mut()).expect("live player lists");
-            lists[PlayerList::Media].push(media);
-        }
-        for id in self.remaining.by_ref() {
-            let media = self.assets.graphic_effects.get(id as u32) as u64;
-            if media != 0 {
-                self.loaded = Some(media);
-                return Some(media);
-            }
-        }
-        None
-    }
-}
-
-/// `UnloadAllMedia()`: the player's media unloaded, the last first; the list emptied.
-#[cfg(test)]
-pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: PlayerHandle, sim_world: &mut crate::World) -> H::MediaOwner {
-    let (assets, count) = h.media_batch(p, sim_world);
-    let mut walk = ListWalk::Backward(Some(count));
-    while let Some(media) = h.next_entry(p, PlayerList::Media, &mut walk) {
-        if media != 0 {
-            h.media_unload(&assets, media);
-        }
-    }
-    h.list_clear(p, PlayerList::Media, false, sim_world);
-    assets
 }
 
 /// `KillStrandedUnits()`: each stranded unit (the last first) killed, taken from the player and released; the list
@@ -1402,15 +1344,6 @@ pub(crate) fn team_index(world: &crate::World, p: PlayerHandle) -> usize {
     world.teams.iter().position(|members| members.contains(&id)).unwrap_or(0)
 }
 
-/// Only a human player with a loaded class button participates in a swap.
-/// The class table bounds apply even to staged players and missing classes.
-pub(crate) fn has_loaded_buttons(world: &crate::World, player: PlayerHandle, class: u32) -> bool {
-    use super::player::PlayerQuery;
-    let stats = super::player_upgrades::SlotAt(class as usize).read(world, Some(player)).upgrade;
-    world.upgrade(stats).is_some_and(|u| u.fields.mButtonLoadCount > 0)
-        && world.player_by_handle(player).is_some_and(|p| !p.objects.mHumanPlayer.is_null())
-}
-
 pub(super) fn copy_visibility(map: &mut crate::world::Map, index: usize) {
     let size = map.size() as u32;
     for x in 0..size {
@@ -1689,41 +1622,22 @@ pub(super) fn finish_editor_reset(world: &mut crate::World, player: PlayerHandle
 }
 
 enum RetireAssets {
-    Media(ListWalk),
     Tree,
     Unlink,
     Traffic(super::atc::RetireTraffic),
-    Upgrades(std::ops::Range<usize>),
+    Upgrades,
 }
 
 enum ReleaseAsset {
-    Media(u64),
     Tree(crate::ids::TechTreeId),
     Airport(super::atc::AirportRelease),
-    Upgrade(super::upgrade_media::MediaSession),
 }
 
 impl RetireAssets {
-    /// Keep the tree linked during deletion. After the last airport release,
-    /// freeze the class count for the media callbacks and clear the live slots
-    /// only when the entire batch has returned.
+    /// Keep the tree linked during deletion. The last airport release ends with the class upgrades.
     fn advance(&mut self, world: &mut crate::World, player: PlayerHandle) -> Option<ReleaseAsset> {
         loop {
             match self {
-                Self::Media(walk) => {
-                    // Freeze the original length only. A callback may replace
-                    // any earlier entry before we reach it.
-                    let lists =
-                        world.player_by_handle_mut(player).and_then(|p| p.lists.as_mut()).expect("live player lists");
-                    let entries = &mut lists[PlayerList::Media];
-                    while let Some(media) = walk.next(entries) {
-                        if media != 0 {
-                            return Some(ReleaseAsset::Media(media));
-                        }
-                    }
-                    *entries = Vec::new();
-                    *self = Self::Tree;
-                }
                 Self::Tree => {
                     *self = Self::Unlink;
                     if let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.mTechnologies) {
@@ -1740,42 +1654,20 @@ impl RetireAssets {
                     if let Some(airport) = cursor.advance(world) {
                         return Some(ReleaseAsset::Airport(airport));
                     }
-                    *self = Self::Upgrades(0..world.unit_classes().len());
+                    *self = Self::Upgrades;
                 }
-                Self::Upgrades(slots) => {
-                    if let Some(session) =
-                        super::upgrade_media::MediaSession::next_release(world, player.raw_u64(), slots)
-                    {
-                        return Some(ReleaseAsset::Upgrade(session));
-                    }
+                Self::Upgrades => {
+                    let end = world.unit_classes().len();
                     if let Some(pl) = world.player_by_handle_mut(player) {
-                        pl.objects.upgrades.clear();
+                        for upgrade in std::mem::take(&mut pl.objects.upgrades).into_iter().take(end) {
+                            drop(world.remove_upgrade(upgrade));
+                        }
                     }
                     return None;
                 }
             }
         }
     }
-}
-
-/// An earlier release may have loaded effects again. Remove only the
-/// first matching handle for each effect before unloading it.
-fn retire_effect(
-    world: &mut crate::World,
-    player: PlayerHandle,
-    assets: &crate::tech::area_records::AreaRecords,
-    remaining: &mut std::array::IntoIter<i64, 3>,
-) -> Option<u64> {
-    for id in remaining {
-        let media = assets.graphic_effects.get(id as u32) as u64;
-        if media != 0 {
-            let lists = world.player_by_handle_mut(player).and_then(|p| p.lists.as_mut()).expect("live player lists");
-            if lists.remove(PlayerList::Media, media) {
-                return Some(media);
-            }
-        }
-    }
-    None
 }
 
 struct RetirePlayer(PlayerHandle);
@@ -1805,7 +1697,7 @@ pub mod game {
     use crate::units::player_native::PlayerMutation;
     use crate::units::{
         player::{self, PlayerQuery},
-        player_events, player_lists, player_native as native, player_rest, player_units, upgrade_media,
+        player_events, player_lists, player_native as native, player_rest, player_units,
     };
 
     use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
@@ -1916,13 +1808,11 @@ pub mod game {
         Register(Box<crate::world::Player>),
         Records(PlayerHandle),
         Clear(PlayerHandle, Box<player_events::EventBatch>),
-        Effects(PlayerHandle, PlayerEffects),
     }
 
     enum ResetCallback {
         Groups(PlayerHandle),
         Clear(PlayerHandle, Box<(player_events::EventBatch, player_events::EventBoundary)>),
-        Load(PlayerHandle, PlayerEffects, u64),
     }
 
     /// Registration precedes group creation. Named players bind the database
@@ -1973,18 +1863,10 @@ pub mod game {
             else {
                 return Err("unexpected native registration phase");
             };
-            let mut next = Self { phase: ResetPhase::Records(handle), kind, named };
-            loop {
-                match next.advance_at(world, Some(difficulty)) {
-                    Break(done) => return Ok(done.player),
-                    Continue(ConstructionPause { callback: ResetCallback::Load(player, mut effects, _), .. }) => {
-                        // The native catalog supplies effect metadata for timing. No
-                        // renderer acquired media, so never record an unload obligation.
-                        effects.loaded = None;
-                        next = Self { phase: ResetPhase::Effects(player, effects), kind, named };
-                    }
-                    Continue(_) => return Err("native registration requires external delivery"),
-                }
+            let next = Self { phase: ResetPhase::Records(handle), kind, named };
+            match next.advance_at(world, Some(difficulty)) {
+                Break(done) => Ok(done.player),
+                Continue(_) => Err("native registration requires external delivery"),
             }
         }
 
@@ -1995,7 +1877,7 @@ pub mod game {
         ) -> ControlFlow<Constructed, ConstructionPause> {
             let Self { phase, kind, named } = self;
             let pause = |callback| Continue(ConstructionPause { callback, kind, named });
-            let (player, mut effects) = match phase {
+            let player = match phase {
                 ResetPhase::Register(player) => {
                     let handle = RegisterPlayer(player).install(world);
                     go::ResetGroups(handle).apply_in(world);
@@ -2007,18 +1889,17 @@ pub mod game {
                             return pause(ResetCallback::Clear(player, Box::new((clear, boundary))));
                         }
                     }
-                    (player, PlayerEffects::begin(world, player))
+                    player
                 }
                 ResetPhase::Clear(player, mut clear) => {
                     if let Some(boundary) = clear.advance(world) {
                         return pause(ResetCallback::Clear(player, Box::new((*clear, boundary))));
                     }
-                    (player, PlayerEffects::begin(world, player))
+                    player
                 }
-                ResetPhase::Effects(player, effects) => (player, effects),
             };
-            if let Some(media) = effects.advance(world, player) {
-                return pause(ResetCallback::Load(player, effects, media));
+            if let Some(pl) = world.player_by_handle_mut(player) {
+                crate::units::player_tick::reset_trade_and_buildings(&mut pl.saved);
             }
             FinishReset { handle: player, target: ResetTarget::Controller(kind), bind_tree: named }.finish(world);
             let mut warnings = crate::ai::personality::Warnings::default();
@@ -2049,10 +1930,6 @@ pub mod game {
                     boundary.deliver(owner, sim_world);
                     ResetPhase::Clear(player, Box::new(batch))
                 }
-                ResetCallback::Load(player, effects, media) => {
-                    effects.assets.object_media(owner, media as usize, true, sim_world);
-                    ResetPhase::Effects(player, effects)
-                }
             };
             Construction { phase, kind: self.kind, named: self.named }
         }
@@ -2061,8 +1938,8 @@ pub mod game {
     enum Phase {
         Scripts(Scripts),
         BeginResources,
-        Resources(RetireAssets, std::sync::Arc<crate::tech::area_records::AreaRecords>),
-        Effects(std::array::IntoIter<i64, 3>, std::sync::Arc<crate::tech::area_records::AreaRecords>),
+        Resources(RetireAssets),
+        Detach,
     }
 
     enum Callback {
@@ -2098,10 +1975,9 @@ pub mod game {
         ) -> ControlFlow<Option<Box<crate::world::Player>>, RetirementPause> {
             let callback = match &mut self.phase {
                 Phase::BeginResources => {
-                    let mut cursor = RetireAssets::Media(ListWalk::Backward(None));
-                    let assets = world.shared.areas.clone();
+                    let mut cursor = RetireAssets::Tree;
                     let next = cursor.advance(world, self.player);
-                    self.phase = Phase::Resources(cursor, assets);
+                    self.phase = Phase::Resources(cursor);
                     next.map_or(Callback::Areas, Callback::Asset)
                 }
                 Phase::Scripts(scripts) => match scripts.advance(world, crate::ai::CpHandle(self.player)) {
@@ -2109,13 +1985,8 @@ pub mod game {
                     Some(Continue(pause)) => Callback::Script(pause),
                     Some(Break(released)) => Callback::Released(Box::new(released)),
                 },
-                Phase::Resources(cursor, _) => {
-                    cursor.advance(world, self.player).map_or(Callback::Areas, Callback::Asset)
-                }
-                Phase::Effects(remaining, assets) => match retire_effect(world, self.player, assets, remaining) {
-                    Some(media) => Callback::Asset(ReleaseAsset::Media(media)),
-                    None => return Break(RetirePlayer(self.player).detach(world)),
-                },
+                Phase::Resources(cursor) => cursor.advance(world, self.player).map_or(Callback::Areas, Callback::Asset),
+                Phase::Detach => return Break(RetirePlayer(self.player).detach(world)),
             };
             Continue(RetirementPause { cursor: self, callback })
         }
@@ -2144,21 +2015,11 @@ pub mod game {
                     release_before_tree(&mut GameGroups::for_owner(owner), p, sim_world);
                     cursor.phase = Phase::BeginResources;
                 }
-                Callback::Asset(ReleaseAsset::Media(media)) => {
-                    let (Phase::Resources(_, assets) | Phase::Effects(_, assets)) = &cursor.phase else {
-                        unreachable!()
-                    };
-                    assets.object_media(owner, media as usize, false, sim_world);
-                }
-                Callback::Asset(ReleaseAsset::Tree(id)) => to::delete_tree_in(owner, id, sim_world),
+                Callback::Asset(ReleaseAsset::Tree(id)) => to::delete_tree(sim_world, id),
                 Callback::Asset(ReleaseAsset::Airport(airport)) => airport.release(owner, sim_world),
-                Callback::Asset(ReleaseAsset::Upgrade(session)) => {
-                    upgrade_media::game::unload_player_upgrade(owner, session, sim_world)
-                }
                 Callback::Areas => {
-                    let Phase::Resources(_, assets) = cursor.phase else { unreachable!() };
                     release_after_upgrades(&mut GameGroups::for_owner(owner), p, sim_world);
-                    cursor.phase = Phase::Effects(PLAYER_EFFECTS.into_iter(), assets);
+                    cursor.phase = Phase::Detach;
                 }
             }
             Some(cursor)
@@ -3313,20 +3174,9 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     let mut player = Box::new(crate::world::Player::new());
     player.objects.mTechnologies = Some(tree);
     let player = world.register_unplaced_player(player);
-    let lists = world.player_by_handle_mut(player).unwrap().lists.get_or_insert_with(Box::default);
-    lists[PlayerList::Media].extend([4, 0, 9]);
-    let mut phase = RetireAssets::Media(ListWalk::Backward(None));
-    assert!(matches!(phase.advance(&mut world, player), Some(ReleaseAsset::Media(9))));
-    // An unload can replace an earlier handle or append a new one. The
-    // callback sees the original list, and the walk keeps its initial end.
-    let lists = world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap();
-    assert_eq!(lists[PlayerList::Media], [4, 0, 9]);
-    lists[PlayerList::Media][0] = 8;
-    lists[PlayerList::Media].push(10);
-    assert!(matches!(phase.advance(&mut world, player), Some(ReleaseAsset::Media(8))));
+    let mut phase = RetireAssets::Tree;
     assert!(matches!(phase.advance(&mut world, player), Some(ReleaseAsset::Tree(id)) if id == tree));
     assert_eq!(world.player_by_handle(player).unwrap().objects.mTechnologies, Some(tree));
-    assert!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Media].is_empty());
     // Simulate slots installed by the deletion callback.
     super::atc::initialize_player(&mut world, player);
     let control = world.player_by_handle(player).unwrap().objects.mAirTraffic[0].unwrap();
@@ -3340,17 +3190,10 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     let mut world = owner.0.into_inner().unwrap();
     assert_eq!(world.units().holders(id), Some(1));
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::unit_class::UnitClass::new());
-    let cold = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
-    let hot = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
-    world.upgrade_mut(hot).unwrap().fields.mMediaCount = 1;
-    world.player_by_handle_mut(player).unwrap().objects.upgrades =
-        [cold, hot].map(|upgrade| upgrade.raw_u64()).to_vec();
-    let Some(ReleaseAsset::Upgrade(_session)) = phase.advance(&mut world, player) else { panic!("loaded slot") };
-    assert!(!world.is_live_upgrade(cold));
-    assert!(world.is_live_upgrade(hot));
-    assert_eq!(world.player_by_handle(player).unwrap().objects.upgrades.len(), 2);
-    drop(world.remove_upgrade(hot));
+    let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
+    world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![0, upgrade.raw_u64()];
     assert!(phase.advance(&mut world, player).is_none());
+    assert!(!world.is_live_upgrade(upgrade));
     let records = &world.player_by_handle(player).unwrap().objects;
     assert!(records.mAirTraffic.iter().all(Option::is_none));
     assert!(records.upgrades.is_empty());
@@ -3382,45 +3225,5 @@ fn construction_copies_the_database_and_sets_up_controls_before_clearing_events(
     while let Some(boundary) = owner.update(|world| clear.advance(world)) {
         boundary.deliver(owner, sim_world);
     }
-    owner.update(|world| {
-        let mut effects = PlayerEffects::begin(world, player);
-        assert_eq!(world.player_by_handle(player).unwrap().saved.mNumVitalBuildings, 0);
-        assert_eq!(effects.advance(world, player), None);
-    });
-}
-
-#[test]
-fn effect_loading_records_only_successive_nonempty_handles_after_each_callback() {
-    let mut world = crate::World::new();
-    let player = RegisterPlayer(Box::new(crate::world::Player::new())).install(&mut world);
-    let entries = (0..=275)
-        .map(|index| {
-            matches!(index, 271 | 275).then(|| crate::world::graphic_effects::EffectRow {
-                fields: Default::default(),
-                object: 0,
-                linked: [0; 3],
-            })
-        })
-        .collect();
-    world.shared.graphic_effects.replace(entries);
-    let mut effects = PlayerEffects::begin(&mut world, player);
-    let first = effects.advance(&mut world, player).unwrap();
-    assert_eq!(first, world.shared.graphic_effects.get(271) as u64);
-    let lists = world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap();
-    assert!(lists[PlayerList::Media].is_empty());
-    lists[PlayerList::Media].push(42);
-    let last = effects.advance(&mut world, player).unwrap();
-    assert_eq!(last, world.shared.graphic_effects.get(275) as u64);
-    assert_eq!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Media], [42, first]);
-    assert_eq!(effects.advance(&mut world, player), None);
-    assert_eq!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Media], [42, first, last]);
-
-    // Effects reloaded during retirement are removed one at a time. The
-    // first unload can remove the later effect before its turn.
-    let mut remaining = PLAYER_EFFECTS.into_iter();
-    assert_eq!(retire_effect(&mut world, player, &effects.assets, &mut remaining), Some(first));
-    let lists = world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap();
-    assert_eq!(lists[PlayerList::Media], [42, last]);
-    lists[PlayerList::Media].pop();
-    assert_eq!(retire_effect(&mut world, player, &effects.assets, &mut remaining), None);
+    owner.update(|world| {});
 }

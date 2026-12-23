@@ -5,7 +5,7 @@ use crate::editor::editor_events::QuickFile;
 use crate::editor::editor_form::stage::{self, EditorStage};
 use crate::editor::editor_form::*;
 use crate::editor::editor_form_ffi::editor_owner;
-use crate::editor::editor_groups::{EditorPage, TabKey};
+use crate::editor::editor_groups::TabKey;
 use crate::editor::editor_groups_ffi;
 use crate::editor::editor_selt::queue::LoaderId;
 use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
@@ -63,7 +63,6 @@ impl EditorFormHost for Host {
         Ffi.action_dereference(action, sim_world);
     }
     fn make_tab(&mut self, tab: TabKey, index: &mut u32, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::startup::select_editor_font(tab.page >= EditorPage::Units);
         editor_groups_ffi::create(tab, index, sim_world);
     }
     fn delete_tab(&mut self, tab: TabKey, sim_world: &mut ee_sim::World) {

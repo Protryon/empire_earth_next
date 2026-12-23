@@ -82,10 +82,7 @@ impl NativeSetup {
         for (state, _) in &self.pending.players {
             let owner = state.staged.player.player;
             let handle = self.world.player_key(owner).ok_or("missing native unit player")?;
-            let mut units = crate::units::player_rest::LoadUnits::new(handle, self.version);
-            if units.advance(&mut self.world).is_some() {
-                return Err("legacy native foundation media required");
-            }
+            crate::units::player_rest::finish_units(&mut self.world, handle, self.version);
         }
         self.elect_herd_leaders()?;
         if self.terrain.is_some() {

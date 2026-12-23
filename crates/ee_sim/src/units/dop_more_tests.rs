@@ -118,7 +118,6 @@ fn legacy_foundations_exclude_farms_and_built_units() {
 
 #[test]
 fn commit_in_isolates_record_updates_across_two_independent_worlds() {
-    use crate::units::dop_records::FoundationMedia;
     let make_owner = |unit_type: u32, model_raw: usize, frame: u32| {
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(3);
@@ -149,25 +148,23 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     assert_eq!(did_a, did_b);
     let dop_raw = did_a.to_raw();
 
-    // FinishFractions in world A marks only world A's unit as foundation and reports its class kind.
-    let media_a = (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+    // FinishFractions in world A marks only world A's unit as foundation.
+    (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
         (RecordEdit::FinishFractions { legacy: true }).commit_in(
             &owner_a,
             UnitHandle::from_u64(uhandle_a).unwrap(),
             sim_world,
         )
     });
-    assert_eq!(media_a, Some(FoundationMedia { player: 0, kind: 43 }));
     assert!((&owner_a as &dyn GameWorld).inspect(|w| w.units().get(uid_a).unwrap().complex.mIsFoundation));
     assert!(!(&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
-    let media_b = (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+    (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
         (RecordEdit::FinishFractions { legacy: true }).commit_in(
             &owner_b,
             UnitHandle::from_u64(uhandle_b).unwrap(),
             sim_world,
         )
     });
-    assert_eq!(media_b, Some(FoundationMedia { player: 0, kind: 77 }));
     assert!((&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
 
     // TakeImage + ModelRepair in world A leaves world B's identically numbered doppelganger untouched.
@@ -234,10 +231,9 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     let Some(Restorable::Doppelganger(repair)) = repairs.advance(&mut world) else {
         panic!("saved image");
     };
-    let (model, restored) = repair.bound.expect("image bound before media");
+    let (model, restored) = repair.bound.expect("image bound");
     assert_eq!(model, None);
     assert!(restored.linked && !restored.complex);
-    assert_eq!(restored.media.unit, unit);
     assert_eq!(world.image(target.to_raw()).player, viewer.raw_u64());
     assert_eq!(world.units().holders(key), Some(count + 1));
     assert_eq!(world.map().unwrap().tile_by_array_index(index as usize).unwrap().doppelgangers(), &[target]);

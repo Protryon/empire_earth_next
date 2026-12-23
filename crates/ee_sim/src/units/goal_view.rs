@@ -82,20 +82,20 @@ fn announce_wonder(world: &mut crate::World, outer: Option<UnitHandle>, target: 
 /// class and player. No edit of the owner is needed here: the first part
 /// starts in the same borrow that raised the foundation's hit points.
 pub(super) enum FoundationEffect {
-    Wonder(UnitHandle),
+    Wonder,
     Selected(UnitHandle, crate::world::ui_posts::IconRefresh),
-    Load { unit: Option<UnitHandle>, child: bool },
+    Part { unit: UnitHandle, child: bool },
     Finished,
 }
 
 impl super::build::Foundation {
     pub(super) fn prepare(self, world: &mut crate::World, outer: Option<UnitHandle>, node: u64) -> FoundationEffect {
-        let (unit, target, child) = match self {
+        let (unit, child) = match self {
             Self::Start(target) => {
                 if announce_wonder(world, outer, target, node) {
-                    return FoundationEffect::Wonder(target);
+                    return FoundationEffect::Wonder;
                 }
-                (outer, target, false)
+                (outer, false)
             }
             Self::Next(part) => {
                 let next =
@@ -104,16 +104,12 @@ impl super::build::Foundation {
                 if let Some(ui) = super::eu_body::set_points_in(world, unit.raw_u64(), 2) {
                     return FoundationEffect::Selected(unit, ui);
                 }
-                (Some(unit), unit, true)
+                (Some(unit), true)
             }
-            Self::AfterWonder(target) => (outer, target, false),
-            Self::AfterSelection(unit) => (Some(unit), unit, true),
+            Self::AfterWonder => (outer, false),
+            Self::AfterSelection(unit) => (Some(unit), true),
         };
-        let kind = rec::unit_and_class_in(world, target).and_then(|(_, c)| c).map_or(0, |c| c.fields.mUnitType as i32);
-        if let Some(player) = rec::unit_in(world, unit).and_then(|u| world.player_key(u.rts.mPlayer?)) {
-            super::player_rest::media_check(world, player, kind, false);
-        }
-        FoundationEffect::Load { unit, child }
+        FoundationEffect::Part { unit: unit.expect("a foundation's unit"), child }
     }
 }
 
@@ -126,15 +122,15 @@ impl FoundationEffect {
     ) -> Option<super::build::Foundation> {
         use super::build::Foundation;
         match self {
-            Self::Wonder(target) => Some(Foundation::AfterWonder(target)),
+            Self::Wonder => Some(Foundation::AfterWonder),
             Self::Selected(unit, ui) => {
                 ui.deliver(sim_world);
                 Some(Foundation::AfterSelection(unit))
             }
-            Self::Load { unit, child } => {
-                let unit = unit.expect("a foundation's unit");
-                load_media(owner, unit, child, sim_world);
+            Self::Part { unit, child } => {
+                super::unit_calls::game::install_model(owner, unit.raw_u64(), false, sim_world);
                 if child {
+                    show_sight(owner, unit, sim_world);
                     super::cu_small::show_finished_part(
                         &mut super::cu_body::game::Game::for_owner(owner),
                         Some(unit),
@@ -151,21 +147,13 @@ impl FoundationEffect {
     }
 }
 
-fn load_media(owner: &dyn GameWorld, unit: UnitHandle, child: bool, sim_world: &mut crate::World) {
-    super::unit_calls::game::load_media(owner, unit, false, sim_world);
-    // Model callbacks may have replaced the class. The preload only posts
-    // a message, so a child can prepare its sight from this same record.
+fn show_sight(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
     let source = super::unit_queries::UnitQueries { unit: Some(unit), class: None };
-    let (unload, sight) = source.inspect_target_for(
+    let sight = source.inspect_target_for(
         owner,
-        |t| {
-            let sight =
-                if child { super::sight_host::PreparedSight::complex(t.world, unit.raw_u64(), None) } else { None };
-            (crate::world::preload::PreloadPost::class(t.world, Some(unit), false), sight)
-        },
+        |t| super::sight_host::PreparedSight::complex(t.world, unit.raw_u64(), None),
         sim_world,
     );
-    unload.post(sim_world);
     if let Some((prepared, point)) = sight {
         prepared.run(owner, point, true, sim_world);
     }

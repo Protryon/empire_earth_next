@@ -181,18 +181,17 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
     h.record.mTurretAngles = vec![3.0];
     h.record.mNumOrbitals = 1;
     h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
-    finish_media(&mut h, UnitHandle::from_raw(1), false, sim_world);
-    assert_eq!(h.count(Trace::LoadButtons), 0, "a land building loads no buttons here");
+    install_model(&mut h, UnitHandle::from_raw(1), false, sim_world);
     assert_eq!(h.record.mTurretAngles, [0.0, 0.0]);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (2, 1));
     assert_eq!((h.record.mOrbitals[0].angle, h.record.mOrbitals[1].speed), (0.25, 1.0));
     assert_eq!((h.record.mWheels[0].angle, h.record.mWheels[0].radius), (0.0, 3.0));
     h.components = Some(GraphicComponents::default());
-    finish_media(&mut h, UnitHandle::from_raw(1), false, sim_world);
+    install_model(&mut h, UnitHandle::from_raw(1), false, sim_world);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (0, 0));
     assert!(h.record.mOrbitals.is_empty() && h.record.mWheels.is_empty() && h.record.mTurretAngles.is_empty());
     let mut h = Mock::default();
-    finish_media(&mut h, UnitHandle::from_raw(1), true, sim_world);
+    install_model(&mut h, UnitHandle::from_raw(1), true, sim_world);
     assert_eq!(h.ops().last(), Some(&Trace::SetFoundationModel));
 }
 
