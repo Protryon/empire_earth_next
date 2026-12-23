@@ -2692,6 +2692,12 @@ mod tests {
         let row = ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as usize;
         data.world_entries.resize(row + 1, Default::default());
         (data.world_entries[row].mFloatValue, data.world_entries[row].mFloatValue2) = (0.5, 2.5);
+        // The rules' last speed goes before the table's end.
+        let rules = &mut data.rules.game_options.speeds;
+        rules.truncate(1);
+        rules[0].factor = ee_data::rules::RuleNumber::constant(4.0);
+        assert_eq!(GameSpeed::range(&data), [0.5, 4.0]);
+        data.rules.game_options.speeds.clear();
         data.into()
     }
 
