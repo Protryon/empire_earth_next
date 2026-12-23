@@ -70,7 +70,9 @@ fn a_scenario_or_saved_game_names_its_file() {
 #[test]
 fn only_plain_file_names_are_written() {
     assert_eq!(safe_file_name("Island Wars.scn"), Some("Island Wars.scn"));
-    for bad in ["", "../x.scn", "a/b.scn", "a\\b.sav", "C:x.sav", ".hidden", " padded.scn", "nul\0.scn"] {
+    for bad in
+        ["", "../x.scn", "a/b.scn", "a\\b.sav", "C:x.sav", ".hidden", " padded.scn", "nul\0.scn", "CON.scn", "x.scn."]
+    {
         assert_eq!(safe_file_name(bad), None, "{bad:?}");
     }
 }

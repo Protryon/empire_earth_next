@@ -151,10 +151,9 @@ pub fn file_folder(load_type: u32) -> Option<&'static str> {
     }
 }
 
-/// `name` when it is a plain file name (no folder, nothing hidden or empty): a host's file name is written as is.
+/// `name` when it is a plain file name on every system, and not a hidden one: a host's file name is written as is.
 pub fn safe_file_name(name: &str) -> Option<&str> {
-    let plain =
-        !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0']) && name.trim() == name;
+    let plain = ee_base::fs::is_plain_file_name(name.as_bytes()) && !name.starts_with('.') && name.trim() == name;
     plain.then_some(name)
 }
 
