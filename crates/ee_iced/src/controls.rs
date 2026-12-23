@@ -613,7 +613,7 @@ impl<'a, M: Clone> FlatButton<'a, M> {
         }
     }
 
-    /// Sets the bevel border thickness in pixels (default 2.0; e.g. 1.0 for `EEUIFError` buttons).
+    /// Sets the bevel border thickness in pixels (default 2.0; e.g. 1.0 for `EEUIFError` buttons; 0 for none).
     pub fn border_width(mut self, width: f32) -> Self {
         self.border_width = width;
         self
@@ -754,7 +754,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for FlatButt
                 },
                 Background::Color(Color::TRANSPARENT),
             );
-        } else {
+        } else if self.border_width > 0.0 {
             draw_bevel_border(renderer, b, self.border_width, !pressed);
         }
         let color = if (state.hovered || self.focused) && self.on_press.is_some() {

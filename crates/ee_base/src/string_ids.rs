@@ -3729,6 +3729,15 @@ string_ids! {
     IDS_FILE_NEEDS_OTHER_CONTENT = 33184,                               // This file needs content that this game does not have, ...
     IDS_MOD_UPGRADE_TO = 33185,                                         // Upgrade to %s (the upgrades mods make)
     IDS_NO_NETWORK_PORT = 33186,                                        // The game could not open its network port. ...
+    IDS_MODS = 33187,                                                   // Mods
+    IDS_MODS_RESTART = 33188,                                           // Restart
+    IDS_MOD_USE = 33189,                                                // Use this mod
+    IDS_MOD_SIMULATION = 33190,                                         // Changes the game
+    IDS_MOD_COSMETIC = 33191,                                           // Looks and sounds only
+    IDS_MOD_NO_SETTINGS = 33192,                                        // This mod has no settings.
+    IDS_MODS_NOT_SAVED = 33193,                                         // Could not save the mods. ...
+    IDS_MODS_AT_NEXT_START = 33194,                                     // These changes apply when the game starts again.
+    IDS_MOD_NOT_RUNNING = 33195,                                        // Does not run: %s
     // ranges indexed by the code: _FIRST + i (_FIRST is the block's first string), _BASE + i (_BASE
     // itself is not a string: the code's index starts above 0), _COUNT strings in the block
     IDS_ACTION_BUTTON_HELP_FIRST = 6001,                                // theButton + FIRST (EEUIFMGStatusButton tooltip; 6000 is the block title)
