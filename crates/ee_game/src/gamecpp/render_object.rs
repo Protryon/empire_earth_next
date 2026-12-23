@@ -909,12 +909,12 @@ fn fill_live(
             let head = &mut lists.units[pool_index as usize].head;
             let own = graphic.texture(head.animation as usize);
             let (player, class) = (head.player_id, head.unit_class_index as i32);
-            head.texture = info.unit_textures.drawn(sim_world, player, class, &graphic, own);
+            let drawn = info.unit_textures.drawn(sim_world, player, class, &graphic, own);
             let head = *head;
             let (opacity, transformation) = (head.opacity, head.transformation);
             super::picker::add_unit(owner, unit, &transformation, opacity, sim_world);
             let slot = UnitSlot(pool_index);
-            lists.insert_unit(layer, head.texture.or(own), slot);
+            lists.insert_unit_model(layer, own, drawn, slot);
             if complex != 0 && !is_foundation {
                 lists.insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
             }
@@ -1095,8 +1095,7 @@ fn fill_doppelganger_unit(
     let slot = UnitSlot(lists.unit_count);
     let own = graphic.texture(animation as usize);
     let drawn = info.unit_textures.drawn(sim_world, image.owner as i32, class.kind as i32, &graphic, own);
-    lists.units[slot.0 as usize].head.texture = drawn;
-    lists.insert_unit(layer, drawn.or(graphic.texture(0)), slot);
+    lists.insert_unit_model(layer, graphic.texture(0), drawn, slot);
     lists.insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
     lists.unit_count = slot.0 + 1;
 }
