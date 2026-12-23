@@ -483,8 +483,6 @@ impl ShimRet for LobbyPlayer {
         fake.players.pop_front().unwrap_or_default()
     }
 }
-#[cfg(test)]
-impl ShimArg for &LobbyPlayer {}
 
 /// The fake's options are its `options`, the same on each read.
 #[cfg(test)]

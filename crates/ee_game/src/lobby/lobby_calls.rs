@@ -235,6 +235,7 @@ fn ll_check<C: Cpp + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lobby::lobby_form::EeScreensLobbyPlayerRecord;
     use crate::ui_host::game_cpp::Fake;
 
     #[test]

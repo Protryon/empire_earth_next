@@ -13,7 +13,6 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::app::game_options::EeAppOptionsFields;
-use crate::editor::es_direct;
 use crate::gamecpp::{global_objects, records};
 use crate::lobby::lobby_form::{EeScreensLobbyOptionsRecord, EeScreensLobbyPlayerRecord, LobbyPlayer};
 use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
@@ -117,7 +116,8 @@ pub(crate) fn write_player(slot: usize, player: &LobbyPlayer) {
         p.mB36 = r.b36;
         p.mEngine = r.engine;
     });
-    es_direct::lp_set_name(slot, EeScreensShimText::of(&player.name));
+    let name = global_objects::opt_player_name(slot);
+    crate::ui_host::str_direct::assign_wide_text(name, EeScreensShimText::of(&player.name));
 }
 
 // ---- the settings, the camera, the mouse
