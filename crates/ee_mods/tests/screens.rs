@@ -4,6 +4,7 @@
 use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{ScriptValue, ViewEvent};
 use ee_mods::ui::art::Shape;
+use ee_mods::ui::hud::Line;
 use ee_mods::ui::screens::{Did, Now, Shown};
 use ee_mods::ui::{BackgroundKind, ControlKind, Window};
 use ee_mods::{load, strings, Change, Game, GameKind, Handlers, Loaded, Machine, Options, Part, PlayerFacts};
@@ -172,7 +173,12 @@ fn what_cannot_be_made_is_refused_by_name() {
     assert!(why("event", &event).contains("there is no event \"clicked\""));
     let early = format!("{MARKET} ee.ui.open('Market')");
     assert!(why("early", &early).contains("not for the scripts' first run"));
-    assert!(why("later", "ee.ui.raise('Mine')").contains("this game does not have it yet"));
+    assert!(why("later", "ee.ui.refill('Mine')").contains("this game does not have it yet"));
+    let bare = "ee.ui.alert('Mine', {})";
+    assert!(why("no art", bare).contains("art names the texture it shows"));
+    let uncut = "ee.ui.top_button('Mine', { art = 'mine', rect = { 0, 0, 1.5, 64 } })";
+    assert!(why("uncut", uncut).contains("rect is the picture's place on its art, {left, top, right, bottom}"));
+    assert!(why("raised early", "ee.ui.raise('Mine')").contains("not for the scripts' first run"));
     assert!(why("unknown", "ee.ui.draw('Mine')").contains("there is no ee.ui.draw"));
 }
 
@@ -299,6 +305,64 @@ fn a_control_that_the_mod_draws() {
 }
 
 #[test]
+fn buttons_and_items_of_the_games_panels() {
+    let lua = r#"
+        ee.ui.alert("Raid", { art = "one_raid", rect = { 0, 0, 64, 64 }, tip = "one.tip" })
+        ee.ui.alert("Flood", { art = "Textures\\one_flood", rect = { 1, 2, 3, 4 }, pressed_rect = { 5, 6, 7, 8 } })
+        ee.ui.top_button("Trade", {})
+        ee.on("command_buttons", function(unit)
+            assert(ee.ui.raise("Raid") and ee.ui.raise("Flood") and ee.ui.raise("Flood", false))
+            assert(ee.ui.show_item("resources", "iron", false) and ee.ui.blink("Trade"))
+            for want, call in pairs {
+                ['there is no alert "Trade"'] = function() ee.ui.raise("Trade") end,
+                ['there is no list "units"'] = function() ee.ui.show_item("units", "iron", false) end,
+                ['the list "resources" has no item "tin"'] = function() ee.ui.show_item("resources", "tin") end,
+                ['a button of the game\'s panels takes only'] = function() ee.ui.text("Raid", "one.buy") end,
+            } do
+                local fine, why = pcall(call)
+                assert(not fine and why:find(want, 1, true), why)
+            end
+        end)
+        for _, word in ipairs { "click", "press", "right_click", "double_click", "over", "out" } do
+            ee.ui.on("Raid", word, function(name, what) ee.log(name .. " " .. what) end)
+        end
+        ee.ui.on("Raid", "click", function() ee.ui.raise("Raid", false) end)"#;
+    let loaded = run("panels", "", lua);
+    let handlers = present(&loaded);
+    let made = &loaded.screens;
+    assert!(made.forms.is_empty() && !made.is_empty() && loaded.texts.is_empty());
+    let looks: Vec<_> = made.line_buttons.iter().map(|b| (&b.name[..], b.line, &b.pictures[0].texture[..])).collect();
+    assert_eq!(looks[0], ("Raid", Line::Alerts, "textures\\one_raid"));
+    assert_eq!(looks[1], ("Flood", Line::Alerts, "Textures\\one_flood"));
+    assert_eq!((looks[2].0, looks[2].1), ("Trade", Line::TopBar));
+    assert!(!looks[2].2.is_empty(), "the civilization builder's own picture");
+    assert_eq!(made.line_buttons[1].pictures.each_ref().map(|p| p.cut), [[1, 2, 3, 4], [5, 6, 7, 8]]);
+    assert_eq!((made.line_buttons[0].help > 0, made.line_buttons[1].help), (true, 0));
+
+    let as_begun = handlers.hud();
+    let shown = |handlers: &Handlers| handlers.hud().buttons.iter().map(|b| (b.shown, b.blinking)).collect::<Vec<_>>();
+    assert_eq!(shown(&handlers), [(false, false), (false, false), (true, false)]);
+    handlers.did_to_button(None, 0, &Did::Click((1.0, 1.0)));
+    assert_eq!(handlers.take_log(), Vec::<String>::new(), "a lowered alert is not there to click");
+
+    handlers.show(None, ViewEvent::CommandButtons, &[ScriptValue::Nil]);
+    assert_eq!(handlers.take_log(), Vec::<String>::new());
+    assert_eq!(shown(&handlers), [(true, true), (false, false), (true, true)]);
+    assert_eq!(handlers.hud().hidden, [false, false, false, false, true, false]);
+
+    for did in [Did::Over, Did::Press, Did::RightClick, Did::DoubleClick, Did::Out, Did::Click((1.0, 1.0))] {
+        handlers.did_to_button(None, 0, &did);
+    }
+    let log = handlers.take_log();
+    let heard: Vec<_> = log.iter().filter_map(|l| Some(&l[l.find("Raid ")?..])).collect();
+    assert_eq!(heard, ["Raid over", "Raid press", "Raid right_click", "Raid double_click", "Raid out", "Raid click"]);
+    assert_eq!(shown(&handlers)[0], (false, false), "its click lowered it");
+
+    handlers.begin_game();
+    assert_eq!(handlers.hud(), as_begun);
+}
+
+#[test]
 fn a_handler_that_fails_is_told_once_and_the_simulation_opens_nothing() {
     let lua = format!(
         r#"{MARKET}
@@ -364,4 +428,119 @@ fn forms_that_open_and_close_each_other_come_to_an_end() {
     click("Market Other");
     let log = handlers.take_log();
     assert!(log.len() == 1 && log[0].contains("the mod's script does not end"), "{log:?}");
+}
+
+/// The form's number as the game knows it: its place in dbuiforms.
+fn number(loaded: &Loaded, name: &str) -> u32 {
+    loaded.screens.followed.iter().find(|f| f.name == name).unwrap_or_else(|| panic!("{name} is not followed")).id
+}
+
+#[test]
+fn the_games_own_forms_are_heard_also_without_a_game() {
+    let lua = format!(
+        r#"{MARKET}
+        ee.command("buy", function() end)
+        ee.properties.game {{ wave = 1 }}
+        local function say(name, what) ee.log(name .. " " .. what) end
+        for _, form in ipairs {{ "Main Menu Screen", "scott main game form", "Market" }} do
+            for _, word in ipairs {{ "open", "close", "tick", "command" }} do ee.ui.on(form, word, say) end
+        end
+        ee.ui.on("Main Menu Screen", "open", function() ee.ui.open("Market", {{ pause = true }}) end)
+        ee.ui.on("Market", "open", function()
+            assert(ee.ui.player() == nil and ee.ui.age() == nil and ee.ui.text("Market Title", "one.title", "Ur"))
+            for want, call in pairs {{
+                ["no game is in play"] = function() ee.ui.send("buy") end,
+                ["no game runs"] = function() return ee.player(1).epoch end,
+                ["ee.game.kind"] = function() return ee.game.kind end,
+                ["ee.properties"] = function() return ee.properties.game.wave end,
+            }} do
+                local fine, why = pcall(call)
+                assert(not fine and why:find(want, 1, true) and why:find("no game", 1, true), why)
+            end
+        end)
+        ee.ui.on("Main Menu Screens", "open", say)
+        ee.ui.on("Diplomacy Screen", "click", say)
+        "#
+    );
+    let loaded = run("followed", "", &lua);
+    let handlers = present(&loaded);
+    let left_out: Vec<_> = loaded.log.iter().filter(|l| l.contains("is left out")).collect();
+    assert_eq!(left_out.len(), 2, "{left_out:?}");
+    assert!(left_out[0].ends_with("ee.ui.on(\"Main Menu Screens\", \"open\") is left out: there is no such form"));
+    assert!(left_out[1].ends_with("is left out: no mod made this control"));
+    let (menu, panels) = (number(&loaded, "Main Menu Screen"), number(&loaded, "Scott Main Game Form"));
+    assert_eq!((menu, panels, loaded.screens.followed.len()), (12, 11, 2));
+
+    let log =
+        || -> Vec<String> { handlers.take_log().iter().map(|l| l.trim_start_matches("one: ").to_string()).collect() };
+    // a form of the mod's opens in the menu, once for each time that the menu does
+    for _ in 0..2 {
+        handlers.follow_game_forms(None, &[(6, 1), (menu, 2)]);
+        assert_eq!(handlers.open_forms(), 1);
+    }
+    assert_eq!(log(), ["Main Menu Screen open", "Market open"]);
+    assert_eq!(now(&loaded, &handlers, "Market Title").unwrap().text, "Market of Ur");
+    // no game goes on there
+    for ticks in 1..4 {
+        handlers.run_screens(None, ticks);
+    }
+    assert_eq!(log(), Vec::<String>::new());
+    handlers.close_front_form(None);
+    // it closed and opened again in between
+    handlers.follow_game_forms(None, &[(menu, 3)]);
+    assert_eq!(log(), ["Market close", "Main Menu Screen close", "Main Menu Screen open", "Market open"]);
+    handlers.close_front_form(None);
+    log();
+
+    // the panels of a game
+    let game = Played::default();
+    let seen = Some(&game as &dyn Game);
+    handlers.follow_game_forms(seen, &[(panels, 0)]);
+    assert_eq!(log(), ["Main Menu Screen close", "Scott Main Game Form open"]);
+    handlers.run_screens(seen, 4);
+    let simulation = loaded.scripts.as_ref().unwrap().start(Part::Simulation).unwrap();
+    let bytes = ModCommand { owner: "one".into(), name: "buy".into(), values: Vec::new() }.encode().unwrap();
+    simulation.command(&game, Some(PlayerNumber(3)), &bytes);
+    handlers.run_screens(seen, 4);
+    handlers.run_screens(seen, 4);
+    assert_eq!(log(), ["Scott Main Game Form tick", "Scott Main Game Form command"]);
+    handlers.follow_game_forms(seen, &[]);
+    handlers.run_screens(seen, 5);
+    assert_eq!(log(), ["Scott Main Game Form close"]);
+}
+
+#[test]
+fn a_mod_that_only_follows_a_form_of_the_games_has_its_scripts() {
+    let loaded =
+        run("only", "Kind=cosmetic", r#"ee.ui.on("Main Menu Screen", "open", function() ee.log("there") end)"#);
+    assert!(loaded.texts.is_empty(), "the tables are the game's");
+    let handlers = present(&loaded);
+    handlers.follow_game_forms(None, &[(number(&loaded, "Main Menu Screen"), 1)]);
+    assert_eq!(handlers.take_log(), ["one: there"]);
+}
+
+#[test]
+fn a_form_over_the_whole_screen_covers_a_window_of_any_shape() {
+    let lua = r#"
+        ee.ui.form("Whole", { based_on = "Diplomacy Screen", left_offset = 0, right_offset = 1, top_offset = 0,
+            bottom_offset = 1 })
+        background "Whole: Diplomacy Background" {
+            left_offset_type = 0, left_offset = 0, right_offset_type = 3, right_offset = 0, attribute1 = 0,
+        }
+        ee.ui.form("Part", { based_on = "Diplomacy Screen", left_offset = 0.25, right_offset = 0.75 })
+        background "Part: Diplomacy Background" { attribute2 = 1 }
+    "#;
+    let loaded = run("whole", "", lua);
+    assert!(loaded.left_out.is_empty(), "{:?}", loaded.log);
+    let [whole, part] = &loaded.screens.forms[..] else { panic!("{:?}", loaded.screens.forms) };
+    let wide = Window { width: 1536.0, height: 768.0, designed: (1024.0, 768.0) };
+    assert_eq!(whole.area(&wide), [0.0, 0.0, 1536.0, 768.0]);
+    let [left, _, right, _] = part.area(&wide);
+    assert_eq!((left, right), (512.0, 1024.0));
+    // a panel without its frame is a plain one
+    let ground = &whole.backgrounds[0];
+    assert_eq!(ground.kind, BackgroundKind::Plain);
+    let [left, _, right, _] = wide.area(&ground.place);
+    assert_eq!((left, right), (0.0, 1536.0));
+    assert_eq!(part.backgrounds[0].kind, BackgroundKind::Panel { large_corners: true });
 }

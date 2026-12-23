@@ -1362,14 +1362,14 @@ fn only_panel_frame_sprites_composite_their_edge_shadows_twice() {
     assets
         .sprites
         .insert(cut.clone(), Rgba { width: 8, height: 8, pixels: [0, 0, 0, 255].repeat(64), scale: 1 }.handle());
-    snapshot.backgrounds.push(LiveBackground { id: BG_RESOURCE_BAR, rect_frac: [0.25, 0.55, 0.5, 0.65] });
+    snapshot.backgrounds.push(LiveBackground { id: BG_RESOURCE_BAR, rect_frac: [0.25, 0.55, 0.5, 0.65], across: None });
     let white = Rgba { width: 8, height: 8, pixels: [255, 255, 255, 128].repeat(64), scale: 1 }.handle();
     for (i, id) in frames.into_iter().chain([BG_EPOCH_LEFT_BOOKEND]).enumerate() {
         let bg = assets.db.backgrounds.iter().find(|b| b.id == id).unwrap();
         let BgFillSpec::Bitmap(cut) = &bg.fill else { panic!("expected a frame sprite") };
         assets.sprites.insert(cut.clone(), white.clone());
         let x = i as f32 / 8.0;
-        snapshot.backgrounds.push(LiveBackground { id, rect_frac: [x, 0.35, x + 0.1, 0.65] });
+        snapshot.backgrounds.push(LiveBackground { id, rect_frac: [x, 0.35, x + 0.1, 0.65], across: None });
     }
     let pixels = render_hud_rgba(assets, snapshot);
     for i in 0..=frames.len() {

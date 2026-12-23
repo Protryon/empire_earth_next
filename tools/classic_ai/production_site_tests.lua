@@ -11,6 +11,24 @@ local centres = R.state(memory).centres
 centres[1] = {x = 16, y = 20, active = true, u = {1}}
 centres[2] = {x = 28, y = 20, active = true, u = {2}}
 B.centre_drop = function(_, c) return c end
+-- The first hospital goes near the guards. An additional hospital
+-- uses the regular support site search exercised below.
+local has_hospital = false
+ai.units = function(opts)
+    assert(view.era >= ERA.copper and opts.type == C.hospital and opts.limit == 1)
+    assert(opts.near[1] == 20 and opts.near[2] == 20 and opts.near[3] == 12)
+    return has_hospital and {42} or {}
+end
+view.era = ERA.copper
+R.begin_step(view)
+ai.find_site = function(class, x, y, opts)
+    assert(class == C.hospital and x == 20 and y == 20)
+    assert(opts.min == 3 and opts.max == 12 and opts.margin and opts.safe)
+    return 23, 24
+end
+local hx, hy = B.find_site(view, memory, C.hospital)
+assert(hx == 23 and hy == 24)
+has_hospital = true
 local function find(class, era, far, succeeds)
     view.era = era
     R.begin_step(view)

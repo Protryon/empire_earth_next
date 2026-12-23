@@ -321,7 +321,7 @@ end)
 | Event | Arguments, the answer so far last | When, and what the answer does |
 |---|---|---|
 | `command_buttons` | unit | The buttons of the selected unit were laid out |
-| `frame_shown` | milliseconds since the last | Before a frame of a game is drawn; not while a saved game loads |
+| `frame_shown` | milliseconds since the last | Before a frame of a game or of the menus is drawn; not in a LAN or Internet lobby, nor while a saved game loads |
 | `unit_opacity` | unit, opacity | For each unit on the screen in each frame. Below 1 it is drawn translucent |
 | `can_gather` | player, target, resource, yes | The pointer and the right click over what the selected workers can gather from. With no, the pointer is a red X and the click sends them there |
 | `selection_card` | unit, unit class, family, category, -1 | Once for a unit, while it stays selected. Units for which the same handler gave the same number share a card in the icon bar: the first one's picture and the average of their health. A click selects them, a right click drops them |
@@ -404,7 +404,7 @@ runs it and `ee_game::mods::running::send_command` sends it. The fixture's `modc
 
 ## Screens
 
-A mod can put forms of its own on the screen of a game:
+A mod can put forms of its own on the screen, in a game and in the menus:
 
 ```lua
 ee.ui.form("Market", { based_on = "Diplomacy Screen" })          -- the scripts' first run makes them
@@ -429,11 +429,20 @@ ee.on("command_buttons", function(unit) ee.ui.open("Market", { pause = true }) e
   (`texture`, `rect = { left, top, right, bottom }`), a `picture` of a unit, a technology or a button, a `text`, or an
   `area` that answers the pointer. It has `at`, `size`, `color`, `opacity`, `saturation`, `fill`, `round` and `name`; an
   area has a `tip`. Sizes are in the form's pixels, or in the window's with `pixels = true`. The mouse's wheel over the
-  art moves the slider that `wheel` names.
+  art moves the slider that `wheel` names. A `rect` is in the texture's own pixels, and the game's button pictures are
+  64 or 128 wide: `picture` takes the whole of one.
+- **Place:** a form keeps the shape that it was designed in, in the middle of the window. One whose offsets go from 0 to
+  1 covers a window of any shape. An offset of type 0 is measured from the window's left or top edge, of type 3 from its
+  right or bottom edge, of type 4 as a part of the design. A framed background has edges with `attribute1`, large
+  corners with `attribute2`, and is plain with neither.
 - `ee.ui.on(name, event, function)`: a control's events are `click`, `press`, `right_click`, `double_click`, `checked`,
   `unchecked`, `changed`, `enter` (in an edit box), `over` and `out`; a form's are `open`, `close`, `tick` (the game
   went on) and `command` (a command of the mod has run). The function gets the name, the event, and a slider's value or
   the name of the art's area.
+- **The game's own forms** have the same four events, by their names in `dbuiforms`:
+  `ee.ui.on("Single Player Menu", "open", function() ee.ui.open("Market") end)`. The panels of a game are the
+  `"Scott Main Game Form"`. The handlers run once the game's own form is up, or gone. A form that another lies over is
+  still open: the main menu opens once, when the program starts.
 
 The other functions are for the handlers of what the screen shows, also those of `ee.on`:
 
@@ -449,18 +458,56 @@ The other functions are for the handlers of what the screen shows, also those of
 | `send(command, ...)` | Sends the mod's command (above) as this machine's player: the way for a screen to change a game |
 
 - A form opens as it was made: what the handlers changed is gone when it closes.
-- Escape closes the form in front. All of them close with the game they lie over.
+- Escape closes the form in front. All of them close with the game or the menu they lie over.
+- **In the menus no game runs.** Forms, texts, pictures, art, sliders, `ee.store` and the tables work as in a game.
+  `player()` and `age()` give nil, which tells a script where it is; `tick` and `command` do not come, and `pause` holds
+  nothing. `send`, `ee.player(n)`'s values, `ee.game.kind` and `ee.properties` are errors.
+- A form that a script opens on the loading screen or in a LAN or Internet lobby shows once that is gone.
 - The forms are this machine's: a cosmetic mod may have them, and they are in no save and no checksum.
 
 Different from OpenEE64:
 
-- There, a mod can add to the game's own forms and change their controls. Here this is an error that names the form.
-- The functions of the interface's own bar (`alert`, `raise`, `top_button`, `show_item`) and of the scenario editor
-  (`editor_...`, `create_map`, `refill`, `string`, `scroll_camera`) are not there yet.
+- There, a mod can add to the game's own forms, change and follow their controls, and open them. Here only their `open`,
+  `close`, `tick` and `command` are heard. A control on such a form is an error that names it; a handler of one of the
+  game's own controls is left out, with a line in `mods.log`.
+- There, `frame_shown` cannot use `ee.ui`.
+- The functions of the scenario editor (`editor_...`, `create_map`, `refill`, `string`, `scroll_camera`) are not there
+  yet.
 - Lists, combo boxes, movies and maps are no kinds of control on a mod's form.
 
 `ee_mods::ui` makes the forms and keeps what is open, `ee_game::iced_ui::mod_form` draws it, and
 `iced_ui::bridge::mod_form` joins the two on the interface's thread.
+
+### The game's panels
+
+A mod can put its own alerts and buttons on the panels of a running game, and hide resources:
+
+```lua
+ee.ui.alert("Raid", { art = "my_raid", rect = { 0, 0, 64, 64 }, tip = "my.raid" })       -- the scripts' first run
+ee.ui.top_button("Trade", { art = "my_buttons", rect = { 0, 0, 62, 34 }, tip = "my.trade" })
+
+ee.on("unit_killed", function() ee.ui.raise("Raid") end)
+ee.ui.on("Raid", "click", function() ee.ui.raise("Raid", false) end)
+ee.ui.on("Trade", "click", function() ee.ui.open("Market") end)
+ee.on("game_started", function() ee.ui.show_item("resources", "iron", false) end)
+```
+
+- An **alert** stands above the mini map, to the left of the game's own. It is hidden until `raise(alert, on)` shows it
+  blinking; `raise(alert, false)` takes it away.
+- A **top button** stands in the top bar, to the right of the civilization builder's, and always shows.
+- Both take `art` (a texture), `rect` (its place there, in pixels), `pressed_art` and `pressed_rect` (without them the
+  same picture) and `tip` (the key of a string). A top button without `art` looks like the civilization builder's.
+- Their events are `click`, `press`, `right_click`, `double_click`, `over` and `out`. `show` and `blink` work on them
+  too; the other functions are for the controls of forms.
+- `show_item(list, item, on)` hides an item of a list or shows it again. The one list is `resources`, with `food`,
+  `wood`, `stone`, `gold`, `iron` and `population`. The others close up toward the middle of the bar. The player still
+  has the resource: only the bar changes.
+- Every new or loaded game begins with no alert raised, every top button shown and every item there. So hide an item in
+  `game_started` and `game_loaded`, not once.
+- Four buttons of a line have the game's distance. More stand closer, and are smaller where they would touch.
+  (OpenEE64 lets them overlap.)
+
+`ee_mods::ui::hud` keeps what the mods changed, and `ee_game::iced_ui::hud_mods` puts it into the HUD.
 
 ## Computer players
 

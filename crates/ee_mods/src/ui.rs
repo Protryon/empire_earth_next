@@ -1,14 +1,17 @@
 //! `ee.ui`: the screens that mods make (docs/MODS.md "Screens"). A mod's screen is a row of the interface's tables, a
 //! copy of one of the game's that the script changes, as in OpenEE64: `ee.ui.form` makes a form, `ee.ui.control` puts a
 //! control on it. The game's own forms and controls are no more than what these are copies of: its screens are not made
-//! from the tables any more, so a script cannot change or follow them.
+//! from the tables any more, so a script cannot change them. It can follow a form of the game's: hear when that opens
+//! and closes.
 //!
 //!   ui          the forms and controls that the scripts make, and what the game draws them by
 //!   ui/art      a control that a mod draws from pieces of textures
+//!   ui/hud      what mods add to the panels of a running game
 //!   ui/screens  the forms that are open, and how their controls are now
 //!   ui/ops      the functions of `ee.ui`
 
 pub mod art;
+pub mod hud;
 pub(crate) mod ops;
 pub mod screens;
 
@@ -18,6 +21,7 @@ use crate::strings::Strings;
 use crate::table::ModTable;
 use crate::things::{Arg, Done, Key, RowRef, Things};
 use art::{Art, Pictured};
+use hud::{LineButton, LineRow};
 
 /// The type of a control that a mod draws itself, above the game's own types (OpenEE64's number).
 const ART: i64 = 0x7e01;
@@ -123,6 +127,19 @@ pub struct Form {
     pub backgrounds: Vec<Background>,
 }
 
+impl Form {
+    /// Where it lies in the window. A form that covers the screen as it was designed covers the window too, whatever
+    /// the window's shape; any other keeps its own.
+    pub fn area(&self, window: &Window) -> Area {
+        let stretched = Window { designed: (window.width, window.height), ..*window }.area(&self.place);
+        let [left, top, right, bottom] = stretched;
+        if left <= 0.0 && top <= 0.0 && right >= window.width && bottom >= window.height {
+            return stretched;
+        }
+        window.area(&self.place)
+    }
+}
+
 /// What a form is drawn on.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Background {
@@ -147,8 +164,8 @@ pub enum BackgroundKind {
     Grid { columns: u32, rows: u32 },
     /// A part of its texture, so many times across and down.
     Repeated { across: f32, down: f32 },
-    /// The game's framed panel: whether its corners are the small ones.
-    Panel { small_corners: bool },
+    /// The game's framed panel: whether its corners are the large ones.
+    Panel { large_corners: bool },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -266,15 +283,39 @@ pub struct Control {
 pub struct Made {
     pub forms: Vec<Form>,
     pub controls: Vec<Control>,
+    /// Those in the lines of a game's panels.
+    pub line_buttons: Vec<LineButton>,
+    /// The game's own forms whose events the mods hear.
+    pub followed: Vec<GameForm>,
+}
+
+/// One of the game's own forms.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GameForm {
+    pub name: String,
+    /// Its place in dbuiforms, which is what the game knows it by.
+    pub id: u32,
 }
 
 impl Made {
+    pub fn is_empty(&self) -> bool {
+        self.forms.is_empty() && self.line_buttons.is_empty() && self.followed.is_empty()
+    }
+
+    pub fn game_form(&self, name: &str) -> Option<usize> {
+        self.followed.iter().position(|f| f.name.eq_ignore_ascii_case(name))
+    }
+
     pub fn form(&self, name: &str) -> Option<usize> {
         self.forms.iter().position(|f| f.name.eq_ignore_ascii_case(name))
     }
 
     pub fn control(&self, name: &str) -> Option<usize> {
         self.controls.iter().position(|c| c.name.eq_ignore_ascii_case(name))
+    }
+
+    pub fn line_button(&self, name: &str) -> Option<usize> {
+        self.line_buttons.iter().position(|b| b.name.eq_ignore_ascii_case(name))
     }
 }
 
@@ -283,6 +324,7 @@ impl Made {
 pub struct Rows {
     forms: Vec<(RowRef, Vec<RowRef>)>,
     controls: Vec<ControlRow>,
+    line_buttons: Vec<LineRow>,
 }
 
 #[derive(Clone, Debug)]
@@ -448,7 +490,8 @@ impl Things {
         if ControlKind::read(kind).is_none() {
             return Err(format!(
                 "this game draws no control of the type {kind} on a mod's form (it draws pictures 0, buttons 1 and 27, \
-                 check boxes 2, radio buttons 11, labels 15 and 16, edit boxes 6 and 8, sliders 17 and 18, tool tips 24, and art)"
+                 check boxes 2, radio buttons 11, labels 15 and 16, edit boxes 6 and 8, sliders 17 and 18, tool tips \
+                 24, and art)"
             ));
         }
         Ok(())
@@ -496,11 +539,33 @@ impl Record<'_> {
     fn picture(&self, texture: &str, sides: [&str; 4]) -> Picture {
         Picture { texture: self.text(texture), cut: sides.map(|side| self.whole(side)) }
     }
+
+    fn normal_picture(&self) -> Picture {
+        self.picture("mNormalFileName", ["mNormalLeft", "mNormalTop", "mNormalRight", "mNormalBottom"])
+    }
+
+    fn pressed_picture(&self) -> Picture {
+        self.picture("mPressedFileName", ["mPressedLeft", "mPressedTop", "mPressedRight", "mPressedBottom"])
+    }
+}
+
+/// The game's own forms among the ones that the handlers name.
+pub(crate) fn follow(db: &mut Database, made: &mut Made, asked: &[ops::Asked]) -> Done<()> {
+    for name in asked.iter().filter(|h| h.word.is_form()).map(|h| &h.target) {
+        if made.form(name).is_some() || made.game_form(name).is_some() {
+            continue;
+        }
+        let forms = db.open(FORMS)?;
+        if let Some(place) = forms.find_row(name).filter(|&place| !forms.rows[place].is_screen) {
+            made.followed.push(GameForm { name: forms.row_name(place), id: place as u32 });
+        }
+    }
+    Ok(())
 }
 
 /// The mods' forms and controls as the scripts left their rows, with the texts of the player's language.
 pub(crate) fn resolve(db: &mut Database, strings: &Strings, rows: &Rows) -> Done<Made> {
-    if rows.forms.is_empty() {
+    if rows.forms.is_empty() && rows.line_buttons.is_empty() {
         return Ok(Made::default());
     }
     for table in [FORMS, CONTROLS, BACKGROUNDS, FONTS, art::BUTTONS] {
@@ -571,8 +636,8 @@ pub(crate) fn resolve(db: &mut Database, strings: &Strings, rows: &Rows) -> Done
             behind: r.colour(["mBackgroundRed", "mBackgroundGreen", "mBackgroundBlue"]),
             behind_opacity: r.number("mBackgroundOpacity"),
             pictures: [
-                r.picture("mNormalFileName", ["mNormalLeft", "mNormalTop", "mNormalRight", "mNormalBottom"]),
-                r.picture("mPressedFileName", ["mPressedLeft", "mPressedTop", "mPressedRight", "mPressedBottom"]),
+                r.normal_picture(),
+                r.pressed_picture(),
                 r.picture("mFocusedFileName", ["mFocusedLeft", "mFocusedTop", "mFocusedRight", "mFocusedBottom"]),
             ],
             sound: r.text("mButtonDownSound"),
@@ -581,14 +646,31 @@ pub(crate) fn resolve(db: &mut Database, strings: &Strings, rows: &Rows) -> Done
             art,
         });
     }
+    let button = |b: &LineRow| {
+        let r = record(&b.row)?;
+        Some(LineButton {
+            name: r.table.row_name(r.row),
+            line: b.line,
+            pictures: [r.normal_picture(), r.pressed_picture()],
+            help: u32::try_from(r.whole("mStringTableID")).unwrap_or_default(),
+            sound: r.text("mButtonDownSound"),
+            // (the game's own when a row has none)
+            blink_rate: u64::try_from(r.whole("mBlinkRate")).ok().filter(|&n| n > 0).unwrap_or(250).clamp(50, 5000),
+        })
+    };
+    made.line_buttons = rows.line_buttons.iter().filter_map(button).collect();
     Ok(made)
 }
 
 fn background(b: &Record<'_>) -> Background {
     let sides = ["mTextureLeft", "mTextureTop", "mTextureRight", "mTextureBottom"];
     let Picture { texture, cut } = b.picture("mTextureFile", sides);
+    let has = |flag| b.whole(flag) != 0;
     let kind = match b.whole("mBackgroundType") {
-        101 => BackgroundKind::Panel { small_corners: b.whole("mAttribute1") != 0 },
+        // (the flags are the edges with small corners, large corners in their place, and ornaments at the sides. Only
+        // the WON statistics have the last, and they are not drawn here)
+        101 if has("mAttribute1") || has("mAttribute2") => BackgroundKind::Panel { large_corners: has("mAttribute2") },
+        101 => BackgroundKind::Plain,
         2 => BackgroundKind::Grid {
             columns: b.whole("mNumCols").clamp(1, 16) as u32,
             rows: b.whole("mNumRows").clamp(1, 16) as u32,

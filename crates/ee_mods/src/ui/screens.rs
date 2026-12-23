@@ -2,6 +2,7 @@
 //! player change it, the game draws it; nothing of a game follows from it.
 
 use super::art::{area_at, holds, Cell, Layer, Shape};
+use super::hud::{ButtonNow, HudNow};
 use super::{Area, Control, ControlKind, Form, Made, Window};
 use crate::things::Done;
 use std::sync::Arc;
@@ -86,7 +87,11 @@ pub(crate) struct Heard {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Form(usize),
+    /// By its place among [`Made::followed`].
+    GameForm(usize),
     Control(usize),
+    /// A button in a line of the game's panels.
+    LineButton(usize),
 }
 
 /// A form that is open.
@@ -95,6 +100,17 @@ struct Open {
     form: usize,
     pauses: bool,
     /// How many commands of each mod had run when its handler of them last did.
+    commands: Vec<u64>,
+}
+
+/// One of the game's own forms that is open.
+#[derive(Clone, Debug)]
+struct GameOpen {
+    /// Its place among [`Made::followed`].
+    form: usize,
+    /// Which opening of it this is.
+    opening: u64,
+    /// As [`Open::commands`].
     commands: Vec<u64>,
 }
 
@@ -148,9 +164,12 @@ pub(crate) struct Screens {
     /// The game's own screen lies over the mods' forms.
     pub covered: bool,
     open: Vec<Open>,
+    game_open: Vec<GameOpen>,
     controls: Vec<Now>,
     /// Which groups of each form are on.
     groups: Vec<Vec<bool>>,
+    /// Another one each time something of it changes.
+    pub hud: Arc<HudNow>,
     /// Goes up when something of it changes.
     pub revision: u64,
 }
@@ -159,7 +178,32 @@ impl Screens {
     pub fn new(made: Arc<Made>) -> Screens {
         let groups = made.forms.iter().map(|f| (0..f.groups.clamp(1, 1024)).map(|g| g == 0).collect()).collect();
         let controls = made.controls.iter().map(Now::of).collect();
-        Screens { made, window: (1024.0, 768.0), controls, groups, ..Screens::default() }
+        let hud = Arc::new(HudNow::new(&made.line_buttons));
+        Screens { made, window: (1024.0, 768.0), controls, groups, hud, ..Screens::default() }
+    }
+
+    /// A game begins: its panels are as the game has them.
+    pub fn begin_game(&mut self) {
+        self.hud = Arc::new(HudNow::new(&self.made.line_buttons));
+    }
+
+    pub fn change_button(&mut self, button: usize, change: impl FnOnce(&mut ButtonNow)) {
+        change(&mut Arc::make_mut(&mut self.hud).buttons[button]);
+    }
+
+    /// What the player does to a button of the panels -> what its handlers hear of it.
+    pub fn did_to_button(&self, button: usize, did: &Did) -> Option<Heard> {
+        let word = match did {
+            Did::Press => Word::Press,
+            Did::Click(_) => Word::Click,
+            Did::RightClick => Word::RightClick,
+            Did::DoubleClick => Word::DoubleClick,
+            Did::Over => Word::Over,
+            Did::Out => Word::Out,
+            Did::Slide(_) | Did::Wheel(_) | Did::Edit(_) | Did::Enter => return None,
+        };
+        let is_shown = self.hud.buttons.get(button).is_some_and(|b| b.shown);
+        is_shown.then_some(Heard { target: Target::LineButton(button), word, given: Given::Nothing })
     }
 
     pub fn is_open(&self, form: usize) -> bool {
@@ -177,7 +221,10 @@ impl Screens {
 
     /// The control of the name; None when its form is not open.
     pub fn control(&self, name: &str) -> Done<Option<usize>> {
-        let at = self.made.control(name).ok_or_else(|| format!("no mod made a control \"{name}\" (ee.ui.control)"))?;
+        let at = self.made.control(name).ok_or_else(|| match self.made.line_button(name) {
+            Some(_) => "a button of the game's panels takes only ee.ui.show, blink and raise".to_string(),
+            None => format!("no mod made a control \"{name}\" (ee.ui.control)"),
+        })?;
         Ok(Some(at).filter(|&at| self.is_open(self.made.controls[at].form)))
     }
 
@@ -356,16 +403,51 @@ impl Screens {
         }
     }
 
-    /// The open forms whose handler of this mod's commands is due: `ran` of them have run.
-    pub fn commands_due(&mut self, of: usize, ran: u64) -> Vec<usize> {
-        let mut due = Vec::new();
-        for open in &mut self.open {
-            if let Some(seen) = open.commands.get_mut(of).filter(|seen| **seen != ran) {
-                *seen = ran;
-                due.push(open.form);
+    /// The open forms, also the game's, whose handler of this mod's commands is due: `ran` of them have run.
+    pub fn commands_due(&mut self, of: usize, ran: u64) -> Vec<Target> {
+        let mods = self.open.iter_mut().map(|o| (Target::Form(o.form), &mut o.commands));
+        let games = self.game_open.iter_mut().map(|o| (Target::GameForm(o.form), &mut o.commands));
+        let is_due = |(target, commands): (Target, &mut Vec<u64>)| {
+            let seen = commands.get_mut(of).filter(|seen| **seen != ran)?;
+            *seen = ran;
+            Some(target)
+        };
+        games.chain(mods).filter_map(is_due).collect()
+    }
+
+    /// The game's own forms that are open now, from the bottom, each by its number and which opening of it this is ->
+    /// the events of the ones that closed and opened since the last time.
+    pub fn follow(&mut self, now: &[(u32, u64)], commands: &[u64]) -> Vec<Heard> {
+        let followed = |id: u32| self.made.followed.iter().position(|f| f.id == id);
+        let now: Vec<_> = now.iter().filter_map(|&(id, opening)| Some((followed(id)?, opening))).collect();
+        let heard = |form, word| Heard { target: Target::GameForm(form), word, given: Given::Nothing };
+        let (stay, closed): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.game_open).into_iter().partition(|o| now.contains(&(o.form, o.opening)));
+        self.game_open = stay;
+        // (the one in front first, as they close)
+        let mut events: Vec<_> = closed.iter().rev().map(|o| heard(o.form, Word::Close)).collect();
+        for (form, opening) in now {
+            if !self.game_open.iter().any(|o| (o.form, o.opening) == (form, opening)) {
+                self.game_open.push(GameOpen { form, opening, commands: commands.to_vec() });
+                events.push(heard(form, Word::Open));
             }
         }
-        due
+        events
+    }
+
+    /// Whether the form is open, a mod's or the game's.
+    pub fn has(&self, target: Target) -> bool {
+        match target {
+            Target::Form(form) => self.is_open(form),
+            Target::GameForm(form) => self.game_open.iter().any(|o| o.form == form),
+            Target::Control(_) | Target::LineButton(_) => false,
+        }
+    }
+
+    /// Every open form: the game's, then the mods'.
+    pub fn all_open(&self) -> Vec<Target> {
+        let games = self.game_open.iter().map(|o| Target::GameForm(o.form));
+        games.chain(self.open.iter().map(|o| Target::Form(o.form))).collect()
     }
 
     /// The open forms, the one in front last.
