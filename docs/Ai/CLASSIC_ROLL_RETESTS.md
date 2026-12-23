@@ -5,7 +5,7 @@ On **997**, calling the army early cost more citizens and lost
 sooner on all four rolls. Avoiding long walks to repair a wall
 under fire saved 37 citizens during the first ten minutes after
 a changed order on two other maps. The latter result depended
-mostly on one game. The [fresh screen](CLASSIC_ROLL_PROTOCOL.md)
+mostly on one game. The [fresh screen](CLASSIC_ROLL_SCREEN.md)
 tests these ideas on different maps.
 
 ## What the historical games test
