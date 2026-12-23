@@ -274,7 +274,9 @@ Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / 
                 ai.forest_point), a hill within 35 tiles 35% (ai.hill_point), a choke point of the land by guard_chokepoint_percentage (ai.choke_point), a threatened
                 town by guard_town_percentage, a random point of the group's land). DEVIATIONS: the towns are
                 EEPlayer::AddUnitToTown's clusters of the own land buildings (16 tiles' reach), the hull their
-                bounding box (EETown's convex hull); a defence task reaches 12 tiles round its place (18 at a threat point). NOT STARTED:
+                bounding box (EETown's convex hull). If the two random coordinates name a missing tile, the
+                guard takes the box centre or the town's representative building (docs/Ai/CLASSIC_GUARD_POSTS.md).
+                A defence task reaches 12 tiles round its place (18 at a threat point). NOT STARTED:
                 the adjacent continents' step of the ladder. CheckRaids / Retaliate: PORTED (army.lua check_raids:
                 every 80 s once the first attack has started, fewer land buildings - no walls or farms, the queued
                 counted - than bonzai_attack_level: every group and a new one at a random enemy's most valuable
