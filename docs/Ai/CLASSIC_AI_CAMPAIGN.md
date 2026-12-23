@@ -2,11 +2,19 @@
 
 ## Retesting close decisions
 
+[The replacement trial on eight fresh maps](CLASSIC_EMERGENCY_TRAINING.md)
+saved 66 citizens in the ten minutes after the first order.
+Every map with a payment by the shared cutoff improved in
+that interval. By the cutoff the towns had lost 115 more
+citizens and 502 more military units. Only 144 of 947
+orders through this rule came with fewer than eight
+soldiers. Test an army limit and a threat check separately.
+
 [Holding 16 soldiers for another raid](CLASSIC_RAID_RETURN.md)
 cut three delays of 14–53 minutes to 51 seconds. All three
 new raids fled with zero hits. The combination with crew
 targeting won one extra game when timeouts were extended,
-but only one of four maps had a single order change. Keep
+but orders changed on only one of the four maps. Keep
 the ordinary transfers to the main land force.
 
 [Eight fresh metal maps](CLASSIC_METAL_SUPPLY.md) changed
@@ -31,7 +39,7 @@ half-income limit on the purchase, the land force grew from
 105 to 159 soldiers across four rolls at minute 150. Citizen
 deaths fell from 194 to 157. Raids fell too, military losses
 cost more and by minute 300 the town had fewer workers. Test
-both spending limits on other maps with ordinary docks.
+the narrower rules against the same ordinary docks.
 
 On [five selected maps](CLASSIC_METAL_JOBS.md) a local survey
 with a check for open jobs lifted iron deliveries 31% across

@@ -1281,3 +1281,58 @@ Separate the first ten minutes of exposure from the later
 outcome. A queued unit can still be blocked from emerging.
 If a rule fires and produces real improvements for the
 defenders, check it on fresh maps before adoption.
+
+## Follow the emergency purchases on other coasts
+
+In six ordinary games on two exposed maps, `landguard`
+issued just one extra order. The town lost 31 fewer
+citizens in the first ten minutes but had fewer soldiers
+and saw far less enemy pressure. That one result cannot
+show that the soldier saved them. `standin` acted in
+three games. In the ten minutes after the first purchase
+20 more citizens died. Later on there were 40 fewer
+reports without a soldier under threat. The eventual
+citizen toll was 38 lower across both maps.
+
+Test each Bronze rule unchanged on 1553–1560, with the
+same seat and four offsets as the early defense trials.
+Use ordinary Classic as control. These maps were set aside
+for defense studies and had no part in choosing either
+production rule. Use the last shared sample through 150
+minutes on each map. Extend one-sided timeouts. Require
+the new order and cost to match a payment. Compare the
+first ten minutes and the rest of the game, worker deaths
+and continued iron production, pressure, army strength,
+the cost of casualties, age arrivals and the lead in
+deposits after losses. Check whether one map or offset
+accounts for any improvement.
+
+## Stop buying replacements when the town is safe
+
+Across 1545–1552 the additional spending helped in the
+first ten minutes. With the original income projection
+the army paid for 947 soldiers through the new rule by the
+common cutoffs. Only 144 of those payments came with fewer
+than eight soldiers on hand. The town lost fewer workers
+early and more overall.
+
+Try two restrictions separately on the original projection.
+Keep the full age reserve, projected wait and two-citizen
+food check, ordinary relief, military queue check, unit
+requests, producer and ordinary docks. From Bronze
+through Middle, `eight` stops these extra purchases at
+eight soldiers. `pressure` stops whenever the detected
+threat is no stronger than the current army. Record army
+size, strength, threat, the troop and its payment.
+
+Start on 1546–1549, offsets zero and five. Include the
+heavy losses on 1546, the weaker military exchange on
+1548 and two other maps. Continue only rules which
+change orders. Complete the same eight maps and offsets
+as the broad spending rule before choosing a candidate.
+Use the ordinary player in the same seat, 150 minutes
+and paired timeout extensions. Track the same first ten
+minutes, troop strength, citizen losses on both sides,
+mine staffing, enemy pressure, advance payments, age
+timing and adjusted deposit lead. Another fresh test is
+needed for any promising change.
