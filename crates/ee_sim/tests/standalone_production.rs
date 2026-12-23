@@ -226,8 +226,17 @@ fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() 
     training_ground(&mut world);
     let class = world.unit_classes().handle_at(31);
     let store = WorldStore::new(world);
-    let request =
-        FindPlacement { point: [0.; 3], unit: 0, class, x: 7, y: 6, size: 2, rings: 1, flags: [false; 4], target: 0 };
+    let request = FindPlacement {
+        point: [0.; 3],
+        unit: None,
+        class,
+        x: 7,
+        y: 6,
+        size: 2,
+        rings: 1,
+        flags: [false; 4],
+        target: None,
+    };
     let mut matrix = [[0.; 4]; 4];
     assert!(!store.inspect(|sim_world| find_placement_of_in(&store, &request, &mut matrix, sim_world)));
     store.update(|world| world.set_standalone_rate(10, 1.));

@@ -184,14 +184,18 @@ fn to_seabed<H: UcHost + SeabedHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    let (complex, depth) = crate::units::uu_world::Dive::Placement(unit).sample(h.action_owner(), position, sim_world);
+    let (complex, depth) = crate::units::uu_world::Dive::Placement(crate::ids::UnitHandle::from_u64(unit)).sample(
+        h.action_owner(),
+        position,
+        sim_world,
+    );
     #[cfg(test)]
     let (complex, depth) = {
         let complex = h.complex_handle(unit, sim_world);
-        (complex, h.seabed(complex, position))
+        (crate::ids::UnitHandle::from_u64(complex), h.seabed(complex, position))
     };
     position[2] = depth;
-    h.place(complex, position, sim_world);
+    h.place(crate::ids::UnitHandle::opt_u64(complex), position, sim_world);
 }
 
 /// `SubmergedNavalCreateUnitAt(t, player, foundation, creator)`: the unit at the grounded point of `t`, then on the

@@ -360,6 +360,11 @@ fn quick_save_sets_the_destination_for_named_and_toolbar_actions() {
             fields.data.name = name.as_bytes().to_vec();
             fields.mIsLoad = load;
             let mut h = editor_script();
+            let quick_load = QuickLoad::of(&fields);
+            assert_eq!(quick_load.is_some(), load);
+            if let Some(quick_load) = quick_load {
+                quick_load.run(&mut h, &mut crate::sim_world::ReleasedWorld::new(crate::sim_world::cell()));
+            }
             Ga::new(&mut fields, &mut h).run(world);
             assert_eq!(h.names, [expected.as_bytes()]);
         }

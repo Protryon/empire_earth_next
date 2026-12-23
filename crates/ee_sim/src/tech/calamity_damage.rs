@@ -199,8 +199,16 @@ mod live {
             while let Some(unit) = self.units.pop() {
                 let member = UnitMembership { unit: UnitHandle::from_u64(unit), index: class.unit_set as usize };
                 let Some(target) = StormTarget::select(world, storm, member) else { continue };
-                let distance = uu_ffi::distance_squared_in(world, unit, target.complex);
-                let radius = uu_ffi::unit_radius_in(world, unit, target.complex);
+                let distance = uu_ffi::distance_squared_in(
+                    world,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    crate::ids::UnitHandle::from_u64(target.complex),
+                );
+                let radius = uu_ffi::unit_radius_in(
+                    world,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    crate::ids::UnitHandle::from_u64(target.complex),
+                );
                 if StormTarget::in_reach(distance, radius, class.radius) {
                     self.after_lightning = (!target.nature).then_some(unit);
                     let request = calamity_storm::lightning(world, [target.complex, unit], class.effects[2]);
@@ -245,8 +253,8 @@ mod live {
         let mut active = None;
         let mut graphic = None;
         let mut storm_remainder = None;
-        let _owner = step.owner;
-        while let Some(callback) = (|world: &mut crate::World| {
+        let owner = step.owner;
+        while let Some(callback) = owner.update_in(sim_world, |world| {
             if active.is_none() {
                 let (mut sweep, attacker, amount) = match &mut source {
                     Source::Earthquake(pulse) => match pulse.advance(world, step) {
@@ -305,8 +313,7 @@ mod live {
                     return Some(Callback::Observe(observation));
                 }
             }
-        })(sim_world)
-        {
+        }) {
             match callback {
                 Callback::Cracks => calamity_quake_fx::cracks(step, sim_world),
                 Callback::Observe(event) => event.emit(step.owner, sim_world),

@@ -150,7 +150,7 @@ pub(crate) struct SavedComplex(pub u32);
 
 impl UnitAddress for SavedComplex {
     fn handle(self, world: &crate::World) -> Option<UnitHandle> {
-        super::rec::complex_of(world, UnitHandle::from_u64(super::uu_cases::scenario_unit_in(world, self.0)))
+        super::rec::complex_of(world, super::uu_cases::scenario_unit_in(world, self.0))
     }
 }
 
@@ -290,7 +290,7 @@ impl ActionQueries<'_> {
     ) -> R {
         // Each action batch can queue presentation work. Resolve the actor
         // again after a callback before any subsequent batch.
-        apply(super::step::UnitStep::for_tick(sim_world, self.unit))
+        self.owner.update_in(sim_world, |world| apply(super::step::UnitStep::for_tick(world, self.unit)))
     }
     pub(crate) fn is_wall(&self, sim_world: &crate::World) -> bool {
         self.inspect(|_, _, class| Some(class.wall()), sim_world).unwrap_or_default()

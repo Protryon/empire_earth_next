@@ -1,0 +1,12 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4197,4 +4197,9 @@
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
++    if view.era >= ERA.copper and not memory.t.deathmatch and view.threat_strength > 0 then
++        local home = math.max(o.keep, (#pool.units * view.threat_strength + view.army_strength - 1) // view.army_strength)
++        n = math.min(n, #pool.units - home)
++        if n < 7 then return end
++    end
+     local ids = {}
+     for k = 1, n do

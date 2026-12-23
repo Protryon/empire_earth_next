@@ -1,112 +1,74 @@
-//! Game-owned events for keyboard bindings and queued editor actions.
+//! Events the shortcuts fire and the UI thread's queue delivers.
 use core::any::Any;
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
-
-use ee_data::keys::{IssuedKey, KeyIssuer};
+use std::sync::Arc;
 
 use crate::input::hotkeyobj::HotKey;
 
-ee_data::issued_keys! {
-    /// An event, from its creation until its last handle is released.
-    pub EventKey = UiEvent;
-}
-
-impl EventKey {
-    /// The key a numbered slot or operation of the scenario editor holds (0: none).
-    pub(crate) fn from_raw(raw: usize) -> Option<Self> {
-        core::num::NonZeroUsize::new(raw).map(Self::from_issued)
-    }
-}
-
-/// The offsets of `kind` and `code` are the ones the retired Windows harness reads.
-/// Game code names an event by its key and resolves it before accessing the event.
-#[repr(C)]
-pub(crate) struct Record {
-    reserved: [u8; 0x14],
-    kind: u32,
-    code: u32,
-    handler: Box<dyn Event>,
-}
-
-const _: () = assert!(core::mem::offset_of!(Record, kind) == 0x14);
-const _: () = assert!(core::mem::offset_of!(Record, code) == 0x18);
-
+/// What an event does.
 pub(crate) trait Event: Any + Send + Sync + core::fmt::Debug {
     /// Run on the form `form` (its key's word, 0 for none), fired by `trigger` or posted.
     fn process(&self, form: usize, trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32;
 }
 
-impl Record {
+/// An event, shared by the shortcuts and the queued posts that hold it.
+#[derive(Clone)]
+pub struct UiEvent(Arc<dyn Event>);
+
+impl core::fmt::Debug for UiEvent {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// The same event, not an equal one.
+impl PartialEq for UiEvent {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for UiEvent {}
+
+impl UiEvent {
+    pub(crate) fn new(event: impl Event) -> Self {
+        Self(Arc::new(event))
+    }
+
     pub(crate) fn process(&self, form: usize, trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32 {
-        self.handler.process(form, trigger, sim_world)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn handler<T: Event>(&self) -> Option<&T> {
-        (self.handler.as_ref() as &dyn Any).downcast_ref()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn diagnostics(&self) -> (u32, u32) {
-        (self.kind, self.code)
+        self.0.process(form, trigger, sim_world)
     }
 }
 
-/// Count the handles stored in editor jobs and shortcut slots separately
-/// from in-flight callbacks. An event stops resolving as soon as its last
-/// handle is released, even if one of its callbacks is still running.
-struct Entry {
-    owners: usize,
-    record: Arc<Record>,
-}
+/// The events of recorded calls and scripted hosts, which know them by number.
+#[cfg(test)]
+pub(crate) mod numbered {
+    use super::*;
 
-struct Events {
-    keys: KeyIssuer<EventKey>,
-    live: BTreeMap<EventKey, Entry>,
-}
+    #[derive(Debug)]
+    struct Numbered(usize);
 
-static EVENTS: Mutex<Events> = Mutex::new(Events { keys: KeyIssuer::new(), live: BTreeMap::new() });
-
-fn events() -> MutexGuard<'static, Events> {
-    EVENTS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-pub(crate) fn event_new(kind: u32, code: u32, handler: impl Event) -> EventKey {
-    let record = Arc::new(Record { reserved: [0; 0x14], kind, code, handler: Box::new(handler) });
-    let mut events = events();
-    let key = events.keys.issue();
-    events.live.insert(key, Entry { owners: 1, record });
-    key
-}
-
-pub(crate) fn retain(event: EventKey) {
-    if let Some(entry) = events().live.get_mut(&event) {
-        entry.owners = entry.owners.checked_add(1).expect("event reference count overflow");
-    }
-}
-
-pub(crate) fn release(event: EventKey) {
-    let removed = {
-        let mut events = events();
-        let Some(entry) = events.live.get_mut(&event) else { return };
-        entry.owners -= 1;
-        if entry.owners != 0 {
-            return;
+    impl Event for Numbered {
+        fn process(&self, _: usize, _: Option<HotKey>, _: &mut ee_sim::World) -> i32 {
+            0
         }
-        events.live.remove(&event)
-    };
-    // Scenario cleanup may itself post or release an event.
-    drop(removed);
-}
+    }
 
-pub(crate) fn lookup(event: EventKey) -> Option<Arc<Record>> {
-    events().live.get(&event).map(|e| Arc::clone(&e.record))
-}
+    impl UiEvent {
+        pub(crate) fn numbered(number: usize) -> Self {
+            Self::new(Numbered(number))
+        }
 
-pub(crate) fn process(event: EventKey, form: usize, trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32 {
-    // No registry guard survives into a callback, which may destroy the binding.
-    lookup(event).map_or(0, |event| event.process(form, trigger, sim_world))
+        pub(crate) fn number(&self) -> usize {
+            self.handler::<Numbered>().expect("a numbered event").0
+        }
+
+        pub(crate) fn handler<T: Event>(&self) -> Option<&T> {
+            (self.0.as_ref() as &dyn Any).downcast_ref()
+        }
+
+        pub(crate) fn holders(&self) -> usize {
+            Arc::strong_count(&self.0)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -114,50 +76,20 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    /// Releases its own event, then fires the next one.
     #[derive(Debug)]
-    struct Probe {
-        dropped: Arc<AtomicBool>,
-        own: std::sync::OnceLock<EventKey>,
-        next: Option<EventKey>,
-    }
+    struct Probe(Arc<AtomicBool>);
 
     impl Drop for Probe {
         fn drop(&mut self) {
-            self.dropped.store(true, Ordering::SeqCst);
+            self.0.store(true, Ordering::SeqCst);
         }
     }
 
     impl Event for Probe {
-        fn process(&self, _: usize, _: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32 {
-            let own = *self.own.get().unwrap();
-            release(own);
-            assert!(lookup(own).is_none());
-            assert!(!self.dropped.load(Ordering::SeqCst));
-            if let Some(next) = self.next {
-                assert_eq!(process(next, 0, None, sim_world), 73);
-            }
+        fn process(&self, _: usize, _: Option<HotKey>, _: &mut ee_sim::World) -> i32 {
+            assert!(!self.0.load(Ordering::SeqCst));
             73
         }
-    }
-
-    fn probe(dropped: &Arc<AtomicBool>, next: Option<EventKey>) -> EventKey {
-        let event = event_new(3, 42, Probe { dropped: Arc::clone(dropped), own: Default::default(), next });
-        lookup(event).unwrap().handler::<Probe>().unwrap().own.set(event).unwrap();
-        event
-    }
-
-    #[test]
-    fn callback_survives_release_of_the_last_control_reference() {
-        let sim_world = &mut ee_sim::World::new();
-        let dropped = Arc::new(AtomicBool::new(false));
-        let event = probe(&dropped, None);
-        let fields = lookup(event).unwrap();
-        assert_eq!(fields.diagnostics(), (3, 42));
-        assert!(fields.handler::<Probe>().is_some());
-        drop(fields);
-        assert_eq!(process(event, 0, None, sim_world), 73);
-        assert!(dropped.load(Ordering::SeqCst));
     }
 
     #[test]
@@ -166,63 +98,32 @@ mod tests {
         let ui = EeScreensUserInterfaceFields::default();
         let replacement = EeScreensUserInterfaceFields::default();
         let dropped = Arc::new(AtomicBool::new(false));
-        let event = probe(&dropped, None);
-        let a = ui.queue_event(event).unwrap();
-        let b = ui.queue_event(event).unwrap();
-        release(event);
+        let event = UiEvent::new(Probe(Arc::clone(&dropped)));
+        let a = ui.queue_event(event.clone());
+        let b = ui.queue_event(event);
         assert!(!dropped.load(Ordering::SeqCst));
         assert!(replacement.take_event(a).is_none());
-        assert!(ui.take_event(a).is_some());
+        assert_eq!(ui.take_event(a).unwrap().process(0, None, &mut ee_sim::World::new()), 73);
         assert!(ui.take_event(a).is_none());
         assert_ne!(a, b);
         assert!(!dropped.load(Ordering::SeqCst));
         drop(ui);
         assert!(dropped.load(Ordering::SeqCst));
     }
-
-    #[test]
-    fn queued_owner_can_release_itself_and_dispatch_another_event() {
-        let sim_world = &mut ee_sim::World::new();
-        let first = Arc::new(AtomicBool::new(false));
-        let second = Arc::new(AtomicBool::new(false));
-        let nested = probe(&second, None);
-        let event = probe(&first, Some(nested));
-        retain(event);
-        release(event);
-        assert_eq!(process(event, 0, None, sim_world), 73);
-        assert!(first.load(Ordering::SeqCst));
-        assert!(second.load(Ordering::SeqCst));
-        assert_eq!(process(event, 0, None, sim_world), 0);
-        // a released key is not issued again
-        let later = probe(&first, None);
-        assert_ne!(later, event);
-        release(later);
-    }
 }
 
-/// Bindings retain the events they can fire, independently of the active form.
+/// The shortcuts whose events run on the form they are bound to.
 pub(crate) mod shortcuts {
-    use super::EventKey;
-    use crate::input::{
-        hotkeyobj::{self, EeUiHotKey, HotKey, HotKeyHost},
-        shortcut_table::EventCall,
-    };
+    use super::UiEvent;
+    use crate::input::hotkeyobj::{self, EeUiHotKey, HotKey, HotKeyHost};
 
     #[derive(Debug)]
     struct Bindings;
 
     impl HotKeyHost for Bindings {
-        fn event_call(&self, _: HotKey, event: EventKey, call: EventCall) {
-            match call {
-                EventCall::Reference => super::retain(event),
-                EventCall::Dereference => super::release(event),
-                EventCall::Initialize | EventCall::Uninitialize => {}
-            }
-        }
-
-        fn process(&self, key: HotKey, event: EventKey, sim_world: &mut ee_sim::World) {
+        fn process(&self, key: HotKey, event: &UiEvent, sim_world: &mut ee_sim::World) {
             if let Some(binding) = hotkeyobj::hotkey(key) {
-                super::process(event, binding.form(), Some(key), sim_world);
+                event.process(binding.form(), Some(key), sim_world);
             }
         }
     }
@@ -267,14 +168,15 @@ pub(crate) mod shortcuts {
         }
 
         let probe = Arc::new(());
-        let event = super::event_new(3, 42, RemoveSelf(Arc::clone(&probe)));
+        let event = UiEvent::new(RemoveSelf(Arc::clone(&probe)));
         let source = new();
         hotkeyobj::hotkey(source).unwrap().set_event(HotKeyEvent::JustPressed, Some(event));
-        super::release(event);
         let bound = copy(0x50, Some(source));
         EeUiHotKey::destroy(source);
         assert_eq!(Arc::strong_count(&probe), 2);
-        Bindings.process(bound, event, sim_world);
+        let event = hotkeyobj::hotkey(bound).unwrap().event(HotKeyEvent::JustPressed).unwrap();
+        Bindings.process(bound, &event, sim_world);
+        drop(event);
         assert!(hotkeyobj::hotkey(bound).is_none());
         assert_eq!(Arc::strong_count(&probe), 1);
     }

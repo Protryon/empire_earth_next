@@ -127,6 +127,19 @@ pub fn um_sin(angle: f32) -> f32 {
     um_cos(HALF_PI - angle)
 }
 
+/// [`um_sin`] and [`um_cos`] of 0: the table's middle entry and its first.
+const SIN_COS_ZERO: (f32, f32) = (f32::from_bits(UM_COS_BITS[UM_COS_BITS.len() / 2]), f32::from_bits(UM_COS_BITS[0]));
+
+/// [`um_sin`] and [`um_cos`] of one angle. Most pitches and rolls are 0, which needs no look at the table.
+#[inline]
+pub(crate) fn um_sin_cos(angle: f32) -> (f32, f32) {
+    if angle == 0.0 {
+        SIN_COS_ZERO
+    } else {
+        (um_sin(angle), um_cos(angle))
+    }
+}
+
 /// `UMArcCos`: the table below 0.9995, a series up to 1, 0 above 1; values below -1 are clamped.
 pub fn um_arccos(value: f32) -> f32 {
     let mut value = value;
@@ -253,6 +266,15 @@ pub fn tables_digest() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sine_and_cosine_of_zero_are_the_table_s() {
+        for zero in [0.0f32, -0.0] {
+            let table = (um_sin(zero).to_bits(), um_cos(zero).to_bits());
+            let (sin, cos) = um_sin_cos(zero);
+            assert_eq!((sin.to_bits(), cos.to_bits()), table);
+        }
+    }
 
     /// FNV-1a over `sCosTable` then `sArcCosTable` (UMTables.h), from `rmap_dump --tables` (R3.4).
     const TABLES_DIGEST: u64 = 0xbca1_7df0_a7ca_d6c2;

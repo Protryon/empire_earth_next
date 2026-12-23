@@ -198,6 +198,20 @@ pub struct GraphicsWorker {
 /// The most render objects drawn; a further one is ignored.
 const RENDER_OBJECTS: usize = 16;
 
+impl GraphicsWorker {
+    pub(crate) fn new(signals: Arc<GraphicsSignals>) -> Self {
+        Self {
+            mIsQuitting: false,
+            mIsSlowPlayback: false,
+            lock_mode: 0,
+            signals,
+            session: None,
+            mRenderObjects: Vec::new(),
+            frame: Default::default(),
+        }
+    }
+}
+
 impl core::fmt::Debug for GraphicsWorker {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("worker")
@@ -617,15 +631,7 @@ pub fn construct_direct(
         queue_done: Some(Event::new(true)),
         ..Default::default()
     });
-    let worker = GraphicsWorker {
-        mIsQuitting: false,
-        mIsSlowPlayback: false,
-        lock_mode: 0,
-        signals: Arc::clone(&state),
-        session: Some((owner, shared)),
-        mRenderObjects: Vec::new(),
-        frame: Default::default(),
-    };
+    let worker = GraphicsWorker { session: Some((owner, shared)), ..GraphicsWorker::new(Arc::clone(&state)) };
     // The scheduler makes the thread's queue before it starts the thread.
     let (queue, own_queue) = std::sync::mpsc::channel();
     let thread = ee_base::ts::SCHEDULER
@@ -701,15 +707,7 @@ mod tests {
     }
 
     fn worker() -> GraphicsWorker {
-        GraphicsWorker {
-            signals: Arc::default(),
-            session: None,
-            mIsQuitting: false,
-            mIsSlowPlayback: false,
-            lock_mode: 0,
-            mRenderObjects: Vec::new(),
-            frame: Default::default(),
-        }
+        GraphicsWorker::new(Arc::default())
     }
 
     /// A graphics thread's queue with these messages waiting.

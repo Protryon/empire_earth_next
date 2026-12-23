@@ -12,7 +12,7 @@
 use super::*;
 use crate::hud::main_game::{
     self, Numbered, EE_SCREENS_GAME_MG_COPY_BITMAPS, EE_SCREENS_GAME_MG_SELECTED_COMMAND,
-    EE_SCREENS_GAME_MG_SET_FORMATION, EE_SCREENS_MG_FORMATION,
+    EE_SCREENS_GAME_MG_SET_FORMATION,
 };
 
 const GOLDEN: &[u8] = include_bytes!("../golden_camera.txt");
@@ -203,18 +203,30 @@ fn read_state(w: &mut World, line: &str) {
     }
 }
 
-fn event_of(kind: &str) -> u32 {
-    match kind {
-        "disable" => EE_SCREENS_CAM_DISABLE_MOUSE_MOVE,
-        "enable" => EE_SCREENS_CAM_ENABLE_MOUSE_MOVE,
-        "revolve" => EE_SCREENS_CAM_REVOLVE,
-        "rotate" => EE_SCREENS_CAM_ROTATE,
-        "wheel" => EE_SCREENS_CAM_WHEEL_ZOOM,
-        _ if kind.starts_with("scroll") => EE_SCREENS_CAM_SCROLL_UP + kind[6..].parse::<u32>().unwrap(),
-        _ if kind.starts_with("zoom") => EE_SCREENS_CAM_ZOOM_IN + kind[4..].parse::<u32>().unwrap(),
-        _ if kind.starts_with("formation") => EE_SCREENS_MG_FORMATION + kind[9..].parse::<u32>().unwrap(),
-        other => panic!("no kind {other}"),
+const VIEWS: [View; 2] = [View::Game, View::Editor];
+
+/// A driver's kind: a camera event, or a formation button of the main game form.
+enum Kind {
+    Camera(CameraEvent),
+    Formation(u32),
+}
+
+fn event_of(kind: &str) -> Kind {
+    use ScrollDirection::*;
+    let number = |prefix: &str| kind.strip_prefix(prefix).map(|n| n.parse::<usize>().unwrap());
+    if let Some(formation) = number("formation") {
+        return Kind::Formation(formation as u32);
     }
+    Kind::Camera(match kind {
+        "disable" => CameraEvent::Freeze(true),
+        "enable" => CameraEvent::Freeze(false),
+        "revolve" => CameraEvent::Revolve,
+        "rotate" => CameraEvent::Rotate,
+        "wheel" => CameraEvent::Wheel,
+        "zoom0" => CameraEvent::Zoom { out: false },
+        "zoom1" => CameraEvent::Zoom { out: true },
+        _ => CameraEvent::Scroll([Up, Down, Left, Right][number("scroll").unwrap_or_else(|| panic!("no kind {kind}"))]),
+    })
 }
 
 #[test]
@@ -250,14 +262,14 @@ fn golden_camera() {
         match kind {
             "grab" => {
                 w.form = form(what);
-                event = Some(EE_SCREENS_CAM_GRAB_MAIN + w.form as u32);
+                event = Some(Kind::Camera(CameraEvent::Grab(VIEWS[w.form])));
             }
             "mousemove" => {
                 w.form = form(what);
                 let name = &what[FORMS[w.form].len() + 1..];
                 assert_eq!(name, w.shown(w.form), "case {n}");
                 if let Some(g) = GRAB_NAMES.iter().position(|g| *g == name) {
-                    event = Some(EE_SCREENS_CAM_GRAB_MAIN + g as u32);
+                    event = Some(Kind::Camera(CameraEvent::Grab(VIEWS[g])));
                 } else if name != "null" {
                     w.out.push("  dummy run".into());
                     w.out.push("  result 0".into());
@@ -276,10 +288,14 @@ fn golden_camera() {
         }
         kinds.insert(kind.to_string());
         if let Some(event) = event {
-            let result = if (EE_SCREENS_MG_FORMATION..EE_SCREENS_MG_FORMATION + 8).contains(&event) {
-                main_game::dispatch(&mut w, event, sim_world).unwrap()
-            } else {
-                dispatch(&mut w, &grabs, event, sim_world).unwrap()
+            let result = match event {
+                Kind::Formation(formation) => {
+                    main_game::dispatch(&mut w, main_game::MainGameEvent::Formation(formation), sim_world)
+                }
+                Kind::Camera(event) => {
+                    dispatch(&mut w, &grabs, event, sim_world);
+                    0
+                }
             };
             w.out.push(format!("  result {result}"));
         }

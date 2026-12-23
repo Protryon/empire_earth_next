@@ -75,8 +75,8 @@ impl<T: Numbered> ButtonHost for T {
     fn is_command(&mut self) -> bool {
         self.o(IS_COMMAND) != 0
     }
-    fn button(&mut self) -> u32 {
-        self.o(BUTTON) as u32
+    fn button(&mut self) -> Option<Command> {
+        Some(Command::from_button(self.o(BUTTON) as u32))
     }
     fn node_present(&mut self, _: &World) -> bool {
         self.o(71) != 0
@@ -184,13 +184,13 @@ impl<T: Numbered> ButtonHost for T {
     fn trade_price(&mut self, trade: Trade, _: &World) -> i64 {
         self.op(68, trade.resource, trade.sell.into(), 0)
     }
-    fn trade(&mut self, button: u32) -> Option<Trade> {
+    fn trade(&mut self, trade: Trade) -> Option<Trade> {
         let helping = self.helping();
-        let decoded = self.op(DECODE_TRADE, button.into(), helping.into(), 0);
+        let decoded = self.op(DECODE_TRADE, Command::Trade(trade).button().into(), helping.into(), 0);
         (helping || decoded >= 0).then_some(Trade { resource: decoded >> 1, sell: decoded & 1 != 0 })
     }
-    fn can_afford_trade(&mut self, button: u32, _: &mut World) -> bool {
-        self.a(CAN_AFFORD_TRADE, button.into()) != 0
+    fn can_afford_trade(&mut self, trade: Trade, _: &mut World) -> bool {
+        self.a(CAN_AFFORD_TRADE, Command::Trade(trade).button().into()) != 0
     }
     fn shift_held(&mut self) -> bool {
         self.o(SHIFT) != 0
@@ -238,17 +238,18 @@ impl<T: Numbered> ButtonHost for T {
     fn set_pointer(&mut self, pointer: i64, _: &mut World) {
         self.a(15, pointer);
     }
-    fn set_ui_state(&mut self, state: i64, _: &mut World) {
-        self.a(16, state);
+    fn set_ui_state(&mut self, mode: MouseMode, _: &mut World) {
+        self.a(16, crate::hud::main_form::golden::mode_state(mode));
     }
     fn show_cancel(&mut self) {
         self.o(17);
     }
-    fn start_patrol(&mut self, _: &mut World) {
-        self.o(19);
-    }
-    fn start_flare(&mut self, _: &mut World) {
-        self.o(20);
+    fn start_targeting(&mut self, mode: MouseMode, _: &mut World) {
+        match mode {
+            MouseMode::Heal => self.o(19),
+            MouseMode::Convert => self.o(20),
+            _ => panic!("{mode:?}"),
+        };
     }
     fn start_wall(&mut self, _: &mut World) {
         self.o(36);
@@ -478,9 +479,13 @@ fn a_refusal_waits_for_the_interval() {
 
 #[test]
 fn the_market_buttons() {
-    assert_eq!(decode_trade(0x5db), None);
-    assert_eq!(decode_trade(0x5e4), None);
-    let all: Vec<_> = (0x5dc..=0x5e3).map(|b| decode_trade(b).unwrap()).map(|t| (t.resource, t.sell)).collect();
+    let trade = |button| match Command::from_button(button) {
+        Command::Trade(trade) => Some((trade.resource, trade.sell)),
+        _ => None,
+    };
+    assert_eq!(trade(0x5db), None);
+    assert_eq!(trade(0x5e4), None);
+    let all: Vec<_> = (0x5dc..=0x5e3).map(|button| trade(button).unwrap()).collect();
     assert_eq!(all, [(2, false), (3, false), (4, false), (6, false), (2, true), (3, true), (4, true), (6, true)]);
     // a sale takes 100 of the resource, a purchase its price in gold
     assert_eq!(Trade { resource: 6, sell: true }.needs(70), (6, 100));

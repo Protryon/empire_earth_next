@@ -3,6 +3,7 @@
 //! Session decisions and message order live in ee_sim::netmsg::session.
 
 use crate::app::game_options::EeAppOptionsPlayerFields;
+use crate::ui_runtime::game_event::UiEvent;
 
 use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::session::*;
@@ -547,7 +548,7 @@ impl SessHost for session_objs::Frame {
         while !physics.worker().rts.timer_running() {
             ee_base::plat_core::time::sleep(1);
         }
-        super::msg_direct::main_form_set_ui_state(0, sim_world);
+        super::msg_direct::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
     }
 
     fn lobby_player(&mut self, slot: i64) {
@@ -563,10 +564,8 @@ impl SessHost for session_objs::Frame {
         post(super::app_direct::server_migration_action(), sim_world);
     }
     fn post_pause(&mut self) {
-        if let Some(event) = sd::new_screen_event(crate::hud::main_game::EE_SCREENS_MG_PAUSE) {
-            super::msg_direct::ui_post_event(event);
-            crate::ui_runtime::game_event::release(event);
-        }
+        use crate::{hud::main_game::MainGameEvent, ui_runtime::cpp_events::ScreenEvent};
+        super::msg_direct::ui_post_event(UiEvent::new(ScreenEvent::Game(MainGameEvent::Pause)));
     }
     fn display(&mut self, text: i64, cancel: bool, flag: bool) {
         display(text, cancel, flag);

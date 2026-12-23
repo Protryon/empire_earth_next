@@ -26,6 +26,31 @@ def fall(t, unit="citizen", match="id=8", seat=1, owner=None):
 
 
 class RaidPartiesTests(unittest.TestCase):
+    def test_delivery_history_follows_the_victim_across_raids(self):
+        def receipt(t, kind, amount=15, player=1, unit=8):
+            return f"EE-AI {t} p{player} - deposit unit={unit} res={kind} amount={amount}"
+
+        for when, changed, expected in (
+            (300001, [], (1, 1, 0, 1, 1)),
+            (300002, [], (0, 0, 0, 0, 0)),
+            (20, [receipt(4, 3)], (1, 0, 0, 0, 0)),
+            (20, [receipt(6, 6), receipt(7, 3, amount=0)], (1, 0, 1, 1, 1)),
+            (20, [receipt(4, 6, player=2), receipt(5, 6, unit=10)], (1, 1, 0, 1, 1)),
+        ):
+            events = [receipt(1, 5), *changed, *launch(), hit(when), fall(when).replace("doing=gold", "doing=move")]
+            row, = raid_parties.measure(events, 2, None, recent_work=True)
+            self.assertEqual(tuple(row[k] for k in raid_parties.RecentWork.fields), expected)
+            ordinary, = raid_parties.measure(events, 2, None)
+            self.assertEqual((row["gold"], row["iron"], row["citizens"]), (0, 0, 1))
+            self.assertEqual(ordinary, {k: v for k, v in row.items() if k not in raid_parties.RecentWork.fields})
+
+    def test_credit_mine_worker_once_and_require_receipts(self):
+        events = ["EE-AI 8 p1 - deposit unit=8 res=5 amount=15", *launch(), hit(11), fall(11)]
+        row, = raid_parties.measure(events, 2, None, recent_work=True)
+        self.assertEqual((row["gold"], row["last_gold"], row["metal_at_work_or_recent"]), (1, 1, 1))
+        with self.assertRaisesRegex(ValueError, "no positive opponent deposits"):
+            list(raid_parties.measure(events[1:], 2, None, recent_work=True))
+
     def test_pushes_follow_upgrades_and_ignore_raid_logs(self):
         lines = [
             note(5, "classic_lua push.edge ready=900 top=30 all=90"),

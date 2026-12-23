@@ -227,9 +227,9 @@ pub struct ResolvedCast {
 /// installed map alone can also be a staged load, before header publication.
 pub(crate) fn cast_unit(world: &crate::World, id: u32) -> u64 {
     if crate::units::rec::standalone_orders(world) {
-        crate::units::uu_cases::scenario_unit_in(world, id)
+        crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::scenario_unit_in(world, id))
     } else {
-        crate::units::uu_cases::world_unit_in(world, id)
+        crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in(world, id))
     }
 }
 
@@ -1429,7 +1429,7 @@ where
     /// A registered cast can be observed again during the next effect.
     pub(super) fn commit(&self, sim_world: &mut crate::World) {
         if self.active.is_some() {
-            self.commit_in(sim_world);
+            self.owner.update_in(sim_world, |world| self.commit_in(world));
         }
     }
 
@@ -1681,7 +1681,7 @@ impl Calamities {
             }
             #[cfg(not(test))]
             let mut spell = None;
-            let next = (|world: &mut crate::World| {
+            let next = owner.update_in(sim_world, |world| {
                 #[cfg(not(test))]
                 if let Some((handle, mut change)) = sight.take() {
                     change.apply_in(world);
@@ -1755,7 +1755,7 @@ impl Calamities {
                 }
                 scope.finish(&world.calamity_classes, &mut world.active_casts);
                 Break(true)
-            })(sim_world);
+            });
             match next {
                 Break(found) => return found,
                 #[cfg(not(test))]

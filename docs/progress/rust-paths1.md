@@ -36,9 +36,10 @@ git grep -hP "$Q" <commit> -- 'crates/ee_sim/src/units/cu_*' | wc -l
 
 | Files | Before (`c7c21f381d`) | Now |
 | --- | ---: | ---: |
-| `cu_*` | 815 | 24 |
+| `cu_*` | 815 | 23 |
+| `uu*` | 742 | 57 |
 
-Of the 24 left in `cu_*`, 13 are the host of the AI conditions (`UaiHost`, lane `rust-players1`), 3 are patrol groups, 2 are continent numbers, 2 are counts and 2 are graphics. The others are a test helper and the list of waiting workers that `uu_body` shuffles.
+Of the 23 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lane `rust-players1`), 3 are patrol groups, 2 are continent numbers, 2 are counts and 2 are graphics. The others are a test helper and the list of waiting workers that `uu_body` shuffles. The 57 left in `uu*` are lists of units (`Vec<u64>`, `&[u64]`), which many files outside this lane fill and read, continent numbers, and the test hosts' own maps.
 
 ## Done
 
@@ -51,6 +52,8 @@ Of the 24 left in `cu_*`, 13 are the host of the AI conditions (`UaiHost`, lane 
 4. `formations/`, `geom/` and `rmap/` name units and players by their handles. A group still lists its units as `u64`, so `formations::units::members_of` turns such a list into handles: it goes when `Group::units` is typed. A path request owns its members now, instead of borrowing the group's list. The random map's players are `Option<PlayerHandle>`, up to the two callers in `ee_game` that build the list.
 
 5. `cu_*` (the complex unit) names units by `Option<UnitHandle>`, players by `Option<PlayerHandle>` and towns by `Option<TownHandle>`. A link from one unit to another (container, holder, home base, cargo slot and so on) used to be read as a number through `Query`. Those links are now `LinkedUnit`, a query of its own that answers `Option<UnitHandle>`. `UnitStep::handle` and the lookups in `rec.rs` are typed too. The callers in the rest of `units/` and in `ee_game` and `ee_render` convert in the call.
+
+6. `uu*` (placement, searches, conversion, walls, lines of sight) names units and players by their handles. A blocker of a line is `Option<Option<UnitHandle>>`: none asked for, or a wall that no unit stands for. The search for a free farm answers with one `Option`, because only a unit's record has a farm's class. `FindPlacement` names its unit and target by handle. The lists of units that these functions fill are still numbers.
 
 ## Left for others
 

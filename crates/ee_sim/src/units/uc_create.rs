@@ -792,7 +792,7 @@ impl FarmPlot {
         }
         let Some(plot) = Self::at(world, player, kind, center) else { return 0 };
         plot.count_available(explored, |at| {
-            super::uu_ffi::block_takes_at(world, player, kind as i32, at, [plot.size; 2])
+            super::uu_ffi::block_takes_at(world, PlayerHandle::from_u64(player), kind as i32, at, [plot.size; 2])
         })
     }
 
@@ -986,14 +986,14 @@ impl RemainsSite {
     fn placement(self, unit: u64) -> (FindPlacement, GeTransformation) {
         let request = FindPlacement {
             point: position(&self.transform),
-            unit: 0,
+            unit: None,
             class: Some(self.class),
             x: self.tile[0] as u32,
             y: self.tile[1] as u32,
             size: self.size,
             rings: 1,
             flags: [!self.human, false, false, false],
-            target: unit,
+            target: crate::ids::UnitHandle::from_u64(unit),
         };
         (request, self.transform)
     }
@@ -1010,7 +1010,7 @@ fn spawn_placed_remains(
     if t.m[2][3] <= 0.0 || t.m[2][3].is_nan() {
         t.m[2][3] = 0.3;
     }
-    let id = h.unit_player_id(p.target, sim_world) as i32;
+    let id = h.unit_player_id(crate::ids::UnitHandle::opt_u64(p.target), sim_world) as i32;
     h.spawn_at(p.class, None, t.m, id, sim_world);
 }
 
@@ -1127,11 +1127,10 @@ impl Projectile {
         loop {
             // Resolve the launcher's complex link only at entry. Keep the
             // original recipient across order and final-release callbacks.
-            let (complex, next) = {
-                let world = &mut *sim_world;
+            let (complex, next) = owner.update_in(sim_world, |world| {
                 let complex = *recipient.get_or_insert_with(|| super::rec::complex_handle_in(world, shot));
                 (complex, arming.advance(super::step::UnitStep::for_tick(world, complex), stage))
-            };
+            });
             stage = match next {
                 ArmResult::Release(link, last) => {
                     #[cfg(not(test))]
@@ -1403,7 +1402,7 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
     let mut stage = if turret { ShotStage::Mount } else { ShotStage::Tile(out.flaming != 0) };
     loop {
         #[cfg(not(test))]
-        let call = pass.advance(sim_world, stage);
+        let call = h.action_owner().update_in(sim_world, |world| pass.advance(world, stage));
         #[cfg(test)]
         let call = pass.recorded(h, stage, sim_world);
         let unit = source.unit;
@@ -1446,8 +1445,8 @@ fn fire<H: PlacementHost + UcCreateRust + ?Sized>(
                 #[cfg(not(test))]
                 crate::units::uu_body::game::transfer_passengers(
                     h.action_owner(),
-                    recipient,
-                    UnitHandle::opt_u64(unit),
+                    UnitHandle::from_u64(recipient),
+                    unit,
                     sim_world,
                 );
                 #[cfg(test)]
@@ -1855,7 +1854,14 @@ pub mod game {
             size: i32,
             sim_world: &crate::World,
         ) -> bool {
-            crate::units::uu_ffi::block_takes_in(self.records.owner, player, unit_type, at, [size; 2], sim_world)
+            crate::units::uu_ffi::block_takes_in(
+                self.records.owner,
+                PlayerHandle::from_u64(player),
+                unit_type,
+                at,
+                [size; 2],
+                sim_world,
+            )
         }
     }
     pub(crate) fn replant(

@@ -4,7 +4,7 @@ use crate::gamecpp::game_actions_cpp_host as game;
 use crate::sim_world::ReleasedWorld;
 use ee_sim::world::game_hooks::SharedWorld;
 
-use crate::commands::game_actions::ActionKind;
+use crate::commands::game_actions_ffi::Preparation;
 use crate::commands::queue::{Action, ActionHost, Actions, LobbyTransition, MinimapAction};
 
 /// The UI thread's queue (one user interface).
@@ -40,14 +40,20 @@ impl ActionHost for Host {
         crate::ui_host::ui_calls::with_action_batch(&mut crate::ui_host::game_cpp::Ffi, || run(self));
     }
 
-    // Before a new host is chosen the ticks still owed are played, and each takes the World.
     fn needs_preparation(&mut self, action: Action) -> bool {
-        game::with_fields(action, |r| r.mKind == ActionKind::Migration).unwrap_or(false)
+        preparation(action).is_some()
     }
 
-    fn prepare(&mut self, _: Action, world: &mut ReleasedWorld<'_>) {
-        self.0.expect("action session").physics().run_owed_ticks(world);
+    fn prepare(&mut self, action: Action, world: &mut ReleasedWorld<'_>) {
+        // the action's fields are free again before anything waits
+        if let Some(preparation) = preparation(action) {
+            preparation.run(self.0.expect("action session"), world);
+        }
     }
+}
+
+fn preparation(action: Action) -> Option<Preparation> {
+    game::with_fields(action, |r| Preparation::of(r)).flatten()
 }
 
 /// Queue an action with a reference independent of the posting thread.

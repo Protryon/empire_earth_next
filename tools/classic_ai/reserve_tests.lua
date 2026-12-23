@@ -15,6 +15,7 @@ print = function(line) lines[#lines + 1] = line end
 function U.workers() return 150 end
 function U.reserve_share() return share, bronze end
 ai = {
+    get = dofile("tools/classic_ai/unit_columns.lua"),
     unit = function(id) return people[id] end,
     units = function(q) return q.category == "citizen" and {1, 2} or {} end,
     reach = function() return true end,

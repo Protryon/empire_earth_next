@@ -91,10 +91,8 @@ impl ActionHost for Host<'_> {
     fn open_save_screen(&mut self, scenario: bool) {
         use crate::menu::save_load::{EE_SCREENS_SL_SAVE_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_SCENARIO};
         let screen = if scenario { EE_SCREENS_SL_SAVE_SCREEN_SCENARIO } else { EE_SCREENS_SL_SAVE_SCREEN_GAME };
-        if let Some(event) = crate::ui_runtime::cpp_events::screen_event(screen, 0, 0) {
-            crate::ui_runtime::ui_objects::ui_post_event(event);
-            crate::ui_runtime::game_event::release(event);
-        }
+        let event = crate::ui_runtime::cpp_events::ScreenEvent::Screen(screen);
+        crate::ui_runtime::ui_objects::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(event));
     }
     fn fill_tech_list(&mut self, left: bool, first: i32, last: i32, world: &mut World) {
         use crate::editor::editor_players::tech::{live::transfer, Side};
@@ -118,17 +116,6 @@ impl ActionHost for Host<'_> {
         world.units().get(id)?.rts.mPlayer.or(PlayerId::from_index(0))
     }
 
-    fn pause(&mut self) {
-        use crate::input::input_direct::{world_write_lock, world_write_unlock};
-        crate::gamecpp::gfx_resume_pause(false);
-        world_write_unlock();
-        crate::frame::leave();
-        while !crate::rts::graphics::is_paused() {
-            ee_base::plat_core::time::sleep(1);
-        }
-        crate::frame::enter();
-        world_write_lock();
-    }
     fn reset_world(&mut self, world: &mut World) {
         let owner = self.live_world();
         crate::gamecpp::world::reset(owner, world);
@@ -317,14 +304,7 @@ impl ActionHost for Host<'_> {
                 ee_sim::ids::PlayerHandle::from_raw(player).expect("a player with a technology tree"),
             ),
             WallPlacement::Complete(&mut |unit, world| {
-                ee_sim::units::cu_body::game::set_built(
-                    owner,
-                    ee_sim::ids::UnitHandle::from_u64(unit),
-                    true,
-                    false,
-                    true,
-                    world,
-                );
+                ee_sim::units::cu_body::game::set_built(owner, unit, true, false, true, world);
             }),
             true,
             &mut Vec::new(),

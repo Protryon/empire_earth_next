@@ -53,7 +53,6 @@ pub(crate) const COLLISION_SPHERE_MODE: i32 = 0;
 /// `kEECPChoiceClassic`.
 const ENGINE_CLASSIC: u32 = 0;
 /// the resource strings (ee/EEStringIDs.h; EEMessage.cpp static_asserts them)
-const IDS_LOADING: i64 = 30663;
 const IDS_SAVING_GAME_AS: i64 = 30661;
 const IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME: i64 = 30612;
 const IDS_NEW_HOST_ESTABLISHED: i64 = 30634;
@@ -297,7 +296,7 @@ fn load_main_screen(
                 f.mInfoBlinking = false;
                 f.mIsButtonBlinking = false;
             });
-            md::main_form_set_ui_state(0x11, sim_world);
+            md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Cinematic, sim_world);
         } else {
             md::ui_swap_to_scenario_editor(sim_world);
         }
@@ -317,40 +316,15 @@ fn load_main_screen(
     }
 }
 
-/// A single-player server's load: the saved game loaded and the response logged; anything else queues the save
-/// with the physics thread; the chat log told, and the error box shown if loading failed.
-fn load_or_save_game(m: P, sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
+/// The save queued with the physics thread, and the chat log told. (The original's single-player server also loaded a
+/// game with this message, which nothing sent.)
+fn save_game_message(m: P, owner: &crate::sim_world::WorldCell) {
     let text = new_str();
     let format = new_str();
-    let result;
-    if get_byte(m, 1) != 0 && crate::gamecpp::net::global().is_server() && !super::cheats::multiplayer_session() {
-        res(&format, IDS_LOADING);
-        format_s(text.0, format.0, &super::mrecord::string(m));
-        chat(text.0, 0);
-        result = with_save_names(m, |name, directory| {
-            super::persist_save::load_from_directory(name, true, get_bool(m, 2), directory, true, sim_world, world_cell)
-        }) as i64;
-        let response = super::mrecord::new_record(
-            ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGameResponse as u8,
-            &[super::mrecord::EeGamecppMrValue::integer(get_i32(m, 3) as i64)],
-        );
-        crate::lle::nemsg::set_originating_slot(
-            response,
-            super::records::player_rts(current(sim_world), sim_world).mSlot,
-        );
-        if let Some(s) = super::net::global().server {
-            s.log_response(response).ok();
-        }
-    } else {
-        world_cell.physics().queue_message(m);
-        res(&format, IDS_SAVING_GAME_AS);
-        format_s(text.0, format.0, &super::mrecord::string(m));
-        chat(text.0, 0);
-        result = 0;
-    }
-    if result != 0 {
-        md::ui_show_load_save_error();
-    }
+    owner.physics().queue_message(m);
+    res(&format, IDS_SAVING_GAME_AS);
+    format_s(text.0, format.0, &super::mrecord::string(m));
+    chat(text.0, 0);
 }
 
 /// The sender's cheat unit class changed: the old class's data unloaded for every player and the new one preloaded.
@@ -440,7 +414,7 @@ pub(super) fn apply_selection(
         crate::rts::mouse::with(|m| m.set_pointer(0));
         md::game_ui_show_commands(main_group, sim_world);
         md::main_group_reset(main_group);
-        md::main_form_set_ui_state(0, sim_world);
+        md::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
         super::records::with_main_form(|f| {
             f.mIsCursorLocked = false;
         });
@@ -623,7 +597,7 @@ pub fn msg_body(
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(owner, m, sim_world),
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m, sim_world),
         GameMessage::LoadMainScreen => load_main_screen(owner, m, shared, sim_world),
-        GameMessage::LoadOrSaveGame => load_or_save_game(m, sim_world, owner),
+        GameMessage::LoadOrSaveGame => save_game_message(m, owner),
         GameMessage::LoadUnitData => load_unit_data(m, sim_world),
         GameMessage::MigrationSlotInfo => migration_slot_info(owner, m, sim_world),
         GameMessage::SendFlare => send_flare(owner, m, sim_world),
@@ -646,7 +620,7 @@ pub(crate) fn execute_save_request(
     let position = md::mouse_position();
     md::system_mouse_buffered(false);
     let result = with_save_names(m, |name, directory| {
-        super::persist_save::save_game(owner, name, get_i32(m, 4) as u32, get_bool(m, 2), directory, sim_world)
+        super::persist_save::save_game(owner, name, get_i32(m, 4) as u32, directory, sim_world)
     });
     if result == 0 {
         if let Some(tape) = crate::sim_driver::input_tape::current() {
@@ -748,11 +722,9 @@ pub fn msg_world_act(
             md::ui_lobby_update_player(slot_index, field);
         }
         WorldCommand::TimerExpired => {
-            let code = crate::ui_runtime::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED;
-            if let Some(event) = super::server_direct::new_screen_event(code) {
-                md::ui_post_event(event);
-                crate::ui_runtime::game_event::release(event);
-            }
+            md::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(
+                crate::ui_runtime::cpp_events::ScreenEvent::TimerExpired,
+            ));
         }
         WorldCommand::StartGame => {
             // every human has shown the main screen: the start at the offset time

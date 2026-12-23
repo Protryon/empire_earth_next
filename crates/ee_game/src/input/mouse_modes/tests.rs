@@ -3,7 +3,7 @@
 //! floats and answer; after the call the records) and a few scripted modes.
 
 use super::*;
-use crate::hud::main_form::golden::{mouse_mode, Field, Io, Op, Trace};
+use crate::hud::main_form::golden::{mode_state, mouse_mode, Field, Io, Op, Trace};
 
 const GOLDEN: &str = include_str!("../golden_mouse_modes.txt");
 
@@ -222,10 +222,10 @@ const BASE_UPDATE_MOUSE: i64 = 5;
 const BASE_UPDATE_KEYBOARD: i64 = 6;
 
 #[test]
-fn the_none_mode_asks_nothing() {
+fn a_cinematic_asks_the_mouse_nothing() {
     let world = &mut World::new();
     let mut h = Script::default();
-    run(&mut h, MouseMode::None, world);
+    run(&mut h, MouseMode::Cinematic, world);
     assert!(h.log.is_empty());
 }
 
@@ -297,7 +297,7 @@ const JUST: i64 = KEY_FOUND | KEY_JUST_PRESSED;
 /// The cinematic's calls of one keyboard update with these answers.
 fn cinematic(answers: Vec<(Op, i64, i64, i64)>, world: &mut World) -> Vec<i64> {
     let mut h = Script { answers, ..Default::default() };
-    assert_eq!(update_keyboard(&mut h, KeyboardMode::Cinematic, world), 0);
+    assert_eq!(update_keyboard(&mut h, MouseMode::Cinematic, world), 0);
     assert!(!h.asked(Op::Base), "the cinematic takes the keys");
     h.log.iter().filter(|o| o.0 == Op::MdCinematic && o.1 != CINE_ENDING).map(|o| o.1).collect()
 }
@@ -339,9 +339,9 @@ fn the_cinematic_keys() {
 }
 
 #[test]
-fn the_other_keyboard_modes_are_the_forms() {
+fn every_other_mode_leaves_the_keys_to_the_form() {
     let world = &mut World::new();
-    for mode in [KeyboardMode::Form, KeyboardMode::Nothing] {
+    for mode in [MouseMode::Normal, MouseMode::Camera, MouseMode::Build] {
         let mut h = Script { answers: vec![(Op::Base, BASE_UPDATE_KEYBOARD, 0, 7)], ..Default::default() };
         assert_eq!(update_keyboard(&mut h, mode, world), 7);
         assert_eq!(h.log, [(Op::Base, BASE_UPDATE_KEYBOARD, 0)]);
@@ -354,7 +354,7 @@ fn update_mouse_runs_the_hack_the_controls_then_the_mode_read_after_them() {
     let base = (Op::Base, BASE_UPDATE_MOUSE, 0);
     // no scrolling: only the flag cleared
     let mut h = Script {
-        answers: vec![(Op::Field, Field::UiState as i64, 0, EE_SCREENS_MF_STATE_NO_SCROLL)],
+        answers: vec![(Op::Field, Field::UiState as i64, 0, mode_state(MouseMode::Cinematic))],
         ..Default::default()
     };
     assert_eq!(update_mouse(&mut h, world), 0);
@@ -365,7 +365,7 @@ fn update_mouse_runs_the_hack_the_controls_then_the_mode_read_after_them() {
     assert_eq!(h.log[3..], [(Op::MdHack, 2, 0), (Op::MouseCaptured, 0, 0), base]);
     // free: the mode (none here) after the controls, its answer 0
     let mut h = Script {
-        answers: vec![(Op::MdMouseAt, 0, 0, MouseMode::None as i64), (base.0, base.1, 0, 4)],
+        answers: vec![(Op::MdMouseAt, 0, 0, MouseMode::Cinematic as i64), (base.0, base.1, 0, 4)],
         ..Default::default()
     };
     assert_eq!(update_mouse(&mut h, world), 0);
