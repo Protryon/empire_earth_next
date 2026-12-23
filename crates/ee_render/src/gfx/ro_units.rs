@@ -50,11 +50,10 @@ const HEALTH_COLOR: EeGfxColor = c(0.0, 0.0, 0.7);
 const HEALTH_BACK_COLOR: EeGfxColor = c(1.0, 1.0, 1.0);
 const WHITE: EeGfxColor = c(1.0, 1.0, 1.0);
 /// The unit's constants (0x441ba0..0x441bac): the tint's fog band, the least alpha reference, the opacity above which
-/// a model writes z, the translucent ambient scale.
+/// a model writes z.
 const FOG_DEPTH: f32 = 500.0;
 const MIN_ALPHA_REF: f32 = 0.03;
 const Z_WRITE_OPACITY: f32 = 0.6;
-const TRANSLUCENT_AMBIENT_SCALE: f32 = 0.59;
 /// The map objects face the camera turned by this (pi / 4).
 const OBJECT_TURN: f32 = 0.7853982;
 /// `kUnitCategoryAmbient`, `kUnitCategoryResource`: no collision sphere.
@@ -467,21 +466,14 @@ fn draw_object_model(x: &mut DrawList, t: &mut GeTransformation, o: &EeGfxRender
     x.model_draw(o.model, o.object_opacity);
 }
 
-/// `DrawObjectModels` (0x515a50): the map objects facing the camera, lit as fogged or not; translucent ones added
-/// when the card cannot modulate texture alpha.
+/// `DrawObjectModels` (0x515a50): the map objects facing the camera, lit as fogged or not.
 fn draw_object_models(x: &mut DrawList, l: &Lists, list: &[u32], camera_yaw: f32) {
-    let modulate = x.can_modulate_alpha();
     x.lighting(EeGfxLighting::MapObject);
     let mut t = turned(camera_yaw - OBJECT_TURN, 0.0);
     for &i in list {
         let o = &l.objects[i as usize];
         x.lighting(if o.fogged { EeGfxLighting::DimUnit } else { EeGfxLighting::RestoreUnit });
-        if modulate {
-            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        } else if o.opacity < 1.0 {
-            x.set_ambient_intensity(TRANSLUCENT_AMBIENT_SCALE * o.opacity);
-            x.set_blending(BlendFactor::One, BlendFactor::One);
-        }
+        x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         draw_object_model(x, &mut t, o);
     }
     x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
@@ -570,22 +562,15 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &EeGfxRenderUnit) {
     x.model_draw(model2, u.object_opacity);
 }
 
-/// `DrawUnitModels` (0x516299): the units' models, tinted ones in a fog band of their tint; translucent ones added
-/// when the card cannot modulate texture alpha.
+/// `DrawUnitModels` (0x516299): the units' models, tinted ones in a fog band of their tint.
 fn draw_unit_models(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists, list: &[u32]) {
-    let modulate = x.can_modulate_alpha();
     x.lighting(EeGfxLighting::Unit);
     x.set_culling(CullMode::Cw);
     for &i in list {
         let u = &l.units[i as usize];
         let saved = if u.tinted { Some(fog_band(x, s, u, u.tint_color, u.fog_scale)) } else { None };
         x.lighting(if u.fogged { EeGfxLighting::DimUnit } else { EeGfxLighting::RestoreUnit });
-        if modulate || u.opacity == 1.0 {
-            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-        } else {
-            x.set_ambient_intensity(TRANSLUCENT_AMBIENT_SCALE * u.opacity);
-            x.set_blending(BlendFactor::One, BlendFactor::One);
-        }
+        x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         draw_unit_model(x, s, u);
         if let Some(saved) = saved {
             restore_fog(x, saved);

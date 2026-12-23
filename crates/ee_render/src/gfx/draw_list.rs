@@ -68,28 +68,19 @@ pub struct SceneReads {
     pub lighting: EeGfxLightingInputs,
     pub fog: FogAnswer,
     pub screen: ScreenAnswer,
-    /// the card's `GetCanModulateTextureAlpha`
-    pub can_modulate_alpha: bool,
 }
 
 /// How a list builds models and loads textures, and reads models' geometry.
 #[derive(Clone, Debug)]
 pub enum Resources {
     /// The renderer's: the built models in its tables, textures loaded by
-    /// `load_texture`, the screen's 32-bit texture support.
-    Live {
-        load_texture: fn(&crate::renderer::textures::TextureLibrary, &str, &EeGfxTextureLoad) -> EeGfxTexture,
-        texture_32bit: fn() -> bool,
-    },
+    /// `load_texture`.
+    Live { load_texture: fn(&crate::renderer::textures::TextureLibrary, &str, &EeGfxTextureLoad) -> EeGfxTexture },
     /// The tests' rasterizer's: models built in its `tables`, but neither referenced nor bounded (only logged); a
     /// loaded texture is test texture 0x7700, a bounding radius 2, a sub-model offset the identity. A loaded model's
     /// vertices are the log's `vertices`.
     #[cfg(test)]
-    Log {
-        tables: std::rc::Rc<std::cell::RefCell<raster_direct::TestTables>>,
-        texture_32bit: bool,
-        vertices: Vec<Ge3DPoint>,
-    },
+    Log { tables: std::rc::Rc<std::cell::RefCell<raster_direct::TestTables>>, vertices: Vec<Ge3DPoint> },
 }
 
 /// A model-building or texture call the list made at once (its answer was needed), kept for the log.
@@ -299,7 +290,6 @@ pub enum DrawItem {
     FogType(u32),
     FogColor(EeGfxColor),
     FogRange(f32, f32),
-    AmbientIntensity(f32),
     /// a graphic object's colour group `part` coloured (its tag store's)
     GroupColor {
         object: Gobj,
@@ -479,14 +469,6 @@ impl DrawList<'_> {
             _ => self.tables(|t| t.set_vertex_point(model, index, point)),
         }
         self.build(BuildOp::Point { model, index, point: *point });
-    }
-    /// The screen's 32-bit texture support.
-    pub fn texture_32bit(&mut self) -> bool {
-        match self.resources {
-            Resources::Live { texture_32bit, .. } => texture_32bit(),
-            #[cfg(test)]
-            Resources::Log { texture_32bit, .. } => texture_32bit,
-        }
     }
     /// The renderer's texture `name` loaded as `load` asks (none when its file is not found).
     pub fn load_texture(&mut self, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture {
@@ -672,9 +654,6 @@ impl DrawList<'_> {
 
     // ---- the units' scene
 
-    pub fn can_modulate_alpha(&mut self) -> bool {
-        self.reads().can_modulate_alpha
-    }
     /// The fog's attributes set back as one value (`SetFogType`, `SetFogColor`, `SetFogRange`, in that order).
     pub fn set_fog_attributes(&mut self, fog: &EeGfxFogAttributes) {
         let kind = fog.kind;
@@ -690,10 +669,6 @@ impl DrawList<'_> {
     pub fn set_fog_range(&mut self, start: f32, end: f32) {
         self.track(|s| s.set_fog_range(start, end));
         self.push(DrawItem::FogRange(start, end));
-    }
-    pub fn set_ambient_intensity(&mut self, value: f32) {
-        self.track(|s| s.set_ambient_intensity(value));
-        self.push(DrawItem::AmbientIntensity(value));
     }
     /// A graphic object's colour group `part` coloured (none: nothing).
     pub fn group_color(&mut self, object: Option<Gobj>, color: EeGfxColor, part: u32) {
@@ -1019,7 +994,6 @@ fn replay_item(table: &EeGfxRaster, system: &mut System, item: DrawItem) {
         DrawItem::FogType(v) => live(system, |r| r.scene.fog.kind = v),
         DrawItem::FogColor(c) => live(system, |r| r.scene.set_fog_color([c.red, c.green, c.blue])),
         DrawItem::FogRange(start, end) => live(system, |r| r.scene.set_fog_range(start, end)),
-        DrawItem::AmbientIntensity(v) => live(system, |r| r.scene.set_ambient_intensity(v)),
         DrawItem::GroupColor { object, color, part } => live(system, |r| r.group_color(object, color, part)),
         DrawItem::BarSet { slot, rect, colors } => (table.bar_set)(system, slot, rect, colors),
         DrawItem::BarDraw(slot) => (table.bar_draw)(system, slot),
@@ -1122,7 +1096,6 @@ impl DrawItem {
             DrawItem::FogType(v) => format!("fog type {v}"),
             DrawItem::FogColor(c) => format!("fog color {} {} {}", c.red, c.green, c.blue),
             DrawItem::FogRange(start, end) => format!("fog range {start} {end}"),
-            DrawItem::AmbientIntensity(v) => format!("ambient intensity {v}"),
             DrawItem::GroupColor { object, color: c, part } => {
                 format!("group {} {} {} {} {part}", object.handle().raw(), c.red, c.green, c.blue)
             }

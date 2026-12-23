@@ -241,7 +241,7 @@ fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_fog_put_back() {
     let mut f = Frame::new(vec![u]);
     let s = f.scene();
     let l = s.lists();
-    let mut x = LogRaster { fog: false, can_modulate: false, ..LogRaster::default() };
+    let mut x = LogRaster { fog: false, ..LogRaster::default() };
     x.fog_attributes.kind = 3;
     x.drawn(true, |d| {
         draw_unit_models(d, &s, &l, l.units0);

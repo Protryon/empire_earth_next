@@ -101,12 +101,12 @@ pub struct EeGfxTerrainTextures {
     pub circle_area_effect: EeGfxTexture,
 }
 
-/// A sky texture's load: 32 bits when the screen has them, the settings' MIP levels dropped, alpha and MIP maps,
+/// A sky texture's load: 32 bits, the settings' MIP levels dropped, alpha and MIP maps,
 /// modulated, wrapped.
-fn sky_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTextureLoad {
+fn sky_texture(m: &EeGfxTerrainMedia) -> EeGfxTextureLoad {
     EeGfxTextureLoad {
         request: TextureRequest {
-            pixel_depth: if x.texture_32bit() { 32 } else { 16 },
+            pixel_depth: 32,
             has_alpha: true,
             mip_maps: true,
             drop_levels: m.mip_levels_to_drop as i32,
@@ -119,14 +119,14 @@ fn sky_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTextureLoad {
 
 /// `CreateStarModels` (0x5126ce)'s star texture.
 fn load_star_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
-    let load = sky_texture(x, m);
+    let load = sky_texture(m);
     let texture = x.load_texture(STAR_TEXTURE_NAME, &load);
     set_texture(x, STAR_TEXTURE, texture);
 }
 
 /// `CreateCloudModel` (0x512bc4)'s cloud texture.
 fn load_cloud_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
-    let load = sky_texture(x, m);
+    let load = sky_texture(m);
     let texture = x.load_texture(CLOUD_TEXTURE_NAME, &load);
     set_texture(x, CLOUD_TEXTURE, texture);
 }
@@ -426,7 +426,7 @@ mod tests {
 
     #[test]
     fn the_textures_are_loaded_and_released() {
-        let mut x = LogRaster { texture_32bit: true, ..LogRaster::default() };
+        let mut x = LogRaster::default();
         let m = EeGfxTerrainMedia { mip_levels_to_drop: 1, trilinear: true, draw_clouds: true };
         let _ = {
             let mut l = DrawList::unread(x.resources());

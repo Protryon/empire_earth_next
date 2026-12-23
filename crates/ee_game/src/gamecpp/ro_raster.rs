@@ -72,14 +72,12 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     draw_text,
     load_texture: ro_models::load_texture,
     screen_line: |g, x0, y0, x1, y1, from, to| g.draw_effect_line([x0, y0], [x1, y1], (from, to)),
-    texture_32bit: || true,
     bar_set: System::set_bar,
     bar_draw: System::record_bar,
     screen_lines,
     label,
     camera_inverse,
     batch_draw: System::record_batch,
-    can_modulate_alpha: || true,
     lighting_inputs: super::render_object::lighting_inputs,
 };
 

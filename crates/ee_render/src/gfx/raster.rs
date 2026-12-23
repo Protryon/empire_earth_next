@@ -168,9 +168,6 @@ pub struct EeGfxRaster {
     /// a `GELine` from (`x0`, `y0`) to (`x1`, `y1`) on the screen, its opacity `opacity0` to `opacity1`
     /// (`SetOpacityPerVertex`), drawn (`Draw(&line, 1, screen)`); the draw's result
     pub screen_line: fn(system: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32),
-
-    /// the screen's `Get32BitTextureSupport`
-    pub texture_32bit: fn() -> bool,
     /// Update the bar rectangle and vertex colours independently. Omitted values stay unchanged.
     pub bar_set: fn(system: &mut System, slot: BarSlot, rect: Option<GeRectangle>, colors: Option<[EeGfxColor; 4]>),
     pub bar_draw: fn(system: &mut System, slot: BarSlot),
@@ -191,9 +188,6 @@ pub struct EeGfxRaster {
         vertices: &[crate::renderer::effects::EffectVertex],
         texture: EeGfxTexture,
     ),
-    /// the card's `GetCanModulateTextureAlpha` on the current screen (a capability, not a render state: the 3D
-    /// scene's draw state is the renderer's, raster_direct.rs `scene`)
-    pub can_modulate_alpha: fn() -> bool,
     /// what the lighting set-ups read now (`lighting::lighting`'s inputs: a draw list's answers follow them)
     pub lighting_inputs: fn(&crate::renderer::Renderer) -> EeGfxLightingInputs,
 }
@@ -265,13 +259,12 @@ impl EeGfxRaster {
                 let (viewport, orthographic) = (self.frame_view)(media);
                 ScreenAnswer::Viewport { viewport: Box::new(viewport), orthographic }
             },
-            can_modulate_alpha: (self.can_modulate_alpha)(),
         }
     }
 
     /// How a draw list builds models and loads textures.
     pub fn resources(&self) -> Resources {
-        Resources::Live { load_texture: self.load_texture, texture_32bit: self.texture_32bit }
+        Resources::Live { load_texture: self.load_texture }
     }
 
     /// Build, read and replay in the graphics system the caller holds.
@@ -361,10 +354,8 @@ pub struct LogRaster {
     pub made: Vec<EeGfxModel>,
     /// the log's raster tables (the built models, the animated textures), which its draw lists share
     pub tables: std::rc::Rc<std::cell::RefCell<raster_direct::TestTables>>,
-    /// what `get_alpha_testing`, `texture_32bit`, `can_modulate_alpha`, `get_fog_attributes` answer
+    /// what `get_alpha_testing`, `get_fog_attributes` answer
     pub alpha_testing: bool,
-    pub texture_32bit: bool,
-    pub can_modulate: bool,
     pub fog_attributes: EeGfxFogAttributes,
 }
 
@@ -424,17 +415,12 @@ impl LogRaster {
             lighting: EeGfxLightingInputs::default(),
             fog: FogAnswer::Fixed(self.fog_value),
             screen: ScreenAnswer::Scaled(10.0),
-            can_modulate_alpha: self.can_modulate,
         }
     }
 
     /// How the tests' lists build models (the log's tables, logged only) and load textures.
     pub fn resources(&self) -> Resources {
-        Resources::Log {
-            tables: self.tables.clone(),
-            texture_32bit: self.texture_32bit,
-            vertices: self.vertices.clone(),
-        }
+        Resources::Log { tables: self.tables.clone(), vertices: self.vertices.clone() }
     }
 
     /// A list on the log's answers (`draws`: with reads), as the table's `list`.

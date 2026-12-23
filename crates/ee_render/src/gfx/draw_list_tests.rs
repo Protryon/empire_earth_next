@@ -10,10 +10,7 @@ fn reads() -> SceneReads {
 
 #[test]
 fn the_getters_follow_the_lists_own_changes() {
-    let mut l = DrawList::new(
-        Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() },
-        reads(),
-    );
+    let mut l = DrawList::new(Resources::Log { tables: Default::default(), vertices: Vec::new() }, reads());
     assert!(!l.get_fog());
     l.set_fog(true);
     l.set_zbuffer(ZBufferMode::TestAndWrite);
@@ -29,10 +26,7 @@ fn the_getters_follow_the_lists_own_changes() {
 
 #[test]
 fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
-    let mut l = DrawList::new(
-        Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() },
-        reads(),
-    );
+    let mut l = DrawList::new(Resources::Log { tables: Default::default(), vertices: Vec::new() }, reads());
     l.set_fog(true);
     l.lighting(EeGfxLighting::FogOff);
     assert!(!l.get_fog());
@@ -43,8 +37,7 @@ fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
 fn the_fog_factor_is_the_pickers_and_turns_the_fog_off() {
     let mut r = reads();
     r.state.set_fog_range(10.0, 20.0);
-    let mut l =
-        DrawList::new(Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() }, r);
+    let mut l = DrawList::new(Resources::Log { tables: Default::default(), vertices: Vec::new() }, r);
     let at = Ge3DPoint::new(0.0, 15.0, 0.0);
     // no fog: 1, the state left as it is
     l.set_fog(true);
@@ -125,14 +118,12 @@ fn quiet_table() -> EeGfxRaster {
         draw_text: |_, _, _, _, _| {},
         load_texture: |_, _, _| EeGfxTexture::NONE,
         screen_line: |_, _, _, _, _, _, _| {},
-        texture_32bit: || true,
         bar_set: |_, _, _, _| {},
         bar_draw: |_, _| {},
         screen_lines: |_, _, _, _| {},
         label: |_, _| {},
         camera_inverse: |_| GeTransformation::IDENTITY,
         batch_draw: |_, _, _, _| {},
-        can_modulate_alpha: || true,
         lighting_inputs: |_| EeGfxLightingInputs::default(),
     }
 }
