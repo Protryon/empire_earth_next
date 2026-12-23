@@ -47,6 +47,8 @@ fn credit(world: &mut World) {
     record.set_i32(2, 1);
     record.set_i32(3, 3);
     fields[record_member(kind, 4).offset as usize] = 1;
+    // The credit gives back what a tribute form took.
+    world.player_mut(id(1)).unwrap().fields.mTributeHeld[1] = 17;
     AcceptedCommand::decode(7, kind, &mut fields).unwrap().apply_in(world);
 }
 
