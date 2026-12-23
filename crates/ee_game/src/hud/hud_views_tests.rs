@@ -384,18 +384,16 @@ fn hud_reads_over_the_views() {
             assert!(screen.hud().unwrap().current_player().is_none());
         }
         assert!(screen.in_cinematic());
-        let owner = ee_sim::world::game_hooks::with_world(|sim_world| {
-            unit_owner(crate::gamecpp::records::UnitKey::Id(citizen_id), |_, _, player| Some(player.id()), sim_world)
-        });
+        let owner = unit_owner(crate::gamecpp::records::UnitKey::Id(citizen_id), |_, _, player| Some(player.id()), w);
         assert_eq!(owner, Some(1));
-        ee_sim::world::game_hooks::with_world(|w| {
+        {
             let world = ScreenWorld::new(w).hud().unwrap();
             assert!(world.current_player().is_some_and(|p| airport_selected(p, w)));
             assert!(world.player(1).is_some_and(|p| airport_selected(p, w)));
             assert!(!world.player(2).is_some_and(|p| airport_selected(p, w)));
             assert!(!world.player(17).is_some_and(|p| airport_selected(p, w)));
-        });
-        ee_sim::world::game_hooks::with_world(|w| {
+        }
+        {
             assert_eq!(of_current_player(w, |player| (player.id(), airport_selected(player, w))), Some((1, true)));
             assert_eq!((world_state(w).current_player, world_state(w).has_player), (1, true));
             let mut replaced = world.fields;
@@ -403,7 +401,7 @@ fn hud_reads_over_the_views() {
             let _replacement = with_test_world(&world.rts, &replaced);
             assert_eq!(of_current_player(w, |player| player.id()), None);
             assert_eq!((world_state(w).current_player, world_state(w).has_player), (17, false));
-        });
+        }
     });
 
     // the diplomacy form's player: the enemy's enemies, resources from food on, the tribute fee

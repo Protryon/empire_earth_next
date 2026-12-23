@@ -215,7 +215,7 @@ fn the_held_units_nodes_and_media() {
     let mut f = Fake::default();
     f.answer("current_player", &[1]);
     run(&mut f, |h, world| h.refresh_saved_group(3, world));
-    assert_eq!(f.calls(), "current_player()\nplayer_group(3)");
+    assert_eq!(f.calls(), "current_player()\nsaved_group_first_unit(3)");
 }
 
 #[test]

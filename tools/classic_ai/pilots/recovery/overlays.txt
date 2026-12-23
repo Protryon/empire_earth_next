@@ -632,3 +632,20 @@ returnwatch postcenter +
 legtrace returnleg +returnwatch
 towntrace returntown +returnwatch
 turncopper postcenter +
+capdirect capready +
+legtrack - army@855379d01a +
+turntrack turncopper +legtrack
+turnlast turncopper +
+turnlasttrack turnlast +legtrack
+turnlong turncopper +
+turnlongtrack turnlong +legtrack
+turnslow turncopper +
+turnslowtrack turnslow +legtrack
+turnsolid turncopper +
+turnsolidtrack turnsolid +legtrack
+turnfinal turncopper +
+turnfinaltrack turnfinal +legtrack
+turnhome postcenter +
+turncentroid turncopper +
+turnmean turnhome +
+turnprecise turnhome +

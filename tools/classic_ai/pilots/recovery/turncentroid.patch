@@ -1,0 +1,25 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -123,5 +123,5 @@
+         return recs, nil, nil, 0
+     end
+-    return recs, sx // n, sy // n, str
++    return recs, sx // n, sy // n, str, sx, sy
+ end
+
+@@ -896,5 +896,5 @@
+ -- one group's step
+ local function group_step(g, view, mem, full_post)
+-    local recs, cx, cy, str = members(g)
++    local recs, cx, cy, str, sx, sy = members(g)
+     if #g.units == 0 then
+         print(string.format("group gone id=%d task=%s lost=%d", g.id, g.task, g.lost or 0))
+@@ -919,4 +919,8 @@
+     end
+     if g.task == "retreat" then
++        if g.role == "push" then
++            print(string.format("classic_lua return.mean id=%d n=%d sum=%d,%d home=%d,%d r=%d way=%d,%d",
++                g.id, #recs, sx, sy, g.x, g.y, M.ARRIVE+2, g.way_x or -1, g.way_y or -1))
++        end
+         if near(cx, cy, g.x, g.y, M.ARRIVE + 2) then
+             g.task = "defend"
