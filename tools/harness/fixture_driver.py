@@ -1023,8 +1023,9 @@ def _command(g, text, verdicts, what, timeout=20):
 
 
 def hold_key(g, form, name, ms):
-    """A key held ms milliseconds through the fixture's key command (a key down, then up, through
-    ISHandleEvent, the entry the window layer feeds a real key press to)."""
+    """A key held ms milliseconds through the fixture's key command (a key down, then up, in the
+    window's own queue, where a real press goes: the screen on top has it before the game)."""
+    focus_game(g)   # a window without the focus has its keyboard suspended
     _command(g, f'key {form} {DIK[name]} {ms}', ('key-pressed',), f'key {name}')
     time.sleep(ms / 1000)
 

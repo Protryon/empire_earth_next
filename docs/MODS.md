@@ -411,8 +411,8 @@ end)
 - **`ee.ui.on`** ("Screens") hears a mod's controls here too: `click` of a button, `click`, `checked` and `unchecked` of
   a check box, `selected` of a combo box and `changed` of an edit box. The handler gets the control's name and the
   event, and `ee.ui.value` has the new value.
-- **Handlers change nothing at once.** What they ask for is done at the editor's next pass, in the order asked. Until
-  then `ee.ui.editor_unit` gives the old place.
+- **Handlers change nothing at once.** What they ask for is done at the editor's next pass, in the order asked, and
+  waits for no key or click. Until then `ee.ui.editor_unit` gives the old place.
 - **None of it reaches a game**, or a scenario that is tested from the editor: there `editor_selection` and
   `editor_unit` give nil, and what is asked for is not done and gives false. A cosmetic mod may use all of it.
 

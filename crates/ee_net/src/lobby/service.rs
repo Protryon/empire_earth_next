@@ -992,6 +992,12 @@ impl LobbyService {
                     }
                 }
             }
+            EventItem::Opened => {
+                // the staging room was loaded before the stream opened: a change in between came in no event
+                lan.lost_since = None;
+                let game = self.state.game_id().cloned();
+                live.load_lists(ActionKind::Resync, false, None, game);
+            }
             EventItem::Reconnected => lan.lost_since = None,
             EventItem::Disconnected(_) => {
                 lan.lost_since.get_or_insert_with(Instant::now);
@@ -1023,9 +1029,15 @@ impl LobbyService {
                     self.notices.push_back(notice);
                 }
             }
-            EventItem::Reconnected => {
+            EventItem::Opened | EventItem::Reconnected => {
+                let first = matches!(item, EventItem::Opened);
                 if let Some(account) = self.state.connection.account().cloned() {
                     self.state.set_connection(Connection::SignedIn { account });
+                }
+                if first {
+                    // (what changed since the lists were loaded came in no event)
+                    let (room, game) = (self.state.room_id().cloned(), self.state.game_id().cloned());
+                    live.load_lists(ActionKind::Resync, false, room, game);
                 }
             }
             EventItem::Disconnected(_) => {

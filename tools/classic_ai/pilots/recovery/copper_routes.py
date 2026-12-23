@@ -1,5 +1,6 @@
 """Follow a local metal survey through its next recorded command and nearby mine reports."""
 import argparse
+import math
 from pathlib import Path
 import re
 import sys
@@ -120,13 +121,89 @@ def analyze(folder, rows, cases):
     return routes, mines
 
 
+def lengths(trips, sites, roll, end):
+    """Use straight-line distances. A later order does not prove the scout arrived."""
+    until = min(end, roll + 1_800_000)
+    totals = dict(orders=len(trips), distance=0, later_command=0, delay_ms=0,
+                  first_leg=None, longest=None)
+    details = []
+    for trip in trips:
+        span = math.hypot(trip["tx"]-trip["x"], trip["ty"]-trip["y"])
+        if totals["first_leg"] is None:
+            totals["first_leg"] = round(span, 3)
+        totals["longest"] = max(totals["longest"] or 0, round(span, 3))
+        totals["distance"] += span
+        delay = None
+        if trip.get("next_ms") is not None:
+            delay = trip["next_ms"]-trip["start_ms"]
+            if delay < 0:
+                raise ValueError("command before trip")
+            totals["later_command"] += 1
+            totals["delay_ms"] += delay
+        details.append(dict(trip, distance=round(span, 3), delay_ms=delay))
+    totals["distance"] = round(totals["distance"], 3)
+    for metal in ("iron", "gold"):
+        nearby = [site for site in sites if site["kind"] == metal and site["first_ms"] < until]
+        staffed = [s["full_ms"] for s in nearby if s["full_ms"] and s["full_ms"] < until]
+        totals[metal+"_near"] = len(nearby)
+        totals[metal+"_full"] = len(staffed)
+        totals[metal+"_first_full_ms"] = min(staffed, default=None)
+    return totals, details
+
+
+def survey_audit(root, games, output, *, jobs_only=False):
+    """Require every arm at the same horizon, including games that never divert a scout."""
+    modules = {"home": (), "third": ("explore.lua",), "arc": ("explore.lua",),
+               "quarry": ("explore.lua", "resource.lua")}
+    if jobs_only:
+        del modules["arc"]
+    trials, seen = set(), {}
+    summary, trips_table, patches = [], [], []
+    for row in panel.stats.read([games]):
+        n, i, seat, end = (int(row[k]) for k in ("seed", "offset", "seat", "sample_ms"))
+        name = row["policy"]
+        if name not in modules or (n, i, name) in trials:
+            raise ValueError("invalid or duplicate metal trial")
+        trials.add((n, i, name))
+        run = panel.audit.load(root, n, name, modules[name], i, seen, keep_openings=True)
+        if (run.seat != seat or end != run.game[2][seat][end//30_000]["ms"]
+                or str(run.roll_ms or "") != row["roll_ms"]):
+            raise ValueError("different seat, sample or Copper transition")
+        panel.audit.same(seen, (n, "comparison"), end, run.path)
+        log = list(panel.audit.LOG.path_lines(run.path/"game.log"))
+        data = list(trips(log, seat, end, observed=False))
+        if len(data) != int(row.get("surveys") or 0) or (data and not run.roll_ms):
+            raise ValueError("inconsistent number of trips")
+        links = list(new_mines(log, seat, data, end))
+        sums, details = lengths(data, links, run.roll_ms or end, end)
+        key = dict(seed=n, seat=seat, offset=i, policy=name, sample_ms=end)
+        summary.append(key | sums)
+        trips_table.extend(key | t for t in details)
+        patches.extend(key | site for site in links)
+    pairs = {(seed, offset) for seed, offset, name in trials}
+    if not pairs or any((n, i, a) not in trials for n, i in pairs for a in modules):
+        raise ValueError("incomplete metal trials")
+    output.mkdir(exist_ok=True, parents=True)
+    panel.write(output/"distances.csv", summary)
+    panel.write(output/"orders.csv", trips_table, ["seed", "seat", "offset", "policy", "start_ms"])
+    panel.write(output/"sites.csv", patches, ["seed", "seat", "offset", "policy", "patch"])
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
     p.add_argument("games", type=Path)
     p.add_argument("target", type=Path)
+    survey = p.add_mutually_exclusive_group()
+    survey.add_argument("--metals", action="store_true", help="compare the three mine surveys to the control")
+    survey.add_argument("--jobs", action="store_true", help="require only the original and job-aware surveys")
     p.add_argument("--watch", type=int, nargs=2, metavar=("SEED", "OFFSET"), action="append", default=[])
     args = p.parse_args()
+    if args.metals or args.jobs:
+        if args.watch:
+            p.error("do not combine the route comparison and army observer")
+        survey_audit(args.root, args.games, args.target, jobs_only=args.jobs)
+        sys.exit(0)
     rows = panel.stats.read([args.games])
     trips_table, sites = analyze(args.root, rows, {tuple(pair) for pair in args.watch})
     args.target.mkdir(exist_ok=True, parents=True)
