@@ -307,8 +307,8 @@ fn cinematic_speed_and_delayed_orders_survive_a_mid_scene_checkpoint() {
 fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_reload() {
     use ee_sim::{
         scenario::{
+            kinds::Join,
             lists::ScenarioElementKind::{Effects, Triggers},
-            trigger::EE_SCENARIO_OPERATOR_AND,
             trigger_members::TriggerList,
         },
         units::player_kind::EeUnitsPlayerKindTag,
@@ -356,7 +356,7 @@ fn campaign_triggers_keep_dialog_order_and_release_the_delayed_condition_after_r
     entries.set_condition(0, false, 0);
     for (i, delay) in [0, 1, 1, 1, 3].into_iter().enumerate() {
         if i > 0 {
-            entries.set_operator(TriggerList::Effects, i - 1, EE_SCENARIO_OPERATOR_AND);
+            entries.set_operator(TriggerList::Effects, i - 1, Join::And);
         }
         entries.set_effect(i, delay, i as u32 + 1);
     }

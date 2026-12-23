@@ -9,9 +9,11 @@ use crate::editor::editor_groups::EditorPage;
 #[cfg(not(test))]
 use crate::editor::editor_tscreen::TriggerCommand;
 #[cfg(not(test))]
-use crate::editor::editor_tsubs::{PageEvent, SUB_EFFECT, SUB_OBJECT};
+use crate::editor::editor_tsubs::{PageEvent, TriggerSubScreen};
 #[cfg(not(test))]
 use crate::ui_runtime::world_form::FormKey;
+#[cfg(not(test))]
+use ee_sim::scenario::kinds::{ComputerAction, ConditionKind, EffectKind};
 
 /// The first integer draw from a fresh generator seeded with the current clock.
 pub(crate) fn map_seed(seed: u32) -> i32 {
@@ -34,10 +36,9 @@ pub(crate) fn choose_trigger_entry(form: Option<FormKey>, row: u32, sim_world: &
     calls::send_trigger(editor_form_ffi::tab(form, EditorPage::Triggers), TriggerCommand::ChooseEntry(row), sim_world);
 }
 
-/// Select the page by id without a radio button or synthetic event.
 #[cfg(not(test))]
-pub(crate) fn show_trigger_tab(form: Option<FormKey>, id: u32, sim_world: &mut ee_sim::World) {
-    calls::send_trigger(editor_form_ffi::tab(form, EditorPage::Triggers), TriggerCommand::ShowTab(id), sim_world);
+pub(crate) fn show_trigger_tab(form: Option<FormKey>, page: TriggerSubScreen, sim_world: &mut ee_sim::World) {
+    calls::send_trigger(editor_form_ffi::tab(form, EditorPage::Triggers), TriggerCommand::ShowTab(page), sim_world);
 }
 
 #[cfg(not(test))]
@@ -101,7 +102,8 @@ pub(crate) fn select_effect_choice(
         let Some(field) = choices.get_mut(index) else { return };
         field.select(line as u32);
         found = true;
-        ai_attribute = m.trigger_types.effect == 6 && choices[0].selected == Some(5);
+        ai_attribute = m.trigger_types.effect == Some(EffectKind::Computer)
+            && choices[0].selected == Some(ComputerAction::Variable.code());
     });
     if !found {
         return;
@@ -109,7 +111,7 @@ pub(crate) fn select_effect_choice(
     with_pages(form, |pages| match index {
         0 => pages.change_effect_action(sim_world),
         1 if ai_attribute => pages.show_ai_attribute(sim_world),
-        4 | 5 => pages.page_event(SUB_EFFECT, PageEvent::Refresh, sim_world),
+        4 | 5 => pages.page_event(TriggerSubScreen::Effects, PageEvent::Refresh, sim_world),
         _ => {}
     });
 }
@@ -133,7 +135,7 @@ pub(crate) fn select_effect_target(
     }
     with_pages(form, |pages| match index {
         0 => pages.change_effect_action(sim_world),
-        _ => pages.page_event(SUB_EFFECT, PageEvent::Refresh, sim_world),
+        _ => pages.page_event(TriggerSubScreen::Effects, PageEvent::Refresh, sim_world),
     });
 }
 
@@ -172,7 +174,7 @@ pub(crate) fn set_condition_check(form: Option<FormKey>, index: usize, checked: 
     }
     editor_form_ffi::update_model(form, |m| {
         m.trigger_draft.condition_checks[index] = checked;
-        if m.trigger_types.condition == crate::editor::editor_conditions::GAME_ATTRIBUTE {
+        if m.trigger_types.condition == Some(ConditionKind::GameAttribute) {
             m.trigger_draft.show_game_fields();
         }
     });
@@ -228,7 +230,7 @@ pub(crate) fn select_object_reference(
 #[cfg(not(test))]
 pub(crate) fn commit_object_counts(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     with_pages(form, |pages| {
-        pages.page_event(SUB_OBJECT, PageEvent::Store, sim_world);
+        pages.page_event(TriggerSubScreen::Objects, PageEvent::Store, sim_world);
         pages.update_object_selection(sim_world);
     });
 }

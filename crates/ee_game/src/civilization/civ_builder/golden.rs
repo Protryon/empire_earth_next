@@ -48,7 +48,8 @@ struct World {
     multi: bool,
     files: [String; 2],
     civ: Option<String>,
-    form: i64,
+    /// As recorded: the driver numbered the name dialog 19.
+    form: u32,
     entity: bool,
     modes: [u32; 4],
 }
@@ -69,8 +70,13 @@ impl World {
 }
 
 impl CivBuilderHost for World {
-    fn form(&self) -> i64 {
-        self.form
+    fn form(&self) -> BuilderForm {
+        match self.form {
+            7 => BuilderForm::Builder,
+            16 => BuilderForm::Save,
+            17 => BuilderForm::Load,
+            _ => BuilderForm::Name,
+        }
     }
     fn is_multiplayer(&mut self) -> bool {
         self.multi
@@ -167,7 +173,7 @@ impl CivBuilderHost for World {
     fn accept_changes(&mut self, _: &mut ee_sim::World) {
         self.out.push("  acceptchanges null".into());
     }
-    fn ask_delete(&mut self) -> i32 {
+    fn ask_delete(&mut self, _: FileDialog) -> i32 {
         self.called("askdelete", &format!("askdelete {} {}", self.form, self.entity as i32))
     }
     fn clean_up(&mut self) {
@@ -184,8 +190,11 @@ impl CivBuilderHost for World {
         self.out.push(format!("  mode {control} {}", shown as u32));
         self.modes[slot] = shown as u32;
     }
-    fn hide_points(&mut self) {
-        self.r("hidepoints");
+    /// The original only ever hid them, and a builder opened later went without: a bug of its own, mended here.
+    fn show_points(&mut self, shown: bool) {
+        if !shown {
+            self.r("hidepoints");
+        }
     }
     fn set_naming_a_save(&mut self, on: bool) -> bool {
         std::mem::replace(&mut self.naming_a_save, on)

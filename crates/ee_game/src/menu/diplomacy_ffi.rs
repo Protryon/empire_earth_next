@@ -6,6 +6,7 @@ use crate::iced_ui::nav::Trigger;
 use crate::menu::diplomacy::{DiplomacyEvent, DiplomacyHost, EeScreensDiplomacyPlayer};
 use crate::menu::menus_ffi::Form;
 use crate::ui_host::{game_calls, game_cpp::Ffi, game_view};
+use ee_sim::ids::PlayerId;
 
 pub(crate) fn set_checked(control: u32, checked: bool) {
     let event = with_model(|m| m.set_checked(control, checked)).flatten();
@@ -26,8 +27,8 @@ impl DiplomacyHost for Form {
     fn player_count(&mut self, world: &ee_sim::World) -> u32 {
         game_view::player_count(world)
     }
-    fn current_player(&mut self, world: &ee_sim::World) -> u32 {
-        game_view::current_player(world).cast_unsigned()
+    fn current_player(&mut self, world: &ee_sim::World) -> Option<PlayerId> {
+        usize::try_from(game_view::current_player(world)).ok().and_then(PlayerId::from_index)
     }
     fn has_player(&mut self, world: &ee_sim::World) -> bool {
         MainGameHost::has_player(self, world)
@@ -66,24 +67,24 @@ impl DiplomacyHost for Form {
     fn set_right_click_event(&mut self, control: u32, event: DiplomacyEvent) {
         with_model(|m| m.set_trigger(control, Trigger::RightButtonUp, event));
     }
-    fn player(&mut self, index: u32, sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
+    fn player(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
         let begun = crate::ui_host::sgvw::begin();
         // SAFETY: a player of the world (the fill found it)
         let r = crate::hud::hud_views::diplomacy_player(
-            index,
-            || crate::editor::es_direct::player_is_human(index, sim_world),
+            player,
+            || crate::editor::es_direct::player_is_human(player.raw().into(), sim_world),
             sim_world,
         );
         if let Some(g) = begun {
-            crate::ui_host::sgvw::record(g, &format!("DP {index} {r:?}"));
+            crate::ui_host::sgvw::record(g, &format!("DP {} {r:?}", player.raw()));
         }
         r
     }
-    fn player_name(&mut self, index: u32, world: &mut ee_sim::World) -> Vec<u8> {
-        game_view::player_name(&mut Ffi, index, world)
+    fn player_name(&mut self, player: PlayerId, world: &mut ee_sim::World) -> Vec<u8> {
+        game_view::player_name(&mut Ffi, player.raw().into(), world)
     }
-    fn civilization_name(&mut self, index: u32, world: &mut ee_sim::World) -> Vec<u8> {
-        game_view::civilization_name(&mut Ffi, index, world)
+    fn civilization_name(&mut self, player: PlayerId, world: &mut ee_sim::World) -> Vec<u8> {
+        game_view::civilization_name(&mut Ffi, player.raw().into(), world)
     }
     fn set_label(&mut self, control: u32, text: &[u8]) {
         with_model(|m| m.set_label(control, text));
@@ -100,16 +101,16 @@ impl DiplomacyHost for Form {
     fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
         game_calls::string(id)
     }
-    fn pay_tribute(&mut self, to: u32, amounts: [u32; 5]) {
+    fn pay_tribute(&mut self, to: PlayerId, amounts: [u32; 5]) {
         hud_sends::send(&hud_sends::tribute(to, &amounts));
     }
-    fn change_resource(&mut self, player: u32, resource: crate::hud::resource::Resource, amount: u32, add: bool) {
+    fn change_resource(&mut self, player: PlayerId, resource: crate::hud::resource::Resource, amount: u32, add: bool) {
         hud_sends::send(&hud_sends::change_resource(player, resource, amount, add));
     }
-    fn send_stance(&mut self, player: u32, hostile: bool) {
+    fn send_stance(&mut self, player: PlayerId, hostile: bool) {
         hud_sends::send(&hud_sends::stance(player, hostile));
     }
-    fn send_custom_chat(&mut self, player: u32, selected: bool) {
+    fn send_custom_chat(&mut self, player: PlayerId, selected: bool) {
         hud_sends::send(&hud_sends::custom_chat(player, selected));
     }
     fn computer_ais(&mut self) -> Vec<crate::computer_menu::ComputerAi> {

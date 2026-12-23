@@ -793,7 +793,7 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
     ));
     drop(table);
     write_world(|world| {
-        world.take_player_by_addr(handle.raw());
+        world.take_player_by_addr(handle);
         world.scenario_mut().remove_manager(manager);
         world.scenario_mut().remove_element(pending);
     });

@@ -407,7 +407,7 @@ fn poll(
         if form_id == crate::iced_ui::FORM_SCENARIO_EDITOR {
             let state = crate::editor::editor_form_ffi::editor_snapshot();
             let tab = state.current_tab.index();
-            let sub = state.trigger_screen.map_or(-1, |idx| idx as i32);
+            let sub = state.trigger_screen.map_or(-1, |page| page as i32);
             let players_page = if tab == 5 { state.player_page as i32 } else { -1 };
             let ui_hidden = i32::from(state.ui_hidden);
             out.push_str(&format!(
@@ -642,6 +642,13 @@ fn execute(
         let at = if b == 1 { super::scene::LoadPoint::Start } else { super::scene::LoadPoint::Loaded };
         super::scene::load_hold(at, c != 0);
         result = "load-held";
+    } else if cfg!(feature = "test_profile") && op == "crash" && on_form && b <= 2 {
+        match b {
+            0 => panic!("a crash asked for"),
+            1 => super::scene::panic_on(super::scene::PanicOn::Simulation),
+            _ => super::scene::panic_on(super::scene::PanicOn::Loader),
+        }
+        result = "crashing";
     } else if cfg!(feature = "test_profile") && op == "commhold" && five && on_form {
         super::scene::comm_hold(c);
         result = "comm-held";

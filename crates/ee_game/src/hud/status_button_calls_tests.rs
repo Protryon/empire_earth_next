@@ -23,8 +23,8 @@ fn the_units() {
         .answer("sbt_class_naval_building", &[1, 0]);
     let scope = crate::sim_world::WorldScope::read();
     let form = FormCallHead::new(&scope);
-    assert!(!class_is_land_building(&mut f, &form, 1, world));
-    assert!(class_is_land_building(&mut f, &form, 1, world));
+    assert!(!class_is_land_building(&mut f, &form, ClassId::new(1), world));
+    assert!(class_is_land_building(&mut f, &form, ClassId::new(1), world));
 }
 
 #[test]

@@ -1054,6 +1054,36 @@ end)
 '''
 
 
+SCREEN_MOD = '''
+ee.text("lan_buy", "Buy")
+ee.text("lan_leave", "Leave")
+ee.text("lan_bought", "You have {1} food")
+ee.command("buy", function(player, food)
+    local p = ee.player(player)
+    local had = p:resource("food")
+    local paid = p:spend { food = food }
+    ee.log(string.format("BOUGHT player %d less %d paid %s food %d", player, had - p:resource("food"),
+        tostring(paid), food))
+end)
+ee.ui.form("LAN Market", { based_on = "Diplomacy Screen" })
+local function control(name, block)
+    block.based_on, block.form = "D OK Button", "LAN Market"
+    ee.ui.control(name, block)
+end
+control("lan_market_title", { control_type = 15, top_offset = 0.4, bottom_offset = 0.44 })
+control("lan_market_buy", { string_table_begin = "lan_buy", top_offset = 0.5, bottom_offset = 0.54 })
+control("lan_market_leave", { string_table_begin = "lan_leave" })
+local function show_food()
+    ee.ui.text("lan_market_title", "lan_bought", ee.player(ee.ui.player()):resource("food"))
+end
+ee.ui.on("LAN Market", "open", show_food)
+ee.ui.on("LAN Market", "command", function() ee.log("HEARD") show_food() end)
+ee.ui.on("lan_market_buy", "click", function() ee.ui.send("buy", 13) end)
+ee.ui.on("lan_market_leave", "click", function() ee.ui.close("LAN Market") end)
+ee.ui.on("Scott Main Game Form", "open", function() ee.ui.open("LAN Market", { pause = true }) end)
+'''
+
+
 MAP_MOD = '''
 ee.text("lan_map_title", "D LAN Map")   -- second in the list, after Continental
 ee.map_size("LAN Vast", { width = 240, height = 240 })
@@ -1178,6 +1208,48 @@ def check_refusals(out):
         raise RuntimeError(f'the host dropped messages of the game\'s own joiner: {dropped}')
 
 
+def stage_screen_mod(stage):
+    folder = stage / 'Mods' / 'LAN Screen'
+    folder.mkdir(parents=True)
+    (folder / 'mod.ini').write_text('[Mod]\nId = lan.screen\nVersion = 1\nKind = simulation\nDefaultOn = 1\n')
+    (folder / 'main.lua').write_text(SCREEN_MOD)
+
+
+def mod_screen(ends, summary):
+    """--mod-screen: each player presses a button on the screen of a mod (ee.ui), whose handler sends a command that
+    spends that player's food. Both machines must run each command, and both screens hear of it. The game is never
+    paused."""
+    for g in ends:
+        g.iclick('lan_market_buy', 'a button of the mod\'s screen', 120)
+        time.sleep(1)
+    log = fixture_game.STAGE / 'Mods' / 'mods.log'
+    end = time.monotonic() + 30
+    while True:
+        lines = [line for line in log.read_text().splitlines() if 'BOUGHT ' in line or 'HEARD' in line]
+        said = [line.split('BOUGHT ')[1] for line in lines if 'BOUGHT ' in line]
+        if (len(said) >= 4 and len(lines) >= 8) or time.monotonic() > end:
+            break
+        time.sleep(1)
+    summary['mod_screen'] = lines
+    ends[0].capture('mod-screen')
+    players = {line.split()[1] for line in said}
+    wanted = sorted(f'player {player} less 13 paid true food 13' for player in players for _ in ends)
+    if len(players) != 2 or sorted(said) != wanted or len(lines) != 8:
+        raise RuntimeError(f'the buttons of the mod\'s screen did not buy once on each machine: {lines}')
+    # the form was opened with pause, which holds a game of one player only: this one goes on under it and after it
+    def goes_on(what):
+        for g in ends:
+            before = g.state()['telemetry']
+            g.wait(lambda s: s['telemetry']['ct'] > before['ct'] + 2, f'the game going on {what}', 60)
+            if before['paused'] or g.state()['telemetry']['paused']:
+                raise RuntimeError(f'[{g.label}] the game is paused {what}')
+    goes_on('under the mod\'s screen')
+    for g in ends:
+        g.iclick('lan_market_leave', 'the mod\'s screen closed')
+    goes_on('after the mod\'s screen')
+    ends[0].note(f'MOD SCREEN bought on both machines: {said}')
+
+
 def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     """The LAN game on the lobby protocol: the host's pocket lobby, the join by discovery (or --direct-join), the
     staging room, the launch over the LAN sockets, the play, the return."""
@@ -1224,6 +1296,10 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
         joiner_orders(joiner, summary)
+    if a.mod_screen:
+        for g in ends:
+            fixture_driver.wait_running(g, timeout=240)
+        mod_screen(ends, summary)
     play(a, ends, out, summary)
     if saves is not None:
         share_saved_game(a, host, joiner, ends, out, summary, saves)
@@ -1279,6 +1355,8 @@ def exercise_lan(a, info=None):
         summary['mods'] = str(a.mods)
     if a.mod_command:
         stage_command_mod(fixture_game.STAGE)
+    if a.mod_screen:
+        stage_screen_mod(fixture_game.STAGE)
     if a.mod_map:
         stage_map_mod(fixture_game.STAGE)
     if a.joiner_without_mods or a.host_only_mods:
@@ -1378,6 +1456,8 @@ def main():
     ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
     ap.add_argument('--mod-command', action='store_true',
                     help='a small mod for both ends, whose command each player sends once the game runs')
+    ap.add_argument('--mod-screen', action='store_true',
+                    help='a small mod for both ends, on whose screen each player presses a button that spends food')
     ap.add_argument('--host-only-mods', action='store_true',
                     help='only the host has the --mods, all of them cosmetic: the game is played in step all the same')
     ap.add_argument('--joiner-orders', action='store_true',

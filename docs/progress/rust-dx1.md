@@ -328,3 +328,102 @@ error (`Error::code`) for the save's messages. A save writes the same values in 
 - The tests' three files (`gfx/effect_file_mock.rs`) give the real errors: `EndOfFile` for a read past the end.
 - One difference, in a damaged file only: a whole number that ends in the middle of its four bytes is an error at once.
   Before, the missing bytes were zero and the next read failed.
+
+### The scene's states
+
+- Lighting, fog, alpha tests, specular light and colour keys are `bool`s; what a vertex's colour comes from is
+  `ShadingSource`; a blend's factors are `BlendFactor`s, and a depth test and culling the enums of `gestate.rs`. The
+  pipelines' keys hold the same types (`renderer/model_pass.rs`, `effect_pass.rs`).
+- A lighting set-up is a list of `LightingOp`s, each with its values. It was one struct with a number for the operation
+  and fields that meant something only for some of them.
+- The labels' font is a `LabelFont` and the frame rate setting a `FrameLimit`. The settings file keeps its numbers.
+
+### The effects' operations
+
+- An operation gives `OpResult`: done, or a `Stop` (`Ended`, `Unseen`, `NothingShown`, `NotMade`, `Failed` with the
+  file error). It was 0, 7, 9, 10 or an error's number. The manager looks at `Ended` only.
+- `aged_step` gives the simulation's `AgeStep`, `timed_step` whether the effect moved.
+- `EffectStore` is generic over its owner's id of an effect: the renderer's `EffectId`, the headless server's own
+  `HeldKey`. `EffectKey` was a `usize` with 0 for none; an absent neighbour, head or lookup is `None` now.
+- The pointed-at unit and object of a frame, a tile's water off the map, a marching line's end unit without one: `None`,
+  not -1.
+
+Left as numbers: a goal marker's effect handle (0 when none was made: the destruction queue is saved with it), an
+effect's region (-1, in saves), `MouseSignals`' pictures (the
+owner of the pointers' list is `ee_game`).
+
+### Checks of the results, states and ids
+
+At a6b911c930 (landing-b20 931f3da5e6 merged), on Linux: `ee_render` 684 tests, `ee_sim`'s for storm, weather, effects
+and environment 332, `ee_game`'s for `gamecpp`, preload, input and the fixture 436 (1 ignored), clippy of the workspace
+without warnings.
+
+The core pictures of this slice and of step 1 below, as one program (a30a8f7c0e) against the one before them
+(20261223-164916 against 20261223-115853, scenes stone, industrial, middle and revealed): 20 of 21 pictures are the same
+byte for byte. `stone-volcano-later` differs in 1,495 bytes by 2 levels at most, which it does between runs of one
+program too (below). The editor's four and the nano scenes' two pictures are the same byte for byte.
+
+## The volcano's puffs vary by themselves
+
+`stone-volcano-later` is the one core frame that differs between runs of the same program. All of the difference is in
+two smoke puffs over the crater; every other pixel was the same in all 15 runs looked at (2026-12-23).
+
+| Program | Runs | Lower puff: form A | form B |
+|---|---|---|---|
+| landing-b17 at the set's speed (4x), three of them with a frame limit of 12, 25 and 60 | 6 | 6 | 0 |
+| landing-b17 at half speed | 2 | 0 | 2 |
+| the locks' slice merged with it, 4x | 3 | 1 | 2 |
+| the same at half speed | 2 | 1 | 1 |
+| two older builds, 4x | 2 | 2 | 0 |
+
+The upper puff had 10 forms in the 15 runs. The largest difference of a colour byte over all 105 pairs is 6, below
+`render_compare.py`'s tolerance of 8.
+
+- Ruled out: the drawing rate as such. A run at 12 frames a second gave the same bytes as one without a limit. The locks'
+  slice is not the cause either: the older program makes both forms.
+- Not shown: that both forms are equally frequent at 4x, where the older program made only A.
+- The cause is not known. Not looked into: a particle joins its map region when a drawn frame has moved it
+  (`particle_step` in `gfx/effect_state.rs`, `move_to_region` in `gfx/effect_obj.rs`), so the order in which puffs
+  over each other are drawn may depend on timing.
+- So compare this frame by several runs of each program, not by one.
+
+## Half-transparent texels follow the drawing order
+
+A frame's units are drawn in the order of their texture's id. A half-transparent texel (a pitchfork's tines) blends with
+what is drawn already and writes the depth, so what comes later behind it stays hidden.
+
+- Repaired: a mod's textures got their ids from the threads that load and make them, so the same start could give
+  either picture. Units are ordered by their graphic's own texture now, as without mods.
+- Left: the own ids are fixed for one start (one thread, one list), but not between games. A technology's graphics come
+  when it is researched, a few at their first drawing, and a second match may reuse freed ids. So the same scene can
+  show the building or the ground behind such a texel. It is the original's rule, and only the picture is concerned.
+- The remedy, for the new renderer: draw the half-transparent parts after the opaque ones, by depth.
+
+## Next: the old style inside `gfx/`
+
+The folders are gone; what is left is how the draws reach the renderer. One step a batch, each against its own base's
+pictures, and each commit says what a mod could do or no longer do after it.
+
+1. Done. `gestate.rs`: `SurfaceType` and `StageOperation` are gone (a texture load says what it wants as the renderer's
+   own `TextureRequest` and `TextureStage`), `TextAlignment` is the scenario editor's.
+2. The recorders of `ee_game`'s `ro_models.rs` (`held`), which only exist outside the tests, move into `ee_render` with
+   tests that run them.
+3. The raster table (`EeGfxRaster`, 16 function pointers) goes: a draw list's replay calls the recorders. The
+   orthographic view and the viewport become values of the frame.
+4. The effects' answer tables (`EeGfxEffectWorld`, the 3D and 2D answers, `EeGfxManagerWorld`): what only reads the World
+   reads it directly, the rest becomes one small trait.
+5. A draw carries its whole state. First a test that records the state each draw really gets now, then every kind says
+   it, then the shared `SceneState` between the effects goes.
+6. The units, objects and shadows (`ro_units`, `units_lists`, `units`, `models`, `shadows`): each becomes a value with its
+   whole state. First the units, then bars, rings, ghosts and labels, then, as a commit of its own because it changes
+   pictures, the half-transparent parts after the opaque ones.
+7. The sky, clouds and stars (`ro_terrain`, `terrain`) the same way, into the sky pass.
+8. The replay, the shared `SceneState` and the raster files go: nothing sets a state from now on any more.
+9. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
+10. The fill writes the units' values directly. Done before it: the recorder of the fill (`EE_RENDER_CAPTURE`, RFIL,
+    `tools/rfil.py`) is gone. It compared the fill with the C++ one, which no longer exists, and nothing called it. The
+    lists it read are `gfx/render_lists.rs`.
+11. What reckons without drawing (camera, scene, picking, minimap, the graphics' media) moves out of `gfx/`.
+
+Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
+tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.

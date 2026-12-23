@@ -13,17 +13,14 @@
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::sync::{
-    atomic::{AtomicU32, Ordering},
-    Mutex,
-};
+use std::sync::Mutex;
 
-pub(crate) use ee_render::gestate::TextAlignment;
 use ee_sim::scenario::fields::EeScenarioEffectFields;
+use ee_sim::scenario::kinds::EffectKind;
 
 pub(crate) use crate::editor::editor_tscreen::sliders::Role as SliderRole;
 
-pub(crate) use crate::editor::editor_tscreen::EffectText;
+pub(crate) use crate::editor::editor_tscreen::{EffectText, TextAlignment};
 
 pub use ee_sim::ids::ScenarioElementId;
 use ee_sim::scenario::lists::ScenarioElementKind;
@@ -138,15 +135,11 @@ pub(crate) enum LayoutItem {
 }
 pub(crate) use LayoutItem::{Caption, Slider};
 
-/// The scenario combo boxes' kinds (`kSETriggerScreenTrigger`, `Object`, `Area`).
-pub(crate) const MODE_TRIGGER: i32 = 0;
-pub(crate) const MODE_OBJECT: i32 = 3;
-pub(crate) const MODE_AREA: i32 = 4;
-
+pub(crate) use crate::editor::editor_tsubs::TriggerSubScreen;
 pub(crate) use ee_sim::scenario::lists::NameList;
 
-/// The screen events (`EE_SCREENS_SE_*`) and the editor events (`kSEE*`) the types make.
-pub(crate) use crate::editor::editor_effects_ids::*;
+/// The screen events (`ScenarioEvent`) and the editor events (`kSEE*`) the types make.
+pub(crate) use ee_base::string_ids::*;
 
 // ---- the generic host
 
@@ -425,14 +418,14 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         k: u32,
         origin: [f32; 2],
         width: i32,
-        source: Option<(i32, NameList)>,
+        source: Option<(TriggerSubScreen, NameList)>,
         sim_world: &mut ee_sim::World,
     ) {
         let [x, y] = origin.map(|v| v as i32);
         let lines = source.map_or_else(Vec::new, |(_, kind)| self.names(kind, sim_world));
         let targets = &mut self.model.lock().trigger_draft.effect_targets;
-        if let Some((mode, _)) = source {
-            targets.pages[k as usize] = mode as u32;
+        if let Some((page, _)) = source {
+            targets.pages[k as usize] = page;
         }
         targets.choices[k as usize] = crate::editor::editor_tscreen::EffectChoice {
             lines: lines.into(),
@@ -451,15 +444,15 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
         self.select_target(scen, 0);
     }
     pub(crate) fn fill_scenario(&mut self, label: u32, scen: u32, areas: bool, sim_world: &mut ee_sim::World) {
-        let (title, mode, kind) = if areas {
-            (IDS_AREA, MODE_AREA, NameList::Areas)
+        let (title, page, kind) = if areas {
+            (IDS_AREA, TriggerSubScreen::Areas, NameList::Areas)
         } else {
-            (IDS_TRIGGER_SCREEN_TAB_OBJECT, MODE_OBJECT, NameList::Objects)
+            (IDS_TRIGGER_SCREEN_TAB_OBJECT, TriggerSubScreen::Objects, NameList::Objects)
         };
         self.text_id(label, title, sim_world);
         let names = self.names(kind, sim_world);
         let targets = &mut self.model.lock().trigger_draft.effect_targets;
-        targets.pages[scen as usize] = mode as u32;
+        targets.pages[scen as usize] = page;
         let field = &mut targets.choices[scen as usize];
         field.lines = names.into();
         field.selected = None;
@@ -581,8 +574,10 @@ pub(crate) fn rename<H: DetailHost + ?Sized>(c: &mut Fx<H>, name: &[u8], sim_wor
     c.set_name_box(name);
 }
 
-/// `"<" + first word of the string id + ">"` (the media, game and AI types' names).
-pub(crate) fn rename_by_action<H: DetailHost + ?Sized>(c: &mut Fx<H>, id: u32, sim_world: &mut ee_sim::World) {
+/// `"<" + first word of the action's string + ">"` (the media, game and AI types' names); an unknown action gives no
+/// name.
+pub(crate) fn rename_by_action<H: DetailHost + ?Sized>(c: &mut Fx<H>, id: Option<u32>, sim_world: &mut ee_sim::World) {
+    let Some(id) = id else { return };
     if default_named(c, sim_world) {
         let s = c.string(id, sim_world);
         let mut name = b"<".to_vec();
@@ -607,10 +602,29 @@ pub(crate) fn player_name<H: DetailHost + ?Sized, F>(
 
 // ---- the effect types
 
-/// The currently loaded action within one family.
-#[derive(Debug, Default)]
-pub struct Family {
-    pub current: AtomicU32,
+/// The kind a page shows now: none for a number that no version of the game knew, which shows no fields and stays
+/// in the entry.
+#[derive(Debug)]
+pub struct Shown<K>(Mutex<Option<K>>);
+
+impl<K: Copy + Default> Default for Shown<K> {
+    fn default() -> Self {
+        Self::new(K::default())
+    }
+}
+
+impl<K: Copy> Shown<K> {
+    pub fn new(kind: K) -> Self {
+        Self(Mutex::new(Some(kind)))
+    }
+
+    pub fn get(&self) -> Option<K> {
+        *self.0.lock().unwrap()
+    }
+
+    pub fn set(&self, kind: Option<K>) {
+        *self.0.lock().unwrap() = kind;
+    }
 }
 
 /// Every effect type (`EESETSEffect::mTypes`): no effect, object, player, trigger, media, game, AI.
@@ -633,19 +647,19 @@ impl EffectTypes {
     pub fn call<H: DetailHost + ?Sized>(
         &self,
         c: &mut Fx<H>,
-        ty: u32,
+        ty: Option<EffectKind>,
         slot: DetailEvent,
         sim_world: &mut ee_sim::World,
     ) {
         match ty {
-            0 => {} // The editor model hides the built-in entry controls.
-            1 => self.object.call(c, slot, sim_world),
-            2 => self.player.call(c, slot, sim_world),
-            3 => trigger(c, slot, sim_world),
-            4 => self.media.call(c, slot, sim_world),
-            5 => self.game.call(c, slot, sim_world),
-            6 => self.ai.call(c, slot, sim_world),
-            _ => {}
+            Some(EffectKind::Object) => self.object.call(c, slot, sim_world),
+            Some(EffectKind::Player) => self.player.call(c, slot, sim_world),
+            Some(EffectKind::Trigger) => trigger(c, slot, sim_world),
+            Some(EffectKind::Media) => self.media.call(c, slot, sim_world),
+            Some(EffectKind::Game) => self.game.call(c, slot, sim_world),
+            Some(EffectKind::Computer) => self.ai.call(c, slot, sim_world),
+            // The editor model hides the built-in entry controls.
+            Some(EffectKind::None) | None => {}
         }
     }
 }
@@ -682,7 +696,7 @@ fn trigger<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: 
         DetailEvent::Show => {
             label(c, 2, IDS_TRIGGER_EFFECT, 4.0, 616.0, 206.0, 20.0, sim_world);
             label(c, 0, IDS_TRIGGER_SCREEN_TAB_TRIGGER, 10.0, 641.0, 200.0, 20.0, sim_world);
-            c.show_target(0, [10.0, 666.0], 200, Some((MODE_TRIGGER, NameList::Triggers)), sim_world);
+            c.show_target(0, [10.0, 666.0], 200, Some((TriggerSubScreen::Triggers, NameList::Triggers)), sim_world);
             let x = c.right(Caption, 0) + 10.0;
             label(c, 1, IDS_STATE, x, 641.0, 200.0, 20.0, sim_world);
             c.show_choice_ids(5, [x, 666.0], 200, IDS_TRIGGER_SWITCH_STATE_FIRST..=IDS_NOT_FIRED, sim_world);
@@ -722,12 +736,6 @@ pub(crate) fn show_actions<H: DetailHost + ?Sized>(
     label(c, 0, title, 4.0, 616.0, title_w, 20.0, sim_world);
     label(c, 1, IDS_ACTION, 10.0, 641.0, 200.0, 20.0, sim_world);
     c.show_choice_ids(0, [10.0, 666.0], 200, first..=last, sim_world);
-}
-
-/// Loading a saved action changes the choice without dispatching another user action.
-pub(crate) fn load_action<H: DetailHost + ?Sized>(c: &mut Fx<H>, family: &Family, action: u32) {
-    family.current.store(action, Ordering::Relaxed);
-    c.select_choice(0, action);
 }
 
 /// The combo row to scenario identifier mapping. Return copies so that a host
@@ -782,22 +790,5 @@ mod tests {
         assert_eq!(first_word(b"Remove"), b"Remove");
         assert_eq!(first_word(b" lead"), b" lead");
         assert_eq!(first_word(b""), b"");
-    }
-
-    /// The private string ids equal the language table's (`ee_base::string_ids`).
-    #[test]
-    fn string_ids_match_the_header() {
-        let ids = include_str!("editor_effects_ids.rs");
-        let mut checked = 0;
-        for line in ids.lines() {
-            let Some(rest) = line.strip_prefix("pub(crate) const ") else { continue };
-            let (name, value) = rest.split_once(": u32 = ").unwrap();
-            let value = value.trim_end_matches(';');
-            let want =
-                ee_base::string_ids::by_name(name).unwrap_or_else(|| panic!("{name} not in the table")).to_string();
-            assert_eq!(want, value, "{name}");
-            checked += 1;
-        }
-        assert!(checked > 100);
     }
 }

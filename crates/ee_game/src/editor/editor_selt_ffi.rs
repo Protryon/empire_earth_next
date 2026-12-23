@@ -181,7 +181,7 @@ impl LoadHost for Worker<'_> {
     fn class(&mut self, class: ClassId) -> Option<PlacementClass> {
         self.owner.command(|world| {
             crate::gamecpp::records::with_class_at_in(world, class.index(), |class| PlacementClass {
-                name_id: class.fields().get().mNameStringID as i64,
+                name_id: class.fields().get().mNameStringID as u32,
                 unit_type: class.unit_type() as i32,
                 land_building: is_land_building(class.category() as u32),
             })

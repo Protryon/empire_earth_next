@@ -28,10 +28,12 @@ use ee_data::tables::{
     terrain_texture_file, DbAnimal, DbButton, DbCliffTerrain, DbTerrain, EeDataButtonFields, EeDataCliffTerrainFields,
     EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
-use ee_render::gestate::StageOperation;
 use ee_render::gfx::raster::EeGfxTextureLoad;
+use ee_render::renderer::models::AddressMode;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
+use ee_render::renderer::texture_files::TextureRequest;
 use ee_render::renderer::textures::AnimatedTextureId;
+use ee_render::renderer::textures::TextureStage;
 use ee_sim::ids::ClassId;
 
 use super::db_text::{file_close, file_open_read, file_read};
@@ -40,10 +42,6 @@ use super::P;
 
 /// `kErrorOK`.
 const DB_OK: i64 = 0;
-/// The texture stages' values (rust/render/gestate.h).
-const DB_ADDRESSING_CLAMP: i64 = 0;
-const DB_MIP_POINT: i64 = 1;
-const DB_MIP_LINEAR: i64 = 2;
 /// The colour palette (the original's .tga as PNG: RUST_PLAN D9).
 const DB_PALETTE: &str = "textures\\ColorPalette.png";
 const DB_PALETTE_SIDE: usize = 16;
@@ -518,22 +516,16 @@ fn pixel_depth() -> u32 {
 /// modes (modulated, clamped, MIP bias -1; the filters are the terrain pass's sampler's). One use of it, released
 /// with the terrain's textures.
 pub fn terrain_texture(terrain: TerrainIndex, name: &str) -> Option<AnimatedTextureId> {
-    let mip = if super::global_objects::with_settings(|p| p.mTrilinearFilter) { DB_MIP_LINEAR } else { DB_MIP_POINT };
     let load = EeGfxTextureLoad {
-        pixel_depth: pixel_depth(),
-        mip_levels_to_drop: super::records::with_settings(|s| s.mTerrainMIPLevelsToDrop) as u32,
-        frame_format: 0,
-        volatility: 1,
-        use_pack: true,
-        has_alpha: terrain_record(terrain).mHasAlpha,
-        mip_maps: true,
-        alpha_mode: StageOperation::Modulate,
-        color_mode: StageOperation::Modulate,
-        min_filter: 1,
-        mag_filter: 1,
-        mip_filter: mip as u32,
-        mip_bias: -1.0,
-        addressing: DB_ADDRESSING_CLAMP as u32,
+        request: TextureRequest {
+            pixel_depth: pixel_depth(),
+            has_alpha: terrain_record(terrain).mHasAlpha,
+            mip_maps: true,
+            drop_levels: super::records::with_settings(|s| s.mTerrainMIPLevelsToDrop) as i32,
+            frame_format: 0,
+            use_pack: true,
+        },
+        stage: TextureStage { mip_map_bias: -1.0, address_mode: AddressMode::Clamp, ..TextureStage::default() },
     };
     with_terrain(terrain, |row| super::ro_models::load_animated(&row.library, name, &load))
 }
@@ -566,6 +558,7 @@ fn preview_name(terrain: &EeGameTerrain, sim_world: &ee_sim::World) -> Option<St
     if class == 0 {
         return None;
     }
+    let class = ee_sim::ids::UnitClassHandle::from_raw(class);
     let button = crate::gamecpp::records::with_class(class, |rec| rec.links.mButton, sim_world).raw();
     if button == 0 {
         return None;

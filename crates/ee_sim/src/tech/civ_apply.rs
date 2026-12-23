@@ -553,7 +553,7 @@ mod class_upgrade_tests {
     use crate::ids::ClassId;
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
 
-    fn fixture() -> (crate::World, u64, u64) {
+    fn fixture() -> (crate::World, crate::ids::PlayerHandle, u64) {
         let mut w = crate::World::new();
         // Slot 7's upgrade is linked to class 1, not the requested slot.
         w.unit_classes_mut().insert(ClassId::new(7), UnitClass::new());
@@ -575,13 +575,13 @@ mod class_upgrade_tests {
         player.objects.upgrades = vec![0; 8];
         player.objects.upgrades[7] = handle.raw_u64();
         let player = w.register_unplaced_player(player);
-        (w, player.raw_u64(), handle.raw_u64())
+        (w, player, handle.raw_u64())
     }
 
     #[test]
     fn a_class_reads_its_upgrade_and_the_linked_base() {
         let (w, player, _) = fixture();
-        let stats = ClassStats(ClassId::new(7)).read(&w, crate::ids::PlayerHandle::from_u64(player)).unwrap();
+        let stats = ClassStats(ClassId::new(7)).read(&w, Some(player)).unwrap();
         assert_eq!((stats.up_attack, stats.class_category), (3.0, 5));
         assert_eq!((stats.up_armor[2], stats.class_gather_times[1]), (4.0, 9));
     }
@@ -589,18 +589,17 @@ mod class_upgrade_tests {
     #[test]
     fn a_class_without_an_upgrade_or_an_unlisted_class_returns_nothing() {
         let (mut w, player, handle) = fixture();
-        assert_eq!(ClassStats(ClassId::new(1)).read(&w, crate::ids::PlayerHandle::from_u64(player)), None);
+        assert_eq!(ClassStats(ClassId::new(1)).read(&w, Some(player)), None);
         w.player_by_handle_mut(player).unwrap().objects.upgrades[6] = handle;
-        assert_eq!(ClassStats(ClassId::new(6)).read(&w, crate::ids::PlayerHandle::from_u64(player)), None);
+        assert_eq!(ClassStats(ClassId::new(6)).read(&w, Some(player)), None);
         drop(w.remove_upgrade(handle));
-        assert_eq!(ClassStats(ClassId::new(7)).read(&w, crate::ids::PlayerHandle::from_u64(player)), None);
+        assert_eq!(ClassStats(ClassId::new(7)).read(&w, Some(player)), None);
     }
 
     #[test]
     fn a_stat_change_only_writes_the_current_upgrade() {
         let (mut w, player, handle) = fixture();
-        let write =
-            |change| WriteStat { player: Roster::Player(crate::ids::PlayerHandle::from_u64(player)), index: 7, change };
+        let write = |change| WriteStat { player: Roster::Player(Some(player)), index: 7, change };
         let update = write(UpgradeChange::GatherTimes([0, 0, 0, 0, 0, 0, 12]));
         let mut replacement = UnitClassUpgrade::new(Some(ClassId::new(1)));
         replacement.fields.mAttack = 7.;

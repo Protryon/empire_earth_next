@@ -110,6 +110,7 @@ def build_record(tspec, fields, base, g, content, key):
     """The record bytes: base (the struct's defaults) with every exported field set from the text (missing = 0)."""
     buf = bytearray(base)
     refs = tspec.get('refs', {})
+    least = tspec.get('least', {})
     self_ = tspec.get('self')
     flags = tspec.get('epoch_flags', [None])[0]
     keyed = tspec.get('keyed_levels', [None])[0]
@@ -133,7 +134,10 @@ def build_record(tspec, fields, base, g, content, key):
                 if v is None and self_ and name == self_[0] and key is not None:
                     binfmt.put_field(f, buf, key + self_[1])
                 else:
-                    binfmt.put_field(f, buf, _num(f, v, g.where, ref, content))
+                    x = _num(f, v, g.where, ref, content)
+                    if name in least and (x - (1 << 32) if x >= 1 << 31 else x) < least[name]:
+                        raise TextError(f'{g.where}: {name} must be at least {least[name]}')
+                    binfmt.put_field(f, buf, x)
             else:
                 binfmt.put_field(f, buf, [_num(f, x, g.where, ref, content)
                                           for x in _elems(g.get(name), n, g.where, name)])

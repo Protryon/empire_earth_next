@@ -4,14 +4,16 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::Stop;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+use ee_base::fs::Error;
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
 struct Host {
     calls: Vec<String>,
-    base: i32,
-    media: i32,
+    base: Option<Stop>,
+    media: Option<Error>,
     target: bool,
 }
 
@@ -26,16 +28,16 @@ impl Effect3DHost for Host {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
         self.calls.push("base".into());
-        self.base
+        self.base.map_or(Ok(()), Err)
     }
     fn queue(&mut self, index: u32) {
         self.calls.push(format!("queue {index}"));
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
-        self.media
+        self.media.map_or(Ok(()), Err)
     }
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
@@ -93,8 +95,8 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
-    let mut x = LogRaster { fog: 1, ..Default::default() };
+fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+    let mut x = LogRaster { fog: true, ..Default::default() };
     let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (result, x)
 }
@@ -109,7 +111,7 @@ fn made_it_starts_fresh_and_aims() {
     r.tracer_draw.age = 0.5;
     let mut h = Host::default();
     // a fresh beam (age 0) grows from its start: length 0 at its start point
-    assert_eq!(run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h).0, 0);
+    assert_eq!(run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(h.calls, ["ends", "move"]);
     assert_eq!(
         (r.tracer.age, r.tracer.timed, r.tracer.impact_created, r.tracer.scroll, r.tracer_draw.age),
@@ -120,7 +122,7 @@ fn made_it_starts_fresh_and_aims() {
     // grown: the whole beam, placed at its middle
     let mut h = Host::default();
     r.tracer.age = 0.5;
-    run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
+    let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
     assert_eq!(r.tracer.length, 8.0);
     assert_eq!([r.transformation.m[0][3], r.transformation.m[1][3], r.transformation.m[2][3]], [1.0, 4.0, 2.0]);
 }
@@ -128,19 +130,19 @@ fn made_it_starts_fresh_and_aims() {
 #[test]
 fn set_up_and_queue() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACER_BEAM);
-    let mut h = Host { media: 5, ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, 5);
+    let mut h = Host { media: Some(Error::AlreadyOpen), ..Default::default() };
+    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h).0, Err(Stop::Failed(Error::AlreadyOpen)));
     assert_eq!((r.tracer.timed, r.tracer.width, r.bounding_radius), (true, 0.3, 2.0));
-    run(EeGfxEffect3DOp::SetUp, &mut r, &EeGfxGraphicFacts { flag1: true, ..facts() }, &mut h);
+    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &EeGfxGraphicFacts { flag1: true, ..facts() }, &mut h);
     assert!(!r.tracer.timed);
     r.tracer.age = 0.25;
     r.tracer.length = 6.0;
     r.tracer.scroll = 0.125;
-    let mut h = Host { base: 10, ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, 10);
+    let mut h = Host { base: Some(Stop::Unseen), ..Default::default() };
+    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Err(Stop::Unseen));
     assert_eq!((h.calls.len(), r.tracer_draw.length), (1, 0.0));
-    h.base = 0;
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, 0);
+    h.base = None;
+    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h).0, Ok(()));
     assert_eq!(h.calls, ["base", "base", "queue 4"]);
     assert_eq!(
         (r.tracer_draw.age, r.tracer_draw.length, r.tracer_draw.scroll, r.tracer_draw.width),
@@ -158,7 +160,7 @@ fn the_draw_stretches_the_model_and_restores_it() {
     r.tracer_draw.scroll = 0.25;
     let mut h = Host::default();
     let (result, x) = run(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h);
-    assert_eq!(result, 0);
+    assert_eq!(result, Ok(()));
     assert_eq!(
         x.calls,
         [
@@ -186,7 +188,7 @@ fn the_draw_stretches_the_model_and_restores_it() {
         [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass3, EeGfxEffect3DOp::DrawPass4, EeGfxEffect3DOp::DrawPass5]
     {
         let (result, x) = run(op, &mut r, &facts(), &mut h);
-        assert_eq!((result, x.calls.len()), (0, 0));
+        assert_eq!((result, x.calls.len()), (Ok(()), 0));
     }
 }
 
@@ -200,7 +202,7 @@ fn a_timed_beam_projects_the_impact_flag_and_ends() {
     for _ in 0..9 {
         results.push(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0);
     }
-    assert_eq!(results, [0, 0, 0, 0, 0, 0, 0, 0, 7]);
+    assert_eq!(results, [Ok(()), Ok(()), Ok(()), Ok(()), Ok(()), Ok(()), Ok(()), Ok(()), Err(Stop::Ended)]);
     assert!(r.tracer.impact_created);
     // each step aims first
     assert_eq!(&h.calls[..3], ["ends", "move", "ends"]);
@@ -209,7 +211,7 @@ fn a_timed_beam_projects_the_impact_flag_and_ends() {
     r.tracer.timed = true;
     let mut h = Host::default();
     for _ in 0..11 {
-        run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
+        let _ = run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h);
     }
     assert!(r.tracer.impact_created);
 }
@@ -239,7 +241,7 @@ fn load_and_save_through_the_host() {
     assert_eq!(h.calls, ["media", "saved 42"]);
     assert_eq!((back.tracer.age, back.tracer.weapon_tag_point), (0.5, 2));
     // the media's error stops it: no id, the weapon tag point 0
-    let mut h = Host { media: 6, ..Default::default() };
+    let mut h = Host { media: Some(Error::Other(6)), ..Default::default() };
     f.at = 0;
     assert_eq!(
         effect3d_file(EeGfxEffect3DOp::Load, Ok(()), &mut back, &mut f, SaveVersion::minor(0x10c), &mut h),

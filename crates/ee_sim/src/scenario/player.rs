@@ -1,6 +1,7 @@
 //! Resolve player attributes from the retained scenario view. Compound
 //! writes share one edit. Resource recursion gets its own capture per item.
 
+use crate::scenario::kinds::{AmountMode, PlayerValue};
 use crate::world::player_fields::EeUnitsPlayerSaved;
 
 #[derive(Clone, Copy, Debug)]
@@ -58,19 +59,19 @@ impl SetAttribute {
 
     fn decide(self, player: Current<'_>) -> Plan {
         use Change::*;
-        let exact = self.mode == 0;
-        let amount = if self.mode == 2 { self.amount.wrapping_neg() } else { self.amount };
+        let mode = AmountMode::of_player(self.mode);
+        let exact = mode == AmountMode::Exactly;
+        let amount = if mode == AmountMode::Decrease { self.amount.wrapping_neg() } else { self.amount };
         let level = |old: i32| if exact { amount } else { old.wrapping_add(amount) };
-        let attribute = self.attribute;
-        Plan::Apply(match attribute {
-            0 => return Plan::RandomResource,
-            1 => return Plan::AllResources,
-            2..=6 => {
-                // Stone, gold, wood, food, iron.
-                let index = [4, 5, 3, 2, 6][(attribute - 2) as usize];
+        let Some(value) = PlayerValue::from_number(self.attribute) else { return Plan::Skip };
+        Plan::Apply(match value {
+            PlayerValue::Random => return Plan::RandomResource,
+            PlayerValue::AllResources => return Plan::AllResources,
+            PlayerValue::Resource(resource) => {
+                let index = resource as usize;
                 Resource(index, level(player.saved.mResourceCaps[index]))
             }
-            8 => {
+            PlayerValue::PopulationLimit => {
                 let bonus = if exact { amount.wrapping_sub(player.population) } else { level(player.share) };
                 Population {
                     bonus,
@@ -78,22 +79,20 @@ impl SetAttribute {
                     amount: player.population.wrapping_add(bonus) as u32,
                 }
             }
-            10 => {
+            PlayerValue::Difficulty => {
                 let Some(old) = player.difficulty else { return Plan::Skip };
                 let value = level(old as i32).min(2);
                 Difficulty(if exact { value } else { value.max(0) } as u32)
             }
-            11..=20 => {
-                let index = (attribute - 11) as usize;
+            PlayerValue::Variable(index) => {
+                let index = index as usize;
                 Variable(index, level(player.saved.mScenarioVariables[index] as i32) as u32)
             }
-            21..=30 => {
-                // Alternating sent/received attributes address two five-resource rows.
-                let ordinal = (attribute - 21) as usize;
-                let received = ordinal & 1 != 0;
-                let resource = ordinal / 2;
+            PlayerValue::Sent(resource) | PlayerValue::Received(resource) => {
+                let received = matches!(value, PlayerValue::Received(_));
                 if exact {
-                    let index = usize::from(received) * 5 + resource;
+                    // The five resources, from food on, sent and then received.
+                    let index = usize::from(received) * 5 + resource as usize - 2;
                     Tribute {
                         index,
                         series: 0x11 + i32::from(received),
@@ -101,19 +100,19 @@ impl SetAttribute {
                         value: amount as u32,
                     }
                 } else {
-                    AddTribute { received, resource: resource as i32 + 2, amount }
+                    AddTribute { received, resource: resource as i32, amount }
                 }
             }
-            31..=60 => {
-                let series = (attribute - 30) as i32;
+            PlayerValue::Statistic(series) => {
+                let series = series as i32;
                 if exact {
                     StatisticSet(series, amount)
                 } else {
                     StatisticAdd(series, amount)
                 }
             }
-            61 => MiningLimit(level(player.mining)),
-            _ => return Plan::Skip,
+            PlayerValue::MiningLimit => MiningLimit(level(player.mining)),
+            PlayerValue::Population | PlayerValue::UnitCount => return Plan::Skip,
         })
     }
 }

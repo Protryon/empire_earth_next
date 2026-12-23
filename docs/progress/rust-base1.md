@@ -261,3 +261,12 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
 - The original's lobby service, which Art of Conquest never had, is gone with the counters kept for it.
 - "Is this machine the server", the sound manager, the conductor and the graphics object are a yes or no or an
   `Option`. The calls that pause or resume name the current session themselves.
+
+## The player's crash report
+
+- A Rust panic of the game, on any thread, leaves a text file in the data root (or beside the user's `config.yaml`):
+  the build, the system, the panic, its thread and stack, and the game log's last samples. It is never sent, holds no
+  chat, names or addresses, and the ten newest stay (`ee_game_platform::crash_report`, docs/DEVELOPING.md).
+- Native faults (a bad access, a stack overflow, an illegal instruction, an abort) are left out by the owner's decision,
+  2026-12-23: catching them takes new unsafe code, and the count must not rise. The version that caught them on Linux
+  stays unmerged on the branch `rust-base1-crash`.

@@ -1,6 +1,6 @@
 use super::*;
 use crate::renderer::lights::SceneLight;
-use crate::renderer::models::{Blend, Compare};
+use crate::renderer::models::Blend;
 use crate::renderer::terrain::LIGHT_DIRECTIONAL;
 
 #[test]
@@ -12,7 +12,7 @@ fn the_state_starts_as_ge_made_its_records() {
     let state = s.model_state(&SceneLights::default());
     assert_eq!(state.lighting, None);
     assert_eq!(state.fog, None);
-    assert_eq!(state.blend, Blend::Other(0, 0));
+    assert_eq!(state.blend, Blend::Other(BlendFactor::Zero, BlendFactor::Zero));
     assert_eq!(state.alpha_test, None);
 }
 
@@ -28,8 +28,8 @@ fn the_computed_ambient_is_the_colour_times_the_intensity() {
 #[test]
 fn a_draw_takes_the_state_as_the_device_did() {
     let mut s = SceneState {
-        lighting: 1,
-        fog_state: 1,
+        lighting: true,
+        fog_on: true,
         blending: (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha),
         z_buffer: ZBufferMode::TestOnly,
         z_compare: CompareFunction::Less,
@@ -39,7 +39,7 @@ fn a_draw_takes_the_state_as_the_device_did() {
     s.set_ambient_intensity(1.0);
     s.set_fog_color([1.0, 0.5, 0.0]);
     s.set_fog_range(10.0, 20.0);
-    s.alpha_testing = 1;
+    s.alpha_testing = true;
     s.alpha_compare = CompareFunction::GreaterEqual;
     s.alpha_ref = 0.5;
     s.depth_range = (0.25, 0.75);
@@ -53,10 +53,10 @@ fn a_draw_takes_the_state_as_the_device_did() {
     assert_eq!((fog.start, fog.end, fog.color), (10.0, 20.0, [255, 127, 0]));
     assert_eq!(s.fog.scale, 0.1);
     assert_eq!(state.blend, Blend::Alpha);
-    assert_eq!(state.depth.test, Some(Compare::Less));
+    assert_eq!(state.depth.test, Some(CompareFunction::Less));
     assert!(!state.depth.write);
     assert_eq!(state.depth.range, (0.25, 0.75));
-    assert_eq!(state.alpha_test, Some((Compare::GreaterEqual, 127.0)));
+    assert_eq!(state.alpha_test, Some((CompareFunction::GreaterEqual, 127.0)));
     s.blending = (BlendFactor::One, BlendFactor::One);
     assert_eq!(s.model_state(&lights).blend, Blend::Add);
 }

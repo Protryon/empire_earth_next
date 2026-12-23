@@ -25,7 +25,7 @@ impl Attacker {
         let Some((u, Some(class))) = rec::unit_and_class_in(w, unit) else {
             return Self::default();
         };
-        let player = rec::player_handle_in(w, u.rts.mPlayer);
+        let player = u.rts.mPlayer.and_then(|id| w.player_key(id));
         Self {
             human: kind_of(w, player) == EeUnitsPlayerKindTag::Human,
             projectile: class.fields.mIsProjectile,

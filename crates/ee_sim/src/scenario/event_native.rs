@@ -5,6 +5,7 @@ use crate::ids::{PlayerHandle, StatsHandle, TechNodeId, UnitClassHandle, UnitHan
 use crate::scenario::event::*;
 use crate::units::upgrade_media::MediaSlot;
 use crate::world::ui_posts::UiPost;
+use crate::world::unit_class_fields::GraphicObjectHandle;
 use std::num::NonZeroUsize;
 
 impl super::unit_change::UnitMutation for crate::units::cu_life::GraphicSwap {
@@ -71,8 +72,8 @@ impl EventEffects for EeScenarioEvGame<'_> {
         let swap = crate::units::cu_life::swap_graphic(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             progress,
-            crate::ids::UnitHandle::from_u64(old),
-            crate::ids::UnitHandle::from_u64(model.get() as u64),
+            GraphicObjectHandle::from_raw(old as usize),
+            GraphicObjectHandle::from_raw(model.get()),
             sim_world,
         );
         self.scene.edit_unit(unit, swap, sim_world);

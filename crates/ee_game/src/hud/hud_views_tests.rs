@@ -221,11 +221,16 @@ fn hud_reads_over_the_views() {
         .expect("the local player has a selected group");
     assert_eq!(selection_read.player, Some(me_id));
     assert_eq!(selection_read.group, Some(group));
-    assert_eq!(ee_sim::world::game_hooks::with_world(|world| selection_read.first_handle(world)), citizen_h);
+    assert_eq!(
+        ee_sim::world::game_hooks::with_world(|world| selection_read.first_unit(world)),
+        UnitHandle::from_u64(citizen_h)
+    );
     assert_eq!(ee_sim::world::game_hooks::with_world(local_player_id), 1);
     assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| hot_key_group(u32::MAX, sim_world)), None);
-    assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(1, sim_world)), None);
-    assert_eq!(ee_sim::world::game_hooks::with_world(|sim_world| computer_player(u32::MAX, sim_world)), None);
+    assert_eq!(
+        ee_sim::world::game_hooks::with_world(|sim_world| computer_player(PlayerId::new(1).unwrap(), sim_world)),
+        None
+    );
     assert_eq!(
         ee_sim::world::game_hooks::with_world(|sim_world| portrait_queue(citizen_unit, sim_world)),
         (Some(17), 0.25)
@@ -290,13 +295,13 @@ fn hud_reads_over_the_views() {
         use crate::hud::status_button_calls::{class_is_gate, class_name_id, class_present};
         assert_eq!(group_unit_type(1, w), Some(TYPE_AIRPORT as i64));
         assert_eq!(group_unit_type(2, w), None);
-        let [citizen, airport] = [citizen_cid, airport_cid].map(|class| class.index() as i64);
+        let [citizen, airport] = [citizen_cid, airport_cid];
         assert!(!class_present(&form, citizen, w));
         form.owner = Some(crate::sim_world::cell());
         assert!(class_present(&form, citizen, w));
         assert!(class_is_gate(&form, airport, w));
         assert_eq!(class_name_id(&form, citizen, w), 4321);
-        assert!(!class_present(&form, citizen + 65536, w));
+        assert!(!class_present(&form, ee_sim::ids::ClassId::new(u16::MAX), w));
     });
 
     // the main form
@@ -419,10 +424,18 @@ fn hud_reads_over_the_views() {
         enemy.fields.mTributeFee = 0.25;
         enemy.rts.mSlot = 3;
     });
-    let d = ee_sim::world::game_hooks::with_world(|sim_world| diplomacy_player(2, || true, sim_world)).unwrap();
-    assert_eq!((d.player_id, d.slot, d.human, d.resources, d.enemies[1]), (2, 3, true, [1, 2, 3, 4, 5], 1));
+    let d = ee_sim::world::game_hooks::with_world(|sim_world| {
+        diplomacy_player(PlayerId::new(2).unwrap(), || true, sim_world)
+    })
+    .unwrap();
+    assert_eq!((d.player_id.raw(), d.slot, d.human, d.resources, d.enemies[1]), (2, 3, true, [1, 2, 3, 4, 5], 1));
     assert!(d.send_chat[4] && !d.send_chat[3] && d.tribute_fee == 0.25);
-    assert!(ee_sim::world::game_hooks::with_world(|sim_world| diplomacy_player(5, || true, sim_world)).is_none());
+    assert!(ee_sim::world::game_hooks::with_world(|sim_world| diplomacy_player(
+        PlayerId::new(5).unwrap(),
+        || true,
+        sim_world
+    ))
+    .is_none());
 
     // the hot keys' snapshot: the citizen (alive, on a tile, selected, carried, with a goal) then a dead unit
     // without a complex unit; the aircraft's distance from the target

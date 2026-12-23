@@ -18,14 +18,11 @@ use crate::gfx::raster::System;
 use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture};
 use crate::renderer::built_models::{BuiltCounts, EffectPlane, ModelCounts};
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
-use crate::renderer::scene_state::SceneState;
+use crate::renderer::scene_state::{SceneState, ShadingSource};
 use crate::renderer::vertex_color::{pack_argb, unit_to_byte};
 
 /// A batch's vertices (0x200 quads: its polygon array holds two triangles a quad).
 pub const EE_GFX_BATCH_VERTICES: u32 = 0x800;
-
-/// `SetShadingColorSource(1)`.
-const SHADING_VERTEX: u32 = 1;
 
 /// One batch's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -163,9 +160,9 @@ impl<'a> BatchRecorder<'a> {
         self.scene(|s| s.culling = mode);
         self.line(|| format!("culling {}", mode as u32));
     }
-    fn set_fog(&mut self, state: u32) {
-        self.scene(|s| s.fog_state = state);
-        self.line(|| format!("fog {state}"));
+    fn set_fog(&mut self, on: bool) {
+        self.scene(|s| s.fog_on = on);
+        self.line(|| format!("fog {}", on as u32));
     }
     fn set_alpha_ref(&mut self, value: f32) {
         self.scene(|s| s.alpha_ref = value);
@@ -175,9 +172,9 @@ impl<'a> BatchRecorder<'a> {
         self.scene(|s| s.z_buffer = mode);
         self.line(|| format!("zbuffer {}", mode as u32));
     }
-    fn set_shading_source(&mut self, source: u32) {
-        self.scene(|s| s.shading_color_source = source);
-        self.line(|| format!("shading {source}"));
+    fn set_shading_source(&mut self, source: ShadingSource) {
+        self.scene(|s| s.shading = source);
+        self.line(|| format!("shading {}", source as u32));
     }
     fn set_blending(&mut self, source: BlendFactor, destination: BlendFactor) {
         self.scene(|s| s.blending = (source, destination));
@@ -237,16 +234,13 @@ impl<'a> BatchRecorder<'a> {
         let culling = self.scene(|s| s.culling);
         self.set_culling(CullMode::None);
         let camera = kind == EffectBatchKind::CameraAdditive;
-        let fog = if camera {
-            let fog = self.scene(|s| s.fog_state);
-            self.set_fog(0);
-            fog
-        } else {
-            0
-        };
+        let fog = camera && self.scene(|s| s.fog_on);
+        if camera {
+            self.set_fog(false);
+        }
         self.set_alpha_ref(b.alpha_ref);
         self.set_zbuffer(ZBufferMode::TestOnly);
-        self.set_shading_source(SHADING_VERTEX);
+        self.set_shading_source(ShadingSource::Vertex);
         if camera {
             self.set_blending(BlendFactor::One, BlendFactor::One);
             self.lighting(EeGfxLighting::White);
@@ -289,15 +283,12 @@ impl<'a> BatchRecorder<'a> {
         self.state(kind).count += 4;
     }
 
-    /// `GetEffectFogFactor` (0x1030c8) under the scene's fog state `fog`: its attributes read only when linear.
-    fn fog_factor(&mut self, point: &Ge3DPoint, fog: u32) -> f32 {
-        let mut state = EeGfxEffectFog { state: 0, start: 0.0, end: 0.0, scale: 0.0 };
-        if fog == 1 {
-            let a = self.scene(|s| s.fog);
-            state = EeGfxEffectFog { state: 1, start: a.start, end: a.end, scale: a.scale };
-        }
+    /// `GetEffectFogFactor` (0x1030c8) with the scene's fog on (`fog`) or off.
+    fn fog_factor(&mut self, point: &Ge3DPoint, fog: bool) -> f32 {
+        let fog = fog.then(|| self.scene(|s| s.fog));
+        let fog = fog.map(|a| EeGfxEffectFog { start: a.start, end: a.end, scale: a.scale });
         let inverse: GeTransformation = self.camera_inverse();
-        effects::fog_factor(*point, &state, &inverse)
+        effects::fog_factor(*point, fog.as_ref(), &inverse)
     }
 
     /// `AddGlowSprite` (0x10317d), `AddGroundSprite` (0x1033f1) and `AddBlendedSprite` (0x10387b): a list's sprite by
@@ -307,7 +298,7 @@ impl<'a> BatchRecorder<'a> {
         let Sprite { color, rotation, size, alpha, brightness, alpha_ref, .. } = *s;
         match s.kind {
             SpriteKind::Glow => {
-                let state = self.scene(|s| s.fog_state);
+                let state = self.scene(|s| s.fog_on);
                 let fog = self.fog_factor(&p, state);
                 self.add(EffectBatchKind::CameraAdditive, alpha_ref, |x| {
                     let (yaw, pitch) = x.yaw_pitch();
@@ -415,7 +406,7 @@ mod tests {
 
     #[test]
     fn the_camera_batch_draws_additive_without_fog() {
-        let mut log = LogRaster { fog: 1, culling: CullMode::Ccw, ..LogRaster::default() };
+        let mut log = LogRaster { fog: true, culling: CullMode::Ccw, ..LogRaster::default() };
         log.fog_attributes.start = 100.0;
         let mut calls = Vec::new();
         let mut batches = Batches::default();
@@ -452,8 +443,8 @@ mod tests {
         let mut batches = Batches::default();
         let mut x = BatchRecorder::log(&mut calls, scene_of(&log), &mut batches);
         let at = Ge3DPoint { x: 0.0, y: 15.0, z: 0.0 };
-        assert_eq!(x.fog_factor(&at, 1), 0.5);
-        assert_eq!(x.fog_factor(&at, 0), 1.0);
+        assert_eq!(x.fog_factor(&at, true), 0.5);
+        assert_eq!(x.fog_factor(&at, false), 1.0);
     }
 
     #[test]

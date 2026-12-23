@@ -2,7 +2,6 @@
 //! Keep saved IDs intact even when the corresponding object has been removed.
 use std::sync::Arc;
 
-pub(crate) const FIRST: u32 = 0x9bf;
 pub(crate) const RECTS: [[f32; 4]; 2] = [[405.0, 641.0, 600.0, 731.0], [601.0, 641.0, 796.0, 731.0]];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -635,7 +635,7 @@ fn transport_kind(class: Option<&crate::world::view::ClassView>) -> i64 {
 
 /// `inUnit->mPlayer->IsHuman()` (a virtual: the unit utilities' host)
 pub(super) fn player_human_in(world: &crate::World, u: &crate::world::UnitView) -> bool {
-    u.player_in(world).is_some_and(|p| world.player_by_handle(p.handle()).is_some_and(crate::world::Player::is_human))
+    u.player_in(world).is_some_and(|p| world.player_by_handle(p.key()).is_some_and(crate::world::Player::is_human))
 }
 
 /// The squared 2D distance of the complex unit's location to a point, x first (`DistanceSquared2D`)
@@ -757,7 +757,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
         f.is_tree = c.tree();
     }
     if let Some(p) = player {
-        f.human = world.player_by_handle(p.handle()).is_some_and(crate::world::Player::is_human);
+        f.human = world.player_by_handle(p.key()).is_some_and(crate::world::Player::is_human);
         f.instant_build = p.player().fields.mInstantBuild;
         f.computer = p.has_computer_player();
     }
@@ -983,7 +983,7 @@ pub(super) fn replacement_for(
         .units()
         .get_by_handle(unit)
         .and_then(|u| u.rts.mPlayer)
-        .and_then(|id| world.player_by_handle(world.player_handle(id)))
+        .and_then(|id| world.player_by_handle(world.player_key(id)))
         .map_or(0, |p| i64::from(p.rts.mPlayerID));
     Some(super::uu_body::Replacement { unit: Some(unit), class: Some(class), player })
 }
@@ -1032,7 +1032,10 @@ impl StorageRequest {
 impl StorageAction {
     fn after_release(world: &crate::World, u: &crate::world::UnitView, command: u32) -> Self {
         if matches!(command, ACTION_FIND_STORAGE | ACTION_FIND_NEW_STORAGE) && !player_human_in(world, u) {
-            if let Some(cp) = u.player_in(world).and_then(|p| world.player_by_handle(p.computer_player_handle())) {
+            if let Some(cp) = u
+                .player_in(world)
+                .and_then(|p| world.player_by_handle(PlayerHandle::from_u64(p.computer_player_handle())))
+            {
                 if let Some(group) =
                     cp.objects.mActiveGroup.filter(|&id| world.groups().get(id).is_some_and(|g| !g.units.is_empty()))
                 {
@@ -1178,15 +1181,9 @@ impl ExploreHost for OpHost<'_> {
             // resource type, remaining stock, space and reachability.
             let range =
                 read_unit_for(self.owner, unit, |_, u| super::unit_geom::line_of_sight(u).ceil() as i32 + 2, sim_world);
-            ResourceSearch {
-                unit: Some(unit),
-                resource: None,
-                kind: super::world::RESOURCE_FOOD as u32,
-                taken: &[],
-                farms: false,
-            }
-            .around(self.owner, Some(unit), range, sim_world)
-            .0
+            ResourceSearch { unit, resource: None, kind: super::world::RESOURCE_FOOD as u32, taken: &[], farms: false }
+                .around(self.owner, unit, range, sim_world)
+                .0
         }
         #[cfg(test)]
         {
@@ -1405,7 +1402,7 @@ impl goal_obj::GoalMutation for StartNavalSearch {
         let kind = target.class_in(world).map_or(0, |class| class.unit_type() as i32);
         let worker = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
         let computer = worker.player_in(world).is_some_and(|p| p.has_computer_player());
-        if let Some(action) = NavalAction::immediate(Some(resource), kind, computer, || {
+        if let Some(action) = NavalAction::immediate(resource, kind, computer, || {
             let range = crate::units::physics::lrintf(unit_line_of_sight(&worker) * 5.);
             (target.resource_type() as u32, range)
         }) {
@@ -1508,8 +1505,8 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
         let super::world::FishSearch { fish, kind, range } = search;
         #[cfg(not(test))]
         {
-            ResourceSearch { unit: Some(unit), resource: UnitHandle::from_u64(fish), kind, taken: &[], farms: true }
-                .around(self.owner, UnitHandle::from_u64(fish), range, sim_world)
+            ResourceSearch { unit, resource: Some(fish), kind, taken: &[], farms: true }
+                .around(self.owner, fish, range, sim_world)
                 .0
         }
         #[cfg(test)]
@@ -2354,7 +2351,7 @@ impl GatherHost for OpHost<'_> {
     ) -> Option<UnitHandle> {
         #[cfg(not(test))]
         {
-            ResourceSearch { unit: Some(unit), resource, kind: kind as u32, taken: passed, farms: true }
+            ResourceSearch { unit, resource, kind: kind as u32, taken: passed, farms: true }
                 .near_worker(self.owner, sim_world)
         }
         #[cfg(test)]
@@ -2944,7 +2941,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         {
             use super::gather_world::{NEAR_BUILDING_KIND, NEAR_BUILDING_RANGE};
             let (nearest, taken) = ResourceSearch {
-                unit: Some(search.worker),
+                unit: search.worker,
                 resource: None,
                 kind: NEAR_BUILDING_KIND as u32,
                 taken,
@@ -3412,7 +3409,7 @@ mod work_site_tests {
         assert!(matches!(host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)), NavalAction::Idle));
         gather::Edit::Resource(Held::Object(target)).apply_in(session.0.lock().unwrap().goals_mut(), goal);
         assert!(
-            matches!(host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)), NavalAction::FindFish(crate::units::world::FishSearch { fish, kind: 3, range: 35 }) if fish == target.raw_u64())
+            matches!(host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)), NavalAction::FindFish(crate::units::world::FishSearch { fish, kind: 3, range: 35 }) if fish == target)
         );
         assert_eq!(session.0.lock().unwrap().units().get(key).unwrap().complex.mCurrentPhysicsAction, 6);
     }
@@ -3562,7 +3559,7 @@ mod work_site_tests {
         let mut human = Box::new(crate::world::Player::new());
         human.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
         let owner_handle = world.name_player(&mut human);
-        world.stage_player(owner, owner_handle.raw());
+        world.stage_player(owner, owner_handle);
         let (first, first_handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let (second, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         for id in [first, second] {

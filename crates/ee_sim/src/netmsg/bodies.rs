@@ -2467,6 +2467,24 @@ mod tests {
     }
 
     #[test]
+    fn a_formation_order_without_a_player_changes_no_group() {
+        let mut world = crate::World::new();
+        let group = world.groups_mut().alloc(crate::world::Group::default());
+        install_selection(&mut world, Some(group));
+        let player = accepted::sender(&world, 3).unwrap().handle();
+        let kind = t::CHANGE_FORMATION;
+        let mut bytes = record(kind, &[(1, &5_i32.to_le_bytes()), (2, &[1])]);
+        let order = Record::new(kind, &mut bytes);
+        assert!(order.apply_local(&mut world, None));
+        assert!(world.groups().get(group).unwrap().formation.is_none());
+        assert!(order.apply_local(&mut world, Some(player)));
+        let formation = world.groups().get(group).unwrap().formation;
+        assert!(formation.is_some());
+        assert!(order.apply_local(&mut world, None));
+        assert_eq!(world.groups().get(group).unwrap().formation, formation);
+    }
+
+    #[test]
     fn every_record_type_runs_on_an_empty_world() {
         let sim_world = &mut crate::World::new();
         for t in 0x41..=0xfdu8 {
@@ -2608,7 +2626,7 @@ mod tests {
             handle
         });
         let mut h = h
-            .on(Question::Sender, from as i64)
+            .on(Question::Sender, from.raw_u64() as i64)
             .on(Question::ByIndex, to.raw_u64() as i64)
             .on(Question::Current, to.raw_u64() as i64);
         h.simulation_owner().update(|world| {
@@ -2648,7 +2666,7 @@ mod tests {
         assert_eq!(
             h.world,
             [WorldCommand::TributeText {
-                from: PlayerHandle::from_u64(from),
+                from: Some(from),
                 to_player: Some(to),
                 viewer: 2,
                 order: vec![2, 3, 4, 5, 6],
@@ -2657,7 +2675,7 @@ mod tests {
         );
     }
 
-    fn market(food: i32, gold: i32) -> (Script, u64) {
+    fn market(food: i32, gold: i32) -> (Script, PlayerHandle) {
         let h = Script::default();
         let sender = h.simulation_owner().update(|world| {
             let mut data = ee_data::tables::SimulationData::default();
@@ -2673,7 +2691,7 @@ mod tests {
             assert!(world.set_player(crate::ids::PlayerId::new(2).unwrap(), player).is_none());
             sender
         });
-        (h, sender.raw_u64())
+        (h, sender)
     }
 
     /// Speeds from 0.5 to 2.5.
@@ -3138,9 +3156,9 @@ mod tests {
         let seats = [0, 1, 2].map(|slot| {
             let id = crate::ids::PlayerId::new(slot).unwrap();
             world.set_player(id, Box::default());
-            world.player_handle(id)
+            world.player_key(id)
         });
-        lock_other_civilizations(&mut world, PlayerHandle::from_u64(seats[1]));
+        lock_other_civilizations(&mut world, seats[1]);
         assert_eq!(seats.map(|p| world.player_by_handle(p).unwrap().saved.mCivilizationLocked), [false, false, true]);
     }
 
@@ -3232,10 +3250,10 @@ mod tests {
             player.rts.mSeesAll = false;
             player.saved.mSendChatMessage[2] = false;
             assert!(world.set_player(id, player).is_none());
-            world.player_handle(id)
+            world.player_key(id).unwrap()
         });
         h = h
-            .on(Question::Sender, sender as i64)
+            .on(Question::Sender, sender.raw_u64() as i64)
             .on(Question::Group, SELECTED)
             .on(Question::Count, 1)
             .on(Question::At(0), 12)
@@ -3278,10 +3296,10 @@ mod tests {
         assert_eq!(
             h.player_commands,
             [
-                (sender, PlayerCommand::ShowShiftMode { enabled: true }),
-                (sender, PlayerCommand::RedrawMinimap),
-                (sender, PlayerCommand::UpdateJit),
-                (sender, PlayerCommand::ShowShiftMode { enabled: false }),
+                (sender.raw_u64(), PlayerCommand::ShowShiftMode { enabled: true }),
+                (sender.raw_u64(), PlayerCommand::RedrawMinimap),
+                (sender.raw_u64(), PlayerCommand::UpdateJit),
+                (sender.raw_u64(), PlayerCommand::ShowShiftMode { enabled: false }),
             ]
         );
     }

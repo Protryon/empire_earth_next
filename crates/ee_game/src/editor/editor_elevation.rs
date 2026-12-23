@@ -1,6 +1,7 @@
 //! Scenario editor elevation controls and the world painting canvas.
 
 use crate::ui_runtime::world_form::FormKey;
+use ee_base::string_ids;
 /// Elevation snaps to the selected tile. The terrain palette follows the
 /// actual ground point and centers the brush except when bulldozing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,20 +33,7 @@ pub(super) trait BrushHost {
     fn highlight(&mut self, form: FormKey, at: [f32; 2], pick: BrushPick, world: &ee_sim::World);
 }
 
-const IDS_PAINT_HILLS: u32 = 30465;
-const IDS_PAINT_CLIFFS: u32 = 30466;
-const IDS_PAINT_CLIFF_PATHS: u32 = 30467;
-const IDS_SE_MAP_TERRAIN: u32 = 20018;
-const IDS_SE_MAP_ELEVATION: u32 = 20019;
-
-const ID_RAISE: u32 = 0x96;
-const ID_LOWER: u32 = 0x97;
-const ID_LEVEL: u32 = 0xa0;
-const ID_ELEVATION_TITLE: u32 = 0x98;
-const ID_STRENGTH_TITLE: u32 = 0x99;
-const ID_STRENGTH_LABEL: u32 = 0x9f;
-
-/// Elevation sculpting tools (`editor_elevation.rs`, ids 0x96, 0x97, 0xa0).
+/// Elevation sculpting tools.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ElevationTool {
     #[default]
@@ -59,29 +47,9 @@ impl ElevationTool {
 
     pub const fn string_id(self) -> u32 {
         match self {
-            ElevationTool::Hills => IDS_PAINT_HILLS,
-            ElevationTool::Cliffs => IDS_PAINT_CLIFFS,
-            ElevationTool::CliffPaths => IDS_PAINT_CLIFF_PATHS,
-        }
-    }
-
-    pub const fn control_id(self) -> u32 {
-        match self {
-            ElevationTool::Hills => ID_RAISE,
-            ElevationTool::Cliffs => ID_LOWER,
-            ElevationTool::CliffPaths => ID_LEVEL,
-        }
-    }
-
-    pub(crate) fn from_radio(id: u32) -> Option<Self> {
-        Self::ALL.into_iter().find(|t| t.control_id() == id)
-    }
-
-    pub(crate) fn slider(self) -> u32 {
-        if self == Self::Hills {
-            0x9d
-        } else {
-            0xa2
+            ElevationTool::Hills => string_ids::IDS_PAINT_HILLS,
+            ElevationTool::Cliffs => string_ids::IDS_PAINT_CLIFFS,
+            ElevationTool::CliffPaths => string_ids::IDS_PAINT_CLIFF_PATHS,
         }
     }
 
@@ -103,7 +71,7 @@ impl ElevationTool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ElevationState {
+pub struct ElevationState {
     pub tool: ElevationTool,
     height: i32,
     strength: i32,
@@ -157,20 +125,21 @@ impl ElevationState {
         [297, top, 316, top + 19]
     }
 
-    pub(crate) fn drag(&mut self, slider: u32, y: i32) {
+    pub(crate) fn drag(&mut self, tool: ElevationTool, y: i32) {
         let value = (y.clamp(638, 702) - 638) * self.tool.maximum() / 64;
-        self.set(slider, value);
+        self.set(tool, value);
     }
 
-    pub(crate) fn page(&mut self, slider: u32, y: i32) {
+    pub(crate) fn page(&mut self, tool: ElevationTool, y: i32) {
         if (638..=720).contains(&y) {
-            self.set(slider, self.value() + if y < self.thumb()[1] { -1 } else { 1 });
+            self.set(tool, self.value() + if y < self.thumb()[1] { -1 } else { 1 });
         }
     }
 
-    fn set(&mut self, slider: u32, value: i32) {
-        if slider == self.tool.slider() {
-            self.set_position(self.tool, value);
+    /// Moves the slider that shows.
+    fn set(&mut self, tool: ElevationTool, value: i32) {
+        if tool == self.tool {
+            self.set_position(tool, value);
         }
     }
 
@@ -214,21 +183,25 @@ impl ElevationRow {
         Self::ALL.into_iter().find(|row| row.id() == id)
     }
 
+    /// The number the editor scripts address the control by.
     pub fn id(self) -> u32 {
         match self {
-            Self::Radio(tool) => tool.control_id(),
-            Self::Terrain => ID_ELEVATION_TITLE,
-            Self::Elevation => ID_STRENGTH_TITLE,
-            Self::Value => ID_STRENGTH_LABEL,
-            Self::Slider(tool) => tool.slider(),
+            Self::Radio(ElevationTool::Hills) => 0x96,
+            Self::Radio(ElevationTool::Cliffs) => 0x97,
+            Self::Radio(ElevationTool::CliffPaths) => 0xa0,
+            Self::Terrain => 0x98,
+            Self::Elevation => 0x99,
+            Self::Value => 0x9f,
+            Self::Slider(ElevationTool::Hills) => 0x9d,
+            Self::Slider(_) => 0xa2,
         }
     }
 
     pub fn text(self, state: ElevationState, tr: impl FnOnce(u32) -> String) -> String {
         match self {
             Self::Radio(tool) => tr(tool.string_id()),
-            Self::Terrain => tr(IDS_SE_MAP_TERRAIN),
-            Self::Elevation => tr(IDS_SE_MAP_ELEVATION),
+            Self::Terrain => tr(string_ids::IDS_SE_MAP_TERRAIN),
+            Self::Elevation => tr(string_ids::IDS_SE_MAP_ELEVATION),
             Self::Value => state.label().to_string(),
             Self::Slider(_) => String::new(),
         }
