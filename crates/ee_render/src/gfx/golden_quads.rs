@@ -81,8 +81,12 @@ fn quads_match_the_cpp_golden() {
             let state = if g.b(60) { 1 } else { g.r() % 3 };
             let start = g.f(-5.0, 40.0);
             let len = if g.b(10) { 0.0 } else { g.f(0.5, 80.0) };
-            let fog =
-                EeGfxEffectFog { state, start, end: start + len, scale: if len != 0.0 { 1.0 / len } else { 1.0 } };
+            // the C++ faded only by the linear fog, 1
+            let fog = (state == 1).then(|| EeGfxEffectFog {
+                start,
+                end: start + len,
+                scale: if len != 0.0 { 1.0 / len } else { 1.0 },
+            });
             let _fog_type = g.r() % 4;
             let culling = g.r() % 3;
             let yaw = g.f(-3.2, 3.2);
@@ -119,7 +123,7 @@ fn quads_match_the_cpp_golden() {
             };
             match kind {
                 0 => {
-                    let f = fog_factor(position, &fog, &vp.camera_inverse);
+                    let f = fog_factor(position, fog.as_ref(), &vp.camera_inverse);
                     begin(&mut log, true, &mut camera);
                     let q = glow_sprite(position, color, rotation, size, alpha, brightness, f, yaw, pitch);
                     add(&mut log, 1, &mut camera, &q);
@@ -165,7 +169,7 @@ fn quads_match_the_cpp_golden() {
                     );
                     add(&mut log, 2, &mut ground, &q);
                 }
-                _ => log.h(fog_factor(position, &fog, &vp.camera_inverse)),
+                _ => log.h(fog_factor(position, fog.as_ref(), &vp.camera_inverse)),
             }
             log.i(camera.count as i64);
             log.h(camera.reference);

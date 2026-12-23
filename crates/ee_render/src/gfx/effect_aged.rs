@@ -12,9 +12,13 @@
 use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{aged_step, identity, EeGfxEffectRecord, EE_GFX_EFFECT_KIND_SCREEN_FLASH};
+use crate::gfx::effect_state::{
+    aged_step, identity, EeGfxEffectRecord, OpResult, Stop, EE_GFX_EFFECT_KIND_SCREEN_FLASH,
+};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
+use crate::renderer::scene_state::ShadingSource;
+use ee_sim::world::effect_store::lifetime::AgeStep;
 
 /// The splash's graphics scale when its eased size is zero.
 const SPLASH_MIN_SCALE: f32 = 0.00001;
@@ -29,14 +33,14 @@ pub(crate) fn aged<H: Effect3DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record is kept
     let flash = r.kind == EE_GFX_EFFECT_KIND_SCREEN_FLASH;
     match op {
         // the flash on its unit: its age starts at zero
         EeGfxEffect3DOp::Create => {
             r.aged.age = 0.0;
-            0
+            Ok(())
         }
         // the splash at a point (in `aged.location`)
         EeGfxEffect3DOp::CreateAt => {
@@ -47,7 +51,7 @@ pub(crate) fn aged<H: Effect3DHost>(
             t.m[2][3] = p.z;
             r.transformation = t;
             h.move_to_transformation(r);
-            0
+            Ok(())
         }
         EeGfxEffect3DOp::SetUp => {
             if flash {
@@ -60,23 +64,23 @@ pub(crate) fn aged<H: Effect3DHost>(
                 h.move_to_transformation(r);
                 r.bounding_radius = g.size;
             }
-            h.load_media()
+            Ok(h.load_media()?)
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue(r);
-            if result == 0 {
-                r.aged.draw_age = r.aged.age;
-                h.queue(4);
-            }
-            result
+            h.base_queue(r)?;
+            r.aged.draw_age = r.aged.age;
+            h.queue(4);
+            Ok(())
         }
         EeGfxEffect3DOp::DrawPass6 if flash => draw_flash(r, g, h, x),
         EeGfxEffect3DOp::DrawPass6 => draw_splash(r, g, h, x),
         EeGfxEffect3DOp::Step => {
-            let mut tile = [0i32; 2];
-            aged_step(r, g.tick_seconds, g.duration, &mut tile)
+            if aged_step(r, g.tick_seconds, g.duration) == AgeStep::Finished {
+                return Err(Stop::Ended);
+            }
+            Ok(())
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
@@ -84,7 +88,12 @@ pub(crate) fn aged<H: Effect3DHost>(
 ///
 /// # Safety
 /// As `aged`.
-fn draw_splash<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> i32 {
+fn draw_splash<H: Effect3DHost>(
+    r: &mut EeGfxEffectRecord,
+    g: &EeGfxGraphicFacts,
+    h: &mut H,
+    x: &mut DrawList,
+) -> OpResult {
     // SAFETY (every access below): the function's contract
     let (t, draw_age) = (r.transformation, r.aged.draw_age);
     let flatness = 1.0 - draw_age * draw_age;
@@ -92,7 +101,7 @@ fn draw_splash<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
     x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     x.lighting(EeGfxLighting::Unit);
     let texture = h.texture();
     x.model_texture(model, texture);
@@ -103,14 +112,20 @@ fn draw_splash<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     x.model_scale(model, if scale != 0.0 { scale } else { SPLASH_MIN_SCALE });
     x.model_transform_scaled(model, &t, 1.0, 1.0, flatness);
     x.model_opacity(model, if eased >= 0.9 { (1.0 - eased) * 10.0 } else { 1.0 });
-    x.model_draw(model, 1.0)
+    x.model_draw(model, 1.0);
+    Ok(())
 }
 
 /// The flash's pass 6.
 ///
 /// # Safety
 /// As `aged`.
-fn draw_flash<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> i32 {
+fn draw_flash<H: Effect3DHost>(
+    r: &mut EeGfxEffectRecord,
+    g: &EeGfxGraphicFacts,
+    h: &mut H,
+    x: &mut DrawList,
+) -> OpResult {
     // SAFETY (every access below): the function's contract
     let mut camera = x.camera();
     let model = x.standing_plane();
@@ -123,7 +138,7 @@ fn draw_flash<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts,
     value *= 1.0 - draw_age * draw_age;
     x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
     x.set_blending(BlendFactor::One, BlendFactor::One);
-    x.set_shading_source(0);
+    x.set_shading_source(ShadingSource::Material);
     x.depth_range(0.0, 0.0);
     x.set_zbuffer(ZBufferMode::TestOnly);
     x.set_zcompare(CompareFunction::Less);
@@ -136,12 +151,12 @@ fn draw_flash<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts,
     x.model_scale(model, g.size);
     let texture = h.texture();
     x.model_texture(model, texture);
-    let result = x.model_draw(model, 1.0);
+    x.model_draw(model, 1.0);
     x.set_fog(fog);
     x.depth_range(0.0, 1.0);
     x.set_zbuffer(ZBufferMode::TestAndWrite);
     x.set_zcompare(CompareFunction::LessEqual);
-    result
+    Ok(())
 }
 
 #[cfg(test)]

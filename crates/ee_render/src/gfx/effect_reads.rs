@@ -444,19 +444,17 @@ impl Ask<'_> {
             t.read(sim_world, |_, u| u.id())
         }
     }
-    /// A marching line's end unit's id for a save (-1: none)
-    pub fn march_unit_id(&self, end: crate::gfx::effect_rising::LineEnd, sim_world: &ee_sim::World) -> i32 {
+    /// A marching line's end unit's id for a save
+    pub fn march_unit_id(&self, end: crate::gfx::effect_rising::LineEnd, sim_world: &ee_sim::World) -> Option<u32> {
         use crate::gfx::effect_rising::LineEnd;
-        match self.head(|h| {
+        let unit = self.head(|h| {
             match end {
                 LineEnd::From => h.from_unit,
                 LineEnd::To => h.to_unit,
             }
             .handle()
-        }) {
-            None => -1,
-            Some(u) => self.unit.with_views(sim_world, |v| v.unit(u).id() as i32),
-        }
+        })?;
+        Some(self.unit.with_views(sim_world, |v| v.unit(unit).id()))
     }
     /// The marching line's ends: its end units' positions, else the points
     pub fn march_ends(&self, from: &Ge3DPoint, to: &Ge3DPoint, sim_world: &ee_sim::World) -> [Ge3DPoint; 2] {
@@ -879,7 +877,7 @@ impl Ask<'_> {
                     tags::scale(&mut t, p.scale);
                     if let Some(index) = graphic.as_ref().and_then(|g| g.turret_part(&list, tag)) {
                         let mut part = identity();
-                        facts.follow_result = if index.is_some() { 0 } else { 3 };
+                        facts.tag_missing = index.is_none();
                         if let Some(i) = index {
                             let yaw = c.read(sim_world, |_, c| turret_angle(&c, i));
                             part.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
@@ -919,19 +917,19 @@ impl Ask<'_> {
             None => position(&t),
         }
     }
-    /// The unit's tag points of `kind` at its animation: -1 without a complex unit (`EEE2DImpact::PickTagPoint`)
-    pub fn tag_count(&self, kind: TagKind, sim_world: &ee_sim::World) -> i32 {
+    /// The unit's tag points of `kind` at its animation, none without a complex unit (`EEE2DImpact::PickTagPoint`)
+    pub fn tag_count(&self, kind: TagKind, sim_world: &ee_sim::World) -> u32 {
         if self.unit.handle.is_none() {
-            return -1;
+            return 0;
         }
         let Some((c, a)) = self
             .unit
             .read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (UnitHandle::from_u64(c.handle()), animation(&c))))
         else {
-            return -1;
+            return 0;
         };
         let graphic = self.graphic_of(c, sim_world);
-        count(graphic.as_ref().and_then(|g| g.tag_points(a, kind)).as_ref()) as i32
+        count(graphic.as_ref().and_then(|g| g.tag_points(a, kind)).as_ref()) as u32
     }
     /// Tag point `index` of `kind` at the unit's frame in its scaled location (`EEE2DImpact::UpdatePosition`)
     pub fn tag_point(&self, kind: TagKind, index: u32, sim_world: &ee_sim::World) -> EeGfx2DPoint {
