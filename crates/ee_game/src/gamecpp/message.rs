@@ -612,13 +612,7 @@ pub(crate) fn execute_save_request(
 /// the lobby's, the loading's, the chat's and the world's one calls (a the sender, b the
 /// local player where the act names them).
 ///
-pub fn msg_world_act(
-    m: P,
-    command: WorldCommand,
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    owner: &crate::sim_world::WorldCell,
-    sim_world: &mut ee_sim::World,
-) {
+pub fn msg_world_act(m: P, command: WorldCommand, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     match command {
         WorldCommand::MigratingOff => {
             // the host migration over as the game restarts
@@ -635,21 +629,6 @@ pub fn msg_world_act(
         }
         WorldCommand::LoadPercent { player, percent } => {
             md::ui_set_load_percent(player as i32, percent as u32);
-        }
-        WorldCommand::Zoom { zoom } => {
-            super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_zoom(zoom, sim_world);
-        }
-        WorldCommand::RecordFrames { slow } => {
-            // slow or normal playback
-            md::graphics_post_flag_5b(slow);
-            md::physics_set_slow_playback(owner, shared, slow, sim_world);
-            if let Some(client) = super::net::global().client {
-                if slow {
-                    client.set_slow_playback().ok();
-                } else {
-                    client.set_normal_playback().ok();
-                }
-            }
         }
         WorldCommand::OptionsLock { lock } => {
             if lock {
@@ -888,7 +867,9 @@ pub(crate) fn group_marker(
     } else {
         fx_world::create(Some(effect), EffectSite::Unit { unit, keeps_unit: false, goal_index: queue }, sim_world)
     };
-    fx_world::set_local(made.handle.unwrap_or(0), marker.player_id as i32, sim_world);
+    if let Some(handle) = made {
+        fx_world::set_local(handle, marker.player_id as i32, sim_world);
+    }
 }
 
 #[cfg(test)]

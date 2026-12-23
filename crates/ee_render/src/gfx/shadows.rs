@@ -8,6 +8,7 @@
 //! Drawn only (the renderer's thread).
 
 use crate::gestate::{BlendFactor, CullMode, ZBufferMode};
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -71,8 +72,8 @@ pub struct EeGfxShadowScene<'a, C> {
     pub draw_shadows: bool,
     /// `gRenderSnapshot.mIsSpaceMap`
     pub space_map: bool,
-    /// the terrain mesh's water info of a tile, -1 off the mesh (`GetIsValidTile`, `GetWaterInfo`)
-    pub tile_water: &'a dyn Fn(u32, u32) -> i32,
+    /// the terrain mesh's water info of a tile, none off the mesh (`GetIsValidTile`, `GetWaterInfo`)
+    pub tile_water: &'a dyn Fn(u32, u32) -> Option<u8>,
     /// the effects of render queue 0, batched per texture (`BeginEffectBatches`, `DrawPass2`, `FlushEffectBatches`,
     /// `EndEffectBatches`)
     pub draw_effects: &'a dyn Fn(&mut C),
@@ -127,7 +128,7 @@ pub fn render_scene<C>(
         l.set_alpha_ref(0.0);
         l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         l.set_zbuffer(ZBufferMode::TestOnly);
-        l.set_shading_source(0);
+        l.set_shading_source(ShadingSource::Material);
         l.set_culling(CullMode::None);
         if s.draw_shadows {
             draw_shadows(l, quad, shadows);
@@ -200,8 +201,7 @@ fn over_space<C>(s: &EeGfxShadowScene<'_, C>, p: &Ge3DPoint) -> bool {
     if !s.space_map {
         return false;
     }
-    let water = (s.tile_water)(um::floor_unsigned(p.x), um::floor_unsigned(p.y));
-    water < 0 || water == 0x80
+    (s.tile_water)(um::floor_unsigned(p.x), um::floor_unsigned(p.y)).is_none_or(|water| water == 0x80)
 }
 
 /// The renderer's shared quad (0x529098: null before `create_shadow_model`).

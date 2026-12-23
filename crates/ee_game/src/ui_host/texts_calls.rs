@@ -57,10 +57,7 @@ pub(crate) fn campaign_progress<C: Cpp + ?Sized>(c: &mut C, completed: usize, sc
 /// The files of data\Campaigns with the campaign extension.
 pub(crate) fn campaign_files<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
     c.tt_cf_files_clear();
-    c.tt_cf_directory_reset();
     c.tt_cf_path_new();
-    c.tt_cf_directory_volume();
-    c.tt_cf_directory_campaigns();
     c.tt_cf_path_add();
     c.tt_cf_list_campaigns();
     c.tt_cf_path_dereference();

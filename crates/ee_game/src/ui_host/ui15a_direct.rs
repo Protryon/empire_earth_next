@@ -66,17 +66,17 @@ use crate::iced_ui::with_editor_campaign;
 
 /// Resolve the aircraft target under the viewport centre.
 pub(crate) fn hk_location_at(sim_world: &ee_sim::World) -> bool {
-    let map = sim_world.rts_record.mMap as usize;
+    let map = sim_world.rts_record.mMap;
     let (tile, point) = crate::gamecpp::map_more::location_at(map, viewport_center(), true, sim_world);
     if let Some(point) = point {
         geometry::HOT_KEY_TARGET.set(point);
     }
-    tile != 0
+    tile.is_some()
 }
 
 /// Closest tile to the viewport center.
 pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_world: &ee_sim::World) {
-    let map = sim_world.rts_record.mMap as usize;
+    let map = sim_world.rts_record.mMap;
     let (_, tx, ty) = crate::gamecpp::map::closest_tile(map, viewport_center(), sim_world);
     (*x.0, *y.0) = (tx, ty);
 }
@@ -256,19 +256,13 @@ pub(crate) fn preview_wall_rust(
     let mut corners = vec![0 as i32; long_tiles.len()];
     let world = sim_world.rts_record;
     let world_player = world.mPlayers[player as usize];
-    sys::ee_units_uu_pick_wall_pieces(
-        owner,
-        ee_sim::ids::MapHandle::from_raw(world.mMap),
-        &long_tiles,
-        &mut corners,
-        sim_world,
-    );
+    sys::ee_units_uu_pick_wall_pieces(owner, world.mMap, &long_tiles, &mut corners, sim_world);
     ee_sim::units::ghost_make::build_wall_ghosts(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         &long_tiles,
         &corners,
         i64::from(technology),
-        ee_sim::ids::PlayerHandle::from_raw(world_player as usize),
+        world_player,
         0.0,
         sim_world,
     );
@@ -311,7 +305,7 @@ pub(crate) fn post_load_saved_game(spec: FileHandle) {
 
 /// `gUserInterface->PostLoadSavedGame(EEScreensScenario())`.
 pub(crate) fn rc_si_post_load() {
-    post_load_saved_game(fs_direct::spec_slot(crate::ui_host::scratch::SpecSlot::kScratchScenario));
+    UiSignal::LoadSavedGame(crate::menu::scenario_intro::live::found_scenario()).post();
 }
 
 /// `EECampaignOf(EECampaignForm()).Load(EEShimText(file), kScratchCampaignError, false)`.
@@ -569,11 +563,10 @@ pub(crate) fn shim_tile_height() -> f32 {
 }
 
 pub(crate) fn map_tile_height(x: u32, y: u32, height: &mut f32, sim_world: &ee_sim::World) -> bool {
-    let map = sim_world.rts_record.mMap as usize;
-    let tile = crate::gamecpp::map::map_tile(map, x as i64, y as i64, sim_world);
-    if tile == 0 {
+    let map = sim_world.rts_record.mMap;
+    let Some(tile) = crate::gamecpp::map::map_tile(map, x as i64, y as i64, sim_world) else {
         return false;
-    }
+    };
     *height = tile_height(tile, sim_world);
     true
 }
@@ -1203,7 +1196,7 @@ pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world
 
 pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
     let pick = crate::gamecpp::utilities::point_unit_or_tile(Ge2DPoint { x, y }, true, sim_world);
-    call.o.mTile = pick.tile.and_then(|t| core::num::NonZeroUsize::new(t.as_handle() as usize));
+    call.o.mTile = pick.tile.and_then(|t| t.key());
     geometry::MOUSE_POINT.set(pick.position);
     pick.hit
 }
@@ -1218,15 +1211,14 @@ pub(crate) fn md_point_xy(
 ) -> bool {
     let pick = crate::gamecpp::utilities::point_tile_xy(Ge2DPoint { x, y }, true, sim_world);
     [*tile_x.0, *tile_y.0] = pick.position;
-    call.o.mTile = pick.tile.and_then(|t| core::num::NonZeroUsize::new(t.as_handle() as usize));
+    call.o.mTile = pick.tile.and_then(|t| t.key());
     pick.hit
 }
 
 pub(crate) fn md_tile_seen(call: &FormCallHead, sim_world: &ee_sim::World) -> bool {
-    let tile = call.o.mTile.map_or(0, core::num::NonZeroUsize::get);
     let pl = es_direct::current_player(sim_world);
     let player = r::player_rts(pl, sim_world);
-    player.mSeesAll || crate::gamecpp::map::tile_visibility(tile, player.mPlayerID as usize, sim_world) > 1
+    player.mSeesAll || crate::gamecpp::map::tile_visibility(call.o.mTile, player.mPlayerID as usize, sim_world) > 1
 }
 
 pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64, sim_world: &mut ee_sim::World) -> bool {

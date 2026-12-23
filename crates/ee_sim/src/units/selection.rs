@@ -623,9 +623,8 @@ impl Speaker {
                 p.fields.mLastAcknowledgementTime = now as i32;
             });
         }
-        let unit = UnitHandle::opt_u64(self.resolve(world));
-        crate::units::upgrade_media::GroupCue::Command { unit: UnitHandle::from_u64(unit), cue }
-            .queue_in(world, player.raw_u64());
+        let unit = self.resolve(world);
+        crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player);
     }
 
     pub(super) fn play(self, h: &mut impl SelectionHost, player: PlayerHandle, sim_world: &mut crate::World) {
@@ -926,7 +925,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let mut header = FakeWorld::default();
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut pl).raw();
+    header.rts.mPlayers[1] = Some(world.name_player(&mut pl));
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(slot, pl);
 

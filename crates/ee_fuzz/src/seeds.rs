@@ -114,16 +114,6 @@ pub fn tcp_datagrams() -> Vec<Vec<u8>> {
     ]
 }
 
-pub fn recording() -> Vec<Vec<u8>> {
-    let mut out = 100u32.to_le_bytes().to_vec();
-    for (time, bytes) in [(110u32, &[0u8, 0x21, 0xff, 1][..]), (120, &[0, 0x22, 0xff, 1, 5]), (130, &[0; 40])] {
-        out.extend(time.to_le_bytes());
-        out.extend((bytes.len() as u32).to_le_bytes());
-        out.extend_from_slice(bytes);
-    }
-    vec![out]
-}
-
 pub fn discovery() -> Vec<Vec<u8>> {
     let announce = concat!(
         r#"{"game":{"id":"game_0001","name":"Game","host":{"id":"user_0001","name":"Host","presence":"in_game"},"#,

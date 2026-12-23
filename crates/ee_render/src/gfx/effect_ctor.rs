@@ -53,7 +53,7 @@ fn edit<R>(e: EffectRef<'_>, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> R {
 }
 
 fn call(token: EffectScope<'_>, e: EffectRef<'_>, op: EeGfxEffect3DOp, arg: EffectArg, sim_world: &mut ee_sim::World) {
-    obj::call_op(token, e, op, arg, sim_world);
+    let _ = obj::call_op(token, e, op, arg, sim_world);
 }
 
 fn attach(

@@ -113,6 +113,9 @@ impl Orders {
         };
         orders.walk = match input {
             Input::Scramble { aircraft, x, y } => {
+                if !super::is_near_tile([x, y].map(i64::from)) {
+                    return None;
+                }
                 let u = v.unit_by_id(aircraft);
                 u?;
                 let aircraft = v.complex(u);

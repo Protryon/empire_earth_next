@@ -211,6 +211,35 @@ fn an_epoch_can_be_left_out() {
     assert!(!text(&loaded, "dbtechtree").lines().any(|l| l.starts_with("space_age,") || l.starts_with("dark_age,")));
 }
 
+/// A field that names a row takes the row, its name or its id; what a script writes as numbers stays what it was.
+#[test]
+fn a_reference_is_given_by_name() {
+    let by_name = r#"
+        unit "Citizen" { mProjectileType = "Artillery Shell", mShellHoleEffect = -1, mCommand0 = button "Stop" }
+        unit "b  Granary" { mProjectileType = unit "Artillery Shell", mAttributes = { [2] = "Gas Lamp", [3] = -1 } }
+        event("Epoch Nano").effects:append "@epoch_nano_5"
+        event("Epoch Nano").effects:remove(effect "@epoch_nano_6")
+        technology "Gas Lamp" { prerequisites = { "@irrigation" } }
+        graphic "Arrow" { mSound1Index0 = -1 }
+        local list = unit("b  Granary").mAttributes
+        assert(list:find("Gas Lamp") == 2 and list:find(technology "Steam Engine Tech") == nil)
+        list[4] = "Irrigation"
+    "#;
+    let by_number = r#"
+        local shell, effects = unit("Artillery Shell"):index(), event("Epoch Nano").effects
+        unit "Citizen" { mProjectileType = shell, mShellHoleEffect = -1, mCommand0 = 3 }
+        local lamp, irrigation = technology("Gas Lamp").mID, technology("Irrigation").mID
+        unit "b  Granary" { mProjectileType = shell, mAttributes = { [2] = lamp, [3] = 4294967295, [4] = irrigation } }
+        effects:append(effects[5])
+        effects:remove(effects[6])
+        technology "Gas Lamp" { prerequisites = { irrigation } }
+        graphic "Arrow" { mSound1Index0 = 4294967295 }
+    "#;
+    let (a, b) = (run_one("by_name", by_name), run_one("by_number", by_number));
+    assert!(a.texts.len() >= 4 && a.texts == b.texts);
+    compiles(&a);
+}
+
 /// The mod that comes with the game (mods/, made by tools/eedata/classic.py) still fits the tables in data/db.
 #[test]
 fn empire_earth_classic_runs_on_the_games_tables() {
@@ -243,6 +272,16 @@ fn a_run_gives_the_same_bytes_every_time() {
 #[test]
 fn mistakes_are_told_and_undone() {
     let cases = [
+        (
+            "no_such_row",
+            r#"unit "Citizen" { mProjectileType = "Artilery Shell" }"#,
+            r#"unit "Citizen": projectile_type: there is no unit "Artilery Shell""#,
+        ),
+        (
+            "row_of_another_kind",
+            r#"event("Epoch Nano").effects:append(unit "Citizen")"#,
+            r#"event "Epoch Nano": effects: a unit where a effect belongs"#,
+        ),
         (
             "no_field",
             r#"unit("s08 Imperial Battleship").hitpoint = 3"#,

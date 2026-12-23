@@ -53,5 +53,5 @@ pub(crate) fn pick_map_location(x: f32, y: f32, sim_world: &ee_sim::World) {
     if let Some(point) = point {
         PICK_POINT.set(point);
     }
-    record_tile(sim_world.tile_by_handle(tile as u64));
+    record_tile(sim_world.tile_by_handle(tile));
 }

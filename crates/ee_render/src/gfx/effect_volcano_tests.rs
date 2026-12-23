@@ -14,7 +14,7 @@ use ee_base::math::types::GeVector;
 struct Host {
     rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
-    media: i32,
+    media: Option<Error>,
     /// The graphic's media is not loaded yet.
     loading: bool,
 }
@@ -31,15 +31,15 @@ impl Effect3DHost for Host {
     }
     fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {}
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
-        0
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+        Ok(())
     }
     fn queue(&mut self, index: u32) {
         self.calls.push(format!("queue {index}"));
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
-        self.media
+        self.media.map_or(Ok(()), Err)
     }
     fn media_loaded(&mut self) -> bool {
         !self.loading
@@ -68,7 +68,7 @@ impl Effect3DHost for Host {
         &mut self,
         _r: &mut crate::gfx::effect_state::EeGfxEffectRecord,
         mesh: &mut EeGfxVolcanoMesh,
-    ) -> i32 {
+    ) -> OpResult {
         self.calls.push(format!("build {}", mesh.points.len()));
         assert_eq!(mesh.points.len(), mesh.heights.len());
         for (i, p) in mesh.points.iter_mut().enumerate() {
@@ -79,7 +79,7 @@ impl Effect3DHost for Host {
             mesh.points.iter().map(|&point| EeGfxMeshVertex { set: EE_GFX_MESH_POINT, point, ..Default::default() });
         let triangles = vec![EeGfxMeshTriangle { set: 1, v: [0, 1, 2] }];
         mesh.due = Some(EeGfxVolcanoShape { vertices: vertices.collect(), triangles, textured: true });
-        0
+        Ok(())
     }
     fn texture_at(&mut self, index: u32) -> EeGfxTexture {
         self.calls.push(format!("texture {index}"));
@@ -100,14 +100,14 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> i32 {
+fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> OpResult {
     x.drawn(op.draws(), |l| effect3d(op, r, &facts(), h, l))
 }
 
 fn made() -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VOLCANO);
     r.aged.location = Ge3DPoint { x: 10.0, y: 20.0, z: 0.0 };
-    run(EeGfxEffect3DOp::CreateAt, &mut r, &mut Host::default(), &mut LogRaster::default());
+    let _ = run(EeGfxEffect3DOp::CreateAt, &mut r, &mut Host::default(), &mut LogRaster::default());
     r
 }
 
@@ -124,18 +124,21 @@ fn made_over_the_six_tiles_around_its_point() {
 #[test]
 fn set_up_builds_over_the_mesh_lists_unless_the_media_fails() {
     let mut r = made();
-    let mut h = Host { media: 3, ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut LogRaster::default()), 3);
+    let mut h = Host { media: Some(Error::NotFound), ..Default::default() };
+    assert_eq!(
+        run(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut LogRaster::default()),
+        Err(Stop::Failed(Error::NotFound))
+    );
     assert_eq!(h.calls, ["media"]);
     let mut h = Host::default();
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut LogRaster::default()), 0);
+    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut LogRaster::default()), Ok(()));
     let n = sizes(6.0).vertices as usize;
     assert_eq!(h.calls, ["media".to_string(), format!("build {n}")]);
     let m = r.volcano.mesh.as_deref().unwrap();
     assert_eq!((m.points.len(), m.heights.len(), m.points[3].x), (n, n, 3.0));
     // the repair builds again
     let mut h = Host::default();
-    run(EeGfxEffect3DOp::Repair, &mut r, &mut h, &mut LogRaster::default());
+    let _ = run(EeGfxEffect3DOp::Repair, &mut r, &mut h, &mut LogRaster::default());
     assert_eq!(h.calls, [format!("build {n}")]);
 }
 
@@ -149,11 +152,11 @@ fn it_rises_holds_and_sinks() {
         results.push(run(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x));
     }
     // risen after 4 ticks (1000 ms), then time left 3000 - 250 a tick; sinking below 1000; 7 below 0
-    assert_eq!(results.iter().position(|&v| v == 7), Some(16));
+    assert_eq!(results.iter().position(|&v| v == Err(Stop::Ended)), Some(16));
     assert_eq!((r.volcano.time_left, r.volcano.growth), (-1000, -1.0));
     let mut s = made();
     for _ in 0..4 {
-        run(EeGfxEffect3DOp::Step, &mut s, &mut h, &mut x);
+        let _ = run(EeGfxEffect3DOp::Step, &mut s, &mut h, &mut x);
     }
     assert_eq!((s.volcano.growth, s.volcano.grown, s.volcano.time_left, s.volcano.time), (1.0, true, 3000, 1000));
 }
@@ -163,22 +166,22 @@ fn the_queue_stores_the_mesh_once_its_texture_can_be_read_and_again_after_a_repa
     let mut r = made();
     let mut h = Host { loading: true, ..Default::default() };
     let mut x = LogRaster::default();
-    run(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut x);
     h.calls.clear();
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), NOT_SHOWN);
+    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), Err(Stop::Unseen));
     assert!(h.calls.is_empty() && x.calls.is_empty() && r.volcano.model.is_null());
     h.loading = false;
     for _ in 0..2 {
-        assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), 0);
+        assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), Ok(()));
     }
     assert_eq!(h.calls, ["texture 0", "queue 2", "queue 2"]);
     let first = r.volcano.model;
     assert_eq!(x.made, [first]);
     assert_eq!(x.model(first).name, "volcano model");
     assert_eq!(x.model(first).triangles, [[0, 1, 2]]);
-    run(EeGfxEffect3DOp::Repair, &mut r, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::Repair, &mut r, &mut h, &mut x);
     assert_eq!(r.volcano.model, first, "the simulation touches no model");
-    run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
     assert_ne!(r.volcano.model, first);
     assert!(x.calls.iter().any(|c| c.starts_with("dereference")), "{:?}", x.calls);
 }
@@ -188,10 +191,10 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     let mut r = made();
     let mut h = Host::default();
     let mut x = LogRaster::default();
-    run(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::SetUp, &mut r, &mut h, &mut x);
     let n = sizes(6.0).vertices as usize;
     r.volcano.growth = 0.5;
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), 0);
+    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x), Ok(()));
     let points = |r: &EeGfxEffectRecord, x: &LogRaster| x.model(r.volcano.model).points;
     assert_eq!(h.rng.jitter_seed(), 1);
     // no jitter yet (time 0 <= time 2): z between the terrain's 2 and the cone's 10
@@ -201,7 +204,7 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     // past time 2: jittered around the terrain point without changing the saved center or timer
     r.volcano.time = 301;
     x.calls.clear();
-    run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
     assert_eq!(&x.calls[n..], ["bounds", "normals"]);
     assert_eq!((r.volcano.time, r.volcano.area.center.z), (301, 0.0));
     assert_eq!(h.rng.jitter_seed(), 1);
@@ -211,13 +214,13 @@ fn the_queue_morphs_the_mesh_and_the_draw_restores_the_depth() {
     assert!(moved.iter().enumerate().all(|(i, p)| (p.x - i as f32).abs() <= 0.25 && p.z == 6.0));
     // grown: done after this queue, then left alone
     r.volcano.growth = 1.0;
-    run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
     assert!(r.volcano.done);
     x.calls.clear();
-    run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
     assert!(x.calls.is_empty());
     let mut x = LogRaster::default();
-    assert_eq!(run(EeGfxEffect3DOp::DrawPass4, &mut r, &mut h, &mut x), 0);
+    assert_eq!(run(EeGfxEffect3DOp::DrawPass4, &mut r, &mut h, &mut x), Ok(()));
     assert_eq!(
         x.calls,
         [
@@ -239,14 +242,14 @@ fn repainting_a_rising_volcano_cannot_change_the_save_or_rng() {
     let mut h = Host::default();
     let mut visible = made();
     let mut x = LogRaster::default();
-    run(EeGfxEffect3DOp::SetUp, &mut visible, &mut h, &mut x);
+    let _ = run(EeGfxEffect3DOp::SetUp, &mut visible, &mut h, &mut x);
     let mut hidden = visible.clone();
     for _ in 0..4 {
-        run(EeGfxEffect3DOp::Step, &mut visible, &mut h, &mut x);
-        run(EeGfxEffect3DOp::Step, &mut hidden, &mut h, &mut x);
-        run(EeGfxEffect3DOp::Queue, &mut visible, &mut h, &mut x);
+        let _ = run(EeGfxEffect3DOp::Step, &mut visible, &mut h, &mut x);
+        let _ = run(EeGfxEffect3DOp::Step, &mut hidden, &mut h, &mut x);
+        let _ = run(EeGfxEffect3DOp::Queue, &mut visible, &mut h, &mut x);
         let vertices = x.model(visible.volcano.model).points;
-        run(EeGfxEffect3DOp::Queue, &mut visible, &mut h, &mut x);
+        let _ = run(EeGfxEffect3DOp::Queue, &mut visible, &mut h, &mut x);
         assert_eq!(x.model(visible.volcano.model).points, vertices);
         let mut save = |effect: &mut EeGfxEffectRecord| {
             let mut data = WordFile::default();

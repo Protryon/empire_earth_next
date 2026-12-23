@@ -15,18 +15,20 @@ use std::sync::atomic::Ordering;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um;
-use ee_render::gestate::StageOperation;
 use ee_render::gfx::capture;
 use ee_render::gfx::effect_reads::Gobj;
 use ee_render::gfx::effects::EeGfxColor;
 use ee_render::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, FillHost};
 use ee_render::gfx::game_scene::{GameScene, SceneEnvironment};
-use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind, EeGfxRasterOps};
+use ee_render::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp};
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit, ObjectSlot, UnitSlot};
 use ee_render::gfx::scene::{self, EeGfxSceneClocks};
 use ee_render::gfx::walk::DrawnHost;
+use ee_render::renderer::models::AddressMode;
+use ee_render::renderer::texture_files::TextureRequest;
 use ee_render::renderer::textures::AnimatedTextureId;
+use ee_render::renderer::textures::TextureStage;
 use ee_render::renderer::Renderer;
 
 use super::map::terrain_in;
@@ -381,11 +383,10 @@ pub fn frame_clocks_and_camera(
         env.color54 = prelit;
     }
     if (changed || step.fade_changed) && camera.following() {
-        let ops = lighting_ops(g.renderer(), EeGfxLighting::Terrain);
         let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
         let lights = {
             let r = g.renderer();
-            apply_lighting(r, &ops);
+            apply_lighting(r, EeGfxLighting::Terrain);
             super::rast::light_terrain(r, rows)
         };
         super::ro_views::te_terrain_lights(g, lights);
@@ -421,11 +422,10 @@ pub fn terrain_setup(
         }
         render.update_visible_terrain(terrain_in(sim_world), &viewport, orthographic());
         drop(render);
-        let ops = lighting_ops(g.renderer(), EeGfxLighting::Terrain);
         let rows = owner.terrain_views.read(super::map::map_in(sim_world)).visible_rows().len();
         let lights = {
             let r = g.renderer();
-            apply_lighting(r, &ops);
+            apply_lighting(r, EeGfxLighting::Terrain);
             super::rast::light_terrain(r, rows)
         };
         super::ro_views::te_terrain_lights(g, lights);
@@ -448,20 +448,15 @@ pub fn terrain_setup(
 /// levels, modulated; the renderer's: R4.5b step 5 part 2).
 fn load_cliff_textures(library: &ee_render::renderer::textures::TextureLibrary) -> Vec<Option<AnimatedTextureId>> {
     let load = EeGfxTextureLoad {
-        pixel_depth: 16,
-        mip_levels_to_drop: 0,
-        frame_format: 0,
-        volatility: 1,
-        use_pack: true,
-        has_alpha: true,
-        mip_maps: true,
-        alpha_mode: StageOperation::Modulate,
-        color_mode: StageOperation::Modulate,
-        min_filter: 0,
-        mag_filter: 0,
-        mip_filter: 1,
-        mip_bias: 0.0,
-        addressing: 0,
+        request: TextureRequest {
+            pixel_depth: 16,
+            has_alpha: true,
+            mip_maps: true,
+            drop_levels: 0,
+            frame_format: 0,
+            use_pack: true,
+        },
+        stage: TextureStage { address_mode: AddressMode::Clamp, ..TextureStage::default() },
     };
     RO_CLIFF_TEXTURES.map(|name| super::ro_models::load_animated(library, &name.to_string_lossy(), &load)).into()
 }
@@ -496,16 +491,13 @@ pub(crate) fn sky_lights(scene: &GameScene) -> (f32, EeGfxColor) {
 /// The scene's fog (`SceneFog`'s ops): (start, end, colour), None when it is off (the orthographic view).
 #[cfg(not(test))]
 pub(crate) fn scene_fog(renderer: &Renderer) -> Option<(f32, f32, [f32; 3])> {
-    let ops = lighting(EeGfxLighting::SceneFog, &lighting_inputs(renderer));
     let (mut on, mut range, mut color) = (false, (0.0, 0.0), [0.0; 3]);
-    for op in ops.as_slice() {
-        match op.kind {
-            EeGfxRasterOpKind::Fog => on = op.value != 0,
-            EeGfxRasterOpKind::FogRange => range = (op.f[0], op.f[1]),
-            EeGfxRasterOpKind::FogColor => color = op.f,
-            _ => {}
-        }
-    }
+    lighting(EeGfxLighting::SceneFog, &lighting_inputs(renderer), |op| match op {
+        LightingOp::Fog(value) => on = value,
+        LightingOp::FogRange(start, end) => range = (start, end),
+        LightingOp::FogColor(value) => color = value,
+        _ => {}
+    });
     on.then_some((range.0, range.1, color))
 }
 
@@ -535,38 +527,29 @@ pub(super) fn lighting_inputs(renderer: &Renderer) -> EeGfxLightingInputs {
     }
 }
 
-/// The lighting set-up `kind`'s operations, from the frame's inputs.
-pub(super) fn lighting_ops(renderer: &Renderer, kind: EeGfxLighting) -> EeGfxRasterOps {
-    lighting(kind, &lighting_inputs(renderer))
-}
-
-/// A lighting set-up's operations applied to the 3D scene's draw state and lights.
-pub(super) fn apply_lighting(r: &mut Renderer, ops: &EeGfxRasterOps) {
-    for op in ops.as_slice() {
-        let (v, f) = (op.value, op.f);
-        match op.kind {
-            EeGfxRasterOpKind::Fog => r.scene_state_mut().fog_state = v,
-            EeGfxRasterOpKind::FogColor => r.scene_state_mut().set_fog_color(f),
-            EeGfxRasterOpKind::FogRange => r.scene_state_mut().set_fog_range(f[0], f[1]),
-            EeGfxRasterOpKind::FogType => r.scene_state_mut().fog.kind = v,
-            EeGfxRasterOpKind::AmbientColor => r.scene_state_mut().set_ambient_color(f),
-            EeGfxRasterOpKind::AmbientIntensity => r.scene_state_mut().set_ambient_intensity(f[0]),
-            EeGfxRasterOpKind::RemoveLights => r.scene_lights_mut().clear(),
-            EeGfxRasterOpKind::Lighting => r.scene_state_mut().lighting = v,
-            EeGfxRasterOpKind::LightColor => r.game_scene_mut().light.set_color([f[0], f[1], f[2]]),
-            EeGfxRasterOpKind::LightIntensity => r.game_scene_mut().light.set_intensity(f[0]),
-            EeGfxRasterOpKind::LightDirection => r.game_scene_mut().light.set_direction([f[0], f[1], f[2]]),
-            EeGfxRasterOpKind::AddLight => r.add_scene_light(),
-            EeGfxRasterOpKind::UpdateLight => r.update_scene_light(),
-        };
-    }
+/// The lighting set-up `kind`, from the frame's inputs, made in the 3D scene's draw state and lights.
+pub(super) fn apply_lighting(r: &mut Renderer, kind: EeGfxLighting) {
+    lighting(kind, &lighting_inputs(r), |op| match op {
+        LightingOp::Fog(on) => r.scene_state_mut().fog_on = on,
+        LightingOp::FogColor(color) => r.scene_state_mut().set_fog_color(color),
+        LightingOp::FogRange(start, end) => r.scene_state_mut().set_fog_range(start, end),
+        LightingOp::FogType(kind) => r.scene_state_mut().fog.kind = kind,
+        LightingOp::AmbientColor(color) => r.scene_state_mut().set_ambient_color(color),
+        LightingOp::AmbientIntensity(value) => r.scene_state_mut().set_ambient_intensity(value),
+        LightingOp::RemoveLights => r.scene_lights_mut().clear(),
+        LightingOp::Lighting(on) => r.scene_state_mut().lighting = on,
+        LightingOp::LightColor(color) => r.game_scene_mut().light.set_color(color),
+        LightingOp::LightIntensity(value) => r.game_scene_mut().light.set_intensity(value),
+        LightingOp::LightDirection(direction) => r.game_scene_mut().light.set_direction(direction),
+        LightingOp::AddLight => r.add_scene_light(),
+        LightingOp::UpdateLight => r.update_scene_light(),
+    });
 }
 
 /// The raster table's `lighting`: the set-up `kind` applied in the graphics system the replay holds. The lighting's
 /// inputs are leaf reads (the settings, the viewport), which never take the system.
 pub(crate) fn apply_lighting_kind_in(g: &mut ee_render::renderer::system::System, kind: EeGfxLighting) {
-    let ops = lighting_ops(g.renderer(), kind);
-    apply_lighting(g.renderer(), &ops);
+    apply_lighting(g.renderer(), kind);
 }
 
 /// EEPostGraphicsAll (`all`) / EEResetGraphicsValues: the game's render objects posted to the graphics thread, the
@@ -941,7 +924,7 @@ fn fill_live(
 }
 
 /// GetTileHasTree: whether any unit on a tile is a map object (its class has mIsTree).
-fn tile_has_tree(tile: P, sim_world: &ee_sim::World) -> bool {
+fn tile_has_tree(tile: Option<ee_sim::ids::TileHandle>, sim_world: &ee_sim::World) -> bool {
     super::map::tile_units(tile, sim_world)
         .any(|unit| super::records::try_with_unit_class_in(unit, |c| c.fields.mIsTree, sim_world).unwrap_or(false))
 }
@@ -1273,7 +1256,7 @@ fn drawn_unit(
     lists: &FrameLists,
     owner: &crate::sim_world::WorldCell,
     part: Part,
-    tile: P,
+    tile: Option<ee_sim::ids::TileHandle>,
     drawn: &mut BTreeSet<P>,
     player: P,
     camera_yaw: f32,
@@ -1285,7 +1268,7 @@ fn drawn_unit(
         part.anchor(),
         |w, anchor| {
             let u = part.resolve(w, anchor)?;
-            let t = ee_sim::world::TileView::from_world_handle(w, tile as u64).expect("a tile");
+            let t = ee_sim::world::TileView::from_world_handle(w, tile).expect("a tile");
             let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
             let facts = ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
             let complex = ee_sim::ids::UnitHandle::opt_raw(u.complex_key_in(w));
@@ -1487,8 +1470,8 @@ pub(super) fn world_key(owner: &crate::sim_world::WorldCell, world: &ee_sim::Wor
     key.add(id(player.objects.mViewedUnit));
     key.add(id(player.objects.mSelectedViewedUnit));
     let header = ee_sim::world::WorldView::from_world(world).expect("RFIL header");
-    let map = world.map_by_handle(header.rts().get().mMap as u64).expect("published RFIL map");
-    let terrain = owner.terrain_views.read(header.rts().get().mMap as usize);
+    let map = world.map_by_handle(header.rts().get().mMap).expect("published RFIL map");
+    let terrain = owner.terrain_views.read(header.rts().get().mMap);
     for &[y, first, last] in terrain.visible_rows() {
         for x in first..=last {
             let tile = map.tile(i64::from(x as u32), i64::from(y as u32));

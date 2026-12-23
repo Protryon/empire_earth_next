@@ -1244,7 +1244,7 @@ fn restore_roster(w: &World) -> (crate::world::view_tests::FakeWorld, PlayerHand
         let player = world.register_unplaced_player(player);
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[0] = player.raw();
+        header.rts.mPlayers[0] = Some(player);
         (header, player, handles)
     })
 }
@@ -1298,7 +1298,7 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
     };
     w.arena.clone().edit(|sim_world| destroy(&mut w, clear, sim_world));
     // Player slots stay frozen, but the second member must be looked up again.
-    header.rts.mPlayers[1] = player.raw();
+    header.rts.mPlayers[1] = Some(player);
     publish_roster(&w, &header);
     w.update_world(|world| {
         assert!(world.groups().get(old).is_none());

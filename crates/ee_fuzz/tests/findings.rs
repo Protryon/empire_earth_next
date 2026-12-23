@@ -97,8 +97,6 @@ fixed_findings! {
     quoted_delete = "quoted-delete",
     table_row_number = "table-row-number",
     archive_offset_overflow = "archive-offset-overflow",
-    recording_size = "recording-size",
-    recording_truncated = "recording-truncated",
 }
 
 /// Every open finding has its test and is in the document, and the runner recognizes its inputs.

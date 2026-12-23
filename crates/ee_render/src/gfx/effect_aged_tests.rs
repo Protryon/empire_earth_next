@@ -5,15 +5,17 @@ use super::*;
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::Stop;
 use crate::gfx::effect_state::EE_GFX_EFFECT_KIND_WATER_SPLASH;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
+use ee_base::fs::Result;
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
 #[derive(Default)]
 struct Host {
     calls: Vec<String>,
-    queue_result: i32,
+    queue_stop: Option<Stop>,
 }
 
 impl Effect3DHost for Host {
@@ -31,15 +33,15 @@ impl Effect3DHost for Host {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
-        self.queue_result
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+        self.queue_stop.map_or(Ok(()), Err)
     }
     fn queue(&mut self, index: u32) {
         self.calls.push(format!("queue {index}"));
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
-        3
+        Err(Error::NotFound)
     }
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
@@ -75,8 +77,8 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
-    let mut x = LogRaster { fog: 1, fog_value: 0.5, ..Default::default() };
+fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, LogRaster) {
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
     x.camera.m[0][0] = 2.0;
     let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (result, x)
@@ -87,26 +89,26 @@ fn the_splash_is_placed_queued_and_aged() {
     let mut h = Host::default();
     let mut s = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WATER_SPLASH);
     s.aged.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-    run(EeGfxEffect3DOp::CreateAt, &mut s, &facts(), &mut h);
+    let _ = run(EeGfxEffect3DOp::CreateAt, &mut s, &facts(), &mut h);
     assert_eq!((s.transformation.m[0][3], s.transformation.m[1][3], s.transformation.m[2][3]), (1.0, 2.0, 3.0));
     // the set-up's result is the media's
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut s, &facts(), &mut h).0, 3);
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h).0, 0);
+    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut s, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
+    assert_eq!(run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h).0, Ok(()));
     assert_eq!(s.aged.age, 0.25);
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut s, &facts(), &mut h).0, 0);
+    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut s, &facts(), &mut h).0, Ok(()));
     assert_eq!(s.aged.draw_age, 0.25);
-    h.queue_result = 10;
+    h.queue_stop = Some(Stop::Unseen);
     s.aged.age = 0.5;
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut s, &facts(), &mut h).0, 10);
+    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut s, &facts(), &mut h).0, Err(Stop::Unseen));
     assert_eq!(s.aged.draw_age, 0.25);
     assert_eq!(h.calls, ["move", "media", "queue 4"]);
     // it ends past 1 (the flash at 1)
     s.aged.age = 0.75;
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h).0, 0);
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h).0, 7);
+    assert_eq!(run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h).0, Ok(()));
+    assert_eq!(run(EeGfxEffect3DOp::Step, &mut s, &facts(), &mut h).0, Err(Stop::Ended));
     let mut f = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SCREEN_FLASH);
     f.aged.age = 0.75;
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut f, &facts(), &mut h).0, 7);
+    assert_eq!(run(EeGfxEffect3DOp::Step, &mut f, &facts(), &mut h).0, Err(Stop::Ended));
 }
 
 #[test]
@@ -116,7 +118,7 @@ fn the_splash_draw_eases_flattens_and_fades() {
     s.transformation.m[0][3] = 4.0;
     s.aged.draw_age = 0.5;
     let (result, x) = run(EeGfxEffect3DOp::DrawPass6, &mut s, &facts(), &mut h);
-    assert_eq!(result, 0);
+    assert_eq!(result, Ok(()));
     // eased 1 - 0.5^2 = 0.75: written back, scale (3 - 1) * 0.75 + 1, flattened to 1 - 0.5^2
     assert_eq!(s.aged.draw_age, 0.75);
     assert_eq!(
@@ -144,7 +146,7 @@ fn the_splash_draw_eases_flattens_and_fades() {
     assert_eq!(x.calls[8], format!("opacity {}", (1.0 - eased) * 10.0));
     for op in [EeGfxEffect3DOp::DrawPass2, EeGfxEffect3DOp::DrawPass4, EeGfxEffect3DOp::DrawPass5] {
         let (result, x) = run(op, &mut s, &facts(), &mut h);
-        assert_eq!((result, x.calls.len()), (0, 0));
+        assert_eq!((result, x.calls.len()), (Ok(()), 0));
     }
 }
 
@@ -153,14 +155,14 @@ fn the_flash_sits_on_its_unit_and_draws_in_front() {
     let mut h = Host::default();
     let mut f = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_SCREEN_FLASH);
     f.aged.age = 0.5;
-    run(EeGfxEffect3DOp::Create, &mut f, &facts(), &mut h);
+    let _ = run(EeGfxEffect3DOp::Create, &mut f, &facts(), &mut h);
     assert_eq!(f.aged.age, 0.0);
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut f, &facts(), &mut h).0, 3);
+    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut f, &facts(), &mut h).0, Err(Stop::Failed(Error::NotFound)));
     assert_eq!((f.transformation.m[0][3], f.transformation.m[2][3], f.bounding_radius), (7.0, 9.0, 3.0));
     assert_eq!(h.calls, ["position", "move", "media"]);
     f.aged.draw_age = 0.5;
     let (result, x) = run(EeGfxEffect3DOp::DrawPass6, &mut f, &facts(), &mut h);
-    assert_eq!(result, 0);
+    assert_eq!(result, Ok(()));
     assert_eq!(
         x.calls,
         [

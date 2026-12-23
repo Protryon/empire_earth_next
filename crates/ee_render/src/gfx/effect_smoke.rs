@@ -14,11 +14,9 @@ use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{
-    identity, smoke_set_up, smoke_step, EeGfxEffectRecord, EeGfxSmokeSetUp, EeGfxSmokeTick, SmokeHost,
+    identity, smoke_set_up, smoke_step, EeGfxEffectRecord, EeGfxSmokeSetUp, EeGfxSmokeTick, OpResult, SmokeHost, Stop,
     EE_GFX_EFFECT_KIND_DAMAGE_SMOKE, EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE, EE_GFX_EFFECT_KIND_SMOKE_GENERATOR,
 };
-
-const OK: i32 = 0;
 
 /// What a smoke generator's tick reads of its unit (`smoke_unit`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -49,7 +47,7 @@ impl<H: Effect3DHost> SmokeHost for Smoke<'_, H> {
     fn tag_point(&mut self, i: u32) -> Ge3DPoint {
         self.0.smoke_tag_point(i)
     }
-    fn place(&mut self, point: Ge3DPoint) -> i32 {
+    fn place(&mut self, point: Ge3DPoint) -> OpResult {
         self.0.smoke_place(&point)
     }
     fn line(&mut self, start: Ge3DPoint, direction: Ge3DPoint) {
@@ -61,7 +59,12 @@ impl<H: Effect3DHost> SmokeHost for Smoke<'_, H> {
 ///
 /// # Safety
 /// As `effect_rising::effect3d`.
-pub fn smoke<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H) -> i32 {
+pub fn smoke<H: Effect3DHost>(
+    op: EeGfxEffect3DOp,
+    r: &mut EeGfxEffectRecord,
+    g: &EeGfxGraphicFacts,
+    h: &mut H,
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // 0x4f98b4: at a fixed point (the C++ put it in the record's `aged.location`)
@@ -75,12 +78,12 @@ pub fn smoke<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g:
                 r.transformation = t;
             }
             h.move_to_transformation(r);
-            OK
+            Ok(())
         }
         // 0x4ebc56: the destruction smoke's lines; the others set up nothing
         EeGfxEffect3DOp::SetUp => {
             if r.kind != EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE {
-                return OK;
+                return Ok(());
             }
             let s = EeGfxSmokeSetUp { param1: g.param1, param2: g.param2, int_param1: g.int_param1 };
             smoke_set_up(&h.effect_random(), &*r, &s, &mut Smoke(h))
@@ -107,8 +110,8 @@ pub fn smoke<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g:
             smoke_step(&h.effect_random(), r, &t, &mut Smoke(h))
         }
         // nothing to draw (ICF-folded into 0x1020dc)
-        EeGfxEffect3DOp::Queue => 10,
-        _ => OK,
+        EeGfxEffect3DOp::Queue => Err(Stop::Unseen),
+        _ => Ok(()),
     }
 }
 
@@ -119,6 +122,7 @@ mod tests {
     use crate::gfx::effect_rising::effect3d;
     use crate::gfx::effect_state::EffectRandom;
     use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
+    use ee_base::fs::Result;
 
     #[derive(Default)]
     struct Host {
@@ -143,12 +147,12 @@ mod tests {
         fn create_line(&mut self, s: &Ge3DPoint, d: &GeVector, l: u32) {
             self.calls.push(format!("line {} {} {} {l}", s.x, d.x, d.y));
         }
-        fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
-            0
+        fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+            Ok(())
         }
         fn queue(&mut self, _index: u32) {}
-        fn load_media(&mut self) -> i32 {
-            0
+        fn load_media(&mut self) -> Result<()> {
+            Ok(())
         }
         fn model(&mut self) -> EeGfxModel {
             EeGfxModel::NULL
@@ -176,13 +180,13 @@ mod tests {
         fn smoke_tag_point(&mut self, i: u32) -> Ge3DPoint {
             Ge3DPoint { x: i as f32, y: 0.0, z: 0.0 }
         }
-        fn smoke_place(&mut self, p: &Ge3DPoint) -> i32 {
+        fn smoke_place(&mut self, p: &Ge3DPoint) -> OpResult {
             self.calls.push(format!("place {}", p.z));
-            0
+            Ok(())
         }
     }
 
-    fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> i32 {
+    fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> OpResult {
         let mut x = LogRaster::default();
         x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
     }
@@ -193,10 +197,10 @@ mod tests {
         r.aged.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
         let mut h = Host::default();
         let g = EeGfxGraphicFacts::default();
-        assert_eq!(call(EeGfxEffect3DOp::CreateAt, &mut r, &g, &mut h), 0);
+        assert_eq!(call(EeGfxEffect3DOp::CreateAt, &mut r, &g, &mut h), Ok(()));
         assert_eq!((r.transformation.m[0][3], r.transformation.m[2][3]), (1.0, 3.0));
-        assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), 10);
-        assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), 0);
+        assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h), Err(Stop::Unseen));
+        assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));
         assert_eq!(h.calls, vec!["move"]);
     }
 
@@ -206,10 +210,10 @@ mod tests {
         let mut h =
             Host { unit: EeGfxSmokeUnit { has_unit: true, command: 3, ..Default::default() }, ..Default::default() };
         let g = EeGfxGraphicFacts { tick_seconds: 0.125, duration: 10, ..Default::default() };
-        assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), 0);
+        assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Ok(()));
         assert_eq!(r.smoke.time, 125.0);
         h.unit.command = crate::gfx::effect_state::EE_GFX_EFFECT_ACTION_DEAD;
-        assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), 7);
+        assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h), Err(Stop::Ended));
     }
 
     #[test]
@@ -218,7 +222,7 @@ mod tests {
         r.smoke.radius = 2.0;
         let mut h = Host::default();
         let g = EeGfxGraphicFacts { param1: 1.0, param2: 0.5, int_param1: 2, ..Default::default() };
-        assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), 0);
+        assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h), Ok(()));
         assert_eq!(h.calls.iter().filter(|c| c.starts_with("line")).count(), 4);
     }
 }

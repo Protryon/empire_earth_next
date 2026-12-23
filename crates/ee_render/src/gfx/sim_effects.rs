@@ -90,7 +90,7 @@ impl RenderEffects {
             return;
         };
         if let Some(m) = fm::current(token, sim_world) {
-            m.create_in(token, &args, reserved.map(|id| id.0), sim_world);
+            let _ = m.create_in(token, &args, reserved.map(|id| id.0), sim_world);
         }
     }
 

@@ -57,7 +57,12 @@ mod stubs {
         0
     }
     pub(crate) fn delete_game_window(_sim_world: &mut ee_sim::World) {}
-    pub(crate) fn st_delete_map(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn st_delete_map(
+        _: &crate::sim_world::WorldCell,
+        _: ee_sim::ids::MapHandle,
+        _sim_world: &mut ee_sim::World,
+    ) {
+    }
     pub(crate) fn new_graphics(
         _: &'static crate::sim_world::WorldCell,
         _: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -105,7 +110,7 @@ mod imp {
         WCreateMiniMap(&'a crate::rts::minimap::Published),
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
-        StDeleteMap(&'a crate::sim_world::WorldCell, P),
+        StDeleteMap(&'a crate::sim_world::WorldCell, ee_sim::ids::MapHandle),
     }
 
     fn exec(cmd: AppCmd<'_>, sim_world: &mut ee_sim::World) -> i64 {
@@ -196,7 +201,7 @@ mod imp {
                 if crate::rts::minimap::watched(sim_world) {
                     crate::rts::minimap::install(minimap, sim_world);
                 }
-                super::super::minimap::ee_gamecpp_minimap_set_map(minimap, map as P, sim_world);
+                super::super::minimap::ee_gamecpp_minimap_set_map(minimap, map, sim_world);
                 0
             }
             AppCmd::CreateGameWindow(x, y, w, h, flags) => {
@@ -214,7 +219,7 @@ mod imp {
                 0
             }
             AppCmd::StDeleteMap(owner, p) => {
-                super::super::map_more::map_delete(owner, p as usize, sim_world);
+                super::super::map_more::map_delete(owner, p, sim_world);
                 0
             }
         }
@@ -301,7 +306,11 @@ mod imp {
     pub(crate) fn delete_game_window(sim_world: &mut ee_sim::World) {
         exec(AppCmd::DeleteGameWindow, sim_world);
     }
-    pub(crate) fn st_delete_map(owner: &crate::sim_world::WorldCell, p: P, sim_world: &mut ee_sim::World) {
+    pub(crate) fn st_delete_map(
+        owner: &crate::sim_world::WorldCell,
+        p: ee_sim::ids::MapHandle,
+        sim_world: &mut ee_sim::World,
+    ) {
         exec(AppCmd::StDeleteMap(owner, p), sim_world);
     }
     pub(crate) fn new_graphics(

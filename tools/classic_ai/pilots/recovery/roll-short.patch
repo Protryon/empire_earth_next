@@ -1,0 +1,15 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -126,4 +126,12 @@
+     if view.era < ERA.copper or view.era > ERA.bronze or not U.hire_for_jobs(memory)
+         or ai.class(u.type).domain ~= "land" then return false end
++    -- Only divert an idle explorer if a metal the town needs has
++    -- at most two crews. Keep looking farther afield otherwise.
++    local rm = memory.rm
++    if not rm or not rm.lists or not rm.needs then return false end
++    local limit = 2 * T.b(memory, "mining_limit")
++    local iron = #rm.lists.iron <= limit and rm.needs.iron > 0
++    local gold = #rm.lists.gold <= limit and rm.needs.gold > 0
++    if not (iron or gold) then return false end
+     local tx, ty = R.town(view)
+     if not tx then return false end

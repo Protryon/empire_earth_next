@@ -5,6 +5,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
@@ -13,7 +14,7 @@ use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_sprite::EeGfxEffectSprite;
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -62,7 +63,7 @@ pub fn trail<H: Effect2DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     let breath = r.kind == EE_GFX_EFFECT_KIND_WINTER_BREATH;
     match op {
@@ -107,7 +108,7 @@ pub fn trail<H: Effect2DHost>(
             let s = &mut r.sprite;
             s.age = 0.0;
             s.rotation = rotation;
-            0
+            Ok(())
         }
         // 0xe2f58 / 0xe31dd: the C++ put the weapon point in `start` and the target in `draw_position`: the line from
         // one to the other, at its start
@@ -121,12 +122,12 @@ pub fn trail<H: Effect2DHost>(
                 s.velocity = Ge3DPoint { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
                 set_position(r, start, h);
             }
-            0
+            Ok(())
         }
         // 0xe6b62 (the muzzle blast's) / 0xe34c5: the media; the projectile at its first frame, its speed the duration
         // over the path's length
         EeGfxEffect3DOp::SetUp => {
-            let res = h.object_media();
+            let media = h.object_media();
             if !breath {
                 let first = h.frames(0).start;
                 let s = &mut r.sprite;
@@ -138,23 +139,21 @@ pub fn trail<H: Effect2DHost>(
                 let duration = g.duration as f32 * 0.00001;
                 s.speed = duration / line(s).direction.magnitude();
             }
-            res
+            Ok(media?)
         }
         // 0xe844d / 0xe3504: the age (the path's progress and frame) and position for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue(r);
-            if res == 0 {
-                {
-                    let s = &mut r.sprite;
-                    s.draw_age = s.age;
-                    if !breath {
-                        s.draw_frame = s.frame;
-                    }
-                    s.draw_position = r.position;
+            h.base_queue(r)?;
+            {
+                let s = &mut r.sprite;
+                s.draw_age = s.age;
+                if !breath {
+                    s.draw_frame = s.frame;
                 }
-                h.queue(4);
+                s.draw_position = r.position;
             }
-            res
+            h.queue(4);
+            Ok(())
         }
         EeGfxEffect3DOp::DrawPass6 if breath => breath_draw(r, g, x),
         // 0xe36a0: the additive fog-lit sprite at the drawn position
@@ -165,7 +164,7 @@ pub fn trail<H: Effect2DHost>(
             let fog = x.get_fog();
             x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);
             let (frame, p) = (r.sprite.draw_frame, r.sprite.draw_position);
@@ -179,9 +178,9 @@ pub fn trail<H: Effect2DHost>(
             t.m[2][3] = p.z;
             x.model_transform(model, &t);
             x.model_scale(model, g.size);
-            let res = x.model_draw(model, 1.0);
+            x.model_draw(model, 1.0);
             x.set_fog(fog);
-            res
+            Ok(())
         }
         // 0xe88b5: moves along the slowing direction with the wind, rising; 7 once over
         EeGfxEffect3DOp::Step if breath => {
@@ -191,7 +190,7 @@ pub fn trail<H: Effect2DHost>(
             let mut step = elapsed * s.speed / 1000.0;
             s.age += elapsed;
             if !(s.age <= s.duration as f32) {
-                return 7;
+                return Err(Stop::Ended);
             }
             let mut fade = 1.0 - s.age / s.slow_down;
             if fade < 0.0 {
@@ -205,7 +204,7 @@ pub fn trail<H: Effect2DHost>(
                 z: (wind.z + BREATH_RISE) * elapsed * 0.04 + v.z * step + at.z,
             };
             set_position(r, p, h);
-            0
+            Ok(())
         }
         // 0xe3840: along the path, looping the animation; 7 at its end
         EeGfxEffect3DOp::Step => {
@@ -216,7 +215,7 @@ pub fn trail<H: Effect2DHost>(
                 r.sprite.age
             };
             if !(t <= 1.0) {
-                return 7;
+                return Err(Stop::Ended);
             }
             let mut time = time + g.tick_time;
             let mut frame = frame;
@@ -230,9 +229,9 @@ pub fn trail<H: Effect2DHost>(
             s.frame = frame;
             let p = line(s).point_at(t);
             set_position(r, p, h);
-            0
+            Ok(())
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
@@ -241,7 +240,7 @@ pub fn trail<H: Effect2DHost>(
 ///
 /// # Safety
 /// As `sp`.
-fn breath_draw(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawList) -> i32 {
+fn breath_draw(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawList) -> OpResult {
     // SAFETY: the function's contract
     let s = r.sprite;
     let white = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
@@ -257,20 +256,20 @@ fn breath_draw(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawLis
     let reference = alpha_ref(g);
     x.sprite(SpriteKind::Blended, &p, white, s.rotation, size, alpha, 1.0, reference);
     if !(delay >= 0.0) {
-        return 0;
+        return Ok(());
     }
     p.x += s.velocity.x * offset;
     p.y += s.velocity.y * offset;
     p.z += s.velocity.z * offset;
     x.sprite(SpriteKind::Blended, &p, white, s.rotation + 1.047_197_6, size2, alpha, 1.0, reference);
     if !(delay2 >= 0.0) {
-        return 0;
+        return Ok(());
     }
     p.x += s.velocity.x * offset;
     p.y += s.velocity.y * offset;
     p.z += s.velocity.z * offset;
     x.sprite(SpriteKind::Blended, &p, white, s.rotation + 2.094_395_2, size3, alpha, 1.0, reference);
-    0
+    Ok(())
 }
 
 /// `Load` (`load`) or `Save` after `EEEffect2D`'s (whose result each ignores): the breath's direction, age, rotation,
@@ -285,7 +284,7 @@ pub fn trail_file<H: Effect2DHost, F: FileIo>(
     let breath = r.kind == EE_GFX_EFFECT_KIND_WINTER_BREATH;
     let s = &mut r.sprite;
     if load {
-        h.object_media();
+        let _ = h.object_media();
         if breath {
             s.velocity = load_point(f)?;
             s.age = f.read_f32()?;

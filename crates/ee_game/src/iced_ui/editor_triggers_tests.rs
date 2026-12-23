@@ -1606,7 +1606,7 @@ fn effect_captions_follow_action_visibility_and_alignment() {
     caption.visible = true;
     caption.rect = [142, 688, 191, 708];
     caption.text = b"10:50".as_slice().into();
-    caption.alignment = Some(ee_render::gestate::TextAlignment::Right);
+    caption.alignment = Some(crate::editor::editor_tscreen::TextAlignment::Right);
     let snap = Snapshot::read(&mut host);
     let field = snap.detail_controls.iter().find(|d| d.id == 0x96f).unwrap();
     assert_eq!(field.rect, [142., 688., 191., 708.]);

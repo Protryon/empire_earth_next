@@ -36,21 +36,18 @@ pub struct EeGfxEffectQuad {
     pub opacities: [f32; 4],
 }
 
-/// The rasterizer's fog for `GetEffectFogFactor`: its state (1 linear) and its range.
+/// The rasterizer's linear fog for `GetEffectFogFactor`: its range.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxEffectFog {
-    pub state: u32,
     pub start: f32,
     pub end: f32,
     pub scale: f32,
 }
 
-/// `GetEffectFogFactor`: 1 unless the fog is linear, else fading from 1 at the fog's start to 0 at its end by the
+/// `GetEffectFogFactor`: 1 without fog, else fading from 1 at the fog's start to 0 at its end by the
 /// distance along the camera (row 1 of the camera's inverse).
-pub fn fog_factor(point: Ge3DPoint, fog: &EeGfxEffectFog, camera_inverse: &GeTransformation) -> f32 {
-    if fog.state != 1 {
-        return 1.0;
-    }
+pub fn fog_factor(point: Ge3DPoint, fog: Option<&EeGfxEffectFog>, camera_inverse: &GeTransformation) -> f32 {
+    let Some(fog) = fog else { return 1.0 };
     let m = &camera_inverse.m;
     let distance = point.y * m[1][1] + point.z * m[1][2] + point.x * m[1][0] + m[1][3];
     if distance <= fog.start {
@@ -242,13 +239,12 @@ mod tests {
     fn the_fog_fades_from_its_start_to_its_end() {
         let mut inverse = GeTransformation::IDENTITY;
         inverse.m[1][3] = 0.0;
-        let fog = EeGfxEffectFog { state: 1, start: 10.0, end: 20.0, scale: 0.1 };
-        let at = |y: f32| fog_factor(Ge3DPoint { x: 0.0, y, z: 0.0 }, &fog, &inverse);
+        let fog = EeGfxEffectFog { start: 10.0, end: 20.0, scale: 0.1 };
+        let at = |y: f32| fog_factor(Ge3DPoint { x: 0.0, y, z: 0.0 }, Some(&fog), &inverse);
         assert_eq!(at(5.0), 1.0);
         assert_eq!(at(15.0), 0.5);
         assert_eq!(at(25.0), 0.0);
-        let off = EeGfxEffectFog { state: 0, ..fog };
-        assert_eq!(fog_factor(Ge3DPoint { x: 0.0, y: 25.0, z: 0.0 }, &off, &inverse), 1.0);
+        assert_eq!(fog_factor(Ge3DPoint { x: 0.0, y: 25.0, z: 0.0 }, None, &inverse), 1.0);
     }
 
     #[test]

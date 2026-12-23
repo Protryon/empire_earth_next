@@ -360,7 +360,7 @@ fn direct(
     let manager = || ee_sim::ids::ScenarioManagerId::from_raw(p as u64).expect("live manager id");
     let r = match op {
         // the world, the brush (the Rust bodies the C++ forwarded to)
-        O::WorldMap => gc::map::map_in(sim_world) as i64,
+        O::WorldMap => ee_sim::ids::MapHandle::opt_u64(gc::map::map_in(sim_world)) as i64,
         O::NodeUnitPlayer => ee_sim::ids::PlayerHandle::opt_raw(gc::records::owner_of(p, sim_world)) as i64,
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
         O::SmObjectIndex => {
