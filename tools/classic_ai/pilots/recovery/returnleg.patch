@@ -1,0 +1,10 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -710,5 +710,6 @@
+ local function move(g, cx, cy, x, y, forced)
+     local now = ai.time()
+-    if g.route then
++    local home = g.task == "retreat" and g.role == "push"
++    if g.route and not home then
+         x, y = routed(g, cx, cy, x, y)
+     end

@@ -35,7 +35,6 @@ pub(crate) struct Fake {
     pub civ_unchanged: bool,
     pub multiplayer: bool,
     pub game_result: i32,
-    pub player_civ: usize,
     pub chosen: bool,
     pub locked: bool,
     pub can_buy: bool,
@@ -45,7 +44,7 @@ pub(crate) struct Fake {
     pub requests: Vec<(u8, Vec<u8>, Vec<u32>)>,
 }
 
-pub(crate) const CIV: usize = 0x1000;
+pub(crate) const CIV: CivSource = CivSource::Menu;
 
 impl Fake {
     pub(crate) fn new() -> Self {
@@ -81,7 +80,6 @@ impl Fake {
             civ_unchanged: true,
             multiplayer: false,
             game_result: 0,
-            player_civ: CIV,
             chosen: false,
             locked: false,
             can_buy: false,
@@ -135,7 +133,7 @@ impl CivCatalog for Fake {
         };
         self.categories.iter().enumerate().flat_map(levels).collect()
     }
-    fn purchased_upgrades(&mut self, _: usize, _: &ee_sim::World) -> Vec<u32> {
+    fn purchased_upgrades(&mut self, _: CivSource, _: &ee_sim::World) -> Vec<u32> {
         self.civ_purchased.clone()
     }
 }
@@ -152,16 +150,16 @@ impl CivGame for Fake {
         [b"\"", text, b"\""].concat()
     }
 
-    fn available_points(&mut self, _: usize, _: &ee_sim::World) -> i32 {
+    fn available_points(&mut self, _: CivSource, _: &ee_sim::World) -> i32 {
         self.civ_available
     }
-    fn max_points(&mut self, _: usize, _: &ee_sim::World) -> i32 {
+    fn max_points(&mut self, _: CivSource, _: &ee_sim::World) -> i32 {
         self.civ_max
     }
-    fn is_unchanged(&mut self, _: usize, _: &ee_sim::World) -> bool {
+    fn is_unchanged(&mut self, _: CivSource, _: &ee_sim::World) -> bool {
         self.civ_unchanged
     }
-    fn civilization_name(&mut self, _: usize, _: &ee_sim::World) -> Vec<u8> {
+    fn civilization_name(&mut self, _: CivSource, _: &ee_sim::World) -> Vec<u8> {
         self.civ_name.clone()
     }
     fn request_upgrades(&mut self, player: u8, name: &[u8], upgrades: &[u32], _: &mut ee_sim::World) {
@@ -178,8 +176,8 @@ impl CivGame for Fake {
         0
     }
     fn unpause(&mut self) {}
-    fn player_civilization(&mut self, _: &ee_sim::World) -> Option<usize> {
-        Some(self.player_civ)
+    fn player_civilization(&mut self, _: &ee_sim::World) -> Option<CivSource> {
+        Some(CIV)
     }
     fn player_id(&mut self, _: &ee_sim::World) -> u8 {
         1
@@ -366,7 +364,7 @@ fn builder_flow() {
     let camera = ee_render::camera::GameCamera::default();
     let mut h = Fake::new();
     // the creator over the civilization (no free camera: points)
-    assert_eq!(create_civilization(&mut h, &camera, CIV, false, sim_world), 0);
+    assert_eq!(create_civilization(&mut h, &camera, CIV, sim_world), 0);
     let e = editable().expect("an edit");
     assert_eq!(e.creator, Some(false));
     assert_eq!(e.name(), b"Old");
@@ -475,13 +473,20 @@ fn an_editor_edit_retains_only_its_own_source_after_the_form_closes() {
     let sim_world = &mut ee_sim::World::new();
     use crate::ui_runtime::world_form;
     let key = world_form::register_editor(Default::default());
-    let source = world_form::editor_owner(key.get()).unwrap();
+    let source = world_form::editor_civ(key).unwrap();
+    let other = world_form::FormKey::from_word(usize::MAX).unwrap();
     let mut host = Fake::new();
-    let edit = crate::civilization::civ_edit::Editable::new(&mut host, key.get(), 0, Some(false), sim_world);
+    let edit = crate::civilization::civ_edit::Editable::new(
+        &mut host,
+        Some(CivSource::Editor(key)),
+        0,
+        Some(false),
+        sim_world,
+    );
     world_form::get(key).unwrap().unregister();
-    assert!(world_form::editor_owner(key.get()).is_none());
-    assert!(edit.retained_editor(0).is_none());
-    assert!(std::sync::Arc::ptr_eq(&source, &edit.retained_editor(key.get()).unwrap()));
+    assert!(world_form::editor_civ(key).is_none());
+    assert!(edit.retained_editor(other).is_none());
+    assert!(std::sync::Arc::ptr_eq(&source, &edit.retained_editor(key).unwrap()));
 }
 
 /// The unlimited creator counts its costs up; its points left stay 0.
@@ -489,7 +494,7 @@ fn an_editor_edit_retains_only_its_own_source_after_the_form_closes() {
 fn unlimited_creator() {
     let sim_world = &mut ee_sim::World::new();
     let mut h = Fake::new();
-    let e = crate::civilization::civ_edit::Editable::new(&mut h, CIV, 0, Some(true), sim_world);
+    let e = crate::civilization::civ_edit::Editable::new(&mut h, Some(CIV), 0, Some(true), sim_world);
     assert_eq!(e.points_left(), 0);
     assert!(e.add_upgrade(&mut h, 1, sim_world));
     assert!(e.add_upgrade(&mut h, 2, sim_world));
@@ -508,7 +513,7 @@ fn edit_rules() {
     let sim_world = &mut ee_sim::World::new();
     let mut h = Fake::new();
     h.civ_purchased = vec![1];
-    let e = crate::civilization::civ_edit::Editable::new(&mut h, CIV, 3, None, sim_world);
+    let e = crate::civilization::civ_edit::Editable::new(&mut h, Some(CIV), 3, None, sim_world);
     assert_eq!(e.cost(&mut h, 2, sim_world), 2 + 2);
     assert_eq!(e.refund(&mut h, 2, sim_world), 2);
     assert_eq!(e.copy_upgrade_ids(&mut h, sim_world), vec![1]);

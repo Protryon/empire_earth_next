@@ -12,7 +12,7 @@
 
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use std::ffi::{c_int, CStr, CString};
 
 use crate::ai::lua_api::*;
@@ -234,6 +234,10 @@ impl<'a> StateRef<'a> {
 
     fn scan<R>(self, f: impl FnOnce(&crate::World, &mut UnitsState) -> R) -> R {
         self.command().submit(ScanState(self.ctx, f))
+    }
+
+    fn list<R>(self, f: impl FnOnce(&crate::World, &UnitsState, &mut Vec<EeAiUnitsSortEntry>) -> R) -> R {
+        self.command().submit(ListUnits(self.ctx, f))
     }
 
     fn with_mut<R>(&self, f: impl FnOnce(&mut UnitsState) -> R) -> R {
@@ -531,9 +535,9 @@ impl<'t> CommandSeat<'t> {
             return None;
         }
         let handle = if self.t.header().is_some() {
-            crate::units::uu_cases::world_unit_in(world, id as u32)
+            crate::units::uu_cases::world_unit_in(world, id as u32)?
         } else {
-            crate::ids::UnitHandle::from_u64(crate::netmsg::bodies::linked_unit(world, id as u32)?)
+            crate::netmsg::bodies::linked_unit(world, id as u32)?
         };
         UnitView::from_world_handle(world, handle)
     }
@@ -895,7 +899,7 @@ impl MicroScan {
 use crate::units::player::PlayerMutation;
 
 /// Transfer held IDs before the player updates its resource centres.
-pub(crate) fn swaps_notice(me: CpHandle, swaps: &[(u64, u64)]) -> impl PlayerMutation<Output = ()> + '_ {
+pub(crate) fn swaps_notice(me: CpHandle, swaps: &[(UnitHandle, UnitHandle)]) -> impl PlayerMutation<Output = ()> + '_ {
     Notification::To(me, Event::Swaps(swaps))
 }
 
@@ -905,19 +909,19 @@ pub(crate) struct DamageNotice {
     pub me: CpHandle,
     pub attacker_player: i32,
     pub amount: i32,
-    pub unit: u64,
+    pub unit: UnitHandle,
     pub uid: Option<crate::ids::UnitId>,
 }
 
 impl PlayerMutation for DamageNotice {
-    type Output = (bool, u64);
+    type Output = (bool, Option<UnitHandle>);
 
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let hit = Notice::Damage { attacker_player: self.attacker_player, amount: self.amount, lost: 0 };
         Notification::To(self.me, Event::Unit(self.unit, hit)).apply_in(world);
-        let Some(u) = self.uid.and_then(|id| UnitView::from_world_id(world, id)) else { return (false, 0) };
+        let Some(u) = self.uid.and_then(|id| UnitView::from_world_id(world, id)) else { return (false, None) };
         let building = u.class_in(world).is_some_and(|c| c.land_building());
-        let complex = u.complex_unit_handle_in(world);
+        let complex = u.complex_key_in(world);
         if building {
             let player = world.player_by_handle_mut(self.me.0).expect("registered player");
             player.computer_mut().expect("computer player").fields.mBuildingDamaged = true;
@@ -927,17 +931,17 @@ impl PlayerMutation for DamageNotice {
 }
 
 /// `EECPUnitsOnDealt`: credit the attacking player for damage to an enemy unit.
-pub(crate) fn on_dealt_in(world: &mut crate::World, attacker: crate::ids::PlayerId, amount: i32, victim: u64) {
+pub(crate) fn on_dealt_in(world: &mut crate::World, attacker: crate::ids::PlayerId, amount: i32, victim: UnitHandle) {
     Notification::Dealt { attacker, amount, victim }.apply_in(world);
 }
 
 /// Placed, completed (buildings only) and idle (held only).
-pub(crate) fn unit_notice(me: CpHandle, ev_kind: i32, unit: u64) -> impl PlayerMutation<Output = ()> {
+pub(crate) fn unit_notice(me: CpHandle, ev_kind: i32, unit: UnitHandle) -> impl PlayerMutation<Output = ()> {
     Notification::To(me, Event::Unit(unit, Notice::Status(ev_kind)))
 }
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
-pub(crate) fn on_taken_in(world: &mut crate::World, player: CpHandle, unit: u64) {
+pub(crate) fn on_taken_in(world: &mut crate::World, player: CpHandle, unit: UnitHandle) {
     Notification::To(player, Event::Unit(unit, Notice::Taken)).apply_in(world);
 }
 
@@ -1043,21 +1047,17 @@ fn passes(
             return None;
         }
     }
-    if f.armed >= 0 && i32::from(armed(u)) != f.armed {
-        return None;
-    }
-    if f.has_near {
-        if !on_map() {
-            return None;
-        }
+    let d = if f.has_near {
         let (x, y) = u.tile_xy();
         let d = d2(x as i32, y as i32, f.x, f.y);
-        if d > f.r.wrapping_mul(f.r) {
+        if d > f.r.wrapping_mul(f.r) || !on_map() {
             return None;
         }
-        return Some(d as i64);
-    }
-    Some(0)
+        d as i64
+    } else {
+        0
+    };
+    (f.armed < 0 || i32::from(armed(u)) == f.armed).then_some(d)
 }
 
 // Preserve the original uncharged Open when a binding has no player.
@@ -1184,18 +1184,18 @@ fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::of(l, input.player);
     let f = read_filter(l, s, 1);
     let mut tested: i64 = 0;
-    let len = s.scan(|world, st| {
-        st.sorted.clear();
+    let len = s.list(|world, st, sorted| {
         for u in me.units_in(world) {
             tested += 1;
-            let Some(c) = u.complex_unit_in(world) else { continue };
+            // The filter's type or category turns most units away, before their other records are read.
             let class = u.class_in(world);
-            if !(u.hit_points() > 0) || !u.valid() || projectile_class(class) {
-                continue;
-            }
             let Some(key) = passes(&u, &f, class, || u.tile_xy().0 != NO_TILE && u.tile_in(world).is_some()) else {
                 continue;
             };
+            if !(u.hit_points() > 0) || !u.valid() || projectile_class(class) {
+                continue;
+            }
+            let Some(c) = u.complex_unit_in(world) else { continue };
             let activity = (f.idle >= 0 || f.action.is_some())
                 .then(|| action(&c, contained(world, &c), c.class_in(world), || c.goal_in(world)));
             if f.idle >= 0 && (activity == Some(c"idle")) as c_int != f.idle {
@@ -1214,10 +1214,9 @@ fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     continue;
                 }
             }
-            st.sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+            sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
         }
-        st.used = true;
-        st.sorted.len()
+        sorted.len()
     });
     push_sorted(l, s, scan_cost(tested, len), f.limit);
     1
@@ -1229,7 +1228,7 @@ fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::of(l, input.player);
     let f = read_filter(l, s, 1);
     let mut tested: i64 = 0;
-    let len = s.scan(|world, st| {
+    let len = s.list(|world, _, sorted| {
         let players =
             input.view(world).map_or(crate::ids::PlayerId::MAX_SLOTS as u64, |view| view.num_players().min(64));
         let gaia = match input.view(world) {
@@ -1237,7 +1236,6 @@ fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             None => installed_player(world, 0),
         }
         .map(|player| player.key());
-        st.sorted.clear();
         for p in 1..players {
             let Some(other) = installed_player(world, p as usize) else { continue };
             if other.key() == me.key() || (f.player >= 0 && p as i32 != f.player) {
@@ -1248,24 +1246,26 @@ fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             }
             for u in other.units_in(world) {
                 tested += 1;
-                let Some(c) = u.complex_unit_in(world) else { continue };
                 let class = u.class_in(world);
-                if !(u.hit_points() > 0) || contained(world, &c) || projectile_class(class) {
+                let tile = || (u.tile_xy().0 != NO_TILE).then(|| u.tile_in(world)).flatten();
+                let Some(key) = passes(&u, &f, class, || tile().is_some()) else { continue };
+                if !(u.hit_points() > 0) || projectile_class(class) {
+                    continue;
+                }
+                let Some(c) = u.complex_unit_in(world) else { continue };
+                if contained(world, &c) {
                     continue;
                 }
                 let shared = u
                     .player_in(world)
                     .is_some_and(|owner| owner.key() == me.key() || (Some(owner.key()) != gaia && me.allied(&owner)));
-                let tile = (u.tile_xy().0 != NO_TILE).then(|| u.tile_in(world)).flatten();
-                if !shared && !tile.is_some_and(|t| me.tile_seen(&t)) {
+                if !shared && !tile().is_some_and(|t| me.tile_seen(&t)) {
                     continue;
                 }
-                let Some(key) = passes(&u, &f, class, || tile.is_some()) else { continue };
-                st.sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+                sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
             }
         }
-        st.used = true;
-        st.sorted.len()
+        sorted.len()
     });
     push_sorted(l, s, scan_cost(tested, len), f.limit);
     1
@@ -1302,7 +1302,7 @@ impl PlayerMutation for ResourceList<'_, '_> {
                     continue;
                 }
                 let Some(key) = passes(&u, &f, u.class_in(world), || true) else { continue };
-                let (handle, id) = (u.handle(), u.id() as i32);
+                let (handle, id) = (u.key(), u.id() as i32);
                 if counts.as_ref().is_some_and(|a| !a.has_room(world, g.me_handle, g.mining_limit(), handle)) {
                     continue;
                 }
@@ -1317,7 +1317,7 @@ impl PlayerMutation for ResourceList<'_, '_> {
 }
 
 /// A resource's assigned workers, and whether it has room for another.
-fn resource_workers(world: &mut crate::World, g: &CommandSeat<'_>, resource: u64) -> (i32, bool) {
+fn resource_workers(world: &mut crate::World, g: &CommandSeat<'_>, resource: UnitHandle) -> (i32, bool) {
     let me = g.me.view(world).expect("registered player");
     let counts = super::next_game::Assignments::for_resource(world, me, resource);
     (counts.count(resource), counts.has_room(world, g.me_handle, g.mining_limit(), resource))
@@ -1342,7 +1342,7 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// Scalar results may cross Lua calls. Goal callbacks resolve their unit
 /// again because a callback may change the owning arena.
 struct UnitReport {
-    handle: u64,
+    handle: UnitHandle,
     id: i32,
     tile: (i64, i64),
     gaia: Option<PlayerHandle>,
@@ -1359,7 +1359,7 @@ struct UnitReport {
 }
 
 struct ComplexReport {
-    handle: u64,
+    handle: UnitHandle,
     position: [i32; 2],
     power: Option<(i32, i32)>,
     built: bool,
@@ -1400,7 +1400,7 @@ impl<'t> CommandSeat<'t> {
                 (maximum > 0 && matches!(relation, Relation::Own)).then(|| (c.power() as i32, maximum))
             });
             ComplexReport {
-                handle: c.handle(),
+                handle: c.key(),
                 position: [centi(at[0]), centi(at[1])],
                 power,
                 built: c.is_built(),
@@ -1416,7 +1416,7 @@ impl<'t> CommandSeat<'t> {
             category: category_class(&class, u.resource_amount() > 0),
             resource,
             complex,
-            handle: u.handle(),
+            handle: u.key(),
             id: u.id() as i32,
             tile: u.tile_xy(),
             gaia: record.gaia,
@@ -1481,7 +1481,7 @@ struct Record {
     values: [Option<Scalar<'static>>; Field::ALL.len()],
     type_name: Option<StackCStr>,
     /// the complex unit and the length of its build queue ([`Field::Queued`], when it is not empty)
-    queue: (u64, usize),
+    queue: (Option<UnitHandle>, usize),
 }
 
 impl Record {
@@ -1557,7 +1557,7 @@ impl Record {
 /// fields that cost a search are left out when they are not `wanted`. The goal is asked for its place all the same:
 /// it may run its own logic.
 fn record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: UnitReport, wanted: Fields) -> Record {
-    let mut r = Record { values: [None; Field::ALL.len()], type_name: None, queue: (0, 0) };
+    let mut r = Record { values: [None; Field::ALL.len()], type_name: None, queue: (None, 0) };
     r.int(Field::Id, report.id);
     if wanted.has(Field::Type) {
         r.type_name = Some(report.type_name.resolve(l, s));
@@ -1660,7 +1660,7 @@ fn record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: UnitReport, w
         if producing {
             r.int(Field::Producing, research as i32);
         }
-        r.queue = (handle, n);
+        r.queue = (Some(handle), n);
     }
     r.int(Field::Stance, f.stance);
     if own {
@@ -3086,7 +3086,7 @@ fn place_or_unit(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, order: TargetC
             if installed {
                 let data = world.tech().node_data(node).ok_or(BAD_ARGUMENT)?;
                 let class = crate::tech::calamity_class::ClassKey::Index(data.fields.mCalamity);
-                if world.calamity_classes.class(class).is_none_or(|c| c.handle == 0) {
+                if world.calamity_classes.class(class).is_none_or(|c| c.handle.is_none()) {
                     return Err(BAD_ARGUMENT);
                 }
             }
@@ -3465,7 +3465,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             .map(|node| {
                 let player = world.player_by_handle(g.me_handle.0).expect("wall builder");
                 let query = crate::cp::player_game::AffordQuery {
-                    node: node.to_raw(),
+                    node: Some(node),
                     unit_type: ee_data::known::unit::CITIZEN as _,
                     count: 1,
                 };

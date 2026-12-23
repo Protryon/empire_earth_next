@@ -83,6 +83,11 @@ pub const EE_SCREENS_IB_CLASS_PARATROOPER_BOMBER: i64 = 4;
 pub(super) const SOUND_DOWN: i64 = 0;
 pub(super) const SOUND_UP: i64 = 1;
 
+/// The number the trace has for the unit.
+fn trace(unit: IconUnit) -> i64 {
+    unit.0.raw() as i64
+}
+
 /// The bar's calls.
 pub(super) trait ReplayHost {
     fn select_these(&mut self, ids: &[i32]);
@@ -97,30 +102,30 @@ impl<T: ReplayHost + ?Sized> IconBarHost for T {
     fn group_count(&mut self, _: &ee_sim::World) -> usize {
         self.op(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0, &mut []).max(0) as usize
     }
-    fn group_unit(&mut self, index: usize, _: &ee_sim::World) -> IconUnit {
-        IconUnit(self.op(EE_SCREENS_IB_OP_GROUP_UNIT, index as i64, 0, &mut []) as u64)
+    fn group_unit(&mut self, index: usize, _: &ee_sim::World) -> Option<IconUnit> {
+        UnitHandle::from_u64(self.op(EE_SCREENS_IB_OP_GROUP_UNIT, index as i64, 0, &mut []) as u64).map(IconUnit)
     }
     fn cargo_count(&mut self, unit: IconUnit, _: &ee_sim::World) -> usize {
-        self.op(EE_SCREENS_IB_OP_CARGO_COUNT, unit.0 as i64, 0, &mut []) as usize
+        self.op(EE_SCREENS_IB_OP_CARGO_COUNT, trace(unit), 0, &mut []) as usize
     }
-    fn cargo(&mut self, unit: IconUnit, index: usize, _: &ee_sim::World) -> IconUnit {
-        IconUnit(self.op(EE_SCREENS_IB_OP_CARGO, unit.0 as i64, index as i64, &mut []) as u64)
+    fn cargo(&mut self, unit: IconUnit, index: usize, _: &ee_sim::World) -> Option<IconUnit> {
+        UnitHandle::from_u64(self.op(EE_SCREENS_IB_OP_CARGO, trace(unit), index as i64, &mut []) as u64).map(IconUnit)
     }
     fn icon(&mut self, unit: IconUnit, _: &ee_sim::World) -> (i64, f32) {
-        let read = |h: &mut Self, key| h.op(key, unit.0 as i64, 0, &mut []);
+        let read = |h: &mut Self, key| h.op(key, trace(unit), 0, &mut []);
         let button = read(self, EE_SCREENS_IB_OP_BUTTON);
         let hit_points = read(self, EE_SCREENS_IB_OP_HIT_POINTS) as i32;
         let max = read(self, EE_SCREENS_IB_OP_MAX_HIT_POINTS) as i32;
         (button, hit_points as f32 / max as f32)
     }
     fn id(&mut self, unit: IconUnit, _: &ee_sim::World) -> SavedUnitId {
-        SavedUnitId::new(self.op(EE_SCREENS_IB_OP_UNIT_ID, unit.0 as i64, 0, &mut []) as u32)
+        SavedUnitId::new(self.op(EE_SCREENS_IB_OP_UNIT_ID, trace(unit), 0, &mut []) as u32)
     }
     fn unit_type(&mut self, unit: IconUnit, _: &ee_sim::World) -> u64 {
-        self.op(EE_SCREENS_IB_OP_UNIT_TYPE, unit.0 as i64, 0, &mut []) as u64
+        self.op(EE_SCREENS_IB_OP_UNIT_TYPE, trace(unit), 0, &mut []) as u64
     }
     fn class(&mut self, unit: IconUnit, _: &ee_sim::World) -> UnitClass {
-        let flags = self.op(EE_SCREENS_IB_OP_CLASS, unit.0 as i64, 0, &mut []);
+        let flags = self.op(EE_SCREENS_IB_OP_CLASS, trace(unit), 0, &mut []);
         UnitClass {
             air_base: flags & EE_SCREENS_IB_CLASS_AIR_BASE != 0,
             transport: flags & EE_SCREENS_IB_CLASS_TRANSPORT != 0,
@@ -129,13 +134,13 @@ impl<T: ReplayHost + ?Sized> IconBarHost for T {
         }
     }
     fn queued_goal(&mut self, unit: IconUnit, queue: u8, _: &ee_sim::World) -> bool {
-        self.op(EE_SCREENS_IB_OP_QUEUED_GOAL, unit.0 as i64, i64::from(queue), &mut []) != 0
+        self.op(EE_SCREENS_IB_OP_QUEUED_GOAL, trace(unit), i64::from(queue), &mut []) != 0
     }
     fn no_goals(&mut self, unit: IconUnit, _: &ee_sim::World) -> bool {
-        self.op(EE_SCREENS_IB_OP_NO_GOALS, unit.0 as i64, 0, &mut []) != 0
+        self.op(EE_SCREENS_IB_OP_NO_GOALS, trace(unit), 0, &mut []) != 0
     }
     fn tile(&mut self, unit: IconUnit, _: &ee_sim::World) -> (i32, i32) {
-        let raw = self.op(EE_SCREENS_IB_OP_TILE, unit.0 as i64, 0, &mut []);
+        let raw = self.op(EE_SCREENS_IB_OP_TILE, trace(unit), 0, &mut []);
         (raw as i32, (raw >> 32) as i32)
     }
     fn sound(&mut self, sound: Sound) {

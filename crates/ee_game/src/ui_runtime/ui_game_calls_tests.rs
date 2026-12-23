@@ -136,5 +136,5 @@ fn the_builder_music_and_choice() {
         calls(|h, w| h.choose_civilization(w)),
         "civ_builder_button_blinking(false)\ncbh_set_civ_chosen(true)\ncbh_set_civ_locked(true)\nciv_choice_push()"
     );
-    assert_eq!(calls(|h, w| h.create_civilization(5, true, w)), "ug_create_civilization(5, true)");
+    assert_eq!(calls(|h, w| h.create_civilization(CivSource::Menu, w)), "ug_create_civilization(Menu)");
 }

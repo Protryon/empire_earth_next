@@ -273,7 +273,9 @@ impl ActionReads<'_> {
                 );
                 let Break(callback) = callback else { continue };
                 let Some(callback) = callback else { break };
-                callback.run(self.owner, crate::ids::UnitHandle::opt_u64(actor.unit), computer.as_mut(), sim_world);
+                if let Some(unit) = actor.unit {
+                    callback.run(self.owner, unit, computer.as_mut(), sim_world);
+                }
                 if computer.is_none() {
                     break;
                 }

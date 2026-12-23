@@ -4,9 +4,12 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::civilization::CivSource;
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::scratch::geometry;
+use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::UiSignal;
+use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
@@ -131,7 +134,7 @@ pub(crate) fn sound_load_media(sound: SoundObjectHandle) {
 pub(crate) fn sound_play(sound: SoundObjectHandle) {
     let sm = ee_audio::sound::managerobj::current();
     let sample = preload_media::sound_sample_id(sound);
-    if let Some(sm) = sm {
+    if let (Some(sm), Some(sample)) = (sm, sample) {
         sm.play(sample, 1.0, 0.0, 1.0, false);
     }
 }
@@ -141,9 +144,6 @@ pub(crate) fn sound_hot_key_alarm() -> SoundObjectHandle {
     sound_object(ee_sim::game_ids::EESoundID::kSoundHotKeyAlarm as u32)
 }
 
-// A distinct menu source for an editable civilization. Player and editor
-// identities refer to aligned allocations and cannot have this key.
-pub(crate) const MENU_CIV: usize = 1;
 // Only the UI thread sets it and shows its builder.
 thread_local! {
     static BUILDER_CIV: std::cell::RefCell<EeGameCivFields> = std::cell::RefCell::new(EeGameCivFields {
@@ -174,7 +174,7 @@ pub(crate) fn civ_set_points_and_max(points: i32) {
 }
 
 pub(crate) fn open_civ_builder() {
-    UiSignal::CivilizationBuilder { source: MENU_CIV, editor: false }.post();
+    UiSignal::CivilizationBuilder(BuilderRequest::Create(CivSource::Menu)).post();
 }
 
 // ---- options, sound load, communications, actions, media, cheats, campaign, network
@@ -186,9 +186,14 @@ pub(crate) fn options_from_last_game(sim_world: &ee_sim::World) {
     options::assign(r::user_interface().owner, dst, src, sim_world);
 }
 
+/// `EELoadSound`'s answers as its callers' out parameters keep them (nothing loaded: `u32::MAX` in both).
+fn raw_sound(sound: Option<(SampleId, InstanceId)>) -> (u32, u32) {
+    sound.map_or((u32::MAX, u32::MAX), |(sample, instance)| (sample.raw(), instance.raw()))
+}
+
 /// `EELoadSound(EEShimString(file), 0x31, *sample, *id, 0)`.
 pub(crate) fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut, id: EeScreensShimULongOut) {
-    (*sample.0, *id.0) = startup::load_sound(file.bytes(), false).unwrap_or(startup::NO_SOUND);
+    (*sample.0, *id.0) = raw_sound(startup::load_sound(file.bytes(), false));
 }
 
 /// `EEDeleteCommunications(gCommunications)`.
@@ -212,10 +217,6 @@ pub(crate) fn new_local_server(owner: &'static crate::sim_world::WorldCell) {
 
 pub(crate) fn new_client(owner: &'static crate::sim_world::WorldCell) {
     crate::gamecpp::entry_new_client(owner);
-}
-
-pub(crate) fn uim_delete_form(form: usize, sim_world: &mut ee_sim::World) {
-    crate::ui_runtime::ui_make::drop_form(form, sim_world);
 }
 
 /// `EEPreviewWall(tiles, technology, player)` (was EEGraphics.cpp's `ee_screenscpp_preview_wall`).
@@ -246,19 +247,11 @@ pub(crate) fn preview_wall_rust(
     );
 }
 
-fn boot_action(id: i32, no_pop: bool) -> usize {
+pub(crate) fn boot_client_new(id: i32) -> usize {
     crate::gamecpp::game_actions_cpp_host::ga_new_with(crate::commands::game_actions::ActionKind::Boot, |act| {
         act.mStringID = id;
-        act.mNoPop = no_pop;
+        act.mNoPop = true;
     }) as usize
-}
-
-pub(crate) fn boot_client_new(id: i32) -> usize {
-    boot_action(id, true)
-}
-
-pub(crate) fn boot_client_host_gone_new() -> usize {
-    boot_action(ee_base::string_ids::IDS_HOST_OF_THIS_GAME_HAS_GONE as i32, false)
 }
 
 pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
@@ -293,9 +286,7 @@ pub(crate) fn parse_cheat(
 
 /// Retain the destination while copying and posting the saved game.
 pub(crate) fn post_load_saved_game(spec: FileHandle) {
-    let Some(ui) = crate::ui_runtime::ui_objects::ui().filter(|ui| ui.mThread.is_some()) else { return };
-    let copy = spec.with(|source| TempSpec::clone_from(source.spec()));
-    ui.post_saved_game(copy);
+    UiSignal::LoadSavedGame(spec.with(|source| TempSpec::clone_from(source.spec()))).post();
 }
 
 /// `gUserInterface->PostLoadSavedGame(EEScreensScenario())`.
@@ -334,9 +325,9 @@ pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
 }
 
 /// The unit shown in the command panel.
-pub(crate) fn main_group_selected_unit(sim_world: &mut ee_sim::World) -> usize {
+pub(crate) fn main_group_selected_unit(sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
     let group = crate::hud::main_form_fields::main_group_key(crate::ui_runtime::ui_objects::main_game_word());
-    crate::hud::main_group_ffi::selected_unit(group, sim_world).map_or(0, crate::hud::main_group::PanelUnit::handle)
+    crate::hud::main_group_ffi::selected_unit(group, sim_world).map(|unit| unit.0)
 }
 
 /// The group selected after posting takes the menu's initial reference.
@@ -444,11 +435,6 @@ pub(crate) fn sc_mg_entity_group(form: usize, group: u32, sim_world: &mut ee_sim
     });
 }
 
-/// `static_cast<EEUnit*>(unit->mTileNode->mNext)`.
-pub(crate) fn sc_unit_next(unit: usize, sim_world: &ee_sim::World) -> usize {
-    r::unit_tile_next(unit, sim_world)
-}
-
 fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
     let unit = slots::kept().debug_unit;
     let model = r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel.raw(), sim_world)
@@ -545,8 +531,8 @@ fn se_player_call(
 
 // ---- icon bar shims
 
-pub(crate) fn ib_queued_goal(unit: usize, goal: u64, sim_world: &ee_sim::World) -> bool {
-    ee_sim::units::goals::queued_goal_in(unit as u64, goal as u32 as usize, sim_world).is_some()
+pub(crate) fn ib_queued_goal(unit: UnitHandle, queue: u8, sim_world: &ee_sim::World) -> bool {
+    ee_sim::units::goals::queued_goal_in(unit, queue.into(), sim_world).is_some()
 }
 
 pub(crate) fn ib_select_these(ids: &[i32]) -> usize {
@@ -604,7 +590,7 @@ pub(crate) fn remove_cargo(shell: usize, sim_world: &mut ee_sim::World) {
 
 /// Turns a placed unit to `angle` where it stands.
 pub(crate) fn sh_turn_unit(
-    unit: usize,
+    unit: UnitHandle,
     angle: f32,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
@@ -619,8 +605,8 @@ pub(crate) fn sh_editor_selected_count() -> u32 {
     crate::editor::editor_form_ffi::selected_unit_count()
 }
 
-pub(crate) fn sh_editor_selected(index: u32, sim_world: &ee_sim::World) -> usize {
-    crate::editor::editor_form_ffi::selected_unit(index, sim_world)
+pub(crate) fn sh_editor_selected(index: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    UnitHandle::from_raw(crate::editor::editor_form_ffi::selected_unit(index, sim_world))
 }
 
 /// The key on the keyboard (`None` without a keyboard: it reads as released).
@@ -651,9 +637,9 @@ pub(crate) fn sh_screen_line(x: f32, y: f32) {
     geometry::SCREEN_LINE.set(crate::gamecpp::map::screen_line(p));
 }
 
-pub(crate) fn improvement_name(unit: i64, attr: i32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
     let fields = r::read_unit_in(
-        r::UnitKey::Handle(unit as usize),
+        r::UnitKey::of(unit),
         |world, u| {
             let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
             Some(world.class(upgrade.class_id()?)?.fields)
@@ -663,9 +649,9 @@ pub(crate) fn improvement_name(unit: i64, attr: i32, sim_world: &ee_sim::World) 
     ee_sim::units::improve::ee_units_improvement_name(&fields, attr)
 }
 
-pub(crate) fn improvement_gain(unit: r::UnitKey, level: i32, attr: i32, sim_world: &ee_sim::World) -> String {
+pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_world: &ee_sim::World) -> String {
     r::read_unit_in(
-        unit,
+        r::UnitKey::of(unit),
         |world, u| {
             let up = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
             let class = world.class(up.class_id()?)?;
@@ -688,13 +674,12 @@ pub(crate) fn improvement_gain(unit: r::UnitKey, level: i32, attr: i32, sim_worl
 
 pub(crate) fn begin_improvement(
     owner: &'static crate::sim_world::WorldCell,
-    unit: i64,
+    unit: UnitHandle,
     attribute: i32,
     buy: bool,
     game: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let unit = ee_sim::ids::UnitHandle::from_raw(unit as usize).expect("a unit to improve");
     let action =
         crate::gamecpp::game_actions_cpp_host::GameAction::new(crate::commands::game_actions::ActionKind::Upgrade);
     crate::commands::game_actions_ffi::upgrade_begin(
@@ -726,55 +711,46 @@ pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics)
         model
     })
 }
-pub(crate) fn pt_improvement_level(unit: usize, kind: i64, sim_world: &ee_sim::World) -> i64 {
-    r::read_unit_in(
-        r::UnitKey::Handle(unit),
-        |world, u| {
-            let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-            upgrade.levels().get(kind as i32 as usize).copied()
-        },
-        sim_world,
-    )
-    .map_or(0, i64::from)
+/// The time an improvement takes: its first one of the unit's type, or a later one.
+pub(crate) fn pt_improvement_time(unit: UnitHandle, improvement: u32, sim_world: &ee_sim::World) -> i32 {
+    let level = read_stats(unit, |stats| stats.levels().get(improvement as usize).copied(), sim_world).flatten();
+    let row = ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as u32 + improvement;
+    let times = crate::gamecpp::database::data().entry(row);
+    if level == Some(1) {
+        times.mLongValue
+    } else {
+        times.mLongValue2 as i32
+    }
 }
 
-pub(crate) fn pt_improvement_time(kind: i64) -> i64 {
-    let row =
-        (ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as i64 + kind as i32 as i64) as u32;
-    crate::gamecpp::database::data().entry(row).mLongValue as u32 as i64
+/// What the unit's improvements cost.
+pub(crate) fn pt_total_cost(unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
+    read_stats(unit, |stats| stats.total_cost as u32, sim_world).unwrap_or(0)
 }
 
-pub(crate) fn pt_improvement_time2(kind: i64) -> i64 {
-    let row =
-        (ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as i64 + kind as i32 as i64) as u32;
-    crate::gamecpp::database::data().entry(row).mLongValue2 as u32 as i64
+fn read_stats<R>(
+    unit: UnitHandle,
+    read: impl FnOnce(&ee_sim::world::unit_class_upgrade::UnitClassUpgrade) -> R,
+    sim_world: &ee_sim::World,
+) -> Option<R> {
+    r::read_unit_in(r::UnitKey::of(unit), |world, u| world.upgrade(u.unit.mStats?.raw() as u64).map(read), sim_world)
 }
 
-pub(crate) fn pt_total_cost(unit: usize, sim_world: &ee_sim::World) -> i64 {
-    r::read_unit_in(
-        r::UnitKey::Handle(unit),
-        |world, u| Some(world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?.total_cost as i64),
-        sim_world,
-    )
-    .unwrap_or_default()
-}
-
-pub(crate) fn portrait_unit_building(unit: usize, sim_world: &ee_sim::World) -> bool {
-    let uc = r::unit_class_in(unit, sim_world);
-    let cat = crate::gamecpp::records::with_class(uc, |rec| rec.fields.mCategory, sim_world) as usize;
-    ee_sim::units::cls_dispatch::is_building(cat)
+pub(crate) fn portrait_unit_building(unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+    r::try_with_unit_class_in(unit, |class| class.fields.mCategory, sim_world)
+        .is_some_and(|category| ee_sim::units::cls_dispatch::is_building(category as usize))
 }
 
 pub(super) fn select_visible_type(
     owner: &'static crate::sim_world::WorldCell,
     lasso: &mut crate::commands::game_actions::EeScreensGaFields,
-    unit: usize,
+    unit: UnitHandle,
     mode: i64,
     sim_world: &mut ee_sim::World,
 ) {
     let rect = crate::gamecpp::rast::game_viewport().view_rectangle;
     let Some((unit_type, unit_id)) = r::read_unit_in(
-        r::UnitKey::Handle(unit),
+        r::UnitKey::of(unit),
         |world, unit| {
             let ty = world.class(unit.unit.mUnitClass?)?.fields.mUnitType;
             Some((crate::commands::game_actions::lasso_type(ty, world.class_count()), unit.rts.mUnitID as i32))
@@ -1049,7 +1025,7 @@ pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULong
     if let Some(dialog) = &call.o.mMessage {
         joined.extend_from_slice(dialog.mSound.bytes());
     }
-    (*sample.0, *length.0) = startup::load_sound(&joined, true).unwrap_or(startup::NO_SOUND);
+    (*sample.0, *length.0) = raw_sound(startup::load_sound(&joined, true));
 }
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {
@@ -1058,10 +1034,6 @@ pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, righ
     if scroll != 0 {
         ga_set_edges(scroll, left, top, right, bottom);
     }
-}
-
-pub(crate) fn mf_unit_load(call: &mut FormCallHead, unit: u32, sim_world: &ee_sim::World) {
-    call.o.mUnit = crate::hud::hud_views::local_unit(call.scope, unit, sim_world).map(|(_, generation)| generation);
 }
 
 pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::World) {
@@ -1200,7 +1172,9 @@ pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
 }
 
 pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world: &ee_sim::World) {
-    call.o.mCalamity = core::num::NonZeroUsize::new(sbt_calamity_class(calamity, sim_world));
+    let class =
+        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity as u32);
+    call.o.mCalamity = class.and_then(|class| core::num::NonZeroUsize::new(class.raw()));
 }
 
 pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
@@ -1311,8 +1285,12 @@ pub(crate) fn mg_remove_hot_keys(group: usize) {
     }
 }
 
-pub(crate) fn mg_research_queued(complex: usize, node: usize, sim_world: &ee_sim::World) -> bool {
-    let id = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node), sim_world).mID;
+pub(crate) fn mg_research_queued(
+    complex: UnitHandle,
+    node: ee_sim::ids::TechNodeId,
+    sim_world: &ee_sim::World,
+) -> bool {
+    let id = crate::tech_tree::objects::nd(node, sim_world).mID;
     crate::gamecpp::records::with_unit(
         complex,
         |rec| rec.complex.mBuildQueue.iter().any(|e| e.mTechnology == id),
@@ -1332,29 +1310,29 @@ pub(crate) fn mg_saved_groups_reset(sim_world: &mut ee_sim::World) {
 
 fn with_box_call(
     box_: StatusFields,
-    unit: usize,
-    complex: usize,
+    unit: Option<UnitHandle>,
+    complex: Option<UnitHandle>,
     f: impl FnOnce(&mut BoxCallHead),
     sim_world: &ee_sim::World,
 ) {
     f(&mut BoxCallHead {
         o: crate::hud::hud_fields::EeScreensStatusBoxCallObjects {
             mBox: box_,
-            mUnit: r::arena_unit_id_in(unit as u64, sim_world),
-            mComplex: r::arena_unit_id_in(complex as u64, sim_world),
+            mUnit: unit.and_then(|unit| sim_world.units().id_of_handle(unit)),
+            mComplex: complex.and_then(|unit| sim_world.units().id_of_handle(unit)),
         },
         text: Default::default(),
     });
 }
 
-pub(crate) fn mg_box_fill(group: usize, unit: usize, sim_world: &ee_sim::World) {
+pub(crate) fn mg_box_fill(group: usize, unit: Option<UnitHandle>, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     with_box_call(
         box_,
         unit,
-        0,
+        None,
         |c| {
-            crate::hud::status_box_ffi::ee_screens_status_box_fill(c, unit != 0, sim_world);
+            crate::hud::status_box_ffi::ee_screens_status_box_fill(c, unit.is_some(), sim_world);
         },
         sim_world,
     );
@@ -1368,12 +1346,12 @@ pub(crate) fn mfb_group_delete(form: usize) {
     crate::hud::main_form_fields::replace_group(form, false);
 }
 
-pub(crate) fn mg_box_refresh(group: usize, unit: usize, sim_world: &ee_sim::World) {
+pub(crate) fn mg_box_refresh(group: usize, unit: UnitHandle, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     with_box_call(
         box_,
-        unit,
-        0,
+        Some(unit),
+        None,
         |c| {
             crate::hud::status_box_ffi::ee_screens_status_box_refresh(c, sim_world);
         },
@@ -1385,8 +1363,8 @@ pub(crate) fn mg_box_hide(group: usize, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     with_box_call(
         box_,
-        0,
-        0,
+        None,
+        None,
         |c| {
             crate::hud::status_box_ffi::ee_screens_status_box_hide_backgrounds(c);
         },
@@ -1394,13 +1372,13 @@ pub(crate) fn mg_box_hide(group: usize, sim_world: &ee_sim::World) {
     );
 }
 
-pub(crate) fn mg_box_queued(group: usize, unit: usize, sim_world: &ee_sim::World) {
+pub(crate) fn mg_box_queued(group: usize, unit: UnitHandle, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     let cx = r::complex_of(unit, sim_world);
     with_box_call(
         box_,
-        0,
-        cx,
+        None,
+        UnitHandle::from_raw(cx),
         |c| {
             crate::hud::status_box_ffi::ee_screens_status_box_update_queued(c, sim_world);
         },
@@ -1408,9 +1386,9 @@ pub(crate) fn mg_box_queued(group: usize, unit: usize, sim_world: &ee_sim::World
     );
 }
 
-pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn mg_unit_behavior_is(unit: UnitHandle, behavior: i64, sim_world: &ee_sim::World) -> bool {
     r::read_unit_in(
-        r::UnitKey::Handle(unit),
+        r::UnitKey::of(unit),
         |world, unit| {
             let cx = world.units().get(unit.unit.mComplexUnit?)?;
             Some(ee_sim::world::unit_fields::behavior_matches(world, cx.complex.mBehavior, behavior as usize))
@@ -1420,7 +1398,7 @@ pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64, sim_world: &ee_sim
     .unwrap_or(false)
 }
 
-pub(crate) fn mg_timer_text(_group: usize, control: u32, text: EeScreensShimText) {
+pub(crate) fn mg_timer_text(control: u32, text: EeScreensShimText) {
     crate::iced_ui::hud_model::record_label(control, shim_bytes(text));
 }
 
@@ -1472,7 +1450,7 @@ pub(crate) fn sb_verify_count() {
     ee_base::error::verify("EEUserInterface.cpp", 708, "this->mAttributeCount <= keeuifmgsbMaxAttributes");
 }
 
-pub(crate) fn sbt_conversion_cost(unit: usize, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn sbt_conversion_cost(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
     let cx = r::complex_of(unit, sim_world);
     let base = crate::gamecpp::database::data()
         .entry(ee_data::world_constants::EEWorldConstant::kWorldConversionFaithCost as u32)
@@ -1483,15 +1461,6 @@ pub(crate) fn sbt_conversion_cost(unit: usize, sim_world: &ee_sim::World) -> i64
         sim_world,
     ) as i32;
     ee_sim::combat::conversion_cost(&ee_sim::combat::EeCombatConversionCostIn { cost: base, power }) as i32 as i64
-}
-
-pub(crate) fn sbt_node_calamity_class(node: usize, sim_world: &ee_sim::World) -> usize {
-    let cal = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node), sim_world).mCalamity;
-    sbt_calamity_class(i64::from(cal), sim_world)
-}
-
-pub(crate) fn sbt_calamity_class(calamity: i64, sim_world: &ee_sim::World) -> usize {
-    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity as u32)
 }
 
 fn class_upgrade_name(
@@ -1505,13 +1474,9 @@ fn class_upgrade_name(
     }
 }
 
-pub(crate) fn sbt_class_upgrade_named(class: usize, sim_world: &ee_sim::World) -> bool {
-    class_upgrade_name(
-        r::user_interface().owner,
-        ee_sim::units::rec::ClassRef::Handle(ee_sim::ids::UnitClassHandle::from_raw(class)),
-        sim_world,
-    )
-    .is_some_and(|name| !name.is_empty())
+pub(crate) fn sbt_class_upgrade_named(class: ee_sim::ids::UnitClassHandle, sim_world: &ee_sim::World) -> bool {
+    class_upgrade_name(r::user_interface().owner, ee_sim::units::rec::ClassRef::Handle(Some(class)), sim_world)
+        .is_some_and(|name| !name.is_empty())
 }
 
 pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: i64, sim_world: &ee_sim::World) {
@@ -1676,7 +1641,7 @@ pub(crate) fn uim_show_information(
 }
 
 /// `gUIManager->GetScenarioEditorForm()->SelectTab(tab, b)`.
-pub(crate) fn uim_select_tab(tab: u8, page: i64, sim_world: &mut ee_sim::World) {
+pub(crate) fn uim_select_tab(tab: u8, page: i32, sim_world: &mut ee_sim::World) {
     if let Ok(index) = usize::try_from(page) {
         crate::editor::editor_form_ffi::select_group(tab.into(), index, sim_world);
     }
@@ -1816,11 +1781,7 @@ pub(crate) fn tt_cs_completed(out: EeScreensShimOut, sim_world: &mut ee_sim::Wor
     put_names(out, &names);
 }
 
-pub(crate) fn mg_research_count(unit: usize, sim_world: &ee_sim::World) -> i64 {
-    r::try_with_unit_class(unit, |class| class.research_technologies().len() as i64, sim_world).unwrap_or(0)
-}
-
-pub(crate) fn mg_research_tech(unit: usize, index: i64, sim_world: &ee_sim::World) -> i64 {
-    r::try_with_unit_class(unit, |class| class.research_technologies()[index as usize] as i64, sim_world)
-        .expect("live research unit class")
+/// The technologies the unit's class researches.
+pub(crate) fn mg_research(unit: UnitHandle, out: &mut Vec<i32>, sim_world: &ee_sim::World) {
+    *out = r::try_with_unit_class(unit, |class| class.research_technologies().to_vec(), sim_world).unwrap_or_default();
 }

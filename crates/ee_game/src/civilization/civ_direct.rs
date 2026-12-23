@@ -3,14 +3,13 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
 #![allow(clippy::unnecessary_cast)]
 
-use ee_audio::sound::managerobj::current as sound_manager;
+use ee_audio::sound::managerobj::{current as sound_manager, CategoryId, SampleId};
 
-use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_in, UnitKey};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::WorldView;
 
-use crate::civilization::EeGameCivFields;
+use crate::civilization::{CivSource, EeGameCivFields};
 use crate::ui_host::game_cpp::EeScreensShimText;
 
 /// A text handed in (the bytes of the call).
@@ -47,8 +46,8 @@ fn read_current_saved<R: Default>(sim_world: &ee_sim::World, read: impl FnOnce(&
 }
 
 /// `gWorld.GetCurrentPlayer()`.
-pub(crate) fn cbh_current_player(sim_world: &ee_sim::World) -> usize {
-    current_player_handle(sim_world)
+pub(crate) fn cbh_current_player(sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
+    ee_sim::ids::PlayerHandle::from_raw(current_player_handle(sim_world))
 }
 
 /// `(unsigned char)gWorld.mCurrentPlayer`.
@@ -90,47 +89,6 @@ pub(crate) fn cbh_set_civ_chosen(value: bool, sim_world: &mut ee_sim::World) {
 /// `gWorld.GetCurrentPlayer()->mCivilizationLocked = value`.
 pub(crate) fn cbh_set_civ_locked(value: bool, sim_world: &mut ee_sim::World) {
     edit_current_saved(|saved| saved.mCivilizationLocked = value, sim_world);
-}
-
-/// `unit->mNext`.
-pub(crate) fn aec_next_unit(unit: usize, sim_world: &ee_sim::World) -> usize {
-    crate::gamecpp::records::unit_next(unit, sim_world)
-}
-
-/// `((EEComplexUnit*)unit)->mIsCloakable`.
-pub(crate) fn aec_cloakable(unit: usize, sim_world: &ee_sim::World) -> bool {
-    try_with_unit_in(unit, |u| u.complex.mIsCloakable, sim_world).unwrap_or(false)
-}
-
-/// `((EEComplexUnit*)unit)->mIsCloaked`.
-pub(crate) fn aec_cloaked(unit: usize, sim_world: &ee_sim::World) -> bool {
-    try_with_unit_in(unit, |u| u.complex.mIsCloaked, sim_world).unwrap_or(false)
-}
-
-/// `gWorld.mPlayers[player]->mFirstUnit` (the civilization manager's host).
-pub(crate) fn civh_first_unit(player: i32, sim_world: &ee_sim::World) -> usize {
-    ee_sim::world::WorldView::from_world(sim_world)
-        .and_then(|w| w.player(player as usize))
-        .and_then(|p| {
-            let head = p.player().objects.mFirstUnit.raw();
-            read_unit_in(UnitKey::Handle(head), |_, unit| Some(unit.as_handle() as usize), sim_world)
-        })
-        .unwrap_or_default()
-}
-
-/// `t->mHitPoints`.
-pub(crate) fn aeh_hit_points(t: usize, sim_world: &ee_sim::World) -> i32 {
-    try_with_unit_in(t, |u| u.unit.mHitPoints as i32, sim_world).unwrap_or(0)
-}
-
-/// `((EEUnit*)unit)->mComplexUnit` (the running state's).
-pub(crate) fn aes_unit_complex(unit: usize, sim_world: &ee_sim::World) -> usize {
-    complex_of_in(unit, sim_world)
-}
-
-/// `unit->GetUnitID()`.
-pub(crate) fn aes_unit_id(unit: usize, sim_world: &ee_sim::World) -> u64 {
-    try_with_unit_in(unit, |u| u.rts.mUnitID as u64, sim_world).unwrap_or(0)
 }
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
@@ -186,54 +144,55 @@ pub(crate) fn cbh_sound_load(name: EeScreensShimText) -> u32 {
     let Some(m) = sound_manager() else { return 0 };
     let name = ee_base::plat_ui::font::c_terminated(text(name));
     // (not loaded: u32::MAX, as the C++ answered)
-    m.load(name.strip_suffix(b"\0").unwrap_or(&name), 0, 1).unwrap_or(u32::MAX)
+    m.load(name.strip_suffix(b"\0").unwrap_or(&name), CategoryId(0), 1).map_or(u32::MAX, SampleId::raw)
 }
 
 /// `gSoundManager->Unload(sound)`.
 pub(crate) fn cbh_sound_unload(sound: u32) {
-    if let Some(m) = sound_manager() {
+    if let (Some(m), Some(sound)) = (sound_manager(), SampleId::from_raw(sound)) {
         let _ = m.unload(sound);
     }
 }
 
 /// `gSoundManager->Play(sound, 1.0f, 0.0f, 1.0f, false, NULL)`.
 pub(crate) fn cbh_sound_play(sound: u32) {
-    if let Some(m) = sound_manager() {
+    if let (Some(m), Some(sound)) = (sound_manager(), SampleId::from_raw(sound)) {
         m.play(sound, 1.0, 0.0, 1.0, false);
     }
 }
 
 // ---- a civilization's plain members (its Rust base: ee_game civilization.rs)
 
-pub(super) fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R, sim_world: &ee_sim::World) -> R {
-    if c == 0 {
-        return R::default();
+pub(super) fn civ<R: Default>(
+    source: CivSource,
+    f: impl FnOnce(&EeGameCivFields) -> R,
+    sim_world: &ee_sim::World,
+) -> R {
+    match source {
+        CivSource::Menu => crate::ui_host::ui15a_direct::read_menu_civ(f),
+        CivSource::Editor(form) => {
+            // The editable may still own the editor after its world form has closed.
+            let editor = crate::ui_runtime::world_form::editor_civ(form)
+                .or_else(|| crate::civilization::civ_whole::editable().and_then(|edit| edit.retained_editor(form)));
+            editor.map(|editor| f(&editor.lock().unwrap())).unwrap_or_default()
+        }
+        CivSource::Player(player) => sim_world.player_by_handle(player).map(|p| f(&p.civilization)).unwrap_or_default(),
     }
-    if c == crate::ui_host::ui15a_direct::MENU_CIV {
-        return crate::ui_host::ui15a_direct::read_menu_civ(f);
-    }
-    // The editable may still own the editor after its world form has closed.
-    let owner = crate::ui_runtime::world_form::editor_owner(c)
-        .or_else(|| crate::civilization::civ_whole::editable().and_then(|edit| edit.retained_editor(c)));
-    if let Some(editor) = owner {
-        return f(&editor.lock().unwrap());
-    }
-    sim_world.player_by_handle(c as u64).map(|p| f(&p.civilization)).unwrap_or_default()
 }
 
 /// `civ->GetAvailablePoints()`.
-pub(crate) fn cbh_civ_available(c: usize, sim_world: &ee_sim::World) -> i32 {
-    civ(c, |v| v.mAvailablePoints as i32 as i32, sim_world)
+pub(crate) fn cbh_civ_available(source: CivSource, sim_world: &ee_sim::World) -> i32 {
+    civ(source, |v| v.mAvailablePoints as i32, sim_world)
 }
 
 /// `civ->GetUnchanged()`.
-pub(crate) fn cbh_civ_unchanged(c: usize, sim_world: &ee_sim::World) -> i32 {
-    civ(c, |v| v.mUnchanged as i32, sim_world)
+pub(crate) fn cbh_civ_unchanged(source: CivSource, sim_world: &ee_sim::World) -> bool {
+    civ(source, |v| v.mUnchanged, sim_world)
 }
 
 /// `civ->GetMaxPoints()`.
-pub(crate) fn cbh_civ_max(c: usize, sim_world: &ee_sim::World) -> i32 {
-    civ(c, |v| v.mMaxPoints as i32 as i32, sim_world)
+pub(crate) fn cbh_civ_max(source: CivSource, sim_world: &ee_sim::World) -> i32 {
+    civ(source, |v| v.mMaxPoints as i32, sim_world)
 }
 
 /// `gWorld.PauseGame()`.
@@ -246,17 +205,7 @@ pub(crate) fn cbh_unpause() -> i32 {
     crate::gamecpp::world::pause(false) as i32
 }
 
-/// Player keys are resolved on demand.
-pub(crate) fn cbh_player_civ(player: usize) -> usize {
-    player
-}
-
-/// `civ->GetPurchasedUpgrades().size()`.
-pub(crate) fn cbh_civ_purchased_count(c: usize, sim_world: &ee_sim::World) -> u32 {
-    civ(c, |v| v.mPurchasedUpgrades.as_slice().len() as u32, sim_world)
-}
-
-/// `civ->GetPurchasedUpgrades()[i]`.
-pub(crate) fn cbh_civ_purchased(c: usize, i: u32, sim_world: &ee_sim::World) -> u32 {
-    civ(c, |v| v.mPurchasedUpgrades.as_slice()[i as usize], sim_world)
+/// The upgrades of `civ->GetPurchasedUpgrades()`.
+pub(crate) fn cbh_civ_purchased(source: CivSource, out: &mut Vec<u32>, sim_world: &ee_sim::World) {
+    *out = civ(source, |v| v.mPurchasedUpgrades.as_slice().to_vec(), sim_world);
 }

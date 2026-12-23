@@ -677,7 +677,7 @@ pub enum DialogAction {
     Stop,
     Post(super::elements::EESMDialogMessage),
     ClearCamera,
-    Move { unit: u64, speed: i32, facing: bool },
+    Move { unit: Option<crate::ids::UnitHandle>, speed: i32, facing: bool },
     Finish(usize),
 }
 
@@ -690,15 +690,19 @@ impl Dialog {
         cinematic: bool,
     ) -> DialogAction {
         let Some(m) = world.scenario().manager(manager) else { return DialogAction::Hide };
-        let action = self
-            .next(m, cinematic, |id| crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in(world, id)));
+        let action = self.next(m, cinematic, |id| crate::units::uu_cases::world_unit_in(world, id));
         if let DialogAction::Finish(index) = action {
             commit_dialog(world.scenario_mut(), manager, index);
         }
         action
     }
 
-    fn next(&mut self, manager: &ScenarioManager, cinematic: bool, resolve: impl FnOnce(u32) -> u64) -> DialogAction {
+    fn next(
+        &mut self,
+        manager: &ScenarioManager,
+        cinematic: bool,
+        resolve: impl FnOnce(u32) -> Option<crate::ids::UnitHandle>,
+    ) -> DialogAction {
         use DialogAction::*;
         let index = match *self {
             Self::Choose => match dialog(manager, cinematic) {
@@ -712,7 +716,7 @@ impl Dialog {
             Self::Stopped(index) => index,
             Self::Posted(index) => {
                 let f = manager.messages.items[index].mFields;
-                if resolve(f.mUnitID) == 0 || f.mScrollSpeed < 0 {
+                if resolve(f.mUnitID).is_none() || f.mScrollSpeed < 0 {
                     return Finish(index);
                 }
                 *self = Self::Cleared(index, f.mScrollSpeed == 0);
@@ -883,6 +887,7 @@ impl<'w> EeScenarioRoundHost<'w> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     #[test]
     fn trigger_difficulty_belongs_to_the_update() {
@@ -1458,6 +1463,7 @@ mod tests {
 
     #[test]
     fn a_voice_stop_and_camera_clear_each_refresh_the_live_slot() {
+        use crate::ids::UnitHandle;
         use DialogAction::*;
         let mut m = manager();
         m.messages.resize(2);
@@ -1473,13 +1479,15 @@ mod tests {
         assert!(matches!(
             dialog.next(&m, true, |id| {
                 assert_eq!(id, 11);
-                1
+                Some(UnitHandle::fixture(1))
             }),
             ClearCamera
         ));
         m.messages.items[1].mFields.mUnitID = 13;
         m.messages.items[1].mFields.mScrollSpeed = 4;
-        assert!(matches!(dialog.next(&m, true, u64::from), Move { unit: 13, speed: 4, facing: true }));
+        let step = dialog.next(&m, true, |id| UnitHandle::from_u64(id.into()));
+        let Move { unit, speed: 4, facing: true } = step else { panic!("the camera moves") };
+        assert_eq!(unit, UnitHandle::from_u64(13));
         assert!(matches!(dialog.next(&m, true, |_| unreachable!()), Finish(1)));
         finish_dialog(&mut m, 1, DialogId(1));
         assert_eq!(m.fields.mShowingDialog, Some(DialogId(1)));
@@ -1494,7 +1502,7 @@ mod tests {
             m.messages.items[0].mFields.mScrollSpeed = speed;
             let mut dialog = Dialog::Choose;
             assert!(matches!(dialog.next(&m, false, |_| unreachable!()), DialogAction::Post(_)));
-            assert!(matches!(dialog.next(&m, false, |_| unit), DialogAction::Finish(0)));
+            assert!(matches!(dialog.next(&m, false, |_| UnitHandle::from_u64(unit)), DialogAction::Finish(0)));
         }
     }
 

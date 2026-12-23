@@ -180,7 +180,7 @@ fn check_object(
             // object_order then skips the cast. Unit casts require the caster's tech nodes.
             let key = ClassKey::Index(e.mTaskAction - 6);
             let class = world.calamity_classes.class(key).ok_or(unsupported)?;
-            if class.handle == 0 || target_kind(class.kind) != EE_CALAMITY_TARGET_LOCATION {
+            if class.handle.is_none() || target_kind(class.kind) != EE_CALAMITY_TARGET_LOCATION {
                 return Err(unsupported);
             }
         }
@@ -439,10 +439,10 @@ fn check_placement(
         let class = world.calamity_classes.class(ClassKey::Index(e.mPlacedEffect)).ok_or(unsupported)?;
         if e.mPlacedEffect == 0
             || !matches!(class.kind, kind::PLAGUE | kind::LEPROSY)
-            || class.handle == 0
+            || class.handle.is_none()
             || class.functor.is_none()
             || !crate::units::rec::standalone_orders(world)
-            || crate::app::unit_sets::set_handle_in(world, class.unit_set as usize) == 0
+            || crate::app::unit_sets::set_handle_in(world, class.unit_set as usize).is_none()
             || (class.kind == kind::LEPROSY && world.map().and_then(|map| map.unit_regions_ref()).is_none())
         {
             return Err(unsupported);

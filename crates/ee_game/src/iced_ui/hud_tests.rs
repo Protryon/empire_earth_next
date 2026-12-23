@@ -1164,15 +1164,27 @@ fn command_click_uses_captured_shift_and_hit_test() {
 fn covering_dialog_clips_hud_text() {
     let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
-    let mut snap = Snapshot::read(&mut FakeHudHost::with_unit_selected(), sim_world);
-    assert!(snap.text_clip_rects.is_empty());
-
-    // Simulate the Diplomacy dialog (`[45, 50, 980, 650]` over `1023 x 767`) covering the HUD status box text.
-    snap.text_clip_rects.push([45.0 / 1023.0, 50.0 / 767.0, 980.0 / 1023.0, 650.0 / 767.0]);
-    let screen = HudScreen::new(Assets::synthetic(), snap);
-    let mut ui: Simulator<'_, Message, iced_core::Theme, iced_tiny_skia::Renderer> =
-        Simulator::with_size(iced_core::Settings::default(), DESIGN, screen.view::<iced_tiny_skia::Renderer>(DESIGN));
-    assert!(ui.snapshot(&iced_core::Theme::Dark).is_ok());
+    let area = crate::iced_ui::diplomacy::RECT_FORM;
+    let rect = theme::scale_frac_rect(area, DESIGN);
+    // Two units with other names: the pixels that differ are the names'.
+    let changed_under_dialog = |covers: Vec<[f32; 4]>, sim_world: &mut ee_sim::World| {
+        let render = |name: &str, sim_world: &mut ee_sim::World| {
+            let mut host = FakeHudHost::with_unit_selected();
+            host.labels.insert(CTL_CIV_NAME, name.to_owned());
+            let mut snap = Snapshot::read(&mut host, sim_world);
+            assert!(snap.text_clip_rects.is_empty());
+            snap.text_clip_rects = covers.clone();
+            render_hud_rgba(Assets::synthetic(), snap)
+        };
+        let (first, second) = (render("Ancient Greece", sim_world), render("Novaya Russia", sim_world));
+        let width = DESIGN.width as usize;
+        let pixels = first.as_chunks::<4>().0.iter().zip(second.as_chunks::<4>().0).enumerate();
+        pixels
+            .filter(|&(i, (a, b))| a != b && rect.contains(Point::new((i % width) as f32, (i / width) as f32)))
+            .count()
+    };
+    assert!(changed_under_dialog(Vec::new(), sim_world) > 0);
+    assert_eq!(changed_under_dialog(vec![area], sim_world), 0);
 }
 
 #[test]

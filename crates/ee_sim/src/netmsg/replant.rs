@@ -3,9 +3,9 @@
 //! sender address crosses that boundary.
 
 use super::{is_granary, Simulation, View};
-use crate::ids::PlayerHandle;
 #[cfg(test)]
 use crate::ids::SavedUnitId;
+use crate::ids::{GroupId, PlayerHandle, UnitHandle};
 use crate::units::uc_create::FarmPlot;
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
@@ -30,9 +30,9 @@ impl AcceptedReplant {
     fn resolve(self, world: &World) -> Option<ReplantOrders> {
         let selection = if self.target == u32::MAX {
             let player = super::accepted::sender(world, self.slot)?;
-            (Some(player.handle()), player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
+            (Some(player.handle()), player.objects.mActiveGroup)
         } else {
-            (None, 0)
+            (None, None)
         };
         ReplantOrders::start_in(world, self.target, selection)
     }
@@ -54,34 +54,38 @@ impl AcceptedReplant {
 /// count across replant callbacks, as they can change later group slots.
 pub(crate) struct ReplantOrders {
     player: Option<PlayerHandle>,
-    group: u64,
-    first: Option<u64>,
+    group: Option<GroupId>,
+    first: Option<UnitHandle>,
     remaining: std::ops::Range<u32>,
 }
 
 impl ReplantOrders {
-    pub(crate) fn start_in(world: &World, target: u32, (player, group): (Option<PlayerHandle>, u64)) -> Option<Self> {
+    pub(crate) fn start_in(
+        world: &World,
+        target: u32,
+        (player, group): (Option<PlayerHandle>, Option<GroupId>),
+    ) -> Option<Self> {
         let mut view = View(world);
         if target != u32::MAX {
-            let linked = super::accepted::linked_unit(world, target)?;
-            if linked == 0 || !view.has_tile(linked) {
+            let linked = super::accepted::linked_unit(world, target);
+            if !view.has_tile(linked) {
                 return None;
             }
             let farm = view.complex(linked);
             if !is_granary(view.unit_type(farm)) {
                 return None;
             }
-            return Some(Self { player: view.owner(farm), group: 0, first: Some(farm), remaining: 0..0 });
+            return Some(Self { player: view.owner(farm), group: None, first: farm, remaining: 0..0 });
         }
         let first = view.group_unit(group, 0);
-        if first == 0 || !is_granary(view.unit_type(first)) {
+        if first.is_none() || !is_granary(view.unit_type(first)) {
             return None;
         }
         let count = view.group_count(group);
-        Some(Self { player, group, first: Some(first), remaining: 1..count })
+        Some(Self { player, group, first, remaining: 1..count })
     }
 
-    fn next_member(&mut self, world: &World) -> Option<u64> {
+    fn next_member(&mut self, world: &World) -> Option<UnitHandle> {
         if let Some(first) = self.first.take() {
             return Some(first);
         }
@@ -89,7 +93,7 @@ impl ReplantOrders {
         for i in self.remaining.by_ref() {
             let unit = view.group_unit(self.group, i);
             if is_granary(view.unit_type(unit)) {
-                return Some(unit);
+                return unit;
             }
         }
         None
@@ -115,7 +119,7 @@ impl ReplantPass {
             Self::Selected(orders) => orders,
         };
         while let Some(farm) = orders.next_member(world) {
-            if let Some(plot) = FarmPlot::resolve(world, crate::ids::UnitHandle::from_u64(farm), orders.player) {
+            if let Some(plot) = FarmPlot::resolve(world, Some(farm), orders.player) {
                 return Some((orders, Some(plot)));
             }
         }
@@ -158,7 +162,7 @@ mod tests {
         world::{outputs::Output, Group, Player, Unit, UnitClass},
     };
 
-    fn granary(world: &mut World, player: PlayerId, id: u32) -> u64 {
+    fn granary(world: &mut World, player: PlayerId, id: u32) -> UnitHandle {
         let class = ClassId::new(1);
         if world.class(class).is_none() {
             let mut building = UnitClass::new();
@@ -170,10 +174,10 @@ mod tests {
         unit.rts.mPlayer = Some(player);
         unit.unit.mUnitClass = Some(class);
         unit.rts.mTileNode = TileNodeHandle::from_u64(1);
-        let (key, handle) = world.units_mut().insert(unit, false);
+        let (key, handle) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         let bucket = &mut world.player_mut(player).unwrap().buckets[id as usize & 0x7f];
-        bucket.first = handle as usize;
+        bucket.first = handle.raw();
         bucket.count = 1;
         handle
     }
@@ -221,7 +225,7 @@ mod tests {
         assert!(world.set_player(id, player).is_none());
         let [a, b, c] = [1, 2, 3].map(|n| granary(&mut world, id, SavedUnitId::from_parts(id, n).raw()));
         let group = world.groups_mut().alloc(Group {
-            units: [a, b].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec(),
+            units: [a, b].map(|unit| UnitHandle::from_u64(unit.raw_u64()).unwrap()).to_vec(),
             ..Default::default()
         });
         world.player_mut(id).unwrap().objects.mActiveGroup = Some(group);
@@ -237,11 +241,11 @@ mod tests {
         world.unit_classes_mut().insert(ClassId::new(0), UnitClass::new());
         let (batch, first) = accepted().advance(&world).unwrap();
         assert!(first.is_some());
-        world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(a).unwrap()];
+        world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(a.raw_u64()).unwrap()];
         let (_, second) = ReplantPass::Selected(batch).advance(&world).unwrap();
         assert!(second.is_none());
         world.groups_mut().get_mut(group).unwrap().units =
-            [a, c, b].map(|unit| UnitHandle::from_u64(unit).unwrap()).to_vec();
+            [a, c, b].map(|unit| UnitHandle::from_u64(unit.raw_u64()).unwrap()).to_vec();
         assert_eq!(orders.next_member(&world), Some(c));
         assert_eq!(orders.next_member(&world), None);
         assert_eq!(orders.next_member(&world), None);

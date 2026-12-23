@@ -325,12 +325,12 @@ pub fn ee_screenscpp_camera_set_location(
 
 /// `Follow(unit, follow, 1, 0, 0)`.
 pub fn ee_screenscpp_camera_follow(
-    unit: usize,
+    unit: Option<ee_sim::ids::UnitHandle>,
     flag: bool,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    follow(unit, flag, 1.0, 0.0, 0.0, sim_world, world_cell);
+    follow(ee_sim::ids::UnitHandle::opt_raw(unit), flag, 1.0, 0.0, 0.0, sim_world, world_cell);
 }
 
 /// A unit's state bits (`EE_APP_CAMERA_EXISTS`, `_ALIVE`, `_ON_MAP`): 0 for none.
