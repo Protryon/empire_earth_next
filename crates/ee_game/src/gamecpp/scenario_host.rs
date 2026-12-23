@@ -145,7 +145,7 @@ pub(crate) fn capture_effect(owner: &crate::sim_world::WorldCell, mut payload: V
 
 use ee_sim::world::outputs::CinematicCue;
 
-pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World) {
+pub(crate) fn present_cinematic(cue: CinematicCue) {
     match cue {
         CinematicCue::AudioLatency(ms) => {
             if let Some(m) = ee_audio::sound::managerobj::current() {
@@ -238,7 +238,7 @@ fn present_dialog(
             action
         };
         match action {
-            Stop => present_cinematic(CinematicCue::StopOneShots, sim_world),
+            Stop => present_cinematic(CinematicCue::StopOneShots),
             Post(message) => key = crate::ui_runtime::ui_objects::post_dialog(owner, message),
             ClearCamera => {
                 if let Some(camera) = camera_io::scenario_controls(owner) {
@@ -249,8 +249,8 @@ fn present_dialog(
                 message_move(owner, ee_sim::ids::UnitHandle::opt_u64(unit), speed, facing, sim_world)
             }
             Hide => {
-                present_cinematic(CinematicCue::HideMessages, sim_world);
-                present_cinematic(CinematicCue::StopOneShots, sim_world);
+                present_cinematic(CinematicCue::HideMessages);
+                present_cinematic(CinematicCue::StopOneShots);
                 break;
             }
             Finish(_) => break,
