@@ -1,0 +1,13 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4487,4 +4487,10 @@
+             print(string.format("classic_lua army.push back why=%s ms=%d sent=%d alive=%d own=%d foe=%d at=%d,%d", back,
+                 view.time - (g.push_sent or 0), g.push_n or 0, #g.units, own, foe, g.cx, g.cy))
++            -- Forced moves do not fight pursuers. Keep the short land
++            -- legs, aiming each one toward the rally point on the way
++            -- home. The outward march still avoids remembered towers.
++            if view.era >= ERA.copper and not memory.t.deathmatch then
++                g.route = false
++            end
+             G.retreat(view, a, g, g.home_x, g.home_y)
+         end

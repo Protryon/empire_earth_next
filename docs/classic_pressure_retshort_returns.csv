@@ -1,0 +1,6 @@
+seed,seat,policy,from_ms,through_ms,at_ms,group,phase,aim,sent,members,swaps,first_ms,contacts,hits,incoming,flee_ms,duration_ms,why,back,citizens,iron,gold,boats,buildings,foundations,killed,lost,killed_value,lost_value,by_tile,retreat,alive,own,foe,lost_10s,lost_moving,lost_to_towers,after_incoming,after_hits,after_lost,after_lost_value,after_killed,after_killed_value,after_citizens,after_buildings
+937,2,control,4200161,5100020,4262975,29,3,ordinary,29,29,0,96273,28,1753,194,443232,517104,home,10,1,0,0,0,4,0,11,19,1020,1260,0,attrition,16,67820,59891,1,5,0,55,0,6,360,0,0,0,0
+937,2,returnleg,4200161,5100020,4262975,29,3,ordinary,29,29,0,96273,28,1753,192,443232,517104,home,11,1,0,0,0,4,0,11,18,1020,1200,0,attrition,16,67820,59891,1,5,0,53,0,5,300,0,0,0,0
+937,2,returntown,4200161,5100020,4262975,29,3,ordinary,29,29,0,96273,28,1753,191,443232,517104,home,12,1,0,0,0,4,0,11,17,1020,1140,0,attrition,16,67820,59891,1,4,0,52,0,4,240,0,0,0,0
+937,2,returnfight,4200161,5100020,4262975,29,3,ordinary,29,29,0,96273,35,1793,205,443232,513000,home,8,1,0,0,0,4,0,18,21,1800,1380,0,attrition,16,67820,59891,2,0,0,66,40,8,480,7,780,0,0
+937,2,returnpack,4200161,5100020,4262975,29,3,ordinary,29,29,0,96273,28,1753,204,443232,517104,home,9,1,0,0,0,4,0,11,20,1020,1320,0,attrition,16,67820,59891,1,7,0,65,0,7,420,0,0,0,0
