@@ -126,6 +126,19 @@ By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 - A YAML alias bomb (700 bytes for 10^12 values) is refused by the crate's node budget with at most 75 MiB in use,
   after 0.3 s in the release profile and 2.6 s in the dev one. Left as it is.
 
+## Open points of the network game
+
+Found while reading the code around the messages, not by fuzzing. Read, not tried, and not changed.
+
+- The host counts a player as connected when the request to join arrives, not when its answer does. If the last missing
+  player's answer is lost, the host starts loading and takes no request to join after that. To answer a client that has
+  its seat once more is not enough: the answer names the next communications tick, but the client also needs the one the
+  host still waits for (it holds the options, the players and perhaps the start of loading). The answer would have to
+  name that tick.
+- A client that comes back after a change of host asks for its seat once. If the new host does not take it then, the
+  client gets no answer.
+- The diplomacy form can show one player too many in its label.
+
 ## Not covered
 
 - The live game's save loaders that need a loaded world: `units::player_save`, `cp::save`, `astar::pm`'s records.
