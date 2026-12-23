@@ -37,12 +37,13 @@ pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &
         FullPlayer(slot) => game::le_full_player(c, slot, world),
         DifficultyLevels(level) => game::le_difficulty_levels(c, level as i32),
         SendOption { option, value } => game::le_send_option(c, option as i32, value as i32),
-        StartServer { humans, players } => game::le_start_server(c, humans as u8, players as u8),
+        StartServer { .. } => game::le_start_server(c),
         SrandTime => game::srand_time(c),
         Rand => return Some(game::random(c)),
         StartLoading { humans, seed } => game::le_start_loading(c, humans as u8, seed as i32),
         SaveLastOptions => game::le_save_last_options(c, world),
-        LobbyRejoin => return Some(game::le_lobby_rejoin(c)),
+        // there is no service with a room to go back to: the lobby closes
+        LobbyRejoin => return Some(1),
         Disconnect => game::le_disconnect(c),
         RemoveHost => game::le_remove_host(c, world),
         RandomMapOptions => game::le_random_map_options(c, world),
@@ -244,8 +245,6 @@ mod tests {
         fn recording() -> Fake {
             let mut f = Fake::default();
             f.answer("lobby_header_options", &[24])
-                .answer("lobby_net", &[1])
-                .answer("lobby_info_flags", &[7])
                 .answer("find_generator", &[1])
                 .out("find_generator", 6)
                 .answer("rc_rand", &[123])
@@ -271,7 +270,6 @@ mod tests {
             Rand,
             StartLoading { humans: 0x101, seed: 0x8000_0001 },
             SaveLastOptions,
-            LobbyRejoin,
             Disconnect,
             RemoveHost,
             RandomMapOptions,
@@ -305,6 +303,7 @@ mod tests {
         {
             assert_eq!(game_call(&mut f, request, world), None);
         }
+        assert_eq!(game_call(&mut f, LobbyRejoin, world), Some(1), "the lobby closes");
         assert!(f.log.is_empty());
     }
 

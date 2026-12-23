@@ -104,9 +104,8 @@ pub(crate) fn call(
             le_remove_host(c, sim_world);
             0
         }
-        EE_SCREENS_GAME_LE_LOBBY_REJOIN => le_lobby_rejoin(c),
         EE_SCREENS_GAME_LE_START_SERVER => {
-            le_start_server(c, a as u8, b as u8);
+            le_start_server(c);
             0
         }
         EE_SCREENS_GAME_LE_FULL_PLAYER => {
@@ -147,10 +146,6 @@ pub(crate) fn call(
         EE_SCREENS_GAME_MG_SELECTED_COMMAND => mg_selected_command(c, a, sim_world),
         EE_SCREENS_GAME_MG_SET_FORMATION => {
             mg_set_formation(c, a as i32, sim_world);
-            0
-        }
-        EE_SCREENS_GAME_PGS_REJOIN => {
-            pgs_rejoin(c);
             0
         }
         EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP => {

@@ -13,26 +13,10 @@ use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
-    let a = player.r.kind;
-    // the boot answered yes: WON's counts, the slot's client refused (the copy, reset)
+    // the boot answered yes: the slot's client refused (the copy, reset)
     let server = c.server_dynamic();
-    c.lobby_info_reset();
-    if c.lobby_net() != 0 {
-        c.lobby_info_load();
-    }
-    if a != 0 {
-        let humans = c.lobby_info_humans();
-        c.lobby_info_set_humans(humans.wrapping_sub(1));
-    }
-    if a == 4 {
-        let players = c.lobby_info_players();
-        c.lobby_info_set_players(players.wrapping_sub(1));
-    }
     if server != 0 {
         c.server_refuse_boot(server, player);
-    }
-    if c.lobby_net() != 0 {
-        c.lobby_info_store();
     }
 }
 
@@ -317,30 +301,11 @@ pub(crate) fn le_remove_host<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim:
     c.post_remove_host();
 }
 
-pub(crate) fn le_lobby_rejoin<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    // the lobby's Cancel: back to WON's room (the form closes unless that failed)
-    let mut close = true;
-    if c.lobby_net() != 0 {
-        c.lobby_clear_game_list();
-        close = c.lobby_rejoin_room(true);
-    }
-    close as u32
-}
-
-pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C, humans: u8, players: u8) {
-    // Start: the server closed to new players (WON's game told the humans and players)
-    c.lobby_info_reset();
+pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C) {
+    // Start: the server closed to new players
     c.server_allow_new_players(false);
     c.server_set_game_state(2);
     c.server_set_load_responses(false);
-    if c.lobby_net() != 0 {
-        c.lobby_info_load();
-        let flags = c.lobby_info_flags();
-        c.lobby_info_set_flags(flags & !1);
-        c.lobby_info_set_players(players);
-        c.lobby_info_set_humans(humans);
-        c.lobby_info_store();
-    }
     c.server_stop_ping();
     c.server_set_load_state(true);
     c.server_allow_new_players(false);
@@ -496,12 +461,6 @@ pub(crate) fn mg_set_formation<C: Cpp + ?Sized>(c: &mut C, formation_id: i32, si
     c.main_form_group_disable(8);
     c.main_form_background_visible(0x98, false);
     c.selected_group_take_formation(formation, sim_world);
-}
-
-pub(crate) fn pgs_rejoin<C: Cpp + ?Sized>(c: &mut C) {
-    if c.lobby_net() != 0 {
-        c.lobby_rejoin_room(false);
-    }
 }
 
 pub(crate) fn pgs_campaign_setup<C: Cpp + ?Sized>(c: &mut C) {

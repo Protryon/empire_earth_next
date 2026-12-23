@@ -120,11 +120,6 @@ fn the_post_game() {
         f.calls(),
         "pgs_campaign_first_from_civ()\npgs_campaign_description()\npgs_campaign_is_demo()\npgs_campaign_set_all_open(true)"
     );
-    let mut f = Fake::default();
-    f.answer("lobby_net", &[0, 1]);
-    run(&mut f, EE_SCREENS_GAME_PGS_REJOIN, 0, 0, 0, 0, sim_world);
-    run(&mut f, EE_SCREENS_GAME_PGS_REJOIN, 0, 0, 0, 0, sim_world);
-    assert_eq!(f.calls(), "lobby_net()\nlobby_net()\nlobby_rejoin_room(false)");
 }
 
 #[test]
