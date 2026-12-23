@@ -292,10 +292,7 @@ ee_base::seam! {
     fn render_scene(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::render_scene;
     fn frame_done(system: &mut FrameSystem, worker: &mut GraphicsWorker) = rust::game_frame_done;
     fn sim_mode() -> bool = crate::rts::ge_direct::sim_mode;
-    fn mouse_input_enter() = crate::rts::ge_direct::mouse_input_enter;
-    fn mouse_input_leave() = crate::rts::ge_direct::mouse_input_leave;
-    fn mouse_refresh_xy() = crate::rts::ge_direct::mouse_refresh_xy;
-    fn mouse_update() = crate::rts::ge_direct::mouse_update;
+    fn mouse_follow() = crate::rts::ge_direct::mouse_follow;
     fn lobby_shown() -> bool = crate::won_glue::entry::lobby_shown;
     fn begin_scene(system: &mut FrameSystem) -> bool = crate::rts::ge_direct::begin_scene;
     fn draw_interface(system: &mut FrameSystem) -> Option<crate::iced_ui::FrameLeftovers> = rust::draw_interface;
@@ -425,10 +422,7 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: 
     match next_frame(c, worker, &REDRAW) {
         None => {}
         Some(Frame::Game) => {
-            c.mouse_input_enter();
-            c.mouse_refresh_xy();
-            c.mouse_update();
-            c.mouse_input_leave();
+            c.mouse_follow();
             c.render(worker, true, true);
         }
         #[cfg(not(test))]
@@ -444,11 +438,8 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: 
 fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, worker: &GraphicsWorker) {
     let owner = worker.signals.owner.as_ref().expect("frame with no graphics worker");
     let Some((width, height)) = owner.settings().with_screen(|screen| screen.frame).flatten() else { return };
-    // the mouse and the pointer read before the graphics system is held (the mouse's lock is not taken under it)
-    c.mouse_input_enter();
-    c.mouse_refresh_xy();
-    c.mouse_update();
-    c.mouse_input_leave();
+    // the mouse and the pointer read before the graphics system is held (its lock is not taken under it)
+    c.mouse_follow();
     let pointer = super::frame::pointer();
     let whole = ee_base::math::types::GeRectangle { bottom: height as f32, left: 0.0, right: width as f32, top: 0.0 };
     let leftovers = owner.access(|g| {

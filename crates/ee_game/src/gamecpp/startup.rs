@@ -1257,7 +1257,6 @@ fn delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_s
     super::app_direct::continents_shutdown(owner, sim_world);
     owner.cheats.shutdown();
     super::delete_ui_manager(sim_world);
-    super::mouse_delete();
     super::world::clear_g_world(owner, sim_world);
     crate::rts::minimap::remove(&owner.minimap, sim_world);
     crate::gamecpp::sim_calls::ae_clear(owner, false, sim_world);

@@ -949,10 +949,7 @@ shims! {
     fn manager_unlock_for_copy() = uit_direct::manager_unlock_for_copy;
     @sim_world: &mut ee_sim::World; fn civ_choice_push() = crate::civilization::civ_choice_ffi::push;
     fn keyboard_refresh() = input_direct::keyboard_refresh;
-    fn mouse_input_lock_enter() = tk_direct::mouse_input_lock_enter;
-    fn mouse_refresh() = input_direct::mouse_refresh;
-    fn mouse_update() = input_direct::mouse_update;
-    fn mouse_input_lock_leave() = tk_direct::mouse_input_lock_leave;
+    fn mouse_refresh_and_update() = crate::rts::ge_direct::mouse_refresh_and_update;
     @sim_world: &mut ee_sim::World; fn manager_update_ui() = input_direct::manager_update_ui;
     fn lobby_shown() -> bool = crate::lobby::entry::lobby_shown;
     fn ui_resume_graphics() = ui14a_direct::ui_resume_graphics;
