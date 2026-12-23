@@ -931,7 +931,7 @@ def press_key(g, letter):
 
 
 # what a citizen's panel offers from the first age on: the button's hot key, its place in a 1024x768 window
-BUILDINGS = {'house': ('e', (329, 673)), 'barracks': ('b', (288, 673))}
+BUILDINGS = {'house': ('e', (329, 673)), 'barracks': ('b', (493, 673))}
 BUILD_SITES = ((200, 100), (200, -120), (-60, 130), (-220, 60), (0, -160), (260, 0), (-200, -120), (90, 170))
 
 
