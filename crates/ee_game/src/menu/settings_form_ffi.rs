@@ -263,7 +263,7 @@ impl SettingsHost for SettingsSession {
         crate::gamecpp::preferences::publish_settings(&s, self.effects.as_deref());
     }
     fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
-        texts_calls::output_devices(&mut Ffi)
+        texts_calls::output_devices(ee_audio::sound::engine::output_devices())
     }
     fn audio_device(&mut self, defaults: bool) -> Vec<u8> {
         game_view::audio_device(&mut Ffi, defaults)
