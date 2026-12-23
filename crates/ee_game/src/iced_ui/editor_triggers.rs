@@ -700,14 +700,14 @@ impl Snapshot {
         }
         if active_sub == TriggerSubScreen::Effects && has_sel {
             for caption in draft.effect_captions.iter().filter(|caption| caption.visible) {
-                let kind = if caption.alignment == Some(ee_render::gestate::TextAlignment::Right) {
+                let kind = if caption.alignment == Some(crate::editor::editor_tscreen::TextAlignment::Right) {
                     DetailControlKind::RightLabel
                 } else {
                     DetailControlKind::Label
                 };
                 let text = String::from_utf8_lossy(&caption.text).into_owned();
                 detail_controls.push(DetailControl {
-                    centered: caption.alignment == Some(ee_render::gestate::TextAlignment::Center),
+                    centered: caption.alignment == Some(crate::editor::editor_tscreen::TextAlignment::Center),
                     ..DetailControl::new(TriggerField::Caption, kind, caption.rect.map(|v| v as f32), text)
                 });
             }

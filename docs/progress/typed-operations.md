@@ -368,7 +368,11 @@ The replay of the main form leaves out 26 of its 54 group cases and runs 28. The
 
 `const EE_` lines in `ee_game`: from 1,379 to 1,296 with the first branch, and from 1,270 (`landing-b17`) to 1,164 with the others.
 
-## Eleventh round: the scenario's kinds and the editor's numbered constants
+## Eleventh round: players by their id
+
+December 23, on `rust-ops2-next2`. The diplomacy form, the messages it sends and the restart of a scenario's world name a player by `PlayerId`, where they counted slots as `u32`. `opponents` gives the rows' players in order, in the form and in its picture, which each skipped the local player by hand. The lag status of the loading screen keeps its number: it is a 16-bit status, not a player.
+
+## Twelfth round: the scenario's kinds and the editor's numbered constants
 
 December 23, on `rust-editor-consts`.
 
@@ -390,7 +394,7 @@ December 23, on `rust-editor-consts`.
 - Numbers that stay: single values with a name of their own (the sea's height, how many computer players a list shows, the version of the unit text), the coordinate `NO_TILE` that the files hold, and keys of `data/db` (the set of units no scenario object takes, the classes in `ee_data::known`).
 - In the editor, the civilization builder and the scenario code, `const EE_` lines went from 755 to 16. Thirteen of the 16 belong to the screens' recorded cases.
 
-## Twelfth round: the civilization builder's forms
+## Thirteenth round: the civilization builder's forms
 
 December 23, on `rust-civ-forms`.
 
@@ -407,7 +411,7 @@ December 23, on `rust-civ-forms`.
 - Two faults went with it (PORT_LEARNINGS.md): the points left that stayed hidden after the scenario editor's builder, and the overwrite question that could write over another file.
 - The builder's "rename" button (control 197) is hidden by its table row and nothing shows it. The screen still draws it for the pictures of the tests.
 
-## Thirteenth round: the editor's controls
+## Fourteenth round: the editor's controls
 
 December 23, on `rust-editor-consts` and `rust-editor-controls`.
 

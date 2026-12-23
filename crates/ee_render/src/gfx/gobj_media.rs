@@ -13,11 +13,12 @@ pub use ee_sim::geom::graphic::frame_maps;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 
-use crate::gestate::StageOperation;
-use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT};
+use crate::gfx::raster::EeGfxTextureLoad;
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
+use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::AnimatedTextureId;
+use crate::renderer::textures::TextureStage;
 pub use ee_sim::geom::graphic::PartModels;
 use ee_sim::geom::graphic::{part_kind, row_models, scan_parts, wheel_radius, ModelKey, PartKind};
 use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, RowMedia};
@@ -183,13 +184,12 @@ pub struct EeGfxGobjHost<'a> {
 }
 
 /// One load's world: the data path the models are found on (`gDataPath`, an `FSPath`), the texture settings
-/// (`gTexturePixelDepth`, `gTextureMipLevelsToDrop`, `gTrilinearFilter`) and the host.
+/// (`gTexturePixelDepth`, `gTextureMipLevelsToDrop`) and the host.
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjLoad<'a> {
     pub data_path: Option<&'a ee_base::fs::path_obj::FsPath>,
     pub pixel_depth: u32,
     pub mip_levels_to_drop: u32,
-    pub trilinear: bool,
     pub host: &'a EeGfxGobjHost<'a>,
     /// The session's model cache the models load into.
     pub models: &'a ModelCache,
@@ -285,38 +285,19 @@ fn load_texture(host: &EeGfxGobjHost, slot: &mut Option<AnimatedTextureId>, name
     }
 }
 
-/// The texture load and stage settings of the object's textures: `has_alpha`, the MIP chain and drop given, modulated,
-/// bilinear (trilinear with the setting), biased by `bias`, wrapped.
-fn texture_load(load: &EeGfxGobjLoad<'_>, has_alpha: bool, mip_maps: bool, drop: i32, bias: f32) -> EeGfxTextureLoad {
+/// The load of an object's texture: `has_alpha`, the MIP chain and drop given, modulated, wrapped, biased by `bias` (a
+/// table's number, so kept in the samplers' range).
+pub fn object_texture_load(
+    (pixel_depth, drop_levels): (u32, i32),
+    has_alpha: bool,
+    mip_maps: bool,
+    bias: f32,
+) -> EeGfxTextureLoad {
     EeGfxTextureLoad {
-        pixel_depth: load.pixel_depth,
-        mip_levels_to_drop: drop as u32,
-        ..object_texture_load(load.trilinear, has_alpha, mip_maps, bias)
+        request: TextureRequest { pixel_depth, has_alpha, mip_maps, drop_levels, frame_format: 0, use_pack: true },
+        stage: TextureStage { mip_map_bias: bias.clamp(-16.0, 15.99), ..TextureStage::default() },
     }
 }
-
-/// The settings of an object's texture, but for its depth and the MIP levels dropped.
-pub fn object_texture_load(trilinear: bool, has_alpha: bool, mip_maps: bool, bias: f32) -> EeGfxTextureLoad {
-    EeGfxTextureLoad {
-        pixel_depth: 0,
-        mip_levels_to_drop: 0,
-        frame_format: 0,
-        volatility: 1,
-        use_pack: true,
-        has_alpha,
-        mip_maps,
-        alpha_mode: StageOperation::Modulate,
-        color_mode: StageOperation::Modulate,
-        min_filter: 1,
-        mag_filter: 1,
-        mip_filter: if trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_POINT },
-        mip_bias: bias,
-        addressing: ADDRESSING_WRAP,
-    }
-}
-
-/// `kMipFilterLinear`.
-const MIP_FILTER_LINEAR: u32 = 2;
 
 // The files of a row: the shared model and texture, a texture and a model for each animation, the shadow's two.
 const SHADOW_MODEL: usize = 30;
@@ -345,8 +326,8 @@ impl LoadedGraphic {
         }
         let bias = f.mMipMapBias;
         let drop = mip_levels_to_drop(f.mNumMipLevelsToDrop, load.mip_levels_to_drop, f.mMaxMipLevelsToDrop);
-        let d = texture_load(load, f.mHasAlpha, f.mCreateMipMaps, drop, bias);
-        let shadow = texture_load(load, true, true, 0, bias);
+        let d = object_texture_load((load.pixel_depth, drop), f.mHasAlpha, f.mCreateMipMaps, bias);
+        let shadow = object_texture_load((load.pixel_depth, 0), true, true, bias);
         load_texture(host, &mut new.mTexture, &row.names[1], &d);
         load_texture(host, &mut new.mShadowTexture, &row.names[SHADOW_TEXTURE], &shadow);
         let identity = GeTransformation::IDENTITY;

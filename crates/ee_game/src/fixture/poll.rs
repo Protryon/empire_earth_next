@@ -109,13 +109,40 @@ pub fn start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_si
     std::thread::spawn(move || {
         let mut last = 0u64;
         loop {
-            let pump = worker.command(|sim_world| poll(&dir, &mut last, worker, sim_world));
+            let pump = pass(&dir, worker, |command, sim_world| poll(command, &mut last, worker, sim_world));
             if pump && !crate::iced_ui::await_pump(PUMP_WAIT) {
                 host::stderr("TEST UI the UI thread did not pump the iced screens in time\n");
             }
             host::sleep_ms(250);
         }
     });
+}
+
+/// One pass of the poll: the newest command read, `poll` with the World, the state it returns written. The UI thread waits
+/// for the World before it takes the next input, so no file is touched while this thread has it.
+fn pass(
+    dir: &str,
+    worker: &crate::sim_world::WorldCell,
+    poll: impl FnOnce(&[u8], &mut ee_sim::World) -> (Option<String>, bool),
+) -> bool {
+    let command = std::fs::read(format!("{dir}/test.command")).unwrap_or_default();
+    let (state, pump) = worker.command(|sim_world| poll(&command, sim_world));
+    if let Some(state) = state {
+        write_state(dir, &state);
+    }
+    pump
+}
+
+/// The state file (atomically: .tmp + rename), and the driver's request for the next presented frame.
+fn write_state(dir: &str, state: &str) {
+    let temporary = format!("{dir}/ui-state.tmp");
+    if std::fs::write(&temporary, text::text_mode(state)).is_err() {
+        return;
+    }
+    if std::fs::remove_file(format!("{dir}/frame.request")).is_ok() {
+        FRAME_WANTED.store(true, Ordering::SeqCst); // the driver asks for the next presented frame
+    }
+    text::replace_with(&temporary, &format!("{dir}/ui-state.txt"));
 }
 
 /// Before every presented frame (the render thread): when a frame was asked for, writes it to <dir>/frame.bmp
@@ -317,15 +344,16 @@ fn model_action(op: &str, value: u64) -> Option<crate::iced_ui::FixtureAct> {
     }
 }
 
-/// Every 250 ms: the ui-state file (under the UI's copy lock), the frame request, the newest command.
+/// Every 250 ms: the state for the driver (inside a World command, so between two passes of the UI thread), then the newest
+/// command run -> the state, None without a UI, and whether the command wants the screens pumped.
 fn poll(
-    dir: &str,
+    command: &[u8],
     last: &mut u64,
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
-) -> bool {
+) -> (Option<String>, bool) {
     if host::state(worker, sim_world) & host::EE_FIXTURE_STATE_UI_MANAGER == 0 {
-        return false;
+        return (None, false);
     }
     let mut telem = String::new();
     if host::world_ready() {
@@ -420,15 +448,8 @@ fn poll(
                 out.push_str(&String::from_utf8_lossy(t));
             }
         }
-        let temporary = format!("{dir}/ui-state.tmp");
-        if std::fs::write(&temporary, text::text_mode(&out)).is_err() {
-            return false;
-        }
-        if std::fs::remove_file(format!("{dir}/frame.request")).is_ok() {
-            FRAME_WANTED.store(true, Ordering::SeqCst); // the driver asks for the next presented frame
-        }
-        text::replace_with(&temporary, &format!("{dir}/ui-state.txt"));
-        top.is_some_and(|screen| execute(dir, screen, last, worker, sim_world))
+        let pump = top.is_some_and(|screen| execute(command, screen, last, worker, sim_world));
+        (Some(out), pump)
     })
 }
 
@@ -495,15 +516,14 @@ fn mod_command(line: &[u8], sim_world: &ee_sim::World) -> &'static str {
 /// The newest line of <dir>/test.command, once per sequence number, only while its form is on top (under the UI's
 /// copy lock) -> whether the iced screens should be synced with it (a pump of the UI thread awaited).
 fn execute(
-    dir: &str,
+    command: &[u8],
     screen: u32,
     last: &mut u64,
     worker: &'static crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) -> bool {
     let form_id = u64::from(screen);
-    let Ok(bytes) = std::fs::read(format!("{dir}/test.command")) else { return false };
-    let line = text::first_line(&bytes);
+    let line = text::first_line(command);
     if line.is_empty() {
         return false;
     }
@@ -681,6 +701,42 @@ mod tests {
         assert_eq!(mouseover(FORM_SETTINGS, || panic!("queried covered HUD")), -1);
         assert!(!super::super::boxsel::supports(FORM_SETTINGS));
         assert!(super::super::boxsel::supports(crate::iced_ui::FORM_SCENARIO_EDITOR));
+    }
+
+    /// A state file that nobody reads yet stands for a slow disk: the pass hangs in it. The UI thread must get the World.
+    #[cfg(unix)]
+    #[test]
+    fn the_world_is_free_while_the_state_is_written() {
+        use std::time::Duration;
+        let dir = std::env::temp_dir().join(format!("ee_fixture_state_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let slow = dir.join("ui-state.tmp");
+        assert!(std::process::Command::new("mkfifo").arg(&slow).status().unwrap().success());
+        std::fs::write(dir.join("test.command"), "7 zoom 1 2\n").unwrap();
+        let world: &'static crate::sim_world::WorldCell = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let (polled, wait) = std::sync::mpsc::channel();
+        let path = dir.to_str().unwrap().to_owned();
+        let writer = std::thread::spawn(move || {
+            pass(&path, world, |command, _| {
+                assert_eq!(command, b"7 zoom 1 2\n");
+                polled.send(()).unwrap();
+                (Some("form 3\n".into()), true)
+            })
+        });
+        wait.recv().unwrap();
+        let (entered, free) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            world.command(|_| ());
+            let _ = entered.send(());
+        });
+        let free = free.recv_timeout(Duration::from_secs(20));
+        assert!(!writer.is_finished(), "the state was written with nobody to read it");
+        // Only now somebody reads it: the write ends.
+        let mut state = String::new();
+        std::io::Read::read_to_string(&mut std::fs::File::open(&slow).unwrap(), &mut state).unwrap();
+        assert_eq!((state.as_str(), writer.join().unwrap()), ("form 3\n", true));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(free.is_ok(), "the World was held over the file");
     }
 
     #[test]

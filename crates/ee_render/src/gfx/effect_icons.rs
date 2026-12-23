@@ -9,7 +9,7 @@
 //! call was empty).
 
 use crate::gestate::{BlendFactor, ZBufferMode};
-use ee_base::fs::{Error, FileIo, Result};
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_sim::world::effect_store::IconFrame;
@@ -18,7 +18,8 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
-    marching_offsets_into, square_radius, DisplayPlacement, EeGfxEffectRecord, EE_GFX_EFFECT_KIND_SQUARE_ICONS,
+    marching_offsets_into, square_radius, DisplayPlacement, EeGfxEffectRecord, OpResult, Stop,
+    EE_GFX_EFFECT_KIND_SQUARE_ICONS,
 };
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -167,7 +168,7 @@ pub fn marching<H: Effect2DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     match op {
         // 0xe3b1d on the unit: the icon count, the spin (degrees per second) and the area effect type from the
@@ -185,30 +186,25 @@ pub fn marching<H: Effect2DHost>(
                 r.bounding_radius =
                     if kind == EE_GFX_EFFECT_KIND_SQUARE_ICONS { square_radius(g.param1) } else { g.param1 };
             }
-            0
+            Ok(())
         }
         // 0xe3df8: the graphic's media
-        EeGfxEffect3DOp::SetUp => h.object_media(),
+        EeGfxEffect3DOp::SetUp => Ok(h.object_media()?),
         // 0xe3c32: the unit's position and the offsets for the draw, render queue 4, while visible; 10 while hidden
         EeGfxEffect3DOp::Queue => {
-            let mut res = h.base_queue(r);
+            let seen = h.base_queue(r);
             if let Some(layout) = &mut r.marching.lists {
                 layout.shown.clear();
             }
-            if res == 0 {
-                if r.marching.visible {
-                    let p = translation(&h.unit_location());
-                    {
-                        r.marching.location = p;
-                        let l = lists(r);
-                        l.shown.clone_from(&l.offsets);
-                    }
-                    h.queue(4);
-                } else {
-                    res = 10;
-                }
+            seen?;
+            if !r.marching.visible {
+                return Err(Stop::Unseen);
             }
-            res
+            r.marching.location = translation(&h.unit_location());
+            let l = lists(r);
+            l.shown.clone_from(&l.offsets);
+            h.queue(4);
+            Ok(())
         }
         // 0xe3e92: an opaque fog-lit icon on the ground at each shown offset on a map tile
         EeGfxEffect3DOp::DrawPass6 => draw(r, g, h, x),
@@ -217,7 +213,7 @@ pub fn marching<H: Effect2DHost>(
         EeGfxEffect3DOp::Step => {
             if g.icon == IconFrame::Retire {
                 r.marching.visible = false;
-                return 7;
+                return Err(Stop::Ended);
             }
             if g.icon == IconFrame::Visible {
                 lay_out(r, g, h);
@@ -225,17 +221,17 @@ pub fn marching<H: Effect2DHost>(
             } else {
                 r.marching.visible = false;
             }
-            0
+            Ok(())
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
-/// The icons' pass 6 (0xe3e92): the draw's result is the last icon's (0 with none drawn).
+/// The icons' pass 6 (0xe3e92): one model an icon.
 ///
 /// # Safety
 /// As `marching`.
-fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> i32 {
+fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut H, x: &mut DrawList) -> OpResult {
     let model = h.model();
     let mut scale = g.size;
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
@@ -251,7 +247,6 @@ fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     // SAFETY: the function's contract (the copies are taken before any host call)
     let (location, shown) = (r.marching.location, lists(r).shown.clone());
     let mut t = GeTransformation::IDENTITY;
-    let mut res = 0;
     for offset in shown {
         t.set_orientation(RotationOrder::Ypr, x.camera_yaw() * 0.5, 0.0, 0.0);
         let at = Ge3DPoint { x: location.x + offset.x, y: location.y + offset.y, z: location.z + offset.z };
@@ -266,11 +261,11 @@ fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
             t.m[2][3] = p.z;
             x.model_transform(model, &t);
             x.model_scale(model, scale);
-            res = x.model_draw(model, 1.0);
+            x.model_draw(model, 1.0);
         }
     }
     x.set_fog(fog);
-    res
+    Ok(())
 }
 
 /// `Load` (`load`) or `Save` of the icons after `EEEffect2D`'s (the C++ returns a failed base save itself; a load
@@ -287,7 +282,7 @@ pub fn marching_file<H: Effect2DHost, F: FileIo>(
         m.lists = None;
         m.visible = false;
         m.area_type = 0;
-        Error::check(h.object_media())?;
+        h.object_media()?;
         m.angle = f.read_f32()?;
         m.speed = f.read_f32()?;
         m.count = f.read_u32()?;

@@ -325,13 +325,21 @@ pub enum RadioAction {
     Camera,
 }
 
+/// Where a caption's text stands in its rectangle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextAlignment {
+    Left,
+    Center,
+    Right,
+}
+
 /// Actions reuse the same captions. Hiding a caption keeps its text and alignment
 /// because Store can still read the value after the action leaves the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EffectCaption {
     pub rect: [i32; 4],
     pub visible: bool,
-    pub alignment: Option<ee_render::gestate::TextAlignment>,
+    pub alignment: Option<TextAlignment>,
     pub text: std::sync::Arc<[u8]>,
 }
 

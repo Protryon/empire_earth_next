@@ -9,7 +9,7 @@ use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{GeRectangle, GeTransformation};
 
 use crate::renderer::lights::SceneLights;
-use crate::renderer::models::{Blend, Compare, Depth, Lighting, ModelState};
+use crate::renderer::models::{Blend, Depth, Lighting, ModelState};
 use crate::renderer::terrain::{Fog, Ripple, TerrainLights};
 
 /// GE's fog attributes (`GERFogAttributes` less its density, which nothing reads).
@@ -38,27 +38,36 @@ impl Default for SceneCamera {
     }
 }
 
-/// The 3D scene's render states (GE's values: `kZBuffer*`, `kCompare*`, `kBlend*`, `kCull*`; 0 off, 1 on).
+/// Where a piece's colour comes from (`SetShadingColorSource`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShadingSource {
+    #[default]
+    Material,
+    Vertex,
+}
+
+/// The 3D scene's render states (the switches' names are GE's).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneState {
-    pub lighting: u32,
+    pub lighting: bool,
     /// the ambient colour as set, its intensity, and their product (`GetComputedAmbientColor`)
     ambient_color: [f32; 3],
     ambient_intensity: f32,
     computed_ambient: [f32; 3],
-    pub fog_state: u32,
+    /// the linear fog is on
+    pub fog_on: bool,
     pub fog: FogAttributes,
     /// (source, destination)
     pub blending: (BlendFactor, BlendFactor),
     pub z_buffer: ZBufferMode,
     pub z_compare: CompareFunction,
-    pub alpha_testing: u32,
+    pub alpha_testing: bool,
     pub alpha_compare: CompareFunction,
     pub alpha_ref: f32,
-    pub shading_color_source: u32,
+    pub shading: ShadingSource,
     pub culling: CullMode,
-    pub specular: u32,
-    pub color_keying: u32,
+    pub specular: bool,
+    pub color_keying: bool,
     /// the viewport last set by a 3D scene (`SetViewport`): its view rectangle and depth range (near, far)
     pub view_rectangle: GeRectangle,
     pub depth_range: (f32, f32),
@@ -73,25 +82,25 @@ pub struct SceneState {
 
 impl Default for SceneState {
     /// GE's record as made (`GERScreenState`, `GERasterizer`): white fog over 0..1, a white ambient colour of
-    /// intensity 0 whose computed colour starts white, an empty view rectangle over the depth range 0..1, every state 0.
+    /// intensity 0 whose computed colour starts white, an empty view rectangle over the depth range 0..1, every switch off.
     fn default() -> SceneState {
         SceneState {
-            lighting: 0,
+            lighting: false,
             ambient_color: [1.0; 3],
             ambient_intensity: 0.0,
             computed_ambient: [1.0; 3],
-            fog_state: 0,
+            fog_on: false,
             fog: FogAttributes { kind: 0, color: [1.0; 3], start: 0.0, end: 1.0, scale: 1.0 },
             blending: (BlendFactor::Zero, BlendFactor::Zero),
             z_buffer: ZBufferMode::Disabled,
             z_compare: CompareFunction::Never,
-            alpha_testing: 0,
+            alpha_testing: false,
             alpha_compare: CompareFunction::Never,
             alpha_ref: 0.0,
-            shading_color_source: 0,
+            shading: ShadingSource::Material,
             culling: CullMode::None,
-            specular: 0,
-            color_keying: 0,
+            specular: false,
+            color_keying: false,
             view_rectangle: GeRectangle::default(),
             depth_range: (0.0, 1.0),
             ripple: Ripple::default(),
@@ -156,11 +165,11 @@ impl SceneState {
     /// The state a model, an effect or a shadow is drawn in now, lit by `lights` when the lighting is on: the
     /// ambient as the device took it (each channel a byte).
     pub fn model_state(&self, lights: &SceneLights) -> ModelState {
-        let lighting = (self.lighting != 0).then(|| {
+        let lighting = self.lighting.then(|| {
             let byte = |v: f32| crate::renderer::vertex_color::unit_to_byte(v).clamp(0, 255) as f32 / 255.0;
             Lighting { ambient: self.computed_ambient.map(byte), lights: lights.model_lights() }
         });
-        let fog = (self.fog_state == 1).then(|| Fog {
+        let fog = self.fog_on.then(|| Fog {
             start: self.fog.start,
             end: self.fog.end,
             color: self.fog.color.map(|c| (c * 255.0) as i32 as u8),
@@ -168,26 +177,25 @@ impl SceneState {
         let blend = match self.blending {
             (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha) => Blend::Alpha,
             (BlendFactor::One, BlendFactor::One) => Blend::Add,
-            (a, b) => Blend::Other(a as u32, b as u32),
+            (source, destination) => Blend::Other(source, destination),
         };
         ModelState {
             lighting,
-            vertex_color: self.shading_color_source != 0,
+            vertex_color: self.shading == ShadingSource::Vertex,
             fog,
             blend,
-            depth: Depth::from_ge(self.z_buffer as u32, self.z_compare as u32, self.depth_range),
+            depth: Depth::new(self.z_buffer, self.z_compare, self.depth_range),
             alpha_test: self.alpha_test(),
-            culling: self.culling as u32,
-            color_key: self.color_keying != 0,
-            specular: self.specular != 0,
+            culling: self.culling,
+            color_key: self.color_keying,
+            specular: self.specular,
         }
     }
 
     /// The alpha test (`SetAlphaTesting`, its compare and reference): the test and the reference in 0..255
     /// (`(ref * 255)` truncated, as the device took it); None when off.
-    pub fn alpha_test(&self) -> Option<(Compare, f32)> {
-        (self.alpha_testing != 0)
-            .then(|| (Compare::from_ge(self.alpha_compare as u32), (self.alpha_ref * 255.0) as i32 as f32))
+    pub fn alpha_test(&self) -> Option<(CompareFunction, f32)> {
+        self.alpha_testing.then_some((self.alpha_compare, (self.alpha_ref * 255.0) as i32 as f32))
     }
 
     /// `Light(mesh)`: the terrain's lights (the computed ambient and `lights`), none with no visible tile row.

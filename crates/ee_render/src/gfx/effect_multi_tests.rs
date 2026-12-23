@@ -5,8 +5,9 @@ use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_file_mock::NoFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::Stop;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
-use ee_base::fs::Error;
+use ee_base::fs::{Error, Result};
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
 #[derive(Default)]
@@ -26,16 +27,16 @@ impl Effect3DHost for Host {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
         self.calls.push("base".into());
-        0
+        Ok(())
     }
     fn queue(&mut self, index: u32) {
         self.calls.push(format!("queue {index}"));
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
-        3
+        Err(Error::NotFound)
     }
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
@@ -57,13 +58,12 @@ impl Effect3DHost for Host {
         false
     }
     fn place_linked(&mut self, _point: &Ge3DPoint) {}
-    fn create_linked(&mut self, index: u32) -> i32 {
+    fn create_linked(&mut self, index: u32) {
         self.calls.push(format!("linked {index}"));
-        10
     }
 }
 
-fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, Vec<String>) {
+fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (OpResult, Vec<String>) {
     let mut x = LogRaster::default();
     let res = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (res, x.calls)
@@ -77,8 +77,7 @@ fn the_multi_effect_starts_its_linked_effects_through_every_entry_point() {
             let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MULTI_EFFECT);
             let g = EeGfxGraphicFacts { has_linked3: third, has_linked1: false, ..Default::default() };
             let (res, draws) = run(op, &mut r, &g, &mut h);
-            // the creations' results are ignored
-            assert_eq!(res, 0);
+            assert_eq!(res, Ok(()));
             assert!(draws.is_empty());
             let want: Vec<String> =
                 if third { vec!["linked 1", "linked 2", "linked 3"] } else { vec!["linked 1", "linked 2"] }
@@ -96,8 +95,8 @@ fn the_multi_effect_is_never_queued_or_drawn_and_ends_at_its_first_step() {
     let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MULTI_EFFECT);
     let g = EeGfxGraphicFacts { has_linked3: true, ..Default::default() };
-    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h).0, 0);
-    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h).0, 10);
+    assert_eq!(run(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h).0, Ok(()));
+    assert_eq!(run(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h).0, Err(Stop::Unseen));
     for op in [
         EeGfxEffect3DOp::DrawPass2,
         EeGfxEffect3DOp::DrawPass3,
@@ -106,9 +105,9 @@ fn the_multi_effect_is_never_queued_or_drawn_and_ends_at_its_first_step() {
         EeGfxEffect3DOp::DrawPass6,
         EeGfxEffect3DOp::Repair,
     ] {
-        assert_eq!(run(op, &mut r, &g, &mut h), (0, vec![]));
+        assert_eq!(run(op, &mut r, &g, &mut h), (Ok(()), vec![]));
     }
-    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, 7);
+    assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, Err(Stop::Ended));
     assert!(h.calls.is_empty());
     assert_eq!(r, EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MULTI_EFFECT));
 }
