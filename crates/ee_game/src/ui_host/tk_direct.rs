@@ -109,7 +109,7 @@ pub(crate) fn mouse_input_lock_leave() {
 // ---- the main group's hot keys (a UIHotKey registered by the input layer)
 
 use crate::input::hotkeyobj::{hotkey, HotKey};
-use crate::ui_runtime::game_event::EventKey;
+use crate::ui_runtime::game_event::UiEvent;
 use ee_base::input::hotkey::HotKeyEvent;
 
 pub(crate) fn mg_hot_key_always_fire(key: HotKey) {
@@ -126,12 +126,12 @@ pub(crate) fn mg_hot_key_shift(key: HotKey) {
 pub(crate) fn mg_hot_key_delete(key: HotKey) {
     crate::input::hotkeyobj::EeUiHotKey::destroy(key);
 }
-pub(crate) fn mg_hot_key_pressed_event(key: HotKey, event: Option<EventKey>) {
+pub(crate) fn mg_hot_key_pressed_event(key: HotKey, event: Option<UiEvent>) {
     if let Some(k) = hotkey(key) {
         k.set_event(HotKeyEvent::JustPressed, event);
     }
 }
-pub(crate) fn mg_hot_key_unpressed_event(key: HotKey, event: Option<EventKey>) {
+pub(crate) fn mg_hot_key_unpressed_event(key: HotKey, event: Option<UiEvent>) {
     if let Some(k) = hotkey(key) {
         k.set_event(HotKeyEvent::JustUnpressed, event);
     }
@@ -157,7 +157,7 @@ pub(crate) fn mf_add_hot_key(
     m1: u32,
     m2: u32,
     m3: u32,
-    events: [Option<EventKey>; 4],
+    events: [Option<UiEvent>; 4],
     group: u32,
     always: bool,
 ) {

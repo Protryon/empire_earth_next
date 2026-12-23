@@ -167,10 +167,19 @@ impl Things {
         found.map(|place| self.row_ref(kind, place)).transpose()
     }
 
-    /// The row at a place, for a walk over the rows as they stand when it reaches them.
-    pub fn row_at(&mut self, kind: KindId, place: usize) -> Done<Option<RowRef>> {
-        let there = place < self.table(kind)?.rows.len();
-        there.then(|| self.row_ref(kind, place)).transpose()
+    /// The row at a place and that place, for a walk over the rows as they stand when it reaches them. A walk that took
+    /// out `last`, the row before, in a table that then moves the others up, goes on where that one was.
+    pub fn row_at(&mut self, kind: KindId, place: usize, last: Option<Serial>) -> Done<Option<(usize, RowRef)>> {
+        let t = self.table(kind)?;
+        let before = place.checked_sub(1).and_then(|before| t.rows.get(before));
+        let gone = |last: Serial| {
+            t.spec.hole.is_none()
+                && before.is_none_or(|row| row.serial != last)
+                && !t.rows.iter().any(|row| row.serial == last)
+        };
+        let place = if last.is_some_and(gone) { place.saturating_sub(1) } else { place };
+        let there = place < t.rows.len();
+        there.then(|| self.row_ref(kind, place).map(|row| (place, row))).transpose()
     }
 
     pub fn row_name(&mut self, row: RowRef) -> Done<String> {

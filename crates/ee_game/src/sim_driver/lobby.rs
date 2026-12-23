@@ -11,14 +11,19 @@ pub const CITIZENS: i32 = 126;
 pub const ENGINE: i32 = 275;
 pub const VISIBLE_SLOTS: i32 = 8;
 
+const LAST_LINE: &str = "#last";
+
 /// The text trimmed of blanks and tabs, in lower case (ASCII).
 pub fn lower(text: &str) -> String {
     text.trim_matches(|c| c == ' ' || c == '\t').to_ascii_lowercase()
 }
 
-/// A line by name (ai_game.py resolve): "#k" an index, else the exact line, else the one line it starts, else the
-/// one line containing it. `Err` the failure's text.
+/// A line by name (ai_game.py resolve): "#k" an index, "#last" the last line, else the exact line, else the one line it
+/// starts, else the one line containing it. `Err` the failure's text.
 pub fn resolve(value: &str, lines: &[String], what: &str) -> Result<usize, String> {
+    if value == LAST_LINE && !lines.is_empty() {
+        return Ok(lines.len() - 1);
+    }
     if let Some(rest) = value.strip_prefix('#') {
         let k = c_atol(rest);
         if k < 0 || k as usize >= lines.len() {
@@ -62,7 +67,7 @@ pub fn lobby_options(
         (179, "Continental"),
         (181, "Standard - High"),
         (183, "#0"),
-        (185, "Space Age"),
+        (185, LAST_LINE),
         (187, "1200"),
         (189, "Off"),
         (205, "Standard"),

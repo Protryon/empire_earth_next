@@ -1,7 +1,7 @@
 //! The two queued scenario editor commands. A viewport request is an immutable
 //! snapshot so rapid toggles cannot overwrite one another before delivery.
 
-use crate::ui_runtime::game_event;
+use crate::ui_runtime::game_event::{self, UiEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuickFile {
@@ -16,17 +16,9 @@ pub(crate) enum EditorEvent {
 }
 
 impl EditorEvent {
-    /// The shortcut registry owns the initial reference until unbinding.
-    pub(crate) fn into_handle(self) -> game_event::EventKey {
-        game_event::event_new(4, 0, self)
-    }
-
-    /// A successful post retains its own copy in the receiving UI's queue.
     #[cfg(not(test))]
     pub(crate) fn post(self) {
-        let handle = self.into_handle();
-        crate::ui_runtime::ui_objects::ui_post_event(handle);
-        game_event::release(handle);
+        crate::ui_runtime::ui_objects::ui_post_event(UiEvent::new(self));
     }
 }
 
@@ -50,18 +42,13 @@ mod tests {
     use crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields;
 
     #[test]
-    fn queued_viewports_keep_their_own_state_after_the_sender_releases_them() {
+    fn queued_viewports_keep_their_own_state() {
         let ui = EeScreensUserInterfaceFields::default();
         let changes = [
             EditorEvent::Viewport { rectangle: [0., 0., 1024., 606.], hidden: true },
             EditorEvent::Viewport { rectangle: [0., 0., 1024., 447.], hidden: false },
         ];
-        let keys = changes.map(|change| {
-            let handle = change.into_handle();
-            let key = ui.queue_event(handle).unwrap();
-            game_event::release(handle);
-            key
-        });
+        let keys = changes.map(|change| ui.queue_event(UiEvent::new(change)));
         for (key, expected) in keys.into_iter().zip(changes) {
             let queued = ui.take_event(key).unwrap();
             assert_eq!(queued.handler::<EditorEvent>(), Some(&expected));
@@ -71,10 +58,7 @@ mod tests {
 
     #[test]
     fn trigger_save_is_a_distinct_shortcut_event() {
-        let handle = EditorEvent::SaveTriggers.into_handle();
-        let event = game_event::lookup(handle).unwrap();
-        game_event::release(handle);
-        assert_eq!(event.diagnostics(), (4, 0));
+        let event = UiEvent::new(EditorEvent::SaveTriggers);
         assert_eq!(event.handler::<EditorEvent>(), Some(&EditorEvent::SaveTriggers));
     }
 }

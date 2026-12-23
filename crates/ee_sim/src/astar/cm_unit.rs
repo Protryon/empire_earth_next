@@ -344,7 +344,7 @@ mod game {
             ReachDecision::Footprint { unit, kind } => {
                 let mut tiles = Vec::new();
                 // Commit UUTL before the nested region queries.
-                drop(footprint_note(world, UnitHandle::opt_u64(unit), &mut tiles));
+                drop(footprint_note(world, unit, &mut tiles));
                 footprint_matches(world, &tiles, to, kind)
             }
         };
@@ -404,7 +404,7 @@ mod game {
                     return Some((q, None));
                 }
                 let mut tiles = Vec::new();
-                let note = footprint_note(world, UnitHandle::opt_u64(unit), &mut tiles);
+                let note = footprint_note(world, unit, &mut tiles);
                 let points: Vec<_> =
                     tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
                 drop(note);

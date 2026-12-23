@@ -37,9 +37,9 @@ fn replays_the_cpp_golden() {
         let rally_point = (flag("land") && flag("rally"))
             || ((category == 0x15 || category == 0x20) && one("air") != "0")
             || unit_type == 0x2ed;
-        let mut commands = [0_u32; 9];
+        let mut commands = [None; 9];
         for (k, c) in after(&t, "commands", 9).iter().enumerate() {
-            commands[k] = c.parse().unwrap();
+            commands[k] = Command::in_slot(c.parse().unwrap());
         }
         let positions: Vec<i32> = after(&t, "positions", 11).iter().map(|s| l(s)).collect();
         let mut trade_positions = [0_i32; 8];
@@ -88,7 +88,7 @@ fn replays_the_cpp_golden() {
                 PanelAction::Research(research) => {
                     out.push(format!("  tech {} {} {unit_type} {}", button.control, ids[research], one("id")))
                 }
-                PanelAction::Command(command) => out.push(format!("  command {} {command}", button.control)),
+                PanelAction::Command(command) => out.push(format!("  command {} {}", button.control, command.button())),
                 PanelAction::Stop => out.push(format!("  command {} 3", button.control)),
             }
             shown.push(button.control);

@@ -96,7 +96,14 @@ impl SeaHost for Host<'_> {
     }
     fn plant(&mut self, class: i32, tile: [i32; 2], world: &mut World) {
         let player = player_at(world, 0);
-        if ee_sim::units::uu_ffi::can_build_at(self.owner(), player as u64, class, tile, false, world) {
+        if ee_sim::units::uu_ffi::can_build_at(
+            self.owner(),
+            ee_sim::ids::PlayerHandle::from_u64(player as u64),
+            class,
+            tile,
+            false,
+            world,
+        ) {
             let player = crate::gamecpp::player_id(player, world) as i32;
             let class = ee_sim::ids::UnitClassHandle::from_raw(uc_at_in(world, class as usize));
             ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, 0, tile, player, false, world);

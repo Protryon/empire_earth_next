@@ -302,19 +302,10 @@ pub(crate) fn ee_screens_event(event: u32, form: Option<FormKey>, sim_world: &mu
     if let Some(result) = crate::menu::main_game_options_ffi::dispatch(&mut host, event, sim_world) {
         return result;
     }
-    if let Some(result) = crate::hud::main_game_ffi::dispatch(&mut host, event, sim_world) {
-        return result;
-    }
     if let Some(result) = crate::menu::chat_ffi::dispatch(&mut host, event, sim_world) {
         return result;
     }
-    if let Some(result) = crate::input::hot_keys_ffi::dispatch(event, sim_world) {
-        return result;
-    }
     if let Some(result) = crate::menu::diplomacy_ffi::dispatch(&mut host, event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::input::camera_ffi::dispatch(event, sim_world) {
         return result;
     }
     if let Some(result) = crate::civilization::civ_builder_ffi::dispatch(event, sim_world) {

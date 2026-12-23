@@ -4,7 +4,8 @@
 use ee_base::input::hotkey::key_count;
 use ee_base::input::hotkey::{ScanCode, KEY_NONE};
 
-/// The calls a hot key's event setters make on an event.
+/// The calls the original's event setters made on an event.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventCall {
     /// `Uninitialize`.
@@ -17,27 +18,29 @@ pub enum EventCall {
     Initialize = 3,
 }
 
-/// One of a hot key's four event members and the calls on its events.
+/// One of a hot key's four events.
 pub trait EventSlotHost {
-    /// What names an event.
-    type Event: Copy;
-    fn get(&self) -> Option<Self::Event>;
+    type Event;
     fn set(&mut self, e: Option<Self::Event>);
-    fn call(&mut self, e: Self::Event, c: EventCall);
+    #[cfg(test)]
+    fn get(&self) -> Option<Self::Event>;
+    /// A call of the original on an event it shared by hand.
+    #[cfg(test)]
+    fn call(&mut self, e: &Self::Event, c: EventCall);
 }
 
-/// `SetDoublePressedEvent` .. `SetPressedEvent`: the old event (when set) uninitialised and released, the new one
-/// (when there is one) stored, referenced and initialised. Setting the event a slot already holds releases it first
-/// (an event held only there is deleted before it is referenced again, as in the C++).
+/// `SetDoublePressedEvent` .. `SetPressedEvent`: the slot takes the event and drops the one it held.
 pub fn set_event<H: EventSlotHost>(h: &mut H, event: Option<H::Event>) {
+    #[cfg(test)]
     if let Some(old) = h.get() {
-        h.call(old, EventCall::Uninitialize);
-        h.call(old, EventCall::Dereference);
+        h.call(&old, EventCall::Uninitialize);
+        h.call(&old, EventCall::Dereference);
     }
     h.set(event);
+    #[cfg(test)]
     if let Some(new) = h.get() {
-        h.call(new, EventCall::Reference);
-        h.call(new, EventCall::Initialize);
+        h.call(&new, EventCall::Reference);
+        h.call(&new, EventCall::Initialize);
     }
 }
 

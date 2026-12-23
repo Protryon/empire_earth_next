@@ -690,7 +690,8 @@ impl Dialog {
         cinematic: bool,
     ) -> DialogAction {
         let Some(m) = world.scenario().manager(manager) else { return DialogAction::Hide };
-        let action = self.next(m, cinematic, |id| crate::units::uu_cases::world_unit_in(world, id));
+        let action = self
+            .next(m, cinematic, |id| crate::ids::UnitHandle::opt_u64(crate::units::uu_cases::world_unit_in(world, id)));
         if let DialogAction::Finish(index) = action {
             commit_dialog(world.scenario_mut(), manager, index);
         }
