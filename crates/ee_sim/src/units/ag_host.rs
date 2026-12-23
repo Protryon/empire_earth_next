@@ -81,7 +81,7 @@ impl ag::AgRecords for crate::World {
         Some((tile.height(), tile.terrain_type()))
     }
     fn can_attack_class(&self, u: UnitHandle, class: Option<UnitClassHandle>) -> bool {
-        attack_class(self, u.raw_u64(), class)
+        attack_class(self, Some(u), class)
     }
     fn num_cargo(&self, u: UnitHandle) -> u32 {
         super::rec::UnitKey::ComplexOf(Some(u)).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)

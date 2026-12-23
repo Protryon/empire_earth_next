@@ -121,7 +121,7 @@ fn threat(world: &crate::World, unit: &crate::world::Unit, attacker: UnitHandle)
     let owner = complex.and_then(|cx| world.units().key_of(cx.complex.mOwner?));
     let candidate = if owner.is_none() { other } else { rec::unit_in(world, owner)? };
     let class = crate::world::ClassView::from_world(world, candidate.unit.mUnitClass?)?;
-    let input = super::uh_body::targetable_input(world, unit.as_handle(), class);
+    let input = super::uh_body::targetable_input(world, unit.key(), class);
     if !crate::combat::leaves::targetable(&input) {
         return None;
     }

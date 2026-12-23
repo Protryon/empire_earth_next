@@ -1860,12 +1860,7 @@ pub mod game {
                 y,
                 player_id,
                 |complex, sim_world| {
-                    crate::units::cu_body::game::complete_building(
-                        self.owner,
-                        crate::ids::UnitHandle::from_u64(complex),
-                        false,
-                        sim_world,
-                    );
+                    crate::units::cu_body::game::complete_building(self.owner, Some(complex), false, sim_world);
                 },
                 sim_world,
             )

@@ -192,11 +192,8 @@ fn verify_target(world: &crate::World, attacker: Option<UnitHandle>, target: Opt
     let (valid, weapon) = rec::unit_and_class_in(world, target)
         .map(|(_, class)| {
             let Some(class) = class else { return (false, -1) };
-            let input = crate::units::uh_body::targetable_input(
-                world,
-                UnitHandle::opt_u64(attacker),
-                crate::world::ClassView::from_class(class),
-            );
+            let input =
+                crate::units::uh_body::targetable_input(world, attacker, crate::world::ClassView::from_class(class));
             (crate::combat::leaves::targetable(&input), class.fields.mWeapon)
         })
         .unwrap_or((false, -1));

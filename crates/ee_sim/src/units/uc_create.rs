@@ -1487,7 +1487,7 @@ impl ShotPass {
                 }
                 ShotStage::Attack => {
                     let target = super::rec::unit_class_handle_in(world, self.target);
-                    if !super::uh_body::attack_class(world, UnitHandle::opt_u64(unit), target) {
+                    if !super::uh_body::attack_class(world, unit, target) {
                         return ShotCall::Idle;
                     }
                     ShotStage::Clear

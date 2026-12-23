@@ -404,7 +404,7 @@ fn targetable_building(world: &crate::World, unit: Option<UnitHandle>) -> bool {
     let Some(class) = view.class_in(world) else { return false };
     view.hit_points() > 0
         && super::cls_dispatch::is_land_building(class.category() as usize)
-        && crate::combat::leaves::targetable(&super::uh_body::targetable_input(world, 0, class))
+        && crate::combat::leaves::targetable(&super::uh_body::targetable_input(world, None, class))
 }
 
 /// `GateGetSurroundingTiles(unit, out, corners, append)`: the footprint tiles of every gate piece not left out,

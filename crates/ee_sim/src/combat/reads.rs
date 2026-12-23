@@ -177,7 +177,7 @@ trait ImpactWalk {
 
 pub(super) fn targetable_in(world: &crate::World, attacker: Option<UnitHandle>, object: Option<UnitHandle>) -> bool {
     crate::world::UnitView::from_world_handle(world, object).and_then(|u| u.class_in(world)).is_some_and(|class| {
-        super::leaves::targetable(&crate::units::uh_body::targetable_input(world, UnitHandle::opt_u64(attacker), class))
+        super::leaves::targetable(&crate::units::uh_body::targetable_input(world, attacker, class))
     })
 }
 
