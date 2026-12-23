@@ -51,7 +51,7 @@ impl<T, A: RecordAccess<T> + ?Sized> RecordAccess<T> for &mut A {
 /// The header and base unit are read directly in the opening edit.
 struct ArenaUnit<'a, O> {
     records: &'a mut O,
-    handle: u64,
+    handle: UnitHandle,
 }
 
 impl<O: super::eu_more::UnitRecords> RecordAccess<EeUnitsComplexUnitFields> for ArenaUnit<'_, O> {
@@ -918,7 +918,7 @@ fn load_morale(rd: &mut R<'_, impl SaveIo>, cx: &mut EeUnitsComplexUnitFields) -
 pub(super) fn load_with<H: Loader>(
     host: &mut H,
     records: &mut impl super::eu_more::UnitRecords,
-    handle: u64,
+    handle: UnitHandle,
     inp: &EeUnitsUnitSaveIn,
     sim_world: &mut crate::World,
 ) -> i32 {
