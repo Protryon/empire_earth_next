@@ -92,7 +92,8 @@ pub(crate) fn apply_civilization_file(
             if let Some(capture) = purchase.capture() {
                 crate::civilization::civ_capture::manager(&mut io, capture);
             }
-            let purchase = if io.civf_in_scenario_editor() { purchase.without_traits() } else { purchase };
+            let purchase =
+                if crate::ui_runtime::ui_objects::in_scenario_editor() { purchase.without_traits() } else { purchase };
             purchase.finish(sim_world);
             0
         }
@@ -140,9 +141,9 @@ pub(crate) fn save_player_civilization(name: &[u8], sim_world: &mut ee_sim::Worl
     civ_whole::save_player_civilization(&mut detached(), name, sim_world);
 }
 
-/// A question's Yes ([`CivQuestion::code`]) with its form.
-pub fn ee_screens_cb_answer(which: i64, form: usize, sim_world: &mut ee_sim::World) {
+/// A question's Yes with its form.
+pub fn ee_screens_cb_answer(question: CivQuestion, form: i64, sim_world: &mut ee_sim::World) {
     if let Some(mut host) = Host::for_event(sim_world) {
-        civ_whole::answer(&mut host, CivQuestion::from_code(which), form as i64, sim_world);
+        civ_whole::answer(&mut host, question, form, sim_world);
     }
 }

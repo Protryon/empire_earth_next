@@ -47,14 +47,15 @@ pub(crate) mod live {
     use crate::editor::editor_form::EditorForm;
     use crate::input::hotkeyobj::{hotkey as lookup, EeUiHotKey};
     use crate::ui_runtime::game_event::UiEvent;
+    use crate::ui_runtime::world_form::FormKey;
     use ee_base::input::hotkey::{HotKeyEvent, HotKeyGroups};
 
     /// Keep all form-record access scoped to the operation. Firing a shortcut can
     /// issue a new selection and synchronously replace the command group.
     #[derive(Clone, Copy)]
-    pub(crate) struct Shortcuts(usize);
+    pub(crate) struct Shortcuts(Option<FormKey>);
     impl Shortcuts {
-        pub(crate) fn for_owner(form: usize) -> Self {
+        pub(crate) fn for_owner(form: Option<FormKey>) -> Self {
             Self(form)
         }
 
@@ -105,7 +106,7 @@ pub(crate) mod live {
         ) {
             let target = match self {
                 Self::Hud(form) => form.0,
-                Self::Editor(editor) => editor.shell().get(),
+                Self::Editor(editor) => Some(editor.shell()),
             };
             let key = crate::ui_runtime::game_event::shortcuts::bind(target, hotkey::ScanCode(scan));
             let h = lookup(key).expect("freshly registered hot key");
@@ -152,7 +153,7 @@ pub(crate) mod live {
         if crate::ui_runtime::world_form::get(form).is_none() {
             return;
         }
-        let form = Shortcuts::for_owner(form.get());
+        let form = Shortcuts::for_owner(Some(form));
         let scan = K::D as u32;
         let modifiers = [K::Control as u32, K::NoKey as u32, K::NoKey as u32];
         if let Some(unit) = unit {

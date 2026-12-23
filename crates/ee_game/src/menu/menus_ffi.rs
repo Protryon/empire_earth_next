@@ -59,10 +59,6 @@ impl Form {
         Self(None)
     }
 
-    pub(crate) fn word(&self) -> usize {
-        FormKey::word(self.0)
-    }
-
     /// `f` on the top screen's model, for a host without a form.
     pub(crate) fn on_top(&self, f: impl FnOnce(&mut Model)) {
         if let (None, Some(form)) = (self.0, crate::iced_ui::nav_top_form()) {
