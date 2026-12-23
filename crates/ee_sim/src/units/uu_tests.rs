@@ -1313,7 +1313,8 @@ fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published
     let (slot, _) = map.take_next_tile(0.0).unwrap();
     map.set_grid_slot(4, 5, Some(slot));
     let tile = map.tile_mut(4, 5).unwrap();
-    for unit in [first, 0, u64::MAX, second] {
+    // Two handles that no unit has: each keeps its place, and is read as 0.
+    for unit in [first, 0x77, u64::MAX, second] {
         tile.add_unit_raw(UnitHandle::from_u64(unit).unwrap());
     }
     let map = w.install_map(map);
