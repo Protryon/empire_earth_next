@@ -244,6 +244,22 @@ SETS = {
             + effect_steps('fx-volcano', 400, [(35, PLACED, 6, 0)], ages=(10, 60), zoom=MID)
         ),
     ],
+    # a house being placed by the citizens while effects are drawn among the units, near and far: the ripples of the
+    # ground, arrows and shells in flight; in the low view of the nearest zoom the far ones stand in the scene's fog
+    'placing': [
+        dict(name='placing', lobby={}, lobby_check={215: 1}, ai_players=1, steps=[
+            dict(halt=60),
+            dict(box_select=(0.15, 0.15, 0.85, 0.85), halt=100),
+            dict(lclick=(0.32, 0.878), what='build house', sleep=0.8),
+            dict(effects=[(13, PLACED, 0, dy) for dy in (-6, -3, 3, 6, 9, 12, 16, 20)]
+                 + [(13, PLACED, 4, dy) for dy in (-6, -3, 3, 6, 9, 12, 16, 20)]
+                 + [(62, TO_POINT, 0, 12), (200, TO_POINT, 4, 12)]),
+            dict(halt=104),
+            dict(shot='placing-nearest', at=(0, 0), zoom=5, pointer=(0.55, 0.45)),
+            dict(shot='placing-near', at=(0, 0), zoom=NEAR, pointer=(0.55, 0.45)),
+            dict(shot='placing-far', at=(0, 0), zoom=FAR, pointer=(0.55, 0.45)),
+        ]),
+    ],
     # a first look: where things are (the home, the zooms) for a new seed or map type
     'survey': [
         dict(name='survey', lobby={}, ai_players=1, steps=[
