@@ -4,7 +4,7 @@
 //! `EeMapObjects` / `MapHead`, manual 3-pointer doppelganger buffers, and raw visibility word
 //! allocations with plain Rust `Map` and `Tile` structs owned by `World`.
 
-use crate::ids::{KeyKind, MapHandle, TilePos};
+use crate::ids::{HandleKey, KeyKind, MapHandle, TileHandle, TilePos, UnitHandle};
 
 /// A map's effect region table, kept by the renderer's effects (`ee_render` `effect_obj::EffectRegions`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -26,21 +26,21 @@ pub struct Tile {
     pub height: f32,
     /// AI tile value (`mAIValue`).
     pub ai_value: i8,
-    /// Transitional unit handles on this tile, in H5 prepend order (most recently added first).
-    units: Vec<u64>,
+    /// The units on this tile, in H5 prepend order (most recently added first).
+    units: Vec<UnitHandle>,
     /// Per-tile visibility words (two players per `u32`, low byte of each 16-bit half).
     visibility: Vec<u32>,
     /// Building doppelgangers visible on this tile.
     doppelgangers: Vec<crate::ids::DoppelgangerId>,
-    /// See [`tile_handle`]. 0 while the map is not installed.
-    handle: u64,
+    /// See [`tile_handle`]. None while the map is not installed.
+    handle: Option<TileHandle>,
 }
 
 /// The handle of a tile: its installed map's serial and its place in the dense array.
-fn tile_handle(map: MapHandle, index: usize) -> u64 {
+fn tile_handle(map: MapHandle, index: usize) -> Option<TileHandle> {
     let serial = map.raw_u64() & ((1 << 48) - 1);
     assert!(serial < 1 << 24 && index < (1 << TILE_INDEX_BITS) - 1, "a tile past the range of the handles");
-    (KeyKind::Tile as u64) << 48 | serial << TILE_INDEX_BITS | (index as u64 + 1)
+    TileHandle::from_u64((KeyKind::Tile as u64) << 48 | serial << TILE_INDEX_BITS | (index as u64 + 1))
 }
 
 const TILE_INDEX_BITS: u32 = 24;
@@ -55,7 +55,7 @@ impl Tile {
             units: Vec::new(),
             visibility: vec![0u32; vis_words],
             doppelgangers: Vec::new(),
-            handle: 0,
+            handle: None,
         }
     }
 
@@ -63,8 +63,8 @@ impl Tile {
     /// none.
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        debug_assert!(self.handle != 0, "a tile has no handle before its map is installed");
-        self.handle
+        debug_assert!(self.handle.is_some(), "a tile has no handle before its map is installed");
+        TileHandle::opt_u64(self.handle)
     }
 
     /// Terrain kind (`mTerrainType`).
@@ -107,12 +107,12 @@ impl Tile {
 
     /// Units on this tile in exact H5 order (most recently added first).
     #[inline]
-    pub fn units(&self) -> &[u64] {
+    pub fn units(&self) -> &[UnitHandle] {
         &self.units
     }
 
     /// Copy the unit handles in traversal order before callbacks can change the tile.
-    pub fn unit_snapshot(&self) -> Vec<u64> {
+    pub fn unit_snapshot(&self) -> Vec<UnitHandle> {
         self.units().to_vec()
     }
 
@@ -124,17 +124,17 @@ impl Tile {
 
     /// True if `unit` is in this tile's unit list.
     #[inline]
-    pub fn has_unit(&self, unit: u64) -> bool {
+    pub fn has_unit(&self, unit: UnitHandle) -> bool {
         self.units.contains(&unit)
     }
 
     /// Prepends `unit` to the front of this tile's unit list (without touching refcounts).
-    pub fn add_unit_raw(&mut self, unit: u64) {
+    pub fn add_unit_raw(&mut self, unit: UnitHandle) {
         self.units.insert(0, unit);
     }
 
     /// Removes the first occurrence of `unit` from this tile's unit list (without touching refcounts).
-    pub fn remove_unit_raw(&mut self, unit: u64) -> bool {
+    pub fn remove_unit_raw(&mut self, unit: UnitHandle) -> bool {
         if let Some(pos) = self.units.iter().position(|&u| u == unit) {
             self.units.remove(pos);
             true
@@ -144,12 +144,12 @@ impl Tile {
     }
 
     /// The caller releases these holders in list order after the tile borrow ends.
-    pub fn take_units(&mut self) -> Vec<u64> {
+    pub fn take_units(&mut self) -> Vec<UnitHandle> {
         std::mem::take(&mut self.units)
     }
 
     /// Replaces the unit handle at `index` in place (save/load pointer fixup; does not change refcounts).
-    pub fn set_unit_at(&mut self, index: usize, unit: u64) {
+    pub fn set_unit_at(&mut self, index: usize, unit: UnitHandle) {
         if let Some(slot) = self.units.get_mut(index) {
             *slot = unit;
         }
@@ -494,7 +494,7 @@ impl Map {
         let next = self.fields.mNextTile as usize;
         let tile = self.tiles.get_mut(next)?;
         tile.height = height;
-        let handle = tile.handle;
+        let handle = TileHandle::opt_u64(tile.handle);
         self.fields.mNextTile = (next + 1) as _;
         Some((next as u32, handle))
     }
@@ -508,9 +508,10 @@ impl Map {
     }
 
     /// The dense index of `tile_handle` if it names one of this map's tiles.
-    pub fn array_index_of_handle(&self, tile_handle: u64) -> Option<u32> {
-        let index = (tile_handle & ((1 << TILE_INDEX_BITS) - 1)).checked_sub(1)?;
-        self.tiles.get(index as usize).filter(|tile| tile.handle == tile_handle).map(|_| index as u32)
+    pub fn array_index_of_handle(&self, tile: impl HandleKey<TileHandle>) -> Option<u32> {
+        let key = tile.key()?;
+        let index = (key.raw_u64() & ((1 << TILE_INDEX_BITS) - 1)).checked_sub(1)?;
+        self.tiles.get(index as usize).filter(|tile| tile.handle == Some(key)).map(|_| index as u32)
     }
 
     /// Resizes every tile's visibility words for `players`, keeping existing visibility data.
@@ -620,37 +621,37 @@ mod tests {
         let mut t = Tile::with_visibility_words(2);
         assert!(t.is_units_empty());
 
-        t.add_unit_raw(10);
-        t.add_unit_raw(20);
-        t.add_unit_raw(30);
-        assert_eq!(t.units(), &[30, 20, 10]);
-        assert!(t.has_unit(20));
-        assert!(!t.has_unit(99));
+        t.add_unit_raw(UnitHandle::fixture(10));
+        t.add_unit_raw(UnitHandle::fixture(20));
+        t.add_unit_raw(UnitHandle::fixture(30));
+        assert_eq!(t.units(), [30, 20, 10].map(UnitHandle::fixture));
+        assert!(t.has_unit(UnitHandle::fixture(20)));
+        assert!(!t.has_unit(UnitHandle::fixture(99)));
 
-        assert!(t.remove_unit_raw(20));
-        assert_eq!(t.units(), &[30, 10]);
+        assert!(t.remove_unit_raw(UnitHandle::fixture(20)));
+        assert_eq!(t.units(), [30, 10].map(UnitHandle::fixture));
 
-        t.set_unit_at(1, 100);
-        assert_eq!(t.units(), &[30, 100]);
+        t.set_unit_at(1, UnitHandle::fixture(100));
+        assert_eq!(t.units(), [30, 100].map(UnitHandle::fixture));
 
-        assert_eq!(t.take_units(), [30, 100]);
+        assert_eq!(t.take_units(), [30, 100].map(UnitHandle::fixture));
         assert!(t.is_units_empty());
     }
 
     #[test]
     fn tile_walk_survives_mutations_and_nested_walks() {
         let mut tile = Tile::default();
-        tile.add_unit_raw(4);
-        tile.add_unit_raw(7);
+        tile.add_unit_raw(UnitHandle::fixture(4));
+        tile.add_unit_raw(UnitHandle::fixture(7));
         let outer = tile.unit_snapshot();
-        tile.remove_unit_raw(7);
-        tile.add_unit_raw(8);
+        tile.remove_unit_raw(UnitHandle::fixture(7));
+        tile.add_unit_raw(UnitHandle::fixture(8));
         for _ in 0..4097 {
-            assert_eq!(tile.unit_snapshot(), [8, 4]);
+            assert_eq!(tile.unit_snapshot(), [8, 4].map(UnitHandle::fixture));
         }
-        assert_eq!(tile.take_units(), [8, 4]);
+        assert_eq!(tile.take_units(), [8, 4].map(UnitHandle::fixture));
         assert!(tile.unit_snapshot().is_empty());
-        assert_eq!(outer, [7, 4]);
+        assert_eq!(outer, [7, 4].map(UnitHandle::fixture));
     }
 
     #[test]

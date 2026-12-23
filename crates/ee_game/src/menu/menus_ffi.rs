@@ -320,7 +320,7 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
     if let Some(result) = crate::civilization::civ_choice_ffi::dispatch(event, sim_world) {
         return result;
     }
-    if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(host.word(), event, sim_world) {
+    if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world) {
         return result;
     }
     if crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {

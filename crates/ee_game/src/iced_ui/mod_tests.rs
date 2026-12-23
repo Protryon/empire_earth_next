@@ -4,6 +4,7 @@ use super::bridge::run_batch;
 use super::mailbox::{OpenedTexts, ScreenAction};
 use super::runtime::{MailboxClipboard, Runtime, Screen};
 use super::*;
+use crate::editor::editor_groups::EditorPage;
 
 #[test]
 fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() {
@@ -173,12 +174,11 @@ fn the_editor_sub_dialogs_cover_only_the_tabs_that_cover_the_game_view() {
     assert_eq!(editor_screen(false, true), ScreenId::EditorSubscreens);
     assert_eq!(editor_screen(false, false), ScreenId::ScenarioEditor);
     // the tabs that cover the game view (`editor_form.rs`: only Players and Instructions have `full_view: true`)
-    use crate::editor::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TERRAIN, TAB_UNITS};
-    for tab in [TAB_PLAYERS, TAB_INSTRUCTIONS] {
-        assert!(editor_subscreens::is_subscreen_tab(tab as usize));
+    for tab in [EditorPage::Players, EditorPage::Instructions] {
+        assert!(editor_subscreens::is_subscreen_tab(tab));
     }
-    for tab in [TAB_MAP, TAB_TERRAIN, TAB_UNITS] {
-        assert!(!editor_subscreens::is_subscreen_tab(tab as usize));
+    for tab in [EditorPage::Map, EditorPage::Terrain, EditorPage::Units] {
+        assert!(!editor_subscreens::is_subscreen_tab(tab));
     }
 }
 
@@ -624,8 +624,8 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         fn list_lines(&mut self, _control: u32) -> Vec<String> {
             Vec::new()
         }
-        fn active_tab_index(&mut self) -> usize {
-            0
+        fn active_page(&mut self) -> EditorPage {
+            EditorPage::Map
         }
     }
     impl editor_subscreens::EditorSubscreensHost for StubEditorHost {
@@ -638,8 +638,8 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         fn list_lines(&mut self, _control: u32) -> Vec<String> {
             Vec::new()
         }
-        fn active_tab_index(&mut self) -> usize {
-            5
+        fn active_page(&mut self) -> EditorPage {
+            EditorPage::Players
         }
     }
     impl editor_triggers::EditorTriggersHost for StubEditorHost {
@@ -770,8 +770,8 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn list_lines(&mut self, _control: u32) -> Vec<String> {
             vec!["Item 1".into()]
         }
-        fn active_tab_index(&mut self) -> usize {
-            2
+        fn active_page(&mut self) -> EditorPage {
+            EditorPage::Terrain
         }
     }
     impl editor_subscreens::EditorSubscreensHost for StubHost {
@@ -784,8 +784,8 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn list_lines(&mut self, _control: u32) -> Vec<String> {
             vec!["Item 1".into()]
         }
-        fn active_tab_index(&mut self) -> usize {
-            5
+        fn active_page(&mut self) -> EditorPage {
+            EditorPage::Players
         }
     }
     impl editor_triggers::EditorTriggersHost for StubHost {
@@ -835,12 +835,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     struct RealStringHost {
         seen: BTreeSet<u32>,
         missing: Vec<u32>,
-        active_tab: usize,
+        active_tab: EditorPage,
     }
 
     impl RealStringHost {
         fn new() -> Self {
-            Self { seen: BTreeSet::new(), missing: Vec::new(), active_tab: 0 }
+            Self { seen: BTreeSet::new(), missing: Vec::new(), active_tab: EditorPage::Map }
         }
 
         fn resolve(&mut self, id: u32) -> String {
@@ -872,7 +872,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn is_checked(&mut self, _control: u32) -> bool {
             false
         }
-        fn active_tab_index(&mut self) -> usize {
+        fn active_page(&mut self) -> EditorPage {
             self.active_tab
         }
     }
@@ -887,7 +887,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn list_lines(&mut self, _control: u32) -> Vec<String> {
             Vec::new()
         }
-        fn active_tab_index(&mut self) -> usize {
+        fn active_page(&mut self) -> EditorPage {
             self.active_tab
         }
     }
@@ -1479,7 +1479,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
 
     // Runtime Snapshot::read / Texts::read across the iced screens:
     // 1. Scenario Editor main shell (all 7 form tabs + EDITOR_TABS & TOOLBAR_BUTTONS help strings)
-    for tab in 0..7 {
+    for tab in EditorPage::ALL {
         host.active_tab = tab;
         let _ = scenario_editor::Snapshot::read(&mut host);
     }
@@ -1491,7 +1491,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     // 2. Scenario Editor sub-screens (Map, Players, Areas, Instructions, Groups, Tech)
-    for tab in 0..7 {
+    for tab in EditorPage::ALL {
         host.active_tab = tab;
         let _ = editor_subscreens::Snapshot::read(&mut host, sim_world);
     }

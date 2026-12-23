@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitHandle;
 
 fn w(x: f32, y: f32, z: f32, distance: f32, start_distance: f32) -> EeUnitsWaypoint {
     EeUnitsWaypoint { location: [x, y, z], distance, start_distance }
@@ -814,7 +815,7 @@ fn a_failed_search_at_the_start_tile_can_leave_a_crowded_fleet() {
         peer.rts.mTileX = 4;
         peer.rts.mTileY = 4;
         let (_, other) = world.units_mut().insert(peer, true);
-        world.map_mut().unwrap().tile_mut(4, 4).unwrap().add_unit_raw(other);
+        world.map_mut().unwrap().tile_mut(4, 4).unwrap().add_unit_raw(UnitHandle::from_u64(other).unwrap());
         world.units_mut().get_by_handle_mut(handle).unwrap().add_contact_head(other);
         let location = [15.5, 4.5, 0.];
         let assign = |world: &mut crate::World, location, auto_waypoint| {
@@ -919,7 +920,7 @@ fn fleet_approaches_an_occupied_berth_without_crossing_another_hull() {
         );
         let tail = |w: &mut crate::World| UnitStep::for_tick(w, handle).ship_continuation();
         assert_eq!(tail(&mut world).unwrap().last(), Some(&location));
-        world.map_mut().unwrap().tile_mut(21, 7).unwrap().add_unit_raw(other);
+        world.map_mut().unwrap().tile_mut(21, 7).unwrap().add_unit_raw(UnitHandle::from_u64(other).unwrap());
         let approach = tail(&mut world).unwrap();
         assert_eq!(approach.last(), Some(&[20.5, 7.5, 0.]));
         assert!(!approach.contains(&location));
@@ -969,7 +970,7 @@ fn stranded_fleet_uses_a_free_lane_once_and_keeps_its_berth() {
         let mut peer = Box::new(crate::world::Unit::new(true));
         peer.complex.mIsCollidable = 1;
         let (_, other) = world.units_mut().insert(peer, true);
-        world.map_mut().unwrap().tile_mut(3, 5).unwrap().add_unit_raw(other);
+        world.map_mut().unwrap().tile_mut(3, 5).unwrap().add_unit_raw(UnitHandle::from_u64(other).unwrap());
         assert!(UnitStep::for_tick(&mut world, handle).fleet_escape());
         let unit = world.units().get_by_handle(handle).unwrap();
         let path = unit.waypoints.as_deref().unwrap();
@@ -977,7 +978,7 @@ fn stranded_fleet_uses_a_free_lane_once_and_keeps_its_berth() {
         assert_eq!(path.back().unwrap().location, location);
         assert_eq!(unit.complex.mCollisionState, 1);
         assert!(!UnitStep::for_tick(&mut world, handle).fleet_escape());
-        world.map_mut().unwrap().tile_mut(5, 6).unwrap().add_unit_raw(other);
+        world.map_mut().unwrap().tile_mut(5, 6).unwrap().add_unit_raw(UnitHandle::from_u64(other).unwrap());
         assert!(!UnitStep::for_tick(&mut world, handle).fleet_escape());
     }
 }
@@ -1004,7 +1005,7 @@ fn fleet_takes_a_clear_berth_before_turning_toward_a_short_endpoint() {
         peer.complex.mIsCollidable = 1;
         peer.complex.mVelocity = 0.5;
         let (_, other) = world.units_mut().insert(peer, true);
-        world.map_mut().unwrap().tile_mut(4, 5).unwrap().add_unit_raw(other);
+        world.map_mut().unwrap().tile_mut(4, 5).unwrap().add_unit_raw(UnitHandle::from_u64(other).unwrap());
         assert!(UnitStep::for_tick(&mut world, handle).fleet_finish(location).is_none());
         // A fallback on the first playable row keeps its original approach
         // and gains a complete route to the assigned berth.

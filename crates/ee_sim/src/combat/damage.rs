@@ -606,7 +606,7 @@ impl Hit {
 /// The units on a tile, in the tile's order.
 pub(super) fn tile_occupants(world: &crate::World, x: i32, y: i32) -> Vec<UnitHandle> {
     let tile = world.map().and_then(|map| map.tile(x.into(), y.into()));
-    tile.map_or(Vec::new(), |tile| tile.units().iter().filter_map(|&unit| UnitHandle::from_u64(unit)).collect())
+    tile.map_or(Vec::new(), |tile| tile.unit_snapshot())
 }
 
 struct AreaMap<'w> {

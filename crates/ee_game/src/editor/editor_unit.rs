@@ -6,10 +6,8 @@
 //!
 //! Build and Cancel can reenter the tab. Release the model lock before calling the host.
 
-use std::sync::{
-    atomic::{AtomicI32, Ordering},
-    Arc,
-};
+use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle};
+use std::sync::Arc;
 
 pub mod build;
 pub mod classes;
@@ -18,6 +16,7 @@ pub mod status;
 use build::{BuildTool, PlaceChoice, Placing};
 
 use crate::editor::editor_object::selection::{Button, Gesture, Pointer, Selection};
+use crate::ui_runtime::world_form::FormKey;
 
 use crate::editor::editor_players::*;
 
@@ -222,27 +221,20 @@ impl UnitRotation {
 }
 
 /// The unit tab (`EESEUnit`).
-#[derive(Debug)]
 pub struct UnitTab {
     #[cfg(not(test))]
     pub(super) owner: &'static crate::sim_world::WorldCell,
     pub(super) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
-    /// The World has a copy while this tab is attached (`World::editor`).
-    under_mouse: AtomicI32,
     /// Owning form for model updates even while the active editor changes.
     #[cfg_attr(test, allow(dead_code))]
-    pub(crate) form: usize,
+    pub(crate) form: FormKey,
     /// The wall and the gate being built.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) tools: crate::input::mouse_modes::UnitTools,
     model: crate::editor::editor_form::SharedEditorModel,
-    pub mouse_click: usize,
-    pub lasso: usize,
-    pub place_unit: usize,
-    pub place_gate: usize,
-    pub place_wall: usize,
-    pub move_unit: usize,
-    pub rotate_units: usize,
+    /// The actions its placements post.
+    #[cfg(not(test))]
+    pub(crate) placements: crate::editor::editor_unit_ffi::Placements,
 }
 
 /// A single snapshot for the placement tools and the list they were built from.
@@ -257,18 +249,6 @@ pub(crate) struct UnitState {
     pub placing_wall: bool,
     pub placing_gate: bool,
     pub gate_held: bool,
-}
-
-/// The actions the tab keeps for its gestures and placements.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnitTool {
-    Click,
-    Lasso,
-    PlaceUnit,
-    PlaceGate,
-    PlaceWall,
-    Move,
-    Rotate,
 }
 
 /// The mouse buttons this frame. `pressed` and `released` are the changes, `down` the state.
@@ -286,7 +266,7 @@ pub struct MouseButtons {
 /// The unit under the mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Picked {
-    pub id: i32,
+    pub id: SavedUnitId,
     pub gate: bool,
 }
 
@@ -297,39 +277,32 @@ pub struct ClassEntry {
     pub flags: i32,
 }
 
-/// The tab's world, build tools, mouse and action queue. A `line` is one of the tab's class list, an `action` one
-/// that [`UnitHost::make_action`] made, a `player` a slot in the world.
+/// The tab's world, build tools, mouse and action queue. A `line` is one of the tab's class list, a `player` a
+/// slot in the world.
 pub trait UnitHost {
-    fn make_action(&mut self, tool: UnitTool, sim_world: &mut ee_sim::World) -> usize;
-    fn release_action(&mut self, action: usize);
-
     /// Place the build tool's wall or gate for the player.
-    fn place_wall(&mut self, action: usize, player: i32, sim_world: &mut ee_sim::World);
-    fn place_gate(&mut self, action: usize, player: i32, sim_world: &mut ee_sim::World);
-    fn place_unit(&mut self, action: usize, player: i32, sim_world: &mut ee_sim::World);
-    /// Whether the move action holds a unit, and what becomes of it.
-    fn is_moving(&mut self, action: usize) -> bool;
-    fn pick_up(&mut self, action: usize, unit: i32, sim_world: &mut ee_sim::World);
-    fn put_down(&mut self, action: usize, sim_world: &mut ee_sim::World);
-    fn cancel_move(&mut self, action: usize, sim_world: &mut ee_sim::World);
+    fn place_wall(&mut self, player: PlayerId);
+    fn place_gate(&mut self, player: PlayerId, sim_world: &mut ee_sim::World);
+    fn place_unit(&mut self, player: PlayerId, sim_world: &mut ee_sim::World);
+    /// Whether a unit is being moved, and what becomes of it.
+    fn is_moving(&mut self) -> bool;
+    fn pick_up(&mut self, unit: SavedUnitId, sim_world: &mut ee_sim::World);
+    fn put_down(&mut self, sim_world: &mut ee_sim::World);
+    fn cancel_move(&mut self, sim_world: &mut ee_sim::World);
 
     /// Whether the player may place the line's class, and as what.
-    fn place_choice(&mut self, player: i32, line: usize, sim_world: &ee_sim::World) -> PlaceChoice;
+    fn place_choice(&mut self, player: PlayerId, line: usize, sim_world: &ee_sim::World) -> PlaceChoice;
     /// Set a build tool from the line's class and start it for the player.
-    fn start_build(&mut self, tool: BuildTool, player: i32, line: usize, sim_world: &mut ee_sim::World);
+    fn start_build(&mut self, tool: BuildTool, player: PlayerId, line: usize, sim_world: &mut ee_sim::World);
     fn cancel_build(&mut self, tool: BuildTool, sim_world: &mut ee_sim::World);
     /// A build tool follows the mouse.
     fn move_build(&mut self, tool: BuildTool, at: ee_base::math::types::Ge2DPoint, sim_world: &mut ee_sim::World);
     /// Lift a gate to place it again: the tool set from it, the gate killed, the tool started.
-    fn hold_gate(&mut self, unit: i32, sim_world: &mut ee_sim::World);
-    /// The player object a cancelled tool was placing for.
-    fn build_player(&mut self, tool: BuildTool, sim_world: &ee_sim::World) -> usize;
-    /// Unload the media of a cancelled tool's class for that player.
-    fn unload_build_media(&mut self, tool: BuildTool, player: usize, sim_world: &mut ee_sim::World);
+    fn hold_gate(&mut self, unit: SavedUnitId, sim_world: &mut ee_sim::World);
     /// Restore the colour of the walls the gate tool highlighted.
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World);
     /// Have the load thread make the ghost of the line's class.
-    fn post_ghost(&mut self, line: usize, player_id: i32, sim_world: &mut ee_sim::World);
+    fn post_ghost(&mut self, line: usize, player: PlayerId, sim_world: &mut ee_sim::World);
     fn preview(&mut self, what: Placing, sim_world: &mut ee_sim::World);
     fn clear_ghosts(&mut self, sim_world: &mut ee_sim::World);
     /// Hold or let go the section the ghosts are kept in.
@@ -346,7 +319,6 @@ pub trait UnitHost {
 
     fn command_press(
         &mut self,
-        listener: usize,
         at: ee_base::math::types::Ge2DPoint,
         sim_world: &mut ee_sim::World,
     ) -> Option<ee_base::math::types::Ge3DPoint>;
@@ -356,22 +328,18 @@ pub trait UnitHost {
         at: ee_base::math::types::Ge2DPoint,
         height: f32,
     ) -> (Option<ee_base::math::types::Ge3DPoint>, f32);
-    fn rotate_units(&mut self, action: usize, angle: f32);
+    fn rotate_units(&mut self, angle: f32);
     fn delete_at_mouse(&mut self, sim_world: &mut ee_sim::World);
     fn unit_view(&mut self) -> ee_base::math::types::GeRectangle;
     fn selection_bounds(&mut self, rect: Option<ee_base::math::types::GeRectangle>);
-    fn select_world(
-        &mut self,
-        action: usize,
-        rect: Option<ee_base::math::types::GeRectangle>,
-        sim_world: &mut ee_sim::World,
-    );
+    /// A click selects what is under the mouse, a lasso what is in its rectangle.
+    fn select_world(&mut self, rect: Option<ee_base::math::types::GeRectangle>, sim_world: &mut ee_sim::World);
 
     fn clear_selection(&mut self, sim_world: &mut ee_sim::World);
     /// Delete the current player's selected units, with their groups when `group`.
     fn delete_selection(&mut self, group: bool, sim_world: &mut ee_sim::World);
     fn selected_count(&mut self, sim_world: &ee_sim::World) -> i32;
-    fn unit_status(&mut self, unit: usize, sim_world: &ee_sim::World) -> status::UnitStatus;
+    fn unit_status(&mut self, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> status::UnitStatus;
     /// The cargo of a selected unit: its size, and an item's unit id and name.
     fn cargo_count(&mut self, carrier: i32, sim_world: &ee_sim::World) -> i32;
     fn cargo_row(&mut self, carrier: i32, index: i32, sim_world: &ee_sim::World) -> Option<(u32, Vec<u8>)>;
@@ -414,47 +382,30 @@ impl UnitTab {
         self.model.lock().unit_state
     }
 
-    pub(crate) fn under_mouse(&self) -> i32 {
-        self.under_mouse.load(Ordering::Acquire)
-    }
-
-    /// Placing a unit on a transport reads it from the World.
-    pub(crate) fn set_under_mouse(&self, id: i32, sim_world: &mut ee_sim::World) {
-        self.under_mouse.store(id, Ordering::Release);
-        sim_world.editor.unit_under_mouse = id;
-    }
-
     /// Create the placement tools while preserving the form's logical control slots.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new<H: UnitHost + ?Sized>(
-        h: &mut H,
+    pub(crate) fn new(
+        view: ee_base::math::types::GeRectangle,
         tools: crate::input::mouse_modes::UnitTools,
-        form: usize,
+        form: FormKey,
         index: &mut u32,
         model: crate::editor::editor_form::SharedEditorModel,
         session: Arc<ee_sim::world::game_hooks::SharedWorld>,
         #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
-        sim_world: &mut ee_sim::World,
+        #[cfg(not(test))] placements: crate::editor::editor_unit_ffi::Placements,
     ) -> UnitTab {
-        let mut u = UnitTab {
+        let u = UnitTab {
             #[cfg(not(test))]
             owner,
             form,
             model,
             tools,
             session,
-            under_mouse: AtomicI32::new(-1),
-            mouse_click: 0,
-            lasso: 0,
-            place_unit: 0,
-            place_gate: 0,
-            place_wall: 0,
-            move_unit: 0,
-            rotate_units: 0,
+            #[cfg(not(test))]
+            placements,
         };
         // The model owns the first seventeen logical slots, through the rotation arrow.
         // The two gestures retain their logical slots for the replay adapter.
-        let view = h.unit_view();
         let command = crate::input::command_units::gesture::Gesture::new(
             *index + 18,
             view,
@@ -471,48 +422,27 @@ impl UnitTab {
             model.unit_command = command;
         }
         let next = *index + 19;
-        u.mouse_click = h.make_action(UnitTool::Click, sim_world);
-        u.lasso = h.make_action(UnitTool::Lasso, sim_world);
-        u.place_unit = h.make_action(UnitTool::PlaceUnit, sim_world);
-        u.place_gate = h.make_action(UnitTool::PlaceGate, sim_world);
-        u.place_wall = h.make_action(UnitTool::PlaceWall, sim_world);
-        u.move_unit = h.make_action(UnitTool::Move, sim_world);
-        u.rotate_units = h.make_action(UnitTool::Rotate, sim_world);
         u.show_cargo(false);
         *index = next + status::SLOTS;
         u
     }
 
-    /// Cancel outstanding gestures and release the placement and selection actions.
+    /// Cancel outstanding gestures. The placement actions go with the tab.
     pub fn destroy<H: UnitHost + ?Sized>(&self, h: &mut H) {
         self.release_gestures(h);
-        for a in [
-            self.mouse_click,
-            self.lasso,
-            self.place_unit,
-            self.place_gate,
-            self.place_wall,
-            self.move_unit,
-            self.rotate_units,
-        ] {
-            h.release_action(a);
-        }
     }
 
     /// The player the tab places for: 0 with World checked, else the player combo's line + 1.
-    pub fn current_player(&self) -> i32 {
+    pub fn current_player(&self) -> PlayerId {
         let state = self.model.lock();
-        if state.unit_filters.world {
-            0
-        } else {
-            state.player_selector.index() as i32 + 1
-        }
+        let slot = if state.unit_filters.world { 0 } else { state.player_selector.index() + 1 };
+        PlayerId::from_index(slot).expect("a player slot")
     }
 
     /// `PlaceWall`: the wall from the build tool's start to its end for the tab's player.
-    pub fn place_wall<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn place_wall<H: UnitHost + ?Sized>(&self, h: &mut H) {
         let player = self.current_player();
-        h.place_wall(self.place_wall, player, sim_world);
+        h.place_wall(player);
     }
 
     /// `EndWall`: the ghosts cleared, the placement ended.
@@ -529,9 +459,6 @@ impl UnitTab {
     /// The original's early-out tested the move action, never NULL: it always runs.
     pub fn update<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let state = self.state();
-        if !state.placing && self.move_unit == 0 {
-            return;
-        }
         let what = if state.placing_wall {
             Placing::Wall
         } else if state.placing_gate {
@@ -545,7 +472,7 @@ impl UnitTab {
     /// `PlaceGate`: the gate on the build tool's tile and direction for the tab's player.
     pub fn place_gate<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         let player = self.current_player();
-        h.place_gate(self.place_gate, player, sim_world);
+        h.place_gate(player, sim_world);
     }
 
     /// `EndGate`: the ghosts cleared, the placement ended, the player's walls' colour restored.
@@ -558,22 +485,6 @@ impl UnitTab {
             model.unit_state.gate_held = false;
         }
         h.clear_gate_highlights(sim_world);
-    }
-
-    /// The gate tool's `Cancel` (`gate` the C++ `EESEUIBuildGate`): its player read, `EndGate`, the gate class's
-    /// media unloaded for that player.
-    pub fn cancel_gate<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        let player = h.build_player(BuildTool::Gate, sim_world);
-        self.end_gate(h, sim_world);
-        h.unload_build_media(BuildTool::Gate, player, sim_world);
-    }
-
-    /// The wall tool's `Cancel`: its player read, `EndWall`, the wall
-    /// technology's class media unloaded for that player.
-    pub fn cancel_wall<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        let player = h.build_player(BuildTool::Wall, sim_world);
-        self.end_wall(h, sim_world);
-        h.unload_build_media(BuildTool::Wall, player, sim_world);
     }
 
     /// `ReselectUnitType`: the list's class picked again while placing.
@@ -591,9 +502,9 @@ impl UnitTab {
         self.model.lock().player_selector.visible = false;
         h.redraw();
         h.clear_selection(sim_world);
-        self.set_under_mouse(-1, sim_world);
-        if h.is_moving(self.move_unit) {
-            h.cancel_move(self.move_unit, sim_world);
+        sim_world.editor.unit_under_mouse = None;
+        if h.is_moving() {
+            h.cancel_move(sim_world);
         }
         {
             let mut model = self.model.lock();
@@ -606,11 +517,16 @@ impl UnitTab {
         self.model.lock().cargo.shown = show;
     }
 
-    /// `ShowUnitStatus`: the upgrade panel shows the unit (0: none).
-    pub fn show_unit_status<H: UnitHost + ?Sized>(&self, h: &mut H, unit: usize, sim_world: &ee_sim::World) {
+    /// `ShowUnitStatus`: the upgrade panel shows the unit.
+    pub fn show_unit_status<H: UnitHost + ?Sized>(
+        &self,
+        h: &mut H,
+        unit: Option<UnitHandle>,
+        sim_world: &ee_sim::World,
+    ) {
         let mut panel = h.unit_status(unit, sim_world);
         let mut state = self.model.lock();
-        if unit == 0 {
+        if unit.is_none() {
             // Hiding the old label did not clear its line.
             panel.name.clone_from(&state.unit_status.name);
         }
@@ -645,9 +561,7 @@ impl UnitTab {
         h.clear_ghosts(sim_world);
         let player = self.current_player();
         let choice = h.place_choice(player, line, sim_world);
-        if !choice.placeable {
-            return;
-        }
+        let Some(owner) = choice.player.filter(|_| choice.placeable) else { return };
         let tool = match choice.kind {
             Placing::Unit => None,
             Placing::Wall => Some(BuildTool::Wall),
@@ -666,7 +580,7 @@ impl UnitTab {
         if let Some(tool) = tool {
             h.start_build(tool, player, line, sim_world);
         }
-        h.post_ghost(line, choice.player_id, sim_world);
+        h.post_ghost(line, owner, sim_world);
     }
 
     fn cancel_builds<H: UnitHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
@@ -762,7 +676,7 @@ impl UnitTab {
             // UpdateMouse also runs while stationary. Dispatch a rotation only
             // when the drag changes direction, including its first facing.
             if let Some(changed) = angle.filter(|&yaw| previous != Some(yaw)) {
-                h.rotate_units(self.rotate_units, changed);
+                h.rotate_units(changed);
             } else if released && angle.is_none() {
                 h.delete_at_mouse(sim_world);
             }
@@ -779,15 +693,15 @@ impl UnitTab {
             let gesture = self.model.lock().unit_selection.update(point, input);
             if let Some(action) = gesture {
                 match action {
-                    Gesture::Click(..) => h.select_world(self.mouse_click, None, sim_world),
-                    Gesture::Box(_, rect) => h.select_world(self.lasso, Some(rect), sim_world),
+                    Gesture::Click(..) => h.select_world(None, sim_world),
+                    Gesture::Box(_, rect) => h.select_world(Some(rect), sim_world),
                     _ => {}
                 }
                 h.selection_bounds(None);
             }
             return;
         }
-        let moving = h.is_moving(self.move_unit);
+        let moving = h.is_moving();
         if !self.state().placing && !moving {
             if !h.in_view(point) {
                 return;
@@ -796,7 +710,7 @@ impl UnitTab {
             if buttons.left_double {
                 let Some(unit) = h.pick(point, sim_world) else { return };
                 if !unit.gate {
-                    h.pick_up(self.move_unit, unit.id, sim_world);
+                    h.pick_up(unit.id, sim_world);
                 } else {
                     {
                         let mut model = self.model.lock();
@@ -818,7 +732,7 @@ impl UnitTab {
                 return;
             }
             if buttons.right_pressed {
-                if let Some(origin) = h.command_press(self.mouse_click, point, sim_world) {
+                if let Some(origin) = h.command_press(point, sim_world) {
                     self.model.lock().unit_command.begin(point, origin, true);
                 }
             }
@@ -828,25 +742,25 @@ impl UnitTab {
         if !state.placing_wall && !state.placing_gate {
             h.lock_ghosts(true);
             let unit = h.pick(point, sim_world);
-            self.set_under_mouse(unit.map_or(-1, |unit| unit.id), sim_world);
+            sim_world.editor.unit_under_mouse = unit.map(|unit| unit.id);
             if h.in_view(point) {
                 let buttons = h.mouse();
                 if buttons.left_pressed {
                     let player = self.current_player();
                     if self.state().placing {
-                        h.place_unit(self.place_unit, player, sim_world);
+                        h.place_unit(player, sim_world);
                     } else {
-                        h.put_down(self.move_unit, sim_world);
-                        self.set_under_mouse(-1, sim_world);
+                        h.put_down(sim_world);
+                        sim_world.editor.unit_under_mouse = None;
                     }
                 } else if buttons.right_released {
                     h.clear_ghosts(sim_world);
-                    self.set_under_mouse(-1, sim_world);
+                    sim_world.editor.unit_under_mouse = None;
                     {
                         let mut model = self.model.lock();
                         model.unit_state.placing = false;
                     }
-                    h.cancel_move(self.move_unit, sim_world);
+                    h.cancel_move(sim_world);
                 }
             }
             h.lock_ghosts(false);
@@ -886,22 +800,18 @@ mod tests {
     /// What the tab changed or asked for. Plain reads are answered and not recorded.
     #[derive(Clone, Debug, PartialEq)]
     enum Event {
-        MakeAction(UnitTool),
-        Release(usize),
-        PlaceWall(i32),
-        PlaceGate(i32),
-        PlaceUnit(i32),
-        PickUp(i32),
+        PlaceWall(usize),
+        PlaceGate(usize),
+        PlaceUnit(usize),
+        PickUp(u32),
         PutDown,
         CancelMove,
-        StartBuild(BuildTool, i32, usize),
+        StartBuild(BuildTool, usize, usize),
         CancelBuild(BuildTool),
         MoveBuild(BuildTool),
-        HoldGate(i32),
-        BuildPlayer(BuildTool),
-        UnloadMedia(BuildTool),
+        HoldGate(u32),
         GateHighlights,
-        PostGhost(usize, i32),
+        PostGhost(usize, usize),
         Preview(Placing),
         ClearGhosts,
         Lock(bool),
@@ -931,13 +841,12 @@ mod tests {
     /// A recording host: the classes, the selection, the mouse and what a pick answers.
     #[derive(Default)]
     struct Rec {
-        next: usize,
         classes: Vec<i32>,
         place: Option<PlaceChoice>,
-        rotations: Vec<(usize, f32)>,
+        rotations: Vec<f32>,
         deletions: usize,
         capture: bool,
-        selections: Vec<(usize, Option<GeRectangle>)>,
+        selections: Vec<Option<GeRectangle>>,
         cargo: Vec<i32>,
         buttons: MouseButtons,
         delete: Option<bool>,
@@ -946,40 +855,32 @@ mod tests {
     }
 
     impl UnitHost for Rec {
-        fn make_action(&mut self, tool: UnitTool, _: &mut ee_sim::World) -> usize {
-            self.next += 1;
-            self.log.push(Event::MakeAction(tool));
-            8000 + self.next
+        fn place_wall(&mut self, player: PlayerId) {
+            self.log.push(Event::PlaceWall(player.index()));
         }
-        fn release_action(&mut self, action: usize) {
-            self.log.push(Event::Release(action));
+        fn place_gate(&mut self, player: PlayerId, _: &mut ee_sim::World) {
+            self.log.push(Event::PlaceGate(player.index()));
         }
-        fn place_wall(&mut self, _: usize, player: i32, _: &mut ee_sim::World) {
-            self.log.push(Event::PlaceWall(player));
+        fn place_unit(&mut self, player: PlayerId, _: &mut ee_sim::World) {
+            self.log.push(Event::PlaceUnit(player.index()));
         }
-        fn place_gate(&mut self, _: usize, player: i32, _: &mut ee_sim::World) {
-            self.log.push(Event::PlaceGate(player));
-        }
-        fn place_unit(&mut self, _: usize, player: i32, _: &mut ee_sim::World) {
-            self.log.push(Event::PlaceUnit(player));
-        }
-        fn is_moving(&mut self, _: usize) -> bool {
+        fn is_moving(&mut self) -> bool {
             false
         }
-        fn pick_up(&mut self, _: usize, unit: i32, _: &mut ee_sim::World) {
-            self.log.push(Event::PickUp(unit));
+        fn pick_up(&mut self, unit: SavedUnitId, _: &mut ee_sim::World) {
+            self.log.push(Event::PickUp(unit.raw()));
         }
-        fn put_down(&mut self, _: usize, _: &mut ee_sim::World) {
+        fn put_down(&mut self, _: &mut ee_sim::World) {
             self.log.push(Event::PutDown);
         }
-        fn cancel_move(&mut self, _: usize, _: &mut ee_sim::World) {
+        fn cancel_move(&mut self, _: &mut ee_sim::World) {
             self.log.push(Event::CancelMove);
         }
-        fn place_choice(&mut self, _: i32, _: usize, _: &ee_sim::World) -> PlaceChoice {
+        fn place_choice(&mut self, _: PlayerId, _: usize, _: &ee_sim::World) -> PlaceChoice {
             self.place.expect("a choice to answer")
         }
-        fn start_build(&mut self, tool: BuildTool, player: i32, line: usize, _: &mut ee_sim::World) {
-            self.log.push(Event::StartBuild(tool, player, line));
+        fn start_build(&mut self, tool: BuildTool, player: PlayerId, line: usize, _: &mut ee_sim::World) {
+            self.log.push(Event::StartBuild(tool, player.index(), line));
         }
         fn cancel_build(&mut self, tool: BuildTool, _: &mut ee_sim::World) {
             self.log.push(Event::CancelBuild(tool));
@@ -987,21 +888,14 @@ mod tests {
         fn move_build(&mut self, tool: BuildTool, _: Ge2DPoint, _: &mut ee_sim::World) {
             self.log.push(Event::MoveBuild(tool));
         }
-        fn hold_gate(&mut self, unit: i32, _: &mut ee_sim::World) {
-            self.log.push(Event::HoldGate(unit));
-        }
-        fn build_player(&mut self, tool: BuildTool, _: &ee_sim::World) -> usize {
-            self.log.push(Event::BuildPlayer(tool));
-            0
-        }
-        fn unload_build_media(&mut self, tool: BuildTool, _: usize, _: &mut ee_sim::World) {
-            self.log.push(Event::UnloadMedia(tool));
+        fn hold_gate(&mut self, unit: SavedUnitId, _: &mut ee_sim::World) {
+            self.log.push(Event::HoldGate(unit.raw()));
         }
         fn clear_gate_highlights(&mut self, _: &mut ee_sim::World) {
             self.log.push(Event::GateHighlights);
         }
-        fn post_ghost(&mut self, line: usize, player_id: i32, _: &mut ee_sim::World) {
-            self.log.push(Event::PostGhost(line, player_id));
+        fn post_ghost(&mut self, line: usize, player: PlayerId, _: &mut ee_sim::World) {
+            self.log.push(Event::PostGhost(line, player.index()));
         }
         fn preview(&mut self, what: Placing, _: &mut ee_sim::World) {
             self.log.push(Event::Preview(what));
@@ -1030,15 +924,15 @@ mod tests {
         fn delete_pressed(&mut self) -> Option<bool> {
             self.delete
         }
-        fn command_press(&mut self, _: usize, at: Ge2DPoint, _: &mut ee_sim::World) -> Option<Ge3DPoint> {
+        fn command_press(&mut self, at: Ge2DPoint, _: &mut ee_sim::World) -> Option<Ge3DPoint> {
             (at.x > 250.0).then_some(Ge3DPoint { x: at.x, y: at.y, z: 4.0 })
         }
         fn command_target(&mut self, at: Ge2DPoint, height: f32) -> (Option<Ge3DPoint>, f32) {
             assert_eq!(height, 4.0);
             (Some(Ge3DPoint { x: at.x, y: at.y, z: height }), 1000.)
         }
-        fn rotate_units(&mut self, action: usize, angle: f32) {
-            self.rotations.push((action, angle));
+        fn rotate_units(&mut self, angle: f32) {
+            self.rotations.push(angle);
         }
         fn delete_at_mouse(&mut self, _: &mut ee_sim::World) {
             self.deletions += 1;
@@ -1049,8 +943,8 @@ mod tests {
         fn selection_bounds(&mut self, rect: Option<GeRectangle>) {
             self.capture = rect.is_some();
         }
-        fn select_world(&mut self, action: usize, rect: Option<GeRectangle>, _: &mut ee_sim::World) {
-            self.selections.push((action, rect));
+        fn select_world(&mut self, rect: Option<GeRectangle>, _: &mut ee_sim::World) {
+            self.selections.push(rect);
         }
         fn clear_selection(&mut self, _: &mut ee_sim::World) {
             self.log.push(Event::ClearSelection);
@@ -1061,7 +955,7 @@ mod tests {
         fn selected_count(&mut self, _: &ee_sim::World) -> i32 {
             self.cargo.len() as i32
         }
-        fn unit_status(&mut self, _: usize, _: &ee_sim::World) -> status::UnitStatus {
+        fn unit_status(&mut self, _: Option<UnitHandle>, _: &ee_sim::World) -> status::UnitStatus {
             Default::default()
         }
         fn cargo_count(&mut self, carrier: i32, _: &ee_sim::World) -> i32 {
@@ -1081,17 +975,16 @@ mod tests {
         }
     }
 
-    fn tab(r: &mut Rec, sim_world: &mut ee_sim::World) -> UnitTab {
+    fn tab(r: &mut Rec) -> UnitTab {
         let mut index = 55;
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
         let u = UnitTab::new(
-            r,
+            r.unit_view(),
             crate::input::mouse_modes::UnitTools::new(),
-            2,
+            FormKey::from_word(2).unwrap(),
             &mut index,
             Default::default(),
             session.clone(),
-            sim_world,
         );
         assert!(Arc::ptr_eq(&u.session, &session));
         u.model.lock().player_selector.reset(3);
@@ -1104,11 +997,12 @@ mod tests {
     fn the_constructor_makes_the_controls_in_order_at_their_indexes() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
+        let u = tab(&mut r);
         assert_eq!(u.model.lock().unit_command.slot, Some(73));
         assert_eq!((u.get_layer(), u.get_sort_mode()), (1, 0));
         assert!(!u.model.lock().cargo.shown);
-        assert_eq!((u.state().layer, u.state().sort_mode, u.state().type_mode, u.under_mouse()), (2, 3, 6, -1));
+        assert_eq!((u.state().layer, u.state().sort_mode, u.state().type_mode), (2, 3, 6));
+        assert_eq!(sim_world.editor.unit_under_mouse, None);
     }
 
     #[test]
@@ -1157,8 +1051,8 @@ mod tests {
     fn palette_changes_refresh_only_the_owning_editor() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
-        let other = tab(&mut Rec::default(), sim_world);
+        let u = tab(&mut r);
+        let other = tab(&mut Rec::default());
         let s = EE_SCREENS_SEUN_CLASS_SELECTABLE | EE_SCREENS_SEUN_CLASS_PLAYER;
         r.classes = vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA];
         u.refresh_unit_list(&mut r, sim_world);
@@ -1191,7 +1085,7 @@ mod tests {
     fn refresh_lists_only_on_a_change_and_selects_the_first_line() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
+        let u = tab(&mut r);
         let s = EE_SCREENS_SEUN_CLASS_SELECTABLE | EE_SCREENS_SEUN_CLASS_PLAYER;
         r.classes =
             vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA, s, s | EE_SCREENS_SEUN_CLASS_LAND];
@@ -1209,14 +1103,14 @@ mod tests {
         u.refresh_unit_list(&mut r, sim_world);
         assert!(u.model.lock().unit_classes.ids.as_ref().is_empty());
         assert!(!u.model.lock().player_selector.visible);
-        assert_eq!(u.current_player(), 0);
+        assert_eq!(u.current_player().index(), 0);
         UnitFilter::Players.select(&mut u.model.lock().unit_filters);
         for filter in UnitFilter::SORTS {
             r.log.clear();
             filter.select(&mut u.model.lock().unit_filters);
             u.refresh_unit_list(&mut r, sim_world);
             assert!(u.model.lock().player_selector.visible);
-            assert_eq!(u.current_player(), 3);
+            assert_eq!(u.current_player().index(), 3);
         }
     }
 
@@ -1224,7 +1118,7 @@ mod tests {
     fn selecting_a_class_starts_the_right_placement() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
+        let u = tab(&mut r);
         u.select_unit_type(&mut r, sim_world);
         assert!(!u.state().placing);
         {
@@ -1232,16 +1126,16 @@ mod tests {
             classes.ids = (0..5).collect();
             assert!(classes.select(4));
         }
-        r.place = Some(PlaceChoice { player_id: 3, placeable: false, kind: Placing::Unit });
+        r.place = Some(PlaceChoice { player: PlayerId::new(3), placeable: false, kind: Placing::Unit });
         u.select_unit_type(&mut r, sim_world);
         assert!(!u.state().placing);
-        r.place = Some(PlaceChoice { player_id: 3, placeable: true, kind: Placing::Wall });
+        r.place = Some(PlaceChoice { player: PlayerId::new(3), placeable: true, kind: Placing::Wall });
         r.log.clear();
         u.select_unit_type(&mut r, sim_world);
         assert!(u.state().placing && u.state().placing_wall && !u.state().placing_gate);
         assert_eq!(r.log, [Event::ClearGhosts, Event::StartBuild(BuildTool::Wall, 3, 4), Event::PostGhost(4, 3)]);
         // a gate next: the wall tool cancelled first
-        r.place = Some(PlaceChoice { player_id: 3, placeable: true, kind: Placing::Gate });
+        r.place = Some(PlaceChoice { player: PlayerId::new(3), placeable: true, kind: Placing::Gate });
         r.log.clear();
         u.select_unit_type(&mut r, sim_world);
         assert_eq!(
@@ -1262,7 +1156,7 @@ mod tests {
     fn the_cargo_keeps_its_line_or_takes_the_last() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
+        let u = tab(&mut r);
         r.cargo = vec![2, 0, 1];
         u.show_cargo(true);
         u.update_selection(&mut r, sim_world);
@@ -1282,34 +1176,23 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_cancel_reads_the_player_ends_then_unloads() {
+    fn ending_a_tool_clears_its_ghosts_and_a_gate_restores_the_walls() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
+        let u = tab(&mut r);
         r.log.clear();
-        u.cancel_gate(&mut r, sim_world);
-        assert_eq!(
-            r.log,
-            [
-                Event::BuildPlayer(BuildTool::Gate),
-                Event::ClearGhosts,
-                Event::GateHighlights,
-                Event::UnloadMedia(BuildTool::Gate),
-            ]
-        );
+        u.end_gate(&mut r, sim_world);
+        assert_eq!(r.log, [Event::ClearGhosts, Event::GateHighlights]);
         r.log.clear();
-        u.cancel_wall(&mut r, sim_world);
-        assert_eq!(
-            r.log,
-            [Event::BuildPlayer(BuildTool::Wall), Event::ClearGhosts, Event::UnloadMedia(BuildTool::Wall)]
-        );
+        u.end_wall(&mut r, sim_world);
+        assert_eq!(r.log, [Event::ClearGhosts]);
     }
 
     #[test]
     fn clicks_and_lassos_release_once_and_leaving_cancels_the_gesture() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
+        let u = tab(&mut r);
         let mut move_to = |host: &mut Rec, buttons, x, y| {
             host.buttons = buttons;
             u.mouse_move(host, x, y, sim_world);
@@ -1318,13 +1201,12 @@ mod tests {
         assert!(r.capture);
         move_to(&mut r, L_RELEASED, 301.0, 81.0);
         assert!(!r.capture);
-        assert_eq!(r.selections, [(u.mouse_click, None)]);
+        assert_eq!(r.selections, [None]);
         move_to(&mut r, L_PRESSED, 300.0, 80.0);
         move_to(&mut r, L_DOWN, 100.0, 700.0);
         assert!(u.model.lock().unit_selection.outline().is_some());
         move_to(&mut r, L_RELEASED, 100.0, 700.0);
-        assert_eq!(r.selections[1].0, u.lasso);
-        assert_eq!(r.selections[1].1.unwrap().left, 225.0);
+        assert_eq!(r.selections[1].unwrap().left, 225.0);
         move_to(&mut r, L_PRESSED, 300.0, 80.0);
         u.leave(&mut r, sim_world);
         assert!(!r.capture);
@@ -1335,7 +1217,7 @@ mod tests {
     fn right_click_deletes_but_turning_and_losing_capture_do_not() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
+        let u = tab(&mut r);
         let mut move_to = |host: &mut Rec, buttons, x| {
             host.buttons = buttons;
             u.mouse_move(host, x, 100., sim_world);
@@ -1347,8 +1229,7 @@ mod tests {
         assert_eq!(r.deletions, 1);
         move_to(&mut r, R_PRESSED, 300.);
         move_to(&mut r, R_DOWN, 335.);
-        assert_eq!(r.rotations[0].0, u.rotate_units);
-        assert_eq!(Some(r.rotations[0].1), u.model.lock().unit_command.facing);
+        assert_eq!(Some(r.rotations[0]), u.model.lock().unit_command.facing);
         move_to(&mut r, R_DOWN, 335.);
         move_to(&mut r, R_RELEASED, 301.);
         assert_eq!(r.rotations.len(), 1);
@@ -1366,8 +1247,8 @@ mod tests {
     fn the_mouse_places_cancels_and_holds_gates() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
-        r.pick = Some(Picked { id: 77, gate: true });
+        let u = tab(&mut r);
+        r.pick = Some(Picked { id: SavedUnitId::new(77), gate: true });
         r.buttons = L_DOUBLE;
         u.mouse_move(&mut r, 300.0, 200.0, sim_world);
         assert!(u.state().placing && u.state().placing_gate && u.state().gate_held);
@@ -1384,42 +1265,45 @@ mod tests {
         r.buttons = L_PRESSED;
         r.log.clear();
         u.mouse_move(&mut r, 300.0, 200.0, sim_world);
-        assert_eq!(u.under_mouse(), 77);
+        assert_eq!(sim_world.editor.unit_under_mouse, Some(SavedUnitId::new(77)));
         assert_eq!(r.log, [Event::Lock(true), Event::PlaceUnit(3), Event::Lock(false)]);
         r.buttons = R_RELEASED;
         u.mouse_move(&mut r, 300.0, 200.0, sim_world);
         assert!(!u.state().placing);
-        assert_eq!(u.under_mouse(), -1);
+        assert_eq!(sim_world.editor.unit_under_mouse, None);
     }
 
     #[test]
-    fn placement_snapshot_retains_transport_id_and_clears_on_leave() {
+    fn leaving_the_tab_forgets_the_unit_under_the_mouse() {
         let sim_world = &mut ee_sim::World::new();
         fn shared<T: Send + Sync>() {}
         shared::<UnitTab>();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
-        u.set_under_mouse(73, sim_world);
-        assert_eq!(u.under_mouse(), 73);
+        let u = tab(&mut r);
+        sim_world.editor.unit_under_mouse = Some(SavedUnitId::new(73));
         u.leave(&mut r, sim_world);
-        assert_eq!(u.under_mouse(), -1);
+        assert_eq!(sim_world.editor.unit_under_mouse, None);
     }
 
     #[test]
-    fn the_destructor_releases_everything_once() {
+    fn destroying_the_tab_lets_an_open_gesture_go() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
+        let u = tab(&mut r);
+        r.buttons = L_PRESSED;
+        u.mouse_move(&mut r, 300.0, 80.0, sim_world);
+        assert!(r.capture && u.model.lock().unit_selection.active());
         r.log.clear();
         u.destroy(&mut r);
-        assert_eq!(r.log, (8001..=8007).map(Event::Release).collect::<Vec<_>>());
+        assert!(!r.capture && !u.model.lock().unit_selection.active());
+        assert!(r.log.is_empty() && r.selections.is_empty());
     }
 
     #[test]
     fn delete_removes_the_selection_and_shift_its_groups() {
         let sim_world = &mut ee_sim::World::new();
         let mut r = Rec::default();
-        let u = tab(&mut r, sim_world);
+        let u = tab(&mut r);
         r.log.clear();
         r.delete = Some(true);
         u.update_keys(&mut r, sim_world);

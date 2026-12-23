@@ -881,9 +881,6 @@ shims! {
     fn set_game_state_load_type(load_type: i32) = es_direct::set_game_state_load_type;
     fn load_scenario_name_from_spec(spec: FileHandle) = es_direct::load_scenario_name_from_spec;
     fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) = ui15a_direct::pgs_send;
-    fn pdcs_name_reset() = str_direct::pdcs_name_reset;
-    fn pdcs_upgrades_clear() = civ_direct2::pdcs_upgrades_clear;
-    @sim_world:&ee_sim::World; fn pdcs_load(file: EeScreensShimText) -> u32 = civ_direct2::pdcs_load;
     // EEScreens.cpp's more calls (game_calls_more.rs)
     fn player_event_new() -> usize = ui15a_direct::player_event_new;
     @world_cell: &crate::sim_world::WorldCell; fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
@@ -922,7 +919,7 @@ shims! {
     fn pgs_campaign_set_description(text: EeScreensShimText) = es_direct::pgs_campaign_set_description;
     @sim_world: &ee_sim::World; fn lobby_options_read_lock() = es_direct::lobby_options_read_lock;
     @sim_world: &ee_sim::World; fn lobby_options_read_unlock() = es_direct::lobby_options_read_unlock;
-    @sim_world: &ee_sim::World; fn civ_request_new() -> usize = civ_direct2::civ_request_new;
+    @sim_world: &ee_sim::World; fn civ_request_new(name: EeScreensShimText, upgrades: &[u32]) -> usize = civ_direct2::civ_request_new;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
     fn send_to_server(message: usize) = es_direct::send_to_server;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn civ_request_execute(message: usize) = crate::gamecpp::message::execute_local_civ_request;
@@ -1117,8 +1114,6 @@ shims! {
     fn mf_main_group_clear_l20(rec: &FormCallHead) = ui14a_direct::mf_main_group_clear_l20;
     fn post_graphics_all() = gfx_direct::post_graphics_all;
     fn gfx_fade_in(value: u32) = gfx_direct::fade_in;
-    fn mf_media_load(rec: &FormCallHead) = ui14a_direct::mf_media_load;
-    fn mf_old_media_unload(rec: &FormCallHead) = ui14a_direct::mf_old_media_unload;
     fn mf_fps(rec: &FormCallHead) -> f32 = ui15a_direct::mf_fps;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sound_unload_media(sound: SoundObjectHandle) = ui14a_direct::sound_unload_media;
@@ -1784,9 +1779,7 @@ shims! {
     fn cbh_startup_directory(out: EeScreensShimOut) = civ_direct2::cbh_startup_directory;
     @sim_world: &ee_sim::World; fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     @sim_world: &ee_sim::World; fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool = civ_direct2::cbh_player_civ_file_is;
-    fn cbh_players_clear() = civ_direct2::cbh_players_clear;
-    fn cbh_players_push(player: u32) = civ_direct2::cbh_players_push;
-    fn cbh_reset_players_new() -> usize = civ_direct2::cbh_reset_players_new;
+    fn cbh_reset_players_new(players: &[u32]) -> usize = civ_direct2::cbh_reset_players_new;
     @sim_world: &mut ee_sim::World; fn cbh_post_action(action: usize) = civ_direct2::cbh_post_action;
     @sim_world: &mut ee_sim::World; fn cbh_action_release(action: usize) = civ_direct2::cbh_action_release;
     fn cbh_string_clear() = str_direct::cbh_string_clear;
@@ -1893,10 +1886,8 @@ shims! {
     fn mfb_unit_hack_delete(form: usize) = ui14a_direct::mfb_unit_hack_delete;
     // the civilization manager's bodies (civ_manager_obj.rs, UI lane round 12)
     fn civm_file_open(file: FileHandle) -> ee_base::fs::Result<()> = civ_direct2::civm_file_open;
-    fn civm_read_chunk(file: FileHandle) -> ee_base::fs::Result<()> = civ_direct2::civm_read_chunk;
-    fn civm_chunk_bytes(out: EeScreensShimOut) = civ_direct2::civm_chunk_bytes;
-    fn civm_read_byte(file: FileHandle) -> ee_base::fs::Result<()> = civ_direct2::civm_read_byte;
-    fn civm_byte() -> u8 = civ_direct2::civm_byte;
+    fn civm_read_chunk(file: FileHandle, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civm_read_chunk;
+    fn civm_read_byte(file: FileHandle, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civm_read_byte;
     fn civm_file_close(file: FileHandle) = civ_direct2::civm_file_close;
     fn civm_powers_cost() -> i64 = civ_direct2::civm_powers_cost;
     // the civilization file load (civ_load.rs, UI lane round 12)
@@ -1910,9 +1901,7 @@ shims! {
     fn civl_spec_assign_global(spec: FileHandle) = civ_direct2::civl_spec_assign_global;
     fn civl_open(spec: FileHandle) -> i32 = civ_direct2::civl_open;
     fn civl_length(spec: FileHandle) -> ee_base::fs::Result<u32> = civ_direct2::civl_length;
-    fn civl_buffer_resize(size: u64) = civ_direct2::civl_buffer_resize;
-    fn civl_read(spec: FileHandle, size: u64) -> ee_base::fs::Result<()> = civ_direct2::civl_read;
-    fn civl_buffer(out: EeScreensShimOut) = civ_direct2::civl_buffer;
+    fn civl_read(spec: FileHandle, size: u32, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civl_read;
     fn civl_set_name(name: usize, text: EeScreensShimText) = str_direct::civl_set_name;
     fn civl_message(text: EeScreensShimText) = civ_direct2::civl_message;
     fn civl_close(spec: FileHandle) = civ_direct2::civl_close;

@@ -91,6 +91,8 @@ pub struct CivBuilderForms {
     pub focus: Option<(i64, i64)>,
     /// The builder form's music (its row's; the game clears it while the builder opens in game).
     pub music: Vec<u8>,
+    /// What the builder keeps from one of its events to the next.
+    pub state: CbState,
 }
 
 impl Default for CivBuilderForms {
@@ -106,6 +108,7 @@ impl Default for CivBuilderForms {
             events: BTreeMap::new(),
             focus: None,
             music: BUILDER_MUSIC.to_vec(),
+            state: CbState::default(),
         }
     }
 }

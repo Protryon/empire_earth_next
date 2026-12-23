@@ -3,10 +3,10 @@
 //! session's queue names the active worker.
 
 use crate::preload_queue::{
-    PreloadQueue, Worker, MESSAGE_LOAD_CLASS, MESSAGE_LOAD_GAME, MESSAGE_LOAD_TECHNOLOGY, MESSAGE_QUEUE_DONE,
-    MESSAGE_QUIT, MESSAGE_UNLOAD_CLASS, MESSAGE_UNLOAD_TECHNOLOGY,
+    PreloadQueue, Worker, MESSAGE_LOAD_GAME, MESSAGE_LOAD_TECHNOLOGY, MESSAGE_QUEUE_DONE, MESSAGE_QUIT,
 };
 use crate::sim_world::ReleasedWorld;
+use ee_sim::units::graphics_needed::GraphicsNeeded;
 use std::sync::Mutex;
 
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
@@ -32,44 +32,6 @@ const IDS_LOADING_COMPLETE: i32 = 30296;
 const IDS_WAITING_FOR_PLAYERS: i32 = 30606;
 const IDS_NO_NETWORK_PORT: u16 = 33186;
 
-type P = usize;
-
-/// `player->SetUnitClassMedia(unit_type, 0x7f)` (every media kind; the pre-loader's own case, which the tech tree's
-/// and the calamities' media loads share).
-pub fn set_unit_class_media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: P,
-    unit_type: i64,
-    sim_world: &mut ee_sim::World,
-) {
-    player_media(owner, player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD, sim_world);
-}
-
-#[cfg(not(test))]
-fn player_media(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: P,
-    unit_type: i64,
-    media_op: ee_sim::units::upgrade_media::Request,
-    sim_world: &mut ee_sim::World,
-) {
-    // SAFETY: `player` is a live `EEPlayer*`
-    {
-        crate::gamecpp::player_class_media(owner, player, unit_type as i32, media_op, sim_world);
-    }
-}
-
-#[cfg(test)]
-fn player_media(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    _player: P,
-    _unit_type: i64,
-    _media_op: ee_sim::units::upgrade_media::Request,
-    _sim_world: &mut ee_sim::World,
-) {
-    panic!("no C++ in the tests (player_media)")
-}
-
 /// `EEDataPreLoading::LoadGameErrorDone`: tells the user interface that loading the game failed once the error box is closed.
 fn load_game_error_done(_: &[u8]) {
     crate::ui_runtime::ui_objects::UiSignal::LoadErrorDismissed.post();
@@ -94,53 +56,14 @@ fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Keep the batch open through the world command's output delivery. Both the edit itself and
-/// the queued upgrade and effect callbacks can request graphics.
-fn media_edit(dispatch: Dispatch<'_>, edit: impl FnOnce(&mut ee_sim::World)) {
-    let shared = dispatch.owner.shared();
-    crate::preload_media::with_graphic_loads_deferred(&shared.graphics, || dispatch.owner.command(edit));
-}
-
-/// `HandleMessage`: quit, queueing on and the flush, a unit class's or a technology's media (un)loaded, the game
-/// loaded, the queue's end reported.
+/// `HandleMessage`: quit, queueing on and the flush, a technology's graphics loaded, the game loaded, the queue's end
+/// reported.
 fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, parameter2: usize) {
     match message {
         MESSAGE_QUIT => state().quit = true,
         MESSAGE_START_QUEUEING => state().queueing = true,
         MESSAGE_FLUSH_QUEUE => flush_queue(dispatch),
-        MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => media_edit(dispatch, |sim_world| {
-            let player = crate::gamecpp::records::player_at(sim_world, parameter1 as isize as usize);
-            if player != 0 {
-                if let Ok(index) = u16::try_from(parameter2) {
-                    ee_sim::units::upgrade_media::UpgradeRequest::class(
-                        player as u64,
-                        ee_sim::ids::ClassId::new(index),
-                        message == MESSAGE_LOAD_CLASS,
-                        true,
-                    )
-                    .submit(dispatch.owner, sim_world);
-                }
-            }
-        }),
-        MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => media_edit(dispatch, |sim_world| {
-            let player = crate::gamecpp::records::player_at(sim_world, parameter1 as isize as usize);
-            if player != 0 {
-                let node = crate::tech_tree::objects::get(
-                    crate::tech_tree::objects::player_tree(player, sim_world),
-                    parameter2 as isize as i32,
-                    sim_world,
-                );
-                if let Some(node) = node {
-                    crate::tech_tree::objects::ee_gamecpp_tech_obj_media(
-                        dispatch.owner,
-                        node,
-                        ee_sim::units::player_objects::HumanPlayerHandle::from_raw(player),
-                        message == MESSAGE_LOAD_TECHNOLOGY,
-                        sim_world,
-                    );
-                }
-            }
-        }),
+        MESSAGE_LOAD_TECHNOLOGY => load_technology(dispatch.owner, parameter1, parameter2 as isize as i32),
         MESSAGE_LOAD_GAME => {
             if let Some(loader) = dispatch.queue.current() {
                 load_game(dispatch.owner, &loader.thread, parameter1 != 0, parameter2 != 0);
@@ -213,6 +136,7 @@ fn load_game(
         crate::ui_runtime::ui_objects::ui_set_load_progress(0.6);
         crate::ui_runtime::ui_objects::ui_set_loading_text(IDS_POPULATING_WORLD);
         owner.command(|sim_world| crate::gamecpp::world::start_game(owner, launch, sim_world));
+        load_start_graphics(owner);
         crate::ui_runtime::ui_objects::ui_resume_graphics();
     }
     let scope = crate::sim_world::WorldScope::write_guard();
@@ -266,6 +190,39 @@ fn load_game(
     thread.set_priority(priority);
     drop(error);
     drop(options);
+}
+
+/// Load what the match shows first, on the loading screen: no thread waits for the World meanwhile.
+fn load_start_graphics(owner: &crate::sim_world::WorldCell) {
+    if ee_base::plat_core::sim::SIM_MODE.get() {
+        return;
+    }
+    let rows = needed(owner, |needed| needed.match_start());
+    let count = rows.len().max(1) as f32;
+    for (index, row) in rows.into_iter().enumerate() {
+        crate::preload_media::load_ahead(&owner.shared().graphics, row);
+        crate::ui_runtime::ui_objects::ui_set_load_progress((0.96 + 0.04 * index as f32 / count).min(1.0));
+    }
+}
+
+/// Load what a technology brings while it is researched.
+fn load_technology(owner: &crate::sim_world::WorldCell, player: usize, technology: i32) {
+    let Some(player) = u8::try_from(player).ok().and_then(ee_sim::ids::PlayerId::new) else { return };
+    for row in needed(owner, |needed| needed.technology(player, technology)) {
+        crate::preload_media::load_ahead(&owner.shared().graphics, row);
+    }
+}
+
+/// The graphics a list finds, read from the World as it is now.
+fn needed(
+    owner: &crate::sim_world::WorldCell,
+    list: impl FnOnce(&mut GraphicsNeeded<'_>),
+) -> Vec<std::sync::Arc<ee_sim::geom::graphic_store::GraphicRow>> {
+    owner.command(|sim_world| {
+        let mut needed = GraphicsNeeded::new(sim_world);
+        list(&mut needed);
+        needed.finish()
+    })
 }
 
 /// `FlushQueue`: queueing off, every queued message handled in order, the queue emptied.

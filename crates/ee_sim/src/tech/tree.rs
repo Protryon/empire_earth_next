@@ -868,48 +868,6 @@ pub fn epoch_make_obsolete(epoch_id: i32, id: i32, epoch_obsolete: bool, current
     }
 }
 
-/// `EETechTreeNode::SetObsolete(value, keep media)`'s decision.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeTechSetObsolete {
-    /// The node's flag after.
-    pub obsolete: bool,
-    /// It becomes obsolete now: its obsolete event fires and the interface refreshes.
-    pub fires: bool,
-    /// Then its unit media is unloaded if it needs it and has it loaded (`NeedsUnitMedia`, asked only then).
-    pub check_media: bool,
-    pub pad: u8,
-}
-
-pub fn set_obsolete(value: bool, keep_media: bool, obsolete: bool) -> EeTechSetObsolete {
-    if !value {
-        return EeTechSetObsolete { obsolete: false, ..Default::default() };
-    }
-    if obsolete {
-        return EeTechSetObsolete { obsolete: true, ..Default::default() };
-    }
-    EeTechSetObsolete { obsolete: true, fires: true, check_media: !keep_media, pad: 0 }
-}
-
-/// `kUnitFamilyBuilding`, `kUnitFamilyMines` (`ee/EEUnitClassIDs.h`).
-const FAMILY_BUILDING: i32 = 3;
-const FAMILY_MINES: i32 = 0x16;
-
-/// `EETechTreeNode::NeedsUnitMedia`: a node that makes a building or a mine (its unit class's family; `has_class`
-/// false for no class or an empty table entry) needs its media unless obsoleted in the editor or before the tree's
-/// start epoch.
-pub fn needs_unit_media(
-    has_class: bool,
-    family: i32,
-    editor_obsoleted: bool,
-    obsolete_epoch: i32,
-    start_epoch: i32,
-) -> bool {
-    has_class
-        && (family == FAMILY_BUILDING || family == FAMILY_MINES)
-        && !editor_obsoleted
-        && obsolete_epoch >= start_epoch
-}
-
 /// `EETechTreeEpoch::GetBuildTime`: the epoch's research time, half of it (the C division) for a computer player
 /// (`IsHuman()` other than 1).
 pub fn epoch_build_time(is_human: i32, build_time: i32) -> i32 {
@@ -957,19 +915,6 @@ mod walk_tests {
         assert_eq!(epoch_make_obsolete(5, 5, false, 2), EeTechMakeObsolete::Epoch);
         assert_eq!(epoch_make_obsolete(5, 5, true, 2), EeTechMakeObsolete::Nothing);
         assert_eq!(epoch_make_obsolete(5, 5, false, 5), EeTechMakeObsolete::Nothing);
-        assert_eq!(set_obsolete(false, false, true), EeTechSetObsolete::default());
-        assert_eq!(set_obsolete(true, false, true), EeTechSetObsolete { obsolete: true, ..Default::default() });
-        assert_eq!(
-            set_obsolete(true, false, false),
-            EeTechSetObsolete { obsolete: true, fires: true, check_media: true, pad: 0 }
-        );
-        assert!(!set_obsolete(true, true, false).check_media);
-        assert!(needs_unit_media(true, FAMILY_BUILDING, false, 5, 5));
-        assert!(needs_unit_media(true, FAMILY_MINES, false, 6, 5));
-        assert!(!needs_unit_media(true, FAMILY_MINES, false, 4, 5));
-        assert!(!needs_unit_media(true, FAMILY_BUILDING, true, 9, 5));
-        assert!(!needs_unit_media(true, 1, false, 9, 5));
-        assert!(!needs_unit_media(false, FAMILY_BUILDING, false, 9, 5));
         assert_eq!(epoch_build_time(1, 61), 61);
         assert_eq!(epoch_build_time(0, 61), 30);
         assert_eq!(epoch_build_time(2, -61), -30);

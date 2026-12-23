@@ -640,7 +640,10 @@ fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release()
     assert!(link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, true).is_none());
     assert_eq!(world.units().holders(id), Some(5));
     for [x, y] in footprint_order([0, 0], 2) {
-        assert_eq!(world.map().unwrap().tile(x.into(), y.into()).unwrap().units(), &[unit]);
+        assert_eq!(
+            world.map().unwrap().tile(x.into(), y.into()).unwrap().units(),
+            crate::ids::UnitHandle::list(vec![unit])
+        );
     }
     // Remove the external reference and leave only the four tile holders.
     assert_eq!(world.units_mut().release_holder(id), Some(4));
@@ -681,7 +684,7 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
         u.unit.mUnitClass = Some(class);
         u.unit.mResourceAmount = 25;
         let (id, handle) = world.units_mut().insert(u, true);
-        world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(handle);
+        world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
         (id, handle)
     };
     let (first, tree) = plant(&mut world, 0, 0);

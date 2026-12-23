@@ -22,10 +22,7 @@ pub(super) fn start_morale(
     if graphic_effect == 0 || rec::unit_in(world, target).is_none() || rec::unit_in(world, caster).is_none() {
         return 0;
     }
-    let place = EffectPlace::BetweenUnits {
-        from: UnitHandle::opt_u64(caster),
-        to: UnitHandle::opt_u64(rec::complex_of(world, target)),
-    };
+    let place = EffectPlace::BetweenUnits { from: caster, to: rec::complex_of(world, target) };
     world.create_effect(EffectRequest { graphic_effect, place }).handle.0
 }
 
@@ -42,8 +39,7 @@ pub(super) fn apply_morale(world: &mut crate::World, target: Option<UnitHandle>,
     let graphic_effect = class.map_or(0, |class| class.links.mMoraleEffect.raw() as u64);
     let mut handle = previous;
     if graphic_effect != 0 {
-        let place =
-            EffectPlace::Unit { unit: UnitHandle::opt_u64(target), keeps_unit: false, tag_point: 0, goal_index: 0 };
+        let place = EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 };
         handle = world.create_effect(EffectRequest { graphic_effect, place }).handle.0;
         if previous != 0 {
             world.destroy_effect(EffectHandle(previous));
@@ -446,19 +442,14 @@ mod tests {
                 Output::Effect {
                     request: EffectRequest {
                         graphic_effect: beam as u64,
-                        place: EffectPlace::BetweenUnits { from: target.raw_u64(), to: complex.raw_u64() }
+                        place: EffectPlace::BetweenUnits { from: Some(target), to: Some(complex) }
                     },
                     reserved: Some(EffectHandle(1))
                 },
                 Output::Effect {
                     request: EffectRequest {
                         graphic_effect: attachment as u64,
-                        place: EffectPlace::Unit {
-                            unit: target.raw_u64(),
-                            keeps_unit: false,
-                            tag_point: 0,
-                            goal_index: 0
-                        }
+                        place: EffectPlace::Unit { unit: Some(target), keeps_unit: false, tag_point: 0, goal_index: 0 }
                     },
                     reserved: Some(EffectHandle(2))
                 },

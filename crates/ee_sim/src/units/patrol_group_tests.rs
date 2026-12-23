@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::{GameWorld, TestOwner};
 
 #[test]
@@ -396,7 +397,7 @@ fn adding_on_the_first_tile_only_closes_the_loop() {
     map.reset_grid(1);
     let (idx, _) = map.take_next_tile(0.).unwrap();
     map.set_grid_slot(0, 0, Some(idx));
-    map.tile_mut(0, 0).unwrap().add_unit_raw(a);
+    map.tile_mut(0, 0).unwrap().add_unit_raw(UnitHandle::from_u64(a).unwrap());
     world.install_map(Box::new(map));
     world.patrol_groups_mut().get_raw_mut(group).unwrap().points.push(a);
     assert_eq!(

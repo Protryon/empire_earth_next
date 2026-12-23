@@ -267,7 +267,7 @@ fn dispatch_uses_the_supplied_class_even_when_the_unit_has_no_launcher() {
 
 #[test]
 fn flight_contact_speed_and_hold_use_the_current_model_and_class() {
-    use crate::ids::{ClassId, StatsHandle};
+    use crate::ids::ClassId;
     use crate::world::{Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
     let id = ClassId::new(7);
@@ -278,7 +278,7 @@ fn flight_contact_speed_and_hold_use_the_current_model_and_class() {
     stats.fields.mMaxVelocity = 1.25;
     let mut row = Box::new(Unit::new(true));
     row.unit.mUnitClass = Some(id);
-    row.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+    row.unit.mStats = Some(world.register_upgrade(stats));
     row.physical_model.location.m[1][3] = 3.25;
     let (key, unit) = world.units_mut().insert(row, false);
     assert!(initialize_flight_in(&mut world, unit, false));

@@ -486,6 +486,7 @@ pub fn sight_near_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use crate::ids::{ClassId, DoppelgangerId, PlayerId, TilePos, UnitId};
     use crate::units::dm_body::{has_doppelganger, DmHost, Records};
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -555,7 +556,7 @@ mod tests {
         u.physical_model.scale = 1.0;
         let (unit_id, unit) = world.units_mut().insert(u, true);
         world.units_mut().get_mut(unit_id).unwrap().unit.mComplexUnit = Some(unit_id);
-        map.tile_by_array_index_mut(idx as usize).unwrap().add_unit_raw(unit);
+        map.tile_by_array_index_mut(idx as usize).unwrap().add_unit_raw(UnitHandle::from_u64(unit).unwrap());
         world.install_map(map);
 
         (

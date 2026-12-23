@@ -1023,6 +1023,12 @@ pub(crate) fn with_campaign_manager<R>(f: impl FnOnce(&mut crate::menu::form_man
     mailbox(|m| f(m.campaign_form.get_or_insert_with(crate::menu::form_managers::CampaignManager::new)))
 }
 
+/// Borrow the campaign editor's campaign, made on its first use. Make no file or host call inside.
+#[cfg(not(test))]
+pub(crate) fn with_editor_campaign<R>(f: impl FnOnce(&mut crate::campaign::Campaign) -> R) -> R {
+    mailbox(|m| f(m.editor_campaign.get_or_insert_with(crate::campaign::Campaign::new)))
+}
+
 /// Borrow the scenario's introduction, made on its first use. Make no file or host call inside.
 #[cfg(not(test))]
 pub(crate) fn with_scenario_intro<R>(f: impl FnOnce(&mut crate::menu::scenario_intro::ScenarioIntro) -> R) -> R {
@@ -1148,6 +1154,18 @@ pub(crate) fn with_civ_builder<R>(
     let r = f(&mut model);
     mailbox(|m| m.civ_builder = model);
     r
+}
+
+/// The civilization being edited in the builder.
+pub(crate) fn edited_civilization() -> Option<std::sync::Arc<crate::civilization::civ_edit::Editable>> {
+    mailbox(|m| m.edited_civilization.clone())
+}
+
+/// Another civilization edited, or none.
+pub(crate) fn set_edited_civilization(edit: Option<std::sync::Arc<crate::civilization::civ_edit::Editable>>) {
+    let before = mailbox(|m| std::mem::replace(&mut m.edited_civilization, edit));
+    // (outside the mailbox's lock)
+    drop(before);
 }
 
 /// The civilization choice's model (`civilization::civ_choice::CivChoice`, the iced runtime's) for `f`: taken out of the
@@ -1395,7 +1413,10 @@ fn areas_over_hud(ids: &[ScreenId]) -> Option<Vec<[f32; 4]>> {
 fn screen_for(id: u32) -> Option<ScreenId> {
     if id == FORM_SCENARIO_EDITOR {
         let tab = crate::editor::editor_form_ffi::editor_snapshot().current_tab;
-        return Some(editor_screen(tab == 4, editor_subscreens::is_subscreen_tab(tab)));
+        return Some(editor_screen(
+            tab == crate::editor::editor_groups::EditorPage::Triggers,
+            editor_subscreens::is_subscreen_tab(tab),
+        ));
     }
     ScreenId::from_form(id)
 }

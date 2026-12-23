@@ -102,12 +102,6 @@ pub enum CreationEvent {
     Settle {
         complex: Option<UnitHandle>,
         orientation: Option<GeOrientation>,
-        check_player: Option<PlayerHandle>,
-    },
-    #[cfg(test)]
-    ClassMedia {
-        player: Option<PlayerHandle>,
-        buttons: bool,
     },
     UnitMedia {
         unit: Option<UnitHandle>,
@@ -164,7 +158,7 @@ impl Publication {
                 let record = world.unit_classes().by_handle(class)?;
                 if i64::from(record.fields.mUnitType) == UNIT_TYPE_AIRPORT {
                     let player = world.player_by_handle(player)?.raw_id() as i32;
-                    let plan = crate::units::cls_level::prepare_runways(world, class, UnitHandle::opt_u64(complex));
+                    let plan = crate::units::cls_level::prepare_runways(world, class, complex);
                     return Some(Airport { plan, player, foundation, unit, keep });
                 }
                 let effect = record.links.mAttachedEffect.raw() as u64;
@@ -172,12 +166,7 @@ impl Publication {
                     use crate::world::effects::{EffectPlace, EffectRequest};
                     world.emit_effect(EffectRequest {
                         graphic_effect: effect,
-                        place: EffectPlace::Unit {
-                            unit: UnitHandle::opt_u64(unit),
-                            keeps_unit: keep,
-                            tag_point: 0,
-                            goal_index: 0,
-                        },
+                        place: EffectPlace::Unit { unit, keeps_unit: keep, tag_point: 0, goal_index: 0 },
                     });
                 }
                 return None;
@@ -243,24 +232,12 @@ impl CreationEvent {
                     host.attach_effect(unit, effect, keep, sim_world);
                 }
             }
-            Self::Settle { complex, orientation, check_player } => {
-                records.records(
-                    |world| {
-                        // UnitCreated can replace the class. Re-read it before assigning
-                        // the planet, applying tile orientation and checking preload.
-                        if complex.is_some() {
-                            settle_complex(world, class, complex, orientation);
-                        }
-                        if let Some(player) = check_player {
-                            let Some(source) = world.unit_classes().by_handle(class) else { return };
-                            let unit_type = source.fields.mUnitType as i32;
-                            crate::units::player_rest::media_check(world, player, unit_type, false);
-                        }
-                    },
-                    sim_world,
-                );
+            // UnitCreated can replace the class. Re-read it before assigning
+            // the planet and applying tile orientation.
+            Self::Settle { complex, orientation } => {
+                records.records(|world| settle_complex(world, class, complex, orientation), sim_world)
             }
-            Self::UnitMedia { unit, foundation } => crate::units::unit_calls::game::load_media(
+            Self::UnitMedia { unit, foundation } => crate::units::unit_calls::game::install_model(
                 records.owner,
                 UnitHandle::opt_u64(unit),
                 foundation,
@@ -530,12 +507,8 @@ fn add_created<H: PlacementHost + ?Sized>(
         CreatedAt::Matrix => (None, true),
         CreatedAt::Tile(angles) => (Some(angles), false),
     };
-    if complex.is_some() || !foundation {
-        h.created(
-            class,
-            CreationEvent::Settle { complex, orientation, check_player: player.filter(|_| !foundation) },
-            sim_world,
-        );
+    if complex.is_some() {
+        h.created(class, CreationEvent::Settle { complex, orientation }, sim_world);
     }
     h.created(class, CreationEvent::UnitMedia { unit, foundation }, sim_world);
     h.created(
@@ -1783,7 +1756,7 @@ pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::cls_move_host::RoutePlan::Centre.apply(h.action_owner(), UnitHandle::opt_u64(unit), sim_world);
+    super::cls_move_host::RoutePlan::Centre.apply(h.action_owner(), unit, sim_world);
     #[cfg(test)]
     match h.centre_move(unit, sim_world) {
         CentreMove::Step(t) => h.update_unit_tile(unit, &t.m, sim_world),

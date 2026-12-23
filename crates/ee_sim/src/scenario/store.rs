@@ -9,7 +9,7 @@ use crate::arena::Arena;
 use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId, ScenarioManagerId};
 use crate::scenario::elements::{
     EESMArea, EESMCondition, EESMEffect, EESMMediaStrings, EESMObject, EESMTrigger, EeScenarioManagerData,
-    EeScenarioMediaList, EeScenarioMessages, EeScenarioStrings,
+    EeScenarioMessages, EeScenarioStrings,
 };
 use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
 use crate::scenario::lists::ScenarioElementKind;
@@ -244,7 +244,6 @@ impl ScenarioManager {
             data: EeScenarioManagerData {
                 mExportFileName: WideText::new(),
                 mLastChatText: WideText::new(),
-                mUnitClassMedia: EeScenarioMediaList { items: Vec::new() },
                 mImportErrors: EeScenarioStrings { items: Vec::new() },
             },
             messages: EeScenarioMessages { items: Vec::new() },
@@ -680,7 +679,7 @@ mod tests {
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
         let mut player = Box::new(Player::new());
         let handle = world.name_player(&mut player);
-        player.objects.upgrades = vec![upgrade; 3];
+        player.objects.upgrades = vec![upgrade.raw_u64(); 3];
         world.set_player(PlayerId::new(1).unwrap(), player);
         let portrait = |world: &crate::World, kind| dialog_portrait_for(world, kind, handle).map(|button| button.raw());
         assert_eq!(portrait(&world, 2), None);

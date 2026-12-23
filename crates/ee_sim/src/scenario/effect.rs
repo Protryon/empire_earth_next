@@ -502,7 +502,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mu
 /// The Graphic Effect game action: at a random tile of the place area (weather over all of it), or on (or between)
 /// the place object's units.
 fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
-    let Some((graphic, kind)) = h.load_graphic(e.mPlacedEffect, sim_world) else { return };
+    let Some((graphic, kind)) = h.graphic_kind(e.mPlacedEffect) else { return };
     if e.mUsesPlaceArea {
         if let Some(AreaTarget::Tiles(mut tiles)) = h.target_area(e.mPlaceArea, None, sim_world) {
             if kind == GraphicKind::Weather {
@@ -523,7 +523,6 @@ fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_worl
             h.place_graphic(graphic, GraphicPlacement::Object { object, kind }, sim_world);
         }
     }
-    h.unload_graphic(graphic, sim_world);
 }
 
 /// Freeze (stopped, aircraft circle, gates close; disabled, not commandable or deletable) or Unfreeze the object's
