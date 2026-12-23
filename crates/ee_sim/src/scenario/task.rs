@@ -40,11 +40,11 @@ pub(super) fn taskable(u: &EffectUnit) -> bool {
 /// A unit on a map tile, or an aircraft in a container.
 pub(super) fn on_map_or_carried(u: &EffectUnit) -> bool {
     let (x, y) = u.tile;
-    (i64::from(x) != OFF && i64::from(y) != OFF) || (flies(i64::from(u.category)) && u.container.is_some())
+    (i64::from(x) != OFF && i64::from(y) != OFF) || (u.flies() && u.container.is_some())
 }
 
 fn idle_aircraft(u: &EffectUnit) -> bool {
-    flies(i64::from(u.category)) && (!u.complex() || i64::from(u.command) == EE_SCENARIO_K_ACTION_IDLE)
+    u.flies() && (!u.complex() || i64::from(u.command) == EE_SCENARIO_K_ACTION_IDLE)
 }
 
 /// The group's units, each read when the loop reaches it (the group's count read each time, as the originals did).

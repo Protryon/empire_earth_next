@@ -107,6 +107,9 @@ impl<'a> Context<'a> {
         /// The collector starts a cycle when the memory has grown to `percent` of what the last one left (Lua: 250).
         /// Returns the setting before.
         fn set_gc_pause(percent: i32) -> i32 [assert!((100..=1000).contains(&percent));] => |l| lua_gc(l, LUA_GCPARAM, LUA_GCPPAUSE, percent);
+        /// Each collection runs to its end at once. In Lua's steps, what is freed follows the order in which a cycle finds
+        /// the objects, and that their addresses: a script at its memory limit could fail on one machine only.
+        fn collect_whole_cycles() [] => |l| { lua_gc(l, LUA_GCPARAM, LUA_GCPSTEPMUL, 0); };
         fn abs_index(idx: i32) -> i32 [self.index(idx);] => |l| lua_absindex(l, idx);
         fn get_top() -> i32 [] => |l| lua_gettop(l);
         fn set_top(idx: i32) [self.check_top(idx);] => |l| lua_settop(l, idx);
@@ -132,7 +135,7 @@ impl<'a> Context<'a> {
             } else if len == 0 {
                 Some(&[])
             } else {
-                Some(self.data.strings.alloc_slice_copy(std::slice::from_raw_parts(p.cast::<u8>(), len)))
+                Some(self.copy_bytes(std::slice::from_raw_parts(p.cast::<u8>(), len)))
             }
         };
         fn to_cstr(idx: i32) -> Option<&'a CStr> [self.index(idx);] => |l| {
@@ -245,6 +248,21 @@ impl<'a> Context<'a> {
             plain
         };
         fn call(nargs: i32, nresults: i32) [self.check_call(nargs, nresults);] => |l| lua_callk(l, nargs, nresults, 0, None);
+        /// Calls the function below its arguments, which are all that is above it, and leaves all it returns
+        /// -> how many values the stack holds then.
+        fn call_for_all(nargs: i32) -> i32 [self.check_call(nargs, 0);] => |l| {
+            lua_callk(l, nargs, -1, 0, None); // LUA_MULTRET
+            lua_gettop(l)
+        };
+        /// The steps of a search in the strings (or numbers) at 1 and 2, read where they are.
+        fn search_steps(start: i64, search: crate::limits::Search) -> u64 [self.index(1); self.index(2);] => |l| {
+            let text = |idx| {
+                let mut len = 0usize;
+                let p = lua_tolstring(l, idx, &mut len);
+                if p.is_null() || len == 0 { &[][..] } else { std::slice::from_raw_parts(p.cast::<u8>(), len) }
+            };
+            crate::limits::steps(text(1), text(2), start, search)
+        };
         fn pcall(nargs: i32, nresults: i32, errfunc: i32) -> i32 [self.check_call(nargs, nresults); if errfunc != 0 { self.slot(errfunc); assert_eq!(self.type_of(errfunc), LUA_TFUNCTION) };] => |l| lua_pcallk(l, nargs, nresults, errfunc, 0, None);
         fn error() -> i32 [self.need(1);] => |l| lua_error(l);
         fn get_metafield(obj: i32, key: &CStr) -> i32 [self.index(obj); self.room(1);] => |l| luaL_getmetafield(l, obj, key.as_ptr());
@@ -263,7 +281,7 @@ impl<'a> Context<'a> {
             if len == 0 || p.is_null() {
                 &[]
             } else {
-                self.data.strings.alloc_slice_copy(std::slice::from_raw_parts(p.cast::<u8>(), len))
+                self.copy_bytes(std::slice::from_raw_parts(p.cast::<u8>(), len))
             }
         };
         fn check_cstr(arg: i32) -> &'a CStr [assert!(arg > 0); self.index(arg);] => |l| self.copy_str(CStr::from_ptr(luaL_checklstring(l, arg, std::ptr::null_mut())));

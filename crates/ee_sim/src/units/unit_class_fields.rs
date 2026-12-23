@@ -81,7 +81,6 @@ const UNIT_TYPE_MISSILE_BASE: u32 = ee_data::known::unit::X_MISSILE_BASE as u32;
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 const UNIT_TYPE_RES_SHARK: u32 = ee_data::known::unit::RES_SHARK as u32;
 const UNIT_TYPE_RES_DOLPHIN: u32 = ee_data::known::unit::RES_DOLPHIN as u32;
-const UNIT_TYPE_CATALINA: u32 = ee_data::known::unit::A_CATALINA as u32;
 const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 const UNIT_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 const UNIT_TYPE_PILLBOX: u32 = ee_data::known::unit::X_PILLBOX as u32;
@@ -340,7 +339,6 @@ macro_rules! fill_fields_body {
         f.mIsExpansionUnit = flag($u8!(is_expansion_unit));
         f.mCanEnterCarriers = flag($u8!(can_enter_carriers));
         f.mCanEnterAirports = flag($u8!(can_enter_airports));
-        f.mCanEnterNavyYards = f.mUnitType == UNIT_TYPE_CATALINA;
         f.mMiniMapColor = $i32!(mini_map_color);
         f.mAirTrafficType = $i32!(air_traffic_type);
         f.mIsDeletable = flag($u8!(is_deletable));

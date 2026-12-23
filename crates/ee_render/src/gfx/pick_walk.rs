@@ -69,6 +69,8 @@ pub struct EeGfxPickBoxUnit {
     pub alive: bool,
     pub category: u32,
     pub unit_type: u32,
+    /// the class has the role `player_missile`
+    pub player_missile: bool,
     /// its player, if it has one
     pub player: Option<PlayerHandle>,
     /// the outermost carrier's (a complex unit's `mPreviousPart` walked; else the unit's own) id and whether its
@@ -276,11 +278,11 @@ const CATEGORY_TORPEDO: u32 = 0x14;
 const TYPE_CITIZEN: u32 = ee_data::known::unit::CITIZEN as u32;
 const TYPE_FEMALE_CITIZEN: u32 = ee_data::known::unit::FEMALE_CITIZEN as u32;
 
-/// Projectiles, bombs and missiles but the ICBM (and with `torpedoes` the torpedoes) are never selected.
+/// Projectiles, bombs and missiles but those of the player (and with `torpedoes` the torpedoes) are never selected.
 fn is_shot(u: &EeGfxPickBoxUnit, torpedoes: bool) -> bool {
     u.category == CATEGORY_PROJECTILE
         || u.category == CATEGORY_BOMB
-        || (u.category == CATEGORY_MISSILE && u.unit_type != pick::TYPE_CP_ICBM)
+        || (u.category == CATEGORY_MISSILE && !u.player_missile)
         || (torpedoes && u.category == CATEGORY_TORPEDO)
 }
 
@@ -581,6 +583,7 @@ mod tests {
             alive: true,
             category: 7,
             unit_type: 0x20,
+            player_missile: false,
             player: None,
             outer_id: id,
             outer_land_building: building,

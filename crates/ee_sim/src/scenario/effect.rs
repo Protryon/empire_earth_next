@@ -77,9 +77,14 @@ pub struct EffectUnit {
     pub drop_site: bool,
     pub garrison: i32,
     pub cargo: usize,
+    pub set_roles: Option<ee_data::unit_roles::Roles>,
 }
 
 impl EffectUnit {
+    /// Whether it flies as an airplane does.
+    pub(super) fn flies(&self) -> bool {
+        ee_data::unit_roles::Role::Airplane.is_of(self.set_roles, self.unit_type, self.category)
+    }
     pub fn complex(&self) -> bool {
         self.complex_handle.is_some()
     }
@@ -172,10 +177,10 @@ pub(crate) const EE_SCENARIO_K_ACTION_RESOURCES_ROTTING: i64 = 6001;
 pub(crate) const EE_SCENARIO_K_ACTION_UNIT_ROTTING: i64 = 6002;
 pub(crate) const EE_SCENARIO_K_ACTION_DEAD: i64 = 6003;
 pub(crate) const EE_SCENARIO_K_ACTION_RESOURCES_DEPLETING: i64 = 6004;
+#[cfg(test)]
 pub(crate) const EE_SCENARIO_K_CATEGORY_AIRPLANE: i64 = 3;
 pub(crate) const EE_SCENARIO_K_CATEGORY_GATE: i64 = 0x19;
 pub(crate) const EE_SCENARIO_K_CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
-pub(crate) const EE_SCENARIO_K_CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
 pub(crate) const EE_SCENARIO_K_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 pub(crate) const EE_SCENARIO_K_TYPE_CAMERA_OBJECT: i64 = ee_data::known::unit::X_CAMERA_OBJECT as i64;
 pub(crate) const EE_SCENARIO_K_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
@@ -201,11 +206,6 @@ pub(crate) fn alive_complex<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate
 pub(crate) fn tile<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) -> (i64, i64) {
     let (x, y) = unit(h, id, sim_world).tile;
     (x.into(), y.into())
-}
-
-/// An aircraft's category (an airplane or a planet spaceship).
-pub(crate) fn flies(category: i64) -> bool {
-    category == EE_SCENARIO_K_CATEGORY_AIRPLANE || category == EE_SCENARIO_K_CATEGORY_PLANET_SPACESHIP
 }
 
 /// The object's unit count (`mUnits.size()`).
@@ -632,7 +632,7 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
             }
             1 => {
                 h.clear_queue(id as u32, 0, sim_world);
-                let action = if flies(i64::from(unit(h, id, sim_world).category)) { 0x3f0 } else { 0x1388 };
+                let action = if unit(h, id, sim_world).flies() { 0x3f0 } else { 0x1388 };
                 h.unit_action(id as u32, action, sim_world);
             }
             4 => {

@@ -11,6 +11,7 @@ pub(crate) fn lua_modules() -> LuaModules {
     for (name, text) in crate::mods::active().computers.iter().flat_map(|mods| &mods.scripts) {
         modules.insert(format!("ai\\{}", name.replace('/', "\\")), Some(text.clone()));
     }
+    super::ais_of_mods().iter().for_each(|ai| modules.keep_offline(ai.id.clone()));
     if let Some(path) = std::env::var("EE_AI_SCRIPTS").ok().filter(|s| !s.is_empty()) {
         modules.overlay(snapshot(super::resolve_native(path.as_bytes()).as_deref()));
     }
