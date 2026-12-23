@@ -182,9 +182,9 @@ pub trait GoalHost {
     fn goal(&mut self, segment: GoalSegment, sim_world: &ee_sim::World) -> EeGfxGoalStep;
     fn ground(&mut self, point: &Ge3DPoint, world: &ee_sim::World) -> Option<Ge3DPoint>;
     fn create(&mut self, marker: MarkerType, player: u32, sim_world: &mut ee_sim::World) -> u32;
-    fn destroy(&mut self, effect: u32);
-    fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint);
-    fn move_icon(&mut self, effect: u32, to: &Ge3DPoint);
+    fn destroy(&mut self, effect: u32, sim_world: &ee_sim::World);
+    fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint, sim_world: &ee_sim::World);
+    fn move_icon(&mut self, effect: u32, to: &Ge3DPoint, sim_world: &ee_sim::World);
 }
 
 struct Markers<'a> {
@@ -217,14 +217,14 @@ impl GoalHost for Markers<'_> {
     fn create(&mut self, marker: MarkerType, player: u32, sim_world: &mut ee_sim::World) -> u32 {
         super::manager_obj::goal_create(self.token, marker, player, sim_world)
     }
-    fn destroy(&mut self, effect: u32) {
-        super::manager_obj::goal_destroy(self.token, effect)
+    fn destroy(&mut self, effect: u32, sim_world: &ee_sim::World) {
+        super::manager_obj::goal_destroy(self.token, sim_world, effect)
     }
-    fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint) {
-        super::manager_obj::goal_move_line(self.token, effect, from, to)
+    fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint, sim_world: &ee_sim::World) {
+        super::manager_obj::goal_move_line(self.token, sim_world, effect, from, to)
     }
-    fn move_icon(&mut self, effect: u32, to: &Ge3DPoint) {
-        super::manager_obj::goal_move_icon(self.token, effect, to)
+    fn move_icon(&mut self, effect: u32, to: &Ge3DPoint, sim_world: &ee_sim::World) {
+        super::manager_obj::goal_move_icon(self.token, sim_world, effect, to)
     }
 }
 
@@ -298,12 +298,12 @@ impl EeGfxGoalMarkers {
     }
 
     /// `TrimGoals`: the markers past `count` destroyed from the end.
-    fn trim<H: GoalHost>(&mut self, h: &mut H, player: u32, marker: MarkerType, count: u32) {
+    fn trim<H: GoalHost>(&mut self, h: &mut H, player: u32, marker: MarkerType, count: u32, sim_world: &ee_sim::World) {
         // Most players never have a marker: look without making their lists.
         let Some(list) = self.goals.get_mut(&player).and_then(|kinds| kinds.get_mut(&marker)) else { return };
         while list.len() as u32 > count {
             let m = list.pop().expect("a marker");
-            h.destroy(m.effect);
+            h.destroy(m.effect, sim_world);
         }
     }
 
@@ -451,9 +451,9 @@ impl EeGfxGoalMarkers {
         for other in 0..players {
             for t in MarkerType::ALL {
                 if other != player {
-                    self.trim(h, other, t, 0);
+                    self.trim(h, other, t, 0, sim_world);
                 } else {
-                    self.trim(h, player, t, counts[t.index()]);
+                    self.trim(h, player, t, counts[t.index()], sim_world);
                 }
             }
         }
@@ -470,8 +470,8 @@ impl EeGfxGoalMarkers {
                         continue;
                     }
                     match m.kind.0 {
-                        0 => h.move_line(m.effect, &m.from, &m.to),
-                        1..=6 => h.move_icon(m.effect, &m.to),
+                        0 => h.move_line(m.effect, &m.from, &m.to, sim_world),
+                        1..=6 => h.move_icon(m.effect, &m.to, sim_world),
                         _ => {}
                     }
                     m.changed = false;
@@ -481,11 +481,11 @@ impl EeGfxGoalMarkers {
     }
 
     /// The destructor's walk: every marker's effect destroyed, in the maps' order.
-    pub fn clear<H: GoalHost>(&mut self, h: &mut H) {
+    pub fn clear<H: GoalHost>(&mut self, h: &mut H, sim_world: &ee_sim::World) {
         for kinds in self.goals.values() {
             for list in kinds.values() {
                 for m in list {
-                    h.destroy(m.effect);
+                    h.destroy(m.effect, sim_world);
                 }
             }
         }
@@ -506,8 +506,8 @@ impl EeGfxGoalMarkers {
     }
 
     /// The destructor's work: every marker's effect destroyed through the game's host, none left.
-    pub fn clear_in(&mut self, token: EffectScope<'_>, host: &dyn GoalQueries) {
-        self.clear(&mut Markers { token, host, group: None });
+    pub fn clear_in(&mut self, token: EffectScope<'_>, host: &dyn GoalQueries, sim_world: &ee_sim::World) {
+        self.clear(&mut Markers { token, host, group: None }, sim_world);
     }
 }
 
@@ -563,13 +563,13 @@ mod tests {
             self.log.push(format!("create {marker} {player} -> {}", self.next));
             self.next
         }
-        fn destroy(&mut self, effect: u32) {
+        fn destroy(&mut self, effect: u32, _: &ee_sim::World) {
             self.log.push(format!("destroy {effect}"));
         }
-        fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint) {
+        fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint, _: &ee_sim::World) {
             self.log.push(format!("line {effect} {:?} {:?}", (from.x, from.y, from.z), (to.x, to.y, to.z)));
         }
-        fn move_icon(&mut self, effect: u32, to: &Ge3DPoint) {
+        fn move_icon(&mut self, effect: u32, to: &Ge3DPoint, _: &ee_sim::World) {
             self.log.push(format!("icon {effect} {:?}", (to.x, to.y, to.z)));
         }
     }
@@ -623,7 +623,7 @@ mod tests {
         // the other players have no lists
         assert_eq!(m.goals.keys().copied().collect::<Vec<_>>(), [1]);
         w.log.clear();
-        m.clear(&mut w);
+        m.clear(&mut w, sim_world);
         assert_eq!(w.log, ["destroy 1", "destroy 2"]);
     }
 

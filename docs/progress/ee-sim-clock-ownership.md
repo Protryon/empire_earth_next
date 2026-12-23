@@ -272,7 +272,7 @@ rg -n '\.timer\(|clock\.saved\(' crates/ee_sim/src/units/tick_driver.rs
 
 | Current source | What the caller is entitled to observe |
 |---|---|
-| `World::saved_physics()`, `SessionClock::saved()` | Current borrowed state or its last committed observation, including ordered daylight even before publication. |
+| `World::saved_physics()` | Current borrowed state, including ordered daylight even before publication. |
 | `snapshot()` via `WorldView::physics` | Only a published live clock. A retained view follows its original session until retirement, even after another header has been installed. |
 | `World::simulation_clock()` | Published or explicitly standalone. Includes unit animation, production work, conversion, goal timers, class updates, forest renewal and capture. |
 | `World::standalone_physics()`, `World::standalone_time_and_speed()` | Only an explicitly installed standalone rate. Preserve the paired sample for deadlines and wonder timers. |

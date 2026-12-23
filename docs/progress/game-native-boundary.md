@@ -20,7 +20,7 @@ The game plus platform count went from 21 blocks to 19. The two live calamity de
 
 Menu and lobby random draws now use [Rust streams](../../crates/ee_game/src/native_runtime.rs) initialized independently of other libraries. The GNU sequence test folds 4,096 native draws for each of five seeds, including zero and high unsigned values. This stream is separate from simulation random state.
 
-The driver passes data and config overrides to the path readers and AI switches into AI initialization. It no longer mutates those process environment variables. They no longer propagate to child processes. On Unix outside macOS, the headless command-line launcher sets the default Mesa worker limit by executing the same image once with `LP_NUM_THREADS=1` when unset. An explicit value bypasses that step. The library entry points do not restart their caller.
+The driver passes data and config overrides to the path readers and AI switches into AI initialization. It no longer mutates those process environment variables. They no longer propagate to child processes. (On Unix the headless executable once restarted itself to limit Mesa's workers; since 2026-12-22 it makes no graphics device.)
 
 ## Why pointers remain
 

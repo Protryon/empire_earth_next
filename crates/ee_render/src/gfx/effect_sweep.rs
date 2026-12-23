@@ -211,7 +211,7 @@ pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world
         if model.is_null() {
             continue;
         }
-        if let Some(list) = Gobj::of(&session.graphics, model).as_ref().and_then(|g| g.weapon_tags(anim)) {
+        if let Some(list) = Gobj::of(session.graphics.active(), model).as_ref().and_then(|g| g.weapon_tags(anim)) {
             if (weapon as usize) < list.len() {
                 armed = Some(source);
             }
@@ -307,7 +307,7 @@ fn sweep_case(
     }
     token.graphic(g).lend_kind(None);
     for _ in 0..3 {
-        m.update(token.world, (token.effects().world().tick)(token), sim_world);
+        m.update(token.world, (token.effects().world().tick)(token, sim_world), sim_world);
     }
     let made = m.find(handle).map(|id| m.effect(id));
     let (mut load, mut repair) = (-1, -1);
@@ -343,12 +343,12 @@ fn sweep_case(
         (w.memory_file_free)(second.context);
     }
     for _ in 0..40 {
-        m.update(token.world, (token.effects().world().tick)(token), sim_world);
+        m.update(token.world, (token.effects().world().tick)(token, sim_world), sim_world);
     }
     if handle != 0 {
         m.destroy(handle);
     }
-    m.update(token.world, (token.effects().world().tick)(token), sim_world);
+    m.update(token.world, (token.effects().world().tick)(token, sim_world), sim_world);
     let mut words = vec![
         kind.0 as u32,
         row,

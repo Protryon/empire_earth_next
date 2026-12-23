@@ -90,13 +90,13 @@ impl RenderEffects {
             place_decal(token, request, sim_world);
             return;
         };
-        if let Some(m) = fm::current(token) {
+        if let Some(m) = fm::current(token, sim_world) {
             m.create_in(token, &args, reserved.map(|id| id.0), sim_world);
         }
     }
 
     pub fn create_icon(token: EffectScope<'_>, icon: ee_sim::world::effects::AreaIcon, sim_world: &mut ee_sim::World) {
-        if let Some(manager) = fm::current(token) {
+        if let Some(manager) = fm::current(token, sim_world) {
             manager.create_icon(token, icon, sim_world);
         }
     }

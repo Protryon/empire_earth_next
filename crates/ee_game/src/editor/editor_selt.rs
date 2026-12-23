@@ -8,6 +8,7 @@
 #[path = "editor_selt_queue.rs"]
 pub(crate) mod queue;
 use ee_base::fs::FileHandle;
+use ee_base::util::fp;
 use queue::{Command, Inbox};
 
 use crate::hud::hud_direct::{atoi, resource_string};
@@ -112,11 +113,6 @@ pub(crate) enum LoadJob {
 
 /// The world, the media and the user interface as the load thread uses them. A `player` is a player's handle.
 pub(crate) trait LoadHost {
-    /// The thread's floating-point rounding mode, 0 to the nearest.
-    fn rounding(&mut self) -> u32;
-    fn reset_rounding(&mut self);
-    fn sleep(&mut self);
-
     /// Hold the world's read or write lock over the whole of `work`.
     fn reading<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
     fn writing<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
@@ -255,27 +251,21 @@ fn discard<H: LoadHost>(h: &mut H, item: Command) {
     }
 }
 
-/// Run one job per iteration, rounding to the nearest.
+/// Run the jobs as they come, rounding to the nearest. Between jobs the thread waits without the world: a host's call
+/// takes its write lock, and a sleep under it kept the graphics thread from drawing.
 pub(crate) fn main<H: LoadHost>(h: &mut H, inbox: Inbox) {
-    loop {
-        let item = inbox.receive();
-        if h.rounding() != 0 {
-            h.reset_rounding();
-        }
-        let mut done = false;
+    while let Some(item) = inbox.wait() {
+        fp::round_to_nearest();
         match item {
-            Some(Command::Job(job)) => {
+            Command::Job(job) => {
                 run_job(h, job);
-                done = matches!(job, LoadJob::Quit | LoadJob::TestFromEditor | LoadJob::TestFromGame);
+                if matches!(job, LoadJob::Quit | LoadJob::TestFromEditor | LoadJob::TestFromGame) {
+                    break;
+                }
             }
-            Some(Command::Barrier(reply)) => {
+            Command::Barrier(reply) => {
                 let _ = reply.send(());
             }
-            None => {}
-        }
-        h.sleep();
-        if done {
-            break;
         }
     }
     inbox.close();

@@ -20,7 +20,7 @@ use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use ee_sim::world::ClassView;
 
 use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
-use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicLibrary};
+use ee_sim::geom::graphic_store::GraphicTable;
 use ee_sim::geom::model_handle::ModelHandle;
 
 use crate::renderer::textures::AnimatedTextureId;
@@ -198,7 +198,7 @@ pub struct EeGfxRfilFrame<'a> {
     pub lines: &'a [EeGfxListLine],
     /// the graphic objects the entries name (`source`, `source2`, `object`: rows of the session's library; None:
     /// none, each read as a record as constructed)
-    pub graphics: Option<&'a GraphicLibrary>,
+    pub graphics: Option<&'a GraphicTable>,
 }
 
 impl<'a> EeGfxRfilFrame<'a> {
@@ -327,25 +327,9 @@ pub fn texture_map<S: PoolSlot>(w: &mut Writer, entries: &[EeGfxRfilPair<S>], co
 
 // ---- the C++ objects
 
-/// `f` on the graphic object `object`'s record (an `EEGraphicObject*`: its row in `graphics`, under the row's lock),
-/// or on a record as constructed when there is no such row.
-pub(crate) fn with_object<R>(
-    graphics: Option<&GraphicLibrary>,
-    object: GraphicObjectHandle,
-    f: impl FnOnce(&EeGameGraphicObject) -> R,
-) -> R {
-    match graphics.and_then(|g| g.lookup(object.raw())) {
-        Some(row) => f(&row.storage.lock().unwrap_or_else(|e| e.into_inner()).record),
-        None => f(&EeGameGraphicObject::default()),
-    }
-}
-
 /// A graphic object's name: its file's (0 without one).
-fn object_name(graphics: Option<&GraphicLibrary>, object: GraphicObjectHandle) -> u32 {
-    if object.is_null() {
-        return 0;
-    }
-    with_object(graphics, object, |o| o.file_name_hash)
+fn object_name(graphics: Option<&GraphicTable>, object: GraphicObjectHandle) -> u32 {
+    graphics.and_then(|g| g.lookup(object.raw())).map_or(0, |row| text32(Some(&row.definition.names[0])))
 }
 
 fn model_name(models: &crate::model_cache::ModelCache, model: Option<ModelHandle>) -> u32 {
@@ -386,7 +370,7 @@ fn transformation_bytes(t: &GeTransformation) -> Vec<u8> {
 struct Ctx<'a> {
     models: &'a crate::model_cache::ModelCache,
     classes: &'a ClassNames,
-    graphics: Option<&'a GraphicLibrary>,
+    graphics: Option<&'a GraphicTable>,
 }
 
 impl Ctx<'_> {
@@ -502,7 +486,7 @@ impl Ctx<'_> {
     }
 }
 
-fn shadow_digest(graphics: Option<&GraphicLibrary>, w: &mut Writer, s: &EeGfxFillObject) -> u64 {
+fn shadow_digest(graphics: Option<&GraphicTable>, w: &mut Writer, s: &EeGfxFillObject) -> u64 {
     let mut d = Digest::new(w);
     d.floats(&s.location);
     d.pointer(s.object.raw(), object_name(graphics, s.object));

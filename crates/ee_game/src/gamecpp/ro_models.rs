@@ -352,12 +352,15 @@ mod live {
         frame.effects.push_quad_batch(batch, verts, tex_id, state, mip_map_bias, address_mode, color_mode, alpha_mode);
     }
 
-    /// [`super::load_animated`].
+    /// [`super::load_animated`]. The headless simulation draws no model: only the renderer reads their textures.
     pub(super) fn load_animated(
         library: &ee_render::renderer::textures::TextureLibrary,
         name: &str,
         load: &EeGfxTextureLoad,
     ) -> Option<AnimatedTextureId> {
+        if ee_base::plat_core::sim::SIM_MODE.get() {
+            return None;
+        }
         let stage =
             TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
         let request = TextureRequest {
@@ -540,8 +543,7 @@ mod live {
         let textures = r.texture_library().clone();
         if let Some(frame) = r.frame_mut() {
             frame.world2d.viewport = Some(pixels);
-            let name = "textures\\DottedLine";
-            let tex = textures.named(name, load, || model_texture_png(name));
+            let tex = textures.named("textures\\DottedLine", load, || model_texture_png("textures\\DottedLine"));
             for l in lines {
                 let color = ee_render::renderer::frame::Rgba::new(l.color.red, l.color.green, l.color.blue, 1.0);
                 frame.world2d.push_placement_line(

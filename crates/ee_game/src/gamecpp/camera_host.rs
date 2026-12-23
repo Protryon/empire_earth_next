@@ -40,7 +40,7 @@ fn read_focus(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> Option
     let pm = &complex.physical_model;
     let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
     Some(Focus::Model {
-        model: pm.model.and_then(|id| world.shared.models.info(id)),
+        model: pm.model.and_then(|id| world.graphics().models().info(id).cloned()),
         volumes: pm.built_volumes(),
         scale: pm.scale,
         focus: stats.fields.mCameraFocus,
@@ -89,9 +89,9 @@ pub(super) fn unit_point_in(
 fn set_world_camera(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     view: &ee_base::math::types::GeTransformation,
-    sim_world: &ee_sim::World,
+    sim_world: &mut ee_sim::World,
 ) -> bool {
-    let manager = crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as P;
+    let manager = sim_world.world_record.mScenarioManager as P;
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(manager as u64) {
         if sim_world.scenario().manager(mid).map(|mgr| mgr.fields.mIsMovingCamera).unwrap_or(false) {
             return false;
@@ -100,13 +100,11 @@ fn set_world_camera(
     let direction = view.apply_vector(ee_base::math::types::GeVector { x: 0.0, y: 1.0, z: 0.0 });
     let yaw = ee_base::math::um::um_arctan2(-direction.x, direction.y);
     let pitch = ee_base::math::um::um_arccos(-direction.z) - 1.570_796_4_f32;
-    crate::gamecpp::records::with_world_rts_mut(&sim_world.shared, |w| {
-        w.mTransformation = *view;
-        w.mLine.start = Ge3DPoint::new(view.x(), view.y(), view.z());
-        w.mLine.direction = direction;
-        w.mCameraYaw = yaw;
-        w.mCameraPitch = pitch;
-    });
+    sim_world.rts_record.mTransformation = *view;
+    sim_world.rts_record.mLine.start = Ge3DPoint::new(view.x(), view.y(), view.z());
+    sim_world.rts_record.mLine.direction = direction;
+    sim_world.rts_record.mCameraYaw = yaw;
+    sim_world.rts_record.mCameraPitch = pitch;
     true
 }
 

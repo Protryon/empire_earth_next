@@ -300,6 +300,15 @@ pub(crate) fn ui_set_load_progress(fraction: f32) {
     let _ = fraction;
 }
 
+/// Wait until the interface has handled every signal posted so far, up to `timeout_ms` -> whether it has.
+pub(crate) fn wait_for_queue(timeout_ms: u32) -> bool {
+    let Some(rec) = ui() else { return false };
+    let Some(done) = &rec.mMessageQueueDone else { return false };
+    done.reset();
+    UiSignal::QueueDone.post_to(&rec);
+    done.wait_timeout(timeout_ms)
+}
+
 pub(crate) fn ui_set_loading_text(id: i32) {
     UiSignal::LoadingText(id).post();
 }

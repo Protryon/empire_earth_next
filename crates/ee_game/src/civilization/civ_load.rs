@@ -80,7 +80,7 @@ fn finish<C: Cpp + ?Sized>(
     if let Some(error) = read.error.as_ref().filter(|e| !e.is_empty()) {
         c.civl_message(EeScreensShimText::of(error));
     }
-    read.result as i32
+    read.result
 }
 
 /// Each premade civilization's file name and its upgrades, sorted, for `CivilizationMods::premades`. One whose file

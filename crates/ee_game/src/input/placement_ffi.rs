@@ -14,7 +14,7 @@ fn pl_wall_media(
     load: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let p = crate::gamecpp::records::player_at(&sim_world.shared, player as usize);
+    let p = crate::gamecpp::records::player_at(sim_world, player as usize);
     let tree = crate::tech_tree::objects::player_tree(p, sim_world);
     let unit_class = crate::tech_tree::objects::tree_data(tree, technology, sim_world).mUnitClass as i64;
     if load {
@@ -37,7 +37,7 @@ fn pl_gate_media(
     load: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let p = crate::gamecpp::records::player_at(&sim_world.shared, player as usize);
+    let p = crate::gamecpp::records::player_at(sim_world, player as usize);
     let unit_type = crate::gamecpp::records::with_class(unit_class, |rec| rec.fields.mUnitType, sim_world) as i64;
     if load {
         crate::preload::set_unit_class_media(owner, p, unit_type, sim_world);

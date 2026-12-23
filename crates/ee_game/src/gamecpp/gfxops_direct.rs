@@ -50,7 +50,6 @@ mod stubs {
 mod imp {
     use super::super::rast;
     use ee_base::math::types::GeRectangle;
-    use ee_render::gfx::effect_reads::Gobj;
 
     pub(crate) fn show_all_backgrounds(show: bool, sim_world: &mut ee_sim::World) {
         crate::hud::main_form_ffi::apply_update(
@@ -81,11 +80,8 @@ mod imp {
         gobj: ee_sim::world::unit_class_fields::GraphicObjectHandle,
         idx: usize,
     ) -> u32 {
-        Gobj::of(&session.graphics, gobj)
-            .and_then(|g| g.model(idx))
-            .and_then(|id| session.models.info(id))
-            .unwrap_or_else(ee_sim::geom::model_info::ModelInfo::constructed)
-            .frame_count()
+        let graphics = session.graphics.active();
+        graphics.models().frame(graphics.model(gobj.raw() as u64, idx), 0).count
     }
     pub(crate) fn draw_unit_lists(
         raster: &ee_render::gfx::raster::EeGfxRaster,

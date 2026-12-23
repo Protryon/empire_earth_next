@@ -778,7 +778,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     for time in [87, 88] {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: time,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         assert_eq!(Regrowth::begin(&mut world, crate::ids::UnitHandle::from_u64(tree), None).is_some(), time == 88);
         assert_eq!(world.gameplay_seed() == 1, time == 87);

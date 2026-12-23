@@ -184,3 +184,12 @@ The graphics thread held it through every pass, the submit included, and a submi
 loading thread waited for it, and the tick waited for the loader (sim-no-locks' stacks). A pass now takes the views of
 its textures first (`TextureLibrary::views`, which also uploads new ones) and draws with its own copies, so no pass
 holds the lock while it records or submits. A texture dropped meanwhile is still drawn, as wgpu keeps it alive.
+
+### Checks of slices 4 to 7 and the lock
+
+- Pictures at 036d9fe1d9 (slices 4 to 7, the lock, landing 942f1ee738), core set at the default size: all 27 frames
+  within tolerance of the build before slice 3 (d4fec742cd), largest channel difference 5. This also covers slice 3 as it
+  landed. Against slice 3's own merged build: 21 of 21 frames within tolerance; that build's editor session failed.
+- That failure is "no frame presented within 90 s" for the second picture of an editor scene. It came up on three
+  different builds, only ever in the editor. Its cause is not known yet.
+- Not checked: pictures after the merge with f1392b0a54, a live game, Windows, macOS, the 4x texture pack.

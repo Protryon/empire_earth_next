@@ -413,7 +413,7 @@ pub trait MsgHost {
     fn humans(&mut self) -> u8;
 
     fn sender(&mut self, message: u64, sim_world: &crate::World) -> Option<PlayerHandle>;
-    fn player(&mut self, index: i64) -> Option<PlayerHandle>;
+    fn player(&mut self, index: i64, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn current(&mut self, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> u64;
     fn decision(&mut self, kind: DecisionKind, values: &[i64]);
@@ -544,8 +544,8 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> u64 {
         self.h.group(player, sim_world)
     }
-    fn player(&mut self, index: i64) -> Option<PlayerHandle> {
-        self.h.player(index)
+    fn player(&mut self, index: i64, sim_world: &crate::World) -> Option<PlayerHandle> {
+        self.h.player(index, sim_world)
     }
     fn current(&mut self, sim_world: &crate::World) -> Option<PlayerHandle> {
         self.h.current(sim_world)
@@ -786,7 +786,7 @@ fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8, sim_wo
     let (player, group) = match order.route(&b.m) {
         OrderRoute::Independent => (None, 0),
         OrderRoute::NamedGroup(index) => {
-            let player = b.player(i64::from(index));
+            let player = b.player(i64::from(index), sim_world);
             (player, b.group(player, sim_world))
         }
         OrderRoute::Sender => (b.sender(sim_world), 0),
@@ -1198,7 +1198,7 @@ fn players<H: MsgHost + ?Sized>(
         }
         t::PAY_TRIBUTE => {
             let from = b.sender(sim_world);
-            let to = b.player(b.m.u8(6) as i64);
+            let to = b.player(b.m.u8(6) as i64, sim_world);
             let amounts = tribute_amounts(&b.m);
             let order = tribute_order(b.h, &amounts, false);
             PlayerOrder::Tribute { message: b.message, from, to, amounts, order }
@@ -1290,12 +1290,11 @@ impl GameSpeed {
         world: &mut crate::World,
         receiver: &crate::world::game_hooks::SharedWorld,
         ticks_per_second: u32,
-        header: &mut crate::records::EeRtsWorldFields,
     ) {
         if !std::ptr::eq(receiver, world.shared.as_ref()) {
             return;
         }
-        header.mGameSpeed = self.0;
+        world.rts_record.mGameSpeed = self.0;
         world.set_physics_rate(ticks_per_second, self.0);
     }
 }
@@ -2150,7 +2149,7 @@ mod tests {
         fn sender(&mut self, _message: u64, _sim_world: &crate::World) -> Option<PlayerHandle> {
             PlayerHandle::from_u64(self.answer(Question::Sender) as u64)
         }
-        fn player(&mut self, _index: i64) -> Option<PlayerHandle> {
+        fn player(&mut self, _index: i64, _sim_world: &crate::World) -> Option<PlayerHandle> {
             PlayerHandle::from_u64(self.answer(Question::ByIndex) as u64)
         }
         fn current(&mut self, _sim_world: &crate::World) -> Option<PlayerHandle> {
@@ -2258,9 +2257,9 @@ mod tests {
             AcceptedCommand::decode(3, kind, &mut bytes).unwrap().apply_in(&mut replay);
             live.simulation_owner().inspect(|world| {
                 assert_eq!((world.voting.mEdict, world.voting.mU06), (-0x7ffd, 15));
-                assert_eq!(world.shared.clock.saved().mF84, 0.0);
+                assert_eq!(world.saved_physics().mF84, 0.0);
                 assert_eq!(replay.voting, world.voting);
-                assert_eq!(replay.shared.clock.saved().mF84, 0.0);
+                assert_eq!(replay.saved_physics().mF84, 0.0);
             });
         }
         assert!(live.world.is_empty());
@@ -2290,15 +2289,15 @@ mod tests {
             (t::TOGGLE_DAY_NIGHT, DaylightCommand::Toggle, true, None),
             (t::SNAP_TO_DAYLIGHT, DaylightCommand::Snap, false, Some(0.35)),
         ] {
-            let prior = clock.saved();
+            let prior = host.simulation_owner().inspect(|world| world.saved_physics());
             let mut bytes = record(kind, &[]);
             let Some(AcceptedEdit::Daylight(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[], sim_world) else {
                 panic!("expected a queued daylight change")
             };
             assert_eq!(input, expected);
-            assert_eq!(clock.saved(), prior);
+            assert_eq!(host.simulation_owner().inspect(|world| world.saved_physics()), prior);
             assert_eq!(clock.deliver_daylight(input), hour);
-            assert_eq!(clock.saved().mTimeOfDayRuns, running);
+            assert_eq!(host.simulation_owner().inspect(|world| world.saved_physics()).mTimeOfDayRuns, running);
         }
         assert!(host.world.is_empty());
     }
@@ -2314,14 +2313,14 @@ mod tests {
         saved.mTimeOfDayRuns = true;
         world.install_legacy_physics(saved);
         let hour = clock.deliver_daylight(Snap);
-        assert!(!clock.snapshot().unwrap().mTimeOfDayRuns);
+        assert!(!world.published_physics().unwrap().mTimeOfDayRuns);
         // Scenario startup can run while the worker waits to project the hour.
         world.set_time_of_day_running(true);
         assert_eq!(hour, Some(0.35));
-        assert!(clock.saved().mTimeOfDayRuns);
+        assert!(world.saved_physics().mTimeOfDayRuns);
         assert_eq!(world.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));
-        assert!(clock.saved().mTimeOfDayRuns);
-        assert_eq!(clock.saved().mTimeOfDayStep, 0.007);
+        assert!(world.saved_physics().mTimeOfDayRuns);
+        assert_eq!(world.saved_physics().mTimeOfDayStep, 0.007);
     }
 
     #[test]
@@ -2331,27 +2330,24 @@ mod tests {
         let mut game = crate::World::new();
         let receiver = game.shared.clone();
         let mut world = crate::World::new();
-        let mut header = crate::records::EeRtsWorldFields::default();
         let kind = t::GAME_SPEED;
-        let before = header.mGameSpeed;
-        GameSpeed(2.).apply_live(&mut game, &world.shared, 16, &mut header);
-        assert_eq!(header.mGameSpeed, before);
-        assert_eq!(game.shared.clock.saved(), Default::default());
+        let before = game.rts_record.mGameSpeed;
+        GameSpeed(2.).apply_live(&mut game, &world.shared, 16);
+        assert_eq!(game.rts_record.mGameSpeed, before);
+        assert_eq!(game.saved_physics(), Default::default());
         for speed in [1.5f32, 0.875] {
             let mut bytes = record(kind, &[(1, &speed.to_le_bytes())]);
             let Some(AcceptedEdit::Speed(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[], sim_world) else {
                 panic!("expected speed command")
             };
-            input.apply_live(&mut game, &receiver, 23, &mut header);
-            let live = &game.shared.clock;
+            input.apply_live(&mut game, &receiver, 23);
             GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply_in(&mut world, 23);
-            let offline = &world.shared.clock;
-            assert_eq!(header.mGameSpeed, speed);
-            assert_eq!(live.standalone_speed(), None);
-            assert_eq!(offline.standalone_speed(), Some(speed));
-            assert_eq!(live.saved().mTicksPerGameSecond, 23.0 / speed);
-            assert_eq!(offline.saved().mTickTime, live.saved().mTickTime);
-            assert_eq!(offline.saved().mTickTimeMs, live.saved().mTickTimeMs);
+            assert_eq!(game.rts_record.mGameSpeed, speed);
+            assert_eq!(game.standalone_speed(), None);
+            assert_eq!(world.standalone_speed(), Some(speed));
+            assert_eq!(game.saved_physics().mTicksPerGameSecond, 23.0 / speed);
+            assert_eq!(world.saved_physics().mTickTime, game.saved_physics().mTickTime);
+            assert_eq!(world.saved_physics().mTickTimeMs, game.saved_physics().mTickTimeMs);
         }
         assert!(host.world.is_empty());
     }

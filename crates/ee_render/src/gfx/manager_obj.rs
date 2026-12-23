@@ -53,7 +53,7 @@ pub struct EeGfxManagerWorld {
     /// unit's retained generation and whether it finished
     pub damaged_tick: DamagedTick,
     /// the game's manager (`gEffectManager`'s Rust object; none between games)
-    pub current: fn(&ee_sim::world::WorldRead<'_>) -> Option<std::sync::Arc<EeGfxEffectManager>>,
+    pub current: fn(&ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>>,
     /// the goal markers' questions (their effect calls are answered here)
     pub goals: &'static dyn GoalQueries,
     /// an `FSMemoryFile` as the effects' file (TEST ONLY: EFST and the sweep), its bytes, its rewind and its end
@@ -273,10 +273,10 @@ impl crate::gfx::effect_state::DamagedHost for DamageChildren<'_> {
             tag_point: index as i32,
             ..EeGfxEffectArgs::default()
         };
-        current(self.token).and_then(|m| m.create_in(self.token, &args, None, self.world).1).unwrap_or(0)
+        current(self.token, self.world).and_then(|m| m.create_in(self.token, &args, None, self.world).1).unwrap_or(0)
     }
     fn destroy(&mut self, handle: u32) {
-        if let Some(m) = current(self.token) {
+        if let Some(m) = current(self.token, self.world) {
             m.destroy(handle);
         }
     }
@@ -315,13 +315,13 @@ fn step(
 // ---- the goal markers' effects
 
 /// The game's manager (none between games).
-pub(crate) fn current(token: EffectScope<'_>) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    (token.effects().manager_world().current)(token.world)
+pub(crate) fn current(token: EffectScope<'_>, world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
+    (token.effects().manager_world().current)(world)
 }
 
 /// `f` on the effect under `handle` on the game's manager.
-fn with_current(handle: u32, token: EffectScope<'_>, f: impl FnOnce(EffectRef<'_>)) {
-    let Some(m) = current(token) else { return };
+fn with_current(handle: u32, token: EffectScope<'_>, world: &ee_sim::World, f: impl FnOnce(EffectRef<'_>)) {
+    let Some(m) = current(token, world) else { return };
     if let Some(id) = m.find(handle) {
         f(m.effect(id));
     }
@@ -339,7 +339,7 @@ pub(super) fn goal_create(
     player: u32,
     sim_world: &mut ee_sim::World,
 ) -> u32 {
-    let Some(m) = current(token) else { return 0 };
+    let Some(m) = current(token, sim_world) else { return 0 };
     let mut handle = 0u32;
     if let Some(&effect) = GOAL_EFFECTS.get(marker.index()) {
         let g = token.session.graphic_effects.id(effect);
@@ -355,15 +355,21 @@ pub(super) fn goal_create(
     handle
 }
 
-pub(super) fn goal_destroy(token: EffectScope<'_>, handle: u32) {
-    if let Some(m) = current(token) {
+pub(super) fn goal_destroy(token: EffectScope<'_>, world: &ee_sim::World, handle: u32) {
+    if let Some(m) = current(token, world) {
         m.destroy(handle);
     }
 }
 
 /// A line's effect to its ends (`SetFrom`, `SetTo`), its transformation at `from` (`MoveToTransformation`).
-pub(super) fn goal_move_line(token: EffectScope<'_>, handle: u32, from: &Ge3DPoint, to: &Ge3DPoint) {
-    with_current(handle, token, |e| {
+pub(super) fn goal_move_line(
+    token: EffectScope<'_>,
+    world: &ee_sim::World,
+    handle: u32,
+    from: &Ge3DPoint,
+    to: &Ge3DPoint,
+) {
+    with_current(handle, token, world, |e| {
         let (from, to) = (*from, *to);
         e.set_end(false, from);
         e.set_end(true, to);
@@ -375,8 +381,8 @@ pub(super) fn goal_move_line(token: EffectScope<'_>, handle: u32, from: &Ge3DPoi
     });
 }
 
-pub(super) fn goal_move_icon(token: EffectScope<'_>, handle: u32, to: &Ge3DPoint) {
-    with_current(handle, token, |e| e.set_location(*to));
+pub(super) fn goal_move_icon(token: EffectScope<'_>, world: &ee_sim::World, handle: u32, to: &Ge3DPoint) {
+    with_current(handle, token, world, |e| e.set_location(*to));
 }
 
 // ---- the manager's interface
@@ -487,7 +493,7 @@ impl EeGfxEffectManager {
         self.clear(world, sim_world);
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        self.goals.lock().clear_in(token, token.effects().manager_world().goals);
+        self.goals.lock().clear_in(token, token.effects().manager_world().goals, sim_world);
     }
 
     /// The detail test and the living units an entry point's kind needs, then the effect made, set up and
@@ -821,7 +827,7 @@ pub(crate) fn memory_bytes(w: &EeGfxManagerWorld, f: &EeGfxEffectFile) -> Vec<u8
 
 /// The game's manager's entry point (the effects' own creations: the linked effects); its result.
 pub(crate) fn create_current(token: EffectScope<'_>, args: &EeGfxEffectArgs, sim_world: &mut ee_sim::World) -> i32 {
-    current(token).map_or(0, |m| m.create_in(token, args, None, sim_world).0)
+    current(token, sim_world).map_or(0, |m| m.create_in(token, args, None, sim_world).0)
 }
 
 #[cfg(test)]

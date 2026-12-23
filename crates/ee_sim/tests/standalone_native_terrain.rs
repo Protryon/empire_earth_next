@@ -889,7 +889,7 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
     // Chunk 2 contains the initial match seed. The stream at save time
     // comes from the physics chunk, alongside the current tick and debt.
     let counters = source.restore_native_clock(&physics, speed).unwrap();
-    assert_eq!(counters[7], source.shared.clock.saved().mCurrentTick);
+    assert_eq!(counters[7], source.saved_physics().mCurrentTick);
     assert_eq!(source.gameplay_seed(), u32::from_le_bytes(physics[..4].try_into().unwrap()));
     let clock = source.checkpoint_clock().unwrap();
     target.restore_clock(&clock).unwrap();
@@ -922,7 +922,7 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
         if let Some(path) = live {
             assert!(path.len() > 1);
             resume_repairs(&source, &target, repairs, deadline);
-            let now = source.shared().clock.saved().mGameTime as u32;
+            let now = source.inspect(|world| world.saved_physics()).mGameTime as u32;
             let before = source.inspect(|world| world.gameplay_seed());
             for (store, manager, sweep) in [(&source, 1, &mut schedule), (&target, 2, &mut restored)] {
                 let shared = store.shared();

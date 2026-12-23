@@ -9,6 +9,22 @@ import crew_losses as crew
 
 
 class Losses(unittest.TestCase):
+    def test_score_rows_use_common_cutoff_and_second_player(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            scores = root / "pair.csv"
+            scores.write_text("seed,seat,policy,last_sample_ms,first_changed_tick_ms\n"
+                              "12,2,control,300,99\n12,2,trial,300,99\n")
+            for policy, ms in (("control", 301), ("trial", 300)):
+                game = root / policy / "12"
+                game.mkdir(parents=True)
+                (game / "game.log").write_text(
+                    f"EE-AI {ms} p2 cp building.lost id=8 unit=b_gate_bronze built=1 x=10 y=2\n"
+                    "EE-AI 100 p1 cp building.lost id=9 unit=b_wall_bronze built=1 x=10 y=2\n")
+            results = list(crew.paired_rows([(scores, root / "control", root / "trial")]))
+            self.assertEqual([(r["policy"], r["seat"], r["through_ms"], r["lost_sites"]) for r in results],
+                             [("control", 2, 300, 0), ("trial", 2, 300, 1)])
+
     def observe(self, *events, until=None):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)

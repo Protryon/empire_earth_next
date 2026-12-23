@@ -62,14 +62,14 @@ impl TargetGeometry {
             .unwrap_or_default()
     }
 
-    pub(in crate::geom) fn points(&self, row: &crate::geom::graphic_store::EeGameGraphicObject) -> TargetPoints {
+    /// `last`: the frame that supplies the top point, the last of animation five.
+    pub(in crate::geom) fn points(&self, last: usize) -> TargetPoints {
         let mut points = TargetPoints {
-            shared: self.shared || row.mModel.is_some(),
-            default: row.mDefaultPoint,
-            top: row.mTopPoint,
-            attacks: row.mTags.as_ref().map_or_else(Vec::new, |tags| tags.attacks().to_vec()),
+            shared: self.shared,
+            default: Ge3DPoint::default(),
+            top: Ge3DPoint::default(),
+            attacks: Vec::new(),
         };
-        let last = row.fields.mLastFrames[5] as usize;
         for part in self.parts.iter().flatten() {
             for frames in &part.attacks {
                 points.default = frames.first().copied().unwrap_or_default();

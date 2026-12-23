@@ -221,8 +221,7 @@ fn a_lazy_static_registration_equals_the_eager_one() {
     let mut eager = Renderer::new();
     let eager_id = eager.register_cem_model(&model, &[]).expect("eager");
     let cache = ModelCache::new();
-    let owner = ee_sim::World::new();
-    let root = cache.store(&owner.shared.collision, b"tank", &model, &[]).expect("stored");
+    let root = cache.store(&ModelKey::unshared(b"tank"), &model).expect("stored");
     let view = cache.draw_view(root, true).expect("live");
     assert!(view.loaded);
     let mut lazy = Renderer::new();
@@ -259,11 +258,8 @@ fn a_lazy_static_registration_equals_the_eager_one() {
 #[test]
 fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     let cache = ModelCache::new();
-    let owner = ee_sim::World::new();
-    let root = cache.store(&owner.shared.collision, b"root", &hierarchy(), &[]).expect("stored");
-    let models = cache.model_reader();
+    let root = cache.store(&ModelKey::unshared(b"root"), &hierarchy()).expect("stored");
     let info = cache.info(root).unwrap();
-    assert!(Arc::ptr_eq(&models.info(root).unwrap(), &info));
     let child = cache.sub_model(root, 0).unwrap();
     let grandchild = cache.sub_model(child, 0).unwrap();
     assert!(Arc::ptr_eq(&cache.info(child).unwrap(), info.sub_model(0).unwrap()));
@@ -280,106 +276,17 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     assert_eq!(view.draw.node(&[0, 0]).and_then(|o| o.pre_transform), Some(turned.m));
     assert_eq!(view.draw.opacity, 0.5);
     assert!(view.nodes.is_empty());
-    // every node has its collision geometry in the world's store
-    for h in [root, child, grandchild] {
-        assert!(!cache.collision_id(h).is_null());
-    }
     assert_eq!(cache.remove(root), Ok(()));
 }
 
-#[test]
-fn collision_tree_and_release_stay_in_the_supplied_registry() {
-    let original = CollisionStore::new();
-    let cache = ModelCache::new();
-    let root = cache.store(&original.shared(), b"tree", &hierarchy(), &[]).unwrap();
-    let child = cache.sub_model(root, 0).unwrap();
-    let grandchild = cache.sub_model(child, 0).unwrap();
-    let ids = [root, child, grandchild].map(|h| cache.collision_id(h));
-    assert_eq!(original.len(), 3);
-    for pair in ids.windows(2) {
-        assert_eq!(original.with_model(pair[0], |model| model.sub_models[0]), Some(pair[1]));
-    }
-    cache.remove(root).unwrap();
-    assert!(ids.into_iter().all(|id| !original.contains(id)));
-}
-
-#[test]
-fn simulation_placements_share_renderer_references_and_collision_ids() {
-    let cache = ModelCache::new();
-    let owner = ee_sim::World::new();
-    let models = cache.model_reader();
-    let root = cache.store(&owner.shared.collision, b"placed", &hierarchy(), &[]).unwrap();
-    let id = cache.collision_id(root);
-    assert!(!id.is_null());
-    assert!(owner.collision().contains(id));
-    let mut slot = None;
-    assert_eq!(models.set_placed_model(&mut slot, Some(root)), id);
-    assert_eq!(cache.references(root), 2);
-    assert_eq!(cache.remove_all(), Err(RemoveError::InUse));
-    cache.reference(root);
-    assert_eq!(models.set_placed_model(&mut slot, Some(root)), id);
-    assert_eq!(cache.references(root), 3);
-    cache.dereference(root);
-    assert!(models.set_placed_model(&mut slot, None).is_null());
-    assert!(slot.is_none());
-    assert!(!cache.is_live(root));
-    assert!(models.info(root).is_none());
-    assert!(!owner.collision().contains(id));
-}
-
-#[test]
-fn simulation_release_invalidates_geometry_before_draw_resources_are_reclaimed() {
-    let cache = ModelCache::new();
-    let world = ee_sim::World::with_models(cache.model_reader());
-    let root = cache.store(world.collision(), b"retired", &hierarchy(), &[]).unwrap();
-    let child = cache.sub_model(root, 0).unwrap();
-    let collision = cache.collision_id(child);
-    let root_mesh = Arc::downgrade(&cache.mesh(root).unwrap());
-    let child_mesh = Arc::downgrade(&cache.mesh(child).unwrap());
-    let models = world.shared.models.clone();
-    std::thread::spawn(move || models.dereference(root)).join().unwrap();
-
-    assert!(!world.collision().contains(collision));
-    assert!(world.shared.models.info(root).is_none());
-    assert!(cache.mesh(child).is_none());
-    assert!(cache.render_entries(root).is_none());
-    assert!(cache.with_root_draw(child, |_, _| ()).is_none());
-    assert!(cache.draw_view(root, true).is_none());
-
-    // Nothing released on the simulation thread entered the draw cache.
-    assert!(root_mesh.upgrade().is_some());
-    assert!(child_mesh.upgrade().is_some());
-    cache.release_retired();
-    assert!(root_mesh.upgrade().is_none());
-    assert!(child_mesh.upgrade().is_none());
-    assert!(cache.draws.lock().is_empty());
-}
-
-#[test]
-fn cache_teardown_drains_simulation_releases_even_without_a_frame() {
-    let cache = ModelCache::new();
-    let world = ee_sim::World::with_models(cache.model_reader());
-    let first = cache.store(world.collision(), b"first", &hierarchy(), &[]).unwrap();
-    let second = cache.store(world.collision(), b"second", &hierarchy(), &[]).unwrap();
-    world.shared.models.dereference(first);
-    assert!(!cache.is_live(first));
-    assert!(cache.is_live(second));
-    assert_eq!(cache.remove_all(), Ok(()));
-    assert!(!cache.is_live(second));
-    assert!(cache.draws.lock().is_empty());
-    assert!(cache.table.take_retired().is_empty());
-}
-
 /// The references: the cache holds one on a root; above two a dereference drops one; at two or one the root leaves
-/// the cache and goes with its sub-models (their collision geometry too), and its handles find nothing after.
+/// the cache and goes with its sub-models (their meshes too), and its handles find nothing after.
 #[test]
 fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     let cache = ModelCache::new();
-    let owner = ee_sim::World::new();
-    let models = cache.model_reader();
-    let root = cache.store(&owner.shared.collision, b"root", &hierarchy(), &[]).expect("stored");
+    let root = cache.store(&ModelKey::unshared(b"root"), &hierarchy()).expect("stored");
     let child = cache.sub_model(root, 0).unwrap();
-    let collisions = [cache.collision_id(root), cache.collision_id(child)];
+    let meshes = [root, child].map(|h| Arc::downgrade(&cache.mesh(h).unwrap()));
     cache.reference(root);
     cache.reference(root);
     assert_eq!(cache.references(root), 3);
@@ -391,12 +298,12 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     cache.dereference(root);
     assert!(!cache.is_live(root) && !cache.is_live(child));
     assert!(cache.info(root).is_none());
-    assert!(models.info(root).is_none());
-    for id in collisions {
-        assert!(!owner.collision().contains(id));
-    }
+    assert!(cache.render_entries(root).is_none());
+    assert!(cache.with_root_draw(child, |_, _| ()).is_none());
+    assert!(cache.draw_view(root, true).is_none());
+    assert!(cache.draws.lock().is_empty() && meshes.iter().all(|mesh| mesh.upgrade().is_none()));
     // a load of the name again makes a new model; the stale handle stays stale
-    let again = cache.store(&owner.shared.collision, b"root", &hierarchy(), &[]).expect("stored");
+    let again = cache.store(&ModelKey::unshared(b"root"), &hierarchy()).expect("stored");
     assert_ne!(again, root);
     assert!(!cache.is_live(root));
     // a sub-model's dereference never uncaches anything
@@ -412,11 +319,10 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
 #[test]
 fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     let cache = ModelCache::new();
-    let owner = ee_sim::World::new();
     let refused = CemModel { result: Err(ModelError::Refused), ..hierarchy() };
-    assert_eq!(cache.store(&owner.shared.collision, b"refused", &refused, &[]), Err(ModelError::Refused));
-    let b = cache.store(&owner.shared.collision, b"b", &hierarchy(), &[]).unwrap();
-    let a = cache.store(&owner.shared.collision, b"a", &hierarchy(), &[]).unwrap();
+    assert_eq!(cache.store(&ModelKey::unshared(b"refused"), &refused), Err(ModelError::Refused));
+    let b = cache.store(&ModelKey::unshared(b"b"), &hierarchy()).unwrap();
+    let a = cache.store(&ModelKey::unshared(b"a"), &hierarchy()).unwrap();
     cache.reference(b);
     let text = String::from_utf8(cache.dump_text()).unwrap();
     assert!(text.starts_with("\n\n*********Model Manager"));
@@ -428,13 +334,94 @@ fn a_refused_model_is_not_kept_and_the_dump_lists_the_cache() {
     assert!(!cache.is_live(a) && !cache.is_live(b));
 }
 
+/// Graphics that name one model with different shared frames have a model each, in either order of their loads.
+#[test]
+fn a_model_is_cached_with_its_shared_frames() {
+    let (model, shared) = shared_frames();
+    let own = ModelKey::unshared(b"walk");
+    let sharing = ModelKey { frames: shared.to_vec(), ..own.clone() };
+    for order in [[&own, &sharing], [&sharing, &own]] {
+        let cache = ModelCache::new();
+        let stored = order.map(|key| cache.store(key, &model).unwrap());
+        assert_ne!(stored[0], stored[1]);
+        for (key, root) in order.into_iter().zip(stored) {
+            assert_eq!(cache.load(None, key), Ok(root));
+            let mesh = cache.mesh(root).unwrap();
+            assert_eq!(mesh.frames[1] == mesh.frames[0], !key.frames.is_empty());
+        }
+    }
+}
+
+/// How far a unit's drawn pose moves at each tick of an animation of 14 frames (20 to 33, as the horseman's attack).
+/// The pose of frame N is at N, a tick is a quarter of a frame, and the walk ends before the last pair of frames.
+/// `list`: the animation shares frames in the unit's row; `model`: in the row whose list the model was loaded with.
+fn pose_steps(list: bool, model: bool) -> Vec<f32> {
+    use ee_data::tables::GraphicFramePart;
+    use ee_sim::units::animate::{animate, EeUnitsAnimateIn};
+    let (mut cem, _) = shared_frames();
+    let pose = |target: usize| CemFrame {
+        target,
+        points: vec![Ge3DPoint::new(target as f32, 0.0, 0.0); 3],
+        ..cem.frames[0].clone()
+    };
+    cem.frames = (0..34).map(pose).collect();
+    cem.counts.as_mut().unwrap().frame = 34;
+    let part = GraphicFramePart { frame_count: 14, shares: model, start: 20, last: 33, model: None };
+    let (maps, _) = ee_sim::geom::graphic::frame_maps(&[part]);
+    let cache = ModelCache::new();
+    let key = ModelKey { name: b"rider".to_vec(), frames: maps.last().unwrap().clone() };
+    let mesh = cache.mesh(cache.store(&key, &cem).unwrap()).unwrap();
+    let at = |frame: u32| mesh.arrays[mesh.frames[frame as usize].unwrap()][0].point[0];
+
+    let mut unit = EeUnitsAnimateIn {
+        loops: true,
+        shares_frames: list,
+        tick_ms: 25,
+        frame: 20,
+        start_frame: 20,
+        last_frame: 33,
+        frame_count: 14,
+        frame_time: 100,
+        ..Default::default()
+    };
+    let mut drawn = vec![at(20)];
+    loop {
+        let tick = animate(&unit);
+        unit.time = tick.time;
+        if tick.set_frame {
+            unit.frame = tick.frame;
+        }
+        if unit.frame == 30 {
+            return drawn.windows(2).map(|w| w[1] - w[0]).collect();
+        }
+        // as the model's vertex shader blends
+        drawn.push(at(tick.next_frame) * tick.fraction + at(unit.frame) * (1.0 - tick.fraction));
+    }
+}
+
+/// An animation that shares frames blends over every second pose, so it moves as evenly as one with all its poses.
+/// It does not with a model that has the frames of another row's list, which a unit got when that row loaded first.
+#[test]
+fn an_animation_moves_evenly_only_with_its_own_rows_frames() {
+    for shares in [false, true] {
+        let steps = pose_steps(shares, shares);
+        assert_eq!(steps.len(), 39);
+        assert!(steps.iter().all(|step| (step - 0.25).abs() < 1e-4), "{shares}: {steps:?}");
+    }
+    // The unit blends over two frames, but the model has the pose between them: one pose ahead, then back.
+    let jumps = pose_steps(true, false);
+    assert!(jumps.iter().any(|&step| step > 1.0) && jumps.iter().any(|&step| step < -0.5), "{jumps:?}");
+    // The unit blends over one frame, but every second frame has the pose before it: a stop, then twice the speed.
+    let stops = pose_steps(false, true);
+    assert!(stops.contains(&0.0) && stops.iter().any(|&step| step > 0.45), "{stops:?}");
+}
+
 /// A frame sharing frame 0's vertices shows frame 0's vertex edit; the others keep their own.
 #[test]
 fn a_vertex_edit_reaches_the_frames_sharing_frame_0() {
     let (model, shared) = shared_frames();
     let cache = ModelCache::new();
-    let owner = ee_sim::World::new();
-    let root = cache.store(&owner.shared.collision, b"shared", &model, &shared).unwrap();
+    let root = cache.store(&ModelKey { name: b"shared".to_vec(), frames: shared.to_vec() }, &model).unwrap();
     let mesh = cache.mesh(root).unwrap();
     let (points, uvs) = mesh.frame0_vertices();
     let edit = an_edit(points, uvs);
@@ -453,8 +440,7 @@ fn a_vertex_edit_reaches_the_frames_sharing_frame_0() {
 fn a_released_roots_renderer_entries_go_at_the_next_frame() {
     use crate::renderer::Renderer;
     let cache = ModelCache::new();
-    let owner = ee_sim::World::new();
-    let root = cache.store(&owner.shared.collision, b"tank", &tank(), &[]).expect("stored");
+    let root = cache.store(&ModelKey::unshared(b"tank"), &tank()).expect("stored");
     assert_eq!(cache.render_entries(root).map(|e| e.static_id), Some(None), "no renderer entry at the load");
     let mut renderer = Renderer::new();
     let view = cache.draw_view(root, true).expect("live");

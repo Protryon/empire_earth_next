@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(world.restore_clock(&invalid), Err("invalid standalone timing"));
         assert_eq!(world.restore_clock(&image), Err("clock is published"));
         assert_eq!(step.load(Ordering::Acquire), 91);
-        assert_eq!(world.shared.clock.saved().mNumTicksDone, 10);
+        assert_eq!(world.saved_physics().mNumTicksDone, 10);
         world.retire_clock();
         world.restore_clock(&image).unwrap();
         assert_eq!(step.load(Ordering::Acquire), 37);
