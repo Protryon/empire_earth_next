@@ -80,6 +80,9 @@ improved mean fishing deliveries on every map. The
 
 ## Through Bronze and beyond
 
+The [fleet audit](CLASSIC_DOCK_COSTS.md) covers the
+additional boat orders and losses at these same clocks.
+
 Count Bronze arrivals by minute 150 and results including
 the longer replays. For positions on each map take the
 last sample common to that timer and the controls across

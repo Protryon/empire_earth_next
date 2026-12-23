@@ -112,7 +112,7 @@ pub(crate) fn ui_open_form(id: i64, _sim_world: &mut ee_sim::World) {
         crate::lobby::lobby_form_ffi::post_open();
         return;
     }
-    UiSignal::OpenForm(world_stack::form_by_id(id as u32)).post();
+    UiSignal::OpenForm(crate::iced_ui::world_form_by_id(id as u32)).post();
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetMainGameForm())` (0x40d).
@@ -145,7 +145,7 @@ pub(crate) fn error_display(text: &[u8], handler: Option<fn(&[u8])>, flag: bool)
 pub(crate) fn form_is_current(id: i64) -> bool {
     match u32::try_from(id) {
         Ok(form) if !crate::iced_ui::creates_toolkit_form(form) => crate::iced_ui::nav_top_form() == Some(form),
-        _ => world_stack::current_key() == world_stack::form_by_id(id as u32),
+        _ => crate::iced_ui::world_form_is_current(id as u32),
     }
 }
 
@@ -157,7 +157,7 @@ pub(crate) fn push_form(id: i64, sim_world: &mut ee_sim::World) {
         crate::lobby::lobby_form_ffi::push(sim_world);
         return;
     }
-    world_stack::push(world_stack::form_by_id(id as u32), sim_world);
+    world_stack::push(crate::iced_ui::world_form_by_id(id as u32), sim_world);
 }
 
 /// `EELobbyPostConnectStatus(connected)`.
@@ -198,7 +198,7 @@ pub(crate) fn play_server_sound(out_of_synch: bool) {
 
 /// `EELoadSound(UString(name), 0x31, sample, instance, 1)`.
 pub(crate) fn load_sound(name: &[u8]) {
-    super::startup::load_sound(name, true);
+    super::startup::load_sound(name);
 }
 
 /// The session's `EELoadSound` (1 out of synch, else booted).

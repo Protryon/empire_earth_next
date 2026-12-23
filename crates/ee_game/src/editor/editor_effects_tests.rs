@@ -136,7 +136,7 @@ fn player_diplomacy_names_both_players_and_the_stance() {
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.set(RecordText::EffectName, b"<Effect1>", sim_world);
     run(&mut m, &mut e, |c| {
-        for picker in &mut c.model.lock().trigger_draft.effect_players {
+        for picker in &mut c.model.edit().trigger_draft.effect_players {
             picker.count = 2;
         }
         c.player_flags(0, 0xde);
@@ -150,7 +150,7 @@ fn player_diplomacy_names_both_players_and_the_stance() {
     let first = IDS_TRIGGER_PLAYER_EFFECT_FIRST + 3;
     let want = format!("<S{first} S{} F{}:2 Allied>", 2 + IDS_TRIGGER_PLAYER_FIRST, IDS_TRIGGER_PLAYER);
     assert_eq!(m.text(RecordText::EffectName, sim_world), want.as_bytes());
-    assert_eq!(&*m.model.lock().trigger_draft.name, &want.as_bytes()[..want.len().min(28)]);
+    assert_eq!(&*m.model.edit().trigger_draft.name, &want.as_bytes()[..want.len().min(28)]);
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn a_named_effect_is_not_renamed() {
         run(&mut m, &mut e, |c| types.call(c, Some(kind), DetailEvent::UpdateName, sim_world));
     }
     assert_eq!(m.text(RecordText::EffectName, sim_world), b"Mine");
-    assert!(m.model.lock().trigger_draft.name.is_empty());
+    assert!(m.model.edit().trigger_draft.name.is_empty());
 }
 
 #[test]
@@ -177,8 +177,8 @@ fn task_area_lists_the_actions_then_the_calamities() {
     want.extend([16, 18]);
     assert_eq!(types.object.to_area.snapshot(), want);
     // the stored action 18 (the calamity class 2, id 12) is the last line
-    assert_eq!(m.model.lock().trigger_draft.effect_choices[4].selected, Some(want.len() as u32 - 1));
-    m.model.lock().trigger_draft.effect_choices[4].select(0);
+    assert_eq!(m.model.edit().trigger_draft.effect_choices[4].selected, Some(want.len() as u32 - 1));
+    m.model.edit().trigger_draft.effect_choices[4].select(0);
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Object), DetailEvent::Store, sim_world));
     assert_eq!(e.mTaskAction, want[0] as u32);
 }
@@ -197,19 +197,19 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     }];
     let ai = AiTypes::default();
     ai.attributes.replace(vec![0]);
-    for field in &mut m.model.lock().trigger_draft.effect_captions {
+    for field in &mut m.model.edit().trigger_draft.effect_captions {
         field.visible = true;
     }
     run(&mut m, &mut e, |c| ai.show_ranges(c, 0, sim_world));
-    let captions = m.model.lock().trigger_draft.effect_captions.clone();
+    let captions = m.model.edit().trigger_draft.effect_captions.clone();
     assert_eq!(&*captions[5].text, b"0:10");
     assert_eq!(&*captions[11].text, b"0:50");
     let hidden: Vec<_> = captions.iter().enumerate().filter_map(|(index, c)| (!c.visible).then_some(index)).collect();
     assert_eq!(hidden, [7, 8, 9]);
-    assert!(!m.model.lock().trigger_draft.effect_sliders[1].visible);
+    assert!(!m.model.edit().trigger_draft.effect_sliders[1].visible);
     // a scale of 0 reads as 1
-    assert_eq!(m.model.lock().trigger_draft.effect_sliders[2].role, SliderRole::Attribute { label: 12, scale: 1 });
-    let help = m.model.lock().trigger_draft.effect_help;
+    assert_eq!(m.model.edit().trigger_draft.effect_sliders[2].role, SliderRole::Attribute { label: 12, scale: 1 });
+    let help = m.model.edit().trigger_draft.effect_help;
     assert_eq!(help.hit(10, 692), Some(0x96e));
     assert_eq!(help.hit(135, 713), Some(0x9a6));
     assert_eq!(help.hit(136, 712), Some(0x96f));
@@ -226,7 +226,7 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     assert_eq!(m.log.len(), n);
     ai.action.set(Some(ComputerAction::Variable));
     run(&mut m, &mut e, |c| ai.call(c, DetailEvent::Hide, sim_world));
-    assert_eq!(m.model.lock().trigger_draft.effect_help, Default::default());
+    assert_eq!(m.model.edit().trigger_draft.effect_help, Default::default());
 }
 
 #[test]
@@ -237,7 +237,7 @@ fn loading_stance_selects_the_line_without_a_toolkit_event() {
     let types = run(&mut m, &mut e, EffectTypes::new);
     m.log.clear();
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Object), DetailEvent::Load, sim_world));
-    let draft = &m.model.lock().trigger_draft;
+    let draft = &m.model.edit().trigger_draft;
     assert_eq!(draft.effect_choices[5].selected, Some(2));
     assert_eq!(draft.effect_choices[5].lines.len(), (IDS_AGGRESSIVE - IDS_TRIGGER_UNIT_BEHAVIOR_FIRST + 1) as usize);
 }
@@ -250,8 +250,8 @@ fn the_action_menu_loads_and_stores_the_selected_family_action() {
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Show, sim_world));
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Load, sim_world));
     assert_eq!(types.game.action.get(), Some(GameAction::AmbientWeather));
-    assert_eq!(m.model.lock().trigger_draft.effect_choices[0].selected, Some(6));
-    m.model.lock().trigger_draft.effect_choices[0].select(1);
+    assert_eq!(m.model.edit().trigger_draft.effect_choices[0].selected, Some(6));
+    m.model.edit().trigger_draft.effect_choices[0].select(1);
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Store, sim_world));
     assert_eq!((e.mGameAction, types.game.action.get()), (1, Some(GameAction::DayNightCycle)));
 }
@@ -264,12 +264,12 @@ fn civilization_points_round_trip_through_the_effect_draft() {
     e.mPlayerAction = 6;
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Show, sim_world));
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Load, sim_world));
-    m.model.lock().trigger_draft.effect_amount.text = "300".into();
+    m.model.edit().trigger_draft.effect_amount.text = "300".into();
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Store, sim_world));
     assert_eq!(e.mCivPoints, 300);
-    m.model.lock().trigger_draft.effect_amount.text = "".into();
+    m.model.edit().trigger_draft.effect_amount.text = "".into();
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Player), DetailEvent::Load, sim_world));
-    assert_eq!(m.model.lock().trigger_draft.effect_amount.value(), 300);
+    assert_eq!(m.model.edit().trigger_draft.effect_amount.value(), 300);
 }
 
 #[test]
@@ -281,16 +281,16 @@ fn ambient_weather_uses_the_draft_through_store_hide_and_load() {
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Show, sim_world));
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Show, sim_world));
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Load, sim_world));
-    assert_eq!(m.model.lock().trigger_draft.effect_checks[0].bounds, Some([220, 666, 419, 685]));
-    m.model.lock().trigger_draft.effect_checks[0].checked = true;
+    assert_eq!(m.model.edit().trigger_draft.effect_checks[0].bounds, Some([220, 666, 419, 685]));
+    m.model.edit().trigger_draft.effect_checks[0].checked = true;
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Store, sim_world));
     assert!(e.mIsOn);
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Hide, sim_world));
-    assert!(m.model.lock().trigger_draft.effect_checks[0].bounds.is_none());
-    m.model.lock().trigger_draft.effect_checks[0].checked = false;
+    assert!(m.model.edit().trigger_draft.effect_checks[0].bounds.is_none());
+    m.model.edit().trigger_draft.effect_checks[0].checked = false;
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Show, sim_world));
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Game), DetailEvent::Load, sim_world));
-    assert!(m.model.lock().trigger_draft.effect_checks[0].checked);
+    assert!(m.model.edit().trigger_draft.effect_checks[0].checked);
 }
 
 #[test]
@@ -309,7 +309,7 @@ fn media_dialogue_and_message_keep_independent_multiline_drafts() {
     });
     assert_eq!(m.text(RecordText::EffectMessage, sim_world), b"one\ntwo\nthree");
     assert_eq!(m.text(RecordText::EffectFile, sim_world), b"voice.wav");
-    assert!(m.model.lock().trigger_draft.effect_text.iter().all(|field| !field.visible));
+    assert!(m.model.edit().trigger_draft.effect_text.iter().all(|field| !field.visible));
     e.mMediaAction = 3;
     run(&mut m, &mut e, |c| {
         media.call(c, DetailEvent::Load, sim_world);
@@ -342,11 +342,11 @@ fn effect_pairs_refill_the_matching_selector_only_on_a_change() {
     });
     let kinds = m.requested_names;
     assert_eq!(kinds, [NameList::Areas, NameList::Objects, NameList::Objects, NameList::Areas]);
-    let targets = m.model.lock().trigger_draft.effect_targets.clone();
+    let targets = m.model.edit().trigger_draft.effect_targets.clone();
     assert_eq!(targets.pages.map(|page| page as u32), [0, 4, 3, 4]);
     assert_eq!(targets.choices[1].selected, Some(0));
     assert_eq!(targets.choices[2].selected, Some(0));
-    assert!(m.model.lock().trigger_draft.effect_radios[0].checked);
+    assert!(m.model.edit().trigger_draft.effect_radios[0].checked);
 }
 
 /// Replay the legacy form's two radio events through the current model and
@@ -361,7 +361,7 @@ pub(super) fn replay_effect_radio(action: RadioAction, first: bool, sim_world: &
         c.choose_radio(usize::from(!first), sim_world);
     });
     match action {
-        RadioAction::Message => m.model.lock().trigger_draft.effect_text[EffectText::Line as usize].visible,
+        RadioAction::Message => m.model.edit().trigger_draft.effect_text[EffectText::Line as usize].visible,
         RadioAction::Place => m.requested_names[0] == NameList::Areas,
         _ => unreachable!(),
     }
@@ -378,16 +378,16 @@ fn military_group_round_trips_object_ids_through_the_effect_host() {
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Show, sim_world));
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Load, sim_world));
     {
-        let group = &mut m.model.lock().trigger_draft.military;
+        let group = &mut m.model.edit().trigger_draft.military;
         assert_eq!(group.lines(0), ["Target 1", "Target 3"]);
         group.move_line(0, 1);
         group.move_line(1, 0);
     }
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Store, sim_world));
     assert_eq!(sim_world.scenario().element(id).unwrap().as_effect().unwrap().mObjects.items, [3]);
-    m.model.lock().trigger_draft.military = Default::default();
+    m.model.edit().trigger_draft.military = Default::default();
     run(&mut m, &mut e, |c| types.call(c, Some(EffectKind::Computer), DetailEvent::Load, sim_world));
-    assert_eq!(m.model.lock().trigger_draft.military.lines(1), ["Target 3"]);
+    assert_eq!(m.model.edit().trigger_draft.military.lines(1), ["Target 3"]);
 }
 
 #[test]
@@ -400,7 +400,7 @@ fn effect_caption_moves_and_keeps_alignment_and_value_when_hidden() {
         c.locate(Caption, 3, 220., 601.);
         assert_eq!(c.rect(Caption, 3), [220., 601., 370., 621.]);
         {
-            let draft = &c.model.lock().trigger_draft;
+            let draft = &c.model.edit().trigger_draft;
             let field = &draft.effect_captions[3];
             assert_eq!(&*field.text, b"S20549");
             assert!(field.visible);
@@ -409,7 +409,7 @@ fn effect_caption_moves_and_keeps_alignment_and_value_when_hidden() {
         c.number(3, -423);
         c.hide(Caption, 3);
         assert_eq!(c.text_int(3), -423);
-        assert!(!c.model.lock().trigger_draft.effect_captions[3].visible);
+        assert!(!c.model.edit().trigger_draft.effect_captions[3].visible);
     });
 }
 
@@ -428,7 +428,7 @@ fn favorite_unit_choices_keep_class_order_and_prefer_air_for_mixed_domains() {
     let ai = AiTypes::default();
     run(&mut m, &mut e, |c| ai.call(c, DetailEvent::Load, sim_world));
     assert_eq!(m.units, [17, 9, 13, 8]);
-    let draft = &m.model.lock().trigger_draft;
+    let draft = &m.model.edit().trigger_draft;
     assert_eq!(draft.effect_choices[1].selected, Some(1));
     assert_eq!(draft.effect_choices[2].selected, Some(0));
     assert_eq!(draft.effect_choices[3].selected, Some(0));

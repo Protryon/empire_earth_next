@@ -70,12 +70,12 @@ def receipts(lines, seat, start, end, first):
         if player != f"p{seat}" or not start <= ms < stop:
             continue
         order = audit.copper_orders.TRAIN.match(body)
-        if order and order[2] == "2000" and order[4] == "ok":
+        if order and fish.fishing_order(order[2]) and order[4] == "ok":
             if order[1] != order[3] or not int(order[1]):
                 raise ValueError("invalid boat payment")
             result["paid_after"] += int(order[1])
         m = DELIVERY.match(body)
-        if m and int(m[2]) in fish.BOATS:
+        if m and fish.fishing_deposit(m[2]):
             dep = audit.copper_orders.DEPOSIT.match(body)
             if not dep or dep[1] != "2":
                 raise ValueError("invalid fishing delivery")

@@ -255,7 +255,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         super::picker::reset(owner);
     }
     if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form().is_some() {
-        super::ui_editor_clear_selection(sim_world);
+        super::ui_editor_clear_selection(owner, sim_world);
     }
     if super::wstr::len(
         w + core::mem::offset_of!(super::global_objects::WorldM, mGameOptions)
@@ -1025,10 +1025,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
             let world = &mut *sim_world;
             restrictions.advance(world)
         } {
-            #[cfg(not(test))]
-            crate::input::hud_shortcuts::live::dock(dock);
-            #[cfg(test)]
-            let _ = dock;
+            crate::ui_runtime::ui_objects::UiSignal::DockShortcut(dock).post();
         }
         if sim_world.staged_game.fields.mIsLoadedGame
             && (super::records::player_rts(player, sim_world).mPlayerID as i64)

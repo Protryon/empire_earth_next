@@ -1,5 +1,5 @@
 //! The in-process UI fixture (TEST ONLY; on only with EE_TEST_UI): the test driver of tools/harness/fixture_game.py
-//! (the gates) and posix_game.py. Every 250 ms a thread of its own takes the frame lock and
+//! (the gates) and posix_game.py. Every 250 ms a thread of its own
 //!   - writes <dir>/ui-state.txt atomically with the visible navigation stack, widget probes and model data
 //!     ("form <id>", "command <seq>", "pid <pid>", "stack <ids>", "mouseover <i>", "window <w> <h>",
 //!     "combo <i> sel <s> lines <n> a|b|..", "check <i> <0|1>", "list <i> sel <s> lines

@@ -21,6 +21,24 @@ def report(workers, deaths=()):
 
 
 class Retreats(unittest.TestCase):
+    def test_verifies_the_last_two_distinct_retreat_destinations(self):
+        a = dict(ms=1000, withdrawal="militia", a=24, b=13)
+        b = dict(a, ms=5000, a=8)
+        orders = [a, b, dict(b, ms=9000)]
+        self.assertTrue(replay.returning(orders, 10000, (24, 13)))
+        self.assertFalse(replay.returning(orders, 10000, (10, 13)))
+        self.assertFalse(replay.returning(orders, 21000, (24, 13)))
+        self.assertFalse(replay.returning([a, dict(ms=3000), b], 10000, (24, 13)))
+        self.assertFalse(replay.returning([a, dict(b, a=12)], 10000, (24, 13)))
+
+    def test_return_policy_can_reject_repeats_separately(self):
+        replay.verify_counts("course", notice(turns=2))
+        replay.verify_counts("holdcourse", notice(turns=1))
+        with self.assertRaises(ValueError):
+            replay.verify_counts("course", notice(turns=1))
+        with self.assertRaises(ValueError):
+            replay.verify_counts("holdcourse", notice(turns=3))
+
     def test_last_command_must_be_a_recent_withdrawal_to_the_group_tile(self):
         move = dict(ms=1500, action="move", withdrawal="militia", a=10, b=20)
         histories = {1: [move], 2: [move, dict(move, ms=2000, a=12)],
