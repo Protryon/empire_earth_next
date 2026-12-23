@@ -91,6 +91,14 @@ pub(crate) fn set_slot(m: usize, originating: bool, slot: u8) {
     }
 }
 
+/// The message came over the connection `slot`: what it says itself of its sender and of who runs it is not read.
+pub(crate) fn set_from_client(m: usize, slot: u8) {
+    with_header(m, |h| {
+        h.originating_slot = slot;
+        h.for_specific_slot = ee_sim::netmsg::session::client_destination(h.message_type);
+    });
+}
+
 /// `EEGameMessageCast(m) != NULL`: a game type's message (an `EEMRecord`).
 pub fn is_game(m: usize) -> bool {
     kind(m) == EE_NETMSG_KIND_GAME
@@ -330,6 +338,22 @@ mod tests {
 
     fn queue() -> QueueAdapter {
         QueueAdapter { services: Box::new(GameQueue), io: message_io(Default::default()) }
+    }
+
+    /// What the message says of its sender and of who runs it does not count, alone or inside the answer to a tick.
+    #[test]
+    fn a_client_s_message_names_neither_its_sender_nor_who_runs_it() {
+        for (message_type, runs) in [(0x4d, 0xff), (0x7d, 0xff), (0x39, 0xff), (0x7e, 0xfe), (0x98, 0xfe), (0x9a, 0xfe)]
+        {
+            for named in [0xfe, 0xff, 0, 1, 5] {
+                let m = crate::gamecpp::mrecord::new_record(message_type, &[]);
+                set_slot(m, true, named);
+                set_slot(m, false, named);
+                set_from_client(m, 2);
+                assert_eq!((originating_slot(m), for_specific_slot(m)), (2, runs), "{message_type:#x}");
+                release(m);
+            }
+        }
     }
 
     #[test]

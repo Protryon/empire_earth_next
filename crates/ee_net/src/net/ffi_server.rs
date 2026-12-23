@@ -78,6 +78,8 @@ pub trait ServerServices: Send + Sync {
     fn msg_type(&self, m: Msg) -> u8;
     /// `SetOriginatingSlot(slot)` (`originating`) or `SetForSpecificSlot(slot)`
     fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8);
+    /// The sender is the connection `slot`, and the message's type says who runs it
+    fn msg_from_client(&self, m: Msg, slot: u8);
     /// One of the message's virtual flags
     fn msg_flag(&self, m: Msg, flag: EeNetSvMsgFlag) -> bool;
     /// `GetOriginatingSlot()`
@@ -111,6 +113,8 @@ pub trait ServerServices: Send + Sync {
     fn player_send_to_slot(&self, player: u8) -> u8;
     /// `FilterPlayerInput(m)`
     fn filter_player_input(&self, m: Msg) -> bool;
+    /// Releases a client's message that is not taken, and notes it in the game log
+    fn refuse_player_input(&self, m: Msg);
     /// `PrepareLocalInput(m)`
     fn prepare_local_input(&self, m: Msg);
     /// `IsPlayerPresent(player)`
@@ -321,6 +325,9 @@ impl ServerHost for SvFfiHost {
     fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
         self.services.msg_set_slot(m, originating, slot)
     }
+    fn msg_from_client(&self, m: Msg, slot: u8) {
+        self.services.msg_from_client(m, slot)
+    }
     fn msg_flag(&self, m: Msg, f: crate::net::server::MsgFlag) -> bool {
         self.services.msg_flag(m, f)
     }
@@ -369,6 +376,9 @@ impl ServerHost for SvFfiHost {
     }
     fn filter_player_input(&self, m: Msg) -> bool {
         self.services.filter_player_input(m)
+    }
+    fn refuse_player_input(&self, m: Msg) {
+        self.services.refuse_player_input(m)
     }
     fn prepare_local_input(&self, m: Msg) {
         self.services.prepare_local_input(m)
@@ -667,7 +677,10 @@ mod tests {
     use super::*;
     use crate::net::ffi::tests::{io, Call as QueueCall, Log as QueueLog};
     use crate::net::protocol::tests::unused_plugin;
-    use crate::net::server::{MsgFlag, MSG_CLIENT_CONNECTION_REQUEST, MSG_COMMUNICATIONS_TICK_RESPONSE, SLOT_SERVER};
+    use crate::net::server::{
+        MsgFlag, MSG_CLIENT_CONNECTION_REQUEST, MSG_CLIENT_RECONNECTION_REQUEST, MSG_COMMUNICATIONS_TICK_RESPONSE,
+        SLOT_SERVER,
+    };
     use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
     use std::sync::Mutex;
 
@@ -676,6 +689,7 @@ mod tests {
     enum Call {
         Type(Msg),
         SetSlot(Msg, bool, u8),
+        FromClient(Msg, u8),
         Flag(Msg, MsgFlag),
         Slot(Msg),
         Get(Msg, u32),
@@ -691,6 +705,7 @@ mod tests {
         ReconnectTimedOut,
         SendToSlot(u8),
         Filter(Msg),
+        Refuse(Msg),
         Prepare(Msg),
         Present(u8),
         Laggers(Vec<u8>, bool),
@@ -713,6 +728,9 @@ mod tests {
         fn msg_type(&self, m: Msg) -> u8 {
             self.push(Call::Type(m));
             m as u8 + 1
+        }
+        fn msg_from_client(&self, m: Msg, slot: u8) {
+            self.push(Call::FromClient(m, slot));
         }
         fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
             self.push(Call::SetSlot(m, originating, slot));
@@ -768,6 +786,9 @@ mod tests {
         fn player_send_to_slot(&self, player: u8) -> u8 {
             self.push(Call::SendToSlot(player));
             player + 10
+        }
+        fn refuse_player_input(&self, m: Msg) {
+            self.push(Call::Refuse(m));
         }
         fn filter_player_input(&self, m: Msg) -> bool {
             self.push(Call::Filter(m));
@@ -873,6 +894,8 @@ mod tests {
         senders: Mutex<std::collections::HashMap<Msg, u8>>,
         /// What came to the game: the type and the sender of each.
         inputs: Mutex<Vec<(u8, u8)>>,
+        /// What the server did not take, the same.
+        refused: Mutex<Vec<(u8, u8)>>,
     }
 
     impl ServerServices for Arc<Received> {
@@ -883,6 +906,9 @@ mod tests {
             if originating {
                 self.senders.lock().unwrap().insert(m, slot);
             }
+        }
+        fn msg_from_client(&self, m: Msg, slot: u8) {
+            self.senders.lock().unwrap().insert(m, slot);
         }
         fn msg_flag(&self, _: Msg, _: MsgFlag) -> bool {
             true
@@ -922,6 +948,9 @@ mod tests {
             self.inputs.lock().unwrap().push((self.msg_type(m), self.msg_slot(m)));
             false
         }
+        fn refuse_player_input(&self, m: Msg) {
+            self.refused.lock().unwrap().push((self.msg_type(m), self.msg_slot(m)));
+        }
         fn prepare_local_input(&self, _: Msg) {}
         fn is_player_present(&self, _: u8) -> bool {
             false
@@ -930,55 +959,121 @@ mod tests {
         fn process_system_message(&self, _: Msg) {}
     }
 
+    const ORDER: u8 = 0x4d;
+
+    /// A server on a free port of this machine, and what came to its game.
+    struct Hosted {
+        server: ServerHandle,
+        received: Arc<Received>,
+        port: u16,
+        runtime: crate::runtime::NetRuntime,
+    }
+
+    fn sockets(runtime: &crate::runtime::NetRuntime, port: u16) -> Arc<Plugin> {
+        let offset = i32::from(port) - 33334;
+        let sockets = crate::net::tokio_host::TokioHost::with_port_offset(runtime.net_handle(), offset);
+        Arc::new(plugin::Tcp::new(Box::new(sockets)))
+    }
+
+    impl Hosted {
+        fn new() -> Self {
+            let runtime = crate::runtime::NetRuntime::new().unwrap();
+            let port = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
+            let received = Arc::new(Received::default());
+            let messages = MessageIo {
+                import: Box::new(|bytes| {
+                    let mut inside = [0; 2];
+                    inside[..bytes.len() - 4].copy_from_slice(&bytes[4..]);
+                    usize::from_le_bytes([bytes[1], bytes[3], inside[0], inside[1], 0, 0, 0, 0])
+                }),
+                // (a number of its own: the same bytes can come alone as well)
+                player_input: |m, _| Some(m >> 16 | 1 << 40),
+                ..io()
+            };
+            let network = Some(NetworkGame { announce: false, adapter: 0 });
+            let server = server_with(&sockets(&runtime, port), network, Box::new(received.clone()), messages);
+            assert_eq!(server.get(EeNetSvGet::GameWasPublished), Some(1));
+            assert_eq!(server.start_threads(), Ok(()));
+            Self { server, received, port, runtime }
+        }
+
+        /// A machine that sends packets to the server.
+        fn client(&self) -> impl Fn(&[u8]) {
+            let client = sockets(&self.runtime, self.port);
+            client.get_status(); // (the cipher's key)
+            let event = Arc::new(ee_base::ts::Event::new(false));
+            let connection = client.connect(b"127.0.0.1", b"", b"", &event, 0).unwrap();
+            move |bytes| client.send(&connection, &mut bytes.to_vec()).unwrap()
+        }
+
+        /// The types and the senders that the game got, and those the server refused, once both are that many.
+        fn wait(&self, inputs: usize, refused: usize) -> [Vec<(u8, u8)>; 2] {
+            let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            loop {
+                let got = [&self.received.inputs, &self.received.refused].map(|list| list.lock().unwrap().clone());
+                if got[0].len() >= inputs && got[1].len() >= refused {
+                    return got;
+                }
+                assert!(std::time::Instant::now() < patience, "{got:?}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+
+        fn stop(self) {
+            assert_eq!(self.server.stop_threads(), Ok(()));
+            self.server.free();
+        }
+    }
+
     /// The sender of a client's message is its connection, whatever its bytes say: as a packet of its own and inside
     /// the answer to a tick.
     #[test]
     fn a_client_sends_only_as_itself() {
-        const ORDER: u8 = 0x4d;
-        let runtime = crate::runtime::NetRuntime::new().unwrap();
-        let port = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
-        let sockets = || -> Arc<Plugin> {
-            let offset = i32::from(port) - 33334;
-            let sockets = crate::net::tokio_host::TokioHost::with_port_offset(runtime.net_handle(), offset);
-            Arc::new(plugin::Tcp::new(Box::new(sockets)))
-        };
-        let received = Arc::new(Received::default());
-        let messages = MessageIo {
-            import: Box::new(|bytes| {
-                let mut inside = [0; 2];
-                inside[..bytes.len() - 4].copy_from_slice(&bytes[4..]);
-                usize::from_le_bytes([bytes[1], bytes[3], inside[0], inside[1], 0, 0, 0, 0])
-            }),
-            // (a number of its own: the same bytes can come alone as well)
-            player_input: |m, _| Some(m >> 16 | 1 << 40),
-            ..io()
-        };
-        let plugin = sockets();
-        let network = Some(NetworkGame { announce: false, adapter: 0 });
-        let server = server_with(&plugin, network, Box::new(received.clone()), messages);
-        assert_eq!(server.get(EeNetSvGet::GameWasPublished), Some(1));
-        assert_eq!(server.start_threads(), Ok(()));
-
-        let client = sockets();
-        client.get_status(); // (the cipher's key)
-        let event = Arc::new(ee_base::ts::Event::new(false));
-        let connection = client.connect(b"127.0.0.1", b"", b"", &event, 0).unwrap();
-        let send = |bytes: &[u8]| client.send(&connection, &mut bytes.to_vec()).unwrap();
+        let hosted = Hosted::new();
+        let send = hosted.client();
         send(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
         // the host's number, two other players' and, as the game's own client writes it, the connection's
-        let named = [SLOT_SERVER, 1, 5, 0];
-        for sender in named {
+        for sender in [SLOT_SERVER, 1, 5, 0] {
             send(&[0, ORDER, 0xff, sender]);
             send(&[0, MSG_COMMUNICATIONS_TICK_RESPONSE, 0xff, 0, ORDER, sender]);
         }
-        let patience = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while received.inputs.lock().unwrap().len() < 2 * named.len() {
-            assert!(std::time::Instant::now() < patience, "{:?}", received.inputs.lock().unwrap());
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert_eq!(server.stop_threads(), Ok(()));
-        server.free();
-        assert_eq!(*received.inputs.lock().unwrap(), [(ORDER, 0); 8], "every order came, as the connection's own");
+        let [inputs, refused] = hosted.wait(8, 0);
+        assert_eq!(inputs, [(ORDER, 0); 8], "every order came, as the connection's own");
+        assert!(refused.is_empty());
+        hosted.stop();
+    }
+
+    /// A connection without a seat sends nothing to the game: one that never asked for a seat, and one whose player
+    /// was removed. A player who comes back to the game's new host has a seat again.
+    #[test]
+    fn only_a_seated_client_sends() {
+        let hosted = Hosted::new();
+        let send = hosted.client();
+        let order = || {
+            send(&[0, ORDER, 0xff, 0]);
+            send(&[0, MSG_COMMUNICATIONS_TICK_RESPONSE, 0xff, 0, ORDER, 0]);
+        };
+        // nobody is expected back yet: the connection has a number, but no seat
+        send(&[0, MSG_CLIENT_RECONNECTION_REQUEST, 0xff, 0xff]);
+        order();
+        let unseated = [(ORDER, 0), (MSG_COMMUNICATIONS_TICK_RESPONSE, 0)];
+        assert_eq!(hosted.wait(0, 2), [vec![], unseated.to_vec()]);
+
+        assert_eq!(hosted.server.start_waiting_for_reconnects(1), Ok(()));
+        send(&[0, MSG_CLIENT_RECONNECTION_REQUEST, 0xff, 0xff]);
+        order();
+        assert_eq!(hosted.wait(2, 2), [vec![(ORDER, 0); 2], unseated.to_vec()]);
+
+        // another player joins, and is removed again: the address is a stranger's then
+        let second = hosted.client();
+        second(&[0, MSG_CLIENT_CONNECTION_REQUEST, 0xff, 0xff]);
+        second(&[0, ORDER, 0xff, 1]);
+        assert_eq!(hosted.wait(3, 2)[0][2], (ORDER, 1));
+        assert_eq!(hosted.server.unregister_slot(1), Ok(()));
+        second(&[0, ORDER, 0xff, 1]);
+        order();
+        assert_eq!(hosted.wait(5, 2)[0][3..], [(ORDER, 0); 2]);
+        hosted.stop();
     }
 
     /// Every call on a freed server's handle: reads `None`, operations [`NetError::Gone`], nothing done.
@@ -1020,6 +1115,7 @@ mod tests {
         assert_eq!(ServerHost::msg_type(&h, 4), 5);
         h.msg_set_slot(4, true, 3);
         h.msg_set_slot(4, false, 0xfe);
+        h.msg_from_client(4, 2);
         assert!(!h.msg_flag(4, MsgFlag::CanSendWhilePaused));
         assert!(h.msg_flag(4, MsgFlag::IsAvailableToSend));
         assert_eq!(ServerHost::msg_slot(&h, 4), 6);
@@ -1037,6 +1133,7 @@ mod tests {
         h.handle_reconnect_wait_timed_out();
         assert_eq!(h.player_send_to_slot(3), 13);
         assert!(h.filter_player_input(6));
+        h.refuse_player_input(7);
         h.prepare_local_input(6);
         assert!(!h.is_player_present(9));
         h.report_laggers(&[1, 4], true);
@@ -1048,6 +1145,7 @@ mod tests {
                 Type(4),
                 SetSlot(4, true, 3),
                 SetSlot(4, false, 0xfe),
+                FromClient(4, 2),
                 Flag(4, MsgFlag::CanSendWhilePaused),
                 Flag(4, MsgFlag::IsAvailableToSend),
                 Slot(4),
@@ -1065,6 +1163,7 @@ mod tests {
                 ReconnectTimedOut,
                 SendToSlot(3),
                 Filter(6),
+                Refuse(7),
                 Prepare(6),
                 Present(9),
                 Laggers(vec![1, 4], true),

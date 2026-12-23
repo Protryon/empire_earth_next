@@ -330,6 +330,13 @@ impl SessHost for session_objs::Frame {
     fn release(&mut self, m: u64) {
         crate::lle::nemsg::release(m as P);
     }
+    fn refuse(&mut self, m: u64) {
+        use crate::lle::nemsg;
+        if let Some(owner) = self.owner() {
+            owner.shared().log.refused(nemsg::originating_slot(m as P), nemsg::message_type(m as P));
+        }
+        nemsg::release(m as P);
+    }
     fn execute(&mut self, m: u64, sim_world: &mut ee_sim::World) {
         let _scope = crate::sim_world::WorldScope::read_guard();
         let Some(owner) = self.owner() else { return };

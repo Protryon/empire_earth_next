@@ -533,6 +533,7 @@ pub fn ee_game_log_tick(
         l.state.started = true;
     }
     l.state.last_time = time;
+    log.set_time(time);
     if !log.is_open() {
         return;
     }

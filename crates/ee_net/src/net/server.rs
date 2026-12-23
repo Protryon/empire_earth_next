@@ -132,6 +132,9 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     fn msg_type(&self, m: Msg) -> u8;
     /// `SetForSpecificSlot` (false) or `SetOriginatingSlot` (true)
     fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8);
+    /// The message came over the connection `slot`: that is its sender, and its type says who runs it. What the
+    /// message itself says of either is not read.
+    fn msg_from_client(&self, m: Msg, slot: u8);
     fn msg_flag(&self, m: Msg, f: MsgFlag) -> bool;
     /// `GetOriginatingSlot()` (any message)
     fn msg_slot(&self, m: Msg) -> u8;
@@ -158,6 +161,8 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     fn handle_reconnect_wait_timed_out(&self);
     fn player_send_to_slot(&self, player: u8) -> u8;
     fn filter_player_input(&self, m: Msg) -> bool;
+    /// Releases a client's message that is not taken, and notes it in the game log.
+    fn refuse_player_input(&self, m: Msg);
     fn prepare_local_input(&self, m: Msg);
     fn is_player_present(&self, player: u8) -> bool;
     fn report_laggers(&self, slots: &[u8], warning: bool);
@@ -1033,8 +1038,7 @@ impl<H: ServerHost> Server<H> {
         let mut i = 0;
         while i < self.host.msg_get(m, TICK_RESPONSE_INPUTS) {
             if let Some(input) = self.host.msg_tick_response_input(m, i) {
-                // its sender is the connection it came over
-                self.host.msg_set_slot(input, true, self.msg_slot(m));
+                self.host.msg_from_client(input, self.msg_slot(m));
                 self.host.msg_reference(input);
                 self.record(input);
             }
@@ -1116,16 +1120,23 @@ impl<H: ServerHost> Server<H> {
         let Ok((size, index)) = self.host.server_receive_from(&mut buf) else { return };
         let m = buf.get(..size).map_or(0, |data| self.host.msg_from_bytes(Some(data)));
         if m != 0 {
-            self.host.msg_set_slot(m, true, index as u8);
+            self.host.msg_from_client(m, index as u8);
             self.record(m);
         }
     }
 
     /// ProcessPendingPlayerInputs2 (the recorder's callback for a client's message): connection and reconnection
-    /// requests, tick responses, checksums and pause answers handled; any other input queued
-    fn process_pending_player_inputs2(&self, m: Msg) {
+    /// requests, tick responses, checksums and pause answers handled; any other input queued. Only a request counts
+    /// from a connection that has no seat, or has lost it.
+    fn process_pending_player_inputs2(&self, m: Msg, connection: u8) {
         self.verify(m != 0, 958);
-        match self.host.msg_type(m) {
+        let message_type = self.host.msg_type(m);
+        let request = matches!(message_type, MSG_CLIENT_CONNECTION_REQUEST | MSG_CLIENT_RECONNECTION_REQUEST);
+        if !request && !self.mm().is_registered(connection) {
+            self.host.refuse_player_input(m);
+            return;
+        }
+        match message_type {
             MSG_ADD_PLAYER_RESPONSE | MSG_START_GAME_RESPONSE | MSG_STOP_GAME_RESPONSE => {
                 self.host.msg_dereference(m);
             }
@@ -1199,10 +1210,11 @@ impl<H: ServerHost> Server<H> {
     /// RecordPlaybackCallback: the server's own messages to ProcessLocalUserInput2, the clients' to
     /// ProcessPendingPlayerInputs2
     fn record_playback_callback(&self, m: Msg) {
-        if self.msg_slot(m) == SLOT_SERVER {
+        let slot = self.msg_slot(m);
+        if slot == SLOT_SERVER {
             self.process_local_user_input2(m);
         } else {
-            self.process_pending_player_inputs2(m);
+            self.process_pending_player_inputs2(m, slot);
         }
     }
 

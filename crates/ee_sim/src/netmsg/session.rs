@@ -94,7 +94,6 @@ const NE_DISCONNECTION: u8 = 0x24;
 const NE_COMMUNICATIONS_TICK: u8 = 0x26;
 const NE_CONNECTION_CHECK: u8 = 0x29;
 const NE_CONNECTION_CHECK_RESPONSE: u8 = 0x2a;
-const NE_REMOVE_PLAYER: u8 = 0x2b;
 const NE_START_GAME: u8 = 0x2d;
 const NE_RECONNECTION_REQUEST: u8 = 0x37;
 const NE_RECONNECTION_RESPONSE: u8 = 0x38;
@@ -114,7 +113,6 @@ const MSG_LOAD_MAIN_SCREEN_RESPONSE: u8 = 0x98;
 const MSG_LOAD_OR_SAVE_RESPONSE: u8 = 0x9a;
 const MSG_START_LOADING_RESPONSE: u8 = 0x5e;
 const MSG_LAG_STATUS: u8 = 0xa8;
-const MSG_FULL_GAME_OPTIONS: u8 = 0xa9;
 const MSG_PLAYER_INFORMATION: u8 = 0xaa;
 
 /// The selection messages: they take a new selection id and run at once (`PrepareLocalInput`, `HandleUserInput`).
@@ -222,6 +220,8 @@ pub trait SessHost {
     fn input(&mut self, m: u64, index: usize) -> u64;
     fn retain(&mut self, m: u64);
     fn release(&mut self, m: u64);
+    /// Releases a client's message that is not taken, and notes it in the game log.
+    fn refuse(&mut self, m: u64);
     fn execute(&mut self, m: u64, sim_world: &mut crate::World);
     fn queue(&mut self, m: u64);
     fn log_response(&mut self, m: u64);
@@ -855,7 +855,108 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_worl
     }
 }
 
-/// `EEServer::FilterPlayerInput`: takes votes, pause and join requests; when the host itself is removed it turns
+/// The messages that the machine of a player who joined sends. The host alone sends the others, or nobody does: the
+/// development tools and the edicts have no button any more. An order of a new type must be named here.
+pub fn players_send(message_type: u8) -> bool {
+    use super::bodies::t;
+    match message_type {
+        // the selection and the saved groups
+        t::SELECT_UNIT
+        | t::ADD_UNIT_TO_SELECTED_GROUP
+        | t::REMOVE_UNIT_FROM_SELECTED_GROUP
+        | t::UNSELECT_ALL_UNITS
+        | t::SELECT_UNITS
+        | t::ADD_UNITS_TO_SELECTED_GROUP
+        | t::ADD_AND_REMOVE_UNITS_FROM_SELECTED_GROUP
+        | t::SELECT_PATROL_GROUP
+        | t::ALWAYS_ADD_UNIT_TO_SELECTED_GROUP
+        | t::SAVED_GROUP_ADD_SELECTION
+        | t::SAVED_GROUP_CREATE
+        | t::SAVED_GROUP_SELECT
+        | t::SAVED_GROUP_CLEAR
+        | t::SELECT_THESE_UNITS => true,
+        // orders
+        t::ATTACK_UNIT
+        | t::PATH_TO
+        | t::GATHER_RESOURCE
+        | t::BUILD_UNIT
+        | t::REPAIR_UNIT
+        | t::BUILD_WALL
+        | t::KILL_UNIT
+        | t::DROPOFF_RESOURCE
+        | t::SET_RALLY_GOAL
+        | t::LOAD_TRANSPORT
+        | t::UNLOAD_TRANSPORT
+        | t::PATROL
+        | t::CAST_CALAMITY
+        | t::CHANGE_FORMATION
+        | t::EXPLORE
+        | t::LOAD_GARRISON
+        | t::SET_AIRPORT_COMMAND
+        | t::REPLANT_FARMS
+        | t::BUILD_GATE
+        | t::CLEAR_AIRPORT_COMMANDS
+        | t::ENTER_SHIFT_MODE
+        | t::EXIT_SHIFT_MODE
+        | t::STOP_ACTIVE_GROUP
+        | t::LOCK_UNLOCK
+        | t::INCREMENT_RALLY_TIMER
+        | t::SMART_FARMERS
+        | t::RETURN_TO_BASE
+        | t::HEAL_UNIT
+        | t::IMMEDIATE_CARGO_UNLOAD
+        | t::SET_UNIT_BEHAVIOR
+        | t::ATTACK_GROUND
+        | t::SCRAMBLE_AIRCRAFT
+        | t::DISBAND
+        | t::SELF_DESTRUCT
+        | t::PACK_UNPACK
+        | t::GO_FANATIC
+        | t::JIT_MANUFACTURING
+        | t::MOD_COMMAND => true,
+        // the player's own economy, civilization and diplomacy (a tribute's amounts leave the store when they are
+        // chosen in the form, and come back when it closes)
+        t::RESEARCH_TECHNOLOGY
+        | t::REMOVE_TECHNOLOGY
+        | t::IMPROVE_UNIT
+        | t::REMOVE_IMPROVEMENT
+        | t::EXCHANGE_RESOURCES
+        | t::CIV_UPGRADES_REQUESTED
+        | t::PAY_TRIBUTE
+        | t::ADD_REMOVE_RESOURCES
+        | t::SET_DIPLOMATIC_STANCE => true,
+        // chat, and cheat codes with what one of them sends
+        t::IN_GAME_CHAT
+        | t::SELECT_PLAYER_CHAT_TYPE
+        | t::SELECT_CUSTOM_PLAYER_FOR_CHAT
+        | t::SEND_FLARE
+        | t::CHEAT_CODE
+        | t::MAKE_WORLD_VISIBLE => true,
+        // the game's course: loading, pause, speed, a cinematic skipped, the answers to the host, the end
+        NE_REQUEST_PAUSE
+        | t::START_LOADING_RESPONSE
+        | t::LOAD_PERCENT
+        | t::LOAD_MAIN_SCREEN_RESPONSE
+        | MSG_LOAD_OR_SAVE_RESPONSE
+        | t::GAME_SPEED
+        | t::END_CINEMATIC
+        | t::REPORT_STATISTICS
+        | t::RESIGN => true,
+        _ => false,
+    }
+}
+
+/// Who runs a client's message, whatever the message says: the host alone for a request or an answer to it, every
+/// machine for all others. One that ran on a single machine would part its game from the others.
+pub fn client_destination(message_type: u8) -> u8 {
+    use super::bodies::t;
+    match message_type {
+        t::CIV_UPGRADES_REQUESTED | t::LOAD_MAIN_SCREEN_RESPONSE | MSG_LOAD_OR_SAVE_RESPONSE => SLOT_SERVER,
+        _ => SLOT_NONE,
+    }
+}
+
+/// `EEServer::FilterPlayerInput`: drops what only the host may send ([`players_send`]); takes votes, pause and join requests; when the host itself is removed it turns
 /// into a client. Whether to pass the message on.
 /// Only acquire the world for votes, join requests and the lobby form.
 /// Ordinary input can be recorded synchronously from inside a world edit.
@@ -864,21 +965,14 @@ pub fn filter_input<H: SessHost + ?Sized>(
     m: u64,
     run_edit: impl FnOnce(&mut dyn FnMut(&mut crate::World) -> bool) -> bool,
 ) -> bool {
-    match s.h.message_type(m) {
+    let message_type = s.h.message_type(m);
+    if s.h.origin(m) != SLOT_SERVER && !players_send(message_type) {
+        s.h.refuse(m);
+        return false;
+    }
+    match message_type {
         MSG_LOAD_OR_SAVE_RESPONSE => {
             s.h.log_response(m);
-            s.h.release(m);
-            false
-        }
-        // The host sends its own past this queue, to all at once: one that comes here is a client's.
-        MSG_LOAD_OR_SAVE => {
-            s.h.release(m);
-            false
-        }
-        // Only the host answers who joins, removes a player and sets the game's options.
-        NE_CONNECTION_RESPONSE | NE_REMOVE_PLAYER | MSG_GAME_OPTIONS | MSG_FULL_GAME_OPTIONS
-            if s.h.origin(m) != SLOT_SERVER =>
-        {
             s.h.release(m);
             false
         }
@@ -1437,6 +1531,7 @@ mod tests {
     enum Event {
         Retain(u64),
         Release(u64),
+        Refuse(u64),
         Execute(u64),
         Queue(u64),
         LogResponse(u64),
@@ -1665,6 +1760,9 @@ mod tests {
         }
         fn release(&mut self, m: u64) {
             self.events.push(Event::Release(m));
+        }
+        fn refuse(&mut self, m: u64) {
+            self.events.push(Event::Refuse(m));
         }
         fn execute(&mut self, m: u64, _sim_world: &mut crate::World) {
             self.events.push(Event::Execute(m));
@@ -1949,13 +2047,13 @@ mod tests {
     #[test]
     fn ordinary_input_passes_without_a_second_world_borrow() {
         let mut h = script();
-        h.message_type = NE_DISCONNECTION;
+        h.message_type = super::super::bodies::t::PATH_TO;
         assert!(filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
     }
 
     #[test]
     fn only_the_host_sets_the_game_s_options() {
-        for message_type in [MSG_GAME_OPTIONS, MSG_FULL_GAME_OPTIONS] {
+        for message_type in [MSG_GAME_OPTIONS, 0xa9] {
             for (origin, passed) in [(SLOT_SERVER, true), (0, false), (1, false)] {
                 let mut h = script();
                 (h.message_type, h.origin) = (message_type, origin);
@@ -1973,11 +2071,11 @@ mod tests {
             (h.message_type, h.origin, h.destination) = (NE_CONNECTION_RESPONSE, origin, SLOT_SERVER);
             h.values[0] = CONNECTION_REMOVED_BY_HOST as usize;
             assert!(!filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
-            assert_eq!(h.events, [Event::Release(77)]);
+            assert_eq!(h.events, [Event::Refuse(77)]);
         }
         for (origin, passed) in [(SLOT_SERVER, true), (0, false), (1, false)] {
             let mut h = script();
-            (h.message_type, h.origin) = (NE_REMOVE_PLAYER, origin);
+            (h.message_type, h.origin) = (0x2b, origin);
             let edit = |_: &mut dyn FnMut(&mut crate::World) -> bool| panic!("unexpected world edit");
             assert_eq!(filter_input(&mut Session::new(&mut h, true), 77, edit), passed);
             assert_eq!(h.events.is_empty(), passed);
@@ -1989,7 +2087,50 @@ mod tests {
         let mut h = script();
         h.message_type = MSG_LOAD_OR_SAVE;
         assert!(!filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
-        assert_eq!(h.events, [Event::Release(77)]);
+        assert_eq!(h.events, [Event::Refuse(77)]);
+    }
+
+    /// Every type there is, as a client's and as the host's own. A type that is new here is refused until it is named
+    /// in `players_send`.
+    #[test]
+    fn a_client_s_message_is_taken_only_if_players_send_its_type() {
+        let mut taken = Vec::new();
+        for message_type in 0..=u8::MAX {
+            let mut h = script();
+            (h.message_type, h.origin) = (message_type, 3);
+            let passed = filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit"));
+            let refused = h.events == [Event::Refuse(77)];
+            assert!(!(passed && !h.events.is_empty()), "{message_type:#x}: {:?}", h.events);
+            if !refused {
+                taken.push(message_type);
+            }
+        }
+        #[rustfmt::skip]
+        let sent = [
+            0x39,
+            0x44, 0x48, 0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f,
+            0x50, 0x51, 0x52, 0x53, 0x55, 0x56, 0x57, 0x59, 0x5c, 0x5e, 0x5f,
+            0x61, 0x66, 0x67, 0x68,
+            0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7b, 0x7d, 0x7e,
+            0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8e, 0x8f,
+            0x90, 0x92, 0x93, 0x94, 0x95, 0x96, 0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9d, 0x9e, 0x9f,
+            0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xab, 0xac, 0xad, 0xae,
+            0xb0,
+        ];
+        assert_eq!(taken, sent);
+        // the host's own of the same types are not asked
+        for message_type in [MSG_LOAD_OR_SAVE, NE_COMMUNICATIONS_TICK, NE_START_GAME, 0x5d, 0x6a, 0x70, 0x97, 0xaf] {
+            let mut h = script();
+            (h.message_type, h.origin) = (message_type, SLOT_SERVER);
+            assert!(filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
+        }
+    }
+
+    #[test]
+    fn every_machine_runs_a_client_s_order() {
+        let host_only: Vec<u8> = (0..=u8::MAX).filter(|&kind| client_destination(kind) == SLOT_SERVER).collect();
+        assert_eq!(host_only, [0x7e, MSG_LOAD_MAIN_SCREEN_RESPONSE, MSG_LOAD_OR_SAVE_RESPONSE]);
+        assert!((0..=u8::MAX).all(|kind| host_only.contains(&kind) || client_destination(kind) == SLOT_NONE));
     }
 
     /// The server's send thread delivers a tick to the host under the tick lock and needs the World for it. The physics
