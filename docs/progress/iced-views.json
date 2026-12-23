@@ -150,6 +150,21 @@
       ]
     },
     {
+      "id": "settings_mods",
+      "screen": "settings",
+      "form_id": 5,
+      "view": "Game Settings — Mods Tab",
+      "fixture_reach": "none: the harness's stage has no Mods folder, and the tab shows only with a mod in it",
+      "milestone": null,
+      "exercise": null,
+      "golden": "settings_mods",
+      "simulator_test": "mods_page_tests::pixels_of_the_page",
+      "exclusion_reason": "The original has no such tab. It shows only with a mod in the Mods folder, and then the settings have four narrower tabs in a wider panel: a stage with a mod would no longer match the frozen reference pictures of the Video, Audio and Interface tabs.",
+      "code": [
+        "settings_tab:Mods"
+      ]
+    },
+    {
       "id": "settings_in_game",
       "screen": "settings",
       "form_id": 5,

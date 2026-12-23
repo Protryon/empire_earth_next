@@ -7,7 +7,7 @@ Enforces that:
    (crates/ee_game/snapshots/<golden>-tiny-skia.sha256) or carries an explicit
    non-empty golden_exclusion_reason.
 3. Every reachable iced view names a real Rust test function in
-   crates/ee_game/src/iced_ui/*_tests.rs.
+   crates/ee_game/src/iced_ui/**/*_tests.rs.
 4. Every milestone in iced_compare.EXPECTED_MILESTONES is accounted for in the
    inventory (no orphan milestones).
 5. Every form row in data/db/dbuiforms.csv is accounted for in views or
@@ -85,7 +85,7 @@ def _index_test_functions(iced_ui_dir):
     fn_re = re.compile(r'^\s*(?:pub(?:\([^)]*\))?\s+)?fn\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(', re.MULTILINE)
     by_file = {}
     all_fns = set()
-    for p in sorted(pathlib.Path(iced_ui_dir).glob('*_tests.rs')):
+    for p in sorted(pathlib.Path(iced_ui_dir).rglob('*_tests.rs')):
         names = set(fn_re.findall(p.read_text(encoding='utf-8')))
         by_file[p.stem] = names
         all_fns |= names
