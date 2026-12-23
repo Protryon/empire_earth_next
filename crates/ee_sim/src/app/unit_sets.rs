@@ -400,6 +400,7 @@ pub fn unit_types_in(w: &crate::World, index: usize) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     #[test]
     fn native_depth_includes_cached_children_in_both_directions() {
@@ -482,11 +483,11 @@ mod tests {
         world.unit_classes_mut().insert(id, class);
         let (uid, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.units_mut().get_mut(uid).unwrap().unit.mUnitClass = Some(id);
-        assert!(UnitMembership { unit: crate::ids::UnitHandle::from_u64(unit), index: 0 }.resolve(&world));
+        assert!(UnitMembership { unit: UnitHandle::from_u64(unit), index: 0 }.resolve(&world));
         let removed = world.units_mut().remove(uid).unwrap();
         for unit in [0, unit] {
-            assert!(!UnitMembership { unit: crate::ids::UnitHandle::from_u64(unit), index: 0 }.resolve(&world));
-            assert!(UnitMembership { unit: crate::ids::UnitHandle::from_u64(unit), index: 1 }.resolve(&world));
+            assert!(!UnitMembership { unit: UnitHandle::from_u64(unit), index: 0 }.resolve(&world));
+            assert!(UnitMembership { unit: UnitHandle::from_u64(unit), index: 1 }.resolve(&world));
         }
         drop(removed);
     }

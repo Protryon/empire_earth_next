@@ -12,7 +12,7 @@ pub enum LoadSource {
 }
 
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 299);
+pub const CURRENT: (u32, u32) = (0, 300);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -252,6 +252,11 @@ pub fn EESaveHasSharedFormations(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 299
 }
 
+/// Version 300 preserves the exact floating-point stats of improved unit classes.
+pub fn EESaveHasImprovedStats(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 300
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +310,7 @@ mod tests {
         assert!(
             !EESaveHasSharedFormations(0, 298) && EESaveHasSharedFormations(0, 299) && EESaveHasSharedFormations(1, 0)
         );
+        assert!(!EESaveHasImprovedStats(0, 299) && EESaveHasImprovedStats(0, 300) && EESaveHasImprovedStats(1, 0));
         assert!(!EESaveHasHealGoals(0, 296) && EESaveHasHealGoals(0, 297) && EESaveHasHealGoals(1, 0));
         assert!(!EESaveHasRows(0, 293) && EESaveHasRows(0, 294) && EESaveHasRows(1, 0));
         assert!(!EESaveHasFarmHeights(0, 292) && EESaveHasFarmHeights(0, 293) && EESaveHasFarmHeights(1, 0));

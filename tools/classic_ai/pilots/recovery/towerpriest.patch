@@ -1,0 +1,66 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4736,4 +4736,58 @@
+ end
+
++-- Station one free Priest near a tower covering a group of workers.
++-- Leave the attack to temple_step when an enemy actually comes in range.
++local function temple_post(view, memory, a)
++    if view.era < ERA.copper or memory.t.deathmatch or view.town_x < 0
++            or view.time < (a.next_post or 0) or G.over_share(700) then return end
++    a.next_post = view.time + 20000
++    local kind = T.tower_class(view.era)
++    if not kind or view.threat_strength > 0 then return end
++    local types = {"priest", "emissary"}
++    local x, y = view.town_x, view.town_y
++    local priests = ai.units{type = types, idle = true, held = "engine", near = {x, y, 14}, limit = 12}
++    if #priests == 0 then return end
++    local towers = ai.units{type = kind, built = true, near = {x, y, 14}, limit = 12}
++    local dest, score, count
++    for _, id in ipairs(towers) do
++        local t = ai.unit(id)
++        if t and t.player == view.player and (t.attack or 0) > 0 and t.hp * 2 >= t.hp_max
++                and not R.danger_at(memory, t.x, t.y)
++                and #ai.seen{enemy = true, armed = true, near = {t.x, t.y, 9}, limit = 1} == 0
++                and #ai.units{type = types, near = {t.x, t.y, 3}, limit = 1} == 0 then
++            local n = #ai.units{category = "citizen", near = {t.x, t.y, 7}, limit = 16}
++            local value = n * 100 - d2(x, y, t.x, t.y)
++            if n >= 3 and (not score or value > score) then
++                dest, score, count = t, value, n
++            end
++        end
++    end
++    if not dest then return end
++    local pick, shortest
++    for _, id in ipairs(priests) do
++        if G.over_share(790) then return end
++        local u = ai.unit(id)
++        if u and u.player == view.player and u.held == "engine" and u.action == "idle"
++                and not u.inside and (u.power or 0) >= 50 and (u.speed or 0) > 0
++                and #ai.units{type = kind, built = true, near = {u.x, u.y, 3}, limit = 1} == 0
++                and #ai.seen{enemy = true, armed = true, near = {u.x, u.y, 8}, limit = 1} == 0 then
++            local d = d2(u.x, u.y, dest.x, dest.y)
++            if d > 9 and d <= 16^2 and (not shortest or d < shortest)
++                    and ai.reach(u.x, u.y, dest.x, dest.y)
++                    and not R.tower_risk(memory, u, dest, true) then
++                pick, shortest = u, d
++            end
++        end
++    end
++    if not pick then return end
++    local status = "watch"
++    if true then
++        status = ai.move({pick.id}, dest.x, dest.y, {forced = false})
++        if status == "ok" then ai.release({pick.id}) end
++    end
++    print(string.format("classic_lua temple.post id=%d tower=%d x=%d y=%d workers=%d d=%d result=%s",
++        pick.id, dest.id, dest.x, dest.y, count, shortest, status))
++end
++
+ function M.step(view, memory)
+     local a = army(memory)
+@@ -4839,3 +4893,4 @@
+     guard_rest(view, memory, a)
+     temple_step(view, a)
++    temple_post(view, memory, a)
+ end

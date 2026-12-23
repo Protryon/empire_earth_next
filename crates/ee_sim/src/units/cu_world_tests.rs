@@ -371,26 +371,24 @@ fn a_large_unit_looks_for_a_tile_of_its_kind() {
 #[test]
 fn the_nearest_town_is_the_containing_one_or_the_closest() {
     let sim_world = &mut crate::World::new();
-    use crate::astar::cm::EeAStarCmTable;
     use crate::astar::hull::EeHullPoint;
     use crate::units::host::GameHost;
     use crate::units::player_lists::PlayerList;
 
     let mut world = Box::new(crate::World::new());
-    let towns = [1, 9, 15].map(|x| {
-        let (_, t) = world.areas_mut().alloc(EeAStarCmTable::RectangleAreas);
-        let p = EeHullPoint::new;
-        crate::astar::objects::with_area_in(&mut world, t, |area, _| {
-            area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)])
-        })
-        .unwrap();
-        t
-    });
     let id = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
+    let towns = [1, 9, 15].map(|x| {
+        let owner = world.name_player(&mut player);
+        let town = world.towns_mut().alloc_town(owner).1;
+        let p = EeHullPoint::new;
+        let area = &mut world.towns_mut().get_mut(town).unwrap().area.area;
+        area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]);
+        town
+    });
     player.rts.mPlayerID = 1;
     player.lists = Some(Box::default());
-    player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns.map(crate::ids::AreaHandle::raw_u64));
+    player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns.map(crate::ids::TownHandle::raw_u64));
     world.set_player(id, player);
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mPlayer = Some(id);
@@ -399,10 +397,7 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
     let mut h = Mock { world: Some(world), ..Default::default() };
     for (x, expected) in [(8, 1), (11, 1), (7, 0), (17, 2)] {
         h.world.as_mut().unwrap().units_mut().get_mut(key).unwrap().rts.mTileX = x;
-        assert_eq!(
-            find_nearest_town(&mut h, UnitHandle::from_u64(unit), sim_world),
-            crate::ids::TownHandle::from_u64(towns[expected].raw_u64())
-        );
+        assert_eq!(find_nearest_town(&mut h, UnitHandle::from_u64(unit), sim_world), Some(towns[expected]));
         assert_eq!(
             find_nearest_town_with_capture(
                 &mut h,
@@ -410,7 +405,7 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
                 GameHost::for_sweep(()).town_capture,
                 sim_world
             ),
-            crate::ids::TownHandle::from_u64(towns[expected].raw_u64())
+            Some(towns[expected])
         );
     }
 }

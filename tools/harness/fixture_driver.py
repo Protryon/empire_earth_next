@@ -466,6 +466,16 @@ def setup_lobby(g, a):
     return chosen
 
 
+def check_all_play(tel):
+    """Every player of a network game ({end: telemetry}) plays. One whom the host's server did not seat is dropped at the
+    start: an observer who cannot leave, in a game that runs on."""
+    for label, t in tel.items():
+        rows = [p for p in t.get('players', []) if p['index'] > 0]
+        dropped = [p['index'] for p in rows if p.get('observer')]
+        if dropped or not rows:
+            raise RuntimeError(f'[{label}] players {dropped} of {len(rows)} are observers (dropped at the start)')
+
+
 def local_row(tel):
     return next((p for p in tel.get('players', []) if p['index'] == tel.get('local')), None)
 

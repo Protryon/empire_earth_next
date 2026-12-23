@@ -80,7 +80,7 @@ To delete at the end:
 
 | What | Where | Goes when |
 | --- | --- | --- |
-| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (3036 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
+| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (3037 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
 
 The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
 
@@ -116,7 +116,7 @@ To delete at the end:
 - The stored player lists (`EeUnitsPlayerLists`, the allies and the sight sharers) still hold `u64` keys, because saves and tests write 0 and stale entries into them. They convert at the edge.
 - A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
-Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner.
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files.
 
 ### Groups and the selection
 
@@ -125,6 +125,8 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - `first_unit`, `unit_at`, `member_at` and the `find_unit*` functions return `Option<UnitHandle>`. `UnitHandle::known([..])` gives the tests' expected lists.
 - The formations take their members as `&[UnitHandle]`. A formation has a handle of its own, `FormationHandle`, so it cannot be passed for a unit.
 - In the active group's planner (`ag*.rs`) a command to a unit takes a `UnitHandle`. A slot, a target and a container are `Option<UnitHandle>`: they can be missing.
+- The goal queue's entry points in `goals.rs` take `impl UnitHandleKey`, and its `UnitAddress` answers an `Option<UnitHandle>`. `UnitQueries` holds an `Option<UnitHandle>` too. An order for a unit that does not exist still does nothing.
+- A `TownHandle` finds only towns. A test that put a rectangle in a player's list of towns has to make a town now: the `u64` lookup found either.
 - An order that names a unit without a complex unit adds nothing and the list goes on. `?` in such a loop would drop the rest of a player's selection message (`an_explicit_list_goes_on_after_a_unit_without_a_complex_unit`).
 
 ### Declared changes: calls without a player

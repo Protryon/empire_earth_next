@@ -232,6 +232,7 @@ ee_base::seam! {
     fn lobby_lock() = crate::won_glue::entry::lobby_lock;
     fn lobby_unlock() = crate::won_glue::entry::lobby_unlock;
     fn begin_scene(system: &mut FrameSystem) -> bool = crate::rts::ge_direct::begin_scene;
+    fn draw_interface(system: &mut FrameSystem) -> Option<crate::iced_ui::FrameLeftovers> = rust::draw_interface;
     fn show_frame(system: &mut FrameSystem) = crate::rts::ge_direct::show_frame;
     fn reset_alpha_reference(system: &mut FrameSystem) = crate::rts::ge_direct::reset_alpha_reference;
 }
@@ -272,7 +273,11 @@ mod rust {
         game::ee_gamecpp_gfx_handle_message(owner, &session, graphics, message, first)
     }
     pub fn render(graphics: GraphicsId, draw_mouse: bool, show_scene: bool) {
-        super::render(&mut Ffi, graphics, draw_mouse, show_scene);
+        super::render(&mut Ffi, graphics, draw_mouse, show_scene, true);
+    }
+    /// An iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md).
+    pub fn draw_interface(system: &mut FrameSystem) -> Option<crate::iced_ui::FrameLeftovers> {
+        Some(crate::iced_ui::draw_frame(system))
     }
     pub fn game_frame_starting(system: &mut FrameSystem, graphics: GraphicsId) {
         let owner = edit(graphics.raw(), |g| g.session.as_ref().expect("graphics session").0);
@@ -533,9 +538,15 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, message: 
     }
 }
 
-/// `RTSGraphics::Render`: every render object's scene, then the mouse pointer and the flip as asked. False without a
-/// frame: another thread has the World or the frame's lock.
-pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool, show_scene: bool) -> bool {
+/// `RTSGraphics::Render`: every render object's scene, then the interface, the mouse pointer and the flip as asked.
+/// False without a frame: another thread has the World or the frame's lock.
+pub fn render<C: GraphicsCpp>(
+    c: &mut C,
+    graphics: GraphicsId,
+    draw_mouse: bool,
+    show_scene: bool,
+    interface: bool,
+) -> bool {
     // Read the pointer and enter the world before taking the graphics system.
     #[cfg(not(test))]
     let pointer = draw_mouse.then(super::frame::pointer).flatten();
@@ -548,8 +559,8 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
     }
     #[cfg(all(feature = "test_profile", not(test)))]
     let before_graphics = std::time::Instant::now();
-    #[cfg(not(test))]
-    let mut leftovers = None;
+    // Dropped at the end, after the system: gesture destruction may acquire it.
+    let mut _leftovers = None;
     frame_access(graphics, |system| {
         #[cfg(all(feature = "test_profile", not(test)))]
         let entered = std::time::Instant::now();
@@ -577,10 +588,8 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
         #[cfg(all(feature = "test_profile", not(test)))]
         let after_scene = std::time::Instant::now();
         if drawn {
-            // an iced screen into the frame, under the pointer (docs/progress/iced-migration-plan.md)
-            #[cfg(not(test))]
-            {
-                leftovers = Some(crate::iced_ui::draw_frame(system));
+            if interface {
+                _leftovers = c.draw_interface(system);
             }
             // the pointer as a sprite over the frame (renderer::pointer: R3.9)
             #[cfg(not(test))]
@@ -624,9 +633,6 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
         #[cfg(not(test))]
         super::frame::end(system);
     });
-    // Gesture destruction may acquire the system.
-    #[cfg(not(test))]
-    drop(leftovers);
     true
 }
 
@@ -801,8 +807,8 @@ pub fn handle_message_direct(graphics: GraphicsId, message: u32, first: usize) {
 
 /// `RTSGraphics::Render`.
 #[cfg(not(test))]
-pub fn render_direct(graphics: GraphicsId, draw_mouse: bool, show_scene: bool) -> bool {
-    render(&mut Ffi, graphics, draw_mouse, show_scene)
+pub fn render_direct(graphics: GraphicsId, draw_mouse: bool, show_scene: bool, interface: bool) -> bool {
+    render(&mut Ffi, graphics, draw_mouse, show_scene, interface)
 }
 
 /// The render objects' passes.
@@ -968,7 +974,7 @@ mod tests {
         let mut f = record();
         let (mut c, _registration) = fake(&mut f);
         c.answer("begin_scene", &[1]);
-        render(&mut c, id(), true, true);
+        render(&mut c, id(), true, true, true);
         let order: Vec<&str> = c.log.iter().map(|l| l.split('(').next().unwrap()).filter(|n| *n != "fields").collect();
         assert_eq!(
             order,
@@ -981,6 +987,7 @@ mod tests {
                 "render_scene",
                 "lobby_unlock",
                 "frame_done",
+                "draw_interface",
                 "lobby_lock",
                 "lobby_shown",
                 "show_frame",
@@ -989,7 +996,7 @@ mod tests {
         );
         // no frame to draw into: nothing drawn or shown
         let (mut c, _registration) = fake(&mut f);
-        render(&mut c, id(), true, true);
+        render(&mut c, id(), true, true, true);
         assert_eq!((c.count("begin_scene"), c.count("render_scene"), c.count("show_frame")), (1, 0, 0));
         assert_eq!(c.count("frame_done"), 1);
     }
@@ -999,10 +1006,23 @@ mod tests {
         let mut f = record();
         let (mut c, _registration) = fake(&mut f);
         c.answer("begin_scene", &[1]);
-        render(&mut c, id(), false, false);
+        render(&mut c, id(), false, false, true);
         assert_eq!(c.count("render_scene"), 1);
         assert_eq!(c.count("frame_done"), 1);
+        assert_eq!(c.count("draw_interface"), 1);
         assert_eq!(c.count("show_frame"), 0);
+    }
+
+    #[test]
+    fn only_the_captures_own_frame_leaves_the_interface_out() {
+        let mut f = record();
+        let (mut c, _registration) = fake(&mut f);
+        c.answer("begin_scene", &[1, 1]);
+        render(&mut c, id(), false, false, false);
+        assert_eq!((c.count("render_scene"), c.count("draw_interface")), (1, 0));
+        // the next frame of the screen has it again
+        render(&mut c, id(), true, true, true);
+        assert_eq!((c.count("render_scene"), c.count("draw_interface")), (2, 1));
     }
 
     #[test]

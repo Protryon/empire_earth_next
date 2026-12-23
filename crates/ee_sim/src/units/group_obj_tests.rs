@@ -173,7 +173,7 @@ impl GroupRecords for World {
         crate::units::ffi::SelectedMembers::unrecorded(members)
     }
     type Layout<'a> = TestLayout;
-    fn path_layout<'a>(&self, _: crate::ids::FormationHandle, units: &'a [UnitHandle]) -> TestLayout {
+    fn path_layout(&self, _: crate::ids::FormationHandle, units: &[UnitHandle]) -> TestLayout {
         TestLayout(units.len(), self.slot_spacing.unwrap_or(1.))
     }
 
