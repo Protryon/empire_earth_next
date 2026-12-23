@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use crate::hud::{hud_sends, main_game::MainGameHost};
 use crate::iced_ui::nav::{HotKey, Trigger};
 use crate::menu::main_game_options::*;
+use crate::menu::menu_event::MenuEvent;
 use crate::menu::menus_ffi::{on_model, Form};
 use crate::ui_host::{
     game_calls,
@@ -23,15 +24,15 @@ thread_local! {
     static MAIN_GAME_OPTIONS: RefCell<MainGameOptions> = const { RefCell::new(MainGameOptions::new()) };
 }
 
-/// One of the menu's events and its result; `None` for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
+/// One of the menu's events and its result.
+pub(crate) fn dispatch(host: &mut Form, event: OptionsEvent, sim_world: &mut ee_sim::World) -> i32 {
     MAIN_GAME_OPTIONS.with(|state| crate::menu::main_game_options::dispatch(host, state, event, sim_world))
 }
 
-/// The menu's open event (`EE_SCREENS_GO_OPEN`, which its opener hangs on the form) run at its screen's push on the
+/// The menu's open event (`OptionsEvent::Open`, which its opener hangs on the form) run at its screen's push on the
 /// formless host, whose control ops are the top screen's model's.
 pub(crate) fn opened(sim_world: &mut ee_sim::World) {
-    dispatch(&mut Form::model(), EE_SCREENS_GO_OPEN, sim_world);
+    dispatch(&mut Form::model(), OptionsEvent::Open, sim_world);
 }
 
 impl OptionsHost for Form {
@@ -57,7 +58,7 @@ impl OptionsHost for Form {
     fn exit_game(&mut self, world: &mut ee_sim::World) {
         game_calls::go_exit(&mut Ffi, world);
     }
-    fn post_event(&mut self, event: u32) {
+    fn post_event(&mut self, event: MenuEvent) {
         game_calls::post_event(&mut Ffi, event);
     }
 
@@ -109,10 +110,10 @@ impl OptionsHost for Form {
     fn clear_hot_keys(&mut self) {
         self.on_top(|m| m.clear_hot_keys());
     }
-    fn add_hot_key(&mut self, key: u32, event: u32) {
-        self.on_top(|m| m.add_hot_key(HotKey { key, modifier: HotKey::NO_MODIFIER, event }));
+    fn add_hot_key(&mut self, key: u32, event: OptionsEvent) {
+        self.on_top(|m| m.add_hot_key(HotKey { key, modifier: HotKey::NO_MODIFIER, event: event.into() }));
     }
-    fn set_button_event(&mut self, button: Button, event: u32) {
+    fn set_button_event(&mut self, button: Button, event: OptionsEvent) {
         self.on_top(|m| m.set_trigger(button.control(), Trigger::ButtonUp, event));
     }
     fn show_button(&mut self, button: Button, shown: bool) {
@@ -126,8 +127,8 @@ impl OptionsHost for Form {
         self.on_top(|m| m.set_string_id(button.control(), id));
     }
 
-    fn ask(&mut self, text: &[u8], yes: u32) {
-        Ffi.tp_go_question(yes, EeScreensShimText::of(text));
+    fn ask(&mut self, text: &[u8], yes: OptionsEvent) {
+        crate::ui_host::scr_direct::ask_options(text, yes);
     }
     fn message(&mut self, text: &[u8]) {
         Ffi.tp_message(EeScreensShimText::of(text), true);

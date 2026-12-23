@@ -1,9 +1,6 @@
 //! Populate the loading screen with registration text and one progress row
 //! per human player or observer while holding the lobby options read lock.
 
-/// The loading screen's open event (`kFormEventSSFormOpen`).
-pub const EE_SCREENS_SS_OPEN: u32 = 0x1701;
-
 /// Recorded lock transition in the legacy screen replay.
 #[cfg(test)]
 pub const EE_SCREENS_GAME_SS_LOCK: u32 = 0x300;
@@ -55,7 +52,8 @@ pub trait SplashHost {
     fn label(&mut self, control: u32, text: &[u8], world: &mut ee_sim::World);
 }
 
-fn open<H: SplashHost + ?Sized>(h: &mut H, world: &mut ee_sim::World) {
+/// Fill the loading screen when it opens.
+pub fn open<H: SplashHost + ?Sized>(h: &mut H, world: &mut ee_sim::World) {
     crate::ui_host::game_calls::with_lobby_options(h, H::lock_options, H::unlock_options, populate, world);
 }
 
@@ -91,15 +89,6 @@ fn populate<H: SplashHost + ?Sized>(h: &mut H, world: &mut ee_sim::World) {
         count += 1;
     }
     h.layout_rows(Some(count + 3));
-}
-
-/// The loading screen's event; `None` for another form's.
-pub fn dispatch<H: SplashHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    if event != EE_SCREENS_SS_OPEN {
-        return None;
-    }
-    open(h, sim_world);
-    Some(0)
 }
 
 #[cfg(test)]

@@ -20,11 +20,6 @@ use crate::ui_host::{
 };
 use crate::ui_runtime::ui_objects;
 
-/// One of the chat forms' events and its result; `None` for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32, world: &mut World) -> Option<i32> {
-    crate::menu::chat::dispatch(host, event, world)
-}
-
 fn input<R: Default>(f: impl FnOnce(&mut Model) -> R) -> R {
     iced_ui::nav_top_form().map_or_else(R::default, |form| on_model(form, f))
 }
@@ -49,8 +44,8 @@ impl ChatInputView for Form {
 }
 
 impl ChatInputHost for Form {
-    fn send_on_enter(&mut self, event: u32) {
-        self.add_hot_key(HotKey { key: HotKey::KEY_RETURN, modifier: HotKey::NO_MODIFIER, event });
+    fn send_on_enter(&mut self, event: ChatEvent) {
+        self.add_hot_key(HotKey { key: HotKey::KEY_RETURN, modifier: HotKey::NO_MODIFIER, event: event.into() });
     }
     fn add_hot_key(&mut self, key: HotKey) {
         input(|m| m.add_hot_key(key));
@@ -63,7 +58,7 @@ impl ChatInputHost for Form {
             pick_on_model(form, |m| m.check_radio(recipient.control()));
         }
     }
-    fn on_check(&mut self, recipient: Recipient, event: u32) {
+    fn on_check(&mut self, recipient: Recipient, event: ChatEvent) {
         input(|m| m.set_trigger(recipient.control(), Trigger::Checked, event));
     }
     fn hide(&mut self, recipient: Recipient) {
@@ -71,7 +66,7 @@ impl ChatInputHost for Form {
     }
     // (iced owns the text input's focus; the recorded original's events are the replay's)
     fn focus_edit_box(&mut self) {}
-    fn on_keyboard(&mut self, _: u32) {}
+    fn on_keyboard(&mut self, _: ChatEvent) {}
     fn keyboard_captured(&mut self) -> bool {
         false
     }
@@ -136,7 +131,7 @@ impl ChatLogHost for Form {
     fn pop(&mut self, world: &mut World) {
         iced_ui::close_top(world);
     }
-    fn post_event(&mut self, event: u32) {
+    fn post_event(&mut self, event: ChatLogEvent) {
         game_calls::post_event(&mut Ffi, event);
     }
     fn pause(&mut self) {
