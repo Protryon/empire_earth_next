@@ -86,7 +86,7 @@ pub fn configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
 fn write_checksums(path: &str, every: u32, owner: &crate::sim_world::WorldCell) -> std::io::Result<()> {
     let file = Mutex::new(std::fs::File::create(path)?);
     let hook = move |owner: &crate::sim_world::WorldCell, world: &mut ee_sim::World| {
-        if world.saved_physics().mNumTicksDone % every != 0 {
+        if !world.saved_physics().mNumTicksDone.is_multiple_of(every) {
             return;
         }
         if let Some(sums) = crate::sim_driver::dump::checksum(owner, world) {
