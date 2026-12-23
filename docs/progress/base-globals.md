@@ -19,7 +19,7 @@ events. *Any* includes the physics thread inside a tick, with the World held.
 | `util/system.rs` `SHUTDOWN` | the shutdown closures, a mutex. Not held while one runs | game, at the start | game, at the end | remove: a list the entry owns. Its nine callers are in five crates, `startup.rs` among them |
 | `util/system.rs` `IN_PROGRESS` | the shutdown has begun, an atomic | game | game | remove with the list: `SharedWorld::begin_shutdown` says the same |
 | `fs/handle.rs` `FILES`, `IDLE` | the files behind the `FileHandle` numbers, a mutex and a condition variable. A use from a second thread waits for the first | any | any | remove: pass the file itself. 98 files outside `ee_base` name `FileHandle` |
-| `plat_core/message.rs` `INSTANCE` (POSIX) | the single-instance lock file, a mutex | game | game | remove: a value the entry owns. Windows keeps its own in `ee_game_platform` |
+| `plat_core/message.rs` `INSTANCE` (POSIX) | the single-instance lock file, a mutex | game | game | **removed**: the shutdown owns the claim (`InstanceClaim`). Windows keeps its static in `ee_game_platform` |
 | `plat_core/config.rs` `STORE` | `config.yaml`, a mutex, held while the file is read or written | game, lobby and network threads | the same | keep: one file with several writers, and it calls nothing outside. No tick reads it |
 | `plat_core/sim_clock.rs` `CURRENT`, `ACTIVE` | the harness's time factor, an `RwLock` behind an atomic | the fixture | any | keep: nobody takes the lock without a factor, so never in a player's game. Nothing is taken inside it |
 | `plat_winit/mod.rs` `OWNER` | the way to the main thread, a mutex, cloned and let go | main | any | keep for now. `OnceLock` would do, if `EventLoopProxy` is `Sync` on Windows, which cannot be compiled here |

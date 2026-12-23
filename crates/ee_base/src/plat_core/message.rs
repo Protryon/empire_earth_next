@@ -170,7 +170,7 @@ mod imp {
         write_stderr(text.to_bytes());
     }
 
-    pub fn single_instance(name: &CStr) -> bool {
+    pub fn single_instance(name: &CStr) -> Option<InstanceClaim> {
         use std::os::unix::fs::OpenOptionsExt;
         let uid = rustix::process::getuid().as_raw();
         let path = single_instance_path(getenv("TMPDIR").as_deref(), name.to_bytes(), uid);
@@ -178,20 +178,9 @@ mod imp {
         let Ok(file) =
             std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(path)
         else {
-            return true; // no lock possible: let the game run
+            return Some(InstanceClaim { _lock: None }); // no lock possible: let the game run
         };
-        if file.try_lock().is_err() {
-            return false;
-        }
-        // kept open (and locked) until the game lets go of it
-        *INSTANCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(file);
-        true
-    }
-
-    static INSTANCE: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
-
-    pub fn release_instance() {
-        INSTANCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        file.try_lock().is_ok().then_some(InstanceClaim { _lock: Some(file) })
     }
 }
 
@@ -200,17 +189,19 @@ pub fn system_language_id() -> u16 {
     imp::language()
 }
 
-/// Claims the name for this process: false when another process of the user holds it. Windows claims it with a mutex
-/// it can also release (`ee_game_platform::claim_instance`).
+/// The name [`single_instance`] claimed. Dropping it lets go of the name, for the copy of the game that starts next.
 #[cfg(unix)]
-pub fn single_instance(name: &CStr) -> bool {
-    imp::single_instance(name)
+#[derive(Debug)]
+pub struct InstanceClaim {
+    /// Open, and so locked, while the claim lives. None when no lock was possible.
+    _lock: Option<std::fs::File>,
 }
 
-/// Lets go of the name [`single_instance`] claimed, for the copy of the game that starts next.
+/// Claims the name for this process: `None` when another process of the user holds it. Windows claims it with a mutex
+/// it can also release (`ee_game_platform::claim_instance`).
 #[cfg(unix)]
-pub fn release_instance() {
-    imp::release_instance();
+pub fn single_instance(name: &CStr) -> Option<InstanceClaim> {
+    imp::single_instance(name)
 }
 
 /// A modal message to the user (the installed handler's box, stderr without one; never a box in EE-SIM).
@@ -359,10 +350,11 @@ mod tests {
         fn single_instance_locks_a_file() {
             let _guard = crate::plat_core::test_globals();
             let name = std::ffi::CString::new(format!("ee_plat_core_test_{}", std::process::id())).unwrap();
-            assert!(imp::single_instance(&name));
-            assert!(!imp::single_instance(&name));
-            imp::release_instance();
-            assert!(imp::single_instance(&name));
+            let claim = imp::single_instance(&name);
+            assert!(claim.is_some());
+            assert!(imp::single_instance(&name).is_none());
+            drop(claim);
+            assert!(imp::single_instance(&name).is_some());
         }
     }
 }
