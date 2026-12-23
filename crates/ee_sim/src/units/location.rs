@@ -330,6 +330,15 @@ fn airborne(category: i64) -> bool {
 }
 
 impl EeUnitsLocationGoal {
+    /// The answers that need only the goal. Facing turns the unit, and the queue may excuse it.
+    pub(super) fn known_answer(&self, event: i64) -> Option<bool> {
+        match event {
+            TRIGGER_COMPLETED_UNIT_FACING => None,
+            TRIGGER_UNIT_FACING_NOT_REQUIRED => (!self.should_face).then_some(true),
+            _ => Some(base_condition(event)),
+        }
+    }
+
     /// Aircraft skip the position test and keep their target timer.
     fn movement(self, position: Option<[f32; 3]>) -> (i64, bool) {
         match position {

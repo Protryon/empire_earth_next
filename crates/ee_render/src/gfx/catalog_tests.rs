@@ -1,12 +1,15 @@
 //! The model catalog against what a graphic's first use loads: the same models, triangles, tag points and scan points,
-//! row by row. Each row loads into a cache of its own, so that every one gets the frame list it asks for.
+//! row by row. All rows load into one cache, as in a session: each gets the frame lists it asks for, whatever loaded
+//! before it.
 
 use super::*;
 use crate::gfx::tags::EeGfxTagList;
+use crate::model_cache::NodeMesh;
 use crate::openformats::find::{find_model, FsPathHost, GraphicDefinitions};
 use ee_base::fs::path_obj::FsPath;
+use ee_data::tables::EeDataGraphicObjectFields;
 use ee_sim::geom::catalog::{ModelCatalog, ModelId};
-use ee_sim::geom::collision::CollisionStore;
+use ee_sim::geom::collision::CollisionModel;
 use ee_sim::geom::graphic::row_models;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -20,14 +23,13 @@ struct Row {
 /// A loaded row, as the media load leaves it.
 struct Live<'a> {
     cache: &'a ModelCache,
-    store: &'a CollisionStore,
     model: Option<ModelHandle>,
     models: [Option<ModelHandle>; PARTS],
     tags: Box<EeGfxGraphicTags>,
     points: ScanPoints,
 }
 
-fn load<'a>(row: &Row, path: Option<&Mutex<FsPath>>, cache: &'a ModelCache, store: &'a CollisionStore) -> Live<'a> {
+fn load<'a>(row: &Row, path: Option<&Mutex<FsPath>>, cache: &'a ModelCache) -> Live<'a> {
     let host = EeGfxGobjHost {
         textures: &Default::default(),
         sound_load: |_| {},
@@ -36,7 +38,6 @@ fn load<'a>(row: &Row, path: Option<&Mutex<FsPath>>, cache: &'a ModelCache, stor
         release_texture: |_, _| {},
     };
     let load = EeGfxGobjLoad {
-        collision: store,
         data_path: path,
         pixel_depth: 32,
         mip_levels_to_drop: 0,
@@ -44,34 +45,36 @@ fn load<'a>(row: &Row, path: Option<&Mutex<FsPath>>, cache: &'a ModelCache, stor
         host: &host,
         models: cache,
     };
-    let (mut tags, mut points) = (None, ScanPoints::default());
-    let (mut model, mut models) = (None, [None; PARTS]);
-    GraphicMedia {
-        fields: &row.fields,
-        tags: &mut tags,
-        default_point: &mut points.default_point,
-        top_point: &mut points.top,
-        bar: &mut points.bar,
-        model_name: &row.shared,
-        texture_name: b"",
-        shadow_model_name: b"",
-        shadow_texture_name: b"",
-        model_names: std::array::from_fn(|i| &row.parts[i][..]),
-        texture_names: [b""; PARTS],
-        textures: &mut [None; PARTS],
-        models: &mut models,
-        model: &mut model,
-        texture: &mut None,
-        shadow_model: &mut None,
-        shadow_texture: &mut None,
-        sounds: [&[0; PARTS]; 2],
+    let mut definition = GraphicDefinition { fields: row.fields, ..Default::default() };
+    definition.names[0] = row.shared[..].into();
+    for (part, name) in row.parts.iter().enumerate() {
+        definition.names[3 + 2 * part] = name[..].into();
     }
-    .load_media(&mut GraphicParts::default(), &load);
-    Live { cache, store, model, models, tags: tags.unwrap(), points }
+    let mut loaded = LoadedGraphic::default();
+    loaded.load(&definition, &load);
+    let LoadedGraphic { mTags, mDefaultPoint, mTopPoint, mBar, mModel, mModels, .. } = loaded;
+    let points = ScanPoints { default_point: mDefaultPoint, top: mTopPoint, bar: mBar };
+    Live { cache, model: mModel, models: mModels, tags: mTags.unwrap(), points }
 }
 
 /// The loaded nodes and the catalog's, paired from the roots down.
 type Pairs = BTreeMap<ModelHandle, ModelId>;
+
+/// The drawn triangles are the ones a unit is hit by.
+fn same_mesh(drawn: &NodeMesh, hit: Option<&CollisionModel>) {
+    let Some(hit) = hit else { return assert_eq!(drawn.point(0, 0), None) };
+    for (index, frame) in hit.frames.iter().enumerate() {
+        let vertices = frame.vertex_slot.map_or(&[][..], |slot| &hit.vertex_arrays[slot]);
+        for (i, point) in vertices.iter().enumerate() {
+            assert_eq!(drawn.point(index, i), Some([point.x, point.y, point.z]));
+        }
+        assert_eq!(drawn.point(index, vertices.len()), None);
+    }
+    assert_eq!(drawn.lod_count(), hit.lod_count);
+    for (lod, indices) in hit.lod_indices.iter().enumerate() {
+        assert_eq!(drawn.lod_indices(lod as u32).unwrap_or_default(), indices);
+    }
+}
 
 fn same_model(live: &Live<'_>, catalog: &ModelCatalog, handle: ModelHandle, id: ModelId, pairs: &mut Pairs) {
     if let Some(known) = pairs.insert(handle, id) {
@@ -80,12 +83,7 @@ fn same_model(live: &Live<'_>, catalog: &ModelCatalog, handle: ModelHandle, id: 
     }
     let model = catalog.model(id);
     assert_eq!(format!("{:?}", live.cache.info(handle).unwrap()), format!("{:?}", model.info));
-    let collision = live.store.with_model(live.cache.collision_id(handle), |model| {
-        let mut model = model.clone();
-        model.sub_models.clear();
-        model
-    });
-    assert_eq!(collision, model.collision);
+    same_mesh(&live.cache.mesh(handle).unwrap(), model.collision.as_ref());
     let subs = live.cache.sub_models(handle);
     assert_eq!(subs.len(), model.subs.len());
     for (sub, &sub_id) in subs.into_iter().zip(&model.subs) {
@@ -167,23 +165,25 @@ fn a_catalog_row_holds_what_the_first_use_of_its_graphic_loads() {
     assert_ne!(walk_of(0), walk_of(1));
     assert_eq!(walk_of(1), walk_of(2));
     let mut mounts = 0;
-    for (index, row) in rows.iter().enumerate() {
-        let (cache, store) = (ModelCache::new(), CollisionStore::new());
-        let files = TestHost::new(&[("body.gltf", body.as_bytes()), ("walk.gltf", walk.as_bytes())]);
+    let files = TestHost::new(&[("body.gltf", body.as_bytes()), ("walk.gltf", walk.as_bytes())]);
+    let cache = ModelCache::new();
+    for row in &rows {
         let (main, named) = row_models(&row.shared, std::array::from_fn(|i| &row.parts[i][..]), &row.fields);
         for key in std::iter::once(main).chain(named.into_iter().flatten()) {
             if let Ok(model) = find_model(&files, &key.name, &key.frames) {
-                cache.store(&store, &key.name, &model, &key.frames).unwrap();
+                cache.store(&key, &model).unwrap();
             }
         }
-        same_row(&load(row, None, &cache, &store), &catalog, index);
+    }
+    for (index, row) in rows.iter().enumerate() {
+        same_row(&load(row, None, &cache), &catalog, index);
         mounts += catalog.row(index).unwrap().tags.weapon(0).map_or(0, |list| list.len());
     }
     assert_eq!(mounts, 2);
 }
 
 /// Opt in with EE_DATA_ROOT (absolute), started in that directory, with --nocapture: every row of the installed graphic
-/// table. It also names the models that a session gives a later row with the frame list of an earlier one.
+/// table. It also names the models that several rows use with different frame lists.
 #[test]
 fn the_catalog_of_the_installed_table_matches_every_rows_first_use() {
     let Some(root) = std::env::var_os("EE_DATA_ROOT") else { return };
@@ -202,9 +202,9 @@ fn the_catalog_of_the_installed_table_matches_every_rows_first_use() {
     type FrameLists = BTreeMap<Vec<(u32, i32)>, Vec<usize>>;
     let mut lists = BTreeMap::<Vec<u8>, FrameLists>::new();
     let mut compared = 0;
+    let cache = ModelCache::new();
     for (index, row) in rows.iter().enumerate().filter(|(_, row)| row.fields.mMediaIndex != 0) {
-        let (cache, store) = (ModelCache::new(), CollisionStore::new());
-        same_row(&load(row, Some(&path), &cache, &store), &catalog, index);
+        same_row(&load(row, Some(&path), &cache), &catalog, index);
         compared += 1;
         let (main, named) = row_models(&row.shared, std::array::from_fn(|i| &row.parts[i][..]), &row.fields);
         let keys: std::collections::BTreeSet<_> = std::iter::once(main).chain(named.into_iter().flatten()).collect();

@@ -1,24 +1,59 @@
 //! Renderer resources for the shared model tag reader.
 use crate::model_cache::ModelCache;
+use crate::openformats::model_info::ModelInfo;
+use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
-use ee_sim::geom::model_library::ModelReader;
 pub use ee_sim::geom::tags::*;
+use std::sync::Arc;
 
 pub struct CacheModels<'a>(pub &'a ModelCache);
 
-impl RegistryTags for CacheModels<'_> {
-    fn registry(&self) -> &ModelReader {
-        self.0.tag_models()
+impl CacheModels<'_> {
+    fn info(&self, model: ModelHandle) -> Arc<ModelInfo> {
+        self.0.info(model).unwrap_or_else(ModelInfo::constructed)
     }
+}
 
+impl TagModels for CacheModels<'_> {
+    fn tag_count(&self, model: ModelHandle) -> usize {
+        self.info(model).tag_count()
+    }
+    fn tag_name(&self, model: ModelHandle, i: usize) -> Vec<u8> {
+        self.info(model).tag_point_names.get(i).cloned().unwrap_or_default()
+    }
+    fn tag_point(&self, model: ModelHandle, i: usize, frame: usize) -> Ge3DPoint {
+        self.info(model).tag_point(i, frame).unwrap_or_default()
+    }
+    fn internal(&self, model: ModelHandle, frame: usize) -> GeTransformation {
+        self.info(model).internal(frame).unwrap_or(GeTransformation::IDENTITY)
+    }
+    /// The record's chain (R4.5b step 6: the record's parents, not the model links).
+    fn chain(&self, model: ModelHandle, frame: usize) -> Vec<GeTransformation> {
+        self.info(model).chain_at(frame)
+    }
+    fn root(&self, model: ModelHandle) -> ModelHandle {
+        std::iter::successors(Some(model), |&h| self.0.parent(h)).last().unwrap_or(model)
+    }
+    fn sub_models(&self, model: ModelHandle) -> Vec<ModelHandle> {
+        self.0.sub_models(model).into_iter().flatten().collect()
+    }
+    fn frame_count(&self, model: ModelHandle) -> u32 {
+        self.info(model).frame_count()
+    }
+    fn bounding_box(&self, model: ModelHandle) -> GeBoundingBox {
+        self.info(model).bounding_box(0).unwrap_or_default()
+    }
+    fn material_names(&self, model: ModelHandle) -> Vec<Vec<u8>> {
+        self.info(model).materials.iter().map(|m| m.name.clone()).collect()
+    }
     /// The player colour in the model's root's draw state (R4.5b step 2: not on the GE material).
-    fn color_material(&self, model: ModelHandle, i: usize, color: [f32; 3]) {
+    fn set_material_color(&self, model: ModelHandle, i: usize, color: [f32; 3]) {
         self.0.with_root_draw(model, |d, path| d.set_material_color(path, i, color));
     }
-    fn retain_tag(&self, model: ModelHandle) {
+    fn reference(&self, model: ModelHandle) {
         self.0.reference(model)
     }
-    fn release_tag(&self, model: ModelHandle) {
+    fn dereference(&self, model: ModelHandle) {
         self.0.dereference(model)
     }
 }

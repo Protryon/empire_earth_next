@@ -1,6 +1,7 @@
 //! Class and technology names follow the world's loaded database. Startup publishes
 //! both indexes after the class and technology tables have compiled.
 
+use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use super::names::Names;
@@ -32,7 +33,14 @@ pub fn capture(session: &super::Session, content: &mut ee_data::content::Content
 
 /// `EECPNextClassName`: a class's data id ("dbobjects_<n>" without one).
 pub fn class_name(session: &super::Session, class: i64) -> Vec<u8> {
-    lookup(session, 0, |table| table.name_of(class).into_owned())
+    class_name_ref(session, class).into_owned()
+}
+
+pub(super) fn class_name_ref(session: &super::Session, class: i64) -> Cow<'_, [u8]> {
+    match session.names.0.get() {
+        Some(tables) => tables[0].name_of(class),
+        None => Cow::Owned(lookup(session, 0, |table| table.name_of(class).into_owned())),
+    }
 }
 
 /// `EECPNextTechName`: a tech's data id ("dbtechtree_<n>" without one).

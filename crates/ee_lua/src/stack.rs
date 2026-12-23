@@ -1,4 +1,13 @@
 use super::*;
+
+/// A value a host writes into a table's field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scalar<'a> {
+    Bool(bool),
+    Int(i64),
+    Str(&'a [u8]),
+}
+
 macro_rules! lua_methods {
     ($this:ident,
         $(
@@ -95,6 +104,8 @@ impl<'a> Context<'a> {
         };
         fn at_panic(f: Function) [] => |l| { lua_atpanic(l, f.0); };
         fn set_hook(func: Option<Hook>, mask: i32, count: i32) [assert!(mask == 0 || (mask == LUA_MASKCOUNT && count > 0));] => |l| lua_sethook(l, func.map(|h| h.0), mask, count);
+        /// The collector starts a cycle when the memory has grown to `percent` of what the last one left (Lua: 250).
+        fn set_gc_pause(percent: i32) [assert!((100..=1000).contains(&percent));] => |l| { lua_gc(l, LUA_GCPARAM, LUA_GCPPAUSE, percent); };
         fn abs_index(idx: i32) -> i32 [self.index(idx);] => |l| lua_absindex(l, idx);
         fn get_top() -> i32 [] => |l| lua_gettop(l);
         fn set_top(idx: i32) [self.check_top(idx);] => |l| lua_settop(l, idx);
@@ -149,6 +160,19 @@ impl<'a> Context<'a> {
         fn get_metatable(idx: i32) -> bool [self.index(idx); self.room(1);] => |l| lua_getmetatable(l, idx) != 0;
         fn get_field(idx: i32, key: &CStr) -> i32 [self.index(idx); self.room(1);] => |l| lua_getfield(l, idx, key.as_ptr());
         fn set_field(idx: i32, key: &CStr) [self.operands(idx, 1);] => |l| lua_setfield(l, idx, key.as_ptr());
+        /// `t[key] = value` for each field in turn, on the table on the top of the stack. The stack is checked once.
+        fn set_fields(fields: &[(&CStr, Scalar<'_>)]) [assert_eq!(self.type_of(-1), LUA_TTABLE); self.room(1);] => |l| {
+            for &(key, value) in fields {
+                match value {
+                    Scalar::Bool(b) => lua_pushboolean(l, i32::from(b)),
+                    Scalar::Int(n) => lua_pushinteger(l, n),
+                    Scalar::Str(s) => {
+                        lua_pushlstring(l, s.as_ptr().cast(), s.len());
+                    }
+                }
+                lua_setfield(l, -2, key.as_ptr());
+            }
+        };
         fn get_table(idx: i32) -> i32 [self.operands(idx, 1);] => |l| lua_gettable(l, idx);
         fn set_table(idx: i32) [self.operands(idx, 2);] => |l| lua_settable(l, idx);
         fn raw_get(idx: i32) -> i32 [self.operands(idx, 1);] => |l| { assert_eq!(lua_type(l, idx), LUA_TTABLE); lua_rawget(l, idx) };
@@ -165,39 +189,48 @@ impl<'a> Context<'a> {
         /// values it pushed. It raises nothing, and grows the Lua stack as that walk does (4 slots a table).
         fn is_plain_data(idx: i32, max_depth: usize) -> bool [self.index(idx);] => |l| {
             let base = lua_gettop(l);
-            let mut open = Vec::new(); // the tables on the path and their slots
-            let mut value = lua_absindex(l, idx);
+            let root = lua_absindex(l, idx);
+            // the open tables: the outermost at `root`, each inner one above its key and its outer table's
+            let slot = |depth: usize| if depth == 1 { root } else { base + 2 * (depth as i32 - 1) };
+            let mut depth = 0;
+            let mut deepest = 0;
+            let mut value = root;
             let plain = loop {
                 match lua_type(l, value) {
                     LUA_TNIL | LUA_TBOOLEAN | LUA_TSTRING => {}
                     LUA_TNUMBER if lua_isinteger(l, value) != 0 => {}
                     LUA_TTABLE => {
-                        let table = lua_topointer(l, value);
-                        if open.len() >= max_depth
-                            || open.iter().any(|&(outer, _)| table == outer)
-                            || lua_checkstack(l, 4) == 0
-                            || lua_getmetatable(l, value) != 0
-                        {
+                        // a cycle ends here too: its path has no end
+                        if depth >= max_depth || lua_getmetatable(l, value) != 0 {
                             break false;
                         }
-                        open.push((table, lua_absindex(l, value)));
+                        depth += 1;
+                        if depth > deepest {
+                            if lua_checkstack(l, 4) == 0 {
+                                break false;
+                            }
+                            deepest = depth;
+                        }
                         lua_pushnil(l);
                         value = 0; // nothing above the key yet
                     }
                     _ => break false,
                 }
-                let Some(&(_, mut table)) = open.last() else { break true };
+                if depth == 0 {
+                    break true;
+                }
                 // pop the finished value, keep its key; leave each table that has no entry left
                 if value != 0 {
                     lua_settop(l, -2);
                 }
-                while lua_next(l, table) == 0 {
-                    open.pop();
-                    let Some(&(_, outer)) = open.last() else { break };
+                while lua_next(l, slot(depth)) == 0 {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
                     lua_settop(l, -2);
-                    table = outer;
                 }
-                if open.is_empty() {
+                if depth == 0 {
                     break true;
                 }
                 match lua_type(l, -2) {
