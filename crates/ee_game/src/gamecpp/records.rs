@@ -151,7 +151,7 @@ pub fn edit_state_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R 
 /// before calls which can replace either the map or any player.
 #[derive(Default)]
 pub(crate) struct PublishedWorld {
-    pub map: P,
+    pub map: Option<ee_sim::ids::MapHandle>,
     slots: [Option<PlayerHandle>; ee_sim::world::view::EE_WORLD_PLAYER_SLOTS],
     pub count: u32,
     pub current_index: i32,
@@ -164,7 +164,7 @@ impl PublishedWorld {
     }
 
     fn from_fields(rts: &ee_sim::records::EeRtsWorldFields, current_index: i32) -> Self {
-        Self { map: rts.mMap, slots: rts.mPlayers.map(PlayerHandle::from_raw), count: rts.mNumPlayers, current_index }
+        Self { map: rts.mMap, slots: rts.mPlayers, count: rts.mNumPlayers, current_index }
     }
 
     pub fn at(&self, index: i64) -> Option<PlayerHandle> {
@@ -178,16 +178,23 @@ impl PublishedWorld {
 
 #[test]
 fn roster_preserves_staged_slots_and_rejects_out_of_range_indices() {
-    let mut rts = ee_sim::records::EeRtsWorldFields { mMap: 1234, mNumPlayers: 2, ..Default::default() };
-    rts.mPlayers[16] = 42;
+    let mut rts = ee_sim::records::EeRtsWorldFields {
+        mMap: ee_sim::ids::MapHandle::from_raw(1234),
+        mNumPlayers: 2,
+        ..Default::default()
+    };
+    rts.mPlayers[16] = PlayerHandle::from_raw(42);
     let first = PublishedWorld::from_fields(&rts, 16);
-    rts.mMap = 0;
-    rts.mPlayers[16] = 0;
+    rts.mMap = None;
+    rts.mPlayers[16] = None;
     let second = PublishedWorld::from_fields(&rts, -1);
-    assert_eq!((first.map, first.count, first.current()), (1234, 2, PlayerHandle::from_raw(42)));
+    assert_eq!(
+        (first.map, first.count, first.current()),
+        (ee_sim::ids::MapHandle::from_raw(1234), 2, PlayerHandle::from_raw(42))
+    );
     assert_eq!(first.at(17), None);
     assert_eq!(first.at(i64::MAX), None);
-    assert_eq!((second.map, second.at(16), second.current()), (0, None, None));
+    assert_eq!((second.map, second.at(16), second.current()), (None, None, None));
 }
 
 use ee_sim::units::rec::ClassRef;
@@ -329,7 +336,7 @@ impl UnitKey {
         if slot >= roster.mNumPlayers {
             return None;
         }
-        Some(Self::PlayerBucket { player: PlayerHandle::from_raw(*roster.mPlayers.get(slot as usize)?), id })
+        Some(Self::PlayerBucket { player: *roster.mPlayers.get(slot as usize)?, id })
     }
 
     pub(crate) fn resolve(self, world: &ee_sim::World) -> Option<&Unit> {
@@ -562,7 +569,7 @@ pub fn world_handle(shared: &ee_sim::world::game_hooks::SharedWorld) -> P {
 
 /// The player in slot `i` of the world's table, if one holds it.
 pub fn player_in(world: &ee_sim::World, i: usize) -> Option<PlayerHandle> {
-    PlayerHandle::from_raw(*world.rts_record.mPlayers.get(i)?)
+    *world.rts_record.mPlayers.get(i)?
 }
 
 /// [`player_in`] as a number, for the callers that other lanes are changing.

@@ -543,7 +543,7 @@ impl Driver {
             self.processed = self.processed.wrapping_add(1);
             let owner: &dyn GameWorld = if connected { &*self } else { self.store.as_ref() };
             let refs = player::refs_of(owner, PlayerHandle::from_u64(self.player)).unwrap();
-            let node = self.technology.to_raw();
+            let node = Some(self.technology);
             let mut pending = self.reservations;
             let result = player::with_ref(&refs, |account| {
                 if n.is_multiple_of(2) {

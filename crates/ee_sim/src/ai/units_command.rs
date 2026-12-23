@@ -192,7 +192,7 @@ mod tests {
         world.set_player(id, p);
         let mut published = crate::world::view_tests::FakeWorld::default();
         published.rts.mNumPlayers = 2;
-        published.rts.mPlayers[1] = player.raw();
+        published.rts.mPlayers[1] = Some(player);
         let roster = Some(published.publish_in(&mut world));
         let order = message(EEMessageID::kMessageLockUnlock, Execution::Selection, &[Value::I(1)]);
         let CommandStep::Complete(Some(active)) = start(CommandSlot { roster, player }, &mut world, &order) else {
@@ -219,9 +219,9 @@ mod tests {
         let mut published = crate::world::view_tests::FakeWorld::default();
         published.rts.mNumPlayers = 3;
         let rival = crate::ids::PlayerId::new(1).unwrap();
-        published.rts.mPlayers[1] = world.name_player(&mut competitor).raw();
+        published.rts.mPlayers[1] = Some(world.name_player(&mut competitor));
         world.set_player(rival, competitor);
-        published.rts.mPlayers[2] = player.raw();
+        published.rts.mPlayers[2] = Some(player);
         let order = message(
             EEMessageID::kMessageExchangeResources,
             Execution::BorrowedChecked,

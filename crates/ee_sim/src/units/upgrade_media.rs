@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), Some(101));
         let remote = LocalCue {
             source: GroupCue::Command { unit: Some(unit), cue: crate::units::selection::Sound::Acknowledgement },
-            player: 77_u64.into(),
+            player: PlayerHandle::fixture(77).into(),
         };
         assert!(remote.select(&mut world, Some(Some(PlayerHandle::fixture(11)))).is_none());
         assert_eq!(GroupCue::ScenarioOrder(group).resolve(&mut world), Some(101));
@@ -189,14 +189,14 @@ mod tests {
         assert_eq!(GroupCue::SavedSelection(Some(unit)).resolve(&mut world), None);
         world.executing_local_selection = true;
         assert_eq!(GroupCue::SavedSelection(Some(unit)).resolve(&mut world), Some(103));
-        let order = || LocalCue { source: GroupCue::ScenarioOrder(group), player: 11u64.into() };
+        let order = || LocalCue { source: GroupCue::ScenarioOrder(group), player: PlayerHandle::fixture(11).into() };
         assert!(order().select(&mut world, Some(Some(PlayerHandle::fixture(77)))).is_none());
         let cue = order().select(&mut world, Some(Some(PlayerHandle::fixture(11)))).unwrap();
         assert!(std::sync::Arc::ptr_eq(&cue.catalog, &world.shared.sounds));
         assert_eq!(cue.handle, 101);
         let selection = || LocalCue {
             source: GroupCue::Command { unit: Some(unit), cue: crate::units::selection::Sound::Selection },
-            player: 11u64.into(),
+            player: PlayerHandle::fixture(11).into(),
         };
         // No published world means no selection turn. The second slot
         // is silent, but still advances the next local command to the first.

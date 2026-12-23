@@ -18,8 +18,13 @@ use crate::gamecpp::minimap;
 use crate::gamecpp::records::{current_player_in, player_in, with_class_at_in};
 use crate::sim_world::WorldCell;
 
-fn map(world: &World) -> usize {
+fn map(world: &World) -> Option<ee_sim::ids::MapHandle> {
     world.rts_record.mMap
+}
+
+/// The map a session edits.
+fn installed(world: &World) -> ee_sim::ids::MapHandle {
+    map(world).expect("installed map")
 }
 
 #[derive(Default)]
@@ -74,7 +79,7 @@ impl ActionHost for Host<'_> {
     }
     fn unit_player(&self, unit: SavedUnitId, world: &World) -> Option<PlayerId> {
         let unit = crate::rts::world::unit(&world.rts_record, unit.raw(), world);
-        let id = world.units().id_of_handle(unit as u64)?;
+        let id = world.units().id_of_handle(unit)?;
         world.units().get(id)?.rts.mPlayer.or(PlayerId::from_index(0))
     }
 
@@ -87,7 +92,7 @@ impl ActionHost for Host<'_> {
         let owner = self.live_world();
         let (map, _session) = crate::gamecpp::map_more::map_new(owner, grid, terrain, world);
         let session = crate::gamecpp::records::world_handle(&world.shared);
-        crate::gamecpp::world_set_map(owner, session, map, world);
+        crate::gamecpp::world_set_map(owner, session, Some(map), world);
     }
     fn elevation(&mut self) -> Option<SewElevation> {
         crate::editor::editor_elevation_file::read(crate::editor::editor_map_ffi::elevation_input()?)
@@ -160,7 +165,7 @@ impl ActionHost for Host<'_> {
     }
     fn set_tile(&mut self, x: u32, y: u32, water: bool, z: f32, world: &mut World) {
         terrain_mut_in(world).set_is_water(x, y, water);
-        let map = map_in(world) as u64;
+        let map = map_in(world);
         if let Some(tile) = world.map_by_handle_mut(map).and_then(|map| map.tile_mut(x.into(), y.into())) {
             tile.set_height(z);
         }
@@ -170,14 +175,14 @@ impl ActionHost for Host<'_> {
     }
     fn paint_tile(&mut self, x: u32, y: u32, terrain: i32, world: &mut World) {
         let tile = [x, y].map(|v| v as i32);
-        crate::gamecpp::map_more::paint(self.live_world(), map(world), tile, terrain, world);
+        crate::gamecpp::map_more::paint(self.live_world(), installed(world), tile, terrain, world);
     }
     fn set_water_color(&mut self, x: u32, y: u32, world: &mut World) {
         terrain_mut_in(world).set_water_color_set(x, y);
     }
     fn update_cliffs(&mut self, size: u32, world: &mut World) {
         let area = [0, size as i32, 0, size as i32];
-        crate::gamecpp::map_more::update_cliffs(self.live_world(), map(world), area, world);
+        crate::gamecpp::map_more::update_cliffs(self.live_world(), installed(world), area, world);
     }
 
     fn player_count(&self, world: &World) -> u32 {
@@ -220,7 +225,7 @@ impl ActionHost for Host<'_> {
             &players,
             plan.local,
             catalog.script_at(plan.style),
-            (seed, map(world)),
+            (seed, installed(world)),
             &mut camera,
             world,
         );

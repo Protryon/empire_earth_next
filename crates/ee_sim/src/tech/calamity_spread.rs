@@ -161,7 +161,7 @@ mod tests {
         map.set_grid_slot(1, 0, Some(0));
         map.set_grid_slot(0, 1, Some(1));
         map.set_grid_slot(1, 1, Some(2));
-        header.rts.mMap = world.install_map(map).raw();
+        header.rts.mMap = Some(world.install_map(map));
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let owner = TestOwner(std::sync::Mutex::new(world));
         let class = ClassSnapshot { kind: kind::LEPROSY, radius_tiles: 1, ..Default::default() };
@@ -222,7 +222,7 @@ mod tests {
         let mut class = ClassSnapshot { kind: kind::AE_MIND_CONTROL, ..Default::default() };
         assert_eq!(next(&world, &class, Some(caster), &mut vec![ally]), Some(Action::Infect(ally)));
         header.rts.mNumPlayers = 3;
-        header.rts.mPlayers[0] = world.player(PlayerId::new(0).unwrap()).unwrap().as_handle() as usize;
+        header.rts.mPlayers[0] = Some(world.player(PlayerId::new(0).unwrap()).unwrap().handle());
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert_eq!(next(&world, &class, None, &mut vec![ally, enemy]), Some(Action::Infect(ally)));
         class.unit_set = 1;

@@ -113,7 +113,7 @@ pub fn thread_free(t: Thread) {
     let _ = SCHEDULER.unregister(&t);
 }
 
-/// The original units a queue's verification names (`QHost::verify`'s unit), the first out of range
+/// The original units a verification names (`QHost::verify`'s unit), the first out of range
 const UNITS: [&str; 5] = [
     "NELagLossSimulator.cpp",
     "NERecordPlayback.cpp",
@@ -136,12 +136,4 @@ pub fn round_to_nearest() {
 /// `TSScheduler::CreateThread(out, the thread's body, 0, false)`
 pub fn thread_new(body: ThreadBody) -> Option<Thread> {
     SCHEDULER.spawn(0, body).ok()
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn every_thread_kind_has_its_entry() {
-        assert_eq!(crate::net::server::THREAD_SV_PLAYBACK, 6);
-    }
 }

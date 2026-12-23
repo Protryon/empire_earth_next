@@ -32,8 +32,9 @@ impl Host<'_> {
     }
 }
 
-fn map(world: &World) -> usize {
-    world.rts_record.mMap
+/// The map a session edits.
+fn map(world: &World) -> ee_sim::ids::MapHandle {
+    world.rts_record.mMap.expect("installed map")
 }
 
 /// Remove a unit as the bulldozer and the deletion do: a resource emptied first, killed, taken from its player.
@@ -57,7 +58,7 @@ fn kill(owner: &WorldCell, unit: Option<UnitHandle>, world: &mut World) {
 
 impl SeaHost for Host<'_> {
     fn has_tile(&self, [x, y]: [i32; 2], world: &World) -> bool {
-        crate::gamecpp::map::map_tile(map(world), x as i64, y as i64, world) != 0
+        crate::gamecpp::map::map_tile(world.rts_record.mMap, x as i64, y as i64, world).is_some()
     }
     fn point_height(&self, [x, y]: [i32; 2], world: &World) -> Option<f32> {
         let (x, y) = (x as u32, y as u32);
@@ -127,7 +128,7 @@ impl SeaHost for Host<'_> {
     }
     fn tile_units(&mut self, x: i32, y: i32, world: &mut World) -> Vec<(UnitId, bool)> {
         let tile = world
-            .map_by_handle(crate::gamecpp::map::map_in(world) as u64)
+            .map_by_handle(crate::gamecpp::map::map_in(world))
             .and_then(|map| map.tile(x.into(), y.into()))
             .map(|tile| tile.unit_snapshot())
             .unwrap_or_default();

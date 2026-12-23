@@ -59,7 +59,7 @@ fn set_player(
 ) -> Option<ee_sim::ids::TechTreeId> {
     #[cfg(not(test))]
     {
-        crate::rts::world::ffi::set_player_direct(owner, w, index as usize, player.raw(), binding, sim_world)
+        crate::rts::world::ffi::set_player_direct(owner, w, index as usize, Some(player), binding, sim_world)
     }
     #[cfg(test)]
     {
@@ -82,8 +82,8 @@ fn current(sim_world: &ee_sim::World) -> i32 {
     sim_world.world_record.mCurrentPlayer
 }
 
-fn map(sim_world: &ee_sim::World) -> P {
-    sim_world.rts_record.mMap as P
+fn map(sim_world: &ee_sim::World) -> Option<ee_sim::ids::MapHandle> {
+    sim_world.rts_record.mMap
 }
 
 /// `gUserInterface->mRandomSeed = seed` (no interface: nothing to seed).
@@ -94,13 +94,13 @@ pub(super) fn set_ui_seed(seed: i32) {
 }
 
 /// A map's `mSize` (`RTSMap`'s record).
-fn map_size(m: P, sim_world: &ee_sim::World) -> i32 {
+fn map_size(m: Option<ee_sim::ids::MapHandle>, sim_world: &ee_sim::World) -> i32 {
     // SAFETY: the live map's record
     super::map::rts(m, sim_world).mSize
 }
 
 /// A map's `mU19561C` (the players its visibility words are for).
-fn map_players(m: P, sim_world: &ee_sim::World) -> i64 {
+fn map_players(m: Option<ee_sim::ids::MapHandle>, sim_world: &ee_sim::World) -> i64 {
     // SAFETY: as map_size
     super::map::rts(m, sim_world).mU19561C as i64
 }
@@ -249,7 +249,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         let world = &mut *sim_world;
         ee_sim::units::ffi::set_clearing_in(world, true)
     };
-    if !sim_world.shared.shutting_down() && map(sim_world) != 0 {
+    if !sim_world.shared.shutting_down() && map(sim_world).is_some() {
         super::world_stats::record_statistics(w, sim_world);
         super::picker::reset(owner);
     }
@@ -462,7 +462,7 @@ pub fn set_stance(
         ids: [id, other as u32],
         players: [player, target],
         stance: stance as u32,
-        map: map(sim_world) != 0,
+        map: map(sim_world).is_some(),
     }
     .apply_with_redraw(owner, super::minimap::ee_gamecpp_minimap_redraw, sim_world);
 }
@@ -472,11 +472,11 @@ pub fn gaia_stances(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
     let gaia = player(0, sim_world);
     for k in 1..num_players(sim_world) {
         let gaia = gaia.expect("the world's own player");
-        super::app_direct::set_stance(owner, gaia, player(k, sim_world), 1, map(sim_world) != 0, sim_world);
+        super::app_direct::set_stance(owner, gaia, player(k, sim_world), 1, map(sim_world).is_some(), sim_world);
     }
     for m in 1..num_players(sim_world) {
         if let Some(player) = player(m, sim_world) {
-            super::app_direct::set_stance(owner, player, gaia, 1, map(sim_world) != 0, sim_world);
+            super::app_direct::set_stance(owner, player, gaia, 1, map(sim_world).is_some(), sim_world);
         }
     }
 }
@@ -674,7 +674,7 @@ pub(crate) fn start_game(
     ee_sim::units::uu_cases::set_sight_updates_in(owner, false, sim_world);
     let map_seed = sim_world.staged_game.fields.mRandomSeed;
     set_ui_seed(map_seed);
-    super::world_set_map(owner, w, sim_world.staged_game.fields.mMap as P, sim_world);
+    super::world_set_map(owner, w, sim_world.staged_game.fields.mMap, sim_world);
     super::render_object::release_scene(owner, sim_world);
     super::app_direct_ops::w_set_effect_manager(sim_world.staged_game.fields.mEffectManager as P, sim_world);
     install_roster_size(owner, sim_world);
@@ -784,7 +784,11 @@ pub(crate) fn start_game(
         super::utilities::report_load_failure(c"Game initialized.", false, None, sim_world);
     }
     if num_players(sim_world) as i64 != map_players(map(sim_world), sim_world) {
-        super::map::map_set_player_count(map(sim_world), num_players(sim_world) as u32, sim_world);
+        super::map::map_set_player_count(
+            map(sim_world).expect("installed map"),
+            num_players(sim_world) as u32,
+            sim_world,
+        );
     }
     if sim_world.staged_game.fields.mRevealMap == true {
         crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
@@ -799,24 +803,22 @@ pub(crate) fn start_game(
                     while (y as i64) < map_size(map(sim_world), sim_world) as i64 {
                         let mut x: i32 = 0;
                         while (x as i64) < map_size(map(sim_world), sim_world) as i64 {
-                            let tile = crate::gamecpp::map::map_tile(
+                            let Some(tile) = crate::gamecpp::map::map_tile(
                                 crate::gamecpp::map::map_in(sim_world),
                                 x as i64,
                                 y as i64,
                                 sim_world,
-                            );
-                            if tile == 0 {
+                            ) else {
                                 x += 1;
                                 continue;
-                            }
+                            };
                             super::app_direct::mesh_reference_tile(sim_world, x, y, false);
                             super::app_direct::mesh_reference_tile(sim_world, x, y, true);
                             for p in 1..num_players(sim_world) {
                                 use ee_sim::units::tile_sight_host as ts;
                                 let pl = player(p, sim_world);
-                                let tile = ee_sim::ids::TileHandle::from_raw(tile);
-                                ts::player_sight_in(owner, pl, tile, [x, y], false, true, sim_world);
-                                ts::player_sight_in(owner, pl, tile, [x, y], false, false, sim_world);
+                                ts::player_sight_in(owner, pl, Some(tile), [x, y], false, true, sim_world);
+                                ts::player_sight_in(owner, pl, Some(tile), [x, y], false, false, sim_world);
                             }
                             x += 1;
                         }
@@ -1000,10 +1002,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
         };
         let mut startup = ee_sim::units::player_units::PlayerStartup::new(player, tree, Some(epochs));
         loop {
-            let (map, effects) = (
-                ee_sim::ids::MapHandle::from_raw(sim_world.staged_game.fields.mMap),
-                !sim_world.staged_game.fields.mIsLoadedGame,
-            );
+            let (map, effects) = (sim_world.staged_game.fields.mMap, !sim_world.staged_game.fields.mIsLoadedGame);
             let next = {
                 let world = &mut *sim_world;
                 startup.resume_in(world, map, effects)
@@ -1032,7 +1031,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
         }
         if sim_world.staged_game.fields.mIsLoadedGame
             && (super::records::player_rts(player, sim_world).mPlayerID as i64)
-                < map_players(sim_world.staged_game.fields.mMap as P, sim_world)
+                < map_players(sim_world.staged_game.fields.mMap, sim_world)
         {
             ee_sim::units::tile_sight_host::fog_seen_in(owner, Some(player), sim_world);
         }
@@ -1055,14 +1054,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
             let player = sim_world.staged_game.players[i].expect("loaded player");
             repair_loaded_player(owner, player, &mut roster, sim_world);
             if pb::RosterRepair::needs_replacement(sim_world, player) {
-                world_replace_player(
-                    owner,
-                    w,
-                    i as u32,
-                    version,
-                    ee_sim::ids::MapHandle::from_raw(sim_world.staged_game.fields.mMap),
-                    sim_world,
-                );
+                world_replace_player(owner, w, i as u32, version, sim_world.staged_game.fields.mMap, sim_world);
             }
             i += 1;
         }

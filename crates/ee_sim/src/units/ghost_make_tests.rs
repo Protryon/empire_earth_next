@@ -70,3 +70,23 @@ fn nested_preview_keeps_each_wall_plan_intact() {
     assert_eq!(h.placement(nth(2)).tile, [3, 4]);
     assert_eq!(h.corners, [0, 6]);
 }
+
+#[test]
+fn a_preview_whose_class_is_missing_makes_no_ghost() {
+    let sim_world = &mut crate::World::new();
+    let player = Some(PlayerHandle::fixture(9));
+    let mut h = Mock::default();
+    // The mock knows no class 0.
+    create(&mut h, 0, player, 0.5, false, sim_world);
+    assert_eq!((h.count(), h.edits, h.changed), (0, 0, false));
+    create_gate(&mut h, 0.25, None, player, sim_world);
+    assert_eq!((h.count(), h.edits, h.turns.len()), (0, 0, 0));
+    build_wall_ghosts(&mut h, &[[4, 5], [5, 5]], &[1, 2], 0, player, 0., sim_world);
+    assert_eq!((h.count(), h.edits, h.corners.len()), (0, 0, 0));
+    assert!(!h.locked.get());
+    // The ghosts of the preview before are gone all the same.
+    create(&mut h, 7, player, 0.5, false, sim_world);
+    assert_eq!(h.count(), 1);
+    create(&mut h, 0, player, 0.5, false, sim_world);
+    assert_eq!(h.count(), 0);
+}

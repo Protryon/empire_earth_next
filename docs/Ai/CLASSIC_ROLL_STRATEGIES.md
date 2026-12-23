@@ -111,7 +111,8 @@ find the site itself. None of the pilots knows its coordinates.
 * [Claim](../../tools/classic_ai/pilots/recovery/roll-claim.patch)
   adds immediate assignment to Dog. On offset four, the army
   drafted the extra dog before the exploration manager acted.
-  The dog fought instead of scouting. The first survey came
+  The dog received 687 accepted attack orders naming it first
+  before its first survey. It scored no hits. The first survey came
   38.3 game minutes after purchase. Claim gave that order after
   28.6 seconds, just as training finished.
 
