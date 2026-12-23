@@ -73,28 +73,55 @@ The commit messages hold each one's effect; the last three are measured with rel
 ## Tried and dropped
 
 - **Facts nobody asked `ai.get` for** (upgraded statistics, terrain, attacker): 29,583 calls and 202,949 rows in two
-  games  counted. Most facts it works out are wanted; at most 0.2% to gain.
+  games counted. Most facts it works out are wanted; at most 0.2% to gain.
 - **Sharing `ai.unit`'s worker count between calls of a step:** 76% of the 29,459 walks could share one, about 0.3%,
-  but  every order in between can change the count.
+  but every order in between can change the count.
 - **Ending that walk early:** not provable, since two units can share a goal.
 - **Remembering tower look-ups:** no measurable gain.
 - **Generational collection:** no better than the longer pause.
 - **A collector pause of 1000:** it runs into the scripts' limit of 32 MB.
 - **Keeping `ai.techs`' list on the Rust side** until something changes it: reading the nodes, the prices and
   `can_produce` are 29 of its 140 samples, 0.7% of the thread at most. The list depends on stock, buildings, research
-  and  upgrades, and each call needs fresh tables anyway.
+  and upgrades, and each call needs fresh tables anyway.
+- **Reusing a binding's answer within a step.** In two 30-minute games (seeds 16 and 18: 751,525 calls in 7,208 steps)
+  many calls repeat with the same arguments and give the same answer: `ai.class` 60% of 57,205, `ai.units` 26% of
+  146,765, `ai.seen` 18%, `ai.enemy_near` 17%, `ai.get` 12%, `ai.unit` 2%. But a script needs a fresh table each time,
+  so only the reading could go: `ai.units` 0.23% of the thread, `ai.class` 0.13, `ai.get` 0.10, 0.8% for all together
+  at best. Every order within the step would have to drop the kept answers.
 - **Releasing the world gate's state before waking its waiters:** the hand-over stays at 0.6% of the thread. The
-  wake-up  itself is the cost.
+  wake-up itself is the cost.
 - **Larger tables for `ai.unit`'s records:** they are made with 32 slots and never grow (81% hold 24 fields or fewer).
 - **Changing the scripts** to ask `ai.techs` for less: it changes `ai.used()`, and with it decisions.
+
+## Suggestions, not done
+
+- **A larger string cache in Lua, at most 0.8% of the thread, not measured.** Lua finds the string for a C field name
+  (`luaS_new`) in a cache of 53 x 2 entries by the name's address; the bindings and the view use some 600 names. The
+  look-up is 1.8% of the thread, the misses and extra compares about 0.8. `STRCACHE_N` and `STRCACHE_M` (`lstate.h`;
+  define both) can be set from outside, 509 and 2 for example, so `lua-src` stays unpatched. No script can see it. It
+  needs: one place for the two flags that every build reads (the game on Windows, Linux and macOS, `cargo test`), that
+  reaches only Lua's C and makes Lua compile again when it changes, so a build script of ours; and new byte counts in
+  the two Lua goldens, since each script's state grows by some 7 KB.
+- **Reading the whole technology tree less often, up to 2.6% of the thread.** `ai.techs` was called only 274 times in
+  those two games. About 240 of them must be `M.tree` in `data/ai/classic_lua/units.lua`, which reads
+  every epoch's nodes again at each new epoch and every 30 seconds (four players, 30 minutes). Asking for less changes `ai.used()`, and the scripts decide from that:
+  other games, so it needs the owner's yes and new references.
+
+Two traps when Lua's C flags are changed:
+
+- **`CFLAGS` do not make cargo compile Lua again.** `mlua-sys`' build script does not name them, so a build with other
+  flags links the old library. Delete `release/build/mlua-sys-*` and `release/.fingerprint/mlua-sys-*` first. An
+  edited `.c` file of a patched `lua-src` is missed the same way.
+- **`CFLAGS` reach every C crate**, not only Lua.
 
 ## What needs a change in Lua's C
 
 `lua-src` is used unpatched. A patched copy needs the owner's yes, and has to save at least 3%.
 
-- **The instruction count.** Lua calls its hook check for every instruction while a count hook is set: 0.9%. The count
-  must  stay exact, since scripts read it.
+- **The instruction count.** Lua calls its hook check for every instruction while a count hook is set: 0.9%. A trial
+  that counted in the interpreter's loop gave -0.05% ±0.81, in a build without link-time optimization; nobody checked
+  that it held the changed C. At best it says less than about 1.6%. The count must stay exact, since scripts read it.
 - **Walking a table without looking each key up again.** `lua_next` finds the last key again by hashing. `each`,
-  `ai.keys`,  the memory check and a save pay for it. Since the check runs at every 16th step this is worth little.
+  `ai.keys`, the memory check and a save pay for it. Since the check runs at every 16th step this is worth little.
 - **Making a record in one go.** `ai.techs`, `ai.unit` and `ai.class` build thousands of tables with the same keys. A
   function that copies a template table and fills its slots would save the hashing of keys.
