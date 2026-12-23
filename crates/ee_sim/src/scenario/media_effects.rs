@@ -245,11 +245,8 @@ fn speaker(
     } else {
         crate::units::uu_cases::world_unit_in_view(world, view?, id)
     };
-    if unit == 0 {
-        return None;
-    }
     Some(
-        crate::world::UnitView::from_world_handle(world, unit)
+        crate::world::UnitView::from_world_handle(world, Some(unit?))
             .map_or((0, 0), |u| (u.class_in(world).map_or(0, |k| k.unit_type() as u32), u.id())),
     )
 }

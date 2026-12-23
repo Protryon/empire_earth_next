@@ -159,8 +159,13 @@ impl store::TechStore {
         self.epochs.titles = Arc::default();
     }
 
+    /// The tree was made with the epochs of the game's own tables: those past the file's go.
     pub fn finish_database(&mut self, tree: TechTreeId, count: i32) {
         self.epochs.count = count;
+        while self.tree_fields(tree).epochs().len() > count.max(0) as usize {
+            let epoch = self.tree_fields_mut(tree).epochs_mut().pop().expect("an epoch past the file's");
+            self.remove_node(epoch);
+        }
         let t = self.tree_fields_mut(tree);
         t.mStartEpoch = 0;
         t.mIsLoaded = false;
@@ -294,8 +299,11 @@ mod tests {
         let first = add();
         let duplicate = add();
         assert_ne!(first, duplicate);
+        // a tree made with more epochs than the file has
+        s.grow_epochs(tree, 6);
+        assert_eq!(s.tree_fields(tree).epochs().len(), 6);
         s.finish_database(tree, 4);
-        assert_eq!(s.tree_fields(tree).mEndEpoch, 3);
+        assert_eq!((s.tree_fields(tree).mEndEpoch, s.tree_fields(tree).epochs().len()), (3, 4));
         assert_eq!(s.epochs.title_id(3), 40003);
         assert_eq!(s.tree_get(tree, 1074), Some(first));
         assert_eq!(s.fields(first).mEpoch, 3);

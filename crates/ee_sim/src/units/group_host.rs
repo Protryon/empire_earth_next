@@ -102,7 +102,7 @@ mod live {
         }
 
         fn member_by_id(&self, id: u32) -> Option<UnitHandle> {
-            UnitHandle::from_u64(crate::units::uu_cases::saved_order_unit(self, id))
+            crate::units::uu_cases::saved_order_unit(self, id)
         }
 
         fn player_unit(&self, player: impl PlayerKey, id: u32) -> Option<UnitHandle> {

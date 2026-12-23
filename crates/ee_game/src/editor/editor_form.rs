@@ -11,7 +11,10 @@
 //! selection stores unit ids resolved by the host on each read. Host calls can
 //! synchronously change tabs, so release model locks before calling out.
 
-use crate::editor::editor_events::QuickFile;
+use crate::editor::editor_events::{EditorEvent, QuickFile};
+use crate::hud::main_game::MainGameEvent;
+use crate::ui_runtime::cpp_events::ScreenEvent;
+use crate::ui_runtime::game_event::UiEvent;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -37,12 +40,6 @@ pub(crate) const HELP_INDEX: u32 = 3;
 pub(crate) const HELP_ID: u32 = 0x10;
 /// The tab groups, by group (`kEditorTab*`): 12 .. 18.
 pub const EE_SCREENS_SEFM_GROUP: u32 = 12;
-pub const EE_SCREENS_SEFM_ZOOM_IN_EVENT: u32 = 36;
-pub const EE_SCREENS_SEFM_ZOOM_OUT_EVENT: u32 = 37;
-pub const EE_SCREENS_SEFM_REVOLVE_EVENT: u32 = 38;
-pub const EE_SCREENS_SEFM_ROTATE_EVENT: u32 = 39;
-pub const EE_SCREENS_SEFM_DISABLE_MOUSE_EVENT: u32 = 40;
-pub const EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT: u32 = 41;
 pub const EE_SCREENS_SEFM_LOAD_THREAD: u32 = 43;
 pub const EE_SCREENS_SEFM_CURRENT_TAB: u32 = 44;
 pub const EE_SCREENS_SEFM_ENTITY_GROUP: u32 = 45;
@@ -67,19 +64,24 @@ pub(crate) mod registry;
 pub(crate) mod stage;
 pub(crate) use model::{EditorBrush, EditorModel, SharedEditorModel};
 
-/// Operations on the active editor. Only the selection and load operations
-/// carry a handle. View changes always carry their rectangle.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Operations on the active editor. View changes always carry their rectangle.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum FormCommand {
-    Exit { test: bool },
+    Exit {
+        test: bool,
+    },
     StoreGroup,
     ResumeGroup,
-    PostLoad(usize),
+    /// Post the event once the editor has suspended.
+    PostLoad(UiEvent),
     Select(usize),
     Deselect(usize),
     DeselectFirst,
     ClearSelection,
-    SetView { rectangle: [f32; 4], hidden: bool },
+    SetView {
+        rectangle: [f32; 4],
+        hidden: bool,
+    },
 }
 
 /// `<NONE>`, the music file name the constructor gives the form.
@@ -100,7 +102,7 @@ pub(crate) enum GroupCall {
 }
 
 /// What the form posts to its load thread.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum LoadPost {
     /// The editor left and closed.
     Quit,
@@ -108,7 +110,7 @@ pub(crate) enum LoadPost {
     TestFromEditor,
     TestFromGame,
     /// A UI event to post once the editor has suspended.
-    Event(usize),
+    Event(UiEvent),
     /// A loaded object to show.
     LoadedObject(usize),
 }
@@ -289,8 +291,6 @@ const OPERATOR_OR: i32 = 2;
 pub(crate) enum EditorHandle<'a> {
     Tab { shell: usize, group: u32, index: &'a mut u32 },
     QuickAction,
-    ScreenEvent(u32),
-    SaveTriggers,
     Unit(u32),
 }
 
@@ -316,7 +316,6 @@ pub(crate) trait TabHost {
 /// The main form can defer its first tab until the UI thread has installed it.
 /// Keyboard shortcuts share the toolbar commands with the iced actions.
 pub(crate) trait EditorFormHost: TabHost {
-    fn release_event(&mut self, event: usize);
     fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World);
     fn delete_tab_group(&mut self, group: usize, sim_world: &mut ee_sim::World);
     /// The active player changed: the unit and technology tabs follow.
@@ -375,14 +374,14 @@ pub(crate) trait EditorFormHost: TabHost {
     fn write_trigger_report(&mut self, text: &[u8]);
     fn post_initial_tab(&mut self, tab: &EditorTab) -> bool;
     fn quick_file(&mut self, command: QuickFile, sim_world: &mut ee_sim::World);
-    /// Bind borrowed events in just-pressed, pressed, just-unpressed order.
+    /// Bind events in just-pressed, pressed, just-unpressed order.
     fn shortcut(
         &mut self,
         form: &EditorForm,
         group: u32,
         key: EditorKey,
         modifiers: [Option<EditorKey>; 2],
-        events: [usize; 3],
+        events: [Option<UiEvent>; 3],
     );
 }
 
@@ -534,7 +533,7 @@ impl EditorForm {
             state.current_tab = 0;
         }
 
-        self.create_camera_keys(h, sim_world);
+        self.create_camera_keys(h);
 
         {
             let mut state = self.model();
@@ -549,58 +548,27 @@ impl EditorForm {
         }
     }
 
-    fn screen_event<H: EditorFormHost + ?Sized>(h: &mut H, code: u32, sim_world: &mut ee_sim::World) -> usize {
-        h.handle(EditorHandle::ScreenEvent(code), sim_world)
-    }
-
     /// Camera keys, trigger-only save and load, and debug shortcuts.
-    fn create_camera_keys<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    fn create_camera_keys<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
         use crate::editor::scenario_editor::{EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_TRIGGERS_ONLY};
-        use crate::hud::main_game::{
-            EE_SCREENS_MG_DUMP_MEDIA_EDITOR, EE_SCREENS_MG_DUMP_MEDIA_EDITOR_ALL, EE_SCREENS_MG_TOGGLE_HIDDEN,
-        };
-        use crate::input::camera::*;
-        let zoom_in = Self::screen_event(h, EE_SCREENS_CAM_ZOOM_IN, sim_world);
-        self.set(EE_SCREENS_SEFM_ZOOM_IN_EVENT, zoom_in);
-        let hot = |h: &mut H, key: EditorKey, events: [usize; 3]| {
-            h.shortcut(self, 0, key, [None; 2], events);
-        };
-        hot(h, EditorKey::RBracket, [0, zoom_in, 0]);
-        let zoom_out = Self::screen_event(h, EE_SCREENS_CAM_ZOOM_OUT, sim_world);
-        self.set(EE_SCREENS_SEFM_ZOOM_OUT_EVENT, zoom_out);
-        hot(h, EditorKey::LBracket, [0, zoom_out, 0]);
-        let disable = Self::screen_event(h, EE_SCREENS_CAM_DISABLE_MOUSE_MOVE, sim_world);
-        let enable = Self::screen_event(h, EE_SCREENS_CAM_ENABLE_MOUSE_MOVE, sim_world);
-        let revolve = Self::screen_event(h, EE_SCREENS_CAM_REVOLVE, sim_world);
-        let rotate = Self::screen_event(h, EE_SCREENS_CAM_ROTATE, sim_world);
-        self.set(EE_SCREENS_SEFM_DISABLE_MOUSE_EVENT, disable);
-        self.set(EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT, enable);
-        self.set(EE_SCREENS_SEFM_REVOLVE_EVENT, revolve);
-        self.set(EE_SCREENS_SEFM_ROTATE_EVENT, rotate);
-        hot(h, EditorKey::Grave, [disable, rotate, enable]);
-        let home = Self::screen_event(h, EE_SCREENS_SE_HOME_ROTATION, sim_world);
-        hot(h, EditorKey::Home, [home, 0, 0]);
-        h.release_event(home);
+        use crate::input::camera::CameraEvent;
+        use ScreenEvent::{Camera, Game, Screen};
+        let event = |event: ScreenEvent| Some(UiEvent::new(event));
+        let zoom = |out| [None, event(Camera(CameraEvent::Zoom { out })), None];
+        h.shortcut(self, 0, EditorKey::RBracket, [None; 2], zoom(false));
+        h.shortcut(self, 0, EditorKey::LBracket, [None; 2], zoom(true));
+        let rotate = [CameraEvent::Freeze(true), CameraEvent::Rotate, CameraEvent::Freeze(false)];
+        h.shortcut(self, 0, EditorKey::Grave, [None; 2], rotate.map(|e| event(Camera(e))));
+        h.shortcut(self, 0, EditorKey::Home, [None; 2], [event(Screen(EE_SCREENS_SE_HOME_ROTATION)), None, None]);
 
-        let add = |h: &mut H, key: EditorKey, mods: [Option<EditorKey>; 2], slot: usize, group: u32, event: usize| {
-            let mut events = [0; 3];
-            events[slot] = event;
-            h.shortcut(self, group, key, mods, events);
-            if event != 0 {
-                h.release_event(event);
-            }
-        };
         let ctrl = [Some(EditorKey::Control), None];
-        let save = h.handle(EditorHandle::SaveTriggers, sim_world);
-        add(h, EditorKey::S, ctrl, 2, 0, save);
-        let load = Self::screen_event(h, EE_SCREENS_SE_LOAD_TRIGGERS_ONLY, sim_world);
-        add(h, EditorKey::L, ctrl, 2, 0, load);
-        let toggle = Self::screen_event(h, EE_SCREENS_MG_TOGGLE_HIDDEN, sim_world);
-        add(h, EditorKey::Tab, [None; 2], 0, 0, toggle);
-        let dump = Self::screen_event(h, EE_SCREENS_MG_DUMP_MEDIA_EDITOR, sim_world);
-        add(h, EditorKey::D, ctrl, 2, 1, dump);
-        let dump_all = Self::screen_event(h, EE_SCREENS_MG_DUMP_MEDIA_EDITOR_ALL, sim_world);
-        add(h, EditorKey::D, [Some(EditorKey::Control), Some(EditorKey::Shift)], 2, 1, dump_all);
+        let released = |event| [None, None, event];
+        h.shortcut(self, 0, EditorKey::S, ctrl, released(Some(UiEvent::new(EditorEvent::SaveTriggers))));
+        h.shortcut(self, 0, EditorKey::L, ctrl, released(event(Screen(EE_SCREENS_SE_LOAD_TRIGGERS_ONLY))));
+        h.shortcut(self, 0, EditorKey::Tab, [None; 2], [event(Game(MainGameEvent::ToggleHidden)), None, None]);
+        let dump = |replace| released(event(Game(MainGameEvent::DumpMedia { replace, leaks: false })));
+        h.shortcut(self, 1, EditorKey::D, ctrl, dump(false));
+        h.shortcut(self, 1, EditorKey::D, [Some(EditorKey::Control), Some(EditorKey::Shift)], dump(true));
     }
 
     /// `CreatePanels`: the brush group and the seven tab groups.
@@ -620,14 +588,6 @@ impl EditorForm {
 
     /// The destructor's releases and deletes, in the original's order.
     pub(crate) fn destroy<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        for slot in [
-            EE_SCREENS_SEFM_REVOLVE_EVENT,
-            EE_SCREENS_SEFM_ROTATE_EVENT,
-            EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT,
-            EE_SCREENS_SEFM_DISABLE_MOUSE_EVENT,
-        ] {
-            h.release_event(self.get(slot));
-        }
         h.release_action(self.get(EE_SCREENS_SEFM_EDGE_SCROLL), sim_world);
         for i in 0..7 {
             let group = self.get(EE_SCREENS_SEFM_GROUP + i);
@@ -636,8 +596,6 @@ impl EditorForm {
             }
         }
         h.release_action(self.quick_action.swap(0, Ordering::Relaxed), sim_world);
-        h.release_event(self.get(EE_SCREENS_SEFM_ZOOM_IN_EVENT));
-        h.release_event(self.get(EE_SCREENS_SEFM_ZOOM_OUT_EVENT));
     }
 
     // ---- the tabs

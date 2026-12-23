@@ -57,6 +57,14 @@ pub(crate) fn load_database(
         w.tech_mut().set_eras(crate::gamecpp::db_text::eras());
         w.tech_mut().set_rows(crate::gamecpp::db_text::saved_rows())
     });
+    if crate::mods::table("epochs").is_some() {
+        let titles = sim_world.tech().epoch_titles();
+        let name = |epoch| {
+            let title = u16::try_from(titles.title_id(epoch)).ok();
+            title.and_then(ee_base::util::strings::resource_string).unwrap_or_default().to_string()
+        };
+        crate::lobby::strings::set_epochs((0..titles.count).map(name).collect());
+    }
     let _ = crate::gamecpp::db_text::file_close(file);
     result as i32
 }

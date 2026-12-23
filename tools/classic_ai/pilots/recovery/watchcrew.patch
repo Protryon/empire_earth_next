@@ -1,0 +1,10 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -959,5 +959,6 @@
+         local k, dropped = 1, 0
+         for j, c in ipairs(cands) do
+-            if not near(c.u.x, c.u.y, tx, ty, cap) then
++            if not near(c.u.x, c.u.y, tx, ty, cap) and not (c.kind == "soldier"
++                and #ai.units{category="citizen", near={c.u.x, c.u.y, (c.u.range or 0) // 100 + 3}, limit=1} > 0) then
+                 cands.protected = cands.protected or {}
+                 cands.protected[c.u.id] = true

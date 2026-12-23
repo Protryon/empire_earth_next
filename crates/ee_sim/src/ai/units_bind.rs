@@ -537,7 +537,7 @@ impl<'t> CommandSeat<'t> {
         let handle = if self.t.header().is_some() {
             crate::units::uu_cases::world_unit_in(world, id as u32)
         } else {
-            crate::netmsg::bodies::linked_unit(world, id as u32)?
+            crate::ids::UnitHandle::from_u64(crate::netmsg::bodies::linked_unit(world, id as u32)?)
         };
         UnitView::from_world_handle(world, handle)
     }
@@ -3788,8 +3788,8 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                         }
                     }
                     let req = PlaceTileCheck {
-                        player: me_handle.0.raw_u64(),
-                        unit: 0,
+                        player: Some(me_handle.0),
+                        unit: None,
                         unit_type,
                         tile: [tx, ty],
                         skip_player_checks: false,
@@ -3803,7 +3803,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                             &mut &*world,
                             tx + 1,
                             ty + 1,
-                            me_handle.0.raw_u64(),
+                            Some(me_handle.0),
                         )
                     {
                         continue;
@@ -3814,7 +3814,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     if margin || farms {
                         let pad = i32::from(margin);
                         let at = [tx - pad, ty - pad];
-                        if !block_takes_at(world, me_handle.0.raw_u64(), unit_type, at, [size + 2 * pad; 2]) {
+                        if !block_takes_at(world, Some(me_handle.0), unit_type, at, [size + 2 * pad; 2]) {
                             continue;
                         }
                     }
