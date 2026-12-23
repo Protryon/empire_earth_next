@@ -56,13 +56,16 @@ lobby or the window opens or closes, so little would be gained.
 
 ## The file handles
 
-A table per thread instead of the shared one would not do: `ui_host/fs_direct.rs` keeps handles for the whole process, and
+A table per thread instead of the shared one would not do:
 `a_use_from_another_thread_waits_for_this_one` (`fs/handle.rs`) pins the use from a second thread. The files themselves have
 to be passed, one owner at a time, and the table goes with the last one:
 
 1. Done: `ee_net` recorded the message stream to a file and played one back (`net/recplay.rs`). Only `ee_fuzz` and tests
    started either, so it is deleted, and `ee_net` names no file handle any more.
-2. `ui_host/fs_direct.rs`: the files kept for the whole process, with their owner.
+2. Done: `ui_host/fs_direct.rs` kept four files for the whole process. Three only named a folder or a file, which each use
+   says itself now. The fourth, the scenario a game starts with, belongs to the scenario's introduction
+   (`menu/scenario_intro.rs`), which keeps names instead of handles. The other files the screens open (`ui_host/game_cpp.rs`,
+   about 50 calls) are still handles, each opened and freed inside one call.
 3. The saves: `SaveCtx` (`units/player_save.rs`) and the `file` fields of the save hosts take `&mut GameFile`. That is most
    of the 98 files outside `ee_base`, and belongs with the saves' lane.
 
