@@ -1,5 +1,16 @@
 # Classic AI campaign
 
+## Keeping citizens out of large battles
+
+Classic now uses [the army size already used for combat odds](CLASSIC_MILITIA_COUNTS.md)
+to decide whether workers should fight. Previously one visible target
+could draw 34 citizens into a battle with 21 enemies. In 16 new starts,
+six games changed. Of the citizens originally sent at the first changed
+decision, eight died within a minute before the change and five after.
+The towns ended the matched comparisons with 53 more workers and 73
+more soldiers. Combat deaths among citizens fell by six overall and
+rose outside the core. One losing town lasted 31 minutes longer.
+
 ## Getting more from a large army
 
 From Copper on, Classic can [buy a first level of attack or hit points](CLASSIC_ARMY_PRICES.md)

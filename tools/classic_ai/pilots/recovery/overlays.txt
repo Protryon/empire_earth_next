@@ -731,3 +731,9 @@ gearpick - army@47154a0c78 +
 gearrank gearpick +
 gearyield - army@47154a0c78 +
 gearline - army@47154a0c78 +
+rallyfirewatch - militia@47154a0c78 +
+rallysizewatch rallyfirewatch +
+rallysize - militia@47154a0c78 +
+rallyfocus rallysize +
+rallyhome rallysize +
+rallycount rallysize +
