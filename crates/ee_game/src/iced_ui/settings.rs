@@ -18,7 +18,7 @@ use crate::menu::settings::{
     graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM, EFFECT_RADIOS, MODEL_RADIOS,
 };
 use crate::menu::settings_form::SettingsHost;
-use crate::menu::settings_ids::SettingsId as Id;
+use crate::menu::settings_ids::{SettingsId as Id, SettingsTab};
 use crate::menu::settings_model::SettingsAct;
 use mods_page::ModsPage;
 
@@ -191,7 +191,8 @@ pub struct InitialState {
     pub clouds: bool,
     pub battlefield_ambients: bool,
     /// Hidden graphics flags needed to compute `graphics_quality` identically to the toolkit.
-    pub hidden_checks: [bool; 6], // [82, 83, 84, 85, 88, 105]
+    /// The trilinear filter, unit lighting, full textures, vsync, weather effects and anti-aliasing.
+    pub hidden_checks: [bool; 6],
     // Audio
     pub music_volume: i32,
     pub music_quality: MusicQuality,
@@ -428,12 +429,12 @@ impl Texts {
             clouds: host.checkbox(Id::Clouds),
             battlefield_ambients: host.checkbox(Id::BattlefieldAmbients),
             hidden_checks: [
-                host.checkbox(82),
-                host.checkbox(83),
-                host.checkbox(84),
-                host.checkbox(85),
-                host.checkbox(88),
-                host.checkbox(105),
+                host.checkbox(Id::TrilinearFilter),
+                host.checkbox(Id::UnitLighting),
+                host.checkbox(Id::FullTextures),
+                host.checkbox(Id::WaitForVsync),
+                host.checkbox(Id::WeatherEffects),
+                host.checkbox(Id::AntiAliasing),
             ],
             music_volume: host.range(Id::MusicVolume).clamp(0, 100),
             music_quality,
@@ -559,8 +560,8 @@ pub(crate) fn defaults_restored(host: &mut impl SettingsHost, in_game: bool, sim
 
 fn queue_restored(m: &mut super::mailbox::Mailbox, mut texts: Texts) {
     texts.tab = match m.settings.groups.iter().find_map(|(&group, &enabled)| enabled.then_some(group)) {
-        Some(2) => Tab::Audio,
-        Some(3) => Tab::Interface,
+        Some(SettingsTab::Audio) => Tab::Audio,
+        Some(SettingsTab::Interface) => Tab::Interface,
         _ => Tab::Video,
     };
     texts.mods = None;

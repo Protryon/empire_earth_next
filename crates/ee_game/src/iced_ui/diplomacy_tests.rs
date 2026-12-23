@@ -550,7 +550,7 @@ fn the_pending_tributes_are_the_models_numbers() {
     assert_eq!(host.model.tribute(25), 0);
     assert_eq!(Snapshot::read(&mut host, sim_world).rows[0].tributes, [0; 5]);
     // the allied box set by a click fires the event its open hung on the check
-    host.set_checked(24, true);
+    host.set_checked(Control::Row(0, Cell::Allied), true);
     assert!(host.model.checked(24));
     assert_eq!(host.fired, vec![DiplomacyEvent::Allied.into()]);
 }

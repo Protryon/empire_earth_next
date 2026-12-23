@@ -15,6 +15,7 @@ use super::super::{
     scenario_editor, scenario_intro, settings, single_player, splash, theme,
 };
 use crate::editor::editor_groups::EditorPage;
+use crate::menu::settings_ids::{SettingsId, SettingsTab};
 
 type AuditR = FontAuditRenderer<iced_tiny_skia::Renderer>;
 
@@ -76,10 +77,10 @@ impl crate::menu::menus::MenuHost for RealAuditHost {
         _sim_world: &mut ee_sim::World,
     ) {
     }
-    fn edit_text(&mut self, _control: u32) -> Vec<u8> {
+    fn typed_name(&mut self) -> Vec<u8> {
         b"Augustus".to_vec()
     }
-    fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
+    fn show_name(&mut self, _name: &[u8]) {}
     fn set_close_event(
         &mut self,
         _form: crate::iced_ui::ScreenId,
@@ -222,59 +223,63 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
 }
 
 impl crate::menu::settings_form::SettingsHost for RealAuditHost {
-    fn group(&mut self, _form: Option<u32>, _group: u32, _enable: bool) {}
-    fn background(&mut self, _form: Option<u32>, _id: u32, _visible: bool) {}
-    fn checkbox(&mut self, _control: u32) -> bool {
+    fn group(&mut self, _group: SettingsTab, _enable: bool) {}
+    fn video_background(&mut self, _visible: bool) {}
+    fn checkbox(&mut self, _control: SettingsId) -> bool {
         true
     }
-    fn set_checkbox(&mut self, _control: u32, _checked: bool) {}
-    fn radio(&mut self, _control: u32) -> bool {
+    fn set_checkbox(&mut self, _control: SettingsId, _checked: bool) {}
+    fn radio(&mut self, _control: SettingsId) -> bool {
         false
     }
-    fn check_radio(&mut self, _control: u32) {}
-    fn range(&mut self, _control: u32) -> i32 {
+    fn check_radio(&mut self, _control: SettingsId) {}
+    fn range(&mut self, _control: SettingsId) -> i32 {
         50
     }
-    fn set_range(&mut self, _control: u32, _value: i32) {}
+    fn set_range(&mut self, _control: SettingsId, _value: i32) {}
     fn entity_range(&mut self) -> i32 {
         50
     }
-    fn combo_selection(&mut self, _control: u32) -> (i32, u32) {
+    fn combo_selection(&mut self, _control: SettingsId) -> (i32, u32) {
         (0, 0)
     }
-    fn list_selection(&mut self, _control: u32) -> (i32, u32) {
+    fn list_selection(&mut self, _control: SettingsId) -> (i32, u32) {
         (0, 0)
     }
-    fn combo_select(&mut self, _control: u32, _line: u32) {}
-    fn list_select(&mut self, _control: u32, _line: u32) {}
-    fn combo_clear(&mut self, _control: u32) {}
-    fn list_clear(&mut self, _control: u32) {}
-    fn combo_append(&mut self, _control: u32, _text: &[u8]) {}
-    fn combo_insert(&mut self, _control: u32, _line: u32, _text: &[u8]) {}
-    fn list_append(&mut self, _control: u32, _text: &[u8]) {}
-    fn combo_data(&mut self, _control: u32, _line: u32) -> Vec<u8> {
+    fn combo_select(&mut self, _control: SettingsId, _line: u32) {}
+    fn list_select(&mut self, _control: SettingsId, _line: u32) {}
+    fn combo_clear(&mut self, _control: SettingsId) {}
+    fn list_clear(&mut self, _control: SettingsId) {}
+    fn combo_append(&mut self, _control: SettingsId, _text: &[u8]) {}
+    fn combo_insert(&mut self, _control: SettingsId, _line: u32, _text: &[u8]) {}
+    fn list_append(&mut self, _control: SettingsId, _text: &[u8]) {}
+    fn combo_data(&mut self, _control: SettingsId, _line: u32) -> Vec<u8> {
         Vec::new()
     }
-    fn list_data(&mut self, _control: u32, _line: u32) -> Vec<u8> {
+    fn list_data(&mut self, _control: SettingsId, _line: u32) -> Vec<u8> {
         Vec::new()
     }
-    fn release_mouse(&mut self, _control: u32) {}
-    fn show(&mut self, _control: u32, _shown: bool) {}
-    fn label_number(&mut self, _control: u32, _value: i32) {}
-    fn entity_id(&mut self) -> Option<u32> {
+    fn release_mouse(&mut self, _control: SettingsId) {}
+    fn show(&mut self, _control: SettingsId, _shown: bool) {}
+    fn label_number(&mut self, _control: SettingsId, _value: i32) {}
+    fn entity_id(&mut self) -> Option<SettingsId> {
         None
-    }
-    fn control_id(&mut self, _control: u32) -> u32 {
-        0
     }
     fn trigger(
         &mut self,
-        _: u32,
+        _: SettingsId,
         _: crate::menu::settings_model::Trigger,
         _: crate::menu::settings_form::SettingsEvent,
     ) {
     }
-    fn slider_label(&mut self, _slider: u32, _label: u32, _off: Option<u32>, _sim_world: &mut ee_sim::World) {}
+    fn slider_label(
+        &mut self,
+        _slider: SettingsId,
+        _label: SettingsId,
+        _off: Option<u32>,
+        _sim_world: &mut ee_sim::World,
+    ) {
+    }
     fn music_file(&mut self) -> Vec<u8> {
         Vec::new()
     }

@@ -2,7 +2,9 @@
 //! controls held is the screen's model (`nav::Model`, the screen stack's entry for form 24), which the reader copies
 //! and the executor writes; its events run on the formless host.
 
-use super::super::campaign_editor::{self, Action};
+#[cfg(not(test))]
+use super::super::campaign_editor;
+use super::super::campaign_editor::Action;
 use super::super::nav::Model;
 #[cfg(not(test))]
 use super::super::ScreenId;

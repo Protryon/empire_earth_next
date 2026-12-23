@@ -5,7 +5,6 @@
 use super::*;
 use crate::menu::settings::EeScreensVideoMode;
 use crate::menu::settings_form::{EeScreensSettingsRecord, SettingsEvent};
-use crate::menu::settings_ids::SettingsTab;
 use crate::menu::settings_model::{specs, SettingsControls, Trigger};
 use iced_core::{Rectangle, Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -355,7 +354,9 @@ fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
 
     let mut screen = screen();
     let mut mailbox = Mailbox::default();
-    for (group, tab) in [(1, Tab::Video), (2, Tab::Audio), (3, Tab::Interface)] {
+    for (group, tab) in
+        [(SettingsTab::Video, Tab::Video), (SettingsTab::Audio, Tab::Audio), (SettingsTab::Interface, Tab::Interface)]
+    {
         screen.update(Message::SelectTab(tab));
         screen.update(Message::Shadows(false));
         screen.update(Message::SoundVolume(2));
@@ -363,7 +364,7 @@ fn confirmed_defaults_replace_all_three_tabs_without_leaving_the_active_one() {
         screen.update(Message::RestoreDefaults);
         // Until the dialog is accepted, the user's edits remain visible.
         assert_eq!(screen.state.sound_volume, 2);
-        mailbox.settings.groups = (1..=3).map(|i| (i, i == group)).collect();
+        mailbox.settings.groups = SettingsTab::ALL.map(|i| (i, i == group)).into_iter().collect();
         let texts = Texts::read(&mut FakeSettingsHost::default(), true, sim_world);
         queue_restored(&mut mailbox, texts);
         let Some(OpenedTexts::Settings(refreshed)) = mailbox.opened.pop() else {

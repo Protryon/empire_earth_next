@@ -301,8 +301,8 @@ fn locked_campaign_shows_read_only_labels_and_keeps_common_controls_active() {
     let mut screen = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     screen.update(Message::SelectAsset(0));
     host.unlocked = false;
-    host.labels.insert(25, "Author from the label".into());
-    host.labels.insert(27, "A locked campaign".into());
+    host.labels.insert(Control::AuthorLabel, "Author from the label".into());
+    host.labels.insert(Control::DescriptionLabel, "A locked campaign".into());
     screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     assert_eq!(screen.snapshot().author, "Author from the label");
     assert_eq!(screen.snapshot().description, "A locked campaign");
