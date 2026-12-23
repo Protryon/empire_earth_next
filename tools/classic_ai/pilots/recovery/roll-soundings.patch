@@ -1,0 +1,65 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -120,4 +120,55 @@
+ end
+
++-- One short survey of already charted water near the unexplored edge.
++local function chart(view, memory, ex, u)
++    if ex.charted or not memory.spears or view.era ~= ERA.copper or memory.t.island
++        or view.boats < 4 or ai.class(u.type).domain ~= "sea" then return false end
++    local tx, ty = R.town(view)
++    local t = ai.tile(u.x, u.y)
++    if not tx or not t or (t.sea or 0) == 0 then return false end
++    local want = require("classic_lua.econ").coast_boats_wanted_now(view, memory)
++    if want > view.boats then return false end
++    local best, bx, by, count = nil
++    local enemies = ai.memory{enemy = true, armed = true}
++    local function safe(x, y)
++        if R.danger_at(memory, x, y) then return false end
++        for _, m in ipairs(enemies) do
++            if R.d2(x, y, m.x, m.y) <= 144 then return false end
++        end
++        return true
++    end
++    for x = tx - 28, tx + 28, 4 do
++        for y = ty - 28, ty + 28, 4 do
++            local d = R.d2(tx, ty, x, y)
++            local trip = R.d2(u.x, u.y, x, y)
++            if d <= 784 and trip >= 64 and trip <= 1296 then
++                local tile = ai.tile(x, y)
++                if tile and tile.explored and tile.sea == t.sea and (tile.continent or 0) == 0 then
++                    local fog = 0
++                    for i = x-4, x+4, 4 do
++                        for j = y-4, y+4, 4 do
++                            local near = ai.tile(i, j)
++                            if near and not near.explored then fog = fog + 1 end
++                        end
++                    end
++                    local value = fog*1200 - d - trip
++                    if fog > 0 and (not best or value > best) and safe(x, y) then
++                        best, bx, by, count = value, x, y, fog
++                    end
++                end
++            end
++        end
++    end
++    if not bx then return false end
++    local code = ai.move({u.id}, bx, by)
++    print(string.format("classic_lua scout.chart id=%d from=%d,%d to=%d,%d town=%d,%d sea=%d fog=%d have=%d want=%d result=%s",
++        u.id, u.x, u.y, bx, by, tx, ty, t.sea, count, view.boats, want, code))
++    if code == "ok" then
++        ex.charted = true
++        return true
++    end
++    return false
++end
++
+ function M.step(view, memory)
+     local cp = memory.cp
+@@ -198,5 +249,5 @@
+                 ai.stance({id}, stance)
+             end
+-            ai.explore({id})
++            if not chart(view, memory, ex, u) then ai.explore({id}) end
+         end
+     end

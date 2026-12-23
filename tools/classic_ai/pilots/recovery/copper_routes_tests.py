@@ -15,6 +15,25 @@ END = BEGIN.replace("begin=", "end=")
 
 
 class Routes(unittest.TestCase):
+    def test_distance_ignores_later_detours_and_reports_missing_next_order(self):
+        moves = [dict(x=0, y=0, tx=3, ty=4, start_ms=110, next_ms=200),
+                 dict(x=3, y=4, tx=11, ty=10, start_ms=200)]
+        sites = [dict(kind="iron", first_ms=120, full_ms=290),
+                 dict(kind="iron", first_ms=150, full_ms=None),
+                 dict(kind="gold", first_ms=160, full_ms=300)]
+        count, trips = route.lengths(moves, sites, 100, 300)
+        self.assertEqual((count["distance"], count["first_leg"], count["longest"]), (15, 5, 10))
+        self.assertEqual((count["later_command"], count["delay_ms"]), (1, 90))
+        self.assertIsNone(trips[1]["delay_ms"])
+        self.assertEqual((count["iron_near"], count["iron_full"], count["gold_full"]), (2, 1, 0))
+
+    def test_no_trip_has_no_delay_sample(self):
+        count, trips = route.lengths([], [], 10, 200)
+        self.assertEqual((trips, count["orders"], count["later_command"], count["distance"]), ([], 0, 0, 0))
+        self.assertIsNone(count["first_leg"])
+        with self.assertRaises(ValueError):
+            route.lengths([dict(x=0, y=1, tx=1, ty=2, start_ms=60, next_ms=50)], [], 0, 100)
+
     def test_resolved_id_is_authoritative_for_commands(self):
         steps = [GO, NOTE, BACK.replace("first=94", "first=87"), BEGIN, BACK, END]
         item, = route.trips(steps, 1, 100, observed=True)

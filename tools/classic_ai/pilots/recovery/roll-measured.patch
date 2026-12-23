@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -731,5 +731,5 @@
+         local short = (goal[r] or 0) - left
+         if price > 0 and short > 0 then
+-            if short * rate > need * income then return false end
++            if 2 * price > income or short * rate > need * income then return false end
+         end
+     end
