@@ -256,16 +256,14 @@ fn a_new_helicopter_priest_takes_its_height() {
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
     let origin = ResourceOrigin { storage: UnitHandle::from_raw(30), range: lrintf(2.5 * 5.), ..Default::default() };
-    let (first, retry) = origin.centers(UnitHandle::from_raw(2), true);
+    let (first, retry) = origin.centers(UnitHandle::fixture(2), true);
     let mut calls = Vec::new();
-    let found = first.into_iter().chain(retry).find_map(|center| {
+    let found = std::iter::once(first).chain(retry).find_map(|center| {
         let center = center.raw_u64();
         calls.push((center, origin.range));
         if center == 30 {
-            assert_eq!(
-                ResourceOrigin::default().centers(UnitHandle::from_raw(9), false),
-                (UnitHandle::from_raw(9), None)
-            );
+            let worker = UnitHandle::fixture(9);
+            assert_eq!(ResourceOrigin::default().centers(worker, false), (worker, None));
             None
         } else {
             Some(44)
@@ -312,7 +310,7 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let origin = ResourceOrigin::read(&world, actor, class);
     assert_eq!((origin.class, origin.category, origin.storage, origin.range), (Some(handle), 17, None, 0));
-    let actor_unit = UnitHandle::from_u64(unit);
+    let actor_unit = UnitHandle::from_u64(unit).unwrap();
     assert_eq!(origin.centers(actor_unit, false), (actor_unit, None));
 
     use crate::units::{gather::Edit, rust_goal::Held};
@@ -322,7 +320,7 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     crate::units::rec::unit_mut_in(&mut world, unit).unwrap().complex.mGoalState = Some(goal);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let read = || ResourceOrigin::read(&world, actor, class);
-    assert_eq!(read().centers(actor_unit, true), (UnitHandle::from_raw(30), actor_unit));
+    assert_eq!(read().centers(actor_unit, true), (UnitHandle::fixture(30), Some(actor_unit)));
     assert_eq!(read().centers(actor_unit, false), (actor_unit, None));
 }
 

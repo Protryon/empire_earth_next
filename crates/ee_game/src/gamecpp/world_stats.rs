@@ -2,7 +2,7 @@
 //! score calculation, resource changes and the physics random stream.
 
 use ee_sim::app::statistics::{ArchiveSettings, ArchivedPlayer, PlayerScore, ScoreSettings, ScoreSheet, StatsHistory};
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{PlayerHandle, PlayerKey};
 use ee_sim::units::player::with_player_in;
 use ee_sim::units::player_stats::RecordContext;
 
@@ -13,14 +13,11 @@ use super::{global_objects as gobj, P};
 /// and series have initial value zero.
 pub(crate) fn player_last<const N: usize>(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    player: P,
+    player: impl PlayerKey,
     series: [usize; N],
     sim_world: &ee_sim::World,
 ) -> [u32; N] {
-    with_player_in(sim_world, ee_sim::ids::PlayerHandle::from_raw(player), |pl| {
-        series.map(|index| pl.stats_store.last(index))
-    })
-    .unwrap_or([0; N])
+    with_player_in(sim_world, player.key(), |pl| series.map(|index| pl.stats_store.last(index))).unwrap_or([0; N])
 }
 
 /// The record's name suffix (the C++'s `sprintf(" #%ld")`; none for 0).
@@ -122,7 +119,7 @@ mod tests {
     #[test]
     fn absent_players_have_no_statistics() {
         let sim_world = &mut ee_sim::World::new();
-        assert_eq!(super::player_last(crate::sim_world::cell(), 0, [5], sim_world), [0]);
+        assert_eq!(super::player_last(crate::sim_world::cell(), None::<PlayerHandle>, [5], sim_world), [0]);
     }
 
     #[test]

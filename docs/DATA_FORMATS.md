@@ -2475,6 +2475,10 @@ first epoch's id). On import every id is resolved to the target's key; an unknow
 ("write its id"), a missing, malformed or duplicate id are load errors naming the file, line and id
 (`dbcivpowers line 5 (id flaming_arrows): mUnitSet: 'no_such_set' is not an id of dbunitset`).
 
+**Least values** (`overlay.LEAST`): a field with one is refused when the text gives less or leaves it out
+(`dbobjects line 5 (id priest): mTileSize must be at least 1`), and a mod's script that writes less fails there. A
+class stands on at least one tile: the game steps over tiles by the size.
+
 `tables.Content` (Python) and `EEDataText::Content` (C++, the game) are the single place the tables meet: they hold
 every table's text, parse each once, assign the keys, index the ids and resolve the references. The game's
 `EEDbFindFile` serves every db table through one Content, which reads a referenced table's text through the data path

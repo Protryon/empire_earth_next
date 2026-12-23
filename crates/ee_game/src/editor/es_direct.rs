@@ -438,11 +438,6 @@ pub fn sc_dsu_has_sound() -> bool {
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
 
-/// `gWorld.GetCurrentPlayer()`.
-pub fn current_player(sim_world: &ee_sim::World) -> usize {
-    PlayerHandle::opt_raw(records::current_player_in(sim_world))
-}
-
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type(sim_world: &ee_sim::World) -> i64 {
     i64::from(ee_sim::units::group_obj::selected_formation_type(sim_world))

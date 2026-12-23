@@ -1386,9 +1386,7 @@ impl<H: ServerHost> Server<H> {
                 }
                 WaitAny::Set(3) => {
                     self.host.event_clear(events[3]);
-                    if wait_state != 2 {
-                        exit = true;
-                    }
+                    exit = true;
                 }
                 WaitAny::Set(4) => {
                     self.host.event_clear(events[4]);
