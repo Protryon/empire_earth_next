@@ -1139,11 +1139,11 @@ mod tests {
     fn saving_a_registered_storm_archives_its_id_without_changing_the_live_checksum() {
         use ee_sim::world::{heads::CalamityHead, Unit};
         let world = &crate::sim_world::WorldCell::isolated();
-        let snapshot = crate::gamecpp::calamity_objects::install_test_class(
-            world,
-            EeCalamityClassFields { mClassEnum: 4, mID: 0, ..Default::default() },
-        );
         let caller = std::panic::Location::caller();
+        let fields = EeCalamityClassFields { mClassEnum: 4, mID: 0, ..Default::default() };
+        let snapshot =
+            world.update(caller, |world| crate::gamecpp::calamity_objects::install_test_class(fields, world));
+        let class = snapshot.handle;
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = u32::MAX;
         let (key, target) = world.update(caller, |world| world.units_mut().insert(unit, false));
@@ -1206,14 +1206,11 @@ mod tests {
     #[test]
     fn pre_030_contagions_do_not_resolve_casters_or_publish_helper_links() {
         let owner = crate::sim_world::WorldCell::isolated();
-        let handle = crate::gamecpp::calamity_objects::install_test_class(
-            &owner,
-            EeCalamityClassFields { mClassEnum: 7, mID: 0, ..Default::default() },
-        )
-        .handle;
-        let mut plague = ee_sim::world::heads::CalamityHead::empty();
-        plague.links.mClass = handle;
         owner.command(|sim_world| {
+            let fields = EeCalamityClassFields { mClassEnum: 7, mID: 0, ..Default::default() };
+            let class = crate::gamecpp::calamity_objects::install_test_class(fields, sim_world);
+            let mut plague = ee_sim::world::heads::CalamityHead::empty();
+            plague.links.mClass = class.handle;
             let memory = crate::gamecpp::persistent::MemFile::new(512, 1);
             let file = Pf(memory.handle());
             assert_eq!(file.write_long(1), 0);

@@ -2,7 +2,7 @@
 
 use super::super::nav::Trigger;
 use super::*;
-use crate::menu::diplomacy::{is_diplomacy_event, EeScreensDiplomacyPlayer};
+use crate::menu::diplomacy::EeScreensDiplomacyPlayer;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 use std::collections::BTreeMap;
@@ -54,9 +54,9 @@ impl DiplomacyHost for FakeDiplomacyHost {
         self.checkboxes.get(&control).copied().unwrap_or(false)
     }
     fn set_checked(&mut self, _: u32, _: bool) {}
-    fn set_toggle_event(&mut self, _: u32, _: u32) {}
-    fn set_click_event(&mut self, _: u32, _: u32) {}
-    fn set_right_click_event(&mut self, _: u32, _: u32) {}
+    fn set_toggle_event(&mut self, _: u32, _: DiplomacyEvent) {}
+    fn set_click_event(&mut self, _: u32, _: DiplomacyEvent) {}
+    fn set_right_click_event(&mut self, _: u32, _: DiplomacyEvent) {}
     fn change_resource(&mut self, _: u32, _: u32, _: u32, _: bool) {}
     fn send_stance(&mut self, _: u32, _: bool) {}
     fn send_custom_chat(&mut self, _: u32, _: bool) {}
@@ -213,21 +213,20 @@ fn update_actions_dispatch_valid_diplomacy_events() {
 
     let chat_act = d.update(Message::ToggleChat(1, true)).unwrap();
     assert_eq!(chat_act, Action::ToggleCheckbox { control: 31, checked: true });
-    assert!(is_diplomacy_event(crate::menu::diplomacy::EE_SCREENS_DS_CUSTOM_CHAT));
 
     let ally_act = d.update(Message::ToggleAlly(1, true)).unwrap();
     assert_eq!(ally_act, Action::ToggleCheckbox { control: 35, checked: true });
 
     let raise_act = d.update(Message::RaiseTribute { row: 0, resource: 3 }).unwrap();
-    assert_eq!(raise_act, Action::TributeClick { control: 28, event: EE_SCREENS_DS_TRIBUTE_RAISE });
+    assert_eq!(raise_act, Action::TributeClick { control: 28, event: DiplomacyEvent::TributeRaise });
 
     let lower_act = d.update(Message::LowerTribute { row: 0, resource: 3 }).unwrap();
-    assert_eq!(lower_act, Action::TributeClick { control: 28, event: EE_SCREENS_DS_TRIBUTE_LOWER });
+    assert_eq!(lower_act, Action::TributeClick { control: 28, event: DiplomacyEvent::TributeLower });
 
-    assert_eq!(d.update(Message::ClearTributes), Some(Action::Event(EE_SCREENS_DS_CLEAR)));
+    assert_eq!(d.update(Message::ClearTributes), Some(Action::Event(DiplomacyEvent::Clear)));
     assert_eq!(d.snapshot().rows[0].tributes, [0; 5]);
     assert_eq!(d.update(Message::Ok), Some(Action::Ok { computers: Vec::new() }));
-    assert_eq!(d.update(Message::Cancel), Some(Action::Event(EE_SCREENS_DS_CANCEL)));
+    assert_eq!(d.update(Message::Cancel), Some(Action::Event(DiplomacyEvent::Cancel)));
 }
 
 /// port: the sample with Napoleon the classic computer at Medium, the menu's AIs (the classic at each difficulty, Age
@@ -412,7 +411,7 @@ fn covered_diplomacy_keeps_its_own_ledger_and_checks() {
 struct ModelDiplomacyHost {
     players: Vec<Option<EeScreensDiplomacyPlayer>>,
     model: crate::iced_ui::nav::Model,
-    fired: Vec<u32>,
+    fired: Vec<crate::menu::menu_event::MenuEvent>,
     resources_posted: Vec<(u32, u32, u32, bool)>,
 }
 
@@ -448,14 +447,14 @@ impl DiplomacyHost for ModelDiplomacyHost {
     fn set_checked(&mut self, control: u32, checked: bool) {
         self.fired.extend(self.model.set_checked(control, checked));
     }
-    fn set_toggle_event(&mut self, control: u32, event: u32) {
+    fn set_toggle_event(&mut self, control: u32, event: DiplomacyEvent) {
         self.model.set_trigger(control, Trigger::Checked, event);
         self.model.set_trigger(control, Trigger::Unchecked, event);
     }
-    fn set_click_event(&mut self, control: u32, event: u32) {
+    fn set_click_event(&mut self, control: u32, event: DiplomacyEvent) {
         self.model.set_trigger(control, Trigger::ButtonUp, event);
     }
-    fn set_right_click_event(&mut self, control: u32, event: u32) {
+    fn set_right_click_event(&mut self, control: u32, event: DiplomacyEvent) {
         self.model.set_trigger(control, Trigger::RightButtonUp, event);
     }
     fn change_resource(&mut self, player: u32, resource: u32, amount: u32, add: bool) {
@@ -509,24 +508,27 @@ fn the_pending_tributes_are_the_models_numbers() {
         fired: Vec::new(),
         resources_posted: Vec::new(),
     };
-    assert_eq!(dispatch(&mut host, EE_SCREENS_DS_OPEN, sim_world), Some(0));
+    dispatch(&mut host, DiplomacyEvent::Open, sim_world);
     // the row's tribute buttons at 0, its events hung; the player's food on label 14
     assert_eq!(host.model.tribute(25), 0);
     assert_eq!(host.model.label(14), b"1000");
-    assert_eq!(host.model.trigger(25, crate::iced_ui::nav::Trigger::ButtonUp), Some(EE_SCREENS_DS_TRIBUTE_RAISE));
+    assert_eq!(
+        host.model.trigger(25, crate::iced_ui::nav::Trigger::ButtonUp),
+        Some(DiplomacyEvent::TributeRaise.into())
+    );
     // a raise of the row's food: the button the event's entity, its tribute 100 on the model, the food shown less
     host.model.set_entity(25);
-    dispatch(&mut host, EE_SCREENS_DS_TRIBUTE_RAISE, sim_world);
+    dispatch(&mut host, DiplomacyEvent::TributeRaise, sim_world);
     assert_eq!(host.model.tribute(25), 100);
     assert!(crate::campaign::atoi(&host.model.label(14)) < 1000);
     let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.rows[0].tributes, [100, 0, 0, 0, 0]);
     // Clear: the tributes given back, every button at 0
-    dispatch(&mut host, EE_SCREENS_DS_CLEAR, sim_world);
+    dispatch(&mut host, DiplomacyEvent::Clear, sim_world);
     assert_eq!(host.model.tribute(25), 0);
     assert_eq!(Snapshot::read(&mut host, sim_world).rows[0].tributes, [0; 5]);
     // the allied box set by a click fires the event its open hung on the check
     host.set_checked(24, true);
     assert!(host.model.checked(24));
-    assert_eq!(host.fired, vec![EE_SCREENS_DS_ALLIED]);
+    assert_eq!(host.fired, vec![DiplomacyEvent::Allied.into()]);
 }

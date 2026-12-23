@@ -52,10 +52,7 @@ fn panel_routes_all_database_controls() {
             assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![message.clone()]);
             let event = db.control_events_at(FORM, index).next().unwrap();
             assert_eq!(event.trigger, 1000);
-            assert_eq!(
-                message.command(),
-                Command::decode(crate::ui_runtime::factories::control_event_for(event.event_id, true, false), Some(50))
-            );
+            assert_eq!(message.command(), Command::of_control(event.event_id, Some(50)));
         }
         let mut ui: Simulator<'_, Message, Theme, Cpu> =
             Simulator::with_size(Settings::default(), size, panel.view::<Cpu>(size));
@@ -63,7 +60,7 @@ fn panel_routes_all_database_controls() {
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::Close]);
         assert_eq!(db.control_at(FORM, 0).unwrap().strings[0], 30228);
         assert_eq!(db.control_events_at(FORM, 0).next().unwrap().event_id, 117);
-        assert_eq!(control_event(0), Some(debug_sound::EE_SCREENS_DSU_HIDE));
+        assert_eq!(control_event(0), Some(Command::Close));
     }
 }
 
@@ -146,10 +143,7 @@ fn panel_stacks_over_gameplay_and_discards_labels_on_close() {
     let model = nav.model_of(FORM).unwrap();
     model.sound_values.set(Slider::AcknowledgeOne, 37);
     assert_eq!(model.sound_values.0[0], Some(37));
-    assert_eq!(
-        nav::control_event(ScreenId::DebugSound, 0, nav::GameState::default()),
-        Some(debug_sound::EE_SCREENS_DSU_HIDE)
-    );
+    assert_eq!(nav::control_event(ScreenId::DebugSound, 0, nav::GameState::default()), Some(Command::Close.into()));
     assert_eq!(nav.pop(&game), Some(ScreenId::DebugSound));
     assert!(nav.model_of(FORM).is_none());
     nav.push(ScreenId::DebugSound, &game);

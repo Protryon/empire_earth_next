@@ -2,12 +2,67 @@
 
 The [earlier performance work](CLASSIC_SAVE_REPLAY.md#performance-on-the-same-battles)
 also helped in longer runs through the middle of the game.
-All 280 timed replays matched their uninterrupted games,
+All 376 timed replays matched their uninterrupted games,
 including AI state and simulation checksums. We [replay
 each save](../tools/classic_ai/replay_timing.py) two or four
 times per executable.
 
-## The latest batch through `2e1a94c3c9`
+## Through `47154a0c78`
+
+This batch showed little change. Across [two games from
+minute 45 to 150](classic_pressure_crewmid.csv), four of
+eight pairs got faster. Over [four late battles](classic_pressure_crewbench.csv),
+seven of 16 pairs got faster. Builds took turns using each
+core in a pair. The slightly slower mean is small relative
+to the differences between passes.
+
+| Window and measure | `013c27381a` | `47154a0c78` | Throughput change |
+|---|---:|---:|---:|
+| Minutes 45–150, average simulation seconds | 163.61 | 164.17 | −0.34% |
+| Average seconds including startup | 174.80 | 175.42 | −0.35% |
+| Speed during simulation | 38.50× | 38.37× | |
+| Mean peak memory per game | 181.1 MiB | 181.4 MiB | |
+| Minutes 119–150, average simulation seconds | 53.88 | 54.03 | −0.29% |
+| Average seconds including startup | 65.79 | 65.89 | −0.16% |
+| Speed during simulation | 34.52× | 34.42× | |
+| Mean peak memory per game | 175.8 MiB | 176.4 MiB | |
+
+All 187,616 checks matched. The starting executable here
+includes [the attacker tile repair](CLASSIC_ATTACKER_TILE.md).
+Both builds used the same frozen AI on each map. On the old
+build, a separate batch of 16 simultaneous games from
+Prehistoric covered 38.04 simulated hours in 212.23 seconds,
+or 645 times real time including startup. Each job peaked at
+242.4 MiB on average. A release build shared the machine.
+The parallel workload tests how quickly we can compare
+policies. Its speed depends on when each game finishes.
+
+## Through `d4b53524c7`
+
+Over [105 game minutes](classic_pressure_handmid.csv),
+six of eight pairs were faster. The new build saved 1.05
+seconds per simulation. Almost all the gain came from 888
+(+1.13%). Seed 889 gained 0.08%. In the
+[four late battles](classic_pressure_handbench.csv),
+16 runs took 878.58 seconds against 878.80. The median pair
+was 0.62% slower. The direction varied with the map and pass.
+
+| Window and measure | `2e1a94c3c9` | `d4b53524c7` | Throughput change |
+|---|---:|---:|---:|
+| Minutes 45–150, average simulation seconds | 167.75 | 166.69 | +0.63% |
+| Average seconds including startup | 179.03 | 177.90 | +0.64% |
+| Speed during simulation | 37.56× | 37.79× | |
+| Mean peak memory per game | 181.3 MiB | 181.1 MiB | |
+| Minutes 119–150, average simulation seconds | 54.93 | 54.91 | +0.025% |
+| Average seconds including startup | 67.27 | 67.11 | +0.24% |
+| Speed during simulation | 33.86× | 33.87× | |
+| Mean peak memory per game | 175.7 MiB | 175.5 MiB | |
+
+All 187,616 checks matched. Absolute speed also changed for
+the same executable between sessions. Compare each build to
+its partner running at the same time on the same CPU pair.
+
+## Through `2e1a94c3c9`
 
 In [two 105-minute games](classic_pressure_tulipmid.csv),
 six of eight pairs were faster. The new build saved 1.05
@@ -246,7 +301,7 @@ a new work directory with [group_base and its frozen
 runner](CLASSIC_PLAYTEST_RECHECK.md#reproduction),
 [play_pressure](CLASSIC_BUILDING_PRESSURE.md#reproduction)
 and [set_base](CLASSIC_REPAIRS_AND_STORAGE.md#reproduction).
-Set `bin` to a directory containing the nine release
+Set `bin` to a directory containing the ten release
 executables, each named `ee-sim-<commit>`. Build with the same
 profile, linker and compiler. The data path is `build/data-root`.
 Use `EE_AI_EXP=deposits,spending` for capture and timing.
@@ -329,7 +384,9 @@ for pair in 'newhandles 1b1cb2f7f6 41d8679e1e' \
             'modbench 41d8679e1e 855379d01a' \
             'netbench 340e483175 855379d01a' \
             'leafbench 855379d01a e36e8e30d7' \
-            'tulipbench e36e8e30d7 2e1a94c3c9'; do
+            'tulipbench e36e8e30d7 2e1a94c3c9' \
+            'handbench 2e1a94c3c9 d4b53524c7' \
+            'crewbench 013c27381a 47154a0c78'; do
     read -r out before after <<<"$pair"
     jobs=()
     for spec in '914 2' '918 4' '922 10' '928 12'; do
@@ -365,14 +422,16 @@ done
 wait_all "${jobs[@]}"
 ```
 
-The last three tests use the same early checkpoint. Run
+The longer tests use the same early checkpoint. Run
 each pair on its listed CPUs.
 
 ```bash
 group_base ebc298f42b
 for spec in 'longleaf 855379d01a e36e8e30d7 0' \
             'netleaf f540575408 e36e8e30d7 6' \
-            'tulipmid e36e8e30d7 2e1a94c3c9 0'; do
+            'tulipmid e36e8e30d7 2e1a94c3c9 0' \
+            'handmid 2e1a94c3c9 d4b53524c7 0' \
+            'crewmid 013c27381a 47154a0c78 0'; do
     read -r out before after first <<<"$spec"
     jobs=()
     for n in 888 889; do

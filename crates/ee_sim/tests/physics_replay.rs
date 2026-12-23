@@ -1053,7 +1053,9 @@ fn the_short_turn_of_a_fish_leaves_what_the_full_one_does() {
     }
 
     use EEUnitActionID::{kActionIdle, kActionUnitRotting};
-    let cases: [(&str, bool, EEUnitActionID, fn(&mut Unit)); 9] = [
+    /// Its name, whether the short turn is taken, the command and the change to both units.
+    type Case = (&'static str, bool, EEUnitActionID, fn(&mut Unit));
+    let cases: [Case; 9] = [
         ("swimming", true, kActionIdle, |_| ()),
         ("a trigger time that has passed", true, kActionIdle, |fish| fish.complex.mNextTriggerTime = 1),
         ("rotting", false, kActionUnitRotting, |_| ()),

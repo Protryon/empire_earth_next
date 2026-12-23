@@ -229,6 +229,14 @@ pub enum ClassKey {
     Handle(Option<CalamityClassHandle>),
 }
 
+/// A class as the game loaded it: its numbers and media, and the timers and numbers its contagions share. The
+/// simulation reads its [`ClassSnapshot`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CalamityClassRecord {
+    pub fields: EeCalamityClassFields,
+    pub functor: Option<ContagionFunctor>,
+}
+
 /// Immutable simulation data and opaque resource handles. Only the game
 /// dereferences resource handles and owns their lifetime.
 #[derive(Clone, Copy, Debug, Default)]

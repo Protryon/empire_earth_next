@@ -1523,7 +1523,6 @@ shims! {
     @sim_world: &ee_sim::World; fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
     fn tp_ui_manager() -> Option<ManagerKey> = es_direct::tp_ui_manager;
-    fn tp_go_question(yes_event: u32, text: EeScreensShimText) = scr_direct::tp_go_question;
     fn tp_pgs_error_clear() = str_direct::tp_pgs_error_clear;
     @sim_world: &mut ee_sim::World; fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> u32 = ui15a_direct::tp_pgs_campaign_load;
     fn tp_pgs_campaign_name(text: EeScreensShimText) = es_direct::tp_pgs_campaign_name;

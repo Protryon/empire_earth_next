@@ -5,7 +5,7 @@ use super::capture;
 use super::sky::*;
 use super::targets::FrameTargets;
 use super::test_gpu;
-use super::textures::{levels, Image, TextureLibrary, TextureLoad, Textures};
+use super::textures::{levels, Image, TextureLibrary, TextureLoad};
 
 fn vertex(position: [f32; 3], color: [u8; 4], uv: [f32; 2]) -> SkyVertex {
     SkyVertex { position, color, uv }
@@ -86,10 +86,11 @@ fn textures_keep_their_levels_and_are_found_again_by_name() {
         height: 1,
         frames: vec![ee_base::png::PngFrame { width: 1, height: 1, channels: 3, pixels: vec![1, 2, 3] }],
     };
-    let mut t = Textures::default();
+    let t = TextureLibrary::default();
     let load = TextureLoad::default();
     let mut reads = 0;
     let a = t.named(r"textures\Sky", load, || {
+        assert!(t.textures().is_empty(), "the library is free while a file is read");
         reads += 1;
         Some(png.clone())
     });
@@ -98,11 +99,11 @@ fn textures_keep_their_levels_and_are_found_again_by_name() {
         None
     });
     assert_eq!((a, reads), (b, 1), "found again by name, whatever its case");
-    assert_eq!(t.size(a.unwrap()), Some((1, 1)));
-    assert!(!t.mip_mapped(a.unwrap()));
+    assert_eq!(t.textures().size(a.unwrap()), Some((1, 1)));
+    assert!(!t.textures().mip_mapped(a.unwrap()));
     assert_eq!(t.named("missing", load, || None), None);
     assert_eq!(t.named("missing", load, || Some(png.clone())), None, "a missing texture stays missing");
-    assert_eq!(t.len(), 1);
+    assert_eq!(t.textures().len(), 1);
 }
 
 /// A pixel of a BGRA read-back.
