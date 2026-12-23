@@ -22,8 +22,8 @@ mod stubs {
     }
     pub(crate) fn message_show_error(_: P, _: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn window_resize(_: u32, _: u32, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn display_logical_size(_: &mut i32, _: &mut i32) -> i32 {
-        0
+    pub(crate) fn display_logical_size() -> Option<(i32, i32)> {
+        None
     }
     pub(crate) fn game_size_from_preferences(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn data_archive_present(_sim_world: &mut ee_sim::World) -> bool {
@@ -228,10 +228,8 @@ mod imp {
     pub(crate) fn window_resize(w: u32, h: u32, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WindowResize(w, h), sim_world);
     }
-    pub(crate) fn display_logical_size(w: &mut i32, h: &mut i32) -> i32 {
-        let Some(size) = sys::primary_display_logical_size() else { return 0 };
-        (*w, *h) = size;
-        1
+    pub(crate) fn display_logical_size() -> Option<(i32, i32)> {
+        sys::primary_display_logical_size()
     }
     pub(crate) fn game_size_from_preferences(sim_world: &mut ee_sim::World) {
         exec(AppCmd::GameSizeFromPreferences, sim_world);

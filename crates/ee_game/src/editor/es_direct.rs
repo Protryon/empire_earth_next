@@ -201,13 +201,15 @@ pub fn window_set_size(window: GameWindow, [width, height]: [i32; 2]) {
     window.set_size(width, height);
 }
 
-/// Read the primary display in logical units.
-pub fn display_logical_size(
+/// The size of the game's window when it is not full screen, in logical units (0: no display).
+pub fn window_client_size(
     width: crate::ui_host::game_cpp::EeScreensShimI32Out,
     height: crate::ui_host::game_cpp::EeScreensShimI32Out,
 ) -> i32 {
-    let Some(size) = plat::primary_display_logical_size() else { return 0 };
-    (*width.0, *height.0) = size;
+    let display = plat::primary_display_logical_size();
+    let size = records::with_settings(|s| crate::app::settings::window_client_size(s, display));
+    let Some((w, h)) = size else { return 0 };
+    (*width.0, *height.0) = (w as i32, h as i32);
     1
 }
 

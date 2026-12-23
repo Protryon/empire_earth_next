@@ -694,7 +694,8 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     // the game's resolution follows the UI scale (the display's logical size divided by it; windowed: of a window of
     // 80% of the display): the render scale fills the display's pixels. An explicit windowed size override
     // (display.window_width / display.window_height > 0) pins both the game mode and the window's client area.
-    let pinned_window = super::global_objects::with_settings(crate::app::settings::pinned_window_size);
+    let pinned_window =
+        super::global_objects::with_settings(|s| crate::app::settings::pinned_window_size(s, !s.mFullScreen));
     if let Some((pw, ph)) = pinned_window {
         super::records::with_settings_mut(|s| {
             s.mGameWindowWidth = pw;
@@ -717,17 +718,9 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     }
     super::preferences::save_g_prefs();
     let r = if !super::global_objects::with_settings(|p| p.mFullScreen) {
-        // windowed: either the pinned client size (display.window_width/height) or 80% of the display
-        let (ww, wh) = if let Some((pw, ph)) = pinned_window {
-            (pw, ph)
-        } else {
-            let (mut w, mut h) = (0i32, 0i32);
-            if super::app_direct_ops::display_logical_size(&mut w, &mut h) == 0 || w <= 0 {
-                (800u32, 600u32)
-            } else {
-                ((w * 4 / 5) as u32, (h * 4 / 5) as u32)
-            }
-        };
+        let display = super::app_direct_ops::display_logical_size();
+        let size = super::global_objects::with_settings(|s| crate::app::settings::window_client_size(s, display));
+        let (ww, wh) = size.unwrap_or((800, 600));
         let r = super::app_direct_ops::create_game_window(0.0, 0.0, ww, wh, 1, sim_world);
         if r == KESE_OK {
             super::window_os_op(2);
