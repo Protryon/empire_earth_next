@@ -32,6 +32,29 @@ impl Ini {
     pub fn section(&self, name: &str) -> Option<&Section> {
         self.sections.iter().find(|s| s.name.eq_ignore_ascii_case(name))
     }
+
+    /// Gives a name its value, in a new section or on a new line where there is none.
+    pub fn set(&mut self, section: &str, name: &str, value: &str) {
+        let at = self.sections.iter().position(|s| s.name.eq_ignore_ascii_case(section)).unwrap_or_else(|| {
+            self.sections.push(Section { name: section.to_string(), values: Vec::new() });
+            self.sections.len() - 1
+        });
+        let values = &mut self.sections[at].values;
+        match values.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+            Some((_, old)) => *old = value.to_string(),
+            None => values.push((name.to_string(), value.to_string())),
+        }
+    }
+
+    /// The file's text, with `head` as its first line, a comment.
+    pub fn write(&self, head: &str) -> String {
+        let mut text = format!("; {head}\n");
+        for section in &self.sections {
+            text.push_str(&format!("\n[{}]\n", section.name));
+            section.values.iter().for_each(|(name, value)| text.push_str(&format!("{name} = {value}\n")));
+        }
+        text
+    }
 }
 
 impl Section {
@@ -61,6 +84,17 @@ mod tests {
         assert_eq!(ini.sections.len(), 1);
         let s = ini.section("mod").unwrap();
         assert_eq!((s.get("ID"), s.get("x"), s.get("word")), (Some("a.b"), Some("y = z"), None));
+    }
+
+    #[test]
+    fn a_value_is_set_and_the_rest_stays() {
+        let mut ini = Ini::parse(b"[Kept]\na = 1\n[Settings]\nSpeed = 2\n");
+        ini.set("settings", "speed", "3");
+        ini.set("Settings", "Size", "Big");
+        ini.set("New", "x", "y = z");
+        let text = ini.write("A mod");
+        assert_eq!(text, "; A mod\n\n[Kept]\na = 1\n\n[Settings]\nSpeed = 3\nSize = Big\n\n[New]\nx = y = z\n");
+        assert_eq!(Ini::parse(text.as_bytes()), ini);
     }
 
     #[test]

@@ -632,6 +632,8 @@ pub struct ControlSkins {
     /// A scroll bar's up and down arrows (`UIScrollBar`'s normal bitmaps); its thumb is the slider's.
     pub scroll_up: iced_core::image::Handle,
     pub scroll_down: iced_core::image::Handle,
+    /// A shut heading's arrow (`UIScrollBar`'s right one); an open one has the combo box's.
+    pub fold_shut: iced_core::image::Handle,
 }
 
 /// Border colour of toolkit framed controls (buttons, sliders, combo boxes).
@@ -686,6 +688,7 @@ pub fn control_skins(sheet: &Rgba) -> ControlSkins {
         },
         scroll_up: cell(40, 60, 20, 40),
         scroll_down: cell(80, 100, 20, 40),
+        fold_shut: cell(0, 20, 40, 60),
     }
 }
 
@@ -1108,6 +1111,7 @@ pub(crate) fn synthetic_control_skins() -> ControlSkins {
                 (0, 4 | 5) => [80, 220, 120, 255],
                 (1, 0 | 1) => [160, 170, 175, 255],
                 (1, 4 | 5) => [180, 185, 190, 255],
+                (2, 0) => [150, 160, 210, 255],
                 (2, 4) => [200, 210, 220, 255],
                 _ => [0, 0, 0, 0],
             };
