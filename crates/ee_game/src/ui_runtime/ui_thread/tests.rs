@@ -103,11 +103,11 @@ impl<R: RecordHost> MessageHost for R {
     fn post_graphics_resume(&mut self) {
         self.ask(Op::GfxPostResume, &[]);
     }
-    fn graphics_paused(&mut self) -> bool {
-        self.ask(Op::GfxPaused, &[]) != 0
-    }
-    fn sleep(&mut self) {
-        self.ask(Op::Sleep, &[]);
+    /// The original asked and slept a millisecond in turns.
+    fn wait_graphics_paused(&mut self, paused: bool) {
+        while (self.ask(Op::GfxPaused, &[]) != 0) != paused {
+            self.ask(Op::Sleep, &[]);
+        }
     }
     fn change_rasterizer(&mut self, _: &mut World) {
         self.ask(Op::ChangeRasterizer, &[]);

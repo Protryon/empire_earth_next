@@ -1,0 +1,24 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -432,8 +432,10 @@
+     local trip = civ[key]
+     if not trip or trip.id ~= u.id or trip.room ~= room then
+-        trip = {id = u.id, room = room, orders = 0}
++        trip = {id = u.id, room = room, orders = 0, near = 0}
+         civ[key] = trip
+     end
+-    if trip.orders < 20 or view.time - trip.first < 120000 then return trip end
++    -- A distant crew can still be walking. Count only orders that
++    -- start near the entrance as evidence of a blocked approach.
++    if trip.near < 20 or view.time - trip.first < 120000 then return trip end
+     -- Even a long walk to the only possible town takes priority.
+     if u.type ~= C.town_center and #ai.units{type = C.town_center, built = true, limit = 1} == 0
+@@ -506,4 +508,8 @@
+         local status, _, sent = ai.garrison(ids, id)
+         if trip and status == "ok" and sent > 0 then
++            local lead = R.unit(ids[1])
++            if lead and R.d2(lead.x, lead.y, u.x, u.y) <= 10 * 10 then
++                trip.near = trip.near + 1
++            end
+             trip.orders = trip.orders + 1
+             trip.first = trip.first or view.time
