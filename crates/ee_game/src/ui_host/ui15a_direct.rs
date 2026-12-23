@@ -5,10 +5,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::civilization::CivSource;
+use crate::editor::editor_groups::EditorPage;
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::scratch::geometry;
 use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::UiSignal;
+use crate::ui_runtime::world_form::FormKey;
 use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::spec::TempSpec;
@@ -56,7 +58,7 @@ fn viewport_center() -> Ge2DPoint {
     Ge2DPoint { x: vp.x_center, y: vp.y_center }
 }
 
-use crate::campaign_host::editor_campaign;
+use crate::iced_ui::with_editor_campaign;
 
 // ---- hot keys (EEScreens.cpp)
 
@@ -82,15 +84,19 @@ pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_w
 /// `CEC.Load(EEShimText(file), kScratchCampaignEditorKept, true)`.
 pub(crate) fn cem_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch(S::kScratchCampaignEditorKept);
-    crate::campaign::with_error(err, |error| {
-        crate::campaign::campaign_load(editor_campaign(), file.bytes(), error, true, sim_world)
-    }) as u32
+    let mut campaign = with_editor_campaign(|campaign| campaign.clone());
+    let loaded = crate::campaign::with_error(err, |error| {
+        crate::campaign::campaign_load(&mut campaign, file.bytes(), error, true, sim_world)
+    });
+    with_editor_campaign(|kept| *kept = campaign);
+    loaded as u32
 }
 
 /// `CEC.Save(kScratchCampaignEditorKept)`.
 pub(crate) fn cem_save(sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch(S::kScratchCampaignEditorKept);
-    crate::campaign::with_error(err, |error| crate::campaign::campaign_save(editor_campaign(), error, sim_world)) as u32
+    let campaign = with_editor_campaign(|campaign| campaign.clone());
+    crate::campaign::with_error(err, |error| crate::campaign::campaign_save(&campaign, error, sim_world)) as u32
 }
 
 /// The editor's campaign file in the campaigns' folder; the caller deletes it.
@@ -298,9 +304,7 @@ pub(crate) fn rc_si_post_load() {
 pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> bool {
     let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
     let err = str_direct::scratch(S::kScratchCampaignError);
-    crate::campaign::with_error(err, |error| {
-        crate::campaign::campaign_load(es_direct::active_campaign(), file, error, false, sim_world)
-    })
+    crate::campaign::with_error(err, |error| es_direct::load_active_campaign(file, error, sim_world))
 }
 
 /// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
@@ -465,9 +469,7 @@ pub(crate) fn sc_dsu_volume(volume: f32) {
 pub(crate) fn tp_pgs_campaign_load(campaign: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
     let name = str_direct::campaign_file_name(campaign.bytes());
     let err = str_direct::scratch(S::kScratchPgsError);
-    crate::campaign::with_error(err, |error| {
-        crate::campaign::campaign_load(es_direct::active_campaign(), &name, error, false, sim_world)
-    }) as u32
+    crate::campaign::with_error(err, |error| es_direct::load_active_campaign(&name, error, sim_world)) as u32
 }
 
 pub(crate) fn tt_engine_ai(choice: u64) -> usize {
@@ -491,7 +493,7 @@ fn sea_new_and_release(kind: SewKind, sim_world: &mut ee_sim::World) {
 
 /// Live camera bounds in editor coordinate order.
 pub(crate) fn editor_scroll_edges() -> [f32; 4] {
-    let scroll = crate::editor::editor_form_ffi::editor_handle(crate::editor::editor_form::EE_SCREENS_SEFM_EDGE_SCROLL);
+    let scroll = crate::editor::editor_form_ffi::shown_edge_scroll();
     crate::gamecpp::game_actions_cpp_host::with_fields(scroll, |r| {
         let e = r.data.edges;
         [e.left, e.top, e.right, e.bottom]
@@ -523,10 +525,8 @@ pub(crate) fn choose_player_count(line: usize, sim_world: &mut ee_sim::World) {
 fn se_player_call(
     run: impl FnOnce(&crate::editor::editor_players::Players, &mut dyn crate::editor::editor_players::PlayersHost),
 ) {
-    let group = crate::editor::editor_form_ffi::editor_handle(
-        crate::editor::editor_form::EE_SCREENS_SEFM_GROUP + crate::editor::editor_groups::TAB_PLAYERS,
-    );
-    crate::editor::editor_calls::with_players(group, run);
+    let players = crate::editor::editor_form_ffi::shown_tab(EditorPage::Players);
+    crate::editor::editor_calls::with_players(players, run);
 }
 
 // ---- icon bar shims
@@ -559,7 +559,7 @@ pub(crate) fn map_tile_height(x: u32, y: u32, height: &mut f32, sim_world: &ee_s
 
 /// Resolve the live list on every repeat so the previous transfer can change its selection.
 pub(crate) fn move_technology(
-    form: usize,
+    form: Option<FormKey>,
     arrow: crate::editor::editor_players::TechArrow,
     sim_world: &mut ee_sim::World,
 ) {
@@ -581,7 +581,7 @@ pub(crate) fn sh_tree_mark_player(tree: usize, sim_world: &ee_sim::World) {
     se_player_call(|tab, _| tab.mark_changed(pid, false));
 }
 
-pub(crate) fn remove_cargo(shell: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn remove_cargo(shell: Option<FormKey>, sim_world: &mut ee_sim::World) {
     let cargo = crate::editor::editor_form_ffi::cargo(shell);
     if let Some(id) = cargo.selected_id().filter(|_| cargo.shown) {
         sea_new_and_release(SewKind::delete_unit(id as u32), sim_world);
@@ -606,7 +606,7 @@ pub(crate) fn sh_editor_selected_count() -> u32 {
 }
 
 pub(crate) fn sh_editor_selected(index: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
-    UnitHandle::from_raw(crate::editor::editor_form_ffi::selected_unit(index, sim_world))
+    crate::editor::editor_form_ffi::selected_unit(index, sim_world)
 }
 
 /// The key on the keyboard (`None` without a keyboard: it reads as released).
@@ -1054,7 +1054,8 @@ pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::Worl
 pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead, sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (call.owner, call.session.as_deref()) else { return };
     let kl = call.o.mCalamity.map_or(0, core::num::NonZeroUsize::get);
-    let unit_class = crate::gamecpp::records::calamity_class(kl).mUnitClassIndex as i64;
+    let unit_class = crate::gamecpp::records::calamity_class(ee_sim::ids::CalamityClassHandle::from_raw(kl), sim_world)
+        .mUnitClassIndex as i64;
     let pl = es_direct::current_player(sim_world) as u64;
     ee_sim::units::ghost_make::create(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
@@ -1642,8 +1643,8 @@ pub(crate) fn uim_show_information(
 
 /// `gUIManager->GetScenarioEditorForm()->SelectTab(tab, b)`.
 pub(crate) fn uim_select_tab(tab: u8, page: i32, sim_world: &mut ee_sim::World) {
-    if let Ok(index) = usize::try_from(page) {
-        crate::editor::editor_form_ffi::select_group(tab.into(), index, sim_world);
+    if let Some(page) = usize::try_from(page).ok().and_then(EditorPage::from_index) {
+        crate::editor::editor_form_ffi::select_group(tab.into(), page, sim_world);
     }
 }
 
@@ -1712,20 +1713,25 @@ pub(crate) fn cem_set_scenarios(lines: &[Vec<u8>]) {
     for name in lines {
         crate::campaign::list_push(&mut names, name);
     }
-    crate::campaign::replace_editor_scenarios(&names);
+    with_editor_campaign(|campaign| campaign.set_scenarios(names));
 }
 /// Appends to `lines`, even if a later file fails.
 pub(crate) fn cem_list(lines: &mut Vec<Vec<u8>>, sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch(S::kScratchCampaignEditorKept);
+    let campaign = with_editor_campaign(|campaign| campaign.clone());
     crate::campaign::with_error(err, |error| {
-        crate::campaign::list_scenario_files(editor_campaign(), lines, error, false, false, sim_world)
+        crate::campaign::list_scenario_files(&campaign, lines, error, false, false, sim_world)
     }) as u32
 }
 pub(crate) fn cem_scenario_count() -> u32 {
-    crate::campaign::scenario_count(editor_campaign()) as u32
+    with_editor_campaign(|campaign| campaign.scenarios().len()) as u32
 }
 pub(crate) fn cem_scenario(index: u32, out: EeScreensShimOut) {
-    out.0.extend_from_slice(&crate::campaign::scenario_at(editor_campaign(), index as usize));
+    with_editor_campaign(|campaign| {
+        if let Some(scenario) = campaign.scenarios().get(index as usize) {
+            out.0.extend_from_slice(scenario);
+        }
+    });
 }
 
 /// Names as a text gives them: each ended by a 0 byte.
@@ -1764,7 +1770,7 @@ pub(crate) fn tt_adapters(out: EeScreensShimOut) {
     put_names(out, &names);
 }
 pub(crate) fn tt_cs_scenarios(out: EeScreensShimOut) {
-    put_names(out, &crate::campaign::scenarios(es_direct::active_campaign()));
+    put_names(out, es_direct::active_campaign().scenarios());
 }
 /// The scenarios the default user completed in the active campaign; none when the progress does not load.
 pub(crate) fn tt_cs_completed(out: EeScreensShimOut, sim_world: &mut ee_sim::World) {

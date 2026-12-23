@@ -366,10 +366,7 @@ impl<'a> EffectUnit<'a> {
     }
 
     pub(crate) fn with_views<R>(self, sim_world: &ee_sim::World, f: impl FnOnce(EffectViews<'_>) -> R) -> R {
-        f(EffectViews {
-            world: sim_world,
-            source: UnitView::retained_in(sim_world, UnitHandle::opt_u64(self.handle), self.id),
-        })
+        f(EffectViews { world: sim_world, source: UnitView::retained_in(sim_world, self.handle, self.id) })
     }
 
     pub(crate) fn read<R>(self, sim_world: &ee_sim::World, f: impl FnOnce(&ee_sim::World, UnitView<'_>) -> R) -> R {
@@ -759,7 +756,7 @@ impl Ask<'_> {
         let weapon = weapon_tag_point as usize;
         let (unit_h, shooter, a, destination, impact_at) = self.unit.with_views(sim_world, |v| {
             let destination = (target.handle.is_some()).then(|| {
-                let c = UnitView::retained_in(v.world, UnitHandle::opt_u64(target.handle), target.id)
+                let c = UnitView::retained_in(v.world, target.handle, target.id)
                     .expect("a live target")
                     .complex_unit_in(v.world)
                     .expect("the target's complex unit");

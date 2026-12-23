@@ -1,7 +1,7 @@
 //! Carry out the editor's unit placements and moves on the live world.
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitId};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle, UnitId};
 use ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCameraObject;
 use ee_sim::units::cls_dispatch::class_is_land_building;
 use ee_sim::units::cls_level::LevelSite;
@@ -41,7 +41,7 @@ fn load(owner: &WorldCell, unit: usize, transport: usize, world: &mut World) {
         world,
     );
     let selected = crate::gamecpp::records::try_with_unit_in(transport, |unit| unit.rts.mIsEditorSelected, world);
-    if selected != Some(true) {
+    if let Some(transport) = UnitHandle::from_raw(transport).filter(|_| selected != Some(true)) {
         crate::editor::editor_calls::run_form_command(FormCommand::Select(transport), world);
     }
     super::editor_unit_ffi::send_to_unit_tab(UnitEvent::UpdateSelection, world);
@@ -135,7 +135,7 @@ impl PlacementHost for Host<'_> {
     }
 
     fn board(&mut self, boarding: Boarding, class: ClassId, world: &mut World) -> Option<SavedUnitId> {
-        let under = super::editor_unit_ffi::unit_under_mouse()?;
+        let under = world.editor.unit_under_mouse?;
         let player = match boarding {
             Boarding::Player(player) => Some(player),
             Boarding::OwnerOf(unit) => resolve_unit_in(world, unit.raw()).and_then(|unit| unit.rts.mPlayer),

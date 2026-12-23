@@ -1,24 +1,7 @@
 //! The scenario editor's named integer constants (once the reconstruction's `ee/EEScenarioEditorIDs.h`):
-//! its tab groups, entity groups, load thread messages and control ids. Each doc gives the evidence for its
+//! its entity groups, load thread messages and control ids. Each doc gives the evidence for its
 //! name; "(provisional name)" marks an inferred one. The C++ reads them from `rust/game/screens.h`
 //! (`kSEElevationRaiseButton` is `EE_SCREENS_SE_ELEVATION_RAISE_BUTTON`).
-
-// Scenario editor main tabs / tab groups (EEUIFScenarioEditor::mTabGroups index, CreateTabGroup 0x59ef5a; sEditorTabs 0x8c46d0 help strings).
-// (C++ enum `EESEEditorTabGroup`)
-/// `kEditorTabMap`: sEditorTabs[0] help Language.rc 0x213a 'Map'; CreateTabGroup new EEUIFSEMap
-pub const EE_SCREENS_SE_EDITOR_TAB_MAP: i32 = 0;
-/// `kEditorTabElevation`: help 0x213b 'Elevation'; new EEUIFSEElevation
-pub const EE_SCREENS_SE_EDITOR_TAB_ELEVATION: i32 = 1;
-/// `kEditorTabTerrain`: help 0x213c 'Terrain'; new EEUIFSETerrain
-pub const EE_SCREENS_SE_EDITOR_TAB_TERRAIN: i32 = 2;
-/// `kEditorTabUnits`: help 0x213d 'Units'; new EESEUnit
-pub const EE_SCREENS_SE_EDITOR_TAB_UNITS: i32 = 3;
-/// `kEditorTabTriggers`: help 0x213e 'Triggers'; new EESETriggerScreen
-pub const EE_SCREENS_SE_EDITOR_TAB_TRIGGERS: i32 = 4;
-/// `kEditorTabPlayers`: help 0x1b61 'Players'; new EESEPlayerScreen
-pub const EE_SCREENS_SE_EDITOR_TAB_PLAYERS: i32 = 5;
-/// `kEditorTabInstructions`: help 0x2143 'Story/Instructions'; new EESEInstructions
-pub const EE_SCREENS_SE_EDITOR_TAB_INSTRUCTIONS: i32 = 6;
 
 // Scenario editor form entity groups of the trigger sub-screens (EESETriggerScreen::mCurrentEntityGroup; ShowTab 0x57c467 pairs each with its tab; each sub-screen's AddControl(.., group)).
 // (C++ enum `EESEEntityGroup`)
@@ -400,7 +383,6 @@ mod tests {
     /// The values the C++ header (the reconstruction) had, a sample of each table.
     #[test]
     fn values_match_the_reconstruction() {
-        assert_eq!(EE_SCREENS_SE_EDITOR_TAB_MAP, 0x0); // kEditorTabMap
         assert_eq!(EE_SCREENS_SE_LOAD_THREAD_CREATE_GHOST_UNIT, 0x402); // kLoadThreadCreateGhostUnit
         assert_eq!(EE_SCREENS_SE_PLAYER_SCREEN_AI_SETTINGS, 0x2); // kPlayerScreenAISettings
         assert_eq!(EE_SCREENS_SE_TECH_LIST_UNITS, 0x0); // kSETechListUnits

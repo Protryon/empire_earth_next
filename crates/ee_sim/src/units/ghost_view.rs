@@ -201,13 +201,7 @@ mod live {
         fn gate_site(&self, [x, y]: [i32; 2], direction: i64) -> Option<GateSite> {
             let world = self;
             let tile = world.map()?.tile(x.into(), y.into())?;
-            let marked = tile
-                .units()
-                .iter()
-                .copied()
-                .take_while(|&u| u != 0)
-                .find_map(|u| wall_in(world, u))
-                .and_then(|w| w.marked_direction);
+            let marked = tile.units().iter().find_map(|u| wall_in(world, u.raw_u64())).and_then(|w| w.marked_direction);
             let ghosts = std::array::from_fn(|i| ghosts::at_in(world, i).map_or(0, |id| id.to_raw()));
             let mut points = Vec::new();
             ucn_noted::wall_gate_tiles_into(world, x, y, marked.unwrap_or(direction) as i32, &mut points);
@@ -262,7 +256,7 @@ mod tests {
         let stats = world.register_upgrade(upgrade);
         let mut owner = Box::new(Player::new());
         owner.rts.mPlayerID = 12;
-        owner.objects.upgrades = vec![0, stats];
+        owner.objects.upgrades = vec![0, stats.raw_u64()];
         let handle = world.register_unplaced_player(owner);
         let id = world.register_ghost(GhostObj::default());
         let ghost = id.to_raw();

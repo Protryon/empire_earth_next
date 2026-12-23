@@ -52,7 +52,7 @@ mod upgrade_level_tests {
         let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
         upgrade.links.set_media_slot(MediaSlot::SelectionFirst, 123);
         let handle = sim_world.register_upgrade(upgrade);
-        let read = |w: &mut ee_sim::World| w.upgrade_sound(handle, true, 0);
+        let read = |w: &mut ee_sim::World| w.upgrade_sound(handle.raw_u64(), true, 0);
         assert_eq!(read(sim_world), 123);
         sim_world.remove_upgrade(handle);
         assert!(!sim_world.is_live_upgrade(handle));

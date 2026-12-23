@@ -2,6 +2,7 @@
 //! type, colour, paint mode and current preview. The tab owns its active brush stroke.
 
 mod preview;
+use crate::ui_runtime::world_form::FormKey;
 pub(crate) use preview::Preview;
 mod rows;
 use crate::editor::editor_form::SharedEditorModel;
@@ -77,9 +78,8 @@ pub enum PaintAction {
     Bulldozer,
 }
 
-#[derive(Default)]
 pub struct TerrainTab {
-    form: usize,
+    form: FormKey,
     terrains: Vec<Terrain>,
     pub(crate) entries: Vec<(String, String)>,
     pub(crate) ramps: Vec<Vec<[f32; 3]>>,
@@ -94,14 +94,19 @@ pub struct TerrainTab {
 }
 
 impl TerrainTab {
-    pub(crate) fn from_tables(tables: Tables, form: usize, model: SharedEditorModel) -> Self {
+    pub(crate) fn from_tables(tables: Tables, form: FormKey, model: SharedEditorModel) -> Self {
         let sets = tables.colour_rows();
         let mut t = TerrainTab {
             form,
             model,
             terrains: tables.terrains,
+            entries: Vec::new(),
+            ramps: Vec::new(),
             colours: tables.colours.into_iter().map(|c| (c.index, c.id)).collect(),
-            ..Default::default()
+            sets: Vec::new(),
+            previews: Default::default(),
+            #[cfg(not(test))]
+            canvas: Default::default(),
         };
         t.model.lock().terrain = TerrainSelection {
             mode: TerrainPaintMode::Terrain,

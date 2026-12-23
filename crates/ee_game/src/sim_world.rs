@@ -259,7 +259,6 @@ pub struct WorldCell {
     /// For a change of the lobby's options in several steps. The network's session and the loader take it without the
     /// World, the others with it: never ask for the World while holding it.
     pub(crate) lobby_lock: ee_base::ts::ReadWriteLock,
-    pub(crate) calamity_classes: crate::gamecpp::calamity_objects::ClassResources,
     #[cfg(not(test))]
     alerts: crate::gamecpp::player_hosts::AlertChannels,
     session: OnceLock<ee_sim::world::game_hooks::GameSession>,
@@ -378,7 +377,6 @@ impl WorldCell {
             game_timer: Default::default(),
             order_capture: Default::default(),
             lobby_lock: ee_base::ts::ReadWriteLock::new(),
-            calamity_classes: Default::default(),
             #[cfg(not(test))]
             alerts: Default::default(),
             terrain_views: Default::default(),
@@ -419,7 +417,6 @@ impl WorldCell {
             game_timer: Default::default(),
             order_capture: Default::default(),
             lobby_lock: ee_base::ts::ReadWriteLock::new(),
-            calamity_classes: Default::default(),
             terrain_views: Default::default(),
             session: OnceLock::new(),
             camera: graphics.media().camera.clone(),

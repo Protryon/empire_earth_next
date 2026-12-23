@@ -263,14 +263,13 @@ pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(test)]
     let _ = resume;
 }
-pub(crate) fn campaign_load_file(
-    campaign: crate::campaign::CampaignKey,
-    file_str: P,
-    err: P,
-    sim_world: &mut ee_sim::World,
-) -> bool {
+/// Whether the campaign file loads (its error text in `err`).
+pub(crate) fn campaign_loads(file_str: P, err: P, sim_world: &mut ee_sim::World) -> bool {
     let file = wstr::bytes(file_str);
-    crate::campaign::with_error(err, |error| crate::campaign::campaign_load(campaign, &file, error, false, sim_world))
+    let mut campaign = crate::campaign::Campaign::new();
+    crate::campaign::with_error(err, |error| {
+        crate::campaign::campaign_load(&mut campaign, &file, error, false, sim_world)
+    })
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
@@ -485,8 +484,6 @@ pub(crate) fn comm_delete(detach: bool) {
         session_objs::comms_delete(session);
     }
 }
-
-pub(crate) use crate::campaign::{campaign_delete, campaign_new};
 
 /// Deletes the graphics object.
 pub(crate) fn gfx_delete(sim_world: &mut ee_sim::World) {
@@ -759,14 +756,14 @@ pub(crate) fn set_directory_startup(spec: FileHandle, tail: &[u8]) {
     let _ = (spec, tail);
 }
 
-/// Returns the scenario editor form handle (0 when absent or under tests).
-pub(crate) fn editor_form() -> P {
+/// The scenario editor's form (none under tests).
+pub(crate) fn editor_form() -> Option<crate::ui_runtime::world_form::FormKey> {
     #[cfg(not(test))]
     {
-        crate::ui_runtime::ui_objects::editor_word()
+        crate::ui_runtime::ui_objects::editor_form()
     }
     #[cfg(test)]
-    0
+    None
 }
 
 /// Constructs `gMouse` (`ge_direct::mouse_new`).

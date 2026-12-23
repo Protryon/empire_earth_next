@@ -891,7 +891,7 @@ fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
     assert!(matches!(events.as_slice(), [Output::Effect {
         request: EffectRequest { place: EffectPlace::Unit { unit, keeps_unit: false, .. }, .. },
         reserved: None
-    }] if *unit == handle));
+    }] if *unit == UnitHandle::from_u64(handle)));
     session.advance_casts(10.);
     session.check_cloaking(false);
 }
@@ -993,7 +993,11 @@ fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
         [Output::Effect {
             request: EffectRequest {
                 graphic_effect: session.store.shared().graphic_effects.get(0) as u64,
-                place: EffectPlace::UnitToPoint { unit, at: Ge3DPoint::new(5., 7., 0.), goal_index: 0 },
+                place: EffectPlace::UnitToPoint {
+                    unit: ee_sim::ids::UnitHandle::from_u64(unit),
+                    at: Ge3DPoint::new(5., 7., 0.),
+                    goal_index: 0
+                },
             },
             reserved: None,
         }]
@@ -1024,7 +1028,7 @@ impl Session {
             caster.physical_model.location.m[0][3] = 3.25;
             caster.physical_model.location.m[1][3] = 4.75;
             let unit = caster.as_handle();
-            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(UnitHandle::from_u64(unit).unwrap());
         });
         session
     }
@@ -1075,7 +1079,12 @@ fn teleport_rejects_a_dead_caster_at_start_and_releases_one_dying_before_hold() 
             use ee_sim::world::effects::{EffectPlace, EffectRequest};
             use ee_sim::world::outputs::Output;
             let unit = session.store.inspect(|world| world.units().handle_of(session.ids[0]).unwrap());
-            let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+            let place = EffectPlace::Unit {
+                unit: ee_sim::ids::UnitHandle::from_u64(unit),
+                keeps_unit: false,
+                tag_point: 0,
+                goal_index: 0,
+            };
             let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
             assert_eq!(events, [Output::Effect { request, reserved: None }]);
         }
@@ -1142,7 +1151,7 @@ impl Session {
             target.physical_model.location.m[0][3] = 3.25;
             target.physical_model.location.m[1][3] = 4.75;
             let unit = target.as_handle();
-            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(unit);
+            world.map_mut().unwrap().tile_mut(3, 4).unwrap().add_unit_raw(UnitHandle::from_u64(unit).unwrap());
         });
         session
     }
@@ -1434,8 +1443,11 @@ fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
     use ee_sim::world::outputs::Output;
     let session = Session::disaster(HURRICANE);
     let unit = session.store.inspect(|world| world.units().handle_of(session.ids[0]).unwrap());
-    let place =
-        EffectPlace::UnitToPoint { unit, at: ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 2.), goal_index: 0 };
+    let place = EffectPlace::UnitToPoint {
+        unit: ee_sim::ids::UnitHandle::from_u64(unit),
+        at: ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 2.),
+        goal_index: 0,
+    };
     let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
     assert_eq!(session.store.update(World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
     session.advance_casts(5.);
@@ -1465,7 +1477,7 @@ fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
         let upgrade = world.register_upgrade(stats);
         let player = world.player_mut(seat).unwrap();
         player.objects.upgrades.resize(unit_type as usize + 1, 0);
-        player.objects.upgrades[unit_type as usize] = upgrade;
+        player.objects.upgrades[unit_type as usize] = upgrade.raw_u64();
         player.lists = Some(Box::default());
         player.rts.mNextUniqueID = 4;
         world.initialize_player_groups(seat);

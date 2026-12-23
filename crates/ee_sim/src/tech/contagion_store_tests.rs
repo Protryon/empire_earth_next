@@ -131,7 +131,11 @@ impl<W: ContagionRuntime> ContagionSession<'_, W> {
 }
 
 impl ContagionRuntime for Log {
-    fn functor(&self, _: Option<ContagionFunctorHandle>) -> crate::tech::contagion_functor::ContagionFunctor {
+    fn functor(
+        &self,
+        _: Option<ContagionFunctorHandle>,
+        _: &crate::World,
+    ) -> crate::tech::contagion_functor::ContagionFunctor {
         Default::default()
     }
     fn class_flags(&mut self, _: Option<CastHandle>) -> u32 {
@@ -579,7 +583,7 @@ fn immunity_records_the_block_before_emitting_a_unit_effect() {
         [Output::Effect {
             request: EffectRequest {
                 graphic_effect: 77,
-                place: EffectPlace::Unit { unit: u[0].raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 }
+                place: EffectPlace::Unit { unit: Some(u[0]), keeps_unit: false, tag_point: 0, goal_index: 0 }
             },
             reserved: None,
         }]

@@ -3,7 +3,7 @@
 //! manager, user interface thread, server and messages and the real `UWideString` and name check: 2,000 cases of
 //! every event (a third of them the random map) with the typed name, the player name, the flags the events change,
 //! the WON connection, the network adapter and the civilization builder's points drawn at random; every toolkit and
-//! game call is a trace line (`golden_menus.txt`). The replay runs [`dispatch`] over a host that prints what the
+//! game call is a trace line (`golden_menus.txt`). The replay runs [`execute`] over a host that prints what the
 //! driver's fakes print for each call and checks every line up to the case's `result` (the random map's slot dump
 //! after it is the C++ host's, which the driver relinked over `EEScreens.cpp` prints the same).
 //!
@@ -45,20 +45,23 @@ struct Driver {
     all_open: bool,
 }
 
-fn event_name(event: u32) -> &'static str {
-    match event {
-        EE_SCREENS_SP_OPEN => "class EEUIESPEOpen",
-        crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN => "class EEUIEGSEOutOfGameOpen",
-        EE_SCREENS_PC_OPEN => "class EEUIEPCEFormOpen",
-        PC_MOUSE_OVER => "class EEUIEPCEMouseOver",
-        crate::menu::scenario_screens::EE_SCREENS_CS_OPEN => "class EEUIECSSEFormOpen",
-        crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE => "class EEUIECSSEFormClose",
-        crate::menu::custom_campaign::EE_SCREENS_CC_OPEN => "class EEUIECCCEFormOpen",
-        crate::menu::custom_campaign::EE_SCREENS_CC_CLOSE => "class EEUIECCCEFormClose",
-        crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE => "class EEUIELEActivateSinglePlayer",
-        0x0b02 => "class EEUIEMGDumpLoadedMedia(0,1)",
-        0x0b03 => "class EEUIEMGDumpLoadedMedia(1,1)",
-        _ => panic!("no name for {event:#x}"),
+fn event_name(event: impl Into<MenuEvent>) -> &'static str {
+    match event.into() {
+        MenuEvent::Menu(MenuCommand::SinglePlayerOpened) => "class EEUIESPEOpen",
+        MenuEvent::Menu(MenuCommand::CampaignOpened) => "class EEUIEPCEFormOpen",
+        MenuEvent::Numbered(number) => match number {
+            crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN => "class EEUIEGSEOutOfGameOpen",
+            PC_MOUSE_OVER => "class EEUIEPCEMouseOver",
+            crate::menu::scenario_screens::EE_SCREENS_CS_OPEN => "class EEUIECSSEFormOpen",
+            crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE => "class EEUIECSSEFormClose",
+            crate::menu::custom_campaign::EE_SCREENS_CC_OPEN => "class EEUIECCCEFormOpen",
+            crate::menu::custom_campaign::EE_SCREENS_CC_CLOSE => "class EEUIECCCEFormClose",
+            crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE => "class EEUIELEActivateSinglePlayer",
+            0x0b02 => "class EEUIEMGDumpLoadedMedia(0,1)",
+            0x0b03 => "class EEUIEMGDumpLoadedMedia(1,1)",
+            _ => panic!("no name for {number:#x}"),
+        },
+        event => panic!("no name for {event:?}"),
     }
 }
 
@@ -69,7 +72,7 @@ impl Driver {
 
     /// The main menu's open as the toolkit form did it: the copyright label shown, the build label's version and the
     /// media dump's two hot keys, now the main menu's screen model's (`iced_ui::main_menu`: no form 12), as the
-    /// driver's lines; the rest of the open is [`dispatch`]'s.
+    /// driver's lines; the rest of the open is [`execute`]'s.
     fn main_menu_model(&mut self, sim_world: &mut ee_sim::World) {
         use crate::iced_ui::main_menu::{BUILD_LABEL, COPYRIGHT_LABEL, HOT_KEYS};
         self.line(format!("mode {COPYRIGHT_LABEL} 1"));
@@ -98,7 +101,7 @@ impl MenuHost for Driver {
     fn switch_to(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
         self.line(format!("switch {form}"));
     }
-    fn set_open_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
+    fn set_open_event(&mut self, form: u32, event: MenuEvent, _sim_world: &mut ee_sim::World) {
         self.line(format!("openevent {form} {}", event_name(event)));
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
@@ -124,7 +127,7 @@ impl MenuHost for Driver {
             }
         }
     }
-    fn set_close_event(&mut self, form: u32, event: u32, _sim_world: &mut ee_sim::World) {
+    fn set_close_event(&mut self, form: u32, event: MenuEvent, _sim_world: &mut ee_sim::World) {
         self.line(format!("closeevent {form} {}", event_name(event)));
     }
     fn open_form(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
@@ -240,24 +243,24 @@ fn flag(line: &[u8], key: &str) -> bool {
     word(line, key) == b"1"
 }
 
-fn code(name: &[u8]) -> u32 {
+fn command(name: &[u8]) -> MenuCommand {
     match name {
-        b"MSEOpen" => EE_SCREENS_MAIN_OPEN,
-        b"MSEGameSettings" => EE_SCREENS_MAIN_GAME_SETTINGS,
-        b"MSEExitGame" => EE_SCREENS_MAIN_EXIT,
-        b"MSESinglePlayer" => EE_SCREENS_MAIN_SINGLE_PLAYER,
-        b"MSEMultiPlayer" => EE_SCREENS_MAIN_MULTI_PLAYER,
-        b"EEEESubMenuOpen" => EE_SCREENS_EDITORS_OPEN,
-        b"EEEEEditor" => EE_SCREENS_EDITORS_CAMPAIGN_EDITOR,
-        b"EEEEMainMenu" => EE_SCREENS_EDITORS_MAIN_MENU,
-        b"EEEEScenarioEditor" => EE_SCREENS_EDITORS_SCENARIO_EDITOR,
-        b"EEEECivBuilder" => EE_SCREENS_EDITORS_CIV_BUILDER,
-        b"SPEOpen" => EE_SCREENS_SP_OPEN,
-        b"SPECampaign" => EE_SCREENS_SP_CAMPAIGN,
-        b"SPECivCampaign" => EE_SCREENS_SP_CIV_CAMPAIGN,
-        b"SPELoadGame" => EE_SCREENS_SP_LOAD_GAME,
-        b"SPEMainMenu" => EE_SCREENS_SP_MAIN_MENU,
-        b"SPERandomMap" => EE_SCREENS_SP_RANDOM_MAP,
+        b"MSEOpen" => MenuCommand::MainOpened,
+        b"MSEGameSettings" => MenuCommand::Settings,
+        b"MSEExitGame" => MenuCommand::Quit,
+        b"MSESinglePlayer" => MenuCommand::SinglePlayer,
+        b"MSEMultiPlayer" => MenuCommand::Multiplayer,
+        b"EEEESubMenuOpen" => MenuCommand::GameTools,
+        b"EEEEEditor" => MenuCommand::CampaignEditor,
+        b"EEEEMainMenu" => MenuCommand::LeaveTools,
+        b"EEEEScenarioEditor" => MenuCommand::ScenarioEditor,
+        b"EEEECivBuilder" => MenuCommand::CivilizationBuilder,
+        b"SPEOpen" => MenuCommand::SinglePlayerOpened,
+        b"SPECampaign" => MenuCommand::CampaignPicker,
+        b"SPECivCampaign" => MenuCommand::LoadScenario,
+        b"SPELoadGame" => MenuCommand::LoadGame,
+        b"SPEMainMenu" => MenuCommand::LeaveSinglePlayer,
+        b"SPERandomMap" => MenuCommand::RandomMap,
         _ => panic!("event {}", String::from_utf8_lossy(name)),
     }
 }
@@ -274,8 +277,9 @@ fn replays_the_menus_golden() {
     let mut seen = std::collections::BTreeSet::new();
     for (n, &a) in starts.iter().enumerate() {
         let head = lines[a];
-        let event = code(word(head, "event"));
-        seen.insert(event);
+        let name = word(head, "event");
+        let event = command(name);
+        seen.insert(name);
         let mut d = Driver {
             form: std::str::from_utf8(word(head, "form")).unwrap().parse().unwrap(),
             typed: quoted(head, "name").to_vec(),
@@ -290,10 +294,10 @@ fn replays_the_menus_golden() {
             civ_max,
             ..Default::default()
         };
-        if event == EE_SCREENS_MAIN_OPEN {
+        if event == MenuCommand::MainOpened {
             d.main_menu_model(sim_world);
         }
-        assert!(dispatch(&mut d, &RefCell::default(), event, sim_world));
+        execute(&mut d, &RefCell::default(), event, sim_world);
         civ_max = d.civ_max;
         let state = format!(
             "' mp {} state {} editor {} saved {} won {} box '",
@@ -313,7 +317,7 @@ fn replays_the_menus_golden() {
         // the random map's slots after the result: the C++ host's lobby options
         let rest = &golden[d.out.len()..];
         assert!(rest.iter().all(|l| l.starts_with(b"  slot ")), "case {n}");
-        assert_eq!(rest.len(), if event == EE_SCREENS_SP_RANDOM_MAP { 16 } else { 0 }, "case {n}");
+        assert_eq!(rest.len(), if event == MenuCommand::RandomMap { 16 } else { 0 }, "case {n}");
     }
     assert_eq!(seen.len(), 16);
 }
@@ -331,18 +335,20 @@ fn replays_the_play_campaign_golden() {
     for (n, &a) in starts.iter().enumerate() {
         let head = lines[a];
         let num = |key: &str| -> usize { std::str::from_utf8(word(head, key)).unwrap().parse().unwrap() };
-        let event = match word(head, "event") {
-            b"Back" => EE_SCREENS_PC_BACK,
-            b"Campaign1" => EE_SCREENS_PC_CAMPAIGN_1,
-            b"Campaign2" => EE_SCREENS_PC_CAMPAIGN_2,
-            b"Campaign3" => EE_SCREENS_PC_CAMPAIGN_3,
-            b"MouseOver" => PC_MOUSE_OVER,
-            b"FormOpen" => EE_SCREENS_PC_OPEN,
-            b"Custom" => EE_SCREENS_PC_CUSTOM,
-            b"Learning" => EE_SCREENS_PC_LEARNING,
+        let name = word(head, "event");
+        let event = match name {
+            b"Back" => Some(MenuCommand::LeaveCampaign),
+            b"Campaign1" => Some(MenuCommand::Play(BuiltInCampaign::Roman)),
+            b"Campaign2" => Some(MenuCommand::Play(BuiltInCampaign::Pacific)),
+            b"Campaign3" => Some(MenuCommand::Play(BuiltInCampaign::Asian)),
+            // The screen answers the mouse over a button by itself.
+            b"MouseOver" => None,
+            b"FormOpen" => Some(MenuCommand::CampaignOpened),
+            b"Custom" => Some(MenuCommand::CustomCampaign),
+            b"Learning" => Some(MenuCommand::Play(BuiltInCampaign::Tutorial)),
             other => panic!("event {}", String::from_utf8_lossy(other)),
         };
-        seen.insert(event);
+        seen.insert(name);
         let mut d = Driver {
             entity: num("entity") as u32,
             missing: num("missing") == 1,
@@ -351,12 +357,11 @@ fn replays_the_play_campaign_golden() {
             all_open: num("open") == 1,
             ..Default::default()
         };
-        if event == PC_MOUSE_OVER {
-            d.campaign_mouse_over(&state);
-        } else {
-            assert!(dispatch(&mut d, &state, event, sim_world));
+        match event {
+            Some(command) => execute(&mut d, &state, command, sim_world),
+            None => d.campaign_mouse_over(&state),
         }
-        if event == EE_SCREENS_PC_OPEN {
+        if event == Some(MenuCommand::CampaignOpened) {
             d.campaign_triggers();
         }
         let result = cat(&[

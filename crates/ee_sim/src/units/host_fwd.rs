@@ -127,7 +127,15 @@ pub(crate) fn unit_request(
     keeps_unit: bool,
 ) -> crate::world::effects::EffectRequest<'static> {
     use crate::world::effects::{EffectPlace, EffectRequest};
-    EffectRequest { graphic_effect, place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 } }
+    EffectRequest {
+        graphic_effect,
+        place: EffectPlace::Unit {
+            unit: crate::ids::UnitHandle::from_u64(unit),
+            keeps_unit,
+            tag_point: 0,
+            goal_index: 0,
+        },
+    }
 }
 
 pub(crate) fn emit_unit_effect(

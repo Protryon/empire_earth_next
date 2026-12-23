@@ -177,7 +177,7 @@ mod tests {
         links.set_media_slot(MediaSlot::AcknowledgeFirst, 101);
         links.set_media_slot(MediaSlot::AcknowledgeSecond, 102);
         links.set_media_slot(MediaSlot::SelectionFirst, 103);
-        world.units_mut().get_mut(id).unwrap().unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
+        world.units_mut().get_mut(id).unwrap().unit.mStats = Some(upgrade);
         assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(101));
         let remote = LocalCue {
             source: GroupCue::Command { unit, cue: crate::units::selection::Sound::Acknowledgement },

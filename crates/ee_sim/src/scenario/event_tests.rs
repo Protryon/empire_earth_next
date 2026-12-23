@@ -593,7 +593,7 @@ fn standalone_conversion_targets_only_the_attached_seat_and_respects_retained_pu
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 1;
     player.objects.mTechnologies = Some(tree);
-    player.objects.upgrades = vec![upgrade, upgrade];
+    player.objects.upgrades = vec![upgrade.raw_u64(), upgrade.raw_u64()];
     world.set_player(slot, player);
     let actor = EventActor::from_tree(&world, tree, None);
     let change = EeScenarioEvEffect { mUnitClass: 0, mNewUnitClass: 1, ..effect(19, 0) };
@@ -619,7 +619,7 @@ fn conversion_uses_live_class_links_even_for_unplaced_players_and_stale_slots() 
     let class_handle = world.unit_classes_mut().insert(id, class);
     let handle = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![handle, handle];
+    player.objects.upgrades = vec![handle.raw_u64(), handle.raw_u64()];
     let player = world.register_unplaced_player(player);
     let source = ClassTarget { player, unit_type: 0 };
     assert_eq!(world.convert_levels(source, 1), (Some(class_handle), 203));
@@ -745,7 +745,7 @@ fn model_progress_comes_from_the_same_class_and_a_live_upgrade() {
     let class_id = crate::ids::ClassId::new(3);
     let class = world.unit_classes_mut().insert(class_id, crate::world::UnitClass::new());
     let upgrade = crate::world::UnitClassUpgrade::new(Some(class_id));
-    let upgrade = StatsHandle::from_u64(world.register_upgrade(upgrade)).unwrap();
+    let upgrade = world.register_upgrade(upgrade);
     let mut u = Box::new(crate::world::Unit::new(true));
     u.unit.mUnitClass = Some(class_id);
     u.complex.mAnimation = 4;
@@ -867,7 +867,7 @@ fn event_edits_use_the_owned_class_and_projectile_and_preserve_the_last_name() {
     shot.fields.mAcceleration = 2.;
     world.unit_classes_mut().insert(projectile, shot);
     let handle = world.register_upgrade(UnitClassUpgrade::new(Some(own)));
-    let slot = crate::ids::StatsHandle::from_u64(handle);
+    let slot = Some(handle);
     world.set_velocity(slot, 2.);
     world.set_range(slot, 8.);
     let fields = world.fields(slot).unwrap();
@@ -1146,7 +1146,7 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let slot = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![0, 0, upgrade];
+    player.objects.upgrades = vec![0, 0, upgrade.raw_u64()];
     world.set_player(slot, player);
     let handle = world.player_key(slot).unwrap();
     let effect = EeScenarioEvEffect { mUnitClass: 0, mKind: 6, ..Default::default() };
@@ -1160,11 +1160,11 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
     assert_eq!(media.model.map(NonZeroUsize::get), Some(171));
     assert_eq!(target().read(&world, Some(handle)).unwrap().model.map(NonZeroUsize::get), Some(191));
     assert_eq!(media.target.class.handle, class_handle);
-    assert_eq!(Some(media.upgrade), crate::ids::StatsHandle::from_u64(upgrade));
+    assert_eq!(Some(media.upgrade), Some(upgrade));
     assert!(media.target.active.is_none()); // Sparse class table, unit type 2 is outside its current range.
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), UnitClass::new());
     world.unit_classes_mut().insert(crate::ids::ClassId::new(2), UnitClass::new());
-    assert_eq!(target().read(&world, Some(handle)).unwrap().target.active, crate::ids::StatsHandle::from_u64(upgrade));
+    assert_eq!(target().read(&world, Some(handle)).unwrap().target.active, Some(upgrade));
     world.native_restore = true;
     let run = |world: &mut crate::World, kind, run_on_load| {
         let context = world.event_context(Some(handle), 1);
@@ -1172,7 +1172,7 @@ fn event_media_uses_the_class_type_slot_and_requires_a_player_tree() {
         let row = EeScenarioEvEffect { mKind: kind, mRunOnLoad: run_on_load, ..effect };
         EventStep { key: 0, enabled: true, effect: Some(row) }.prepare(world, context, 1000).action
     };
-    assert!(matches!(run(&mut world, 6, 1), EventAction::UnitModel(_, m) if m.upgrade.raw_u64() == upgrade));
+    assert!(matches!(run(&mut world, 6, 1), EventAction::UnitModel(_, m) if m.upgrade == upgrade));
     assert!(matches!(run(&mut world, 6, 0), EventAction::Return(9)));
     assert!(matches!(run(&mut world, 15, 1), EventAction::Return(9)));
     world.player_mut(slot).unwrap().objects.upgrades[2] = 0;
@@ -1191,7 +1191,7 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     world.upgrade_mut(stats).unwrap().fields.mAttack = 12.;
     let before = upgrade_bytes(&world.upgrade(stats).unwrap().fields);
     let mut player = Box::new(Player::new());
-    player.objects.upgrades = vec![stats];
+    player.objects.upgrades = vec![stats.raw_u64()];
     let player = world.register_unplaced_player(player);
     let effect = EeScenarioEvEffect { mUnitClass: 0, mOffset: 3., ..effect(2, 1) };
     assert_eq!(world.attribute_classes(PlayerHandle::fixture(1), &effect), [Some(handle)]);
@@ -1221,7 +1221,7 @@ fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
     world.unit_classes_mut().insert(id, class);
     let [_, present] = [0, 1].map(|_| world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id))));
     let mut player = Box::new(crate::world::Player::new());
-    player.objects.upgrades = vec![0, present];
+    player.objects.upgrades = vec![0, present.raw_u64()];
     let player = world.register_unplaced_player(player);
     let store = world.tech_mut();
     let node = store.new_node(false);
@@ -1232,7 +1232,7 @@ fn an_event_button_changes_the_node_and_finds_the_players_present_upgrade() {
     fields.mButton = ButtonHandle::from_raw(10);
 
     let target = world.set_button(node, player, 1).expect("the class it makes");
-    assert_eq!(target.active, StatsHandle::from_u64(present));
+    assert_eq!(target.active, Some(present));
     assert_eq!(world.tech().fields(node).mButton.raw(), 20);
 }
 

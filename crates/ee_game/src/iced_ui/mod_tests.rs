@@ -4,6 +4,7 @@ use super::bridge::run_batch;
 use super::mailbox::{OpenedTexts, ScreenAction};
 use super::runtime::{MailboxClipboard, Runtime, Screen};
 use super::*;
+use crate::editor::editor_groups::EditorPage;
 
 #[test]
 fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() {
@@ -173,12 +174,11 @@ fn the_editor_sub_dialogs_cover_only_the_tabs_that_cover_the_game_view() {
     assert_eq!(editor_screen(false, true), ScreenId::EditorSubscreens);
     assert_eq!(editor_screen(false, false), ScreenId::ScenarioEditor);
     // the tabs that cover the game view (`editor_form.rs`: only Players and Instructions have `full_view: true`)
-    use crate::editor::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TERRAIN, TAB_UNITS};
-    for tab in [TAB_PLAYERS, TAB_INSTRUCTIONS] {
-        assert!(editor_subscreens::is_subscreen_tab(tab as usize));
+    for tab in [EditorPage::Players, EditorPage::Instructions] {
+        assert!(editor_subscreens::is_subscreen_tab(tab));
     }
-    for tab in [TAB_MAP, TAB_TERRAIN, TAB_UNITS] {
-        assert!(!editor_subscreens::is_subscreen_tab(tab as usize));
+    for tab in [EditorPage::Map, EditorPage::Terrain, EditorPage::Units] {
+        assert!(!editor_subscreens::is_subscreen_tab(tab));
     }
 }
 
@@ -435,11 +435,11 @@ fn nav_events_queued_from_a_callback_follow_the_existing_events() {
     let mut seen = Vec::new();
     dispatch_nav_events(|event| {
         seen.push(event);
-        if event == 7 {
+        if event == MenuEvent::Numbered(7) {
             queue_nav_event(23);
         }
     });
-    assert_eq!(seen, [7, 11, 23]);
+    assert_eq!(seen, [7, 11, 23].map(MenuEvent::Numbered));
     dispatch_nav_events(|_| panic!("already delivered"));
 }
 
@@ -555,7 +555,8 @@ fn screen_action_click_sound_classification() {
     use crate::menu::settings_model::SettingsAct;
     let settings_action = |control, act| ScreenAction::Menu(MenuAction::Settings(settings::Action::new(control, act)));
     assert!(settings_action(18, SettingsAct::Click).plays_click_sound());
-    assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(1)).plays_click_sound());
+    assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(crate::menu::main_game_options::OptionsEvent::Resign))
+        .plays_click_sound());
     assert!(ScreenAction::Menu(MenuAction::SaveLoadEvent(1)).plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::SetEditText { control: 1, text: "hi".into() }).plays_click_sound());
     assert!(!settings_action(settings::CTL_MUSIC_VOLUME, SettingsAct::Range(50)).plays_click_sound());
@@ -622,8 +623,8 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         fn list_lines(&mut self, _control: u32) -> Vec<String> {
             Vec::new()
         }
-        fn active_tab_index(&mut self) -> usize {
-            0
+        fn active_page(&mut self) -> EditorPage {
+            EditorPage::Map
         }
     }
     impl editor_subscreens::EditorSubscreensHost for StubEditorHost {
@@ -636,8 +637,8 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         fn list_lines(&mut self, _control: u32) -> Vec<String> {
             Vec::new()
         }
-        fn active_tab_index(&mut self) -> usize {
-            5
+        fn active_page(&mut self) -> EditorPage {
+            EditorPage::Players
         }
     }
     impl editor_triggers::EditorTriggersHost for StubEditorHost {
@@ -768,8 +769,8 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn list_lines(&mut self, _control: u32) -> Vec<String> {
             vec!["Item 1".into()]
         }
-        fn active_tab_index(&mut self) -> usize {
-            2
+        fn active_page(&mut self) -> EditorPage {
+            EditorPage::Terrain
         }
     }
     impl editor_subscreens::EditorSubscreensHost for StubHost {
@@ -782,8 +783,8 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn list_lines(&mut self, _control: u32) -> Vec<String> {
             vec!["Item 1".into()]
         }
-        fn active_tab_index(&mut self) -> usize {
-            5
+        fn active_page(&mut self) -> EditorPage {
+            EditorPage::Players
         }
     }
     impl editor_triggers::EditorTriggersHost for StubHost {
@@ -833,12 +834,12 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     struct RealStringHost {
         seen: BTreeSet<u32>,
         missing: Vec<u32>,
-        active_tab: usize,
+        active_tab: EditorPage,
     }
 
     impl RealStringHost {
         fn new() -> Self {
-            Self { seen: BTreeSet::new(), missing: Vec::new(), active_tab: 0 }
+            Self { seen: BTreeSet::new(), missing: Vec::new(), active_tab: EditorPage::Map }
         }
 
         fn resolve(&mut self, id: u32) -> String {
@@ -870,7 +871,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn is_checked(&mut self, _control: u32) -> bool {
             false
         }
-        fn active_tab_index(&mut self) -> usize {
+        fn active_page(&mut self) -> EditorPage {
             self.active_tab
         }
     }
@@ -885,7 +886,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn list_lines(&mut self, _control: u32) -> Vec<String> {
             Vec::new()
         }
-        fn active_tab_index(&mut self) -> usize {
+        fn active_page(&mut self) -> EditorPage {
             self.active_tab
         }
     }
@@ -1067,12 +1068,24 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn push(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
         fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
         fn switch_to(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
-        fn set_open_event(&mut self, _form: u32, _event: u32, _sim_world: &mut ee_sim::World) {}
+        fn set_open_event(
+            &mut self,
+            _form: u32,
+            _event: crate::menu::menu_event::MenuEvent,
+            _sim_world: &mut ee_sim::World,
+        ) {
+        }
         fn edit_text(&mut self, _control: u32) -> Vec<u8> {
             Vec::new()
         }
         fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
-        fn set_close_event(&mut self, _form: u32, _event: u32, _sim_world: &mut ee_sim::World) {}
+        fn set_close_event(
+            &mut self,
+            _form: u32,
+            _event: crate::menu::menu_event::MenuEvent,
+            _sim_world: &mut ee_sim::World,
+        ) {
+        }
         fn open_form(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
@@ -1190,9 +1203,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             false
         }
         fn set_checked(&mut self, _: u32, _: bool) {}
-        fn set_toggle_event(&mut self, _: u32, _: u32) {}
-        fn set_click_event(&mut self, _: u32, _: u32) {}
-        fn set_right_click_event(&mut self, _: u32, _: u32) {}
+        fn set_toggle_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
+        fn set_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
+        fn set_right_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn change_resource(&mut self, _: u32, _: u32, _: u32, _: bool) {}
         fn send_stance(&mut self, _: u32, _: bool) {}
         fn send_custom_chat(&mut self, _: u32, _: bool) {}
@@ -1232,7 +1245,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
         fn show_briefing(&mut self, _: &mut ee_sim::World) {}
         fn exit_game(&mut self, _: &mut ee_sim::World) {}
-        fn post_event(&mut self, _: u32) {}
+        fn post_event(&mut self, _: crate::menu::menu_event::MenuEvent) {}
 
         // (paused in an editor test: the menu asks for its Unpause and Return to Editor strings)
         fn resign(&mut self) {}
@@ -1270,12 +1283,17 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
         fn stop_options_blinking(&mut self) {}
         fn clear_hot_keys(&mut self) {}
-        fn add_hot_key(&mut self, _: u32, _: u32) {}
-        fn set_button_event(&mut self, _: crate::menu::main_game_options::Button, _: u32) {}
+        fn add_hot_key(&mut self, _: u32, _: crate::menu::main_game_options::OptionsEvent) {}
+        fn set_button_event(
+            &mut self,
+            _: crate::menu::main_game_options::Button,
+            _: crate::menu::main_game_options::OptionsEvent,
+        ) {
+        }
         fn show_button(&mut self, _: crate::menu::main_game_options::Button, _: bool) {}
         fn set_button_text(&mut self, _: crate::menu::main_game_options::Button, _: &[u8]) {}
         fn set_button_help(&mut self, _: crate::menu::main_game_options::Button, _: u32) {}
-        fn ask(&mut self, _: &[u8], _: u32) {}
+        fn ask(&mut self, _: &[u8], _: crate::menu::main_game_options::OptionsEvent) {}
         fn message(&mut self, _: &[u8]) {}
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
@@ -1452,7 +1470,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
 
     // Runtime Snapshot::read / Texts::read across the iced screens:
     // 1. Scenario Editor main shell (all 7 form tabs + EDITOR_TABS & TOOLBAR_BUTTONS help strings)
-    for tab in 0..7 {
+    for tab in EditorPage::ALL {
         host.active_tab = tab;
         let _ = scenario_editor::Snapshot::read(&mut host);
     }
@@ -1464,7 +1482,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     // 2. Scenario Editor sub-screens (Map, Players, Areas, Instructions, Groups, Tech)
-    for tab in 0..7 {
+    for tab in EditorPage::ALL {
         host.active_tab = tab;
         let _ = editor_subscreens::Snapshot::read(&mut host, sim_world);
     }
@@ -1515,7 +1533,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     crate::menu::main_game_options::dispatch(
         &mut host,
         &state,
-        crate::menu::main_game_options::EE_SCREENS_GO_OPEN,
+        crate::menu::main_game_options::OptionsEvent::Open,
         sim_world,
     );
     let _ = pause_menu::Texts::read(&mut host, &Default::default(), sim_world);
@@ -2222,14 +2240,14 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
 fn fixture_world_events_use_the_action_for_their_screen() {
     use crate::editor::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO as play;
     let cancel = crate::hud::main_game::MainGameEvent::CancelMode;
-    use crate::menu::main_game_options::EE_SCREENS_GO_RETURN_TO_EDITOR_YES as resume;
+    let resume = crate::menu::main_game_options::OptionsEvent::ReturnToEditorYes;
     use actions::{EditorAction, InGameAction};
     assert_eq!(
         fixture_world_action(FORM_MAIN_GAME, cancel.number()),
         Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::MainGameEvent(cancel))))
     );
     assert_eq!(
-        fixture_world_action(FORM_MAIN_GAME, resume),
+        fixture_world_action(FORM_MAIN_GAME, resume.number()),
         Some(ScreenAction::InGame(InGameAction::Hud(hud::Action::OptionsEvent(resume))))
     );
     assert_eq!(

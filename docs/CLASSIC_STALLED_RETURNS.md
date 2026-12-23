@@ -5,6 +5,10 @@ It ordered 27 survivors home at minute 76. By minute 131,
 all 27 were still on the return trip. Another attack could
 only begin once the commander released this group.
 
+The [follow-up](CLASSIC_HOME_ORDERS.md) keeps the normal
+route for three minutes. It also tests the change with
+the Town Center crew fix in 32 full games.
+
 ## Which destination did the army receive?
 
 The [earlier return rule](CLASSIC_ARMY_RETURNS.md)

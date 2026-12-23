@@ -2671,7 +2671,7 @@ pub(crate) mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mHitPoints = health;
-            unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+            unit.unit.mStats = Some(world.register_upgrade(stats));
             world.units_mut().insert(unit, false)
         };
         let (worker_id, worker) = insert(20, 2, 650);
@@ -2831,7 +2831,7 @@ pub(crate) mod tests {
         stats.fields.mMaxHitPoints = 250;
         let mut part = Box::new(crate::world::Unit::new(true));
         part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        part.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        part.unit.mStats = Some(world.register_upgrade(stats));
         part.unit.mUnitClass = Some(key);
         let (part_key, target) = world.units_mut().insert(part, false);
         let mut mine = Box::new(crate::world::Unit::new(true));

@@ -1,6 +1,6 @@
 //! Dispatch editor commands to the live form without a control entity.
 
-use crate::ui_runtime::{cpp_events::ScreenEvent, game_event::UiEvent};
+use crate::ui_runtime::{cpp_events::ScreenEvent, game_event::UiEvent, world_form::FormKey};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 
@@ -8,6 +8,7 @@ use crate::commands::game_actions::ActionKind;
 use crate::commands::game_actions_ffi::{set_camera_unit, set_location};
 use crate::editor::editor_calls as calls;
 use crate::editor::editor_form::FormCommand;
+use crate::editor::editor_groups::{EditorPage, TabKey};
 use crate::editor::editor_object::ObjectMode;
 use crate::editor::editor_tscreen::TriggerCommand;
 use crate::editor::editor_tscreen_ffi::TriggerPages;
@@ -17,20 +18,17 @@ use crate::editor::scenario_editor::{EditorAction, SeHost};
 use crate::gamecpp::game_actions_cpp_host::{ga_new, with_fields};
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 
-const TAB_UNITS: u32 = 3;
-const TAB_TRIGGERS: u32 = 4;
-const TAB_PLAYERS: u32 = 5;
 const IDS_SAVE_SCENARIO_BEFORE_EXITING: i64 = 10014;
 
-/// The live editor form.
-struct Editor(usize);
+/// The editor form, or the current one without a form.
+struct Editor(Option<FormKey>);
 
 impl Editor {
-    fn tab(&self, tab: u32) -> usize {
-        calls::segr_tab(calls::tab_group(self.0, tab))
+    fn tab(&self, page: EditorPage) -> Option<TabKey> {
+        crate::editor::editor_form_ffi::tab(self.0, page)
     }
     fn pages<R: Default>(&self, call: impl FnOnce(&TriggerPages) -> R) -> R {
-        calls::with_trigger_pages(self.tab(TAB_TRIGGERS), call).unwrap_or_default()
+        calls::with_trigger_pages(self.tab(EditorPage::Triggers), call).unwrap_or_default()
     }
 }
 
@@ -46,7 +44,7 @@ fn center_camera(
 
 impl SeHost for Editor {
     fn trigger_tab(&mut self, command: TriggerCommand, sim_world: &mut ee_sim::World) {
-        calls::send_trigger(self.tab(TAB_TRIGGERS), command, sim_world);
+        calls::send_trigger(self.tab(EditorPage::Triggers), command, sim_world);
     }
     fn toggle_debug_ids(&mut self, sim_world: &mut ee_sim::World) {
         let Some(manager) = crate::editor::editor_world::current_manager(sim_world) else { return };
@@ -92,23 +90,23 @@ impl SeHost for Editor {
     }
 
     fn reselect_unit_type(&mut self, sim_world: &mut ee_sim::World) {
-        send_unit_event(self.tab(TAB_UNITS), UnitEvent::Reselect, sim_world);
+        send_unit_event(self.tab(EditorPage::Units), UnitEvent::Reselect, sim_world);
     }
     fn fill_tech_lists(&mut self, sim_world: &mut ee_sim::World) {
-        calls::with_players(self.tab(TAB_PLAYERS), |tab, h| tab.fill_tech_lists(h, sim_world));
+        calls::with_players(self.tab(EditorPage::Players), |tab, h| tab.fill_tech_lists(h, sim_world));
     }
     fn rebuild_tech_lists(&mut self, sim_world: &mut ee_sim::World) {
-        calls::with_players(self.tab(TAB_PLAYERS), |tab, h| tab.rebuild_tech_lists(h, sim_world));
+        calls::with_players(self.tab(EditorPage::Players), |tab, h| tab.rebuild_tech_lists(h, sim_world));
     }
     fn home_rotation(&mut self, sim_world: &mut ee_sim::World) {
-        let Some(owner) = crate::editor::editor_form_ffi::editor_owner(0) else { return };
+        let Some(owner) = crate::editor::editor_form_ffi::editor_owner(None) else { return };
         let mut turn = GeTransformation::IDENTITY;
         crate::gamecpp::camera_io::set_view_turn(&turn, false, sim_world, owner);
         turn.set_orientation(RotationOrder::Ypr, core::f32::consts::FRAC_PI_4, -0.610_865_24, 0.0);
         crate::gamecpp::camera_io::set_offset_turn(&turn, false, sim_world, owner);
     }
     fn open_civ_builder(&mut self) -> i32 {
-        if let Some(form) = crate::ui_runtime::world_form::FormKey::from_word(self.0) {
+        if let Some(form) = self.0 {
             crate::ui_runtime::ui_objects_ffi::post_editor_civ_builder(form);
         }
         0
@@ -121,7 +119,7 @@ impl SeHost for Editor {
         crate::ui_runtime::ui_objects::in_scenario_editor()
     }
     fn post_load_event(&mut self, screen: u32, sim_world: &mut ee_sim::World) {
-        let event = UiEvent::new(ScreenEvent::Screen(screen));
+        let event = UiEvent::new(ScreenEvent::Screen(screen.into()));
         calls::run_form_command(FormCommand::PostLoad(event), sim_world);
     }
     fn post_action(&mut self, action: EditorAction, sim_world: &mut ee_sim::World) {
@@ -149,12 +147,12 @@ impl SeHost for Editor {
 }
 
 /// One of the editor's events and its result; `None` for another form's.
-pub(crate) fn dispatch(form: usize, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
+pub(crate) fn dispatch(form: Option<FormKey>, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
     crate::editor::scenario_editor::dispatch(&mut Editor(form), event, sim_world)
 }
 
 /// Repeated clicks on the same row still center the camera.
-pub(crate) fn select_object_unit(form: usize, line: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn select_object_unit(form: Option<FormKey>, line: u32, sim_world: &mut ee_sim::World) {
     let mut valid = false;
     crate::editor::editor_form_ffi::update_model(form, |m| {
         if (line as usize) < m.object_fields.unit_labels.len() {
@@ -168,7 +166,7 @@ pub(crate) fn select_object_unit(form: usize, line: u32, sim_world: &mut ee_sim:
 }
 
 /// Mode changes can come from an entry load, the editor or a replay.
-pub(crate) fn select_object_mode(form: usize, mode: ObjectMode, sim_world: &mut ee_sim::World) {
+pub(crate) fn select_object_mode(form: Option<FormKey>, mode: ObjectMode, sim_world: &mut ee_sim::World) {
     let on_map = mode == ObjectMode::Map;
     if Editor(form).object_on_map() == on_map {
         return;

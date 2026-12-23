@@ -1,13 +1,15 @@
 //! Registered editor models outlive any synchronous callback that borrowed them.
 
 use super::EditorForm;
+use crate::editor::editor_groups::{EditorPage, TabKey};
+use crate::ui_runtime::world_form::FormKey;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub(crate) struct EditorRegistry(Mutex<State>);
 
 struct State {
-    by_form: BTreeMap<usize, Arc<EditorForm>>,
+    by_form: BTreeMap<FormKey, Arc<EditorForm>>,
     current: Option<Arc<EditorForm>>,
 }
 
@@ -22,7 +24,7 @@ impl EditorRegistry {
 
     pub(crate) fn register(
         &self,
-        shell: usize,
+        shell: FormKey,
         #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
         session: Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) -> Arc<EditorForm> {
@@ -42,29 +44,32 @@ impl EditorRegistry {
         self.state().current.clone()
     }
 
-    /// Editor commands with a form key target its own tabs. Global commands
-    /// use the current editor while the world stack is still opening it.
-    pub(crate) fn tab_group(&self, shell: usize, tab: u32) -> usize {
+    /// The tab `page` of the editor `form`. A command without a form means the current editor, also while
+    /// the world stack is still opening it.
+    pub(crate) fn tab(&self, form: Option<FormKey>, page: EditorPage) -> Option<TabKey> {
         let state = self.state();
-        let editor = if shell == 0 { state.current.as_ref() } else { state.by_form.get(&shell) };
-        editor.map_or(0, |form| form.get(super::EE_SCREENS_SEFM_GROUP + tab))
+        let editor = match form {
+            Some(form) => state.by_form.get(&form),
+            None => state.current.as_ref(),
+        };
+        Some(editor?.tab(page))
     }
 
     /// Hold the lock for a snapshot so destruction cannot change its source.
-    pub(crate) fn read<T>(&self, shell: usize, read: impl FnOnce(&EditorForm) -> T) -> Option<T> {
+    pub(crate) fn read<T>(&self, shell: FormKey, read: impl FnOnce(&EditorForm) -> T) -> Option<T> {
         let state = self.state();
         Some(read(state.by_form.get(&shell)?))
     }
 
     /// A lifecycle or input callback can switch tabs and reenter the registry.
-    pub(crate) fn dispatch<T>(&self, shell: usize, callback: impl FnOnce(&EditorForm) -> T) -> Option<T> {
+    pub(crate) fn dispatch<T>(&self, shell: FormKey, callback: impl FnOnce(&EditorForm) -> T) -> Option<T> {
         let editor = self.state().by_form.get(&shell)?.clone();
         Some(callback(&editor))
     }
 
     /// Stop new dispatch before releasing actions. Release callbacks still need
     /// the current editor and can install another one before returning.
-    pub(crate) fn destroy(&self, shell: usize, release: impl FnOnce(&EditorForm)) -> Option<()> {
+    pub(crate) fn destroy(&self, shell: FormKey, release: impl FnOnce(&EditorForm)) -> Option<()> {
         let editor = self.state().by_form.remove(&shell)?;
         release(&editor);
         let mut state = self.state();
@@ -79,44 +84,48 @@ impl EditorRegistry {
 mod tests {
     use super::*;
 
+    fn form(key: usize) -> FormKey {
+        FormKey::from_word(key).unwrap()
+    }
+
     #[test]
     fn keyed_commands_never_fall_through_to_another_editors_tab() {
         let registry = EditorRegistry::new();
-        let slot = super::super::EE_SCREENS_SEFM_GROUP + 1;
-        registry.register(12, Default::default()).set(slot, 71);
-        registry.register(13, Default::default()).set(slot, 83);
-        assert_eq!(registry.tab_group(12, 1), 71);
-        assert_eq!(registry.tab_group(0, 1), 83);
-        registry.destroy(12, |_| {}).unwrap();
-        assert_eq!(registry.tab_group(12, 1), 0);
-        assert_eq!(registry.tab_group(13, 1), 83);
+        let page = EditorPage::Elevation;
+        registry.register(form(12), Default::default());
+        registry.register(form(13), Default::default());
+        assert_eq!(registry.tab(Some(form(12)), page), Some(TabKey { form: form(12), page }));
+        assert_eq!(registry.tab(None, page), Some(TabKey { form: form(13), page }));
+        registry.destroy(form(12), |_| {}).unwrap();
+        assert_eq!(registry.tab(Some(form(12)), page), None);
+        assert_eq!(registry.tab(Some(form(13)), page), Some(TabKey { form: form(13), page }));
     }
 
     #[test]
     fn replacing_an_editor_during_release_preserves_the_replacement_and_running_callback() {
         let registry = EditorRegistry::new();
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
-        let old = Arc::downgrade(&registry.register(12, session.clone()));
+        let old = Arc::downgrade(&registry.register(form(12), session.clone()));
         registry
-            .dispatch(12, |editor| {
+            .dispatch(form(12), |editor| {
                 registry
-                    .destroy(12, |released| {
+                    .destroy(form(12), |released| {
                         assert!(core::ptr::eq(editor, released));
-                        assert_eq!(registry.read(12, EditorForm::shell), None);
+                        assert_eq!(registry.read(form(12), EditorForm::shell), None);
                         assert!(Arc::ptr_eq(&old.upgrade().unwrap(), &registry.current().unwrap()));
-                        registry.register(12, Default::default());
+                        registry.register(form(12), Default::default());
                     })
                     .unwrap();
                 assert!(core::ptr::eq(editor, old.upgrade().unwrap().as_ref()));
                 assert!(Arc::ptr_eq(&editor.session, &session));
                 assert!(!Arc::ptr_eq(&registry.current().unwrap().session, &session));
-                assert_eq!(registry.read(12, EditorForm::shell), Some(12));
+                assert_eq!(registry.read(form(12), EditorForm::shell), Some(form(12)));
             })
             .unwrap();
         assert!(old.upgrade().is_none());
-        assert_eq!(registry.current().unwrap().shell(), 12);
-        registry.destroy(12, |_| {}).unwrap();
+        assert_eq!(registry.current().unwrap().shell(), form(12));
+        registry.destroy(form(12), |_| {}).unwrap();
         assert!(registry.current().is_none());
-        assert_eq!(registry.destroy(12, |_| panic!("released twice")), None);
+        assert_eq!(registry.destroy(form(12), |_| panic!("released twice")), None);
     }
 }

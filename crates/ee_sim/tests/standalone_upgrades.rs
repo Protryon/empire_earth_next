@@ -31,7 +31,7 @@ fn bind(world: &mut World) -> [u64; 2] {
         class.fields.mUnitType = u32::from(kind);
         class.fields.mIsComplex = 1;
         world.unit_classes_mut().insert(id, class);
-        world.register_upgrade(UnitClassUpgrade::new(Some(id)))
+        world.register_upgrade(UnitClassUpgrade::new(Some(id))).raw_u64()
     });
     // One shared definition, one seat-specific record and sparse holes.
     for id in [player(1), player(3)] {

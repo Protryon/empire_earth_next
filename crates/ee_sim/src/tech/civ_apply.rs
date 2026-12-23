@@ -573,9 +573,9 @@ mod class_upgrade_tests {
         let handle = w.register_upgrade(upgrade);
         let mut player = Box::new(Player::new());
         player.objects.upgrades = vec![0; 8];
-        player.objects.upgrades[7] = handle;
+        player.objects.upgrades[7] = handle.raw_u64();
         let player = w.register_unplaced_player(player);
-        (w, player.raw_u64(), handle)
+        (w, player.raw_u64(), handle.raw_u64())
     }
 
     #[test]
@@ -605,7 +605,7 @@ mod class_upgrade_tests {
         let mut replacement = UnitClassUpgrade::new(Some(ClassId::new(1)));
         replacement.fields.mAttack = 7.;
         let new = w.register_upgrade(replacement);
-        w.player_by_handle_mut(player).unwrap().objects.upgrades[7] = new;
+        w.player_by_handle_mut(player).unwrap().objects.upgrades[7] = new.raw_u64();
         update.apply_in(&mut w);
         let up = &w.upgrade(new).unwrap().fields;
         assert_eq!((up.mGatherTimes[6], up.mGatherTimes[5]), (12, 0));

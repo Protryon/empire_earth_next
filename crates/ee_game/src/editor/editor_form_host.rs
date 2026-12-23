@@ -5,8 +5,9 @@ use crate::editor::editor_events::QuickFile;
 use crate::editor::editor_form::stage::{self, EditorStage};
 use crate::editor::editor_form::*;
 use crate::editor::editor_form_ffi::editor_owner;
-use crate::editor::editor_groups::TAB_UNITS;
+use crate::editor::editor_groups::{EditorPage, TabKey};
 use crate::editor::editor_groups_ffi;
+use crate::editor::editor_selt::queue::LoaderId;
 use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
 use crate::editor::editor_world::current_manager;
@@ -14,13 +15,15 @@ use crate::rts::render_objects;
 use crate::sim_world::WorldCell;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 use crate::ui_runtime::game_event::UiEvent;
-use crate::ui_runtime::{ui_objects, world_form};
+use crate::ui_runtime::ui_objects;
+use crate::ui_runtime::world_form::{self, FormKey};
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, ResultCode as _};
 use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeRectangle, GeTransformation};
+use ee_sim::ids::UnitHandle;
 use ee_sim::world::camera_targets::CameraTargets;
 use ee_sim::world::game_hooks::SharedWorld;
 
@@ -33,12 +36,12 @@ const EDITOR_PITCH: f32 = -0.610_865_24;
 
 /// The current editor's owner, or the user interface's.
 fn owner_or_ui() -> Option<&'static WorldCell> {
-    editor_owner(0).or_else(|| ui_objects::ui().map(|ui| ui.owner))
+    editor_owner(None).or_else(|| ui_objects::ui().map(|ui| ui.owner))
 }
 
 impl TabHost for Host {
-    fn group_call(&mut self, group: usize, call: GroupCall, sim_world: &mut ee_sim::World) {
-        editor_groups_ffi::dispatch(group, call, sim_world);
+    fn group_call(&mut self, tab: TabKey, call: GroupCall, sim_world: &mut ee_sim::World) {
+        editor_groups_ffi::dispatch(tab, call, sim_world);
     }
     fn set_full_view(&mut self, full: bool) {
         if full {
@@ -59,38 +62,42 @@ impl EditorFormHost for Host {
     fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World) {
         Ffi.action_dereference(action, sim_world);
     }
-    fn delete_tab_group(&mut self, group: usize, sim_world: &mut ee_sim::World) {
-        editor_groups_ffi::remove(group, sim_world);
+    fn make_tab(&mut self, tab: TabKey, index: &mut u32, sim_world: &mut ee_sim::World) {
+        crate::gamecpp::startup::select_editor_font(tab.page >= EditorPage::Units);
+        editor_groups_ffi::create(tab, index, sim_world);
+    }
+    fn delete_tab(&mut self, tab: TabKey, sim_world: &mut ee_sim::World) {
+        editor_groups_ffi::remove(tab, sim_world);
     }
     fn player_changed(&mut self, sim_world: &mut ee_sim::World) {
         crate::editor::editor_form_ffi::player_changed(sim_world);
     }
 
-    fn unit_id(&mut self, unit: usize, sim_world: &ee_sim::World) -> u32 {
-        if editor_owner(0).is_none() {
+    fn unit_id(&mut self, unit: UnitHandle, sim_world: &ee_sim::World) -> u32 {
+        if editor_owner(None).is_none() {
             return u32::MAX;
         }
-        sim_world.units().get_by_handle(unit as u64).map_or(u32::MAX, |u| u.rts.mUnitID)
+        sim_world.units().get_by_handle(unit.raw_u64()).map_or(u32::MAX, |u| u.rts.mUnitID)
     }
-    fn carries_cargo(&mut self, unit: usize, sim_world: &ee_sim::World) -> bool {
-        if editor_owner(0).is_none() {
+    fn carries_cargo(&mut self, unit: UnitHandle, sim_world: &ee_sim::World) -> bool {
+        if editor_owner(None).is_none() {
             return false;
         }
         let units = sim_world.units();
-        let Some(unit) = units.get_by_handle(unit as u64).filter(|u| u.rts.mTileNode.is_some()) else {
+        let Some(unit) = units.get_by_handle(unit.raw_u64()).filter(|u| u.rts.mTileNode.is_some()) else {
             return false;
         };
         let Some(complex) = unit.unit.mComplexUnit.and_then(|id| units.get(id)) else { return false };
         complex.complex.mCargoRoom as i64 > 0 || !complex.complex.mCargo.is_empty()
     }
-    fn show_cargo(&mut self, group: usize, shown: bool, sim_world: &mut ee_sim::World) {
-        send_unit_event(editor_groups_ffi::initialized(group), UnitEvent::ShowCargo(shown), sim_world);
+    fn show_cargo(&mut self, tab: TabKey, shown: bool, sim_world: &mut ee_sim::World) {
+        send_unit_event(Some(tab), UnitEvent::ShowCargo(shown), sim_world);
     }
-    fn show_status(&mut self, group: usize, unit: usize, sim_world: &mut ee_sim::World) {
-        send_unit_event(editor_groups_ffi::initialized(group), UnitEvent::ShowUnit(unit), sim_world);
+    fn show_status(&mut self, tab: TabKey, unit: Option<UnitHandle>, sim_world: &mut ee_sim::World) {
+        send_unit_event(Some(tab), UnitEvent::ShowUnit(unit), sim_world);
     }
 
-    fn post_to_loader(&mut self, thread: usize, post: LoadPost, sim_world: &mut ee_sim::World) {
+    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost, sim_world: &mut ee_sim::World) {
         // (the loaded object stays referenced for the thread)
         use crate::editor::editor_selt::LoadJob;
         let job = match post {
@@ -103,13 +110,13 @@ impl EditorFormHost for Host {
                 LoadJob::ShowLoaded(object)
             }
         };
-        crate::editor::editor_selt_direct::post(thread, job, sim_world);
+        crate::editor::editor_selt_direct::post(loader, job, sim_world);
     }
     fn in_editor(&mut self) -> bool {
         ui_objects::in_scenario_editor()
     }
     fn open_camera(&mut self, sim_world: &mut ee_sim::World) {
-        if let Some(owner) = editor_owner(0) {
+        if let Some(owner) = editor_owner(None) {
             crate::gamecpp::camera_io::set_mode(EDITOR_CAMERA_MODE, sim_world, owner);
         }
         if let Some(owner) = owner_or_ui() {
@@ -121,19 +128,19 @@ impl EditorFormHost for Host {
                 ee_sim::units::uu_cases::set_sight_updates_in(owner, false, sim_world);
             }
         }
-        if let Some(owner) = editor_owner(0) {
+        if let Some(owner) = editor_owner(None) {
             let mut turn = GeTransformation::IDENTITY;
             turn.set_orientation(RotationOrder::Ypr, EDITOR_YAW, EDITOR_PITCH, 0.0);
             crate::gamecpp::camera_io::set_offset_turn(&turn, false, sim_world, owner);
             crate::gamecpp::camera_io::set_changed(owner);
         }
     }
-    fn open_form(&mut self, shell: usize, sim_world: &mut ee_sim::World) {
+    fn open_form(&mut self, shell: FormKey, sim_world: &mut ee_sim::World) {
         if let Some(manager) = current_manager(sim_world).and_then(|id| sim_world.scenario_mut().manager_mut(id)) {
             manager.fields.mIsMovingCamera = false;
         }
         crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world);
-        if let Some(form) = world_form::get_by_key(shell) {
+        if let Some(form) = world_form::get(shell) {
             form.open();
         }
     }
@@ -177,10 +184,8 @@ impl EditorFormHost for Host {
         opened.code()
     }
 
-    fn mark(&mut self, form: &EditorForm, unit: usize, change: SelectionChange, sim_world: &mut ee_sim::World) {
-        if unit == 0 {
-            return;
-        }
+    fn mark(&mut self, form: &EditorForm, unit: UnitHandle, change: SelectionChange, sim_world: &mut ee_sim::World) {
+        let unit = unit.raw();
         crate::gamecpp::records::with_unit_mut_in(
             unit,
             |u| {
@@ -204,7 +209,7 @@ impl EditorFormHost for Host {
     fn open_world(
         &mut self,
         camera: &CameraTargets,
-        players: usize,
+        players: TabKey,
         scroll: usize,
         sim_world: &mut ee_sim::World,
     ) -> [f32; 4] {
@@ -215,20 +220,15 @@ impl EditorFormHost for Host {
         owner: &'static WorldCell,
         preview: std::sync::Arc<ee_sim::app::ghosts::GhostPreview>,
         _sim_world: &mut ee_sim::World,
-    ) -> usize {
+    ) -> Option<LoaderId> {
         crate::editor::editor_selt_direct::new(owner, preview)
     }
-    fn handle(&mut self, request: EditorHandle<'_>, sim_world: &mut ee_sim::World) -> usize {
-        match request {
-            EditorHandle::Tab { shell, group, index } => {
-                crate::gamecpp::startup::select_editor_font(group >= TAB_UNITS);
-                editor_groups_ffi::create(group, shell, index, sim_world)
-            }
-            EditorHandle::QuickAction => crate::editor::editor_more_direct::editor_quick_action(false),
-            EditorHandle::Unit(id) => {
-                editor_owner(0).map_or(0, |_| ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
-            }
-        }
+    fn quick_action(&mut self) -> usize {
+        crate::editor::editor_more_direct::editor_quick_action(false)
+    }
+    fn unit(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
+        editor_owner(None)?;
+        UnitHandle::from_raw(ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id))
     }
 
     /// Preserve platform text-mode output for the trigger report.
@@ -244,7 +244,7 @@ impl EditorFormHost for Host {
         if !crate::ui_runtime::uit_globals::sh_has_user_interface() {
             return false;
         }
-        crate::ui_host::ui14a_direct::sh_post_select_tab(tab.flag as u8, tab.group as i32);
+        crate::ui_host::ui14a_direct::sh_post_select_tab(tab.flag as u8, tab.page.index() as i32);
         true
     }
     fn shortcut(
@@ -306,8 +306,8 @@ impl EditorStage for Stage {
     fn fade_in(&mut self) {
         render_objects::post_fade_in(0);
     }
-    fn refresh_players(&mut self, players: usize, sim_world: &mut ee_sim::World) {
-        crate::editor::editor_calls::with_players(players, |tab, h| tab.refresh(h, sim_world));
+    fn refresh_players(&mut self, players: TabKey, sim_world: &mut ee_sim::World) {
+        crate::editor::editor_calls::with_players(Some(players), |tab, h| tab.refresh(h, sim_world));
     }
     fn pause_sounds(&mut self) {
         Ffi.music_pause();
@@ -343,7 +343,7 @@ impl EditorStage for Stage {
     }
     fn restore_camera(&mut self, sim_world: &mut ee_sim::World) {
         let mode = crate::gamecpp::records::with_settings(|s| s.mZoomStyle);
-        if let Some(owner) = editor_owner(0) {
+        if let Some(owner) = editor_owner(None) {
             crate::gamecpp::camera_io::set_mode(mode, sim_world, owner);
             crate::gamecpp::camera_io::set_changed(owner);
         }

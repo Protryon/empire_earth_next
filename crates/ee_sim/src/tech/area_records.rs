@@ -54,12 +54,7 @@ impl ModifierGraphic {
         use crate::world::effects::{EffectPlace, EffectRequest};
         crate::world::outputs::MediaRequest::effect(EffectRequest {
             graphic_effect: self.graphic.raw() as u64,
-            place: EffectPlace::Unit {
-                unit: UnitHandle::opt_u64(self.unit),
-                keeps_unit: false,
-                tag_point: 0,
-                goal_index: 0,
-            },
+            place: EffectPlace::Unit { unit: self.unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
         })
         .submit(owner, sim_world);
     }
@@ -1647,7 +1642,12 @@ mod tests {
         owner.update(|sim_world| graphic.show(owner, sim_world));
         let request = EffectRequest {
             graphic_effect: 7,
-            place: EffectPlace::Unit { unit: unit.as_handle(), keeps_unit: false, tag_point: 0, goal_index: 0 },
+            place: EffectPlace::Unit {
+                unit: crate::ids::UnitHandle::from_u64(unit.as_handle()),
+                keeps_unit: false,
+                tag_point: 0,
+                goal_index: 0,
+            },
         };
         assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
         unit.complex.mAffectingAreaEffects.items[2] = replacement;
@@ -1722,7 +1722,7 @@ mod tests {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mAreaEffectScale = 1.5;
         let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        unit.unit.mStats = Some(world.register_upgrade(stats));
         let (_, handle) = world.units_mut().insert_unit(unit, false);
 
         let template = EeAreaEffectTemplateFields { mRadius: 4., ..Default::default() };

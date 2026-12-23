@@ -206,7 +206,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     let (id0, h0, id1, h1, stats) = owner.update(|w| {
         w.set_player(player_id, sim_player);
         w.unit_classes_mut().insert(class_id, class);
-        let stats = ee_sim::ids::StatsHandle::from_raw(w.register_upgrade(stats) as usize);
+        let stats = Some(w.register_upgrade(stats));
         u0.unit.mStats = stats;
         u1.unit.mStats = stats;
         u0.complex.mCommand = Some(ee_sim::units::script::fixture_command(w, 6003));

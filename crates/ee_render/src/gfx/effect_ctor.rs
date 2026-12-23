@@ -161,12 +161,8 @@ fn launch_projectile(
         ProjectileLaunch::Shot { .. } => attach(token, e, to, g, kind, false, sim_world),
     }
     let place = match args.entry {
-        EffectEntry::BetweenUnits => {
-            EffectPlace::BetweenUnits { from: UnitHandle::opt_u64(from), to: UnitHandle::opt_u64(to) }
-        }
-        EffectEntry::UnitToPoint => {
-            EffectPlace::UnitToPoint { unit: UnitHandle::opt_u64(from), at: args.at, goal_index: args.goal_index }
-        }
+        EffectEntry::BetweenUnits => EffectPlace::BetweenUnits { from, to },
+        EffectEntry::UnitToPoint => EffectPlace::UnitToPoint { unit: from, at: args.at, goal_index: args.goal_index },
         _ => unreachable!("projectile entry"),
     };
     let request = EffectRequest { graphic_effect: effect_reads::graphic_handle(g) as u64, place };

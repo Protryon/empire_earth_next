@@ -13,7 +13,7 @@
 //! campaign's `EEApplyCivilizationFile` stays C++ (the simulation's; the server's upgrade request is gamecpp message.rs').
 
 use std::num::NonZeroU32;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use ee_sim::tech::civ_file::Civilization;
 
@@ -86,6 +86,11 @@ pub struct LevelValues {
 
 /// The civilization tables and the language, as the upgrade lists read them.
 pub trait CivCatalog {
+    /// The edited civilization, whose costs an upgrade's line shows. Each reader keeps the edit it started with, even
+    /// when another callback closes the form or opens a new edit.
+    fn edited(&mut self) -> Option<Arc<Editable>> {
+        None
+    }
     /// `gResource->GetString`.
     fn string(&mut self, id: i32) -> LangString;
     /// The value as `IDS_FORMAT_PERCENT_6_2G` prints it.
@@ -236,6 +241,9 @@ pub trait CivGame: CivCatalog {
 pub trait CbHost: CivGame + Sized {
     /// The builder's forms, for `f`. `f` must not reach the screen stack.
     fn forms<R>(&mut self, f: impl FnOnce(&mut CivBuilderForms) -> R) -> R;
+    /// The edited civilization (the original's `gEditableCivilization`): made by the builder's open paths, dropped by
+    /// the builder form's close event and the world's reset.
+    fn set_edited(&mut self, edit: Option<Arc<Editable>>);
     /// The form of the top screen of all, when it is a model-backed one.
     fn top_form(&mut self) -> Option<i64>;
     /// One of the builder's forms pushed, then its open event.
@@ -259,53 +267,22 @@ pub trait CbHost: CivGame + Sized {
 }
 
 /// The builder's state: the original's globals (the last saved file's name, the two sounds, whether the builder
-/// paused the game, whether the players using the saved file reload it, whether the upgrade lists are read-only,
-/// whether a premade civilization was loaded). Locked only around its own reads and writes.
+/// paused the game, whether the upgrade lists are read-only, whether a premade civilization was loaded, whether the
+/// next accepted name is an unchanged civilization's save). It lives with the forms' model, which outlives a screen.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CbState {
     pub last_file: Vec<u8>,
     pub buy_sound: u32,
     pub refused_sound: u32,
     pub paused: bool,
-    pub reload_players: bool,
     pub locked: bool,
     pub premade_loaded: bool,
+    pub naming_a_save: bool,
 }
 
-static STATE: Mutex<CbState> = Mutex::new(CbState {
-    last_file: Vec::new(),
-    buy_sound: 0,
-    refused_sound: 0,
-    paused: false,
-    reload_players: false,
-    locked: false,
-    premade_loaded: false,
-});
-
-pub(crate) fn state() -> CbState {
-    STATE.lock().unwrap().clone()
-}
-
-fn with_state<R>(f: impl FnOnce(&mut CbState) -> R) -> R {
-    f(&mut STATE.lock().unwrap())
-}
-
-/// The edited civilization (the original's `gEditableCivilization`): made by the builder's open paths and the
-/// campaign's save, deleted by the builder form's close event, the campaign and the world's reset.
-static EDITABLE: Mutex<Option<Arc<Editable>>> = Mutex::new(None);
-
-/// Each reader retains the edit it started with even when another callback
-/// closes the form or opens a new edit.
-pub(crate) fn editable() -> Option<Arc<Editable>> {
-    EDITABLE.lock().unwrap().clone()
-}
-
-pub(crate) fn set_editable(e: Editable) {
-    *EDITABLE.lock().unwrap() = Some(Arc::new(e));
-}
-
-pub(crate) fn free_editable() {
-    *EDITABLE.lock().unwrap() = None;
+/// `f` of what the builder keeps.
+fn with_state<H: CbHost, R>(h: &mut H, f: impl FnOnce(&mut CbState) -> R) -> R {
+    h.forms(|m| f(&mut m.state))
 }
 
 // ---------------------------------------------------------------------------------------------- the files
@@ -414,7 +391,7 @@ fn hide_points<H: CbHost>(h: &mut H) {
 /// `CivBuilderFillUpgradeLists`: the bought list the civilization's upgrades, the available one every other; both
 /// selectable unless the lists are read-only (the bought list first, as the original).
 fn fill_upgrade_lists<H: CbHost>(h: &mut H, upgrades: &[u32], sim_world: &ee_sim::World) {
-    let selectable = !state().locked;
+    let selectable = !with_state(h, |s| s.locked);
     h.with_list(UpgradeList::Bought, |h, list| {
         civ_list::set_civilization_upgrades(h, list, upgrades, sim_world);
         list.upgrades_only = selectable;
@@ -444,8 +421,8 @@ fn show_edit_points<H: CbHost>(h: &mut H, e: &Editable, sim_world: &ee_sim::Worl
 /// `CivBuilderSaveAs`: the civilization saved under the save dialog's typed name, which is remembered.
 pub fn save_as<H: CbHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
     let name = typed_name(h, NameField::File);
-    let r = save_civilization(h, &name, false, sim_world);
-    with_state(|s| s.last_file = name);
+    let r = save_civilization(h, &name, sim_world);
+    with_state(h, |s| s.last_file = name);
     r
 }
 
@@ -469,7 +446,7 @@ fn show_file_dialog<H: CbHost>(h: &mut H, dialog: FileDialog, sim_world: &mut ee
 /// `CivBuilderShowSaveDialog`: the save dialog with the last saved file's name (or the civilization's).
 fn show_save_dialog<H: CbHost>(h: &mut H, sim_world: &mut ee_sim::World) {
     show_file_dialog(h, FileDialog::Save, sim_world);
-    let last = state().last_file;
+    let last = with_state(h, |s| s.last_file.clone());
     let text = if last.is_empty() { get_name(h) } else { last };
     set_typed_name(h, NameField::File, &text);
 }
@@ -570,38 +547,39 @@ pub fn set_blinking<H: CivGame>(h: &mut H, blinking: bool) {
 /// `CivBuilderMoveToBought` / `CivBuilderMoveToAvailable`: the move, then the button sound.
 fn move_to<H: CbHost>(h: &mut H, way: Move, upgrade: Option<NonZeroU32>, sim_world: &ee_sim::World) {
     move_upgrade(h, way, upgrade, sim_world);
-    h.play_sound(state().buy_sound);
+    let sound = with_state(h, |s| s.buy_sound);
+    h.play_sound(sound);
 }
 
 // ---------------------------------------------------------------------------------------------- the files unit's
 
 /// `CivBuilderCanChange`.
 fn can_change<H: CivGame>(h: &mut H, sim_world: &ee_sim::World) -> bool {
-    editable().is_some_and(|e| e.can_change(h, sim_world))
+    h.edited().is_some_and(|e| e.can_change(h, sim_world))
 }
 
 /// `CivBuilderClose`: a game the builder paused resumed, the edits applied when asked, the form closed, the
 /// sounds unloaded.
 fn close<H: CbHost>(h: &mut H, apply: bool, sim_world: &mut ee_sim::World) {
-    if state().paused {
+    if with_state(h, |s| s.paused) {
         h.unpause();
     }
     if apply {
-        if let Some(e) = editable() {
+        if let Some(e) = h.edited() {
             e.apply(h, sim_world);
         }
     }
     h.close_top_form();
-    let s = state();
-    h.unload_sound(s.buy_sound);
-    h.unload_sound(s.refused_sound);
+    let (buy, refused) = with_state(h, |s| (s.buy_sound, s.refused_sound));
+    h.unload_sound(buy);
+    h.unload_sound(refused);
 }
 
 /// `CivBuilderLoadSounds`: the buy/sell and refused sounds; whether both loaded.
-fn load_sounds<H: CivGame>(h: &mut H) -> bool {
+fn load_sounds<H: CbHost>(h: &mut H) -> bool {
     let buy = h.load_sound(BuilderSound::Moved);
     let refused = h.load_sound(BuilderSound::Refused);
-    with_state(|s| {
+    with_state(h, |s| {
         s.buy_sound = buy;
         s.refused_sound = refused;
     });
@@ -620,25 +598,35 @@ fn user_directory<H: CivGame>(h: &mut H) -> Vec<u8> {
 const OVERWRITE_CLOSE: bool = false;
 
 /// `CivBuilderSaveCivilization`: a premade civilization's file name refused; an existing file's overwrite asked
-/// first (unless `overwrite`); else written.
-pub fn save_civilization<H: CbHost>(h: &mut H, name: &[u8], overwrite: bool, sim_world: &mut ee_sim::World) -> i32 {
-    if !overwrite {
-        if let Some(message) = h.reserved_name_message(name, sim_world) {
-            h.message(&message);
-            return ERROR_INVALID_NAME;
-        }
+/// first; else written.
+fn save_civilization<H: CbHost>(h: &mut H, name: &[u8], sim_world: &mut ee_sim::World) -> i32 {
+    if let Some(message) = h.reserved_name_message(name, sim_world) {
+        h.message(&message);
+        return ERROR_INVALID_NAME;
     }
-    let directory = user_directory(h);
-    h.set_file_directory(&directory);
-    let mut file = name.to_vec();
-    file.extend_from_slice(b".civ");
-    h.set_file_name(&file);
-    if h.open_file(FileAccess::Read) == 0 && !overwrite {
+    if open_saved_file(h, name) == 0 {
         ask(h, IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE, CivQuestion::Overwrite, 0)
     } else {
-        write_civilization(h, !overwrite, sim_world);
+        write_civilization(h, true, sim_world);
         0
     }
+}
+
+/// The current player's civilization written to the user's file `name`, over the one that is there. The end of a
+/// campaign's scenario saves it from the physics thread: the civilization the player may be editing meanwhile is not
+/// touched.
+pub fn save_player_civilization<H: CivGame>(h: &mut H, name: &[u8], sim_world: &mut ee_sim::World) {
+    let edit = Editable::of_player(h, sim_world);
+    open_saved_file(h, name);
+    write_edit(h, Some(&edit), sim_world);
+}
+
+/// The saved file made the user's file `name` and opened for reading; 0 when it is there.
+fn open_saved_file<H: CivGame>(h: &mut H, name: &[u8]) -> i32 {
+    let directory = user_directory(h);
+    h.set_file_directory(&directory);
+    h.set_file_name(&[name, b".civ"].concat());
+    h.open_file(FileAccess::Read)
 }
 
 /// A question asked when the language has its text -> the lookup's result.
@@ -650,41 +638,48 @@ fn ask<H: CivGame>(h: &mut H, text: i32, question: CivQuestion, form: i64) -> i3
     string.error
 }
 
-/// `CivBuilderWriteCivilization`: the edited civilization written to the file (the keyed text, or the legacy form
-/// when an upgrade has no key), the players using that file told to reload it, an error shown; the builder's form
-/// closed after a clean write when asked (`close`).
+/// `CivBuilderWriteCivilization`: the edited civilization written to the file; the builder's form closed after a clean
+/// write when asked (`close`).
 fn write_civilization<H: CbHost>(h: &mut H, close: bool, sim_world: &mut ee_sim::World) {
+    let edit = h.edited();
+    if write_edit(h, edit.as_deref(), sim_world) && close {
+        h.close_top_form();
+    }
+}
+
+/// An edit written to the file (the keyed text, or the legacy form when an upgrade has no key), the scenario editor's
+/// players using that file told to reload it, an error shown. Whether it was written.
+fn write_edit<H: CivGame>(h: &mut H, edit: Option<&Editable>, sim_world: &mut ee_sim::World) -> bool {
     let file = h.file_name();
     let mut message = Vec::new();
     let closed = h.close_file() == 0;
     h.delete_file();
     if closed {
         let error = match h.create_file() {
-            0 => write_new_file(h, sim_world).err(),
+            0 => write_new_file(h, edit, sim_world).err(),
             ERROR_INVALID_NAME => Some(IDS_INVALID_FILE_NAME),
             _ => Some(IDS_ERROR_CREATING_FILE),
         };
         if let Some(id) = error {
             message = h.string(id).text;
             h.delete_file();
-        } else if state().reload_players {
+        } else if edit.is_some_and(Editable::is_of_scenario_editor) {
             h.reload_players(&file, sim_world);
         }
     }
     h.close_file();
     if !message.is_empty() {
         h.message(&message);
-    } else if close {
-        h.close_top_form();
     }
+    message.is_empty()
 }
 
-/// The edited civilization into the file just created; `Err` with the message's string.
-fn write_new_file<H: CivGame>(h: &mut H, sim_world: &ee_sim::World) -> Result<(), i32> {
+/// The edit into the file just created; `Err` with the message's string.
+fn write_new_file<H: CivGame>(h: &mut H, edit: Option<&Editable>, sim_world: &ee_sim::World) -> Result<(), i32> {
     if h.open_file(FileAccess::Write) != 0 {
         return Err(IDS_ERROR_SAVING_FILE);
     }
-    let (name, upgrades) = editable().map(|e| (e.name(), e.copy_upgrade_ids(h, sim_world))).unwrap_or_default();
+    let (name, upgrades) = edit.map(|e| (e.name(), e.copy_upgrade_ids(h, sim_world))).unwrap_or_default();
     let bytes = keyed_text(h, &name, &upgrades, sim_world).unwrap_or_else(|| legacy_file(&name, &upgrades));
     if h.write_file(&bytes) != 0 {
         return Err(IDS_ERROR_SAVING_FILE);
@@ -705,11 +700,11 @@ fn load_civilization<H: CbHost>(h: &mut H, name: &[u8], sim_world: &ee_sim::Worl
         Ok(civilization) => civilization,
         Err(error) => return error,
     };
-    if let Some(e) = editable() {
+    if let Some(e) = h.edited() {
         e.reset_to_start(h, sim_world);
         e.set_name(&civilization.name);
     }
-    with_state(|s| s.premade_loaded = true);
+    with_state(h, |s| s.premade_loaded = true);
     return_all_upgrades(h, sim_world);
     for u in civilization.upgrades {
         buy_upgrade(h, NonZeroU32::new(u), sim_world);
@@ -718,10 +713,9 @@ fn load_civilization<H: CbHost>(h: &mut H, name: &[u8], sim_world: &ee_sim::Worl
 }
 
 /// `CivBuilderEditCurrentCivilization`: the current player's civilization edited.
-pub fn edit_current_civilization<H: CivGame>(h: &mut H, sim_world: &ee_sim::World) {
-    let civ = h.player_civilization(sim_world);
-    let player = h.player_id(sim_world);
-    set_editable(Editable::new(h, civ, player, None, sim_world));
+fn edit_current_civilization<H: CbHost>(h: &mut H, sim_world: &ee_sim::World) {
+    let edit = Editable::of_player(h, sim_world);
+    h.set_edited(Some(Arc::new(edit)));
 }
 
 /// The builder's open event's flags: the buttons shown, the points hidden.
@@ -750,19 +744,19 @@ impl OpenButtons {
 fn open_form<H: CbHost>(h: &mut H, camera: &ee_render::camera::GameCamera, sim_world: &mut ee_sim::World) -> i32 {
     let hidden = OpenButtons::default();
     let buttons = if h.player_civilization(sim_world).is_none() {
-        with_state(|s| s.locked = false);
+        with_state(h, |s| s.locked = false);
         OpenButtons { exit: true, load: true, save: true, ..hidden }
     } else if camera.free() {
-        with_state(|s| {
+        with_state(h, |s| {
             s.locked = false;
             s.premade_loaded = false;
         });
         OpenButtons { exit: true, load: true, save: true, hide_points: true, ..hidden }
     } else {
         let locked = h.civilization_locked(sim_world);
-        with_state(|s| s.locked = locked);
+        with_state(h, |s| s.locked = locked);
         if h.can_buy_civilization(sim_world) {
-            with_state(|s| s.premade_loaded = false);
+            with_state(h, |s| s.premade_loaded = false);
             let was_open = h.civilization_chosen(sim_world);
             h.set_civilization_locked(sim_world);
             if was_open {
@@ -779,7 +773,7 @@ fn open_form<H: CbHost>(h: &mut H, camera: &ee_render::camera::GameCamera, sim_w
     if !load_sounds(h) {
         return ERROR_FAILED;
     }
-    let Some(e) = editable() else { return ERROR_FAILED };
+    let Some(e) = h.edited() else { return ERROR_FAILED };
     let upgrades = e.civilization_upgrades(h, sim_world);
     fill_upgrade_lists(h, &upgrades, sim_world);
     let name = h.campaign_name(sim_world).unwrap_or_else(|| e.name());
@@ -804,9 +798,9 @@ fn show_load<H: CbHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
 }
 
 /// The game paused for the builder; `Err` with the pause's result when the builder may not open.
-fn pause_for_builder<H: CivGame>(h: &mut H) -> Result<(), i32> {
+fn pause_for_builder<H: CbHost>(h: &mut H) -> Result<(), i32> {
     let r = h.pause();
-    with_state(|s| s.paused = r == 0);
+    with_state(h, |s| s.paused = r == 0);
     if matches!(r, 0 | 2 | 9) {
         Ok(())
     } else {
@@ -825,7 +819,6 @@ pub fn edit_civilization<H: CbHost>(
         return r;
     }
     edit_current_civilization(h, sim_world);
-    with_state(|s| s.reload_players = false);
     let r = open_form(h, camera, sim_world);
     if r == 0 {
         h.set_civilization_chosen(sim_world);
@@ -844,8 +837,8 @@ pub(crate) fn create_civilization<H: CbHost>(
     if let Err(r) = pause_for_builder(h) {
         return r;
     }
-    set_editable(Editable::new(h, Some(civ), 0, Some(camera.free()), sim_world));
-    with_state(|s| s.reload_players = matches!(civ, CivSource::Editor(_)));
+    let edit = Editable::new(h, Some(civ), 0, Some(camera.free()), sim_world);
+    h.set_edited(Some(Arc::new(edit)));
     open_form(h, camera, sim_world)
 }
 
@@ -862,12 +855,13 @@ fn buy_upgrade<H: CbHost>(h: &mut H, upgrade: Option<NonZeroU32>, sim_world: &ee
             None => return ERROR_FAILED,
         },
     };
-    let Some(e) = editable() else { return 0 };
+    let Some(e) = h.edited() else { return 0 };
     if e.add_upgrade(h, chosen, sim_world) {
         move_to(h, Move::Buy, upgrade, sim_world);
         show_edit_points(h, &e, sim_world);
     } else {
-        h.play_sound(state().refused_sound);
+        let sound = with_state(h, |s| s.refused_sound);
+        h.play_sound(sound);
     }
     0
 }
@@ -879,7 +873,7 @@ fn return_upgrade<H: CbHost>(h: &mut H, sim_world: &ee_sim::World) -> i32 {
         return ERROR_FAILED;
     }
     let Some(upgrade) = selected_upgrade(h, UpgradeList::Bought) else { return ERROR_FAILED };
-    let Some(e) = editable() else { return ERROR_FAILED };
+    let Some(e) = h.edited() else { return ERROR_FAILED };
     if e.civilization_upgrades(h, sim_world).contains(&upgrade) {
         return ERROR_FAILED;
     }
@@ -901,13 +895,13 @@ fn delete_selected<H: CbHost>(h: &mut H, form: i64) {
 /// `CivBuilderAcceptChanges`: the builder closed, a changed civilization applied (an unchanged one named from the
 /// campaign's map, else "Custom Civilization" unless a premade one was loaded).
 fn accept_changes<H: CbHost>(h: &mut H, sim_world: &mut ee_sim::World) {
-    let e = editable();
+    let e = h.edited();
     let choices = can_change(h, sim_world) && e.as_ref().is_some_and(|e| e.has_choices(h, sim_world));
     if let Some(e) = e.filter(|e| choices && e.is_unchanged(h, sim_world)) {
         if let Some(name) = h.campaign_name(sim_world) {
             set_name(h, &name);
             e.set_name(&name);
-        } else if !state().premade_loaded {
+        } else if !with_state(h, |s| s.premade_loaded) {
             e.set_name(&h.string(IDS_CUSTOM_CIVILIZATION).text);
         }
     }
@@ -971,14 +965,14 @@ impl<H: CbHost> CivBuilderHost for BuilderEvent<H> {
         selected_file(&mut self.host, dialog).ok_or(NoFile::NoSelection)
     }
     fn set_name_from_civilization(&mut self) -> i32 {
-        let name = editable().map(|e| e.name()).unwrap_or_default();
+        let name = self.host.edited().map(|e| e.name()).unwrap_or_default();
         self.set_name(&name)
     }
     fn close_form(&mut self) -> i32 {
         self.host.close_top_form()
     }
     fn is_unchanged(&mut self, sim_world: &ee_sim::World) -> bool {
-        editable().is_some_and(|e| e.is_unchanged(&mut self.host, sim_world))
+        self.host.edited().is_some_and(|e| e.is_unchanged(&mut self.host, sim_world))
     }
     fn save_name_selected(&mut self) -> i32 {
         save_name_selected(&mut self.host)
@@ -994,7 +988,7 @@ impl<H: CbHost> CivBuilderHost for BuilderEvent<H> {
         0
     }
     fn is_locked(&mut self) -> bool {
-        state().locked
+        with_state(&mut self.host, |s| s.locked)
     }
     fn buy(&mut self, sim_world: &ee_sim::World) -> i32 {
         buy_upgrade(&mut self.host, None, sim_world)
@@ -1003,7 +997,7 @@ impl<H: CbHost> CivBuilderHost for BuilderEvent<H> {
         return_upgrade(&mut self.host, sim_world)
     }
     fn points_left(&mut self) -> u32 {
-        editable().map_or(0, |e| e.points_left())
+        self.host.edited().map_or(0, |e| e.points_left())
     }
     fn ask_accept(&mut self) -> i32 {
         ask(&mut self.host, IDS_YOU_HAVE_NOT_SPENT_ALL, CivQuestion::Accept, self.form)
@@ -1015,7 +1009,7 @@ impl<H: CbHost> CivBuilderHost for BuilderEvent<H> {
         ask(&mut self.host, IDS_ARE_YOU_SURE_YOU_WANT_TO_DELETE, CivQuestion::Delete, self.form)
     }
     fn clean_up(&mut self) {
-        free_editable();
+        self.host.set_edited(None);
     }
     fn show_button(&mut self, button: BuilderButton, shown: bool) {
         self.host.forms(|m| m.set_shown(FORM_BUILDER, button.control(), shown));
@@ -1023,8 +1017,11 @@ impl<H: CbHost> CivBuilderHost for BuilderEvent<H> {
     fn hide_points(&mut self) {
         hide_points(&mut self.host);
     }
+    fn set_naming_a_save(&mut self, on: bool) -> bool {
+        with_state(&mut self.host, |s| std::mem::replace(&mut s.naming_a_save, on))
+    }
     fn set_civilization_name(&mut self, name: &[u8]) {
-        if let Some(e) = editable() {
+        if let Some(e) = self.host.edited() {
             e.set_name(name);
         }
     }

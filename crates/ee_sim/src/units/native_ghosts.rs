@@ -90,7 +90,7 @@ mod tests {
             class.fields.mIsComplex = i32::from(complex);
             let id = ClassId::new(index as u16);
             world.unit_classes_mut().insert(id, class);
-            player.objects.upgrades[id.index()] = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
+            player.objects.upgrades[id.index()] = world.register_upgrade(UnitClassUpgrade::new(Some(id))).raw_u64();
         }
         world.set_player(owner, player);
         let attacker = SavedUnitId::from_parts(owner, 8);

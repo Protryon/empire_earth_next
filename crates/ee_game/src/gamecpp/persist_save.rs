@@ -7,7 +7,6 @@
 #![allow(non_snake_case)]
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison)]
 
-use super::state::StagedGame;
 use crate::sim_world::ReleasedWorld;
 
 use ee_base::fs::FileHandle;
@@ -190,13 +189,9 @@ fn new_spec() -> ee_base::fs::spec::TempSpec {
 }
 
 /// `EEGameState::SetScenarioManager`: the old manager deleted, the new one stored.
-pub(super) fn set_scenario(state: StagedGame, manager: P, sim_world: &mut ee_sim::World) {
-    let st = state.address();
-    super::app_direct_ops::st_delete_scenario(
-        crate::gamecpp::records::state_record(st).mScenarioManager as P,
-        sim_world,
-    );
-    crate::gamecpp::records::edit_state(st, |r| r.mScenarioManager = manager);
+pub(super) fn set_scenario(manager: P, sim_world: &mut ee_sim::World) {
+    super::app_direct_ops::st_delete_scenario(sim_world.staged_game.fields.mScenarioManager as P, sim_world);
+    sim_world.staged_game.fields.mScenarioManager = manager;
 }
 
 /// An `FSChunk` the save or the load uses (player/tech round 11: its Rust state alone, was a C++ `new FSChunk` and a
@@ -459,11 +454,10 @@ fn reload_into_game(
     world: &mut ReleasedWorld<'_>,
     owner: &'static crate::sim_world::WorldCell,
 ) -> i64 {
-    let state = StagedGame::current();
     let launch = world.command(|sim_world| {
         sim_world.world_record.mLoadingSavedGame = true;
-        super::state::clear(owner, state, sim_world);
-        let launch = load_state(state, file, sim_world, owner);
+        super::state::clear(owner, sim_world);
+        let launch = load_state(file, sim_world, owner);
         if launch.is_none() {
             verify(
                 super::wstr::resource(error_message(), PS_KEESL_SAVE_GAME_INVALID) == PF_OK,
@@ -471,7 +465,7 @@ fn reload_into_game(
                 c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK",
             );
             sim_world.world_record.mLoadingSavedGame = false;
-        } else if is_loaded_game(state) && crate::ui_runtime::ui_objects::editor_form().is_some() {
+        } else if sim_world.staged_game.fields.mIsLoadedGame && crate::ui_runtime::ui_objects::editor_form().is_some() {
             super::ui_editor_clear_selection(sim_world);
         }
         launch
@@ -480,19 +474,15 @@ fn reload_into_game(
     // What that edit has asked of the loader is delivered by now, and goes ahead of the wait's own message.
     crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
     world.command(|sim_world| {
-        if is_loaded_game(state) {
+        if sim_world.staged_game.fields.mIsLoadedGame {
             super::world::clear_g_world(owner, sim_world);
-            super::world::start_game(owner, state, launch, sim_world);
-            super::state::reset(state, sim_world);
+            super::world::start_game(owner, launch, sim_world);
+            super::state::reset(sim_world);
         }
         sim_world.world_record.mLoadingSavedGame = false;
         crate::mods::running::announce_beginning(true, sim_world);
     });
     PF_OK
-}
-
-fn is_loaded_game(state: StagedGame) -> bool {
-    crate::gamecpp::records::state_record(state.address()).mIsLoadedGame
 }
 
 /// SaveGameToFile: the game written into memory, then to the file (the old text twin deleted first), and "Game saved."
@@ -740,7 +730,6 @@ fn validate_tags(tags: &[i32]) -> Result<(), SaveError> {
 
 /// `EEGameStateLoader::Load`: a saved game or scenario file loaded into memory and the game state restored from it.
 pub(super) fn load_state(
-    state: StagedGame,
     file: FileHandle,
     sim_world: &mut ee_sim::World,
     world_cell: &'static crate::sim_world::WorldCell,
@@ -753,48 +742,43 @@ pub(super) fn load_state(
         return None;
     }
     Pf(file).close();
-    let result = load_game(owner, state, &mut memory, source, sim_world);
+    let result = load_game(owner, &mut memory, source, sim_world);
     Pf(memory.handle()).close();
     result
 }
 
 fn load_game(
     owner: &'static crate::sim_world::WorldCell,
-    state: StagedGame,
     memory: &mut super::persistent::MemFile,
     source: LoadSource,
     sim_world: &mut ee_sim::World,
 ) -> Option<super::state::Launch> {
-    let st = state.address();
     let header = super::persist_parts::Header::new(sim_world);
     // The destination owns every restored chunk and, on a reload,
     // the subsequent teardown and installation of the new game.
     let mut result = None;
-    super::state::initialize(state, sim_world);
+    super::state::initialize(sim_world);
     if crate::ui_runtime::ui_objects::in_scenario_editor() {
-        crate::gamecpp::records::edit_state(st, |r| r.mInScenarioEditor = true);
+        sim_world.staged_game.fields.mInScenarioEditor = true;
     }
     if super::persist_parts::load_save_header(&header, memory, sim_world) == PF_OK
         && misplaced_rows(&header, sim_world).is_empty()
     {
         // SAFETY: the header's versions
         let (hmaj, hmin) = header.read(|f| (f.mMajorVersion, f.mMinorVersion));
-        crate::gamecpp::records::edit_state(st, |r| r.mMajorVersion = hmaj as i32);
-        crate::gamecpp::records::edit_state(st, |r| r.mMinorVersion = hmin);
-        super::options::assign(owner, super::records::state_options_ptr(st), header.options(), sim_world);
+        sim_world.staged_game.fields.mMajorVersion = hmaj as i32;
+        sim_world.staged_game.fields.mMinorVersion = hmin;
+        super::options::assign(owner, super::records::state_options_ptr(), header.options(), sim_world);
         let tags = header.tags();
-        result = restore_persistents(owner, state, &tags, memory.handle(), source, sim_world).ok();
+        result = restore_persistents(owner, &tags, memory.handle(), source, sim_world).ok();
     }
     if result.is_none() {
         super::utilities::report_load_failure(c"Load game file is corrupt.", false, None, sim_world);
-        super::state::clear(owner, state, sim_world);
+        super::state::clear(owner, sim_world);
         // port: the failed load's teardown done (EE-SIM ends its wait for the game with it: a clean failure)
         ee_base::error::debug_out(b"EE load failure: Load game file is corrupt.\n");
     }
-    {
-        let value = result.is_some();
-        crate::gamecpp::records::edit_state(st, |r| r.mIsLoadedGame = value)
-    };
+    sim_world.staged_game.fields.mIsLoadedGame = result.is_some();
     result
 }
 
@@ -838,7 +822,6 @@ fn replace_restorable(
 /// progress bar advances; the first read error.
 fn restore_persistents(
     owner: &'static crate::sim_world::WorldCell,
-    state: StagedGame,
     tags: &[i32],
     file: FileHandle,
     source: LoadSource,
@@ -849,7 +832,6 @@ fn restore_persistents(
         teams: Vec::new(),
         pending_replants: Vec::new(),
     };
-    let st = state.address();
     // Keep the same destination for each chunk, including during partial
     // setup before the game has published any RTS records.
     let session = owner.shared();
@@ -860,64 +842,62 @@ fn restore_persistents(
         crate::ui_runtime::ui_objects::ui_set_load_progress(i as f32 / n as f32 * 0.4 + 0.1);
         match read_persistent(file, destination, sim_world)? {
             // `st->mChecksum = *chunk` (ESChecksum's operator=)
-            SaveChunk::Checksum(set) => super::records::edit_state_checksum(st, |dst| *dst = set),
-            SaveChunk::Seed(seed) => crate::gamecpp::records::edit_state(st, |r| r.mRandomSeed = seed as i32),
+            SaveChunk::Checksum(set) => sim_world.staged_game.checksum = set,
+            SaveChunk::Seed(seed) => sim_world.staged_game.fields.mRandomSeed = seed as i32,
             SaveChunk::Camera(point) => {
-                if crate::gamecpp::records::state_record(st).mMinorVersion > 0x42 {
-                    crate::gamecpp::records::edit_state(st, |r| r.mMapCenter = point);
+                if sim_world.staged_game.fields.mMinorVersion > 0x42 {
+                    sim_world.staged_game.fields.mMapCenter = point;
                 } else {
-                    default_map_center(state, sim_world);
+                    default_map_center(sim_world);
                 }
             }
-            SaveChunk::Object(chunk) => restore_object(owner, state, &chunk, sim_world),
-            SaveChunk::Players(players) => restore_players(state, &players, sim_world),
+            SaveChunk::Object(chunk) => restore_object(owner, &chunk, sim_world),
+            SaveChunk::Players(players) => restore_players(&players, sim_world),
             SaveChunk::World(chunk) => {
                 let mut world = chunk.snapshot;
                 launch.pending_replants = std::mem::take(&mut world.pending_replants);
                 tile_types = world.tile_types.take();
-                launch.teams = super::persist_world::restore_world(world, state);
+                launch.teams = super::persist_world::restore_world(world, sim_world);
             }
             SaveChunk::Calamities(helper) => {
                 let helper = *helper.expect("a chunk made for loading");
                 let helper = sim_world.calamity_helpers.insert(helper);
-                let old = crate::gamecpp::records::state_record(st).mCalamityHelper;
+                let old = sim_world.staged_game.fields.mCalamityHelper;
                 replace_restorable(
                     owner,
                     (old != 0).then_some(Restorable::Calamities(old)),
                     Restorable::Calamities(helper),
-                    |sim_world| super::state::set_calamity_helper(state, helper, sim_world),
+                    |sim_world| super::state::set_calamity_helper(helper, sim_world),
                     sim_world,
                 );
             }
             SaveChunk::Multiplayer(_) => {}
         }
     }
-    let state = crate::gamecpp::records::state_record(st);
+    let staged = sim_world.staged_game.fields;
     if let Some(types) = tile_types {
-        super::persist_world::install_tile_types(sim_world, state.mMap as u64, types);
+        super::persist_world::install_tile_types(sim_world, staged.mMap as u64, types);
     }
-    super::weather::restore_geometry(owner, state.mEnvironmentManager as P, state.mEffectManager as P, sim_world);
+    super::weather::restore_geometry(owner, staged.mEnvironmentManager, staged.mEffectManager, sim_world);
     Ok(launch)
 }
 
 /// The staged game takes the chunk's object in place of its own.
 fn restore_object(
     owner: &'static crate::sim_world::WorldCell,
-    state: StagedGame,
     chunk: &super::persistent::ObjectChunk,
     sim_world: &mut ee_sim::World,
 ) {
-    let st = state.address();
     let object = chunk.object;
     match chunk.kind {
         ObjectKind::Map => {
-            let old = crate::gamecpp::records::state_record(st).mMap as P;
+            let old = sim_world.staged_game.fields.mMap as P;
             super::app_direct_ops::st_delete_map(owner, old, sim_world);
-            crate::gamecpp::records::edit_state(st, |r| r.mMap = object);
+            sim_world.staged_game.fields.mMap = object;
         }
-        ObjectKind::Scenario => set_scenario(state, object, sim_world),
+        ObjectKind::Scenario => set_scenario(object, sim_world),
         ObjectKind::Effects => {
-            let old = crate::gamecpp::records::state_record(st).mEffectManager as P;
+            let old = sim_world.staged_game.fields.mEffectManager as P;
             replace_restorable(
                 owner,
                 (old != 0).then_some(Restorable::Effects(old)),
@@ -926,18 +906,18 @@ fn restore_object(
                     if old != 0 {
                         super::app_direct_ops::st_delete_effects(old, sim_world);
                     }
-                    crate::gamecpp::records::edit_state(st, |r| r.mEffectManager = object);
+                    sim_world.staged_game.fields.mEffectManager = object;
                 },
                 sim_world,
             );
         }
         ObjectKind::Environment => {
-            let old = crate::gamecpp::records::state_record(st).mEnvironmentManager as P;
+            let old = sim_world.staged_game.fields.mEnvironmentManager as P;
             replace_restorable(
                 owner,
                 (old != 0).then_some(Restorable::Environment(old)),
                 Restorable::Environment(object),
-                |sim_world| super::state::set_environment(owner, state, object, sim_world),
+                |sim_world| super::state::set_environment(owner, object, sim_world),
                 sim_world,
             );
         }
@@ -945,9 +925,8 @@ fn restore_object(
 }
 
 /// `EEGameState::SetDefaultMapCenter`: the camera centred on the middle of the map, if there is one.
-fn default_map_center(state: StagedGame, sim_world: &ee_sim::World) {
-    let st = state.address();
-    let map = crate::gamecpp::records::state_record(st).mMap as P;
+fn default_map_center(sim_world: &mut ee_sim::World) {
+    let map = sim_world.staged_game.fields.mMap as P;
     if map == 0 {
         return;
     }
@@ -958,38 +937,33 @@ fn default_map_center(state: StagedGame, sim_world: &ee_sim::World) {
     } as f32
         * 0.5;
     center += 0.5;
-    {
-        let value = Ge3DPoint::new(center, center, 0.0);
-        crate::gamecpp::records::edit_state(st, |r| r.mMapCenter = value)
-    };
+    sim_world.staged_game.fields.mMapCenter = Ge3DPoint::new(center, center, 0.0);
 }
 
 /// `EEGameStateLoader::RestorePlayers`: the loaded players moved into the game state (players past the slot count
 /// become closed loaded players) and, when hosting, the server slot given to the local player.
-fn restore_players(state: StagedGame, chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee_sim::World) {
+fn restore_players(chunk: &super::persist_parts::PlayerChunk, sim_world: &mut ee_sim::World) {
     // A chunk that was not loaded leaves the staged game without players and its local index unset.
     let Ok(local) = chunk.local_index() else { return };
-    let st = state.address();
     let max = chunk.fields.mMaxPlayers;
     let players = &chunk.players;
-    crate::gamecpp::records::edit_state(st, |r| {
-        r.mLocalPlayer = local;
-        r.mNumPlayersMade = max as i32;
-    });
-    let in_editor = crate::gamecpp::records::state_record(st).mInScenarioEditor;
-    sim_world.staged_roster.players.resize(if in_editor { players.len() } else { max as usize }, None);
+    let staged = &mut sim_world.staged_game.fields;
+    staged.mLocalPlayer = local;
+    staged.mNumPlayersMade = max as i32;
+    let in_editor = sim_world.staged_game.fields.mInScenarioEditor;
+    sim_world.staged_game.players.resize(if in_editor { players.len() } else { max as usize }, None);
     for (i, &pl) in players.iter().enumerate() {
         if in_editor || (i as u32) < max {
             super::state::player_set(i, pl, None, sim_world);
             continue;
         }
         if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
-            let staged = &mut sim_world.staged_roster;
+            let staged = &mut sim_world.staged_game;
             staged.closed.push(player);
             let retained: Vec<_> = staged.players.iter().flatten().map(|p| p.raw_u64()).collect();
             ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
         }
-        let options = crate::gamecpp::records::state_options_ptr(st);
+        let options = crate::gamecpp::records::state_options_ptr();
         crate::gamecpp::records::edit_options_player(super::global_objects::opt_slot(options, i as u32 - 1), |r| {
             r.mType = 4
         });

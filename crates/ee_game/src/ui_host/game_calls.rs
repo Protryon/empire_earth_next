@@ -2,6 +2,7 @@
 use crate::lobby::lobby_form::{
     LobbyPlayer, EE_SCREENS_LE_READ_LOCK, EE_SCREENS_LE_READ_UNLOCK, EE_SCREENS_LE_WRITE_LOCK,
 };
+use crate::menu::menu_event::MenuEvent;
 use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{
     Cpp, EeScreensShimFileOut as OutFile, EeScreensShimI32Out as OutI32, EeScreensShimOut as Out,
@@ -210,8 +211,9 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
     }
 }
 
-pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: u32) {
-    if event != 0 {
+pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: impl Into<MenuEvent>) {
+    let event = event.into();
+    if event != MenuEvent::Numbered(0) {
         let event = c.screen_event_new(ScreenEvent::Screen(event));
         c.post_event(event);
     }
@@ -527,12 +529,14 @@ pub(crate) fn ss_lock<C: Cpp + ?Sized>(c: &mut C, acquire: bool, sim_world: &mut
     }
 }
 
+/// The civilization chosen requested for the current player.
 pub(crate) fn pdcs_request<C: Cpp + ?Sized>(
     c: &mut C,
+    civilization: &ee_sim::tech::civ_file::Civilization,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    let request = c.civ_request_new(sim_world);
+    let request = c.civ_request_new(Text::of(&civilization.name), &civilization.upgrades, sim_world);
     if c.comms_multiplayer() {
         c.send_to_server(request);
     } else {

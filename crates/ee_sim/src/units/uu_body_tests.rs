@@ -802,7 +802,7 @@ fn health_world() -> (crate::World, u64) {
     world.unit_classes_mut().insert(class, row);
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
     world.upgrade_mut(upgrade).unwrap().fields.mMaxHitPoints = 200;
-    (world, upgrade)
+    (world, upgrade.raw_u64())
 }
 
 #[test]
@@ -927,7 +927,7 @@ fn the_class_graphic_follows_the_tile_size() {
         if p.objects.upgrades.len() <= slot {
             p.objects.upgrades.resize(slot + 1, 0);
         }
-        p.objects.upgrades[slot] = w.register_upgrade(stats);
+        p.objects.upgrades[slot] = w.register_upgrade(stats).raw_u64();
     }
     w.set_player(id, p);
     let mut class = crate::world::UnitClass::new();

@@ -777,7 +777,7 @@ mod tests {
         let (target, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(target);
-        part.unit.mStats = ee_sim::ids::StatsHandle::from_u64(handle);
+        part.unit.mStats = Some(handle);
         let (source, _) = world.units_mut().insert(part, false);
         assert_eq!(unit_power(&world, source), Some((target, 37)));
         world.remove_upgrade(handle);

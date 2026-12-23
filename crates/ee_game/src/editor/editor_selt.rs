@@ -8,6 +8,7 @@
 #[path = "editor_selt_queue.rs"]
 pub(crate) mod queue;
 use crate::ui_runtime::game_event::UiEvent;
+use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
 use ee_base::util::fp;
 use queue::{Command, Inbox};
@@ -25,9 +26,9 @@ pub enum Localization {
 }
 
 /// The trigger text's file, the scenario it belongs to and the dialogs. A file is one that `new_file` made.
-pub trait TextHost {
+pub(crate) trait TextHost {
     /// The name typed on the Instructions page.
-    fn typed_name(&mut self, form: usize) -> Vec<u8>;
+    fn typed_name(&mut self, form: Option<FormKey>) -> Vec<u8>;
     /// The file `name` of the scenarios' directory, not open yet.
     fn new_file(&mut self, name: &[u8]) -> FileHandle;
     fn delete_file(&mut self, file: FileHandle);
@@ -64,7 +65,7 @@ pub enum OpenMode {
 }
 
 impl Localization {
-    pub fn run<H: TextHost + ?Sized>(&self, h: &mut H) {
+    pub(crate) fn run<H: TextHost + ?Sized>(&self, h: &mut H) {
         match self {
             Self::Export(name) => {
                 let file = h.new_file(name);
@@ -373,7 +374,7 @@ fn export<H: TextHost + ?Sized>(h: &mut H, file: FileHandle) {
 }
 
 /// Bind the filename at the time of the click. A later edit must not change a pending answer.
-fn chosen_name<H: TextHost + ?Sized>(h: &mut H, form: usize) -> Option<Vec<u8>> {
+fn chosen_name<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey>) -> Option<Vec<u8>> {
     let mut name = h.typed_name(form);
     if name.is_empty() {
         h.message(&string(EE_SCREENS_SELTX_IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE));
@@ -384,7 +385,7 @@ fn chosen_name<H: TextHost + ?Sized>(h: &mut H, form: usize) -> Option<Vec<u8>> 
 }
 
 /// `EESEIEExport::ProcessEvent`: the export to `data\Scenarios\<name>.lcl`, asking first when the file exists.
-pub fn export_event<H: TextHost + ?Sized>(h: &mut H, form: usize) {
+pub(crate) fn export_event<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey>) {
     let Some(name) = chosen_name(h, form) else { return };
     let file = h.new_file(&name);
     if h.open(file, OpenMode::Read) {
@@ -397,7 +398,7 @@ pub fn export_event<H: TextHost + ?Sized>(h: &mut H, form: usize) {
 }
 
 /// `EESEIEImport::ProcessEvent`: asks to confirm the import of `data\Scenarios\<name>.lcl` (validating first).
-pub fn import_event<H: TextHost + ?Sized>(h: &mut H, form: usize) {
+pub(crate) fn import_event<H: TextHost + ?Sized>(h: &mut H, form: Option<FormKey>) {
     let Some(name) = chosen_name(h, form) else { return };
     let file = h.new_file(&name);
     if h.open(file, OpenMode::Read) {

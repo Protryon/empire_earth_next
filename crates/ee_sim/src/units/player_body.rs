@@ -3001,7 +3001,7 @@ mod borrowed_player_tests {
         let mut pl = Box::new(Player::new());
         pl.rts.mPlayerID = 4;
         pl.objects.upgrades.resize(TYPE_CITIZEN + 1, 0);
-        pl.objects.upgrades[TYPE_CITIZEN] = world.register_upgrade(upgrade);
+        pl.objects.upgrades[TYPE_CITIZEN] = world.register_upgrade(upgrade).raw_u64();
         let player = world.register_unplaced_player(pl);
         world.teams = std::sync::Arc::new(vec![vec![1], vec![3, 4], vec![4]]);
         assert_eq!(team_index(&world, player), 1);
@@ -3196,7 +3196,7 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     assert_eq!(world.units().holders(id), Some(1));
     world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::unit_class::UnitClass::new());
     let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(None));
-    world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![0, upgrade];
+    world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![0, upgrade.raw_u64()];
     assert!(phase.advance(&mut world, player).is_none());
     assert!(!world.is_live_upgrade(upgrade));
     let records = &world.player_by_handle(player).unwrap().objects;

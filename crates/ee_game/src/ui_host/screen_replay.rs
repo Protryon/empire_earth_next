@@ -15,7 +15,7 @@ use crate::ui_host::game_cpp::Fake;
 fn replay_chat_keys(c: &mut crate::ui_host::game_cpp::Fake, form: usize, a: u32) {
     const KEY_RETURN: u32 = 0x1c;
     let key = c.hot_key_new();
-    let event = Some(c.screen_event_new(crate::ui_runtime::cpp_events::ScreenEvent::Screen(a)));
+    let event = Some(c.screen_event_new(crate::ui_runtime::cpp_events::ScreenEvent::Screen(a.into())));
     c.hot_key_set_key(key, KEY_RETURN);
     c.hot_key_set_just_pressed(key, event.clone());
     c.chat_set_enter_trigger(form, event);
@@ -165,7 +165,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_PDCS_REQUEST => {
-            pdcs_request(c, sim_world, world_cell);
+            pdcs_request(c, &Default::default(), sim_world, world_cell);
             0
         }
         EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS => {

@@ -266,7 +266,6 @@ impl Match {
     fn new(radius: f32, graphic: Option<EffectRow>) -> Self {
         use ee_sim::{
             app::unit_sets,
-            ids::StatsHandle,
             units::{game_over::OfflineVictory, player_kind::EeUnitsPlayerKindTag},
             world::{Map, UnitClassUpgrade},
         };
@@ -286,7 +285,7 @@ impl Match {
             let mut stats = UnitClassUpgrade::new(None);
             stats.fields.mMaxHitPoints = 100;
             stats.fields.mAreaEffectScale = 1.;
-            let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+            let stats = Some(world.register_upgrade(stats));
             let slot = PlayerId::new(2).unwrap();
             let (target, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             let unit = world.units_mut().get_mut(target).unwrap();
@@ -445,7 +444,12 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
     let target = queued.store.inspect(|w| w.units().get(queued.target).unwrap().as_handle());
     let request = EffectRequest {
         graphic_effect: queued.store.shared().graphic_effects.get(1) as u64,
-        place: EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        place: EffectPlace::Unit {
+            unit: ee_sim::ids::UnitHandle::from_u64(target),
+            keeps_unit: false,
+            tag_point: 0,
+            goal_index: 0,
+        },
     };
     assert_ne!(request.graphic_effect, 0);
     let effects = |game: &Match| {
@@ -635,7 +639,12 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
         if media && matches!(n, 4 | 8) {
             let request = EffectRequest {
                 graphic_effect: game.store.shared().graphic_effects.get(1) as u64,
-                place: EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 },
+                place: EffectPlace::Unit {
+                    unit: ee_sim::ids::UnitHandle::from_u64(target),
+                    keeps_unit: false,
+                    tag_point: 0,
+                    goal_index: 0,
+                },
             };
             assert_eq!(
                 placements,
@@ -672,7 +681,7 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
 mod match_effects {
     use super::*;
     use ee_sim::{
-        ids::{ClassId, StatsHandle},
+        ids::ClassId,
         tech::{
             calamity_class::{ClassSnapshot, EeCalamityClassFields},
             calamity_record::{CastOrder, CastTarget},
@@ -732,7 +741,7 @@ mod match_effects {
             let mut stats = UnitClassUpgrade::new(Some(id));
             stats.fields.mMaxHitPoints = 100;
             stats.fields.mAreaEffectScale = 1.;
-            let stats = StatsHandle::from_u64(world.register_upgrade(stats));
+            let stats = Some(world.register_upgrade(stats));
             for key in [game.generator, game.target] {
                 let unit = world.units_mut().get_mut(key).unwrap();
                 unit.unit.mUnitClass = Some(id);

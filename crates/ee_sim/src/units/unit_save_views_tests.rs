@@ -80,7 +80,7 @@ fn queries_and_fallbacks() {
     let stats = world.register_upgrade(stats);
     {
         let u = world.units_mut().get_mut(u_id).unwrap();
-        u.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+        u.unit.mStats = Some(stats);
         u.complex.mCollisionTile.mX = 3;
         u.complex.mCollisionTile.mY = -4;
         u.complex.mInitialContactLocation = ee_base::math::types::Ge3DPoint { x: 1.0, y: 2.0, z: 3.5 };

@@ -527,7 +527,7 @@ fn remains_resolve_the_original_class_size_and_live_players_kind() {
 
 #[test]
 fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special() {
-    use crate::ids::{ClassId, PlayerId, StatsHandle};
+    use crate::ids::{ClassId, PlayerId};
     use crate::units::step::UnitStep;
     use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
     let mut world = crate::World::new();
@@ -554,7 +554,7 @@ fn shot_resolves_launcher_projectile_and_source_separately_then_rechecks_special
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mPlayer = Some(owner);
     unit.unit.mUnitClass = Some(source);
-    unit.unit.mStats = StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.unit.mStats = Some(world.register_upgrade(stats));
     unit.complex.mWeaponTagPoint = 3;
     unit.complex.mTurretAngles = vec![1.25, -0.5];
     unit.complex.mVelocity = 0.625;
@@ -657,7 +657,7 @@ fn a_death_effect_can_replace_the_sound_without_restarting_the_effect() {
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
     let handle = world.register_upgrade(stats);
-    world.units_mut().get_mut(key).unwrap().unit.mStats = crate::ids::StatsHandle::from_u64(handle);
+    world.units_mut().get_mut(key).unwrap().unit.mStats = Some(handle);
     assert!(
         matches!(DeathMedia::read(&world,Some(class),UnitHandle::from_u64(unit),true),DeathMedia::Sound(cue,_) if cue.handle==55)
     );
@@ -774,7 +774,12 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
         [Output::Effect {
             request: EffectRequest {
                 graphic_effect: 55,
-                place: EffectPlace::Unit { unit: second, keeps_unit: true, tag_point: 0, goal_index: 0 }
+                place: EffectPlace::Unit {
+                    unit: crate::ids::UnitHandle::from_u64(second),
+                    keeps_unit: true,
+                    tag_point: 0,
+                    goal_index: 0
+                }
             },
             reserved: None
         }]
@@ -836,7 +841,7 @@ fn tile_creation_projects_only_units_that_need_a_transform() {
 
 #[test]
 fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
-    use crate::ids::{ClassId, StatsHandle};
+    use crate::ids::ClassId;
     use crate::world::{
         game_hooks::{GameWorld, TestOwner},
         GoalKind, Unit, UnitClass, UnitClassUpgrade,
@@ -852,7 +857,7 @@ fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
     let (target_id, target) = w.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut body = Box::new(Unit::new(true));
     body.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    body.unit.mStats = StatsHandle::from_u64(w.register_upgrade(UnitClassUpgrade::new(Some(class_id))));
+    body.unit.mStats = Some(w.register_upgrade(UnitClassUpgrade::new(Some(class_id))));
     w.units_mut().name(&mut body);
     crate::units::goals::grow_unit_goal_queues(&mut body, 1);
     let (id, complex) = w.units_mut().insert(body, false);

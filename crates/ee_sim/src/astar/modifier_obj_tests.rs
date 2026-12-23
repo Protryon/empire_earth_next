@@ -257,7 +257,7 @@ fn attack_search_retains_the_initial_weapon_range_across_callbacks() {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mRange = 3.;
         let mut actor = Box::new(crate::world::Unit::new(true));
-        actor.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+        actor.unit.mStats = Some(w.register_upgrade(stats));
         let (id, unit) = w.units_mut().insert_unit(actor, false);
         let modifier = AttackModifier::retain(w, unit, unit);
         assert_eq!(w.units().holders(id), Some(3));

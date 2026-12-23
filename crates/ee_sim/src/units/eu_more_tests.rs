@@ -100,7 +100,7 @@ fn copy_from_scales_the_health_fraction() {
         h.world.unit_classes_mut().insert(id, class);
         let mut upgrade = UnitClassUpgrade::new(Some(id));
         upgrade.fields.mMaxHitPoints = max;
-        owner.objects.upgrades[idx as usize] = h.world.register_upgrade(upgrade);
+        owner.objects.upgrades[idx as usize] = h.world.register_upgrade(upgrade).raw_u64();
         let mut u = Box::new(Unit::new(false));
         u.unit.mUnitClass = Some(id);
         u.rts.mPlayer = PlayerId::new(1);

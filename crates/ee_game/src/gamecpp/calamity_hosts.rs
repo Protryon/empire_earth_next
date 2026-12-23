@@ -1,24 +1,23 @@
 //! The calamity class and tile file operations.
 
 use super::persistent::Pf;
-use ee_sim::ids::CalamityClassHandle;
 use ee_sim::world::heads::CalamityHead;
 
 /// The class saved by id, or read by id and looked up.
 pub fn ee_gamecpp_calamity_io_class(
-    classes: &ee_sim::tech::calamity_record::CalamityClasses,
+    sim_world: &ee_sim::World,
     c: &mut CalamityHead,
     file: ee_base::fs::FileHandle,
     loading: bool,
 ) -> i32 {
     let f = file;
     if !loading {
-        let id = crate::gamecpp::records::calamity_class(CalamityClassHandle::opt_raw(c.links.mClass)).mID;
+        let id = crate::gamecpp::records::calamity_class(c.links.mClass, sim_world).mID;
         return Pf(f).write_ulong(id as u32) as i32;
     }
     let mut id: i32 = 0;
     let result = Pf(f).read_long(&mut id) as i32;
-    let class = super::calamity_objects::ee_gamecpp_calamity_class_of(classes, id as u32);
+    let class = super::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, id as u32);
     c.links.mClass = class;
     result
 }

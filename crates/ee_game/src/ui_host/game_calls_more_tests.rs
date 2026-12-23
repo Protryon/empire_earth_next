@@ -30,7 +30,7 @@ fn the_hot_keys_and_chat() {
     replay_chat_keys(&mut f, FORM, 0x33);
     assert_eq!(
         f.calls(),
-        "hot_key_new()\nscreen_event_new(Screen(51))\nhot_key_set_key(7, 28)\nhot_key_set_just_pressed(7, Some(Numbered(8)))\n\
+        "hot_key_new()\nscreen_event_new(Screen(Numbered(51)))\nhot_key_set_key(7, 28)\nhot_key_set_just_pressed(7, Some(Numbered(8)))\n\
          chat_set_enter_trigger(256, Some(Numbered(8)))\nform_add_hot_key(256, 7)\nhot_key_delete(7)"
     );
 }
@@ -133,11 +133,14 @@ fn the_civ_choice() {
     let mut f = Fake::default();
     f.answer("civ_request_new", &[5]);
     run(&mut f, EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0, sim_world);
-    assert_eq!(f.calls(), "civ_request_new()\ncomms_multiplayer()\nciv_request_execute(5)\nmessage_dereference(5)");
+    assert_eq!(
+        f.calls(),
+        "civ_request_new(\"\", [])\ncomms_multiplayer()\nciv_request_execute(5)\nmessage_dereference(5)"
+    );
     let mut f = Fake::default();
     f.answer("civ_request_new", &[5]).answer("comms_multiplayer", &[1]);
     run(&mut f, EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0, sim_world);
-    assert_eq!(f.calls(), "civ_request_new()\ncomms_multiplayer()\nsend_to_server(5)");
+    assert_eq!(f.calls(), "civ_request_new(\"\", [])\ncomms_multiplayer()\nsend_to_server(5)");
 }
 
 #[test]

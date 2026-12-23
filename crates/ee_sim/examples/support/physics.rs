@@ -118,15 +118,15 @@ pub(super) fn worker_definition(world: &mut World, slot: PlayerId) -> (ClassId, 
         let upgrade = world.register_upgrade(other);
         let upgrades = &mut world.player_mut(PlayerId::new(2).unwrap()).unwrap().objects.upgrades;
         upgrades.resize(id.index() + 1, 0);
-        upgrades[id.index()] = upgrade;
+        upgrades[id.index()] = upgrade.raw_u64();
     }
     world.unit_classes_mut().insert(id, class);
     let upgrade = world.register_upgrade(stats);
     let upgrades = &mut world.player_mut(slot).unwrap().objects.upgrades;
     let index = usize::from(id.raw());
     upgrades.resize(index + 1, 0);
-    upgrades[index] = upgrade;
-    (id, StatsHandle::from_u64(upgrade).unwrap())
+    upgrades[index] = upgrade.raw_u64();
+    (id, upgrade)
 }
 
 /// Use the same record members and admission sequence as the server.
@@ -717,7 +717,10 @@ impl Driver {
                 Output::Effect { request, reserved: Some(handle) } => {
                     assert_eq!(request.graphic_effect, shared.graphic_effects.get(0) as u64);
                     let EffectPlace::Unit { unit, .. } = request.place else { panic!("unexpected effect placement") };
-                    Event::Ignite(self.passengers.iter().flatten().position(|&h| h == unit).unwrap(), handle)
+                    Event::Ignite(
+                        self.passengers.iter().flatten().position(|&h| UnitHandle::from_u64(h) == unit).unwrap(),
+                        handle,
+                    )
                 }
                 Output::FinishFire(handle) => Event::Finish(handle),
                 Output::ScenarioNotice(ee_sim::world::outputs::ScenarioNotice::SeatOut(id)) => Event::SeatOut(id),

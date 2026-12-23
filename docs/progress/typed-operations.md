@@ -293,6 +293,7 @@ The iced tour of build `00ea0aa488` passed (26 forms, 88 clicks). It ran on Linu
 | `settings-interface` | The Language list: 3,165 at x 368-656, y 464-528 | `032b2ca8d6` |
 | `diplomacy` | The AI choice of a computer player: 2,526 at x 105-320, y 144-176 | `520b8dc671` |
 | `editor-terrain-tab` | The terrain's pictures: 4,151 at x 576-656, y 640-720 and 1,273 at x 240-272. The original shows them, the frozen iced capture has empty squares | `e177705ef9` |
+| `editor-hidden-ui` | The view's outline on the mini map is taller: 168 at x 912-960, y 640-688. Hiding the interface makes the view larger, and the ground in the picture equals that of `editor`. The frozen outline was still that of the trigger tab's smaller view | `88e0358008` |
 | `load-game`, `scenario-picker`, `in-game-load`, `save-game`, `scenario-intro` and its three tabs, `custom-campaign`, `civ-choice`, `pause-menu` | Corners and edges of the frames, up to one pixel: 230 to 320 at each corner, no channel more than 65 apart | `2a3086b7a2` |
 
 `2a3086b7a2` puts pictures on whole pixels, against gaps at sizes such as 2560x1440. At 1024x768 it has a price. A corner of the load screen's frame differed from the original in 4 pixels before and in 233 now. The unit pictures at the bottom left of the HUD moved in the same way (below the limit).
@@ -311,8 +312,7 @@ The ground lies in the same place with the same textures. Single pixels differ, 
 
 | Picture | Difference | What is known |
 | --- | --- | --- |
-| `diplomacy` | The HUD's texts shine through the panel: "Ancient Greece" (331, x 48-160, y 555-575), "+ 0" (33) and "5000/5000" (260, x 90-160, y 618-634) | A bug. The original and the frozen capture hide them. The HUD cuts its texts only under dialogs with a form of the old toolkit (`iced_ui/mod.rs`, `covering_rects`), and diplomacy has had none since `49b2ae4a3f`. The fix is on a branch of its own, `rust-ops2-cut` |
-| `editor-hidden-ui` | The view's outline on the mini map is taller: 168 at x 912-960, y 640-688 | Since `88e0358008` the outline follows the camera at once. Before, it came from corners stored earlier, probably with the panels still shown. The original shows the lower outline too. The commit does not mention the change |
+| `diplomacy` | The HUD's texts shone through the panel: "Ancient Greece" (331, x 48-160, y 555-575), "+ 0" (33) and "5000/5000" (260, x 90-160, y 618-634) | A bug, fixed in `83097cac25`: all three places equal the frozen picture again. The HUD cut its texts only under dialogs with a form of the old toolkit, and diplomacy has had none since `49b2ae4a3f` |
 | `diplomacy` | The Capitol's picture is red where the frozen one is green: 369 at x 36-58, y 594-638 | Not explained, low priority. The original's capture is red as well |
 
 **From the run, not the game**
@@ -321,3 +321,21 @@ The ground lies in the same place with the same textures. Single pixels differ, 
 - The version number in `main-menu`: 142.
 
 **The population 5/1000 instead of 5/250** is a rule. `2259d7aa25` (December 21) raised `unit_limit_default` in `data/db/dbworld.csv` from 500 to 2,000 and the largest choice from 1,200 to 5,000. The limit is shared by the players, here two. It is below the limit in every picture of the HUD (290), and it is also why the editor's options page and the random map page show other numbers.
+
+## Ninth round: the scenario editor's keys
+
+December 23, on `rust-editor-keys`.
+
+| Was | Now |
+| --- | --- |
+| The editor form's 63 numbered slots, read and written with `get(slot)` and `set(slot)` | fields and methods of `EditorForm` |
+| A page as 0 to 6 in four integer types | `EditorPage`. `from_index` is the one place that reads a number: a button's or a script's |
+| A tab as the word of its group, 0 for none | `TabKey` (the form and the page), in an `Option` |
+| A form as its word, 0 for the current editor | `FormKey`, in an `Option` where the current editor is meant |
+| A unit as a raw handle, a player as a slot, -1 for none (Units tab, walls and gates) | `UnitHandle`, `SavedUnitId`, `PlayerId` |
+| The Units tab's seven actions as numbers of a process-wide table | five fields of the tab; a click and a lasso need nothing kept |
+| The unit under the mouse, in the Units tab and in the World | only `World::editor` |
+
+- In `editor/`, parameters and fields named `form`, `shell`, `tab`, `group` or `unit` with a plain integer type went from 162 to 8.
+- One test went with the slot table it read and wrote number by number. The test that released the seven actions by number now checks that closing the tab lets an open gesture go.
+- What is left in `editor/`: the Players tab (`PlayersHost`) and the load thread's jobs (`LoadJob`) still take a player as a slot number, and unit classes are plain type numbers.

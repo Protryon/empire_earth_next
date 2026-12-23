@@ -29,7 +29,7 @@ impl Host<'_> {
     /// The world of the placement, else of the running action, else of the open editor.
     pub(super) fn world(&self) -> Option<&WorldCell> {
         let own = self.0.as_ref().map(|placement| placement.world).or(self.1);
-        own.or_else(|| crate::editor::editor_form_ffi::editor_owner(0))
+        own.or_else(|| crate::editor::editor_form_ffi::editor_owner(None))
     }
 }
 
@@ -59,13 +59,13 @@ impl ActionHost for Host<'_> {
     fn open_save_screen(&mut self, scenario: bool) {
         use crate::menu::save_load::{EE_SCREENS_SL_SAVE_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_SCENARIO};
         let screen = if scenario { EE_SCREENS_SL_SAVE_SCREEN_SCENARIO } else { EE_SCREENS_SL_SAVE_SCREEN_GAME };
-        let event = crate::ui_runtime::cpp_events::ScreenEvent::Screen(screen);
+        let event = crate::ui_runtime::cpp_events::ScreenEvent::Screen(screen.into());
         crate::ui_runtime::ui_objects::ui_post_event(crate::ui_runtime::game_event::UiEvent::new(event));
     }
     fn fill_tech_list(&mut self, left: bool, first: i32, last: i32, world: &mut World) {
         use crate::editor::editor_players::tech::{live::transfer, Side};
         let side = if left { Side::Enabled } else { Side::Disabled };
-        let editor = crate::ui_runtime::ui_objects::editor_word();
+        let editor = crate::ui_runtime::ui_objects::editor_form();
         transfer(editor, side, first as usize..=last as usize, world);
     }
     fn rotate_selection(&mut self, yaw: f32, world: &mut World) {
@@ -252,7 +252,7 @@ impl ActionHost for Host<'_> {
         use crate::tech_tree::objects::{get, nd, player_tree};
         use ee_sim::units::uu_world::WallPlacement;
         let owner = self.live_world();
-        let player = player_at(world, wall.player as usize);
+        let player = player_at(world, wall.player.index());
         let node = get(player_tree(player, world), wall.technology, world).expect("the tree's tech node");
         let class = uc_at_in(world, nd(node, world).mUnitClass as usize);
         ee_sim::units::uu_ffi::plan_wall_in(
@@ -272,7 +272,7 @@ impl ActionHost for Host<'_> {
     }
     fn build_gate(&mut self, gate: SewGate, world: &mut World) {
         let SewGate { x, y, player, technology, direction } = gate;
-        ee_sim::units::ucb_gate::GateOrder { tile: [x, y], player, technology, direction }
+        ee_sim::units::ucb_gate::GateOrder { tile: [x, y], player: player.index() as i32, technology, direction }
             .apply(self.live_world(), world);
     }
     fn select_unit_type(&mut self, world: &mut World) {

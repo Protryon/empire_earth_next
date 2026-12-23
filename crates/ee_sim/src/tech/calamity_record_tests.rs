@@ -978,7 +978,7 @@ fn drop_launch_uses_the_original_target_position_without_reserving_a_handle() {
     assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 0, false, sim_world)), Ge3DPoint::default());
     assert!(owner.update(crate::World::take_outputs).is_none());
     assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 151, false, sim_world)), at);
-    let place = EffectPlace::UnitToPoint { unit: caster.raw_u64(), at, goal_index: 0 };
+    let place = EffectPlace::UnitToPoint { unit: Some(caster), at, goal_index: 0 };
     let request = EffectRequest { graphic_effect: 151, place };
     assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
     assert_eq!(links.mEffectHandle.mValue, 0);
@@ -1939,7 +1939,7 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     unit_class.fields.mIsComplex = 1;
     world.unit_classes_mut().insert(ClassId::new(3), unit_class);
     player.objects.upgrades.resize(4, 0);
-    player.objects.upgrades[3] = world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(3))));
+    player.objects.upgrades[3] = world.register_upgrade(UnitClassUpgrade::new(Some(ClassId::new(3)))).raw_u64();
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
     header.rts.mPlayers[1] = world.name_player(&mut player).raw();

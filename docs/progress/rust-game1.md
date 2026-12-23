@@ -9,8 +9,8 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 72 | 43 | 26 | 52 |
-| `gamecpp` | 25 | 4 | 5 | 4 |
+| All of ee_game | 62 | 42 | 25 | 48 |
+| `gamecpp` | 20 | 4 | 5 | 4 |
 | The first seven directories below | 8 | 11 | 6 | 24 |
 
 The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
@@ -143,10 +143,10 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 |---|---|---|---|
 | `GATE`, `LOCK_READY` | `sim_world.rs` | all | the gate stays until nobody but P reads the World; `COUNTS` with it |
 | `COPY` (frame), `REDRAW` | `frame.rs` | UI, G | goes when G draws only from snapshots |
-| `SETTINGS`, `STATE`, `STATE_CHECKSUMS`, `ENVIRONMENTS`, `TEXTS`, `OPTIONS`, `CALAMITIES` | `gamecpp/global_objects.rs` | UI, P, network | done: one lock for a family of records, not a lock beside a guarded table; readers get copies |
+| `SETTINGS`, `TEXTS`, `OPTIONS` | `gamecpp/global_objects.rs` | UI, P, network | done: one lock for a family of records, not a lock beside a guarded table; readers get copies |
 | `WORLD_RTS`, `WORLD_FIELDS` | same | UI, P, network | done (sim-no-locks): plain fields of the `World`, and `RecordLock` is gone |
 | `WEATHER`, `NAMES`, `RECORDS` | same | UI, P, network | fields of the session |
-| `CLASSES`, `FUNCTORS` | same | P, UI | rows of the session's calamity table |
+| (gone) `CLASSES`, `FUNCTORS`, `CALAMITIES`, `ENVIRONMENTS` | same | - | done: `World::calamity_class_records` and `World::environments`, plain rows behind their numbers (`Keyed`). The session's lock for the owners of the classes' media is gone too: whoever takes a class out of the World releases its samples |
 | `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | UI, P, ScenEdit | done: one lock for the table, no condition variable. An action that another thread uses is refused, not waited for (hang 9) |
 | `CAPTURES` | `gamecpp/render_to.rs` | UI, G | the request carried by its message (hang 1) |
 | `SESSIONS`, `mrecord::RECORDS`, `netrecord::RECORDS` | `gamecpp`, `lle` | UI, P, network | sessions stay for now; messages owned by their queues |
@@ -156,11 +156,12 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `TABLES`, `MEDIA_STEP` | `gamecpp/db_media.rs` | UI, G, loader | done: the four tables under one lock; the other orders the loading of their media |
 | `FRAME` | `gamecpp/ro_lists.rs` | G, few by UI | done: the frame's lists and pools in one `Record` |
 | `SNAPSHOT`, `RU_UNIT_PANEL_ACTIVE` | `gamecpp/ro_views.rs`, `ro_units.rs` | G | done: a field of the graphics thread's `GraphicsWorker`, handed to each pass. The frame's camera is part of the renderer's `SceneState`, so the raster table asks no callback for it |
-| `LINKS`, `MANAGERS`, `GAME_VIEWPORT`, `CURRENT`, `DISPLAY` | `gamecpp` render objects, `rast.rs` | G, few by UI | owned by the render objects; the viewport published |
+| (gone) `LINKS` | `gamecpp/weather.rs` | - | done: a storm in the World owns its visual |
+| `MANAGERS`, `GAME_VIEWPORT`, `CURRENT`, `DISPLAY` | `gamecpp` render objects, `rast.rs` | G, few by UI | owned by the render objects; the viewport published |
 | `PICKER` | `gamecpp/picker.rs` | UI, G | one lock now; later the pick from the frame's published lists |
 | (gone) `LOCKS` | `gamecpp/session_objs.rs` | - | done: the lobby's options have one lock, a field of the `WorldCell`. The World comes first; under the options lock nothing asks for it. The staged game needs none: both its users have the World to write |
 | (gone) `CHUNKS`, `TYPES` | `gamecpp/persistent.rs` | - | done: a save's chunks are plain values, owned by the load that reads them. The calamity helper a load leaves behind is `World::calamity_helpers` |
-| (gone) `LISTS` | `gamecpp/state.rs` | - | done: `World::staged_roster` |
+| (gone) `LISTS`, `STATE`, `STATE_CHECKSUMS` | `gamecpp/state.rs`, `gamecpp/global_objects.rs` | - | done: `World::staged_game`, the game that is being made or loaded |
 | (gone) `UPDATE_EVENTS`, `START_EVENTS` | `gamecpp/calamity_capture.rs` | - | done: a field of the session's `OrderCapture` |
 | `HEIGHTS`, `DATA_PATH`, `GAME_WINDOW` | `gamecpp` | mostly UI | stay for now: held for one copy each |
 | `FORMS`, `STATE`, `EVENTS`, `MANAGER`, `UI`, `SCREENS_UI_EVENT_STATE` | `ui_runtime` | UI; P and others post events | the forms are UI state; an event is owned by its message |
@@ -168,13 +169,18 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
 | `BOUNDS`; `OBJECTS` | `hud` | UI, G; UI | published with the HUD; UI state |
 | `EDITORS`, `REGISTRY`, `GROUPS`, `ACTIONS`, `OUTPUT_NAMES`, `INFO`, `SAVED_MAIN_FORM` | `editor` | UI; `REGISTRY` ScenEdit too | fields of the open editor; its loader's sender too |
-| `CIV_BUILDER`, `STATE`, `EDITABLE`, `CHUNK`, `BYTES`, `PDCS_UPGRADES`, `CB_PLAYERS` | `civilization` | UI | fields of the open builder; the buffers locals |
-| `CAMPAIGNS`, two `STATE`s of random numbers | `campaign.rs`, `native_runtime.rs` | UI; UI | the UI's campaign; stay |
+| (gone) `CIV_BUILDER`, `STATE`, `EDITABLE`, `CHUNK`, `BYTES`, `PDCS_UPGRADES`, `CB_PLAYERS` | `civilization` | - | done: the builder's state is a field of its forms' model, the edited civilization of the screens' mailbox; the rest are arguments and results. The end of a campaign's scenario (the physics thread) saves the player's civilization from an edit of its own, no longer through the one the screen edits |
+| (gone) `CAMPAIGNS`, `EDITOR` | `campaign.rs`, `campaign_host.rs` | - | done: a campaign is a value. The picker's and the editor's lie in the screens' mailbox; a file is read into a copy and saved from one, with the mailbox free |
+| two `STATE`s of random numbers | `native_runtime.rs` | UI | stay (one per platform) |
+| (gone) `RANDOM` | `preload_media.rs` | - | done: the song shuffle's generator is a field of the song catalog, no longer locked under its lock |
 | `LOAD` | `lobby/launch.rs` | UI, network | the network session |
 
 The verdicts here come from the types and the callers' names, not from every caller. Check the callers before a change.
 
 ## Order of work
+
+(Until 2026-12-23 the script counted a function's own static as thread local when its file had a thread local above it. The
+first counts are the old way; `rust` at `ffdea97a5c` has 74, 42, 26, 48 the new way.)
 
 The first counts, on `d4fec742cd`: 143, 59, 25, 46 for all of ee_game, and 37, 22, 6, 17 for this lane.
 

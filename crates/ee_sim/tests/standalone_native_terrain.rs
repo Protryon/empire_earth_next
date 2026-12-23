@@ -68,11 +68,12 @@ fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeR
     let map = setup.map().unwrap();
     let table = map.unit_regions_ref().unwrap();
     let handle = |&id: &u32| {
-        if id == u32::MAX {
+        UnitHandle::from_u64(if id == u32::MAX {
             0
         } else {
             setup.unit(ee_sim::ids::SavedUnitId::new(id)).unwrap().as_handle()
-        }
+        })
+        .unwrap()
     };
     let (Pending::TileOrder(tiles), Pending::RegionOrder(regions)) = (&roster.tiles, &roster.regions) else {
         panic!("unexpected native placement sections");
@@ -83,10 +84,7 @@ fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeR
     }
     for (index, ids) in regions {
         let region = table.at(*index as usize).unwrap();
-        assert!(
-            region.iter().map(|&unit| ee_sim::ids::UnitHandle::opt_u64(unit)).eq(ids.iter().map(handle)),
-            "region {index}"
-        );
+        assert!(region.iter().copied().eq(ids.iter().map(|id| Some(handle(id)))), "region {index}");
     }
 }
 

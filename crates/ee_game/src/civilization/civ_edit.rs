@@ -62,6 +62,18 @@ impl Editable {
         e
     }
 
+    /// The current player's civilization, to be edited.
+    pub fn of_player<H: CivGame>(h: &mut H, sim_world: &ee_sim::World) -> Self {
+        let civ = h.player_civilization(sim_world);
+        let player = h.player_id(sim_world);
+        Self::new(h, civ, player, None, sim_world)
+    }
+
+    /// Whether it is one of the scenario editor's, whose players read their files again after a save.
+    pub(super) fn is_of_scenario_editor(&self) -> bool {
+        matches!(self.civ, Some(CivSource::Editor(_)))
+    }
+
     /// `f` of the civilization being edited.
     fn read<R: Default>(&self, f: impl FnOnce(CivSource) -> R) -> R {
         self.civ.map(f).unwrap_or_default()
