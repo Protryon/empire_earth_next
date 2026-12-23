@@ -22,11 +22,7 @@ fn the_files() {
     f.0.answer("cem_delete", &[1]);
     assert!(f.delete(b"c.eec"));
     f.files(Directory::Scenarios);
-    assert_eq!(
-        f.0.calls(),
-        "cem_delete_reset()\ncem_delete_volume()\ncem_delete_directory()\ncem_delete_file(\"c.eec\")\ncem_delete()\n\
-         cem_directory_volume()\ncem_directory_scenarios()\ncem_path_add(1)\ncem_list_scenario_files()\ncem_file_count()"
-    );
+    assert_eq!(f.0.calls(), "cem_delete(\"c.eec\")\ncem_path_add(1)\ncem_list_scenario_files()\ncem_file_count()");
 }
 
 #[test]

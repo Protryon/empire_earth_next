@@ -10,7 +10,7 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it (the position, the radius) during
 //! the host calls, so no Rust reference to it lives across one.
 
-use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
@@ -82,9 +82,9 @@ pub trait Effect2DHost {
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
         panic!("test host has no effect sequence")
     }
-    fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32;
+    fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult;
     fn queue(&mut self, index: u32);
-    fn load_media(&mut self) -> i32;
+    fn load_media(&mut self) -> Result<()>;
     fn frames(&mut self, index: u32) -> EeGfxFrames;
     /// `MoveToPoint(at)`: the effect's region under `at` (the second half of `SetPosition`)
     fn move_to_point(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord, at: Ge3DPoint);
@@ -107,15 +107,15 @@ pub trait Effect2DHost {
     fn spawn_point(&mut self, _kind: TagKind) -> Ge3DPoint {
         Ge3DPoint::default()
     }
-    fn object_media(&mut self) -> i32 {
-        0
+    fn object_media(&mut self) -> Result<()> {
+        Ok(())
     }
     fn object_texture(&mut self, _index: u32) -> EeGfxTexture {
         EeGfxTexture::NONE
     }
     /// the sprites' (the tests' other hosts answer nothing)
-    fn tag_count(&mut self, _kind: TagKind) -> i32 {
-        -1
+    fn tag_count(&mut self, _kind: TagKind) -> u32 {
+        0
     }
     fn tag_point(&mut self, _kind: TagKind, _index: u32) -> EeGfx2DPoint {
         EeGfx2DPoint::default()
@@ -227,15 +227,15 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
         self.unit.token.session.effect_random.clone()
     }
-    fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
+    fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
         r.base_queue(self.unit.token, self.call, !self.is_confirm, self.world)
     }
     fn queue(&mut self, index: u32) {
         crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         crate::gfx::effect_obj::a_own_media(self.unit.token, self.call);
-        0
+        Ok(())
     }
     fn frames(&mut self, index: u32) -> EeGfxFrames {
         self.ask().frames(index)
@@ -267,13 +267,13 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     fn spawn_point(&mut self, kind: TagKind) -> Ge3DPoint {
         self.ask().spawn_point(kind, self.world)
     }
-    fn object_media(&mut self) -> i32 {
+    fn object_media(&mut self) -> Result<()> {
         crate::gfx::effect_obj::a_media(self.unit.token, self.call, self.world)
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         self.ask().texture_at(index)
     }
-    fn tag_count(&mut self, kind: TagKind) -> i32 {
+    fn tag_count(&mut self, kind: TagKind) -> u32 {
         self.ask().tag_count(kind, self.world)
     }
     fn tag_point(&mut self, kind: TagKind, index: u32) -> EeGfx2DPoint {
@@ -400,15 +400,15 @@ pub fn effect2d<H: Effect2DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     l: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     let result = match r.kind {
         EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION => confirm(op, r, g, h, l),
         // the damage controller draws nothing (its queue's 10, 0x1020dc) and sets up nothing; its tick is the C++'s
         crate::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED => {
             if op == EeGfxEffect3DOp::Queue {
-                10
+                Err(Stop::Unseen)
             } else {
-                0
+                Ok(())
             }
         }
         EE_GFX_EFFECT_KIND_SHOCKWAVE => shockwave(op, r, g, h, l),

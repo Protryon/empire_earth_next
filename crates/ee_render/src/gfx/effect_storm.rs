@@ -7,7 +7,7 @@ use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 
-use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, EffectRandom};
+use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, EffectRandom, OpResult, Stop};
 
 /// The rain (`EEE3DRain`).
 pub const EE_GFX_EFFECT_KIND_RAIN: EffectKind = EffectKind(0x2a);
@@ -328,18 +328,18 @@ pub fn storm_step<H: RainHost>(
     tick_time: f32,
     game_speed: f32,
     host: &mut H,
-) -> i32 {
+) -> OpResult {
     update_drops(rng, r, l, tick_time, game_speed, host);
     r.storm.elapsed += tick_time;
-    let mut res = 0;
-    if r.storm.elapsed >= r.storm.duration as f32
+    let ended = r.storm.elapsed >= r.storm.duration as f32
         && !r.storm.sustained
-        && (r.kind != EE_GFX_EFFECT_KIND_SNOW || l.drops.is_empty())
-    {
-        res = 7;
-    }
+        && (r.kind != EE_GFX_EFFECT_KIND_SNOW || l.drops.is_empty());
     r.storm.restored = false;
-    res
+    if ended {
+        Err(Stop::Ended)
+    } else {
+        Ok(())
+    }
 }
 
 /// `RepairPointers`' part (after the C++ read the graphic effect again): the saved number of drops respawned at
@@ -524,13 +524,13 @@ mod tests {
         let mut w = World::default();
         let mut g = URandom { seed: 77 };
         // tick 1: elapsed 0: no target, no extra
-        assert_eq!(storm_step(&rng, &mut r, &mut l, 100.0, 1.0, &mut w), 0);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 100.0, 1.0, &mut w), Ok(()));
         assert!(l.drops.is_empty());
         assert_eq!(rng.random_seed(), 77);
         // tick 2 at 100 ms: target lrintf(2 * 100 * 0.4 * 1 * 0.001) = 0
         r.storm.elapsed = 5000.0;
         // target lrintf(2 * 5000 * 0.4 * 0.001) = 4
-        assert_eq!(storm_step(&rng, &mut r, &mut l, 100.0, 1.0, &mut w), 0);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 100.0, 1.0, &mut w), Ok(()));
         assert_eq!(r.storm.count, 4);
         assert_eq!(l.drops.len(), 4);
         for d in &l.drops {
@@ -551,7 +551,7 @@ mod tests {
         r.storm.fall_speed = -80.0;
         r.storm.duration = 0;
         let drops = l.drops.clone();
-        assert_eq!(storm_step(&rng, &mut r, &mut l, 100.0, 1.0, &mut w), 7);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 100.0, 1.0, &mut w), Err(Stop::Ended));
         let mut ripples = Vec::new();
         for d in &drops {
             if long(&mut g, 0, 15) == 0 && d.water {
@@ -575,26 +575,26 @@ mod tests {
         r.storm.duration = 10_000_000;
         let mut w = World::default();
         // target lrintf(1 * 6500 * 0.4 * 0.001) = 3: missing |3 - 10| = 7
-        storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w);
+        let _ = storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w);
         assert_eq!(r.storm.count, 17);
         assert_eq!(l.drops.len(), 7);
         // far behind: at most 65
         r.storm.count = 0;
         r.storm.elapsed = 6500.0 + 1_000_000.0;
-        storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w);
+        let _ = storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w);
         assert_eq!(r.storm.count, 65);
         // none above 1400 drops
         l.drops.resize(1401, EeGfxStormDrop::default());
-        storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w);
+        let _ = storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w);
         assert_eq!(r.storm.count, 65);
         // past its duration and not sustained: none
         l.drops.clear();
         r.storm.duration = 0;
         r.storm.elapsed = 10.0;
-        assert_eq!(storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w), 7);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w), Err(Stop::Ended));
         assert!(l.drops.is_empty());
         r.storm.sustained = true;
-        assert_eq!(storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w), 0);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w), Ok(()));
         assert!(!l.drops.is_empty());
     }
 
@@ -620,7 +620,7 @@ mod tests {
         assert_eq!(d.ground_z, 4.0);
         r.storm.duration = 0;
         // game speed 2: half the fall, below the ground 4 from 3 - 0.5: gone, and over (past its duration, no flake)
-        assert_eq!(storm_step(&rng, &mut r, &mut l, 1000.0, 2.0, &mut w), 7);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 1000.0, 2.0, &mut w), Err(Stop::Ended));
         if g.generate() < SNOW_TURN_CHANCE {
             g.generate_range(-1.0, 1.0);
             g.generate_range(-1.0, 1.0);
@@ -635,7 +635,7 @@ mod tests {
             water: false,
             drift: Ge3DPoint { x: 1.0, y: -1.0, z: 0.0 },
         });
-        assert_eq!(storm_step(&rng, &mut r, &mut l, 1000.0, 1.0, &mut w), 0);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 1000.0, 1.0, &mut w), Ok(()));
         let f = l.drops[0];
         assert_eq!(f.position.z, 8.0);
         assert_eq!(f.angle, 0.5 + SNOW_SPIN);
