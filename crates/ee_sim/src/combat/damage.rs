@@ -521,7 +521,7 @@ fn immunity(world: &crate::World, kind: Option<u32>, victim: Option<UnitHandle>)
     if kind != Some(TYPE_VOLCANO_PROJECTILE) {
         return None;
     }
-    let unit = crate::units::rec::unit_in(world, UnitHandle::opt_u64(victim))?;
+    let unit = crate::units::rec::unit_in(world, victim)?;
     crate::units::cu_world::immunity_graphic_in(world, unit)
 }
 

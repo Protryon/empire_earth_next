@@ -285,7 +285,7 @@ impl Shot<'_> {
             .and_then(|id| w.units().get(id))
             .and_then(|cx| cx.complex.mGoalState);
         let target = attack_target(w, goal);
-        let tid = crate::units::rec::unit_in(w, UnitHandle::opt_u64(target)).map_or(0, |t| t.rts.mUnitID);
+        let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID);
         Some(CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }.issue(w))
     }
 

@@ -376,11 +376,11 @@ pub(super) fn sort_farms(world: &crate::World, farms: &mut [u32], x: i64, y: i64
 
 /// Load orders keep missing registrations and repeated IDs until the
 /// goal constructor sorts the complete list.
-pub(super) fn units_in(world: &crate::World, units: &[u32]) -> Vec<u64> {
-    units.iter().map(|&id| super::ffi::UnitLookup::Live.resolve_in(world, id) as u64).collect()
+pub(super) fn units_in(world: &crate::World, units: &[u32]) -> Vec<Option<UnitHandle>> {
+    units.iter().map(|&id| UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id))).collect()
 }
 
-pub(super) fn ids_of(world: &crate::World, units: &[u64]) -> Vec<u32> {
+pub(super) fn ids_of(world: &crate::World, units: &[Option<UnitHandle>]) -> Vec<u32> {
     units.iter().map(|&h| world.units().get_by_handle(h).map_or(0, |u| u.rts.mUnitID)).collect()
 }
 

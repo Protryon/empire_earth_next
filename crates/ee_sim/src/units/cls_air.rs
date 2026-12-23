@@ -25,7 +25,7 @@
     clippy::field_reassign_with_default
 )]
 
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu_tiles::Tile;
@@ -48,8 +48,8 @@ pub(super) trait HeightMap {
     ) -> (GeTransformation, crate::units::uu_line::CombatCapture);
     fn physics_order(&mut self, unit: Option<UnitHandle>) -> u32;
     fn circle_speeds(&mut self, unit: Option<UnitHandle>) -> (f32, f32);
-    fn height_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> u64;
-    fn ground_z(&mut self, tile: u64) -> f32;
+    fn height_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<TileHandle>;
+    fn ground_z(&mut self, tile: TileHandle) -> f32;
     fn mesh_z(&mut self, x: i32, y: i32, sim_world: &crate::World) -> f32;
     /// `EEGetTileLine(x1, y1, x2, y2, &out, 1, 0)`; `EEGetTilesNearPoint(point, distance, out)`
     fn tile_line(&mut self, capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile>;
@@ -108,7 +108,7 @@ pub(super) fn height_at<H: HeightMap + ?Sized>(
 fn walk<H: HeightMap + ?Sized>(h: &mut H, tiles: &[Tile], base: f32, mut height: f32, sim_world: &crate::World) -> f32 {
     for t in tiles {
         let (x, y) = (t[0], t[1]);
-        if h.height_tile(x, y, sim_world) == 0 {
+        if h.height_tile(x, y, sim_world).is_none() {
             continue;
         }
         for (cx, cy) in [(x, y), (x.wrapping_add(1), y), (x, y.wrapping_add(1)), (x.wrapping_add(1), y.wrapping_add(1))]
@@ -170,8 +170,8 @@ fn ground_height<H: HeightMap + ?Sized>(
     let (at, capture) = h.flight_origin(unit, sim_world);
     let mut position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: at.m[2][3] };
     let height = location.z;
-    let tile = h.height_tile(floor(location.x), floor(location.y), sim_world);
-    let base = if tile != 0 && h.ground_z(tile) >= 0.0 { height - h.ground_z(tile) } else { height };
+    let ground = h.height_tile(floor(location.x), floor(location.y), sim_world).map(|tile| h.ground_z(tile));
+    let base = ground.filter(|&z| z >= 0.0).map_or(height, |z| height - z);
     let state = h.physics_order(unit);
     let tiles = if state == 0 || state == 1 {
         let (velocity, angular) = h.circle_speeds(unit);
@@ -345,8 +345,8 @@ impl RunwayStart {
             .get_by_handle(unit)
             .filter(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
             .and_then(|u| u.complex.mHomeBase);
-        let handle = world.units().handle_of_opt(base);
-        let at = view.transform(UnitHandle::from_u64(handle));
+        let handle = world.units().key_of_opt(base);
+        let at = view.transform(handle);
         let navy_yard = super::rec::unit_and_class_in(world, handle)
             .and_then(|(_, c)| c)
             .is_some_and(|c| c.fields.mUnitType == TYPE_NAVY_YARD);
@@ -892,12 +892,6 @@ mod tests {
         fn turn_speeds(&mut self, _unit: u64) -> (f32, f32) {
             self.speeds
         }
-        fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-            u64::from((0..20).contains(&x) && (0..20).contains(&y))
-        }
-        fn tile_height(&mut self, _tile: u64) -> f32 {
-            1.0
-        }
     }
     impl HeightMap for Mock {
         fn flight_origin(
@@ -913,11 +907,11 @@ mod tests {
         fn circle_speeds(&mut self, unit: Option<UnitHandle>) -> (f32, f32) {
             self.turn_speeds(UnitHandle::opt_u64(unit))
         }
-        fn height_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> u64 {
-            self.map_tile(x, y)
+        fn height_tile(&mut self, x: i32, y: i32, _sim_world: &crate::World) -> Option<TileHandle> {
+            ((0..20).contains(&x) && (0..20).contains(&y)).then(|| TileHandle::fixture(1))
         }
-        fn ground_z(&mut self, tile: u64) -> f32 {
-            self.tile_height(tile)
+        fn ground_z(&mut self, _tile: TileHandle) -> f32 {
+            1.0
         }
         fn mesh_z(&mut self, x: i32, _y: i32, _sim_world: &crate::World) -> f32 {
             x as f32 * 0.5

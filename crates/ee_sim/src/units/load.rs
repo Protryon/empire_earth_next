@@ -691,7 +691,7 @@ impl NewManifest {
 
 /// The registered units of a load order, in the list's order.
 pub(super) fn passengers_of(world: &crate::World, ids: &[u32]) -> Vec<UnitHandle> {
-    super::uh_body::units_in(world, ids).into_iter().filter_map(UnitHandle::from_u64).collect()
+    super::uh_body::units_in(world, ids).into_iter().flatten().collect()
 }
 
 /// Existing orders append in command order. An absent unit takes no place in

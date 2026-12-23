@@ -279,16 +279,15 @@ fn attack_goal(world: &crate::World, unit: Option<UnitHandle>, id: GoalId) -> Op
     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
         return Some(AttackGoal::default());
     };
-    let target = UnitHandle::opt_u64(attack.target);
+    let target = attack.target;
     let on_map = rec::unit_in(world, target).is_some_and(|u| u.rts.mTileNode.is_some());
     Some(AttackGoal {
-        valid: target != 0
+        valid: target.is_some()
             && (!on_map
                 || Query::ComplexDisabled.get(world, target) == 0
                 || Query::ComplexProtected.get(world, target) != 0),
-        friendly: target != 0
-            && (Query::SamePlayer(UnitHandle::from_u64(target)).get(world, unit) != 0
-                || Query::Stance(UnitHandle::from_u64(target)).get(world, unit) == 0),
+        friendly: target.is_some()
+            && (Query::SamePlayer(target).get(world, unit) != 0 || Query::Stance(target).get(world, unit) == 0),
         conversion: attack.convert != 0,
     })
 }

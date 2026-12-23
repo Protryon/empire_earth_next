@@ -122,7 +122,7 @@ pub trait UcbRust {
         yaw: f32,
         sim_world: &mut crate::World,
     ) -> (Option<UnitHandle>, ReleaseOrders);
-    fn set_home(&mut self, cargo: Option<UnitHandle>, base: u64, sim_world: &mut crate::World);
+    fn set_home(&mut self, cargo: Option<UnitHandle>, base: Option<UnitHandle>, sim_world: &mut crate::World);
     fn clear_built(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World);
     fn finish_building(
         &mut self,
@@ -382,7 +382,7 @@ fn attack_destination(world: &crate::World, goal: Option<GoalId>, suits: bool) -
         crate::world::GoalKind::AttackUnit(attack)
             if g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 =>
         {
-            super::rec::unit_in(world, UnitHandle::opt_u64(attack.target))
+            super::rec::unit_in(world, attack.target)
         }
         _ => None,
     });
@@ -690,7 +690,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
             h.queue_goal(cargo, Some(copy), sim_world);
         }
     }
-    h.set_home(cargo, UnitHandle::opt_u64(unit), sim_world);
+    h.set_home(cargo, unit, sim_world);
     h.start_unit_action(cargo, ACTION_TAKEOFF, sim_world);
     h.unit_action_changed(cargo, sim_world);
     h.edit_unit(unit, UnitEdit::ExitingUnit(-1), sim_world);
@@ -910,12 +910,13 @@ fn mine_deposit(
     let map = MapSource::Active(published).select(world)?;
     for [x, y] in mine_tiles(origin, size) {
         let Some(tile) = map.tile(x.into(), y.into()) else { continue };
-        for other in tile.units().iter().map(|unit| unit.raw_u64()) {
+        for other in tile.units().iter().copied() {
             let Some(u) = rec::unit_in(world, other) else { continue };
             let at = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
-            if super::eu_body::gather_class_in(world, (UnitHandle::opt_u64(mine), other), at, (false, false)).is_some()
+            if super::eu_body::gather_class_in(world, (UnitHandle::opt_u64(mine), other.raw_u64()), at, (false, false))
+                .is_some()
             {
-                return Some(UnitHandle::from_u64(other));
+                return Some(Some(other));
             }
         }
     }
@@ -955,11 +956,7 @@ fn create_mine<H: PlacementHost + BuildingActions + ?Sized>(
     #[cfg(test)]
     for xy in mine_tiles(origin, size) {
         let tile = h.tile_at(xy);
-        if tile != 0
-            && h.snapshot_units(tile)
-                .into_iter()
-                .any(|other| other != 0 && h.try_mine(mine, UnitHandle::from_u64(other)))
-        {
+        if tile != 0 && h.snapshot_units(tile).into_iter().any(|other| h.try_mine(mine, Some(other))) {
             break;
         }
     }
@@ -1143,13 +1140,8 @@ pub(crate) mod game {
             );
             (cargo, orders)
         }
-        fn set_home(&mut self, cargo: Option<UnitHandle>, base: u64, sim_world: &mut crate::World) {
-            cu_world::set_home_base(
-                &mut cu_body::game::Game::for_owner(self.records.owner),
-                cargo,
-                UnitHandle::from_u64(base),
-                sim_world,
-            )
+        fn set_home(&mut self, cargo: Option<UnitHandle>, base: Option<UnitHandle>, sim_world: &mut crate::World) {
+            cu_world::set_home_base(&mut cu_body::game::Game::for_owner(self.records.owner), cargo, base, sim_world)
         }
         fn clear_built(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
             cu_body::game::clear_built(self.records.owner, unit, sim_world);

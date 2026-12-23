@@ -8,7 +8,7 @@
 //! TileWorld supplies the map view, references and unit facts at each search boundary.
 //! The hooks note the capture's events as `EEAIAStarHooks` did. Recorded expansions yield before ASRN delivery.
 
-use super::search_pool::{ArenaOrigin, Machine, Pool};
+use super::search_pool::{ArenaOrigin, Machine, Pool, TileSearchId};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::{view, EeAStarNodeView};
 use crate::astar::machine::{self, Host, MachineState};
@@ -438,7 +438,7 @@ impl PathSearch {
         }
     }
 
-    pub(super) fn resume_queued(world: &mut crate::World, h: u64, complete: bool) -> Option<(bool, i64)> {
+    pub(super) fn resume_queued(world: &mut crate::World, h: TileSearchId, complete: bool) -> Option<(bool, i64)> {
         Self::advance_queue(
             world,
             h,
@@ -683,7 +683,7 @@ impl PathSearch {
         unit: Option<UnitHandle>,
         kind: i32,
     ) -> Option<&'a Self> {
-        let search = world.tile_searches.machines.get(node.path_machine)?;
+        let search = world.tile_searches.machines.get(node.path_machine?)?;
         let map = world.map()?.as_handle();
         let goal = search.goal();
         if !matches!(kind, 1 | 2)
@@ -798,11 +798,11 @@ pub(crate) fn capture_storage(cap: &mut CaptureRun, st: &Storage) {
 #[derive(Debug, Default)]
 pub(crate) struct Searches {
     profile: std::cell::OnceCell<SearchProfile>,
-    pub(super) bounded: u64,
+    pub(super) bounded: Option<TileSearchId>,
     // A reset can retire a bounded search even while ASRN owns its
     // machine. The installation remains live across that reset.
     short_lifetime: Option<Arc<()>>,
-    machines: Pool<PathSearch>,
+    machines: Pool<TileSearchId, PathSearch>,
 }
 
 impl Searches {
@@ -810,7 +810,7 @@ impl Searches {
         Arc::downgrade(self.short_lifetime.get_or_insert_with(|| Arc::new(())))
     }
 
-    pub(super) fn grow_limit(&mut self, h: u64) {
+    pub(super) fn grow_limit(&mut self, h: TileSearchId) {
         self.machines.get_mut(h).expect("live path search handle").grow_limit();
     }
 
@@ -820,7 +820,7 @@ impl Searches {
     pub(super) fn retire_bounded(world: &mut crate::World) -> Option<(crate::units::FinalRelease, PathSearch)> {
         let searches = &mut world.tile_searches;
         searches.short_lifetime = None;
-        let handle = std::mem::take(&mut searches.bounded);
+        let handle = searches.bounded.take()?;
         let (_, mut machine) = searches.machines.take(handle)?;
         debug_assert!(machine.bounded);
         machine.st.reset_nodes();
@@ -835,7 +835,7 @@ impl Searches {
     /// goal outside the pool through that callback.
     pub(super) fn retire(
         world: &mut crate::World,
-        h: u64,
+        h: TileSearchId,
         keep: bool,
     ) -> Option<(crate::units::FinalRelease, Box<PathSearch>)> {
         let search = world.tile_searches.machines.get(h)?;
@@ -860,58 +860,59 @@ impl Searches {
         None
     }
 
-    pub(super) fn restore_spare(&mut self, h: u64, mut search: PathSearch) {
+    pub(super) fn restore_spare(&mut self, h: TileSearchId, mut search: PathSearch) {
         search.goal.unit = None;
         search.reset_unbound();
         self.machines.restore(h, search);
     }
 
     /// Spare machines have already run Reset and hold no walker.
-    pub(super) fn retire_spare(&mut self, h: u64) {
+    pub(super) fn retire_spare(&mut self, h: TileSearchId) {
         if let Some((_, machine)) = self.machines.take(h) {
             debug_assert!(!machine.bounded);
             debug_assert_eq!(machine.goal().unit, None);
         }
     }
-    pub(super) fn insert(&mut self, machine: PathSearch) -> u64 {
+    pub(super) fn insert(&mut self, machine: PathSearch) -> TileSearchId {
         let bounded = machine.bounded;
         let h = self.machines.insert(machine);
         if bounded {
-            self.bounded = h;
+            self.bounded = Some(h);
         }
         h
     }
-    fn take(&mut self, handle: Option<u64>) -> Option<(u64, PathSearch)> {
-        self.machines.take(handle.unwrap_or(self.bounded))
+    fn take(&mut self, handle: Option<TileSearchId>) -> Option<(TileSearchId, PathSearch)> {
+        self.machines.take(handle.or(self.bounded)?)
     }
 }
 
 impl Machine for PathSearch {
+    type Id = TileSearchId;
     const CAPTURE_TAG: u32 = TAG_TILE_RUN;
 
-    fn pool(world: &mut crate::World) -> &mut Pool<Self> {
+    fn pool(world: &mut crate::World) -> &mut Pool<Self::Id, Self> {
         &mut world.tile_searches.machines
     }
-    fn reserve_handle(&mut self, world: &mut crate::World) -> u64 {
+    fn reserve_handle(&mut self, world: &mut crate::World) -> TileSearchId {
         let searches = &mut world.tile_searches;
         let h = searches.machines.reserve();
         if self.bounded {
-            searches.bounded = h;
+            searches.bounded = Some(h);
         }
         h
     }
 }
 
 #[cfg(test)]
-pub(crate) fn bounded_handle(owner: &dyn GameWorld) -> u64 {
+pub(crate) fn bounded_handle(owner: &dyn GameWorld) -> Option<TileSearchId> {
     owner.inspect(|world| world.tile_searches.bounded)
 }
 
 fn take_search(
     owner: &dyn GameWorld,
-    handle: Option<u64>,
+    handle: Option<TileSearchId>,
     sim_world: &mut crate::World,
-) -> Option<(u64, PathSearch, ArenaOrigin)> {
+) -> Option<(TileSearchId, PathSearch, ArenaOrigin)> {
     PathSearch::phase(
         owner,
         |world| world.tile_searches.take(handle),
@@ -922,7 +923,7 @@ fn take_search(
 
 fn configure<R>(
     owner: &dyn GameWorld,
-    handle: Option<u64>,
+    handle: Option<TileSearchId>,
     f: impl FnOnce(&mut crate::World, &mut PathSearch) -> R,
     sim_world: &mut crate::World,
 ) -> R {
@@ -942,7 +943,7 @@ fn configure<R>(
 /// running one so neither a world borrow nor a goal lock spans a callback.
 fn try_with_search<T: SearchSession, R>(
     host: &mut T,
-    handle: Option<u64>,
+    handle: Option<TileSearchId>,
     f: impl FnOnce(&mut PathSearch, &mut T, &mut crate::World) -> R,
     sim_world: &mut crate::World,
 ) -> Option<R> {
@@ -955,7 +956,7 @@ fn try_with_search<T: SearchSession, R>(
 #[cfg(test)]
 fn with_search<T: SearchSession, R>(
     host: &mut T,
-    h: u64,
+    h: TileSearchId,
     f: impl FnOnce(&mut PathSearch, &mut T, &mut crate::World) -> R,
     sim_world: &mut crate::World,
 ) -> R {
@@ -966,9 +967,9 @@ fn with_search<T: SearchSession, R>(
 /// bounded request may already have selected a different machine.
 fn run_search<T: TileWorld>(
     host: &mut T,
-    handle: Option<u64>,
+    handle: Option<TileSearchId>,
     walker: Option<Option<UnitHandle>>,
-    prepare: impl FnOnce(&crate::World, u64, &mut PathSearch),
+    prepare: impl FnOnce(&crate::World, TileSearchId, &mut PathSearch),
     after_binding: impl FnOnce(&mut PathSearch),
     sim_world: &mut crate::World,
 ) -> TileRun {
@@ -1030,7 +1031,7 @@ struct TileRun {
 /// and the optional ASRN writer, just like a resumed search.
 fn run_detached<T: TileWorld>(
     host: &mut T,
-    h: u64,
+    h: TileSearchId,
     mut machine: PathSearch,
     size: i32,
     origin: ArenaOrigin,
@@ -1092,7 +1093,7 @@ impl TileStart {
 
     /// Only the recording path needs to interleave footprint and ASRN
     /// writers. Normal starts read the same unit, contacts and map together.
-    pub(super) fn run_quiet(self, world: &mut crate::World, machine: u64) -> Option<bool> {
+    pub(super) fn run_quiet(self, world: &mut crate::World, machine: TileSearchId) -> Option<bool> {
         let capture = CaptureRun::without_writer(Some(&world.shared.recording))?;
         let (_, mut search) = world.tile_searches.take(Some(machine))?;
         self.prepare(world, &mut search);
@@ -1150,28 +1151,28 @@ impl<'a> TileClaim<'a> {
 pub trait TileMachines {
     fn claim_tile(
         &mut self,
-        spares: &mut std::collections::VecDeque<u64>,
+        spares: &mut std::collections::VecDeque<TileSearchId>,
         source: TileClaim<'_>,
         sim_world: &mut crate::World,
-    ) -> ClaimedSearch;
+    ) -> ClaimedSearch<TileSearchId>;
     #[cfg(test)]
-    fn new_tile(&mut self, spec: TileSpec, sim_world: &mut crate::World) -> u64 {
-        self.claim_tile(&mut Default::default(), TileClaim::Fresh(spec), sim_world).machine
+    fn new_tile(&mut self, spec: TileSpec, sim_world: &mut crate::World) -> TileSearchId {
+        self.claim_tile(&mut Default::default(), TileClaim::Fresh(spec), sim_world).machine.expect("a new tile search")
     }
-    fn delete_tile(&mut self, h: u64, sim_world: &mut crate::World);
-    fn run_tile(&mut self, h: u64, complete: bool, sim_world: &mut crate::World) -> (bool, i64);
+    fn delete_tile(&mut self, h: TileSearchId, sim_world: &mut crate::World);
+    fn run_tile(&mut self, h: TileSearchId, complete: bool, sim_world: &mut crate::World) -> (bool, i64);
     #[cfg(test)]
-    fn grow_tile_limit(&mut self, h: u64, sim_world: &mut crate::World);
-    fn release_tile(&mut self, h: u64, keep: bool, sim_world: &mut crate::World);
-    fn start_tile(&mut self, h: u64, args: TileStart, sim_world: &mut crate::World) -> bool;
+    fn grow_tile_limit(&mut self, h: TileSearchId, sim_world: &mut crate::World);
+    fn release_tile(&mut self, h: TileSearchId, keep: bool, sim_world: &mut crate::World);
+    fn start_tile(&mut self, h: TileSearchId, args: TileStart, sim_world: &mut crate::World) -> bool;
 }
 impl<T: TileWorld> TileMachines for T {
     fn claim_tile(
         &mut self,
-        spares: &mut std::collections::VecDeque<u64>,
+        spares: &mut std::collections::VecDeque<TileSearchId>,
         source: TileClaim<'_>,
         sim_world: &mut crate::World,
-    ) -> ClaimedSearch {
+    ) -> ClaimedSearch<TileSearchId> {
         let mut stale_view = None;
         let binding = match &source {
             TileClaim::Saved(_, binding) => *binding,
@@ -1219,19 +1220,18 @@ impl<T: TileWorld> TileMachines for T {
             },
             |_, h, machine| (Some(machine), h),
             sim_world,
-        )
-        .unwrap_or_default();
+        );
         if let Some(view) = stale_view {
             self.release_view(view);
         }
         ClaimedSearch { unit, machine, ready, bound_unit }
     }
-    fn delete_tile(&mut self, h: u64, sim_world: &mut crate::World) {
+    fn delete_tile(&mut self, h: TileSearchId, sim_world: &mut crate::World) {
         if let Some((_, s, _)) = take_search(self.session(), Some(h), sim_world) {
             s.destroy(self, sim_world);
         }
     }
-    fn run_tile(&mut self, h: u64, complete: bool, sim_world: &mut crate::World) -> (bool, i64) {
+    fn run_tile(&mut self, h: TileSearchId, complete: bool, sim_world: &mut crate::World) -> (bool, i64) {
         let run = run_search(
             self,
             Some(h),
@@ -1247,10 +1247,10 @@ impl<T: TileWorld> TileMachines for T {
         (run.running, run.steps)
     }
     #[cfg(test)]
-    fn grow_tile_limit(&mut self, h: u64, sim_world: &mut crate::World) {
+    fn grow_tile_limit(&mut self, h: TileSearchId, sim_world: &mut crate::World) {
         configure(self.session(), Some(h), |_, s| s.grow_limit(), sim_world);
     }
-    fn release_tile(&mut self, h: u64, keep: bool, sim_world: &mut crate::World) {
+    fn release_tile(&mut self, h: TileSearchId, keep: bool, sim_world: &mut crate::World) {
         try_with_search(
             self,
             Some(h),
@@ -1265,7 +1265,7 @@ impl<T: TileWorld> TileMachines for T {
             sim_world,
         );
     }
-    fn start_tile(&mut self, h: u64, args: TileStart, sim_world: &mut crate::World) -> bool {
+    fn start_tile(&mut self, h: TileSearchId, args: TileStart, sim_world: &mut crate::World) -> bool {
         run_search(
             self,
             Some(h),
@@ -1284,10 +1284,10 @@ impl SavedSearch {
     /// The legacy save skips requests and bounded machines, and only
     /// records walkers whose held ID still resolves.
     pub(super) fn capture(world: &crate::World, node: &Node) -> Option<Self> {
-        if node.unit == EE_PATH_NO_UNIT || node.request != 0 || node.path_machine == 0 {
+        if node.unit == EE_PATH_NO_UNIT || node.request.is_some() {
             return None;
         }
-        let search = world.tile_searches.machines.get(node.path_machine).expect("live path search handle");
+        let search = world.tile_searches.machines.get(node.path_machine?).expect("live path search handle");
         super::pm_host::resolve(world, node.unit)?;
         let mut saved = Self::from_node(node);
         search.save(&mut saved.m, &mut saved.lists).then_some(saved)
@@ -1318,7 +1318,11 @@ impl BoundedMap {
 }
 
 /// Return the machine and the map selected before any cleanup callbacks.
-fn prepare(world: &mut dyn TileWorld, selection: BoundedMap, sim_world: &mut crate::World) -> (u64, u64) {
+fn prepare(
+    world: &mut dyn TileWorld,
+    selection: BoundedMap,
+    sim_world: &mut crate::World,
+) -> (Option<TileSearchId>, u64) {
     // Reuse or allocate under a single borrow. When replacing a machine,
     // keep its old slot visible to cleanup callbacks. Freeing clears it first.
     let result = PathSearch::phase(
@@ -1328,9 +1332,9 @@ fn prepare(world: &mut dyn TileWorld, selection: BoundedMap, sim_world: &mut cra
             let current = searches.bounded;
             if matches!(selection, BoundedMap::Free) {
                 searches.short_lifetime = None;
-                searches.bounded = 0;
+                searches.bounded = None;
             }
-            if let Some(old) = searches.machines.take(current) {
+            if let Some(old) = current.and_then(|h| searches.machines.take(h)) {
                 return Some(old);
             }
             let mut machine = fresh_bounded(selection.resolve(sim)?);
@@ -1347,13 +1351,13 @@ fn prepare(world: &mut dyn TileWorld, selection: BoundedMap, sim_world: &mut cra
         },
         sim_world,
     );
-    let Some((handle, map, retired)) = result else { return (0, 0) };
+    let Some((handle, map, retired)) = result else { return (None, 0) };
     let handle = if let Some((mut old, origin)) = retired {
         old.reset(world, sim_world);
         old.destroy(world, sim_world);
-        map.and_then(|map| fresh_bounded(map).publish(world.session(), origin, None, |_, _| (), sim_world)).unwrap_or(0)
+        map.and_then(|map| fresh_bounded(map).publish(world.session(), origin, None, |_, _| (), sim_world))
     } else {
-        handle
+        Some(handle)
     };
     (handle, map.unwrap_or(0))
 }
@@ -1416,7 +1420,7 @@ impl PathSearch {
 }
 
 impl TileResult {
-    pub(super) fn held(world: &mut crate::World, machine: u64, walker: TileWalker) -> Option<Self> {
+    pub(super) fn held(world: &mut crate::World, machine: TileSearchId, walker: TileWalker) -> Option<Self> {
         let search = world.tile_searches.machines.get_mut(machine).expect("live path search handle");
         let points = search.delivery_points();
         Self::complete(world, walker, points)
@@ -1453,7 +1457,7 @@ pub(super) struct ShortPath {
 
 pub(super) enum ShortStep {
     Start,
-    Deliver(u64, TileResult),
+    Deliver(TileSearchId, TileResult),
 }
 
 impl PathSearch {
@@ -1483,7 +1487,10 @@ impl ShortPath {
         };
         let Self { unit, spec, tiles, .. } = self;
         let slot = world.tile_searches.bounded;
-        if world.tile_searches.machines.get(slot).is_some_and(|s| s.map != spec.map || s.goal().unit.is_some()) {
+        if slot
+            .and_then(|slot| world.tile_searches.machines.get(slot))
+            .is_some_and(|s| s.map != spec.map || s.goal().unit.is_some())
+        {
             return Continue(ShortStep::Start);
         }
         let (machine, mut search) = world.tile_searches.take(None).unwrap_or_else(|| {
@@ -1521,7 +1528,7 @@ impl ShortPath {
 /// only a walker release has to leave the edit, with its machine detached.
 fn complete_bounded<T: TileWorld, R>(
     host: &mut T,
-    read: impl FnOnce(&mut crate::World, u64, &mut PathSearch) -> R,
+    read: impl FnOnce(&mut crate::World, TileSearchId, &mut PathSearch) -> R,
     sim_world: &mut crate::World,
 ) -> R {
     let mut detached = None;
@@ -1556,7 +1563,7 @@ fn complete_bounded<T: TileWorld, R>(
 
 /// The reusable bounded search and the tile results used to splice a path.
 pub trait Bounded {
-    fn prepare_bounded(&mut self, map: u64, sim_world: &mut crate::World) -> u64;
+    fn prepare_bounded(&mut self, map: u64, sim_world: &mut crate::World) -> Option<TileSearchId>;
     fn prepare_detour(&mut self, sim_world: &mut crate::World) -> u64;
     fn free_bounded(&mut self, sim_world: &mut crate::World);
     fn bind_bounded(
@@ -1576,24 +1583,34 @@ pub trait Bounded {
     ) -> (i32, i32);
     /// False when a callback replaced the arena and this search was discarded.
     fn run_bounded(&mut self, bounds: Option<EePathBounds>, sim_world: &mut crate::World) -> bool;
-    fn short_result(&mut self, machine: u64, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> (bool, Tile);
+    fn short_result(
+        &mut self,
+        machine: TileSearchId,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> (bool, Tile);
     fn reset_bounded(&mut self, sim_world: &mut crate::World);
     fn bounded_path(&mut self, include_visited: bool, sim_world: &mut crate::World)
         -> (Vec<TilePoint>, Vec<TilePoint>);
-    fn finish_bounded(&mut self, machine: u64, sim_world: &mut crate::World) -> (Vec<EePathPoint>, Tile);
+    fn finish_bounded(&mut self, machine: TileSearchId, sim_world: &mut crate::World) -> (Vec<EePathPoint>, Tile);
     fn run_detour(
         &mut self,
-        machine: u64,
+        machine: TileSearchId,
         bounds: EePathBounds,
         unit: UnitHandle,
         tiles: [Tile; 2],
         sim_world: &mut crate::World,
     ) -> bool;
     fn detour_points(&mut self, sim_world: &mut crate::World) -> Vec<EePathPoint>;
-    fn tile_result(&mut self, machine: u64, walker: TileWalker, sim_world: &mut crate::World) -> Option<TileResult>;
+    fn tile_result(
+        &mut self,
+        machine: TileSearchId,
+        walker: TileWalker,
+        sim_world: &mut crate::World,
+    ) -> Option<TileResult>;
 }
 impl<T: TileWorld> Bounded for T {
-    fn prepare_bounded(&mut self, map: u64, sim_world: &mut crate::World) -> u64 {
+    fn prepare_bounded(&mut self, map: u64, sim_world: &mut crate::World) -> Option<TileSearchId> {
         prepare(self, BoundedMap::Explicit(map), sim_world).0
     }
     fn prepare_detour(&mut self, sim_world: &mut crate::World) -> u64 {
@@ -1692,7 +1709,12 @@ impl<T: TileWorld> Bounded for T {
         )
         .restored
     }
-    fn short_result(&mut self, machine: u64, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> (bool, Tile) {
+    fn short_result(
+        &mut self,
+        machine: TileSearchId,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> (bool, Tile) {
         complete_bounded(
             self,
             |world, handle, current| {
@@ -1729,7 +1751,7 @@ impl<T: TileWorld> Bounded for T {
             sim_world,
         )
     }
-    fn finish_bounded(&mut self, machine: u64, sim_world: &mut crate::World) -> (Vec<EePathPoint>, Tile) {
+    fn finish_bounded(&mut self, machine: TileSearchId, sim_world: &mut crate::World) -> (Vec<EePathPoint>, Tile) {
         // The points belong to the original machine. A capture callback
         // may have selected another bounded slot for the tile and reset.
         complete_bounded(
@@ -1749,7 +1771,7 @@ impl<T: TileWorld> Bounded for T {
     }
     fn run_detour(
         &mut self,
-        machine: u64,
+        machine: TileSearchId,
         bounds: EePathBounds,
         unit: UnitHandle,
         [from, to]: [Tile; 2],
@@ -1783,7 +1805,12 @@ impl<T: TileWorld> Bounded for T {
     fn detour_points(&mut self, sim_world: &mut crate::World) -> Vec<EePathPoint> {
         configure(self.session(), None, |_, s| s.points(), sim_world)
     }
-    fn tile_result(&mut self, machine: u64, walker: TileWalker, sim_world: &mut crate::World) -> Option<TileResult> {
+    fn tile_result(
+        &mut self,
+        machine: TileSearchId,
+        walker: TileWalker,
+        sim_world: &mut crate::World,
+    ) -> Option<TileResult> {
         configure(
             self.session(),
             Some(machine),
@@ -1841,7 +1868,7 @@ impl PathSearch {
 }
 
 /// A search's members (`search` a path machine's handle or the bounded machine); with `storage` its storage digest.
-pub(super) fn tile_info_in(world: &crate::World, search: u64, storage: bool) -> EeAStarPathSearchInfo {
+pub(super) fn tile_info_in(world: &crate::World, search: TileSearchId, storage: bool) -> EeAStarPathSearchInfo {
     world.tile_searches.machines.get(search).map(|s| s.info(storage)).unwrap_or_default()
 }
 
@@ -1882,7 +1909,7 @@ mod tests {
         blocked: Vec<TilePoint>,
         walls: Vec<(usize, usize)>,
         map_size: i64,
-        resize_on_release: Option<(u64, i64)>,
+        resize_on_release: Option<(TileSearchId, i64)>,
         views: i64,
     }
 
@@ -1942,13 +1969,13 @@ mod tests {
         machine.goal.unit = Some(unit);
         let original = world.tile_searches.insert(machine);
         let (_, detached) = Searches::retire_bounded(&mut world).expect("last holder needs a destructor");
-        assert_eq!(world.tile_searches.bounded, 0);
+        assert_eq!(world.tile_searches.bounded, None);
         assert!(world.tile_searches.machines.get(original).is_none());
         assert_eq!(detached.goal().unit, Some(unit));
         let replacement = world.tile_searches.insert(PathSearch::new(true, TYPE_BOUNDED, 1));
         drop(detached);
         assert_ne!(replacement, original);
-        assert_eq!(world.tile_searches.bounded, replacement);
+        assert_eq!(world.tile_searches.bounded, Some(replacement));
         assert!(world.tile_searches.machines.get(replacement).is_some());
     }
 
@@ -1993,9 +2020,11 @@ mod tests {
         let mut first = Fake::default();
         let mut second = Fake::default();
         let h = (first.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| first.prepare_bounded(17, sim_world));
+            .update(|sim_world| first.prepare_bounded(17, sim_world))
+            .unwrap();
         let k = (second.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| second.prepare_bounded(17, sim_world));
+            .update(|sim_world| second.prepare_bounded(17, sim_world))
+            .unwrap();
         assert_eq!(h, k);
         let walls = modifier_obj::TilePlan::walls();
         let other = modifier_obj::TilePlan::wall_pather();
@@ -2026,7 +2055,7 @@ mod tests {
     fn collecting_a_bounded_path_releases_the_walker_while_detached() {
         let sim_world = &mut crate::World::new();
         let mut fake = Fake::default();
-        let h = fake.prepare_bounded(17, sim_world);
+        let h = fake.prepare_bounded(17, sim_world).unwrap();
         fake.bind_bounded(UnitHandle::from_raw(4), 1, None, None, sim_world);
         fake.resize_on_release = Some((h, 32));
         assert_eq!(fake.bounded_path(false, sim_world), (Vec::new(), Vec::new()));
@@ -2040,7 +2069,7 @@ mod tests {
     fn bounded_window_reads_the_extent_after_releasing_a_different_walker() {
         let sim_world = &mut crate::World::new();
         let mut fake = Fake { map_size: 8, ..Default::default() };
-        let machine = fake.prepare_bounded(17, sim_world);
+        let machine = fake.prepare_bounded(17, sim_world).unwrap();
         fake.bind_bounded(UnitHandle::from_raw(4), 1, None, None, sim_world);
         fake.bind_bounded(UnitHandle::from_raw(4), 1, None, None, sim_world);
         fake.resize_on_release = Some((machine, 16));
@@ -2055,16 +2084,17 @@ mod tests {
     fn bounded_machine_reuses_one_map_and_releases_the_previous_map() {
         let mut fake = Fake::default();
         let first = (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| fake.prepare_bounded(17, sim_world));
-        assert_ne!(first, 0);
-        assert_eq!(bounded_handle(fake.session()), first);
+            .update(|sim_world| fake.prepare_bounded(17, sim_world))
+            .unwrap();
+        assert_eq!(bounded_handle(fake.session()), Some(first));
         assert_eq!(
             (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
                 .update(|sim_world| fake.prepare_bounded(17, sim_world)),
-            first
+            Some(first)
         );
         let second = (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| fake.prepare_bounded(18, sim_world));
+            .update(|sim_world| fake.prepare_bounded(18, sim_world))
+            .unwrap();
         assert_ne!(second, first);
         assert!(fake.session().update(|sim_world| take_search(fake.session(), Some(first), sim_world)).is_none());
         (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
@@ -2074,7 +2104,7 @@ mod tests {
                 |s, fake, sim_world| {
                     assert_eq!(s.map, 18);
                     assert!(s.m.check_corners);
-                    assert_eq!(sim_world.tile_searches.bounded, second);
+                    assert_eq!(sim_world.tile_searches.bounded, Some(second));
                     assert!(take_search(fake.session(), None, sim_world).is_none());
                     assert!(take_search(fake.session(), Some(second), sim_world).is_none());
                 },
@@ -2083,7 +2113,7 @@ mod tests {
         });
         (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| fake.free_bounded(sim_world));
-        assert_eq!(bounded_handle(fake.session()), 0);
+        assert_eq!(bounded_handle(fake.session()), None);
         assert!(fake.session().update(|sim_world| take_search(fake.session(), Some(second), sim_world)).is_none());
     }
 
@@ -2092,7 +2122,8 @@ mod tests {
         let mut fake = Fake::default();
         fake.session().update(install);
         let first = (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| fake.prepare_bounded(17, sim_world));
+            .update(|sim_world| fake.prepare_bounded(17, sim_world))
+            .unwrap();
         let old = (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
             with_search(
                 &mut fake,
@@ -2105,13 +2136,13 @@ mod tests {
                         world.tile_searches = Default::default();
                         old
                     };
-                    assert_eq!(host.prepare_bounded(19, sim_world), first);
+                    assert_eq!(host.prepare_bounded(19, sim_world), Some(first));
                     old
                 },
                 sim_world,
             )
         });
-        assert_eq!(bounded_handle(fake.session()), first);
+        assert_eq!(bounded_handle(fake.session()), Some(first));
         assert_eq!(fake.session().update(|sim_world| configure(fake.session(), None, |_, s| s.map, sim_world)), 19);
         drop(old);
     }
@@ -2120,14 +2151,15 @@ mod tests {
     fn a_nested_bounded_request_keeps_its_slot_after_the_outer_callback() {
         let mut fake = Fake::default();
         let first = (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| fake.prepare_bounded(17, sim_world));
+            .update(|sim_world| fake.prepare_bounded(17, sim_world))
+            .unwrap();
         let second = (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
             with_search(
                 &mut fake,
                 first,
                 |outer, host, sim_world| {
                     outer.goal.flags[TOOK_NEAREST] = true;
-                    let second = host.prepare_bounded(18, sim_world);
+                    let second = host.prepare_bounded(18, sim_world).unwrap();
                     host.bind_bounded(None, 0, Some(modifier_obj::TilePlan::walls()), None, sim_world);
                     host.bounded_window(18, [(1, 2), (7, 9)], BoundedBudget::Short(20), sim_world);
                     second
@@ -2136,7 +2168,7 @@ mod tests {
             )
         });
         assert_ne!(first, second);
-        assert_eq!(bounded_handle(fake.session()), second);
+        assert_eq!(bounded_handle(fake.session()), Some(second));
         assert_eq!(
             fake.session().update(|sim_world| configure(fake.session(), Some(first), |_, s| s.map, sim_world)),
             17
@@ -2243,7 +2275,7 @@ mod tests {
         use std::sync::Weak;
         struct Probe {
             owner: Weak<TestOwner>,
-            h: u64,
+            h: TileSearchId,
             tags: Arc<Mutex<Vec<u32>>>,
         }
         impl crate::app::capture::WorldWriter for Probe {
@@ -2295,7 +2327,7 @@ mod tests {
                     sim_world
                 ))
                 .machine,
-            h
+            Some(h)
         );
         fake.session().update(|sim_world| {
             configure(
@@ -2328,7 +2360,8 @@ mod tests {
             .update(|sim_world| {
                 fake.claim_tile(&mut [h].into(), TileClaim::Fresh(TileSpec { map: 0x6000, kind: 7 }), sim_world)
             })
-            .machine;
+            .machine
+            .unwrap();
         assert_ne!(h, fresh);
         fake.session().inspect(|world| {
             assert!(world.tile_searches.machines.get(h).is_none());
@@ -2348,7 +2381,7 @@ mod tests {
         assert_eq!(configure(fake.session(), Some(h), |_, s| s.goal().max_revs, sim_world), 800);
         fake.delete_tile(h, sim_world);
 
-        let h = fake.prepare_bounded(0x5000, sim_world);
+        let h = fake.prepare_bounded(0x5000, sim_world).unwrap();
         for (requested, expected) in [(-1, 200), (600, 200), (41, 41)] {
             assert_eq!(
                 fake.bounded_window(0x5000, tiles, BoundedBudget::Find { unit: None, requested }, sim_world),
@@ -2490,13 +2523,13 @@ mod tests {
         assert!(!loaded);
         assert_eq!(*fake.refs.borrow(), [(true, 0x900)].map(note));
         (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| fake.delete_tile(failed, sim_world));
+            .update(|sim_world| fake.delete_tile(failed.unwrap(), sim_world));
         let input = TileLoad { unit: UnitHandle::from_raw(0x901), saved: &rec, lists: &lists };
         let ClaimedSearch { machine: h, ready: loaded, .. } = (fake.owner.clone().as_ref()
             as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| fake.claim_tile(&mut Default::default(), TileClaim::Fixture(spec, input), sim_world));
         assert!(loaded);
-        let (_, t, _) = fake.session().update(|sim_world| take_search(fake.session(), Some(h), sim_world)).unwrap();
+        let (_, t, _) = fake.session().update(|sim_world| take_search(fake.session(), h, sim_world)).unwrap();
         let mut rec2 = EePathSavedMachine::default();
         let mut lists2 = EePathSavedLists::default();
         assert!(t.save(&mut rec2, &mut lists2));

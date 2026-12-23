@@ -12,6 +12,7 @@ use crate::astar::path_splice::{
 };
 use crate::astar::pm::PathHost;
 use crate::astar::pm_host::PathDelivery;
+use crate::astar::search_pool::TileSearchId;
 use crate::ids::UnitHandle;
 /// PMSP and its kinds
 const PMSP: u32 = 0x5053_4d50;
@@ -170,13 +171,18 @@ fn join(
 
 /// `FinishPath`: a failed path unless the goal accepted the nearest tile and did not take it. No unit (a request's
 /// search): nothing to apply.
-pub fn finish_path(host: &mut dyn PathHost, machine: u64, walker: TileWalker, sim_world: &mut crate::World) {
+pub fn finish_path(host: &mut dyn PathHost, machine: TileSearchId, walker: TileWalker, sim_world: &mut crate::World) {
     if let Some(result) = host.tile_result(machine, walker, sim_world) {
         deliver(host, machine, result, sim_world);
     }
 }
 
-pub(super) fn deliver(host: &mut dyn PathHost, machine: u64, result: TileResult, sim_world: &mut crate::World) {
+pub(super) fn deliver(
+    host: &mut dyn PathHost,
+    machine: TileSearchId,
+    result: TileResult,
+    sim_world: &mut crate::World,
+) {
     match result {
         TileResult::Found { unit, points } => host.deliver_path(unit, PathDelivery::Found(&points), sim_world),
         TileResult::Failed { unit, points, position } => {
@@ -188,7 +194,7 @@ pub(super) fn deliver(host: &mut dyn PathHost, machine: u64, result: TileResult,
 /// Join a failed search through a bounded detour or append the remaining waypoints.
 fn finish_failed_path(
     host: &mut dyn PathHost,
-    machine: u64,
+    machine: TileSearchId,
     unit: UnitHandle,
     mut path: Vec<EePathPoint>,
     mut position: super::pm_host::PathPosition,
@@ -291,7 +297,7 @@ pub(super) fn try_short_path(
     // A reset normally drops the goal itself. During ASRN the machine
     // was detached, so the callback could retire only its slot. Its
     // original handle is still private and must be discarded first.
-    let abort = |sim_world: &mut crate::World, host: &mut dyn PathHost, detached: Option<u64>| {
+    let abort = |sim_world: &mut crate::World, host: &mut dyn PathHost, detached: Option<TileSearchId>| {
         if retired() {
             return true;
         }
@@ -312,6 +318,7 @@ pub(super) fn try_short_path(
             if retired() || cleared() {
                 return None;
             }
+            let machine = machine?;
             host.bind_bounded(unit, spec.kind, None, None, sim_world);
             if retired() || cleared() {
                 return None;
@@ -426,7 +433,7 @@ pub(super) fn find_bounded_path(
 ) -> (bool, Vec<EePathPoint>) {
     let BoundedRoute { map, raw_from, tiles: [from, to] } = route;
     host.prepare_bounded(map, sim_world);
-    let machine = host.prepare_bounded(map, sim_world);
+    let Some(machine) = host.prepare_bounded(map, sim_world) else { return (false, Vec::new()) };
     let window = super::path_search::MarginWindow { map, raw_from, limit: margin, tiles: [from, to] };
     host.bind_bounded(unit, kind, None, Some(window), sim_world);
     if !host.run_bounded(None, sim_world) {
@@ -511,7 +518,7 @@ mod tests {
     fn a_unit_less_finish_applies_nothing() {
         let sim_world = &mut crate::World::new();
         let mut host = Fake::capture(vec![p(1.5, 1.5)], (0.0, 0.0));
-        finish_path(&mut host, 9, TileWalker::Short(None), sim_world);
+        finish_path(&mut host, TileSearchId::fixture(9), TileWalker::Short(None), sim_world);
         assert_eq!(host.unit_ops, 0);
         assert_eq!(host.dropped, 0);
         assert!(host.records.is_empty());

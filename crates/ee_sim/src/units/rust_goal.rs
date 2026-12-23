@@ -620,12 +620,6 @@ fn read_unit_for<R>(
     super::unit_geom::geometry_for(owner, unit, |world, view| Some(f(world, view)), sim_world).expect("a unit handle")
 }
 
-/// The utilities still name lists of units by their numbers.
-#[cfg(not(test))]
-fn raw_units(units: &[UnitHandle]) -> Vec<u64> {
-    units.iter().map(|unit| unit.raw_u64()).collect()
-}
-
 fn same_player_in(world: &crate::World, u: &crate::world::UnitView, other: Option<UnitHandle>) -> bool {
     let other = crate::world::UnitView::from_world_handle(world, other).expect("a unit handle");
     u.player_in(world).map(|p| p.key()) == other.player_in(world).map(|p| p.key())
@@ -1847,7 +1841,7 @@ impl LoadHost for OpHost<'_> {
             let [transport, passenger] = super::ucn_noted::rendezvous_tiles(
                 self.owner,
                 crate::units::unit_queries::UnitQueries { class, unit: container },
-                &raw_units(units),
+                units,
                 tiles.map(Into::into),
                 sim_world,
             );
@@ -2336,7 +2330,7 @@ impl GatherHost for OpHost<'_> {
     ) -> Option<UnitHandle> {
         #[cfg(not(test))]
         {
-            ResourceSearch { unit: Some(unit), resource, kind: kind as u32, taken: &raw_units(passed), farms: true }
+            ResourceSearch { unit: Some(unit), resource, kind: kind as u32, taken: passed, farms: true }
                 .near_worker(self.owner, sim_world)
         }
         #[cfg(test)]
@@ -2943,7 +2937,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
                 unit: Some(search.worker),
                 resource: None,
                 kind: NEAR_BUILDING_KIND as u32,
-                taken: &raw_units(taken),
+                taken,
                 farms: false,
             }
             .around(self.owner, search.storage, NEAR_BUILDING_RANGE, sim_world);

@@ -1,6 +1,6 @@
 //! The herd over a fake world: the units by address, a scripted random stream, the calls recorded.
 
-use crate::ids::{AreaHandle, AreaRef, HerdHandle, PlayerHandle, UnitHandle};
+use crate::ids::{AreaHandle, AreaRef, HerdHandle, PathRequestId, PlayerHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 use ee_data::tables::EeDataAnimalFields;
@@ -124,7 +124,7 @@ impl HerdHost for World {
             self.draws.remove(0) as i32
         }
     }
-    fn cancel_request(&mut self, request: u64, sim_world: &mut crate::World) {
+    fn cancel_request(&mut self, request: PathRequestId, sim_world: &mut crate::World) {
         crate::astar::request::cancel_and_release(
             &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
             request,
@@ -337,7 +337,7 @@ fn record() -> EeHerdFields {
         mP94: EeHerdPoint::default(),
         mCenter: EeHerdPoint::default(),
         mAnimal: 0,
-        mPathRequest: 0,
+        mPathRequest: None,
         mPlayer: 0,
         mLeader: NO_UNIT,
         mTarget: NO_UNIT,

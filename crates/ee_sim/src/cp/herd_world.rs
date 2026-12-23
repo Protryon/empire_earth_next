@@ -1217,7 +1217,7 @@ pub mod game {
         fn random_long(&mut self, min: i32, max: i32, sim_world: &mut crate::World) -> i32 {
             ee_base::random::RandomStream::integer_from_draw(self.draw(sim_world), min, max)
         }
-        fn cancel_request(&mut self, request: u64, sim_world: &mut crate::World) {
+        fn cancel_request(&mut self, request: crate::ids::PathRequestId, sim_world: &mut crate::World) {
             crate::astar::request::cancel_and_release(self.owner, request, sim_world);
         }
         fn this(&self) -> Option<HerdHandle> {

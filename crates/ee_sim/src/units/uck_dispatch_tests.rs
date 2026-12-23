@@ -198,7 +198,7 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     let TileWork::Release { last, mut remaining, .. } = begin_tiles(&mut world, actor, false, &mut None) else {
         panic!("expected teardown")
     };
-    assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(unit));
+    assert_eq!(last.unit, UnitHandle::from_u64(unit));
     assert_eq!(world.units().holders(id), Some(1));
     assert_eq!(remaining.next(), Some([1, 2]));
     for x in 0..2 {

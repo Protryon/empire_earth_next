@@ -697,7 +697,7 @@ fn transport_registry_preserves_order_duplicates_and_missing_units() {
     let (_, handle) = world.units_mut().insert(passenger, false);
     world.unit_ids.register(17, handle as usize);
     let units = units_in(&world, &[17, 8, 17]);
-    assert_eq!(units, [handle, 0, handle]);
+    assert_eq!(units, [handle, 0, handle].map(UnitHandle::from_u64));
     assert_eq!(ids_of(&world, &units), [17, 0, 17]);
 }
 
@@ -720,5 +720,5 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     world.unit_ids.register(23, replacement as usize);
     assert_eq!(order.resolve(&world).unit().unwrap().as_handle(), replacement);
     assert_eq!(direct.resolve(&world).unit().unwrap().as_handle(), original.raw_u64());
-    assert_eq!(ids_of(&world, &[original.raw_u64(), replacement, original.raw_u64()]), [23, 23, 23]);
+    assert_eq!(ids_of(&world, &[Some(original), UnitHandle::from_u64(replacement), Some(original)]), [23, 23, 23]);
 }

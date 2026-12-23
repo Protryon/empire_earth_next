@@ -72,8 +72,8 @@ impl BuildingHost for Mock {
     fn position(&mut self, unit: Option<crate::ids::UnitHandle>) -> [f32; 3] {
         self.u(crate::ids::UnitHandle::opt_u64(unit)).location
     }
-    fn units_near(&mut self, _point: [f32; 3], _radius: f32) -> Vec<u64> {
-        (1..=self.units.len() as u64).map(|i| i * 0x100).collect()
+    fn units_near(&mut self, _point: [f32; 3], _radius: f32) -> Vec<crate::ids::UnitHandle> {
+        (1..=self.units.len()).map(|i| crate::ids::UnitHandle::fixture(i * 0x100)).collect()
     }
     fn enemy(&mut self, player: Option<crate::ids::PlayerHandle>, other_id: i32, _sim_world: &crate::World) -> bool {
         self.enemies.contains(&(crate::ids::PlayerHandle::opt_u64(player), other_id))

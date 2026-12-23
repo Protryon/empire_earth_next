@@ -443,10 +443,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
         h.requests,
         [EffectRequest {
             graphic_effect: 30,
-            place: EffectPlace::BetweenUnits {
-                from: crate::ids::UnitHandle::from_u64(1),
-                to: crate::ids::UnitHandle::from_u64(10)
-            }
+            place: EffectPlace::BetweenUnits { from: UnitHandle::from_u64(1), to: UnitHandle::from_u64(10) }
         }]
     );
     assert!(h.emitted.is_empty());
@@ -459,12 +456,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
         h.requests,
         [EffectRequest {
             graphic_effect: 30,
-            place: EffectPlace::Unit {
-                unit: crate::ids::UnitHandle::from_u64(10),
-                keeps_unit: false,
-                tag_point: 0,
-                goal_index: 0
-            }
+            place: EffectPlace::Unit { unit: UnitHandle::from_u64(10), keeps_unit: false, tag_point: 0, goal_index: 0 }
         }]
     );
     assert!(h.heal_changes.is_empty(), "the same handle is not stored again");

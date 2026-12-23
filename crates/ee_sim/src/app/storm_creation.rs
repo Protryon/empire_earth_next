@@ -7,8 +7,8 @@ use crate::astar::{
     cm_inline::{AreaResult, AreaSample, TerrainRegion},
     modifier_obj::GraphPlanner,
 };
-use crate::ids::PlayerId;
 use crate::ids::{AreaRef, TownHandle};
+use crate::ids::{PathRequestId, PlayerId};
 use crate::units::player_lists::StormTowns;
 use crate::world::{game_hooks::GameWorld, WorldView};
 #[cfg(test)]
@@ -309,7 +309,12 @@ impl StormRoute {
 
     /// First requested after the weather effect is installed, and repeated
     /// after a loaded or expired request is cancelled.
-    pub fn request(self, owner: &dyn GameWorld, climate: Precipitation, sim_world: &mut crate::World) -> u64 {
+    pub fn request(
+        self,
+        owner: &dyn GameWorld,
+        climate: Precipitation,
+        sim_world: &mut crate::World,
+    ) -> Option<PathRequestId> {
         use crate::astar::{pm, request::EePathAsgFlags};
         let Self { start, goal } = self;
         pm::call(
