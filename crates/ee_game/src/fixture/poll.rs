@@ -262,7 +262,17 @@ fn telemetry(
             camera.i(3),
             camera.i(1)
         ));
+        #[cfg(not(test))]
+        out.push_str(&mouse_line(sim_world));
     }
+}
+
+/// Where the game's own pointer is in the window, and the map's tile under it.
+#[cfg(not(test))]
+fn mouse_line(sim_world: &ee_sim::World) -> String {
+    let at = crate::rts::mouse::position();
+    let ground = crate::gamecpp::utilities::point_unit_or_tile(at, true, sim_world).position;
+    format!("mouse {:.1} {:.1} tile {} {}\n", at.x, at.y, ground.x as i32, ground.y as i32)
 }
 
 /// How long a UI-changing command's poll waits for the UI thread's next pump of the iced screens.
