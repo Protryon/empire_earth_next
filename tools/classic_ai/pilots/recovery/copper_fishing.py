@@ -9,11 +9,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_openings as opening
 import copper_scores as audit
 import copper_scouts as observer
+import fisheries
 
 SHORE = re.compile(r"scout\.shore town=(-?\d+),(-?\d+) want=(\d+) boats=(\S*) docks=(\S*) fish=(\S*) \|")
 QUEUE = re.compile(r"dock\.queue id=(\d+) queue=(\d+) training=(true|false) requested=(true|false) ")
 ACTIVE = re.compile(r"dock\.active have=(\d+) want=(\d+) ")
-BOATS = {108, 109, 211, 365}  # The four fishing boat IDs in dbobjects.csv.
+
+
+def fishing_order(tech):
+    """Map the training receipt through the unit class, including upgraded boats."""
+    boats, _, units = fisheries.ship_classes()
+    return units.get(int(tech)) in boats
+
+
+def fishing_deposit(row):
+    return str(row) in audit.bank.fishing_classes()
 
 
 def items(field):
@@ -75,6 +85,11 @@ def coast(lines, seat):
     return row
 
 
+def lost_boat(body):
+    """Classic reports a naval worker under next.death. Off-map removals include upgrades."""
+    return body.startswith("next next.death unit=boat ") and not audit.LOG.off_map_citizen(body)
+
+
 def fleet(lines, seat, limit):
     """Count paid boat orders and deposits from all fishing boats while both seats are playing."""
     row = dict(asked_ms=None, have=None, want=None, requests=0, first_paid_ms=None,
@@ -100,20 +115,20 @@ def fleet(lines, seat, limit):
             order = audit.copper_orders.TRAIN.match(body)
             if not order:
                 raise ValueError("unrecognized train command")
-            if int(order[2]) == 2000 and order[4] == "ok":
+            if fishing_order(order[2]) and order[4] == "ok":
                 if not int(order[1]) or order[1] != order[3]:
                     raise ValueError("unconfirmed fishing boat order")
                 row["paid"] += int(order[1])
                 row["first_paid_ms"] = row["first_paid_ms"] or ms
                 if row["paid"] >= 2:
                     row["second_paid_ms"] = row["second_paid_ms"] or ms
-        if body.startswith("cp unit.death unit=") and "_fishing_boat_" in body.split(" ", 3)[2]:
+        if lost_boat(body):
             row["lost_boats"] += 1
         if body.startswith("- deposit "):
             kind = re.match(r"- deposit unit=(\d+) cls=(\d+) ", body)
             if not kind:
                 raise ValueError("unrecognized deposit")
-            if int(kind[2]) in BOATS:
+            if fishing_deposit(kind[2]):
                 dep = audit.copper_orders.DEPOSIT.match(body)
                 if not dep or dep[1] != "2":
                     raise ValueError("unrecognized fishing boat delivery")

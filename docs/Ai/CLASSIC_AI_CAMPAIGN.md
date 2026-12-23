@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[The fleet audit](CLASSIC_DOCK_COSTS.md) found that the
+three-minute launch rule brought in 32,831 more fishing
+food across 32 games on known stalls. It also cost
+112 extra boats. On two coasts, 93 boats under that rule
+sank before delivering once. Retest production under fire
+on those maps and keep the independent timer test separate.
+
 [Remembering a retreat destination](CLASSIC_RETREAT_ROLLS.md)
 cut citizen deaths from 1,680 to 1,190 over twelve games
 on three exposed maps. With ordinary draws alone they

@@ -15,6 +15,11 @@ CLAIM = "EE-AI 140 p1 next next.print classic_lua scout.claim id=5 delay=30"
 
 
 class Orders(unittest.TestCase):
+    def test_both_bowman_variants_count(self):
+        rows = [INVENTORY, SPEAR.replace("2024", "3018"), SPEAR.replace("2024", "3019"),
+                MACE.replace("3011", "3019")]
+        self.assertEqual(count(rows, 1, 100, 300)["bow"], 2)
+
     def test_charges_only_in_order_in_the_same_pass(self):
         orders = [MACE, SPEAR, MACE, MACE.replace("103", "104"), SPEAR.replace("p1", "p2")]
         row = count([INVENTORY, *orders, SCOUT, CLAIM], 1, 100, 500)
