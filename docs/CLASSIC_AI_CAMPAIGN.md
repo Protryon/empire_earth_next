@@ -85,8 +85,10 @@ from 300 to 182 MiB. The last step from `855379d01a` alone
 improved these games by 15.0% and four late battles by
 17.1%. It cost about 12 MiB more per game. The next batch
 through `2e1a94c3c9` ran 0.60% faster in long games and
-0.33% slower in late battles. All 983,472 communication
-checks matched across 280 timed replays in 12 comparisons.
+0.33% slower in late battles. The subsequent batch through
+`d4b53524c7` added 0.63% in long games. Late battles were
+flat (+0.025%). All 1,171,088 communication checks matched
+across 328 timed replays in 14 comparisons.
 
 ## Attacking a working mine
 
