@@ -211,3 +211,9 @@ Left:
 - The accessors of `gamecpp/records.rs` take any `UnitHandleKey` (a handle, an `Option` of one, the integers still in
   use), so their callers can change one at a time.
 - Still integers: the main group and the status buttons (`sbt_*`, `mg_*`), which another lane is changing now.
+
+## The area effects' capture reads the World
+
+- The capture asked the game through eleven one-line `ui_host` functions with integers for units; it takes the `&World`
+  it already had and walks the players' units. The functions, their table and `commands/ae_direct.rs` are gone; the
+  recorded bytes are the same.

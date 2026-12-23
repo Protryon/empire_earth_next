@@ -602,19 +602,15 @@ use crate::civilization::civ_direct;
 #[cfg(not(test))]
 use crate::civilization::civ_direct2;
 #[cfg(not(test))]
-use crate::commands::ae_direct;
-#[cfg(not(test))]
 use crate::editor::editor_more_direct;
 #[cfg(not(test))]
 use crate::editor::es_direct;
 #[cfg(not(test))]
 use crate::iced_ui::hud_model;
 #[cfg(not(test))]
-#[cfg(not(test))]
 use crate::input::input_direct;
 #[cfg(not(test))]
 use crate::lobby::lobby_form;
-#[cfg(not(test))]
 #[cfg(not(test))]
 use crate::ui_host::cpp_direct;
 #[cfg(not(test))]
@@ -656,13 +652,8 @@ use crate::ui_runtime::uit_sound;
 #[cfg(not(test))]
 use crate::ui_runtime::uit_world;
 
-#[cfg(not(test))]
-pub(crate) struct AreaFfi<'a> {
-    pub owner: Option<&'a crate::sim_world::WorldCell>,
-}
-
 macro_rules! shims {
-    ($api:ident $(: $source:ident)? for $host:ty; $( $(@ $world:ident : $borrow:ty ;)* fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $([$($field:ident),+])? $($sym:ident)::+ ; )*) => {
+    ($api:ident $(: $source:ident)? for $host:ty; $( $(@ $world:ident : $borrow:ty ;)* fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $($sym:ident)::+ ; )*) => {
         /// The screen operations shared by the game and its recording fake.
         #[allow(clippy::too_many_arguments)]
         #[cfg_attr(test, allow(dead_code))]
@@ -673,7 +664,7 @@ macro_rules! shims {
         #[cfg(not(test))]
         impl $api for $host {
             $( fn $name(&mut self $(, $arg: $ty)* $(, $world: $borrow)*) $(-> $ret)? {
-                $($sym)::+($($(self.$field,)+)? $($arg,)* $($world),*)
+                $($sym)::+($($arg,)* $($world),*)
             } )*
         }
 
@@ -1906,22 +1897,4 @@ shims! {
     fn uh_current_form_is(id: u32) -> bool = es_direct::uh_current_form_is;
     fn uh_in_game_form() -> bool = ui15a_direct::uh_in_game_form;
     fn uh_post_screen_shot(size: i32, plain: bool) = ui_make::uh_post_screen_shot;
-}
-
-shims! {
-    AreaCpp for AreaFfi<'_>;
-    @sim_world: &ee_sim::World; fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
-    @sim_world: &ee_sim::World; fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;
-    @sim_world: &ee_sim::World; fn aeh_hit_points(t: usize) -> i32 = civ_direct::aeh_hit_points;
-    @sim_world: &ee_sim::World; fn aes_unit_complex(unit: usize) -> usize = civ_direct::aes_unit_complex;
-    @sim_world: &ee_sim::World; fn aes_own_count(unit: usize) -> usize = [owner] ae_direct::aes_own_count;
-    @sim_world: &ee_sim::World; fn aes_own_at(unit: usize, index: usize) -> usize = [owner] ae_direct::aes_own_at;
-    @sim_world: &ee_sim::World; fn aes_affecting_count(unit: usize) -> usize = [owner] ae_direct::aes_affecting_count;
-    @sim_world: &ee_sim::World; fn aes_affecting_at(unit: usize, index: usize) -> usize = [owner] ae_direct::aes_affecting_at;
-    @sim_world: &ee_sim::World; fn aes_unit_id(unit: usize) -> u64 = civ_direct::aes_unit_id;
-    @sim_world: &ee_sim::World; fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
-    @sim_world: &ee_sim::World; fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
-    @sim_world: &ee_sim::World; fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;
-    fn aec_media_count() -> u64 = ae_direct::aec_media_count;
-    fn aec_media_at(index: u64) -> usize = ae_direct::aec_media_at;
 }

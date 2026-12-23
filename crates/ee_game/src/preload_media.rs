@@ -381,7 +381,6 @@ fn conductor() -> Option<ConductorId> {
 }
 
 /// `EEMedia::GetCount()`: the media table's size (the area effects' capture).
-#[cfg(not(test))]
 pub(crate) fn media_count() -> u64 {
     database::data().media.len() as u64
 }

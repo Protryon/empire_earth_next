@@ -5,7 +5,6 @@
 
 use ee_audio::sound::managerobj::{current as sound_manager, CategoryId, SampleId};
 
-use crate::gamecpp::records::{complex_of_in, read_unit_in, try_with_unit_in, UnitKey};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::WorldView;
@@ -90,47 +89,6 @@ pub(crate) fn cbh_set_civ_chosen(value: bool, sim_world: &mut ee_sim::World) {
 /// `gWorld.GetCurrentPlayer()->mCivilizationLocked = value`.
 pub(crate) fn cbh_set_civ_locked(value: bool, sim_world: &mut ee_sim::World) {
     edit_current_saved(|saved| saved.mCivilizationLocked = value, sim_world);
-}
-
-/// `unit->mNext`.
-pub(crate) fn aec_next_unit(unit: usize, sim_world: &ee_sim::World) -> usize {
-    crate::gamecpp::records::unit_next(unit, sim_world)
-}
-
-/// `((EEComplexUnit*)unit)->mIsCloakable`.
-pub(crate) fn aec_cloakable(unit: usize, sim_world: &ee_sim::World) -> bool {
-    try_with_unit_in(unit, |u| u.complex.mIsCloakable, sim_world).unwrap_or(false)
-}
-
-/// `((EEComplexUnit*)unit)->mIsCloaked`.
-pub(crate) fn aec_cloaked(unit: usize, sim_world: &ee_sim::World) -> bool {
-    try_with_unit_in(unit, |u| u.complex.mIsCloaked, sim_world).unwrap_or(false)
-}
-
-/// `gWorld.mPlayers[player]->mFirstUnit` (the civilization manager's host).
-pub(crate) fn civh_first_unit(player: i32, sim_world: &ee_sim::World) -> usize {
-    ee_sim::world::WorldView::from_world(sim_world)
-        .and_then(|w| w.player(player as usize))
-        .and_then(|p| {
-            let head = p.player().objects.mFirstUnit.raw();
-            read_unit_in(UnitKey::Handle(head), |_, unit| Some(unit.as_handle() as usize), sim_world)
-        })
-        .unwrap_or_default()
-}
-
-/// `t->mHitPoints`.
-pub(crate) fn aeh_hit_points(t: usize, sim_world: &ee_sim::World) -> i32 {
-    try_with_unit_in(t, |u| u.unit.mHitPoints as i32, sim_world).unwrap_or(0)
-}
-
-/// `((EEUnit*)unit)->mComplexUnit` (the running state's).
-pub(crate) fn aes_unit_complex(unit: usize, sim_world: &ee_sim::World) -> usize {
-    complex_of_in(unit, sim_world)
-}
-
-/// `unit->GetUnitID()`.
-pub(crate) fn aes_unit_id(unit: usize, sim_world: &ee_sim::World) -> u64 {
-    try_with_unit_in(unit, |u| u.rts.mUnitID as u64, sim_world).unwrap_or(0)
 }
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
