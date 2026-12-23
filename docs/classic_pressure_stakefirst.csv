@@ -1,0 +1,5 @@
+seed,seat,policy,start_ms,end_ms,first_change,checks,ready,staffed,spare,first_spare,ordered,fired,hits,enemies,upgrade,patches,first_build,first_crew,first_site,first_hit,observed_ms,old_site,new_site,old_all,new_all
+1104,1,stakecrew,3600060,7800053,3678319,277,277,122,122,3601252,1,1,211,80,,220,3677865,5,"82,57",3799196,600000,0,0,0,1
+1096,1,stakecrew,3600060,7920038,,0,0,0,0,,0,0,0,0,,,,,,,,,,,
+1093,1,stakecrew,3600060,8160008,4359191,156,145,108,86,4260410,1,1,89,24,,284,4358906,6,"56,45",4914884,600000,0,0,2,4
+1101,1,stakecrew,3600060,8280050,,5,1,1,0,,0,0,0,0,,,,,,,,,,,
