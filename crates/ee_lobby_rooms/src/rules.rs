@@ -48,8 +48,8 @@ impl Game {
         if self.password.is_some() && join.password != self.password {
             return Some(ProblemCode::WrongPassword);
         }
-        if join.identity != self.identity {
-            return Some(ProblemCode::IdentityMismatch);
+        if let Some(code) = join.identity.refusal(&self.identity) {
+            return Some(code);
         }
         match self.seat_for(member, join.observer) {
             Err(code) => Some(code),

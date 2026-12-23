@@ -1,5 +1,17 @@
 # Classic AI campaign
 
+## Keeping fields clear of armed buildings
+
+Classic now tries a different Granary site when it knows an armed
+building nearby and enemy influence covers the center and all eight
+field positions. A moving raid alone leaves the site available.
+In [16 fresh games](CLASSIC_FIELD_SAFETY.md), large Granaries
+with at least 15 minutes to operate and no deliveries fell from
+seven to two. Three games changed. One town survived to the time
+limit and reached Bronze after previously losing in Copper.
+Classic lost 38 fewer citizens in combat and ended with 69 more
+workers and 30 fewer soldiers across the 16 games.
+
 ## Fishing across a coast
 
 Classic now checks that the boat and its fish are on
