@@ -366,8 +366,7 @@ pub(crate) fn select_unit_palette(
 /// Fills the unit list again, as another palette does.
 pub(crate) fn refill_unit_list(sim_world: &mut ee_sim::World) {
     let shell = EDITORS.current().map(|editor| editor.shell());
-    // (no palette: the list differs from the one asked for)
-    change_unit_list(shell, |model| model.unit_state.type_mode = -1, sim_world);
+    change_unit_list(shell, |model| model.unit_state.listed = None, sim_world);
 }
 
 fn change_unit_list(shell: Option<FormKey>, change: impl FnOnce(&mut EditorModel), sim_world: &mut ee_sim::World) {

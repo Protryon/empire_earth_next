@@ -71,7 +71,7 @@ impl ActionHost for Host<'_> {
         crate::editor::editor_actions::rotate_selection(&mut Selection(self.live_world()), yaw, world);
     }
     fn place_units_at(&mut self, places: &[ee_mods::editor::UnitPlace], world: &mut World) {
-        use crate::gamecpp::records::{complex_location_in, complex_of_in};
+        use crate::gamecpp::records::{complex_location_in, complex_unit};
         use ee_sim::units::ffi::{resolve_unit_in, UnitLookup};
         for place in places {
             // (an action before this one may have deleted it)
@@ -85,7 +85,7 @@ impl ActionHost for Host<'_> {
             let height = terrain_in(world).mesh_z(place.x, place.y).max(0.0);
             [t.m[0][3], t.m[1][3], t.m[2][3]] = [place.x, place.y, height];
             t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, place.facing, 0.0, 0.0);
-            let complex = ee_sim::ids::UnitHandle::from_raw(complex_of_in(Some(unit), world));
+            let complex = complex_unit(Some(unit), world);
             ee_sim::units::u12a_small::game::set_transformation_of(self.live_world(), complex, &t.m, true, world);
         }
     }
