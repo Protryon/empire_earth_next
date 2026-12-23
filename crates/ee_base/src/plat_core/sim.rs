@@ -2,7 +2,7 @@
 //! `debug_output`'s handler. TEST ONLY; all off in EE-AOC.exe.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::OnceLock;
 
 /// Takes a line for a developer.
 pub type DebugHandler = fn(&std::ffi::CStr);
@@ -41,17 +41,6 @@ impl Flag {
 pub static SIM_MODE: Flag = Flag(AtomicBool::new(false));
 /// The headless simulation's game may tick.
 pub static SIM_RUN: Flag = Flag(AtomicBool::new(false));
-/// The seed every game starts with, in place of its own.
-static SIM_SEED: Mutex<Option<u32>> = Mutex::new(None);
-
-pub fn sim_seed() -> Option<u32> {
-    *SIM_SEED.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-pub fn set_sim_seed(seed: Option<u32>) {
-    *SIM_SEED.lock().unwrap_or_else(PoisonError::into_inner) = seed;
-}
-
 pub static SIM_PORT_OFFSET: Switch = Switch::new(0);
 
 /// The display EE-SIM's game sees (logical size and pixels): the one the simulation goldens were made with (the
@@ -111,7 +100,6 @@ mod tests {
         let _guard = test_globals();
         assert!(!SIM_MODE.get());
         assert!(!SIM_RUN.get());
-        assert_eq!(sim_seed(), None);
     }
 
     #[test]
@@ -121,13 +109,5 @@ mod tests {
         SIM_MODE.set(true);
         assert_eq!(sim_display_size(), Some((1728, 1084)));
         SIM_MODE.set(false);
-    }
-
-    #[test]
-    fn set_is_seen_by_get() {
-        let _guard = test_globals();
-        set_sim_seed(Some(7));
-        assert_eq!(sim_seed(), Some(7));
-        set_sim_seed(None);
     }
 }
