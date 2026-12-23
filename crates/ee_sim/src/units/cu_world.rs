@@ -15,6 +15,7 @@ use crate::units::cu_body::*;
 use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, LinkedUnit, Query};
 use crate::units::rec::UnitRef;
+use crate::world::graphic_effects::GraphicEffectId;
 use std::ops::ControlFlow;
 
 /// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
@@ -1146,25 +1147,25 @@ fn collection<H: CuHost + ?Sized>(
     Some(area_collect::Collection { source: unit, radius, point: Ge2DPoint { x, y }, player: player as i32 })
 }
 
-/// The first matching effect can grant immunity even if its graphic is zero.
+/// The first matching effect can grant immunity even if it has no graphic (`Some(None)`).
 pub(super) fn get_effect<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
     kind: i64,
     sim_world: &mut crate::World,
-) -> Option<usize> {
+) -> Option<Option<GraphicEffectId>> {
     h.affecting_graphic(unit, kind, sim_world)
 }
 
 pub(crate) fn matching_graphic(
     links: impl IntoIterator<Item = crate::ids::AreaEffectHandle>,
     kind: i64,
-    mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (i32, Option<crate::ids::AreaGraphicHandle>),
-) -> Option<usize> {
+    mut template: impl FnMut(crate::ids::AreaEffectHandle) -> (i32, Option<GraphicEffectId>),
+) -> Option<Option<GraphicEffectId>> {
     for effect in links {
         let (effect_kind, graphic) = template(effect);
         if i64::from(effect_kind) == kind {
-            return Some(crate::ids::AreaGraphicHandle::opt_raw(graphic));
+            return Some(graphic);
         }
     }
     None
@@ -1174,11 +1175,11 @@ pub fn immunity_graphic(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
     sim_world: &crate::World,
-) -> Option<usize> {
+) -> Option<Option<GraphicEffectId>> {
     super::rec::with_world_unit_in(owner, unit, |world, _, u| immunity_graphic_in(world, u), sim_world)?
 }
 
-pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
+pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<Option<GraphicEffectId>> {
     use crate::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY;
     graphic_in(world, u, super::cu_records::AffectingGraphic(i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY)))
 }
@@ -1187,7 +1188,7 @@ pub(super) fn graphic_in(
     world: &crate::World,
     u: &crate::world::Unit,
     query: super::cu_records::AffectingGraphic,
-) -> Option<usize> {
+) -> Option<Option<GraphicEffectId>> {
     matching_graphic(UnitEffectList::Affecting.get(&u.complex).items.iter().copied(), query.0, |effect| {
         world.area_effects.affecting_template(effect)
     })

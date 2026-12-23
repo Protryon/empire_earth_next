@@ -39,19 +39,16 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     table.file_media(&[(c, Some(5)), (0, None), (d, Some(5))]);
     let none = [u32::MAX; 3];
     table.replace(vec![effect(1, 20, a, [3, 1, 200]), None, effect(1, 21, b, none), effect(5, 30, 0, none)]);
-    let first = table.get(0);
-    let second = table.get(2);
-    let follow = table.get(3);
-    assert_ne!(first, 0);
+    let [first, second, follow] = [0, 2, 3].map(|index| table.id(index).unwrap());
+    let unknown = GraphicEffectId::from_handle(1).unwrap();
     assert_eq!(table.count(), 4);
-    assert_eq!(table.get(1), 0);
-    assert_eq!(table.get(4), 0);
+    assert_eq!([table.id(1), table.id(4)], [None; 2]);
     assert_eq!(table.index_of(second), 2);
-    assert_eq!(table.index_of(1), 4);
-    assert_eq!(table.read(first, |r| r.linked), Some([follow, 0, 0]));
-    assert_eq!(table.active_fields(second as u64).map(|f| f.mKind), Some(1));
-    assert_eq!(table.active_fields(1), None);
-    assert_eq!(table.active_fields(0), None);
+    assert_eq!(table.index_of(unknown), 4);
+    assert_eq!(table.read(first, |r| r.linked), Some([Some(follow), None, None]));
+    assert_eq!(table.active_fields(second).map(|f| f.mKind), Some(1));
+    assert_eq!(table.active_fields(unknown), None);
+    assert_eq!(table.active_fields(None), None);
     let ask = |handle| {
         for row in table.media_rows(graphics, handle) {
             // Re-enter the registry during each request.
@@ -68,16 +65,15 @@ fn linked_graphics_and_detached_rows_share_their_last_reference() {
     assert!(pending.next().is_some());
     table.replace(vec![None, None]);
     assert!(pending.next().is_some());
-    assert_eq!(table.active_fields(second as u64), None);
+    assert_eq!(table.active_fields(second), None);
     assert_eq!(table.fields(1), None);
     assert_eq!(table.read(second, |r| r.fields.mID), Some(21));
     calls.lock().unwrap().clear();
     ask(second);
-    ask(0);
     assert_eq!(*calls.lock().unwrap(), vec![22]);
     table.replace(vec![effect(1, 20, a, [0, 1, 1]), effect(1, 21, b, [0, u32::MAX, u32::MAX])]);
     let rows: Vec<_> =
-        table.media_rows(graphics, table.get(0)).take(4).map(|row| row.definition.fields.mMediaIndex).collect();
+        table.media_rows(graphics, table.id(0).unwrap()).take(4).map(|row| row.definition.fields.mMediaIndex).collect();
     assert_eq!(rows, [21, 22, 22]);
     table.replace(vec![]);
     assert_eq!(table.count(), 0);

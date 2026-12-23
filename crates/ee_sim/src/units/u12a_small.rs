@@ -357,7 +357,7 @@ mod tests {
             _unit: Option<crate::ids::UnitHandle>,
             kind: i64,
             _sim_world: &mut crate::World,
-        ) -> Option<usize> {
+        ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
             crate::units::cu_world::matching_graphic(
                 (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw),
                 kind,

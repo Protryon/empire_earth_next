@@ -174,7 +174,7 @@ mod live {
                     Self::Apply(pass, cursor) => {
                         loop {
                             if let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) {
-                                world.emit_effect(host_fwd::unit_request(target, graphic.raw() as u64, false));
+                                world.emit_effect(host_fwd::unit_request(target, Some(graphic), false));
                                 return Some(Callback::Publish);
                             }
                             let Some(unit) = pass.next(world) else { break };

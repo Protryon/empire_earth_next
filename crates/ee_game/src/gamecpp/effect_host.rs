@@ -913,7 +913,7 @@ mod tests {
             let slot = super::super::persistent::new_effect_manager(cell, &session);
             world.world_record.mEffectManager = slot as _;
             let fields = EeDataGraphicEffectFields { mKind: kind, mDuration: 5000, ..Default::default() };
-            let graphic = GraphicEffectId::from_handle(session.graphic_effects.fixture(fields, object));
+            let graphic = Some(session.graphic_effects.fixture(fields, object));
             let at = Ge3DPoint::new(1.5, 1.5, 0.0);
             let site = if kind == 0x2a { EffectSite::Weather(&[[1, 1]]) } else { EffectSite::Placed(at) };
             let made = fx_world::create(graphic, site, world).expect("an effect");

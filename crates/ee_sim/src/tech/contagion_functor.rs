@@ -163,7 +163,7 @@ impl EeContagionFunctorFields {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ContagionFunctor {
     pub fields: EeContagionFunctorFields,
-    pub effects: [usize; 3],
+    pub effects: [Option<GraphicEffectId>; 3],
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -176,10 +176,10 @@ pub struct Cast {
 impl ContagionFunctor {
     pub fn from_fields(class: &EeCalamityClassFields, fields: EeContagionFunctorFields) -> Self {
         let effects = match fields.mKind {
-            EE_CALAMITY_FUNCTOR_FIRE => [class.mGraphicEffect2, 0, 0],
-            EE_CALAMITY_FUNCTOR_MIND_CONTROL => [class.mGraphicEffect3, 0, 0],
-            EE_CALAMITY_FUNCTOR_AREA => [0, class.mGraphicEffect2, class.mGraphicEffect3],
-            _ => [0; 3],
+            EE_CALAMITY_FUNCTOR_FIRE => [class.mGraphicEffect2, None, None],
+            EE_CALAMITY_FUNCTOR_MIND_CONTROL => [class.mGraphicEffect3, None, None],
+            EE_CALAMITY_FUNCTOR_AREA => [None, class.mGraphicEffect2, class.mGraphicEffect3],
+            _ => [None; 3],
         };
         Self { fields, effects }
     }
@@ -201,10 +201,11 @@ use crate::ids::{UnitHandle, UnitId};
 use crate::units::step::UnitStep;
 use crate::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 use crate::World;
+use GraphicEffectId;
 
-fn unit_effect(unit: UnitHandle, graphic: usize) -> EffectRequest<'static> {
+fn unit_effect(unit: UnitHandle, graphic: Option<GraphicEffectId>) -> EffectRequest<'static> {
     EffectRequest {
-        graphic_effect: graphic as u64,
+        graphic_effect: graphic,
         place: EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
     }
 }
@@ -285,8 +286,8 @@ impl ContagionFunctor {
         use ee_base::math::um::floor;
         use AfterEffect::*;
         let kind = self.fields.mKind;
-        let show = |world: &mut World, graphic| {
-            if graphic != 0 {
+        let show = |world: &mut World, graphic: Option<GraphicEffectId>| {
+            if graphic.is_some() {
                 world.emit_effect(unit_effect(unit, graphic));
             }
         };
@@ -309,7 +310,7 @@ impl ContagionFunctor {
                     let links = &class.links;
                     let graphic =
                         if kind == EE_CALAMITY_FUNCTOR_LEPROSY { links.mLeprosyEffect } else { links.mPlagueEffect };
-                    show(world, graphic.raw());
+                    show(world, graphic);
                 }
                 if kind == EE_CALAMITY_FUNCTOR_PLAGUE {
                     Plague
@@ -317,7 +318,7 @@ impl ContagionFunctor {
                     Done
                 }
             }
-            EE_CALAMITY_FUNCTOR_AREA if self.effects[1] != 0 => {
+            EE_CALAMITY_FUNCTOR_AREA if self.effects[1].is_some() => {
                 let mut at = cast.target;
                 at.z = world
                     .map()
@@ -327,7 +328,7 @@ impl ContagionFunctor {
                     })
                     .unwrap_or(0.);
                 world.emit_effect(EffectRequest {
-                    graphic_effect: self.effects[1] as u64,
+                    graphic_effect: self.effects[1],
                     place: EffectPlace::UnitToPoint { unit: Some(unit), at, goal_index: 0 },
                 });
                 Done
@@ -371,19 +372,20 @@ impl ContagionFunctor {
         if !hit.hits {
             return Some(Tick { victim, after: AfterEffect::Done });
         }
-        if kind == EE_CALAMITY_FUNCTOR_AREA && self.effects[2] != 0 {
+        if kind == EE_CALAMITY_FUNCTOR_AREA && self.effects[2].is_some() {
             world.emit_effect(unit_effect(unit, self.effects[2]));
         }
         Some(Tick { victim, after: AfterEffect::TickDamage(hit.damage) })
     }
 
+    /// The outer: the victim is an enemy (or nobody cast it); the inner: the graphic its class shows, if any.
     fn morale_graphic(
         self,
         world: &World,
         victim: Victim,
         unit: UnitHandle,
         caster: Option<UnitHandle>,
-    ) -> Option<usize> {
+    ) -> Option<Option<GraphicEffectId>> {
         if let Some(caster) = caster {
             let player = |unit: UnitHandle| {
                 let slot = world.units().get_by_handle(unit)?.rts.mPlayer?;
@@ -396,7 +398,7 @@ impl ContagionFunctor {
             }
         }
         let links = &victim.class(world)?.links;
-        Some(if self.fields.mFlag { links.mPulseCannonEffect } else { links.mBattleCryEffect }.raw())
+        Some(if self.fields.mFlag { links.mPulseCannonEffect } else { links.mBattleCryEffect })
     }
 }
 

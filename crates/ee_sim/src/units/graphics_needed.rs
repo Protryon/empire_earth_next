@@ -138,7 +138,7 @@ impl<'w> GraphicsNeeded<'w> {
         let Some(class) = self.world.calamity_classes.class(ClassKey::Index(id)) else { return };
         for asset in class.assets() {
             match asset {
-                ClassAsset::Effect(effect) => self.effect(effect as usize),
+                ClassAsset::Effect(effect) => self.effect(Some(effect)),
                 ClassAsset::Unit(class) => self.class(owner, class),
                 ClassAsset::Sound(_) | ClassAsset::Buttons(_) => {}
             }
@@ -168,7 +168,7 @@ impl<'w> GraphicsNeeded<'w> {
             self.effect_id(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
         }
         for index in 0..EE_UNIT_CLASS_EFFECTS {
-            self.effect(class.links.effect_member(index).raw());
+            self.effect(class.links.effect_member(index));
         }
         // Projectile, scaffolding, death, death spawn and remains. A packed class is a unit type of its own.
         for related in [0, 1, 2, 3, 5].into_iter().filter_map(|index| class.links.related_class(index)) {
@@ -187,7 +187,7 @@ impl<'w> GraphicsNeeded<'w> {
     fn area_template(&mut self, index: u32) {
         let Some(links) = self.world.area_template(index).map(|template| template.links) else { return };
         for effect in [links.mGraphicEffect, links.mGraphicEffect18].into_iter().flatten() {
-            self.effect(effect.raw());
+            self.effect(Some(effect));
         }
         if let Some(media) = links.mMedia {
             self.media(media.raw());
@@ -197,18 +197,16 @@ impl<'w> GraphicsNeeded<'w> {
     /// A graphic or a graphic effect.
     fn media(&mut self, handle: usize) {
         self.object(handle);
-        self.effect(handle);
+        self.effect(crate::world::graphic_effects::GraphicEffectId::from_handle(handle));
     }
 
     /// A graphic effect by its number in the database, with the effects linked to it.
     pub fn effect_id(&mut self, id: u32) {
-        self.effect(self.world.shared.graphic_effects.get(id));
+        self.effect(self.world.shared.graphic_effects.id(id));
     }
 
-    fn effect(&mut self, effect: usize) {
-        if effect == 0 {
-            return;
-        }
+    fn effect(&mut self, effect: Option<crate::world::graphic_effects::GraphicEffectId>) {
+        let Some(effect) = effect else { return };
         let world = self.world;
         for row in world.shared.graphic_effects.media_rows(world.graphics(), effect) {
             self.row(row);

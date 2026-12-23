@@ -299,14 +299,14 @@ impl ActionReads<'_> {
                     let c = world.class(u.unit.mUnitClass?)?;
                     let t = &u.physical_model.location;
                     let request = EffectRequest {
-                        graphic_effect: c.links.mBloodStainEffect.raw() as u64,
+                        graphic_effect: c.links.mBloodStainEffect,
                         place: EffectPlace::TrackDecal {
                             at: ee_base::math::types::Ge3DPoint { x: t.x(), y: t.y(), z: t.z() },
                             unit_type: c.fields.mUnitType,
                             heading: [t.m[0][0], t.m[1][0]],
                         },
                     };
-                    if request.graphic_effect != 0 {
+                    if request.graphic_effect.is_some() {
                         self.note(ActionNote::PlaceTrackDecal, 0, 0, world);
                         world.emit_effect(request);
                     }

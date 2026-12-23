@@ -167,7 +167,8 @@ fn ripples_appear_only_under_water() {
     h.terrain = TERRAIN_DEEP_WATER;
     update_ripples(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.tile_queries, [[1, 2], [3, 4], [5, 6]]);
-    assert_eq!(h.ripple_emissions, [(1, [1., 2., -0.5]), (1, [5., 6., -0.25])]);
+    let graphic = crate::world::graphic_effects::GraphicEffectId::from_handle(1).unwrap();
+    assert_eq!(h.ripple_emissions, [(graphic, [1., 2., -0.5]), (graphic, [5., 6., -0.25])]);
     let mut h = Mock { ripple_points: vec![[1., 2., -0.5]], ..Default::default() };
     h.current_tile = 4;
     h.terrain = TERRAIN_DEEP_WATER;

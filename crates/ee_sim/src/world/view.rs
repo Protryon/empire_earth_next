@@ -308,7 +308,7 @@ impl<'w> WorldRead<'w> {
     pub fn effect_media_setup<'a>(
         &'a self,
         resources: &'a super::game_hooks::EffectResources,
-        effect: usize,
+        effect: impl Into<Option<super::graphic_effects::GraphicEffectId>>,
     ) -> Option<super::graphic_effects::EffectMediaSetup<'a>> {
         let session = match &self.handles.session {
             ReadSession::Resources(resources) => resources.clone(),
@@ -1028,10 +1028,6 @@ impl<'t> ClassView<'t> {
     /// The class's links record (`EeUnitsUnitClassLinks`).
     pub fn links(&self) -> &'t crate::world::unit_class_fields::EeUnitsUnitClassLinks {
         &self.unit_class().links
-    }
-    /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, i < 29; 0: none)
-    pub fn effect_handle(&self, i: usize) -> u64 {
-        self.unit_class().effect_handle(i)
     }
     pub fn category(&self) -> u64 {
         self.unit_class().fields.mCategory as u64

@@ -1,9 +1,9 @@
 //! Renderer view of the session's retained graphic effect records.
 use ee_data::tables::EeDataGraphicEffectFields;
 use ee_sim::world::game_hooks::test_shared;
-use ee_sim::world::graphic_effects::GraphicKind;
+use ee_sim::world::graphic_effects::{GraphicEffectId, GraphicKind};
 
-pub(crate) struct TestEffect(pub usize);
+pub(crate) struct TestEffect(pub GraphicEffectId);
 impl TestEffect {
     pub(crate) fn new(
         table: &std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>,
@@ -13,8 +13,8 @@ impl TestEffect {
         Self(table.fixture(fields, object))
     }
     /// The fixture's id.
-    pub(crate) fn id(&self) -> Option<crate::gfx::effect_reads::GraphicEffectId> {
-        crate::gfx::effect_reads::GraphicEffectId::from_handle(self.0)
+    pub(crate) fn id(&self) -> Option<GraphicEffectId> {
+        Some(self.0)
     }
 }
 #[path = "geffect_table_tests.rs"]

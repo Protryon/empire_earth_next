@@ -577,8 +577,7 @@ impl crate::units::dop_records::RecordUpdate<UnitHandle> for AdoptResource {
             let graphic_effect = world
                 .shared
                 .graphic_effects
-                .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32)
-                as u64;
+                .id(crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32);
             let request = EffectRequest {
                 graphic_effect,
                 place: EffectPlace::UnitToPoint {

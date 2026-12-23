@@ -38,7 +38,7 @@ impl Launch {
             return None;
         }
         let graphic_effect = class.effects[0];
-        let Some(unit) = links.mCasterUnit.filter(|_| graphic_effect != 0) else {
+        let Some(unit) = links.mCasterUnit.filter(|_| graphic_effect.is_some()) else {
             return Some(Self { at: Ge3DPoint::default(), observed: None });
         };
         let point = links.mTargetLocation;
@@ -66,7 +66,7 @@ impl Launch {
 
 pub(super) fn mark(world: &mut World, links: &EeCalamityLinks, class: &ClassSnapshot) {
     let graphic_effect = class.effects[1];
-    if graphic_effect == 0 {
+    if graphic_effect.is_none() {
         return;
     }
     // The original replaces the adjusted Z with terrain height.
@@ -81,7 +81,7 @@ pub(super) fn mark(world: &mut World, links: &EeCalamityLinks, class: &ClassSnap
 /// None preserves the existing handle. A denied request replaces it with zero.
 pub(super) fn disable_effect(world: &mut World, links: &EeCalamityLinks, class: &ClassSnapshot) -> Option<u32> {
     let graphic_effect = class.effects[2];
-    if graphic_effect == 0 || links.mTargetUnit.is_none() {
+    if graphic_effect.is_none() || links.mTargetUnit.is_none() {
         return None;
     }
     let (_, complex) = rec::UnitKey::ComplexOf(links.mTargetUnit).resolve(world)?;
@@ -154,13 +154,14 @@ mod tests {
         header.rts.mMap = Some(world.install_map(map));
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let graphic = |kind| {
-            world
-                .shared
-                .graphic_effects
-                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
-                as u64
+            Some(
+                world
+                    .shared
+                    .graphic_effects
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0),
+            )
         };
-        let class = ClassSnapshot { effects: [graphic(0x14), graphic(0x3b), graphic(2), 0], ..Default::default() };
+        let class = ClassSnapshot { effects: [graphic(0x14), graphic(0x3b), graphic(2), None], ..Default::default() };
         let (id, caster) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let complex = world.units_mut().get_mut(id).unwrap();
         complex.unit.mStats = stats;

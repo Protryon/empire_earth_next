@@ -204,11 +204,6 @@ impl Gobj {
 pub use ee_sim::world::graphic_effects::GraphicEffectId;
 use ee_sim::world::graphic_effects::GraphicEffectRecord;
 
-/// The handle of an optional graphic effect (0: none), as the table and the saved files take it.
-pub fn graphic_handle(g: Option<GraphicEffectId>) -> usize {
-    g.map_or(0, GraphicEffectId::handle)
-}
-
 /// An `EEGraphicEffect*`'s record and object (none: a record as constructed).
 #[derive(Clone, Copy, Debug)]
 pub struct GraphicEffect<'a>(
@@ -220,7 +215,7 @@ pub struct GraphicEffect<'a>(
 impl GraphicEffect<'_> {
     /// Read the record in place.
     pub(crate) fn read<T>(self, mut f: impl FnMut(&GraphicEffectRecord) -> T) -> T {
-        self.1.read(graphic_handle(self.0), &mut f).unwrap_or_else(|| f(&GraphicEffectRecord::default()))
+        self.1.read(self.0, &mut f).unwrap_or_else(|| f(&GraphicEffectRecord::default()))
     }
     pub fn fields(self) -> EeDataGraphicEffectFields {
         self.read(|record| record.fields)
@@ -234,11 +229,13 @@ impl GraphicEffect<'_> {
     }
     /// The graphics sweep temporarily borrows an effect from another kind.
     pub fn lend_kind(self, kind: Option<ee_sim::world::graphic_effects::GraphicKind>) {
-        self.1.lend_kind(graphic_handle(self.0), kind);
+        if let Some(id) = self.0 {
+            self.1.lend_kind(id, kind);
+        }
     }
     /// Linked effect `i` (none: unset).
     pub fn linked(self, i: usize) -> Option<GraphicEffectId> {
-        self.1.read(self.0?.handle(), |record| record.linked_id(i))?
+        self.1.read(self.0?, |record| record.linked_id(i))?
     }
 }
 

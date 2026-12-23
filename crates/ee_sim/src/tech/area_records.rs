@@ -4,10 +4,11 @@
 
 #[path = "area_checkpoint.rs"]
 mod checkpoint;
+use crate::world::graphic_effects::GraphicEffectId;
 pub use checkpoint::{AreaCheckpoint, AreaCheckpointError};
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, UnitHandle};
+use crate::ids::{AreaEffectHandle, AreaMediaHandle, UnitHandle};
 use crate::tech::area_effect::{self as ae, EeAreaEffectFields, EeAreaEffectTemplateFields, UnitEffectList};
 use crate::units::rec;
 use crate::world::heads::{AreaEffectHead, AreaEffectTemplateHead, AreaTemplate};
@@ -45,7 +46,7 @@ pub(crate) struct ModifierPass {
 }
 
 pub(crate) struct ModifierGraphic {
-    graphic: AreaGraphicHandle,
+    graphic: GraphicEffectId,
     unit: Option<UnitHandle>,
 }
 
@@ -53,7 +54,7 @@ impl ModifierGraphic {
     pub(crate) fn show(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         use crate::world::effects::{EffectPlace, EffectRequest};
         crate::world::outputs::MediaRequest::effect(EffectRequest {
-            graphic_effect: self.graphic.raw() as u64,
+            graphic_effect: Some(self.graphic),
             place: EffectPlace::Unit { unit: self.unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
         })
         .submit(owner, sim_world);
@@ -101,7 +102,7 @@ impl ModifierPass {
 pub struct AreaSnapshot {
     pub fields: EeAreaEffectFields,
     pub template: EeAreaEffectTemplateFields,
-    graphic: Option<AreaGraphicHandle>,
+    graphic: Option<GraphicEffectId>,
 }
 
 impl AreaSnapshot {
@@ -467,7 +468,7 @@ impl AreaRecords {
                 if index <= 0 {
                     return None;
                 }
-                AreaGraphicHandle::from_raw(self.graphic_effects.get(index as u32))
+                self.graphic_effects.id(index as u32)
             };
             let links = ae::EeAreaEffectTemplateLinks {
                 mGraphicEffect: graphic(data.mGraphicEffect),
@@ -489,7 +490,7 @@ impl AreaRecords {
     pub fn capture_template(&self, template: &AreaTemplate) -> (EeAreaEffectTemplateFields, [i32; 2], usize) {
         let links = template.links;
         let indices = [links.mGraphicEffect, links.mGraphicEffect18]
-            .map(|effect| effect.map_or(-1, |e| self.graphic_effects.index_of(e.raw()) as i32));
+            .map(|effect| effect.map_or(-1, |e| self.graphic_effects.index_of(e) as i32));
         (template.fields, indices, crate::ids::AreaMediaHandle::opt_raw(links.mMedia))
     }
 }
@@ -866,7 +867,7 @@ impl AreaEffects {
     }
 
     /// Match the kind even if the live template has no graphic.
-    pub fn affecting_template(&self, effect: AreaEffectHandle) -> (i32, Option<AreaGraphicHandle>) {
+    pub fn affecting_template(&self, effect: AreaEffectHandle) -> (i32, Option<GraphicEffectId>) {
         self.with_template(effect, |_, t| (t.fields.mKind, t.links.mGraphicEffect))
     }
 
@@ -927,7 +928,7 @@ impl AreaEffects {
     }
 
     #[cfg(test)]
-    pub(crate) fn replace_graphic(&mut self, effect: AreaEffectHandle, graphic: Option<AreaGraphicHandle>) {
+    pub(crate) fn replace_graphic(&mut self, effect: AreaEffectHandle, graphic: Option<GraphicEffectId>) {
         let (fields, mut links) = self.with_template(effect, |_, t| (t.fields, t.links));
         links.mGraphicEffect = graphic;
         let template = AreaRecords::default().template_from_parts(fields, links);
@@ -1094,7 +1095,7 @@ mod tests {
         let records = AreaRecords::default();
         let graphic = || Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] });
         records.graphic_effects.replace(vec![None, graphic(), graphic()]);
-        let effects = [1, 2].map(|index| records.graphic_effects.get(index));
+        let effects = [1, 2].map(|index| records.graphic_effects.id(index));
         let media = AreaMediaHandle::from_raw(70);
         let mut data = ae::EeAreaEffectData {
             mKind: ae::EE_AREA_EFFECT_HEALING,
@@ -1411,7 +1412,7 @@ mod tests {
             None,
             Some(crate::world::graphic_effects::EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
         ]);
-        let g = AreaGraphicHandle::from_raw(records.graphic_effects.get(1)).unwrap();
+        let g = records.graphic_effects.id(1).unwrap();
         let sound = AreaMediaHandle::from_raw(8).unwrap();
         let links = EeAreaEffectTemplateLinks { mGraphicEffect: None, mGraphicEffect18: Some(g), mMedia: Some(sound) };
         world.area_templates[0] = Some(make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, links));
@@ -1424,7 +1425,7 @@ mod tests {
         world.release_area_templates();
         let effect = world.area_effects.effects.insert(head);
         assert_eq!(weak.strong_count(), 1);
-        assert!(records.graphic_effects.read(g.raw(), |_| ()).is_some());
+        assert!(records.graphic_effects.read(g, |_| ()).is_some());
         assert!(world.area_templates.is_empty());
         assert_eq!(world.area_effects.fields(effect).mMax, 6);
         let before_attachment = world.area_effects.snapshot(effect);
@@ -1622,7 +1623,7 @@ mod tests {
 
         // Pause to emit the graphic, then see the updated list.
         // The replacement modifies the original 100.
-        world.area_effects.replace_graphic(first, AreaGraphicHandle::from_raw(7));
+        world.area_effects.replace_graphic(first, GraphicEffectId::from_handle(7));
         let mut pass = ModifierPass::damage(100);
         let graphic = pass.advance(&world, &unit).unwrap();
         assert_eq!(pass.value, 70);
@@ -1633,7 +1634,7 @@ mod tests {
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
         owner.update(|sim_world| graphic.show(owner, sim_world));
         let request = EffectRequest {
-            graphic_effect: 7,
+            graphic_effect: GraphicEffectId::from_handle(7),
             place: EffectPlace::Unit {
                 unit: crate::ids::UnitHandle::from_u64(unit.as_handle()),
                 keeps_unit: false,

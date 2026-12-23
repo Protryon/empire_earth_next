@@ -167,7 +167,7 @@ mod tests {
             }),
         ]);
         let request = EffectRequest {
-            graphic_effect: table.get(1) as u64,
+            graphic_effect: table.id(1),
             place: EffectPlace::BetweenUnits { from: Some(from.key()), to: Some(to.key()) },
         };
         let launch =
@@ -259,7 +259,7 @@ mod tests {
             }),
             Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
         ]);
-        let graphic_effect = table.get(1) as u64;
+        let graphic_effect = table.id(1);
         let impact = table.id(2).unwrap();
         let request = EffectRequest {
             graphic_effect,

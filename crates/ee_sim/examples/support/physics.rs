@@ -658,7 +658,7 @@ impl Driver {
                         mRadius: 2.,
                         ..Default::default()
                     },
-                    effects: [shared.graphic_effects.get(0), 0, 0],
+                    effects: [shared.graphic_effects.id(0), None, None],
                 };
                 if n.is_multiple_of(8) {
                     let [source, near] = passengers;
@@ -724,7 +724,7 @@ impl Driver {
             .into_iter()
             .map(|output| match output {
                 Output::Effect { request, reserved: Some(handle) } => {
-                    assert_eq!(request.graphic_effect, shared.graphic_effects.get(0) as u64);
+                    assert_eq!(request.graphic_effect, shared.graphic_effects.id(0));
                     let EffectPlace::Unit { unit, .. } = request.place else { panic!("unexpected effect placement") };
                     Event::Ignite(
                         self.passengers.iter().flatten().position(|&h| UnitHandle::from_u64(h) == unit).unwrap(),

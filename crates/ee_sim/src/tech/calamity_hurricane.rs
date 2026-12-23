@@ -8,12 +8,13 @@ use super::{
 };
 #[cfg(not(test))]
 use super::{calamity_damage, calamity_record::OrderMedia};
+use crate::world::graphic_effects::GraphicEffectId;
 use ee_base::math::{types::Ge3DPoint, um::lrintf};
 
 fn launch_point(class: &ClassSnapshot, fields: &mut EeCalamityFields, mut target: Ge3DPoint) -> Option<Ge3DPoint> {
     fields.mHeight = class.start_size;
     target.z += fields.mHeight;
-    (class.effects[0] != 0).then_some(target)
+    class.effects[0].is_some().then_some(target)
 }
 
 pub(super) fn start(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) -> bool {
@@ -32,7 +33,7 @@ pub(super) fn start(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) -
 }
 
 fn ready(class: &ClassSnapshot, age: f32) -> bool {
-    class.effects[0] == 0 || age >= class.storm_delay as f32
+    class.effects[0].is_none() || age >= class.storm_delay as f32
 }
 
 #[derive(Debug, PartialEq)]
@@ -133,7 +134,7 @@ mod tests {
         assert_eq!(launch_point(&class, &mut fields, at), None);
         assert_eq!(fields.mHeight, 2.);
         assert!(ready(&class, 0.));
-        class.effects[0] = 91;
+        class.effects[0] = GraphicEffectId::from_handle(91);
         assert_eq!(launch_point(&class, &mut fields, at), Some(Ge3DPoint::new(1., 2., 5.)));
         assert!(!ready(&class, 89.));
         assert!(ready(&class, 90.));

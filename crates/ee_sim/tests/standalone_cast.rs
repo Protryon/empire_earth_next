@@ -199,9 +199,9 @@ impl Session {
                 linked: [0; 3],
             })]);
             if kind == FIRE {
-                spell.mGraphicEffect2 = effects.get(0);
+                spell.mGraphicEffect2 = effects.id(0);
             } else {
-                spell.mGraphicEffect1 = effects.get(0);
+                spell.mGraphicEffect1 = effects.id(0);
             }
         }
         if kind == DROP_OBJECT {
@@ -996,7 +996,7 @@ fn drop_object_keeps_the_launch_point_and_skips_creation_if_the_caster_dies() {
         session.store.update(World::take_outputs).unwrap(),
         [Output::Effect {
             request: EffectRequest {
-                graphic_effect: session.store.shared().graphic_effects.get(0) as u64,
+                graphic_effect: session.store.shared().graphic_effects.id(0),
                 place: EffectPlace::UnitToPoint { unit: Some(unit), at: Ge3DPoint::new(5., 7., 0.), goal_index: 0 },
             },
             reserved: None,
@@ -1080,7 +1080,7 @@ fn teleport_rejects_a_dead_caster_at_start_and_releases_one_dying_before_hold() 
             use ee_sim::world::outputs::Output;
             let unit = session.store.inspect(|world| world.units().key_of(session.ids[0]).unwrap());
             let place = EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 };
-            let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
+            let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.id(0), place };
             assert_eq!(events, [Output::Effect { request, reserved: None }]);
         }
         session.store.inspect(|world| {
@@ -1443,7 +1443,7 @@ fn hurricane_launches_above_the_target_and_expires_even_if_spawn_fails() {
         at: ee_base::math::types::Ge3DPoint::new(6.5, 7.5, 2.),
         goal_index: 0,
     };
-    let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
+    let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.id(0), place };
     assert_eq!(session.store.update(World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
     session.advance_casts(5.);
     session.check_disaster(HURRICANE, true, 0);
@@ -1603,7 +1603,7 @@ fn volcano_launch_offsets_the_footprint_and_survives_exact_lifetime() {
     use ee_sim::world::outputs::Output;
     let session = Session::disaster(VOLCANO);
     let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint::new(6., 6., 0.) };
-    let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.get(0) as u64, place };
+    let request = EffectRequest { graphic_effect: session.store.shared().graphic_effects.id(0), place };
     assert_eq!(session.store.update(World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
     session.advance_casts(10.);
     session.check_disaster(VOLCANO, true, 0);

@@ -445,7 +445,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                 };
                 Some(match phase {
                     DeathPhase::Effect(effect) => {
-                        step.world.emit_effect(crate::units::host_fwd::unit_request(unit, effect, false));
+                        step.world.emit_effect(crate::units::host_fwd::unit_request(unit, Some(effect), false));
                         Pause::Media(Stage::Sound)
                     }
                     DeathPhase::Sound { link, class } => {

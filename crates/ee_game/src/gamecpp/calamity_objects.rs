@@ -380,7 +380,7 @@ fn media(
     let mut m = EeCalamityClassMedia::default();
     let effects = [class.mGraphicEffect1, class.mGraphicEffect2, class.mGraphicEffect3, class.mGraphicEffect4];
     for (i, &e) in effects.iter().enumerate() {
-        if e == 0 {
+        if e.is_none() {
             continue;
         }
         m.present |= cc::EE_CALAMITY_MEDIA_EFFECT1 << i;
@@ -417,10 +417,10 @@ fn load_class(table: &ee_sim::world::graphic_effects::GraphicEffects, data: &EeC
         }
         let sound = || crate::gamecpp::gameops_direct::sound_object_get(id as u32).raw();
         match i {
-            0 => k.mGraphicEffect1 = table.get(id as u32),
-            1 => k.mGraphicEffect2 = table.get(id as u32),
-            2 => k.mGraphicEffect3 = table.get(id as u32),
-            3 => k.mGraphicEffect4 = table.get(id as u32),
+            0 => k.mGraphicEffect1 = table.id(id as u32),
+            1 => k.mGraphicEffect2 = table.id(id as u32),
+            2 => k.mGraphicEffect3 = table.id(id as u32),
+            3 => k.mGraphicEffect4 = table.id(id as u32),
             4 => k.mSound = sound(),
             _ => k.mSecondarySound = sound(),
         }

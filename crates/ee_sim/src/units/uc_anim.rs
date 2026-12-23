@@ -682,7 +682,7 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
                     let Some(at) = ripple(location, ground) else { continue };
                     let Some(row) = world.unit_classes().by_handle(class) else { continue };
                     world.emit_effect(EffectRequest {
-                        graphic_effect: row.links.mRippleEffect.raw() as u64,
+                        graphic_effect: row.links.mRippleEffect,
                         place: EffectPlace::Transformation(at),
                     });
                     break;

@@ -443,7 +443,7 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
     // The renderer can remain disconnected through both intervals and retirement.
     let target = queued.store.inspect(|w| w.units().get(queued.target).unwrap().as_handle());
     let request = EffectRequest {
-        graphic_effect: queued.store.shared().graphic_effects.get(1) as u64,
+        graphic_effect: queued.store.shared().graphic_effects.id(1),
         place: EffectPlace::Unit {
             unit: ee_sim::ids::UnitHandle::from_u64(target),
             keeps_unit: false,
@@ -638,7 +638,7 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
         let placements = step.outputs.into_iter().filter(|o| matches!(o, Output::Effect { .. })).collect::<Vec<_>>();
         if media && matches!(n, 4 | 8) {
             let request = EffectRequest {
-                graphic_effect: game.store.shared().graphic_effects.get(1) as u64,
+                graphic_effect: game.store.shared().graphic_effects.id(1),
                 place: EffectPlace::Unit {
                     unit: ee_sim::ids::UnitHandle::from_u64(target),
                     keeps_unit: false,

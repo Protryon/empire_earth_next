@@ -19,7 +19,7 @@ pub(super) fn start_morale(
     class: &ClassSnapshot,
 ) -> u32 {
     let graphic_effect = class.effects[0];
-    if graphic_effect == 0 || rec::unit_in(world, target).is_none() || rec::unit_in(world, caster).is_none() {
+    if graphic_effect.is_none() || rec::unit_in(world, target).is_none() || rec::unit_in(world, caster).is_none() {
         return 0;
     }
     let place = EffectPlace::BetweenUnits { from: caster, to: rec::complex_of(world, target) };
@@ -36,9 +36,9 @@ fn morale_count(world: &mut crate::World, target: Option<UnitHandle>, positive: 
 /// attachment replaces it even when effect admission returns no handle.
 pub(super) fn apply_morale(world: &mut crate::World, target: Option<UnitHandle>, positive: bool, previous: u32) -> u32 {
     let Some((_, class)) = rec::unit_and_class_in(world, target) else { return previous };
-    let graphic_effect = class.map_or(0, |class| class.links.mMoraleEffect.raw() as u64);
+    let graphic_effect = class.and_then(|class| class.links.mMoraleEffect);
     let mut handle = previous;
-    if graphic_effect != 0 {
+    if graphic_effect.is_some() {
         let place = EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 };
         handle = world.create_effect(EffectRequest { graphic_effect, place }).handle.0;
         if previous != 0 {
@@ -392,19 +392,21 @@ mod tests {
 
     #[test]
     fn morale_replaces_the_beam_on_the_original_target_and_buffs_its_complex_part() {
-        use crate::world::{game_hooks::TestOwner, outputs::Output, unit_class_fields::GraphicEffectHandle};
+        use crate::world::{game_hooks::TestOwner, outputs::Output};
         let mut world = crate::World::new();
         let graphic = |kind| {
-            world
-                .shared
-                .graphic_effects
-                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
+            Some(
+                world
+                    .shared
+                    .graphic_effects
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0),
+            )
         };
         let beam = graphic(0x14);
         let attachment = graphic(9);
-        let class = ClassSnapshot { effects: [beam as u64, 0, 0, 0], ..Default::default() };
+        let class = ClassSnapshot { effects: [beam, None, None, None], ..Default::default() };
         let mut template = UnitClass::new();
-        template.links.mMoraleEffect = GraphicEffectHandle::from_raw(attachment);
+        template.links.mMoraleEffect = attachment;
         let id = ClassId::new(1);
         world.unit_classes_mut().insert(id, template);
         let (parent, complex) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
@@ -437,14 +439,14 @@ mod tests {
             [
                 Output::Effect {
                     request: EffectRequest {
-                        graphic_effect: beam as u64,
+                        graphic_effect: beam,
                         place: EffectPlace::BetweenUnits { from: Some(target), to: Some(complex) }
                     },
                     reserved: Some(EffectHandle(1))
                 },
                 Output::Effect {
                     request: EffectRequest {
-                        graphic_effect: attachment as u64,
+                        graphic_effect: attachment,
                         place: EffectPlace::Unit { unit: Some(target), keeps_unit: false, tag_point: 0, goal_index: 0 }
                     },
                     reserved: Some(EffectHandle(2))
@@ -457,7 +459,7 @@ mod tests {
         // A beam is invalid as a unit attachment. Even a refused replacement
         // releases the previous effect and still applies the morale bonus.
         owner.update(|w| {
-            w.unit_classes_mut().get_mut(id).unwrap().links.mMoraleEffect = GraphicEffectHandle::from_raw(beam);
+            w.unit_classes_mut().get_mut(id).unwrap().links.mMoraleEffect = beam;
         });
         assert_eq!(owner.update(|world| apply_morale(world, Some(target), true, 77)), 0);
         assert_eq!(count(), i32::MIN);

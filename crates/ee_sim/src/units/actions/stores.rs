@@ -90,11 +90,7 @@ impl Edit {
                     use crate::world::effects::{EffectPlace, EffectRequest};
                     let unit = step.handle;
                     let w = &mut *step.world;
-                    let Some(effect) = w
-                        .unit_classes()
-                        .by_handle(action.host.class)
-                        .map(|c| c.links.mDeathEffect)
-                        .filter(|effect| !effect.is_null())
+                    let Some(effect) = w.unit_classes().by_handle(action.host.class).and_then(|c| c.links.mDeathEffect)
                     else {
                         return;
                     };
@@ -102,7 +98,7 @@ impl Edit {
                     action.note(ActionNote::DeathEffect, 0, 0, w);
                     if crate::world::UnitView::from_world_handle(w, unit).is_some_and(|u| u.is_complex()) {
                         w.emit_effect(EffectRequest {
-                            graphic_effect: effect.raw() as u64,
+                            graphic_effect: Some(effect),
                             place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
                         });
                     }

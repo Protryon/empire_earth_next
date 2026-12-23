@@ -512,7 +512,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
-        ask.edit_head(|head| head.graphic_effect = GraphicEffectId::from_handle(fallback));
+        ask.edit_head(|head| head.graphic_effect = Some(fallback));
         assert_eq!(a_media(token, ask, sim_world), Ok(()));
         assert_eq!(ask.head().graphic_object, handle);
     });
@@ -716,7 +716,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
             0,
         );
         let e = EffectRef::new(regions(), &MockUnits, graphics);
-        e.attach(token, None, GraphicEffectId::from_handle(graphic), k, false, sim_world);
+        e.attach(token, None, Some(graphic), k, false, sim_world);
         let origin = Ge3DPoint { x: 2.0, y: 5.0, z: 1.0 };
         if k == kind::PARTICLE_2D {
             e.set_position(origin);
@@ -792,7 +792,7 @@ fn a_plain_step_matches_the_whole_operation() {
         );
         let [plain, whole] = [(); 2].map(|()| {
             let e = EffectRef::new(regions(), &MockUnits, graphics);
-            e.attach(token, None, GraphicEffectId::from_handle(graphic), k, false, sim_world);
+            e.attach(token, None, Some(graphic), k, false, sim_world);
             fx(e, |fx| {
                 fx.record.particle.duration = 1000.0;
                 fx.record.aged.transformation = GeTransformation::IDENTITY;
@@ -850,7 +850,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let handle = GraphicObjectHandle::from_raw(addr(&*object) as usize);
     table.file_media(&[(handle.raw(), Some(4))]);
     let original = EffectRef::new(regions(), &MockUnits, graphics);
-    original.attach(token, None, GraphicEffectId::from_handle(table.get(42)), kind::EXPLOSION, false, sim_world);
+    original.attach(token, None, table.id(42), kind::EXPLOSION, false, sim_world);
     fx(original, |fx| {
         fx.parts.push(Part { tag: 71, object: handle, ..Default::default() });
         fx.parts.push(Part { tag: 82, object: handle, ..Default::default() });
@@ -916,9 +916,9 @@ fn a_2d_effect_saves_and_loads_its_parts() {
         linked: [0; 3],
     });
     token.session.graphic_effects.replace(rows);
-    let restored = token.session.graphic_effects.get(42);
-    assert_ne!(restored, 0);
-    assert_ne!(restored, g.0);
+    let restored = token.session.graphic_effects.id(42);
+    assert!(restored.is_some());
+    assert_ne!(restored, g.id());
     let copy = EffectRef::new_loaded(regions(), &MockUnits, graphics, kind::EXPLOSION).unwrap();
     f.rewind();
     assert_eq!(copy.load(token, &mut f, SaveVersion::minor(0x100), sim_world), Ok(()));
@@ -926,7 +926,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     assert!(len != 0 && f.position() == len as i64, "every byte read back");
     assert_eq!(fx(copy, |o| o.record.handle), 12);
     assert!(matches!(fx(copy, |o| o.head.unit), EffectUnitSlot::Saved(_)));
-    assert_eq!(fx(copy, |o| o.head.graphic_effect), crate::gfx::effect_reads::GraphicEffectId::from_handle(restored));
+    assert_eq!(fx(copy, |o| o.head.graphic_effect), restored);
     let p = fx(copy, |o| o.parts[0]);
     assert_eq!(
         (p.position, p.object, p.tag, p.frame, p.draw_frame, p.time, p.done),

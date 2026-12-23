@@ -78,12 +78,6 @@ impl UnitClass {
         self.key.expect("a class has no handle before a table takes it in")
     }
 
-    /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, `i < 29`; 0: none).
-    #[inline]
-    pub fn effect_handle(&self, i: usize) -> u64 {
-        self.links.effect_member(i).raw() as u64
-    }
-
     /// Typed class id (`ClassId`).
     pub fn id(&self) -> ClassId {
         self.id

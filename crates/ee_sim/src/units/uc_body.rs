@@ -5,6 +5,7 @@ use crate::combat::captured::FormulaTrace;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::rec::UnitRef;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
+use crate::world::graphic_effects::GraphicEffectId;
 
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
 const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
@@ -288,7 +289,7 @@ fn emit_trail_if_due(world: &mut crate::World, class: Option<UnitClassHandle>, u
     }
     let Some(class) = world.unit_classes().by_handle(class) else { return false };
     world.emit_effect(EffectRequest {
-        graphic_effect: class.links.mTrailEffect.raw() as u64,
+        graphic_effect: class.links.mTrailEffect,
         place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
     });
     true
@@ -523,7 +524,7 @@ impl UnitEdit {
                 c.mNextFrame = next;
             }
             Self::ResetTrailFrom(class) => {
-                let effect = world.unit_classes().by_handle(class)?.links.mTrailEffect.raw() as u64;
+                let effect = world.unit_classes().by_handle(class)?.links.mTrailEffect;
                 let duration = world.shared.graphic_effects.active_fields(effect).unwrap_or_default().mTime1;
                 world.units_mut().get_mut(id)?.complex.mTrailEffectTimer = duration as i32;
             }
@@ -1110,8 +1111,8 @@ pub trait UcHost {
         panic!("unexpected ripple timing for {class:?}, {:?} (projectile={projectile})", unit.handle)
     }
     #[cfg(test)]
-    fn emit_ripple(&mut self, graphic_effect: u64, at: &ee_base::math::types::GeTransformation) {
-        panic!("unexpected ripple for {graphic_effect} at {:?}", at.m);
+    fn emit_ripple(&mut self, graphic_effect: GraphicEffectId, at: &ee_base::math::types::GeTransformation) {
+        panic!("unexpected ripple for {graphic_effect:?} at {:?}", at.m);
     }
     #[cfg(test)]
     fn unit_velocity(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> f32 {
@@ -1138,14 +1139,11 @@ pub trait UcHost {
     fn set_projectile_owner(&mut self, shot: Option<UnitHandle>, owner: Option<UnitHandle>) {
         panic!("unexpected projectile {shot:?} owned by {owner:?}");
     }
-    fn muzzle_flash(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<u64> {
+    fn muzzle_flash(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<GraphicEffectId> {
         crate::units::rec::with_unit_and_class_in(
             self.action_owner(),
             unit,
-            |_, _, class| {
-                let flash = class?.links.mMuzzleFlashEffect.raw() as u64;
-                (flash != 0).then_some(flash)
-            },
+            |_, _, class| class?.links.mMuzzleFlashEffect,
             sim_world,
         )
         .flatten()
@@ -1619,7 +1617,13 @@ pub trait UcHost {
     fn animation_model(&mut self, _unit: Option<UnitHandle>, _input: &mut crate::units::animate::EeUnitsAnimateIn) {
         panic!("unexpected model lookup")
     }
-    fn attach_effect(&mut self, unit: Option<UnitHandle>, effect: u64, keep: bool, sim_world: &mut crate::World) {
+    fn attach_effect(
+        &mut self,
+        unit: Option<UnitHandle>,
+        effect: GraphicEffectId,
+        keep: bool,
+        sim_world: &mut crate::World,
+    ) {
         #[cfg(not(test))]
         crate::units::host_fwd::emit_unit_effect(self.action_owner(), unit, effect, keep, sim_world);
         #[cfg(test)]
@@ -1792,8 +1796,7 @@ impl UnitActionHost for game::SessionGame<'_> {
             return;
         };
         if cold && self.seen_by_current(unit, sim_world) {
-            let graphic_effect =
-                effects.get(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32) as u64;
+            let graphic_effect = effects.id(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32);
             self.emit_effect_at(
                 EffectRequest { graphic_effect, place: EffectPlace::BetweenUnits { from: unit, to: unit } },
                 sim_world,
@@ -1832,7 +1835,7 @@ fn replacement_heal_effect(created: EffectCreated, old: EffectHandle) -> Option<
 
 fn heal_request(
     unit: Option<UnitHandle>,
-    (graphic_effect, kind): (u64, u32),
+    (graphic_effect, kind): (GraphicEffectId, u32),
     target: impl FnOnce() -> Option<UnitHandle>,
 ) -> Option<EffectRequest<'static>> {
     let place = if HEAL_BETWEEN_KINDS.contains(&kind) {
@@ -1842,7 +1845,7 @@ fn heal_request(
     } else {
         return None;
     };
-    Some(EffectRequest { graphic_effect, place })
+    Some(EffectRequest { graphic_effect: Some(graphic_effect), place })
 }
 
 impl super::step::UnitStep<'_> {
@@ -1855,10 +1858,7 @@ impl super::step::UnitStep<'_> {
         else {
             return;
         };
-        let graphic = class.links.mHealEffect.raw() as u64;
-        if graphic == 0 {
-            return;
-        }
+        let Some(graphic) = class.links.mHealEffect else { return };
         let fields = self.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
         let request =
             heal_request(self.handle, (graphic, fields.mKind as u32), || match self.world.goals().kind_state(goal) {
@@ -2160,7 +2160,7 @@ pub fn create_death_unit<H: TileSpawn + ?Sized>(
     if let Some(flash) = h.muzzle_flash(created, sim_world) {
         let [x, y, z] = point;
         let at = ee_base::math::types::Ge3DPoint { x, y, z };
-        h.emit_effect_at(EffectRequest { graphic_effect: flash, place: EffectPlace::Placed { at } }, sim_world);
+        h.emit_effect_at(EffectRequest { graphic_effect: Some(flash), place: EffectPlace::Placed { at } }, sim_world);
     }
 }
 

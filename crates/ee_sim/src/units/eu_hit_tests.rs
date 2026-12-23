@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
+use crate::world::graphic_effects::GraphicEffectId;
 
 /// The unit that shot the projectile.
 const OWNER: UnitHandle = UnitHandle::fixture(51);
@@ -320,12 +321,12 @@ fn the_last_attacker_moves_its_reference_and_waits_for_final_release() {
 #[test]
 fn hit_graphics_follow_the_live_gate_tail_and_current_class() {
     use crate::ids::ClassId;
-    use crate::world::{unit_class_fields::GraphicEffectHandle, Unit, UnitClass};
+    use crate::world::{Unit, UnitClass};
     let mut world = crate::World::new();
     let id = ClassId::new(1);
     let mut class = UnitClass::new();
-    class.links.mImpactBloodEffect = GraphicEffectHandle::from_raw(21);
-    class.links.mDamageEffect = GraphicEffectHandle::from_raw(22);
+    class.links.mImpactBloodEffect = GraphicEffectId::from_handle(21);
+    class.links.mDamageEffect = GraphicEffectId::from_handle(22);
     let class = world.unit_classes_mut().insert(id, class);
     let (head, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
     let (tail, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
@@ -339,8 +340,8 @@ fn hit_graphics_follow_the_live_gate_tail_and_current_class() {
     assert_eq!(Impact::GateTail.read(&world, unit), Some((Some(unit), 22)));
     world.units_mut().get_mut(tail).unwrap().complex.mPreviousPart = Some(other);
     let links = &mut world.unit_classes_mut().by_handle_mut(class).unwrap().links;
-    links.mDamageEffect = GraphicEffectHandle::from_raw(23);
-    links.mImpactSparksEffect = GraphicEffectHandle::from_raw(24);
+    links.mDamageEffect = GraphicEffectId::from_handle(23);
+    links.mImpactSparksEffect = GraphicEffectId::from_handle(24);
     assert_eq!(Impact::Surface { sparks: true }.read(&world, unit), Some((Some(unit), 24)));
     assert_eq!(Impact::Surface { sparks: false }.read(&world, unit), Some((Some(unit), 21)));
     assert_eq!(Impact::GateTail.read(&world, unit), Some((Some(replacement), 23)));

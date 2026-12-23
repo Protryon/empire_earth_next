@@ -1139,7 +1139,7 @@ fn a_mining_citizen_never_has_more_than_one_beam_and_leaves_none_behind() {
             // The unit's beam and the beams alive after the events so far.
             let mut settle = || {
                 store.update(|w| {
-                    let graphic = w.shared.graphic_effects.get(beam as u32) as u64;
+                    let graphic = w.shared.graphic_effects.id(beam as u32);
                     for event in w.take_outputs().unwrap_or_default() {
                         match event {
                             Output::Effect { request, reserved } if request.graphic_effect == graphic => {

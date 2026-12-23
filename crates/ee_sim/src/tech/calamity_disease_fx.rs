@@ -8,6 +8,7 @@ use super::{
 };
 #[cfg(test)]
 use crate::world::game_hooks::GameWorld;
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::{
     ids::UnitHandle,
     units::{
@@ -30,13 +31,13 @@ fn targeted(world: &mut World, step: &UnitSpell<'_>) -> bool {
     let to = step.links.mTargetUnit;
     let place = if step.class.kind == kind::FIRE {
         let Some(to) = to.filter(|&to| rec::unit_in(world, to).is_some()) else { return false };
-        if graphic_effect == 0 {
+        if graphic_effect.is_none() {
             return true;
         }
         EffectPlace::Unit { unit: Some(to), keeps_unit: false, tag_point: 0, goal_index: 0 }
     } else {
-        let Some(from) = from.filter(|_| graphic_effect != 0) else { return true };
-        let kind = world.shared.graphic_effects.read(graphic_effect as usize, |row| row.fields.mKind);
+        let Some(from) = from.filter(|_| graphic_effect.is_some()) else { return true };
+        let kind = world.shared.graphic_effects.read(graphic_effect, |row| row.fields.mKind);
         match kind {
             Some(0x23) => {
                 // Disease samples positions now. The tracer follows both units.
@@ -86,7 +87,7 @@ impl Launch {
 pub(super) struct Scatter {
     from: Ge3DPoint,
     tiles: std::vec::IntoIter<[i32; 2]>,
-    graphic_effect: u64,
+    graphic_effect: Option<GraphicEffectId>,
 }
 impl Scatter {
     fn prepare(world: &World, step: &UnitSpell<'_>) -> Self {
@@ -115,7 +116,7 @@ pub(super) struct Beam {
     tile: [i32; 2],
     point: [f32; 2],
     from: Ge3DPoint,
-    graphic_effect: u64,
+    graphic_effect: Option<GraphicEffectId>,
 }
 
 impl Scatter {
@@ -123,7 +124,7 @@ impl Scatter {
     pub(super) fn next_beam(&mut self, world: &mut World) -> Option<Beam> {
         for tile in self.tiles.by_ref() {
             let point = tile.map(|v| v as f32 + (world.draw() - 0.5) + 0.5);
-            if self.graphic_effect != 0 {
+            if self.graphic_effect.is_some() {
                 return Some(Beam { tile, point, from: self.from, graphic_effect: self.graphic_effect });
             }
         }
@@ -159,13 +160,13 @@ type Placement = (Ge3DPoint, u32);
 pub(super) enum AreaLaunch {
     Missing,
     Reserved(Placement),
-    Observed { unit: UnitHandle, graphic: u64, at: Ge3DPoint },
+    Observed { unit: UnitHandle, graphic: Option<GraphicEffectId>, at: Ge3DPoint },
 }
 
 impl AreaLaunch {
     fn prepare(world: &mut World, step: &UnitSpell<'_>) -> Self {
         let graphic = step.class.effects[0];
-        let Some(unit) = step.links.mCasterUnit.filter(|_| graphic != 0) else { return Self::Missing };
+        let Some(unit) = step.links.mCasterUnit.filter(|_| graphic.is_some()) else { return Self::Missing };
         let mut at = step.links.mTargetLocation;
         if step.class.kind == kind::AREA_EFFECT {
             at.z = launch_height(world, at);
@@ -207,7 +208,12 @@ impl AreaLaunch {
     }
 }
 
-fn place(world: &mut World, graphic_effect: u64, mut at: Ge3DPoint, source: Option<UnitHandle>) -> Placement {
+fn place(
+    world: &mut World,
+    graphic_effect: Option<GraphicEffectId>,
+    mut at: Ge3DPoint,
+    source: Option<UnitHandle>,
+) -> Placement {
     let place = if let Some(unit) = source {
         EffectPlace::UnitToPoint { unit: Some(unit), at, goal_index: 0 }
     } else {
@@ -220,7 +226,7 @@ fn place(world: &mut World, graphic_effect: u64, mut at: Ge3DPoint, source: Opti
 
 pub(super) fn impact_in(world: &mut World, step: &UnitSpell<'_>) -> Option<Placement> {
     let graphic = step.class.effects[1];
-    (graphic != 0).then(|| place(world, graphic, step.links.mTargetLocation, None))
+    graphic.is_some().then(|| place(world, graphic, step.links.mTargetLocation, None))
 }
 
 pub(super) fn publish_impact(step: &mut UnitSpell<'_>, (at, effect): Placement, sim_world: &mut crate::World) {
@@ -316,14 +322,18 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut world = terrain();
         let graphic = |kind| {
-            world
-                .shared
-                .graphic_effects
-                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
-                as u64
+            Some(
+                world
+                    .shared
+                    .graphic_effects
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0),
+            )
         };
-        let class =
-            ClassSnapshot { kind: kind::AREA_EFFECT, effects: [graphic(0x14), graphic(2), 0, 0], ..Default::default() };
+        let class = ClassSnapshot {
+            kind: kind::AREA_EFFECT,
+            effects: [graphic(0x14), graphic(2), None, None],
+            ..Default::default()
+        };
         let staged = ClassSnapshot { kind: kind::AE_EXTRA_DAMAGE, ..class };
         let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let caster = world.units_mut().get_mut(id).unwrap();
@@ -435,16 +445,17 @@ mod tests {
         header.rts.mMap = Some(world.install_map(map));
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let db = world.shared.environment.calamities.clone();
-        let graphic = world
-            .shared
-            .graphic_effects
-            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x23, ..Default::default() }, 0)
-            as u64;
+        let graphic = Some(
+            world
+                .shared
+                .graphic_effects
+                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x23, ..Default::default() }, 0),
+        );
         world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
             handle: Some(CalamityClassHandle::fixture(17)),
             kind: kind::LEPROSY,
             radius_tiles: 1,
-            effects: [graphic, 0, 0, 0],
+            effects: [graphic, None, None, None],
             functor: Some(Default::default()),
             ..Default::default()
         })]);
@@ -483,8 +494,12 @@ mod tests {
         header.rts.mMap = Some(world.install_map(map));
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let scene = Scene { store: WorldStore::new(world), outputs: Default::default() };
-        let class =
-            ClassSnapshot { kind: kind::LEPROSY, radius_tiles: 1, effects: [19, 0, 0, 0], ..Default::default() };
+        let class = ClassSnapshot {
+            kind: kind::LEPROSY,
+            radius_tiles: 1,
+            effects: [19, 0, 0, 0].map(GraphicEffectId::from_handle),
+            ..Default::default()
+        };
         let mut links = CalamityHead::empty().links;
         let from = Ge3DPoint::new(3., 4., 5.);
         links.mTargetLocation = from;
@@ -498,12 +513,12 @@ mod tests {
             let y = 4. + (random.generate() - 0.5) + 0.5;
             random.generate();
             let place = EffectPlace::Between { from, to: Ge3DPoint::new(x, y, height) };
-            Output::Effect { request: EffectRequest { graphic_effect: 19, place }, reserved: None }
+            Output::Effect { request: EffectRequest { graphic_effect: class.effects[0], place }, reserved: None }
         };
         assert_eq!(*scene.outputs.lock().unwrap(), [expected(2., 3.25), expected(3., 6.5)]);
         assert_eq!(scene.store.inspect(|world| world.gameplay_seed()), random.seed());
 
-        let silent = ClassSnapshot { effects: [0; 4], ..class };
+        let silent = ClassSnapshot { effects: [None; 4], ..class };
         leprosy(&UnitSpell::fixture(&scene, &silent, links));
         for _ in 0..4 {
             random.generate();
@@ -517,14 +532,17 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut world = World::new();
         let graphic = |kind| {
-            world
-                .shared
-                .graphic_effects
-                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
-                as u64
+            Some(
+                world
+                    .shared
+                    .graphic_effects
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0),
+            )
         };
-        let disease = ClassSnapshot { kind: kind::PLAGUE, effects: [graphic(0x23), 0, 0, 0], ..Default::default() };
-        let beam = ClassSnapshot { kind: kind::PLAGUE, effects: [graphic(0x40), 0, 0, 0], ..Default::default() };
+        let disease =
+            ClassSnapshot { kind: kind::PLAGUE, effects: [graphic(0x23), None, None, None], ..Default::default() };
+        let beam =
+            ClassSnapshot { kind: kind::PLAGUE, effects: [graphic(0x40), None, None, None], ..Default::default() };
         let mut unit = |x| {
             let mut head = Box::new(Unit::new(true));
             head.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

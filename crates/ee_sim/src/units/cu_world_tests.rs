@@ -56,14 +56,14 @@ impl CuHost for Mock {
         _unit: Option<UnitHandle>,
         kind: i64,
         _sim_world: &mut crate::World,
-    ) -> Option<usize> {
+    ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
         crate::units::cu_world::matching_graphic(
             (1..=3).filter_map(crate::ids::AreaEffectHandle::from_raw),
             kind,
             |effect| {
                 self.templates.push(effect.raw());
                 let (kind, graphic) = [(1, 42), (3, 0), (3, 99)][effect.raw() - 1];
-                (kind, crate::ids::AreaGraphicHandle::from_raw(graphic))
+                (kind, crate::world::graphic_effects::GraphicEffectId::from_handle(graphic))
             },
         )
     }

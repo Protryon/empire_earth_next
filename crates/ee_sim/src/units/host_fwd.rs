@@ -122,7 +122,7 @@ pub(super) fn pay_class(
 
 pub(crate) fn unit_request(
     unit: Option<UnitHandle>,
-    graphic_effect: u64,
+    graphic_effect: Option<crate::world::graphic_effects::GraphicEffectId>,
     keeps_unit: bool,
 ) -> crate::world::effects::EffectRequest<'static> {
     use crate::world::effects::{EffectPlace, EffectRequest};
@@ -132,7 +132,7 @@ pub(crate) fn unit_request(
 pub(crate) fn emit_unit_effect(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: Option<UnitHandle>,
-    effect: u64,
+    effect: Option<crate::world::graphic_effects::GraphicEffectId>,
     keeps_unit: bool,
     sim_world: &mut crate::World,
 ) {

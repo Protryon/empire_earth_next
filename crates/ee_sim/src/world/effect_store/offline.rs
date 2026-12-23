@@ -52,7 +52,7 @@ impl Attachment {
                         next = part.complex.mPreviousPart;
                     }
                 }
-                let Some(param2) = world.shared.graphic_effects.read(graphic.handle(), |row| row.fields.mParam2) else {
+                let Some(param2) = world.shared.graphic_effects.read(graphic, |row| row.fields.mParam2) else {
                     return true;
                 };
                 // We need only the transition to zero damage tags. Any
@@ -84,7 +84,7 @@ impl Attachment {
                 changes.expired
             }
             Self::Emitter { time } => {
-                let Some(fields) = world.shared.graphic_effects.read(graphic.handle(), |row| row.fields) else {
+                let Some(fields) = world.shared.graphic_effects.read(graphic, |row| row.fields) else {
                     return true;
                 };
                 let complex = owner.unit.mComplexUnit.and_then(|id| world.units().get(id));
@@ -264,7 +264,7 @@ impl crate::World {
                 let Some((kind, duration)) = self
                     .shared
                     .graphic_effects
-                    .read(request.graphic_effect as usize, |row| (row.fields.mKind, row.fields.mDuration))
+                    .read(request.graphic_effect, |row| (row.fields.mKind, row.fields.mDuration))
                 else {
                     return;
                 };
@@ -296,7 +296,7 @@ impl crate::World {
             }
             return;
         }
-        let Some(graphic) = request.graphic_id() else { return };
+        let Some(graphic) = request.graphic_effect else { return };
         if let Some((unit, binding)) = binding {
             self.hold_effect(graphic, unit, None, reserved, None, binding);
             return;
@@ -385,7 +385,7 @@ fn prepare(world: &mut crate::World, update: &mut EffectUpdate<HeldKey>) -> Opti
                 if let Some(child) = tick.linked_impact {
                     if let Some(at) = child.position_in(world) {
                         world.emit_effect(EffectRequest {
-                            graphic_effect: child.graphic.handle() as u64,
+                            graphic_effect: Some(child.graphic),
                             place: EffectPlace::Placed { at },
                         });
                     }

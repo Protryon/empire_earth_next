@@ -28,8 +28,7 @@ impl Projectile {
             EffectPlace::UnitToPoint { unit, .. } => (EffectEntry::UnitToPoint, unit, None),
             _ => return None,
         };
-        let kind =
-            world.shared.graphic_effects.read(request.graphic_id()?.handle(), |r| GraphicKind(r.fields.mKind))?;
+        let kind = world.shared.graphic_effects.read(request.graphic_effect?, |r| GraphicKind(r.fields.mKind))?;
         let from = UnitView::from_world_handle(world, source)?;
         let to = UnitView::from_world_handle(world, target);
         from.complex_unit_in(world)?;
@@ -52,7 +51,7 @@ impl ProjectileLaunch {
             _ => 0,
         };
         let table = &world.shared.graphic_effects;
-        let graphic = request.graphic_id()?.handle();
+        let graphic = request.graphic_effect?;
         let (fields, linked) = table.read(graphic, |r| (r.fields, r.linked_id(0)))?;
         match self {
             Self::Shot { target, color } => {
@@ -130,7 +129,7 @@ mod tests {
             Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }),
         ]);
         let request = |index, unit| EffectRequest {
-            graphic_effect: table.get(index) as u64,
+            graphic_effect: table.id(index),
             place: EffectPlace::UnitToPoint { unit: crate::ids::UnitHandle::from_u64(unit), at, goal_index: 0 },
         };
         assert!(Projectile::from_request(&world, request(1, 0)).is_none());

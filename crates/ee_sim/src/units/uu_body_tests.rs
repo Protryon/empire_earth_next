@@ -1,5 +1,6 @@
 use super::*;
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::world::graphic_effects::GraphicEffectId;
 use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq)]
@@ -32,7 +33,7 @@ struct Mock {
     local: u64,
     cargo: Vec<u64>,
     emptied: Vec<u64>,
-    effects: Vec<(u64, GraphicEffectHandle)>,
+    effects: Vec<(u64, GraphicEffectId)>,
     classes: BTreeMap<Option<UnitClassHandle>, ClassSummary>,
     class_ids: BTreeMap<i64, UnitClassHandle>,
     unit_classes: BTreeMap<u64, Option<UnitClassHandle>>,
@@ -392,7 +393,7 @@ impl UbHost for Mock {
     fn create_damage_effect(
         &mut self,
         unit: Option<UnitHandle>,
-        effect: GraphicEffectHandle,
+        effect: GraphicEffectId,
         _sim_world: &mut crate::World,
     ) {
         self.effects.push((UnitHandle::opt_u64(unit), effect))
@@ -1105,12 +1106,12 @@ fn replacement_uses_old_damage_threshold_and_new_effect_only_when_built() {
         .with_unit_class(NEW_UNIT, Some(UnitClassHandle::fixture(32)))
         .with_class(ClassSummary {
             handle: Some(CLASS),
-            damage_effect: GraphicEffectHandle::from_raw(81),
+            damage_effect: GraphicEffectId::from_handle(81),
             ..Default::default()
         })
         .with_class(ClassSummary {
             handle: Some(UnitClassHandle::fixture(32)),
-            damage_effect: GraphicEffectHandle::from_raw(82),
+            damage_effect: GraphicEffectId::from_handle(82),
             ..Default::default()
         });
     damage_effect(
@@ -1139,7 +1140,7 @@ fn replacement_uses_old_damage_threshold_and_new_effect_only_when_built() {
         0.49,
         sim_world,
     );
-    assert_eq!(h.effects, [(NEW_UNIT, GraphicEffectHandle::from_raw(82))]);
+    assert_eq!(h.effects, [(NEW_UNIT, GraphicEffectId::from_handle(82))]);
 }
 
 #[test]

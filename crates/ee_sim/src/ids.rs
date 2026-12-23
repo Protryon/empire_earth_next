@@ -432,8 +432,6 @@ define_opaque_handle! {
     ActionHandle = ScriptAction;
     /// Retained effect in a unit or manager list.
     AreaEffectHandle = AreaEffect;
-    /// A template's graphic effect.
-    AreaGraphicHandle;
     /// A template's sound media.
     AreaMediaHandle;
     /// A calamity cast while it is staged or active.

@@ -79,7 +79,6 @@ fn a_missile_waits_its_launch_delay() {
 #[test]
 fn dead_projectiles_suppress_both_effects_but_still_ones_keep_the_ripple_step() {
     let sim_world = &mut crate::World::new();
-    use crate::world::unit_class_fields::GraphicEffectHandle;
     let world = crate::World::new();
     let mut unit = crate::world::Unit::new(true);
     let mut class = crate::world::UnitClass::new();
@@ -88,7 +87,7 @@ fn dead_projectiles_suppress_both_effects_but_still_ones_keep_the_ripple_step() 
     unit.unit.mHitPoints = 1;
     unit.complex.mVelocity = 0.5;
     assert!(ProjectileEffects::read(&world, &unit, &class).unwrap().trail.is_none());
-    class.links.mTrailEffect = GraphicEffectHandle::from_raw(1);
+    class.links.mTrailEffect = crate::world::graphic_effects::GraphicEffectId::from_handle(1);
     unit.complex.mVelocity = 0.;
     let step = ProjectileEffects::read(&world, &unit, &class).unwrap();
     assert!(step.trail.is_none());
@@ -210,7 +209,6 @@ fn missing_launcher_does_not_hide_a_live_units_transform() {
 fn a_moving_projectile_checks_detail_and_emits_its_linked_trail_once() {
     let sim_world = &mut crate::World::new();
     use crate::world::graphic_effects::EffectRow;
-    use crate::world::unit_class_fields::GraphicEffectHandle;
     let world = crate::World::new();
     let effects = &world.shared.graphic_effects;
     effects.replace(vec![Some(EffectRow {
@@ -222,7 +220,7 @@ fn a_moving_projectile_checks_detail_and_emits_its_linked_trail_once() {
     let mut class = crate::world::UnitClass::new();
     unit.unit.mHitPoints = 1;
     unit.complex.mVelocity = -1.;
-    class.links.mTrailEffect = GraphicEffectHandle::from_raw(effects.get(0));
+    class.links.mTrailEffect = effects.id(0);
     let mut h = Mock::default();
     effects.set_detail(1);
     ProjectileEffects::read(&world, &unit, &class).unwrap().emit(

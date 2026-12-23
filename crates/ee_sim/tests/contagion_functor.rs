@@ -6,6 +6,7 @@ use ee_sim::tech::calamity_class::{
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 use ee_sim::world::game_hooks::WorldStore;
+use ee_sim::world::graphic_effects::GraphicEffectId;
 use ee_sim::world::outputs::Output;
 use ee_sim::world::{Map, Unit, UnitClass};
 use ee_sim::World;
@@ -13,7 +14,7 @@ use ee_sim::World;
 fn functor(kind: u32) -> ContagionFunctor {
     ContagionFunctor {
         fields: EeContagionFunctorFields { mKind: kind, mDamage: 10, ..Default::default() },
-        effects: [11, 22, 33],
+        effects: [11, 22, 33].map(GraphicEffectId::from_handle),
     }
 }
 
@@ -107,7 +108,7 @@ fn area_effect_uses_water_level_and_the_cast_target() {
         owner.update(World::take_outputs).unwrap(),
         [Output::Effect {
             request: EffectRequest {
-                graphic_effect: 22,
+                graphic_effect: GraphicEffectId::from_handle(22),
                 place: EffectPlace::UnitToPoint { unit: Some(unit), at: cast.target, goal_index: 0 },
             },
             reserved: None,
@@ -138,7 +139,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
             for output in batch {
                 match output {
                     Output::Effect { request, reserved: Some(handle) } => {
-                        assert_eq!(request.graphic_effect, self.store.shared().graphic_effects.get(0) as u64);
+                        assert_eq!(request.graphic_effect, self.store.shared().graphic_effects.id(0));
                         assert!(matches!(request.place, EffectPlace::Unit { unit, .. } if unit == Some(self.unit)));
                         assert_eq!(state_in(world, self.unit), (100, false, 0));
                         self.events.lock().unwrap().push(handle);
@@ -195,7 +196,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
     let mut fire = functor(EE_CALAMITY_FUNCTOR_FIRE);
     fire.fields.mUpdates = 1;
     for (owner, handle) in [(&live as &dyn GameWorld, unit), (&headless, other)] {
-        fire.effects[0] = support_session::inspect(owner, |world| world.shared.graphic_effects.get(0));
+        fire.effects[0] = support_session::inspect(owner, |world| world.shared.graphic_effects.id(0));
         support_session::update(owner, |world| fire.infect(owner, handle, Cast::default(), world));
         support_session::update(owner, |world| fire.apply(owner, handle, Cast::default(), world));
     }

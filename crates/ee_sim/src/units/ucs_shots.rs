@@ -327,7 +327,7 @@ impl ProjectileEffects {
         }
         let trail = class.links.mTrailEffect;
         let trail =
-            (!trail.is_null() && unit.complex.mVelocity != 0.).then(|| super::uc_view::ClassEffect::new(world, trail));
+            (trail.is_some() && unit.complex.mVelocity != 0.).then(|| super::uc_view::ClassEffect::new(world, trail));
         Some(Self { trail })
     }
 

@@ -12,6 +12,7 @@ use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
 use crate::units::uc_produce::*;
 use crate::units::unit_queries::UnitQueries;
+use crate::world::graphic_effects::GraphicEffectId;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{floor, um_arctan2};
@@ -38,9 +39,9 @@ pub struct ClassProfile {
     pub pitch: bool,
     pub roll: bool,
     pub goal_queues: u32,
-    pub attached_effect: u64,
-    pub creation_effect: u64,
-    pub death_effect: u64,
+    pub attached_effect: Option<GraphicEffectId>,
+    pub creation_effect: Option<GraphicEffectId>,
+    pub death_effect: Option<GraphicEffectId>,
 }
 
 impl ClassProfile {
@@ -75,9 +76,9 @@ impl ClassProfile {
             pitch: k.mPitchesWithTerrain,
             roll: k.mRollsWithTerrain,
             goal_queues: crate::units::cls_answers::num_goal_queues(k) as u32,
-            attached_effect: record.links.mAttachedEffect.raw() as u64,
-            creation_effect: record.links.mCreationEffect.raw() as u64,
-            death_effect: record.links.mDeathEffect.raw() as u64,
+            attached_effect: record.links.mAttachedEffect,
+            creation_effect: record.links.mCreationEffect,
+            death_effect: record.links.mDeathEffect,
         }
     }
     pub(super) fn needs_transform(self) -> bool {
@@ -110,7 +111,7 @@ pub enum CreationEvent {
     #[cfg(test)]
     Attach {
         unit: Option<UnitHandle>,
-        effect: u64,
+        effect: GraphicEffectId,
         keep: bool,
     },
     Release(Option<UnitHandle>),
@@ -161,8 +162,8 @@ impl Publication {
                     let plan = crate::units::cls_level::prepare_runways(world, class, complex);
                     return Some(Airport { plan, player, foundation, unit, keep });
                 }
-                let effect = record.links.mAttachedEffect.raw() as u64;
-                if effect != 0 {
+                let effect = record.links.mAttachedEffect;
+                if effect.is_some() {
                     use crate::world::effects::{EffectPlace, EffectRequest};
                     world.emit_effect(EffectRequest {
                         graphic_effect: effect,
@@ -228,7 +229,7 @@ impl CreationEvent {
                 );
                 // Creating runways can change the airport's class effects.
                 let effect = host.class_profile(class, sim_world).attached_effect;
-                if effect != 0 {
+                if let Some(effect) = effect {
                     host.attach_effect(unit, effect, keep, sim_world);
                 }
             }
@@ -1140,7 +1141,7 @@ impl Projectile {
 /// the recipient and the launcher's creation effect after it returns.
 enum ShotPlacement {
     Transfer { recipient: Option<UnitHandle>, projectile: Option<UnitClassHandle> },
-    Ready { projectile: Option<UnitClassHandle>, effect: u64 },
+    Ready { projectile: Option<UnitClassHandle>, effect: Option<GraphicEffectId> },
 }
 
 fn position_shot_in(
@@ -1172,12 +1173,12 @@ fn arm_shot<H: UcCreateRust + ?Sized>(
     UnitQueries { class, unit }: UnitQueries,
     shot: Option<UnitHandle>,
     shot_class: Option<UnitClassHandle>,
-    effect: u64,
+    effect: Option<GraphicEffectId>,
     target: Option<UnitHandle>,
     location: [f32; 3],
     sim_world: &mut crate::World,
 ) {
-    if effect != 0 {
+    if let Some(effect) = effect {
         h.attach_effect(shot, effect, false, sim_world);
     }
     #[cfg(not(test))]
@@ -1556,7 +1557,7 @@ impl ShotPass {
 }
 
 enum DeathMedia {
-    Effect(u64),
+    Effect(GraphicEffectId),
     Sound(super::audio::Cue, [f32; 3]),
     Done,
 }
@@ -1577,8 +1578,7 @@ impl DeathMedia {
             {
                 return Self::Done;
             }
-            let effect = world.unit_classes().by_handle(class).map_or(0, |c| c.links.mDeathEffect.raw() as u64);
-            if effect != 0 {
+            if let Some(effect) = world.unit_classes().by_handle(class).and_then(|c| c.links.mDeathEffect) {
                 return Self::Effect(effect);
             }
         }
@@ -1615,8 +1615,8 @@ pub fn unit_died<H: PlacementHost + ?Sized>(
         #[cfg(test)]
         let media = if !after_effect && h.unit_type_id(unit, sim_world) == UNIT_TYPE_CP_ICBM {
             DeathMedia::Done
-        } else if !after_effect && h.class_profile(class, sim_world).death_effect != 0 {
-            DeathMedia::Effect(h.class_profile(class, sim_world).death_effect)
+        } else if let Some(effect) = h.class_profile(class, sim_world).death_effect.filter(|_| !after_effect) {
+            DeathMedia::Effect(effect)
         } else {
             let cue = h.death_sound(unit);
             let sound = cue.handle;

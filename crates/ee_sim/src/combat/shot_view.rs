@@ -13,6 +13,7 @@ use crate::units::{
 #[cfg(not(test))]
 use crate::units::{cu_body, rust_goal::GoalAction, uc_body};
 use crate::world::effects::{EffectPlace, EffectRequest};
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::{game_hooks::GameWorld, goal::GoalKind, view::UnitView};
 
 pub(super) struct Shot<'a> {
@@ -36,15 +37,16 @@ impl ImpactEffect {
     fn queue(self, world: &mut crate::World, unit: Option<UnitHandle>) {
         use ee_base::math::types::Ge3DPoint;
         let request = match self {
-            Self::Splash { graphic, at: [x, y, z] } => {
-                EffectRequest { graphic_effect: graphic, place: EffectPlace::Placed { at: Ge3DPoint { x, y, z } } }
-            }
+            Self::Splash { graphic, at: [x, y, z] } => EffectRequest {
+                graphic_effect: Some(graphic),
+                place: EffectPlace::Placed { at: Ge3DPoint { x, y, z } },
+            },
             Self::Death { graphic, at: [x, y, z], project } => {
                 // Project against the published map, which can differ from the map under construction.
                 let height = if project { crate::terrain::ground::project_in(world, None, [x, y, z])[2] } else { z };
                 UnitEdit::Position(x, y, Some(height)).apply_in(world, unit);
                 EffectRequest {
-                    graphic_effect: graphic,
+                    graphic_effect: Some(graphic),
                     place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
                 }
             }
@@ -175,8 +177,8 @@ impl Shot<'_> {
         Impact {
             tile_height: u.as_ref().and_then(|u| u.tile_in(w)).map_or(0., |tile| tile.height()),
             position: u.filter(|u| u.is_complex()).map_or([0.; 3], |u| u.location_in(w)),
-            splash: links.map_or(0, |l| l.mSplashEffect.raw() as u64),
-            death: links.map_or(0, |l| l.mDeathEffect.raw() as u64),
+            splash: links.and_then(|l| l.mSplashEffect),
+            death: links.and_then(|l| l.mDeathEffect),
         }
     }
     /// Finish position and physics together unless the effect queues a
@@ -606,10 +608,8 @@ mod tests {
                 cls.fields.mIsProjectile = true;
                 cls.fields.mRottingTime = 40 + seed_offset;
                 cls.fields.mWeight = 3 + seed_offset;
-                cls.links.mSplashEffect =
-                    crate::world::unit_class_fields::GraphicEffectHandle::from_raw((100 + seed_offset) as usize);
-                cls.links.mDeathEffect =
-                    crate::world::unit_class_fields::GraphicEffectHandle::from_raw((200 + seed_offset) as usize);
+                cls.links.mSplashEffect = GraphicEffectId::from_handle((100 + seed_offset) as usize);
+                cls.links.mDeathEffect = GraphicEffectId::from_handle((200 + seed_offset) as usize);
                 cls.links.mRemainsClass = Some(remains_id);
                 let slot = w.unit_classes_mut().by_handle_mut(class_handle).unwrap();
                 slot.fields = cls.fields;
@@ -714,7 +714,8 @@ mod tests {
                     let events = world.take_outputs().unwrap();
                     assert!(matches!(
                         events.as_slice(),
-                        [Output::Effect { request: EffectRequest { graphic_effect: 200, .. }, reserved: None }]
+                        [Output::Effect { request: EffectRequest { graphic_effect: Some(graphic), .. }, reserved: None }]
+                            if Some(*graphic) == GraphicEffectId::from_handle(200)
                     ));
                     world.units_mut().get_mut(self.id).unwrap().unit.mStats = None;
                 }
@@ -731,7 +732,11 @@ mod tests {
         };
         shot.owner.update(|sim_world| {
             shot.animate(
-                ShotAnimation::Impact(Some(ImpactEffect::Death { graphic: 200, at: [3., 4., 5.5], project: false })),
+                ShotAnimation::Impact(Some(ImpactEffect::Death {
+                    graphic: GraphicEffectId::from_handle(200).unwrap(),
+                    at: [3., 4., 5.5],
+                    project: false,
+                })),
                 sim_world,
             )
         });
@@ -1004,7 +1009,7 @@ mod tests {
                     sim_world
                 ))
                 .splash,
-            100
+            GraphicEffectId::from_handle(100)
         );
         assert_eq!(
             shot_b
@@ -1015,7 +1020,7 @@ mod tests {
                     sim_world
                 ))
                 .splash,
-            120
+            GraphicEffectId::from_handle(120)
         );
         assert_eq!(owner_a.inspect(|w| w.units().get(a.shot_id).unwrap().complex.mCargo.len()), 1);
         assert_eq!(owner_b.inspect(|w| w.units().get(b.shot_id).unwrap().complex.mCargo.len()), 0);
@@ -1061,7 +1066,11 @@ mod tests {
             .is_none());
         shot_a.owner.update(|sim_world| {
             shot_a.animate(
-                ShotAnimation::Impact(Some(ImpactEffect::Death { graphic: 200, at: [3., 4., 5.5], project: false })),
+                ShotAnimation::Impact(Some(ImpactEffect::Death {
+                    graphic: GraphicEffectId::from_handle(200).unwrap(),
+                    at: [3., 4., 5.5],
+                    project: false,
+                })),
                 sim_world,
             )
         });

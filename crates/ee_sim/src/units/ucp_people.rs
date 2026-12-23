@@ -710,7 +710,7 @@ impl ConversionEffects {
     fn create(&self, world: &mut crate::World, unit: Option<UnitHandle>, effect: u32, handle: &mut u32) -> bool {
         use crate::world::effects::{EffectPlace, EffectRequest};
         let created = world.create_effect(EffectRequest {
-            graphic_effect: self.effects.get(effect) as u64,
+            graphic_effect: self.effects.id(effect),
             place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
         });
         if !created.handle.is_none() {
@@ -1046,7 +1046,7 @@ pub mod game {
         ) {
             use crate::world::effects::{EffectPlace, EffectRequest};
             crate::world::outputs::MediaRequest::effect(EffectRequest {
-                graphic_effect: effects.get(id) as u64,
+                graphic_effect: effects.id(id),
                 place: EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } },
             })
             .submit(self.records.owner, sim_world);

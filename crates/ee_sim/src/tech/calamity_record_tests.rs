@@ -1,4 +1,5 @@
 use super::*;
+use crate::world::graphic_effects::GraphicEffectId;
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Field {
     ReadUlong,
@@ -972,14 +973,15 @@ fn drop_launch_uses_the_original_target_position_without_reserving_a_handle() {
     let at = Ge3DPoint::new(4., 7., 0.);
     let mut links = CalamityHead::empty().links;
     links.mTargetLocation = at;
+    let graphic = GraphicEffectId::from_handle(151);
     // With no caster or no launch effect the positional sound still plays at the origin.
-    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 151, false, sim_world)), Ge3DPoint::default());
+    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, graphic, false, sim_world)), Ge3DPoint::default());
     links.mCasterUnit = Some(caster);
-    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 0, false, sim_world)), Ge3DPoint::default());
+    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, None, false, sim_world)), Ge3DPoint::default());
     assert!(owner.update(crate::World::take_outputs).is_none());
-    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, 151, false, sim_world)), at);
+    assert_eq!(owner.update(|sim_world| links.launch_drop(owner, graphic, false, sim_world)), at);
     let place = EffectPlace::UnitToPoint { unit: Some(caster), at, goal_index: 0 };
-    let request = EffectRequest { graphic_effect: 151, place };
+    let request = EffectRequest { graphic_effect: graphic, place };
     assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
     assert_eq!(links.mEffectHandle.mValue, 0);
 }
@@ -992,7 +994,7 @@ fn restored_cloak_keeps_its_age_and_media_when_earlier_orders_are_removed() {
         kind: kind::CLOAKING,
         handle: Some(CalamityClassHandle::fixture(23)),
         lifetime: 750.,
-        effects: [84, 0, 0, 0],
+        effects: [84, 0, 0, 0].map(GraphicEffectId::from_handle),
         sounds: [12, 0],
         ..Default::default()
     };
@@ -1228,16 +1230,17 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mHitPoints = 10;
     unit.rts.mTileX = 7;
-    let graphic = world
-        .shared
-        .graphic_effects
-        .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x14, ..Default::default() }, 0)
-        as u64;
+    let graphic = Some(
+        world
+            .shared
+            .graphic_effects
+            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x14, ..Default::default() }, 0),
+    );
     let db = world.shared.environment.calamities.clone();
     world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
         kind: kind::LOGIC_BOMB,
         handle: Some(CalamityClassHandle::fixture(1)),
-        effects: [graphic, 0, 0, 0],
+        effects: [graphic, None, None, None],
         ..Default::default()
     })]);
     let start = CalamityStart {
@@ -1329,16 +1332,17 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     let mut unit = Box::new(Unit::new(false));
     unit.unit.mComplexUnit = Some(first);
     let (part, target) = world.units_mut().insert_unit(unit, false);
-    let graphic = world
-        .shared
-        .graphic_effects
-        .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() }, 0)
-        as u64;
+    let graphic = Some(
+        world
+            .shared
+            .graphic_effects
+            .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 2, ..Default::default() }, 0),
+    );
     let db = world.shared.environment.calamities.clone();
     let class = ClassSnapshot {
         handle: Some(CalamityClassHandle::fixture(1)),
         kind: kind::LOGIC_BOMB,
-        effects: [0, graphic, graphic, 0],
+        effects: [None, graphic, graphic, None],
         lifetime: 100.,
         bomb_time2: 5,
         bomb_time3: 10,

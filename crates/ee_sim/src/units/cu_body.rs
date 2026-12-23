@@ -798,7 +798,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         unit: Option<UnitHandle>,
         kind: i64,
         sim_world: &mut crate::World,
-    ) -> Option<usize> {
+    ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
         self.read_record(unit, crate::units::cu_records::AffectingGraphic(kind), sim_world)
     }
 
@@ -808,7 +808,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         _unit: Option<UnitHandle>,
         _kind: i64,
         _sim_world: &mut crate::World,
-    ) -> Option<usize> {
+    ) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
         None
     }
 

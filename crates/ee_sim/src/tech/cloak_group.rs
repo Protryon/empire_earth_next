@@ -1,5 +1,6 @@
 //! Capitol cloaking propagates through a chain of overlapping squares.
 use crate::ids::UnitHandle;
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::{
     ids::AreaEffectHandle,
     units::{
@@ -232,7 +233,7 @@ mod tests {
             crate::units::goals::grow_unit_goal_queues(world.units_mut().get_mut(id).unwrap(), 1);
         }
         let visual = EffectRequest {
-            graphic_effect: 39,
+            graphic_effect: GraphicEffectId::from_handle(39),
             place: EffectPlace::Unit { unit: Some(caster), keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));

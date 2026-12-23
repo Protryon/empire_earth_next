@@ -468,7 +468,7 @@ pub(super) struct AffectingGraphic(pub i64);
 
 #[cfg(not(test))]
 impl RecordQuery for AffectingGraphic {
-    type Value = Option<usize>;
+    type Value = Option<Option<crate::world::graphic_effects::GraphicEffectId>>;
     fn resolve(self, world: &World, unit: Option<UnitHandle>) -> Self::Value {
         super::cu_world::graphic_in(world, rec::unit_in(world, unit)?, self)
     }

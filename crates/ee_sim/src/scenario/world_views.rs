@@ -499,7 +499,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             (placement, &target)
         {
             self.world.emit_effect(EffectRequest {
-                graphic_effect: graphic.handle() as u64,
+                graphic_effect: Some(graphic),
                 place: EffectPlace::Unit { unit: Some(*unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
             });
             Some(GraphicTarget::IconQueued)
@@ -565,7 +565,7 @@ pub(super) fn graphic_kind(
     table: &crate::world::graphic_effects::GraphicEffects,
     graphic: GraphicEffectId,
 ) -> GraphicKind {
-    let kind = table.active_fields(graphic.handle() as u64).map_or(0, |f| f.mKind);
+    let kind = table.active_fields(graphic).map_or(0, |f| f.mKind);
     GraphicKind::from_id(kind)
 }
 

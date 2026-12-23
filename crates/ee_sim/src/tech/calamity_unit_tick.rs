@@ -141,7 +141,7 @@ impl UnitSpell<'_> {
                 Begin if self.fields.mTimeAlive >= self.class.bomb_time2 as f32 && !self.fields.mBoolPlaceHolder1 => {
                     self.fields.mBoolPlaceHolder1 = true;
                     world.active_casts.edit_order(slot, self.handle, |head| head.fields.mBoolPlaceHolder1 = true);
-                    if self.class.effects[1] == 0 {
+                    if self.class.effects[1].is_none() {
                         Trigger
                     } else if db.recording.active() {
                         return Event::ObserveMark;

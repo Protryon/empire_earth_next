@@ -1,5 +1,6 @@
 use super::*;
 use crate::tech::calamity_cast::{EeCalamityCast, EeCalamityCastMode};
+use crate::world::graphic_effects::GraphicEffectId;
 
 fn data(class_enum: i32) -> EeCalamityData {
     EeCalamityData { mClassEnum: class_enum, ..EeCalamityData::default() }
@@ -119,14 +120,14 @@ fn logic_bomb_snapshot_matches_unsigned_mark_and_disable_times() {
 
 #[test]
 fn contagion_snapshots_keep_constructor_inputs_and_graphic_links_without_a_game_functor() {
-    let (e2, e3) = (0x20, 0x30);
+    let (e2, e3) = (GraphicEffectId::from_handle(0x20), GraphicEffectId::from_handle(0x30));
     for (class, flags, graphics) in [
-        (kind::FIRE, 4, [e2, 0, 0]),
-        (kind::PLAGUE, 1, [0; 3]),
-        (kind::LEPROSY, 2, [0; 3]),
-        (kind::AREA_EFFECT, 0, [0, e2, e3]),
-        (kind::AE_EXTRA_DAMAGE, 0x40, [0; 3]),
-        (kind::AE_MIND_CONTROL, 0x80, [e3 as usize, 0, 0]),
+        (kind::FIRE, 4, [e2, None, None]),
+        (kind::PLAGUE, 1, [None; 3]),
+        (kind::LEPROSY, 2, [None; 3]),
+        (kind::AREA_EFFECT, 0, [None, e2, e3]),
+        (kind::AE_EXTRA_DAMAGE, 0x40, [None; 3]),
+        (kind::AE_MIND_CONTROL, 0x80, [e3, None, None]),
     ] {
         for blocked in [false, true] {
             let row = EeCalamityData {
@@ -361,16 +362,17 @@ fn the_functors() {
 #[test]
 fn the_media_steps_keep_each_class_order() {
     use ClassAsset::*;
-    let snapshot =
-        |kind| ClassSnapshot { kind, effects: [1, 2, 3, 4], sounds: [5, 6], unit_class: 7, ..Default::default() };
+    let effects = [1, 2, 3, 4].map(GraphicEffectId::from_handle);
+    let [e1, e2, e3, e4] = effects.map(|effect| Effect(effect.unwrap()));
+    let snapshot = |kind| ClassSnapshot { kind, effects, sounds: [5, 6], unit_class: 7, ..Default::default() };
     let assets = |kind| snapshot(kind).assets().collect::<Vec<_>>();
     let release = |kind| snapshot(kind).releases();
-    assert_eq!(assets(kind::EARTHQUAKE), [Effect(2), Effect(1), Sound(5)]);
-    assert_eq!(assets(kind::MORALE), [Effect(1), Sound(5), Sound(6)]);
-    assert_eq!(assets(kind::TELEPORT), [Effect(2), Effect(1), Sound(5), Sound(6)]);
-    assert_eq!(assets(kind::HURRICANE), [Effect(2), Effect(3), Sound(5), Unit(7), Buttons(7)]);
+    assert_eq!(assets(kind::EARTHQUAKE), [e2, e1, Sound(5)]);
+    assert_eq!(assets(kind::MORALE), [e1, Sound(5), Sound(6)]);
+    assert_eq!(assets(kind::TELEPORT), [e2, e1, Sound(5), Sound(6)]);
+    assert_eq!(assets(kind::HURRICANE), [e2, e3, Sound(5), Unit(7), Buttons(7)]);
     assert_eq!(assets(kind::METEOR_STORM), [Sound(5), Unit(7)]);
-    assert_eq!(assets(kind::VOLCANO), [Effect(1), Effect(2), Effect(3), Effect(4), Sound(5), Unit(7), Buttons(7)]);
+    assert_eq!(assets(kind::VOLCANO), [e1, e2, e3, e4, Sound(5), Unit(7), Buttons(7)]);
     assert!(assets(kind::LINE_OF_SIGHT).is_empty());
     assert_eq!(release(kind::METEOR_STORM), None);
     assert_eq!(release(kind::HURRICANE), None);

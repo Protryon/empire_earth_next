@@ -1156,7 +1156,6 @@ fn names_graphics_and_casts_resolve_only_current_members() {
             0,
         )
     });
-    let graphic = crate::world::graphic_effects::GraphicEffectId::from_handle(graphic).unwrap();
     assert_eq!(GraphicKind::from_id(0x10), GraphicKind::AreaIcon);
     let mut icons = 0;
     let placement = GraphicPlacement::Object { object: 0, kind: GraphicKind::AreaIcon };

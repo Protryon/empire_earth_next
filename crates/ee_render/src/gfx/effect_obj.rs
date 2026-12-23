@@ -17,7 +17,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::gfx::effect_arena::{self as arena, LiveEffects};
-use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
+use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -190,7 +190,7 @@ pub(crate) struct Part {
 /// Ask for the graphics that an effect shows, before its first drawing does.
 fn ask_graphics(token: EffectScope<'_>, effect: GraphicEffectId) {
     let graphics = token.session.graphics.active();
-    for row in token.session.graphic_effects.media_rows(graphics, effect.handle()) {
+    for row in token.session.graphic_effects.media_rows(graphics, effect) {
         if let Some(media) = GraphicMedia::of(&row) {
             media.ask(&row);
         }
@@ -250,7 +250,7 @@ impl EeGfxEffectAsk<'_> {
             return None;
         }
         let graphic = self.head().graphic_effect;
-        token.world.effect_media_setup(token.session, graphic_handle(graphic))
+        token.world.effect_media_setup(token.session, graphic)
     }
 
     /// The effect's head as it is now. A copy: an answer reads the head several times, also while it holds what an
@@ -1130,7 +1130,7 @@ impl EffectRef<'_> {
             return file_op(token, self, EeGfxEffect3DOp::Load, f, base, version, sim_world);
         }
         let base = self.with(|fx| {
-            let media = token.world.effect_media_setup(token.session, graphic_handle(fx.head.graphic_effect));
+            let media = token.world.effect_media_setup(token.session, fx.head.graphic_effect);
             let mut parts = LoadParts { media: media.map(|media| (media, &mut *sim_world)), parts: &mut fx.parts };
             effect_state::load_2d(&mut fx.record, f, &mut parts)
         });

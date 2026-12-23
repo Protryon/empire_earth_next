@@ -630,7 +630,7 @@ fn death_effect_keeps_resources_until_the_sound_decision() {
     let cls = crate::ids::ClassId::new(2);
     let mut c = crate::world::UnitClass::new();
     c.fields.mUnitType = UNIT_TYPE_FARM;
-    c.links.mDeathEffect = crate::world::unit_class_fields::GraphicEffectHandle::from_raw(41);
+    c.links.mDeathEffect = crate::world::graphic_effects::GraphicEffectId::from_handle(41);
     world.unit_classes_mut().insert(cls, c);
     let mut u = Box::new(crate::world::Unit::new(false));
     u.unit.mUnitClass = Some(cls);

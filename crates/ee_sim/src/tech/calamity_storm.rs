@@ -3,6 +3,7 @@
 
 use super::calamity_record::DisasterStep;
 use crate::ids::UnitHandle;
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::{
     effects::{EffectPlace, EffectRequest},
     outputs::MediaRequest,
@@ -177,9 +178,9 @@ pub(super) fn create(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) 
 pub(super) fn lightning(
     world: &crate::World,
     [storm, unit]: [UnitHandle; 2],
-    graphic_effect: u64,
+    graphic_effect: Option<GraphicEffectId>,
 ) -> EffectRequest<'static> {
-    let kind = world.shared.graphic_effects.read(graphic_effect as usize, |row| row.fields.mKind);
+    let kind = world.shared.graphic_effects.read(graphic_effect, |row| row.fields.mKind);
     let place = if kind == Some(0x8) {
         attached(unit)
     } else {
@@ -249,11 +250,12 @@ mod tests {
     fn lightning_attaches_to_the_victim_only_for_2d_graphics() {
         let world = crate::World::new();
         let graphic = |kind| {
-            world
-                .shared
-                .graphic_effects
-                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
-                as u64
+            Some(
+                world
+                    .shared
+                    .graphic_effects
+                    .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0),
+            )
         };
         assert_eq!(
             lightning(&world, [UnitHandle::fixture(5), UnitHandle::fixture(7)], graphic(8)).place,

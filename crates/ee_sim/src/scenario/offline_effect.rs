@@ -534,7 +534,7 @@ fn check_placement(
             return Err(unsupported);
         }
         // In a populated catalog an absent graphic row is a defined no-op.
-        if table.get(e.mPlacedEffect) == 0 {
+        if table.id(e.mPlacedEffect).is_none() {
             return Ok(());
         }
     }

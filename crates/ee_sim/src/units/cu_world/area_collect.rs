@@ -1,9 +1,10 @@
 //! Collect generated effects immediately, in generated-list and target order.
 //! No borrowed unit or effect record may survive a graphics callback.
 
-use crate::ids::{AreaEffectHandle, AreaGraphicHandle, UnitHandle};
+use crate::ids::{AreaEffectHandle, UnitHandle};
 use crate::tech::area_effect::{affects_cloak, EE_AREA_EFFECT_HEALING};
 use crate::tech::area_records::AreaEffects;
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::unit::Units;
 use ee_base::math::types::Ge2DPoint;
 
@@ -103,7 +104,7 @@ impl Cursor {
         Some(Self { area, alive, effects: 0..count, nearby: None })
     }
 
-    pub(crate) fn advance(&mut self, world: &mut crate::World) -> Option<(Option<UnitHandle>, AreaGraphicHandle)> {
+    pub(crate) fn advance(&mut self, world: &mut crate::World) -> Option<(Option<UnitHandle>, GraphicEffectId)> {
         loop {
             if let Some((effect, scope, targets)) = &mut self.nearby {
                 for index in targets.by_ref() {
@@ -174,7 +175,7 @@ impl Scope {
         effect: AreaEffectHandle,
         source: Option<UnitHandle>,
         target: Option<UnitHandle>,
-    ) -> Option<AreaGraphicHandle> {
+    ) -> Option<GraphicEffectId> {
         let healing = self == Self::Nearby { healing: true };
         if healing && source == target {
             return None;
@@ -346,7 +347,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let graphic = AreaGraphicHandle::from_raw(40).unwrap();
+        let graphic = GraphicEffectId::from_handle(40).unwrap();
         world.area_effects.replace_graphic(heal, Some(graphic));
         let mut stats = crate::world::UnitClassUpgrade::new(None);
         stats.fields.mMaxHitPoints = 10;
@@ -404,7 +405,7 @@ mod tests {
             scope.apply(&mut records, &mut units, heal, UnitHandle::from_u64(source), UnitHandle::from_u64(target)),
             None
         );
-        let graphic = AreaGraphicHandle::from_raw(40);
+        let graphic = GraphicEffectId::from_handle(40);
         records.replace_graphic(heal, graphic);
         assert_eq!(
             scope.apply(&mut records, &mut units, heal, UnitHandle::from_u64(source), UnitHandle::from_u64(target)),

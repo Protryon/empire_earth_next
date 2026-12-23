@@ -185,9 +185,7 @@ impl ImpactRequest {
             input.has_goal = i32::from(goal.is_some());
             input.goal_kind = i32::from(super::goal_obj::goal_kind_at_in(world, goal));
             input.shell_hole = i32::from(
-                actor
-                    .and_then(|u| world.class(u.unit.mUnitClass?))
-                    .is_some_and(|c| !c.links.mShellHoleEffect.is_null()),
+                actor.and_then(|u| world.class(u.unit.mUnitClass?)).is_some_and(|c| c.links.mShellHoleEffect.is_some()),
             );
         }
         let request = Self { class, unit, input, trace: FormulaTrace::for_session(&world.shared) };

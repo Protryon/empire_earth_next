@@ -98,7 +98,6 @@ mod tests {
             ids::{ClassId, UnitId},
             world::{
                 game_hooks::{Access, GameWorld, LocalHost, WorldStore},
-                unit_class_fields::GraphicEffectHandle,
                 Unit, UnitClass,
             },
         };
@@ -136,8 +135,7 @@ mod tests {
             let id = ClassId::new(1);
             let mut template = UnitClass::new();
             if visual {
-                template.links.mCreationEffect =
-                    GraphicEffectHandle::from_raw(world.shared.graphic_effects.fixture(Default::default(), 0));
+                template.links.mCreationEffect = Some(world.shared.graphic_effects.fixture(Default::default(), 0));
             }
             let class = world.unit_classes_mut().insert(id, template);
             let (parent, meteor) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);

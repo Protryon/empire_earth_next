@@ -4,8 +4,9 @@
 
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::uu_note::{Note, OpenNote};
+use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::outputs::Acquired;
-use crate::world::unit_class_fields::{GraphicEffectHandle, GraphicObjectHandle};
+use crate::world::unit_class_fields::GraphicObjectHandle;
 
 // ---- the original's constants
 const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
@@ -380,7 +381,7 @@ pub struct ClassSummary {
     pub(super) technology: i32,
     pub(super) wall: bool,
     tower: bool,
-    damage_effect: GraphicEffectHandle,
+    damage_effect: Option<GraphicEffectId>,
 }
 
 impl ClassSummary {
@@ -832,12 +833,7 @@ pub trait UbHost {
         sim_world: &mut crate::World,
     ) -> Option<Option<UnitHandle>>;
     fn damage_pair(&self, transfer: DamageTransfer, sim_world: &crate::World) -> Option<DamageEffect>;
-    fn create_damage_effect(
-        &mut self,
-        unit: Option<UnitHandle>,
-        effect: GraphicEffectHandle,
-        sim_world: &mut crate::World,
-    );
+    fn create_damage_effect(&mut self, unit: Option<UnitHandle>, effect: GraphicEffectId, sim_world: &mut crate::World);
 }
 
 /// `UMCeil`: the nearest integer, one higher when that is below `value`
@@ -1059,7 +1055,7 @@ fn damage_effect<H: UbHost + ?Sized>(
 /// Resolve the replacement graphic and threshold before emitting an effect,
 /// so neither the class nor the unit arena is borrowed during delivery.
 pub struct DamageEffect {
-    graphic: GraphicEffectHandle,
+    graphic: GraphicEffectId,
     threshold: f32,
 }
 
@@ -1075,14 +1071,11 @@ impl DamageTransfer {
         self,
         class: impl Fn(Option<UnitHandle>) -> ClassSummary,
         built: impl FnOnce(Option<UnitHandle>) -> bool,
-    ) -> Option<(GraphicEffectHandle, GraphicEffectHandle)> {
+    ) -> Option<(GraphicEffectId, GraphicEffectId)> {
         let Self { unit, new, old } = self;
-        let source = class(unit).damage_effect;
-        if source.is_null() {
-            return None;
-        }
-        let target = class(new).damage_effect;
-        (!target.is_null() && old.is_some() && built(old)).then_some((source, target))
+        let source = class(unit).damage_effect?;
+        let target = class(new).damage_effect?;
+        (old.is_some() && built(old)).then_some((source, target))
     }
 }
 
@@ -2456,16 +2449,16 @@ pub mod game {
                 },
                 sim_world,
             )?;
-            let threshold = effects.active_fields(source.raw() as u64).map_or(0., |f| f.mParam2);
+            let threshold = effects.active_fields(source).map_or(0., |f| f.mParam2);
             Some(DamageEffect { graphic: target, threshold })
         }
         fn create_damage_effect(
             &mut self,
             unit: Option<UnitHandle>,
-            effect: GraphicEffectHandle,
+            effect: GraphicEffectId,
             sim_world: &mut crate::World,
         ) {
-            crate::units::host_fwd::emit_unit_effect(self.owner, unit, effect.raw() as u64, false, sim_world);
+            crate::units::host_fwd::emit_unit_effect(self.owner, unit, Some(effect), false, sim_world);
         }
     }
 

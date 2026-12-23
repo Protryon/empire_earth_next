@@ -431,7 +431,7 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
     );
     let mut result = HitClass {
         dead_food_share: w.data.rules.combat.dead_food_share,
-        shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| !c.links.mShotEffect.is_null()),
+        shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| c.links.mShotEffect.is_some()),
         ..Default::default()
     };
     if let Some(s) = ClassView::from_world_handle(w, splash) {
@@ -515,7 +515,11 @@ impl HitPlan {
 
 /// Immunity applies even when the matching template has no graphic.
 #[cfg(not(test))]
-fn immunity(world: &crate::World, kind: Option<u32>, victim: Option<UnitHandle>) -> Option<usize> {
+fn immunity(
+    world: &crate::World,
+    kind: Option<u32>,
+    victim: Option<UnitHandle>,
+) -> Option<Option<crate::world::graphic_effects::GraphicEffectId>> {
     if kind != Some(TYPE_VOLCANO_PROJECTILE) {
         return None;
     }
@@ -524,9 +528,13 @@ fn immunity(world: &crate::World, kind: Option<u32>, victim: Option<UnitHandle>)
 }
 
 #[cfg(not(test))]
-fn show_immunity(world: &mut crate::World, victim: Option<UnitHandle>, effect: usize) {
-    if effect != 0 {
-        world.emit_effect(crate::units::host_fwd::unit_request(victim, effect as u64, false));
+fn show_immunity(
+    world: &mut crate::World,
+    victim: Option<UnitHandle>,
+    effect: Option<crate::world::graphic_effects::GraphicEffectId>,
+) {
+    if effect.is_some() {
+        world.emit_effect(crate::units::host_fwd::unit_request(victim, effect, false));
     }
 }
 

@@ -1,6 +1,7 @@
 use super::*;
 use crate::combat::captured::FormulaTrace;
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::world::graphic_effects::GraphicEffectId;
 use std::collections::BTreeMap;
 
 /// Records the unit changes and ordered callbacks for one update.
@@ -220,9 +221,9 @@ impl UcHost for Mock {
     fn next_part(&mut self, u: Option<UnitHandle>) -> Option<UnitHandle> {
         UnitHandle::from_u64(self.next_parts.get(&UnitHandle::opt_u64(u)).copied().unwrap_or_default())
     }
-    fn muzzle_flash(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<u64> {
+    fn muzzle_flash(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> Option<GraphicEffectId> {
         assert_eq!(unit, UnitHandle::from_raw(9));
-        Some(3)
+        GraphicEffectId::from_handle(3)
     }
     fn set_projectile_owner(&mut self, shot: Option<UnitHandle>, owner: Option<UnitHandle>) {
         self.owners.push((UnitHandle::opt_u64(shot), UnitHandle::opt_u64(owner)));
@@ -442,7 +443,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     assert_eq!(
         h.requests,
         [EffectRequest {
-            graphic_effect: 30,
+            graphic_effect: GraphicEffectId::from_handle(30),
             place: EffectPlace::BetweenUnits { from: UnitHandle::from_u64(1), to: UnitHandle::from_u64(10) }
         }]
     );
@@ -455,7 +456,7 @@ fn heal_draws_its_effect_by_kind_and_keeps_the_handle() {
     assert_eq!(
         h.requests,
         [EffectRequest {
-            graphic_effect: 30,
+            graphic_effect: GraphicEffectId::from_handle(30),
             place: EffectPlace::Unit { unit: UnitHandle::from_u64(10), keeps_unit: false, tag_point: 0, goal_index: 0 }
         }]
     );
@@ -609,7 +610,7 @@ fn the_death_unit_is_launched_from_the_ground() {
     assert_eq!(h.attacks, [[1., 2., 0.3]], "a point under the ground is raised");
     assert!(h.requests.is_empty(), "muzzle flashes do not require an effect handle");
     assert_eq!(h.emitted.len(), 1);
-    assert_eq!(h.emitted[0].graphic_effect, 3);
+    assert_eq!(h.emitted[0].graphic_effect, GraphicEffectId::from_handle(3));
     let EffectPlace::Placed { at } = &h.emitted[0].place else { panic!() };
     assert_eq!([at.x, at.y, at.z], h.attacks[0]);
     assert!(h.edits.contains(&(9, UnitEdit::ProjectileStart([1., 2., 0.3]))));
@@ -1061,7 +1062,6 @@ fn placement_reads_height_from_the_installed_map_before_publication() {
 #[test]
 fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
     use crate::world::graphic_effects::EffectRow;
-    use crate::world::unit_class_fields::GraphicEffectHandle;
     let mut world = crate::World::new();
     let row = EffectRow {
         fields: ee_data::tables::EeDataGraphicEffectFields { mTime1: 75, ..Default::default() },
@@ -1069,12 +1069,12 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
         linked: [0; 3],
     };
     world.shared.graphic_effects.replace(vec![Some(row)]);
-    let effect = world.shared.graphic_effects.get(0);
+    let effect = world.shared.graphic_effects.id(0);
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
     let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     assert!(emit_trail_if_due(&mut world, Some(handle), Some(unit)));
     assert_eq!(world.take_outputs().unwrap().len(), 1);
-    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mTrailEffect = GraphicEffectHandle::from_raw(effect);
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mTrailEffect = effect;
     UnitEdit::ResetTrailFrom(Some(handle)).apply_in(&mut world, unit).unwrap();
     assert_eq!(world.units().get(id).unwrap().complex.mTrailEffectTimer, 75);
     assert!(!emit_trail_if_due(&mut world, Some(handle), Some(unit)));
@@ -1085,7 +1085,6 @@ fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
 fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
     use crate::units::step::UnitStep;
     use crate::world::graphic_effects::EffectRow;
-    use crate::world::unit_class_fields::GraphicEffectHandle;
     let mut world = crate::World::new();
     let class = crate::ids::ClassId::new(1);
     let handle = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
@@ -1100,8 +1099,8 @@ fn absent_heal_graphic_keeps_the_handle_but_an_unsupported_kind_clears_it() {
         object: 0,
         linked: [0; 3],
     })]);
-    let effect = world.shared.graphic_effects.get(0);
-    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mHealEffect = GraphicEffectHandle::from_raw(effect);
+    let effect = world.shared.graphic_effects.id(0);
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mHealEffect = effect;
     UnitStep::for_tick(&mut world, unit).install_heal_effect(GoalId::fixture(1));
     assert_eq!(world.units().get(key).unwrap().complex.mHealEffect.mValue, 0);
 }

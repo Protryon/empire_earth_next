@@ -13,8 +13,9 @@
 // the records keep the C++ member names; c_long is 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, UnitHandle};
+use crate::ids::{AreaEffectHandle, AreaMediaHandle, UnitHandle};
 use crate::tech::ftol;
+use crate::world::graphic_effects::GraphicEffectId;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 use std::os::raw::c_char;
@@ -272,9 +273,9 @@ pub type EeAreaEffectTemplateList = Vec<Option<crate::world::heads::AreaTemplate
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectTemplateLinks {
     /// +0x14 (`EEComplexUnit::GetEffect` hands it out, `ShowOn` plays it on a unit)
-    pub mGraphicEffect: Option<AreaGraphicHandle>,
+    pub mGraphicEffect: Option<GraphicEffectId>,
     /// +0x18
-    pub mGraphicEffect18: Option<AreaGraphicHandle>,
+    pub mGraphicEffect18: Option<GraphicEffectId>,
     /// +0x1c
     pub mMedia: Option<AreaMediaHandle>,
 }

@@ -287,8 +287,8 @@ impl Members {
         if let Some(UnitCommand::Disband { player, source, fraction }) = step.command {
             crate::units::player_econ::game::refund_in(world, player, source.technology, source.kind, fraction);
             const DISBAND_EMITTER: u32 = 0xbc;
-            let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
-            world.emit_effect(crate::units::host_fwd::unit_request(step.unit, effect as u64, true));
+            let effect = world.shared.graphic_effects.id(DISBAND_EMITTER);
+            world.emit_effect(crate::units::host_fwd::unit_request(step.unit, effect, true));
         }
     }
 

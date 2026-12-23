@@ -2556,7 +2556,7 @@ impl ee_sim::world::game_hooks::LocalHost for Graphics<'_> {
         for output in batch {
             let Output::ScenarioGraphic(request) = output else { panic!("unexpected output") };
             use ee_sim::world::graphic_effects::GraphicEffectId;
-            let index = |id: GraphicEffectId| self.store.shared().graphic_effects.index_of(id.handle());
+            let index = |id: GraphicEffectId| self.store.shared().graphic_effects.index_of(id);
             let saved = |handle| world.units().get_by_handle(handle).unwrap().rts.mUnitID;
             let event = match request {
                 Placed(handle, p) => GraphicEvent::Placed(index(handle), [p.x, p.y, p.z]),

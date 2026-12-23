@@ -163,20 +163,24 @@ enum Impact {
 }
 
 impl Impact {
-    fn read(self, world: &crate::World, unit: UnitHandle) -> Option<(Option<UnitHandle>, u64)> {
+    fn read(
+        self,
+        world: &crate::World,
+        unit: UnitHandle,
+    ) -> Option<(Option<UnitHandle>, Option<crate::world::graphic_effects::GraphicEffectId>)> {
         let row = super::rec::unit_and_class_in(world, unit);
         match self {
             Self::Surface { sparks } => {
                 let class = row?.1?;
-                let effect = if sparks && !class.links.mImpactSparksEffect.is_null() {
+                let effect = if sparks && class.links.mImpactSparksEffect.is_some() {
                     class.links.mImpactSparksEffect
                 } else {
                     class.links.mImpactBloodEffect
                 };
-                (!effect.is_null()).then_some((Some(unit), effect.raw() as u64))
+                effect.is_some().then_some((Some(unit), effect))
             }
             Self::GateTail => {
-                let fx = row.and_then(|(_, c)| c).map_or(0, |c| c.links.mDamageEffect.raw() as u64);
+                let fx = row.and_then(|(_, c)| c?.links.mDamageEffect);
                 let target = row.and_then(|(u, _)| world.units().get(u.unit.mComplexUnit?)).and_then(|head| {
                     let tail = super::uu_cases::linked_tail_in(world, head);
                     world.units().key_of(tail.complex.mPreviousPart?)
@@ -292,7 +296,7 @@ pub mod game {
     }
 
     struct DamageEffect {
-        effect: u64,
+        effect: crate::world::graphic_effects::GraphicEffectId,
         target: Option<UnitHandle>,
         gate: bool,
     }
@@ -301,10 +305,9 @@ pub mod game {
         fn read(w: &crate::World, unit: UnitHandle, points: i32) -> Option<Self> {
             let (u, c) = rec::unit_and_class_in(w, unit)?;
             let class = c?;
-            let effect = class.links.mDamageEffect.raw() as u64;
-            if effect == 0
-                || u.rts.mTileNode.is_some()
-                    && !u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_some_and(|cx| cx.complex.mIsBuilt)
+            let effect = class.links.mDamageEffect?;
+            if u.rts.mTileNode.is_some()
+                && !u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_some_and(|cx| cx.complex.mIsBuilt)
             {
                 return None;
             }
@@ -364,7 +367,7 @@ pub mod game {
         let tracers = source
             .and_then(|unit| rec::unit_and_class_in(w, unit))
             .and_then(|(_, class)| class)
-            .and_then(|c| w.shared.graphic_effects.active_fields(c.links.mShotEffect.raw() as u64))
+            .and_then(|c| w.shared.graphic_effects.active_fields(c.links.mShotEffect))
             .is_some_and(|f| f.mKind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64);
         let max_hit_points = Query::MaxHitPoints.resolve(w, Some(unit)) as i32;
         let trace = crate::combat::captured::FormulaTrace::for_session(&w.shared);
@@ -574,7 +577,11 @@ pub mod game {
                             Reaction::Surface(sparks) => {
                                 self.phase = Phase::Surface(sparks);
                                 if let Some(effect) = DamageEffect::read(world, unit, self.points) {
-                                    world.emit_effect(host_fwd::unit_request(effect.target, effect.effect, false));
+                                    world.emit_effect(host_fwd::unit_request(
+                                        effect.target,
+                                        Some(effect.effect),
+                                        false,
+                                    ));
                                     if effect.gate {
                                         self.phase = Phase::GateTail;
                                     }
@@ -610,8 +617,8 @@ pub mod game {
                                 let effect = world
                                     .shared
                                     .graphic_effects
-                                    .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectAircraftExplosion as u32);
-                                world.emit_effect(host_fwd::unit_request(Some(unit), effect as u64, false));
+                                    .id(crate::game_ids::EEGraphicEffectID::kGraphicEffectAircraftExplosion as u32);
+                                world.emit_effect(host_fwd::unit_request(Some(unit), effect, false));
                                 self.phase = Phase::Notice;
                                 return Work::Publish;
                             }
