@@ -222,10 +222,12 @@ fn data_checksum() -> u32 {
 }
 
 /// What an Internet game's players must share (MODERNIZATION_PLAN G7/G8): the build's commit and the lobby checksum
-/// the LAN compares (the commit, the db, the AI scripts, the models), as eight hex digits.
+/// the LAN compares (the commit, the db, the AI scripts, the models), as eight hex digits. The mods' sum is apart from
+/// it, so that a refusal can say which of the two differs.
 pub fn lobby_identity(build: &BuildIdentity) -> ee_lobby_api::Identity {
-    let checksum = build.checksum;
-    let mods = Some(crate::mods::active().checksum).filter(|&sum| sum != 0).map(|sum| format!("{sum:08x}"));
+    let mods = crate::mods::active().checksum;
+    let checksum = build.checksum.wrapping_sub(mods);
+    let mods = Some(mods).filter(|&sum| sum != 0).map(|sum| format!("{sum:08x}"));
     ee_lobby_api::Identity { build: ENTRY_COMMIT.to_owned(), data: format!("{checksum:08x}"), mods }
 }
 

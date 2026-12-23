@@ -1,0 +1,12 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -636,6 +636,7 @@
+     if plots then
+         local recent, enemy = unsafe_fields(memory, x, y)
+-        print(string.format("classic_lua granary.probe x=%d y=%d plots=%d town=%d,%d recent=%d enemy=%d center=%d",
+-            x, y, plots, tx, ty, recent, enemy, R.enemy_near(x, y) and 1 or 0))
++        print(string.format("classic_lua granary.probe x=%d y=%d plots=%d town=%d,%d recent=%d enemy=%d center=%d home=%d",
++            x, y, plots, tx, ty, recent, enemy, R.enemy_near(x, y) and 1 or 0,
++            R.enemy_near(tx, ty) and 1 or 0))
+         print(string.format("classic_lua granary.site x=%d y=%d plots=%d%s", x, y, plots, detail))
+     end

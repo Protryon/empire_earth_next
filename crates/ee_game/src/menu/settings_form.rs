@@ -3,8 +3,7 @@
 //! engine operations used when previewing, applying or cancelling settings.
 //! [`crate::menu::settings`] provides the presets and the control value conversions.
 //!
-//! The form's events are codes `0x05nn` (`EE_SCREENS_GS_*`); the control-event table is [`event_for_control`] (the
-//! original's `EECreateGameSettingsEvent`). Its state ([`SettingsForm`]: the form's music while it is open, whether it
+//! The form's events are [`SettingsEvent`]. Its state ([`SettingsForm`]: the form's music while it is open, whether it
 //! was opened from the game, the output devices once listed, the port's display change and quality guard, the last
 //! rasterizer and screen names) is a record locked only around its own reads and writes, never across a host call.
 
@@ -14,31 +13,37 @@
 use std::cell::RefCell;
 
 use crate::menu::settings::*;
+use crate::menu::settings_model::Trigger;
 
-// ---- the events (EEScreenEvent::mEvent)
-
-/// Opening the form from the main menu, from the game (form-open events), the two OK buttons they hang.
-pub const EE_SCREENS_GS_OUT_OF_GAME_OPEN: u32 = 0x0501;
-pub const EE_SCREENS_GS_IN_GAME_OPEN: u32 = 0x0502;
-pub const EE_SCREENS_GS_OUT_OF_GAME_OK: u32 = 0x0503;
-pub const EE_SCREENS_GS_IN_GAME_OK: u32 = 0x0504;
-pub const EE_SCREENS_GS_CANCEL: u32 = 0x0505;
-pub const EE_SCREENS_GS_RESTORE_DEFAULT: u32 = 0x0506;
-pub const EE_SCREENS_GS_VIDEO_TAB: u32 = 0x0507;
-pub const EE_SCREENS_GS_AUDIO_TAB: u32 = 0x0508;
-pub const EE_SCREENS_GS_INTERFACE_TAB: u32 = 0x0509;
-pub const EE_SCREENS_GS_VIDEO_CARD: u32 = 0x050a;
-pub const EE_SCREENS_GS_RENDERING_SYSTEM: u32 = 0x050b;
-pub const EE_SCREENS_GS_MUSIC_VOLUME: u32 = 0x050c;
-pub const EE_SCREENS_GS_SOUND_VOLUME: u32 = 0x050d;
-pub const EE_SCREENS_GS_MUSIC_QUALITY: u32 = 0x050e;
-pub const EE_SCREENS_GS_TEST_SOUND: u32 = 0x050f;
-pub const EE_SCREENS_GS_GRAPHICS_QUALITY: u32 = 0x0510;
-pub const EE_SCREENS_GS_ADVANCED_CHANGED: u32 = 0x0511;
-/// The port's quality combo box's selection.
-pub const EE_SCREENS_GS_PORT_QUALITY: u32 = 0x0512;
-/// Restore Default's question answered yes (the question's callback, no event object).
-pub const EE_SCREENS_GS_RESTORE_YES: u32 = 0x0513;
+crate::menu::menu_event::screen_events! {
+    /// The form's events.
+    pub enum SettingsEvent {
+        /// Opened from the main menu, or from the game. Each hangs its own OK on the button.
+        OpenInMenu = 0x0501,
+        OpenInGame = 0x0502,
+        AcceptInMenu = 0x0503,
+        AcceptInGame = 0x0504,
+        Cancel = 0x0505,
+        RestoreDefaults = 0x0506,
+        VideoTab = 0x0507,
+        AudioTab = 0x0508,
+        InterfaceTab = 0x0509,
+        VideoCard = 0x050a,
+        RenderingSystem = 0x050b,
+        MusicVolume = 0x050c,
+        SoundVolume = 0x050d,
+        MusicQuality = 0x050e,
+        TestSound = 0x050f,
+        /// One of the quality radios.
+        QualityRadio = 0x0510,
+        /// One of the detail controls behind the quality.
+        DetailChanged = 0x0511,
+        /// The quality combo box.
+        QualityPicked = 0x0512,
+        /// Restore Default's question answered yes.
+        RestoreYes = 0x0513,
+    }
+}
 
 // ---- the host's ops (ee_screenscpp_call; menus.rs has the shared ones)
 
@@ -179,8 +184,6 @@ const GS_OUTPUT_DEVICE_BOX: u32 = 121;
 const GS_MUTE_IN_BACKGROUND: u32 = 122;
 const GS_QUALITY_BOX: u32 = 123;
 const GS_VIDEO_BACKGROUND: u32 = 0x8c;
-const GS_TRIGGER_SELECTION_CHANGED: u32 = 0x3eb;
-const GS_TRIGGER_BUTTON_UP: u32 = 0x3f0;
 const GS_ERROR_OK: i32 = 0;
 const GS_ERROR_NOT_SUPPORTED: i32 = 0xd;
 const GS_IDS_ARE_YOU_SURE_YOU_WANT_TO_RESTORE: u32 = 8534;
@@ -272,14 +275,14 @@ pub trait SettingsHost {
     fn entity_id(&mut self) -> Option<u32>;
     fn control_id(&mut self, control: u32) -> u32;
     /// The event's form's control `control`: `SetTriggerEvent(trigger, event)`.
-    fn trigger(&mut self, control: u32, trigger: u32, event: u32);
+    fn trigger(&mut self, control: u32, trigger: Trigger, event: SettingsEvent);
     /// A `UIESliderChange` on label `label` (modifier 1, offset 0) as slider `slider`'s range event, with resource
     /// string `off` at 0 when there is one.
     fn slider_label(&mut self, slider: u32, label: u32, off: Option<u32>, sim_world: &mut ee_sim::World);
     fn music_file(&mut self) -> Vec<u8>;
     fn set_music_file(&mut self, text: &[u8]);
     fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
-    /// Restore Default's question (yes: [`EE_SCREENS_GS_RESTORE_YES`]).
+    /// Restore Default's question (yes: [`SettingsEvent::RestoreYes`]).
     fn question(&mut self, text: &[u8], sim_world: &mut ee_sim::World);
     fn pop(&mut self, sim_world: &mut ee_sim::World);
     fn settings(&mut self, defaults: bool) -> EeScreensSettingsRecord;
@@ -375,30 +378,27 @@ impl SettingsForm {
     }
 }
 
-/// The form's event for a control event id (`dbuicontrolevents`), 0 for another form's (`EECreateGameSettingsEvent`:
-/// ids 45..0xfb; the OK button's is the open events').
-pub fn event_for_control(id: u32) -> u32 {
-    match id {
-        46 => EE_SCREENS_GS_CANCEL,
-        47 => EE_SCREENS_GS_RESTORE_DEFAULT,
-        48 => EE_SCREENS_GS_VIDEO_TAB,
-        49 => EE_SCREENS_GS_AUDIO_TAB,
-        50 => EE_SCREENS_GS_INTERFACE_TAB,
-        72 => EE_SCREENS_GS_VIDEO_CARD,
-        73 => EE_SCREENS_GS_RENDERING_SYSTEM,
-        74 => EE_SCREENS_GS_MUSIC_VOLUME,
-        75 => EE_SCREENS_GS_SOUND_VOLUME,
-        76..=78 => EE_SCREENS_GS_MUSIC_QUALITY,
-        84 => EE_SCREENS_GS_TEST_SOUND,
-        214..=218 => EE_SCREENS_GS_GRAPHICS_QUALITY,
-        220..=239 | 250 | 251 => EE_SCREENS_GS_ADVANCED_CHANGED,
-        _ => 0,
+impl SettingsEvent {
+    /// The event of a control event id (`dbuicontrolevents`), as `EECreateGameSettingsEvent` made it. The OK button's
+    /// comes from the open events.
+    pub fn of_control(id: u32) -> Option<Self> {
+        Some(match id {
+            46 => Self::Cancel,
+            47 => Self::RestoreDefaults,
+            48 => Self::VideoTab,
+            49 => Self::AudioTab,
+            50 => Self::InterfaceTab,
+            72 => Self::VideoCard,
+            73 => Self::RenderingSystem,
+            74 => Self::MusicVolume,
+            75 => Self::SoundVolume,
+            76..=78 => Self::MusicQuality,
+            84 => Self::TestSound,
+            214..=218 => Self::QualityRadio,
+            220..=239 | 250 | 251 => Self::DetailChanged,
+            _ => return None,
+        })
     }
-}
-
-/// Whether `event` is one of the form's.
-pub fn is_settings_event(event: u32) -> bool {
-    (EE_SCREENS_GS_OUT_OF_GAME_OPEN..=EE_SCREENS_GS_RESTORE_YES).contains(&event)
 }
 
 /// The video modes `FillModes` collects, sorted largest first (`EEVideoModeGreater`; modes equal by it are equal in
@@ -895,7 +895,7 @@ fn open_settings_form<H: SettingsActions>(host: &mut H, state: &RefCell<Settings
     }
     host.slider_label(GS_AUTOSAVE_MINUTES, GS_AUTOSAVE_MINUTES_LABEL, Some(GS_IDS_LOBBY_OFF), sim_world);
     host.slider_label(GS_AUTOSAVE_COUNT, GS_AUTOSAVE_COUNT_LABEL, None, sim_world);
-    host.trigger(GS_QUALITY_BOX, GS_TRIGGER_SELECTION_CHANGED, EE_SCREENS_GS_PORT_QUALITY);
+    host.trigger(GS_QUALITY_BOX, Trigger::Selection, SettingsEvent::QualityPicked);
     for control in [GS_WINDOW_MODE_BOX, GS_UI_SCALE_BOX, GS_RENDER_RESOLUTION_BOX] {
         host.show(control, true);
     }
@@ -906,18 +906,18 @@ fn open_settings_form<H: SettingsActions>(host: &mut H, state: &RefCell<Settings
     tab(host, Some(GS_FORM_GAME_SETTINGS), 1, true);
 }
 
-/// One of the form's events over its state: the event's result; none for another code (nothing called).
+/// One of the form's events over its state: the event's result.
 pub fn dispatch<H: SettingsActions>(
     host: &mut H,
     state: &RefCell<SettingsForm>,
-    event: u32,
+    event: SettingsEvent,
     sim_world: &mut ee_sim::World,
-) -> Option<i32> {
+) -> i32 {
     match event {
-        EE_SCREENS_GS_AUDIO_TAB => tab(host, None, 2, false),
-        EE_SCREENS_GS_INTERFACE_TAB => tab(host, None, 3, false),
-        EE_SCREENS_GS_VIDEO_TAB => tab(host, Some(GS_FORM_GAME_SETTINGS), 1, true),
-        EE_SCREENS_GS_CANCEL => {
+        SettingsEvent::AudioTab => tab(host, None, 2, false),
+        SettingsEvent::InterfaceTab => tab(host, None, 3, false),
+        SettingsEvent::VideoTab => tab(host, Some(GS_FORM_GAME_SETTINGS), 1, true),
+        SettingsEvent::Cancel => {
             // undoes the live music, sound and mouse changes from the saved preferences
             let s = host.settings(false);
             host.set_conductor_volume(s.music_volume, sim_world);
@@ -935,7 +935,7 @@ pub fn dispatch<H: SettingsActions>(
             let music = state.borrow().music_file.clone();
             host.set_music_file(&music);
         }
-        EE_SCREENS_GS_IN_GAME_OK => {
+        SettingsEvent::AcceptInGame => {
             // closes the form, or asks for a display change when the rasterizer, screen, mode or anti-aliasing
             // changed
             let before = host.settings(false);
@@ -967,9 +967,9 @@ pub fn dispatch<H: SettingsActions>(
             }
             let music = state.borrow().music_file.clone();
             host.set_music_file(&music);
-            return Some(result);
+            return result;
         }
-        EE_SCREENS_GS_IN_GAME_OPEN => {
+        SettingsEvent::OpenInGame => {
             // silences the form's music, pauses (the host only), hides the display choices
             let music = host.music_file();
             state.borrow_mut().music_file = music;
@@ -978,7 +978,7 @@ pub fn dispatch<H: SettingsActions>(
                 host.pause();
             }
             open_settings_form(host, state, sim_world);
-            host.trigger(GS_OK_BUTTON, GS_TRIGGER_BUTTON_UP, EE_SCREENS_GS_IN_GAME_OK);
+            host.trigger(GS_OK_BUTTON, Trigger::ButtonUp, SettingsEvent::AcceptInGame);
             for control in [
                 GS_VIDEO_CARD_BOX,
                 GS_VIDEO_CARD_LABEL,
@@ -995,7 +995,7 @@ pub fn dispatch<H: SettingsActions>(
             }
             state.borrow_mut().in_game = true;
         }
-        EE_SCREENS_GS_MUSIC_QUALITY => {
+        SettingsEvent::MusicQuality => {
             if host.radio(GS_MUSIC_OFF) {
                 music_off(host, sim_world);
             } else {
@@ -1007,16 +1007,16 @@ pub fn dispatch<H: SettingsActions>(
                 host.set_reverb(false, sim_world);
             }
         }
-        EE_SCREENS_GS_MUSIC_VOLUME => {
+        SettingsEvent::MusicVolume => {
             // the slider's value as an unsigned long times 0.01 (a negative value wraps)
             let volume = host.range(GS_MUSIC_VOLUME) as u32 as f32 * 0.01f32;
             let result = host.set_conductor_volume(volume, sim_world);
             if host.conductor_enabled(sim_world) {
                 host.ui_music_volume(volume);
             }
-            return Some(result);
+            return result;
         }
-        EE_SCREENS_GS_OUT_OF_GAME_OK => {
+        SettingsEvent::AcceptInMenu => {
             let (result, _) = apply_settings(host, state, sim_world);
             host.pop(sim_world);
             if state.borrow().display_changed {
@@ -1024,16 +1024,16 @@ pub fn dispatch<H: SettingsActions>(
                 host.window_mode();
                 host.resize_menu(sim_world);
             }
-            return Some(result);
+            return result;
         }
-        EE_SCREENS_GS_OUT_OF_GAME_OPEN => {
+        SettingsEvent::OpenInMenu => {
             let music = host.music_file();
             state.borrow_mut().music_file = music;
             open_settings_form(host, state, sim_world);
-            host.trigger(GS_OK_BUTTON, GS_TRIGGER_BUTTON_UP, EE_SCREENS_GS_OUT_OF_GAME_OK);
+            host.trigger(GS_OK_BUTTON, Trigger::ButtonUp, SettingsEvent::AcceptInMenu);
             state.borrow_mut().in_game = false;
         }
-        EE_SCREENS_GS_RENDERING_SYSTEM => {
+        SettingsEvent::RenderingSystem => {
             // refills the screen list when another rendering system is selected
             let (_, selection) = host.list_selection(GS_RENDERING_LIST);
             let name = host.list_data(GS_RENDERING_LIST, selection);
@@ -1043,24 +1043,24 @@ pub fn dispatch<H: SettingsActions>(
             }
             state.borrow_mut().last_rasterizer = name;
         }
-        EE_SCREENS_GS_RESTORE_DEFAULT => {
+        SettingsEvent::RestoreDefaults => {
             let text = host.string(GS_IDS_ARE_YOU_SURE_YOU_WANT_TO_RESTORE, sim_world);
             host.question(&text, sim_world);
         }
-        EE_SCREENS_GS_RESTORE_YES => {
+        SettingsEvent::RestoreYes => {
             show_audio(host, state, true, sim_world);
             show_interface(host, true, sim_world);
             show_video(host, state, true, sim_world);
         }
-        EE_SCREENS_GS_SOUND_VOLUME => {
+        SettingsEvent::SoundVolume => {
             let volume = host.entity_range() as u32 as f32 * 0.01f32;
-            return Some(host.set_master_volume(volume, sim_world));
+            return host.set_master_volume(volume, sim_world);
         }
-        EE_SCREENS_GS_TEST_SOUND => {
+        SettingsEvent::TestSound => {
             let r = host.random() as i32;
             host.test_sound(GS_TEST_SOUNDS[(r % 4) as usize]);
         }
-        EE_SCREENS_GS_VIDEO_CARD => {
+        SettingsEvent::VideoCard => {
             // refills the resolution list when another video card is selected
             let (_, selection) = host.combo_selection(GS_VIDEO_CARD_BOX);
             let name = host.combo_data(GS_VIDEO_CARD_BOX, selection);
@@ -1070,13 +1070,13 @@ pub fn dispatch<H: SettingsActions>(
             }
             state.borrow_mut().last_screen = name;
         }
-        EE_SCREENS_GS_GRAPHICS_QUALITY => {
+        SettingsEvent::QualityRadio => {
             // the clicked quality radio's preset
-            let Some(id) = host.entity_id() else { return Some(0) };
-            let Some(quality) = (0..5).find(|&q| host.control_id(GS_QUALITY_RADIOS[q]) == id) else { return Some(0) };
+            let Some(id) = host.entity_id() else { return 0 };
+            let Some(quality) = (0..5).find(|&q| host.control_id(GS_QUALITY_RADIOS[q]) == id) else { return 0 };
             set_graphics_quality(host, quality as u32);
         }
-        EE_SCREENS_GS_ADVANCED_CHANGED => {
+        SettingsEvent::DetailChanged => {
             // checks the quality radio the detail controls match, or shows and checks Custom
             let radio = quality_radio(graphics_quality_of(host));
             host.show(GS_CUSTOM_RADIO, false);
@@ -1089,22 +1089,21 @@ pub fn dispatch<H: SettingsActions>(
             }
             port_show_quality(host, state);
         }
-        EE_SCREENS_GS_PORT_QUALITY => {
+        SettingsEvent::QualityPicked => {
             // a preset sets the detail controls (Custom leaves them; the preset already shown does nothing)
             if state.borrow().quality_guard {
-                return Some(0);
+                return 0;
             }
             let (result, quality) = host.combo_selection(GS_QUALITY_BOX);
             if result != GS_ERROR_OK || quality >= 5 || graphics_quality_of(host) == quality {
-                return Some(0);
+                return 0;
             }
             state.borrow_mut().quality_guard = true;
             set_graphics_quality(host, quality);
             state.borrow_mut().quality_guard = false;
         }
-        _ => return None,
     }
-    Some(0)
+    0
 }
 
 #[cfg(test)]

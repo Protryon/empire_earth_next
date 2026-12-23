@@ -68,11 +68,11 @@ fn selection_fires_once_before_confirmation() {
     let list = CTL_SCENARIO_LIST;
     model.list_append(list, b"First");
     model.list_append(list, b"Second");
-    model.set_selection_event(list, EVENT_SELECT_SCENARIO);
+    model.set_selection_event(list, CampaignEvent::SelectScenario);
     model.list_select(list, 0, false);
-    let actions = [Action::SelectScenario(1), Action::SelectScenario(1), Action::Event(EE_SCREENS_CS_START)];
+    let actions = [Action::SelectScenario(1), Action::SelectScenario(1), Action::Event(CampaignEvent::Start)];
     let events: Vec<_> = actions.into_iter().filter_map(|action| action.apply(&mut model)).collect();
-    assert_eq!(events, [EVENT_SELECT_SCENARIO, EE_SCREENS_CS_START]);
+    assert_eq!(events, [CampaignEvent::SelectScenario.into(), CampaignEvent::Start.into()]);
     assert_eq!(model.list_selection(list), 1);
 }
 
@@ -82,10 +82,10 @@ fn difficulty_uses_the_combo_trigger_only_for_valid_choices() {
     let combo = CTL_DIFFICULTY_COMBO;
     model.combo_append(combo, b"Easy");
     model.combo_append(combo, b"Medium");
-    model.set_selection_event(combo, EVENT_DIFFICULTY);
-    assert_eq!(Action::SelectDifficulty(1).apply(&mut model), Some(EVENT_DIFFICULTY));
+    model.set_selection_event(combo, CampaignEvent::Difficulty);
+    assert_eq!(Action::SelectDifficulty(1).apply(&mut model), Some(CampaignEvent::Difficulty.into()));
     // Unlike a list, the combo fires on a repeated choice.
-    assert_eq!(Action::SelectDifficulty(1).apply(&mut model), Some(EVENT_DIFFICULTY));
+    assert_eq!(Action::SelectDifficulty(1).apply(&mut model), Some(CampaignEvent::Difficulty.into()));
     assert_eq!(Action::SelectDifficulty(2).apply(&mut model), None);
     assert_eq!(model.combo_selection(combo), 1);
 }
@@ -101,8 +101,8 @@ fn update_handles_scenario_difficulty_start_and_back() {
     assert_eq!(s.update(Message::SelectDifficulty(2)), Some(Action::SelectDifficulty(2)));
     assert_eq!(s.difficulty(), 2);
 
-    assert_eq!(s.update(Message::Start), Some(Action::Event(EE_SCREENS_CS_START)));
-    assert_eq!(s.update(Message::Back), Some(Action::Event(EE_SCREENS_CS_BACK)));
+    assert_eq!(s.update(Message::Start), Some(Action::Event(CampaignEvent::Start)));
+    assert_eq!(s.update(Message::Back), Some(Action::Event(CampaignEvent::Back)));
 }
 
 #[test]
@@ -184,16 +184,6 @@ fn pixels_default_and_hard_difficulty() {
         check(&mut ui, "campaign_scenario_hard")
     };
     assert_ne!(default, hard, "changing selection and difficulty should change pixels");
-}
-
-#[test]
-fn emitted_events_are_valid_toolkit_scenario_events() {
-    use crate::menu::scenario_screens::is_scenario_event;
-    let mut s = CampaignScenarioScreen::new(Assets::synthetic(), sample_snapshot(Some(0), 1));
-    assert!(is_scenario_event(EVENT_SELECT_SCENARIO));
-    assert!(is_scenario_event(EVENT_DIFFICULTY));
-    assert!(matches!(s.update(Message::Start), Some(Action::Event(ev)) if is_scenario_event(ev)));
-    assert!(matches!(s.update(Message::Back), Some(Action::Event(ev)) if is_scenario_event(ev)));
 }
 
 #[test]

@@ -166,10 +166,14 @@ pub fn unit_plan(
 /// An opaque record key. Zero means no record.
 pub type EffectKey = usize;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Link {
+/// An effect in the list, with what the simulation keeps for it.
+#[derive(Debug, Default)]
+struct Listed {
     prev: EffectKey,
     next: EffectKey,
+    /// a shot's handle and flight; few effects have one
+    projectile: Option<Box<(u32, tracer::Projectile)>>,
+    icon: Option<IconBinding>,
 }
 
 /// Saved effects, goals and retained unit effects share a single number
@@ -199,9 +203,7 @@ impl EffectHandles {
 pub struct EffectStore {
     handles: EffectHandles,
     by_handle: BTreeMap<u32, EffectKey>,
-    links: BTreeMap<EffectKey, Link>,
-    projectiles: BTreeMap<EffectKey, (u32, tracer::Projectile)>,
-    icons: BTreeMap<EffectKey, IconBinding>,
+    list: BTreeMap<EffectKey, Listed>,
     head: EffectKey,
     destroyed: VecDeque<u32>,
 }
@@ -244,16 +246,14 @@ impl EffectStore {
     ) -> u32 {
         let handle = if new_handle { self.handles.reserve() } else { own };
         self.unlink(effect);
-        if let Some(projectile) = projectile {
-            self.projectiles.insert(effect, (handle, projectile));
-        }
         let old = self.head;
         if old != 0 {
-            if let Some(l) = self.links.get_mut(&old) {
+            if let Some(l) = self.list.get_mut(&old) {
                 l.prev = effect;
             }
         }
-        self.links.insert(effect, Link { prev: 0, next: old });
+        let projectile = projectile.map(|projectile| Box::new((handle, projectile)));
+        self.list.insert(effect, Listed { next: old, projectile, ..Listed::default() });
         self.head = effect;
         self.by_handle.entry(handle).or_insert(effect);
         handle
@@ -262,8 +262,11 @@ impl EffectStore {
     /// Fresh creations already hold the unit. Loaded effects bind only
     /// after pointer repair, when their source is a live generation again.
     pub fn bind_icon(&mut self, effect: EffectKey, handle: u32, attachment: Option<crate::ids::UnitId>) {
-        debug_assert!(self.links.contains_key(&effect));
-        self.icons.insert(effect, IconBinding { handle, attachment });
+        let listed = self.list.get_mut(&effect);
+        debug_assert!(listed.is_some());
+        if let Some(listed) = listed {
+            listed.icon = Some(IconBinding { handle, attachment });
+        }
     }
 
     /// Call after saved IDs resolve or a holder transfers to another unit.
@@ -274,23 +277,21 @@ impl EffectStore {
         attachment: Option<crate::ids::UnitId>,
         beam_target: Option<crate::ids::UnitId>,
     ) {
-        if let Some((_, projectile)) = self.projectiles.get_mut(&effect) {
-            projectile.rebind(attachment, beam_target);
+        if let Some(shot) = self.list.get_mut(&effect).and_then(|l| l.projectile.as_mut()) {
+            shot.1.rebind(attachment, beam_target);
         }
     }
 
     /// `RemoveEffect`'s unlink (the C++ releases the effect).
     pub fn unlink(&mut self, effect: EffectKey) {
-        let Some(l) = self.links.remove(&effect) else { return };
-        self.projectiles.remove(&effect);
-        self.icons.remove(&effect);
+        let Some(l) = self.list.remove(&effect) else { return };
         if l.prev != 0 {
-            if let Some(p) = self.links.get_mut(&l.prev) {
+            if let Some(p) = self.list.get_mut(&l.prev) {
                 p.next = l.next;
             }
         }
         if l.next != 0 {
-            if let Some(n) = self.links.get_mut(&l.next) {
+            if let Some(n) = self.list.get_mut(&l.next) {
                 n.prev = l.prev;
             }
         }
@@ -306,12 +307,17 @@ impl EffectStore {
 
     /// The effect after `effect` in the list (0: none, or `effect` is not in it).
     pub fn next(&self, effect: EffectKey) -> EffectKey {
-        self.links.get(&effect).map_or(0, |l| l.next)
+        self.list.get(&effect).map_or(0, |l| l.next)
+    }
+
+    /// A shot's handle and flight.
+    fn projectile(&self, effect: EffectKey) -> Option<&(u32, tracer::Projectile)> {
+        self.list.get(&effect)?.projectile.as_deref()
     }
 
     /// The list's length.
     pub fn list_len(&self) -> usize {
-        self.links.len()
+        self.list.len()
     }
 
     /// `GetEffect`'s lookup (0: none).
@@ -553,18 +559,22 @@ impl EffectUpdate {
             self.phase = Phase::Walk(0);
             return None;
         }
-        if let Some(&icon) = store.icons.get(&effect) {
-            self.phase = Phase::AreaIcon { effect, next: store.next(effect), icon };
+        // (an effect a release took out of the list since is stepped still, as the last one)
+        let mut listed = store.list.get_mut(&effect);
+        let next = listed.as_ref().map_or(0, |l| l.next);
+        if let Some(icon) = listed.as_ref().and_then(|l| l.icon) {
+            self.phase = Phase::AreaIcon { effect, next, icon };
             return Some(EffectAction::AreaIcon(effect));
         }
-        let (projectile, victim, retire, linked_impact) = match store.projectiles.get_mut(&effect) {
-            Some((handle, projectile)) => {
+        let (projectile, victim, retire, linked_impact) = match listed.as_mut().and_then(|l| l.projectile.as_mut()) {
+            Some(shot) => {
+                let (handle, projectile) = &mut **shot;
                 let (frame, victim, impact) = projectile.advance(self.tick.tick_time);
                 (Some(frame), victim, frame.finished().then_some(*handle), impact)
             }
             None => (None, None, None, None),
         };
-        self.phase = Phase::Stepping { effect, next: store.next(effect), victim, retire };
+        self.phase = Phase::Stepping { effect, next, victim, retire };
         Some(EffectAction::Step(effect, EffectTick { projectile, linked_impact, ..self.tick }))
     }
 
@@ -895,12 +905,12 @@ mod tests {
             }
             assert_eq!(update.advance(&mut store), None);
             if pass == 0 {
-                assert!(!store.projectiles.contains_key(&3));
+                assert!(store.projectile(3).is_none());
                 store.add(3, false, 44);
             }
         }
-        assert_eq!(store.projectiles.len(), 1);
-        assert!(store.projectiles.contains_key(&2));
+        assert_eq!(store.list.values().filter(|l| l.projectile.is_some()).count(), 1);
+        assert!(store.projectile(2).is_some());
     }
 
     #[test]
