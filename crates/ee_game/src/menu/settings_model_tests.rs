@@ -1,6 +1,7 @@
 //! The settings form's model: its controls behave as the toolkit's did where the form's logic relies on it.
 
 use super::*;
+use crate::menu::settings_ids::SettingsId as Id;
 
 /// A few of form 5's controls as their rows make them: the music quality radios (27..29, the first checked) beside a
 /// label, a check box, two sliders (one with a label), a combo box with three lines and a list box.
@@ -37,7 +38,7 @@ fn model() -> SettingsControls {
     m
 }
 
-fn fired(m: &mut SettingsControls) -> Vec<(SettingsEvent, u32)> {
+fn fired(m: &mut SettingsControls) -> Vec<(SettingsEvent, Id)> {
     m.fired.drain(..).collect()
 }
 
@@ -45,97 +46,107 @@ fn fired(m: &mut SettingsControls) -> Vec<(SettingsEvent, u32)> {
 fn controls_start_as_their_rows_make_them() {
     let mut m = model();
     assert!(m.built);
-    assert!(m.control(27).checked && !m.control(28).checked);
-    assert_eq!((m.control(25).range, m.control(92).text.clone()), (100, b"Off".to_vec()));
-    assert_eq!(m.selection(123, false), (COMBO_NO_SELECTION, 0));
-    assert_eq!(m.selection(8, true), (LIST_NO_SELECTION, 0));
+    assert!(m.control(Id::ReverbOn).checked && !m.control(Id::ReverbOff).checked);
+    assert_eq!(
+        (m.control(Id::MusicVolume).range, m.control(Id::AutosaveMinutesLabel).text.clone()),
+        (100, b"Off".to_vec())
+    );
+    assert_eq!(m.selection(Id::Quality, false), (COMBO_NO_SELECTION, 0));
+    assert_eq!(m.selection(Id::RenderingList, true), (LIST_NO_SELECTION, 0));
 }
 
 #[test]
 fn a_radio_unchecks_its_checked_neighbour_and_fires() {
     let mut m = model();
-    m.check_radio(29);
-    assert!(!m.control(27).checked && m.control(29).checked);
+    m.check_radio(Id::MusicOff);
+    assert!(!m.control(Id::ReverbOn).checked && m.control(Id::MusicOff).checked);
     // 27's unchecked trigger has no event; 29's checked one does
-    assert_eq!(fired(&mut m), [(SettingsEvent::MusicQuality, 29)]);
+    assert_eq!(fired(&mut m), [(SettingsEvent::MusicQuality, Id::MusicOff)]);
     // checking it again: nothing
-    m.check_radio(29);
+    m.check_radio(Id::MusicOff);
     assert!(m.fired.is_empty());
     // the neighbour after, not across the label at 30
-    m.check_radio(28);
-    assert_eq!((m.control(28).checked, m.control(29).checked), (true, false));
+    m.check_radio(Id::ReverbOff);
+    assert_eq!((m.control(Id::ReverbOff).checked, m.control(Id::MusicOff).checked), (true, false));
 }
 
 #[test]
 fn a_check_box_set_fires_either_way() {
     let mut m = model();
-    m.set_checked(86, true);
-    m.set_checked(86, true);
-    m.set_checked(86, false);
+    m.set_checked(Id::Shadows, true);
+    m.set_checked(Id::Shadows, true);
+    m.set_checked(Id::Shadows, false);
     assert_eq!(
         fired(&mut m),
-        [(SettingsEvent::DetailChanged, 86), (SettingsEvent::DetailChanged, 86), (SettingsEvent::DetailChanged, 86)]
+        [
+            (SettingsEvent::DetailChanged, Id::Shadows),
+            (SettingsEvent::DetailChanged, Id::Shadows),
+            (SettingsEvent::DetailChanged, Id::Shadows)
+        ]
     );
     // a person's click fires only on a change
-    m.act(86, SettingsAct::Check(false));
+    m.act(Id::Shadows, SettingsAct::Check(false));
     assert!(m.fired.is_empty());
 }
 
 #[test]
 fn a_slider_clamps_labels_and_fires_on_a_change() {
     let mut m = model();
-    m.set_range(25, 140);
-    assert_eq!((m.control(25).range, fired(&mut m)), (100, vec![]));
-    m.set_range(25, 40);
-    assert_eq!((m.control(25).range, fired(&mut m)), (40, vec![(SettingsEvent::MusicVolume, 25)]));
-    m.set_slider_label(91, 92, Some(b"Off".to_vec()));
-    m.set_range(91, 7);
-    assert_eq!(m.control(92).text, b"7");
-    m.set_range(91, 0);
-    assert_eq!(m.control(92).text, b"Off");
+    m.set_range(Id::MusicVolume, 140);
+    assert_eq!((m.control(Id::MusicVolume).range, fired(&mut m)), (100, vec![]));
+    m.set_range(Id::MusicVolume, 40);
+    assert_eq!(
+        (m.control(Id::MusicVolume).range, fired(&mut m)),
+        (40, vec![(SettingsEvent::MusicVolume, Id::MusicVolume)])
+    );
+    m.set_slider_label(Id::AutosaveMinutes, Id::AutosaveMinutesLabel, Some(b"Off".to_vec()));
+    m.set_range(Id::AutosaveMinutes, 7);
+    assert_eq!(m.control(Id::AutosaveMinutesLabel).text, b"7");
+    m.set_range(Id::AutosaveMinutes, 0);
+    assert_eq!(m.control(Id::AutosaveMinutesLabel).text, b"Off");
     // the event's entity's value
-    m.entity = Some(25);
+    m.entity = Some(Id::MusicVolume);
     assert_eq!(m.entity_range(), 40);
 }
 
 #[test]
 fn combo_and_list_selections_as_the_toolkit() {
     let mut m = model();
-    m.set_trigger(123, Trigger::Selection, SettingsEvent::QualityPicked);
-    m.pick(123, 5);
+    m.set_trigger(Id::Quality, Trigger::Selection, SettingsEvent::QualityPicked);
+    m.pick(Id::Quality, 5);
     assert!(m.fired.is_empty());
-    m.pick(123, 1);
-    m.pick(123, 1);
+    m.pick(Id::Quality, 1);
+    m.pick(Id::Quality, 1);
     assert_eq!(
-        (m.selection(123, false), fired(&mut m)),
-        ((0, 1), vec![(SettingsEvent::QualityPicked, 123), (SettingsEvent::QualityPicked, 123)])
+        (m.selection(Id::Quality, false), fired(&mut m)),
+        ((0, 1), vec![(SettingsEvent::QualityPicked, Id::Quality), (SettingsEvent::QualityPicked, Id::Quality)])
     );
     // a list's select: past the end the last line, no event; no lines: no selection to report
-    m.list_select(8, 3);
-    assert_eq!(m.selection(8, true), (LIST_NO_SELECTION, 3));
-    m.control(8).append(b"x");
-    m.control(8).append(b"y");
-    m.list_select(8, 9);
-    assert_eq!((m.selection(8, true), m.fired.len()), ((0, 1), 0));
+    m.list_select(Id::RenderingList, 3);
+    assert_eq!(m.selection(Id::RenderingList, true), (LIST_NO_SELECTION, 3));
+    m.control(Id::RenderingList).append(b"x");
+    m.control(Id::RenderingList).append(b"y");
+    m.list_select(Id::RenderingList, 9);
+    assert_eq!((m.selection(Id::RenderingList, true), m.fired.len()), ((0, 1), 0));
     // an insert before the selection keeps it on its line; clearing loses it
-    m.control(8).insert(0, b"w");
-    assert_eq!(m.selection(8, true), (0, 2));
-    m.clear(8);
-    assert_eq!(m.selection(8, true), (LIST_NO_SELECTION, 0));
+    m.control(Id::RenderingList).insert(0, b"w");
+    assert_eq!(m.selection(Id::RenderingList, true), (0, 2));
+    m.clear(Id::RenderingList);
+    assert_eq!(m.selection(Id::RenderingList, true), (LIST_NO_SELECTION, 0));
 }
 
 #[test]
 fn the_fixture_sees_combos_checks_and_sliders() {
     let mut m = model();
-    m.pick(123, 2);
+    m.pick(Id::Quality, 2);
     let view = m.fixture_view();
     assert!(view.combos.contains(&(123, Some(2), vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()])));
     assert!(view.checks.contains(&(27, true)) && view.checks.contains(&(86, false)));
     assert!(view.ranges.contains(&(25, 100)) && view.ranges.contains(&(91, 10)));
     // a button's click fires its button-up trigger
-    m.set_trigger(18, Trigger::ButtonUp, SettingsEvent::AcceptInMenu);
-    m.act(18, SettingsAct::Click);
-    assert_eq!(fired(&mut m), [(SettingsEvent::AcceptInMenu, 18)]);
+    m.set_trigger(Id::Ok, Trigger::ButtonUp, SettingsEvent::AcceptInMenu);
+    m.act(Id::Ok, SettingsAct::Click);
+    assert_eq!(fired(&mut m), [(SettingsEvent::AcceptInMenu, Id::Ok)]);
 }
 
 #[test]
@@ -149,20 +160,29 @@ fn row_kinds() {
 fn the_form_as_its_rows_and_the_port_make_it() {
     let db = crate::iced_ui::ui_db::UiDb::repo();
     let mut m = SettingsControls::default();
-    m.build(specs(&db, 5, &mut |id| format!("S{id}").into_bytes()));
+    m.build(specs(&db, &mut |id| format!("S{id}").into_bytes()));
     // the music quality radios (the first checked), their checked event; a slider's range and start
-    assert_eq!((m.control(27).kind, m.control(27).checked, m.control(28).checked), (Kind::Radio, true, false));
-    assert_eq!(m.control(27).triggers.get(&Trigger::Checked), Some(&SettingsEvent::MusicQuality));
-    assert_eq!((m.control(49).kind, m.control(49).range), (Kind::Slider { min: 150, max: 600 }, 200));
-    assert_eq!(m.control(25).triggers.get(&Trigger::Range), Some(&SettingsEvent::MusicVolume));
+    assert_eq!(
+        (m.control(Id::ReverbOn).kind, m.control(Id::ReverbOn).checked, m.control(Id::ReverbOff).checked),
+        (Kind::Radio, true, false)
+    );
+    assert_eq!(m.control(Id::ReverbOn).triggers.get(&Trigger::Checked), Some(&SettingsEvent::MusicQuality));
+    assert_eq!(
+        (m.control(Id::SideScroll).kind, m.control(Id::SideScroll).range),
+        (Kind::Slider { min: 150, max: 600 }, 200)
+    );
+    assert_eq!(m.control(Id::MusicVolume).triggers.get(&Trigger::Range), Some(&SettingsEvent::MusicVolume));
     // hidden rows, start checks
-    assert!(!m.control(12).visible && m.control(13).checked);
+    assert!(!m.control(Id::AllowZoom).visible && m.control(Id::ShowBlood).checked);
     // the port's controls: a combo's lines are its strings, a slider and a check box copy their templates
-    assert_eq!(m.control(112).lines, [b"S33110".to_vec(), b"S33111".to_vec()]);
-    assert_eq!((m.control(111).lines.len(), m.control(123).lines.len()), (3, 6));
-    assert_eq!((m.control(120).kind, m.control(120).range), (Kind::Slider { min: 0, max: 100 }, 100));
-    assert_eq!((m.control(122).kind, m.control(122).checked), (Kind::Check, true));
-    assert_eq!(m.control(119).text, b"S33147");
-    assert!(m.control(120).triggers.is_empty());
+    assert_eq!(m.control(Id::WindowMode).lines, [b"S33110".to_vec(), b"S33111".to_vec()]);
+    assert_eq!((m.control(Id::TextureResolution).lines.len(), m.control(Id::Quality).lines.len()), (3, 6));
+    assert_eq!(
+        (m.control(Id::MasterVolume).kind, m.control(Id::MasterVolume).range),
+        (Kind::Slider { min: 0, max: 100 }, 100)
+    );
+    assert_eq!((m.control(Id::MuteInBackground).kind, m.control(Id::MuteInBackground).checked), (Kind::Check, true));
+    assert_eq!(m.controls[&119].text, b"S33147");
+    assert!(m.control(Id::MasterVolume).triggers.is_empty());
     assert_eq!(m.music, FORM_MUSIC);
 }
