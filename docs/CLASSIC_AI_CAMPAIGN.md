@@ -29,6 +29,15 @@ range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
 map but cost 33 more citizen deaths across six starts.
 The pursuit limits remain experimental.
 
+## Meeting a raid before the first hit
+
+[Calling for soldiers in advance](CLASSIC_EARLY_RESPONSE.md)
+saved 124 citizens on the third playtest map and 55 across
+four pressured Low starts. In 16 new starts the tested seats
+already held a substantial advantage. The early response
+gained a win, lost ten more citizens and cut deposits by
+1.8%. These pilots remain experimental.
+
 ## How large a town attack?
 
 [Sending up to 64 soldiers](CLASSIC_ATTACK_SIZE.md)
