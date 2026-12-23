@@ -381,7 +381,7 @@ impl PlayerRecordIo for PlayerRecord {
                     [off, off, 0.0],
                     -10000,
                     -10000,
-                    0,
+                    None,
                     std::f32::consts::PI,
                     sim_world,
                 )

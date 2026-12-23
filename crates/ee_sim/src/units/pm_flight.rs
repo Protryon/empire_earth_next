@@ -231,7 +231,7 @@ impl crate::units::step::UnitStep<'_> {
         let unit = self.world.units().get(key).expect("resolved missile");
         input.location = std::array::from_fn(|i| unit.physical_model.location.m[i / 4][i % 4]);
         input.speed = unit.complex.mVelocity;
-        let bc = if let Some(stats) = unit.unit.mStats.and_then(|s| self.world.upgrade(s.raw_u64())) {
+        let bc = if let Some(stats) = unit.unit.mStats.and_then(|s| self.world.upgrade(s)) {
             input.max_speed = stats.fields.mMaxVelocity;
             input.accel = stats.fields.mAcceleration;
             input.max_angular = stats.fields.mMaxAngularVelocity;
@@ -291,7 +291,7 @@ impl MotionRates {
 
 /// Group membership can change between decisions. Resolve it once per decision.
 pub(crate) fn rates_in(w: &crate::World, u: &crate::world::Unit) -> MotionRates {
-    let Some(stats) = u.unit.mStats.and_then(|id| w.upgrade(id.raw_u64())) else { return MotionRates::default() };
+    let Some(stats) = u.unit.mStats.and_then(|id| w.upgrade(id)) else { return MotionRates::default() };
     let group = u.complex.mActiveGroup.and_then(|id| w.groups().get(id)).map(|g| &g.fields);
     MotionRates::from_stats(group, &stats.fields)
 }

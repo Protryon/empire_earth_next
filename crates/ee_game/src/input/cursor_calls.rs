@@ -18,11 +18,11 @@ pub(super) struct LiveCursor<'c, 'r, C: ?Sized> {
 
 impl<C: ?Sized> LiveCursor<'_, '_, C> {
     fn first_view<'w>(&self, world: &'w World) -> Option<UnitView<'w>> {
-        UnitView::from_world_handle(world, self.read.first_handle(world))
+        UnitView::from_world_handle(world, self.read.first_unit(world))
     }
 
     fn target<'w>(&self, world: &'w World) -> Option<UnitView<'w>> {
-        UnitView::from_world_handle(world, self.read.target_handle(world) as u64)
+        UnitView::from_world_handle(world, self.read.target_unit(world))
     }
 
     fn unit<'w>(&self, unit: u32, world: &'w World) -> Option<UnitView<'w>> {

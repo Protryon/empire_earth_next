@@ -12,6 +12,7 @@ use super::dump::hexf;
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
 use ee_base::math::types::{Ge3DPoint, GeOrientation};
+use ee_sim::ids::UnitHandle;
 
 /// The first non-finite value: "what=value".
 struct Scan(Option<String>);
@@ -46,10 +47,7 @@ pub fn first_non_finite(sim_world: &mut ee_sim::World) -> Option<String> {
     let mut s = Scan(None);
     let players = gc::map::num_players(sim_world) as usize;
     for i in 0..players {
-        let p = gc::records::player_at(sim_world, i);
-        if p == 0 {
-            continue;
-        }
+        let Some(p) = gc::records::player_in(sim_world, i) else { continue };
         let (high_ground, heal, conversion, tribute) = gc::records::with_player(
             p,
             |p| (p.saved.mHighGroundBonus, p.saved.mHealTimer, p.fields.mConversionFactor, p.fields.mTributeFee),
@@ -63,19 +61,16 @@ pub fn first_non_finite(sim_world: &mut ee_sim::World) -> Option<String> {
     let mut u = h(O::DmWorldFirstUnit, 0, &[], sim_world) as usize;
     while u != 0 && s.0.is_none() {
         unit(&mut s, u, sim_world);
-        u = crate::gamecpp::records::unit_tile_next(u, sim_world);
+        u = UnitHandle::opt_raw(crate::gamecpp::records::next_placed(u, sim_world));
     }
     s.0
 }
 
 fn unit(s: &mut Scan, u: usize, sim_world: &mut ee_sim::World) {
     let c = gc::complex_cast(u, sim_world);
-    let x = crate::gamecpp::records::complex_of(c, sim_world);
-    if x == 0 {
-        return;
-    }
+    let Some(x) = crate::gamecpp::records::complex_unit(c, sim_world) else { return };
+    let x = x.raw();
     let id = gc::unit_id(u, sim_world) as u32;
-    // SAFETY: as above: the complex unit's record
     let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone(), sim_world);
     let named = |field: &str| format!("unit {id} {field}");
     for (field, v) in [

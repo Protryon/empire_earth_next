@@ -20,7 +20,7 @@ enum Step {
     WriteLock,
     WriteUnlock,
     Player(PlayerId),
-    TerrainMesh(usize, bool),
+    TerrainMesh(TerrainIndex, bool),
     Ghost(PlayerHandle, i32, bool),
     ReloadTech(PlayerHandle, bool),
     FlushPlacements,
@@ -71,7 +71,7 @@ impl LoadHost for Loader {
     fn has_map(&mut self) -> bool {
         true
     }
-    fn terrain_mesh(&mut self, terrain: usize, load: bool) {
+    fn terrain_mesh(&mut self, terrain: TerrainIndex, load: bool) {
         self.log.push(TerrainMesh(terrain, load));
     }
     fn make_ghost(&mut self, player: PlayerHandle, unit_type: i32, turned: bool) {
@@ -197,13 +197,14 @@ fn a_terrain_loads_and_unloads_its_meshes() {
     let mut h = Loader::default();
     run_job(&mut h, LoadJob::LoadTerrain(3));
     assert_eq!(h.log, [], "no such terrain");
-    h.terrain = Some(TerrainMedia { terrain: 20, name_id: 0 });
+    let terrain = TerrainIndex::unloaded(20);
+    h.terrain = Some(TerrainMedia { terrain, name_id: 0 });
     run_job(&mut h, LoadJob::LoadTerrain(3));
     assert!(matches!(h.log.remove(0), Progress(text) if !text.is_empty()));
-    assert_eq!(h.log, [TerrainMesh(20, true), Progress(Vec::new())]);
+    assert_eq!(h.log, [TerrainMesh(terrain, true), Progress(Vec::new())]);
     h.log.clear();
     run_job(&mut h, LoadJob::UnloadTerrain(3));
-    assert_eq!(h.log, [TerrainMesh(20, false)]);
+    assert_eq!(h.log, [TerrainMesh(terrain, false)]);
 }
 
 #[test]
@@ -285,39 +286,41 @@ impl TextHost for Files {
         assert_eq!(form, FormKey::from_word(9));
         self.name.clone()
     }
-    fn new_file(&mut self, name: &[u8]) -> FileHandle {
+    fn new_file(&mut self, name: &[u8]) -> TempSpec {
         self.step(Text::New(name.to_vec()));
-        FileHandle::from_raw(60)
+        let mut file = TempSpec::new();
+        file.0.file.assign_bytes(b"60");
+        file
     }
-    fn delete_file(&mut self, file: FileHandle) {
-        assert_eq!(file.raw(), 60);
+    fn delete_file(&mut self, file: TempSpec) {
+        assert_eq!(file.0.file_name_bytes(), b"60");
         self.step(Text::Delete);
     }
-    fn open(&mut self, _: FileHandle, mode: OpenMode) -> bool {
+    fn open(&mut self, _: &mut TempSpec, mode: OpenMode) -> bool {
         self.step(Text::Open(mode))
     }
-    fn close(&mut self, _: FileHandle) {
+    fn close(&mut self, _: &mut TempSpec) {
         self.step(Text::Close);
     }
-    fn read_line(&mut self, _: FileHandle) -> Option<Vec<u8>> {
+    fn read_line(&mut self, _: &mut TempSpec) -> Option<Vec<u8>> {
         self.line.clone()
     }
-    fn write_header(&mut self, _: FileHandle) -> bool {
+    fn write_header(&mut self, _: &mut TempSpec) -> bool {
         self.step(Text::WriteHeader)
     }
-    fn export_text(&mut self, _: FileHandle) -> bool {
+    fn export_text(&mut self, _: &mut TempSpec) -> bool {
         self.step(Text::Export)
     }
-    fn import_text(&mut self, _: FileHandle, version: u32, validate: bool) -> bool {
+    fn import_text(&mut self, _: &mut TempSpec, version: u32, validate: bool) -> bool {
         self.step(Text::Import(version, validate))
     }
     fn import_errors(&mut self) -> Vec<Vec<u8>> {
         self.errors.clone()
     }
-    fn is_new_export_name(&mut self, _: FileHandle) -> bool {
+    fn is_new_export_name(&mut self, _: &mut TempSpec) -> bool {
         self.new_name
     }
-    fn set_export_name(&mut self, _: FileHandle) {
+    fn set_export_name(&mut self, _: &mut TempSpec) {
         self.step(Text::SetExportName);
     }
     fn store_group(&mut self) {

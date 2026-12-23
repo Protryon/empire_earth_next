@@ -290,7 +290,7 @@ fn checksum_sums_a_window_and_advances_the_cursor() {
     assert_eq!(bytes, capture::record_bytes(u32::from_le_bytes(*b"MAPK"), &payload));
     assert_eq!(world.map().unwrap().fields.mChecksumCursor, 64);
     let mut published = crate::world::view_tests::FakeWorld::default();
-    published.rts.mMap = live.raw();
+    published.rts.mMap = Some(live);
     crate::world::game_hooks::GameSession::publish(
         &mut world,
         crate::world::WorldView::fixture(&published).fixture_records(),

@@ -82,7 +82,7 @@ impl CostSource {
             input.makes_unit = true;
             let roster = view.as_ref().map(|v| *v.rts().get());
             let owner = self.owner.or_else(|| match &roster {
-                Some(roster) => crate::ids::PlayerHandle::from_raw(*roster.mPlayers.get(self.player_index as usize)?),
+                Some(roster) => *roster.mPlayers.get(self.player_index as usize)?,
                 None => world.player_key(crate::ids::PlayerId::from_index(self.player_index as usize)?),
             });
             let player = world.player_by_handle(owner);
@@ -106,11 +106,7 @@ impl CostSource {
                 input.cost_scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mCostScale);
             }
             let in_roster = match &roster {
-                Some(roster) => roster
-                    .mPlayers
-                    .iter()
-                    .take(roster.mNumPlayers as usize)
-                    .any(|&slot| crate::ids::PlayerHandle::from_raw(slot) == owner),
+                Some(roster) => roster.mPlayers.iter().take(roster.mNumPlayers as usize).any(|&slot| slot == owner),
                 None => world.players().any(|(_, p)| Some(p.handle()) == owner),
             };
             input.jit = player.is_some_and(|p| p.fields.mJITManufacturing)
@@ -283,7 +279,7 @@ mod tests {
         player.fields.mJITManufacturing = true;
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
+        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         world.population_rules = Some(crate::units::player_econ::PopulationRules {
             deathmatch: true,

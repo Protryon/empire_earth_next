@@ -1190,7 +1190,7 @@ impl crate::units::step::UnitStep<'_> {
         // unit supplies the actual transformation, as in GetLocation.
         let source = crate::world::UnitView::from_world_id(self.world, self.key?)?;
         let complex = source.complex_unit_in(self.world)?;
-        let stats = self.world.upgrade(crate::ids::StatsHandle::opt_u64(complex.unit_fields().mStats))?;
+        let stats = self.world.upgrade(complex.unit_fields().mStats)?;
         (stats.fields.mMaxVelocity > 0.).then(|| GeTransformation { m: source.transform_in(self.world) })
     }
     pub(super) fn finish_goal_route(self) {

@@ -30,7 +30,9 @@ fn set_bounds(bounds: [f32; 4]) {
     let [left, top, right, bottom] = bounds;
     Ffi.mouse_set_bounds(left, top, right, bottom);
     let [left, top, right, bottom] = scroll_edges(bounds);
-    crate::ui_host::ui15a_direct::ga_set_edges(current_edge_scroll(), left, top, right, bottom);
+    if let Some(scroll) = current_edge_scroll() {
+        crate::ui_host::ui15a_direct::ga_set_edges(&scroll, left, top, right, bottom);
+    }
 }
 
 impl AreaHost for Host {
@@ -91,7 +93,7 @@ impl AreaHost for Host {
     fn pick(&self, [x, y]: [f32; 2], sim_world: &ee_sim::World) -> Option<[i32; 2]> {
         let (tile, at) = map_more::pick_tile(map::map_in(sim_world), Ge2DPoint { x, y }, true, sim_world);
         let (x, y) = at.unwrap_or_default();
-        (tile != 0).then_some([x, y])
+        tile.map(|_| [x, y])
     }
     fn ground(&self, [x, y]: [f32; 2], sim_world: &ee_sim::World) -> [i32; 2] {
         let point = Ge2DPoint { x, y };

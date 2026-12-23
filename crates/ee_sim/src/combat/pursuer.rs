@@ -2,8 +2,8 @@ use crate::ids::UnitHandle;
 
 /// The walk and its trace use the same immutable unit list.
 pub trait Pursuit {
+    /// The units before and after a unit in the list.
     fn links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [Option<UnitHandle>; 2];
-    fn head(&mut self, unit: Option<UnitHandle>) -> bool;
     fn pursuing_tile(&mut self, unit: Option<UnitHandle>) -> Option<(i32, i32)>;
     fn distance(&mut self, unit: Option<UnitHandle>, distance: i32, sim_world: &crate::World);
 }
@@ -21,7 +21,7 @@ pub fn pursuer_of<H: Pursuit>(
     let mut best: i32 = -1;
     let mut result = None;
     let [mut forward, mut backward] = host.links(unit, sim_world);
-    let mut forward_done = forward.is_none() || host.head(forward);
+    let mut forward_done = forward.is_none();
     let mut backward_done = backward.is_none();
     let mut visit = |host: &mut H, other: Option<UnitHandle>| {
         if let Some((tile_x, tile_y)) = host.pursuing_tile(other) {
@@ -38,7 +38,7 @@ pub fn pursuer_of<H: Pursuit>(
         if !forward_done {
             visit(host, forward);
             forward = host.links(forward, sim_world)[0];
-            forward_done = forward.is_none() || host.head(forward);
+            forward_done = forward.is_none();
         }
         if backward_done {
             continue;

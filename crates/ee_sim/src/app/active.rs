@@ -161,7 +161,7 @@ fn start_placed(world: &mut crate::World) {
     }
     let mut next = world.units().chain_first;
     while let Some(unit) = next.and_then(|key| world.units().get(key)) {
-        next = unit.tile_node.and_then(|link| world.units().id_of_handle(link.next as u64));
+        next = unit.tile_node.and_then(|link| world.units().id_of_handle(link.next));
         if let Some((key, id)) = candidate(world, unit) {
             world.active_lists.start(&mut world.update_order, id);
             // The stepped list and active set each hold a reference.
@@ -975,7 +975,7 @@ mod swap_tests {
         use crate::world::{unit::RtsUnitLink, Unit, UnitClass};
         let mut world = crate::World::new();
         let mut keys = Vec::new();
-        let mut next = 0;
+        let mut next = None;
         // Insertion order and id order both differ from the desired stepping order.
         for id in 1..=6 {
             let class = crate::ids::ClassId::new(id);
@@ -988,11 +988,11 @@ mod swap_tests {
             unit.rts.mTileX = if id == 5 { -10000 } else { 1 };
             unit.unit.mHitPoints = if id == 3 { 0 } else { 1 };
             unit.unit.mUnitClass = Some(class);
-            unit.tile_node = Some(RtsUnitLink { next, prev: 0 });
+            unit.tile_node = Some(RtsUnitLink { next, prev: None });
             let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             world.units_mut().chain_first = Some(key);
-            next = handle as usize;
+            next = crate::ids::UnitHandle::from_u64(handle);
             keys.push(key);
         }
         world.collision_settings.set_unit(7);
