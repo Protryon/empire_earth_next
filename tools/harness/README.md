@@ -195,12 +195,21 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   `--share-file saved`: after the play the host saves the game (`GateShare`), both leave through the summary, and the
   host hosts a second game that plays the save. The joiner, on a second stage and with its own copy deleted, gets the
   file from the host's pocket lobby; after the launch its file must equal the host's, and both play again.
+- `--ai-players N`: the host adds N computers through the staging room's slot lists. `--time-factor F` runs both ends
+  F x real time, `--max-game-seconds S` plays to that game time.
+- `--checksums`: both ends write the simulation's checksums after every physics tick (`EE_TEST_CHECKSUMS=<file>`, taken
+  only with `EE_TEST_UI`; `EE_TEST_CHECKSUMS_EVERY=<n>`: every nth tick), the fields of EE-SIM's `--checksum-trace`:
+  the tick, the game time, the random seed, the out-of-sync sum, the units, the computer players and the inputs. The
+  run fails at the first tick that differs and names it and its fields. `--desync-check` shows that it can: after the
+  play the joiner alone changes a unit (the fixture's `wound <form> <unit id> <hit points>`, test profile), and the
+  comparison must find it at a tick after that. The game's own check compares less, once a communications tick, and
+  removes the joiner.
 - The fixture's line, from the LAN page's lobby service (`lan_protocol_live::lannet_line`; parsed by
   `parse_lannet`): `lannet protocol lobby page <0/1> ingame <0/1> hosting <0/1> found <n> direct <n> staging <n>
-  ready <n> chat <n> file <0/1> dialog <0/1> launched <n>`: the LAN page shown on the lobby protocol, in a LAN game,
+  ready <n> chat <n> file <0/1> dialog <0/1> launched <n> computers <n>`: the LAN page shown on the lobby protocol, in a LAN game,
   hosting its pocket lobby, the games the discovery browser found, the saved Direct Connect entries, the humans in
   the staging room and how many are ready, the staging chat lines, the room's saved game held, a dialog of the LAN
-  page's (the Direct Connect form, a refusal, the saved-game list) open, the launches handed to the game.
+  page's (the Direct Connect form, a refusal, the saved-game list) open, the launches handed to the game, the computers in the staging room.
   While staged, the line also gives the host or joiner's acknowledged launch settings as `map_size`,
   `resources`, `unit_limit`, `epoch_end`, `variant` (one-based) and `wonders`.
 - The lobby's page and its own dialogs (the LAN name and port dialogs): the `lobby shown <0/1> screen <n>

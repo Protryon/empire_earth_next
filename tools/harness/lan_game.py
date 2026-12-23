@@ -56,7 +56,7 @@ LEGACY_GAME_FORM = 30        # the retired lobby return form must stay off the s
 
 def parse_lannet(text):
     """The fixture's `lannet` line (README "The LAN game gate") -> dict(protocol=..., page=, ingame=, hosting=, found=,
-    direct=, staging=, ready=, chat=, file=, dialog=, launched=), or None without the line."""
+    direct=, staging=, ready=, chat=, file=, dialog=, launched=, computers=), or None without the line."""
     for line in text.splitlines():
         p = line.split()
         if p[:2] == ['lannet', 'protocol'] and len(p) >= 3:
@@ -85,6 +85,28 @@ def parse_lobby(text):
                 out['lobby_dialog'] = p[4]
         except (IndexError, ValueError):
             pass
+    return out
+
+
+def read_checksums(path):
+    """EE_TEST_CHECKSUMS' file -> [{field: text}] in order, without a last line the game was stopped in."""
+    text = pathlib.Path(path).read_text(encoding='ascii')
+    return [dict(word.split('=', 1) for word in line.split()) for line in text[:text.rfind('\n') + 1].splitlines()]
+
+
+def compare_checksums(host, joiner):
+    """Both ends' rows, tick by tick up to the end of the shorter -> dict(ticks=compared, first=, last=, difference=None
+    or dict(pt=, fields={name: [host, joiner]}))."""
+    if not host or not joiner:
+        raise RuntimeError(f'no checksums: host {len(host)} rows, joiner {len(joiner)}')
+    out = dict(ticks=0, first=int(host[0]['pt']), last=None, difference=None)
+    for a, b in zip(host, joiner):
+        fields = {k: [a.get(k), b.get(k)] for k in sorted(a.keys() | b.keys()) if a.get(k) != b.get(k)}
+        if fields:
+            out['difference'] = dict(pt=int(a['pt']), fields=fields)
+            break
+        out['ticks'] += 1
+        out['last'] = int(a['pt'])
     return out
 
 
@@ -890,15 +912,66 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
     play(a, ends, out, again, 'again')
 
 
+COMPUTER_ROW = 3     # the slot list's row of the computers added: after Open, the first AI's easy and medium
+
+
+def add_computers(host, joiner, count):
+    """Computers in the staging room's slots 3 and up (the joiner has the second), each through the slot's own list."""
+    for n in range(count):
+        key = f'ws_slot_kind_{n + 2}'
+        host.iclick(key, f'the list of slot {n + 3}')
+        fixture_game.wait_iced_synced(host, f'the list of slot {n + 3} drawn')
+        host.capture(f'slot-list-{n + 3}')
+        st = host.state()
+        x, y, w, h = next(widget['rect'] for widget in st['iced'].values() if widget['key'] == key)
+        fixture_game.lclick(host, st['form'], x + w // 2, y + h + 1 + h * COMPUTER_ROW + h // 2, f'a computer in slot {n + 3}')
+        for g in (host, joiner):
+            g.wait_net(lambda s, n=n: s.get('computers') == n + 1, f'{n + 1} computers in the room', 30)
+        fixture_game.wait_iced_synced(host, f'slot {n + 3} drawn')
+    host.capture('staging-computers')
+
+
+def wound_joiner(host, joiner):
+    """--desync-check: the joiner alone changes a unit of the host -> the ticks between which it did."""
+    before = joiner.state()['telemetry']['ticks']
+    fixture_cmd(joiner, f'wound {GAME} {WOUNDED_UNIT} {WOUNDED_TO}', 'wounded', 'a unit wounded at one end')
+    time.sleep(3)
+    return before, joiner.state()['telemetry']['ticks']
+
+
+WOUNDED_UNIT = 0x01000001    # the first player's first unit
+WOUNDED_TO = 7
+
+
+def check_checksums(a, ends, summary, wounded):
+    """The checksums both ends wrote, compared tick by tick; with --desync-check they must differ from the wound on."""
+    result = summary['checksums'] = compare_checksums(*(read_checksums(g.out / 'checksums.txt') for g in ends))
+    found = result['difference']
+    if wounded is not None:
+        result['wounded'] = wounded
+        if found is None:
+            raise RuntimeError(f'one end changed a unit between PT {wounded[0]} and {wounded[1]}: not one checksum differs')
+        if not wounded[0] < found['pt'] <= wounded[1] or 'units' not in found['fields']:
+            raise RuntimeError(f'one end changed a unit between PT {wounded[0]} and {wounded[1]}, but the first '
+                               f'difference is {found}')
+        ends[0].note(f'CHECKSUMS the wound is found at PT {found["pt"]}: {found["fields"]}')
+        return
+    if found is not None:
+        raise RuntimeError(f'the ends differ from PT {found["pt"]} on: '
+                           + ', '.join(f'{k} host {v[0]} joiner {v[1]}' for k, v in found['fields'].items()))
+    ends[0].note(f'CHECKSUMS equal at {result["ticks"]} ticks, PT {result["first"]} to {result["last"]}')
+
+
 def play(a, ends, out, summary, name='play'):
-    """Both ends running the launched game: the same players, physics advancing for --play-seconds, multiplayer."""
+    """Both ends running the launched game: the same players, physics advancing for --play-seconds (or up to
+    --max-game-seconds of game time), multiplayer."""
     tel = {}
     for g in ends:
         tel[g.label] = fixture_driver.wait_running(g, timeout=240)
     summary['start'] = tel
     if tel['host']['world_players'] != tel['joiner']['world_players']:
         raise RuntimeError(f'the ends see different player counts: {tel}')
-    if tel['host']['world_players'] < 3:   # the two humans and Gaia
+    if tel['host']['world_players'] < 3 + a.ai_players:   # the two humans and Gaia
         raise RuntimeError(f'only {tel["host"]["world_players"]} world players')
     fixture_driver.check_all_play(tel)
     for g in ends:
@@ -907,7 +980,10 @@ def play(a, ends, out, summary, name='play'):
     samples = []
     last = {g.label: g.state()['telemetry'] for g in ends}
     stalled = {g.label: time.monotonic() for g in ends}
+    wanted = (a.max_game_seconds or 0) * 1000
     while time.monotonic() - start < a.play_seconds:
+        if wanted and all((last[g.label].get('game_ms') or 0) >= wanted for g in ends):
+            break
         time.sleep(5)
         row = dict(wall_s=round(time.monotonic() - start, 1))
         for g in ends:
@@ -924,6 +1000,7 @@ def play(a, ends, out, summary, name='play'):
             last[g.label] = t
             if t.get('over'):
                 raise RuntimeError(f'[{g.label}] the game ended at PT {t.get("ticks")}')
+            row[g.label]['population'] = {p['index']: p['population'] for p in t.get('players', [])}
         samples.append(row)
         ends[0].note(f'PLAY t+{row["wall_s"]:.0f}s host PT {row["host"]["pt"]} CT {row["host"]["ct"]} joiner PT '
                   f'{row["joiner"]["pt"]} CT {row["joiner"]["ct"]}')
@@ -937,6 +1014,11 @@ def play(a, ends, out, summary, name='play'):
         if not summary['final'][g.label].get('multiplayer'):
             raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
     fixture_driver.check_all_play(summary['final'])   # the drop can come just after the start
+    if wanted and any((summary['final'][g.label].get('game_ms') or 0) < wanted for g in ends):
+        raise RuntimeError(f'{a.max_game_seconds} s of game time not reached in {a.play_seconds} s')
+    if a.checksums:
+        wounded = wound_joiner(*ends) if a.desync_check else None
+        check_checksums(a, ends, summary, wounded)
 
 
 def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
@@ -956,6 +1038,8 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     if a.chat_smoke:
         net_staging_chat(host, joiner)
         summary['chat_smoke'] = True
+    if a.ai_players:
+        add_computers(host, joiner, a.ai_players)
     before = st['ready']
     joiner.iclick('ws_ready', 'Ready')
     host.wait_net(lambda s: s['ready'] > before, 'the joiner ready', 30)
@@ -1122,8 +1206,17 @@ def main():
     ap.add_argument('--game-name', help='the hosted game (default lantest, lantest<K> in slot K: a game of another '
                     'slot fails the name check at the join)')
     ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
+    ap.add_argument('--ai-players', type=int, default=0, choices=range(7), metavar='N',
+                    help='the host adds N computers in the staging room')
+    ap.add_argument('--time-factor', help='the harness clock at both ends: the game runs F x real time')
+    ap.add_argument('--max-game-seconds', type=float,
+                    help='play to this game time; --play-seconds is then the most it may take')
+    ap.add_argument('--checksums', type=int, nargs='?', const=1, metavar='N',
+                    help='both ends write the simulation\'s checksums after every (Nth) tick (checksums.txt); the run '
+                         'fails at the first tick that differs')
+    ap.add_argument('--desync-check', action='store_true',
+                    help='with --checksums: after the play one end alone changes a unit, and the comparison must find it')
     a = ap.parse_args()
-    a.time_factor = None
     a.seed = MP_SEED if a.launch_holds else None
     a.no_render = False
     a.render_key_ms = 1000
@@ -1134,6 +1227,10 @@ def main():
         ap.error('--share-file needs a played LAN match')
     if a.joiner_without_mods and (not a.mods or a.share_file):
         ap.error('--joiner-without-mods needs --mods, and no --share-file')
+    if a.checksums and a.share_file:
+        ap.error('--checksums compares one game: not with --share-file')
+    if a.desync_check and not a.checksums:
+        ap.error('--desync-check needs --checksums')
     if a.launch_holds and not a.lobby_only:
         ap.error('--launch-holds needs --lobby-only')
     if not a.exe.exists():

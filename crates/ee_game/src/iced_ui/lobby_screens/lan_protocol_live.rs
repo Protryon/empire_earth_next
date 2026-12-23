@@ -272,7 +272,7 @@ pub(in super::super) fn dialogs_action(action: lobby_dialogs::Action, sim_world:
 /// The fixture's line on the LAN lobby service (tools/harness/README.md, "The LAN game gate"): the switch, the LAN
 /// page shown on the lobby protocol, in a LAN game, hosting, the games found, the saved Direct Connect entries,
 /// the humans in the staging room and how many are ready, the staging room's chat lines, the game's saved game held,
-/// a LAN dialog open, the launches handed to the game. Empty before the network start-up.
+/// a LAN dialog open, the launches handed to the game, the computers in the staging room. Empty before the network start-up.
 pub fn lannet_line() -> String {
     if !started() {
         return String::new();
@@ -287,6 +287,8 @@ pub fn lannet_line() -> String {
             .flat_map(|staging| staging.slots.iter())
             .filter(|slot| slot.kind == ee_lobby_api::SlotKind::Human && slot.user.is_some())
             .collect();
+        let slots = state.staging.iter().flat_map(|staging| staging.slots.iter());
+        let computers = slots.filter(|slot| slot.kind == ee_lobby_api::SlotKind::Computer).count();
         // Report the launch settings acknowledged by the lobby, including its defaults.
         // The fixture must wait for those after a click, before cycling the same control again.
         let settings = state.staging.as_ref().map_or_else(String::new, |room| {
@@ -302,7 +304,7 @@ pub fn lannet_line() -> String {
             )
         });
         format!(
-            " ingame {} hosting {} found {} direct {} staging {} ready {} chat {} file {} dialog {} launched {}{settings}",
+            " ingame {} hosting {} found {} direct {} staging {} ready {} chat {} file {} dialog {} launched {} computers {computers}{settings}",
             u8::from(state.staging.is_some()),
             u8::from(l.lobby.backend().service().hosted_lobby().is_some()),
             l.lobby.found().len(),
