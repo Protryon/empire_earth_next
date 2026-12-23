@@ -99,7 +99,8 @@ view.threat_strength, view.army_strength = 250, 250
 memory, pool = ready(30)
 raid(view, memory)
 assert(G.role(memory.army, "raid") == nil and #pool.units == 30)
-if arg[2] == "guard" then
+if arg[2] == "guard" or arg[2] == "quarter" then
+    local quarter = arg[2] == "quarter"
     view.threat_strength = 0
     local function departure(n, d, age, sent, deathmatch)
         local m, home = ready(n)
@@ -110,9 +111,10 @@ if arg[2] == "guard" then
         local party = G.role(m.army, "raid")
         assert(party and #party.units == sent and #home.units == n - sent)
     end
-    departure(16, 24, 59999, 7)
-    departure(17, 12, 0, 7)
-    departure(44, 1, 1000, 20)
+    departure(16, 24, 59999, quarter and 11 or 7)
+    departure(17, 12, 0, quarter and 12 or 7)
+    departure(22, 10, 9234, quarter and 15 or 10)
+    departure(44, 1, 1000, quarter and 30 or 20)
     departure(16, 25, 0, 14)
     departure(16, 24, 60000, 14)
     departure(16, 8, 1, 14, true)

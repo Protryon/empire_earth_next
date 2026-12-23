@@ -370,7 +370,7 @@ impl super::step::UnitStep<'_> {
     /// Publish the chain before touching contacts. With no previous holders
     /// the new links can be built immediately, otherwise releases run first.
     pub(super) fn place_and_refresh(mut self, anchor: usize, x: i32) -> Option<super::cu_world::ContactDrain> {
-        Change::Place { anchor, x }.apply_in(self.world, self.handle);
+        Change::Place { anchor, x }.apply_in(self.world, crate::ids::UnitHandle::opt_u64(self.handle));
         let u = self.world.units().get(self.key?)?;
         if u.unit.mHitPoints <= 0 || u.complex.mIsCollidable == 0 {
             return None;
@@ -409,7 +409,10 @@ impl PlacementBatch {
         }
         while let Some(entry) = self.next(w) {
             let PlacementEntry { unit, class, .. } = entry;
-            super::uck_dispatch::add_to_tiles(w, super::unit_queries::UnitQueries { unit, class });
+            super::uck_dispatch::add_to_tiles(
+                w,
+                super::unit_queries::UnitQueries { unit: crate::ids::UnitHandle::from_u64(unit), class },
+            );
             let Some(u) = w.units().get_by_handle(unit) else {
                 continue;
             };

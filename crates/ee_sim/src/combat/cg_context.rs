@@ -56,7 +56,7 @@ pub(super) fn assist(
     );
     crate::units::cu_body::start_action(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
-        UnitHandle::opt_u64(helper),
+        helper,
         start_action(owner, clone, sim_world) as i64,
         sim_world,
     );

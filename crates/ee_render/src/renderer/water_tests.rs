@@ -7,7 +7,7 @@ use super::targets::FrameTargets;
 use super::terrain::*;
 use super::terrain_pass::{Kind, TerrainPass};
 use super::test_gpu;
-use super::textures::{Image, TextureLoad, Textures};
+use super::textures::{Image, TextureLibrary, TextureLoad, Textures};
 use super::water::*;
 use crate::renderer::terrain_visible::{GeVisiblePolygon, GeVisibleVertex, VisiblePlan, WATER_POLYGON_CAPACITY};
 
@@ -160,17 +160,17 @@ fn the_water_pass_blends_its_lit_fogged_colour_over_the_terrain() {
         alpha: Some(0.5),
         uv: [x as f32, y as f32],
     };
-    let mut textures = Textures::default();
+    let textures = TextureLibrary::default();
     let mut pass = TerrainPass::default();
-    assert_eq!(pass.draw_water(&t, &mut textures, &targets), 0, "no water");
+    assert_eq!(pass.draw_water(&t, &textures, &targets), 0, "no water");
     t.water = Some(WaterDraw {
         color: [0.0, 1.0, 0.0],
         corners: quad.iter().map(|&p| corner(p)).collect(),
         draws: vec![MaterialDraw { texture: None, corners: 0..6, point_sample: false }],
     });
-    assert_eq!(pass.draw_water(&t, &mut textures, &targets), 0, "no terrain drawn yet: no grid");
-    pass.draw(&t, &mut textures, &targets);
-    assert_eq!(pass.draw_water(&t, &mut textures, &targets), 1);
+    assert_eq!(pass.draw_water(&t, &textures, &targets), 0, "no terrain drawn yet: no grid");
+    pass.draw(&t, &textures, &targets);
+    assert_eq!(pass.draw_water(&t, &textures, &targets), 1);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     // green at alpha 128 (0.5 as a byte) over orange: (127, 192, 0)
     let p = pixel(&pixels, size, 3, 3);
@@ -180,8 +180,8 @@ fn the_water_pass_blends_its_lit_fogged_colour_over_the_terrain() {
     // the fog of war darkens the water's colour, not its alpha: half visible, green 128 at alpha 128
     test_gpu::fill(&gpu, &color, [0, 128, 255, 255]);
     t.window.texels = vec![water_texel(0.5, None, -0.1); 4];
-    pass.draw(&t, &mut textures, &targets);
-    assert_eq!(pass.draw_water(&t, &mut textures, &targets), 1);
+    pass.draw(&t, &textures, &targets);
+    assert_eq!(pass.draw_water(&t, &textures, &targets), 1);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     let p = pixel(&pixels, size, 3, 3);
     assert!(near(p[2], 127) && near(p[1], 128) && p[0] == 0, "{p:?}");
@@ -189,7 +189,7 @@ fn the_water_pass_blends_its_lit_fogged_colour_over_the_terrain() {
     // a nearer scene hides the water
     test_gpu::fill(&gpu, &color, [0, 128, 255, 255]);
     clear_depth(&gpu, &depth_view, 0.25);
-    assert_eq!(pass.draw_water(&t, &mut textures, &targets), 1);
+    assert_eq!(pass.draw_water(&t, &textures, &targets), 1);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 3, 3), [0, 128, 255, 255], "hidden");
 }

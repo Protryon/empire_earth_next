@@ -73,7 +73,7 @@ impl ChangeHost for LiveChange<'_> {
     fn add_garrison(&mut self, change: GarrisonChange, sim_world: &mut crate::World) {
         crate::units::cu_cargo::add_garrison(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-            change.complex,
+            crate::ids::UnitHandle::from_u64(change.complex),
             i64::from(change.delta),
             change.population,
             sim_world,
@@ -98,7 +98,7 @@ impl ChangeHost for LiveChange<'_> {
     fn wait_for_cost(&mut self, c: u64, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-            c,
+            crate::ids::UnitHandle::from_u64(c),
             ACTION_WAIT_FOR_GARRISON_COST,
             sim_world,
         );
@@ -109,7 +109,7 @@ impl ChangeHost for LiveChange<'_> {
     fn pause(&mut self, animation: Animation, paused: bool, sim_world: &mut crate::World) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-            animation.complex,
+            crate::ids::UnitHandle::from_u64(animation.complex),
             animation.animation,
             animation.frame,
             paused,
@@ -117,6 +117,13 @@ impl ChangeHost for LiveChange<'_> {
         );
     }
     fn built(&mut self, complex: u64, built: bool, sim_world: &mut crate::World) {
-        crate::units::cu_body::game::set_built(self.scene.owner(), complex, built, true, true, sim_world);
+        crate::units::cu_body::game::set_built(
+            self.scene.owner(),
+            crate::ids::UnitHandle::from_u64(complex),
+            built,
+            true,
+            true,
+            sim_world,
+        );
     }
 }

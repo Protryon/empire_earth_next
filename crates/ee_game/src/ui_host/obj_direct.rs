@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use ee_base::math::types::GeRectangle;
+use ee_base::plat_winit::GameWindow;
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
 
@@ -34,22 +35,14 @@ pub(crate) fn game_window_width() -> u32 {
 pub(crate) fn game_window_height() -> u32 {
     window_size(true) as u32
 }
-/// The game window's handle (0: none).
-pub(crate) fn game_window() -> usize {
-    crate::gamecpp::game_window().map_or(0, |window| window.key())
+/// The platform's window of the game window (`GetOSRepresentation()`), none while there is no game window. It is read
+/// without the window's lock.
+pub(crate) fn game_window() -> Option<GameWindow> {
+    crate::gamecpp::game_window().and_then(|_| GameWindow::current())
 }
 /// `gGameWindow != NULL`.
 pub(crate) fn ui_has_window() -> bool {
-    game_window() != 0
-}
-/// `window->GetOSRepresentation()`.
-pub(crate) fn game_window_os(w: usize) -> usize {
-    if w == 0 || w != game_window() {
-        return 0;
-    }
-    // The renderer receives this same raw handle at window creation. A later
-    // window gets a new one, without borrowing the GE allocation.
-    ee_base::plat_winit::GameWindow::current().map_or(0, ee_base::plat_winit::GameWindow::to_raw)
+    crate::gamecpp::game_window().is_some()
 }
 
 // ---- the main game form's (`R(rec)->mForm`)

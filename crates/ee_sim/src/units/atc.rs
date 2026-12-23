@@ -373,7 +373,12 @@ impl Delivery {
                 #[cfg(not(test))]
                 {
                     let handle = sim_world.units().handle_of_opt(Some(unit));
-                    super::cu_fwd_view::finish_release(owner, handle, last, sim_world);
+                    super::cu_fwd_view::finish_release(
+                        owner,
+                        crate::ids::UnitHandle::from_u64(handle),
+                        last,
+                        sim_world,
+                    );
                 }
                 #[cfg(test)]
                 let _ = (unit, last);
@@ -1255,7 +1260,7 @@ impl TrafficJob for TrafficLoss {
             queue.advance(world)?;
         }
         use super::cu_records::{Change, Field};
-        Change::Field(Field::ClearCollision).apply(world, self.unit);
+        Change::Field(Field::ClearCollision).apply(world, crate::ids::UnitHandle::from_u64(self.unit));
         Continue(())
     }
 }

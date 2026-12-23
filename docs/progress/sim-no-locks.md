@@ -4,9 +4,9 @@
 goal is no `Mutex`, `RwLock`, `Condvar` or reentrant mutex in `ee_sim` outside `#[cfg(test)]`, and none hidden behind
 an alias, a trait, `arc_swap` or an atomic used as a lock.
 
-`tools/port/sim_locks.py` keeps it so. `tools/rust_build.py gate` runs it. Its `ALLOWED` table lists the files that
-still name a lock, and its numbers only go down. `--list` prints every site. At the start: 32 files, 124 names. Now:
-3 files, 19 names, all of the models loaded on demand, and none through a type of a lower crate (it was three).
+Reached on 2026-12-23: none is left, and none through a type of a lower crate. At the start there were 124 names in 32
+files, and three such types. `tools/port/sim_locks.py` keeps it so and allows no exception. `tools/rust_build.py gate`
+runs it.
 
 ## Done
 
@@ -73,21 +73,10 @@ The unit notes (records `USTM`, `USST`, `UUTL` and `UCBD` of a simulation captur
 - Functions that took a `Recording` only to note themselves take the World.
 - The sound parameters' note (kind 82) never recorded anything and is gone.
 
-## Remaining
+## The models
 
-Ordered by what to take next. "Threads" is who really touches it.
-
-| Where | What it guards | Threads | Replacement |
-|---|---|---|---|
-| `geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs` | models loaded on demand | the graphics thread and loaders write, the simulation reads | the libraries in `ee_render`. The World holds an immutable snapshot, replaced at a tick boundary. A load has to reach the simulation at the same tick as now. The lane `sim-models-no-locks` has these three files |
-
-Defaults for the shared state in this table (the coordinator's suggestion, not a decision of the user's; a lock that
-needs a real trade-off is reported first):
-
-- The simulation produces and others display (the clock): a published snapshot.
-- Others produce and the simulation uses (camera, input): copied in at the start of a tick.
-- Loaded once (sound and effect tables): immutable shared tables.
-- Models loaded on demand: the lock in `ee_game` or `ee_render`. New models reach the simulation at a fixed tick.
+The last three files (`geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs`) went in the lane
+`sim-models-no-locks`: [sim-models-no-locks.md](sim-models-no-locks.md).
 
 ## The world records and the clock
 
@@ -287,7 +276,8 @@ players under Xvfb and lavapipe:
 - Run 2, `graphics.texture_filtering=1`: seven saves, quick loads, F9 pictures and restarts in 13 minutes, no freeze, and
   a normal exit from the match to the desktop.
 - Run 2 also found that a restart can lose the loaded clock: `ui_game.rs` `clear_map` posts the physics' `Init` and the
-  load follows on another thread, so `Init` can come second. Not fixed here.
+  load follows on another thread, so `Init` can come second. Fixed since: the caller, which holds the World, resets the
+  physics itself, and no reset is posted any more (`a_restart_resets_the_clock_before_the_save_is_loaded`).
 - Run 3, on `00227cf62e` (with the records and the clock in the World), filtering at 1: a save, a quick load, F9, a restart
   and a normal exit. One gap of 2.9 s in the ticks fell in ordinary play, on a machine with a load of about 30 on 12 cores.
   Its cause is not known.

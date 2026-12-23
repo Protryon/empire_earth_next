@@ -610,7 +610,7 @@ fn effect_unit(r: &mut Record, world: &crate::World, id: u32) {
 }
 
 fn checked_unit(r: &mut Record, world: &crate::World, unit: u64) -> super::world_views::CaptureUnit {
-    r.u32(crate::units::cu_life::tile_physics_checksum(world, unit));
+    r.u32(crate::units::cu_life::tile_physics_checksum(world, crate::ids::UnitHandle::from_u64(unit)));
     capture_unit(world, unit)
 }
 
@@ -628,7 +628,10 @@ fn effect_units(
     let cp = loop {
         match super::world_views::capture_placed_after(world, previous) {
             ControlFlow::Continue(unit) => {
-                units = units.wrapping_add(crate::units::cu_life::tile_physics_checksum(world, unit));
+                units = units.wrapping_add(crate::units::cu_life::tile_physics_checksum(
+                    world,
+                    crate::ids::UnitHandle::from_u64(unit),
+                ));
                 count = count.wrapping_add(1);
                 previous = Some(unit);
             }

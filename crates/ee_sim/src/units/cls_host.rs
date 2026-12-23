@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaHandle, UnitClassHandle};
+use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, FlightHost};
@@ -538,11 +538,11 @@ impl CondHost for ClsGame<'_> {
         )
     }
     fn condition_target(&mut self, unit: u64, sim_world: &mut crate::World) -> u64 {
-        crate::units::cu_world::condition_target(
+        crate::ids::UnitHandle::opt_u64(crate::units::cu_world::condition_target(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             sim_world,
-        )
+        ))
     }
     fn distance_3d(&mut self, unit: u64, point: [f32; 3], sim_world: &crate::World) -> f32 {
         crate::units::uc_rest::game::distance_3d(self.owner, unit, point, sim_world)
@@ -603,10 +603,10 @@ impl CondHost for ClsGame<'_> {
         ConditionAction::Launch(clearance).run(self, unit, sim_world)
     }
     fn bomb_on_target(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) -> bool {
-        super::ucn_noted::bomb_on_target(self.owner, UnitQueries { class, unit }, sim_world)
+        super::ucn_noted::bomb_on_target(self.owner, UnitQueries { class, unit: UnitHandle::from_u64(unit) }, sim_world)
     }
     fn away_from_goal(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &crate::World) -> bool {
-        super::ucn_noted::away_from_goal(self.owner, UnitQueries { class, unit }, sim_world)
+        super::ucn_noted::away_from_goal(self.owner, UnitQueries { class, unit: UnitHandle::from_u64(unit) }, sim_world)
     }
 }
 

@@ -5,6 +5,7 @@ use super::unit::Unit;
 use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
+use crate::ids::UnitHandle;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 use std::rc::Rc;
 
@@ -663,7 +664,10 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
 #[test]
 fn group_and_stats_links() {
     let (g, empty) = crate::world::game_hooks::with_world_mut(|w| {
-        (crate::units::group_obj::detached(w, &[0x1000, 0x2000]), crate::units::group_obj::detached(w, &[]))
+        (
+            crate::units::group_obj::detached(w, &[UnitHandle::fixture(0x1000), UnitHandle::fixture(0x2000)]),
+            crate::units::group_obj::detached(w, &[]),
+        )
     });
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mSelectedGroup = Some(g);
@@ -1008,7 +1012,10 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = saved;
             let (id, handle) = world.units_mut().insert(unit, true);
-            let group = world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() });
+            let group = world.groups_mut().alloc(crate::world::Group {
+                units: vec![UnitHandle::from_u64(handle).unwrap()],
+                ..Default::default()
+            });
             (id, handle, group.to_raw())
         })
     };

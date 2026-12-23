@@ -256,7 +256,7 @@ impl Action {
                     }
                 }
                 PendingPass::Release => {
-                    if let Some(release) = FinalRelease::take(w, unit) {
+                    if let Some(release) = FinalRelease::take(w, crate::ids::UnitHandle::from_u64(unit)) {
                         return Self::PendingRelease { cursor, release };
                     }
                 }
@@ -309,7 +309,7 @@ impl Action {
                 Self::prepare_kill(w, player, next)
             }
             Self::Release { unit, index } => {
-                if let Some(release) = FinalRelease::take(w, unit.handle) {
+                if let Some(release) = FinalRelease::take(w, crate::ids::UnitHandle::from_u64(unit.handle)) {
                     return Self::FinalizeKilled { release, index };
                 }
                 Self::Next(index).advance(w, Some(player))
@@ -436,7 +436,7 @@ impl RosterWalk {
                 }
             };
             if let Some((groups, player)) = self.groups.as_mut().zip(player) {
-                if groups.advance(world, player.raw_u64()) {
+                if groups.advance(world, player) {
                     self.current = Some((Some(player), action));
                     return true;
                 }
@@ -459,7 +459,7 @@ impl RosterWalk {
                 }
             }
             if let Some(player) = player.filter(|_| matches!(next, Action::RemovalsDone)) {
-                self.groups = super::group_obj::GroupRemovals::begin(world, player.raw_u64());
+                self.groups = super::group_obj::GroupRemovals::begin(world, player);
                 self.current = Some((Some(player), next));
                 continue;
             }
@@ -643,12 +643,12 @@ mod tests {
             world.player_by_handle_mut(player).unwrap().group_lists.as_mut().unwrap().running.push(id);
             goal
         };
-        let first_goal = running(&mut world, first);
+        let first_goal = running(&mut world, PlayerHandle::from_u64(first));
         let mut walk = RosterWalk::removals(5);
         assert!(walk.advance(&mut world));
         assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==PlayerHandle::from_u64(first)));
         let second = install(&mut world, 4);
-        let second_goal = running(&mut world, second);
+        let second_goal = running(&mut world, PlayerHandle::from_u64(second));
         let store = crate::world::game_hooks::WorldStore::new(world);
         let mut host = super::super::group_host::GameGroups::for_owner(&store);
         store.update(|sim_world| walk.groups.as_mut().unwrap().deliver(&mut host, sim_world));
@@ -760,7 +760,7 @@ mod tests {
         let player = w.register_unplaced_player(pl);
         let action = Pending(PendingCursor::new(PendingPass::Release, false)).advance(&mut w, Some(player));
         let PendingRelease { cursor, release } = action else { panic!("missing final release") };
-        assert_eq!(release.unit, first);
+        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(first));
         assert_eq!(release.release, super::super::cu_records::Release::Simple);
         w.units_mut().remove(a).unwrap();
         w.units_mut().add_holder(b);
@@ -786,7 +786,7 @@ mod tests {
         let mut walk = RosterWalk::single(player, BeginKills);
         assert!(walk.advance(&mut world));
         let Some((_, PendingRelease { cursor, release })) = walk.current.take() else { panic!("last pending unit") };
-        assert_eq!(release.unit, unit);
+        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(unit));
         world.units_mut().remove(key);
         walk.current = Some((Some(player), Pending(cursor)));
         assert!(!walk.advance(&mut world));

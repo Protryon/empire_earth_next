@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
 use super::targets::{FrameTargets, DEPTH_FORMAT};
-use super::textures::{TextureId, Textures};
+use super::textures::{TextureId, TextureLibrary};
 
 /// One sky vertex: a world point, its colour as the classic vertex stored it (R, G, B, A bytes), its texture
 /// coordinate.
@@ -290,7 +290,7 @@ impl SkyPass {
     }
 
     /// Draws the sky into the targets (behind what is there: depth 1, tested); the number of draw calls.
-    pub fn draw(&mut self, sky: &SkyDraw, textures: &mut Textures, targets: &FrameTargets<'_>) -> u64 {
+    pub fn draw(&mut self, sky: &SkyDraw, textures: &TextureLibrary, targets: &FrameTargets<'_>) -> u64 {
         let Some(depth) = targets.depth else { return 0 };
         let Some([x, y, w, h]) = scaled_viewport(sky.viewport, targets.logical, targets.physical) else { return 0 };
         let device = targets.device;
@@ -304,12 +304,13 @@ impl SkyPass {
             self.white = Some(super::textures::white(device, targets.queue));
         }
         // each mesh's pipeline, buffers and bind group, made before the pass
+        let views = textures.views(device, targets.queue, sky.meshes.iter().map(|m| m.texture));
         let mut draws = Vec::new();
         for mesh in sky.meshes.iter().filter(|m| !m.indices.is_empty()) {
             let pipeline = self.pipeline(device, targets.color_format, mesh.blend);
-            let mip_maps = mesh.texture.is_some_and(|t| textures.mip_mapped(t));
+            let mip_maps = views.mip_mapped(mesh.texture);
             let sampler = self.sampler(device, mip_maps);
-            let view = match mesh.texture.and_then(|t| textures.view(device, targets.queue, t)) {
+            let view = match views.get(mesh.texture) {
                 Some(view) => view.clone(),
                 None => self.white.clone().expect("the white texture"),
             };

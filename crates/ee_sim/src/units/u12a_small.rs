@@ -10,11 +10,11 @@ use super::{
 };
 use crate::combat::cg_query::CaptureScope;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Link, Query};
+use crate::units::cu_records::{Link, LinkedUnit};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
 fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool, sim_world: &mut crate::World) {
-    h.move_to_location(unit, update_tiles, [x, y], sim_world);
+    h.move_to_location(crate::ids::UnitHandle::from_u64(unit), update_tiles, [x, y], sim_world);
 }
 
 /// `SetLocationXY(x, y, update tiles)`: the unit moved, then its model's 2D location.
@@ -53,7 +53,7 @@ fn commit_position<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(test)]
-    _h.edit_unit(unit, crate::units::uc_body::UnitEdit::Position(x, y, z), sim_world);
+    _h.edit_unit(crate::ids::UnitHandle::from_u64(unit), crate::units::uc_body::UnitEdit::Position(x, y, z), sim_world);
     #[cfg(not(test))]
     Position::Point([x, y], z).place(_h, unit, sim_world);
 }
@@ -111,7 +111,7 @@ impl Position {
             if let Some(result) = self.commit_in(h.world_owner(), unit, sim_world) {
                 return result;
             }
-            super::cu_body::set_animation(h, unit, 0xd, -1, true, sim_world);
+            super::cu_body::set_animation(h, crate::ids::UnitHandle::from_u64(unit), 0xd, -1, true, sim_world);
         }
     }
 }
@@ -137,7 +137,7 @@ pub(super) fn place_transform<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) -> [[f32; 4]; 4] {
     move_to(h, unit, m[0][3], m[1][3], update, sim_world);
-    if h.pm_set_location(unit, m, sim_world) {
+    if h.pm_set_location(crate::ids::UnitHandle::from_u64(unit), m, sim_world) {
         *m
     } else {
         [[0.; 4]; 4]
@@ -146,21 +146,21 @@ pub(super) fn place_transform<H: CuHost + ?Sized>(
 
 /// `SetScaledModel(model)`: the model, scaled by the class's tile size.
 pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64, sim_world: &mut crate::World) {
-    h.set_scaled_model(unit, model, sim_world);
+    h.set_scaled_model(crate::ids::UnitHandle::from_u64(unit), model, sim_world);
 }
 
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
 pub fn create<H: CuHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> u64 {
     #[cfg(not(test))]
     {
-        super::cu_life::UnitReset::Create.allocate(h.world_owner(), sim_world)
+        crate::ids::UnitHandle::opt_u64(super::cu_life::UnitReset::Create.allocate(h.world_owner(), sim_world))
     }
     #[cfg(test)]
     {
         let unit = crate::units::eu_more::allocate_unit(true, sim_world);
-        h.reset_rts(unit, sim_world);
-        h.reset_unit(unit, sim_world);
-        h.reset_complex(unit, sim_world);
+        h.reset_rts(crate::ids::UnitHandle::from_u64(unit), sim_world);
+        h.reset_unit(crate::ids::UnitHandle::from_u64(unit), sim_world);
+        h.reset_complex(crate::ids::UnitHandle::from_u64(unit), sim_world);
         unit
     }
 }
@@ -192,10 +192,17 @@ pub(crate) fn is_in_reach<H: CuHost + ?Sized>(
     }
     #[cfg(test)]
     {
-        let tag_before = h.read_record(unit, Query::WeaponTag, sim_world);
-        let reach = h.in_reach(unit, target, sim_world);
+        let tag_before =
+            h.read_record(crate::ids::UnitHandle::from_u64(unit), super::cu_records::Query::WeaponTag, sim_world);
+        let reach =
+            h.in_reach(crate::ids::UnitHandle::from_u64(unit), crate::ids::UnitHandle::from_u64(target), sim_world);
         if !scope.query {
-            h.capture_in_reach(unit, target, (reach, tag_before), sim_world);
+            h.capture_in_reach(
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(target),
+                (reach, tag_before),
+                sim_world,
+            );
         }
         reach
     }
@@ -203,17 +210,29 @@ pub(crate) fn is_in_reach<H: CuHost + ?Sized>(
 
 /// `SetOwner(owner)`: a different owner replaces the old one (dereferenced) and is referenced.
 pub fn set_owner<H: CuHost + ?Sized>(h: &mut H, unit: u64, owner: u64, sim_world: &mut crate::World) {
-    super::cu_world::set_link(h, unit, owner, Query::Owner, Link::Owner, sim_world);
+    super::cu_world::set_link(
+        h,
+        crate::ids::UnitHandle::from_u64(unit),
+        crate::ids::UnitHandle::from_u64(owner),
+        LinkedUnit::Owner,
+        Link::Owner,
+        sim_world,
+    );
 }
 
 /// `ClearHolder()`: the holder dereferenced and forgotten.
 pub fn clear_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
-    super::cu_body::release_links(h, unit, &[super::cu_body::LinkSlot::Holder], sim_world);
+    super::cu_body::release_links(
+        h,
+        crate::ids::UnitHandle::from_u64(unit),
+        &[super::cu_body::LinkSlot::Holder],
+        sim_world,
+    );
 }
 
 /// `HasEffect(kind)`: whether an area effect of a kind acts on the unit (`GetEffect` into a dummy).
 pub fn has_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64, sim_world: &mut crate::World) -> bool {
-    crate::units::cu_world::get_effect(h, unit, kind, sim_world).is_some()
+    crate::units::cu_world::get_effect(h, crate::ids::UnitHandle::from_u64(unit), kind, sim_world).is_some()
 }
 
 /// `ClearGarrison()`.
@@ -287,17 +306,20 @@ pub mod game {
         goal_queues: u32,
         sim_world: &mut crate::World,
     ) -> u64 {
-        create_init(crate::units::cu_life::UnitReset::Construct.allocate(owner, sim_world), |unit| {
-            crate::units::cu_life::init(
-                &mut Game::for_owner(owner),
-                unit,
-                class,
-                *transformation,
-                player,
-                i64::from(goal_queues),
-                sim_world,
-            );
-        })
+        create_init(
+            crate::ids::UnitHandle::opt_u64(crate::units::cu_life::UnitReset::Construct.allocate(owner, sim_world)),
+            |unit| {
+                crate::units::cu_life::init(
+                    &mut Game::for_owner(owner),
+                    crate::ids::UnitHandle::from_u64(unit),
+                    class,
+                    *transformation,
+                    crate::ids::PlayerHandle::from_u64(player),
+                    i64::from(goal_queues),
+                    sim_world,
+                );
+            },
+        )
     }
 
     /// `EEComplexUnit::DistanceSquaredTo`: between two transformations' positions (row-major 4 x 4: x and y are
@@ -314,7 +336,7 @@ pub mod game {
 
 #[cfg(test)]
 mod tests {
-    use crate::units::cu_records::{Link, Query, Trace};
+    use crate::units::cu_records::{Link, LinkedUnit, Query, Trace};
 
     use super::*;
 
@@ -326,7 +348,12 @@ mod tests {
     }
 
     impl CuHost for Rec {
-        fn affecting_graphic(&mut self, _unit: u64, kind: i64, _sim_world: &mut crate::World) -> Option<usize> {
+        fn affecting_graphic(
+            &mut self,
+            _unit: Option<crate::ids::UnitHandle>,
+            kind: i64,
+            _sim_world: &mut crate::World,
+        ) -> Option<usize> {
             crate::units::cu_world::matching_graphic(
                 (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw),
                 kind,
@@ -340,14 +367,14 @@ mod tests {
         fn record(
             &mut self,
             op: Trace,
-            unit: u64,
+            unit: Option<crate::ids::UnitHandle>,
             a: u64,
             b: i64,
             c: i64,
             f: &mut [f32; 4],
             _sim_world: &crate::World,
         ) -> i64 {
-            self.log.push((op, unit, a, b, c, [f[0], f[1], f[2]]));
+            self.log.push((op, crate::ids::UnitHandle::opt_u64(unit), a, b, c, [f[0], f[1], f[2]]));
             self.answers.iter().find(|e| e.0 == op).map_or(0, |e| e.1)
         }
     }
@@ -434,30 +461,30 @@ mod tests {
     #[test]
     fn the_owner_and_the_holder_are_released_before_they_change() {
         let sim_world = &mut crate::World::new();
-        let mut r = Rec { answers: vec![(Trace::Read(Query::Owner), 0x30)], ..Default::default() };
+        let mut r = Rec { answers: vec![(Trace::Linked(LinkedUnit::Owner), 0x30)], ..Default::default() };
         set_owner(&mut r, 1, 0x40, sim_world);
         assert_eq!(
             r.log.iter().map(|e| (e.0, e.2)).collect::<Vec<_>>(),
             [
-                (Trace::Read(Query::Owner), 0),
+                (Trace::Linked(LinkedUnit::Owner), 0),
                 (Trace::Dereference, 0x30),
                 (Trace::Link(Link::Owner), 0x40),
                 (Trace::ReferenceOther, 0x40)
             ]
         );
-        let mut r = Rec { answers: vec![(Trace::Read(Query::Owner), 0x40)], ..Default::default() };
+        let mut r = Rec { answers: vec![(Trace::Linked(LinkedUnit::Owner), 0x40)], ..Default::default() };
         set_owner(&mut r, 1, 0x40, sim_world);
-        assert_eq!(ops(&r), [Trace::Read(Query::Owner)]);
+        assert_eq!(ops(&r), [Trace::Linked(LinkedUnit::Owner)]);
         let mut r = Rec::default();
         set_owner(&mut r, 1, 0x40, sim_world);
-        assert_eq!(ops(&r), [Trace::Read(Query::Owner), Trace::Link(Link::Owner), Trace::ReferenceOther]);
-        let mut r = Rec { answers: vec![(Trace::Read(Query::Holder), 0x50)], ..Default::default() };
+        assert_eq!(ops(&r), [Trace::Linked(LinkedUnit::Owner), Trace::Link(Link::Owner), Trace::ReferenceOther]);
+        let mut r = Rec { answers: vec![(Trace::Linked(LinkedUnit::Holder), 0x50)], ..Default::default() };
         clear_holder(&mut r, 1, sim_world);
-        assert_eq!(ops(&r), [Trace::Read(Query::Holder), Trace::Dereference, Trace::Link(Link::Holder)]);
+        assert_eq!(ops(&r), [Trace::Linked(LinkedUnit::Holder), Trace::Dereference, Trace::Link(Link::Holder)]);
         assert_eq!(r.log[1].2, 0x50);
         let mut r = Rec::default();
         clear_holder(&mut r, 1, sim_world);
-        assert_eq!(ops(&r), [Trace::Read(Query::Holder), Trace::Link(Link::Holder)]);
+        assert_eq!(ops(&r), [Trace::Linked(LinkedUnit::Holder), Trace::Link(Link::Holder)]);
         let mut r = Rec::default();
         assert!(has_effect(&mut r, 1, 5, sim_world) && !has_effect(&mut r, 1, 6, sim_world));
         assert_eq!(r.templates, [1, 1, 2]);

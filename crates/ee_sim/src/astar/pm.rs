@@ -660,7 +660,7 @@ impl PathManager {
             destination,
             |world, _| {
                 let unit = super::pm_host::resolve_walker(world, id, unnamed);
-                crate::units::FinalRelease::take(world, UnitHandle::opt_u64(unit))
+                crate::units::FinalRelease::take(world, unit)
             },
             sim_world,
         );
@@ -804,7 +804,7 @@ impl PathManager {
                         let node = &mut manager.nodes[end - 1];
                         if let Some((id, unnamed)) = node.detach() {
                             let unit = super::pm_host::resolve_walker(world, id, unnamed);
-                            if let Some(last) = crate::units::FinalRelease::take(world, UnitHandle::opt_u64(unit)) {
+                            if let Some(last) = crate::units::FinalRelease::take(world, unit) {
                                 return Some(last);
                             }
                         }
@@ -872,7 +872,7 @@ impl PathManager {
         let n = node?;
         if let Some((id, unnamed)) = self.node_mut(n).detach() {
             let unit = super::pm_host::resolve_walker(world, id, unnamed);
-            if let Some(last) = crate::units::FinalRelease::take(world, UnitHandle::opt_u64(unit)) {
+            if let Some(last) = crate::units::FinalRelease::take(world, unit) {
                 return Some(Retirement::Node(n, last));
             }
         }
@@ -3765,7 +3765,7 @@ pub(crate) enum WaypointProbe {
 /// A partial path must not be extended while the manager is still
 /// computing its continuation. This read must also work during capture.
 pub(crate) fn pending_route(step: &crate::units::step::UnitStep<'_>) -> bool {
-    let unit = UnitHandle::from_u64(step.handle);
+    let unit = step.handle;
     step.world
         .path_manager
         .as_ref()
@@ -3781,7 +3781,7 @@ impl WaypointProbe {
             return None;
         }
         let manager = step.world.path_manager.as_mut()?.queues_mut()?;
-        let unit = UnitHandle::from_u64(step.handle);
+        let unit = step.handle;
         let done = QueueOp::IsPathDone(unit, step.id);
         let auto = QueueOp::HasAutoPath(unit, step.id);
         Some(match self {

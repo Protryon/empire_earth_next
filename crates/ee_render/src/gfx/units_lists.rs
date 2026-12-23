@@ -38,7 +38,7 @@ fn unit_record<'a>(
     unit: &'a EeGfxListUnit,
 ) -> EeGfxRenderUnit<'a> {
     let u = unit.head;
-    let object = graphics.and_then(|g| Gobj::of(g, u.source as usize));
+    let object = graphics.and_then(|g| Gobj::of(g, u.source));
     let animation = u.animation as usize;
     // the object's model and texture for the animation, its bar and record
     let (model, texture, bar, drawn, alpha_ref, object_opacity) = object
@@ -96,8 +96,7 @@ fn unit_record<'a>(
         has_sub_model_offset: u.has_sub_model_offset,
         second_full_opacity: u.second_full_opacity,
     };
-    let object2 = u.source2 as usize;
-    if let Some(second) = graphics.and_then(|g| Gobj::of(g, object2)) {
+    if let Some(second) = graphics.and_then(|g| Gobj::of(g, u.source2)) {
         second.read(|o| {
             r.model2 = EeGfxModel::loaded(o.mModel);
             r.texture2 = EeGfxTexture::loaded(o.mTexture);
@@ -110,7 +109,7 @@ fn unit_record<'a>(
 
 /// One placed map object as its passes read it (`ObjectRecord`).
 fn object_record(graphics: Option<&GraphicTable>, s: &EeGfxFillObject) -> EeGfxRenderObject {
-    let object = graphics.and_then(|g| Gobj::of(g, s.object as usize));
+    let object = graphics.and_then(|g| Gobj::of(g, s.object));
     let (model, texture, bar) = object.as_ref().map(|g| loaded_part(g, s.model_index as usize)).unwrap_or_default();
     let fields = object.as_ref().map_or_else(ee_data::tables::graphic_object_default, |g| *g.fields());
     EeGfxRenderObject {

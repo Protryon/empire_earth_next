@@ -3,10 +3,6 @@
 //! the scenario editor's creation, the mini map's texture, the data paths, the exit, the preferences, the
 //! WON object's release and the camera's grab.
 
-pub fn physics_post_init(owner: &crate::sim_world::WorldCell) {
-    owner.physics().post_init();
-}
-
 pub fn physics_init(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     owner.physics().init(sim_world);
 }
