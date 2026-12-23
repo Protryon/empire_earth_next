@@ -27,18 +27,6 @@ use ee_sim::geom::tags::EeGfxTagList;
 
 use crate::gfx::geffect_table::TestEffect;
 
-thread_local! {
-    static GRAPHIC: std::cell::Cell<GraphicObjectHandle> = const { std::cell::Cell::new(GraphicObjectHandle::NONE) };
-}
-
-pub(crate) fn unit_graphic(
-    _: &dyn ee_sim::world::game_hooks::GameWorld,
-    _unit: Option<UnitHandle>,
-    _: &ee_sim::World,
-) -> GraphicObjectHandle {
-    GRAPHIC.with(|g| g.get())
-}
-
 /// Independent unit arena for an effect scope. The graphics fixtures
 /// install their test objects in the shared session before opening the scope.
 pub(crate) struct TestArena(std::sync::Mutex<ee_sim::World>);
@@ -61,7 +49,7 @@ impl ee_sim::world::game_hooks::GameWorld for TestArena {
 }
 
 struct World<'a> {
-    graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
+    graphics: std::sync::Arc<crate::renderer::system::Graphics>,
     owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     session: std::sync::Arc<ee_sim::world::game_hooks::EffectResources>,
     token: ee_sim::world::WorldRead<'a>,
@@ -217,7 +205,6 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     });
     let unit_ids = vec![id0, id1];
     let unit_handles = vec![UnitHandle::from_u64(h0), UnitHandle::from_u64(h1)];
-    GRAPHIC.with(|g| g.set(graphic));
     let kept = graphic;
     World {
         graphics: crate::gfx::effect_obj::tests::stage(),
@@ -252,8 +239,7 @@ fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
 
 fn ask<'a>(w: &'a World, r: &'a std::cell::RefCell<EeGfxEffectHead>, unit: usize) -> Ask<'a> {
     Ask {
-        owner: w.owner,
-        refs: EeGfxEffectRefs { head: r, unit_graphic },
+        head: r,
         unit: EffectUnit {
             token: EffectScope { graphics: &w.graphics, world: &w.token, session: &w.session },
             handle: w.unit_handles[unit],

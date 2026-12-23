@@ -11,11 +11,12 @@ use ee_sim::geom::graphic_store::GraphicTable;
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
-use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, System};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::rfil::{EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPairs, PoolSlot};
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
 };
+use crate::renderer::system::System;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::model_handle::ModelHandle;
 
@@ -142,13 +143,7 @@ fn used_index(slot: Option<impl PoolSlot>, used: usize) -> Option<usize> {
 
 /// The frame's records and lists, then `scene` (its settings: the viewport, flags, window) with them, drawn
 /// (`labels`: the labels' pass, else the scene's), all in the graphics system the caller holds (`system`).
-pub fn draw_lists(
-    raster: &EeGfxRaster,
-    system: &mut System,
-    f: &EeGfxRfilFrame<'_>,
-    s: EeGfxUnitsScene<'_>,
-    labels: bool,
-) {
+pub fn draw_lists(system: &mut System, f: &EeGfxRfilFrame<'_>, s: EeGfxUnitsScene<'_>, labels: bool) {
     let units: Vec<EeGfxRenderUnit<'_>> = f.units.iter().map(|u| unit_record(f.graphics, u)).collect();
     let ghosts: Vec<EeGfxGhostRecord<'_>> = f
         .ghosts
@@ -194,8 +189,8 @@ pub fn draw_lists(
         ..s
     };
     if labels {
-        raster.drawn_in(system, false, |l| draw_labels(l, &s));
+        system.drawn(false, |l| draw_labels(l, &s));
     } else {
-        render_scene(&s, system, |g, draws, f| raster.drawn_in(g, draws, f));
+        render_scene(&s, system, |g, draws, f| g.drawn(draws, f));
     }
 }

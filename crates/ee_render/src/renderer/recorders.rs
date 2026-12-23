@@ -3,11 +3,11 @@
 //! the selection box). A block's draws are drawn at its end, the lines and the selection box at once, the bars and
 //! labels with the next [`System::flush_world2d`].
 //!
-//! The viewport is the frame's ([`FrameViewport`](crate::camera::FrameViewport)); what depends on the player's
-//! settings comes with the call ([`DrawView`]).
+//! The viewport is the frame's ([`FrameViewport`](crate::camera::FrameViewport)), and so are the player's settings
+//! ([`SceneSettings`]).
 
 use ee_base::math::types::GeRectangle;
-use ee_base::png::PngTexture;
+use ee_sim::geom::viewport::GeViewport;
 
 use super::effects::{EffectBatchKind, EffectVertex};
 use super::frame::{Rect, Rgba};
@@ -17,16 +17,17 @@ use super::system::System;
 use super::terrain::{scene_matrices, TerrainSampler};
 use super::textures::{TextureLoad, TextureStage};
 use super::world2d::{BarSlot, World2dAlign, World2dLabel};
-use super::{Pass, RecordTarget};
+use super::{Pass, RecordTarget, Renderer};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::raster::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, LabelFont};
+use crate::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, LabelFont};
+use crate::gfx::units::label_targets;
 use crate::model_cache::RenderEntries;
 
 /// The texture of the building placement's dotted lines.
 const DOTTED_LINE: &str = "textures\\DottedLine";
 
 /// How the player's settings show the models: the view's projection and their textures' sampling.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DrawView {
     pub orthographic: bool,
     pub sampler: TerrainSampler,
@@ -39,6 +40,18 @@ impl DrawView {
         let sampler = TerrainSampler { lod_bias: 0.0, ..TerrainSampler::for_settings(trilinear, filtering) };
         Self { orthographic, sampler }
     }
+}
+
+/// What the player's settings ask of a frame's 3D scene.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SceneSettings {
+    pub view: DrawView,
+    /// whether the units are lit
+    pub unit_lighting: bool,
+    /// how far the camera may zoom out: the fog's band widens with it
+    pub zoom_lock: f32,
+    /// where the fog starts, as a part of the view's distance, when a mod says it (None: the game's own band)
+    pub fog_start: Option<f32>,
 }
 
 fn pixels(r: &GeRectangle) -> [u32; 4] {
@@ -65,6 +78,13 @@ impl RecordTarget {
     }
 }
 
+impl Renderer {
+    /// The frame's camera as a model's walk culls and picks its details with it.
+    fn model_view(&self) -> ModelView {
+        ModelView::from_viewport(&self.media().camera.frame.snapshot(), self.scene_settings().view.orthographic)
+    }
+}
+
 impl System {
     /// Runs `pass` into the current frame's targets.
     pub fn run_pass(&mut self, pass: Pass) {
@@ -80,16 +100,30 @@ impl System {
         }
     }
 
+    /// `viewport` set for the 3D scene (its view rectangle and depth range) and, its rectangle, for the frame's clears.
+    pub fn set_scene_viewport(&mut self, viewport: &GeViewport) {
+        self.set_view(viewport.view_rectangle);
+        let (near, far) = (viewport.near_depth, viewport.far_depth);
+        self.renderer().scene_state_mut().set_viewport(viewport.view_rectangle, near, far);
+    }
+
+    /// The depths the frame's viewport draws between from now.
+    pub fn set_depth_range(&mut self, near: f32, far: f32) {
+        let viewport = self.renderer().media().camera.frame.set_depth_range(near, far);
+        self.set_scene_viewport(&viewport);
+    }
+
     // ---- the blocks
 
-    /// A scene block's recording begins: into `target` from now, with the frame's viewport and `view`.
-    pub fn begin_block(&mut self, target: RecordTarget, view: &DrawView) {
+    /// A scene block's recording begins: into `target` from now, with the frame's viewport and settings.
+    pub fn begin_block(&mut self, target: RecordTarget) {
         let viewport = self.renderer().media().camera.frame.snapshot();
         let r = self.renderer();
         r.set_recording(target);
         if r.recording() != target {
             return;
         }
+        let view = r.scene_settings().view;
         let pixels = pixels(&viewport.view_rectangle);
         let matrices = scene_matrices(&viewport, view.orthographic);
         let Some(f) = r.frame_mut() else { return };
@@ -151,17 +185,17 @@ impl System {
     // ---- the models
 
     /// A model's draw with `detail`: recorded into the block in progress, else drawn now by itself.
-    pub fn draw_model(&mut self, model: EeGfxModel, detail: f32, view: &DrawView) {
+    pub fn draw_model(&mut self, model: EeGfxModel, detail: f32) {
         if model.is_null() {
             return;
         }
         let target = self.renderer().recording();
         if target != RecordTarget::None {
-            self.record_model(model, detail, view.orthographic, target);
+            self.record_model(model, detail, target);
             return;
         }
-        self.models_view(view);
-        self.record_model(model, detail, view.orthographic, RecordTarget::Models);
+        self.models_view();
+        self.record_model(model, detail, RecordTarget::Models);
         self.draw_recorded_models();
     }
 
@@ -173,16 +207,15 @@ impl System {
         mut draw: ModelDrawState,
         texture: EeGfxTexture,
         detail: f32,
-        view: &DrawView,
     ) {
         let EeGfxModel::Built(id) = model else { return };
         if draw.materials.is_empty() && !texture.is_none() {
             draw.materials
                 .push(MaterialDrawOverride { texture: Some(texture.material()), ..MaterialDrawOverride::default() });
         }
-        self.models_view(view);
-        let camera = ModelView::from_viewport(&self.renderer().media().camera.frame.snapshot(), view.orthographic);
+        self.models_view();
         let r = self.renderer();
+        let camera = r.model_view();
         let state = r.model_state();
         r.built_models_mut().set_draw_state(id, draw);
         r.record_built_for(RecordTarget::Models, id, &camera, detail, state);
@@ -190,9 +223,11 @@ impl System {
     }
 
     /// The camera, viewport and sampling of the models drawn outside a block.
-    fn models_view(&mut self, view: &DrawView) {
-        let viewport = self.renderer().media().camera.frame.snapshot();
-        if let Some(f) = self.renderer().frame_mut() {
+    fn models_view(&mut self) {
+        let r = self.renderer();
+        let viewport = r.media().camera.frame.snapshot();
+        let view = r.scene_settings().view;
+        if let Some(f) = r.frame_mut() {
             (f.models.camera_inverse, f.models.camera_to_clip) = scene_matrices(&viewport, view.orthographic);
             f.models.viewport = pixels(&viewport.view_rectangle);
             f.model_sampler = view.sampler;
@@ -205,9 +240,9 @@ impl System {
         }
     }
 
-    fn record_model(&mut self, model: EeGfxModel, detail: f32, orthographic: bool, target: RecordTarget) {
+    fn record_model(&mut self, model: EeGfxModel, detail: f32, target: RecordTarget) {
         let r = self.renderer();
-        let view = ModelView::from_viewport(&r.media().camera.frame.snapshot(), orthographic);
+        let view = r.model_view();
         let state = r.model_state();
         let handle = match model {
             // a model built in Rust is the renderer's: its draw is recorded from its table
@@ -259,21 +294,14 @@ impl System {
         self.renderer().push_bar_slot(slot);
     }
 
-    /// The building placement's dotted lines, drawn now, from the texture coordinate `start_u` to `end_u`. `picture`
-    /// reads the dots' texture when it is not loaded yet.
-    pub fn draw_placement_lines(
-        &mut self,
-        lines: &[EeGfxScreenLine],
-        start_u: f32,
-        end_u: f32,
-        picture: impl FnOnce(&str) -> Option<PngTexture>,
-    ) {
+    /// The building placement's dotted lines, drawn now, from the texture coordinate `start_u` to `end_u`.
+    pub fn draw_placement_lines(&mut self, lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) {
         self.world2d_view();
         let r = self.renderer();
         let textures = r.texture_library().clone();
         if let Some(frame) = r.frame_mut() {
             let load = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
-            let dots = textures.named(DOTTED_LINE, load, || picture(DOTTED_LINE));
+            let dots = textures.named(DOTTED_LINE, load, || textures.picture(DOTTED_LINE));
             for l in lines {
                 let (start, end) = ([l.start.x, l.start.y], [l.end.x, l.end.y]);
                 frame.world2d.push_placement_line(start, end, rgba(l.color), start_u, end_u, dots);
@@ -324,6 +352,21 @@ impl System {
         }
     }
 
+    /// A text over the scene (the 3D goal's): Tahoma 10, clipped to the scene's view.
+    pub fn record_scene_text(&mut self, text: &[u8], at: (f32, f32), color: EeGfxColor) {
+        let view = self.renderer().scene_state().view_rectangle;
+        self.record_label(text, at, color, LabelFont::Tahoma10, &[view]);
+    }
+
+    /// A unit's label, in the clips `label_targets` gives for its height: the main game form's view and strip, or the
+    /// scenario editor's view (none under the free camera).
+    pub fn record_unit_label(&mut self, l: &EeGfxLabel<'_>) {
+        let free_camera = self.renderer().media().camera.free();
+        let rects = [*l.view, *l.strip];
+        let clips = label_clips(&rects, l.y, f32::from(l.font.height()), l.bottom, free_camera);
+        self.record_label(l.text, (l.x, l.y), l.color, l.font, clips);
+    }
+
     /// The lasso's selection box (four shadow edges, then four foreground edges, each `[x0, y0, x1, y1]`), drawn now.
     pub fn draw_selection_box(&mut self, segments: &[[f32; 4]; 8]) {
         if let Some(f) = self.renderer().frame_mut() {
@@ -339,6 +382,16 @@ impl System {
         if let Some(frame) = r.frame_mut() {
             frame.world2d.viewport = Some(pixels);
         }
+    }
+}
+
+/// A label crossing the boundary is drawn once in each clip, in view then strip order.
+fn label_clips(rects: &[GeRectangle; 2], y: f32, height: f32, bottom: f32, free_camera: bool) -> &[GeRectangle] {
+    match label_targets(y, height, bottom, free_camera) {
+        1 | 4 => &rects[..1],
+        2 => &rects[1..],
+        3 => rects,
+        _ => &[],
     }
 }
 

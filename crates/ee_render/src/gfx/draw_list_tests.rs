@@ -1,5 +1,11 @@
 use super::*;
 use crate::gfx::raster::LogRaster;
+use crate::media::GameMedia;
+use crate::renderer::system::Graphics;
+use crate::renderer::texture_files::TexturePack;
+use crate::renderer::textures::{TextureLibrary, TextureSource};
+use ee_base::png::{PngFrame, PngTexture};
+use std::sync::Arc;
 
 fn reads() -> SceneReads {
     let x = LogRaster::default();
@@ -10,10 +16,7 @@ fn reads() -> SceneReads {
 
 #[test]
 fn the_getters_follow_the_lists_own_changes() {
-    let mut l = DrawList::new(
-        Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() },
-        reads(),
-    );
+    let mut l = DrawList::new(Resources::Log { tables: Default::default(), vertices: Vec::new() }, reads());
     assert!(!l.get_fog());
     l.set_fog(true);
     l.set_zbuffer(ZBufferMode::TestAndWrite);
@@ -29,10 +32,7 @@ fn the_getters_follow_the_lists_own_changes() {
 
 #[test]
 fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
-    let mut l = DrawList::new(
-        Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() },
-        reads(),
-    );
+    let mut l = DrawList::new(Resources::Log { tables: Default::default(), vertices: Vec::new() }, reads());
     l.set_fog(true);
     l.lighting(EeGfxLighting::FogOff);
     assert!(!l.get_fog());
@@ -43,8 +43,7 @@ fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
 fn the_fog_factor_is_the_pickers_and_turns_the_fog_off() {
     let mut r = reads();
     r.state.set_fog_range(10.0, 20.0);
-    let mut l =
-        DrawList::new(Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() }, r);
+    let mut l = DrawList::new(Resources::Log { tables: Default::default(), vertices: Vec::new() }, r);
     let at = Ge3DPoint::new(0.0, 15.0, 0.0);
     // no fog: 1, the state left as it is
     l.set_fog(true);
@@ -115,35 +114,17 @@ fn replayed_texts_end_at_their_first_nul() {
     assert_eq!(visible_text(b""), b"");
 }
 
-/// A raster table whose replay calls do nothing and whose reads answer defaults.
-fn quiet_table() -> EeGfxRaster {
-    EeGfxRaster {
-        lighting: |_, _| {},
-        model_draw: |_, _, _| {},
-        depth_range: |_, _, _| {},
-        frame_view: |_| (GeViewport::default(), false),
-        draw_text: |_, _, _, _, _| {},
-        load_texture: |_, _, _| EeGfxTexture::NONE,
-        screen_line: |_, _, _, _, _, _, _| {},
-        texture_32bit: || true,
-        bar_set: |_, _, _, _| {},
-        bar_draw: |_, _| {},
-        screen_lines: |_, _, _, _| {},
-        label: |_, _| {},
-        camera_inverse: |_| GeTransformation::IDENTITY,
-        batch_draw: |_, _, _, _| {},
-        can_modulate_alpha: || true,
-        lighting_inputs: |_| EeGfxLightingInputs::default(),
-    }
+fn held<R>(f: impl FnOnce(&mut System) -> R) -> R {
+    Graphics::new(GameMedia::default()).access(f)
 }
 
 #[test]
 fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
-    crate::gfx::raster::no_system::held(|system| {
+    held(|system| {
         let camera = crate::renderer::scene_state::SceneCamera { yaw: 0.5, pitch: -0.25, ..Default::default() };
         let scene = system.renderer().scene_state_mut();
         (scene.culling, scene.camera) = (CullMode::Ccw, camera);
-        let (culling, model, count, turned) = quiet_table().drawn_in(system, true, |l| {
+        let (culling, model, count, turned) = system.drawn(true, |l| {
             let model = l.create_model(ModelCounts { polygons: 2, vertices: 4 }, "held", 1);
             l.set_alpha_ref(0.5);
             l.set_fog(true);
@@ -163,8 +144,8 @@ fn replay_keeps_typed_states_and_their_device_values() {
     use crate::renderer::lights::SceneLights;
     use crate::renderer::models::Blend;
 
-    crate::gfx::raster::no_system::held(|system| {
-        quiet_table().drawn_in(system, true, |list| {
+    held(|system| {
+        system.drawn(true, |list| {
             list.set_culling(CullMode::Cw);
             list.set_blending(BlendFactor::InvDestAlpha, BlendFactor::DestColor);
             list.set_zbuffer(ZBufferMode::TestAndWrite);
@@ -180,18 +161,33 @@ fn replay_keeps_typed_states_and_their_device_values() {
     });
 }
 
+/// One white pixel for a picture named "dot".
+struct Dot;
+
+impl TextureSource for Dot {
+    fn pack(&self) -> TexturePack {
+        TexturePack::default()
+    }
+    fn read(&self, file: &str) -> Option<PngTexture> {
+        let dot = PngFrame { width: 1, height: 1, channels: 4, pixels: vec![255; 4] };
+        (file == "dot").then(|| PngTexture { width: 1, height: 1, frames: vec![dot] })
+    }
+    fn picture(&self, _: &str) -> Option<PngTexture> {
+        None
+    }
+}
+
 #[test]
-fn frame_texture_load_uses_the_held_library() {
-    let mut table = quiet_table();
-    table.load_texture = |library, name, _| {
-        assert_eq!(format!("{library:p}"), name);
-        EeGfxTexture::NONE
-    };
-    crate::gfx::raster::no_system::held(|system| {
-        let expected = format!("{:p}", system.renderer().media().textures.as_ref());
-        table.drawn_in(system, false, |list| {
-            let _ = list.load_texture(&expected, &Default::default());
+fn a_frame_s_textures_are_loaded_into_the_held_library() {
+    let textures = Arc::new(TextureLibrary::new(Box::new(Dot)));
+    Graphics::new(GameMedia { textures: textures.clone(), ..GameMedia::default() }).access(|system| {
+        let (dot, missing) = system.drawn(false, |list| {
+            let load = EeGfxTextureLoad::default();
+            (list.load_texture("dot", &load), list.load_texture("dash", &load))
         });
+        assert!(missing.is_none());
+        let dot = dot.material().expect("the dot");
+        assert_eq!(textures.animated().use_loaded("dot"), Some(dot.texture));
     });
 }
 
@@ -199,13 +195,13 @@ fn frame_texture_load_uses_the_held_library() {
 fn frame_media_is_read_from_the_held_renderer() {
     use crate::gfx::{ro_terrain, shadows};
 
-    crate::gfx::raster::no_system::held(|system| {
+    held(|system| {
         let (cloud, star) = ro_terrain::sky_textures(system);
         assert!(cloud.is_none() && star.is_none());
-        let quad = quiet_table().drawn_in(system, false, shadows::create_shadow_model);
+        let quad = system.drawn(false, shadows::create_shadow_model);
         assert!(matches!(quad, EeGfxModel::Built(_)));
         assert_eq!(shadows::shadow_model(system), quad);
-        quiet_table().drawn_in(system, false, shadows::release_shadow_model);
+        system.drawn(false, shadows::release_shadow_model);
         assert_eq!(shadows::shadow_model(system), EeGfxModel::NULL);
     });
 }
@@ -213,5 +209,27 @@ fn frame_media_is_read_from_the_held_renderer() {
 #[test]
 #[should_panic(expected = "locked again")]
 fn a_lock_inside_a_held_system_fails_the_test() {
-    crate::gfx::raster::no_system::held(|_| crate::gfx::raster::Graphics::default().access(|_| ()));
+    let graphics = Graphics::new(GameMedia::default());
+    graphics.access(|_| graphics.access(|_| ()));
+}
+
+#[test]
+fn the_list_keeps_bar_updates_line_batches_and_texts_for_the_replay() {
+    let mut list = DrawList::unread(Resources::Live);
+    let color = EeGfxColor::default();
+    list.bar_set(BarSlot::Back, None, Some(&[color; 4]));
+    list.bar_draw(BarSlot::Fill);
+    list.screen_lines(&[EeGfxScreenLine::default(); 2], 0.25, 0.75);
+    list.draw_text(0.0, 0.0, "goal\0tail", color);
+    let view = GeRectangle::default();
+    let strip = GeRectangle { top: 20.0, ..view };
+    list.label(b"unit\0tail", 0.0, 0.0, color, LabelFont::Tahoma10, &view, &strip, 0.0);
+    let items = list.items();
+    assert!(matches!(items[0], DrawItem::BarSet { slot: BarSlot::Back, rect: None, colors: Some(_) }));
+    assert!(matches!(items[1], DrawItem::BarDraw(BarSlot::Fill)));
+    assert!(matches!(&items[2], DrawItem::ScreenLines { lines, start_u, end_u }
+        if lines.len() == 2 && (*start_u, *end_u) == (0.25, 0.75)));
+    assert!(matches!(&items[3], DrawItem::Text { text, .. } if text == "goal\0tail"));
+    assert!(matches!(&items[4], DrawItem::Label { text, view, strip, .. }
+        if text == b"unit\0tail" && (view.top, strip.top) == (0.0, 20.0)));
 }

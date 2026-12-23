@@ -43,6 +43,7 @@ pub mod effect_farm;
 #[cfg(test)]
 mod effect_file_mock;
 pub mod effect_follow;
+pub mod effect_game;
 pub mod effect_glow;
 pub mod effect_hurricane;
 pub mod effect_icon;
@@ -62,6 +63,7 @@ pub mod effect_rising;
 pub mod effect_shockwave;
 pub mod effect_shot;
 pub mod effect_smoke;
+mod effect_sound;
 pub mod effect_sprite;
 pub mod effect_state;
 pub mod effect_storm;
@@ -74,6 +76,7 @@ pub mod effect_volcano;
 pub mod effect_vortex;
 pub mod effect_wall;
 pub mod effect_weather;
+pub mod effect_world;
 pub mod effects;
 pub mod farm;
 pub mod ffi_mesh;
@@ -83,6 +86,7 @@ pub mod game_scene;
 #[cfg(test)]
 pub(crate) mod geffect_table;
 pub mod goal_markers;
+mod goal_reads;
 pub mod gobj_media;
 #[cfg(test)]
 mod golden_beam;

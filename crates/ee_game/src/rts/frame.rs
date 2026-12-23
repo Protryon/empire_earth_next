@@ -1,6 +1,7 @@
 //! Frame lifecycle on the wgpu renderer (docs/progress/renderer-simplification-plan.md R2–R4): each frame begins
 //! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets.
 
+use ee_render::renderer::recorders::{DrawView, SceneSettings};
 use ee_render::renderer::system::{log_line, System};
 
 /// The graphics thread's frame begins. A map destroyed since the last frame has its dynamic/procedural CPU/GPU
@@ -14,8 +15,19 @@ pub fn begin(g: &mut System) {
     if released {
         r.clear_dynamic_meshes();
     }
+    r.set_scene_settings(scene_settings());
     let size = r.last_size();
     r.begin_frame(size);
+}
+
+/// What the player's settings ask of the 3D scene now.
+fn scene_settings() -> SceneSettings {
+    crate::gamecpp::global_objects::with_settings(|p| SceneSettings {
+        view: DrawView::for_settings(p.mB5D6, p.mTrilinearFilter, p.mTextureFiltering as u32),
+        unit_lighting: p.mUnitLighting,
+        zoom_lock: p.mZoomLock,
+        fog_start: crate::mods::active().camera.fog_start,
+    })
 }
 
 /// The frame ends: the renderer's stats line when one is due (`EE_RENDER_STATS`).

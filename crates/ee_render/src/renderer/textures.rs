@@ -10,6 +10,7 @@ use std::sync::Arc;
 use super::ids::{Id, Table};
 use super::models::{AddressMode, StageOp};
 use super::texture_files::{self, TextureFiles, TexturePack, TextureRequest};
+use crate::gfx::raster::EeGfxTextureLoad;
 use crate::holder::{Held, Holder};
 
 /// An RGBA image, 8 bits a channel, top row first.
@@ -455,6 +456,18 @@ pub struct TextureTables {
 pub struct TextureLibrary {
     tables: parking_lot::Mutex<TextureTables>,
     holder: Holder,
+    /// Where [`TextureLibrary::load`] finds the pictures; none finds nothing.
+    source: Option<Box<dyn TextureSource>>,
+}
+
+/// Where the game's pictures are.
+pub trait TextureSource: Send + Sync {
+    /// The texture pack the player's settings ask for now.
+    fn pack(&self) -> TexturePack;
+    /// The picture in `file`, exactly this name.
+    fn read(&self, file: &str) -> Option<ee_base::png::PngTexture>;
+    /// The picture `name`, or the one with its file name alone.
+    fn picture(&self, name: &str) -> Option<ee_base::png::PngTexture>;
 }
 
 /// Part of the texture tables, held by this thread until dropped.
@@ -485,9 +498,35 @@ impl TextureLibrary {
         TexturesHeld { _holder: self.holder.mark(), held }
     }
 
+    /// No textures yet, the pictures in `source`.
+    pub fn new(source: Box<dyn TextureSource>) -> Self {
+        Self { source: Some(source), ..Self::default() }
+    }
+
+    /// The animated texture `name` (a game texture name, as `textures\fx_cloudtexture`) loaded as `load` asks, sampled
+    /// with its stage. Its files and loads are [`texture_files::texture_files`]' choice in the library's pictures with
+    /// the player's texture pack; a name loaded before and not released by all its users is the same texture (its first
+    /// load decides its files), its stage set again. Each load is a use [`TextureLibrary::release`] gives back. None
+    /// when its file is not found.
+    pub fn load(&self, name: &str, load: &EeGfxTextureLoad) -> Option<AnimatedTextureId> {
+        let source = self.source.as_ref()?;
+        self.load_animated(name, load.stage, &load.request, || source.pack(), |file| source.read(file))
+    }
+
+    /// One use of a texture [`TextureLibrary::load`] loaded given back: after its last, its name is loaded again by
+    /// the next load.
+    pub fn release(&self, texture: AnimatedTextureId) {
+        self.animated().release_loaded(texture);
+    }
+
+    /// The picture `name` as its file has it, for a caller that decodes it itself.
+    pub fn picture(&self, name: &str) -> Option<ee_base::png::PngTexture> {
+        self.source.as_ref()?.picture(name)
+    }
+
     /// Load a model texture. The read which chooses the pack and counts the frames has already
     /// decoded every PNG. Keep those pixels and build MIP chains without blocking draws.
-    pub fn load_animated(
+    fn load_animated(
         &self,
         name: &str,
         stage: TextureStage,

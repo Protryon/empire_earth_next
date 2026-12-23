@@ -1116,7 +1116,7 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
             let scope = WorldScope::outputs(sim_world);
             m.update(
                 scope.token(),
-                crate::gamecpp::fx_world::with_display(units.effect_tick(sim_world), sim_world),
+                ee_render::gfx::effect_world::shown(units.effect_tick(sim_world), sim_world),
                 sim_world,
             )
         });

@@ -9,19 +9,41 @@ use crate::renderer::gltf_mesh::{LoadedModel, LoadedNode};
 use crate::renderer::model_store::ModelStore;
 use crate::renderer::models::{MeshData, MeshKey, MeshTable};
 use crate::renderer::system::Graphics;
+use crate::renderer::texture_files::TexturePack;
+use crate::renderer::textures::{TextureLibrary, TextureSource};
 use crate::renderer::FrameDesc;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
+use ee_base::png::{PngFrame, PngTexture};
+use std::sync::Arc;
 
 const VIEW: GeRectangle = GeRectangle { left: 10.0, top: 20.0, right: 110.0, bottom: 70.0 };
 const RED: EeGfxColor = EeGfxColor { red: 1.0, green: 0.0, blue: 0.0 };
 
+/// One white pixel for the placement's dots, no other picture.
+struct Dots;
+
+impl TextureSource for Dots {
+    fn pack(&self) -> TexturePack {
+        TexturePack::default()
+    }
+    fn read(&self, _: &str) -> Option<PngTexture> {
+        None
+    }
+    fn picture(&self, name: &str) -> Option<PngTexture> {
+        let dot = PngFrame { width: 1, height: 1, channels: 4, pixels: vec![255; 4] };
+        (name == DOTTED_LINE).then(|| PngTexture { width: dot.width, height: dot.height, frames: vec![dot] })
+    }
+}
+
 /// `f` in a system with a frame begun and the view rectangle [`VIEW`].
 fn in_a_frame(f: impl FnOnce(&mut System)) {
-    let media = GameMedia::default();
+    let media = GameMedia { textures: Arc::new(TextureLibrary::new(Box::new(Dots))), ..GameMedia::default() };
     let mut viewport = media.camera.frame.snapshot();
     viewport.view_rectangle = VIEW;
     media.camera.frame.publish(viewport);
     Graphics::new(media).access(|g| {
+        let settings = SceneSettings { view: view(), unit_lighting: true, zoom_lock: 1.0, fog_start: None };
+        g.renderer().set_scene_settings(settings);
         g.renderer().begin_frame((128, 128));
         f(g);
     });
@@ -68,9 +90,9 @@ fn a_model_is_recorded_into_the_block_in_progress() {
     in_a_frame(|g| {
         let model = triangle(g);
         for target in [RecordTarget::Shadows, RecordTarget::Models, RecordTarget::Effects] {
-            g.begin_block(target, &view());
+            g.begin_block(target);
             assert_eq!(g.renderer().recording(), target);
-            g.draw_model(model, 1.0, &view());
+            g.draw_model(model, 1.0);
             let f = frame(g);
             let blocks = [
                 (RecordTarget::Shadows, &f.shadows.draws, f.shadows.sampler),
@@ -98,9 +120,9 @@ fn a_model_is_recorded_into_the_block_in_progress() {
 fn a_model_outside_a_block_is_one_of_the_models() {
     in_a_frame(|g| {
         let model = triangle(g);
-        g.draw_model(EeGfxModel::None, 1.0, &view());
+        g.draw_model(EeGfxModel::None, 1.0);
         assert!(frame(g).models.pieces.is_empty());
-        g.draw_model(model, 1.0, &view());
+        g.draw_model(model, 1.0);
         let f = frame(g);
         assert_eq!((f.models.pieces.len(), f.models.viewport), (1, [10, 20, 100, 50]));
         assert_eq!(f.model_sampler, view().sampler);
@@ -113,7 +135,7 @@ fn a_model_s_own_state_gives_way_to_the_caller_s() {
     in_a_frame(|g| {
         let model = triangle(g);
         let draw = ModelDrawState { scale: 1.5, ..ModelDrawState::default() };
-        g.draw_model_with_state(model, draw, EeGfxTexture::NONE, 1.0, &view());
+        g.draw_model_with_state(model, draw, EeGfxTexture::NONE, 1.0);
         assert_eq!(frame(g).models.pieces.len(), 1);
         let EeGfxModel::Built(id) = model else { unreachable!() };
         let set = g.renderer().built_models_mut().draw_state(id).expect("the model");
@@ -127,11 +149,11 @@ fn quads_are_recorded_in_the_effects_block_only() {
         let quad = [EffectVertex::default(); 4];
         let batch = EffectBatchKind::GroundBlended;
         g.record_batch(batch, &quad, EeGfxTexture::NONE);
-        g.begin_block(RecordTarget::Models, &view());
+        g.begin_block(RecordTarget::Models);
         g.record_batch(batch, &quad, EeGfxTexture::NONE);
         g.end_block(RecordTarget::Models);
         assert!(frame(g).effects.batches.is_empty());
-        g.begin_block(RecordTarget::Effects, &view());
+        g.begin_block(RecordTarget::Effects);
         g.record_batch(batch, &quad[..3], EeGfxTexture::NONE);
         assert!(frame(g).effects.batches.is_empty(), "less than a quad");
         g.record_batch(batch, &quad, EeGfxTexture::NONE);
@@ -154,18 +176,15 @@ fn bars_lines_labels_and_the_selection_box_are_the_2d_over_the_world() {
 
         let line =
             EeGfxScreenLine { color: RED, start: Ge2DPoint { x: 1.0, y: 2.0 }, end: Ge2DPoint { x: 3.0, y: 4.0 } };
-        let mut asked = Vec::new();
-        g.draw_placement_lines(&[line; 2], 0.25, 0.75, |name| {
-            asked.push(name.to_owned());
-            None
-        });
-        assert_eq!(asked, [DOTTED_LINE]);
+        g.draw_placement_lines(&[line; 2], 0.25, 0.75);
         g.draw_selection_box(&[[1.0, 2.0, 3.0, 4.0]; 8]);
         g.draw_effect_line([5.0, 6.0], [7.0, 8.0], (1.0, 0.5));
         let lines = &frame(g).world2d.lines;
         assert_eq!(lines.len(), 2 + 8 + 1);
         assert_eq!((lines[0].start, lines[0].end, lines[0].start_color), ([1.0, 2.0], [3.0, 4.0], red));
         assert_eq!((lines[0].uv_start[0], lines[0].uv_end[0]), (0.25, 0.75));
+        assert_eq!(lines[0].texture, lines[1].texture);
+        assert!(lines[0].texture.is_some() && lines[2].texture.is_none(), "the placement's lines are dotted");
         assert_eq!((lines[10].start, lines[10].end, lines[10].blended), ([5.0, 6.0], [7.0, 8.0], true));
 
         g.record_label(b"", (1.0, 2.0), RED, LabelFont::Tahoma12, &[VIEW]);
@@ -179,15 +198,54 @@ fn bars_lines_labels_and_the_selection_box_are_the_2d_over_the_world() {
 }
 
 #[test]
+fn labels_clip_against_the_view_strip_or_both() {
+    let view = GeRectangle::default();
+    let strip = GeRectangle { top: 100.0, ..view };
+    let rects = [view, strip];
+    assert_eq!(label_clips(&rects, 87.0, 12.0, 100.0, false), &[view]);
+    assert_eq!(label_clips(&rects, 88.0, 12.0, 100.0, false), &rects);
+    assert_eq!(label_clips(&rects, 112.0, 12.0, 100.0, false), &rects);
+    assert_eq!(label_clips(&rects, 113.0, 12.0, 100.0, false), &[strip]);
+    assert_eq!(label_clips(&rects, 113.0, 12.0, 100.0, true), &[view]);
+}
+
+#[test]
+fn a_scene_text_is_clipped_to_the_scene_s_view_and_the_depth_range_is_the_frame_s() {
+    in_a_frame(|g| {
+        let viewport = g.renderer().media().camera.frame.snapshot();
+        g.set_scene_viewport(&viewport);
+        g.record_scene_text(b"goal", (1.0, 2.0), RED);
+        let l = &frame(g).world2d.labels[0];
+        assert_eq!((l.font_height, l.clips.as_slice()), (10, &[rect(&VIEW)][..]));
+        g.set_depth_range(0.25, 0.5);
+        let frame = g.renderer().media().camera.frame.snapshot();
+        assert_eq!((frame.near_depth, frame.far_depth, frame.view_rectangle), (0.25, 0.5, VIEW));
+    });
+}
+
+#[test]
+fn the_scene_s_fog_is_the_settings_and_the_frame_s_viewport_s() {
+    in_a_frame(|g| {
+        let rear = g.renderer().media().camera.frame.snapshot().rear_clipping_distance;
+        let fog = g.renderer().scene_fog().expect("a fog in perspective");
+        assert_eq!((fog.0, fog.1), (rear - 8.0, rear), "a band of 4 and 4 a zoom lock");
+        let mut settings = g.renderer().scene_settings();
+        settings.view.orthographic = true;
+        g.renderer().set_scene_settings(settings);
+        assert_eq!(g.renderer().scene_fog(), None);
+    });
+}
+
+#[test]
 fn without_a_frame_nothing_is_recorded() {
     Graphics::new(GameMedia::default()).access(|g| {
         let model = triangle(g);
-        g.begin_block(RecordTarget::Effects, &view());
+        g.begin_block(RecordTarget::Effects);
         assert_eq!(g.renderer().recording(), RecordTarget::None);
-        g.draw_model(model, 1.0, &view());
+        g.draw_model(model, 1.0);
         g.record_batch(EffectBatchKind::CameraAdditive, &[EffectVertex::default(); 4], EeGfxTexture::NONE);
         g.record_bar(BarSlot::Back);
-        g.draw_placement_lines(&[], 0.0, 1.0, |_| panic!("no picture is asked for"));
+        g.draw_placement_lines(&[], 0.0, 1.0);
         g.draw_effect_line([0.0; 2], [1.0; 2], (1.0, 1.0));
         g.record_label(b"goal", (0.0, 0.0), RED, LabelFont::Tahoma10, &[]);
         g.draw_selection_box(&[[0.0; 4]; 8]);

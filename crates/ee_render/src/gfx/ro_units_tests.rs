@@ -241,7 +241,7 @@ fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_fog_put_back() {
     let mut f = Frame::new(vec![u]);
     let s = f.scene();
     let l = s.lists();
-    let mut x = LogRaster { fog: false, can_modulate: false, ..LogRaster::default() };
+    let mut x = LogRaster { fog: false, ..LogRaster::default() };
     x.fog_attributes.kind = 3;
     x.drawn(true, |d| {
         draw_unit_models(d, &s, &l, l.units0);
@@ -263,7 +263,8 @@ fn the_scene_skips_the_rings_and_bars_in_cinematics() {
     s.draw_effects = &effects;
     let mut x = LogRaster { alpha_ref: 0.75, ..LogRaster::default() };
     // in a held system, which nothing in the scene may lock again
-    crate::gfx::raster::no_system::held(|g| render_scene(&s, g, |_, draws, f| x.drawn(draws, f)));
+    crate::renderer::system::Graphics::new(Default::default())
+        .access(|g| render_scene(&s, g, |_, draws, f| x.drawn(draws, f)));
     assert!(!x.calls.iter().any(|c| c.starts_with("depth")));
     assert_eq!(x.calls.last().unwrap(), "alpharef 0.75");
     assert_eq!(*log.borrow(), ["effects"]);

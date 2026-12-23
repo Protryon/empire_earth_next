@@ -60,7 +60,7 @@ pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
 /// of allocating one. Run them synchronously in the manager's creation order.
 fn place_decal(token: EffectScope<'_>, request: &EffectRequest, sim_world: &mut ee_sim::World) {
     use crate::gfx::effect_obj;
-    let visibility = (token.effects().world().answers2d.effect_visibility)();
+    let visibility = token.effects().game().visibility();
     let Some(effect) = request.graphic_id() else { return };
     if !visibility.battlefield {
         return;

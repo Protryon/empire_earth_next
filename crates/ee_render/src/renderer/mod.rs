@@ -115,6 +115,8 @@ pub struct Renderer {
     scene_lights: lights::SceneLights,
     /// the 3D scene's draw state (the render states, ambient, fog, depth range and water clock the 3D draws set)
     scene_state: scene_state::SceneState,
+    /// what the player's settings ask of the frame's 3D scene
+    scene_settings: recorders::SceneSettings,
     /// what the 3D scene keeps between frames
     game_scene: crate::gfx::game_scene::GameScene,
     /// the render fill's capture (`EE_RENDER_CAPTURE`)
@@ -167,6 +169,15 @@ impl Renderer {
     /// The session resources backing this renderer's raster tables.
     pub fn media(&self) -> &crate::media::GameMedia {
         &self.media
+    }
+
+    /// What the player's settings ask of the 3D scene from now (the game says it when a frame begins).
+    pub fn set_scene_settings(&mut self, settings: recorders::SceneSettings) {
+        self.scene_settings = settings;
+    }
+
+    pub fn scene_settings(&self) -> recorders::SceneSettings {
+        self.scene_settings
     }
 
     /// Drops dynamic/procedural model descriptions and their CPU/GPU meshes on map teardown while keeping persistent

@@ -720,14 +720,15 @@ pub(crate) fn delete_unit(unit: usize, sim_world: &mut ee_sim::World) {
 /// in Rust (R4.5b step 3): its mesh, material 0's ranges, its bounding volumes.
 pub(crate) fn arrow_mesh_model(graphics: &ee_render::renderer::system::Graphics) -> ee_render::gfx::raster::EeGfxModel {
     use ee_render::renderer::built_models::ModelCounts;
-    crate::gamecpp::ro_raster::media(graphics, |x| {
+    let build = |x: &mut ee_render::gfx::draw_list::DrawList| {
         let model = x.create_model(ModelCounts { polygons: 2, vertices: 4 }, "Unit Direction Model", 1);
         let (vertices, triangles) = crate::input::command_units_calls::arrow_mesh();
         x.store_mesh(model, &vertices, &triangles);
         x.material_ranges(model, 2, 4);
         x.model_bounds(model);
         model
-    })
+    };
+    graphics.access(|g| g.drawn(false, build))
 }
 /// The time an improvement takes: its first one of the unit's type, or a later one.
 pub(crate) fn pt_improvement_time(unit: UnitHandle, improvement: u32, sim_world: &ee_sim::World) -> i32 {
@@ -810,7 +811,7 @@ fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>, sim_world:
 /// A missing model has no aim point.
 fn cursor_model(ctx: &CursorRead, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
     let target = ctx.target_handle(sim_world);
-    let object = crate::gamecpp::gameops_direct::unit_model_in(target, sim_world);
+    let object = ee_sim::units::uu_body::unit_graphic(sim_world, UnitHandle::from_raw(target));
     crate::preload_media::graphic_default_point(object.raw(), sim_world)
 }
 

@@ -3,7 +3,7 @@
 //! centre every time 2 while it rises), holds for the duration and sinks again. Its mesh is a Rust list the record
 //! owns (`volcano.mesh`, freed with the record). The host's `volcano_build` shapes it over the terrain and places the
 //! effect (`BuildModel`); the queue stores it in the model. The queue's morph reads and writes the model's vertices through the
-//! raster table (`vertex_count`, `vertex_point`, `set_vertex_point`, `model_bounds`, `model_normals`); its jitter
+//! draw list (`vertex_count`, `vertex_point`, `set_vertex_point`, `model_bounds`, `model_normals`); its jitter
 //! uses a local sample keyed by the effect and tick.
 //!
 //! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32
@@ -15,14 +15,19 @@ use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::random::float_to_long;
+use ee_sim::geom::bounds;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_game::EffectGame;
+use crate::gfx::effect_obj::{set_transformation_in, EeGfxEffectAsk};
+use crate::gfx::effect_reads::{terrain, EffectScope};
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, OpResult, Stop};
+use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
+use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
 use crate::gfx::raster::EeGfxModel;
-use crate::gfx::volcano::{sizes, EeGfxVolcanoArea};
+use crate::gfx::volcano::{self, sizes, EeGfxVolcanoArea, VolcanoTerrain};
 use crate::renderer::built_models::ModelCounts;
 
 /// `kEffect3DVolcano`
@@ -305,6 +310,84 @@ pub fn volcano_file<H: Effect3DHost, F: FileIo>(
         f.write_i32(v.time)?;
         f.write_bool(v.grown)
     }
+}
+
+// ---- the mesh on the map
+
+/// The map's terrain under a volcano, in the game's colours.
+struct MapTerrain<'a> {
+    terrain: &'a ee_sim::terrain::TerrainField,
+    game: &'a dyn EffectGame,
+}
+
+impl VolcanoTerrain for MapTerrain<'_> {
+    fn z(&mut self, x: u32, y: u32) -> f32 {
+        self.terrain.z(x, y)
+    }
+
+    fn color(&mut self, x: u32, y: u32) -> EeGfxColor {
+        self.game.terrain_color(u32::from(self.terrain.tile(x, y).texture_set_id))
+    }
+
+    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
+        self.terrain.is_valid_tile(x, y)
+    }
+
+    /// `gWorld.mMap->GetVertexColor(x, y, corner)`: the terrain palette colour at the tile's corner (0 bottom-left,
+    /// 1 bottom-right, 2 top-left, 3 top-right: its vertex one step right for 1 and 3, one step down for 0 and 1).
+    fn light(&mut self, x: i32, y: i32, corner: volcano::Corner) -> EeGfxColor {
+        let (dx, dy) = corner.vertex_offset();
+        let vertex = self.terrain.point((x + dx) as u32, (y + dy) as u32);
+        self.game.terrain_light(u32::from(vertex.color_table_index))
+    }
+}
+
+/// The volcano's mesh (EEE3DVolcano::BuildModel, 0xfe79d): each tile of its area split 3x3, following the terrain,
+/// coloured by terrain and lighting and blended into textures\Volcano.png near the centre, and the cone heights from the
+/// image's alpha (ee_gfx volcano.rs); the effect placed at its centre, the bounding radius to the cone's top.
+pub(crate) fn shape_on_map(
+    token: EffectScope<'_>,
+    ask: &EeGfxEffectAsk,
+    record: &mut EeGfxEffectRecord,
+    mesh: &mut EeGfxVolcanoMesh,
+    world: &ee_sim::World,
+) -> OpResult {
+    let height_scale = token.graphic(ask.head().graphic_effect).fields().mSize;
+    let area = record.volcano.area;
+    let sizes = volcano::sizes(area.right - area.left);
+    let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
+    let row = volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
+    let loaded = ask.effect.game().volcano_picture(row);
+    // BuildModel returns the lookup's status, and none for a picture that does not decode (its volcano is black, flat)
+    let not_found = Error::NotFound;
+    let result = if loaded == Err(not_found.code()) { Err(not_found.into()) } else { Ok(()) };
+    let pixels = loaded.unwrap_or_default();
+    volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, &mut mesh.heights);
+    let mut vertices = vec![EeGfxMeshVertex::default(); sizes.vertices as u32 as usize];
+    let mut triangles = vec![EeGfxMeshTriangle::default(); sizes.polygons as u32 as usize];
+    let built = volcano::build(
+        &area,
+        &colors,
+        &mut MapTerrain { terrain: terrain(world), game: ask.effect.game() },
+        &mut mesh.points,
+        &mut mesh.heights,
+        &mut Mesh::new(&mut vertices, &mut triangles),
+    );
+    record.volcano.area.center.z = built.center_z;
+    let points: Vec<Ge3DPoint> = vertices.iter().map(|v| v.point).collect();
+    let center = bounds::center(&[bounds::frame_box(&points)]);
+    let mut transformation = GeTransformation::IDENTITY;
+    (transformation.m[0][3], transformation.m[1][3], transformation.m[2][3]) = (center.x, center.y, center.z);
+    set_transformation_in(ask.effect, record, transformation);
+    let top = Ge3DPoint::new(center.x, center.y, height_scale + built.maximum);
+    let mut radius = center.distance_to(top);
+    let bound = bounds::radius(center, &points);
+    if radius <= bound {
+        radius = bound;
+    }
+    record.bounding_radius = radius;
+    mesh.due = Some(EeGfxVolcanoShape { vertices, triangles, textured: result.is_ok() });
+    result
 }
 
 #[cfg(test)]

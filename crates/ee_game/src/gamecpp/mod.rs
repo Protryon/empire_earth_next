@@ -125,10 +125,9 @@ pub mod world_stats;
 // ---- round 11, lane A: the Graphics Thread and the Map
 pub mod fx_world;
 pub mod map_more;
+pub(crate) mod pictures;
 pub mod ro_lists;
 pub mod ro_misc;
-pub mod ro_models;
-pub mod ro_raster;
 pub(crate) mod texture_layers;
 //
 //
@@ -581,7 +580,7 @@ impl EffectQueue {
 pub(crate) fn effect_queues_draw_in(g: &mut ee_render::renderer::system::System, queue: EffectQueue) {
     let record = queue != EffectQueue::Labels;
     if record {
-        g.begin_block(ee_render::renderer::RecordTarget::Effects, &ro_raster::draw_view());
+        g.begin_block(ee_render::renderer::RecordTarget::Effects);
     }
     ee_render::gfx::effect_obj::queues_draw(g, queue.pass());
     if record {

@@ -124,7 +124,7 @@ fn decal_hosts_draw_from_their_own_effect_session() {
     let token = ee_sim::world::WorldRead::unpublished();
     let first = ee_sim::World::new();
     let second = ee_sim::World::new();
-    let graphics = Default::default();
+    let graphics = std::sync::Arc::new(crate::renderer::system::Graphics::new(Default::default()));
     let host =
         &decal_host(EffectScope { graphics: &graphics, world: &token, session: first.shared.effect_resources() });
     first.shared.effect_random.set_random_seed(712);

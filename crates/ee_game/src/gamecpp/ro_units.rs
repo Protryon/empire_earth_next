@@ -10,9 +10,8 @@ use ee_render::gfx::fill::OpacityHost;
 use ee_render::gfx::ro_units::{self, EeGfxUnitsScene};
 use ee_render::renderer::system::System;
 use ee_render::renderer::RecordTarget;
-use ee_sim::ids::UnitId;
+use ee_sim::ids::{UnitHandle, UnitId};
 
-use super::ro_raster::raster_table as raster;
 use super::ro_views::Snapshot;
 
 // ---- the units' opacity (ee_gfx fill.rs OpacityHost; was EERenderObject.cpp's EEOpacity*)
@@ -26,10 +25,8 @@ struct Opacity<'a> {
 impl Opacity<'_> {
     /// `unit->GetModel()`.
     fn unit_graphic(&self, unit: UnitId, sim_world: &ee_sim::World) -> Option<ee_render::gfx::effect_reads::Gobj> {
-        let handle =
-            super::records::read_unit_in(super::records::UnitKey::Id(unit), |_, u| Some(u.as_handle()), sim_world)
-                .expect("a unit");
-        let object = crate::gamecpp::gameops_direct::unit_model_in(handle, sim_world);
+        let unit = sim_world.units().get(unit).expect("a unit").as_handle();
+        let object = ee_sim::units::uu_body::unit_graphic(sim_world, UnitHandle::from_u64(unit));
         ee_render::gfx::effect_reads::Gobj::of(self.owner.shared().graphics.active(), object)
     }
 }
@@ -81,7 +78,7 @@ pub(super) fn unit_opacity(
 /// The models' scene block begins (`on`) or ends.
 fn scene_models(g: &mut System, on: bool) {
     if on {
-        g.begin_block(RecordTarget::Models, &super::ro_raster::draw_view());
+        g.begin_block(RecordTarget::Models);
     } else {
         g.end_block(RecordTarget::Models);
     }
@@ -138,7 +135,7 @@ pub fn ee_gamecpp_ru_draw(
         models: scene_models,
     };
     let mut lists = owner.frame_lists.lock();
-    super::gfxops_direct::draw_unit_lists(raster(), g, &lists.view(Some(session.graphics.active())), scene, labels);
+    super::gfxops_direct::draw_unit_lists(g, &lists.view(Some(session.graphics.active())), scene, labels);
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3, in the graphics system the

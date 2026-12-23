@@ -22,9 +22,7 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
 use super::rast::{frame_viewport, scene_in};
-use super::render_object::apply_lighting;
 use super::ro_lists::Layer;
-use super::ro_raster::raster_table as raster;
 use ee_render::renderer::system::System;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
@@ -97,8 +95,8 @@ pub fn water_render_scene(g: &mut System, s: &Snapshot, owner: &crate::sim_world
         alpha_ref
     });
     let r = g.renderer();
-    apply_lighting(r, EeGfxLighting::Off);
-    apply_lighting(r, EeGfxLighting::SceneFog);
+    r.apply_lighting(EeGfxLighting::Off);
+    r.apply_lighting(EeGfxLighting::SceneFog);
     if let Some(map) = s.map {
         draw_water(g, &owner.terrain_views.read(map));
     }
@@ -131,7 +129,7 @@ fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
             .iter()
             .map(|n| {
                 n.as_ref().and_then(|(name, load, packed)| {
-                    r.texture_library().named(name, *load, || pass_texture_png(name, *packed))
+                    r.texture_library().named(name, *load, || pass_texture_png(r.texture_library(), name, *packed))
                 })
             })
             .collect();
@@ -218,10 +216,8 @@ pub fn ground_shadows_render_scene(
         tile_water: &|x, y| gs_tile_water(s, x, y),
         draw_effects: &gs_effects,
     };
-    g.begin_block(ee_render::renderer::RecordTarget::Shadows, &super::ro_raster::draw_view());
-    ee_render::gfx::shadows::render_scene(g, quad, scene.shadows, scene.units, &scene, |g, draws, f| {
-        raster().drawn_in(g, draws, f)
-    });
+    g.begin_block(ee_render::renderer::RecordTarget::Shadows);
+    ee_render::gfx::shadows::render_scene(g, quad, scene.shadows, scene.units, &scene, |g, draws, f| g.drawn(draws, f));
     g.end_block(ee_render::renderer::RecordTarget::Shadows);
 }
 
@@ -262,7 +258,7 @@ pub fn terrain_frame_starting(
     };
     #[cfg(not(test))]
     te_sky_meshes(g, &frame);
-    let out = raster().drawn_in(g, false, |l| ro_terrain::frame(l, &frame));
+    let out = g.drawn(false, |l| ro_terrain::frame(l, &frame));
     let current = published.current();
     s.grid_runs = {
         // the terrain frame's fog and clouds, before its lighting pass
@@ -293,9 +289,13 @@ pub(crate) fn decoded_as(
 
 /// A texture file's PNG as a pass decodes it: a pack file (`packed`) on the data path, else [`sky_texture_png`].
 #[cfg(not(test))]
-pub(crate) fn pass_texture_png(name: &str, packed: bool) -> Option<ee_base::png::PngTexture> {
+pub(crate) fn pass_texture_png(
+    library: &ee_render::renderer::textures::TextureLibrary,
+    name: &str,
+    packed: bool,
+) -> Option<ee_base::png::PngTexture> {
     if packed {
-        super::ro_models::texture_png(name)
+        library.picture(name)
     } else {
         sky_texture_png(name)
     }
@@ -303,7 +303,6 @@ pub(crate) fn pass_texture_png(name: &str, packed: bool) -> Option<ee_base::png:
 
 /// A sky texture's PNG (`textures\<name>`: `Data/Textures/<name>.png` under the data root, the classic loads'
 /// file).
-#[cfg(not(test))]
 pub(crate) fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
     let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
     let bytes = std::fs::read(format!("Data/Textures/{stem}.png")).ok()?;
@@ -337,7 +336,9 @@ fn te_sky_meshes(g: &mut System, frame: &EeGfxTerrainFrame) {
             r,
             texture.material().map(|m| m.texture),
         ) {
-            Some((file, packed)) => r.texture_library().named(&file, packed, || pass_texture_png(&file, true)),
+            Some((file, packed)) => {
+                r.texture_library().named(&file, packed, || pass_texture_png(r.texture_library(), &file, true))
+            }
             None => r.texture_library().named(name, load, || sky_texture_png(name)),
         };
         if frame.space_map {
@@ -407,9 +408,12 @@ fn te_terrain_frame(
                         let is_cliff = *index >= 1 && *index <= cliff_count;
                         let texture = named.as_ref().and_then(|(name, load, packed)| {
                             if is_cliff {
-                                r.texture_library().named_a4r4g4b4(name, *load, || pass_texture_png(name, *packed))
+                                r.texture_library().named_a4r4g4b4(name, *load, || {
+                                    pass_texture_png(r.texture_library(), name, *packed)
+                                })
                             } else {
-                                r.texture_library().named(name, *load, || pass_texture_png(name, *packed))
+                                r.texture_library()
+                                    .named(name, *load, || pass_texture_png(r.texture_library(), name, *packed))
                             }
                         });
                         (texture, *index)
@@ -457,9 +461,9 @@ fn te_terrain_frame(
                     let area_load = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
                     let area_tex =
                         match decoded_as(r, r.game_scene().area_effect_texture().material().map(|m| m.texture)) {
-                            Some((file, packed)) => {
-                                r.texture_library().named(&file, packed, || pass_texture_png(&file, true))
-                            }
+                            Some((file, packed)) => r
+                                .texture_library()
+                                .named(&file, packed, || pass_texture_png(r.texture_library(), &file, true)),
                             None => r
                                 .texture_library()
                                 .named("textures\\AreaEffect", area_load, || sky_texture_png("textures\\AreaEffect")),
@@ -532,7 +536,7 @@ pub fn te_place_terrain(g: &mut System, owner: &crate::sim_world::WorldCell) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
     let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
-    let fog = super::render_object::scene_fog(g.renderer());
+    let fog = g.renderer().scene_fog();
     let lines = owner.frame_lists.lock().lines.clone();
     let r = g.renderer();
     {
@@ -595,7 +599,7 @@ fn te_effects(g: &mut System) {
 /// effects (ee_gfx ro_terrain.rs), from the frame's snapshot; the sky is the wgpu sky pass's.
 pub fn terrain_render_scene(g: &mut System) {
     let scene = EeGfxTerrainScene { draw_terrain: &te_draw, draw_effects: &te_effects };
-    ro_terrain::render_scene(g, &scene, |g, draws, f| raster().drawn_in(g, draws, f));
+    ro_terrain::render_scene(g, &scene, |g, draws, f| g.drawn(draws, f));
 }
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)

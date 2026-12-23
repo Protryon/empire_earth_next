@@ -118,7 +118,7 @@ fn loaded(
         ee_render::gfx::gobj_media::object_texture_load(detail, has_alpha, mip_maps, mip_bias)
     });
     let started = std::thread::Builder::new().name("mods' textures".into()).spawn(move || {
-        let texture = crate::gamecpp::ro_models::load_animated(&library, &name, &load);
+        let texture = library.load(&name, &load);
         if texture.is_none() {
             super::running::tell(vec![format!(
                 "the texture {name} cannot be read: its units are drawn with their own"

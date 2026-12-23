@@ -19,7 +19,7 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_additive::{additive, EeGfxUnitFrame, EE_GFX_EFFECT_KIND_ADDITIVE_PASS};
 use crate::gfx::effect_aged::aged;
 use crate::gfx::effect_beam::{beam, load_beam, save_beam, EeGfxBeamUnit, EE_GFX_EFFECT_KIND_CITIZEN_BEAM};
-use crate::gfx::effect_common::{EeGfxParticleGround, EeGfxStormHost};
+use crate::gfx::effect_common::EeGfxParticleGround;
 use crate::gfx::effect_farm::{farm_effect, farm_file, EeGfxFarmUnit, EE_GFX_EFFECT_KIND_FARM};
 use crate::gfx::effect_follow::{follow, load_shield, save_shield, EE_GFX_EFFECT_KIND_SHIELD};
 use crate::gfx::effect_hurricane::{hurricane, load_hurricane, save_hurricane, EE_GFX_EFFECT_KIND_HURRICANE};
@@ -53,6 +53,7 @@ use crate::gfx::effect_weather::{is_weather, weather, weather_file};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
+use crate::gfx::{effect_sound, effect_world};
 
 /// The time warp starts this far below the unit when it rises.
 const TIME_WARP_DROP: f32 = 0.2;
@@ -186,76 +187,12 @@ pub struct EeGfxGraphicFacts {
     pub emit_flat: bool,
 }
 
-/// Shapes a volcano's mesh over the terrain and places the effect.
-pub type VolcanoBuild = fn(
-    token: crate::gfx::effect_reads::EffectScope<'_>,
-    ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
-    r: &mut EeGfxEffectRecord,
-    mesh: &mut EeGfxVolcanoMesh,
-    world: &ee_sim::World,
-) -> OpResult;
-
-/// The C++'s answers for an `EEE3DRust`.
+/// The answers for a 3D kind: from the call, the effect's unit and the World.
 pub struct EeGfxEffect3DHost<'a> {
     pub(super) world: &'a mut ee_sim::World,
     pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk<'a>,
     /// The effect's unit, or zero if absent or awaiting pointer repair.
     pub unit: crate::gfx::effect_reads::EffectUnit<'a>,
-    /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical
-    /// models)
-    pub refs: crate::gfx::effect_reads::EeGfxEffectRefs<'a>,
-    /// the animation's sound at `frame` (`changed`: a new frame) at the unit's location (`PlayAnimationSound`), kept
-    /// as the effect's sound (`SetSound`, then its reference dropped, as the original)
-    pub animation_sound:
-        fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, frame: u32, changed: bool, sim_world: &ee_sim::World),
-    /// the unit's complex unit is a gate: its two end parts' positions
-    pub wall_gate_posts:
-        fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, sim_world: &ee_sim::World) -> Option<(Ge3DPoint, Ge3DPoint)>,
-    /// the height of the last living, finished wall piece or gate side part of the owner on the tile
-    pub wall_piece:
-        fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: i32, y: i32, sim_world: &ee_sim::World) -> Option<f32>,
-    /// the volcano's `BuildModel` (0xfe79d) into the record's mesh: the image's colours and cone heights and the mesh
-    /// (`volcano.rs`), the centre's height, the placement and the radius; its result
-    pub volcano_build: crate::gfx::effect_rising::VolcanoBuild,
-    /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
-    /// the tile of the farm's first drop site (`EEGetFarmDropSites`; none without one)
-    pub farm_drop_site:
-        fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, sim_world: &ee_sim::World) -> Option<(i32, i32)>,
-    /// the farm unit's crop variant stored (`mCloaked`)
-    pub farm_set_variant: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, variant: i32, sim_world: &mut ee_sim::World),
-    /// any player holds a doppelganger of the farm on its tile (`HasDoppelganger(tile, unit)`)
-    pub farm_doppelganger_any: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, sim_world: &ee_sim::World) -> bool,
-    /// the current player's doppelganger of the farm is drawn (none, a free camera or a player who sees all: -1),
-    /// built (1) or not (0)
-    pub farm_doppelganger: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, sim_world: &ee_sim::World) -> Option<bool>,
-    /// the unit's draw opacity from `opacity` (`Fn23CEE2(unit, false, opacity)`)
-    pub farm_opacity: fn(
-        token: crate::gfx::effect_reads::EffectScope<'_>,
-        ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
-        opacity: f32,
-        sim_world: &ee_sim::World,
-    ) -> f32,
-    /// the point on the ground under `point` (`gWorld.mMap->GetGroundPoint`; the earthquake's)
-    pub ground_point: fn(world: &ee_sim::World, point: &Ge3DPoint) -> Ge3DPoint,
-    /// the weather storms' map (`effect_weather.rs`; its own context)
-    pub storm: EeGfxStormHost,
-    /// the rain's sounds: the loop started (`start`), the thunder `rumble` (1 or 2: the record's `storm.sounds[rumble]`)
-    /// played, then both levels from the camera's distance (`EEE3DRain::StartSounds` after its timer, 0xf8195)
-    pub rain_sounds: fn(
-        ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
-        r: &EeGfxEffectRecord,
-        start: bool,
-        rumble: i32,
-        sim_world: &ee_sim::World,
-    ),
-    /// the emitter's animation sound at `location` (`first`: its first step)
-    pub emitter_sound: fn(
-        token: crate::gfx::effect_reads::EffectScope<'_>,
-        ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
-        location: &Ge3DPoint,
-        first: bool,
-        sim_world: &ee_sim::World,
-    ),
 }
 
 /// The world as the effects ask it.
@@ -508,7 +445,7 @@ pub trait Effect3DHost {
 impl<'a> EeGfxEffect3DHost<'a> {
     /// The Rust answers' view of the effect.
     fn ask(&self) -> crate::gfx::effect_reads::Ask<'a> {
-        crate::gfx::effect_reads::Ask { owner: self.call.owner, refs: self.refs, unit: self.unit }
+        crate::gfx::effect_reads::Ask { head: &self.call.head, unit: self.unit }
     }
 }
 
@@ -600,7 +537,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         self.ask().animation13()
     }
     fn animation_sound(&mut self, frame: u32, changed: bool) {
-        (self.animation_sound)(self.call, frame, changed, self.world)
+        effect_sound::animation(self.call, frame, changed, self.world)
     }
     fn spawn_count(&mut self) -> u32 {
         self.ask().spawn_count()
@@ -630,10 +567,10 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         crate::gfx::effect_obj::a_create_linked(self.unit.token, self.call, index, self.world)
     }
     fn wall_gate_posts(&mut self) -> Option<(Ge3DPoint, Ge3DPoint)> {
-        (self.wall_gate_posts)(self.call, self.world)
+        effect_world::wall_gate_posts(self.call, self.world)
     }
     fn wall_piece(&mut self, x: i32, y: i32) -> Option<f32> {
-        (self.wall_piece)(self.call, x, y, self.world)
+        effect_world::wall_piece(self.call, x, y, self.world)
     }
     fn gate_open(&mut self) -> Option<f32> {
         self.ask().gate_open(self.world)
@@ -691,7 +628,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         r: &mut crate::gfx::effect_state::EeGfxEffectRecord,
         mesh: &mut EeGfxVolcanoMesh,
     ) -> OpResult {
-        (self.volcano_build)(self.unit.token, self.call, r, mesh, self.world)
+        crate::gfx::effect_volcano::shape_on_map(self.unit.token, self.call, r, mesh, self.world)
     }
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
         self.unit.with_views(self.world, |v| effect_views::farm_unit(v.world, v.source()))
@@ -700,22 +637,22 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         crate::gfx::effect_reads::terrain(self.world)
     }
     fn farm_drop_site(&mut self) -> Option<(i32, i32)> {
-        (self.farm_drop_site)(self.call, self.world)
+        effect_world::farm_drop_site(self.call, self.world)
     }
     fn farm_set_variant(&mut self, variant: i32) {
-        (self.farm_set_variant)(self.call, variant, self.world)
+        effect_world::farm_set_variant(self.call, variant, self.world)
     }
     fn farm_loops(&mut self, index: u32) -> bool {
         self.ask().loops(index)
     }
     fn farm_doppelganger_any(&mut self) -> bool {
-        (self.farm_doppelganger_any)(self.call, self.world)
+        effect_world::farm_doppelganger_any(self.call, self.world)
     }
     fn farm_doppelganger(&mut self) -> Option<bool> {
-        (self.farm_doppelganger)(self.call, self.world)
+        effect_world::farm_doppelganger(self.call, self.world)
     }
     fn farm_opacity(&mut self, opacity: f32) -> f32 {
-        (self.farm_opacity)(self.unit.token, self.call, opacity, self.world)
+        effect_world::farm_opacity(self.unit.token, self.call, opacity, self.world)
     }
     fn with_farm<R>(
         &mut self,
@@ -734,7 +671,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         }
     }
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
-        (self.ground_point)(self.world, point)
+        effect_world::ground(self.world, point)
     }
     fn smoke_unit(&mut self, kind: EffectKind) -> EeGfxSmokeUnit {
         self.ask().smoke_unit(kind, self.world)
@@ -746,10 +683,10 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         crate::gfx::effect_obj::a_spawn(self.unit.token, self.call, point, self.world)
     }
     fn storm_is_water(&mut self, x: i32, y: i32) -> bool {
-        (self.storm.is_water)(self.world, x, y)
+        effect_world::is_water(self.world, x, y)
     }
     fn storm_ground_z(&mut self, x: i32, y: i32) -> f32 {
-        (self.storm.ground_z)(self.world, x, y)
+        crate::gfx::effect_reads::terrain(self.world).z(x as u32, y as u32)
     }
     fn storm_ripple(&mut self, x: f32, y: f32) {
         let token = self.unit.token;
@@ -757,7 +694,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         let _ = crate::gfx::effect_obj::place(token, ripple, Ge3DPoint::new(x, y, 0.0), self.world);
     }
     fn rain_sounds(&mut self, r: &crate::gfx::effect_state::EeGfxEffectRecord, start: bool, rumble: i32) {
-        (self.rain_sounds)(self.call, r, start, rumble, self.world)
+        effect_sound::rain(self.call, r, start, rumble, self.world)
     }
     fn particle_tick(&mut self, position: &Ge3DPoint) -> EeGfxParticleTick {
         crate::gfx::effect_obj::particle_tick(self.unit.token, self.call, *position, self.world)
@@ -775,7 +712,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         self.ask().emitter_unit(tag_point, self.world)
     }
     fn emitter_sound(&mut self, location: &Ge3DPoint, first: bool) {
-        (self.emitter_sound)(self.unit.token, self.call, location, first, self.world)
+        effect_sound::emitter(self.unit.token, self.call, location, first, self.world)
     }
     fn emitter_line(&mut self, start: &Ge3DPoint, direction: &Ge3DPoint) -> OpResult {
         crate::gfx::effect_obj::a_emitter_line(self.unit.token, self.call, start, direction, self.world)

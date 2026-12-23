@@ -8,6 +8,7 @@
 use ee_base::math::types::GeVector;
 
 use crate::gfx::effects::EeGfxColor;
+use crate::renderer::Renderer;
 
 /// The ambient scale of the map objects' second light set (0x441358).
 const MAP_OBJECT_AMBIENT: f32 = 0.6;
@@ -95,6 +96,69 @@ pub struct EeGfxLightingInputs {
     pub unit_ambient_intensity: f32,
     pub unit_light_intensity: f32,
     pub sun: GeVector,
+}
+
+impl EeGfxLightingInputs {
+    /// What `renderer`'s scene and settings say now.
+    pub fn of(renderer: &Renderer) -> Self {
+        let e = &renderer.game_scene().environment;
+        let settings = renderer.scene_settings();
+        let color = |[red, green, blue]: [f32; 3]| EeGfxColor { red, green, blue };
+        Self {
+            light_fade: e.fade.light_fade,
+            fog_color: color(e.fog),
+            orthographic: settings.view.orthographic,
+            unit_lighting: settings.unit_lighting,
+            rear_clipping: renderer.media().camera.frame.snapshot().rear_clipping_distance,
+            zoom_lock: settings.zoom_lock,
+            fog_start: settings.fog_start,
+            prelit: color(e.env.prelit_color),
+            dim_prelit: color(e.env.dim_prelit_color),
+            cloud: color(e.env.color54),
+            terrain_ambient: color(e.env.terrain_ambient_color),
+            terrain_light: color(e.env.terrain_light_color),
+            unit_ambient: color(e.env.unit_ambient_color),
+            unit_light: color(e.env.unit_light_color),
+            terrain_ambient_intensity: e.env.terrain_ambient_intensity,
+            terrain_light_intensity: e.env.terrain_light_intensity,
+            unit_ambient_intensity: e.env.unit_ambient_intensity,
+            unit_light_intensity: e.env.unit_light_intensity,
+            sun: e.sun,
+        }
+    }
+}
+
+impl Renderer {
+    /// The lighting set-up `kind`, from the frame's inputs, made in the 3D scene's draw state and lights.
+    pub fn apply_lighting(&mut self, kind: EeGfxLighting) {
+        lighting(kind, &EeGfxLightingInputs::of(self), |op| match op {
+            LightingOp::Fog(on) => self.scene_state_mut().fog_on = on,
+            LightingOp::FogColor(color) => self.scene_state_mut().set_fog_color(color),
+            LightingOp::FogRange(start, end) => self.scene_state_mut().set_fog_range(start, end),
+            LightingOp::FogType(kind) => self.scene_state_mut().fog.kind = kind,
+            LightingOp::AmbientColor(color) => self.scene_state_mut().set_ambient_color(color),
+            LightingOp::AmbientIntensity(value) => self.scene_state_mut().set_ambient_intensity(value),
+            LightingOp::RemoveLights => self.scene_lights_mut().clear(),
+            LightingOp::Lighting(on) => self.scene_state_mut().lighting = on,
+            LightingOp::LightColor(color) => self.game_scene_mut().light.set_color(color),
+            LightingOp::LightIntensity(value) => self.game_scene_mut().light.set_intensity(value),
+            LightingOp::LightDirection(direction) => self.game_scene_mut().light.set_direction(direction),
+            LightingOp::AddLight => self.add_scene_light(),
+            LightingOp::UpdateLight => self.update_scene_light(),
+        });
+    }
+
+    /// The scene's fog (`SceneFog`'s changes): (start, end, colour), None when it is off (the orthographic view).
+    pub fn scene_fog(&self) -> Option<(f32, f32, [f32; 3])> {
+        let (mut on, mut range, mut color) = (false, (0.0, 0.0), [0.0; 3]);
+        lighting(EeGfxLighting::SceneFog, &EeGfxLightingInputs::of(self), |op| match op {
+            LightingOp::Fog(value) => on = value,
+            LightingOp::FogRange(start, end) => range = (start, end),
+            LightingOp::FogColor(value) => color = value,
+            _ => {}
+        });
+        on.then_some((range.0, range.1, color))
+    }
 }
 
 /// Hands the changes of a set-up to `change`, in their order.
