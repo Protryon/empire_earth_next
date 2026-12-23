@@ -1150,7 +1150,7 @@ fn a_physics_step_with_nothing_to_do_leaves_what_the_full_one_does() {
         ("touching a unit that has gone", false, |unit| {
             standing(unit);
             unit.complex.mIsCollidable = 1;
-            unit.add_contact_head(1234);
+            unit.add_contact_head(ee_sim::ids::UnitHandle::from_u64(1234).unwrap());
         }),
     ];
     type KindCase = (Kind, fn(&mut UnitClass));
