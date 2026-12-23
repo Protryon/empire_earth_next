@@ -20,6 +20,8 @@ use crate::scenario::player::SetAttribute;
 use crate::scenario::technology_effects::ComputerEffect;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_GLOBAL, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use crate::tech::calamity_record::CastTarget;
+use crate::unit_ids::{EEUnitActionID, EEUnitCategory};
+use ee_data::known;
 
 #[path = "offline_effect.rs"]
 mod offline;
@@ -90,6 +92,18 @@ impl EffectUnit {
     }
     pub fn turns(&self) -> bool {
         self.complex() && self.turns
+    }
+    pub fn doing(&self, action: EEUnitActionID) -> bool {
+        self.command == action as u32
+    }
+    pub fn idle(&self) -> bool {
+        self.doing(EEUnitActionID::kActionIdle)
+    }
+    pub fn is(&self, category: EEUnitCategory) -> bool {
+        self.category == category as u32
+    }
+    pub fn flies(&self) -> bool {
+        flies(self.category)
     }
 }
 
@@ -165,26 +179,6 @@ impl GraphicKind {
     }
 }
 
-// the actions, categories and unit types the effects test (ee/EEUnitAction.h, ee/EEUnitCategory.h,
-// ee/EEUnitTypes.h)
-pub(crate) const EE_SCENARIO_K_ACTION_IDLE: i64 = 5000;
-pub(crate) const EE_SCENARIO_K_ACTION_CIRCLE: i64 = 1008;
-pub(crate) const EE_SCENARIO_K_ACTION_CLOSING: i64 = 15003;
-pub(crate) const EE_SCENARIO_K_ACTION_RESOURCES_ROTTING: i64 = 6001;
-pub(crate) const EE_SCENARIO_K_ACTION_UNIT_ROTTING: i64 = 6002;
-pub(crate) const EE_SCENARIO_K_ACTION_DEAD: i64 = 6003;
-pub(crate) const EE_SCENARIO_K_ACTION_RESOURCES_DEPLETING: i64 = 6004;
-pub(crate) const EE_SCENARIO_K_CATEGORY_AIRPLANE: i64 = 3;
-pub(crate) const EE_SCENARIO_K_CATEGORY_GATE: i64 = 0x19;
-pub(crate) const EE_SCENARIO_K_CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
-pub(crate) const EE_SCENARIO_K_CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
-pub(crate) const EE_SCENARIO_K_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
-pub(crate) const EE_SCENARIO_K_TYPE_CAMERA_OBJECT: i64 = ee_data::known::unit::X_CAMERA_OBJECT as i64;
-pub(crate) const EE_SCENARIO_K_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
-pub(crate) const EE_SCENARIO_K_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
-pub(crate) const EE_SCENARIO_K_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
-pub(crate) const EE_SCENARIO_K_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-
 /// `kSMUnitAttributeShockArmorPlus`: the first class attribute.
 const ATTRIBUTE_CLASS_FIRST: u32 = 20;
 /// `(unsigned long)-1`.
@@ -206,8 +200,9 @@ pub(crate) fn tile<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) 
 }
 
 /// An aircraft's category (an airplane or a planet spaceship).
-pub(crate) fn flies(category: i64) -> bool {
-    category == EE_SCENARIO_K_CATEGORY_AIRPLANE || category == EE_SCENARIO_K_CATEGORY_PLANET_SPACESHIP
+pub(crate) fn flies(category: u32) -> bool {
+    use EEUnitCategory::{kUnitCategoryAirplane, kUnitCategoryPlanetSpaceship};
+    category == kUnitCategoryAirplane as u32 || category == kUnitCategoryPlanetSpaceship as u32
 }
 
 /// The object's unit count (`mUnits.size()`).
@@ -572,7 +567,7 @@ fn set_units_owner<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wor
         let id = unit_at(h, e.mObject, i, sim_world);
         let target = unit(h, id, sim_world);
         if target.hit_points > 0 {
-            let farm = i64::from(target.unit_type) == EE_SCENARIO_K_TYPE_FARM;
+            let farm = target.unit_type == known::unit::B_FARM as i32;
             units.push((farm, target.id, id));
         }
     }
@@ -655,8 +650,9 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
             }
             Some(Stance::Idle) => {
                 h.clear_queue(id as u32, 0, sim_world);
-                let action = if flies(i64::from(unit(h, id, sim_world).category)) { 0x3f0 } else { 0x1388 };
-                h.unit_action(id as u32, action, sim_world);
+                let flying = unit(h, id, sim_world).flies();
+                let action = if flying { EEUnitActionID::kActionCircle } else { EEUnitActionID::kActionIdle };
+                h.unit_action(id as u32, action as i32, sim_world);
             }
             Some(Stance::TownPatrol) => {
                 h.patrol_town(id as u32, sim_world);
@@ -781,7 +777,7 @@ pub fn script_camera<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_w
         let units: Vec<i64> = (0..n).map(|i| unit_at(h, e.mLocationObject, i, sim_world)).collect();
         let mut all = true;
         for &id in &units {
-            if i64::from(unit(h, id, sim_world).unit_type) != EE_SCENARIO_K_TYPE_CAMERA_OBJECT {
+            if unit(h, id, sim_world).unit_type != known::unit::X_CAMERA_OBJECT as i32 {
                 all = false;
             }
         }

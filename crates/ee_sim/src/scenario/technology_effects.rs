@@ -1,7 +1,7 @@
 //! Scenario changes to a player's technology tree and computer-player behavior.
 
 use super::aivar::AiWrite;
-use super::effect_types::{AiToggle, Favorite};
+use super::{effect_types::Favorite, kinds::AiToggle};
 use crate::cp::fields::EeCpFields;
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::tech::nodes::{active_tree, BoundTree};

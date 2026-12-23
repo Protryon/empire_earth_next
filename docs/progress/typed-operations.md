@@ -358,7 +358,7 @@ The Units tab ran live on `04ab73a31a`, with real button presses: placing, lasso
 December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-ops2-kinds`.
 
 - A screen's event is a value of its screen's own enum, and `MenuEvent` (`menu/menu_event.rs`) holds any of them: the front menus, options, settings, chat, chat log, diplomacy, load and save, campaigns, scenario introduction, campaign editor, post-game summary and sound debug panel. A question keeps the event of each answer the same way. The macro `screen_events!` writes an enum with its numbers.
-- The lobby and the scenario editor still send numbers (`MenuEvent::Numbered`). When they have enums too, that variant and `From<u32>` can go. The numbers themselves stay at the edges: the live tests' commands, EE-SIM and the recorded cases.
+- The lobby still sends numbers (`MenuEvent::Numbered`). When it has an enum too, that variant and `From<u32>` can go. The numbers themselves stay at the edges: the live tests' commands, EE-SIM and the recorded cases.
 - The interface builds its messages with the simulation's list of message kinds. It had its own copy of 37.
 - The mouse cursor's unit kinds (`UnitKinds`), the main form's groups of controls (`ControlGroup`), its two menus over the unit's panel (`UnitMenu`), how hidden units show, the camera's zoom mode and a player's resources (`Resource`) have types.
 - So do the settings' lists of values (`ValueList`), the slots a random map starts with (`StartSlot`), the summary's tab kept in the preferences and the sounds of the HUD's buttons (`EESoundID`).
@@ -367,3 +367,25 @@ December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-o
 The replay of the main form leaves out 26 of its 54 group cases and runs 28. They set groups 4 to 7, which no control of the form is in. The original set only 1 and 2, and neither the game's calls nor a save nor a message can set another. Where only the group before was such a number, a group the form has takes its place in the recording, in the two calls that name it: 4 of the group cases and 14 of the form's `Open`.
 
 `const EE_` lines in `ee_game`: from 1,379 to 1,296 with the first branch, and from 1,270 (`landing-b17`) to 1,164 with the others.
+
+## Eleventh round: the scenario's kinds and the editor's numbered constants
+
+December 23, on `rust-editor-consts`.
+
+| Was | Now |
+| --- | --- |
+| The types of conditions and effects, and the actions of an effect, as `EE_SCENARIO_*` numbers | the enums of `ee_sim::scenario::kinds`. A record keeps the number of its file, so a save writes back a number the game does not know; whatever acts on a record reads its enum |
+| What a condition reads of a player, 0 to 61 | `PlayerValue` (a resource, a variable, a tribute sent or received, a statistic, ...) |
+| The actions, categories and types of units that the effects test, as copies of their numbers | `EEUnitActionID`, `EEUnitCategory` and `ee_data::known::unit` |
+| The computer players' variables as a list of writes by number | `AiWrite` (`scenario/aivar.rs`) |
+| A record's text as an operation number | `SavedText` |
+| The lists' built-in names, the text import's errors, a placement's answer | `ListText`, `TextError`, `Placement` |
+| The editor's 22 events | `ScenarioEvent`, in `MenuEvent::Editor` |
+| A row of a trigger's conditions or effects, its operator and its buttons as control numbers | `ClauseRow`, `ClauseEdit`, `StatementAction`. `from_control` and `from_combo` are the places that read a control's number |
+| The pages of the triggers and the players, the Units tab's palettes, the operations of the recorded cases | `TriggerSubScreen`, `PlayerPage`, `UnitPalette`, `EditorOp` |
+| About 200 copies of string numbers | `ee_base::string_ids` |
+
+- A condition or effect with a number the game does not know keeps its own name in the editor's list. It took an unrelated string before.
+- The tests that compared the copied numbers with the table went with the copies.
+- Numbers that stay: single values with a name of their own (the sea's height, how many computer players a list shows, the version of the unit text), the coordinate `NO_TILE` that the files hold, and keys of `data/db` (the set of units no scenario object takes, the classes in `ee_data::known`).
+- In the editor, the civilization builder and the scenario code, `const EE_` lines went from 755 to 16. Thirteen of the 16 belong to the screens' recorded cases.

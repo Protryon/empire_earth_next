@@ -165,7 +165,7 @@ pub(crate) fn diplomacy_grid(shell: Option<FormKey>) -> Option<(crate::editor::e
     })
 }
 
-fn show_pair_help(id: i32, delay: u32) {
+fn show_pair_help(id: u32, delay: u32) {
     record_help(crate::hud::hud_direct::resource_string(i64::from(id)).unwrap_or_default(), delay);
 }
 

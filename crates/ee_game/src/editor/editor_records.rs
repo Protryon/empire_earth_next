@@ -221,7 +221,7 @@ mod tests {
         assert!(t.mFields.mIsInCinematic);
         assert_eq!(t.mConditions.items.len(), 2);
         let c = store.cond_entry(t.mConditions.items[0]).unwrap();
-        assert_eq!((c.mValue, c.mIsNot, c.mOperator), (17, true, 1));
+        assert_eq!((c.mValue, c.mIsNot, c.mOperator), (17, true, ee_sim::scenario::kinds::Join::And));
         let e = store.eff_entry(t.mEffects.items[0]).unwrap();
         assert_eq!((e.mDelay, e.mEffectIndex), (9, 11));
 

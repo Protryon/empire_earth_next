@@ -1000,7 +1000,7 @@ mod tests {
                                 entries.set_operator(
                                     super::super::trigger_members::TriggerList::Effects,
                                     i - 1,
-                                    Join::And,
+                                    crate::scenario::kinds::Join::And,
                                 );
                             }
                             entries.set_effect(i, 0, effect);

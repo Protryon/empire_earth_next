@@ -916,7 +916,7 @@ mod tests {
         let t = TriggerTab::new(&mut index, SharedEditorModel::default());
         assert_eq!(index, 117);
         t.finish();
-        assert_eq!((t.screen(), t.group()), (0, 9));
+        assert_eq!((t.screen(), t.group()), (TriggerSubScreen::Triggers, 9));
     }
 
     #[test]

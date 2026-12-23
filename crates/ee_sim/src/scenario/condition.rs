@@ -1,22 +1,14 @@
 //! A trigger condition's test (`EESMCondition::Evaluate`, `Compare`, `GetPlayerValue`) and the scenario's player
 //! choice (`EEScenarioManager::ChoosePlayer`) over the host's reads, in the original's order of reads and draws.
 
+use crate::game_ids::EEResourceType::{self, *};
 use crate::scenario::ftol;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
-use crate::scenario::kinds::{Comparison, ConditionKind};
-
-/// `kResource*`: the player's resource indices.
-const EE_SCENARIO_K_FOOD: i32 = 2;
-const EE_SCENARIO_K_WOOD: i32 = 3;
-const EE_SCENARIO_K_STONE: i32 = 4;
-const EE_SCENARIO_K_GOLD: i32 = 5;
-const EE_SCENARIO_K_IRON: i32 = 6;
+use crate::scenario::kinds::{Comparison, ConditionKind, PlayerValue};
 
 /// `kSMConditionGameAttribute`'s time of day factor (0x44605c).
-const EE_SCENARIO_K_HOURS_PER_DAY: f32 = -24.0;
-/// `kSMPlayerValueMiningLimit`.
-const EE_SCENARIO_K_VALUE_MINING_LIMIT: u32 = 61;
+const HOURS_PER_DAY: f32 = -24.0;
 
 /// A condition's settings (`EESMCondition`'s plain members).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -220,63 +212,37 @@ pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32, sim_world: &m
     if host.read(ScenarioRead::PlayerExists(player), sim_world) == 0 {
         return 0;
     }
-    let resource = |sim_world: &mut crate::World, host: &mut H, r: i32| {
-        host.read(ScenarioRead::Resource(player, r), sim_world) as i32
+    let resource = |sim_world: &mut crate::World, host: &mut H, r: EEResourceType| {
+        host.read(ScenarioRead::Resource(player, r as i32), sim_world) as i32
     };
-    let tribute = |sim_world: &mut crate::World, host: &mut H, t: i32| {
-        host.read(ScenarioRead::Tribute(player, t), sim_world) as u32
-    };
-    match kind {
-        0 => {
+    // the tributes of food, wood, stone, gold and iron: sent 0..4, received 5..9
+    let tribute =
+        |r: EEResourceType, first: i32| ScenarioRead::Tribute(player, first + r as i32 - kResourceFood as i32);
+    let read = match PlayerValue::from_number(kind) {
+        None => return 0,
+        Some(PlayerValue::Random) => {
             let pick = host.read(ScenarioRead::Random(2, 6), sim_world) as u32;
-            player_value(host, player, pick, sim_world)
+            return player_value(host, player, pick, sim_world);
         }
-        1 => {
-            let sum = resource(sim_world, host, EE_SCENARIO_K_IRON)
-                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_GOLD))
-                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_STONE))
-                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_WOOD))
-                .wrapping_add(resource(sim_world, host, EE_SCENARIO_K_FOOD));
-            sum as u32
+        Some(PlayerValue::AllResources) => {
+            return [kResourceIron, kResourceGold, kResourceStone, kResourceWood, kResourceFood]
+                .into_iter()
+                .fold(0i32, |sum, r| sum.wrapping_add(resource(sim_world, host, r))) as u32;
         }
-        2 => resource(sim_world, host, EE_SCENARIO_K_STONE) as u32,
-        3 => resource(sim_world, host, EE_SCENARIO_K_GOLD) as u32,
-        4 => resource(sim_world, host, EE_SCENARIO_K_WOOD) as u32,
-        5 => resource(sim_world, host, EE_SCENARIO_K_FOOD) as u32,
-        6 => resource(sim_world, host, EE_SCENARIO_K_IRON) as u32,
-        7 => host.read(ScenarioRead::Population(player), sim_world) as u32,
-        8 => host.read(ScenarioRead::PopulationLimit(player), sim_world) as u32,
-        9 => host.read(ScenarioRead::UnitCount(player), sim_world) as u32,
-        10 => {
-            let d = host.read(ScenarioRead::ComputerDifficulty(player), sim_world);
-            if d < 0 {
-                0
-            } else {
-                d as u32
-            }
+        Some(PlayerValue::Resource(r)) => return resource(sim_world, host, r) as u32,
+        Some(PlayerValue::Difficulty) => {
+            return host.read(ScenarioRead::ComputerDifficulty(player), sim_world).max(0) as u32;
         }
-        11..=20 => host.read(ScenarioRead::Variable(player, (kind - 11) as i32), sim_world) as u32,
-        // the tributes: food, wood, stone, gold, iron sent [0..4], received [5..9]
-        21 => tribute(sim_world, host, 0),
-        22 => tribute(sim_world, host, 5),
-        23 => tribute(sim_world, host, 1),
-        24 => tribute(sim_world, host, 6),
-        25 => tribute(sim_world, host, 2),
-        26 => tribute(sim_world, host, 7),
-        27 => tribute(sim_world, host, 3),
-        28 => tribute(sim_world, host, 8),
-        29 => tribute(sim_world, host, 4),
-        30 => tribute(sim_world, host, 9),
-        _ => {
-            if kind.wrapping_sub(30) < 31 {
-                host.read(ScenarioRead::Statistic(player, (kind - 30) as i32), sim_world) as u32
-            } else if kind == EE_SCENARIO_K_VALUE_MINING_LIMIT {
-                host.read(ScenarioRead::MiningLimit(player), sim_world) as u32
-            } else {
-                0
-            }
-        }
-    }
+        Some(PlayerValue::Population) => ScenarioRead::Population(player),
+        Some(PlayerValue::PopulationLimit) => ScenarioRead::PopulationLimit(player),
+        Some(PlayerValue::UnitCount) => ScenarioRead::UnitCount(player),
+        Some(PlayerValue::Variable(index)) => ScenarioRead::Variable(player, index as i32),
+        Some(PlayerValue::Sent(r)) => tribute(r, 0),
+        Some(PlayerValue::Received(r)) => tribute(r, 5),
+        Some(PlayerValue::Statistic(index)) => ScenarioRead::Statistic(player, index as i32),
+        Some(PlayerValue::MiningLimit) => ScenarioRead::MiningLimit(player),
+    };
+    host.read(read, sim_world) as u32
 }
 
 /// Technology reads can share one world borrow after player choice and
@@ -373,7 +339,7 @@ fn game_matches(c: &EeScenarioCondition, time_ms: f32, day: f32, difficulty: i32
     }
     if c.uses_hour {
         // Convert to a signed 32-bit hour before the unsigned subtraction.
-        let hour = ftol(day * EE_SCENARIO_K_HOURS_PER_DAY) as u32;
+        let hour = ftol(day * HOURS_PER_DAY) as u32;
         if 30u32.wrapping_sub(hour) % 24 < c.hour {
             return false;
         }
@@ -625,6 +591,11 @@ mod tests {
         assert_eq!(player_value(&mut w, 1, 20, sim_world), 99);
         w.values.insert(ScenarioRead::Statistic(1, 30), 5);
         assert_eq!(player_value(&mut w, 1, 60, sim_world), 5);
+        // each resource's tribute: sent, then received
+        for (kind, tribute) in (21..=30).zip([0, 5, 1, 6, 2, 7, 3, 8, 4, 9]) {
+            w.values.insert(ScenarioRead::Tribute(1, tribute), 100 + i64::from(tribute));
+            assert_eq!(player_value(&mut w, 1, kind, sim_world), 100 + tribute as u32);
+        }
         w.values.insert(ScenarioRead::MiningLimit(1), 12);
         assert_eq!(player_value(&mut w, 1, 61, sim_world), 12);
         assert_eq!(player_value(&mut w, 1, 62, sim_world), 0);

@@ -245,9 +245,7 @@ pub struct EeScenarioObjectFields {
 }
 
 /// `kSMUnitAttributeConstructionComplete`: files before 0.0xcd number the attributes after it 3 lower.
-pub const EE_SCENARIO_ATTRIBUTE_CONSTRUCTION_COMPLETE: u32 = 16;
-/// `(unsigned long)-1` as C++ stores it in memory (all bits set on every data model).
-pub const EE_SCENARIO_NONE: u32 = u32::MAX;
+pub const ATTRIBUTE_CONSTRUCTION_COMPLETE: u32 = 16;
 
 /// `EESMEffect::Reset`'s numbers: an object Create effect, 20 s, player 7, the defaults of each action.
 pub fn effect_defaults() -> EeScenarioEffectFields {
@@ -260,7 +258,7 @@ pub fn effect_defaults() -> EeScenarioEffectFields {
         mType: EffectKind::Object.code(),
         mDaylightHour: 0xf,
         mAttributePlayer: -1,
-        mAttributeUnit: EE_SCENARIO_NONE,
+        mAttributeUnit: u32::MAX,
         mCivPoints: 1,
         mIsClearText: true,
         mUsesLocationArea: true,
@@ -382,7 +380,7 @@ mod tests {
 
     #[test]
     fn renumber_follows_a_swap_and_a_delete() {
-        let none = EE_SCENARIO_NONE;
+        let none = u32::MAX;
         let mut i: u32 = 3;
         renumber(&mut i, 3, 5);
         assert_eq!(i, 5);
@@ -422,7 +420,7 @@ mod tests {
     fn the_effect_renumbers_its_references_by_kind() {
         let mut f =
             EeScenarioEffectFields { mTaskArea: 4, mPlaceArea: 2, mObject: 4, mTrigger: 4, ..Default::default() };
-        effect_renumber(&mut f, ScenarioElementKind::Areas, 2, EE_SCENARIO_NONE);
+        effect_renumber(&mut f, ScenarioElementKind::Areas, 2, u32::MAX);
         assert_eq!((f.mTaskArea, f.mPlaceArea, f.mObject, f.mTrigger), (3, 0, 4, 4));
         effect_renumber(&mut f, ScenarioElementKind::Triggers, 4, 1);
         assert_eq!(f.mTrigger, 1);
@@ -430,7 +428,7 @@ mod tests {
         object_renumber(&mut o, ScenarioElementKind::Objects, 1, 2);
         assert_eq!((o.mParent, o.mNearObject, o.mArea), (2, 1, 2));
         let mut c = EeScenarioConditionFields { mObjectIndex: 5, mTrigger: 5, ..Default::default() };
-        condition_renumber(&mut c, ScenarioElementKind::Objects, 0, EE_SCENARIO_NONE);
+        condition_renumber(&mut c, ScenarioElementKind::Objects, 0, u32::MAX);
         assert_eq!((c.mObjectIndex, c.mTrigger), (4, 5));
     }
 }

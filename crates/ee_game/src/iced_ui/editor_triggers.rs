@@ -1220,7 +1220,6 @@ fn append_object_fields(
 /// Each caption follows its field's visibility. Use the original editor font height reflected
 /// in the first field's position so scaled and translated screens follow the same layout.
 fn append_object_labels(host: &mut impl EditorTriggersHost, controls: &mut Vec<DetailControl>) {
-    use crate::editor::editor_object as obj;
     let font = controls
         .iter()
         .find(|c| matches!(c.id, CTL_OBJECT_OWNER_COMBO | CTL_OBJECT_UNIT_LIST))
@@ -1624,6 +1623,7 @@ fn read_effect_props(
         },
     };
     match ty {
+        EffectKind::None => Vec::new(),
         EffectKind::Object => vec![
             target_row(host, IDS_TAB_OBJECT, 1),
             PropertyRow {

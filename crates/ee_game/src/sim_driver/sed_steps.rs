@@ -5,11 +5,10 @@
 //! [`super::editor`]'s; the C++ objects are reached through [`super::sed_host`].
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
+#[cfg(not(test))]
 use crate::editor::editor_groups::EditorPage;
 use crate::gamecpp as gc;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
-#[cfg(not(test))]
-use ee_base::string_ids;
 use std::sync::Mutex;
 
 use ee_base::math::transform::RotationOrder;
@@ -1102,7 +1101,7 @@ fn with_command(
                 }
             }
         }),
-        "crefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(1, sim_world)),
+        "crefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(TriggerSubScreen::Conditions, sim_world)),
         "conditionstate" => Box::new(|out, sim_world| d::condition_state(target().0, out, sim_world)),
         "areaset" | "areapoint" => Box::new(|_, sim_world| {
             // areaset AREA L T R B | areapoint AREA X Y: a scenario area's rectangle or anchor set (EESMArea::
@@ -1150,7 +1149,7 @@ fn with_command(
             out.push(format!("  export '{}'", ht(target().0, O::SmExportFileName, m, 0, sim_world)));
         }),
         "seed" => Box::new(|out, _| out.push(format!("  seed {}", gc::records::user_interface().seed() as i64 as i32))),
-        "erefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(2, sim_world)),
+        "erefresh" => Box::new(|_, sim_world| x::refresh_trigger_page(TriggerSubScreen::Effects, sim_world)),
         "effectstate" => Box::new(|out, sim_world| d::effect_state(target().0, out, sim_world)),
         "ui" => Box::new(|out, _| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_, sim_world| {
@@ -1427,7 +1426,7 @@ fn with_command(
                     let shown = id == 0x3f1 || editor.cargo.shown;
                     let mut line = format!("  {word} mode={}", u8::from(shown));
                     if id == 0x3f3 {
-                        line += &format!(" '{}'", d::editor_string(string_ids::IDS_CARGO));
+                        line += &format!(" '{}'", d::editor_string(ee_base::string_ids::IDS_CARGO));
                     }
                     out.push(line);
                     continue;

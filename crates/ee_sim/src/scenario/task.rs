@@ -4,6 +4,7 @@
 
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
+use crate::scenario::area_fields::NO_TILE;
 use crate::scenario::calamity_effects::CalamityIndex;
 use crate::scenario::effect::*;
 use crate::scenario::effect_types::{LoadKind, TaskTarget};
@@ -14,31 +15,29 @@ use crate::scenario::host::*;
 use crate::scenario::kinds::TaskAction;
 use crate::scenario::transport_orders::LoadPreparation;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
+use crate::unit_ids::EEUnitCategory;
+use ee_data::known;
 
 /// No tile (`-10000`).
-const OFF: i64 = -10000;
 
 /// A unit the task effects take: living, complex, not rotting or dead, commandable or disabled.
 pub(super) fn taskable(u: &EffectUnit) -> bool {
+    use crate::unit_ids::EEUnitActionID::*;
     u.alive_complex()
         && (u.disabled || u.commandable)
-        && !matches!(
-            i64::from(u.command),
-            EE_SCENARIO_K_ACTION_RESOURCES_ROTTING
-                | EE_SCENARIO_K_ACTION_UNIT_ROTTING
-                | EE_SCENARIO_K_ACTION_DEAD
-                | EE_SCENARIO_K_ACTION_RESOURCES_DEPLETING
-        )
+        && ![kActionResourcesRotting, kActionUnitRotting, kActionDead, kActionResourcesDepleting]
+            .into_iter()
+            .any(|action| u.doing(action))
 }
 
 /// A unit on a map tile, or an aircraft in a container.
 pub(super) fn on_map_or_carried(u: &EffectUnit) -> bool {
     let (x, y) = u.tile;
-    (i64::from(x) != OFF && i64::from(y) != OFF) || (flies(i64::from(u.category)) && u.container.is_some())
+    (x != NO_TILE && y != NO_TILE) || (u.flies() && u.container.is_some())
 }
 
 fn idle_aircraft(u: &EffectUnit) -> bool {
-    flies(i64::from(u.category)) && (!u.complex() || i64::from(u.command) == EE_SCENARIO_K_ACTION_IDLE)
+    u.flies() && (!u.complex() || u.idle())
 }
 
 /// The group's units, each read when the loop reaches it (the group's count read each time, as the originals did).
@@ -107,7 +106,7 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
     let normal = action == TaskAction::Normal;
     for (t, &target) in targets.iter().take(pairs).enumerate() {
         let (tx, ty) = tile(h, target, sim_world);
-        if tx == OFF || ty == OFF {
+        if tx == i64::from(NO_TILE) || ty == i64::from(NO_TILE) {
             continue;
         }
         let per = by_player(h, &buckets[t], sim_world);
@@ -198,9 +197,7 @@ fn object_order<H: EffectHost>(
     let first = h.group_slot(0, sim_world).id;
     if target_player != me
         && h.read(ScenarioRead::Enemy(p as i32, target_player as i32), sim_world) != 0
-        && first.is_some_and(|id| {
-            i64::from(unit(h, i64::from(id), sim_world).category) != EE_SCENARIO_K_CATEGORY_NAVAL_CITIZEN
-        })
+        && first.is_some_and(|id| !unit(h, i64::from(id), sim_world).is(EEUnitCategory::kUnitCategoryNavalCitizen))
     {
         if action != TaskAction::Normal {
             return Next::Move;
@@ -271,17 +268,17 @@ fn object_order<H: EffectHost>(
         return if done { Next::Done } else { Next::Move };
     }
     let destination = unit(h, target, sim_world);
-    let target_type = i64::from(destination.unit_type);
+    let target_type = destination.unit_type;
     let finish = if destination.land_building && destination.damaged {
         h.group_spread(tx as i32, ty as i32, sim_world);
         GroupFinish::Repair(target as u32)
     } else if destination.drop_site
-        || target_type == EE_SCENARIO_K_TYPE_DOCK
-        || target_type == EE_SCENARIO_K_TYPE_NAVY_YARD
+        || target_type == known::unit::B_DOCK as i32
+        || target_type == known::unit::B_NAVY_YARD as i32
     {
         h.group_dropoff(target as u32, sim_world);
         GroupFinish::Dropoff
-    } else if target_type == EE_SCENARIO_K_TYPE_PATH_POINT {
+    } else if target_type == known::unit::PATHPOINT as i32 {
         h.group_patrol_point(target as u32, sim_world);
         GroupFinish::PatrolPoint
     } else {

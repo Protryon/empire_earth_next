@@ -24,6 +24,29 @@ pub struct EeScenarioEntry {
     pub value: u32,
 }
 
+/// A text of a saved element, a dialog message or the scenario manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SavedText {
+    Name,
+    Text,
+    /// A condition's.
+    ChatText,
+    /// An effect's, to [`Self::Description`].
+    Message,
+    S64,
+    S78,
+    NewName,
+    FileName,
+    Description,
+    /// A dialog message's.
+    Sound,
+    /// The manager's.
+    ExportName,
+    LastChat,
+    /// One of the scenario's seven media strings.
+    Media(u32),
+}
+
 /// A save's file and the object's strings and lists.
 pub trait Stream {
     fn read_ulong(&mut self, value: &mut u32) -> i32;
@@ -34,8 +57,8 @@ pub trait Stream {
     fn write_long(&mut self, value: i32) -> i32;
     fn write_float(&mut self, value: f32) -> i32;
     fn write_bool(&mut self, value: bool) -> i32;
-    fn load_string(&mut self, slot: u32) -> i32;
-    fn save_string(&mut self, slot: u32) -> i32;
+    fn load_string(&mut self, text: SavedText) -> i32;
+    fn save_string(&mut self, text: SavedText) -> i32;
     fn list_clear(&mut self);
     fn list_push(&mut self, value: u32);
     fn list_count(&mut self) -> u32;
@@ -116,22 +139,20 @@ impl<F: ScenarioFile> EeScenarioStream<'_, F> {
         let id = self.element_id();
         self.store.element_mut(id).and_then(|e| e.id_list_mut()).expect("object or effect list")
     }
-    fn string(&mut self, slot: u32, save: bool) -> i32 {
+    fn string(&mut self, which: SavedText, save: bool) -> i32 {
         let text = match self.target {
-            StreamTarget::Element(id) => self.store.element_mut(id).and_then(|e| e.string_mut(slot)),
-            StreamTarget::Manager(id, _) => self.store.manager_mut(id).map(|m| {
-                if slot == 0 {
-                    &mut m.data.mExportFileName
-                } else {
-                    &mut m.data.mLastChatText
-                }
+            StreamTarget::Element(id) => self.store.element_mut(id).and_then(|e| e.string_mut(which)),
+            StreamTarget::Manager(id, _) => self.store.manager_mut(id).and_then(|m| match which {
+                SavedText::ExportName => Some(&mut m.data.mExportFileName),
+                SavedText::LastChat => Some(&mut m.data.mLastChatText),
+                _ => None,
             }),
-            StreamTarget::Message(id, index) => self.store.manager_mut(id).map(|m| {
+            StreamTarget::Message(id, index) => self.store.manager_mut(id).and_then(|m| {
                 let message = &mut m.messages.items[index];
-                if slot == 0 {
-                    &mut message.mText
-                } else {
-                    &mut message.mSound
+                match which {
+                    SavedText::Text => Some(&mut message.mText),
+                    SavedText::Sound => Some(&mut message.mSound),
+                    _ => None,
                 }
             }),
         };
@@ -362,11 +383,11 @@ impl<F: ScenarioFile> Stream for EeScenarioStream<'_, F> {
     fn write_bool(&mut self, value: bool) -> i32 {
         self.file.write_bool(value).code()
     }
-    fn load_string(&mut self, slot: u32) -> i32 {
-        self.string(slot, false)
+    fn load_string(&mut self, text: SavedText) -> i32 {
+        self.string(text, false)
     }
-    fn save_string(&mut self, slot: u32) -> i32 {
-        self.string(slot, true)
+    fn save_string(&mut self, text: SavedText) -> i32 {
+        self.string(text, true)
     }
     fn list_clear(&mut self) {
         self.id_list().items.clear();
@@ -479,9 +500,9 @@ impl<'a, S: Stream> Seq<'a, S> {
             self.r = self.s.read_bool(v);
         }
     }
-    pub fn string(&mut self, slot: u32) {
+    pub fn string(&mut self, text: SavedText) {
         if self.r == 0 {
-            self.r = self.s.load_string(slot);
+            self.r = self.s.load_string(text);
         }
     }
     pub fn put_ulong(&mut self, v: u32) {
@@ -504,9 +525,9 @@ impl<'a, S: Stream> Seq<'a, S> {
             self.r = self.s.write_bool(v);
         }
     }
-    pub fn put_string(&mut self, slot: u32) {
+    pub fn put_string(&mut self, text: SavedText) {
         if self.r == 0 {
-            self.r = self.s.save_string(slot);
+            self.r = self.s.save_string(text);
         }
     }
     /// A list read as the effect's (the original's): its count into a local, the list cleared, then each element
@@ -555,14 +576,14 @@ impl<'a, S: Stream> Seq<'a, S> {
 }
 
 /// TEST ONLY: a stream over bytes, the file's fixed widths (4-byte `long`s, 1-byte `bool`s, a string as its 4-byte
-/// size with the NUL and its bytes), the string slots and one id list; a read past the end fails (9) and leaves the
+/// size with the NUL and its bytes), the strings and one id list; a read past the end fails (9) and leaves the
 /// value.
 #[cfg(test)]
 #[derive(Default)]
 pub struct Bytes {
     pub data: Vec<u8>,
     pub at: usize,
-    pub strings: Vec<Vec<u8>>,
+    pub strings: std::collections::BTreeMap<SavedText, Vec<u8>>,
     pub ids: Vec<u32>,
     pub entries: [Vec<EeScenarioEntry>; 2],
     /// The manager's element lists: each element is one 4-byte value in the file.
@@ -642,17 +663,15 @@ impl Stream for Bytes {
         self.data.push(value as u8);
         0
     }
-    fn load_string(&mut self, slot: u32) -> i32 {
+    fn load_string(&mut self, text: SavedText) -> i32 {
         let Some(size) = self.u32() else { return 9 };
         let Some(b) = self.take(size as usize) else { return 9 };
-        let text = b.iter().take_while(|&&c| c != 0).copied().collect();
-        self.slot(slot);
-        self.strings[slot as usize] = text;
+        let bytes = b.iter().take_while(|&&c| c != 0).copied().collect();
+        self.strings.insert(text, bytes);
         0
     }
-    fn save_string(&mut self, slot: u32) -> i32 {
-        self.slot(slot);
-        let text = self.strings[slot as usize].clone();
+    fn save_string(&mut self, text: SavedText) -> i32 {
+        let text = self.strings.entry(text).or_default().clone();
         self.data.extend_from_slice(&(text.len() as u32 + 1).to_le_bytes());
         self.data.extend_from_slice(&text);
         self.data.push(0);
@@ -731,10 +750,8 @@ impl Stream for Bytes {
 
 #[cfg(test)]
 impl Bytes {
-    fn slot(&mut self, slot: u32) {
-        while self.strings.len() <= slot as usize {
-            self.strings.push(Vec::new());
-        }
+    pub fn set_strings<const N: usize>(&mut self, strings: [(SavedText, &[u8]); N]) {
+        self.strings = strings.map(|(text, bytes)| (text, bytes.to_vec())).into();
     }
     /// A reader over `data`.
     pub fn over(data: Vec<u8>) -> Self {

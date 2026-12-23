@@ -143,6 +143,8 @@ mod order {
 
 #[cfg(test)]
 mod tests {
+    use ee_base::string_ids;
+
     #[test]
     fn name_sort_compares_bytes_up_to_the_first_nul() {
         assert!(!super::mbs_less(b"same\0a", b"same\0b"));

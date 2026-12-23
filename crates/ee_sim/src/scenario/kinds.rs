@@ -1,6 +1,7 @@
 //! What the conditions and effects of a trigger do. The records keep the number of the file, also one no version
 //! of the game knew (a save writes it back unchanged); everything that acts on a record reads its kind from here.
 
+use crate::game_ids::EEResourceType;
 use crate::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
 
 /// A closed set stored as a number from 0 up in the order of its names.
@@ -338,6 +339,60 @@ impl EeScenarioEffectFields {
 impl EeScenarioConditionFields {
     pub fn is(&self, kind: ConditionKind) -> bool {
         self.mType == kind.code()
+    }
+}
+
+/// What a condition or a text token reads of a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerValue {
+    /// One of the resources, drawn anew at each read.
+    Random,
+    AllResources,
+    Resource(EEResourceType),
+    Population,
+    PopulationLimit,
+    UnitCount,
+    Difficulty,
+    /// One of the ten scenario variables.
+    Variable(u32),
+    /// The tribute sent and received.
+    Sent(EEResourceType),
+    Received(EEResourceType),
+    /// A line of the statistics, from 1 on.
+    Statistic(u32),
+    MiningLimit,
+}
+
+impl PlayerValue {
+    pub fn from_number(number: u32) -> Option<Self> {
+        use EEResourceType::*;
+        const TRIBUTES: [EEResourceType; 5] =
+            [kResourceFood, kResourceWood, kResourceStone, kResourceGold, kResourceIron];
+        Some(match number {
+            0 => Self::Random,
+            1 => Self::AllResources,
+            2 => Self::Resource(kResourceStone),
+            3 => Self::Resource(kResourceGold),
+            4 => Self::Resource(kResourceWood),
+            5 => Self::Resource(kResourceFood),
+            6 => Self::Resource(kResourceIron),
+            7 => Self::Population,
+            8 => Self::PopulationLimit,
+            9 => Self::UnitCount,
+            10 => Self::Difficulty,
+            11..=20 => Self::Variable(number - 11),
+            21..=30 => {
+                let resource = TRIBUTES[(number - 21) as usize / 2];
+                if number % 2 == 1 {
+                    Self::Sent(resource)
+                } else {
+                    Self::Received(resource)
+                }
+            }
+            31..=60 => Self::Statistic(number - 30),
+            61 => Self::MiningLimit,
+            _ => return None,
+        })
     }
 }
 

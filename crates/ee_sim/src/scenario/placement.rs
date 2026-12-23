@@ -12,6 +12,7 @@ use crate::scenario::host::ScenarioRead;
 use std::collections::HashSet;
 
 use crate::scenario::area::EeScenarioAreaRecord;
+use crate::scenario::area_fields::NO_TILE;
 use crate::scenario::condition::shuffle;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::ftol;
@@ -60,12 +61,6 @@ pub enum Placement {
     /// Not found: to be tried again without the random tries, as a search of its own.
     Retry,
 }
-
-/// The unset tile coordinate (`kNoArea`, a unit off the map).
-const EE_SCENARIO_NO_TILE: i32 = -10000;
-/// The unit types FindPlacement keeps off open water (0x24 only once its far corner is a candidate).
-const EE_SCENARIO_TYPE_COAST_24: u32 = ee_data::known::unit::B_DOCK as u32;
-const EE_SCENARIO_TYPE_COAST_41: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 
 #[derive(Clone, Copy)]
 enum Target {
@@ -148,7 +143,7 @@ impl NearScan {
 
     pub(super) fn step(&mut self, records: &impl Proximity) -> NearStep {
         if let Some(id) = self.evaluate_from.take() {
-            if records.unit_tile(id).0 == EE_SCENARIO_NO_TILE {
+            if records.unit_tile(id).0 == NO_TILE {
                 return NearStep::Done(false);
             }
             return NearStep::Evaluate(self.object);
@@ -163,7 +158,7 @@ impl NearScan {
             }
             let (source, target, distance) = match self.target {
                 Target::Unit { id, from_unit } => {
-                    if other == id || records.unit_tile(other).0 == EE_SCENARIO_NO_TILE {
+                    if other == id || records.unit_tile(other).0 == NO_TILE {
                         continue;
                     }
                     let (ox, oy) = records.nearest_tile(id, other);
@@ -317,7 +312,7 @@ pub fn find_placement<H: Host>(
             Some(a) if in_area == 1 => {
                 if a.is_unset() {
                     no_area = true;
-                    *location = [EE_SCENARIO_NO_TILE as f32; 2];
+                    *location = [NO_TILE as f32; 2];
                     found = true;
                 } else if !a.is_off_map() {
                     area_tiles = h.tiles(TileQuery::Area(area_id), sim_world);
@@ -413,8 +408,9 @@ pub fn find_placement<H: Host>(
             found = true;
             *location = [x as f32, y as f32];
         }
-        // the 0x41 test does not depend on the corner (nor writes the location)
-        if (found && unit_type == EE_SCENARIO_TYPE_COAST_24) || unit_type == EE_SCENARIO_TYPE_COAST_41 {
+        // a dock or navy yard touches dry land; the yard's test does not depend on the corner (nor writes the location)
+        use ee_data::known::unit::{B_DOCK, B_NAVY_YARD};
+        if (found && unit_type == B_DOCK as u32) || unit_type == B_NAVY_YARD as u32 {
             found = false;
             'dry: for tx in x.wrapping_sub(1)..=x.wrapping_add(size) {
                 for ty in y.wrapping_sub(1)..=y.wrapping_add(size) {
@@ -602,7 +598,7 @@ mod tests {
         t: u32,
         r: bool,
         sim_world: &mut crate::World,
-    ) -> (u32, [f32; 2]) {
+    ) -> (Placement, [f32; 2]) {
         let mut at = [-1.0, -1.0];
         let result = find_placement(w, f, a, t, r, &mut at, sim_world);
         (result, at)
@@ -646,7 +642,7 @@ mod tests {
         assert!(!near_unit(&mut w, 1, 6, 2, false, sim_world));
         // the unit itself is skipped, an off-map unit is never near
         assert!(!near_unit(&mut w, 1, 5, 2, false, sim_world));
-        w.units.get_mut(&6).unwrap().1 = (EE_SCENARIO_NO_TILE, 0);
+        w.units.get_mut(&6).unwrap().1 = (NO_TILE, 0);
         w.log.clear();
         assert!(!near_unit(&mut w, 1, 6, 0, false, sim_world));
         assert!(w.log.is_empty());
@@ -670,7 +666,7 @@ mod tests {
     fn an_unset_area_places_at_no_tile_after_the_nearness_work() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
-        let (r, at) = place(&mut w, &object(1, 1, 2), Some(&area(0, EE_SCENARIO_NO_TILE)), 1, true, sim_world);
+        let (r, at) = place(&mut w, &object(1, 1, 2), Some(&area(0, NO_TILE)), 1, true, sim_world);
         assert_eq!((r, at), (Placement::Found, [-10000.0, -10000.0]));
         // the object evaluated and its tiles made, no shuffle
         assert_eq!(w.log, ["evaluate 1", "tiles Side(6, 1, 1)", "tiles Corner(6, 1, 1)"]);

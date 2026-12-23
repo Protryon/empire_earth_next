@@ -18,9 +18,6 @@ pub struct ScenarioPhysics {
     pub processed: u32,
 }
 
-/// `IDS_SE_MAP_NONE` ("<NONE>"): a media name meaning no file.
-pub const EE_SCENARIO_IDS_SE_MAP_NONE: u16 = 20009;
-
 /// A media kind's folder and its two extensions (`GetMediaFile`: 0 movie, 1 sound, 2 map picture).
 pub fn media_folder(kind: usize) -> (&'static str, [&'static str; 2]) {
     [("Movies\\", [".bik", ".bik"]), ("Sounds\\", [".wav", ".mp3"]), ("Scenarios\\", [".jpg", ".jpg"])][kind]

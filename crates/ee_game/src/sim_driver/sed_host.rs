@@ -150,9 +150,9 @@ mod live {
         })
     }
 
-    pub(crate) fn refresh_trigger_page(page: u32, world: &mut ee_sim::World) {
+    pub(crate) fn refresh_trigger_page(page: crate::editor::editor_tsubs::TriggerSubScreen, world: &mut ee_sim::World) {
         fwd!(if let Some(tab) = triggers() {
-            tab.page_event(page as usize, crate::editor::editor_tsubs::PageEvent::Refresh, world);
+            tab.page_event(page, crate::editor::editor_tsubs::PageEvent::Refresh, world);
         })
     }
 

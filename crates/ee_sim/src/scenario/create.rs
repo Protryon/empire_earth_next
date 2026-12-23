@@ -353,9 +353,7 @@ pub(super) fn installed_creation(
     // the live search still runs but has no placement candidates.
     let off_map = area.is_some_and(|a| {
         let anchor = &a.mFields.mAnchor;
-        f.mArea == 0
-            && anchor.mX == super::area_fields::EE_SCENARIO_AREA_NONE
-            && anchor.mY == super::area_fields::EE_SCENARIO_AREA_NONE
+        f.mArea == 0 && anchor.mX == super::area_fields::NO_TILE && anchor.mY == super::area_fields::NO_TILE
     });
     let supported = match (f.mInAreaCheck, f.mNearCheck, area) {
         (1, 0, _) if off_map => land,

@@ -918,8 +918,8 @@ fn header_media(
     prefix: Option<&[u8]>,
     find: &mut dyn FnMut(&str) -> bool,
 ) -> Result<Vec<Vec<u8>>, Vec<u8>> {
-    use ee_sim::scenario::entry::{media_file, EE_SCENARIO_IDS_SE_MAP_NONE};
-    let none = ee_base::util::strings::resource_string(EE_SCENARIO_IDS_SE_MAP_NONE).unwrap_or("");
+    use ee_sim::scenario::entry::media_file;
+    let none = ee_base::util::strings::resource_string(ee_base::string_ids::IDS_SE_MAP_NONE as u16).unwrap_or("");
     let prefix = prefix.map(String::from_utf8_lossy);
     let mut files = Vec::new();
     let mut missing = Vec::new();

@@ -14,6 +14,7 @@ use super::digest::{hex, Hash};
 use super::sed_host::{self as x, h, ht, num, EeSimDriverSed as O};
 use ee_render::cformat::format_g;
 use ee_sim::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
+use ee_sim::scenario::kinds::Join;
 use ee_sim::scenario::trigger_members::TriggerList;
 
 use crate::editor::editor_records::Fields;
@@ -273,10 +274,10 @@ impl ScriptLists {
         t.mText.assign_bytes(b"A described trigger");
         let mut entries = store.trigger_entries(triggers[0]);
         entries.set_condition(0, true, 1);
-        entries.set_operator(TriggerList::Conditions, 0, 2);
+        entries.set_operator(TriggerList::Conditions, 0, Join::Or);
         entries.set_condition(1, false, conditions.len() as u32 + 3);
         entries.set_effect(0, 4, 1);
-        entries.set_operator(TriggerList::Effects, 0, 1);
+        entries.set_operator(TriggerList::Effects, 0, Join::And);
         entries.set_effect(1, 0, effects.len() as u32 + 2);
         let f = &mut store.element_mut(effects[1]).unwrap().as_effect_mut().unwrap().mFields;
         f.mType = 1;
@@ -300,10 +301,10 @@ impl ScriptLists {
             let j = j as u32;
             let mut entries = store.trigger_entries(t);
             entries.set_condition(0, false, ((j + 1) % nc) as u32);
-            entries.set_operator(TriggerList::Conditions, 0, 1);
+            entries.set_operator(TriggerList::Conditions, 0, Join::And);
             entries.set_condition(1, true, ((j + 2) % nc) as u32);
             entries.set_effect(0, 0, ((j + 1) % ne) as u32);
-            entries.set_operator(TriggerList::Effects, 0, 1);
+            entries.set_operator(TriggerList::Effects, 0, Join::And);
             entries.set_effect(1, 5, ((j + 2) % ne) as u32);
         }
         for (j, &c) in conditions.iter().enumerate() {
@@ -1861,13 +1862,14 @@ pub fn trigger_digest(_owner: &'static crate::sim_world::WorldCell, out: &mut Ve
                 if i == 0 { "" } else { "," },
                 if c.mIsNot { "!" } else { "" },
                 c.mValue,
-                c.mOperator
+                c.mOperator.code()
             );
         }
         let mut effects = String::new();
         for i in 0..trigger.mEffects.items.len() {
             let e = lists.trigger_effect(index, i).expect("live effect entry");
-            effects += &format!("{}{}:{}/{}", if i == 0 { "" } else { "," }, e.mDelay, e.mEffectIndex, e.mOperator);
+            effects +=
+                &format!("{}{}:{}/{}", if i == 0 { "" } else { "," }, e.mDelay, e.mEffectIndex, e.mOperator.code());
         }
         let name = String::from_utf8_lossy(&trigger.mName.bytes_vec()).into_owned();
         let text = String::from_utf8_lossy(&trigger.mText.bytes_vec()).into_owned();

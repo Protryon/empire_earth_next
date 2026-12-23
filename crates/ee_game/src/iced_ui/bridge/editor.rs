@@ -1,5 +1,6 @@
 //! Live model and action adapters for the scenario editor shell, sub-screens, and triggers editor.
 
+#[cfg(not(test))]
 use super::super::{editor_subscreens, hud};
 use super::super::{editor_triggers, scenario_editor};
 #[cfg(not(test))]

@@ -349,7 +349,7 @@ fn fixed_player_conditions_finish_inside_the_trigger_borrow_but_draws_and_caps_s
     let trigger = OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false };
     // No owner is available for a second player or manager lookup.
     let scene = ScenarioContext { offline: Some(trigger), ..Default::default() };
-    let mut evaluate = |kind, player, other_player, attribute| {
+    let mut evaluate = |kind: ConditionKind, player, other_player, attribute| {
         let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_condition_mut().unwrap().mFields;
         fields.mType = kind.code();
         fields.mPlayer = player;
