@@ -57,8 +57,6 @@ fn c(name: &str) -> i64 {
 /// Once EEUIFMainGame.cpp's "main_form.rs' sounds and strings" and "mouse_modes.rs' farms and keys".
 #[test]
 fn main_form_sounds_strings_farms_and_keys() {
-    assert_eq!(EE_SCREENS_MF_SOUND_BUTTON1 as i64, c("kSoundButton1"));
-    assert_eq!(EE_SCREENS_MF_SOUND_BUTTON2 as i64, c("kSoundButton2"));
     assert_eq!(EE_SCREENS_MF_IDS_FPS as i64, c("IDS_FPS"));
     assert_eq!(EE_SCREENS_MF_IDS_GAME_PAUSED as i64, c("IDS_GAME_PAUSED"));
     assert_eq!(EE_SCREENS_MF_TYPE_FARM as i64, c("kUnitTypeFarm"));
@@ -83,8 +81,6 @@ fn status_box_constants() {
 fn status_button_constants() {
     assert_eq!(EE_SCREENS_SB_TYPE_TELEPORTER as i64, c("kUnitTypeTeleporter"));
     assert_eq!(EE_SCREENS_SB_CATEGORY_FORTRESS as i64, c("kUnitCategoryFortress"));
-    assert_eq!(EE_SCREENS_SB_SOUND_BUTTON1 as i64, c("kSoundButton1"));
-    assert_eq!(EE_SCREENS_SB_SOUND_BUTTON2 as i64, c("kSoundButton2"));
     assert_eq!(EE_SCREENS_SB_WORLD_JIT_DELAY as i64, c("kWorldDeathmatchJitManufacturingDelay"));
     assert_eq!(EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL as i64, c("kWorldRefusalMessageInterval"));
     assert_eq!(EE_SCREENS_SB_IDS_JIT_NOT_YET as i64, c("IDS_JUST_IN_TIME_MANUFACTURING_IS_NOT"));

@@ -239,6 +239,7 @@ pub fn load_transport(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::PlayerHandle;
     use crate::units::host::tests::{Call, MockHost};
     use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     use crate::units::store::EeUnitRecord;
@@ -258,7 +259,7 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            player: P as u64,
+            player: PlayerHandle::from_u64(P as u64),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             hit_points: 100,
             tile_x: 10,

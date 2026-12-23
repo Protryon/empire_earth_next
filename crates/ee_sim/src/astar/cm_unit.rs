@@ -382,7 +382,7 @@ mod game {
         schedule_wall(
             owner,
             |world| {
-                let now = request.timing(world, UnitHandle::opt_u64(unit))?;
+                let now = request.timing(world, unit?)?;
                 let u = UnitView::from_world_handle(world, unit);
                 let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
                 let ready = world.map().is_some()

@@ -1054,7 +1054,7 @@ pub fn plan_wall_in(
                     let class = match source {
                         WallSource::Class { class, .. } => class,
                         WallSource::Technology { technology, .. } => {
-                            super::tech_cases::wall_class_in(world, player.raw_u64(), i64::from(technology))
+                            super::tech_cases::wall_class_in(world, Some(player), i64::from(technology))
                         }
                     };
                     let wall = uu_world::WallClass::read(&mut super::uu_cases::View(world), class);

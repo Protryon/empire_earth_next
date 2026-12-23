@@ -12,6 +12,7 @@
 //! object) is skipped. Every unit of a player's list is a complex unit that is its own (`EEUnit::Init` sets it;
 //! the store's check proves it each tick).
 
+use crate::ids::PlayerHandle;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::store::{UnitView, EE_UNIT_COMPLEX_SELF};
 
@@ -24,7 +25,10 @@ pub fn select_pick(view: &mut impl UnitView, player: u64, ids: &[u32], out: &mut
     let mut added: Vec<u32> = Vec::new();
     for &id in ids {
         let Some(unit) = view.unit(id) else { continue };
-        if unit.player != player || unit.object_kind != EE_OBJECT_COMPLEX_UNIT || unit.complex != EE_UNIT_COMPLEX_SELF {
+        if unit.player != PlayerHandle::from_u64(player)
+            || unit.object_kind != EE_OBJECT_COMPLEX_UNIT
+            || unit.complex != EE_UNIT_COMPLEX_SELF
+        {
             continue;
         }
         if !added.contains(&id) && unit.built != 0 && unit.unit_type != EE_UNIT_TYPE_PATH_POINT {
@@ -48,7 +52,7 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            player: P,
+            player: PlayerHandle::from_u64(P),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             complex: EE_UNIT_COMPLEX_SELF,
             valid: 1,
@@ -85,7 +89,7 @@ mod tests {
     #[test]
     fn skips_missing_foreign_unbuilt_and_path_points() {
         let mut foreign = unit(0x0200_0001);
-        foreign.player = 0x6000;
+        foreign.player = Some(PlayerHandle::fixture(0x6000));
         let mut unbuilt = unit(0x0100_0002);
         unbuilt.built = 0;
         let mut path_point = unit(0x0100_0003);

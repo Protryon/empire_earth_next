@@ -528,7 +528,7 @@ fn immunity(world: &crate::World, kind: Option<u32>, victim: Option<UnitHandle>)
 #[cfg(not(test))]
 fn show_immunity(world: &mut crate::World, victim: Option<UnitHandle>, effect: usize) {
     if effect != 0 {
-        world.emit_effect(crate::units::host_fwd::unit_request(UnitHandle::opt_u64(victim), effect as u64, false));
+        world.emit_effect(crate::units::host_fwd::unit_request(victim, effect as u64, false));
     }
 }
 
@@ -570,9 +570,10 @@ impl Hit {
 
     #[cfg(not(test))]
     fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        let Some(target) = self.target else { return };
         crate::units::eu_hit::game::run_take_hit(
             owner,
-            (UnitHandle::opt_u64(self.target), UnitHandle::opt_u64(self.source)),
+            (target, self.source),
             i64::from(self.amount),
             self.player,
             1,

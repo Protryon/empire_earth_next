@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 
 #[derive(Default)]
@@ -55,10 +55,18 @@ impl GhostHost for Mock {
         assert!(self.locked.get());
         self.ghosts.clear();
     }
-    fn create(&mut self, class: Class, _: u64, sim_world: &mut crate::World) -> u64 {
+    fn create(&mut self, class: Class, _: Option<PlayerHandle>, sim_world: &mut crate::World) -> u64 {
         if self.records.is_empty() {
             if let Some(inner) = self.nested.as_deref_mut() {
-                crate::units::ghost_make::build_wall_ghosts(inner, &[[77, 88]], &[5], 12, 9, 0., sim_world);
+                crate::units::ghost_make::build_wall_ghosts(
+                    inner,
+                    &[[77, 88]],
+                    &[5],
+                    12,
+                    Some(PlayerHandle::fixture(9)),
+                    0.,
+                    sim_world,
+                );
             }
         }
         let mut o = GhostObj::default();
@@ -98,11 +106,11 @@ impl GhostHost for Mock {
     fn ground(&mut self, _sim_world: &crate::World) -> (bool, [f32; 3]) {
         (!self.off_map, [10.2, 10.9, -1.])
     }
-    fn pick(&self, _sim_world: &mut crate::World) -> u64 {
-        31
+    fn pick(&self, _sim_world: &mut crate::World) -> Option<UnitHandle> {
+        Some(UnitHandle::fixture(31))
     }
-    fn release(&mut self, u: u64, _sim_world: &mut crate::World) {
-        self.released.push(u);
+    fn release(&mut self, u: UnitHandle, _sim_world: &mut crate::World) {
+        self.released.push(u.raw_u64());
     }
     fn cursor_tile(&self, _sim_world: &crate::World) -> [i32; 2] {
         [0, 0]
@@ -130,10 +138,10 @@ impl GhostRecords for Mock {
     fn gate_class(&self, handle: Option<UnitClassHandle>) -> Class {
         self.class(UnitClassHandle::opt_u64(handle) as i64)
     }
-    fn wall_class(&self, _: u64, tech: i64) -> Class {
+    fn wall_class(&self, _: Option<PlayerHandle>, tech: i64) -> Class {
         self.class(tech)
     }
-    fn farm_type(&self, _: u64) -> i64 {
+    fn farm_type(&self, _: Option<PlayerHandle>) -> i64 {
         UNIT_TYPE_ROBOTIC_FARM
     }
     fn orient_wall(&mut self, _: u64, c: i32) {
@@ -194,16 +202,15 @@ impl GhostRecords for Mock {
             self.edit(g, |o| o.fields.mCanPlace = false);
         }
     }
-    fn wall(&self, u: u64) -> Option<Wall> {
-        Some(Wall { tile: [3, 4], marked_direction: (u == 31).then_some(3) })
+    fn wall(&self, u: UnitHandle) -> Option<Wall> {
+        Some(Wall { tile: [3, 4], marked_direction: (u.raw() == 31).then_some(3) })
     }
     fn gate_site(&self, [x, y]: [i32; 2], _: i64) -> Option<GateSite> {
         self.terrain(x.into(), y.into())?;
         let marked = self
             .units
             .iter()
-            .copied()
-            .take_while(|&u| u != 0)
+            .map_while(|&u| UnitHandle::from_u64(u))
             .find_map(|u| self.wall(u))
             .and_then(|w| w.marked_direction);
         Some(GateSite { ghosts: self.parts(0).1, marked, points: (0..5).map(|i| [x + i, y]).collect() })
@@ -215,7 +222,7 @@ impl GhostRecords for Mock {
 
 fn building(kind: i64, size: i64, sim_world: &mut crate::World) -> Mock {
     let mut h = Mock::default();
-    let g = h.create(Class { size, ..h.class(kind) }, 9, sim_world);
+    let g = h.create(Class { size, ..h.class(kind) }, Some(PlayerHandle::fixture(9)), sim_world);
     h.edit(g, |o| o.tile(10, 10));
     h.add(g);
     h
@@ -314,7 +321,13 @@ fn the_preview_moves_each_ghost_and_refills_it() {
 fn the_gate_preview_takes_a_marked_walls_direction() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    crate::units::ghost_make::create_gate(&mut h, 0., Some(UnitClassHandle::fixture(50)), 9, sim_world);
+    crate::units::ghost_make::create_gate(
+        &mut h,
+        0.,
+        Some(UnitClassHandle::fixture(50)),
+        Some(PlayerHandle::fixture(9)),
+        sim_world,
+    );
     h.turns.clear();
     h.units = vec![31];
     h.terrain.insert([3, 4], TERRAIN_SHALLOW_WATER);
@@ -371,7 +384,7 @@ fn volcano_needs_unblocked_interior_without_immunity() {
 fn invalid_runway_disqualifies_the_whole_airport() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    crate::units::ghost_make::create(&mut h, UNIT_TYPE_AIRPORT, 9, 0., false, sim_world);
+    crate::units::ghost_make::create(&mut h, UNIT_TYPE_AIRPORT, Some(PlayerHandle::fixture(9)), 0., false, sim_world);
     h.blocked.push([10, 12]);
     preview_placement(&mut h, sim_world);
     assert_eq!(h.placement(4).tile, [10, 13]);
@@ -383,7 +396,7 @@ fn both_farm_types_take_their_slot_from_the_initial_cursor_tile() {
     let sim_world = &mut crate::World::new();
     let mut h = building(0, 1, sim_world);
     for kind in [UNIT_TYPE_FARM, UNIT_TYPE_ROBOTIC_FARM] {
-        let g = h.create(h.class(kind), 9, sim_world);
+        let g = h.create(h.class(kind), Some(PlayerHandle::fixture(9)), sim_world);
         h.add(g);
     }
     preview_placement(&mut h, sim_world);

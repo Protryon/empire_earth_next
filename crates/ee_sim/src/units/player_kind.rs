@@ -11,7 +11,7 @@
 
 #[cfg(not(test))]
 use crate::cp::player_game as cp;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 
 /// What kind of player an `EEPlayer` is (`EeUnitsPlayerKind::mKind`).
 #[repr(u32)]
@@ -52,7 +52,7 @@ impl crate::cp::Selection for Recipient {
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
         let player = match self {
             Self::Player(player) => player,
-            Self::Unit(unit) => super::player_units::Roster::OwnerOf(unit).resolve_key(world),
+            Self::Unit(unit) => super::player_units::Roster::OwnerOf(UnitHandle::from_u64(unit)).resolve_key(world),
             Self::Slot(slot) => Some(crate::app::active::player_at(world, slot)?),
         };
         Some((player, world.player_by_handle(player).filter(|p| p.is_computer())))
@@ -105,7 +105,7 @@ pub fn pay(
 pub(crate) fn own_unit_placed(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
-    unit: u64,
+    unit: UnitHandle,
     sim_world: &mut crate::World,
 ) {
     if let Some(refs) = super::player::refs_of(owner, Some(player)) {
@@ -116,7 +116,7 @@ pub(crate) fn own_unit_placed(
 pub(crate) fn own_unit_taken(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
-    unit: u64,
+    unit: UnitHandle,
     swapped: bool,
     sim_world: &mut crate::World,
 ) {
@@ -128,7 +128,7 @@ pub(crate) fn own_unit_taken(
 pub(crate) fn own_unit_completed(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
-    unit: u64,
+    unit: UnitHandle,
     sim_world: &mut crate::World,
 ) {
     if let Some(refs) = super::player::refs_of(owner, Some(player)) {
@@ -185,7 +185,7 @@ pub fn take_resource_in(world: &mut crate::World, player: PlayerHandle, index: i
 }
 
 /// Detach an active unit. Computer players also change its AI state.
-pub(crate) fn detach_in(world: &mut crate::World, player: Option<PlayerHandle>, unit: u64) {
+pub(crate) fn detach_in(world: &mut crate::World, player: Option<PlayerHandle>, unit: Option<UnitHandle>) {
     let computer = world.player_by_handle(player).is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Computer);
     let Some(unit) = super::rec::unit_mut_in(world, unit) else { return };
     if computer {
@@ -212,7 +212,7 @@ fn only_computer_owned_complex_units_enter_the_detached_state() {
         unit.rts.mObjectKind.mValue = if complex { super::kinds::EE_OBJECT_COMPLEX_UNIT } else { 0 };
         unit.complex.mAIState = 45;
         let (id, handle) = w.units_mut().insert(unit, false);
-        detach_in(&mut w, Some(player), handle);
+        detach_in(&mut w, Some(player), UnitHandle::from_u64(handle));
         let c = &w.units().get(id).unwrap().complex;
         assert_eq!((c.mIsDetachedFromAI, c.mAIState), (detached, expected));
     }
@@ -260,11 +260,11 @@ pub(super) fn can_produce_in(
 pub fn unit_placed(
     owner: &dyn crate::world::game_hooks::GameWorld,
     p: PlayerHandle,
-    unit: u64,
+    unit: UnitHandle,
     sim_world: &mut crate::World,
 ) {
     let computer = cp::Cp::controller(owner, p, sim_world);
-    if let Some((cp, unit)) = computer.zip(crate::ids::UnitHandle::from_u64(unit)) {
+    if let Some(cp) = computer {
         cp::unit_placed_in(cp, unit, sim_world);
     } else {
         own_unit_placed(owner, p, unit, sim_world);
@@ -275,11 +275,11 @@ pub fn unit_placed(
 #[cfg(not(test))]
 pub fn unit_taken(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     swapped: bool,
     sim_world: &mut crate::World,
 ) {
-    notify_taken(owner, Recipient::Unit(unit), unit, swapped, sim_world);
+    notify_taken(owner, Recipient::Unit(unit.raw_u64()), unit, swapped, sim_world);
 }
 
 /// Scenario depletion attributes the removal to the player observed at
@@ -288,7 +288,7 @@ pub fn unit_taken(
 pub(crate) fn resource_taken(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: Option<PlayerHandle>,
-    unit: u64,
+    unit: UnitHandle,
     sim_world: &mut crate::World,
 ) {
     notify_taken(owner, Recipient::Player(player), unit, false, sim_world);
@@ -298,12 +298,12 @@ pub(crate) fn resource_taken(
 fn notify_taken(
     owner: &dyn crate::world::game_hooks::GameWorld,
     target: Recipient,
-    unit: u64,
+    unit: UnitHandle,
     swapped: bool,
     sim_world: &mut crate::World,
 ) {
     let Some(recipient) = cp::recipient(owner, target, |_, _| (), sim_world) else { return };
-    if let Some(((cp, ()), unit)) = recipient.computer.zip(crate::ids::UnitHandle::from_u64(unit)) {
+    if let Some((cp, ())) = recipient.computer {
         cp::unit_taken_in(cp, unit, swapped, sim_world);
     } else if let Some(player) = recipient.player {
         own_unit_taken(owner, player, unit, swapped, sim_world);
@@ -313,7 +313,7 @@ fn notify_taken(
 /// A stranded unit remains retained while its saved id is on the AI kill list.
 pub(crate) struct Stranded {
     pub player: PlayerHandle,
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
 }
 
 impl super::player::PlayerMutation for Stranded {
@@ -422,8 +422,8 @@ fn stranded_notice_retains_the_same_generation_it_queues() {
     let mut member = Box::new(crate::world::Unit::new(false));
     member.rts.mUnitID = 0x62;
     let (id, unit) = world.units_mut().insert(member, false);
-    Stranded { player, unit }.apply_in(&mut world);
-    Stranded { player, unit: 0 }.apply_in(&mut world);
+    Stranded { player, unit: UnitHandle::from_u64(unit) }.apply_in(&mut world);
+    Stranded { player, unit: None }.apply_in(&mut world);
     assert_eq!(world.units().holders(id), Some(2));
     let cp = world.player_by_handle(player).unwrap().computer().unwrap();
     assert_eq!(cp.fields.lists().kill, [0x62, u32::MAX]);
