@@ -38,6 +38,8 @@ pub struct Declarations {
     pub camera: CameraShape,
     /// The map sizes that scripts added (`rules`): the mod's id, and the name.
     pub map_sizes: Vec<(String, String)>,
+    /// The forms and controls of the mods' own screens (`ee.ui`).
+    pub screens: crate::ui::Rows,
 }
 
 /// What mods say of the camera (`ee.camera_shape`): of each field what the last one said.

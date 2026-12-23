@@ -97,6 +97,20 @@ impl Database {
         }
     }
 
+    /// Takes the rows that mods' screens are made from out of the tables, which the game then reads without them.
+    pub fn take_screen_rows(&mut self) -> Vec<(&'static str, Vec<Row>)> {
+        let of_table =
+            |(name, t): (&&'static str, &mut ModTable)| (*name, t.rows.extract_if(.., |r| r.is_screen).collect());
+        self.tables.iter_mut().map(of_table).filter(|(_, rows): &(_, Vec<Row>)| !rows.is_empty()).collect()
+    }
+
+    /// Puts them at their tables' ends, for the handlers that name them.
+    pub fn put_screen_rows(&mut self, taken: Vec<(&'static str, Vec<Row>)>) {
+        for (name, rows) in taken {
+            self.tables.get_mut(name).expect("they came from it").rows.extend(rows);
+        }
+    }
+
     /// The ids of a table's rows in the game's own text.
     pub fn ids(&mut self, name: &str) -> Result<Arc<Index>, String> {
         self.content.ids(name).map_err(|e| failure_text(&e))

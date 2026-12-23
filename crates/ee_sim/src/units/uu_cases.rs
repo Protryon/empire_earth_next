@@ -1010,7 +1010,11 @@ mod tests {
     #[test]
     fn a_tile_list_entry_whose_unit_is_gone_is_left_out() {
         let mut world = World::new();
-        let mut unit = || world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+        let mut unit = || {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            world.units_mut().insert_unit(unit, true)
+        };
         let ((_, first), (gone, stale), (_, last)) = (unit(), unit(), unit());
         let mut map = Box::new(crate::world::map::Map::new(1.0));
         map.rts.mSize = 1;
