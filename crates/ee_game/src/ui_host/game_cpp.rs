@@ -333,6 +333,7 @@ plain_args!(
     Option<UnitHandle>,
     UnitClassHandle,
     PlayerHandle,
+    PlayerId,
     TechNodeId,
     CivSource,
     &[u32],
@@ -1017,10 +1018,10 @@ shims! {
     @sim_world: &mut ee_sim::World; fn manager_update_ui() = input_direct::manager_update_ui;
     fn lobby_shown() -> bool = crate::lobby::entry::lobby_shown;
     fn ui_resume_graphics() = ui14a_direct::ui_resume_graphics;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_register_herds(player: u32) = ui14a_direct::player_register_herds;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_herds(player: u32) = ui14a_direct::player_assign_herds;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_register_towns(player: u32) = ui14a_direct::player_register_towns;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_towns(player: u32) = ui14a_direct::player_assign_towns;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_register_herds(player: PlayerId) = ui14a_direct::player_register_herds;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_herds(player: PlayerId) = ui14a_direct::player_assign_herds;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_register_towns(player: PlayerId) = ui14a_direct::player_register_towns;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_towns(player: PlayerId) = ui14a_direct::player_assign_towns;
     @sim_world: &mut ee_sim::World; fn mini_map_redraw() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw;
     fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
     fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;

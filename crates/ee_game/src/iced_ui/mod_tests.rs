@@ -1040,7 +1040,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
-        fn player_name(&mut self, _: u32) -> Vec<u8> {
+        fn player_name(&mut self, _player: ee_sim::ids::PlayerId) -> Vec<u8> {
             Vec::new()
         }
         fn history(&mut self, _sim_world: &ee_sim::World) -> crate::menu::post_game::EeScreensPgsHistory {
@@ -1181,8 +1181,8 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn player_count(&mut self, _: &ee_sim::World) -> u32 {
             0
         }
-        fn current_player(&mut self, _: &ee_sim::World) -> u32 {
-            0
+        fn current_player(&mut self, _: &ee_sim::World) -> Option<ee_sim::ids::PlayerId> {
+            None
         }
         fn has_player(&mut self, _: &ee_sim::World) -> bool {
             false
@@ -1207,21 +1207,21 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn set_toggle_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_right_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
-        fn change_resource(&mut self, _: u32, _: crate::hud::resource::Resource, _: u32, _: bool) {}
-        fn send_stance(&mut self, _: u32, _: bool) {}
-        fn send_custom_chat(&mut self, _: u32, _: bool) {}
+        fn change_resource(&mut self, _: ee_sim::ids::PlayerId, _: crate::hud::resource::Resource, _: u32, _: bool) {}
+        fn send_stance(&mut self, _: ee_sim::ids::PlayerId, _: bool) {}
+        fn send_custom_chat(&mut self, _: ee_sim::ids::PlayerId, _: bool) {}
         fn close_screen(&mut self) {}
         fn player(
             &mut self,
-            _index: u32,
+            _player: ee_sim::ids::PlayerId,
             _sim_world: &ee_sim::World,
         ) -> Option<crate::menu::diplomacy::EeScreensDiplomacyPlayer> {
             None
         }
-        fn player_name(&mut self, _: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        fn player_name(&mut self, _player: ee_sim::ids::PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn civilization_name(&mut self, _: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        fn civilization_name(&mut self, _player: ee_sim::ids::PlayerId, _: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
         fn set_label(&mut self, _control: u32, _text: &[u8]) {}
@@ -1235,7 +1235,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
-        fn pay_tribute(&mut self, _to: u32, _amounts: [u32; 5]) {}
+        fn pay_tribute(&mut self, _to: ee_sim::ids::PlayerId, _amounts: [u32; 5]) {}
     }
 
     impl crate::menu::main_game_options::OptionsHost for RealStringHost {
