@@ -142,16 +142,16 @@ impl RunwayHost for Construction<'_> {
         assert_eq!(player, 3);
         assert!(!foundation);
         assert!(self.world.shared.camera.following());
-        self.log.push(format!("create {x} {y} after {creator:?}"));
+        self.log.push(format!("create {x} {y} after {}", UnitHandle::opt_u64(creator)));
         UnitHandle::from_u64(100 + self.log.len() as u64)
     }
     fn finish(&mut self, chain: RunwayChain, _sim_world: &mut crate::World) {
         assert!(self.world.shared.camera.following());
         for (unit, other) in chain.links() {
-            self.log.push(format!("link {unit:?} {other:?}"));
+            self.log.push(format!("link {} {}", UnitHandle::opt_u64(unit), UnitHandle::opt_u64(other)));
         }
         for unit in chain.parts {
-            self.log.push(format!("facing {unit:?} {}", chain.heading));
+            self.log.push(format!("facing {} {}", UnitHandle::opt_u64(unit), chain.heading));
         }
     }
 }
