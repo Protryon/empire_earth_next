@@ -661,16 +661,15 @@ impl CondHost for ClsGame<'_> {
     }
 }
 
-/// Resolve the condition directly, including any shot-specific goal test.
-pub fn ee_units_cls_condition(
+/// Answer a trigger that the records left open, including any shot-specific goal test.
+pub(super) fn finish_condition(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: Option<UnitClassHandle>,
-    unit: Option<UnitHandle>,
-    event: u32,
+    asked: cond::Asked,
     sim_world: &mut crate::World,
 ) -> i32 {
     use crate::combat::goals::CombatGoal;
-    let kind = match cond::condition(&mut ClsGame::new(owner), class, unit, event, sim_world) {
+    let &cond::Condition { class, unit, event, .. } = asked.condition();
+    let kind = match asked.finish(&mut ClsGame::new(owner), sim_world) {
         Answer::Value(value) => return value,
         Answer::Combat(CombatKind::Torpedo) => CombatGoal::Torpedo,
         Answer::Combat(CombatKind::Missile) => CombatGoal::Missile,
