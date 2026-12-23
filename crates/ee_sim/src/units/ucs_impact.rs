@@ -20,10 +20,10 @@ impl<'a> ImpactTarget<'a> {
     fn read(world: &'a crate::World, unit: Option<UnitHandle>) -> Self {
         let goal = super::rec::unit_in(world, unit).and_then(|u| u.complex.mGoalState);
         let target = match world.goals().kind_state(goal) {
-            Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
-            _ => 0,
+            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            _ => None,
         };
-        Self { world, unit, target: UnitHandle::from_u64(target) }
+        Self { world, unit, target }
     }
 
     fn summary(&self) -> EeCombatImpactTarget {

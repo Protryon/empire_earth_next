@@ -279,12 +279,12 @@ pub(super) fn retarget_candidate(
     goal: Option<GoalId>,
 ) -> Option<Option<UnitHandle>> {
     let target = match world.goals().kind_state(attack) {
-        Some(crate::world::GoalKind::AttackUnit(a)) => UnitHandle::opt_u64(a.target),
-        _ => 0,
+        Some(crate::world::GoalKind::AttackUnit(a)) => a.target,
+        _ => None,
     };
-    let target = super::rec::complex_handle_in(world, target);
+    let target = super::rec::complex_of(world, target);
     let wall = super::rec::unit_and_class_in(world, target).and_then(|(_, c)| c).is_some_and(|c| c.fields.mIsWall);
-    (wall || !world.goals().get(goal).is_some_and(|g| g.b1c)).then_some(UnitHandle::from_u64(target))
+    (wall || !world.goals().get(goal).is_some_and(|g| g.b1c)).then_some(target)
 }
 
 /// Capture the two goal handles with the actor's current collision geometry.

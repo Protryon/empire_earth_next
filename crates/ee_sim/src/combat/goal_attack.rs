@@ -69,7 +69,7 @@ pub(crate) fn put(
 }
 
 pub(super) fn tile(world: &crate::World, unit: Option<UnitHandle>) -> [i32; 2] {
-    rec::unit_in(world, UnitHandle::opt_u64(unit)).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY])
+    rec::unit_in(world, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY])
 }
 
 fn retain(world: &mut crate::World, unit: Option<UnitHandle>) {
@@ -111,15 +111,15 @@ impl GoalMutation for StartAttack {
     fn prepare_in(self, w: &mut crate::World) {
         let mut a = self.state;
         let original = a.target;
-        if rec::unit_in(w, UnitHandle::opt_u64(original)).is_some_and(|u| u.rts.mTileNode.is_some()) {
+        if rec::unit_in(w, original).is_some_and(|u| u.rts.mTileNode.is_some()) {
             let complex = rec::complex_of(w, original);
             let flags = Attacker::read(w, a.attacker);
             if a.attacker.is_some() && !flags.human && !flags.projectile {
-                if let Some(u) = rec::unit_mut_in(w, UnitHandle::opt_u64(complex)) {
+                if let Some(u) = rec::unit_mut_in(w, complex) {
                     u.complex.mNumAttackers = u.complex.mNumAttackers.wrapping_add(1);
                 }
             }
-            if !flags.priest && rec::unit_in(w, UnitHandle::opt_u64(complex)).is_some_and(|u| linked_parts(w, u) == 1) {
+            if !flags.priest && rec::unit_in(w, complex).is_some_and(|u| linked_parts(w, u) == 1) {
                 a.target = crate::units::uu_spots::attack_part_in(w, a.attacker, complex);
             }
         }
@@ -174,7 +174,7 @@ pub(super) fn end_attack(w: &mut crate::World, goal: Option<GoalId>) -> Option<U
         let flags = Attacker::read(w, a.attacker);
         if !flags.human && !flags.projectile {
             let complex = rec::complex_of(w, a.target);
-            if let Some(u) = rec::unit_mut_in(w, UnitHandle::opt_u64(complex)) {
+            if let Some(u) = rec::unit_mut_in(w, complex) {
                 u.complex.mNumAttackers = u.complex.mNumAttackers.saturating_sub(1);
             }
         }
@@ -189,7 +189,7 @@ pub fn destroy<H: GoalHost>(h: &mut H, goal: Option<GoalId>, sim_world: &mut cra
 
 #[cfg(not(test))]
 fn verify_target(world: &crate::World, attacker: Option<UnitHandle>, target: Option<UnitHandle>) {
-    let (valid, weapon) = rec::unit_and_class_in(world, UnitHandle::opt_u64(target))
+    let (valid, weapon) = rec::unit_and_class_in(world, target)
         .map(|(_, class)| {
             let Some(class) = class else { return (false, -1) };
             let input = crate::units::uh_body::targetable_input(
@@ -255,7 +255,7 @@ impl TargetChange {
             }
             TargetChange::Set(target) => (target, true),
             TargetChange::GatePart => {
-                let (_, class) = rec::unit_and_class_in(w, UnitHandle::opt_u64(state.target))?;
+                let (_, class) = rec::unit_and_class_in(w, state.target)?;
                 if class?.fields.mCategory != CATEGORY_GATE {
                     return None;
                 }
@@ -455,8 +455,8 @@ pub(super) struct AttackSnapshot {
 impl AttackSnapshot {
     pub(super) fn from_record(record: GoalRecord<'_>) -> Self {
         let state = record.attack();
-        let target = rec::unit_in(record.world, UnitHandle::opt_u64(state.target));
-        let attacker = rec::unit_in(record.world, UnitHandle::opt_u64(state.attacker));
+        let target = rec::unit_in(record.world, state.target);
+        let attacker = rec::unit_in(record.world, state.attacker);
         Self {
             state,
             target: state.target.is_some().then(|| target.map_or(0, |u| u.rts.mUnitID)),

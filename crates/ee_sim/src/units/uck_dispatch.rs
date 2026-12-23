@@ -221,7 +221,7 @@ pub(crate) struct SpatialSound {
     point: [f32; 3],
     camera: Option<[f32; 3]>,
     motion: Option<Motion>,
-    visibility: Option<u64>,
+    visibility: Option<Option<UnitHandle>>,
 }
 
 struct Motion {
@@ -269,9 +269,9 @@ impl SpatialSound {
             }
         };
         let visibility = match kind {
-            SoundKind::LandPriest => linked.map(|u| u.as_handle()),
+            SoundKind::LandPriest => linked.map(crate::world::Unit::key),
             SoundKind::HelicopterPriest if source.is_some_and(|u| u.rts.mTileNode.is_some()) => {
-                Some(linked.map_or(0, |u| u.as_handle()))
+                Some(linked.and_then(crate::world::Unit::key))
             }
             _ => None,
         };
@@ -280,10 +280,7 @@ impl SpatialSound {
 
     pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
         let mut params = self.render(world, sound);
-        if self
-            .visibility
-            .is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, UnitHandle::from_u64(unit), None, true))
-        {
+        if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
             params[0] = 0.;
         }
         params

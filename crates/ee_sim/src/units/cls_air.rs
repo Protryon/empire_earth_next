@@ -345,8 +345,8 @@ impl RunwayStart {
             .get_by_handle(unit)
             .filter(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
             .and_then(|u| u.complex.mHomeBase);
-        let handle = world.units().handle_of_opt(base);
-        let at = view.transform(UnitHandle::from_u64(handle));
+        let handle = world.units().key_of_opt(base);
+        let at = view.transform(handle);
         let navy_yard = super::rec::unit_and_class_in(world, handle)
             .and_then(|(_, c)| c)
             .is_some_and(|c| c.fields.mUnitType == TYPE_NAVY_YARD);

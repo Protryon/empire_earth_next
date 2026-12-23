@@ -3859,10 +3859,8 @@ impl PathManager {
         Some(match c {
             // When outputs can change the walker, sample only after delivery.
             C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } if !world.has_outputs() => {
-                let (input, missing) = UnitStart::prepare(
-                    UnitStep::for_tick(world, UnitHandle::opt_u64(unit)),
-                    PathOrigin::Explicit { from, to, graph },
-                )?;
+                let (input, missing) =
+                    UnitStart::prepare(UnitStep::for_tick(world, unit), PathOrigin::Explicit { from, to, graph })?;
                 let options = PathOptions { unlimited, revs, modifier, arg8 };
                 CallPlan::Unit { input, options, missing, pending_remaining: None }
             }

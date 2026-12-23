@@ -120,7 +120,7 @@ fn available_in(world: &World, helper: Option<UnitHandle>) -> bool {
 
 #[cfg(not(test))]
 pub(super) fn can_attack_in(world: &World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
-    let class = crate::units::rec::unit_class_handle_in(world, UnitHandle::opt_u64(target));
+    let class = crate::units::rec::unit_class_handle_in(world, target);
     crate::units::uh_body::attack_class(world, UnitHandle::opt_u64(unit), class)
 }
 
@@ -128,7 +128,7 @@ impl Retaliation {
     /// Assistance can replace the original attacker. The last holder must
     /// keep the current link visible to destruction callbacks.
     fn release_attacker(self, world: &mut World) -> Option<FinalRelease> {
-        FinalRelease::take(world, UnitHandle::from_u64(attacker_in(world, self.unit)?.raw_u64()))
+        FinalRelease::take(world, Some(attacker_in(world, self.unit)?))
     }
 
     fn clear_attacker(self, world: &mut World) {

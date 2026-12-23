@@ -22,7 +22,7 @@ pub struct Attacker {
 impl Attacker {
     pub(super) fn read(w: &crate::World, unit: Option<UnitHandle>) -> Self {
         use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-        let Some((u, Some(class))) = rec::unit_and_class_in(w, UnitHandle::opt_u64(unit)) else {
+        let Some((u, Some(class))) = rec::unit_and_class_in(w, unit) else {
             return Self::default();
         };
         let player = rec::player_handle_in(w, u.rts.mPlayer);
@@ -591,7 +591,7 @@ impl GoalMutation for GroundReservation {
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let Self { goal, unit, point } = self;
         let out = point.unwrap_or_else(|| {
-            rec::unit_in(world, UnitHandle::opt_u64(unit))
+            rec::unit_in(world, unit)
                 .map(|u| {
                     let at = &u.physical_model.location;
                     [at.x(), at.y(), at.z()].map(f32::to_bits)

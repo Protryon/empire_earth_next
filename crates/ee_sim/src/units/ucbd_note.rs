@@ -63,13 +63,7 @@ impl NoteWorld for crate::World {
         Some((kind, point))
     }
     fn home_base(&self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-        UnitHandle::from_u64(
-            self.units()
-                .get_by_handle(unit)
-                .and_then(|u| u.complex.mHomeBase)
-                .and_then(|id| self.units().handle_of(id))
-                .unwrap_or(0),
-        )
+        self.units().key_of_opt(self.units().get_by_handle(unit)?.complex.mHomeBase)
     }
     fn resource(&self, unit: Option<UnitHandle>) -> (i32, u32) {
         crate::world::UnitView::from_world_handle(self, unit)

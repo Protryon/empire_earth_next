@@ -514,9 +514,9 @@ pub mod game {
             tiles.clear();
         }
         for piece in uc_rest::linked_parts(world, unit) {
-            let part = piece.as_handle();
-            if !uck_dispatch::part_left_out_in(world, class, UnitHandle::from_u64(part)) {
-                uc_rest::game::base_ring(world, (class, UnitHandle::from_u64(part)), corners, true, tiles);
+            let part = piece.key();
+            if !uck_dispatch::part_left_out_in(world, class, part) {
+                uc_rest::game::base_ring(world, (class, part), corners, true, tiles);
             }
         }
         sort_surrounding(tiles);
@@ -543,7 +543,7 @@ pub mod game {
                         let node = phase.read(world, player)?;
                         Some(
                             tech_cases::space_gates(world, node, class)
-                                .then(|| world.units().handle_of_opt(unit.and_then(|u| u.unit.mComplexUnit))),
+                                .then(|| world.units().key_of_opt(unit.and_then(|u| u.unit.mComplexUnit))),
                         )
                     },
                     sim_world,
@@ -560,7 +560,7 @@ pub mod game {
             if let Some(complex) = space {
                 crate::units::uu_body::space_energy_wall(
                     &mut crate::units::uu_body::game::Game::for_owner(owner),
-                    UnitHandle::from_u64(complex),
+                    complex,
                     true,
                     sim_world,
                 );
@@ -740,29 +740,18 @@ pub mod game {
             let (piece, previous) = UnitQueries { unit: a, class: None }.inspect_link_for(
                 self.0,
                 |world, first| {
-                    let piece = world.units().handle_of_opt(first.and_then(|u| u.unit.mComplexUnit));
-                    let previous = rec::UnitKey::ComplexOf(b).resolve(world).map_or(0, |(_, u)| u.as_handle());
+                    let piece = world.units().key_of_opt(first.and_then(|u| u.unit.mComplexUnit));
+                    let previous = rec::complex_of(world, b);
                     (piece, previous)
                 },
                 sim_world,
             );
-            cu_misc::link_part(
-                &mut Game::for_owner(self.0),
-                UnitHandle::from_u64(piece),
-                UnitHandle::from_u64(previous),
-                sim_world,
-            );
+            cu_misc::link_part(&mut Game::for_owner(self.0), piece, previous, sim_world);
         }
         fn start(&mut self, piece: Option<UnitHandle>, action: u32, sim_world: &mut crate::World) {
             let complex =
-                rec::with_unit_in(self.0, rec::UnitKey::ComplexOf(piece), crate::world::Unit::as_handle, sim_world)
-                    .unwrap_or_default();
-            cu_body::start_action(
-                &mut Game::for_owner(self.0),
-                UnitHandle::from_u64(complex),
-                i64::from(action as i32),
-                sim_world,
-            );
+                rec::with_unit_in(self.0, rec::UnitKey::ComplexOf(piece), crate::world::Unit::key, sim_world).flatten();
+            cu_body::start_action(&mut Game::for_owner(self.0), complex, i64::from(action as i32), sim_world);
         }
         fn replacement(
             &mut self,
@@ -791,13 +780,9 @@ pub mod game {
             gate.inspect_link_for(
                 self.0,
                 |world, head| {
-                    let complex = world.units().handle_of_opt(head.and_then(|u| u.unit.mComplexUnit));
-                    let old = ucn_noted::gate_part(
-                        world,
-                        UnitQueries { class: gate.class, unit: UnitHandle::from_u64(complex) },
-                        part,
-                    );
-                    if old.is_none() || old == UnitHandle::from_u64(complex) {
+                    let complex = world.units().key_of_opt(head.and_then(|u| u.unit.mComplexUnit));
+                    let old = ucn_noted::gate_part(world, UnitQueries { class: gate.class, unit: complex }, part);
+                    if old.is_none() || old == complex {
                         return None;
                     }
                     let id = UnitQueries { unit: replacement, class: None }

@@ -222,7 +222,7 @@ pub(super) fn bind_unit(
     if let Some(requests) = binding {
         requests.apply(world);
     }
-    let mut step = UnitStep::for_tick(world, UnitHandle::opt_u64(unit));
+    let mut step = UnitStep::for_tick(world, unit);
     let id = if step.key.is_some() { step.id } else { EE_PATH_NO_UNIT };
     let missing = MissingUnit::record(step.world, unit.filter(|_| id == EE_PATH_NO_UNIT));
     if binding.is_some() && unit.is_some() {

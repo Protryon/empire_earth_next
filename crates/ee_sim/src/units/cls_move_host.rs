@@ -139,8 +139,8 @@ impl RoutePlan {
             }
             Self::SpaceshipHolding(class, from) => {
                 let home = step.key.and_then(|id| step.world.units().get(id)).and_then(|u| u.complex.mHomeBase);
-                let home = step.world.units().handle_of_opt(home);
-                if step.holding_route(class, from, UnitHandle::from_u64(home)) {
+                let home = step.world.units().key_of_opt(home);
+                if step.holding_route(class, from, home) {
                     step.update_route_height(class, super::cls_carrier::RouteHeight::Spaceship);
                 }
                 return None;
