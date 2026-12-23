@@ -1,7 +1,7 @@
 //! Read the linked class, upgrade and queue from the same player. A payment
 //! can change all three, so the queue edit after payment resolves them again.
 use super::*;
-use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::units::player_upgrades::{ClassAt, Quote, UpgradeLevel};
 
 #[derive(Clone, Copy)]
@@ -127,7 +127,7 @@ pub(super) struct ClassCharge {
     pub index: i32,
 }
 impl PlayerQuery for ClassCharge {
-    type Output = (u32, Option<(u64, f32)>);
+    type Output = (u32, Option<(TechNodeId, f32)>);
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let unit_type =
             crate::units::rec::ClassRef::Handle(Some(self.class)).resolve(world).map_or(0, |c| c.fields.mUnitType);
@@ -137,7 +137,7 @@ impl PlayerQuery for ClassCharge {
 
 pub(super) struct Charge(pub Order);
 impl PlayerQuery for Charge {
-    type Output = Option<(u64, f32)>;
+    type Output = Option<(TechNodeId, f32)>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let class = ClassAt(self.0.unit_type as usize).read(world, player)?;
         if !class.improvements || class.tech == crate::tech::tree::TECH_NONE {
@@ -146,7 +146,7 @@ impl PlayerQuery for Charge {
         let node = PlayerNode(class.tech).read(world, player)?;
         // A missing upgrade has factor zero and level -1.
         let scale = self.0.read(world, player).map_or(-0.0, |o| o.improvement.factor * o.level as f32);
-        Some((node.to_raw(), scale))
+        Some((node, scale))
     }
 }
 
@@ -157,7 +157,7 @@ impl PlayerQuery for CheckBuy {
         let Some(offer) = self.0.read(world, player) else { return Ok(None) };
         offer.can_buy(|tech, scale| {
             let Some(id) = PlayerNode(tech).read(world, player) else { return false };
-            let price = Price { node: id.to_raw(), unit_class: 0 };
+            let price = Price { node: Some(id), unit_class: 0 };
             payment::PriceCheck { price, check: Afford::Scaled(scale), count: 1 }.read(world, player)
         })
     }
@@ -190,7 +190,7 @@ impl PlayerEdit<'_> {
         payment.apply(&mut Account::new(&mut *self.world, Some(self.player), price));
     }
     #[cfg(not(test))]
-    pub(in crate::units) fn pay_technology(&mut self, node: u64, unit_class: i32, fraction: f32) {
+    pub(in crate::units) fn pay_technology(&mut self, node: Option<TechNodeId>, unit_class: i32, fraction: f32) {
         self.settle(Price { node, unit_class }, Payment::Technology(fraction));
     }
 
@@ -209,13 +209,13 @@ impl PlayerEdit<'_> {
     pub(super) fn pay_class(&mut self, class: UnitClassHandle, index: i32) -> u32 {
         let (unit_type, charge) = ClassCharge { class, index }.read(self.world, Some(self.player));
         if let Some((node, scale)) = charge {
-            self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale));
+            self.settle(Price { node: Some(node), unit_class: 0 }, Payment::Improvement(scale));
         }
         unit_type
     }
     pub(super) fn pay_order(&mut self, order: Order) {
         if let Some((node, scale)) = Charge(order).read(self.world, Some(self.player)) {
-            self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale));
+            self.settle(Price { node: Some(node), unit_class: 0 }, Payment::Improvement(scale));
         }
     }
     pub(super) fn queue(&mut self) -> &mut EeUnitsQueued {
@@ -233,7 +233,10 @@ impl PlayerEdit<'_> {
     pub(super) fn cancel(&mut self, order: Order, not_running: bool) {
         let Some(at) = order.remove(self.queue(), not_running) else { return };
         if let Some((node, scale)) = Charge(order).read(self.world, Some(self.player)) {
-            self.settle(Price { node, unit_class: 0 }, Payment::Refund { fraction: 1., improvement: Some(scale) });
+            self.settle(
+                Price { node: Some(node), unit_class: 0 },
+                Payment::Refund { fraction: 1., improvement: Some(scale) },
+            );
         }
         order.finish_removal(self.queue(), at);
     }

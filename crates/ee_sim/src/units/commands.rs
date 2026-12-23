@@ -52,14 +52,11 @@ pub(super) struct SplitTarget {
     pub target: u32,
 }
 impl super::player::PlayerQuery for SplitTarget {
-    type Output = (u64, Option<crate::ids::UnitHandle>);
+    type Output = (Option<crate::ids::TechNodeId>, Option<crate::ids::UnitHandle>);
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node =
             super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.technology), world, player);
-        (
-            node.map_or(0, crate::ids::TechNodeId::to_raw),
-            crate::ids::UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, self.target)),
-        )
+        (node, crate::ids::UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, self.target)))
     }
 }
 
@@ -595,7 +592,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     assert!(!request.read(&world, Some(owner)));
     assert_eq!(
         SplitTarget { technology: 0, target: 22 }.read(&world, Some(owner)),
-        (epoch.to_raw(), crate::ids::UnitHandle::from_u64(replacement))
+        (Some(epoch), crate::ids::UnitHandle::from_u64(replacement))
     );
 }
 

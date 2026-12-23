@@ -1,25 +1,49 @@
 //! Adapt typed service calls to the test fixtures' ordered traces and scripted answers.
 use super::{CuHost, UnitActions, UnitProperties, UnitServices};
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::units::cu_records::Trace;
 
 impl<H: CuHost + ?Sized> UnitProperties for H {
-    fn research_node(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World) -> u64 {
-        self.record(Trace::ResearchNode, unit, 0, technology, 0, &mut [0.0; 4], sim_world) as u64
+    fn research_node(
+        &mut self,
+        unit: Option<UnitHandle>,
+        technology: i64,
+        sim_world: &mut crate::World,
+    ) -> Option<TechNodeId> {
+        TechNodeId::tagged(self.record(Trace::ResearchNode, unit, 0, technology, 0, &mut [0.0; 4], sim_world) as u64)
     }
 
-    fn current_node(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> u64 {
-        self.record(Trace::CurrentNode, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as u64
+    fn current_node(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> Option<TechNodeId> {
+        TechNodeId::tagged(self.record(Trace::CurrentNode, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as u64)
     }
     fn unload_research_media(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         self.record(Trace::UnloadResearchMedia, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
     }
 
-    fn node_unit_class(&mut self, unit: Option<UnitHandle>, node: u64, sim_world: &mut crate::World) -> i64 {
-        self.record(Trace::NodeUnitClass, unit, node, 0, 0, &mut [0.0; 4], sim_world)
+    fn node_unit_class(
+        &mut self,
+        unit: Option<UnitHandle>,
+        node: Option<TechNodeId>,
+        sim_world: &mut crate::World,
+    ) -> i64 {
+        self.record(Trace::NodeUnitClass, unit, TechNodeId::tag(node), 0, 0, &mut [0.0; 4], sim_world)
     }
-    fn set_node_allowed(&mut self, unit: Option<UnitHandle>, node: u64, allowed: bool, sim_world: &mut crate::World) {
-        self.record(Trace::SetNodeAllowed, unit, node, i64::from(allowed), 0, &mut [0.0; 4], sim_world);
+    fn set_node_allowed(
+        &mut self,
+        unit: Option<UnitHandle>,
+        node: Option<TechNodeId>,
+        allowed: bool,
+        sim_world: &mut crate::World,
+    ) {
+        self.record(
+            Trace::SetNodeAllowed,
+            unit,
+            TechNodeId::tag(node),
+            i64::from(allowed),
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        );
     }
     fn unit_upgrade(
         &mut self,
@@ -509,8 +533,22 @@ impl<H: CuHost + ?Sized> UnitServices for H {
             sim_world,
         );
     }
-    fn refund_technology(&mut self, unit: Option<UnitHandle>, node: u64, fraction: f32, sim_world: &mut crate::World) {
-        self.record(Trace::RefundTechnology, unit, node, i64::from(fraction.to_bits()), 0, &mut [0.0; 4], sim_world);
+    fn refund_technology(
+        &mut self,
+        unit: Option<UnitHandle>,
+        node: Option<TechNodeId>,
+        fraction: f32,
+        sim_world: &mut crate::World,
+    ) {
+        self.record(
+            Trace::RefundTechnology,
+            unit,
+            TechNodeId::tag(node),
+            i64::from(fraction.to_bits()),
+            0,
+            &mut [0.0; 4],
+            sim_world,
+        );
     }
     fn player_update_selection(&mut self, part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World) {
         self.record(Trace::PlayerUpdateSelection, None, UnitHandle::opt_u64(part), player, 0, &mut [0.0; 4], sim_world);
@@ -684,11 +722,11 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn can_produce(&mut self, unit: Option<UnitHandle>, technology: i64, sim_world: &mut crate::World) -> bool {
         self.record(Trace::CanProduce, unit, 0, technology, 0, &mut [0.0; 4], sim_world) != 0
     }
-    fn pay(&mut self, unit: Option<UnitHandle>, node: u64, sim_world: &mut crate::World) {
-        self.record(Trace::Pay, unit, node, 0, 0, &mut [0.0; 4], sim_world);
+    fn pay(&mut self, unit: Option<UnitHandle>, node: Option<TechNodeId>, sim_world: &mut crate::World) {
+        self.record(Trace::Pay, unit, TechNodeId::tag(node), 0, 0, &mut [0.0; 4], sim_world);
     }
-    fn can_afford(&mut self, unit: Option<UnitHandle>, node: u64, sim_world: &mut crate::World) -> bool {
-        self.record(Trace::CanAfford, unit, node, 0, 0, &mut [0.0; 4], sim_world) != 0
+    fn can_afford(&mut self, unit: Option<UnitHandle>, node: Option<TechNodeId>, sim_world: &mut crate::World) -> bool {
+        self.record(Trace::CanAfford, unit, TechNodeId::tag(node), 0, 0, &mut [0.0; 4], sim_world) != 0
     }
     fn hero_count(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> i32 {
         self.record(Trace::HeroCount, unit, 0, 0, 0, &mut [0.0; 4], sim_world) as i32

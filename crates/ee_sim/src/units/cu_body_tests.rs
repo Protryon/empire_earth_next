@@ -840,7 +840,7 @@ fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
     assert!(citizen(handle, 3));
     assert!(citizen(handle, 4));
     let query = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
-    let ordinary = Product::admit(query.resolve(&world), 0).unwrap();
+    let ordinary = Product::admit(query.resolve(&world), crate::ids::TechNodeId::fixture(9)).unwrap();
     assert_eq!(ordinary.scale, 1.);
     assert!(!ordinary.citizen);
     assert_eq!(world.gameplay_seed(), expected.seed);

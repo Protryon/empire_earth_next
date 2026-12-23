@@ -268,13 +268,9 @@ impl Spell {
         }
         #[cfg(test)]
         {
-            crate::units::player::AffordQuote {
-                node: self.node.map_or(0, TechNodeId::to_raw),
-                unit_class: self.unit_type,
-                count: 1,
-            }
-            .read(world, Some(self.player))
-            .1
+            crate::units::player::AffordQuote { node: self.node, unit_class: self.unit_type, count: 1 }
+                .read(world, Some(self.player))
+                .1
         }
     }
 

@@ -746,7 +746,7 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     world.tech_mut().fields_mut(node).mIsAllowed = true;
     world.player_mut(slot).unwrap().fields.mHeroLimit = 2;
     let owner = world.player(slot).unwrap().as_handle();
-    let order = ResearchAdmission(node.to_raw());
+    let order = ResearchAdmission(node);
     let check = |w: &crate::World, scenario| {
         assert_eq!(Scenario.read(w, PlayerHandle::from_u64(owner)), scenario);
         if scenario {
@@ -788,10 +788,10 @@ fn cancelling_a_hero_releases_the_slot_once_and_restores_the_node() {
     world.tech_mut().data_mut(data).unwrap().fields.mUnitClass = 3;
     world.player_mut(slot).unwrap().fields.mNumHeroesInProduction = 2;
     let mut step = UnitStep::for_tick(&mut world, unit);
-    assert_eq!(step.cancel_order(0), epoch.to_raw());
+    assert_eq!(step.cancel_order(0), Some(epoch));
     assert!(step.world.tech().fields(epoch).mIsAllowed);
     assert_eq!(step.world.player(slot).unwrap().fields.mNumHeroesInProduction, 1);
-    assert_eq!(step.release_current_hero().unwrap().handle(), epoch.to_raw());
+    assert_eq!(step.release_current_hero().unwrap().node(), Some(epoch));
     assert_eq!(world.player(slot).unwrap().fields.mNumHeroesInProduction, 0);
 }
 
@@ -802,14 +802,14 @@ fn jit_refetches_the_live_tail_and_tree_after_refunds() {
     UnitStep::for_tick(&mut world, unit).restore_orders(vec![(0, 0)]);
     let mut jit = Jit::default();
     assert!(
-        matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Continue(node) if node == epoch.to_raw())
+        matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Continue(node) if node == Some(epoch))
     );
     assert!(world.tech().fields(epoch).mIsAllowed);
     assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue.len(), 1);
     // The callback replaces both the build queue and the technology tree.
     UnitStep::for_tick(&mut world, unit).restore_orders(vec![(0, 1), (0, 0)]);
     world.player_mut(slot).unwrap().objects.mTechnologies = None;
-    assert!(matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Continue(0)));
+    assert!(matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Continue(None)));
     assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue.len(), 1);
     assert!(matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Break(Some(_))));
     assert!(world.units().get(id).unwrap().complex.mBuildQueue.is_empty());
@@ -995,7 +995,7 @@ fn cancellation_resumes_with_the_callback_suffix_and_keeps_later_matches() {
     let (mut world, id, unit, epoch, _) = research_queue();
     UnitStep::for_tick(&mut world, unit).restore_orders(vec![(8, 0), (0, 1), (9, 0)]);
     let mut removal = Cancellation::Matching { technology: 0, all: false, refunded: false, kept: Vec::new() };
-    assert_eq!(removal.advance(UnitStep::for_tick(&mut world, unit)), Some(RefundTarget::Queued(epoch.to_raw())));
+    assert_eq!(removal.advance(UnitStep::for_tick(&mut world, unit)), Some(RefundTarget::Queued(Some(epoch))));
     assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue[0].mTechnology, 9);
     UnitStep::for_tick(&mut world, unit).restore_orders(vec![(11, 1), (0, 1)]);
     assert_eq!(removal.advance(UnitStep::for_tick(&mut world, unit)), None);

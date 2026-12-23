@@ -255,7 +255,7 @@ fn can_train(world: &World, p: PlayerView<'_>) -> bool {
     #[cfg(test)]
     {
         use super::player::{AffordQuote, PlayerQuery};
-        AffordQuote { node: node.to_raw(), unit_class: unit_type, count: 1 }.read(world, Some(p.key())).1
+        AffordQuote { node: Some(node), unit_class: unit_type, count: 1 }.read(world, Some(p.key())).1
     }
 }
 

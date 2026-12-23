@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use super::{audio::Cue, cu_records::RecordQuery, rec};
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 
 pub(super) use super::goal_split::RESOURCE_ANY;
@@ -56,9 +56,13 @@ impl SitePhase {
     }
 }
 
-fn announce_wonder(world: &mut crate::World, outer: Option<UnitHandle>, target: UnitHandle, node: u64) -> bool {
-    let wonder =
-        crate::ids::TechNodeId::from_raw(node).is_some_and(|id| super::tech_cases::node_info(world, id).1 == 4);
+fn announce_wonder(
+    world: &mut crate::World,
+    outer: Option<UnitHandle>,
+    target: UnitHandle,
+    node: Option<TechNodeId>,
+) -> bool {
+    let wonder = node.is_some_and(|id| super::tech_cases::node_info(world, id).1 == 4);
     if !wonder {
         return false;
     }
@@ -89,7 +93,12 @@ pub(super) enum FoundationEffect {
 }
 
 impl super::build::Foundation {
-    pub(super) fn prepare(self, world: &mut crate::World, outer: Option<UnitHandle>, node: u64) -> FoundationEffect {
+    pub(super) fn prepare(
+        self,
+        world: &mut crate::World,
+        outer: Option<UnitHandle>,
+        node: Option<TechNodeId>,
+    ) -> FoundationEffect {
         let (unit, child) = match self {
             Self::Start(target) => {
                 if announce_wonder(world, outer, target, node) {

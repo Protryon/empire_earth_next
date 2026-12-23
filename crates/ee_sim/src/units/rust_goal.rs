@@ -2199,7 +2199,7 @@ impl BuildHost for OpHost<'_> {
         )
     }
     #[cfg(test)]
-    fn foundation_started(&mut self, _site: (Option<UnitHandle>, UnitHandle), _node: u64) {}
+    fn foundation_started(&mut self, _site: (Option<UnitHandle>, UnitHandle), _node: Option<crate::ids::TechNodeId>) {}
     fn goal_arg(&mut self, goal: GoalId, sim_world: &crate::World) -> bool {
         goal_obj::GoalOrder::read_for(self.owner, goal, sim_world).base.is_some_and(|base| base.b1c)
     }
