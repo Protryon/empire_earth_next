@@ -775,3 +775,10 @@ coastguard coastshot +
 shoreline seenguard +
 shorelinewatch seenguard +coasthitwatch
 beachcrew guardshot +shoreline
+stakewatch plotfixed +
+stakecrew plotfixed +
+stakerich stakecrew +
+stakequote stakerich +
+stakefar stakerich +
+stockade stakerich +
+stockreach stockade +stakefar
