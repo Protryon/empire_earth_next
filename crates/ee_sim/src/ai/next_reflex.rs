@@ -166,7 +166,7 @@ impl PlayerMutation for CitizenHit<'_> {
         let g = &G::for_seat(t, me, world)?;
         let attacker =
             UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?.complex_fields().mLastAttacker?;
-        let raider = UnitView::from_world_handle(world, world.units().handle_of_opt(Some(attacker)))?;
+        let raider = UnitView::from_world_id(world, attacker)?;
         if hp(&raider) <= 0 {
             return None;
         }
@@ -275,7 +275,7 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
                 if hp(&u) <= 0
                     || disabled(&c)
                     || (detached(&c) && !(category == CAT_LAND_CITIZEN && me.held_for_reflex(world, c.id() as i32)))
-                    || world.units().handle_of_opt(c.container_id()) != 0
+                    || world.units().key_of_opt(c.container_id()).is_some()
                 {
                     continue;
                 }
@@ -559,7 +559,7 @@ impl PlayerMutation for NavalRetreat<'_> {
             if hp(&u) <= 0
                 || disabled(&c)
                 || detached(&c)
-                || world.units().handle_of_opt(c.container_id()) != 0
+                || world.units().key_of_opt(c.container_id()).is_some()
                 || !rm_near(&u, x, y, NAVAL_FLEE_RANGE)
             {
                 return None;

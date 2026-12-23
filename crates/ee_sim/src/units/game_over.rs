@@ -266,7 +266,7 @@ fn can_recover(world: &World, p: PlayerView<'_>) -> bool {
     // The economy trace precedes the roster walk even when a soldier survives.
     let train = can_train(world, p);
     p.units_in(world).filter_map(|u| u.complex_unit_in(world)).any(|u| {
-        if u.hit_points() <= 0 || world.units().handle_of_opt(u.previous_part_id()) != 0 {
+        if u.hit_points() <= 0 || world.units().key_of_opt(u.previous_part_id()).is_some() {
             return false;
         }
         let Some(class) = u.class_in(world) else { return false };

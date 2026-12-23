@@ -61,7 +61,7 @@ mod live {
             u.location = v.location();
             u.disabled = c.mIsDisabled;
             u.built = v.is_built();
-            u.container = UnitHandle::from_u64(world.units().handle_of_opt(v.container_id()));
+            u.container = world.units().key_of_opt(v.container_id());
             u.active_group = v.active_group_id();
         }
         if let Some(c) = v.class_in(world) {

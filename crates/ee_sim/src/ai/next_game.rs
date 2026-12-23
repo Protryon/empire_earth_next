@@ -834,7 +834,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
         for (u, c) in living(world, o) {
             if !u.tile_in(world).is_some_and(seen)
                 || u.stats().is_none()
-                || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
+                || world.units().key_of_opt(c.complex_fields().mContainer).is_some()
             {
                 continue;
             }
@@ -1791,7 +1791,7 @@ fn around(
         }
         for (u, c) in living(world, o) {
             if u.stats().is_none()
-                || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
+                || world.units().key_of_opt(c.complex_fields().mContainer).is_some()
                 || xy(&u).0 == NO_TILE
             {
                 continue;

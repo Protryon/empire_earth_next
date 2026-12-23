@@ -267,7 +267,7 @@ impl TickData for LiveTick<'_> {
     fn gate_opening(&self) -> Option<f32> {
         let gate = &self.unit()?.complex;
         let units = self.world.units();
-        (units.handle_of_opt(gate.mPreviousPart) == 0 && units.handle_of_opt(gate.mNextPart) != 0)
+        (units.key_of_opt(gate.mPreviousPart).is_none() && units.key_of_opt(gate.mNextPart).is_some())
             .then_some(gate.mOpenFraction)
     }
     fn combat_timers(&mut self) {

@@ -183,17 +183,15 @@ impl ActionReads<'_> {
                 .inspect_target(
                     |t| {
                         t.inspect_class(|world, unit, _| {
-                            Some(world.units().handle_of_opt(unit.complex_fields().mNextPart))
+                            Some(world.units().key_of_opt(unit.complex_fields().mNextPart))
                         })
                     },
                     sim_world,
                 )
-                .unwrap_or_default();
-            if part == 0 {
-                return;
-            }
+                .flatten();
+            let Some(part) = part else { return };
             self.note(ActionNote::NextPartAction, i64::from(action), 0, sim_world);
-            live::start_action(self.owner, UnitHandle::from_u64(part), i64::from(action), sim_world);
+            live::start_action(self.owner, Some(part), i64::from(action), sim_world);
             // Starting the part can replace its link or class.
             self.host
                 .inspect_link(
@@ -345,7 +343,7 @@ impl ActionReads<'_> {
             sim_world,
             |second, sim_world| self.host.inspect_link(|world, unit| door(world, unit, second), sim_world),
             |part, sim_world| {
-                live::start_action(self.owner, UnitHandle::from_u64(part), i64::from(action), sim_world);
+                live::start_action(self.owner, Some(part), i64::from(action), sim_world);
             },
         );
     }

@@ -152,8 +152,8 @@ fn insert(w: &mut World, player: PlayerHandle, unit: UnitHandle, id: SavedUnitId
 
 fn remove(w: &mut World, player: PlayerHandle, unit: UnitHandle, id: SavedUnitId) {
     let links = &w.units().get_by_handle(unit).expect("killed unit").rts;
-    let next = w.units().handle_of_opt(links.mNext) as usize;
-    let prev = w.units().handle_of_opt(links.mPrevious) as usize;
+    let next = UnitHandle::opt_raw(w.units().key_of_opt(links.mNext));
+    let prev = UnitHandle::opt_raw(w.units().key_of_opt(links.mPrevious));
     let pl = w.player_by_handle_mut(player).expect("unit owner");
     if pl.objects.mFirstUnit.raw() == unit.raw() {
         pl.objects.mFirstUnit = UnitPtrHandle::from_raw(next);

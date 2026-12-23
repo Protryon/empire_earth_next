@@ -3373,7 +3373,7 @@ pub fn ee_units_pm_step0(
     unit: crate::ids::UnitId,
     sim_world: &mut crate::World,
 ) {
-    if let Some(unit) = sim_world.units().handle_of(unit) {
+    if let Some(unit) = sim_world.units().key_of(unit) {
         PhysicsStep::First(kind).run(owner, unit.into(), sim_world);
     }
 }

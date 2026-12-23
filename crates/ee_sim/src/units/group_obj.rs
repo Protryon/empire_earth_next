@@ -2623,7 +2623,7 @@ fn first_invalid_in(world: &World, group: &Group, start: usize) -> Option<(usize
                 facts.category =
                     unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mCategory as i32 as i64);
                 if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                    facts.container = UnitHandle::from_u64(world.units().handle_of_opt(unit.complex.mContainer));
+                    facts.container = world.units().key_of_opt(unit.complex.mContainer);
                 }
             }
             _ => {}

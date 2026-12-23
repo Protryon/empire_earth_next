@@ -913,6 +913,12 @@ impl Units {
         self.arena.get(id).map(UnitEntry::handle)
     }
 
+    /// The handle of a unit named by a link that may be empty or stale.
+    #[inline]
+    pub fn key_of_opt(&self, id: Option<UnitId>) -> Option<UnitHandle> {
+        self.key_of(id?)
+    }
+
     /// Returns the transitional `u64` unit handle for `id`, or `0` when `None` or absent.
     #[inline]
     pub fn handle_of_opt(&self, id: Option<UnitId>) -> u64 {

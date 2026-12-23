@@ -268,7 +268,7 @@ fn installed_copies(world: &crate::World, members: &[u32]) -> bool {
             || c.mIsComplex != 1
             || c.mTileSize != 1
             || class.id().index() != c.mUnitType as usize
-            || world.units().handle_of_opt(unit.unit.mComplexUnit) != unit.as_handle()
+            || world.units().key_of_opt(unit.unit.mComplexUnit) != unit.key()
             || !installed_class(world, player, class)
         {
             return false;
