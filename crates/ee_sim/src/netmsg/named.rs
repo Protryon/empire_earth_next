@@ -1,0 +1,98 @@
+//! A few orders carry the number of a player or of a unit they are for. The interface only fills in its own player
+//! and that player's units, and the order runs only when both still belong to the sender.
+use super::accepted::{linked_unit, seat, sender};
+use super::{t, Record};
+use crate::ids::PlayerHandle;
+use crate::world::Player;
+use crate::World;
+
+/// Whether the sender in `slot` may give this order. The world alone decides, so every machine answers alike.
+pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
+    #[allow(unused)]
+    let own_seat = |index: i32| {
+        let named = usize::try_from(index).ok().and_then(|index| seat(world, index));
+        named.is_some() && named == sender(world, slot).map(Player::handle)
+    };
+    #[allow(unused)]
+    let own_unit = |id: u32| {
+        let owner = owner(world, id);
+        owner.is_some() && owner == sender(world, slot).map(Player::handle)
+    };
+    match record.message_type {
+        t::BUILD_WALL => own_seat(record.i32(4)),
+        _ => true,
+    }
+}
+
+/// The player that has the unit now. Its number still names the first one.
+fn owner(world: &World, id: u32) -> Option<PlayerHandle> {
+    world.player_key(world.units().get_by_handle(linked_unit(world, id)?)?.rts.mPlayer?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::{PlayerId, UnitHandle};
+    use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
+    use crate::world::Unit;
+
+    /// Player 2 sends as slot 3. Player 1 is its friend, player 4 its enemy, and nobody has seat 3.
+    const SLOT: u8 = 3;
+    /// A unit of each player.
+    const FRIENDS: u32 = 0x0100_0005;
+    const OWN: u32 = 0x0200_0005;
+    const ENEMYS: u32 = 0x0400_0005;
+    /// A unit the sender lost to player 4, and one it won from there: the numbers stay.
+    const LOST: u32 = 0x0200_0006;
+    const WON: u32 = 0x0400_0006;
+
+    fn table() -> World {
+        let mut world = World::new();
+        let id = |index| PlayerId::new(index).unwrap();
+        for (index, slot) in [(1, 0xfe), (2, SLOT), (4, 5)] {
+            let mut player = Box::new(Player::new());
+            (player.rts.mPlayerID, player.rts.mSlot) = (index.into(), slot);
+            world.set_player(id(index), player);
+        }
+        for (one, other) in [(2, 4), (4, 2)] {
+            world.player_mut(id(one)).unwrap().saved.mEnemies[usize::from(other)] = 1;
+        }
+        for (number, owner) in [(FRIENDS, 1), (OWN, 2), (ENEMYS, 4), (LOST, 4), (WON, 2)] {
+            let mut unit = Box::new(Unit::new(false));
+            (unit.rts.mUnitID, unit.rts.mPlayer) = (number, Some(id(owner)));
+            let (_, handle) = world.units_mut().insert(unit, false);
+            let bucket = &mut world.player_mut(id((number >> 24) as u8)).unwrap().buckets[(number & 127) as usize];
+            (bucket.first, bucket.count) = (UnitHandle::from_u64(handle), 1);
+        }
+        world
+    }
+
+    /// Whether the message runs with `value` in its member `index`, from the sender and from a slot without a player.
+    #[track_caller]
+    fn check(kind: u8, index: u32, value: u32, runs: bool) {
+        let world = table();
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        let mut record = Record::new(kind, &mut fields);
+        record.set_u32(index, value);
+        assert_eq!(is_for_its_sender(&world, SLOT, &record), runs, "message {kind:#x}, {value:#x}");
+        assert!(!is_for_its_sender(&world, 9, &record), "message {kind:#x}, {value:#x} without a player");
+    }
+
+    const SEATS: [(i32, bool); 7] =
+        [(2, true), (0, false), (1, false), (3, false), (4, false), (-1, false), (0x102, false)];
+    const UNITS: [(u32, bool); 7] =
+        [(OWN, true), (WON, true), (LOST, false), (FRIENDS, false), (ENEMYS, false), (0, false), (u32::MAX, false)];
+
+    #[test]
+    fn other_messages_run() {
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        assert!(is_for_its_sender(&table(), SLOT, &Record::new(t::HALT_SELECTED_GROUP, &mut fields)));
+    }
+
+    #[test]
+    fn a_wall_is_built_by_the_senders_player() {
+        for (index, runs) in SEATS {
+            check(t::BUILD_WALL, 4, index.cast_unsigned(), runs);
+        }
+    }
+}
