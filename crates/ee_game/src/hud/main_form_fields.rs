@@ -201,6 +201,7 @@ pub struct EeScreensMainFormFields {
     pub mElapsed: u32,
     pub mHotKeyMode: crate::hud::main_form::HotKeyMode,
     pub mIsCursorLocked: bool,
+    pub shift_orders: crate::input::mouse_modes::ShiftOrders,
     pub mRefreshGroup: bool,
     pub mB5F0: bool,
     pub mB5F1: bool,

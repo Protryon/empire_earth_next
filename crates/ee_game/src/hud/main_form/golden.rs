@@ -261,6 +261,11 @@ pub(crate) trait Trace {
         [0.0; 2]
     }
 
+    /// The orders given with Shift held, which the original kept to itself: nothing recorded them.
+    fn orders(&mut self) -> &mut ShiftOrders {
+        unreachable!("only the mouse modes give orders")
+    }
+
     fn a(&mut self, op: Op, a: i64) -> i64 {
         self.op(op, a, 0, &mut Io::default())
     }
@@ -916,6 +921,12 @@ impl<T: Trace> MouseHost for T {
     }
     fn shift(&mut self) -> i32 {
         self.a(Op::MdShift, 0) as i32
+    }
+    fn shift_orders(&mut self) -> ShiftOrders {
+        *self.orders()
+    }
+    fn edit_shift_orders(&mut self, edit: impl FnOnce(&mut ShiftOrders)) {
+        edit(self.orders());
     }
     fn key(&mut self, key: KeyCode) -> Option<KeyState> {
         let bits = self.a(Op::MdKey, key as i64);

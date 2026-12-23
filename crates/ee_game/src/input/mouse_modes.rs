@@ -13,7 +13,6 @@
 //! host).
 
 use crate::rts::mouse::PointerShape;
-use core::cell::Cell;
 
 use crate::hud::hud_ctl::EeScreensPoint;
 use crate::hud::main_form::*;
@@ -96,6 +95,9 @@ pub(crate) trait MouseHost: FormHost {
     fn buttons(&mut self) -> MouseButtons;
     /// The shift key's `GetValue()`.
     fn shift(&mut self) -> i32;
+    /// The form's orders given with Shift held.
+    fn shift_orders(&mut self) -> ShiftOrders;
+    fn edit_shift_orders(&mut self, edit: impl FnOnce(&mut ShiftOrders));
     /// `gISKeyboard->GetEntity(key)`.
     fn key(&mut self, key: KeyCode) -> Option<KeyState>;
     /// The pointer to show.
@@ -385,10 +387,12 @@ impl EeScreensBuildGateFields {
     }
 }
 
-thread_local! {
-    /// The airport commands' and the rally point's shift state (0x5652f0, 0x5652f1; the UI thread's).
-    static AIRPORT_SHIFT: Cell<bool> = const { Cell::new(false) };
-    static RALLY_SHIFT: Cell<bool> = const { Cell::new(false) };
+/// Whether the last airport command and the last rally point were given with Shift held: the mode then ends when Shift
+/// is let go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShiftOrders {
+    pub airport: bool,
+    pub rally: bool,
 }
 
 /// The airport queue stores these command numbers. The attack preview
@@ -549,12 +553,12 @@ impl Modes {
         }
         let b = h.buttons();
         if !b.left.pressed && !b.right.released {
-            if shift || !AIRPORT_SHIFT.with(Cell::get) {
+            if shift || !h.shift_orders().airport {
                 return;
             }
-            AIRPORT_SHIFT.with(|s| s.set(false));
+            h.edit_shift_orders(|orders| orders.airport = false);
         } else {
-            AIRPORT_SHIFT.with(|s| s.set(shift));
+            h.edit_shift_orders(|orders| orders.airport = shift);
             h.send_airport(command, [x, y], target, shift);
             if shift {
                 return;
@@ -911,12 +915,12 @@ impl Modes {
         let shift = h.shift() > 0;
         let b = h.buttons();
         if !b.left.pressed && !b.right.released {
-            if shift || !RALLY_SHIFT.with(Cell::get) {
+            if shift || !h.shift_orders().rally {
                 return;
             }
-            RALLY_SHIFT.with(|s| s.set(false));
+            h.edit_shift_orders(|orders| orders.rally = false);
         } else {
-            RALLY_SHIFT.with(|s| s.set(shift));
+            h.edit_shift_orders(|orders| orders.rally = shift);
             let selected = h.hold_first(world).found;
             if selected && h.first_can_rally(world) {
                 let (_, [x, y, _]) = h.point(self.at, world);

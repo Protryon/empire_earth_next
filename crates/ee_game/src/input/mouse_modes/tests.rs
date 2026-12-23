@@ -72,6 +72,7 @@ struct Replay {
     calls: std::vec::IntoIter<Call>,
     /// The mode's mouse location.
     at: [f32; 2],
+    orders: ShiftOrders,
 }
 
 impl Replay {
@@ -102,6 +103,9 @@ impl Trace for Replay {
     fn mouse_location(&self) -> [f32; 2] {
         self.at
     }
+    fn orders(&mut self) -> &mut ShiftOrders {
+        &mut self.orders
+    }
 }
 
 #[test]
@@ -109,6 +113,7 @@ fn replays_the_golden() {
     let world = &mut World::new();
     let mut lines = GOLDEN.lines().peekable();
     let (mut modes, mut placements, mut calls_seen) = (0, 0, 0);
+    let mut orders = ShiftOrders::default();
     while let Some(line) = lines.next() {
         let t: Vec<&str> = line.split(' ').collect();
         assert_eq!(t[0], ">", "{line}");
@@ -144,7 +149,7 @@ fn replays_the_golden() {
         calls_seen += calls.len();
         let end: Vec<&str> = lines.next().unwrap().split(' ').collect();
         assert_eq!(end[0], "=");
-        let mut host = Replay { calls: calls.into_iter(), at };
+        let mut host = Replay { calls: calls.into_iter(), at, orders };
         match t[1] {
             "M" => {
                 mouse(&mut host, mouse_mode(t[2].parse().unwrap()), at, world);
@@ -165,6 +170,8 @@ fn replays_the_golden() {
             }
         }
         assert!(host.calls.next().is_none(), "{line}: calls left");
+        // (the recorded session kept them from one call to the next)
+        orders = host.orders;
     }
     assert!(
         modes > 1000 && placements > 100 && calls_seen > 5000,

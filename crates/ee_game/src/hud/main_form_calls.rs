@@ -714,6 +714,12 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
     fn shift(&mut self) -> i32 {
         self.c.map_shift_value()
     }
+    fn shift_orders(&mut self) -> ShiftOrders {
+        self.read(|r| r.shift_orders)
+    }
+    fn edit_shift_orders(&mut self, edit: impl FnOnce(&mut ShiftOrders)) {
+        self.write(|r| edit(&mut r.shift_orders));
+    }
     fn key(&mut self, key: KeyCode) -> Option<KeyState> {
         let code = key as u32;
         self.c
