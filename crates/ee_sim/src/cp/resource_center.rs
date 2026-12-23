@@ -615,7 +615,7 @@ pub(super) fn restore_all(world: &mut crate::World, player: PlayerHandle, versio
         if super::Owner::Slot(0).select_in(world).is_some() {
             for &id in &center.units {
                 let handle = crate::units::uu_cases::world_unit_in(world, id);
-                if handle != 0 && !members.contains(&handle) {
+                if handle.is_some() && !members.contains(&handle) {
                     members.push(handle);
                 }
             }

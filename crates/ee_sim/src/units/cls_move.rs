@@ -1015,7 +1015,7 @@ fn retry_final_leg(world: &crate::World, handle: u64, path: &mut Vec<Ge3DPoint>)
     let Some(map) = world.map() else { return true };
     let Some(lane) = final_approach(from, to, |pt| {
         map.tile(pt[0].into(), pt[1].into()).is_some_and(|t| t.units().is_empty())
-            && super::uu::can_stand_at(&mut super::uu_cases::View(world), pt, handle)
+            && super::uu::can_stand_at(&mut super::uu_cases::View(world), pt, UnitHandle::from_u64(handle))
     }) else {
         return false;
     };

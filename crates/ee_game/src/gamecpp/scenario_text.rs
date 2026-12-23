@@ -2,7 +2,7 @@
 use ee_sim::scenario::text_file::{Action, ErrorArgs, Transfer};
 
 pub(crate) fn transfer_text(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     header: Option<ee_sim::world::Header>,
     manager: Option<ee_sim::ids::ScenarioManagerId>,
     file: &mut ee_base::fs::spec::FileSpec,
@@ -12,7 +12,7 @@ pub(crate) fn transfer_text(
     let mut transfer = Transfer::new(sim_world, header, manager, file, action);
     let mut pending = None;
     loop {
-        match transfer.resume(sim_world, pending.take()) {
+        match owner.update_in(sim_world, |world| transfer.resume(world, pending.take())) {
             Ok(status) => return status,
             Err(error) => {
                 let (resource, args) = error.details();

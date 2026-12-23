@@ -1,0 +1,95 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4119,4 +4119,73 @@
+ end
+
++-- Only the visible activity and distance to a known resource are
++-- available for enemy citizens. Remember two or more working nearby.
++local function note_miners(view, a)
++    local sightings = a.mining or {}
++    a.mining = sightings
++    for _, id in ipairs(ai.keys(sightings)) do
++        local s = sightings[id]
++        if view.time - s.ms > 180000 then
++            sightings[id] = nil
++        elseif view.time - s.ms > 60000 then
++            local tile = ai.tile(s.x, s.y)
++            if tile and tile.visible then sightings[id] = nil end
++        end
++    end
++    local ids = ai.seen{enemy=true, category="citizen"}
++    if #ids < 2 then return end
++    local c = ai.get(ids, {"player", "x", "y", "action"})
++    for _, kind in ipairs({"gold", "iron"}) do
++        local mines = ai.resources{kind=kind}
++        if #mines > 0 then
++            local m = ai.get(mines, {"x","y","amount"})
++            for k, id in ipairs(mines) do
++                if m.x[k] and (m.amount[k] or 0) > 0 then
++                    local seen = {}
++                    for j in ipairs(ids) do
++                        if c.x[j] and c.action[j] == "busy" and d2(c.x[j], c.y[j], m.x[k], m.y[k]) <= 4 then
++                            local player = c.player[j]
++                            local group = seen[player]
++                            if not group then
++                                group = {player=player, ms=view.time, x=c.x[j], y=c.y[j], kind=kind, n=0}
++                                seen[player] = group
++                            end
++                            group.n = group.n + 1
++                        end
++                    end
++                    for _, player in ipairs(ai.keys(seen)) do
++                        local s, prev = seen[player], sightings[id]
++                        if s.n >= 2 and (not prev or prev.ms < view.time or s.n > prev.n) then
++                            sightings[id] = s
++                        end
++                    end
++                end
++            end
++        end
++    end
++end
++
++local function ore_target(view, a, player, group)
++    local best, score
++    for _, id in ipairs(ai.keys(a.mining or {})) do
++        local s = a.mining[id]
++        if s.player == player and ai.reach(view.town_x, view.town_y, s.x, s.y) then
++            local near, cover = 0, 0
++            for _, b in ipairs(ai.memory{buildings=true, near={s.x, s.y, G.TOWER_AVOID}}) do
++                local t = cls(b.type)
++                if (t.attack or 0) > 0 then
++                    near = near + 1
++                    if d2(s.x, s.y, b.x, b.y) <= ((t.range or 0) // 100 + 1)^2 then cover = cover + 1 end
++                end
++            end
++            print(string.format("classic_lua ore.memory id=%d site=%d kind=%s x=%d y=%d age=%d crew=%d near=%d cover=%d",
++                group, id, s.kind, s.x, s.y, view.time - s.ms, s.n, near, cover))
++            local value = s.ms + 15000 * math.min(6, s.n)
++            if near == 0 and (not best or value > score) then best, score = s, value end
++        end
++    end
++    return best
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+@@ -4133,4 +4202,6 @@
+     end
+     a.raid_t = view.time
++    local track = view.era >= ERA.copper and U.hire_for_jobs(memory)
++    if track then note_miners(view, a) end
+     local g = G.role(a, "raid")
+     if g ~= nil then
+@@ -4212,4 +4283,11 @@
+     end
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
++    if track and not warning then
++        local site = ore_target(view, a, e.player, g.id)
++        if site and true then
++            g.x, g.y = site.x, site.y
++            print(string.format("classic_lua party.aim id=%d target=%d,%d reason=%s", g.id, g.x, g.y, site.kind))
++        end
++    end
+     g.raid_n, g.raid_sent = #ids, view.time
+     if view.era >= ERA.copper then

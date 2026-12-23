@@ -118,6 +118,7 @@ class Game:
         # mouse, which an iced screen's clicks (iclick) move too where the screen forwards its pointer
         self.pointer_at = None
         self.log_lines = []
+        self.ended = None   # the exit code of a game that this driver did not end (set by stop)
         self.deadline = deadline
         env = dict(env, EE_TEST_UI=str(self.ui))
         self.log = open(self.out / 'game.log', 'wb')
@@ -249,7 +250,10 @@ class Game:
         return None
 
     def stop(self):
-        if self.alive():
+        """End the game. One that had ended by itself keeps its exit code in `ended`."""
+        if not self.alive():
+            self.ended = self.proc.returncode
+        else:
             if WINDOWS:
                 self.proc.kill()   # TerminateProcess: the game keeps nothing the run needs
             else:
@@ -261,6 +265,17 @@ class Game:
                     os.killpg(self.proc.pid, signal.SIGKILL)
                 self.proc.wait()
         self.log.close()
+
+
+def fail_on_exit(summary, games):
+    """After the games were stopped: a game that ended by itself with an exit code other than 0 fails the run, also
+    when every step had passed (an abort while the program quits)."""
+    for g in games:
+        if g.ended:
+            error = f'the game (pid {g.proc.pid}) ended by itself with exit code {g.ended} ({g.ended & 0xffffffff:#x})'
+            g.note(f'FAIL {error}')
+            summary['result'] = 'FAIL'
+            summary['error'] = '; '.join(filter(None, [summary.get('error'), error]))
 
 
 def frame(g, name, timeout=15):
@@ -636,10 +651,31 @@ def box_drag(g, form, name, mode, box):
     return seq
 
 
+def catch_up(g, what, timeout=300):
+    """Waits until the simulation reached the tick of an input given just now. The local server stamps an input with a
+    tick ahead of its own, and it runs ahead of a simulation that was halted (a capture) or that a loaded machine runs
+    slowly: a wait for the input's effect must start when the input executes. Only a game that stands still fails."""
+    tel = g.state()['telemetry']
+    if tel.get('server_pt', -1) < 0 or tel.get('per_ct', -1) < 0:
+        return   # (a client, or no game: no lead to know)
+    due, end = tel['server_pt'] + 2 * tel['per_ct'], time.monotonic() + timeout
+    lead = due - tel.get('ticks', 0)
+    while tel.get('ticks', 0) < due:
+        if time.monotonic() > end:
+            raise RuntimeError(f'{what}: the simulation is at PT {tel.get("ticks")} after {timeout} s, the input is due '
+                               f'at PT {due}')
+        g.check_alive()
+        time.sleep(0.2)
+        tel = g.state()['telemetry']
+    if lead > 200:
+        g.note(f'CATCH UP {what}: the input was {lead} PTs ahead of the simulation')
+
+
 def box_settle(g, seq, name, mode, box, timeout=None):
     """Waits for box command `seq`'s selection to settle on the expected units -> the step's evidence (box_step)."""
     if timeout is None:
         timeout = 120 if mode == 'dead' else 30
+    catch_up(g, f'box {name}')
     x0, y0, x1, y1 = (int(v) for v in box)
     end = time.monotonic() + timeout
     matched, last, seen = 0, None, []

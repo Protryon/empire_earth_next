@@ -396,6 +396,9 @@ def run_game(a, server, out, stages, summary):
         except OSError as error:
             summary['game_log_error'] = str(error)
         summary['log'] = sum((g.log_lines for g in ends), [])
+    fixture_driver.fail_on_exit(summary, ends)
+    if summary.get('error'):
+        stages.record('game-exit', False, summary['error'])
 
 
 def exercise(a):

@@ -211,7 +211,16 @@ fn projectile_input(
         .copied()
         .unwrap_or(0);
     let source = world.units().handle_of_opt(u.complex.mOwner);
-    (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
+    (
+        transform,
+        Some(crate::units::uu_fill::ballistic_input(
+            world,
+            UnitHandle::from_u64(source),
+            stats,
+            position(&transform),
+            to,
+        )),
+    )
 }
 
 pub(crate) trait ShotHost: PlacementHost {

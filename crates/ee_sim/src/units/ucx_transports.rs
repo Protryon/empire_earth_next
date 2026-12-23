@@ -142,14 +142,14 @@ pub(super) fn boarding_location<H: TransportCargo + ?Sized>(
     let mut t = GeTransformation::IDENTITY;
     let p = FindPlacement {
         point: position,
-        unit: transport,
+        unit: crate::ids::UnitHandle::from_u64(transport),
         class: None,
         x,
         y,
         size,
         rings: 1,
         flags: [false, allow_water, false, true],
-        target: 0,
+        target: None,
     };
     let found = h.find_placement(&p, &mut t.m, sim_world);
     *out = if found { [t.m[0][3], t.m[1][3], t.m[2][3]] } else { location };
@@ -217,14 +217,13 @@ impl Lift {
         base_unit_created(h, class, unit, sim_world);
         let transport = matches!(self, Self::HelicopterTransport);
         #[cfg(not(test))]
-        let z = {
-            let world = &mut *sim_world;
+        let z = h.action_owner().update_in(sim_world, |world| {
             if transport {
                 UnitEdit::ResourceFrom(class).apply_in(world, unit);
             }
             let p = [pose.m[0][3], pose.m[1][3], pose.m[2][3]];
             super::ucn_noted::height_at_in(world, class, unit, p)
-        };
+        });
         #[cfg(test)]
         let z = {
             if transport {
@@ -312,7 +311,12 @@ pub(crate) mod game {
     impl HelicopterPath for crate::units::uc_body::game::SessionGame<'_> {}
     impl TransportCargo for crate::units::uc_body::game::SessionGame<'_> {
         fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3], sim_world: &crate::World) -> bool {
-            crate::units::uu_direct::pick_adjacent(self.records.owner, (transport, cargo), out, sim_world)
+            crate::units::uu_direct::pick_adjacent(
+                self.records.owner,
+                (crate::ids::UnitHandle::from_u64(transport), crate::ids::UnitHandle::from_u64(cargo)),
+                out,
+                sim_world,
+            )
         }
         fn unload(&mut self, unit: u64, [x, y]: [i32; 2], tower: bool, sim_world: &mut crate::World) {
             cu_cargo::unload_cargo_at_tile(

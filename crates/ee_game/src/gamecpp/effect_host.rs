@@ -334,7 +334,7 @@ fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Option<(i32, i
     let units = world.units();
     let source = units.get_by_handle(ask.head().unit.handle()?.raw_u64())?;
     let farm = units.handle_of(source.unit.mComplexUnit?)?;
-    let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm);
+    let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, ee_sim::ids::UnitHandle::from_u64(farm));
     let first = units.get_by_handle(*sites.first()?)?;
     let site = units.get(first.unit.mComplexUnit?)?;
     Some((site.rts.mTileX, site.rts.mTileY))
@@ -458,7 +458,7 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
         return EeGfxConfirmGoal::NoUnit;
     };
     if let Some(goal) = goal {
-        if !can_stand_on_in(ask.owner, [tx, ty], cx, sim_world)
+        if !can_stand_on_in(ask.owner, [tx, ty], ee_sim::ids::UnitHandle::from_u64(cx), sim_world)
             && tile(sim_world, tx, ty).is_some_and(|tile| {
                 ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64)
                     .and_then(|u| u.player_in(sim_world))

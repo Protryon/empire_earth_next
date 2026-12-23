@@ -1070,7 +1070,7 @@ pub mod game {
             use std::ops::ControlFlow::Break;
             let mut setup = None;
             loop {
-                let result = (|world: &mut crate::World| {
+                let result = self.records.owner.update_in(sim_world, |world| {
                     let setup = match setup.as_mut() {
                         Some(started) => started,
                         None => {
@@ -1091,7 +1091,7 @@ pub mod game {
                     setup
                         .advance(world, UnitQueries { unit: UnitHandle::from_u64(unit), class })
                         .map_break(|tower| Some(ConversionStart::Work { target: setup.target, warn: true, tower }))
-                })(sim_world);
+                });
                 if let Break(start) = result {
                     return start;
                 }
@@ -1320,13 +1320,13 @@ pub mod game {
                 // Resolve the same live or staged owner as creation and use the
                 // player's actual ID, which can differ from its staging slot.
                 let id = i64::from(h.unit_player_id(unit, sim_world));
-                crate::units::uu_body::convert_unit(
+                crate::ids::UnitHandle::opt_u64(crate::units::uu_body::convert_unit(
                     &mut crate::units::uu_body::game::Game::for_owner(owner),
-                    target,
+                    crate::ids::UnitHandle::from_u64(target),
                     id,
                     true,
                     sim_world,
-                )
+                ))
             },
             sim_world,
         );

@@ -101,7 +101,8 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
         return false;
     }
     let tick_over = net.server.as_ref().and_then(|s| s.with_communications_tick(|| ())).is_some();
-    tick_over && crate::preload::ee_preload_wait_for_queue(&owner.preload) == 0 && interface_idle()
+    let world = &mut crate::sim_world::ReleasedWorld::new(owner);
+    tick_over && crate::preload::ee_preload_wait_for_queue(&owner.preload, world) == 0 && interface_idle()
 }
 
 /// UI thread. Pick a line through the same model action as the rendered lobby.
@@ -376,7 +377,7 @@ fn first_building(player: u32, sim_world: &mut ee_sim::World) -> usize {
 /// --flare: the idle human's flare at the building, told to the human's allies as EEMSendFlare::Execute tells them
 /// (EEPlayer::FlareReceived): the AIs' answer to an ally's flare, which no computer sends.
 pub fn flare(
-    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: u32,
     sim_world: &mut ee_sim::World,
 ) -> EeSimDriverSpot {
@@ -385,14 +386,14 @@ pub fn flare(
     let Some(human) = ee_sim::ids::PlayerHandle::from_raw(human).filter(|_| spot != 0) else {
         return EeSimDriverSpot::default();
     };
-    (|world: &mut ee_sim::World| {
+    owner.update_in(sim_world, |world| {
         let Some(unit) = world.units().get_by_handle(spot as u64) else {
             return EeSimDriverSpot::default();
         };
         let (x, y) = (unit.rts.mTileX as i32, unit.rts.mTileY as i32);
         let count = ee_sim::units::player_events::notify_flare(world, human, (x, y));
         EeSimDriverSpot { found: true, x, y, count: count as u32 }
-    })(sim_world)
+    })
 }
 
 /// --volcano: a volcano (the calamity class 9, no caster) cast 6 tiles off the building for that player.
@@ -570,7 +571,13 @@ fn list_search_sweep(
                 (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileX, sim_world) as i64),
                 (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileY, sim_world) as i64),
             );
-            ee_sim::units::uu_search::game::search_along_list_in(owner, a as u64, [x as i32, y as i32], 1.0, sim_world);
+            ee_sim::units::uu_search::game::search_along_list_in(
+                owner,
+                ee_sim::ids::UnitHandle::from_u64(a as u64),
+                [x as i32, y as i32],
+                1.0,
+                sim_world,
+            );
             crate::gamecpp::records::with_unit_mut(a, |rec| rec.complex.mIgnoredTargets.clone_from(&saved), sim_world);
             let (x, y) = (
                 (crate::gamecpp::records::with_unit(a, |rec| rec.rts.mTileX, sim_world) as i64),
@@ -578,7 +585,7 @@ fn list_search_sweep(
             );
             ee_sim::units::uu_search::game::search_along_list_in(
                 owner,
-                a as u64,
+                ee_sim::ids::UnitHandle::from_u64(a as u64),
                 [(x + 2) as i32, (y - 2) as i32],
                 1.5,
                 sim_world,
@@ -859,12 +866,11 @@ pub fn sight_capture_sweep(
     }
     // two full cycles of the checksum's 64 x 64 windows
     let bands = (map_size + 63) / 64;
-    {
-        let world = &mut *sim_world;
+    arena.update_in(sim_world, |world| {
         for _ in 0..2 * bands * bands + 1 {
             ee_sim::app::map::compute_checksum(world);
         }
-    };
+    });
 }
 
 pub(super) fn capture_five_minutes(

@@ -392,7 +392,8 @@ impl ResearchChange {
         use std::ops::ControlFlow::*;
         let mut stage = ResearchStage::Start;
         loop {
-            let next = self.advance(super::step::UnitStep::for_tick(sim_world, unit), stage);
+            let next =
+                owner.update_in(sim_world, |world| self.advance(super::step::UnitStep::for_tick(world, unit), stage));
             stage = ResearchStage::Released;
             match next {
                 Continue(ResearchUnload::Deferred(post)) => post.post(sim_world),
@@ -483,7 +484,7 @@ impl ResearchChange {
             Self::Cancel => {
                 use super::uu_body::SiteData;
                 step.change(Change::Field(Field::ProductionTime(0)));
-                commit.non_wall = !step.world.unit_class(crate::ids::UnitHandle::opt_u64(unit)).wall;
+                commit.non_wall = !step.world.unit_class(unit).wall;
             }
             Self::Replace { technology, new } => step.finish_replacement(technology, new),
             Self::Play(_) => {}

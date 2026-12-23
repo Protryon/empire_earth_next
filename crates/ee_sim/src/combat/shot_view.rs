@@ -368,7 +368,8 @@ impl Shot<'_> {
         if matches!(end, ShotEnd::Action) {
             return ShotResult::default();
         }
-        let committed = end.commit(UnitStep::for_tick(sim_world, self.unit), capture);
+        let committed =
+            self.owner.update_in(sim_world, |world| end.commit(UnitStep::for_tick(world, self.unit), capture));
         #[cfg(not(test))]
         if let Some(dot) = committed.dot {
             dot.apply(crate::app::minimap::live::Movement::Hide, sim_world);
@@ -767,7 +768,7 @@ mod tests {
         });
         assert!(owner.inspect(|w| remains.placement(w)).is_none());
         let (request, transform) = owner.inspect(|w| ordinary.placement(w)).unwrap();
-        assert_eq!((request.target, transform.m[2][3]), (UnitHandle::opt_u64(ids.shot_handle), 17.));
+        assert_eq!((request.target, transform.m[2][3]), (ids.shot_handle, 17.));
         owner.update(|w| w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = true);
         assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 17.);
     }

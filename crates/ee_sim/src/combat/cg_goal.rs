@@ -162,12 +162,7 @@ pub(crate) mod game {
             }
         }
         fn line_blocked(&mut self, sim_world: &crate::World) -> bool {
-            crate::units::uu_line::line_blocked_for(
-                self.owner,
-                UnitHandle::opt_u64(self.unit),
-                UnitHandle::opt_u64(self.target),
-                sim_world,
-            )
+            crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target, sim_world)
         }
         fn base(&mut self, sim_world: &mut crate::World) -> i32 {
             match self.kind {
@@ -316,7 +311,8 @@ pub(crate) mod game {
         let (recording, out) = if let Some(test) = goals::ImpactTest::select(kind, event) {
             // Capture the pre-impact order before the collision walk. Only
             // destruction or binding callbacks can interrupt replacement.
-            let Impact { out, order, recording } = call.impact(sim_world, test, &mut record);
+            let Impact { out, order, recording } =
+                owner.update_in(sim_world, |world| call.impact(world, test, &mut record));
             if let Some(order) = order {
                 order.finish(owner, sim_world);
             }
@@ -418,7 +414,7 @@ pub(crate) mod game {
         let mut path = None;
         let mut capture = None;
         while let Some(ActionSample { recording, action, turn, frames, released }) =
-            call.advance(sim_world, &mut record, path.take())
+            owner.update_in(sim_world, |world| call.advance(world, &mut record, path.take()))
         {
             capture = recording;
             // Turret geometry, sound frames and capture observers run after
