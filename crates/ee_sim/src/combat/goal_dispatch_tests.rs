@@ -193,34 +193,12 @@ fn the_attack_goal_through_the_dispatch() {
     let mut h = Log::default();
     let goal = h.session().update(|world| Some(world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0)));
     let mut p = [0.0f32; 3];
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        body(GoalAction::AttackNewEmpty, GOAL_ATTACK_UNIT, goal, GoalArgs::None, &mut p, &mut h, &mut |_| {}, sim_world)
-    });
+    h.session().update(|sim_world| crate::combat::goal_attack::create_empty(h.session.as_ref(), goal, sim_world));
     let mut x = (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| attack_of_for(h.session.as_ref(), goal, sim_world));
-    x.sidestep = 4;
     x.target = UnitHandle::from_raw(0x77);
     (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| crate::combat::goal_attack::put(h.session.as_ref(), goal, x, sim_world));
-    // SetPathAttempts(0) clears the sidestep count; another value keeps it
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, GoalArgs::Attempts(5), &mut h, &mut p, sim_world)
-    });
-    assert_eq!(
-        (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| attack_of_for(h.session.as_ref(), goal, sim_world))
-            .sidestep,
-        4
-    );
-    (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, GoalArgs::Attempts(0), &mut h, &mut p, sim_world)
-    });
-    assert_eq!(
-        (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| attack_of_for(h.session.as_ref(), goal, sim_world))
-            .sidestep,
-        0
-    );
     // the path attempts plus one
     h.session().update(|world| crate::units::goal_obj::goal_set_path_attempts_in(world, goal, 6));
     assert_eq!(

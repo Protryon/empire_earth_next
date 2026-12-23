@@ -416,10 +416,6 @@ fn heal_body<H: GoalHost>(
             heal::create(h, goal, unit, sim_world);
             0
         }
-        GoalAction::HealNewEmpty => {
-            heal::create_empty(h.session(), goal, sim_world);
-            0
-        }
         GoalAction::Destination => {
             *point = floats(heal::destination(h, goal, unit, bits_of(*point), sim_world));
             0
@@ -528,10 +524,6 @@ pub fn body<H: GoalHost>(
             attack::create(h, goal, attacker, target, convert, sim_world);
             0
         }
-        GoalAction::AttackNewEmpty => {
-            attack::create_empty(h.session(), goal, sim_world);
-            0
-        }
         GoalAction::SetTarget => {
             attack::set_target(h, goal, unit, sim_world);
             0
@@ -583,12 +575,6 @@ pub fn body<H: GoalHost>(
             if !ground {
                 let [old, new, _] = args.replace();
                 attack::replace_unit(h, goal, old, new, sim_world);
-            }
-            0
-        }
-        GoalAction::SetPathAttempts => {
-            if !ground && args.attempts() == 0 {
-                (goal, attack::Sidestep::Reset).commit_for(h.session(), sim_world);
             }
             0
         }

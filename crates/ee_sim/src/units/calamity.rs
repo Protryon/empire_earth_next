@@ -648,7 +648,6 @@ pub fn body(
             let (source, target) = args.units();
             create(goal, source, target, io.i[0] as i32, io.i[1] as i32, io.i[2] as i32, host, sim_world);
         }
-        (GoalAction::CalamityNewEmpty, _) => put(host, goal, EMPTY, sim_world),
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),

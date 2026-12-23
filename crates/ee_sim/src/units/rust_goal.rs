@@ -2596,45 +2596,27 @@ pub enum GoalAction {
     MaxPathAttempts,
     /// `a`: the unit; `Suits` (true but for the unload)
     Suits,
-    /// `a`: the new path attempt count (`SetPathAttempts`, after the base goal's; nothing more for these kinds)
-    SetPathAttempts,
     /// `a`: the unit; `AddCreatedUnit` and `Abandon` (the base goal's do nothing)
     AddCreatedUnit,
     Abandon,
     /// a patrol: `a` the group (0: a new empty one), `b` the point
     NewPatrol,
-    PatrolTarget,
-    PatrolGroup,
     PatrolSetGroup,
     PatrolNewEmpty,
     /// a cast: `a` the source, `b` the target, `io.i` the tile x, y and the technology
     NewCalamity,
     /// `io.f`: where the calamity goes
     CalamityTargetLocation,
-    /// the load's empty cast
-    CalamityNewEmpty,
     NewExplore,
     /// `io.i`: the tile x, y (out; in for the set)
     ExploreTile,
     ExploreSetTile,
     /// an unload: `a` the transport, `io.i` the tile
     NewUnload,
-    UnloadNewEmpty,
     UnloadSetTransport,
     UnloadCanUnload,
-    /// the transport (the result), `io.i` the unload tile
-    UnloadFields,
-    /// `io.i`: a new unload tile, the unload tiles found for it
-    UnloadSetDestination,
-    /// the transport dropped without its release
-    UnloadForgetTransport,
-    LoadNewEmpty,
     /// `a`: a unit to load (referenced, unless listed)
     LoadAddUnit,
-    /// `a`: the index; the unit
-    LoadUnitAt,
-    /// the container (the result), `io.i`: the container and unit tiles, the garrison's valid flag, the unit count
-    LoadFields,
 
     /// `a`: the unit; `Work` (the base goal's does nothing)
     Work,
@@ -2642,16 +2624,8 @@ pub enum GoalAction {
     PathTaken,
     /// a build/repair goal: `a` the player, `b` the building
     NewBuild,
-    BuildNewEmpty,
-    /// the building (the result), `io.i`: its type, technology, tech tree node and class
-    BuildFields,
     /// a gather goal: `a` the resource, `b` the storage
     NewGather,
-    GatherNewEmpty,
-    /// the resource (the result), `io.i`: the storage, the gathering and waiting flags; `io.f` the destination
-    GatherFields,
-    /// `a`: the new resource, storage (`SetResource`, `SetStorage`)
-    GatherSetResource,
     GatherSetStorage,
     /// `a`: the unit; `FindGatherSpot`
     GatherFindSpot,
@@ -2660,8 +2634,6 @@ pub enum GoalAction {
     NewLocation,
     /// `a`: the unit; `FaceYaw` (0 or 1)
     FaceYaw,
-    /// `a`: the unit; `FindUnfinishedFarm` (any kind; world.rs): the settlement or 0
-    UnfinishedFarm,
 
     /// a new attack on the ground at `io.f`
     NewGround,
@@ -2669,15 +2641,11 @@ pub enum GoalAction {
     NewAttack {
         convert: bool,
     },
-    /// Allocate an empty attack record for a saved game.
-    AttackNewEmpty,
     /// `SetTarget(a)`, `RetargetGatePart`
     SetTarget,
     RetargetGate,
     /// Heal unit `a`.
     NewHeal,
-    /// Allocate an empty heal record for a saved game.
-    HealNewEmpty,
 }
 
 /// What an action on a goal is done with: each action reads the form its caller makes.
@@ -2702,10 +2670,6 @@ pub enum GoalArgs {
     Version(u32, u32),
     /// The new goal's construction argument.
     Copy(bool),
-    /// A place in the goal's unit list.
-    Index(usize),
-    /// The path attempts to set.
-    Attempts(i32),
 }
 
 impl GoalArgs {
@@ -2755,18 +2719,6 @@ impl GoalArgs {
     }
     pub fn copy(self) -> bool {
         matches!(self, Self::Copy(true))
-    }
-    pub fn index(self) -> usize {
-        match self {
-            Self::Index(index) => index,
-            _ => 0,
-        }
-    }
-    pub fn attempts(self) -> i32 {
-        match self {
-            Self::Attempts(count) => count,
-            _ => 0,
-        }
     }
 }
 
@@ -2862,10 +2814,6 @@ fn run_kind_in(
 ) -> i64 {
     let (op, kind) = dispatch;
     let owner = h.owner;
-    if op == GoalAction::UnfinishedFarm {
-        let farm = args.unit().and_then(|unit| crate::units::world::unfinished_farm(&mut h, unit, sim_world));
-        return UnitHandle::opt_u64(farm) as i64;
-    }
     if !matches!(
         kind,
         GOAL_LOCATION

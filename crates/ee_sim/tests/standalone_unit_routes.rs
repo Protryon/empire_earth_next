@@ -1513,28 +1513,10 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
             checksum
         );
         for order in goals {
-            assert_eq!(
-                restored.update(|sim_world| goal_obj::invoke_in(
-                    &restored,
-                    order,
-                    GoalAction::LoadFields,
-                    ee_sim::units::rust_goal::GoalArgs::None,
-                    sim_world
-                )) as u64,
-                handles[0].raw_u64()
-            );
-            for (index, expected) in [handles[2].raw_u64(), handles[1].raw_u64(), 0].into_iter().enumerate() {
-                assert_eq!(
-                    restored.update(|sim_world| goal_obj::invoke_in(
-                        &restored,
-                        order,
-                        GoalAction::LoadUnitAt,
-                        ee_sim::units::rust_goal::GoalArgs::Index(index),
-                        sim_world
-                    )) as u64,
-                    expected
-                );
-            }
+            restored.inspect(|w| {
+                assert_eq!(load::container_in(w, order), Some(handles[0]));
+                assert_eq!(load::passengers_in(w, order), [handles[2], handles[1]]);
+            });
         }
         // Cancel carrier first so passenger abandonment has no carrier
         // manifest to edit. Each cancellation relinquishes one complete set.
@@ -1668,7 +1650,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
             goals::{clear_queue_in, unit_set_goal_in, QueueEntry},
             group::EE_MOVEMENT_LAND,
             pm,
-            rust_goal::{EeUnitsGoalIo, GoalAction},
+            rust_goal::GoalAction,
             script,
         },
         world::game_hooks::WorldStore,
@@ -1752,19 +1734,8 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     }
     let resumed = dest.units().get(key).unwrap().complex.mGoalState.unwrap();
     let store = WorldStore::new(dest);
-    let mut io = EeUnitsGoalIo::default();
-    assert_eq!(
-        store.update(|sim_world| goal_obj::invoke_io_in(
-            &store,
-            resumed,
-            GoalAction::UnloadFields,
-            ee_sim::units::rust_goal::GoalArgs::None,
-            &mut io,
-            sim_world
-        )) as u64,
-        installed.raw_u64()
-    );
-    assert_eq!(&io.i[..2], &[17, 24]);
+    let transport = store.inspect(|w| ee_sim::units::unload::transport_in(w, resumed));
+    assert_eq!(transport, (Some(installed), [17, 24]));
     assert_eq!(
         store.update(|sim_world| goal_obj::invoke_in(
             &store,

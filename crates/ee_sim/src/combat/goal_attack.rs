@@ -157,6 +157,7 @@ pub(crate) fn create_in(
 }
 
 /// The empty goal of the load (`EEUGAttackUnit(inArg)`: no target, no sidestep; the rest as the load reads it).
+#[cfg(test)]
 pub fn create_empty(
     owner: &dyn crate::world::game_hooks::GameWorld,
     goal: Option<GoalId>,
@@ -660,7 +661,6 @@ pub fn set_attacker(
 /// A completed detour also charges eight attempts to the path goal.
 #[derive(Clone, Copy)]
 pub enum Sidestep {
-    Reset,
     Blocked,
     Completed { path: Option<GoalId> },
 }
@@ -685,7 +685,6 @@ impl Sidestep {
             _ => EeCombatAttackGoal::default(),
         };
         state.sidestep = match self {
-            Self::Reset => 0,
             Self::Blocked => 1,
             Self::Completed { .. } => state.sidestep.wrapping_add(1),
         };

@@ -145,7 +145,7 @@ impl Load {
 
 /// A manifest is immutable for the lifetime of an operation. Reentrant
 /// edits publish a new manifest before issuing any reference callbacks.
-pub(crate) fn passengers_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> &[UnitHandle] {
+pub fn passengers_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> &[UnitHandle] {
     let Some(record) = world.goals().get(goal) else { return &[] };
     match (record.kind, &record.state) {
         (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(load)) => &load.units,
@@ -195,6 +195,16 @@ pub(crate) fn load_unit_tile(
     sim_world: &crate::World,
 ) -> [i32; 2] {
     state_for(owner, goal, sim_world).map_or([0; 2], |load| load.unit_tile())
+}
+
+/// The tile where the container takes its passengers in.
+pub fn container_tile_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> [i32; 2] {
+    state_in(world, goal).map_or([0; 2], |load| load.container_tile.into())
+}
+
+/// The transport or building that the units board.
+pub fn container_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Option<UnitHandle> {
+    state_in(world, goal).and_then(|load| load.container())
 }
 
 pub fn load_unit_tile_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> [i32; 2] {
@@ -1437,8 +1447,6 @@ pub(super) enum ManifestRead {
     Clone,
     Checksum,
     Location,
-    Unit,
-    Fields,
 }
 
 impl ManifestRead {
@@ -1447,8 +1455,6 @@ impl ManifestRead {
             GoalAction::Clone => Self::Clone,
             GoalAction::Checksum => Self::Checksum,
             GoalAction::Location => Self::Location,
-            GoalAction::LoadUnitAt => Self::Unit,
-            GoalAction::LoadFields => Self::Fields,
             _ => return None,
         })
     }
@@ -1469,18 +1475,6 @@ impl ManifestRead {
             Self::Location => {
                 io.f[..3].copy_from_slice(&l.destination);
                 0
-            }
-            Self::Unit => UnitHandle::opt_u64(l.units.get(args.index()).copied()) as i64,
-            Self::Fields => {
-                io.i[..6].copy_from_slice(&[
-                    i64::from(l.container_tile.0),
-                    i64::from(l.container_tile.1),
-                    i64::from(l.unit_tile.0),
-                    i64::from(l.unit_tile.1),
-                    i64::from(l.valid),
-                    l.units.len() as i64,
-                ]);
-                UnitHandle::opt_u64(l.container()) as i64
             }
         }
     }
@@ -1504,7 +1498,6 @@ pub fn body(
     }
     let (major, minor) = args.version();
     match (op, args.unit()) {
-        (GoalAction::LoadNewEmpty, _) => put_for(host, goal, Load::empty(kind), sim_world),
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
 
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
@@ -2101,10 +2094,6 @@ mod tests {
         let mut io = EeUnitsGoalIo::default();
         body(GoalAction::LoadAddUnit, GOAL_LOAD_GARRISON, g, GoalArgs::Unit(Some(U3)), &mut io, &mut w, sim_world);
         assert_eq!(get(g, sim_world).unwrap().units, [U1, U2, U3]);
-        assert_eq!(
-            body(GoalAction::LoadUnitAt, GOAL_LOAD_GARRISON, g, GoalArgs::Index(2), &mut io, &mut w, sim_world),
-            U3.raw_u64() as i64
-        );
         // the base goal's answers the classes keep: Suits true (a replaced building's goal follows it), 6 attempts
         assert_eq!(
             body(GoalAction::Suits, GOAL_LOAD_GARRISON, g, GoalArgs::Unit(Some(U2)), &mut io, &mut w, sim_world),
@@ -2114,11 +2103,8 @@ mod tests {
             body(GoalAction::MaxPathAttempts, GOAL_LOAD_TRANSPORT, g, GoalArgs::None, &mut io, &mut w, sim_world),
             6
         );
-        assert_eq!(
-            body(GoalAction::LoadFields, GOAL_LOAD_GARRISON, g, GoalArgs::None, &mut io, &mut w, sim_world),
-            C.raw_u64() as i64
-        );
-        assert_eq!(io.i[..6], [12, 10, 12, 10, 1, 3]);
+        let fields = get(g, sim_world).unwrap();
+        assert_eq!((fields.container(), fields.container_tile, fields.unit_tile), (Some(C), (12, 10), (12, 10)));
         assert_eq!(load_unit_tile(crate::units::rust_goal::TEST_GOAL_OWNER, g, sim_world), [12, 10]);
         assert!(is_valid(crate::units::rust_goal::TEST_GOAL_OWNER, g, sim_world));
         // the copy: everything referenced again, the destination the container tile

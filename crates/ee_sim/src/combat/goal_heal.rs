@@ -133,6 +133,7 @@ pub fn create<H: GoalHost>(h: &mut H, goal: Option<GoalId>, target: Option<UnitH
 }
 
 /// `EEUGHealUnit(inArg)`: the load's empty goal (no target, the location 0, 0, 0).
+#[cfg(test)]
 pub fn create_empty(
     owner: &dyn crate::world::game_hooks::GameWorld,
     goal: Option<GoalId>,

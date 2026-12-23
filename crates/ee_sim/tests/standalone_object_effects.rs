@@ -3119,16 +3119,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             sim_world,
         )
     });
-    assert_eq!(
-        s.owner.update(|sim_world| invoke_in(
-            &s.owner,
-            member,
-            GoalAction::PatrolTarget,
-            ee_sim::units::rust_goal::GoalArgs::None,
-            sim_world
-        )) as u64,
-        first
-    );
+    assert_eq!(s.owner.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), UnitHandle::from_u64(first));
     let command = |w: &World| {
         let handle = w.units().get_by_saved(mover).unwrap().complex.mCommand;
         script::registered_command(w, handle)
@@ -3198,16 +3189,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     let restored = reload(&bytes);
     let (member, _, [target, _, _]) = restored.inspect(inspect);
     assert_ne!(target, first);
-    assert_eq!(
-        restored.update(|sim_world| invoke_in(
-            &restored,
-            member,
-            GoalAction::PatrolTarget,
-            ee_sim::units::rust_goal::GoalArgs::None,
-            sim_world
-        )) as u64,
-        target
-    );
+    assert_eq!(restored.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), UnitHandle::from_u64(target));
     assert_eq!(restored.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap()), bytes);
 
     for store in [&s.owner, &restored] {
@@ -3228,16 +3210,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
                 sim_world,
             )
         });
-        assert_eq!(
-            store.update(|sim_world| invoke_in(
-                store,
-                member,
-                GoalAction::PatrolTarget,
-                ee_sim::units::rust_goal::GoalArgs::None,
-                sim_world
-            )) as u64,
-            second
-        );
+        assert_eq!(store.inspect(|w| ee_sim::units::patrol::route_in(w, member).1), UnitHandle::from_u64(second));
         assert_eq!(store.inspect(command), Some(kActionPrepareToMove as u32));
     }
     assert_eq!(s.owner.inspect(|world| world.gameplay_seed()), restored.inspect(|world| world.gameplay_seed()));
@@ -3296,15 +3269,7 @@ fn walk_patrol(
         let goal = store.inspect(|w| {
             w.units().get_by_saved(mover).unwrap().owned_goal_queue(0).unwrap().goal(0).expect("live patrol")
         });
-        let target = store.update(|sim_world| {
-            invoke_in(
-                store.as_ref(),
-                goal,
-                GoalAction::PatrolTarget,
-                ee_sim::units::rust_goal::GoalArgs::None,
-                sim_world,
-            )
-        }) as u64;
+        let target = store.inspect(|w| ee_sim::units::patrol::route_in(w, goal).1.expect("a patrol point"));
         store.inspect(|w| {
             let unit = w.units().get_by_saved(mover).unwrap();
             let tile = (unit.rts.mTileX, unit.rts.mTileY);

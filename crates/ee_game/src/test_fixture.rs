@@ -31,7 +31,6 @@ pub fn fixture_direct(
     c: &mut EeFixtureCall,
     sim_world: &mut ee_sim::World,
 ) -> Option<i64> {
-    use ee_sim::units::goal_obj;
 
     use gc::records as rec;
     use EeFixtureOp as Op;
@@ -231,20 +230,12 @@ pub fn fixture_direct(
         Op::FxGoalGatherResource => {
             UnitHandle::opt_u64(ee_sim::units::gather::gather_units_in(sim_world, GoalId::from_raw(c.h)).0) as i64
         }
-        Op::FxGoalPatrolTarget => goal_obj::invoke_in(
-            owner,
-            GoalId::from_raw(c.h),
-            ee_sim::units::rust_goal::GoalAction::PatrolTarget,
-            ee_sim::units::rust_goal::GoalArgs::None,
-            sim_world,
-        ),
-        Op::FxGoalPatrolGroup => goal_obj::invoke_in(
-            owner,
-            GoalId::from_raw(c.h),
-            ee_sim::units::rust_goal::GoalAction::PatrolGroup,
-            ee_sim::units::rust_goal::GoalArgs::None,
-            sim_world,
-        ),
+        Op::FxGoalPatrolTarget => {
+            UnitHandle::opt_u64(ee_sim::units::patrol::route_in(sim_world, GoalId::from_raw(c.h)).1) as i64
+        }
+        Op::FxGoalPatrolGroup => {
+            ee_sim::units::patrol::route_in(sim_world, GoalId::from_raw(c.h)).0.map_or(0, |group| group.to_raw() as i64)
+        }
         Op::FxGoalLocationAt => {
             if c.h == 0 {
                 c.f[0] = 0.0;

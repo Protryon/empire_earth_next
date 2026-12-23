@@ -1169,16 +1169,7 @@ impl GoalCallback {
                         sim_world,
                     ) != 0
                     {
-                        let mut data = crate::units::rust_goal::EeUnitsGoalIo::default();
-                        crate::units::goal_obj::invoke_io_in(
-                            owner,
-                            g,
-                            crate::units::rust_goal::GoalAction::LoadFields,
-                            crate::units::rust_goal::GoalArgs::None,
-                            &mut data,
-                            sim_world,
-                        );
-                        let (x, y) = (data.i[0] as i32 as i64, data.i[1] as i32 as i64);
+                        let [x, y] = crate::units::load::container_tile_in(sim_world, g).map(i64::from);
                         crate::units::cu_cargo::unload_cargo_at_tile(
                             &mut crate::units::cu_body::game::Game::for_owner(owner),
                             Some(unit),
@@ -1192,23 +1183,8 @@ impl GoalCallback {
                 pw::clear_goals(owner, unit, sim_world);
             }
             Self::RetryUnload(g) => {
-                // GetUnloadTransport(&x, &y): the goal's own fields
-                let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
-                crate::units::goal_obj::invoke_io_in(
-                    owner,
-                    g,
-                    crate::units::rust_goal::GoalAction::UnloadFields,
-                    crate::units::rust_goal::GoalArgs::None,
-                    &mut gio,
-                    sim_world,
-                );
-                let new = crate::units::goal_calls::unload_in(
-                    owner,
-                    true,
-                    unit,
-                    [gio.i[0] as i32, gio.i[1] as i32],
-                    sim_world,
-                );
+                let (_, tile) = crate::units::unload::transport_in(sim_world, g);
+                let new = crate::units::goal_calls::unload_in(owner, true, unit, tile, sim_world);
                 if crate::units::goal_obj::invoke_in(
                     owner,
                     new,

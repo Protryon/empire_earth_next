@@ -888,7 +888,7 @@ fn a_debug_text_without_a_target_and_the_load_kind() {
     let mut w = World::default();
     let goal = w.new_goal();
     let mut p = [0.0f32; 3];
-    body(GoalAction::HealNewEmpty, GOAL_HEAL_UNIT, goal, GoalArgs::None, &mut p, &mut w, &mut |_| {}, sim_world);
+    create_empty(w.session.as_ref(), goal, sim_world);
     assert_eq!(heal_of_for(w.session.as_ref(), goal, sim_world), EeCombatHealGoal::default());
     assert_eq!(run(GoalAction::DebugText, goal, GoalArgs::None, &mut w, &mut p, sim_world).1, "Heal\n");
     assert_eq!(

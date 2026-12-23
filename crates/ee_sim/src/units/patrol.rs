@@ -84,6 +84,14 @@ fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: GoalId, sim_
     }
 }
 
+/// The group of a patrol's points and the one it goes to. Both are none for another goal.
+pub fn route_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> (Option<PatrolGroupId>, Option<UnitHandle>) {
+    match GoalOrder::read_in(world.goals(), goal).body {
+        crate::units::rust_goal::BodySnapshot::Patrol(route) => (route.group_handle(), route.target_handle()),
+        _ => (None, None),
+    }
+}
+
 fn state<H: PatrolHost + ?Sized>(host: &H, goal: GoalId, sim_world: &crate::World) -> Patrol {
     state_for(host.world_owner(), goal, sim_world)
 }
@@ -630,8 +638,6 @@ pub(super) enum PatrolRead {
     Clone,
     Location,
     Destination,
-    PatrolTarget,
-    PatrolGroup,
 }
 impl PatrolRead {
     pub(super) fn for_action(action: GoalAction) -> Option<Self> {
@@ -639,8 +645,6 @@ impl PatrolRead {
             GoalAction::Clone => Self::Clone,
             GoalAction::Location => Self::Location,
             GoalAction::Destination => Self::Destination,
-            GoalAction::PatrolTarget => Self::PatrolTarget,
-            GoalAction::PatrolGroup => Self::PatrolGroup,
             _ => return None,
         })
     }
@@ -669,8 +673,6 @@ impl PatrolRead {
                     );
                 }
             }
-            Self::PatrolTarget => return UnitHandle::opt_u64(p.target_handle()) as i64,
-            Self::PatrolGroup => return p.group_handle().map_or(0, PatrolGroupId::to_raw) as i64,
         }
         0
     }

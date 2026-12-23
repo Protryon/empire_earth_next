@@ -1807,7 +1807,6 @@ pub(super) enum BuildRead {
     Clone,
     Location,
     Destination,
-    BuildFields,
 }
 impl BuildRead {
     pub(super) fn for_action(action: GoalAction) -> Option<Self> {
@@ -1815,7 +1814,6 @@ impl BuildRead {
             GoalAction::Clone => Self::Clone,
             GoalAction::Location => Self::Location,
             GoalAction::Destination => Self::Destination,
-            GoalAction::BuildFields => Self::BuildFields,
             _ => return None,
         })
     }
@@ -1843,13 +1841,6 @@ impl BuildRead {
                 }
                 io.f[..3].copy_from_slice(&out);
             }
-            Self::BuildFields => {
-                io.i[0] = i64::from(s.target_type);
-                io.i[1] = i64::from(s.technology);
-                io.i[2] = s.node.map_or(0, TechNodeId::to_raw) as i64;
-                io.i[3] = UnitClassHandle::opt_u64(s.class) as i64;
-                return UnitHandle::opt_u64(s.target.object()) as i64;
-            }
         }
         0
     }
@@ -1873,7 +1864,6 @@ pub fn body(
             let (player, building) = args.site();
             create(goal, player, building, host, sim_world);
         }
-        (GoalAction::BuildNewEmpty, _) => put_for(host, goal, Build::empty(), sim_world),
         (GoalAction::Destroy, _) => destroy(goal, host, sim_world),
         (GoalAction::Checksum, _) => return checksum(goal, host, sim_world),
         (GoalAction::Dump, _) => dump(goal, host, sim_world),
