@@ -3,6 +3,7 @@
 //! reentrant operations can change the next decision. Missing records fall back
 //! to live unit queries. Timer arithmetic uses the original 32-bit widths.
 
+use crate::ids::UnitHandle;
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::physics::lrintf;
 
@@ -68,12 +69,12 @@ const GATE_STEP: f32 = 0.2;
 pub(super) const OFF_MAP: i32 = -10000;
 
 /// Preserve the distinction between an absent mine and a stale mine link
-/// (present, but resolved to the zero handle).
+/// (present, but naming no unit).
 #[derive(Default)]
 pub(super) struct MiningTick {
     pub time: i32,
     pub elapsed: i32,
-    pub mine: Option<u64>,
+    pub mine: Option<Option<UnitHandle>>,
 }
 
 /// Reads and edits available during one World borrow. No callback can run here.
@@ -161,7 +162,7 @@ pub(super) trait UpdateSteps {
     fn resource_unit(&mut self, sim_world: &mut crate::World);
     fn next_flight_state(&mut self, sim_world: &crate::World) -> u32;
     fn update_armed(&mut self, sim_world: &mut crate::World);
-    fn deplete_mine(&mut self, mine: u64, sim_world: &mut crate::World);
+    fn deplete_mine(&mut self, mine: Option<UnitHandle>, sim_world: &mut crate::World);
 }
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub(super) enum GatePart {
@@ -263,7 +264,7 @@ pub(super) enum Action<H> {
     Unarmed { step: bool, capitol: bool },
     Capitol,
     Armed,
-    Deplete(u64),
+    Deplete(Option<UnitHandle>),
 }
 
 impl<T: TickData> Tick<'_, T> {
@@ -890,7 +891,11 @@ mod tests {
             (self.gather_time_6, self.work_time_factor)
         }
         fn mining_tick(&self) -> MiningTick {
-            MiningTick { time: self.work_timer, elapsed: self.tick_ms, mine: self.mine.then_some(101) }
+            MiningTick {
+                time: self.work_timer,
+                elapsed: self.tick_ms,
+                mine: self.mine.then_some(Some(UnitHandle::fixture(101))),
+            }
         }
         fn harvest(&mut self, resource: i32) {
             self.credited_owner = Some(self.owner);
@@ -1027,8 +1032,8 @@ mod tests {
         fn update_armed(&mut self, _sim_world: &mut crate::World) {
             self.log.push((TRACE_UPDATE_ARMED, 0, 0));
         }
-        fn deplete_mine(&mut self, mine: u64, _sim_world: &mut crate::World) {
-            assert_eq!(mine, 101);
+        fn deplete_mine(&mut self, mine: Option<UnitHandle>, _sim_world: &mut crate::World) {
+            assert_eq!(mine, Some(UnitHandle::fixture(101)));
             self.log.push((TRACE_DEPLETE_MINE, 0, 0));
             if let Some((owner, resource)) = self.after_depletion {
                 self.owner = owner;

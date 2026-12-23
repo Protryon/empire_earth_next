@@ -19,7 +19,7 @@ impl Roster {
         Self {
             player: Some(p.handle()),
             owner: p.rts.mPlayerID,
-            first: UnitHandle::from_raw(p.objects.mFirstUnit.raw()),
+            first: p.objects.mFirstUnit,
             enemies: p.saved.mEnemies,
         }
     }

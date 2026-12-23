@@ -11,8 +11,7 @@ use ee_sim::{
     ids::PlayerId,
     tech::civ_file::Civilization,
     units::{
-        kinds::EE_OBJECT_UNIT, player_body::game::PlayerRetirement, player_objects::UnitPtrHandle,
-        tick_driver::offline, world_save::SavedSchedule,
+        kinds::EE_OBJECT_UNIT, player_body::game::PlayerRetirement, tick_driver::offline, world_save::SavedSchedule,
     },
     world::{game_hooks::WorldStore, Unit, WorldView},
 };
@@ -65,9 +64,9 @@ fn install_unit(world: &mut ee_sim::World) {
     let seat = world.player_mut(slot()).unwrap();
     seat.rts.mUnitCount = 1;
     seat.rts.mNextUniqueID = 2;
-    seat.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+    seat.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(head);
     seat.objects.mLastUnit = seat.objects.mFirstUnit;
-    seat.buckets[1].first = head as usize;
+    seat.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(head);
     seat.buckets[1].count = 1;
 }
 
@@ -98,7 +97,7 @@ impl Opponent {
             let tree = world.tech_mut().new_tree();
             world.tech_mut().prepare_epoch(tree, 0);
             world.tech_mut().finish_database(tree, 1);
-            if world.player(slot()).unwrap().objects.mFirstUnit.raw() == 0 {
+            if world.player(slot()).unwrap().objects.mFirstUnit.is_none() {
                 install_unit(world);
             }
             let seat = world.player_mut(slot()).unwrap();

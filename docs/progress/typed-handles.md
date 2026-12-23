@@ -80,7 +80,7 @@ To delete at the end:
 
 | What | Where | Goes when |
 | --- | --- | --- |
-| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (556 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
+| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (147 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
 
 The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
 
@@ -113,10 +113,9 @@ To delete at the end:
 - `PlayerQuery::read` takes an `Option<PlayerHandle>`, because many callers read the player from an object that may have none. An edit (`PlayerEdit`), a live player (`EeUnitsPlayerRefs`) and the save code hold a `PlayerHandle`.
 - `register_unplaced_player` and `name_player` return the `PlayerHandle`: a registered player always has one.
 - `Relations` in `units/player_diplomacy.rs` takes an `Option` where 0 meant "the player of this edit", in `view`, `ally` and `sight`.
-- The stored player lists (`EeUnitsPlayerLists`, the allies and the sight sharers) still hold `u64` keys, because saves and tests write 0 and stale entries into them. They convert at the edge.
 - A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
-Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files, 344 with the goal bodies, 95 with the rest of the player, patrol, gathering and image files.
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files, 344 with the goal bodies, 95 with the rest of the player, patrol, gathering and image files, 38 with the lists below and the lanes `rust-paths1` and `rust-handles2`.
 
 ### Groups and the selection
 
@@ -136,7 +135,7 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - `Cast::new` takes the caster and the target one by one.
 - A gatherer's `storage_search` answers `Option<Option<UnitHandle>>`: `None` is "no search was made" and leaves the storage, `Some(None)` is "searched and found nothing" and clears it.
 - `Units::insert` still gives a `u64`. `Units::insert_unit` gives the `UnitHandle`.
-- Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after, 556 with the slice below, `rust-paths1`'s files and the typed `world/`.
+- Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after, 556 with the slice below, `rust-paths1`'s files and the typed `world/`; 147 with the typed player lists, `rust-paths1` and `rust-handles2`.
 
 ### Patrols, the player's bookkeeping, hits, images and models
 
@@ -147,7 +146,16 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - `Completion::Building` names the builder's `UnitHandle`, and the plan and the offer of a technology hold an `Option<PlayerHandle>`.
 - `airport_slot` answers the aircraft of a slot as an `Option`: an empty slot and an airport without that slot were both 0.
 - A place that moves a unit (`u12a_small.rs`) takes `impl Into<Option<UnitHandle>>`, because half of its callers know their unit and half read a link.
-- What still holds numbers: the stored player lists, the units on a tile, the pairs of a unit swap (`units_swapped`), the links in an image's record (they hold saved ids while a game loads), `UnitRef::handle` and `UnitKey`, and `unit_sweep.rs`, a test tool.
+- What still holds numbers: the units on a tile, the pairs of a unit swap (`units_swapped`), the unit of an image and of an off-map record (they hold saved ids while a game loads), and `unit_sweep.rs`, a test tool.
+
+### The player's lists and the links in the records
+
+- `EeUnitsPlayerLists` has a field for each list instead of 16 integer lists and a `PlayerList` that picked one. Units are `Vec<UnitHandle>`, routes `Vec<PatrolGroupId>`, allies and sight sharers `Vec<PlayerHandle>`. The saved ids of a loading game have fields of their own.
+- The towns and herds are `Vec<Option<_>>`. A loading game sizes them before their areas exist, and an archive keeps the holes. A walk skips a hole.
+- `HeldUnits` names the four lists that hold a reference to each unit. Only they go through `apply`, which reports the references; the other lists are plain vectors.
+- The area roster (`player_areas.rs`) takes an `OwnedArea`, a town or a herd by its handle. Its kind and number used to be two arguments that could disagree.
+- `mFirstUnit`, `mLastUnit`, `mViewedUnit` and `mSelectedViewedUnit` are `Option<UnitHandle>`, and so is the head of a unit bucket.
+- An order (`unit_order`) and a cast name their player, route and calamity class by `Option<PlayerHandle>`, `Option<PatrolGroupId>` and `Option<CalamityClassHandle>`. The wrappers of `units/host.rs` that held a number for each (`UnitRef`, `PlayerRef`, `PatrolRef`, `CalamityRef`) are gone.
 
 ### Declared changes: units/ without a unit
 
@@ -166,6 +174,16 @@ No game path reaches these. Each is what the code does when a number that was ne
 | A farm's drop site without a complex unit | Read unit 0's place | Is skipped |
 | `airport_slot` without an aircraft | Gave a slot with unit 0 | Ends the scan |
 | A unit being loaded whose creation gave 0 | Panicked in the loader ("live unit") | Panics one step earlier ("a loaded unit is created") |
+
+### Declared changes: the player's lists
+
+No game path reaches these.
+
+| Case | Before | Now |
+|---|---|---|
+| A unit class that creates no unit for a pending placement | Put a 0 into the pending units, which ended their walk early | Adds nothing |
+| A list that a callback shortened during its teardown | Visited 0 for each slot that was gone | Skips the slot |
+| A herd picked at random past the end of the candidates | Asked herd 0 to take the animal | Rejects the animal |
 
 ### Declared changes: goals without a unit
 
@@ -285,12 +303,40 @@ A network message keeps its bytes. Its readers and writers still use the 32-bit 
 | A footprint linked for a missing unit (`link_footprint`) | Put a 0 in the unit lists of its tiles | Does nothing |
 | A saved tile list with an empty entry | Would have been written as `0xffffffff` | Cannot occur |
 
+## units/: media, sounds, placement and sight
+
+Lane `rust-handles2`. The files of `units/` that no other lane was changing at the time. The counts are those of `census.sh` above.
+
+| Files | Before | After | What is left |
+| --- | ---: | ---: | --- |
+| `audio.rs` | 20 | 17 | The numbers of sounds |
+| `placement.rs` | 17 | 10 | The links of the placed units, see below, and a count |
+| `sight.rs`, `sight_host.rs` | 22 | 0 | |
+| `tile_sight.rs`, `tile_sight_host.rs` | 24 | 1 | A test's unit, which goes to the doppelgangers |
+| `upgrade_media.rs` | 2 | 0 | |
+| All of `units/` | 956 | 895 | |
+
+"Before" is the landing branch it was merged with, `landing-b20`. That had already dropped most of `upgrade_media.rs` and typed the players' files.
+
+`update.rs`, `actions.rs`, `unload.rs` and `explore.rs` had integers for a mine, an airport, a unit to heal and a passenger, under names the census does not look for.
+
+- **`HEAD` in `placement.rs`.** A placed unit's `prev` is another unit, 0 for none, or `HEAD` (1) for the first. The type needs a third case, and `RtsUnitLink` is read in files of other lanes. It stays a number until they have landed.
+- **Two kinds of "none".** A miner's mine is `Option<Option<UnitHandle>>`: without a mine nothing happens, with a mine that is gone the step still runs. A tile in `tile_sight::Change` is the same: not looked up yet, or looked up and missing.
+- **The map of a random map** (`rmap/object.rs`) and of an attack path (`combat/world.rs`) is `Option<MapHandle>`. The path search under it still takes the number.
+
+**What is next in `units/`**, with the integers left in `landing-b20`: the doppelgangers (`dm_*`, `dop_*`: tiles, players, units and images), the tech nodes that `cu_body.rs`, `build.rs` and `player.rs` pass as `node: u64` (`TechNodeId`), the towns and herds of `player_areas.rs`, `town_split.rs`, `commands.rs` and `uh_body.rs`, and `host.rs`, `pm_*`, `uu_*`. The class files (`uc?_*`) belong to `rust-paths1`.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A 0 in the list of players who share a building's sight | Its tiles were counted for player slot 0 | Is left out. Nothing puts a 0 there |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
 - **Null and absent can differ.** A queue can hold an entry that is null. `goal(i)` returns `Option<Option<GoalId>>`: `None` is past the end, `Some(None)` is a null entry. Flattening it changes which orders a unit skips.
 - **A class can be absent in two ways.** Several functions take "use the unit's own class", "no class" or a class. `DispatchClass` in `units/unit_queries.rs` names the three. Elsewhere it is `Option<Option<UnitClassHandle>>`, for example a research slot that makes a unit of a missing class.
 - **Calamity classes are not unit classes.** A cast's class is the key of a calamity class (`tech/calamity_class.rs`), `CalamityClassHandle`. A `CastOrder` holds the class's number instead.
+- **A player can be staged.** `world.player(id)` finds only installed players. While a game is being set up its players are staged, and only `world.player_key(id)` (or the older `player_handle`) names them. A conversion to `player(id).map(|p| p.handle())` hid their tiles until a test caught it.
 - **A handle of the wrong kind.** `uu_body.rs` looked a class up by a unit's handle, which found nothing. It now passes `None`, with the same result.
 - **Zero in dispatch.** A numbered call with goal 0 still ran and did nothing. The typed version must take the `Option` and do nothing for `None`, not unwrap it.
 - **Order.** `GoalId` sorts by index, then generation. The packed `u64` sorts by generation, then index. Nothing in the simulation sorts goals or keys a map by them, apart from tables in the tests. Look again for units: a `BTreeMap` or a sort keyed on the handle changes order with the type.

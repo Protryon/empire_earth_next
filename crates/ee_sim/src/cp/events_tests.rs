@@ -290,7 +290,7 @@ fn pending_epoch_checks_current_research_before_queue_and_skips_dead_buildings()
     unit.complex.mCurrentResearch = CP_TECH_NONE;
     let (id, handle) = world.units_mut().insert_unit(unit, false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle.raw());
+    player.objects.mFirstUnit = Some(handle);
     assert_eq!(pending_epoch(&world, &player), CP_TECH_NONE);
     world.units_mut().get_mut(id).unwrap().complex.mBuildQueue.extend(
         [2000, 7].map(|tech| crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: tech, mFlag: 0 }),
@@ -305,9 +305,7 @@ fn pending_epoch_checks_current_research_before_queue_and_skips_dead_buildings()
 #[test]
 fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     use crate::ids::{ClassId, PlayerId};
-    use crate::units::{
-        player_econ::PopulationRules, player_kind::EeUnitsPlayerKindTag, player_objects::UnitPtrHandle,
-    };
+    use crate::units::{player_econ::PopulationRules, player_kind::EeUnitsPlayerKindTag};
     use crate::world::{Map, Player, Unit, UnitClass};
     let mut world = crate::World::new();
     let mut data = ee_data::tables::SimulationData::default();
@@ -343,7 +341,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     player.kind.mKind = EeUnitsPlayerKindTag::Computer;
     player.rts.mPlayerID = 1;
     player.objects.mTechnologies = Some(tree);
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
+    player.objects.mFirstUnit = Some(handle);
     let owner = world.name_player(&mut player);
     world.set_player(slot, player);
     let mut human = Box::new(Player::new());

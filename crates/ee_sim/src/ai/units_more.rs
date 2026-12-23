@@ -266,7 +266,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             let count = world
                 .player_by_handle(p.key())
                 .and_then(|pl| pl.lists.as_deref())
-                .map_or(0, |lists| lists[crate::units::player_lists::PlayerList::Wonders].len() as i32);
+                .map_or(0, |lists| lists.wonders.len() as i32);
             Some((p.id(), p.key(), crate::ai::next_scan::Scan::new(&p), tree, team, count))
         });
         Some((enabled, target, all, players))

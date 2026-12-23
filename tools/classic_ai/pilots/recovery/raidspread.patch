@@ -1,0 +1,38 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -713,4 +713,5 @@
+     -- that leave it no closer to home. Give the engine the rally
+     -- point once the caller's deadline has passed.
++    local leaving = g.task == "retreat" and g.role == "raid" and g.same_land and g.way_t == 0
+     local direct = g.task == "retreat" and g.direct_home_t and now >= g.direct_home_t
+     if g.route and not direct then
+@@ -736,5 +737,28 @@
+     end
+     if #idle > 0 then
+-        ai.move(idle, lx, ly, {forced = forced and true or false})
++        -- For the first escape order, keep each soldier's offset on
++        -- the way to the first waypoint. Otherwise stragglers can be
++        -- sent back across the fighting to regroup.
++        if leaving then
++            local straight = {}
++            local spread = 0
++            for _, id in ipairs(idle) do
++                local u = ai.unit(id)
++                local x, y = lx, ly
++                if u and not u.inside then
++                    x = lx + math.max(-6, math.min(6, u.x - cx))
++                    y = ly + math.max(-6, math.min(6, u.y - cy))
++                end
++                if (x ~= lx or y ~= ly) and x >= 0 and y >= 0 and ai.tile(x, y) and ai.reach(u.x, u.y, x, y)
++                        and ai.move({id}, x, y, {forced = true}) == "ok" then
++                    spread = spread + 1
++                else
++                    straight[#straight + 1] = id
++                end
++            end
++            print(string.format("raid.spread id=%d n=%d sent=%d from=%d,%d to=%d,%d", g.id, #idle, spread, cx, cy, lx, ly))
++            idle = straight
++        end
++        if #idle > 0 then ai.move(idle, lx, ly, {forced = forced and true or false}) end
+     end
+ end

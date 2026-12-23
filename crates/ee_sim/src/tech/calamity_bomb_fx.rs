@@ -2,7 +2,7 @@
 //! follow the target's complex unit when the disable delay expires.
 use super::{calamity_class::ClassSnapshot, calamity_record::EeCalamityLinks};
 use crate::{
-    ids::{StatsHandle, UnitHandle},
+    ids::StatsHandle,
     units::{kinds::EE_OBJECT_COMPLEX_UNIT, rec, unit_geom, uu_body},
     world::{
         effects::{EffectPlace, EffectRequest},
@@ -85,7 +85,7 @@ pub(super) fn disable_effect(world: &mut World, links: &EeCalamityLinks, class: 
     if graphic_effect == 0 || links.mTargetUnit.is_none() {
         return None;
     }
-    let (_, complex) = rec::UnitKey::ComplexOf(UnitHandle::opt_u64(links.mTargetUnit)).resolve(world)?;
+    let (_, complex) = rec::UnitKey::ComplexOf(links.mTargetUnit).resolve(world)?;
     if complex.unit.mHitPoints <= 0 {
         return None;
     }

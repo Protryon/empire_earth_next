@@ -137,7 +137,7 @@ impl PlayerMutation for CitizenHit<'_> {
                 let Some(k) = u.class_in(world) else {
                     continue;
                 };
-                if u.complex_unit_handle_in(world) == 0
+                if u.complex_key_in(world).is_none()
                     || hp(&u) <= 0
                     || !armed(&u)
                     || is_land_building(&k)
@@ -166,7 +166,7 @@ impl PlayerMutation for CitizenHit<'_> {
         let g = &G::for_seat(t, me, world)?;
         let attacker =
             UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?.complex_fields().mLastAttacker?;
-        let raider = UnitView::from_world_handle(world, world.units().handle_of_opt(Some(attacker)))?;
+        let raider = UnitView::from_world_id(world, attacker)?;
         if hp(&raider) <= 0 {
             return None;
         }
@@ -209,7 +209,7 @@ fn sq(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
 /// `EECPRMIsSoldier`: a living land soldier that is not a land building
 fn rm_soldier(world: &crate::World, u: &UnitView<'_>) -> bool {
     let Some(k) = u.class_in(world) else { return false };
-    if u.complex_unit_handle_in(world) == 0 || hp(u) <= 0 || !armed(u) || is_land_building(&k) {
+    if u.complex_key_in(world).is_none() || hp(u) <= 0 || !armed(u) || is_land_building(&k) {
         return false;
     }
     matches!(k.category(), CAT_LAND | CAT_HERO)
@@ -275,7 +275,7 @@ fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attac
                 if hp(&u) <= 0
                     || disabled(&c)
                     || (detached(&c) && !(category == CAT_LAND_CITIZEN && me.held_for_reflex(world, c.id() as i32)))
-                    || world.units().handle_of_opt(c.container_id()) != 0
+                    || world.units().key_of_opt(c.container_id()).is_some()
                 {
                     continue;
                 }
@@ -559,7 +559,7 @@ impl PlayerMutation for NavalRetreat<'_> {
             if hp(&u) <= 0
                 || disabled(&c)
                 || detached(&c)
-                || world.units().handle_of_opt(c.container_id()) != 0
+                || world.units().key_of_opt(c.container_id()).is_some()
                 || !rm_near(&u, x, y, NAVAL_FLEE_RANGE)
             {
                 return None;

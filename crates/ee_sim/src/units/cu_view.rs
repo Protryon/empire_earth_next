@@ -37,7 +37,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         target: UnitHandle,
         sim_world: &mut crate::World,
     ) -> (bool, Option<bool>) {
-        crate::units::ucp_people::game::conversion(self.owner, priest.raw_u64(), target.raw_u64(), sim_world)
+        crate::units::ucp_people::game::conversion(self.owner, Some(priest), Some(target), sim_world)
     }
 
     fn target_decision(
@@ -108,7 +108,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::uc_rest::game::erupt_volcano(self.owner, class, Some(unit), sim_world)
     }
     fn has_sunk(&mut self, unit: UnitHandle, class: Option<UnitClassHandle>, sim_world: &crate::World) -> bool {
-        crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit.raw_u64(), sim_world)
+        crate::units::uck_dispatch::game::has_sunk(self.owner, class, Some(unit), sim_world)
     }
 }
 
@@ -226,14 +226,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::units::u12a_small::set_owner(self, unit, owner, sim_world);
     }
     fn release_sound(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        super::audio::VoiceChange::Clear.apply(self.world_owner(), UnitHandle::opt_u64(unit), sim_world);
+        super::audio::VoiceChange::Clear.apply(self.world_owner(), unit, sim_world);
     }
     fn copy_sound(&mut self, unit: Option<UnitHandle>, other: Option<UnitHandle>, sim_world: &mut crate::World) {
-        super::audio::VoiceChange::Copy(UnitHandle::opt_u64(other)).apply(
-            self.world_owner(),
-            UnitHandle::opt_u64(unit),
-            sim_world,
-        );
+        super::audio::VoiceChange::Copy(other).apply(self.world_owner(), unit, sim_world);
     }
     fn atc_remove_airport(&mut self, unit: Option<UnitHandle>, traffic_type: i64, sim_world: &mut crate::World) {
         let Some(unit) = unit else { return };

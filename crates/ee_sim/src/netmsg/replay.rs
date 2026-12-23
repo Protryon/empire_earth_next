@@ -364,7 +364,7 @@ impl Work {
                 let mut record = Record::new(message.kind, &mut message.fields);
                 crate::units::ffi::unit_order(
                     store,
-                    PlayerHandle::opt_u64(player),
+                    player,
                     group.map_or(0, crate::ids::GroupId::to_raw),
                     order,
                     sim_world,

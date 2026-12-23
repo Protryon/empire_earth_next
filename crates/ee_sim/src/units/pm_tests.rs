@@ -1801,7 +1801,7 @@ fn ships_resume_after_a_blocker_with_the_current_motion_and_queued_outputs() {
         panic!("missing yield")
     };
     let units =
-        [u, o].map(|unit| crate::units::rec::UnitRef { id: world.units().id_of_handle(unit), handle: unit.raw_u64() });
+        [u, o].map(|unit| crate::units::rec::UnitRef { id: world.units().id_of_handle(unit), handle: Some(unit) });
     let mut contact = ContactUnits { world: &mut world, pair: units };
     assert!(matches!(pair.apply(&mut contact, edit), ContactResult::Done(true)));
     let cx = &world.units().get(key).unwrap().complex;

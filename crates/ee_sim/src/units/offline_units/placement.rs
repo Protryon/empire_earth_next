@@ -369,9 +369,9 @@ impl Placement {
             unit.rts.mTile = tiled.then(|| TilePos::new(unit.rts.mTileX as u16, unit.rts.mTileY as u16));
             unit.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
             unit.tile_node = Some(Default::default());
-            let handle = unit.as_handle();
+            let handle = unit.key().expect("validated handle");
             link_in(world, handle, previous);
-            previous = handle as usize;
+            previous = handle.raw();
         }
         for &id in &self.tile_only {
             let key = ids.resolve(id).expect("validated unit");

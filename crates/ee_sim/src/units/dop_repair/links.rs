@@ -4,7 +4,6 @@
 
 use super::{carries, UnitEdit, UnitId};
 use crate::ids::UnitHandle;
-use crate::units::player_lists::PlayerList;
 use crate::units::world_save::{self, GhostInit, GhostRequest};
 use crate::units::{dop_records::RecordUpdate, kinds, uu_cases};
 use crate::World;
@@ -105,7 +104,7 @@ impl RecordUpdate for CitizensAndCargo {
             let lists =
                 world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
             for &saved_id in saved {
-                if !lists.has(PlayerList::LoadedIds, saved_id.into()) {
+                if !lists.loaded_ids.contains(&saved_id) {
                     cargo.push(complex(world, saved_id));
                 }
             }
@@ -448,7 +447,7 @@ mod tests {
         let player = crate::ids::PlayerId::new(1).unwrap();
         let mut owner = Box::new(crate::world::player::Player::new());
         let mut lists = Box::<crate::units::player_lists::EeUnitsPlayerLists>::default();
-        lists[PlayerList::LoadedIds].push(57);
+        lists.loaded_ids.push(57);
         owner.lists = Some(lists);
         world.set_player(player, owner);
         let mut source = Box::new(Unit::new(true));
@@ -573,7 +572,7 @@ mod tests {
         resource.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
         resource.rts.mUnitID = saved;
         let (id, handle) = world.units_mut().insert_unit(resource, true);
-        player.buckets[1].first = handle.raw();
+        player.buckets[1].first = Some(handle);
         player.buckets[1].count = 1;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
