@@ -8,7 +8,6 @@ use super::{
 };
 #[cfg(not(test))]
 use super::{calamity_damage, calamity_record::OrderMedia};
-use crate::world::graphic_effects::GraphicEffectId;
 use ee_base::math::{types::Ge3DPoint, um::lrintf};
 
 fn launch_point(class: &ClassSnapshot, fields: &mut EeCalamityFields, mut target: Ge3DPoint) -> Option<Ge3DPoint> {
@@ -125,6 +124,7 @@ pub(super) fn stop(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::graphic_effects::GraphicEffectId;
 
     #[test]
     fn height_is_saved_even_without_the_delayed_launch() {

@@ -201,7 +201,6 @@ use crate::ids::{UnitHandle, UnitId};
 use crate::units::step::UnitStep;
 use crate::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 use crate::World;
-use GraphicEffectId;
 
 fn unit_effect(unit: UnitHandle, graphic: Option<GraphicEffectId>) -> EffectRequest<'static> {
     EffectRequest {

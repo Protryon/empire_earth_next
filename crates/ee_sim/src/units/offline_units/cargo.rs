@@ -3,7 +3,7 @@
 //! list can be reconstructed by sorting the other. Preserve both orders.
 use super::{Row, UnitArchive};
 use crate::{
-    ids::{PlayerId, SavedUnitId, UnitHandle},
+    ids::{PlayerId, SavedUnitId},
     units::{obj_fields::ImageLink, player_lists::EeUnitsOffMapInfo},
     world::unit::UnitsById,
     World,

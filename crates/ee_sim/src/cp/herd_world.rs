@@ -16,7 +16,7 @@ mod k {
     pub(super) const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
     pub(super) const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 }
-use crate::ids::{AreaRef, HerdHandle, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{AreaRef, HerdHandle, UnitClassHandle, UnitHandle};
 use k::*;
 
 /// What the herd's unit filter reads of a unit.

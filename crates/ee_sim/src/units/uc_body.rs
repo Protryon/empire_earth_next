@@ -1629,9 +1629,9 @@ pub trait UcHost {
         sim_world: &mut crate::World,
     ) {
         #[cfg(not(test))]
-        crate::units::host_fwd::emit_unit_effect(self.action_owner(), unit, effect, keep, sim_world);
+        crate::units::host_fwd::emit_unit_effect(self.action_owner(), unit, Some(effect), keep, sim_world);
         #[cfg(test)]
-        panic!("unexpected attachment {effect} on {unit:?} (keep={keep})");
+        panic!("unexpected attachment {effect:?} on {unit:?} (keep={keep})");
     }
 
     #[cfg(not(test))]

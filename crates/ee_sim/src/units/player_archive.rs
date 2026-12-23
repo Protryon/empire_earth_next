@@ -1,6 +1,6 @@
 //! Access player-owned records without holding a borrow across a load or callback.
 use super::*;
-use crate::ids::{HerdHandle, PlayerHandle, UnitHandle};
+use crate::ids::{HerdHandle, PlayerHandle};
 use crate::units::player::PlayerQuery;
 #[cfg(not(test))]
 use crate::units::player_native::PlayerMutation;

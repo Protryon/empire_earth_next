@@ -5,7 +5,7 @@
 use super::{NativeComplex, NativeOrder};
 use crate::{
     combat::goal_dispatch::GOAL_ATTACK_UNIT,
-    ids::{SavedUnitId, UnitHandle, UnitId},
+    ids::{SavedUnitId, UnitId},
     units::{
         build::GOAL_BUILD_REPAIR,
         dop_records::RecordUpdate,
@@ -179,6 +179,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
 mod tests {
     use super::super::NativeQueue;
     use super::*;
+    use crate::ids::UnitHandle;
     use crate::{
         combat::goal_attack::{EeCombatAttackGoal, SavedAttack},
         units::{build::Build, gather::Gather, goals::GoalTimer, rust_goal::GoalBase},

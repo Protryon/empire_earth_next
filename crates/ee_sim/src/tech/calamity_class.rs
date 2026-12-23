@@ -844,7 +844,7 @@ pub enum Release {
 }
 
 // The longest list (volcano) holds four effects, a sound, a unit and its buttons.
-fn ordered<T: Copy, const N: usize>(assets: [T; N]) -> [Option<T>; 7] {
+fn ordered<T: Copy, const N: usize>(assets: [Option<T>; N]) -> [Option<T>; 7] {
     const {
         assert!(N <= 7);
     }

@@ -1,6 +1,5 @@
 //! Capitol cloaking propagates through a chain of overlapping squares.
 use crate::ids::UnitHandle;
-use crate::world::graphic_effects::GraphicEffectId;
 use crate::{
     ids::AreaEffectHandle,
     units::{
@@ -176,6 +175,7 @@ fn prepare(step: UnitStep<'_>, cost: i32) -> Option<[i32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::graphic_effects::GraphicEffectId;
     fn capitol(world: &mut World, [x, y]: [i32; 2]) -> UnitHandle {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;

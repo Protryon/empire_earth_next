@@ -229,7 +229,6 @@ macro_rules! define_opaque_handle {
         )*
     };
 }
-pub(crate) use define_opaque_handle;
 
 define_opaque_handle! {
     /// Opaque handle to a class's AI script (`EEUnitAction::GetScript`).

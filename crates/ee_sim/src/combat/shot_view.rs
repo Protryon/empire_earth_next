@@ -13,7 +13,6 @@ use crate::units::{
 #[cfg(not(test))]
 use crate::units::{cu_body, rust_goal::GoalAction, uc_body};
 use crate::world::effects::{EffectPlace, EffectRequest};
-use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::{game_hooks::GameWorld, goal::GoalKind, view::UnitView};
 
 pub(super) struct Shot<'a> {
@@ -566,6 +565,7 @@ mod tests {
     use crate::combat::goal_attack::EeCombatAttackGoal;
     use crate::combat::regions::{regions_order_in, regions_restore_in, EeCombatUnitRegions};
     use crate::ids::{ClassId, GoalId, PlayerId, UnitId};
+    use crate::world::graphic_effects::GraphicEffectId;
     use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
     use std::sync::Mutex;
 

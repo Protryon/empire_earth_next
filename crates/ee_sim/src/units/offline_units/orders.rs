@@ -1,6 +1,5 @@
 //! Completed route data and owned queue timers. No arena goal or queue
 //! address crosses this boundary. Pending searches require the server turn.
-use crate::ids::UnitHandle;
 use crate::{
     units::{
         dop_save,

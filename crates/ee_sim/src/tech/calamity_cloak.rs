@@ -13,7 +13,6 @@ use crate::units::{
     rec,
     step::{StepUnit, UnitStep},
 };
-use crate::world::graphic_effects::GraphicEffectId;
 use crate::world::{
     effects::{EffectPlace, EffectRequest},
     game_hooks::GameWorld,
@@ -139,6 +138,7 @@ impl Stop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::graphic_effects::GraphicEffectId;
     use crate::{
         tech::area_effect::EeAreaEffectTemplateFields,
         world::{game_hooks::TestOwner, outputs::Output, Unit},

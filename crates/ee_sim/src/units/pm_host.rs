@@ -126,7 +126,7 @@ impl SurfaceImpact {
             }
         };
         let graphic_effect = class_effect(&step, CLASS_EFFECT_SHELL_HOLE);
-        if graphic_effect != 0 {
+        if graphic_effect.is_some() {
             step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
         }
         None
