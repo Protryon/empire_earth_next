@@ -928,7 +928,7 @@ fn fill_live(
             let (player, class) = (head.player_id, head.unit_class_index as i32);
             head.texture = info.unit_textures.drawn(sim_world, player, class, &graphic, own);
             let head = *head;
-            let (opacity, animation, transformation) = (head.opacity, head.animation, head.transformation);
+            let (opacity, transformation) = (head.opacity, head.transformation);
             super::picker::add_unit(owner, unit, &transformation, opacity, sim_world);
             let slot = UnitSlot(pool_index);
             lists.insert_unit(layer, head.texture.or(own), slot);
