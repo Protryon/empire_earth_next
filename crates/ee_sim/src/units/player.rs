@@ -55,6 +55,7 @@ pub fn reset_fields(r: &mut EeUnitsPlayerFields, starting_citizens: i32, mining_
     r.mHeroLimit = 1;
     r.mNumHeroesInProduction = 0;
     r.mTributeFee = EE_UNITS_PLAYER_TRIBUTE_FEE;
+    r.mTributeHeld = [0; 5];
     r.mShareBonus = 0;
     r.mPopulationLimitBonus = 0;
     r.mBB44 = false;
