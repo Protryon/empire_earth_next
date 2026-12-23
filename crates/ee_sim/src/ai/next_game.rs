@@ -583,7 +583,8 @@ impl Assignments {
             return Self::collect(world, me);
         }
         // The goals lie side by side in memory, the units do not. Often no goal names the resource.
-        let goals: Vec<_> = crate::units::gather::goals_for(world, resource).collect();
+        let Some(handle) = UnitHandle::from_u64(resource) else { return counts };
+        let goals: Vec<_> = crate::units::gather::goals_for(world, handle).collect();
         if goals.is_empty() {
             return counts;
         }
