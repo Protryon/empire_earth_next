@@ -1,4 +1,4 @@
--- Use caplocal, or pass "crew" for capready or "direct" for capdirect.
+-- Use caplocal, "crew" for capready, "direct" for capdirect or "direct trip" for crewtrip.
 package.path = "data/ai/?.lua;" .. package.path
 local C = require("classic_lua.tune").C
 local ERA = require("lib.era")
@@ -174,5 +174,27 @@ for _, mode in ipairs({"deathmatch", "early", "other"}) do
     else memory.t.personality.demand_split = false end
     fill(view, memory, 1)
     assert(#orders == 1 and #grants == 1 and grants[1].n == 5)
+end
+if arg[3] == "trip" then
+    R.state = function(m) return m.rm end
+    begin(5)
+    limit, available = 60, {11,12}
+    local trips = {[11]={tree=43}, [12]={tree=43}, [13]={tree=44}}
+    memory.rm = {cutting=trips}
+    result = "refused"
+    fill(view, memory, 1)
+    assert(trips[11] and trips[12] and trips[13])
+    local garrison = ai.garrison
+    ai.garrison = function() return "ok", "none", 1 end
+    fill(view, memory, 1)
+    assert(trips[11] and trips[12] and trips[13], "a partial receipt cannot identify both workers")
+    ai.garrison, result = garrison, "ok"
+    advance(2000)
+    fill(view, memory, 1)
+    assert(not trips[11] and not trips[12] and trips[13], "clear only the reassigned woodcutters")
+    advance(2000)
+    memory.rm.cutting = nil
+    fill(view, memory, 1)
+    assert(memory.rm.cutting == nil)
 end
 print("Checked Capitol dispatch, capacity, travel, refusal, grants and scope")
