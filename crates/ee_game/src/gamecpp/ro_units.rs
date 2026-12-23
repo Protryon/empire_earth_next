@@ -13,7 +13,6 @@ use ee_sim::ids::UnitId;
 
 use super::ro_raster::raster_table as raster;
 use super::ro_views::Snapshot;
-use super::P;
 
 // ---- the units' opacity (ee_gfx fill.rs OpacityHost; was EERenderObject.cpp's EEOpacity*)
 
@@ -29,7 +28,7 @@ impl Opacity<'_> {
         let handle =
             super::records::read_unit_in(super::records::UnitKey::Id(unit), |_, u| Some(u.as_handle()), sim_world)
                 .expect("a unit");
-        let object = crate::gamecpp::gameops_direct::unit_model_in(handle as P, sim_world);
+        let object = crate::gamecpp::gameops_direct::unit_model_in(handle, sim_world);
         ee_render::gfx::effect_reads::Gobj::of(self.owner.shared().graphics.active(), object)
     }
 }
@@ -121,10 +120,10 @@ pub fn ee_gamecpp_ru_draw(
         objects0: &[],
         objects1: &[],
         selected_objects: &[],
-        selected_unit: 0,
-        selected_object: 0,
+        selected_unit: None,
+        selected_object: None,
         ghosts: &[],
-        debug_unit: 0,
+        debug_unit: None,
         debug_text: &[],
         draw_effects: &ru_units_effects,
         models: super::ro_models::held::scene_models,

@@ -35,7 +35,7 @@
 -- holds its price until its foundation shows (BD_WAIT, the builder walks there first). A building it cannot place is
 -- dropped after its tries; nothing is laid under raiders within 12 tiles, in the reach of an enemy tower it knows, or
 -- in a territory being lost. Its builders, its wall pieces and its repairs are the engine's build runner here
--- (docs/AI_LUA_VERBS.md §2: AssignBuilders, ai.wall, the repairs every 31 s) - upstream had to send its own because
+-- (docs/Ai/AI_LUA_VERBS.md §2: AssignBuilders, ai.wall, the repairs every 31 s) - upstream had to send its own because
 -- the game's rounds are off; that is an engine gap, not a decision of this file.
 --
 -- THIS PORT. The port's building decisions live in econ.lua (settlements, production, farms, towers, SOL) and towns.lua

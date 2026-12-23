@@ -1,4 +1,4 @@
--- TEST ONLY: the helpers (docs/AI_LUA_UNITS.md §4): ai.mark / ai.danger, ai.route around a marked danger, ai.find_site
+-- TEST ONLY: the helpers (docs/Ai/AI_LUA_UNITS.md §4): ai.mark / ai.danger, ai.route around a marked danger, ai.find_site
 -- and ai.build with the script's own citizens, the `built` event. `helpers.*` lines go to the trace.
 local P = {}
 
@@ -71,7 +71,7 @@ function P.step(view, mem)
         end
     end
     if mem.step == 3 then
-        -- the later helpers (docs/AI_LUA_UNITS.md §11): path_len, drop_site, shore, unexplored, the layers, config
+        -- the later helpers (docs/Ai/AI_LUA_UNITS.md §11): path_len, drop_site, shore, unexplored, the layers, config
         local tx, ty = view.town_x, view.town_y
         local len = ai.path_len(tx, ty, tx + 20, ty)
         local id, dist, dx, dy = ai.drop_site(tx + 10, ty + 10, "food")

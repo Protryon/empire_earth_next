@@ -61,7 +61,7 @@ impl Image {
         let source: Vec<u32> =
             self.rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| u32::from_le_bytes([b, g, r, a])).collect();
         copy_with_filter(
-            &crate::renderer::filter::FormatOps(crate::gestate::PixelFormatId::A8R8G8B8),
+            &crate::renderer::filter::FormatOps(ee_data::pixel::PixelFormatId::A8R8G8B8),
             rect(self.width, self.height),
             rect(width, height),
             self.width,
@@ -111,7 +111,7 @@ pub fn levels(image: Image, load: TextureLoad) -> Vec<Image> {
 pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
     use crate::renderer::filter::{copy_with_filter, Rect};
     use ee_data::pixel;
-    const A4R4G4B4: crate::gestate::PixelFormatId = crate::gestate::PixelFormatId::A4R4G4B4;
+    const A4R4G4B4: ee_data::pixel::PixelFormatId = ee_data::pixel::PixelFormatId::A4R4G4B4;
 
     if load.opaque {
         image.rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
@@ -248,19 +248,6 @@ pub struct TextureStage {
     pub address_mode: AddressMode,
     pub color_mode: StageOp,
     pub alpha_mode: StageOp,
-}
-
-impl TextureStage {
-    /// The stage GE's modes ask for (`GETStage`'s colour and alpha operations, addressing and MIP bias; the bias
-    /// clamped as the original's).
-    pub fn from_ge(color_mode: u32, alpha_mode: u32, addressing: u32, mip_map_bias: f32) -> TextureStage {
-        TextureStage {
-            mip_map_bias: mip_map_bias.clamp(-16.0, 15.99),
-            address_mode: AddressMode::from_ge(addressing),
-            color_mode: StageOp::from_ge(color_mode),
-            alpha_mode: StageOp::from_ge(alpha_mode),
-        }
-    }
 }
 
 impl Default for TextureStage {
@@ -441,6 +428,18 @@ impl AnimatedTextures {
     }
 }
 
+/// A loaded texture's files and settings, for one made of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MadeFrom {
+    /// Its cache name (`textures\\x`), whatever pack it came from.
+    pub name: String,
+    /// The first frame's file; the others are `<file>@1`, ...
+    pub file: String,
+    pub load: TextureLoad,
+    pub frames: usize,
+    pub stage: TextureStage,
+}
+
 /// The two texture tables: the decoded textures and the textures materials hold.
 #[derive(Default)]
 pub struct TextureTables {
@@ -543,6 +542,60 @@ impl TextureLibrary {
             })
             .collect();
         animated.insert_frames(&files, ids, stage)
+    }
+
+    /// What another texture is made of a loaded one with ([`TextureLibrary::insert_made`]): the file of its first frame
+    /// (the texture pack's when it came from the pack) and how that frame was decoded.
+    pub fn made_from(&self, texture: AnimatedTextureId) -> Option<MadeFrom> {
+        let tables = self.animated();
+        let (name, load) = tables.loaded_as(texture)?;
+        let (file, decoded) = tables.packed_as(texture).unwrap_or((name, load));
+        let held = tables.table.get(texture)?;
+        Some(MadeFrom {
+            name: name.to_owned(),
+            file: file.to_owned(),
+            load: decoded,
+            frames: held.frames.len(),
+            stage: held.stage,
+        })
+    }
+
+    /// A texture of `frames`, decoded as the one they were made from -> its id and the bytes of its levels. Whoever
+    /// asked for it owns it: [`TextureLibrary::remove_made`].
+    pub fn insert_made(
+        &self,
+        from: &MadeFrom,
+        frames: Vec<ee_base::png::PngFrame>,
+    ) -> Option<(AnimatedTextureId, usize)> {
+        // (as `texture_files::frame_loads` has them: the later frames bare)
+        let bare = TextureLoad { drop_levels: 0, mip_maps: false, ..from.load };
+        let loads = std::iter::once(from.load).chain(std::iter::repeat(bare));
+        let mut bytes = 0;
+        let made: Option<Vec<_>> = frames
+            .into_iter()
+            .take(from.frames)
+            .zip(loads)
+            .map(|(frame, load)| {
+                let levels = levels(Image::from_frame(Cow::Owned(frame))?, load);
+                bytes += levels.iter().map(|level| level.rgba.len()).sum::<usize>();
+                Some(Texture::new(levels))
+            })
+            .collect();
+        let made = made.filter(|made| !made.is_empty())?;
+        let mut tables = self.lock();
+        let TextureTables { textures, animated } = &mut *tables;
+        let ids = made.into_iter().map(|texture| Some(textures.table.insert(texture))).collect();
+        Some((animated.insert(ids, 0, from.stage), bytes))
+    }
+
+    /// A made texture and its frames gone. A pass that has their views draws them to its end.
+    pub fn remove_made(&self, texture: AnimatedTextureId) {
+        let mut tables = self.lock();
+        let TextureTables { textures, animated } = &mut *tables;
+        let frames = animated.table.remove(texture).map_or_else(Vec::new, |t| t.frames);
+        for frame in frames.into_iter().flatten() {
+            textures.table.remove(frame);
+        }
     }
 
     /// Both tables.

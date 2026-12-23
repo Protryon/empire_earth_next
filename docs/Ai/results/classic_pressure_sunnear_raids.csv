@@ -1,0 +1,6 @@
+seed,seat,policy,through_ms,at_ms,group,phase,aim,sent,members,swaps,first_ms,contacts,hits,incoming,flee_ms,duration_ms,why,back,citizens,iron,gold,boats,buildings,foundations,killed,lost,killed_value,lost_value,by_tile,delivered,last_gold,last_iron,metal_moving,metal_at_work_or_recent,retreat,alive,own,foe,lost_10s,lost_moving,lost_to_towers,after_incoming,after_hits,after_lost,after_lost_value,after_killed,after_killed_value,after_citizens,after_buildings
+1323416794,2,control,13290008,5382341,32,3,,14,14,0,798,7,195,65,120042,143640,fled,9,0,0,0,0,1,0,2,5,425,300,0,0,0,0,0,0,flee,,24776,37895,2,2,0,8,0,2,120,0,0,0,0
+1323416794,2,control,13290008,5567021,33,3,,14,14,0,47424,18,147,112,257526,287280,fled,6,0,0,0,0,0,0,12,8,1105,480,0,0,0,0,0,0,flee,,12122,18538,0,0,0,2,0,0,0,0,0,0,0
+1323416794,2,control,13290008,7167581,47,4,,21,21,0,144837,17,255,200,237006,302670,fled,2,0,0,0,0,0,0,8,19,550,1720,0,0,0,0,0,0,flee,,20826,37146,1,5,0,53,3,5,300,0,0,0,0
+1323416794,2,benchward,13290008,5382341,32,3,,14,14,0,114,4,329,50,112860,153900,fled,10,1,0,0,0,1,0,0,4,0,240,0,1,0,0,0,0,flee,,47139,77605,0,0,0,24,6,2,120,0,0,0,0
+1323416794,2,benchward,13290008,7501031,46,4,,15,15,0,30723,15,173,219,264708,292410,fled,8,0,0,0,0,0,0,13,7,950,525,0,0,0,0,0,0,flee,,19114,34800,0,0,0,0,0,0,0,0,0,0,0

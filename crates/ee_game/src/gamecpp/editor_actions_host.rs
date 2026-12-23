@@ -5,16 +5,17 @@
 use crate::gamecpp::P;
 
 use crate::editor::editor_whole::SewKind;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 
-/// Allocate the action and transfer the initial reference to the caller.
-pub(crate) fn sea_new(kind: SewKind, sim_world: &mut ee_sim::World) -> usize {
+/// A new action, which has done what its kind does at once (a deletion posts itself).
+pub(crate) fn sea_new(kind: SewKind, sim_world: &mut ee_sim::World) -> GameAction {
     #[cfg(not(test))]
     {
-        sea_new_with_payload(kind, sim_world).0.into_handle()
+        sea_new_with_payload(kind, sim_world).0
     }
     #[cfg(test)]
     {
-        0
+        GameAction::default()
     }
 }
 
@@ -22,16 +23,13 @@ pub(crate) fn sea_new(kind: SewKind, sim_world: &mut ee_sim::World) -> usize {
 pub(crate) fn sea_new_with_payload(
     kind: SewKind,
     sim_world: &mut ee_sim::World,
-) -> (crate::gamecpp::game_actions_cpp_host::GameAction, crate::editor::editor_whole::SewActionRef) {
+) -> (GameAction, crate::editor::editor_whole::SewActionRef) {
     let mut payload = None;
-    let action = crate::gamecpp::game_actions_cpp_host::GameAction::new_with(
-        crate::commands::game_actions::ActionKind::EditorWhole,
-        |owner| {
-            let value = crate::editor::editor_whole::SewActionRef::new(owner.data.owner, kind);
-            owner.mAction = Some(value.clone());
-            payload = Some(value);
-        },
-    );
+    let action = GameAction::new_with(crate::commands::game_actions::ActionKind::EditorWhole, |owner| {
+        let value = crate::editor::editor_whole::SewActionRef::new(owner.data.owner, kind);
+        owner.mAction = Some(value.clone());
+        payload = Some(value);
+    });
     let payload = payload.expect("game action initialized its payload");
     payload.begin(sim_world);
     (action, payload)
@@ -44,7 +42,7 @@ pub(crate) fn pick_at_mouse(
 ) -> Option<ee_sim::ids::UnitId> {
     let mouse = crate::gamecpp::msg_direct::mouse_position();
     let unit = crate::gamecpp::picker::pick_default_at(owner, [mouse.x, mouse.y], 0, true, sim_world);
-    sim_world.units().id_of_handle(unit as u64)
+    sim_world.units().id_of_handle(unit)
 }
 
 /// Give the world a new scenario manager and a new environment manager.

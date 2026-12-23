@@ -17,10 +17,13 @@ use parking_lot::Mutex;
 use crate::mixer::{ChannelState, MixerCode, MixerPlugin, Sample, SampleState};
 use crate::sound::engine::engine;
 pub use crate::sound::manager::{result_code, CategoryId, InstanceId, Node, SampleId, SoundError};
-use crate::sound::manager::{FileSpec, Host, NodeFields, SoundManager};
+use crate::sound::manager::{FileSpec, Host, NodeFields, PlayCounts, SoundManager};
 use crate::sound::mixerobj::{self, MixerId};
 use crate::sound::objects;
 use crate::sound::sys;
+
+/// What became of the plays of each sample that was asked for.
+pub type SamplesPlayed = Vec<(SampleId, PlayCounts)>;
 
 /// Where a sound's file is looked up by name (None: nowhere). A lookup can finish on the old path during
 /// [`SoundManagerId::set_path`].
@@ -434,6 +437,11 @@ impl SoundManagerId {
     /// `GetAvailableChannels`.
     pub fn available_channels(self) -> Option<u32> {
         self.locked(|s, _| s.available_channels)
+    }
+
+    /// The channels, how many of them hold a sound, and what became of each sample's plays (`None`: no such manager).
+    pub fn play_counts(self) -> Option<(u32, u32, SamplesPlayed)> {
+        self.locked(|s, _| (s.available_channels, s.busy_channels(), s.play_counts().collect()))
     }
 
     /// `GetInstanceID(node)`, read under the lock (`None`: no manager, or the node is no instance).

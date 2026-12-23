@@ -1,0 +1,51 @@
+"""The comparison of both LAN ends' checksums names the first tick and fields that differ."""
+
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import lan_game
+
+
+def rows(*ticks):
+    return [dict(pt=str(pt), rng='00000001', units=units) for pt, units in ticks]
+
+
+def rows_of(text):
+    return [dict(pt=word[:-1], units=word[-1]) for word in text.split()]
+
+
+class LanChecksums(unittest.TestCase):
+    def test_a_half_written_last_line_is_left_out(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'checksums.txt'
+            path.write_text('pt=1 rng=0a units=2/0b\npt=2 rn')
+            self.assertEqual(lan_game.read_checksums(path), [dict(pt='1', rng='0a', units='2/0b')])
+
+    def test_a_tick_that_waited_counts_once_but_a_change_without_a_tick_stays(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'checksums.txt'
+            path.write_text('pt=1 units=a\npt=1 units=a\npt=1 units=b\npt=2 units=b\n')
+            self.assertEqual(lan_game.read_checksums(path), rows_of('1a 1b 2b'))
+
+    def test_the_longer_end_is_compared_up_to_the_shorter(self):
+        host = rows((1, 'a'), (2, 'b'), (3, 'c'))
+        self.assertEqual(lan_game.compare_checksums(host, host[:2]), dict(ticks=2, first=1, last=2, difference=None))
+
+    def test_the_first_difference_is_named(self):
+        found = lan_game.compare_checksums(rows((1, 'a'), (2, 'b'), (3, 'c')), rows((1, 'a'), (2, 'x'), (3, 'y')))
+        self.assertEqual(found['difference'], dict(pt=2, fields=dict(units=['b', 'x'])))
+
+    def test_a_missing_tick_is_a_difference(self):
+        found = lan_game.compare_checksums(rows((1, 'a'), (2, 'a')), rows((1, 'a'), (3, 'a')))
+        self.assertEqual(found['difference'], dict(pt=2, fields=dict(pt=['2', '3'])))
+
+    def test_an_end_without_checksums_fails(self):
+        with self.assertRaises(RuntimeError):
+            lan_game.compare_checksums(rows((1, 'a')), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

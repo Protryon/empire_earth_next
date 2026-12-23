@@ -1466,6 +1466,8 @@ pub struct UnitIconSlot {
     pub icon: Option<image::Handle>,
     pub health: f32,
     pub marked: bool,
+    /// Drawn at the icon's top left, as a button's count.
+    pub number: Option<String>,
 }
 
 /// Click event emitted when a slot in [`HudUnitIconBar`] is clicked.
@@ -1489,6 +1491,7 @@ pub struct HudUnitIconBar<'a, M> {
     frame: Option<image::Handle>,
     icon_size: (f32, f32),
     spacing: f32,
+    number_font: (iced_core::Font, f32, Option<f32>),
     width: Length,
     height: Length,
     on_click: Option<Box<dyn Fn(UnitIconClick) -> M + 'a>>,
@@ -1502,6 +1505,7 @@ impl<'a, M> HudUnitIconBar<'a, M> {
             frame,
             icon_size,
             spacing: spacing.clamp(0.05, 1.0),
+            number_font: (iced_core::Font::DEFAULT, 12.0, None),
             width: Length::Fill,
             height: Length::Fill,
             on_click: None,
@@ -1516,6 +1520,12 @@ impl<'a, M> HudUnitIconBar<'a, M> {
 
     pub fn on_shift_release(mut self, handler: impl Fn() -> M + 'a) -> Self {
         self.on_shift_release = Some(Box::new(handler));
+        self
+    }
+
+    /// The font and the size of the cards' numbers, and how far their shadow lies.
+    pub fn number_font(mut self, font: iced_core::Font, size: f32, shadow: Option<f32>) -> Self {
+        self.number_font = (font, size, shadow);
         self
     }
 
@@ -1721,6 +1731,37 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
                         Background::Color(Color::TRANSPARENT),
                     );
                 }
+            }
+        });
+
+        // Pass 4: the cards' numbers, each within the part of its card that the next one leaves.
+        if self.slots.iter().all(|slot| slot.number.is_none()) {
+            return;
+        }
+        let (font, size, shadow) = self.number_font;
+        renderer.with_layer(clip, |renderer| {
+            for (i, slot) in self.slots.iter().enumerate() {
+                let Some(number) = &slot.number else { continue };
+                let x = (bounds.x + i as f32 * step).round();
+                let width = if i + 1 < self.slots.len() { step.min(icon_w) } else { icon_w };
+                let Some(clip) = clip.intersection(&Rectangle { x, width, ..bounds }) else { break };
+                let text = iced_core::Text {
+                    content: number.clone(),
+                    // (at its left, on one line however narrow the icon is)
+                    bounds: Size::new(f32::INFINITY, bounds.height),
+                    size: Pixels(size),
+                    line_height: text::LineHeight::default(),
+                    font,
+                    align_x: text::Alignment::Left,
+                    align_y: alignment::Vertical::Top,
+                    shaping: text::Shaping::Advanced,
+                    wrapping: text::Wrapping::None,
+                };
+                let pos = Point::new(x + 3.0, bounds.y + 1.0);
+                if let Some(shadow) = shadow {
+                    renderer.fill_text(text.clone(), Point::new(pos.x + shadow, pos.y + shadow), Color::BLACK, clip);
+                }
+                renderer.fill_text(text, pos, Color::WHITE, clip);
             }
         });
     }
@@ -2269,9 +2310,9 @@ mod tests {
     fn hud_unit_icon_bar_emits_slot_button_and_modifiers() {
         let size = Size::new(200.0, 40.0);
         let slots = vec![
-            UnitIconSlot { icon: None, health: 1.0, marked: false },
-            UnitIconSlot { icon: None, health: 0.7, marked: false },
-            UnitIconSlot { icon: None, health: 0.3, marked: true },
+            UnitIconSlot { icon: None, health: 1.0, marked: false, number: None },
+            UnitIconSlot { icon: None, health: 0.7, marked: false, number: None },
+            UnitIconSlot { icon: None, health: 0.3, marked: true, number: None },
         ];
         let build = || -> Element<'static, UnitIconClick, iced_core::Theme, iced_tiny_skia::Renderer> {
             HudUnitIconBar::new(slots.clone(), None, (40.0, 40.0), 1.0).on_click(|c| c).into()

@@ -1078,7 +1078,7 @@ pub(crate) fn pay_in(
     } else {
         None
     };
-    crate::units::player_econ::game::pay_in(world, player, tech.map_or(0, TechNodeId::to_raw), unit_type, fraction);
+    crate::units::player_econ::game::pay_in(world, player, tech, unit_type, fraction);
     let Some((payment, epoch)) = trace else { return };
     let facts = tech
         .and_then(|id| world.tech().node_data(id))

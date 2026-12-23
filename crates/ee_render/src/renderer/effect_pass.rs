@@ -8,11 +8,12 @@
 
 use std::collections::HashMap;
 
+use crate::gestate::{CompareFunction, CullMode};
 use wgpu::util::DeviceExt;
 
 use super::effects::{batch_uniform_words, quad_indices, EffectDraws, EFFECT_VERTEX_BYTES};
 use super::model_pass::{blend_factors, compare_function, cull_face};
-use super::models::{AddressMode, Blend, Compare};
+use super::models::{AddressMode, Blend};
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
 use super::terrain::TerrainSampler;
@@ -106,7 +107,7 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
 }
 "#;
 
-type PipelineKey = (wgpu::TextureFormat, Blend, Option<Compare>, bool, u32);
+type PipelineKey = (wgpu::TextureFormat, Blend, Option<CompareFunction>, bool, CullMode);
 
 /// The effects quad-batch pass: pipelines, layouts, samplers, and a shared quad index buffer.
 #[derive(Default)]

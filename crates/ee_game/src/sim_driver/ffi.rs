@@ -102,6 +102,9 @@ pub fn ee_sim_driver_start(owner: &'static crate::sim_world::WorldCell) {
     }
 }
 
+/// What the mods hear as a frame's time without frames.
+const TICK_MILLISECONDS: f32 = 50.0;
+
 /// The physics thread advances audio and driver state on the same session clock.
 pub fn ee_sim_driver_after_tick(
     d: &driver::Driver,
@@ -111,10 +114,12 @@ pub fn ee_sim_driver_after_tick(
     sim_world: &mut ee_sim::World,
 ) {
     ee_audio::sound::managerobj::advance_game_clock(i64::from(sim_world.saved_physics().mGameTime));
+    // (no frame is drawn, but what the mods do at one must change nothing here either)
+    crate::mods::presentation::frame(sim_world, TICK_MILLISECONDS);
     d.after_tick(owner, shared, map, sim_world);
 }
 
-/// After every physics tick of the headless loop (--dump-tick).
+/// After every physics tick (--dump-tick).
 pub fn ee_sim_driver_tick_dump(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     if let Some(d) = driver::driver() {
         d.tick_dump(owner, sim_world);

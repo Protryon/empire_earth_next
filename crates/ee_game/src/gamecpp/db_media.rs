@@ -28,10 +28,13 @@ use ee_data::tables::{
     terrain_texture_file, DbAnimal, DbButton, DbCliffTerrain, DbTerrain, EeDataButtonFields, EeDataCliffTerrainFields,
     EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
-use ee_render::gestate::StageOperation;
 use ee_render::gfx::raster::EeGfxTextureLoad;
+use ee_render::renderer::models::AddressMode;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
+use ee_render::renderer::texture_files::TextureRequest;
 use ee_render::renderer::textures::AnimatedTextureId;
+use ee_render::renderer::textures::TextureStage;
+use ee_sim::ids::ClassId;
 
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
@@ -39,10 +42,6 @@ use super::P;
 
 /// `kErrorOK`.
 const DB_OK: i64 = 0;
-/// The texture stages' values (rust/render/gestate.h).
-const DB_ADDRESSING_CLAMP: i64 = 0;
-const DB_MIP_POINT: i64 = 1;
-const DB_MIP_LINEAR: i64 = 2;
 /// The colour palette (the original's .tga as PNG: RUST_PLAN D9).
 const DB_PALETTE: &str = "textures\\ColorPalette.png";
 const DB_PALETTE_SIDE: usize = 16;
@@ -183,8 +182,8 @@ impl TerrainAmbient {
         }
     }
 
-    pub(crate) fn class(&self, index: i32) -> Option<i32> {
-        self.classes.get(index as usize).copied()
+    pub(crate) fn class(&self, index: i32) -> Option<ClassId> {
+        self.classes.get(index as usize).and_then(|&class| u16::try_from(class).ok()).map(ClassId::new)
     }
 }
 
@@ -223,14 +222,11 @@ pub(super) fn terrain_ambient_chance(i: i32) -> i32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerrainIndex(u32);
 
-#[cfg_attr(test, allow(dead_code))] // (the editor's calls)
+#[cfg(test)]
 impl TerrainIndex {
-    /// The untyped handle the editor's calls carry: the index + 1 (0: none).
-    pub(crate) fn handle(self) -> usize {
-        self.0 as usize + 1
-    }
-    pub(crate) fn from_handle(handle: usize) -> Option<Self> {
-        handle.checked_sub(1).map(|i| Self(i as u32))
+    /// A place in the table that nothing was loaded for.
+    pub(crate) fn unloaded(index: u32) -> Self {
+        Self(index)
     }
 }
 
@@ -260,12 +256,10 @@ pub(crate) fn terrain_get(i: i32) -> Option<TerrainIndex> {
     terrain_slot(i as u32 as usize).filter(|&t| terrain_record(t).mID >= 0)
 }
 
-/// A terrain's handle and the string of its name.
+/// A terrain and the string of its name.
 #[cfg(not(test))]
-pub(crate) fn editor_terrain_media(index: i32) -> Option<(usize, i32)> {
-    let handle = terrain_get(index)?.handle();
-    let terrain = editor_terrain(index)?;
-    Some((handle, terrain.name_id))
+pub(crate) fn editor_terrain_media(index: i32) -> Option<(TerrainIndex, i32)> {
+    Some((terrain_get(index)?, editor_terrain(index)?.name_id))
 }
 
 /// A terrain's texture set (0 for none).
@@ -522,22 +516,16 @@ fn pixel_depth() -> u32 {
 /// modes (modulated, clamped, MIP bias -1; the filters are the terrain pass's sampler's). One use of it, released
 /// with the terrain's textures.
 pub fn terrain_texture(terrain: TerrainIndex, name: &str) -> Option<AnimatedTextureId> {
-    let mip = if super::global_objects::with_settings(|p| p.mTrilinearFilter) { DB_MIP_LINEAR } else { DB_MIP_POINT };
     let load = EeGfxTextureLoad {
-        pixel_depth: pixel_depth(),
-        mip_levels_to_drop: super::records::with_settings(|s| s.mTerrainMIPLevelsToDrop) as u32,
-        frame_format: 0,
-        volatility: 1,
-        use_pack: true,
-        has_alpha: terrain_record(terrain).mHasAlpha,
-        mip_maps: true,
-        alpha_mode: StageOperation::Modulate,
-        color_mode: StageOperation::Modulate,
-        min_filter: 1,
-        mag_filter: 1,
-        mip_filter: mip as u32,
-        mip_bias: -1.0,
-        addressing: DB_ADDRESSING_CLAMP as u32,
+        request: TextureRequest {
+            pixel_depth: pixel_depth(),
+            has_alpha: terrain_record(terrain).mHasAlpha,
+            mip_maps: true,
+            drop_levels: super::records::with_settings(|s| s.mTerrainMIPLevelsToDrop) as i32,
+            frame_format: 0,
+            use_pack: true,
+        },
+        stage: TextureStage { mip_map_bias: -1.0, address_mode: AddressMode::Clamp, ..TextureStage::default() },
     };
     with_terrain(terrain, |row| super::ro_models::load_animated(&row.library, name, &load))
 }
@@ -797,9 +785,9 @@ mod tests {
         drop(terrain);
         assert_eq!((snapshot.name_id, snapshot.chance, snapshot.ambients_only), (57, 12, true));
         assert_eq!(snapshot.class(-1), None);
-        assert_eq!(snapshot.class(0), Some(9));
-        assert_eq!(snapshot.class(1), Some(3));
-        assert_eq!(snapshot.class(2), Some(9));
+        assert_eq!(snapshot.class(0), Some(ClassId::new(9)));
+        assert_eq!(snapshot.class(1), Some(ClassId::new(3)));
+        assert_eq!(snapshot.class(2), Some(ClassId::new(9)));
         assert_eq!(snapshot.class(3), None);
     }
 

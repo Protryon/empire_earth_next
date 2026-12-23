@@ -8,6 +8,7 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
@@ -15,7 +16,7 @@ use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep}
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -67,7 +68,7 @@ pub(crate) fn shot<H: Effect3DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record is kept
     let kind = r.kind;
     let ball = kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL;
@@ -104,25 +105,23 @@ pub(crate) fn shot<H: Effect3DHost>(
                     s.scale = 1.0;
                 }
             }
-            0
+            Ok(())
         }
-        EeGfxEffect3DOp::SetUp => h.load_media(),
+        EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue(r);
-            if result == 0 {
-                {
-                    let t = r.transformation;
-                    let s = &mut r.shot;
-                    s.draw_position = s.position;
-                    if ball {
-                        s.draw_scale = s.scale;
-                        s.draw_glow_scale = s.glow_scale;
-                    }
-                    s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
+            h.base_queue(r)?;
+            {
+                let t = r.transformation;
+                let s = &mut r.shot;
+                s.draw_position = s.position;
+                if ball {
+                    s.draw_scale = s.scale;
+                    s.draw_glow_scale = s.glow_scale;
                 }
-                h.queue(4);
+                s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            result
+            h.queue(4);
+            Ok(())
         }
         EeGfxEffect3DOp::DrawPass6 => {
             let (mut t, s) = (r.transformation, r.shot);
@@ -134,7 +133,7 @@ pub(crate) fn shot<H: Effect3DHost>(
             let fog = x.get_fog();
             x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_blending(BlendFactor::One, BlendFactor::One);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::White);
             if ball || !g.flag1 {
                 let texture = h.texture();
@@ -148,7 +147,7 @@ pub(crate) fn shot<H: Effect3DHost>(
             t.m[1][3] = location.y;
             t.m[2][3] = location.z;
             x.model_transform(model, &t);
-            let result = if ball {
+            if ball {
                 x.model_scale(model, scale * s.draw_scale);
                 x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
                 x.model_draw(model, 1.0);
@@ -159,15 +158,15 @@ pub(crate) fn shot<H: Effect3DHost>(
                 x.model_scale(glow, scale * s.draw_glow_scale);
                 let texture = h.texture();
                 x.model_texture(glow, texture);
-                x.model_draw(glow, 1.0)
+                x.model_draw(glow, 1.0);
             } else {
                 x.model_scale(model, scale);
                 let light = if s.draw_position >= 0.5 { (1.0 - s.draw_position) * value * 2.0 } else { value };
                 x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-                x.model_draw(model, 1.0)
-            };
+                x.model_draw(model, 1.0);
+            }
             x.set_fog(fog);
-            result
+            Ok(())
         }
         EeGfxEffect3DOp::DrawPass5 if kind == EE_GFX_EFFECT_KIND_SHELLS => {
             let (mut t, s) = (r.transformation, r.shot);
@@ -175,7 +174,7 @@ pub(crate) fn shot<H: Effect3DHost>(
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::Unit);
             let texture = h.texture();
             x.model_texture(model, texture);
@@ -185,9 +184,9 @@ pub(crate) fn shot<H: Effect3DHost>(
             x.model_transform(model, &t);
             x.model_scale(model, g.size);
             x.model_opacity(model, if s.draw_position >= 0.5 { (1.0 - s.draw_position) * 2.0 } else { 1.0 });
-            let result = x.model_draw(model, 1.0);
+            x.model_draw(model, 1.0);
             x.model_opacity(model, 1.0);
-            result
+            Ok(())
         }
         EeGfxEffect3DOp::Step => {
             let s = &mut r.shot;
@@ -210,16 +209,16 @@ pub(crate) fn shot<H: Effect3DHost>(
                     if ball {
                         pulse(&mut r.shot);
                     }
-                    0
+                    Ok(())
                 }
                 ShotStep::Expand => {
                     explode(&mut r.shot);
-                    0
+                    Ok(())
                 }
-                ShotStep::Hit(_) | ShotStep::Finished => 7,
+                ShotStep::Hit(_) | ShotStep::Finished => Err(Stop::Ended),
             }
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 

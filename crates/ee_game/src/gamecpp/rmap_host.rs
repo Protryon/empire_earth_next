@@ -9,10 +9,23 @@ use ee_sim::rmap::generator::Step;
 use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, World};
 use ee_sim::rmap::rmv::{script_generator, script_name};
 
+/// The folders with random map scripts: the mods', the one that wins first, then the game's.
+fn script_directories() -> Vec<Vec<u8>> {
+    let root = [startup_path(false).bytes(), startup_path(true).bytes()].concat();
+    let folders = crate::mods::active().media_directories().into_iter().rev().chain([b"Data\\".to_vec()]);
+    folders.map(|folder| [&root[..], &folder[..], b"Random Map Scripts\\"].concat()).collect()
+}
+
+/// A script, or another file beside them, from the first folder that has it.
+fn read_script(directories: &[Vec<u8>], name: &[u8]) -> Option<Vec<u8>> {
+    let read = |directory: &Vec<u8>| ee_base::plat_sys::game_file::read_text(&[&directory[..], name].concat()).ok();
+    directories.iter().find_map(read)
+}
+
 struct RmapWorld<'a> {
     owner: &'a crate::sim_world::WorldCell,
-    map: usize,
-    directory: Vec<u8>,
+    map: MapHandle,
+    directories: Vec<Vec<u8>>,
     // Each attempt and every nested include sees the same first result, including a missing file.
     inputs: std::cell::RefCell<std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>>,
 }
@@ -24,7 +37,7 @@ pub(crate) fn create_random_map(
     players: &[Option<PlayerHandle>],
     local_index: u32,
     generator: Option<&ee_sim::rmap::object::Generator>,
-    (seed, map): (u32, usize),
+    (seed, map): (u32, MapHandle),
     out_location: &mut [f32; 3],
     sim_world: &mut ee_sim::World,
 ) -> i32 {
@@ -34,17 +47,13 @@ pub(crate) fn create_random_map(
     } else {
         sim_world.tech().era_number(start_epoch)
     };
-    let mut directory = startup_path(false).to_vec();
-    directory.extend_from_slice(startup_path(true));
-    directory.extend_from_slice(b"Data\\Random Map Scripts\\");
     let Some(generator) = generator else {
         ee_base::error::verify("EERandomMap.cpp", 1340, "a[0] != 0");
         return 7;
     };
     let Some(script) = generator.default_script() else { return 7 };
-    let game = RmapWorld { owner, map, directory, inputs: Default::default() };
-    let installed = MapHandle::from_raw(map);
-    let world = World { owner, game: &game, players, map: installed };
+    let game = RmapWorld { owner, map, directories: script_directories(), inputs: Default::default() };
+    let world = World { owner, game: &game, players, map: Some(map) };
     let mut attempts = 0;
     let mut seed = seed;
     loop {
@@ -53,7 +62,7 @@ pub(crate) fn create_random_map(
         generator.terrain_names = game.terrain_names();
         let grid = {
             let w = &mut *sim_world;
-            generator.bind(w, installed)
+            generator.bind(w, world.map)
         };
         let size = game
             .script_size(grid.height())
@@ -65,7 +74,7 @@ pub(crate) fn create_random_map(
         game.debug_out(&format!("EERandomMap::CreateValidMap {count} valid tiles found\n"));
         generator.create_teams(world, sim_world);
         let complete = game.generate(world, &mut generator, sim_world);
-        let start = generator.start_point(installed, local_index, complete);
+        let start = generator.start_point(world.map, local_index, complete);
         let location = {
             let w = &mut *sim_world;
             start.publish(w)
@@ -131,15 +140,7 @@ impl RmapWorld<'_> {
     }
 
     fn read_input(&self, name: &[u8]) -> Option<Vec<u8>> {
-        self.inputs
-            .borrow_mut()
-            .entry(name.to_vec())
-            .or_insert_with(|| {
-                let mut path = self.directory.clone();
-                path.extend_from_slice(name);
-                ee_base::plat_sys::game_file::read_text(&path).ok()
-            })
-            .clone()
+        self.inputs.borrow_mut().entry(name.to_vec()).or_insert_with(|| read_script(&self.directories, name)).clone()
     }
 }
 
@@ -221,34 +222,31 @@ impl RmapWorld<'_> {
 /// Keep the file search and localized strings local to the UI's catalog build.
 pub(super) fn discover_generators() -> GeneratorCatalog {
     ee_base::error::debug_out_str("EERandomMap::Initialize: Default random map generator detected.\n");
-    let mut list = Vec::new();
+    let mods = crate::mods::active();
+    let directories = script_directories();
+    let of_mods = mods.maps();
     let rules = super::options::option_rules();
-    let offered = |name: &[u8]| !rules.maps_left_out.iter().any(|left| left.eq_ignore_ascii_case(name));
-    {
-        let mut directory = TempSpec::startup();
-        let mut file = TempSpec::startup();
-        let (vol, dir) = (startup_path(false), startup_path(true));
-        directory.0.volume.assign_bytes(vol);
-        let mut d = dir.bytes().to_vec();
-        d.extend_from_slice(b"Data\\Random Map Scripts\\");
-        directory.0.directory.assign_bytes(&d);
-        let mut status = directory.0.first_file(c"*.rmv", &mut file.0, vol, dir);
-        while status == Ok(()) {
-            let mut path = file.0.volume.bytes().to_vec();
-            path.extend_from_slice(file.0.directory.bytes());
-            path.extend_from_slice(file.0.file.bytes());
-            let script = ee_base::plat_sys::game_file::read_text(&path).ok();
-            if let Some(g) = script.and_then(|text| script_generator(file.0.file.bytes(), &text)) {
-                let module = ee_base::ustring::until_nul(&g.module);
-                if module == b"Default" && offered(&g.name) {
-                    let display = g.string_id.and_then(|id| {
-                        let w = super::wstr::WStr::new();
-                        (super::wstr::resource(w.0, id as u32 as i64) == 0).then(|| super::wstr::bytes(w.0))
-                    });
-                    list.push(Generator::new(&g.name, display.as_deref().unwrap_or(&g.name), module));
-                }
-            }
-            status = directory.0.next_file(&mut file.0);
+    let left_out = |name: &[u8]| rules.maps_left_out.iter().any(|left| left.eq_ignore_ascii_case(name));
+    let of_game = game_scripts().into_iter().filter(|file| {
+        let name = &file[..file.len().saturating_sub(b".rmv".len())];
+        !left_out(name) && !of_mods.iter().any(|map| name.eq_ignore_ascii_case(map.as_bytes()))
+    });
+    let files: Vec<Vec<u8>> = of_mods.iter().map(|map| format!("{map}.rmv").into_bytes()).chain(of_game).collect();
+    let mut list = Vec::new();
+    for file in files {
+        let script = read_script(&directories, &file);
+        let Some(g) = script.and_then(|text| script_generator(&file, &text)) else { continue };
+        let module = ee_base::ustring::until_nul(&g.module);
+        if module == b"Default" {
+            let id = match &g.string_key {
+                Some(key) => mods.string_id(&String::from_utf8_lossy(key)),
+                None => g.string_id.map(|id| i64::from(id as u32)),
+            };
+            let display = id.and_then(|id| {
+                let w = super::wstr::WStr::new();
+                (super::wstr::resource(w.0, id) == 0).then(|| super::wstr::bytes(w.0))
+            });
+            list.push(Generator::new(&g.name, display.as_deref().unwrap_or(&g.name), module));
         }
     }
     if list.is_empty() {
@@ -258,4 +256,20 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
     // Append the built-in generator after sorting to preserve saved stock indices.
     list.push(Generator::new(b"Age of AI", b"Age of AI", b"Default"));
     list.into()
+}
+
+/// The scripts in the game's own folder, by their files' names.
+fn game_scripts() -> Vec<Vec<u8>> {
+    let mut files = Vec::new();
+    let mut directory = TempSpec::startup();
+    let mut file = TempSpec::startup();
+    let (vol, dir) = (startup_path(false), startup_path(true));
+    directory.0.volume.assign_bytes(vol);
+    directory.0.directory.assign_bytes(&[dir.bytes(), b"Data\\Random Map Scripts\\"].concat());
+    let mut status = directory.0.first_file(c"*.rmv", &mut file.0, vol, dir);
+    while status == Ok(()) {
+        files.push(file.0.file.bytes().to_vec());
+        status = directory.0.next_file(&mut file.0);
+    }
+    files
 }

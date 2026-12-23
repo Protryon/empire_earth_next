@@ -47,7 +47,7 @@
 --   - FED is "two granaries, or the food income at what every citizen producer uses without a pause": the train time
 --     is not exposed (ai.class has none), so a citizen every 30 s is assumed (the estimate says so in the code).
 --   - THE PRODUCTION ITSELF is the engine's: the verbs' request queue and the unit manager pick which producer trains
---     what (docs/AI_LUA_VERBS.md §2), so "which producer trains what" is not a script decision here (a gap), nor is a
+--     what (docs/Ai/AI_LUA_VERBS.md §2), so "which producer trains what" is not a script decision here (a gap), nor is a
 --     refused unit replaced by this file (the engine's queue retries it; army.lua substitutes for the land army). The
 --     room by pool: M.room (train_room), M.pools and M.room_by_pool are the service a future stations.lua reads; the
 --     pool split main / siege / anti-air / explorers is the count of the land force by role.

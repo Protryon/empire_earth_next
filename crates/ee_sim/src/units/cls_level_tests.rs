@@ -29,7 +29,7 @@ fn installed(unit_type: u64, size: i32) -> (World, Option<UnitClassHandle>, Opti
 fn fixture(unit_type: u64, size: i32) -> (Box<FakeWorld>, World, Option<UnitClassHandle>, Option<MapHandle>) {
     let (mut world, class, mesh) = installed(unit_type, size);
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = MapHandle::opt_raw(mesh);
+    header.rts.mMap = mesh;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     (header, world, class, mesh)
 }

@@ -1,0 +1,2 @@
+seed,seat,policy,end_ms,changed_ms,first_ms,orders,units,follow_ms,class,tech,age,army,slow,draw,cost,income,old_citizens,old_deposits,old_views,old_empty,old_peak,old_army,new_citizens,new_deposits,new_views,new_empty,new_peak,new_army
+1323416794,2,dockfour,14400026,12061886,12061601,8,inf06_pikeman:4 inf07_arquebus:4,600000,inf07_arquebus,7016,6,2,gold,iron,40,142,30,6145,20,19,2,0,7,7287,20,0,4,4

@@ -1,8 +1,9 @@
 //! `NESynchronousClient` whole (the original NESynchronousClient.cpp, LLE 0x1004607d..0x100472cf, with its inline
 //! members): the lock-step multiplayer client. Its main thread ("CommMain") hands the received messages to the lag
-//! simulator (and so to the recorder and `process_message`) and retries or fails a connect request on its timeout;
-//! its receive thread ("CommRecv") reads the game connection's packets and reports a lost connection after 75 s of silence. The lag simulator and the recorder are this object's own
-//! (`lagloss`, `recplay`), their callbacks its methods. (The original's file transfer connection is gone: see `msgmgr`.)
+//! simulator (and so to `process_message`) and retries or fails a connect request on its timeout; its receive thread
+//! ("CommRecv") reads the game connection's packets and reports a lost connection after 75 s of silence. The lag
+//! simulator (`lagloss`) is this object's own, its callbacks its methods. (The original's file transfer connection is
+//! gone, see `msgmgr`, and so is its recorder of the messages, which nothing in the game started.)
 //!
 //! The original's two critical sections are re-entrant locks held where it held them (the incoming queue across
 //! the main thread's whole hand-over, the outgoing queue across a tick's reply); the queues are reached only under
@@ -14,13 +15,11 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicU8, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use ee_base::fs;
 use ee_net_tcp::plugin::ProtocolError;
 
 use crate::net::handles::NetError;
 use crate::net::lagloss::LagLoss;
 use crate::net::qhost::*;
-use crate::net::recplay::{RecPlay, MODE_PLAYING};
 use parking_lot::ReentrantMutex;
 
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
@@ -33,7 +32,6 @@ pub const CONNECTION_ACCEPTED: i32 = 1;
 
 /// The thread kinds this object starts (`QHost::thread_new`; 0 and 1 are the lone queues' own)
 pub const THREAD_CL_LAG: u32 = 2;
-pub const THREAD_CL_PLAYBACK: u32 = 3;
 pub const THREAD_CL_MAIN: u32 = 4;
 pub const THREAD_CL_RECEIVE: u32 = 5;
 
@@ -184,7 +182,6 @@ impl<H: ClientHost> ClientQ<H> {
 impl<H: ClientHost> QHost for ClientQ<H> {
     type Event = H::Event;
     type Thread = H::Thread;
-    type File = H::File;
     fn time(&self) -> u32 {
         self.c().host.time()
     }
@@ -209,13 +206,12 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn event_wait(&self, e: &H::Event, timeout: u32) -> Wait {
         self.c().host.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<H::Thread> {
-        let kind = if kind == THREAD_LAG { THREAD_CL_LAG } else { THREAD_CL_PLAYBACK };
+    fn thread_new(&self, _kind: u32, body: ThreadBody) -> Option<H::Thread> {
         let c = self.c();
         // the queue calls its client through a weak reference: the thread keeps the client until its body has ended
         let client = Arc::clone(&c);
         c.host.thread_new(
-            kind,
+            THREAD_CL_LAG,
             Box::new(move || {
                 body();
                 drop(client);
@@ -237,45 +233,17 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn msg_export_size(&self, m: Msg) -> u32 {
         self.c().host.msg_export_size(m)
     }
-    fn msg_export(&self, m: Msg, buf: &mut [u8]) -> u32 {
-        self.c().host.msg_export(m, buf)
-    }
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         self.c().host.msg_from_bytes(data)
     }
-    fn deliver(&self, from: Delivery, m: Msg) {
-        let c = self.c();
-        match from {
-            Delivery::Received => c.lag_receive_loss_callback(m),
-            Delivery::Played => c.record_playback_callback(m),
-        }
+}
+
+impl<H: ClientHost> LagHost for ClientQ<H> {
+    fn received(&self, m: Msg) {
+        self.c().lag_receive_loss_callback(m);
     }
     fn send(&self, m: Msg) -> Result<(), NetError> {
         self.c().lag_send_loss_callback(m)
-    }
-    fn file_create(&self, f: H::File) -> fs::Result<()> {
-        self.c().host.file_create(f)
-    }
-    fn file_delete(&self, f: H::File) -> fs::Result<()> {
-        self.c().host.file_delete(f)
-    }
-    fn file_open(&self, f: H::File, access: FileAccess) -> fs::Result<()> {
-        self.c().host.file_open(f, access)
-    }
-    fn file_close(&self, f: H::File) {
-        self.c().host.file_close(f)
-    }
-    fn file_write(&self, f: H::File, data: &[u8]) -> fs::Result<()> {
-        self.c().host.file_write(f, data)
-    }
-    fn file_write_u32(&self, f: H::File, value: u32) -> fs::Result<()> {
-        self.c().host.file_write_u32(f, value)
-    }
-    fn file_read_u32(&self, f: H::File) -> fs::Result<u32> {
-        self.c().host.file_read_u32(f)
-    }
-    fn file_read(&self, f: H::File, buf: &mut [u8]) -> fs::Result<usize> {
-        self.c().host.file_read(f, buf)
     }
 }
 
@@ -309,7 +277,6 @@ pub struct Client<H: ClientHost> {
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
     pub comms: Arc<Comms>,
     lag: OnceLock<LagLoss<ClientQ<H>>>,
-    rec: OnceLock<RecPlay<ClientQ<H>>>,
     incoming_lock: ReentrantMutex<()>,
     incoming: Mutex<VecDeque<Msg>>,
     outgoing_lock: ReentrantMutex<()>,
@@ -325,22 +292,21 @@ pub struct Client<H: ClientHost> {
     current_communications_tick: AtomicU32,
     last_user_input_time: AtomicU32,
     user_inputs_this_second: AtomicU32,
-    last_playback_tick: AtomicU32,
+    last_s2aw_tick: AtomicU32,
     max_num_connection_trys: AtomicU32,
     num_connection_trys: AtomicU32,
     my_send_to_slot: AtomicU8,
 }
 
 impl<H: ClientHost> Client<H> {
-    /// The constructor: the threads' events, the lag simulator with lag and loss off, the recorder
-    /// passing, the receive thread allowed to go.
+    /// The constructor: the threads' events, the lag simulator with lag and loss off, the
+    /// receive thread allowed to go.
     pub fn new(host: H, comms: Arc<Comms>) -> Arc<Self> {
         let events: [H::Event; EVENTS] = std::array::from_fn(|_| host.event_new());
         let c = Arc::new(Client {
             host,
             comms,
             lag: OnceLock::new(),
-            rec: OnceLock::new(),
             incoming_lock: ReentrantMutex::new(()),
             incoming: Mutex::new(VecDeque::new()),
             outgoing_lock: ReentrantMutex::new(()),
@@ -355,25 +321,22 @@ impl<H: ClientHost> Client<H> {
             current_communications_tick: AtomicU32::new(0),
             last_user_input_time: AtomicU32::new(0),
             user_inputs_this_second: AtomicU32::new(0),
-            last_playback_tick: AtomicU32::new(0),
+            last_s2aw_tick: AtomicU32::new(0),
             max_num_connection_trys: AtomicU32::new(1),
             num_connection_trys: AtomicU32::new(0),
             my_send_to_slot: AtomicU8::new(SLOT_NONE),
         });
         let me = Arc::downgrade(&c);
-        let lag = LagLoss::new(ClientQ { client: me.clone() });
+        let lag = LagLoss::new(ClientQ { client: me });
         let _ = c.lag.set(lag);
         c.lag().disable_lag(false);
         c.lag().disable_receive_loss();
         c.lag().disable_send_loss();
-        let rec = RecPlay::new(ClientQ { client: me });
-        let _ = c.rec.set(rec);
-        c.rec().pass_mode();
         c.host.event_set(c.ev(EV_RECEIVE_CAN_GO));
         c
     }
 
-    /// The destructor's work: the last tick reply given back, the search stopped, the threads, the recorder, the lag
+    /// The destructor's work: the last tick reply given back, the search stopped, the threads, the lag
     /// simulator and the events freed.
     pub fn release(&self) {
         let r = self.last_tick_response.load(SeqCst);
@@ -383,7 +346,6 @@ impl<H: ClientHost> Client<H> {
         let _ = self.search_for_game(false);
         self.receive_thread.free(&self.host);
         self.main_thread.free(&self.host);
-        self.rec().release();
         self.lag().release();
         for e in &self.events {
             self.host.event_free(e);
@@ -392,9 +354,6 @@ impl<H: ClientHost> Client<H> {
 
     pub fn lag(&self) -> &LagLoss<ClientQ<H>> {
         self.lag.get().unwrap()
-    }
-    pub fn rec(&self) -> &RecPlay<ClientQ<H>> {
-        self.rec.get().unwrap()
     }
     fn ev(&self, i: usize) -> &H::Event {
         &self.events[i]
@@ -441,9 +400,6 @@ impl<H: ClientHost> Client<H> {
     }
     pub fn detected_game_count(&self) -> u32 {
         self.host.detected_game_count()
-    }
-    pub fn record_playback_mode(&self) -> u8 {
-        self.rec().mode()
     }
 
     /// `ClearIncomingMessages`: every received message not yet handed over given back.
@@ -523,38 +479,27 @@ impl<H: ClientHost> Client<H> {
 
     // ---- the queues' callbacks
 
-    /// `LagReceiveLossCallback`: a received message on to the recorder.
+    /// `LagReceiveLossCallback`: a message processed, except a send-to-all-and-wait message of a tick already seen (given
+    /// back).
     fn lag_receive_loss_callback(&self, m: Msg) {
-        self.rec().process(m);
-    }
-
-    /// `LagSendLossCallback`: a message exported and sent on the connection unless a recording plays back; given
-    /// back either way.
-    fn lag_send_loss_callback(&self, m: Msg) -> Result<(), NetError> {
-        let result = if self.rec().mode() == MODE_PLAYING {
-            Ok(())
-        } else {
-            let mut data = self.host.msg_export_bytes(m);
-            self.verify(!data.is_empty(), 296);
-            let sent = self.connection().map_or(Ok(()), |c| self.host.conn_send(c, &mut data));
-            self.host.bytes_free();
-            sent.map_err(NetError::from)
-        };
-        self.host.msg_dereference(m);
-        result
-    }
-
-    /// `RecordPlaybackCallback`: a message processed, except a send-to-all-and-wait message of a tick already seen
-    /// (given back).
-    fn record_playback_callback(&self, m: Msg) {
         match self.host.msg_s2aw_id(m) {
             None => self.process_message(m),
-            Some(tick) if tick > self.last_playback_tick.load(SeqCst) => {
-                self.last_playback_tick.store(tick, SeqCst);
+            Some(tick) if tick > self.last_s2aw_tick.load(SeqCst) => {
+                self.last_s2aw_tick.store(tick, SeqCst);
                 self.process_message(m);
             }
             Some(_) => self.host.msg_dereference(m),
         }
+    }
+
+    /// `LagSendLossCallback`: a message exported and sent on the connection; given back either way.
+    fn lag_send_loss_callback(&self, m: Msg) -> Result<(), NetError> {
+        let mut data = self.host.msg_export_bytes(m);
+        self.verify(!data.is_empty(), 296);
+        let sent = self.connection().map_or(Ok(()), |c| self.host.conn_send(c, &mut data));
+        self.host.bytes_free();
+        self.host.msg_dereference(m);
+        sent.map_err(NetError::from)
     }
 
     // ---- the threads

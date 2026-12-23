@@ -1,4 +1,4 @@
--- The economy's bench metrics (docs/STRATEGY_RESEARCH.md §4.5): idle town-centre seconds, crowded forage patches, the
+-- The economy's bench metrics (docs/Ai/STRATEGY_RESEARCH.md §4.5): idle town-centre seconds, crowded forage patches, the
 -- town centres. require("lib.econ_stats"). Call M.step(view, memory, wanted) every strategy step (wanted: true while
 -- the plan wants more citizens); once a game minute it prints
 --   econ cit=<citizens> tcs=<finished town centres and capitols> tc_idle=<s> tc_idle_any=<s> crowd=<patches over 6>

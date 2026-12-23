@@ -116,7 +116,7 @@ impl TexturePack {
 }
 
 /// What a loader asks of a texture: the fields of `GETextureDescription` the texture manager's decisions read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TextureRequest {
     /// `mPixelDepth` (16, else 32)
     pub pixel_depth: u32,

@@ -1,7 +1,7 @@
 //! Copy only owned placement data before invoking game services.
 #[cfg(not(test))]
 use crate::ids::UnitHandle;
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{GhostId, PlayerHandle, UnitClassHandle};
 
 use super::ghost_body::*;
 use super::obj_fields::{GhostKey, GhostView};
@@ -31,8 +31,8 @@ impl Class {
 }
 
 impl Placement {
-    pub(crate) fn read(w: &World, g: u64) -> Option<Self> {
-        GhostKey::Handle(g).read(w).map(Self::from_view)
+    pub(crate) fn read(w: &World, g: GhostId) -> Option<Self> {
+        GhostKey::Id(g).read(w).map(Self::from_view)
     }
 
     fn from_view(view: GhostView<'_>) -> Self {
@@ -60,7 +60,7 @@ mod live {
     use crate::app::ghosts;
     use crate::units::{
         host_fwd,
-        obj_fields::{self, ghost_id, GhostObj},
+        obj_fields::{self, GhostObj},
         rec, ucn_noted, uu_cloak,
     };
     fn wall_in(w: &crate::World, unit: UnitHandle) -> Option<Wall> {
@@ -84,11 +84,11 @@ mod live {
         // across that call, then publish the frame and orientation in one edit.
         fn pose(
             &mut self,
-            g: u64,
+            g: GhostId,
             turn: impl FnOnce(&crate::World, &mut ee_base::math::types::GeTransformation) -> i32,
         ) {
             let Some((placement, index, graphics)) =
-                ghosts::window_in(self, GhostKey::Handle(g), |list| list.pose_source(turn))
+                ghosts::window_in(self, GhostKey::Id(g), |list| list.pose_source(turn))
             else {
                 return;
             };
@@ -124,9 +124,8 @@ mod live {
         fn farm_slot(&self, tile: [i32; 2], direction: i32) -> [i32; 2] {
             crate::units::uu_ffi::slot_tile(self, tile, direction)
         }
-        fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
-            let (count, parts) = ghosts::parts::<N>(self, i);
-            (count, parts.map(|id| id.map_or(0, |id| id.to_raw())))
+        fn parts<const N: usize>(&self, i: usize) -> (usize, [Option<GhostId>; N]) {
+            ghosts::parts::<N>(self, i)
         }
         fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
             indices.map(|index| {
@@ -145,16 +144,16 @@ mod live {
         fn farm_type(&self, player: Option<PlayerHandle>) -> i64 {
             i64::from(crate::units::uc_create::farm_type_in(self, player))
         }
-        fn orient_wall(&mut self, g: u64, corner: i32) {
+        fn orient_wall(&mut self, g: GhostId, corner: i32) {
             self.pose(g, |_, t| crate::units::uu_ffi::orient_wall_piece(t, corner));
         }
-        fn animate(&mut self, g: u64, index: i32) {
+        fn animate(&mut self, g: GhostId, index: i32) {
             self.pose(g, |_, _| index);
         }
         fn placeable_at(&self, index: usize) -> bool {
             ghosts::window_in(self, GhostKey::Index(index), |list| list.placeable())
         }
-        fn placement(&self, g: u64) -> Placement {
+        fn placement(&self, g: GhostId) -> Placement {
             Placement::read(self, g).unwrap_or_default()
         }
         fn edit(&mut self, g: impl Into<obj_fields::GhostEdit>, edit: impl FnOnce(&mut GhostObj)) {
@@ -169,9 +168,9 @@ mod live {
         fn mesh_height(&self, x: f32, y: f32) -> f32 {
             rec::MapSource::Published.select(self).expect("terrain map").terrain.mesh_z(x, y)
         }
-        fn unblocked(&mut self, g: u64, x: i32, y: i32) -> bool {
+        fn unblocked(&mut self, g: GhostId, x: i32, y: i32) -> bool {
             let Some((player, tile, kind)) =
-                ghosts::window_in(self, GhostKey::Handle(g), |list| list.blocking_inputs([x, y]))
+                ghosts::window_in(self, GhostKey::Id(g), |list| list.blocking_inputs([x, y]))
             else {
                 return false;
             };
@@ -180,18 +179,17 @@ mod live {
         fn edge(&self, x: i32, y: i32) -> bool {
             self.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
         }
-        fn volcano_blocked(&self, g: u64, tile: [i32; 2]) -> bool {
-            ghosts::window_in(self, GhostKey::Handle(g), |list| list.volcano_blocked(tile))
+        fn volcano_blocked(&self, g: GhostId, tile: [i32; 2]) -> bool {
+            ghosts::window_in(self, GhostKey::Id(g), |list| list.volcano_blocked(tile))
         }
-        fn mining_site(&mut self, g: u64) -> (Placement, bool) {
-            ghosts::window_in(self, GhostKey::Handle(g), |list| list.mining_site())
+        fn mining_site(&mut self, g: GhostId) -> (Placement, bool) {
+            ghosts::window_in(self, GhostKey::Id(g), |list| list.mining_site())
         }
         fn land_building(&self, class: Class) -> bool {
             crate::units::cls_dispatch::is_land_building(class.category as usize)
         }
-        fn locate(&mut self, g: u64, position: [f32; 3]) {
-            let Some(id) = ghost_id(g) else { return };
-            ghosts::finish_location(self, id, position);
+        fn locate(&mut self, g: GhostId, position: [f32; 3]) {
+            ghosts::finish_location(self, g, position);
         }
         fn wall(&self, unit: UnitHandle) -> Option<Wall> {
             wall_in(self, unit)
@@ -200,12 +198,12 @@ mod live {
             let world = self;
             let tile = world.map()?.tile(x.into(), y.into())?;
             let marked = tile.units().iter().find_map(|&u| wall_in(world, u)).and_then(|w| w.marked_direction);
-            let ghosts = std::array::from_fn(|i| ghosts::at_in(world, i).map_or(0, |id| id.to_raw()));
+            let ghosts = std::array::from_fn(|i| ghosts::at_in(world, i));
             let mut points = Vec::new();
             ucn_noted::wall_gate_tiles_into(world, x, y, marked.unwrap_or(direction) as i32, &mut points);
             Some(GateSite { ghosts, marked, points })
         }
-        fn turn_gate(&mut self, g: u64, direction: i32, part: i32) {
+        fn turn_gate(&mut self, g: GhostId, direction: i32, part: i32) {
             self.pose(g, |world, t| ucn_noted::turn_gate_part(world, t, direction, part));
         }
     }
@@ -218,7 +216,7 @@ mod tests {
 
     #[test]
     fn invalid_ghost_has_no_placement() {
-        assert!(Placement::read(&World::new(), 0).is_none());
+        assert!(Placement::read(&World::new(), GhostId::from_parts(0, 1)).is_none());
     }
 
     #[test]
@@ -257,18 +255,17 @@ mod tests {
         owner.objects.upgrades = vec![0, stats.raw_u64()];
         let handle = world.register_unplaced_player(owner);
         let id = world.register_ghost(GhostObj::default());
-        let ghost = id.to_raw();
         let cid = world.unit_classes().id_of_handle(class);
         world.ghost_mut(id).unwrap().fields.mUnitClass = cid;
-        assert!(Placement::read(&world, ghost).unwrap().model.is_none());
+        assert!(Placement::read(&world, id).unwrap().model.is_none());
         world.ghost_mut(id).unwrap().fields.mPlayer = HumanPlayerHandle::from_raw(handle.raw());
-        let p = Placement::read(&world, ghost).unwrap();
+        let p = Placement::read(&world, id).unwrap();
         assert_eq!(p.model, Some(47));
         assert_eq!(p.player_id, Some(12));
         assert_eq!(p.player, Some(handle));
         assert_eq!(p.class.kind, 1);
         world.remove_upgrade(stats).unwrap();
-        assert!(Placement::read(&world, ghost).unwrap().model.is_none());
+        assert!(Placement::read(&world, id).unwrap().model.is_none());
     }
 
     #[test]
@@ -279,11 +276,10 @@ mod tests {
         cls.fields.mOverlapUnitSet = 17;
         let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(3), cls);
         let id = world.register_ghost(GhostObj::default());
-        let g = id.to_raw();
-        assert_eq!(Placement::read(&world, g).unwrap().class.handle, None);
+        assert_eq!(Placement::read(&world, id).unwrap().class.handle, None);
         let cid = world.unit_classes().id_of_handle(class);
         world.ghost_mut(id).unwrap().fields.mUnitClass = cid;
-        let p = Placement::read(&world, g).unwrap();
+        let p = Placement::read(&world, id).unwrap();
         assert_eq!(p.class.handle, Some(class));
         assert_eq!(p.class.size, 4);
         assert_eq!(p.class.overlap, 17);
@@ -293,14 +289,14 @@ mod tests {
         let snapshot = GhostKey::Index(0).read(&world).unwrap().snapshot();
         assert_eq!(snapshot.class.size, 4);
         assert_eq!(snapshot.class.handle, Some(class));
-        assert_eq!(GhostKey::Handle(g).read(&world).unwrap().snapshot().class.handle, Some(class));
+        assert_eq!(GhostKey::Id(id).read(&world).unwrap().snapshot().class.handle, Some(class));
         assert!(GhostKey::Index(1).read(&world).is_none());
         world.remove_ghost(id).unwrap();
         let next = world.register_ghost(GhostObj::default());
         assert!(GhostKey::Index(0).read(&world).is_none());
-        assert!(GhostKey::Handle(g).read(&world).is_none());
+        assert!(GhostKey::Id(id).read(&world).is_none());
         assert_eq!(snapshot.class.size, 4);
-        assert!(Placement::read(&world, g).is_none());
-        assert_eq!(Placement::read(&world, next.to_raw()).unwrap().tile, [0, 0]);
+        assert!(Placement::read(&world, id).is_none());
+        assert_eq!(Placement::read(&world, next).unwrap().tile, [0, 0]);
     }
 }

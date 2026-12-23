@@ -156,7 +156,7 @@ fn set_note(note: &str) {
 // Keep GetUnit's player-list lookup separate from the arena read. Fixture
 // IDs are not necessarily registered in the active-unit list.
 fn order_key(id: i64, sim_world: &ee_sim::World) -> crate::gamecpp::records::UnitKey {
-    crate::gamecpp::records::UnitKey::Handle(crate::gamecpp::map::world_unit(id, sim_world))
+    crate::gamecpp::records::UnitKey::of(crate::gamecpp::map::world_unit(id, sim_world))
 }
 
 fn is_own_complex(world: &ee_sim::World, unit: &ee_sim::world::unit::Unit) -> bool {
@@ -1285,7 +1285,7 @@ fn damage(id: i64, owner: &crate::sim_world::WorldCell) {
     owner.command(|sim_world| {
         let handle = crate::gamecpp::map::world_unit(id, sim_world);
         let half = crate::gamecpp::records::read_unit_in(
-            crate::gamecpp::records::UnitKey::Handle(handle),
+            crate::gamecpp::records::UnitKey::of(handle),
             |world, u| {
                 if !is_own_complex(world, u) {
                     return None;

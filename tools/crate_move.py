@@ -2146,7 +2146,7 @@ PATH_IN_TEXT = re.compile(r"rust/crates/(ee_[a-z0-9_]+|xtask)((?:/[A-Za-z0-9_.\-
 # documents keep their history: only these are rewritten (PORT_LEARNINGS, RUST_PLAN and the lanes' progress files
 # describe the tree as it was; the plan's PORT_LEARNINGS section maps the old paths)
 DOC_ALLOW = {"CLAUDE.md", "README.md", "PORT.md", "tools/harness/README.md", "docs/DATA_FORMATS.md",
-             "docs/MODEL_FORMATS.md", "docs/MODDING_PLAN.md", "docs/AI_RESEARCH.md"}
+             "docs/MODEL_FORMATS.md", "docs/MODDING_PLAN.md", "docs/Ai/AI_RESEARCH.md"}
 
 
 def map_repo_path(old_crate, sub, plan):

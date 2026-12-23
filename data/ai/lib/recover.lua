@@ -1,4 +1,4 @@
--- The lost mines (boom-econ, docs/AI_RESEARCH.md §8.51; the owner, 2026-11-14): iron is the most important metal, and a
+-- The lost mines (boom-econ, docs/Ai/AI_RESEARCH.md §8.51; the owner, 2026-11-14): iron is the most important metal, and a
 -- town with fewer than 2 working iron sites or fewer than 2 working gold sites loses. In his playtest he took Boom's
 -- third iron mine in the Stone Age (spearmen on the miners, then a tower, a settlement and a barracks by it) and Boom
 -- never tried to take it back; its Copper save starved on iron for 40 minutes.

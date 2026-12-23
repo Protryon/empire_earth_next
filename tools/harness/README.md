@@ -29,6 +29,7 @@ mutex's name) and `EE_TEST_PORT_OFFSET` (the harness slot's ports, below); `--no
 python -I tools/harness/fixture_game.py --exercise tour --input-check --play-seconds 120 [--data TREE]
 python -I tools/harness/fixture_game.py --exercise ai-game --ai-players 2 --map-size Small --difficulty Hard        --max-game-seconds 600 --time-factor 32 --no-render --seed 2 --pt-rate 40 [--data TREE]
 python -I tools/harness/fixture_game.py --exercise iced [--data TREE]
+python -I tools/harness/fixture_game.py --exercise screens --part menus|save|second [--data TREE]
 python -I tools/iced_compare.py --exercise iced --reference [--data TREE]
 ```
 
@@ -41,6 +42,12 @@ and `itype`, then records `stack`, `pt` and `selection` per milestone in `summar
 each exercise with normal and blank glyphs against `tests/iced_references`. It verifies gameplay state and
 pixel differences at the frozen limits and writes Markdown, JSON and side-by-side PNG reports. Use
 `--a DIR --b DIR` to compare two archived runs. Run `python3 -I tools/iced_compare_tests.py` for the comparison tests.
+
+**The way through the screens (`--exercise screens`)**: run its three parts after a change to the screens or to the
+navigation between them. Each starts its own random map and takes less than five minutes. `menus` covers the pause menu,
+the settings and the chat log; `save` a save, its overwriting, a load and the list in the menus; `second` Exit game, a
+second game and Resign. After Resign the game stays on the screen, halted, until the player leaves it with Exit game.
+Not covered: multiplayer, and a player's own way to the chat log (a single player game has no button for it).
 
 The stage is `build/fixture_game/stage` (the exe, the tree as hard links, a fresh `config.yaml` with the pins), the
 evidence `build/fixture_game/<time>/` (`summary.json`, `game.log`, `ui/`, the frames, `rendering.json`,
@@ -124,7 +131,7 @@ lockstep (EEPhysics::DrainInput: the same in multiplayer and replays), and `EE-G
 human's selection changes. The verbs and fields are in `include/ee/EEGameLog.h`. It only reads; the sim (no game
 log) is unchanged by it. Off in the headless simulation.
 
-**AI decision trace and benchmark** (docs/AI_RESEARCH.md stage 0). `EE_AI_TRACE=1` in the environment makes the
+**AI decision trace and benchmark** (docs/Ai/AI_RESEARCH.md stage 0). `EE_AI_TRACE=1` in the environment makes the
 game write one `EE-AI` debug string per computer-player decision (`ee/EECPTrace.h`); `EE_AI_CHEATS` keeps only the
 named AI cheats (`none` turns every one off; sets separated by `/` go to the players in turn from player 1, the idle
 human, so `none/all` makes p2 cheat and p3 honest; TEST ONLY). `EE_AI_DEMAND` (`0`, `1`, or per player
@@ -182,7 +189,7 @@ the discovery browser, the Internet's staging room, and the launch over the LAN 
 offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>[-s<K>]/`.
 
 ```
-python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command]
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join] [--share-file saved] [--mods DIR [--joiner-without-mods]] [--mod-command] [--mod-screen] [--mod-map]
 ```
 
 - The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name
@@ -197,14 +204,26 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   the file from the host's pocket lobby; after the launch its file must equal the host's, its own must be there as
   `GateShare (2).ees`, and both play again. `--joiner-orders`: the joiner's units gather and walk before the play, and
   both ends' game logs must hold the same orders, all the joiner's.
+  `--mod-map`: the host chooses a random map and a map size (240 tiles) of a mod that the run stages; both machines
+  must have a map of that size.
+- `--ai-players N`: the host adds N computers through the staging room's slot lists. `--time-factor F` runs both ends
+  F x real time, `--max-game-seconds S` plays to that game time.
+- `--checksums`: both ends write the simulation's checksums after every physics tick (`EE_TEST_CHECKSUMS=<file>`, taken
+  only with `EE_TEST_UI`; `EE_TEST_CHECKSUMS_EVERY=<n>`: every nth tick), the fields of EE-SIM's `--checksum-trace`:
+  the tick, the game time, the random seed, the out-of-sync sum, the units, the computer players and the inputs. The
+  run fails at the first tick that differs and names it and its fields. `--desync-check` shows that it can: after the
+  play the joiner alone changes a unit (the fixture's `wound <form> <unit id> <hit points>`, test profile), and the
+  comparison must find it at a tick after that. The game's own check compares less, once a communications tick, and
+  removes the joiner.
 - The fixture's line, from the LAN page's lobby service (`lan_protocol_live::lannet_line`; parsed by
   `parse_lannet`): `lannet protocol lobby page <0/1> ingame <0/1> hosting <0/1> found <n> direct <n> staging <n>
-  ready <n> chat <n> file <0/1> dialog <0/1> launched <n>`: the LAN page shown on the lobby protocol, in a LAN game,
+  ready <n> chat <n> file <0/1> dialog <0/1> launched <n> computers <n>`: the LAN page shown on the lobby protocol, in a LAN game,
   hosting its pocket lobby, the games the discovery browser found, the saved Direct Connect entries, the humans in
   the staging room and how many are ready, the staging chat lines, the room's saved game held, a dialog of the LAN
-  page's (the Direct Connect form, a refusal, the saved-game list) open, the launches handed to the game.
+  page's (the Direct Connect form, a refusal, the saved-game list) open, the launches handed to the game, the computers in the staging room.
   While staged, the line also gives the host or joiner's acknowledged launch settings as `map_size`,
-  `resources`, `unit_limit`, `epoch_end`, `variant` (one-based) and `wonders`.
+  `map_type` (the entry's place in the list), `resources`, `unit_limit`, `epoch_end`, `variant` (one-based) and
+  `wonders`.
 - The lobby's page and its own dialogs (the LAN name and port dialogs): the `lobby shown <0/1> screen <n>
   lan <0/1> login <0/1> modal <0/1>` and `lobbyview subview <page> dialog <kind>` lines. The screens' keys are the LAN
   screen's (`lan_*`), the dialogs' (`lobby_dc_*`, `lobby_error_back`, `lobby_file_*`) and the staging screen's (`ws_*`).

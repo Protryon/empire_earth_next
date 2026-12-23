@@ -852,7 +852,7 @@ pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport,
                 }
             }
             let mut layers = [Layer::default(); 4];
-            let mut best: i32 = -1;
+            let mut best = None;
             for layer in 0..layer_count {
                 let (cx, cy) = (x.wrapping_add(CORNER_TILES[layer].0), y.wrapping_add(CORNER_TILES[layer].1));
                 if b.mesh.is_valid_tile(cx, cy) {
@@ -878,8 +878,9 @@ pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport,
                             layers[layer].texture = b.mesh.set_texture(layers[layer].texture_set_id, x, y);
                         }
                         let order = input.order;
-                        if best == -1 || order.key(layers[layer].texture) < order.key(layers[best as usize].texture) {
-                            best = layer as i32;
+                        let key = order.key(layers[layer].texture);
+                        if best.is_none_or(|best: usize| key < order.key(layers[best].texture)) {
+                            best = Some(layer);
                         }
                     }
                 } else {
@@ -891,7 +892,7 @@ pub fn update_visible_terrain(input: &GeVisibleInput<'_>, viewport: &GeViewport,
                     continue;
                 }
                 let material = b.material_of(layers[layer].texture);
-                if layer as i32 == best {
+                if best == Some(layer) {
                     quad.alpha = [1.0; 4];
                     for k in 0..4 {
                         if layer < k && layers[k].texture == layers[layer].texture {

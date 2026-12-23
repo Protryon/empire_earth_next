@@ -7,6 +7,9 @@
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::GeRectangle;
 use ee_base::plat_winit::GameWindow;
+use ee_render::renderer::models::{AddressMode, StageOp};
+use ee_render::renderer::texture_files::TextureRequest;
+use ee_render::renderer::textures::TextureStage;
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
 
@@ -63,20 +66,20 @@ pub(crate) fn mf_mouse_y(rec: &crate::hud::hud_direct::FormCallHead) -> f32 {
 pub(crate) fn cu_load_texture(library: &ee_render::renderer::textures::TextureLibrary) -> u64 {
     let pixel_depth = crate::gamecpp::global_objects::with_settings(|p| p.mTextureBitDepth as u32);
     let load = ee_render::gfx::raster::EeGfxTextureLoad {
-        pixel_depth,
-        mip_levels_to_drop: 0,
-        frame_format: 0,
-        volatility: 1,
-        use_pack: true,
-        has_alpha: true,
-        mip_maps: true,
-        alpha_mode: ee_render::gestate::StageOperation::Texture,
-        color_mode: ee_render::gestate::StageOperation::Texture,
-        min_filter: 1,
-        mag_filter: 1,
-        mip_filter: MIP_FILTER_POINT,
-        mip_bias: -1.0,
-        addressing: ADDRESSING_CLAMP,
+        request: TextureRequest {
+            pixel_depth,
+            has_alpha: true,
+            mip_maps: true,
+            drop_levels: 0,
+            frame_format: 0,
+            use_pack: true,
+        },
+        stage: TextureStage {
+            mip_map_bias: -1.0,
+            address_mode: AddressMode::Clamp,
+            color_mode: StageOp::Texture,
+            alpha_mode: StageOp::Texture,
+        },
     };
     crate::gamecpp::ro_models::load_animated(library, "textures\\Unit Facing Arrow", &load).map_or(0, |t| t.to_raw())
 }
@@ -133,10 +136,6 @@ pub(crate) fn gv_hot_key_mode() -> crate::hud::main_form::HotKeyMode {
 }
 
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
-
-/// `kStageOpTexture`, `kMipFilterPoint`, `kAddressingClamp` (gestate.h).
-const MIP_FILTER_POINT: u32 = 1;
-const ADDRESSING_CLAMP: u32 = 0;
 
 pub(crate) fn reference_arrow(
     graphics: &ee_render::renderer::system::Graphics,
@@ -265,8 +264,7 @@ mod round13 {
 
     /// The cursor's target.
     pub(crate) fn cur_release(ctx: &crate::hud::hud_direct::EeScreensCursorRead, sim_world: &mut ee_sim::World) {
-        let target = ctx.target_handle(sim_world);
-        if target != 0 {
+        if let Some(target) = ctx.target_unit(sim_world) {
             crate::gamecpp::unit_dereference(ctx.owner.expect("cursor pick requires a world"), target, sim_world);
         }
     }
@@ -274,8 +272,7 @@ mod round13 {
     pub(crate) fn mf_picked_dereference(rec: &crate::hud::hud_direct::FormCallHead, sim_world: &mut ee_sim::World) {
         let Some(id) = rec.o.mPicked else { return };
         let owner = rec.owner.or(rec.scope.owner).expect("HUD pick requires a world");
-        let picked = crate::gamecpp::records::unit_handle_opt_in(Some(id), sim_world);
-        if picked != 0 {
+        if let Some(picked) = sim_world.units().key_of(id) {
             crate::gamecpp::unit_dereference(owner, picked, sim_world);
         }
     }

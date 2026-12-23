@@ -653,7 +653,6 @@ struct SearchTile {
 
 trait EnemyWalk {
     fn tile(&self, object: Option<UnitHandle>) -> SearchTile;
-    fn dummy(&self, object: Option<UnitHandle>) -> bool;
     fn sight(&self, unit: Option<UnitHandle>) -> f32;
     fn hostile(&self, player: Option<PlayerHandle>, other: Option<PlayerHandle>) -> bool;
     fn targetable_by(&self, unit: Option<UnitHandle>, candidate: Option<UnitHandle>) -> bool;
@@ -671,13 +670,10 @@ impl EnemyWalk for crate::World {
             player: r.player,
             hp: r.hit_points,
             complex: complex_in(self, object, r.complex),
-            previous: u.tile_node.and_then(|node| UnitHandle::from_raw(node.prev)),
-            next: u.tile_node.and_then(|node| UnitHandle::from_raw(node.next)),
+            previous: u.tile_node.and_then(|node| node.prev?.unit()),
+            next: u.tile_node.and_then(|node| node.next),
             timer: r.target_search_timer,
         }
-    }
-    fn dummy(&self, object: Option<UnitHandle>) -> bool {
-        crate::units::host_fwd::is_dummy_head(UnitHandle::opt_u64(object))
     }
     fn sight(&self, unit: Option<UnitHandle>) -> f32 {
         UnitView::from_world_handle(self, unit).map_or(0., |u| super::query_views::sight_range(self, &u))
@@ -721,10 +717,6 @@ fn enemy_in_range(w: &impl EnemyWalk, unit: Option<UnitHandle>) -> bool {
                 continue;
             }
             let forward = side == 0;
-            if forward && w.dummy(candidate) {
-                *link = None;
-                continue;
-            }
             let tile = w.tile(candidate);
             let dx = x.wrapping_sub(tile.xy.0);
             let distance = dx.wrapping_mul(dx) as f32;

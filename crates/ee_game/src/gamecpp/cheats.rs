@@ -49,19 +49,18 @@ impl CheatHost for Host<'_> {
         // the camera to the map's closest tile of the point
         let point = Ge3DPoint::new(x, y, 0.0);
         let map = super::map::map_in(sim_world);
-        let (tx, ty) = if map != 0 {
+        let (tx, ty) = if map.is_some() {
             crate::rts::map::read_terrain(map, |t| t.closest_tile_to_point(point), sim_world)
         } else {
             (0, 0)
         };
-        if map != 0 && { super::map::map_tile(map, tx as i64, ty as i64, sim_world) != 0 } {
+        if super::map::map_tile(map, tx as i64, ty as i64, sim_world).is_some() {
             camera_to(self.1.expect("cheat session"), tx as f32, ty as f32, sim_world);
         }
     }
     fn find(&mut self, id: u32, sim_world: &mut ee_sim::World) {
         // the camera to the unit's tile
-        let u = crate::rts::world::g_world_unit(id, sim_world);
-        if u != 0 {
+        if let Some(u) = super::map::unit_by_id(id, sim_world) {
             let r = super::records::with_unit(u, |rec| rec.rts, sim_world);
             camera_to(self.1.expect("cheat session"), r.mTileX as f32, r.mTileY as f32, sim_world);
         }

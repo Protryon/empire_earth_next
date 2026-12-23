@@ -11,6 +11,7 @@
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::{CalamityHelperHandle, EnvironmentHandle};
 use ee_sim::tech::calamity_helper::CalamityHelper;
 use ee_sim::units::player_body::StartingResources;
@@ -22,18 +23,15 @@ use super::P;
 
 use ee_sim::world::restore::Restorable;
 
-/// The staged player in slot `i` (0: none).
-pub fn player(i: usize, sim_world: &ee_sim::World) -> P {
-    sim_world.staged_game.players.get(i).copied().flatten().map_or(0, |player| player.raw())
+/// The staged player in slot `i`, if any.
+pub fn player(i: usize, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+    sim_world.staged_game.players.get(i).copied().flatten()
 }
 
 /// Puts a player in a slot of the staged game.
-pub fn player_set(i: usize, pl: P, initial: Option<StartingResources>, sim_world: &mut ee_sim::World) {
-    let player = ee_sim::ids::PlayerHandle::from_raw(pl);
-    sim_world.staged_game.players[i] = player;
-    if let Some(handle) = player {
-        ee_sim::units::player_body::StagePlayer { index: i, handle, initial }.stage(sim_world);
-    }
+pub fn player_set(i: usize, handle: PlayerHandle, initial: Option<StartingResources>, sim_world: &mut ee_sim::World) {
+    sim_world.staged_game.players[i] = Some(handle);
+    ee_sim::units::player_body::StagePlayer { index: i, handle, initial }.stage(sim_world);
 }
 
 /// `kSlotNone`, `kSlotServer`.
@@ -106,7 +104,7 @@ fn add_archive(archive: crate::menu::file_archive::ArchiveKey, file: FileHandle,
 pub(crate) fn initialize(sim_world: &mut ee_sim::World) {
     let staged = &mut sim_world.staged_game.fields;
     staged.mGameSpeed = 1.0;
-    staged.mMap = 0;
+    staged.mMap = None;
     staged.mZoom = 1.0;
     staged.mScenarioManager = 0;
     staged.mEnvironmentManager = None;
@@ -137,7 +135,7 @@ pub(crate) fn initialize(sim_world: &mut ee_sim::World) {
 /// EEGameState::Reset: the map, the managers and the player list forgotten (not deleted).
 pub(crate) fn reset(sim_world: &mut ee_sim::World) {
     let staged = &mut sim_world.staged_game.fields;
-    staged.mMap = 0;
+    staged.mMap = None;
     staged.mScenarioManager = 0;
     staged.mEnvironmentManager = None;
     staged.mEffectManager = 0;
@@ -148,8 +146,10 @@ pub(crate) fn reset(sim_world: &mut ee_sim::World) {
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
 /// the state's defaults (Init) and Reset.
 pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    super::app_direct_ops::st_delete_map(owner, sim_world.staged_game.fields.mMap as P, sim_world);
-    sim_world.staged_game.fields.mMap = 0;
+    if let Some(map) = sim_world.staged_game.fields.mMap {
+        super::app_direct_ops::st_delete_map(owner, map, sim_world);
+    }
+    sim_world.staged_game.fields.mMap = None;
     super::app_direct_ops::st_delete_scenario(sim_world.staged_game.fields.mScenarioManager as P, sim_world);
     sim_world.staged_game.fields.mScenarioManager = 0;
     super::app_direct_ops::st_delete_effects(sim_world.staged_game.fields.mEffectManager as P, sim_world);
@@ -165,7 +165,9 @@ pub(crate) fn clear(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
     ee_sim::World::abandon_load(sim_world);
     let mut i: u32 = 0;
     while (i as usize) < sim_world.staged_game.players.len() {
-        super::player_alloc::delete(owner, player(i as usize, sim_world), sim_world);
+        if let Some(player) = player(i as usize, sim_world) {
+            super::player_alloc::delete(owner, player, sim_world);
+        }
         i += 1;
     }
     sim_world.staged_game.players.clear();
@@ -186,7 +188,7 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
             Restorable::Effects(m) => {
                 // a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
                 if let Some(rust) = super::fx_world::manager_in(m as usize) {
-                    rust.repair(&ee_sim::world::WorldRead::for_outputs(sim_world), sim_world);
+                    let _ = rust.repair(&ee_sim::world::WorldRead::for_outputs(sim_world), sim_world);
                 }
             }
             Restorable::Environment(m) => {
@@ -344,7 +346,7 @@ fn create_loaded(
         let seats = scenario_seats(
             people.len(),
             |k| crate::gamecpp::records::options_player(opt_slot(mine, k)).mB36,
-            |index| player(index as usize, sim_world) != 0,
+            |index| player(index as usize, sim_world).is_some(),
         );
         // Not in the original: more people than the scenario has open players read a null player past them (two
         // people on an Art of Conquest scenario crashed both ends); refused with the lobby's message instead.
@@ -360,7 +362,7 @@ fn create_loaded(
             let pl = player(player_index as usize, sim_world);
             let name_off = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
             let name = wstr::bytes(l.slot.0 + name_off);
-            if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+            if let Some(player) = pl {
                 ee_sim::units::player_body::RosterRepair::claim_slot(sim_world, player, &name);
             }
             copy_slot(l.other.0, opt_slot(mine, i));
@@ -464,7 +466,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
                     .map(|v| v as u32 as u64);
             let choice =
                 crate::cp_engine::ee_cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, id) as u32 as i64;
-            let cp = ee_sim::ai::CpHandle::resolve(sim_world, computer as u64).expect("new computer player");
+            let cp = ee_sim::ai::CpHandle::resolve(sim_world, computer).expect("new computer player");
             crate::ai_host::engine_set(owner, cp, choice as u64, sim_world);
             engines[i as usize] = choice as u32 as i32;
             if let Some(difficulty) = seat.mComputerDifficulty {
@@ -539,7 +541,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
                 {
                     super::app_direct::set_stance(
                         owner,
-                        player(player_id as usize, sim_world),
+                        player(player_id as usize, sim_world).expect("live player"),
                         player(other_id as usize, sim_world),
                         0,
                         false,
@@ -590,7 +592,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
         terrain,
         sim_world,
     );
-    sim_world.staged_game.fields.mMap = map;
+    sim_world.staged_game.fields.mMap = Some(map);
     let middle = 0.5f32 + ((width + height) as u32) as f32 * 0.5f32;
     sim_world.staged_game.fields.mMapCenter = Ge3DPoint::new(middle, middle, 0.0);
     sim_world.staged_game.fields.mScenarioManager = super::new_scenario_manager(owner, sim_world);
@@ -616,7 +618,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
         while (i as usize) < sim_world.staged_game.players.len() {
             let pl = player(i as usize, sim_world);
             if !super::records::player_rts(pl, sim_world).mObserverMode {
-                rmap_players.push(ee_sim::ids::PlayerHandle::from_raw(pl));
+                rmap_players.push(pl);
                 if i as i32 == sim_world.staged_game.fields.mLocalPlayer {
                     local_index = (rmap_players.len() - 1) as u32;
                 }
@@ -626,7 +628,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, opt: P, l: &Locals, s
         let interface = super::records::user_interface();
         sim_world.staged_game.fields.mRandomSeed = interface.seed() as i64 as i32;
         let mut place = [0.0f32; 3];
-        let (seed, map) = (sim_world.staged_game.fields.mRandomSeed, sim_world.staged_game.fields.mMap as P);
+        let seed = sim_world.staged_game.fields.mRandomSeed;
         let generator = super::wstr::c_string(opt + super::global_objects::OPT_MAP_TYPE);
         let catalog = interface.generators.clone();
         drop(interface);
@@ -792,16 +794,19 @@ mod tests {
         let (mut first, mut second) = (ee_sim::World::new(), ee_sim::World::new());
         for world in [&mut first, &mut second] {
             initialize(world);
-            world.staged_game.fields.mMap = 5;
+            world.staged_game.fields.mMap = ee_sim::ids::MapHandle::from_raw(5);
             world.staged_game.fields.mGameSpeed = 2.0;
             world.staged_game.checksum.push(b"one", 7);
         }
         // The start takes the objects over. What it read of the numbers stays until the next game.
         reset(&mut first);
-        assert_eq!((first.staged_game.fields.mMap, first.staged_game.fields.mGameSpeed), (0, 2.0));
+        assert_eq!((first.staged_game.fields.mMap, first.staged_game.fields.mGameSpeed), (None, 2.0));
         initialize(&mut first);
         assert_eq!((first.staged_game.fields.mGameSpeed, first.staged_game.checksum.total()), (1.0, 0));
-        assert_eq!((second.staged_game.fields.mMap, second.staged_game.checksum.total()), (5, 7));
+        assert_eq!(
+            (second.staged_game.fields.mMap, second.staged_game.checksum.total()),
+            (ee_sim::ids::MapHandle::from_raw(5), 7)
+        );
     }
 
     #[test]

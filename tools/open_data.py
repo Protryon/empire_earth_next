@@ -54,7 +54,7 @@ import sources   # noqa: E402  (tools/eemodel: the game's data path)
 import ssa       # noqa: E402
 
 TREE = ROOT / 'build' / 'open_data' / 'tree'
-AI_SCRIPTS = ROOT / 'data' / 'ai'   # the next engine's Lua scripts (docs/AI_LUA_PLAN.md 3.2): written here, not retail data
+AI_SCRIPTS = ROOT / 'data' / 'ai'   # the next engine's Lua scripts (docs/Ai/AI_LUA_PLAN.md 3.2): written here, not retail data
 LANG = ROOT / 'data' / 'lang'
 DB_TEXT = ROOT / 'data' / 'db'      # the db tables as text and the rules documents (the source: edit them there)
 

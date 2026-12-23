@@ -129,6 +129,7 @@ pub mod ro_lists;
 pub mod ro_misc;
 pub mod ro_models;
 pub mod ro_raster;
+pub(crate) mod texture_layers;
 //
 //
 
@@ -207,25 +208,33 @@ pub mod rast;
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_sim::ids::{PlayerHandle, PlayerKey, UnitHandle, UnitHandleKey};
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
 
 /// Player `pl`'s `mColor` (red, green, blue; its `EeUnitsPlayerObjects` record).
-pub fn pcolor(pl: P, sim_world: &ee_sim::World) -> [f32; 3] {
+pub fn pcolor(pl: impl PlayerKey, sim_world: &ee_sim::World) -> [f32; 3] {
     let c = records::with_player(pl, |p| p.objects.mColor, sim_world);
     [c.red, c.green, c.blue]
 }
 
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
-pub(crate) fn unit_reference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P, sim_world: &mut ee_sim::World) {
-    ee_sim::units::cu_fwd_view::unit_reference_in(owner, ee_sim::ids::UnitHandle::from_u64(u as u64), sim_world);
+pub(crate) fn unit_reference(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    u: impl UnitHandleKey,
+    sim_world: &mut ee_sim::World,
+) {
+    ee_sim::units::cu_fwd_view::unit_reference_in(owner, u.key(), sim_world);
 }
 
 /// `EEUnit::Dereference()` on a unit (the count down, or its `LastDereference`; were `CgUnitDereference`).
-pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P, sim_world: &mut ee_sim::World) {
-    // SAFETY: as `unit_reference`
-    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, ee_sim::ids::UnitHandle::from_u64(u as u64), sim_world)
+pub(crate) fn unit_dereference(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    u: impl UnitHandleKey,
+    sim_world: &mut ee_sim::World,
+) {
+    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, u.key(), sim_world)
 }
 
 enum HostCmd<'a> {
@@ -289,7 +298,7 @@ pub(crate) fn brush_highlight_shown() -> bool {
 }
 
 /// Sets player `pl`'s color and shade color from the player color table at `color_index`.
-pub(crate) fn set_player_color(pl: P, color_index: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn set_player_color(pl: PlayerHandle, color_index: usize, sim_world: &mut ee_sim::World) {
     let c = database::data().player_color(color_index, 0);
     records::with_player_mut(
         pl,
@@ -329,8 +338,8 @@ pub(crate) fn calamity_save(
 }
 
 /// `player->GetName()`: the player's name (empty for no player).
-pub fn player_name(pl: P, sim_world: &ee_sim::World) -> Vec<u8> {
-    crate::civilization::profile::Text::Name.read(pl as u64, sim_world)
+pub fn player_name(pl: impl PlayerKey, sim_world: &ee_sim::World) -> Vec<u8> {
+    crate::civilization::profile::Text::Name.read(pl, sim_world)
 }
 
 /// A record its owner names by key and frees when it goes.
@@ -428,10 +437,14 @@ pub(crate) fn entry_client_start_threads() {
 }
 
 /// Replaces `world.mMap`, deleting any previous map.
-pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P, sim_world: &mut ee_sim::World) {
+pub(crate) fn world_set_map(
+    owner: &crate::sim_world::WorldCell,
+    w: P,
+    map: Option<ee_sim::ids::MapHandle>,
+    sim_world: &mut ee_sim::World,
+) {
     let _ = w;
-    let old = sim_world.rts_record.mMap as P;
-    if old != 0 {
+    if let Some(old) = sim_world.rts_record.mMap {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
     sim_world.rts_record.mMap = map;
@@ -648,44 +661,33 @@ pub(crate) fn orthographic() -> bool {
 }
 
 /// `unit->GetUnitID()` (0 for no unit).
-pub(crate) fn unit_id(unit: P, sim_world: &ee_sim::World) -> i64 {
-    if unit == 0 {
-        0
-    } else {
-        records::with_unit_in(unit, |u| u.rts.mUnitID as i64, sim_world)
-    }
+pub(crate) fn unit_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i64 {
+    unit.key().map_or(0, |unit| records::with_unit_in(unit, |u| u.rts.mUnitID as i64, sim_world))
 }
 
 /// `player->GetPlayerID()`.
-pub(crate) fn player_id(pl: P, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn player_id(pl: impl PlayerKey, sim_world: &ee_sim::World) -> i64 {
     i64::from(records::player_id(pl, sim_world))
 }
 
-/// `EEUnitCast<EEComplexUnit>(u)`.
-pub(crate) fn complex_cast(u: P, sim_world: &ee_sim::World) -> P {
-    complex_cast_in(u, sim_world)
-}
-pub(crate) fn complex_cast_in(u: P, sim_world: &ee_sim::World) -> P {
-    if u == 0 {
-        return 0;
-    }
-    let kind = records::with_unit_in(u, |unit| unit.rts.mObjectKind.mValue as usize, sim_world);
-    if ee_sim::units::kinds::EE_UNIT_OBJECT_KINDS[kind] & ee_sim::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
-        u
-    } else {
-        0
-    }
+/// The unit, when it is a complex one.
+pub(crate) fn complex_cast(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    use ee_sim::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
+    u.key().filter(|&u| {
+        let kind = records::with_unit_in(u, |unit| unit.rts.mObjectKind.mValue as usize, sim_world);
+        EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0
+    })
 }
 
 /// `cx->mGoalQueues[index].mGoals`.
 pub(crate) fn with_goal_queue<R>(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    cx: P,
+    cx: UnitHandle,
     index: usize,
     read: impl FnOnce(&ee_sim::units::goals::EeUnitsGoalQueue) -> R,
     sim_world: &ee_sim::World,
 ) -> R {
-    ee_sim::units::goals::with_queue_in(sim_world, cx as u64, index, read).expect("live unit goal queue")
+    ee_sim::units::goals::with_queue_in(sim_world, cx, index, read).expect("live unit goal queue")
 }
 
 pub(crate) fn goal_kind(goal: ee_sim::ids::GoalId, sim_world: &ee_sim::World) -> u8 {
@@ -789,9 +791,9 @@ pub(crate) fn ui_editor_clear_selection(sim_world: &mut ee_sim::World) {
 }
 
 /// Sets a player's civilization name from the text at `name` and marks it modified.
-pub(crate) fn pl_civ_set_name(pl: P, name: P, sim_world: &mut ee_sim::World) {
+pub(crate) fn pl_civ_set_name(pl: Option<PlayerHandle>, name: P, sim_world: &mut ee_sim::World) {
     let name = wstr::bytes(name);
-    crate::civilization::profile::Change::Civilization(&name).apply(pl as u64, sim_world);
+    crate::civilization::profile::Change::Civilization(&name).apply(pl, sim_world);
 }
 
 /// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).

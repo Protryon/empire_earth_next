@@ -167,6 +167,86 @@ impl SimEvent {
     }
 }
 
+/// An event of what this machine shows. Each player's own: nothing of a game follows from it, so that a cosmetic mod
+/// answers these too, and their handlers change nothing in a game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum ViewEvent {
+    /// (unit) a unit's buttons are laid out
+    CommandButtons,
+    /// (milliseconds) since the frame before
+    FrameShown,
+    /// () a lobby of OpenEE64's asks for a key. This game's asks for none: it never comes
+    LobbyKeyNeeded,
+    /// (unit, opacity) -> opacity
+    UnitOpacity,
+    /// (player, target, resource, gatherable) -> gatherable
+    CanGather,
+    /// (unit, unit class, family, category, card) -> card
+    SelectionCard,
+    /// (the card's first unit, its units, number) -> number
+    SelectionCardNumber,
+    /// (unit, technology, queued, being made, number) -> number
+    ProductionNumber,
+    /// (unit, ends) -> ends
+    CameraFollowEnds,
+    /// (zoom, mode, pitch) -> pitch
+    CameraPitch,
+}
+
+impl ViewEvent {
+    pub const ALL: [ViewEvent; 10] = [
+        ViewEvent::CommandButtons,
+        ViewEvent::FrameShown,
+        ViewEvent::LobbyKeyNeeded,
+        ViewEvent::UnitOpacity,
+        ViewEvent::CanGather,
+        ViewEvent::SelectionCard,
+        ViewEvent::SelectionCardNumber,
+        ViewEvent::ProductionNumber,
+        ViewEvent::CameraFollowEnds,
+        ViewEvent::CameraPitch,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ViewEvent::CommandButtons => "command_buttons",
+            ViewEvent::FrameShown => "frame_shown",
+            ViewEvent::LobbyKeyNeeded => "lobby_key_needed",
+            ViewEvent::UnitOpacity => "unit_opacity",
+            ViewEvent::CanGather => "can_gather",
+            ViewEvent::SelectionCard => "selection_card",
+            ViewEvent::SelectionCardNumber => "selection_card_number",
+            ViewEvent::ProductionNumber => "production_number",
+            ViewEvent::CameraFollowEnds => "camera_follow_ends",
+            ViewEvent::CameraPitch => "camera_pitch",
+        }
+    }
+
+    pub fn find(name: &str) -> Option<ViewEvent> {
+        Self::ALL.into_iter().find(|e| e.name() == name)
+    }
+}
+
+/// The events of [`ViewEvent`] that some handler hears.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ViewSet(u16);
+
+impl ViewSet {
+    pub fn insert(&mut self, event: ViewEvent) {
+        self.0 |= 1 << event as u8;
+    }
+
+    #[inline]
+    pub fn has(self, event: ViewEvent) -> bool {
+        self.0 & 1 << event as u8 != 0
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
 /// The events that some handler hears: one test at each place that announces one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EventSet(u32);
@@ -183,6 +263,11 @@ impl EventSet {
 
     pub fn is_empty(self) -> bool {
         self.0 == 0
+    }
+
+    #[must_use]
+    pub fn and(self, other: EventSet) -> EventSet {
+        EventSet(self.0 | other.0)
     }
 }
 
@@ -248,5 +333,18 @@ mod tests {
         }
         assert_eq!(SimEvent::ALL.iter().filter(|e| e.is_question()).count(), 8);
         assert_eq!(SimEvent::find("can_gather"), None);
+    }
+
+    #[test]
+    fn the_events_of_the_screen_have_places_and_names_of_their_own() {
+        let mut set = ViewSet::default();
+        for (at, event) in ViewEvent::ALL.into_iter().enumerate() {
+            assert_eq!(event as usize, at);
+            assert_eq!(ViewEvent::find(event.name()), Some(event));
+            assert_eq!(SimEvent::find(event.name()), None);
+            assert!(!set.has(event));
+            set.insert(event);
+            assert!(set.has(event));
+        }
     }
 }

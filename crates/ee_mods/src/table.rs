@@ -59,6 +59,8 @@ pub struct Row {
     pub text: Option<Arc<Node>>,
     /// A script said whether the technology belongs to no epoch.
     pub no_epoch: Option<bool>,
+    /// A mod's screen is made from it (`ee.ui`): it is in no table of the game's.
+    pub is_screen: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -190,7 +192,17 @@ impl<'a> Reader<'a> {
         }
         let record = self.take(spec.record.size as usize)?.to_vec();
         let list = if has_list(spec) { self.list()? } else { Vec::new() };
-        Some(Row { serial: Serial(0), record, lead, list, is_epoch, id: None, text: None, no_epoch: None })
+        Some(Row {
+            serial: Serial(0),
+            record,
+            lead,
+            list,
+            is_epoch,
+            id: None,
+            text: None,
+            no_epoch: None,
+            is_screen: false,
+        })
     }
 }
 
@@ -298,6 +310,37 @@ impl ModTable {
         &self.names[field.0]
     }
 
+    /// The table whose rows the field's numbers name.
+    pub fn named_table(&self, field: FieldId) -> Option<&'static str> {
+        let Name { layout, slot, .. } = &self.names[field.0];
+        let layout = if matches!(slot, Slot::List) { "@list" } else { *layout };
+        self.spec.find_ref(layout).map(|r| r.table)
+    }
+
+    fn number_type(&self, field: FieldId) -> Option<Type> {
+        match self.names[field.0].slot {
+            Slot::Lead { .. } => None,
+            Slot::Record(f) => Some(f.ty).filter(|ty| *ty != Type::Str),
+            Slot::List if self.spec.list_signed => Some(Type::S32),
+            Slot::List => Some(Type::U32),
+        }
+    }
+
+    /// Whether the field's values may be rows' numbers: whole ones, and not those of strings.
+    pub fn takes_rows(&self, field: FieldId) -> bool {
+        let whole = |ty| !matches!(ty, Type::F32 | Type::PairF32);
+        self.number_type(field).is_some_and(whole) && !holds_string_id(self.names[field.0].layout)
+    }
+
+    /// The number by which the field, one that names a row, names none.
+    pub fn no_row(&self, field: FieldId) -> f64 {
+        if self.number_type(field) == Some(Type::U32) {
+            f64::from(u32::MAX)
+        } else {
+            -1.0
+        }
+    }
+
     /// How many values the field holds.
     pub fn count(&self, row: usize, field: FieldId) -> usize {
         match self.names[field.0].slot {
@@ -336,7 +379,7 @@ impl ModTable {
     pub fn set(&mut self, row: usize, field: FieldId, k: usize, value: &Value) -> Result<(), String> {
         self.check_place(row, field, k)?;
         let Name { script: what, slot, .. } = &self.names[field.0];
-        let slot = *slot;
+        let (slot, number_type) = (*slot, self.number_type(field));
         let r = &mut self.rows[row];
         match (slot, value) {
             (Slot::Lead { first, stride, .. }, Value::Text(text)) => r.lead[first + stride * k] = text.clone(),
@@ -352,11 +395,7 @@ impl ModTable {
             (Slot::Record(f), _) if f.ty == Type::Str => return Err(format!("{what} takes a text")),
             (_, Value::Text(_)) => return Err(format!("{what} takes a number")),
             (_, Value::Number(v)) => {
-                let ty = match slot {
-                    Slot::Record(f) => f.ty,
-                    _ if self.spec.list_signed => Type::S32,
-                    _ => Type::U32,
-                };
+                let ty = number_type.expect("the texts are told from the numbers above");
                 match whole_limits(ty) {
                     Some((low, high)) if v.trunc() != *v || *v < low || *v > high => {
                         return Err(format!("{what} takes a whole number from {low} to {high}, not {v}"));
@@ -372,7 +411,7 @@ impl ModTable {
                 }
             }
         }
-        self.changed = true;
+        self.changed |= !self.rows[row].is_screen;
         Ok(())
     }
 
@@ -386,7 +425,7 @@ impl ModTable {
                 return Err(e);
             }
         }
-        self.changed = true;
+        self.changed |= !self.rows[row].is_screen;
         Ok(())
     }
 
@@ -399,7 +438,7 @@ impl ModTable {
     pub fn set_number(&mut self, row: usize, layout: &str, v: i64) {
         if let Some(f) = self.spec.find_field(layout) {
             write_number(&mut self.rows[row].record, f, 0, v as f64);
-            self.changed = true;
+            self.changed |= !self.rows[row].is_screen;
         }
     }
 
@@ -410,7 +449,7 @@ impl ModTable {
             let bytes = self.rows[from].record[at.clone()].to_vec();
             self.rows[to].record[at].copy_from_slice(&bytes);
         }
-        self.changed = true;
+        self.changed |= !self.rows[to].is_screen;
     }
 
     // ---- rows
@@ -435,12 +474,26 @@ impl ModTable {
         fixed.map_or_else(|| format!("#{row}"), |n| n.name.to_string())
     }
 
-    /// The first row of a name (letter case ignored), or the row at the place `#<n>`.
+    /// The first row of a name (letter case ignored), the row at the place `#<n>`, or the one whose id in the table's
+    /// text is `@<id>`.
     pub fn find_row(&self, name: &str) -> Option<usize> {
         if let Some(place) = name.strip_prefix('#') {
             return place.parse().ok().filter(|&n| n < self.rows.len());
         }
-        (0..self.rows.len()).find(|&i| self.row_name(i).eq_ignore_ascii_case(name))
+        let named = (0..self.rows.len()).find(|&i| self.row_name(i).eq_ignore_ascii_case(name));
+        named.or_else(|| {
+            let id = name.strip_prefix('@')?;
+            self.rows.iter().position(|r| r.id.as_deref() == Some(id.as_bytes()))
+        })
+    }
+
+    /// The number that other tables name the row by: a technology's or an epoch's id, any other row's place.
+    pub fn row_number(&self, row: usize) -> i64 {
+        if self.is_tech_tree() {
+            self.number(row, "mID")
+        } else {
+            row as i64
+        }
     }
 
     fn fresh(&mut self, row: &Row, is_epoch: bool) -> Row {
@@ -468,6 +521,7 @@ impl ModTable {
             id: None,
             text: None,
             no_epoch: None,
+            is_screen: false,
         };
         let row = self.fresh(&empty, false);
         self.rows.push(row);
@@ -483,6 +537,7 @@ impl ModTable {
 
     /// Takes a row out. In a table with a record for the places without a row, the rows after it keep their places.
     pub fn remove_row(&mut self, row: usize) {
+        let changed = self.changed || !self.rows[row].is_screen;
         if let Some(hole) = self.spec.hole {
             let mut empty = self.fresh(&self.rows[row].clone(), false);
             empty.record = hole.to_vec();
@@ -493,7 +548,7 @@ impl ModTable {
         } else {
             self.rows.remove(row);
         }
-        self.changed = true;
+        self.changed = changed;
     }
 
     /// The row that heads the technology's group: its epoch's own.

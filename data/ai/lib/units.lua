@@ -1,4 +1,4 @@
--- Helpers over the per-unit interface (docs/AI_LUA_UNITS.md §11: ai.units, ai.unit, ai.move, ai.route ...).
+-- Helpers over the per-unit interface (docs/Ai/AI_LUA_UNITS.md §11: ai.units, ai.unit, ai.move, ai.route ...).
 -- require("lib.units"). Plain Lua on top of the primitives: groups are arrays of unit ids in the script's memory.
 local M = {}
 

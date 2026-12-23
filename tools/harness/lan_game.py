@@ -16,7 +16,8 @@ With --share-file saved: the host saves the game, both leave it and the host hos
 joiner runs on a second stage without the save, so it can only have it from the host's pocket lobby.
 The joiner has another file of that name, which the game must keep under a new one.
 With --mods DIR both ends run with the mods in DIR (those with DefaultOn=1). --joiner-without-mods gives them to the
-host only: the run passes when the join is refused with a message.
+host only: the run passes when the join is refused with a message. --host-only-mods is the same for cosmetic mods, with
+which the game must be joined and stay in step.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
 the game).
@@ -57,7 +58,7 @@ LEGACY_GAME_FORM = 30        # the retired lobby return form must stay off the s
 
 def parse_lannet(text):
     """The fixture's `lannet` line (README "The LAN game gate") -> dict(protocol=..., page=, ingame=, hosting=, found=,
-    direct=, staging=, ready=, chat=, file=, dialog=, launched=), or None without the line."""
+    direct=, staging=, ready=, chat=, file=, dialog=, launched=, computers=), or None without the line."""
     for line in text.splitlines():
         p = line.split()
         if p[:2] == ['lannet', 'protocol'] and len(p) >= 3:
@@ -86,6 +87,31 @@ def parse_lobby(text):
                 out['lobby_dialog'] = p[4]
         except (IndexError, ValueError):
             pass
+    return out
+
+
+def read_checksums(path):
+    """EE_TEST_CHECKSUMS' file -> [{field: text}] in order, without a last line the game was stopped in. A tick that
+    waited for the other end's orders wrote the line before it again: once is enough."""
+    text = pathlib.Path(path).read_text(encoding='ascii')
+    lines = text[:text.rfind('\n') + 1].splitlines()
+    return [dict(word.split('=', 1) for word in line.split())
+            for before, line in zip([None] + lines, lines) if line != before]
+
+
+def compare_checksums(host, joiner):
+    """Both ends' rows, tick by tick up to the end of the shorter -> dict(ticks=compared, first=, last=, difference=None
+    or dict(pt=, fields={name: [host, joiner]}))."""
+    if not host or not joiner:
+        raise RuntimeError(f'no checksums: host {len(host)} rows, joiner {len(joiner)}')
+    out = dict(ticks=0, first=int(host[0]['pt']), last=None, difference=None)
+    for a, b in zip(host, joiner):
+        fields = {k: [a.get(k), b.get(k)] for k in sorted(a.keys() | b.keys()) if a.get(k) != b.get(k)}
+        if fields:
+            out['difference'] = dict(pt=int(a['pt']), fields=fields)
+            break
+        out['ticks'] += 1
+        out['last'] = int(a['pt'])
     return out
 
 
@@ -604,22 +630,27 @@ def mp_row_center(rect, height, count, current, target):
     return left + width // 2, y + 1 + (target - first) * line + line // 2
 
 
+def choose_mp_row(g, key, count, current, target):
+    """Clicks entry `target` of the staging room's list `ws_<key>`, which has `count` and shows `current`."""
+    widget = f'ws_{key}'
+    g.iclick(widget, f'open {key}')
+    fixture_game.wait_iced_synced(g, f'{key} list drawn')
+    st = g.state()
+    rect = next((w['rect'] for w in st['iced'].values() if w['key'] == widget), None)
+    window = fixture_driver.window_state(g)['window']
+    if not rect or not window:
+        raise RuntimeError(f'cannot locate {widget} in the staging window')
+    x, y = mp_row_center(rect, window[1], count, current, target)
+    fixture_game.lclick(g, st['form'], x, y, f'select {key}: entry {target}')
+
+
 def configure_mp_capture(g):
     """Choose the same match on any initial defaults, using the host's actual staging controls."""
     state = g.wait_net(lambda s: MP_SETTINGS.keys() <= s.keys(), 'the LAN launch settings', 30)
     for key, target in MP_SETTINGS.items():
         if state[key] == target:
             continue
-        widget = f'ws_{key}'
-        g.iclick(widget, f'open {key}')
-        fixture_game.wait_iced_synced(g, f'{key} list drawn')
-        st = g.state()
-        rect = next((w['rect'] for w in st['iced'].values() if w['key'] == widget), None)
-        window = fixture_driver.window_state(g)['window']
-        if not rect or not window:
-            raise RuntimeError(f'cannot locate {widget} in the staging window')
-        x, y = mp_row_center(rect, window[1], MP_ROWS[key], mp_row(key, state[key]), mp_row(key, target))
-        fixture_game.lclick(g, st['form'], x, y, f'select {key} {target}')
+        choose_mp_row(g, key, MP_ROWS[key], mp_row(key, state[key]), mp_row(key, target))
         state = g.wait_net(lambda s: s.get(key) == target, f'{key} set to {target}', 30)
         fixture_game.wait_iced_synced(g, f'{key} drawn')
     wait_mp_settings(g)
@@ -896,15 +927,66 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
     play(a, ends, out, again, 'again')
 
 
+COMPUTER_ROW = 3     # the slot list's row of the computers added: after Open, the first AI's easy and medium
+
+
+def add_computers(host, joiner, count):
+    """Computers in the staging room's slots 3 and up (the joiner has the second), each through the slot's own list."""
+    for n in range(count):
+        key = f'ws_slot_kind_{n + 2}'
+        host.iclick(key, f'the list of slot {n + 3}')
+        fixture_game.wait_iced_synced(host, f'the list of slot {n + 3} drawn')
+        host.capture(f'slot-list-{n + 3}')
+        st = host.state()
+        x, y, w, h = next(widget['rect'] for widget in st['iced'].values() if widget['key'] == key)
+        fixture_game.lclick(host, st['form'], x + w // 2, y + h + 1 + h * COMPUTER_ROW + h // 2, f'a computer in slot {n + 3}')
+        for g in (host, joiner):
+            g.wait_net(lambda s, n=n: s.get('computers') == n + 1, f'{n + 1} computers in the room', 30)
+        fixture_game.wait_iced_synced(host, f'slot {n + 3} drawn')
+    host.capture('staging-computers')
+
+
+def wound_joiner(host, joiner):
+    """--desync-check: the joiner alone changes a unit of the host -> the ticks between which it did."""
+    before = joiner.state()['telemetry']['ticks']
+    fixture_cmd(joiner, f'wound {GAME} {WOUNDED_UNIT} {WOUNDED_TO}', 'wounded', 'a unit wounded at one end')
+    time.sleep(3)
+    return before, joiner.state()['telemetry']['ticks']
+
+
+WOUNDED_UNIT = 0x01000001    # the first player's first unit
+WOUNDED_TO = 7
+
+
+def check_checksums(a, ends, summary, wounded):
+    """The checksums both ends wrote, compared tick by tick; with --desync-check they must differ from the wound on."""
+    result = summary['checksums'] = compare_checksums(*(read_checksums(g.out / 'checksums.txt') for g in ends))
+    found = result['difference']
+    if wounded is not None:
+        result['wounded'] = wounded
+        if found is None:
+            raise RuntimeError(f'one end changed a unit between PT {wounded[0]} and {wounded[1]}: not one checksum differs')
+        if not wounded[0] < found['pt'] <= wounded[1] or 'units' not in found['fields']:
+            raise RuntimeError(f'one end changed a unit between PT {wounded[0]} and {wounded[1]}, but the first '
+                               f'difference is {found}')
+        ends[0].note(f'CHECKSUMS the wound is found at PT {found["pt"]}: {found["fields"]}')
+        return
+    if found is not None:
+        raise RuntimeError(f'the ends differ from PT {found["pt"]} on: '
+                           + ', '.join(f'{k} host {v[0]} joiner {v[1]}' for k, v in found['fields'].items()))
+    ends[0].note(f'CHECKSUMS equal at {result["ticks"]} ticks, PT {result["first"]} to {result["last"]}')
+
+
 def play(a, ends, out, summary, name='play'):
-    """Both ends running the launched game: the same players, physics advancing for --play-seconds, multiplayer."""
+    """Both ends running the launched game: the same players, physics advancing for --play-seconds (or up to
+    --max-game-seconds of game time), multiplayer."""
     tel = {}
     for g in ends:
         tel[g.label] = fixture_driver.wait_running(g, timeout=240)
     summary['start'] = tel
     if tel['host']['world_players'] != tel['joiner']['world_players']:
         raise RuntimeError(f'the ends see different player counts: {tel}')
-    if tel['host']['world_players'] < 3:   # the two humans and Gaia
+    if tel['host']['world_players'] < 3 + a.ai_players:   # the two humans and Gaia
         raise RuntimeError(f'only {tel["host"]["world_players"]} world players')
     fixture_driver.check_all_play(tel)
     for g in ends:
@@ -913,7 +995,10 @@ def play(a, ends, out, summary, name='play'):
     samples = []
     last = {g.label: g.state()['telemetry'] for g in ends}
     stalled = {g.label: time.monotonic() for g in ends}
+    wanted = (a.max_game_seconds or 0) * 1000
     while time.monotonic() - start < a.play_seconds:
+        if wanted and all((last[g.label].get('game_ms') or 0) >= wanted for g in ends):
+            break
         time.sleep(5)
         row = dict(wall_s=round(time.monotonic() - start, 1))
         for g in ends:
@@ -930,6 +1015,7 @@ def play(a, ends, out, summary, name='play'):
             last[g.label] = t
             if t.get('over'):
                 raise RuntimeError(f'[{g.label}] the game ended at PT {t.get("ticks")}')
+            row[g.label]['population'] = {p['index']: p['population'] for p in t.get('players', [])}
         samples.append(row)
         ends[0].note(f'PLAY t+{row["wall_s"]:.0f}s host PT {row["host"]["pt"]} CT {row["host"]["ct"]} joiner PT '
                   f'{row["joiner"]["pt"]} CT {row["joiner"]["ct"]}')
@@ -943,6 +1029,11 @@ def play(a, ends, out, summary, name='play'):
         if not summary['final'][g.label].get('multiplayer'):
             raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
     fixture_driver.check_all_play(summary['final'])   # the drop can come just after the start
+    if wanted and any((summary['final'][g.label].get('game_ms') or 0) < wanted for g in ends):
+        raise RuntimeError(f'{a.max_game_seconds} s of game time not reached in {a.play_seconds} s')
+    if a.checksums:
+        wounded = wound_joiner(*ends) if a.desync_check else None
+        check_checksums(a, ends, summary, wounded)
 
 
 COMMAND_MOD = '''
@@ -960,6 +1051,77 @@ ee.command("long", function(player, a, b)
     ee.log(string.format("LONG player %d %d %d %s", player, #a, #b, tostring(a .. b == string.rep("x", #a + #b))))
 end)
 '''
+
+
+SCREEN_MOD = '''
+ee.text("lan_buy", "Buy")
+ee.text("lan_leave", "Leave")
+ee.text("lan_bought", "You have {1} food")
+ee.command("buy", function(player, food)
+    local p = ee.player(player)
+    local had = p:resource("food")
+    local paid = p:spend { food = food }
+    ee.log(string.format("BOUGHT player %d less %d paid %s food %d", player, had - p:resource("food"),
+        tostring(paid), food))
+end)
+ee.ui.form("LAN Market", { based_on = "Diplomacy Screen" })
+local function control(name, block)
+    block.based_on, block.form = "D OK Button", "LAN Market"
+    ee.ui.control(name, block)
+end
+control("lan_market_title", { control_type = 15, top_offset = 0.4, bottom_offset = 0.44 })
+control("lan_market_buy", { string_table_begin = "lan_buy", top_offset = 0.5, bottom_offset = 0.54 })
+control("lan_market_leave", { string_table_begin = "lan_leave" })
+local function show_food()
+    ee.ui.text("lan_market_title", "lan_bought", ee.player(ee.ui.player()):resource("food"))
+end
+ee.ui.on("LAN Market", "open", show_food)
+ee.ui.on("LAN Market", "command", function() ee.log("HEARD") show_food() end)
+ee.ui.on("lan_market_buy", "click", function() ee.ui.send("buy", 13) end)
+ee.ui.on("lan_market_leave", "click", function() ee.ui.close("LAN Market") end)
+ee.ui.on("Scott Main Game Form", "open", function() ee.ui.open("LAN Market", { pause = true }) end)
+'''
+
+
+MAP_MOD = '''
+ee.text("lan_map_title", "D LAN Map")   -- second in the list, after Continental
+ee.map_size("LAN Vast", { width = 240, height = 240 })
+'''
+MAP_SCRIPT = '''UseMapGenerator "Default"
+StringTableID lan_map_title
+#include "LAN Map\\Water"
+#include "Plains"
+'''
+
+
+def stage_map_mod(stage):
+    folder = stage / 'Mods' / 'LAN Map'
+    scripts = folder / 'Data' / 'Random Map Scripts'
+    (scripts / 'LAN Map').mkdir(parents=True)
+    (folder / 'mod.ini').write_text('[Mod]\nId = lan.map\nVersion = 1\nKind = simulation\nDefaultOn = 1\n')
+    (folder / 'main.lua').write_text(MAP_MOD)
+    (scripts / 'LAN Map.rmv').write_text(MAP_SCRIPT)
+    (scripts / 'LAN Map' / 'Water.rmv').write_text('// a file of the mod that the map includes\n')
+
+
+def choose_mod_map(g):
+    """--mod-map: the host takes the mod's map and its size (240 tiles) in the staging room."""
+    # the lists: the game's six sizes and the mod's; the game's scripts, the mod's and Age of AI
+    maps = len(list((fixture_game.STAGE / 'Data' / 'Random Map Scripts').glob('*.rmv'))) + 2
+    for key, count, target in (('map_size', 7, 6), ('map_type', maps, 1)):
+        choose_mp_row(g, key, count, g.wait_net(lambda s: key in s, f'the {key}', 30)[key], target)
+        g.wait_net(lambda s: s.get(key) == target, f'{key} set to {target}', 30)
+        fixture_game.wait_iced_synced(g, f'{key} drawn')
+    g.capture('staging-mod-map')
+
+
+def check_mod_map(ends, summary):
+    """Both machines play on the mod's 240 tiles (the camera counts half tiles)."""
+    sizes = {g.label: fixture_driver.wait_running(g, timeout=240)['camera']['size'] for g in ends}
+    summary['mod_map'] = sizes
+    if set(sizes.values()) != {480}:
+        raise RuntimeError(f'the mod\'s map does not have its size on both machines: {sizes}')
+    ends[0].note(f'MOD MAP of 240 tiles on both machines: {sizes}')
 
 
 def stage_command_mod(stage):
@@ -1024,7 +1186,7 @@ def check_joiner_orders(out, summary):
     for path in sorted(out.rglob('game-*.log')):
         lines = [line.split(' ', 2)[2] for line in path.read_text(errors='replace').splitlines()
                  if line.startswith('EE-GAME ') and ' order ' in line]
-        given[path.name] = lines
+        given[path.relative_to(out).as_posix()] = lines
     summary['executed_orders'] = given
     logs = [lines for lines in given.values() if lines]   # (nobody gives one in the saved game's second play)
     if len(logs) != 2 or logs[0] != logs[1]:
@@ -1034,6 +1196,48 @@ def check_joiner_orders(out, summary):
         raise RuntimeError(f'the joiner\'s orders ran for {players}: {given}')
     verbs = [word[5:] for line in logs[0] for word in line.split() if word.startswith('verb=')]
     print(f'JOINER ORDERS on the host\'s machine: {players.pop()} {", ".join(verbs)}', flush=True)
+
+
+def stage_screen_mod(stage):
+    folder = stage / 'Mods' / 'LAN Screen'
+    folder.mkdir(parents=True)
+    (folder / 'mod.ini').write_text('[Mod]\nId = lan.screen\nVersion = 1\nKind = simulation\nDefaultOn = 1\n')
+    (folder / 'main.lua').write_text(SCREEN_MOD)
+
+
+def mod_screen(ends, summary):
+    """--mod-screen: each player presses a button on the screen of a mod (ee.ui), whose handler sends a command that
+    spends that player's food. Both machines must run each command, and both screens hear of it. The game is never
+    paused."""
+    for g in ends:
+        g.iclick('lan_market_buy', 'a button of the mod\'s screen', 120)
+        time.sleep(1)
+    log = fixture_game.STAGE / 'Mods' / 'mods.log'
+    end = time.monotonic() + 30
+    while True:
+        lines = [line for line in log.read_text().splitlines() if 'BOUGHT ' in line or 'HEARD' in line]
+        said = [line.split('BOUGHT ')[1] for line in lines if 'BOUGHT ' in line]
+        if (len(said) >= 4 and len(lines) >= 8) or time.monotonic() > end:
+            break
+        time.sleep(1)
+    summary['mod_screen'] = lines
+    ends[0].capture('mod-screen')
+    players = {line.split()[1] for line in said}
+    wanted = sorted(f'player {player} less 13 paid true food 13' for player in players for _ in ends)
+    if len(players) != 2 or sorted(said) != wanted or len(lines) != 8:
+        raise RuntimeError(f'the buttons of the mod\'s screen did not buy once on each machine: {lines}')
+    # the form was opened with pause, which holds a game of one player only: this one goes on under it and after it
+    def goes_on(what):
+        for g in ends:
+            before = g.state()['telemetry']
+            g.wait(lambda s: s['telemetry']['ct'] > before['ct'] + 2, f'the game going on {what}', 60)
+            if before['paused'] or g.state()['telemetry']['paused']:
+                raise RuntimeError(f'[{g.label}] the game is paused {what}')
+    goes_on('under the mod\'s screen')
+    for g in ends:
+        g.iclick('lan_market_leave', 'the mod\'s screen closed')
+    goes_on('after the mod\'s screen')
+    ends[0].note(f'MOD SCREEN bought on both machines: {said}')
 
 
 def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
@@ -1053,6 +1257,11 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     if a.chat_smoke:
         net_staging_chat(host, joiner)
         summary['chat_smoke'] = True
+    if a.ai_players:
+        add_computers(host, joiner, a.ai_players)
+    if a.mod_map:
+        choose_mod_map(host)
+        st = host.wait_net(lambda s: s['staging'] >= 2, 'the joiner still there', 30)
     before = st['ready']
     joiner.iclick('ws_ready', 'Ready')
     host.wait_net(lambda s: s['ready'] > before, 'the joiner ready', 30)
@@ -1067,6 +1276,8 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         return
     host.iclick('ws_launch', 'Start Game')
     wait_launched(ends, 1)
+    if a.mod_map:
+        check_mod_map(ends, summary)
     if a.mod_command:
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
@@ -1075,6 +1286,10 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
         joiner_orders(joiner, summary)
+    if a.mod_screen:
+        for g in ends:
+            fixture_driver.wait_running(g, timeout=240)
+        mod_screen(ends, summary)
     play(a, ends, out, summary)
     if saves is not None:
         share_saved_game(a, host, joiner, ends, out, summary, saves)
@@ -1130,7 +1345,11 @@ def exercise_lan(a, info=None):
         summary['mods'] = str(a.mods)
     if a.mod_command:
         stage_command_mod(fixture_game.STAGE)
-    if a.joiner_without_mods:
+    if a.mod_screen:
+        stage_screen_mod(fixture_game.STAGE)
+    if a.mod_map:
+        stage_map_mod(fixture_game.STAGE)
+    if a.joiner_without_mods or a.host_only_mods:
         joiner_stage = fixture_game.second_stage('joiner')
         shutil.rmtree(joiner_stage / 'Mods')
     if a.share_file:
@@ -1170,7 +1389,7 @@ def exercise_lan(a, info=None):
             summary['game_logs'] = [str(p) for p in (fixture_game.STAGE / 'Logs').glob('game-*.log')]
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
             if joiner_stage is not None:
-                fixture_driver.copy_game_logs(joiner_stage, out)
+                fixture_driver.copy_game_logs(joiner_stage, out / 'joiner')   # (both name a log by the second)
             if a.joiner_orders and summary['result'] == 'PASS':
                 check_joiner_orders(out, summary)
         except OSError as error:
@@ -1225,8 +1444,14 @@ def main():
     ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
     ap.add_argument('--mod-command', action='store_true',
                     help='a small mod for both ends, whose command each player sends once the game runs')
+    ap.add_argument('--mod-screen', action='store_true',
+                    help='a small mod for both ends, on whose screen each player presses a button that spends food')
+    ap.add_argument('--host-only-mods', action='store_true',
+                    help='only the host has the --mods, all of them cosmetic: the game is played in step all the same')
     ap.add_argument('--joiner-orders', action='store_true',
                     help='the joiner\'s units gather and walk; both ends must execute the same orders, for the joiner')
+    ap.add_argument('--mod-map', action='store_true',
+                    help='play on the random map and the map size of a mod')
     ap.add_argument('--joiner-without-mods', action='store_true',
                     help='only the host has the --mods: the join must be refused')
     ap.add_argument('--return-via-summary', action='store_true',
@@ -1237,8 +1462,17 @@ def main():
     ap.add_argument('--game-name', help='the hosted game (default lantest, lantest<K> in slot K: a game of another '
                     'slot fails the name check at the join)')
     ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
+    ap.add_argument('--ai-players', type=int, default=0, choices=range(7), metavar='N',
+                    help='the host adds N computers in the staging room')
+    ap.add_argument('--time-factor', help='the harness clock at both ends: the game runs F x real time')
+    ap.add_argument('--max-game-seconds', type=float,
+                    help='play to this game time; --play-seconds is then the most it may take')
+    ap.add_argument('--checksums', type=int, nargs='?', const=1, metavar='N',
+                    help='both ends write the simulation\'s checksums after every (Nth) tick (checksums.txt); the run '
+                         'fails at the first tick that differs')
+    ap.add_argument('--desync-check', action='store_true',
+                    help='with --checksums: after the play one end alone changes a unit, and the comparison must find it')
     a = ap.parse_args()
-    a.time_factor = None
     a.seed = MP_SEED if a.launch_holds else None
     a.no_render = False
     a.render_key_ms = 1000
@@ -1247,8 +1481,12 @@ def main():
         ap.error('--return-via-summary requires a played LAN match')
     if a.share_file and a.lobby_only:
         ap.error('--share-file needs a played LAN match')
-    if a.joiner_without_mods and (not a.mods or a.share_file):
-        ap.error('--joiner-without-mods needs --mods, and no --share-file')
+    if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):
+        ap.error('--joiner-without-mods and --host-only-mods need --mods, and no --share-file')
+    if a.checksums and a.share_file:
+        ap.error('--checksums compares one game: not with --share-file')
+    if a.desync_check and not a.checksums:
+        ap.error('--desync-check needs --checksums')
     if a.launch_holds and not a.lobby_only:
         ap.error('--launch-holds needs --lobby-only')
     if not a.exe.exists():

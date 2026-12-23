@@ -431,7 +431,7 @@ pub fn sc_dsu_clear() {
 }
 
 pub fn sc_dsu_unit_clear() {
-    slots::keep(|k| k.debug_unit = 0)
+    slots::keep(|k| k.debug_unit = None)
 }
 
 pub fn sc_dsu_has_sound() -> bool {
@@ -442,17 +442,12 @@ pub fn sc_dsu_has_sound() -> bool {
 
 /// `gWorld.GetCurrentPlayer()`.
 pub fn current_player(sim_world: &ee_sim::World) -> usize {
-    records::current_player_in(sim_world)
+    PlayerHandle::opt_raw(records::current_player_in(sim_world))
 }
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type(sim_world: &ee_sim::World) -> i64 {
     i64::from(ee_sim::units::group_obj::selected_formation_type(sim_world))
-}
-
-/// `gWorld.GetUnit(id)`.
-pub fn world_unit(id: u64, sim_world: &ee_sim::World) -> usize {
-    crate::rts::world::g_world_unit(id as u32, sim_world)
 }
 
 /// `gGamePreferences.GetSettings().mWindowMode`.
@@ -545,17 +540,13 @@ pub fn gv_speed_step() -> f32 {
 
 /// `gWorldTable.GetFloatValue(kWorldGameSpeedRange)`.
 pub fn gv_speed_low() -> f32 {
-    world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue
+    ee_sim::netmsg::bodies::GameSpeed::range(&crate::gamecpp::database::data())[0]
 }
 
 /// The in-game speed's highest: the rules' last speed (the lobby's list's last entry), else the world table's
 /// `GetFloatValue2(kWorldGameSpeedRange)`. The rules extend past the retail 2.5 once a faster speed is added.
 pub fn gv_speed_high() -> f32 {
-    let data = crate::gamecpp::database::data();
-    data.rules.game_options.speeds.last().map_or_else(
-        || data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as u32).mFloatValue2,
-        |s| data.rule_float(&s.factor),
-    )
+    ee_sim::netmsg::bodies::GameSpeed::range(&crate::gamecpp::database::data())[1]
 }
 
 /// `gWorld.mGameOptions.GetLockSpeed()`.
@@ -589,8 +580,8 @@ pub fn gv_rasterizer_is_current(index: u32) -> bool {
 /// `first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.
 pub fn sc_dsu_first_selected(sim_world: &ee_sim::World) -> bool {
     let unit = crate::gamecpp::utilities::first_selected_unit(records::user_interface().owner, sim_world);
-    if let Some(unit) = unit {
-        slots::keep(|k| k.debug_unit = unit as usize);
+    if unit.is_some() {
+        slots::keep(|k| k.debug_unit = unit);
     }
     unit.is_some()
 }
@@ -633,7 +624,7 @@ pub fn tp_load_scenario_name(text: EeScreensShimText) {
 // ---- the selection
 
 pub fn sc_hk_update_selection(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
-    let Some(player) = PlayerHandle::from_raw(current_player(sim_world)) else { return };
+    let Some(player) = records::current_player_in(sim_world) else { return };
     ee_sim::units::selection::update_selection(
         &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
         player,
@@ -858,14 +849,14 @@ pub fn pgs_campaign_set_description(text: EeScreensShimText) {
 pub fn gt_player(index: u32, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     // the world's players, not the game state's list: a loaded scenario's state entries can be absent while the
     // world's players (whose names, civilizations and colours the view wants) are installed
-    (index < 17).then(|| records::player_at(sim_world, index as usize)).and_then(PlayerHandle::from_raw)
+    (index < 17).then(|| records::player_in(sim_world, index as usize)).flatten()
 }
 
 /// `EEShimOut(out, UWideString(player->GetName()))`.
 pub fn gt_player_name_of(player: PlayerHandle, out: EeScreensShimOut, sim_world: &ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner);
     out.0.extend_from_slice(
-        &owner.map(|_o| crate::civilization::profile::Text::Name.read(player.raw_u64(), sim_world)).unwrap_or_default(),
+        &owner.map(|_o| crate::civilization::profile::Text::Name.read(player, sim_world)).unwrap_or_default(),
     );
 }
 
@@ -873,18 +864,15 @@ pub fn gt_player_name_of(player: PlayerHandle, out: EeScreensShimOut, sim_world:
 pub fn gt_player_civilization(player: PlayerHandle, out: EeScreensShimOut, sim_world: &ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner);
     out.0.extend_from_slice(
-        &owner
-            .map(|_o| crate::civilization::profile::Text::Civilization.read(player.raw_u64(), sim_world))
-            .unwrap_or_default(),
+        &owner.map(|_o| crate::civilization::profile::Text::Civilization.read(player, sim_world)).unwrap_or_default(),
     );
 }
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
 pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
-    let p = crate::gamecpp::records::player_at(sim_world, index as usize) as u64;
-    p != 0
-        && crate::ui_runtime::ui_objects::ui()
-            .is_some_and(|_ui| crate::gamecpp::records::player_is_human(p as usize, sim_world))
+    records::player_in(sim_world, index as usize).is_some_and(|player| {
+        crate::ui_runtime::ui_objects::ui().is_some_and(|_ui| records::player_is_human(player, sim_world))
+    })
 }
 
 /// `EEGetPlayerColor(player)`'s channel `k`.
@@ -1227,8 +1215,7 @@ pub fn world_dump_media(
 
 /// The file name without its extension (its last four bytes), kept as `target`. A spec that names no file leaves
 /// the target as it was.
-fn name_from_file(target: gobj::LoadName, spec: FileHandle) {
-    let name = spec.with(|f| f.spec().file.bytes().to_vec());
+fn name_from_file(target: gobj::LoadName, name: &[u8]) {
     if !name.is_empty() {
         target.assign_bytes(&name[..name.len().saturating_sub(4)]);
     }
@@ -1236,19 +1223,17 @@ fn name_from_file(target: gobj::LoadName, spec: FileHandle) {
 
 /// `gLoadSavedGameName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
 pub fn load_saved_game_name_from_spec(spec: FileHandle) {
-    name_from_file(gobj::LoadName::SavedGame, spec)
+    name_from_file(gobj::LoadName::SavedGame, &spec.file_name())
 }
 
 /// `gLoadScenarioName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
 pub fn load_scenario_name_from_spec(spec: FileHandle) {
-    name_from_file(gobj::LoadName::Scenario, spec)
+    name_from_file(gobj::LoadName::Scenario, &spec.file_name())
 }
 
-/// The same of the scenario intro's file (`EEScratch<FSFileSpec>(kScratchScenario)`).
+/// The same of the scenario the intro found.
 pub fn load_scenario_name_from_intro() {
-    load_scenario_name_from_spec(crate::ui_host::fs_direct::spec_slot(
-        crate::ui_host::scratch::SpecSlot::kScratchScenario,
-    ))
+    name_from_file(gobj::LoadName::Scenario, found_scenario().0.file.bytes())
 }
 
 /// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
@@ -1256,19 +1241,17 @@ pub fn lobby_options_map_type_from_spec(spec: FileHandle, sim_world: &ee_sim::Wo
     set_lobby_text(gobj::OPT_MAP_TYPE, &spec.file_name(), sim_world);
 }
 
-/// The same of the scenario intro's file.
+/// The same of the scenario the intro found.
 pub fn options_map_type_from_intro(sim_world: &ee_sim::World) {
-    lobby_options_map_type_from_spec(
-        crate::ui_host::fs_direct::spec_slot(crate::ui_host::scratch::SpecSlot::kScratchScenario),
-        sim_world,
-    )
+    set_lobby_text(gobj::OPT_MAP_TYPE, found_scenario().0.file.bytes(), sim_world);
 }
 
-/// `ee_screens_sci_get_scenario(EEUISCIFormManager::Get(), &EEScratch<FSFileSpec>(kScratchScenario))`.
+/// `EEUISCIFormManager::GetScenario`, the scenario found kept for the game's start.
 pub fn rc_si_get_scenario() -> u32 {
-    let spec = crate::ui_host::fs_direct::spec_slot(crate::ui_host::scratch::SpecSlot::kScratchScenario);
-    crate::menu::scenario_intro::live::scenario_into(spec) as u32
+    find_scenario() as u32
 }
+
+use crate::menu::scenario_intro::live::{find_scenario, found_scenario};
 
 // The campaign editor uses the same record for text edits, scenario lists and save/load.
 use crate::campaign::Field as EditorField;
@@ -1345,11 +1328,8 @@ pub fn sc_dsu_has_complex(sim_world: &ee_sim::World) -> bool {
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
 fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
     let unit = slots::kept().debug_unit;
-    crate::gamecpp::records::with_class(
-        crate::gamecpp::records::unit_complex_class(unit, sim_world),
-        |c| c.links,
-        sim_world,
-    )
+    let complex = records::complex_unit(unit, sim_world);
+    records::try_with_unit_class_in(complex, |class| class.links, sim_world).expect("live unit class")
 }
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.

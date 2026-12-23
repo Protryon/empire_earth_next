@@ -1,5 +1,5 @@
 -- The gatherer split's stock correction and the epoch saving ramp, after the improved classic AI (balanced in
--- Data/db/aipersonalities.yaml; docs/AI_RESEARCH.md §8.10, 8.11, 8.21, 8.27). require("lib.demand").
+-- Data/db/aipersonalities.yaml; docs/Ai/AI_RESEARCH.md §8.10, 8.11, 8.21, 8.27). require("lib.demand").
 local M = {}
 
 -- balanced's economy settings (aipersonalities.yaml `balanced`; EECPResourceManager's stock correction)

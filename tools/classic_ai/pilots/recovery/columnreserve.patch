@@ -1,0 +1,17 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4596,5 +4596,6 @@
+     if column then
+         if not surplus or tower_foe == 0 then return end
+-        local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
++        -- Keep enough troops for another minimum-size attack at home.
++        local keep = math.max(o.min, #ids * o.keep_pct // 100)
+         local count = math.min(o.max, #ids - keep)
+         if count < o.min then return end
+@@ -4615,5 +4616,5 @@
+         return   -- (the raid comes home first: raid_step starts no other)
+     end
+-    local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
++    local keep = math.max(column and o.min or o.keep_min, #ids * o.keep_pct // 100)
+     local n = math.min(o.max, #ids - keep)
+     if n < o.min then

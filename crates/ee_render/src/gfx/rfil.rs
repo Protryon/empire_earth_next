@@ -19,10 +19,9 @@ use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use ee_sim::world::ClassView;
 
 use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
+use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::graphic_store::GraphicTable;
 use ee_sim::geom::model_handle::ModelHandle;
-
-use crate::renderer::textures::AnimatedTextureId;
 
 /// The record's tag ('RFIL').
 pub const EE_GFX_RFIL_TAG: u32 = 0x4c49_4652;

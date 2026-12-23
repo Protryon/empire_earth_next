@@ -265,7 +265,6 @@ impl GraphicMediaLoader for Loader {
                 data_path: data_path.as_deref(),
                 pixel_depth: p.mTextureBitDepth as u32,
                 mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
-                trilinear: p.mTrilinearFilter,
                 host: &host,
                 models: &self.media.models,
             });
