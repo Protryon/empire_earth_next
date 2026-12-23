@@ -106,7 +106,7 @@ impl Default for EeGfxEffectArgs<'_> {
 /// current player's goal markers. Effects create and destroy effects while the manager runs them (a step's linked
 /// effects, the markers' lines), so the containers are locked only between effect calls.
 pub struct EeGfxEffectManager {
-    pub(super) graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
+    pub(super) graphics: std::sync::Arc<crate::renderer::system::Graphics>,
     units: &'static obj::SharedOwner,
     session: Arc<EffectResources>,
     containers: Mutex<Containers>,
@@ -229,7 +229,7 @@ impl<'a> EffectRef<'a> {
     pub fn new_loaded(
         regions: Option<obj::EffectRegionsId>,
         units: &'static obj::SharedOwner,
-        graphics: &'a std::sync::Arc<crate::gfx::raster::Graphics>,
+        graphics: &'a std::sync::Arc<crate::renderer::system::Graphics>,
         kind: EffectKind,
     ) -> Option<Self> {
         if !kind.loadable() {
@@ -377,7 +377,7 @@ impl EeGfxEffectManager {
     /// A new manager: no effects, no queued destructions, no markers (`EEEffectManager`'s constructor).
     pub fn new(
         units: &'static obj::SharedOwner,
-        graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
+        graphics: std::sync::Arc<crate::renderer::system::Graphics>,
         session: Arc<EffectResources>,
     ) -> EeGfxEffectManager {
         EeGfxEffectManager {

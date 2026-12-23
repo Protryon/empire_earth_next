@@ -12,7 +12,6 @@ use ee_render::renderer::system::System;
 use ee_render::renderer::RecordTarget;
 use ee_sim::ids::UnitId;
 
-use super::ro_raster::raster_table as raster;
 use super::ro_views::Snapshot;
 use super::P;
 
@@ -82,7 +81,7 @@ pub(super) fn unit_opacity(
 /// The models' scene block begins (`on`) or ends.
 fn scene_models(g: &mut System, on: bool) {
     if on {
-        g.begin_block(RecordTarget::Models, &super::ro_raster::draw_view());
+        g.begin_block(RecordTarget::Models);
     } else {
         g.end_block(RecordTarget::Models);
     }
@@ -139,7 +138,7 @@ pub fn ee_gamecpp_ru_draw(
         models: scene_models,
     };
     let mut lists = owner.frame_lists.lock();
-    super::gfxops_direct::draw_unit_lists(raster(), g, &lists.view(Some(session.graphics.active())), scene, labels);
+    super::gfxops_direct::draw_unit_lists(g, &lists.view(Some(session.graphics.active())), scene, labels);
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3, in the graphics system the

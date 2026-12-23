@@ -1,5 +1,5 @@
 //! The ground shadows' render object (`src/Empire Earth/Graphics Thread/EEROGroundShadows.cpp`, vtable 0x4413f0):
-//! the shared "StaticShadow" quad (`CreateShadowModel`, 0x511df8, made and released through the raster table) and the
+//! the shared "StaticShadow" quad (`CreateShadowModel`, 0x511df8, made and released through a draw list) and the
 //! scene pass (`RenderScene`, 0x51207f): white lighting and the scene fog, alpha blending with the z buffer tested
 //! only, no culling; the placed objects' shadows (`DrawShadows`, 0x5121c8) and the units' (`DrawUnitShadows`,
 //! 0x5122bb) when ground shadows are on, then the effects' ground pass (queue 0, the C++'s), and the alpha reference
@@ -205,7 +205,7 @@ fn over_space<C>(s: &EeGfxShadowScene<'_, C>, p: &Ge3DPoint) -> bool {
 }
 
 /// The renderer's shared quad (0x529098: null before `create_shadow_model`).
-pub fn shadow_model(g: &mut crate::gfx::raster::System) -> EeGfxModel {
+pub fn shadow_model(g: &mut crate::renderer::system::System) -> EeGfxModel {
     ro_media::model(g.renderer().raster_tables().media.shadow_model)
 }
 

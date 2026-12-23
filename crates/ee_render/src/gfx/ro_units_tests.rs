@@ -263,7 +263,8 @@ fn the_scene_skips_the_rings_and_bars_in_cinematics() {
     s.draw_effects = &effects;
     let mut x = LogRaster { alpha_ref: 0.75, ..LogRaster::default() };
     // in a held system, which nothing in the scene may lock again
-    crate::gfx::raster::no_system::held(|g| render_scene(&s, g, |_, draws, f| x.drawn(draws, f)));
+    crate::renderer::system::Graphics::new(Default::default())
+        .access(|g| render_scene(&s, g, |_, draws, f| x.drawn(draws, f)));
     assert!(!x.calls.iter().any(|c| c.starts_with("depth")));
     assert_eq!(x.calls.last().unwrap(), "alpharef 0.75");
     assert_eq!(*log.borrow(), ["effects"]);

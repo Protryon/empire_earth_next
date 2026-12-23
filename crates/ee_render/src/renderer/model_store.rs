@@ -364,7 +364,7 @@ fn unless_identity(t: [[f32; 4]; 4]) -> Option<[[f32; 4]; 4]> {
     (t != super::gltf_mesh::IDENTITY_TRANSFORM).then_some(t)
 }
 
-/// The per-frame setters of a model's draw (the raster table's `model_transform`, `model_frame`, ...), each on the
+/// The per-frame setters of a model's draw (a draw list's `model_transform`, `model_frame`, ...), each on the
 /// node at `path` (`[]`: the root). They keep the original's semantics: a value set stays until it is set again, and
 /// the opacity, frames and fraction set on a node reach its sub-models (dropping what was set on one of them before).
 impl ModelDrawState {

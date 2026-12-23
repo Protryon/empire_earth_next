@@ -53,8 +53,11 @@ fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
     let mut world = ee_sim::World::new();
     let worker = std::sync::Arc::downgrade(&world.shared.clock);
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 42, ..Default::default() });
-    let manager =
-        EeGfxEffectManager::new(&obj::tests::MockUnits, Default::default(), world.shared.effect_resources().clone());
+    let manager = EeGfxEffectManager::new(
+        &obj::tests::MockUnits,
+        std::sync::Arc::new(crate::renderer::system::Graphics::new(Default::default())),
+        world.shared.effect_resources().clone(),
+    );
     assert!(std::sync::Arc::ptr_eq(&manager.session().graphics, &world.shared.graphics));
     // Each sample is a copy.
     let sample = world.effect_tick();

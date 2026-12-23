@@ -5,7 +5,7 @@
 //! camera, the scene's states as its own changes left them, the fog factor at a point) the list answers from a
 //! [`SceneReads`] taken before the draw, so recording touches nothing outside the list. The list is then consumed in
 //! one go, in its order: [`DrawList::replay`] hands each item to the renderer's recorders (the scene's draw state, the
-//! models', the effect batches' and the raster table's) or, in the tests, `DrawList::log_lines` prints each as the
+//! models', the effect batches' and the 2D over the world's) or, in the tests, `DrawList::log_lines` prints each as the
 //! kinds' pins read it.
 //!
 //! The scene's states the list answers are the renderer's `SceneState` as the draw found it, changed by every state
@@ -22,17 +22,19 @@ use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, LightingOp};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
-use crate::gfx::raster::System;
 use crate::gfx::raster::{
-    EeGfxFogAttributes, EeGfxLabel, EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad,
-    LabelFont, EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
+    EeGfxFogAttributes, EeGfxLabel, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, LabelFont,
+    EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
 #[cfg(test)]
 use crate::gfx::raster_direct;
 use crate::gfx::raster_direct::RasterTables;
-use crate::renderer::built_models::ModelCounts;
+use crate::renderer::built_models::{EffectPlane, ModelCounts};
 use crate::renderer::scene_state::{FogAttributes, SceneState, ShadingSource};
+use crate::renderer::system::System;
+use crate::renderer::textures::MaterialTexture;
 use crate::renderer::world2d::BarSlot;
+use crate::renderer::Renderer;
 use ee_sim::geom::viewport::GeViewport;
 
 /// How a list answers `fog_factor` (`GetFogFactor`).
@@ -73,9 +75,8 @@ pub struct SceneReads {
 /// How a list builds models and loads textures, and reads models' geometry.
 #[derive(Clone, Debug)]
 pub enum Resources {
-    /// The renderer's: the built models in its tables, textures loaded by
-    /// `load_texture`.
-    Live { load_texture: fn(&crate::renderer::textures::TextureLibrary, &str, &EeGfxTextureLoad) -> EeGfxTexture },
+    /// The renderer's: the built models in its tables, the textures of its library.
+    Live,
     /// The tests' rasterizer's: models built in its `tables`, but neither referenced nor bounded (only logged); a
     /// loaded texture is test texture 0x7700, a bounding radius 2, a sub-model offset the identity. A loaded model's
     /// vertices are the log's `vertices`.
@@ -154,7 +155,7 @@ impl std::fmt::Display for BuildOp {
     }
 }
 
-/// One model operation (`GEModel`'s setters and its draw, by the raster table's names).
+/// One model operation (`GEModel`'s setters and its draw).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ModelOp {
     Opacity(f32),
@@ -199,7 +200,7 @@ pub enum SpriteKind {
 }
 
 impl SpriteKind {
-    /// The raster table's number for it (`EE_GFX_SPRITE_*`).
+    /// Its number in the log (`EE_GFX_SPRITE_*`).
     pub fn raster_kind(self) -> u32 {
         match self {
             SpriteKind::Glow => EE_GFX_SPRITE_GLOW,
@@ -343,6 +344,36 @@ pub enum DrawItem {
     },
 }
 
+impl SceneReads {
+    /// What a draw list answers, taken now.
+    fn of(renderer: &Renderer) -> SceneReads {
+        let media = renderer.media();
+        let viewport = media.camera.frame.snapshot();
+        SceneReads {
+            state: renderer.scene_state().clone(),
+            camera_inverse: viewport.camera_inverse,
+            standing_plane: EeGfxModel::built(media.built_counts.effect_plane(EffectPlane::Standing)),
+            lighting: EeGfxLightingInputs::of(renderer),
+            fog: FogAnswer::Computed,
+            screen: ScreenAnswer::Viewport {
+                viewport: Box::new(viewport),
+                orthographic: renderer.scene_settings().view.orthographic,
+            },
+        }
+    }
+}
+
+impl System {
+    /// `f`'s list built, read and replayed in this system; `draws`: with a draw's reads.
+    pub fn drawn<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
+        let reads = draws.then(|| SceneReads::of(self.renderer()));
+        let mut list = DrawList::held(Resources::Live, reads, self);
+        let result = f(&mut list);
+        list.replay_held();
+        result
+    }
+}
+
 /// An effect's draw: its items in order and the reads it answers. Only a list made in a held graphics system
 /// ([`DrawList::held`]) builds and reads models: none locks the system.
 #[derive(Debug)]
@@ -382,16 +413,16 @@ impl<'s> DrawList<'s> {
     }
 
     /// Consume the same borrow used for the list's reads and builds.
-    pub(crate) fn replay_held(mut self, table: &EeGfxRaster) {
+    fn replay_held(mut self) {
         let Some(Held(system)) = self.held.take() else { unreachable!("held list") };
-        self.replay(table, system.into_inner());
+        self.replay(system.into_inner());
     }
 }
 
 impl DrawList<'_> {
     /// Whether the list's models are the renderer's (not the tests' log).
     fn live(&self) -> bool {
-        matches!(self.resources, Resources::Live { .. })
+        matches!(self.resources, Resources::Live)
     }
 
     fn build(&mut self, op: BuildOp) {
@@ -474,10 +505,10 @@ impl DrawList<'_> {
     pub fn load_texture(&mut self, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture {
         self.build(BuildOp::LoadTexture { name: name.to_owned(), load: *load });
         match self.resources {
-            Resources::Live { load_texture, .. } => {
+            Resources::Live => {
                 let Held(system) = self.held.as_ref().expect("live textures require a renderer");
                 let library = system.borrow_mut().renderer().media().textures.clone();
-                load_texture(&library, name, load)
+                EeGfxTexture::new(library.load(name, load).map(MaterialTexture::current))
             }
             #[cfg(test)]
             Resources::Log { .. } => EeGfxTexture::for_test(0x7700),
@@ -507,7 +538,7 @@ impl DrawList<'_> {
     /// `f` on the tables the list builds models in: the held system's renderer's, the log's (tests).
     fn tables<R>(&self, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R {
         match &self.resources {
-            Resources::Live { .. } => match &self.held {
+            Resources::Live => match &self.held {
                 Some(Held(system)) => f(&mut system.borrow_mut().renderer().raster_tables()),
                 None => unreachable!("a list outside the frame builds and reads no model"),
             },
@@ -523,10 +554,10 @@ impl DrawList<'_> {
 
     /// The list's items handed in order to the renderer's recorders, in the graphics system the caller holds: the 3D
     /// scene's draw state, the models' and textures' (`raster_direct`), the effect batches' ([`BatchRecorder`]) and
-    /// the raster table's. Nothing here locks the system.
-    pub fn replay(self, table: &EeGfxRaster, system: &mut System) {
+    /// the frame's (`renderer::recorders`). Nothing here locks the system.
+    pub fn replay(self, system: &mut System) {
         for item in self.items {
-            replay_item(table, system, item);
+            replay_item(system, item);
         }
     }
 
@@ -680,7 +711,7 @@ impl DrawList<'_> {
     pub fn sub_model_offset(&mut self, model: EeGfxModel, scale: f32) -> GeTransformation {
         self.push(DrawItem::SubModelOffset { model, scale });
         match self.resources {
-            Resources::Live { .. } => self.tables(|t| t.sub_model_offset(model, scale)),
+            Resources::Live => self.tables(|t| t.sub_model_offset(model, scale)),
             #[cfg(test)]
             Resources::Log { .. } => GeTransformation::IDENTITY,
         }
@@ -937,7 +968,7 @@ fn live<R>(system: &mut System, f: impl FnOnce(&mut RasterTables<'_>) -> R) -> R
 }
 
 /// One item handed to the renderer's recorders, in the held system.
-fn replay_item(table: &EeGfxRaster, system: &mut System, item: DrawItem) {
+fn replay_item(system: &mut System, item: DrawItem) {
     match item {
         DrawItem::AlphaRef(v) => live(system, |r| r.scene.alpha_ref = v),
         DrawItem::Fog(v) => live(system, |r| r.scene.fog_on = v),
@@ -948,14 +979,14 @@ fn replay_item(table: &EeGfxRaster, system: &mut System, item: DrawItem) {
         DrawItem::Shading(v) => live(system, |r| r.scene.shading = v),
         DrawItem::AlphaTesting(v) => live(system, |r| r.scene.alpha_testing = v),
         DrawItem::Culling(v) => live(system, |r| r.scene.culling = v),
-        DrawItem::Lighting(kind) => (table.lighting)(system, kind),
+        DrawItem::Lighting(kind) => system.renderer().apply_lighting(kind),
         DrawItem::FogFactor { fog, .. } => {
             // the answer was the list's; the scene's fog turned off as the call does
             if fog {
                 live(system, |r| r.scene.fog_on = false);
             }
         }
-        DrawItem::DepthRange { near, far } => (table.depth_range)(system, near, far),
+        DrawItem::DepthRange { near, far } => system.set_depth_range(near, far),
         DrawItem::Model(m, op) => match op {
             ModelOp::Opacity(v) => live(system, |r| r.opacity(m, v)),
             ModelOp::Transform(t) => live(system, |r| r.transform(m, &t)),
@@ -977,7 +1008,7 @@ fn replay_item(table: &EeGfxRaster, system: &mut System, item: DrawItem) {
             ModelOp::Unstretch => live(system, |r| r.unstretch(m)),
             ModelOp::FrameTextures(t) => live(system, |r| r.frame_textures(m, t)),
             ModelOp::Draw { opacity } => {
-                (table.model_draw)(system, m, opacity);
+                system.draw_model(m, opacity);
             }
         },
         DrawItem::TextureFrame(t, f) => live(system, |r| r.texture_frame(t, f)),
@@ -985,9 +1016,9 @@ fn replay_item(table: &EeGfxRaster, system: &mut System, item: DrawItem) {
         // answered by the list, done when recorded: nothing left to hand on
         DrawItem::ScreenPoint(_) | DrawItem::SubModelOffset { .. } | DrawItem::Built(_) => {}
         DrawItem::ScreenLine { from, to, opacity } => {
-            (table.screen_line)(system, from.0, from.1, to.0, to.1, opacity.0, opacity.1);
+            system.draw_effect_line(from.into(), to.into(), opacity);
         }
-        DrawItem::Text { x, y, text, color } => (table.draw_text)(system, x, y, visible_text(text.as_bytes()), color),
+        DrawItem::Text { x, y, text, color } => system.record_scene_text(visible_text(text.as_bytes()), (x, y), color),
         DrawItem::StoreMesh { model, vertices, triangles } => {
             live(system, |r| r.store_mesh(model, &vertices, &triangles))
         }
@@ -995,16 +1026,16 @@ fn replay_item(table: &EeGfxRaster, system: &mut System, item: DrawItem) {
         DrawItem::FogColor(c) => live(system, |r| r.scene.set_fog_color([c.red, c.green, c.blue])),
         DrawItem::FogRange(start, end) => live(system, |r| r.scene.set_fog_range(start, end)),
         DrawItem::GroupColor { object, color, part } => live(system, |r| r.group_color(object, color, part)),
-        DrawItem::BarSet { slot, rect, colors } => (table.bar_set)(system, slot, rect, colors),
-        DrawItem::BarDraw(slot) => (table.bar_draw)(system, slot),
-        DrawItem::ScreenLines { lines, start_u, end_u } => (table.screen_lines)(system, &lines, start_u, end_u),
+        DrawItem::BarSet { slot, rect, colors } => system.set_bar(slot, rect, colors),
+        DrawItem::BarDraw(slot) => system.record_bar(slot),
+        DrawItem::ScreenLines { lines, start_u, end_u } => system.draw_placement_lines(&lines, start_u, end_u),
         DrawItem::Label { text, x, y, color, font, view, strip, bottom } => {
             let text = visible_text(&text);
-            (table.label)(system, &EeGfxLabel { text, x, y, color, font, view: &view, strip: &strip, bottom })
+            system.record_unit_label(&EeGfxLabel { text, x, y, color, font, view: &view, strip: &strip, bottom });
         }
-        DrawItem::Sprite(s) => BatchRecorder::new(table, system).sprite(&s),
-        DrawItem::GroundQuad(q) => BatchRecorder::new(table, system).ground_quad(&q),
-        DrawItem::GroundStrip(s) => BatchRecorder::new(table, system).ground_strip(&s),
+        DrawItem::Sprite(s) => BatchRecorder::new(system).sprite(&s),
+        DrawItem::GroundQuad(q) => BatchRecorder::new(system).ground_quad(&q),
+        DrawItem::GroundStrip(s) => BatchRecorder::new(system).ground_strip(&s),
     }
 }
 

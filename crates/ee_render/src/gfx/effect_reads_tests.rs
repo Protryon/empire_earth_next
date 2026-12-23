@@ -61,7 +61,7 @@ impl ee_sim::world::game_hooks::GameWorld for TestArena {
 }
 
 struct World<'a> {
-    graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
+    graphics: std::sync::Arc<crate::renderer::system::Graphics>,
     owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     session: std::sync::Arc<ee_sim::world::game_hooks::EffectResources>,
     token: ee_sim::world::WorldRead<'a>,

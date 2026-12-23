@@ -20,7 +20,7 @@ fn draw_model(g: &mut System, m: EeGfxModel, transform: GeTransformation, scale:
         scale,
         ..Default::default()
     };
-    g.draw_model_with_state(m, draw, texture, 1.0, &crate::gamecpp::ro_raster::draw_view());
+    g.draw_model_with_state(m, draw, texture, 1.0);
 }
 
 // ---- the ground point under the mouse

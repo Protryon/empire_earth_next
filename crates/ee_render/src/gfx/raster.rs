@@ -1,32 +1,28 @@
-//! The rasterizer as Rust draws reach it: the game's table (`EeGfxRaster`, ee_game's `ro_raster.rs`) of what a draw
-//! list's replay hands on (the capture's lighting set-ups, a model's draw, the depth range, the screen-space texts,
-//! lines and bars, a flushed effect batch) and what a list answers (the camera, the screen, the lighting inputs, the
-//! texture loads). Rust code draws into a [`DrawList`] and replays it into the table (`DrawList::replay`); the tests
-//! log it (`DrawList::log_lines` into a `LogRaster`, the tests' answers).
+//! What a draw names: a model, a texture and its load, a label, a line, the fog. The draws themselves go through a
+//! [`DrawList`](crate::gfx::draw_list::DrawList); the tests log one (`DrawList::log_lines` into a `LogRaster`, the
+//! tests' answers).
 //!
 //! Drawn only (the renderer's thread).
 
 #[cfg(test)]
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
-use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
+#[cfg(test)]
+use ee_base::math::types::GeTransformation;
+use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
+#[cfg(test)]
 use crate::gfx::draw_list::{DrawList, FogAnswer, Resources, SceneReads, ScreenAnswer};
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
+#[cfg(test)]
+use crate::gfx::lighting::EeGfxLightingInputs;
 #[cfg(test)]
 use crate::gfx::raster_direct;
+use crate::renderer::built_models::BuiltModelId;
 pub use crate::renderer::built_models::ModelCounts;
-use crate::renderer::built_models::{BuiltModelId, EffectPlane};
 use crate::renderer::models::AddressMode;
-/// The graphics system a replay holds.
-#[cfg(not(test))]
-pub use crate::renderer::system::{Graphics, System};
 use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::{AnimatedTextureId, MaterialTexture, TextureStage};
-use crate::renderer::world2d::BarSlot;
 use ee_sim::geom::model_handle::ModelHandle;
-#[cfg(test)]
-pub(crate) use no_system::{Graphics, System};
 
 /// The effect quads of `sprite`: `AddGlowSprite` (the camera batch), `AddGroundSprite`, `AddBlendedSprite`.
 pub const EE_GFX_SPRITE_GLOW: u32 = 0;
@@ -144,54 +140,6 @@ impl EeGfxTextureLoad {
     }
 }
 
-/// The C++'s rasterizer calls, each on the current screen. The replay's calls take the graphics system the replay
-/// holds (`DrawList::replay`) and lock nothing; the reads and the texture loads stay plain (a list takes them while
-/// it is made, outside the system).
-pub struct EeGfxRaster {
-    /// one of the capture's lighting set-ups (`SetWhiteLighting` ...)
-    pub lighting: fn(system: &mut System, kind: EeGfxLighting),
-    /// `Draw(model, screen, opacity, gOrthographicView)`
-    pub model_draw: fn(system: &mut System, model: EeGfxModel, opacity: f32),
-    /// the main viewport's depth range, then the viewport set on the rasterizer (`gU4E8F08`)
-    pub depth_range: fn(system: &mut System, near: f32, far: f32),
-    /// `GetScreenPoint`: the world point's place on the screen (the camera, then the main viewport)
-    pub frame_view: fn(&crate::media::GameMedia) -> (ee_sim::geom::viewport::GeViewport, bool),
-    /// a `GEText` in Tahoma 10, transparent and centred at (`x`, `y`) in `color`, its text the UTF-8
-    /// `text`, drawn by `DrawClippedText` clipped to the viewport's view rectangle on the main game form (the scenario
-    /// editor's under a free camera)
-    pub draw_text: fn(system: &mut System, x: f32, y: f32, text: &[u8], color: EeGfxColor),
-    /// the renderer's texture `name` (a game texture name) loaded as `load` asks, sampled with its stage (the
-    /// texture manager's `LoadTexture(name, description)` and stage settings, made by the renderer: R4.5b step 5);
-    /// none when its file is not found
-    pub load_texture:
-        fn(library: &crate::renderer::textures::TextureLibrary, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture,
-    /// a `GELine` from (`x0`, `y0`) to (`x1`, `y1`) on the screen, its opacity `opacity0` to `opacity1`
-    /// (`SetOpacityPerVertex`), drawn (`Draw(&line, 1, screen)`); the draw's result
-    pub screen_line: fn(system: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32),
-    /// Update the bar rectangle and vertex colours independently. Omitted values stay unchanged.
-    pub bar_set: fn(system: &mut System, slot: BarSlot, rect: Option<GeRectangle>, colors: Option<[EeGfxColor; 4]>),
-    pub bar_draw: fn(system: &mut System, slot: BarSlot),
-    /// One batch of at most 64 lines in the line texture from u `start_u` to `end_u`.
-    pub screen_lines: fn(system: &mut System, lines: &[EeGfxScreenLine], start_u: f32, end_u: f32),
-    /// a unit's label (`EEROUnits::DrawLabels`, 0x516692): a transparent centred `GEText` in the labels' font (`font`:
-    /// 0 the default, 1 Tahoma 12, 2 Tahoma 16) and `color`, its text the UTF-8 `text`, at (`x`, `y`),
-    /// drawn clipped by the targets `label_targets` gives for its height (none under the free camera): the main game
-    /// form's `view` and `strip`, or the scenario editor's `view`
-    pub label: fn(system: &mut System, label: &EeGfxLabel<'_>),
-    /// the main viewport's camera inverse (`gU4E8F08.GetCameraInverse()`)
-    pub camera_inverse: fn(&crate::media::GameMedia) -> GeTransformation,
-    /// an effect batch (`effect_batch.rs`: 0 the camera batch, 1 the ground batch) drawn: its vertices, a quad each
-    /// four, in `texture` (the effects' pass records it)
-    pub batch_draw: fn(
-        system: &mut System,
-        kind: crate::renderer::effects::EffectBatchKind,
-        vertices: &[crate::renderer::effects::EffectVertex],
-        texture: EeGfxTexture,
-    ),
-    /// what the lighting set-ups read now (`lighting::lighting`'s inputs: a draw list's answers follow them)
-    pub lighting_inputs: fn(&crate::renderer::Renderer) -> EeGfxLightingInputs,
-}
-
 /// The labels' font, Tahoma at one of three sizes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LabelFont {
@@ -212,7 +160,7 @@ impl LabelFont {
     }
 }
 
-/// A unit's label as the raster table's `label` draws it: the UTF-8 `text` in the labels' `font` and `color` at
+/// A unit's label (`EEROUnits::DrawLabels`, 0x516692): transparent, centred, the UTF-8 `text` in the labels' `font` and `color` at
 /// (`x`, `y`), the clip targets `view` and `strip` and the bottom edge `label_targets` reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxLabel<'a> {
@@ -243,97 +191,6 @@ pub struct EeGfxScreenLine {
     pub color: EeGfxColor,
     pub start: Ge2DPoint,
     pub end: Ge2DPoint,
-}
-
-impl EeGfxRaster {
-    /// What a draw list answers, taken now.
-    fn scene_reads_from(&self, renderer: &crate::renderer::Renderer) -> SceneReads {
-        let media = renderer.media();
-        SceneReads {
-            state: renderer.scene_state().clone(),
-            camera_inverse: (self.camera_inverse)(media),
-            standing_plane: EeGfxModel::built(media.built_counts.effect_plane(EffectPlane::Standing)),
-            lighting: (self.lighting_inputs)(renderer),
-            fog: FogAnswer::Computed,
-            screen: {
-                let (viewport, orthographic) = (self.frame_view)(media);
-                ScreenAnswer::Viewport { viewport: Box::new(viewport), orthographic }
-            },
-        }
-    }
-
-    /// How a draw list builds models and loads textures.
-    pub fn resources(&self) -> Resources {
-        Resources::Live { load_texture: self.load_texture }
-    }
-
-    /// Build, read and replay in the graphics system the caller holds.
-    pub fn drawn_in<T>(&self, system: &mut System, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
-        let reads = draws.then(|| self.scene_reads_from(system.renderer()));
-        let mut list = DrawList::held(self.resources(), reads, system);
-        let result = f(&mut list);
-        list.replay_held(self);
-        result
-    }
-}
-
-/// The recorders' tests draw with no display: a stand-in graphics system a test lends with
-/// [`no_system::held`] (a bare renderer), and the lock's way in, which fails a test that reaches it: inside a lent
-/// system as the game's lock would (a lock taken again), else as the tests' missing system.
-#[cfg(test)]
-pub(crate) mod no_system {
-    use std::cell::Cell;
-
-    thread_local! {
-        static HELD: Cell<bool> = const { Cell::new(false) };
-    }
-
-    pub struct System {
-        renderer: crate::renderer::Renderer,
-    }
-
-    impl System {
-        pub fn renderer(&mut self) -> &mut crate::renderer::Renderer {
-            &mut self.renderer
-        }
-    }
-
-    /// `f` in a lent stand-in system (a new renderer): a lock reached inside fails the test.
-    pub(crate) fn held<R>(f: impl FnOnce(&mut System) -> R) -> R {
-        struct Release;
-        impl Drop for Release {
-            fn drop(&mut self) {
-                HELD.set(false);
-            }
-        }
-        assert!(!HELD.replace(true), "a stand-in system lent inside another");
-        let _release = Release;
-        f(&mut System { renderer: crate::renderer::Renderer::new() })
-    }
-
-    /// A graphics owner requested by a test fails the test.
-    pub(crate) fn locked() -> ! {
-        assert!(
-            !HELD.get(),
-            "the graphics system is locked again on the thread that holds it (a renderer or display call inside another)"
-        );
-        unreachable!("the tests have no graphics system")
-    }
-
-    #[derive(Default)]
-    pub struct Graphics(crate::media::GameMedia);
-
-    impl Graphics {
-        pub fn new(media: crate::media::GameMedia) -> Self {
-            Self(media)
-        }
-        pub fn media(&self) -> &crate::media::GameMedia {
-            &self.0
-        }
-        pub fn access<R>(&self, _: impl FnOnce(&mut System) -> R) -> R {
-            locked()
-        }
-    }
 }
 
 /// The tests' rasterizer: its answers to a draw list's reads and the log of every item (`DrawList::log_lines`).
@@ -432,7 +289,7 @@ impl LogRaster {
         }
     }
 
-    /// `f`'s list logged (`DrawList::log_lines`); `f`'s result. The tests' `EeGfxRaster::drawn`.
+    /// `f`'s list logged (`DrawList::log_lines`); `f`'s result.
     pub fn drawn<T>(&mut self, draws: bool, f: impl FnOnce(&mut DrawList) -> T) -> T {
         let mut list = self.list(draws);
         let result = f(&mut list);

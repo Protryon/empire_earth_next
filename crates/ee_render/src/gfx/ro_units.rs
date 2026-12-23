@@ -3,7 +3,7 @@
 //! selection rings), the scene pass (`RenderScene`, 0x518203: the object and unit selection rings and area-effect
 //! rings, the map objects' and units' models, the buildings being placed, the air units' rings and the bars) and the
 //! labels (`FrameDone`, 0x51852f's `DrawLabels`). The C++ hands the frame's render lists over as arrays of records
-//! (`EeGfxUnitsScene`); the rhombi, the line batch and the labels' text are the raster table's.
+//! (`EeGfxUnitsScene`); the rhombi, the line batch and the labels' text are the frame's 2D over the world.
 //!
 //! Drawn only (the renderer's thread).
 
@@ -22,7 +22,7 @@ use crate::gfx::mesh::{
     EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_OPACITY, EE_GFX_MESH_POINT,
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
-use crate::gfx::raster::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, System};
+use crate::gfx::raster::{EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad};
 use crate::gfx::ro_media::{self, RoMedia};
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,
@@ -30,6 +30,7 @@ use crate::gfx::units::{
 };
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::models::AddressMode;
+use crate::renderer::system::System;
 use crate::renderer::texture_files::TextureRequest;
 use crate::renderer::textures::TextureStage;
 use crate::renderer::world2d::BarSlot;
@@ -742,7 +743,7 @@ fn draw_bars(x: &mut DrawList, s: &EeGfxUnitsScene, l: &Lists) {
 /// being placed, the air rings and the bars, then the effects' pass 5; the alpha reference put back.
 ///
 /// All of it in the graphics system the caller holds (`system`): its draws are lists made, recorded and replayed in
-/// turn by `drawn` (the raster table's `drawn_in` in the game: `drawn(system, draws, record)` makes a list, with reads
+/// turn by `drawn` ([`System::drawn`] in the game: `drawn(system, draws, record)` makes a list, with reads
 /// taken then when `draws`, records into it, replays it), around the hosts' calls.
 pub fn render_scene(
     s: &EeGfxUnitsScene<'_>,

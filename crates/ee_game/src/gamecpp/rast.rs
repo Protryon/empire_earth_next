@@ -24,13 +24,6 @@ pub(crate) fn scene_in<R>(g: &mut ee_render::renderer::system::System, f: impl F
     f(g.renderer().scene_state_mut())
 }
 
-/// A viewport set for the 3D scene (its view rectangle and depth range) and, its rectangle, for the frame's clears.
-pub(crate) fn scene_viewport(g: &mut ee_render::renderer::system::System, viewport: &GeViewport) {
-    g.set_view(viewport.view_rectangle);
-    let (near, far) = (viewport.near_depth, viewport.far_depth);
-    scene_in(g, |s| s.set_viewport(viewport.view_rectangle, near, far));
-}
-
 /// `Light(mesh)`: the lights the visible terrain's `visible_rows` tile rows are lit with (None with none).
 pub(crate) fn light_terrain(
     r: &mut Renderer,

@@ -322,7 +322,7 @@ pub struct EeGfxEffectRefs<'a> {
 /// during teardown and reentrant callbacks, independently of arena reads.
 #[derive(Clone, Copy)]
 pub struct EffectScope<'a> {
-    pub graphics: &'a std::sync::Arc<crate::gfx::raster::Graphics>,
+    pub graphics: &'a std::sync::Arc<crate::renderer::system::Graphics>,
     pub world: &'a ee_sim::world::WorldRead<'a>,
     pub session: &'a ee_sim::world::game_hooks::EffectResources,
 }

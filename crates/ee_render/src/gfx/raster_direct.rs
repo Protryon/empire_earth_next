@@ -1,6 +1,5 @@
-//! The raster table's model, material and texture operations (the graphics + LLE cluster's third round: the C++
-//! table's lambdas, EERenderObject.cpp's `gEERustRaster`, each the lambda's statements in their order). The
-//! rasterizer's state, the screen and the camera stay the table's.
+//! A draw list's model, material and texture operations over the renderer's tables, each as the original's
+//! rasterizer calls did it (EERenderObject.cpp's `gEERustRaster`).
 //!
 //! A loaded model (`EeGfxModel::Loaded`) is a node of the model cache (R4.5b step 6): its draws' setters write its
 //! root's draw state there. A model built in Rust (`EeGfxModel::Built`, R4.5b step 3) is the renderer's: its

@@ -29,7 +29,7 @@ use ee_sim::ids::{UnitHandle, UnitId};
 use ee_sim::world::graphic_effects::EffectMediaSetup;
 use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
-use crate::gfx::draw_list::DrawList;
+use crate::gfx::draw_list::{DrawList, Resources};
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_parts::{EeGfx2DPart, EeGfx2DPlace};
@@ -39,8 +39,9 @@ use crate::gfx::effect_sprite::{self, EeGfx2DPoint};
 use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectParts};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::gobj_media::GraphicMedia;
-use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, System};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::renderer::built_models::EffectPlane;
+use crate::renderer::system::System;
 use crate::renderer::textures::AnimatedTextureId;
 use ee_base::fs::{Error, FileIo, Result};
 
@@ -200,7 +201,7 @@ fn ask_graphics(token: EffectScope<'_>, effect: GraphicEffectId) {
 /// An effect: its head, its plain state (`effect_state.rs`), its 2D parts and the marching line's regions.
 pub(crate) struct Effect {
     /// Keep the originating cache alive through deferred destruction.
-    graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
+    graphics: std::sync::Arc<crate::renderer::system::Graphics>,
     pub head: EeGfxEffectHead,
     pub record: EeGfxEffectRecord,
     pub parts: Vec<Part>,
@@ -313,8 +314,6 @@ pub struct EeGfxEffectWorld {
     pub tick: fn(EffectScope<'_>, &ee_sim::World) -> EeGfxEffectTick,
     /// `gScreenIndex` (false) or the preferences' screen (true)
     pub screen: fn(preferences: bool) -> u32,
-    /// the raster table (`gEERustRaster`)
-    pub raster: &'static EeGfxRaster,
     pub unit_graphic: effect_reads::UnitGraphic,
     /// the weather storms' map
     pub storm: crate::gfx::effect_common::EeGfxStormHost,
@@ -423,7 +422,7 @@ impl<'a> EffectRef<'a> {
     pub fn new(
         region_table: Option<EffectRegionsId>,
         units: &'static SharedOwner,
-        graphics: &'a std::sync::Arc<crate::gfx::raster::Graphics>,
+        graphics: &'a std::sync::Arc<crate::renderer::system::Graphics>,
     ) -> Self {
         graphics.media().effects.insert(Effect {
             graphics: graphics.clone(),
@@ -467,7 +466,7 @@ fn begin_in(fx: &mut Effect, kind: EffectKind) {
 
 /// A built model's `Dereference`: in the held graphics system (`system`), else queued for it. The simulation calls this
 /// inside a tick, so it must not wait for the renderer, which is held for a whole frame.
-fn release_model(graphics: &crate::gfx::raster::Graphics, m: EeGfxModel, system: Option<&mut System>) {
+fn release_model(graphics: &crate::renderer::system::Graphics, m: EeGfxModel, system: Option<&mut System>) {
     match (m, system) {
         (EeGfxModel::Built(id), Some(g)) => g.renderer().raster_tables().dereference_built(id),
         (EeGfxModel::Built(id), None) => graphics.media().built_counts.dereference(id),
@@ -2004,10 +2003,10 @@ fn call_in(
     let res = if is_2d {
         let is_confirm = fx.record.kind == kind::CONFIRMATION;
         let mut h = host2d(&ask, unit, is_confirm, sim_world);
-        drawn_by(w.raster, system, |l| effect_2d::effect2d(op, &mut fx.record, &g, &mut h, l))
+        drawn_by(system, |l| effect_2d::effect2d(op, &mut fx.record, &g, &mut h, l))
     } else {
         let mut h = host3d(&ask, unit, sim_world);
-        drawn_by(w.raster, system, |l| effect_rising::effect3d(op, &mut fx.record, &g, &mut h, l))
+        drawn_by(system, |l| effect_rising::effect3d(op, &mut fx.record, &g, &mut h, l))
     };
     let impact_at = ask.impact_at.get();
     let pending = restore(fx, ask);
@@ -2018,12 +2017,12 @@ fn call_in(
     (res, impact_at)
 }
 
-/// `f` with a list in the held graphics system ([`EeGfxRaster::drawn_in`]), else with one that can neither build nor
+/// `f` with a list in the held graphics system ([`System::drawn`]), else with one that can neither build nor
 /// read a model.
-fn drawn_by<T>(raster: &EeGfxRaster, system: Option<&mut System>, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
+fn drawn_by<T>(system: Option<&mut System>, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
     match system {
-        Some(g) => raster.drawn_in(g, false, f),
-        None => f(&mut DrawList::unread(raster.resources())),
+        Some(g) => g.drawn(false, f),
+        None => f(&mut DrawList::unread(Resources::Live)),
     }
 }
 
@@ -2436,7 +2435,7 @@ fn resolve_texture(texture: Option<AnimatedTextureId>) -> EeGfxTexture {
 fn draw_queued_effect(system: &mut System, queued: &QueuedEffect, op: EeGfxEffect3DOp, world: &EeGfxEffectWorld) {
     let mut record = queued.record.clone();
     let mut host = DrawQueuedHost { queued, world, ground_cursor: 0 };
-    world.raster.drawn_in(system, op.draws(), |l| {
+    system.drawn(op.draws(), |l| {
         if queued.is_2d {
             let _ = effect_2d::effect2d(op, &mut record, &queued.facts, &mut host, l);
         } else {
@@ -2471,7 +2470,7 @@ pub fn queues_draw(system: &mut System, pass: u32) {
             draw_queued_effect(system, queued, op, world);
         }
         if pass != 3 {
-            crate::gfx::effect_batch::BatchRecorder::new(world.raster, system).flush_all();
+            crate::gfx::effect_batch::BatchRecorder::new(system).flush_all();
         }
     }
 }

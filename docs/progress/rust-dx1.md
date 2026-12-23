@@ -391,8 +391,9 @@ pictures, and each commit says what a mod could do or no longer do after it.
    own `TextureRequest` and `TextureStage`), `TextAlignment` is the scenario editor's.
 2. Done. The recorders of `ee_game`'s `ro_models.rs` (`held`), which existed only outside the tests, are methods of the
    graphics system (`renderer/recorders.rs`), with tests that run them.
-3. The raster table (`EeGfxRaster`, 16 function pointers) goes: a draw list's replay calls the recorders. The
-   orthographic view and the viewport become values of the frame.
+3. Done. The raster table (`EeGfxRaster`, 16 function pointers) is gone: a draw list's replay calls the recorders. The
+   view's projection, the units' lighting and the zoom lock are values of the frame (`SceneSettings`), and the texture
+   library knows its own source of pictures (`TextureSource`, `gamecpp/pictures.rs`).
 4. The effects' answer tables (`EeGfxEffectWorld`, the 3D and 2D answers, `EeGfxManagerWorld`): what only reads the World
    reads it directly, the rest becomes one small trait.
 5. A draw carries its whole state. First a test that records the state each draw really gets now, then every kind says

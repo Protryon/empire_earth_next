@@ -76,7 +76,6 @@ fn world() -> EeGfxEffectWorld {
         in_view,
         tick,
         screen,
-        raster: super::ro_raster::raster_table(),
         unit_graphic,
         storm: effect_host::storms(),
         answers3d: effect_host::effects_3d(),

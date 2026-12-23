@@ -319,9 +319,8 @@ fn initialize_graphics(
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models(graphics: &ee_render::renderer::system::Graphics) {
-    super::ro_raster::media(graphics, |l| {
-        ee_render::gfx::effect_batch::create_planes(l, &graphics.media().built_counts)
-    });
+    let counts = &graphics.media().built_counts;
+    graphics.access(|g| g.drawn(false, |l| ee_render::gfx::effect_batch::create_planes(l, counts)));
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -330,7 +329,7 @@ pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::load(&graphics.media().textures);
     graphics.access(|g| {
-        let area = super::ro_raster::raster_table().drawn_in(g, false, |l| {
+        let area = g.drawn(false, |l| {
             ee_render::gfx::effect_batch::create_planes(l, &graphics.media().built_counts);
             super::ro_units::ee_gamecpp_ru_load_media(l);
             let area = super::ro_views::create_sky_model(l);
@@ -346,7 +345,7 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
     graphics.access(|g| {
-        super::ro_raster::raster_table().drawn_in(g, false, |l| {
+        g.drawn(false, |l| {
             ee_render::gfx::effect_batch::release_planes(l, &graphics.media().built_counts);
             ee_render::gfx::ro_units::release_media(l);
             ee_render::gfx::ro_terrain::release_sky_models(l);

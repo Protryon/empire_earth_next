@@ -3,7 +3,7 @@
 //! centre every time 2 while it rises), holds for the duration and sinks again. Its mesh is a Rust list the record
 //! owns (`volcano.mesh`, freed with the record). The host's `volcano_build` shapes it over the terrain and places the
 //! effect (`BuildModel`); the queue stores it in the model. The queue's morph reads and writes the model's vertices through the
-//! raster table (`vertex_count`, `vertex_point`, `set_vertex_point`, `model_bounds`, `model_normals`); its jitter
+//! draw list (`vertex_count`, `vertex_point`, `set_vertex_point`, `model_bounds`, `model_normals`); its jitter
 //! uses a local sample keyed by the effect and tick.
 //!
 //! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32

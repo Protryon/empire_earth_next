@@ -95,9 +95,9 @@ fn regions() -> Option<EffectRegionsId> {
 }
 
 /// A graphics owner with regions of 4 x 4 regions of 10 tiles ([`regions`]).
-pub(crate) fn stage() -> Arc<crate::gfx::raster::Graphics> {
+pub(crate) fn stage() -> Arc<crate::renderer::system::Graphics> {
     let effects = LiveEffects::new(game(), crate::gfx::manager_obj::tests::game());
-    let graphics = Arc::new(crate::gfx::raster::Graphics::new(crate::media::GameMedia {
+    let graphics = Arc::new(crate::renderer::system::Graphics::new(crate::media::GameMedia {
         effects: Arc::new(effects),
         ..Default::default()
     }));
@@ -106,7 +106,7 @@ pub(crate) fn stage() -> Arc<crate::gfx::raster::Graphics> {
     graphics
 }
 
-fn effects(graphics: &crate::gfx::raster::Graphics) -> &LiveEffects {
+fn effects(graphics: &crate::renderer::system::Graphics) -> &LiveEffects {
     &graphics.media().effects
 }
 fn tile_seen([x, y]: [i64; 2], _: &ee_sim::World) -> Option<bool> {
@@ -136,23 +136,6 @@ fn game() -> EeGfxEffectWorld {
         in_view,
         tick,
         screen,
-        // a raster table of answers never called (the tests draw nothing)
-        raster: Box::leak(Box::new(EeGfxRaster {
-            lighting: |_, _| never(),
-            model_draw: |_, _, _| never(),
-            depth_range: |_, _, _| never(),
-            frame_view: |_| never(),
-            draw_text: |_, _, _, _, _| never(),
-            load_texture: |_, _, _| never(),
-            screen_line: |_, _, _, _, _, _, _| never(),
-            bar_set: |_, _, _, _| never(),
-            bar_draw: |_, _| never(),
-            screen_lines: |_, _, _, _| never(),
-            label: |_, _| never(),
-            camera_inverse: |_| never(),
-            batch_draw: |_, _, _, _| never(),
-            lighting_inputs: |_| never(),
-        })),
         unit_graphic: crate::gfx::effect_reads::tests::unit_graphic,
         storm: crate::gfx::effect_common::EeGfxStormHost { is_water: |_, _, _| never(), ground_z: |_, _, _| never() },
         answers3d: EeGfxEffectAnswers3D {
@@ -243,7 +226,7 @@ fn retired_effect_regions_cannot_address_the_next_map() {
     assert_eq!(effects.with_regions(Some(next), |t| t.size), Some(20));
 }
 
-fn region(graphics: &crate::gfx::raster::Graphics, x: i64, y: i64) -> Vec<EffectId> {
+fn region(graphics: &crate::renderer::system::Graphics, x: i64, y: i64) -> Vec<EffectId> {
     effects(graphics).with_regions(regions(), |t| t.region(x, y).cloned().unwrap_or_default()).unwrap()
 }
 
@@ -743,9 +726,8 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
             let tick = EeGfxEffectTick { game_clock: i as f32 * 250.0, ..Default::default() };
             for _ in 0..2 {
                 // the queue pass's way: in the held system, which nothing may lock again
-                let queued = crate::gfx::raster::no_system::held(|g| {
-                    call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, tick, Some(g), sim_world).0
-                });
+                let queued = crate::renderer::system::Graphics::new(Default::default())
+                    .access(|g| call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, tick, Some(g), sim_world).0);
                 assert_eq!(queued, Ok(()));
                 let snapshot = Arc::clone(&effects(graphics).queues.lock()[4].groups[0].1[0]);
                 assert_eq!(snapshot.record.particle.draw_position.x, 2.0 + 10.0 * i as f32);
@@ -1169,7 +1151,7 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
     let session = ee_sim::world::game_hooks::SharedWorld::default();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let token = EffectScope {
-        graphics: &Default::default(),
+        graphics: &Arc::new(crate::renderer::system::Graphics::new(Default::default())),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };

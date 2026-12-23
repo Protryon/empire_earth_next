@@ -22,9 +22,7 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::EeMapColoredRectangle;
 
 use super::rast::{frame_viewport, scene_in};
-use super::render_object::apply_lighting;
 use super::ro_lists::Layer;
-use super::ro_raster::raster_table as raster;
 use ee_render::renderer::system::System;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
@@ -97,8 +95,8 @@ pub fn water_render_scene(g: &mut System, s: &Snapshot, owner: &crate::sim_world
         alpha_ref
     });
     let r = g.renderer();
-    apply_lighting(r, EeGfxLighting::Off);
-    apply_lighting(r, EeGfxLighting::SceneFog);
+    r.apply_lighting(EeGfxLighting::Off);
+    r.apply_lighting(EeGfxLighting::SceneFog);
     if s.map != 0 {
         draw_water(g, &owner.terrain_views.read(s.map));
     }
@@ -218,10 +216,8 @@ pub fn ground_shadows_render_scene(
         tile_water: &|x, y| gs_tile_water(s, x, y),
         draw_effects: &gs_effects,
     };
-    g.begin_block(ee_render::renderer::RecordTarget::Shadows, &super::ro_raster::draw_view());
-    ee_render::gfx::shadows::render_scene(g, quad, scene.shadows, scene.units, &scene, |g, draws, f| {
-        raster().drawn_in(g, draws, f)
-    });
+    g.begin_block(ee_render::renderer::RecordTarget::Shadows);
+    ee_render::gfx::shadows::render_scene(g, quad, scene.shadows, scene.units, &scene, |g, draws, f| g.drawn(draws, f));
     g.end_block(ee_render::renderer::RecordTarget::Shadows);
 }
 
@@ -262,7 +258,7 @@ pub fn terrain_frame_starting(
     };
     #[cfg(not(test))]
     te_sky_meshes(g, &frame);
-    let out = raster().drawn_in(g, false, |l| ro_terrain::frame(l, &frame));
+    let out = g.drawn(false, |l| ro_terrain::frame(l, &frame));
     let current = published.current();
     s.grid_runs = {
         // the terrain frame's fog and clouds, before its lighting pass
@@ -540,7 +536,7 @@ pub fn te_place_terrain(g: &mut System, owner: &crate::sim_world::WorldCell) {
     use ee_render::renderer::terrain::{polyline_3d_corners, LineDraw};
     let viewport = super::rast::frame_viewport(g);
     let orthographic = orthographic();
-    let fog = super::render_object::scene_fog(g.renderer());
+    let fog = g.renderer().scene_fog();
     let lines = owner.frame_lists.lock().lines.clone();
     let r = g.renderer();
     {
@@ -603,7 +599,7 @@ fn te_effects(g: &mut System) {
 /// effects (ee_gfx ro_terrain.rs), from the frame's snapshot; the sky is the wgpu sky pass's.
 pub fn terrain_render_scene(g: &mut System) {
     let scene = EeGfxTerrainScene { draw_terrain: &te_draw, draw_effects: &te_effects };
-    ro_terrain::render_scene(g, &scene, |g, draws, f| raster().drawn_in(g, draws, f));
+    ro_terrain::render_scene(g, &scene, |g, draws, f| g.drawn(draws, f));
 }
 
 // ---- the render snapshot (was ee/EERenderSnapshot.h's EERenderSnapshot)

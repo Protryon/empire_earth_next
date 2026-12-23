@@ -1,6 +1,6 @@
 //! The 3D scene's draw state (R4 step 5, part 2): what the original kept per screen in `GERasterizer`'s screen
 //! records and sent through the DX7 rasterizer's state filters to the device, for the passes that draw the 3D world
-//! now (models, effects, shadows, terrain, water). The setters the 3D draws call (the raster table's, the lighting
+//! now (models, effects, shadows, terrain, water). The setters the 3D draws call (a draw list's, the lighting
 //! set-ups, the render objects' scenes, the command units' arrow) write it; the recorders read it into each draw's
 //! [`ModelState`]. Each field holds the last value set, as GE's record did. DX7's filters and GE's records serve the
 //! old UI's 2D draws only (iced Phase 3 deletes them).

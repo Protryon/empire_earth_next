@@ -1695,7 +1695,7 @@ fn model_draw_state_propagates_animation_and_composes_sparse_overrides() {
     assert_eq!(draws.pieces[2].diffuse, [1.0, 1.0, 1.0, 0.5]);
 }
 
-/// R4.5b step 1: the raster table's setters keep the original's semantics on [`ModelDrawState`]: values stay until
+/// R4.5b step 1: a draw list's setters keep the original's semantics on [`ModelDrawState`]: values stay until
 /// set again, the identity is stored as `None`, opacity/frames/fraction set on a node reach its sub-models (dropping
 /// what was set below it before), and the beam's frame-0 internal transform override applies at frame 0 only.
 #[test]
