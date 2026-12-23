@@ -302,7 +302,7 @@ fn the_goal_saves_its_time_left_after_the_icon() {
     let mut icon = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_ICON);
     icon.icon.follow_unit = true;
     let mut f = WordFile::default();
-    effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut icon, &mut f, SaveVersion::default(), &mut h);
+    let _ = effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut icon, &mut f, SaveVersion::default(), &mut h);
     assert_eq!(f.items.len(), 2);
     assert!(h.calls.is_empty());
 }

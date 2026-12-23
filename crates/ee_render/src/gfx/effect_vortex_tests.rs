@@ -101,7 +101,7 @@ fn vortex_spins_ages_and_fades() {
     assert_eq!(x.calls.last().unwrap(), "opacity 1");
     // a load copies the graphic's orbitals; the draw poses them
     let mut m = WordFile::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
+    let _ = effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_VORTEX);
     assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!((back.orbit.count, back.sprite.age, back.sprite.angle), (2, r.sprite.age, r.sprite.angle));

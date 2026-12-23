@@ -342,7 +342,7 @@ fn pulse_wave_shrinks_on_a_hit_and_grows_back() {
     assert!(x.calls.contains(&"scale 4".to_string()));
     assert!(x.calls.iter().any(|c| c.starts_with("ambient 0.49") || c.starts_with("ambient 0.50")));
     let mut m = WordFile::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
+    let _ = effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PULSE_WAVE);
     assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));
     assert_eq!((back.sprite.age, back.sprite.radius, back.sprite.hit_points), (r.sprite.age, r.sprite.radius, 10));

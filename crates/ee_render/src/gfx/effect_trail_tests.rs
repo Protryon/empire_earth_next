@@ -115,7 +115,7 @@ fn breath_takes_its_timings_from_the_mouth_and_the_move() {
     run(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert_eq!(x.calls.len(), 3);
     let mut m = WordFile::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
+    let _ = effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     assert_eq!(m.items.len(), 14);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_WINTER_BREATH);
     assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));
@@ -139,7 +139,7 @@ fn projectile_runs_its_line_in_the_duration() {
     assert_eq!((r.sprite.frame, r.sprite.time), (0, 0.0));
     assert_eq!(r.position.x, 3.0 * r.sprite.age + 1.0);
     let mut m = WordFile::default();
-    effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
+    let _ = effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut m, SaveVersion::default(), &mut h);
     assert_eq!(m.items.len(), 16);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
     assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut m, SaveVersion::default(), &mut h), Ok(()));

@@ -1548,7 +1548,7 @@ mod tests {
         let mut two = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
         two.particle = s.particle;
         let mut f2 = TypedFile::default();
-        save_particle(&two, &mut f2);
+        let _ = save_particle(&two, &mut f2);
         assert_eq!(f2.items.len(), 3 + 4);
         particle_clear(&mut two);
         assert_eq!(two.particle, EeGfxEffectParticle::default());
@@ -1758,7 +1758,7 @@ mod tests {
         assert_eq!(load_aged(&mut back, &mut g), Ok(()));
         assert_eq!(back.aged, w.aged);
         let mut m2 = TypedFile::default();
-        save_aged(&s, &mut m2);
+        let _ = save_aged(&s, &mut m2);
         assert_eq!(m2.items.len(), 1);
     }
 
@@ -1792,7 +1792,7 @@ mod tests {
         assert_eq!(timed_step(&mut w, &EeGfxTimedTick { sinking: true, ..t }), EE_GFX_EFFECT_MOVED);
         assert_eq!(w.transformation.m[2][3], -0.5);
         let mut m = TypedFile::default();
-        save_aged(&w, &mut m);
+        let _ = save_aged(&w, &mut m);
         assert_eq!(m.items.len(), 1);
     }
 
