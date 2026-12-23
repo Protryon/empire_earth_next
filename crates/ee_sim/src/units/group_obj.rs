@@ -2622,9 +2622,7 @@ fn first_invalid_in(world: &World, group: &Group, start: usize) -> Option<(usize
         let mut facts =
             GroupUnit { valid: unit.rts.mIsValid, hit_points: i64::from(unit.unit.mHitPoints), ..Default::default() };
         match group.kind {
-            GroupKind::Saved => {
-                facts.player = PlayerHandle::from_u64(crate::units::rec::player_handle_in(world, unit.rts.mPlayer))
-            }
+            GroupKind::Saved => facts.player = crate::units::rec::player_key_in(world, unit.rts.mPlayer),
             GroupKind::Selected if !facts.valid => {
                 facts.has_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
                 facts.category =

@@ -132,12 +132,6 @@ pub(crate) fn with_unit_class_in<R>(
     with_unit_and_class_in(owner, handle, |_, u, class| class.map(|c| f(u, c)), sim_world)?
 }
 
-/// Resolves an `Option<PlayerId>` to its transitional `u64` handle (`0` when `None` or absent) in `w`.
-#[inline]
-pub(crate) fn player_handle_in(w: &crate::World, id: Option<crate::ids::PlayerId>) -> u64 {
-    PlayerHandle::opt_u64(player_key_in(w, id))
-}
-
 /// The handle of the player in slot `id`, a staged one included; none for a unit without an owner.
 #[inline]
 pub(crate) fn player_key_in(w: &crate::World, id: Option<crate::ids::PlayerId>) -> Option<PlayerHandle> {

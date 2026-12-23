@@ -316,7 +316,7 @@ pub struct TargetProfile {
 impl TargetProfile {
     fn read(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
         let stats = w.upgrade(u.unit.mStats);
-        let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
+        let player = crate::units::rec::player_key_in(w, u.rts.mPlayer);
         Self {
             tile: [u.rts.mTileX, u.rts.mTileY],
             player_id: w.player_by_handle(player).map_or(0, |p| p.raw_id()),
@@ -512,7 +512,7 @@ impl Placement {
             next: u.complex.mNextPart.and_then(|id| w.units().key_of(id)),
             previous: u.complex.mPreviousPart.and_then(|id| w.units().key_of(id)),
             complex: u.unit.mComplexUnit.and_then(|id| w.units().key_of(id)),
-            player: PlayerHandle::from_u64(crate::units::rec::player_handle_in(w, u.rts.mPlayer)),
+            player: crate::units::rec::player_key_in(w, u.rts.mPlayer),
         }
     }
 }
