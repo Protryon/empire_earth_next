@@ -204,15 +204,7 @@ fn the_attack_goal_through_the_dispatch() {
         .update(|sim_world| crate::combat::goal_attack::put(h.session.as_ref(), goal, x, sim_world));
     // SetPathAttempts(0) clears the sidestep count; another value keeps it
     (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        run(
-            GoalAction::SetPathAttempts,
-            GOAL_ATTACK_UNIT,
-            goal,
-            GoalArgs::Unit(UnitHandle::from_u64(5)),
-            &mut h,
-            &mut p,
-            sim_world,
-        )
+        run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, GoalArgs::Attempts(5), &mut h, &mut p, sim_world)
     });
     assert_eq!(
         (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -221,7 +213,7 @@ fn the_attack_goal_through_the_dispatch() {
         4
     );
     (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-        run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, GoalArgs::None, &mut h, &mut p, sim_world)
+        run(GoalAction::SetPathAttempts, GOAL_ATTACK_UNIT, goal, GoalArgs::Attempts(0), &mut h, &mut p, sim_world)
     });
     assert_eq!(
         (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)

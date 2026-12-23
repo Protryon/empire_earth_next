@@ -1686,8 +1686,7 @@ mod tests {
 
     impl ManifestLinks for (&mut World, &mut crate::World) {
         fn resolve(&mut self, id: u32) -> Option<UnitHandle> {
-            let unit = self.0.find_unit(id, false);
-            (unit.is_some()).then_some(unit.unwrap())
+            self.0.find_unit(id, false)
         }
         fn install(&mut self, goal: GoalId, state: Load) {
             put_for(self.0, goal, state, self.1);
@@ -1756,6 +1755,7 @@ mod tests {
             tiles: &mut [Tile; 2],
             _sim_world: &crate::World,
         ) {
+            let units: Vec<_> = units.iter().map(|unit| unit.raw()).collect();
             self.log.push(format!("rendezvous {c:x} {units:x?} {base}", c = UnitHandle::opt_u64(c)));
             *tiles = [(30, 31), (32, 33)];
         }
