@@ -954,7 +954,7 @@ pub trait UcHost {
                     if let Some(sound) =
                         sounds.into_iter().find(|&s| s != 0 && self.sample_id(&audio.catalog, s) == sample)
                     {
-                        self.adjust_sound(UnitSound { class, unit: unit, sound }, sim_world);
+                        self.adjust_sound(UnitSound { class, unit, sound }, sim_world);
                     }
                 }
             }
