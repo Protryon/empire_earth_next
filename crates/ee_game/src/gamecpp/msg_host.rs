@@ -1,12 +1,12 @@
 //! Game effects for network messages, invoked between simulation reads.
 use super::mrecord::Framing;
+use ee_sim::app::options_fields::LobbyOption;
 use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::batch::{FastSelection, SelectionStep};
 use ee_sim::netmsg::bodies::*;
 
 use super::message::*;
 use super::P;
-use crate::app::game_options::EeAppOptionsFields;
 
 /// Borrow only the live role's fast-selection IDs. The edit must not re-enter the session table.
 fn with_selection_ids<R>(edit: impl FnOnce(u8, &mut [u8; 16]) -> R) -> R {
@@ -15,33 +15,6 @@ fn with_selection_ids<R>(edit: impl FnOnce(u8, &mut [u8; 16]) -> R) -> R {
     } else {
         super::session_objs::with_current_client(|t| edit(t.mFastSelectionID, &mut t.mFastSelection))
     }
-}
-
-/// Option `which` of the lobby's game options set from the message's value (2 the map type,
-/// the message's string).
-fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
-    match which {
-        0 => o.mLoadType = v as u32,
-        1 => o.mMapSize = v as u32,
-        3 => o.mResources = v as u32,
-        4 => o.mEpochStart = v as i32,
-        5 => o.mEpochEnd = v as i32,
-        6 => o.mUnitLimit = v as u32,
-        7 => o.mWondersForVictory = v as u32,
-        8 => o.mVariant = v as u32,
-        9 => o.mDifficulty = v as u32,
-        10 => o.mGameSpeed = v as u32,
-        11 => o.mRecordGames = v != 0,
-        12 => o.mAllowCustomCivs = v != 0,
-        13 => o.mRevealMap = v != 0,
-        14 => o.mLockTeams = v != 0,
-        15 => o.mLockSpeed = v != 0,
-        16 => o.mCheatCodes = v != 0,
-        17 => o.mVictory = v != 0,
-        18 => o.mLockDifficulty = v != 0, // port: EEMFullGameOptions' last member
-        _ => return false,
-    }
-    true
 }
 
 pub struct Network<'a> {
@@ -113,12 +86,12 @@ impl MsgHost for Network<'_> {
     fn world_command(&mut self, message: u64, command: WorldCommand, sim_world: &mut ee_sim::World) {
         msg_world_act(message as P, command, self.owner, sim_world);
     }
-    fn option(&mut self, message: u64, key: i64, value: i64) {
-        if key == 2 {
+    fn option(&mut self, message: u64, option: LobbyOption, value: i64) {
+        if option == LobbyOption::MapType {
             let map_type = super::records::lobby_options_ptr(self.shared) + super::global_objects::OPT_MAP_TYPE;
             super::wstr::assign(map_type, &super::mrecord::string(message as P));
         } else {
-            super::records::edit_lobby_options(self.shared, |o| option(o, key, value));
+            super::records::edit_lobby_options(self.shared, |o| option.set(o, value));
         }
     }
 }
@@ -250,22 +223,6 @@ impl Network<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_options_are_set_as_the_cpp_set_them() {
-        let mut o = EeAppOptionsFields::default();
-        assert!(option(&mut o, 4, -1));
-        assert_eq!(o.mEpochStart, -1);
-        assert!(option(&mut o, 13, 5));
-        assert!(o.mRevealMap);
-        assert!(option(&mut o, 0, 2));
-        assert_eq!(o.mLoadType, 2);
-        assert!(!option(&mut o, 2, 1));
-        // port: 18 is EEMFullGameOptions' Lock Difficulty; nothing past it
-        assert!(option(&mut o, 18, 1));
-        assert!(o.mLockDifficulty);
-        assert!(!option(&mut o, 19, 1));
-    }
 
     /// The number comes from another machine.
     #[test]

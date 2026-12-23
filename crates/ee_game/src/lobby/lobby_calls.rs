@@ -4,16 +4,10 @@ use crate::lobby::lobby_form::{
     EeScreensLobbyOptionsRecord, LobbyCall, LobbyPlayer, EE_SCREENS_LE_LOAD_MISMATCH, EE_SCREENS_LE_LOAD_NOT_FOUND,
     EE_SCREENS_LE_LOAD_OK, EE_SCREENS_LE_LOAD_READ_ERROR, EE_SCREENS_LE_SOURCE_COPY, EE_SCREENS_LE_SOURCE_HEADER,
 };
-use crate::lobby::options::{
-    EE_SCREENS_OPTION_CHEAT_CODES, EE_SCREENS_OPTION_CUSTOM_CIVS, EE_SCREENS_OPTION_DIFFICULTY,
-    EE_SCREENS_OPTION_EPOCH_END, EE_SCREENS_OPTION_EPOCH_START, EE_SCREENS_OPTION_LOCK_SPEED,
-    EE_SCREENS_OPTION_LOCK_TEAMS, EE_SCREENS_OPTION_MAP_SIZE, EE_SCREENS_OPTION_RECORD_GAMES,
-    EE_SCREENS_OPTION_RESOURCES, EE_SCREENS_OPTION_REVEAL_MAP, EE_SCREENS_OPTION_SPEED, EE_SCREENS_OPTION_UNIT_LIMIT,
-    EE_SCREENS_OPTION_VARIANT, EE_SCREENS_OPTION_WONDERS,
-};
 use crate::menu::single_player::StartSlot;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText as Text};
 use ee_base::fs::FileHandle;
+use ee_sim::app::options_fields::{LobbyOption, PlayerKind};
 
 pub(crate) fn post_open<C: Cpp + ?Sized>(c: &mut C) {
     crate::ui_host::game_calls::post_event(c, super::lobby_form::EE_SCREENS_LE_OPEN_FORM);
@@ -36,7 +30,7 @@ pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &
         ApplySaved => game::le_apply_saved(c, world),
         FullPlayer(slot) => game::le_full_player(c, slot, world),
         DifficultyLevels(level) => game::le_difficulty_levels(c, level as i32),
-        SendOption { option, value } => game::le_send_option(c, option as i32, value as i32),
+        SendOption { option, value } => game::le_send_option(c, option, value as i32),
         StartServer => game::le_start_server(c),
         SrandTime => game::srand_time(c),
         Rand => return Some(game::random(c)),
@@ -51,9 +45,6 @@ pub(crate) fn game_call<C: Cpp + ?Sized>(c: &mut C, request: LobbyCall, world: &
     }
     Some(0)
 }
-
-/// `EEScreensLobbySetOption`'s number of the victory option (its last case).
-const LC_OPTION_VICTORY: u32 = 17;
 
 /// The options of a source (`EE_SCREENS_LE_SOURCE_*`): the loaded header's, the game type's copy (when there is
 /// one), else the lobby options (`gGameOptions`); an `EEGameOptions*`.
@@ -119,27 +110,27 @@ pub(crate) fn options<C: Cpp + ?Sized>(
 pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C, sim_world: &ee_sim::World) {
     let Some(o) = c.lobby_header_options() else { return };
     let o = c.read_options(o);
-    let values: [(i32, i64); 15] = [
-        (EE_SCREENS_OPTION_MAP_SIZE, o.map_size.into()),
-        (EE_SCREENS_OPTION_RESOURCES, o.resources.into()),
-        (EE_SCREENS_OPTION_EPOCH_START, o.epoch_start.into()),
-        (EE_SCREENS_OPTION_EPOCH_END, o.epoch_end.into()),
-        (EE_SCREENS_OPTION_UNIT_LIMIT, o.unit_limit.into()),
-        (EE_SCREENS_OPTION_WONDERS, o.wonders.into()),
-        (EE_SCREENS_OPTION_VARIANT, o.variant.into()),
-        (EE_SCREENS_OPTION_DIFFICULTY, o.difficulty.into()),
-        (EE_SCREENS_OPTION_SPEED, o.speed.into()),
-        (EE_SCREENS_OPTION_RECORD_GAMES, o.record_games.into()),
-        (EE_SCREENS_OPTION_CUSTOM_CIVS, o.custom_civs.into()),
-        (EE_SCREENS_OPTION_REVEAL_MAP, o.reveal_map.into()),
-        (EE_SCREENS_OPTION_LOCK_TEAMS, o.lock_teams.into()),
-        (EE_SCREENS_OPTION_LOCK_SPEED, o.lock_speed.into()),
-        (EE_SCREENS_OPTION_CHEAT_CODES, o.cheat_codes.into()),
+    let values: [(LobbyOption, i64); 16] = [
+        (LobbyOption::MapSize, o.map_size.into()),
+        (LobbyOption::Resources, o.resources.into()),
+        (LobbyOption::EpochStart, o.epoch_start.into()),
+        (LobbyOption::EpochEnd, o.epoch_end.into()),
+        (LobbyOption::UnitLimit, o.unit_limit.into()),
+        (LobbyOption::Wonders, o.wonders.into()),
+        (LobbyOption::Variant, o.variant.into()),
+        (LobbyOption::Difficulty, o.difficulty.into()),
+        (LobbyOption::Speed, o.speed.into()),
+        (LobbyOption::RecordGames, o.record_games.into()),
+        (LobbyOption::CustomCivs, o.custom_civs.into()),
+        (LobbyOption::RevealMap, o.reveal_map.into()),
+        (LobbyOption::LockTeams, o.lock_teams.into()),
+        (LobbyOption::LockSpeed, o.lock_speed.into()),
+        (LobbyOption::CheatCodes, o.cheat_codes.into()),
+        (LobbyOption::Victory, o.victory.into()),
     ];
     for (option, value) in values {
-        c.lobby_set_option(option as u32, value, sim_world);
+        c.lobby_set_option(option, value, sim_world);
     }
-    c.lobby_set_option(LC_OPTION_VICTORY, o.victory.into(), sim_world);
     c.send_full_options(sim_world);
 }
 
@@ -159,7 +150,8 @@ pub(crate) fn fill<C: Cpp + ?Sized>(
         let place = if slot == StartSlot::Closed { 4 } else { i };
         if slot != StartSlot::Closed {
             let local = slot == StartSlot::Human;
-            c.lobby_player_set_type(i, local.into(), sim_world);
+            let kind = if local { PlayerKind::Human } else { PlayerKind::Computer };
+            c.lobby_player_set_type(i, kind, sim_world);
             c.lobby_player_set_color(i, i, sim_world);
             c.lobby_player_set_local(i, local, sim_world);
             c.lobby_player_set_ready(i, true, sim_world);
@@ -235,6 +227,7 @@ mod tests {
     use super::*;
     use crate::lobby::lobby_form::EeScreensLobbyPlayerRecord;
     use crate::ui_host::game_cpp::Fake;
+    use ee_sim::app::options_fields::SlotField;
 
     #[test]
     fn typed_lobby_calls_match_recorded_game_operations() {
@@ -256,14 +249,14 @@ mod tests {
             Lock(EE_SCREENS_LE_READ_LOCK),
             Lock(EE_SCREENS_LE_WRITE_UNLOCK),
             Rule { table: 3, index: 7 },
-            PlayerInfo { field: 4, slot: 12, value: u32::MAX },
+            PlayerInfo { field: SlotField::Citizens, slot: 12, value: u32::MAX },
             FindGenerator(EE_SCREENS_LE_SOURCE_HEADER),
-            SetOption { option: 1, value: u32::MAX },
+            SetOption { option: LobbyOption::MapSize, value: u32::MAX },
             ApplySaved,
             FullPlayer(15),
             FullPlayer(16),
             DifficultyLevels(u32::MAX),
-            SendOption { option: 17, value: u32::MAX },
+            SendOption { option: LobbyOption::Victory, value: u32::MAX },
             StartServer,
             SrandTime,
             Rand,
@@ -298,8 +291,16 @@ mod tests {
         use LobbyCall::*;
         let mut f = Fake::default();
         let world = &mut ee_sim::World::new();
-        for request in [BootFree, BootRefuse(4), IsServer, IsClient, HeaderPlayers, FormVisible(26), ComboClear(3), Pop]
-        {
+        for request in [
+            BootFree,
+            BootRefuse(PlayerKind::Closed),
+            IsServer,
+            IsClient,
+            HeaderPlayers,
+            FormVisible(26),
+            ComboClear(3),
+            Pop,
+        ] {
             assert_eq!(game_call(&mut f, request, world), None);
         }
         assert_eq!(game_call(&mut f, LobbyRejoin, world), Some(1), "the lobby closes");
@@ -330,7 +331,10 @@ mod tests {
         let sim_world = &ee_sim::World::new();
         let mut f = Fake::default();
         assert_eq!(player(&mut f, 0, 16, sim_world), LobbyPlayer::default());
-        let p = LobbyPlayer { r: EeScreensLobbyPlayerRecord { kind: 2, ..Default::default() }, name: b"Bob".to_vec() };
+        let p = LobbyPlayer {
+            r: EeScreensLobbyPlayerRecord { kind: PlayerKind::Observer, ..Default::default() },
+            name: b"Bob".to_vec(),
+        };
         f.answer("game_options_ptr", &[11]).answer("options_player", &[80]);
         put_player(&mut f, 0, 3, &p, sim_world);
         assert_eq!(f.log.last(), Some(&format!("write_player(80, {p:?})")));
@@ -342,7 +346,7 @@ mod tests {
         let mut f = Fake::default();
         f.answer("game_options_ptr", &[0x10]).answer("options_player", &[0x60]);
         let ann = LobbyPlayer {
-            r: EeScreensLobbyPlayerRecord { kind: 3, is_ready: true, ..Default::default() },
+            r: EeScreensLobbyPlayerRecord { kind: PlayerKind::Open, is_ready: true, ..Default::default() },
             name: b"Ann".to_vec(),
         };
         f.players.push_back(ann.clone());
@@ -366,8 +370,8 @@ mod tests {
         f.options.map_size = 4;
         apply_saved(&mut f, sim_world);
         let calls = f.calls();
-        assert!(calls.contains("lobby_set_option(1, 4)"));
-        assert!(calls.contains("lobby_set_option(17, 0)\nsend_full_options()"));
+        assert!(calls.contains("lobby_set_option(MapSize, 4)"));
+        assert!(calls.contains("lobby_set_option(Victory, 0)\nsend_full_options()"));
         assert_eq!(calls.matches("lobby_set_option").count(), 16);
     }
 
@@ -379,7 +383,7 @@ mod tests {
         let mut f = Fake::default();
         fill(&mut f, &slots, b"Me", b"CPU", sim_world);
         let calls = f.calls();
-        assert!(calls.starts_with("world_lobby_single()\nlobby_player_reset(0)\nlobby_player_set_type(0, 1)"));
+        assert!(calls.starts_with("world_lobby_single()\nlobby_player_reset(0)\nlobby_player_set_type(0, Human)"));
         assert!(calls.contains("lobby_player_set_name(0, \"Me\")\nlobby_player_set_slot(0, 0)\nlobby_player_reset(1)"));
         assert!(calls.contains("lobby_player_reset(15)\nlobby_player_set_slot(15, 4)\nlobby_options_write_unlock()"));
     }

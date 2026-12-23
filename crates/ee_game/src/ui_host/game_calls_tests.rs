@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui_host::game_cpp::Fake;
+use ee_sim::app::options_fields::{LobbyOption, PlayerKind};
 
 const FORM: usize = 0x100;
 
@@ -164,7 +165,7 @@ fn the_lobby_start_and_boot() {
     let mut f = Fake::default();
     f.answer("gv_is_server", &[1]);
     let mut p = crate::lobby::lobby_form::LobbyPlayer::default();
-    p.r.kind = 4;
+    p.r.kind = PlayerKind::Closed;
     super::boot_refuse(&mut f, &p);
     assert_eq!(f.calls(), format!("gv_is_server()\nserver_refuse_boot({p:?})"));
 }
@@ -293,12 +294,8 @@ fn a_saved_games_options_go_to_the_lobby_and_are_sent_once() {
     let calls = f.calls();
     assert_eq!(calls.matches("read_options(7)").count(), 1, "{calls}");
     assert_eq!(calls.matches("lobby_set_option(").count(), 16, "{calls}");
-    for (option, value) in [
-        (crate::lobby::options::EE_SCREENS_OPTION_MAP_SIZE, 3),
-        (crate::lobby::options::EE_SCREENS_OPTION_EPOCH_START, -2),
-        (17, 1),
-    ] {
-        assert!(calls.contains(&format!("lobby_set_option({option}, {value})")), "{calls}");
+    for (option, value) in [(LobbyOption::MapSize, 3), (LobbyOption::EpochStart, -2), (LobbyOption::Victory, 1)] {
+        assert!(calls.contains(&format!("lobby_set_option({option:?}, {value})")), "{calls}");
     }
     assert!(calls.ends_with("send_full_options()"), "{calls}");
 }

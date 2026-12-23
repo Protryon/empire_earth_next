@@ -114,7 +114,7 @@ fn header_of(f: &[u8]) -> Header {
     let slots = (0..16)
         .map(|j| LobbyPlayer {
             r: EeScreensLobbyPlayerRecord {
-                kind: (hk(f, 30 + j) % 5) as u32,
+                kind: PlayerKind::from_number(hk(f, 30 + j) % 5),
                 loaded_type: (hk(f, 50 + j) % 5) as i32,
                 citizens: (1 + hk(f, 90 + j) % 20) as u32,
                 color: (hk(f, 110 + j) % 16) as u32,
@@ -137,7 +137,7 @@ fn player_text(p: &LobbyPlayer) -> String {
     let r = &p.r;
     format!(
         "{} {} '{}' {} {} {} {} {} {} {} {} {}",
-        r.kind,
+        r.kind as u32,
         r.loaded_type,
         s(&p.name),
         ping4(p),
@@ -156,7 +156,7 @@ fn print_player(what: &str, p: &LobbyPlayer) -> String {
     format!(
         "  {what} type {} loaded {} name '{}' ping {} slot {} color {} team {} citizens {} local {} ready {} \
          b36 {} engine {}",
-        r.kind,
+        r.kind as u32,
         r.loaded_type,
         s(&p.name),
         ping4(p),
@@ -342,28 +342,28 @@ impl World {
             _ => panic!("rule {which}"),
         }
     }
-    fn set_option(&mut self, option: u32, v: u32) {
-        let o = &mut self.options.r;
-        match option {
-            0 => o.load_type = v as u32,
-            1 => o.map_size = v as u32,
-            3 => o.resources = v as u32,
-            4 => o.epoch_start = v as i32 as i32,
-            5 => o.epoch_end = v as i32 as i32,
-            6 => o.unit_limit = v as u32,
-            7 => o.wonders = v as u32,
-            8 => o.variant = v as u32,
-            9 => o.difficulty = v as u32,
-            10 => o.speed = v as u32,
-            11 => o.record_games = v != 0,
-            12 => o.custom_civs = v != 0,
-            13 => o.reveal_map = v != 0,
-            14 => o.lock_teams = v != 0,
-            15 => o.lock_speed = v != 0,
-            16 => o.cheat_codes = v != 0,
-            17 => o.victory = v != 0,
-            _ => panic!("option {option}"),
-        }
+}
+
+fn set_option(o: &mut EeScreensLobbyOptionsRecord, option: u32, v: u32) {
+    match LobbyOption::from_number(option.into()) {
+        Some(LobbyOption::LoadType) => o.load_type = v,
+        Some(LobbyOption::MapSize) => o.map_size = v,
+        Some(LobbyOption::Resources) => o.resources = v,
+        Some(LobbyOption::EpochStart) => o.epoch_start = v as i32,
+        Some(LobbyOption::EpochEnd) => o.epoch_end = v as i32,
+        Some(LobbyOption::UnitLimit) => o.unit_limit = v,
+        Some(LobbyOption::Wonders) => o.wonders = v,
+        Some(LobbyOption::Variant) => o.variant = v,
+        Some(LobbyOption::Difficulty) => o.difficulty = v,
+        Some(LobbyOption::Speed) => o.speed = v,
+        Some(LobbyOption::RecordGames) => o.record_games = v != 0,
+        Some(LobbyOption::CustomCivs) => o.custom_civs = v != 0,
+        Some(LobbyOption::RevealMap) => o.reveal_map = v != 0,
+        Some(LobbyOption::LockTeams) => o.lock_teams = v != 0,
+        Some(LobbyOption::LockSpeed) => o.lock_speed = v != 0,
+        Some(LobbyOption::CheatCodes) => o.cheat_codes = v != 0,
+        Some(LobbyOption::Victory) => o.victory = v != 0,
+        other => panic!("option {option}: {other:?}"),
     }
 }
 
@@ -466,7 +466,7 @@ impl LobbyHost for World {
                 self.line(format!("  gameoption {} {} ''", a as i32, b as i32));
                 self.send();
             }
-            EE_SCREENS_GAME_LE_SET_OPTION => self.set_option(a, b),
+            EE_SCREENS_GAME_LE_SET_OPTION => set_option(&mut self.options.r, a, b),
             EE_SCREENS_GAME_LE_DIFFICULTY_LEVELS => self.levels = (a as i32, a as i32),
             EE_SCREENS_GAME_LE_DISCONNECT => self.line("  send 36 255 disconnect 0".into()),
             EE_SCREENS_GAME_LE_REMOVE_HOST => self.line("  postaction remove 254".into()),
@@ -592,8 +592,13 @@ impl LobbyHost for World {
             EE_SCREENS_TEXT_LE_OPEN_HEADER => return self.load(text, false, arg),
             EE_SCREENS_TEXT_LE_BOOT_QUESTION => {
                 let p = self.boot.clone().unwrap();
-                let line =
-                    format!("  question '{}' 1 slot {} type {} name '{}' 1 1", s(text), p.r.slot, p.r.kind, s(&p.name));
+                let line = format!(
+                    "  question '{}' 1 slot {} type {} name '{}' 1 1",
+                    s(text),
+                    p.r.slot,
+                    p.r.kind as u32,
+                    s(&p.name)
+                );
                 self.line(line);
                 self.question = Some(p);
             }
@@ -663,7 +668,7 @@ fn parse_player(w: &[String]) -> LobbyPlayer {
     let n = |i: usize| w[i].parse::<i64>().unwrap();
     LobbyPlayer {
         r: EeScreensLobbyPlayerRecord {
-            kind: n(0) as u32,
+            kind: PlayerKind::from_number(n(0) as u32),
             loaded_type: n(1) as i32,
             ping: n(3) as f32 / 4.0,
             slot: n(4) as u32,
@@ -746,7 +751,10 @@ fn act(w: &mut World, n: usize, action: &[String], sim_world: &mut ee_sim::World
         "open" => STATE.with(|s| lobby_open(w, s, sim_world)),
         "activate" => assert!(STATE.with(|s| dispatch(w, s, event_of(&action[1..].join(" ")), sim_world))),
         "updateplayer" => {
-            STATE.with(|s| update_player(w, s, action[1].parse().unwrap(), action[2].parse().unwrap(), sim_world))
+            // the recording's 8 is the whole row
+            let part = SlotField::from_number(action[2].parse().unwrap());
+            assert!(part.is_some() || action[2] == "8", "case {n}: part {}", action[2]);
+            STATE.with(|s| update_player(w, s, action[1].parse().unwrap(), part, sim_world))
         }
         "updateoptions" => update_game_options(w, sim_world),
         "updateform" => STATE.with(|s| update_form(w, s, sim_world)),
@@ -842,9 +850,9 @@ fn a_filtered_engine_line_sets_the_stored_choice() {
         players: vec![LobbyPlayer::default(); 16],
         ..Default::default()
     };
-    host.players[0].r.kind = LE_HUMAN;
+    host.players[0].r.kind = PlayerKind::Human;
     host.players[1].r.slot = 1;
-    host.players[1].r.kind = LE_COMPUTER;
+    host.players[1].r.kind = PlayerKind::Computer;
     let choice = Choice::Engine(crate::lobby::setup::Seat::new(1).unwrap());
     for (line, saved) in [(2, 3), (0, 0), (3, 0), (1, 1)] {
         host.selections.insert(choice.control(), line);
@@ -868,9 +876,9 @@ fn typed_setup_commands_match_legacy_lobby_effects() {
                 players: vec![LobbyPlayer::default(); 16],
                 ..Default::default()
             };
-            host.players[0].r.kind = LE_HUMAN;
+            host.players[0].r.kind = PlayerKind::Human;
             host.players[1].r.slot = 1;
-            host.players[1].r.kind = LE_COMPUTER;
+            host.players[1].r.kind = PlayerKind::Computer;
             host.players[1].r.color = 1;
             host.selections.insert(control, 1);
             host.checks.insert(control, true);

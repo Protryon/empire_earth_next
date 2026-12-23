@@ -7,7 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use ee_data::world_constants::EEWorldConstant;
-use ee_sim::app::options_fields::EeAppOptionsPlayerFields;
+use ee_sim::app::options_fields::{EeAppOptionsPlayerFields, PlayerKind};
 
 use crate::gamecpp::global_objects::with_lobby_options;
 
@@ -35,8 +35,8 @@ pub(crate) fn lobby_set_epoch_prehistoric(sim_world: &ee_sim::World) {
 pub(crate) fn lobby_set_variant(v: u32, sim_world: &ee_sim::World) {
     with_lobby_options(&sim_world.shared, |options| options.fields_mut().mVariant = v);
 }
-pub(crate) fn lobby_player_set_type(i: u32, v: u32, sim_world: &ee_sim::World) {
-    edit_slot(i, |slot| slot.mType = v, sim_world);
+pub(crate) fn lobby_player_set_type(i: u32, kind: PlayerKind, sim_world: &ee_sim::World) {
+    edit_slot(i, |slot| slot.set_kind(kind), sim_world);
 }
 pub(crate) fn lobby_player_set_slot(i: u32, v: u32, sim_world: &ee_sim::World) {
     edit_slot(i, |slot| slot.mSlot = v, sim_world);

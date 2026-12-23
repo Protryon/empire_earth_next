@@ -19,7 +19,7 @@ fn sample_snapshot() -> Snapshot {
     let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
     slots.push(PlayerSlot {
         slot: 0,
-        kind: 1,
+        kind: PlayerKind::Human,
         is_local: true,
         name: "Unknown".into(),
         type_selected: 0,
@@ -34,7 +34,7 @@ fn sample_snapshot() -> Snapshot {
     });
     slots.push(PlayerSlot {
         slot: 1,
-        kind: 0,
+        kind: PlayerKind::Computer,
         is_local: false,
         name: "Computer".into(),
         type_selected: 1,
@@ -50,7 +50,7 @@ fn sample_snapshot() -> Snapshot {
     for s in 2..VISIBLE_SLOTS {
         slots.push(PlayerSlot {
             slot: s,
-            kind: 4,
+            kind: PlayerKind::Closed,
             is_local: false,
             name: "Closed".into(),
             type_selected: 2,
@@ -246,7 +246,7 @@ impl LobbyHost for FakeLobbyHost {
         if index == 0 {
             LobbyPlayer {
                 r: EeScreensLobbyPlayerRecord {
-                    kind: 1,
+                    kind: PlayerKind::Human,
                     slot: 0,
                     color: 0,
                     team: 1,
@@ -259,7 +259,7 @@ impl LobbyHost for FakeLobbyHost {
         } else if index == 1 {
             LobbyPlayer {
                 r: EeScreensLobbyPlayerRecord {
-                    kind: 0,
+                    kind: PlayerKind::Computer,
                     slot: 1,
                     color: 1,
                     team: 2,
@@ -271,7 +271,12 @@ impl LobbyHost for FakeLobbyHost {
             }
         } else {
             LobbyPlayer {
-                r: EeScreensLobbyPlayerRecord { kind: 4, slot: index, citizens: 5, ..Default::default() },
+                r: EeScreensLobbyPlayerRecord {
+                    kind: PlayerKind::Closed,
+                    slot: index,
+                    citizens: 5,
+                    ..Default::default()
+                },
                 name: Vec::new(),
             }
         }
@@ -377,7 +382,7 @@ fn snapshot_reads_strings_options_and_slots_from_lobby_host() {
     assert_eq!(snap.slots.len(), VISIBLE_SLOTS);
     assert_eq!(snap.slots[0].name, "Caesar");
     assert!(snap.slots[0].is_local && snap.slots[0].show_color && !snap.slots[0].show_engine);
-    assert_eq!(snap.slots[1].kind, 0);
+    assert_eq!(snap.slots[1].kind, PlayerKind::Computer);
     assert!(!snap.slots[1].show_color && snap.slots[1].show_engine && snap.slots[1].engine == 1);
     assert!(!snap.slots[2].show_team && !snap.slots[2].show_citizens);
 

@@ -15,6 +15,7 @@ use super::super::{
     scenario_editor, scenario_intro, settings, single_player, splash, theme,
 };
 use crate::editor::editor_groups::EditorPage;
+use ee_sim::app::options_fields::PlayerKind;
 
 type AuditR = FontAuditRenderer<iced_tiny_skia::Renderer>;
 
@@ -197,7 +198,7 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
         _sim_world: &ee_sim::World,
     ) -> crate::lobby::lobby_form::LobbyPlayer {
         let mut p = crate::lobby::lobby_form::LobbyPlayer::default();
-        p.r.kind = if index == 0 { 1 } else { 0 };
+        p.r.kind = if index == 0 { PlayerKind::Human } else { PlayerKind::Computer };
         p.r.is_local = index == 0;
         p.r.citizens = 5;
         p.name = if index == 0 { b"Augustus".to_vec() } else { format!("CPU {}", index + 1).into_bytes() };

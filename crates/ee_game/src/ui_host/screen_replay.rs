@@ -10,6 +10,7 @@ use crate::menu::{
 };
 use crate::ui_host::game_cpp::Fake;
 use crate::ui_runtime::world_form::FormKey;
+use ee_sim::app::options_fields::{LobbyOption, SlotField};
 /// The original chat form installed an edit trigger and a hot key together.
 /// Live chat binds Enter to the navigation model in menus_ffi.
 #[cfg(test)]
@@ -22,6 +23,11 @@ fn replay_chat_keys(c: &mut crate::ui_host::game_cpp::Fake, form: Option<FormKey
     c.chat_set_enter_trigger(form, event);
     c.form_add_hot_key(form, key);
     c.hot_key_delete(key);
+}
+
+/// A recorded option's number.
+fn option(number: u32) -> LobbyOption {
+    LobbyOption::from_number(number.into()).expect("an option of the lobby")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -229,11 +235,12 @@ pub(crate) fn call(
         }
         EE_SCREENS_GAME_DELETE_WON => 0,
         EE_SCREENS_GAME_LE_PLAYER_INFO => {
-            le_player_info(c, PlayerInformation { field: a, slot: b, value: cc as i32 });
+            let field = SlotField::from_number(a.into()).expect("a slot's value");
+            le_player_info(c, PlayerInformation { field, slot: b, value: cc as i32 });
             0
         }
         EE_SCREENS_GAME_LE_SEND_OPTION => {
-            le_send_option(c, a as i32, b as i32);
+            le_send_option(c, option(a), b as i32);
             0
         }
         EE_SCREENS_GAME_LE_START_LOADING => {
@@ -337,7 +344,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_LE_SET_OPTION => {
-            le_set_option(c, a, b as i32, sim_world);
+            le_set_option(c, option(a), b as i32, sim_world);
             0
         }
         EE_SCREENS_GAME_LE_DISCONNECT => {
@@ -388,7 +395,7 @@ mod tests {
         run(&mut f, EE_SCREENS_GAME_MULTI, 0, 0, 0, sim_world);
         assert_eq!(
             f.calls(),
-            "sc_send_player_information(PlayerInformation { field: 1, slot: 2, value: -1 })\n\
+            "sc_send_player_information(PlayerInformation { field: Ping, slot: 2, value: -1 })\n\
              sc_send_start_loading(1, 7)\nsc_game_state_multiplayer(true)"
         );
     }
@@ -461,7 +468,7 @@ mod tests {
         assert_eq!(run(&mut f, EE_SCREENS_GAME_SCREEN_COUNT, 2, 0, 0, sim_world), Some(0));
         let mut f = Fake::default();
         run(&mut f, EE_SCREENS_GAME_LE_SET_OPTION, 3, u32::MAX, 0, sim_world);
-        assert_eq!(f.calls(), "lobby_set_option(3, -1)");
+        assert_eq!(f.calls(), "lobby_set_option(Resources, -1)");
         for op in [
             EE_SCREENS_OP_RESIZE_MENU,
             EE_SCREENS_OP_SRAND_TIME,

@@ -14,6 +14,7 @@ use crate::iced_ui::{nav::model_backed, ScreenId};
 use crate::menu::menus_ffi::{self, Form};
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, game_texts, game_view, texts_calls};
+use ee_sim::app::options_fields::{LobbyOption, SlotField};
 
 // The lobby's state, the UI thread's: a handler borrows it only around its own reads and writes, because the calls it
 // makes may run another handler.
@@ -160,7 +161,7 @@ fn screen_call(request: LobbyCall, sim_world: &mut ee_sim::World) -> u32 {
                 menus_ffi::on_model(screen, |m| m.list_selection_checked(control).unwrap_or(u32::MAX))
             });
         }
-        LobbyCall::Show { control, mode } => Form::model().on_top(|m| m.set_display_mode(control, mode)),
+        LobbyCall::Show { control, shown } => Form::model().on_top(|m| m.set_display_mode(control, shown.into())),
         LobbyCall::TriggerHere { control, trigger, event } => {
             if let Some(trigger) = Trigger::of(trigger.trigger()) {
                 Form::model().on_top(|m| m.set_trigger(control, trigger, event));
@@ -314,11 +315,11 @@ impl LobbyHost for LobbyFormHost {
     }
 }
 
-/// `LobbyUpdatePlayer`: the given parts (`LobbyShowPlayer`'s flags) of one slot's row.
-pub fn ee_screens_lobby_update_player(slot: i32, flags: i32, sim_world: &mut ee_sim::World) {
+/// `LobbyUpdatePlayer`: one slot's row, or the part of it that shows one value.
+pub fn ee_screens_lobby_update_player(slot: i32, part: Option<SlotField>, sim_world: &mut ee_sim::World) {
     on_model(
         LobbyFormHost::new(0),
-        |h, sim_world| with_form(|s| update_player(h, s, slot, flags, sim_world)),
+        |h, sim_world| with_form(|s| update_player(h, s, slot, part, sim_world)),
         sim_world,
     );
 }
@@ -336,30 +337,7 @@ pub fn ee_screens_lobby_update_form(sim_world: &mut ee_sim::World) {
     }
 }
 
-/// An option of the lobby's options (`EEMGameOptions`' numbers, `EE_SCREENS_OPTION_*`; 0 the load type, 17 the
-/// victory flag) set to `value` (the C++ `long`'s: truncated to `c_long`; a flag is set when non-zero).
-pub fn ee_screens_lobby_set_option(option: u32, value: i64, sim_world: &ee_sim::World) {
-    use crate::lobby::options::*;
-    let v = value as i32;
-    let on = v != 0;
-    crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |o| match option as i32 {
-        0 => o.mLoadType = v as u32,
-        EE_SCREENS_OPTION_MAP_SIZE => o.mMapSize = v as u32,
-        EE_SCREENS_OPTION_RESOURCES => o.mResources = v as u32,
-        EE_SCREENS_OPTION_EPOCH_START => o.mEpochStart = v,
-        EE_SCREENS_OPTION_EPOCH_END => o.mEpochEnd = v,
-        EE_SCREENS_OPTION_UNIT_LIMIT => o.mUnitLimit = v as u32,
-        EE_SCREENS_OPTION_WONDERS => o.mWondersForVictory = v as u32,
-        EE_SCREENS_OPTION_VARIANT => o.mVariant = v as u32,
-        EE_SCREENS_OPTION_DIFFICULTY => o.mDifficulty = v as u32,
-        EE_SCREENS_OPTION_SPEED => o.mGameSpeed = v as u32,
-        EE_SCREENS_OPTION_RECORD_GAMES => o.mRecordGames = on,
-        EE_SCREENS_OPTION_CUSTOM_CIVS => o.mAllowCustomCivs = on,
-        EE_SCREENS_OPTION_REVEAL_MAP => o.mRevealMap = on,
-        EE_SCREENS_OPTION_LOCK_TEAMS => o.mLockTeams = on,
-        EE_SCREENS_OPTION_LOCK_SPEED => o.mLockSpeed = on,
-        EE_SCREENS_OPTION_CHEAT_CODES => o.mCheatCodes = on,
-        17 => o.mVictory = on,
-        _ => {}
-    });
+/// An option of the lobby's options set.
+pub fn set_option(option: LobbyOption, value: i64, sim_world: &ee_sim::World) {
+    crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |o| option.set(o, value));
 }

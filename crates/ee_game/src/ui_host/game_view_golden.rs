@@ -12,6 +12,7 @@ use super::*;
 use crate::hud::hud_views::with_test_world;
 use crate::lobby::lobby_form::{EeScreensLobbyPlayerRecord, LobbyPlayer};
 use crate::ui_host::game_cpp::Fake;
+use ee_sim::app::options_fields::PlayerKind;
 
 /// A group's record as the driver printed it (only the group's fields are filled, the rest are 0), in its C layout.
 #[repr(C)]
@@ -221,7 +222,11 @@ impl Sample {
         let mut f = Fake::default();
         if let Some((kind, local, name)) = self.slots.get(&index) {
             f.answer("options_player", &[1]);
-            let r = EeScreensLobbyPlayerRecord { kind: *kind, is_local: *local, ..Default::default() };
+            let r = EeScreensLobbyPlayerRecord {
+                kind: PlayerKind::from_number(*kind),
+                is_local: *local,
+                ..Default::default()
+            };
             f.players.push_back(LobbyPlayer { r, name: name.clone() });
         }
         f
@@ -287,7 +292,7 @@ impl Sample {
                 // the driver's answer: the kind's low byte, the local flag above it
                 let slot = loading_slot(&mut self.slot(a), a, world);
                 let kind = self.slots.get(&a).map_or(0, |slot| slot.0 as u8);
-                assert_eq!(slot.kind, kind.into());
+                assert_eq!(slot.kind, PlayerKind::from_number(kind.into()));
                 u32::from(kind) | u32::from(slot.local) << 8
             }
             _ => return None,

@@ -158,8 +158,6 @@ pub enum ControlOp {
     Lines(u32),
     /// `DeleteLine`.
     DeleteLine { control: u32, line: u32 },
-    /// A type menu with no line to select.
-    None,
 }
 
 impl TryFrom<LobbyCall> for ControlOp {
@@ -167,7 +165,7 @@ impl TryFrom<LobbyCall> for ControlOp {
 
     fn try_from(request: LobbyCall) -> Result<Self, ()> {
         Ok(match request {
-            LobbyCall::Show { control, mode } => Self::Show { control, shown: mode != 0 },
+            LobbyCall::Show { control, shown } => Self::Show { control, shown },
             LobbyCall::Trigger { control, trigger, event, .. } | LobbyCall::TriggerHere { control, trigger, event } => {
                 Self::SetTrigger { control, trigger: trigger.trigger(), event }
             }
@@ -176,8 +174,7 @@ impl TryFrom<LobbyCall> for ControlOp {
             LobbyCall::SetCheckbox { control, checked } => Self::SetChecked { control, checked },
             LobbyCall::ComboClear(control) => Self::Clear(control),
             LobbyCall::ComboSelect { control, line } => Self::Pick { control, line },
-            LobbyCall::TypeSelect { control, line: Some(line) } => Self::Select { control, line },
-            LobbyCall::TypeSelect { line: None, .. } => Self::None,
+            LobbyCall::TypeSelect { control, line } => Self::Select { control, line },
             LobbyCall::ComboLines(control) => Self::Lines(control),
             LobbyCall::RemoveFirstLine(control) => Self::DeleteLine { control, line: 0 },
             _ => return Err(()),
@@ -206,7 +203,6 @@ impl TryFrom<(u32, [u32; 4])> for ControlOp {
             EE_SCREENS_OP_LE_TYPE_SELECT if b != 0 => ControlOp::Select { control: a, line: c },
             EE_SCREENS_OP_LE_COMBO_LINES => ControlOp::Lines(a),
             EE_SCREENS_OP_LE_COMBO_DELETE_LINE => ControlOp::DeleteLine { control: a, line: b },
-            EE_SCREENS_OP_LE_TYPE_SELECT => ControlOp::None,
             _ => return Err(()),
         })
     }
@@ -318,7 +314,6 @@ impl LobbyControls {
             }
             ControlOp::Lines(control) => return self.control(control).lines.len() as u32,
             ControlOp::DeleteLine { control, line } => self.control(control).delete(line),
-            ControlOp::None => {}
         }
         0
     }

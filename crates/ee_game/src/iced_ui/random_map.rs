@@ -22,8 +22,10 @@ use crate::lobby::lobby_form::{
     LE_FORM_LOBBY,
 };
 use crate::lobby::options::unit_limit_line;
+use crate::lobby::players::TypeMenu;
 pub use crate::lobby::setup::Command as Action;
 use crate::lobby::setup::{Choice, Flag, Seat};
+use ee_sim::app::options_fields::PlayerKind;
 
 /// Number of player rows shown on the Random Map Setup screen (`lobby.rs`: `slot < 8`).
 pub const VISIBLE_SLOTS: usize = Seat::COUNT;
@@ -302,7 +304,7 @@ impl ComboId {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlayerSlot {
     pub slot: usize,
-    pub kind: u32,
+    pub kind: PlayerKind,
     pub is_local: bool,
     pub name: String,
     pub type_selected: usize,
@@ -418,18 +420,13 @@ impl Snapshot {
         for slot in 0..VISIBLE_SLOTS {
             let p = host.player(EE_SCREENS_LE_SOURCE_LOBBY, slot as u32, sim_world);
             let kind = p.r.kind;
-            let type_selected = if kind == 3 {
-                0 // Open
-            } else if kind == 0 {
-                1 // Computer
-            } else {
-                2 // Closed
-            };
-            let show_team = kind == 1 || kind == 0;
-            let show_color = kind == 1;
-            let show_citizens = kind == 1 || kind == 0;
-            let show_engine = kind == 0;
-            let name = if p.r.is_local || kind == 1 {
+            let type_selected = TypeMenu::Free.line_of(kind) as usize;
+            let plays = matches!(kind, PlayerKind::Human | PlayerKind::Computer);
+            let show_team = plays;
+            let show_color = kind == PlayerKind::Human;
+            let show_citizens = plays;
+            let show_engine = kind == PlayerKind::Computer;
+            let name = if p.r.is_local || kind == PlayerKind::Human {
                 utf8(p.name)
             } else {
                 player_type_options.get(type_selected).cloned().unwrap_or_default()

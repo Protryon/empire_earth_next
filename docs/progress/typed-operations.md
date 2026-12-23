@@ -435,3 +435,19 @@ December 23, on `rust-ops2-next3`. A command button names the class it makes by 
 Eleven number forms had no caller left and are gone: `records::unit_handle_opt`, `unit_handle_opt_in`, `complex_of`, `complex_of_in`, `unit_player`, `unit_player_in`, `unit_class` and `uc_at_in`, `es_direct::current_player`, and the cursor's `target_handle` and `first_handle`. The twelve numbers `EE_SCREENS_CU_DO_*` and `EE_SCREENS_SU_DO_*` are gone too: the recorded cases use letters.
 
 Still numbers: `records::player_at`, `map::local_player` and `map::world_unit` (the frame setup and the live tests' driver call them), the players of `mf_label_player_color` and `mf_wonder_print`, the gate placement's class, the tech tree and the media handles.
+
+## Fifteenth round: the lobby's options and slots
+
+December 23, on `rust-lobby-consts`.
+
+| Was | Now |
+| --- | --- |
+| An option of the lobby as a number from 0 to 18, in three tables (the messages, the form, the saved game) | `ee_sim::app::options_fields::LobbyOption`, whose `set` is the one place that writes an option |
+| The value of a slot that a message or a redraw names, 0 to 6, and 8 for the whole row | `SlotField`, and `Option<SlotField>` for a redraw |
+| What a slot holds, 0 to 4 | `PlayerKind`. The options keep the saved number: `EeAppOptionsPlayerFields::kind` reads it, and `Unknown` stands for the ones past the list |
+| The rows of the setup: their type menus, the lines of a menu, the label's text, and pairs of 0 and 1 for a control and its label | `TypeMenu`, whose lines each name their kind, `SlotText`, `RowControl`, `Shown` |
+| How an option shows, what the game is made from, the messages of the start check | `OptionRow`, `GameSource`, `StartProblem` |
+| The loading screen's own copy of the kinds | `PlayerKind` |
+
+- The numbers of `LobbyOption`, `SlotField` and `PlayerKind` are sent or saved. Tests pin them.
+- `mLoadType` is still a number in the options and in `gamecpp`.

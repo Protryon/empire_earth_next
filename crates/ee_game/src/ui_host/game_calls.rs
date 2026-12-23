@@ -12,6 +12,7 @@ use crate::ui_host::game_cpp::{
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
+use ee_sim::app::options_fields::LobbyOption;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
     // the boot answered yes: the slot's client refused (the copy, reset)
@@ -565,7 +566,7 @@ pub(crate) fn le_player_info<C: Cpp + ?Sized>(c: &mut C, info: PlayerInformation
     c.sc_send_player_information(info);
 }
 
-pub(crate) fn le_send_option<C: Cpp + ?Sized>(c: &mut C, option: i32, value: i32) {
+pub(crate) fn le_send_option<C: Cpp + ?Sized>(c: &mut C, option: LobbyOption, value: i32) {
     c.sc_send_game_option(option, value);
 }
 
@@ -679,8 +680,13 @@ pub(crate) fn campaign_update_checksum<C: Cpp + ?Sized>(c: &mut C, sim_world: &m
     c.rc_campaign_update_checksum(sim_world);
 }
 
-pub(crate) fn le_set_option<C: Cpp + ?Sized>(c: &mut C, option: u32, value: i32, sim_world: &mut ee_sim::World) {
-    c.lobby_set_option(option, value as i64, sim_world);
+pub(crate) fn le_set_option<C: Cpp + ?Sized>(
+    c: &mut C,
+    option: LobbyOption,
+    value: i32,
+    sim_world: &mut ee_sim::World,
+) {
+    c.lobby_set_option(option, value.into(), sim_world);
 }
 
 pub(crate) fn le_disconnect<C: Cpp + ?Sized>(c: &mut C) {

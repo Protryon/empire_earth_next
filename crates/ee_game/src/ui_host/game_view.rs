@@ -175,7 +175,7 @@ pub(crate) fn loading_slot<C: Cpp + ?Sized>(c: &mut C, index: u32, world: &World
     if let Some(read) = begun {
         sgvw::record(read, &format!("V loading_slot {index} -> {} {}", slot.kind as u8, u32::from(slot.is_local)));
     }
-    SplashSlot { kind: (slot.kind as u8).into(), local: slot.is_local }
+    SplashSlot { kind: slot.kind, local: slot.is_local }
 }
 /// The colour of the player in a lobby slot.
 pub(crate) fn slot_colour<C: Cpp + ?Sized>(c: &mut C, index: u32, world: &World) -> [f32; 3] {

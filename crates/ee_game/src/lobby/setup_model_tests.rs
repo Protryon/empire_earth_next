@@ -61,8 +61,6 @@ fn checks_triggers_labels_and_the_drawing() {
     // not a control's op, not a control's text
     assert_eq!(op(&mut m, EE_SCREENS_GAME_IS_SERVER, 0, 0, 0, 0), None);
     assert_eq!(op(&mut m, EE_SCREENS_OP_ENTITY_INDEX, 0, 0, 0, 0), None);
-    // the type select without its select flag: nothing
-    assert_eq!(ControlOp::try_from((EE_SCREENS_OP_LE_TYPE_SELECT, [10, 0, 1, 0])), Ok(ControlOp::None));
     // a click fires the button's trigger
     op(&mut m, EE_SCREENS_OP_TRIGGER_HERE, 10, TRIGGER_BUTTON_UP, 0x1a0a, 0);
     m.click(10);
@@ -127,7 +125,7 @@ fn setup_commands_update_the_model_once_and_reject_stale_lines() {
 #[test]
 fn typed_model_operations_match_the_original_host_words() {
     let requests = [
-        LobbyCall::Show { control: TEAM, mode: 1 },
+        LobbyCall::Show { control: TEAM, shown: true },
         LobbyCall::TriggerHere { control: TEAM, trigger: Fire::Selection, event: EE_SCREENS_LE_TEAM },
         LobbyCall::Trigger { form: LE_FORM_LOBBY, control: TEAM, trigger: Fire::ButtonUp, event: EE_SCREENS_LE_TEAM },
         LobbyCall::HasTrigger { control: TEAM, trigger: Fire::RightUp },
@@ -135,8 +133,7 @@ fn typed_model_operations_match_the_original_host_words() {
         LobbyCall::SetCheckbox { control: 215, checked: true },
         LobbyCall::ComboClear(TEAM),
         LobbyCall::ComboSelect { control: TEAM, line: 3 },
-        LobbyCall::TypeSelect { control: TYPE, line: Some(2) },
-        LobbyCall::TypeSelect { control: TYPE, line: None },
+        LobbyCall::TypeSelect { control: TYPE, line: 2 },
         LobbyCall::ComboLines(TEAM),
         LobbyCall::RemoveFirstLine(TEAM),
         LobbyCall::IsServer,

@@ -11,6 +11,7 @@ use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::{QueuedDialog, UiSignal};
 use crate::ui_runtime::world_form::FormKey;
+use ee_sim::app::options_fields::SlotField;
 use ee_sim::World;
 
 /// The locks a message is handled under.
@@ -25,7 +26,11 @@ pub(crate) enum UiLock {
 /// What changed in the lobby.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LobbyUpdate {
-    Player { slot: i32, flags: i32 },
+    /// A slot's one value, or (`None`) its whole row.
+    Player {
+        slot: i32,
+        field: Option<SlotField>,
+    },
     Options,
     Form,
 }
