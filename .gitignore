@@ -1,5 +1,5 @@
 build/
-toolchain/
+/toolchain
 __pycache__/
 *.pyc
 # data/: the game's Data folder. data/db (tables and rules), data/lang (translations) and data/ai (the computer players'
