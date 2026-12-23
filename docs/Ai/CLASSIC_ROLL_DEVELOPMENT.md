@@ -1017,3 +1017,50 @@ income. Inspect attack and loss records as well. Only try
 a spending change if the idle army could plausibly train
 replacements from a resource that will finish saving
 before the slowest one. Treat all eight games as diagnosis.
+
+## Choosing a miner once a raid makes contact
+
+[An older trial](CLASSIC_MINE_RAIDS.md) preferred an exposed
+busy citizen within two tiles of a known gold or iron mine
+to another citizen up to six tiles closer. It changed four
+long games and rarely fired elsewhere. In one game the
+enemy lost more than 3,700 metal. In another it earned more
+than 4,200 extra. Test the same choice again. Keep route,
+recruitment, tower exclusions and all other target priorities
+unchanged. Apply it only to a raiding party in Copper or later.
+
+Use the four changed maps and original seats, 895 P1,
+898 P2, 899 P2 and 902 P2, this time with the hospital on
+both sides and playing from Prehistoric. Start with offsets
+0 and 5. If any order changes, add 1 and 10 to all four
+maps. Measure the first effect, target changes, citizen
+kills by the raid parties, victims working or recently
+working on metal, actual gold and iron deposits, the
+military cost, age timing and game outcomes. Keep the
+original map set intact even when there is no opportunity.
+Require identical gameplay on inactive rolls. Use the
+ordinary one-sided extensions. A fresh test will require a
+direct gain against enemy workers or their deliveries.
+
+## Test the job check on new maps
+
+On five selected maps with four offsets the job check
+raised the count of games with three full iron crews at
+the same time from six to 15. The gold count fell from
+17 to 13. Both metals gained deliveries at the shared
+cutoff. These totals may depend heavily on the selection.
+
+Test the unchanged `quarry` rule alongside `third`
+and the ordinary player on 1593–1600. Use offsets
+0, 5 and 10, P1 on remainders zero and one modulo four
+and P2 otherwise, through 150 minutes from Prehistoric.
+Keep the Copper opening check, common observation clocks
+and one-sided extensions. Test the number of new sites
+staffed, simultaneous full crews and deposits for both
+metals through the opening half hour and full games.
+Keep games that reach neither Copper nor the first diversion.
+Track the time and distance spent surveying, lost workers
+and military, the adjusted deposit lead, army left and
+Bronze. Use all four offsets on a separate 16-map set
+only if there is evidence of actual extra working mines or
+metal income. Check both seats before a general rollout.

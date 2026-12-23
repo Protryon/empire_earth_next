@@ -15,6 +15,7 @@ to its own [result tables](results/).
 * [Compare stronger and weaker Copper openings and test scouting by sea](CLASSIC_ROLL_GROWTH.md).
 * [Follow the Canine Scout from army duty to exploration](CLASSIC_SCOUT_HANDOFF.md).
 * [Check whether scouting close to home finds more metal](CLASSIC_SCOUT_ROUTE.md).
+* [Check for jobs at known mines before sending an explorer](CLASSIC_METAL_JOBS.md).
 * [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).
 * [Compare 90 seconds with three minutes before clearing the launch](CLASSIC_DOCK_TIMING.md).
 * [Check fishing launches on 128 fresh openings](CLASSIC_DOCK_FRESH.md).

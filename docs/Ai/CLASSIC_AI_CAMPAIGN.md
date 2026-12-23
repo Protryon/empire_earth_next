@@ -2,6 +2,11 @@
 
 ## Retesting close decisions
 
+On [five selected maps](CLASSIC_METAL_JOBS.md) a local survey
+with a check for open jobs lifted iron deliveries 31% across
+twenty games. Almost all the benefit came from surveying.
+Use fresh maps to check early gold and military losses.
+
 On [128 new openings](CLASSIC_DOCK_CLEARANCE.md) a
 three-minute wait identified three blocked docks. Every
 second boat arrived over 36 minutes earlier. One of the
