@@ -96,11 +96,15 @@ fn try_release_scene(owner: &crate::sim_world::WorldCell) -> bool {
 pub(crate) fn release_scene_and_wait(owner: &crate::sim_world::WorldCell) {
     let graphics = crate::rts::graphics::GraphicsId::current();
     let asked = graphics.is_some_and(|g| crate::rts::graphics::post_direct(g, 0x504, (0, 0)).is_ok());
-    super::render_to::post_queue_barrier_and_wait(graphics);
+    crate::rts::graphics::wait_for_queue();
     while asked && super::render_object::scene_initialised(owner) {
         ee_base::plat_core::time::sleep(1);
     }
 }
+
+/// A screenshot; the parameter is the capture's width.
+const MESSAGE_SCREENSHOT: u32 = 0x505;
+const MESSAGE_SCREENSHOT_WITHOUT_INTERFACE: u32 = 0x503;
 
 /// EEGraphics::HandleMessage: the game's graphics messages (the fades, the letterbox, the scene's start and
 /// release, the UI's redraw, a screenshot, the lock mode, the queue-done signal); the others RTSGraphics'.
@@ -138,57 +142,53 @@ pub fn ee_gamecpp_gfx_handle_message(
         }
         0x50b => crate::frame::request_redraw(),
         RESET_SCENE => g.scene_changes.push(SceneChange::Reset),
-        0x505 => screenshot(owner, g, p1, session),
+        MESSAGE_SCREENSHOT | MESSAGE_SCREENSHOT_WITHOUT_INTERFACE => {
+            let interface = message == MESSAGE_SCREENSHOT;
+            screenshot(owner, g, super::render_to::ScreenCapture { width: p1 as u32 as i32, interface }, session);
+        }
         0x501 => {}
         0x502 => g.lock_mode = p1 as i32,
-        0x50a => {
-            if let Some(done) = &g.signals.queue_done {
-                done.set();
-            }
-        }
+        crate::rts::graphics::MESSAGE_MARK => g.signals.marks.reach(p1),
         _ => crate::rts::graphics::handle_message(g, message, p1),
     }
 }
 
-/// EEGraphics::SaveScreenShot: the capture rendered into the first free file EE###.bmp (or .jpg), or
-/// EEPostGame-M-D-Y-###.jpg for the post-game map, then the capture signalled done. Call it with no World held: each
-/// frame's start reads it.
+/// EEGraphics::SaveScreenShot: the capture rendered into the first free file EE###.bmp (or .jpg). Call it with no World
+/// held: each frame's start reads it.
 fn screenshot(
     owner: &crate::sim_world::WorldCell,
     g: &mut GraphicsWorker,
-    id: usize,
+    capture: super::render_to::ScreenCapture,
     session: &ee_sim::world::game_hooks::SharedWorld,
 ) {
-    let Some(mut capture) = super::render_to::ScreenCapture::get(id) else { return };
     let file = super::OwnedSpec::new();
-    let t = super::time_of_day();
-    let now = [t.month, t.day, t.year, t.hour, t.minute, t.second];
-    let post_game = capture.post_game;
-    let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || post_game;
+    let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots);
     let extension = if jpg { "jpg" } else { "bmp" };
     let mut index: i32 = 0;
     loop {
-        let name = if post_game {
-            // TMTime: the month (0-based), the day, the year, ...
-            format!("EEPostGame-{}-{}-{}-{:03}.{}", now[0] + 1, now[1], now[2], index, extension)
-        } else {
-            format!("EE{:03}.{}", index, extension)
-        };
-        super::spec_set_file(file.handle(), name.as_bytes());
+        super::spec_set_file(file.handle(), format!("EE{index:03}.{extension}").as_bytes());
         index += 1;
         if file.handle().create() != Err(ee_base::fs::Error::AlreadyExists) {
             break;
         }
     }
     let frame = |interface| super::render_to::render_frame(g, interface);
-    if let Some(picture) = super::render_to::render_to(owner, &mut capture, session, frame) {
+    if let Some(picture) = super::render_to::render_to(owner, capture, session, frame) {
         use ee_render::openformats::screenshot::{save_screenshot, ScreenshotFormat};
-        let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;
         let format = if jpg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
         // a screenshot that cannot be written is skipped, as the original's
         let _ = file.handle().with(|file| save_screenshot(&picture, file, format));
     }
-    capture.complete();
+}
+
+/// The screen drawn once more and saved by the graphics thread, waited for. Call it with no World held.
+#[cfg(not(test))]
+pub(crate) fn save_screenshot_and_wait(width: i32, interface: bool) {
+    let message = if interface { MESSAGE_SCREENSHOT } else { MESSAGE_SCREENSHOT_WITHOUT_INTERFACE };
+    let Some(graphics) = crate::rts::graphics::GraphicsId::current() else { return };
+    if crate::rts::graphics::post_direct(graphics, message, (width as u32 as usize, 0)).is_ok() {
+        crate::rts::graphics::wait_for_queue();
+    }
 }
 
 #[cfg(test)]

@@ -102,23 +102,16 @@ pub(crate) fn mouse_set_position(position: Ge2DPoint) {
     crate::rts::mouse::with(|m| m.set_position(position));
 }
 
-/// `gMouse->Update()`.
-pub(crate) fn mouse_update() {
+/// `gISMouse->Refresh()` and `gMouse->Update()`.
+pub(crate) fn mouse_refresh_and_update() {
     #[cfg(not(test))]
-    crate::rts::ge_direct::mouse_update();
+    crate::rts::ge_direct::mouse_refresh_and_update();
 }
 
 /// `gISMouse->SetUseBufferedMovement(used)`.
 pub(crate) fn system_mouse_buffered(used: bool) {
     if let Some(m) = ee_base::input::system::mouse() {
         m.set_use_buffered_movement(used);
-    }
-}
-
-/// `gISMouse->Refresh()`.
-pub(crate) fn system_mouse_refresh() {
-    if let Some(m) = ee_base::input::system::mouse() {
-        m.refresh();
     }
 }
 
