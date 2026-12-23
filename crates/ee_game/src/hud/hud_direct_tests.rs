@@ -190,7 +190,7 @@ fn the_main_game_events_use_the_form_record() {
     assert_eq!(ui_state(key), MouseMode::Normal);
 }
 
-/// One pass of the mouse in `mode` on the main form `form`: whether the mode ended.
+/// One pass of the mouse in `mode` on the main form `form`, with a building selected: whether the mode ended.
 fn mode_ends(form: crate::ui_runtime::world_form::FormKey, mode: MouseMode, shift: bool, click: bool) -> bool {
     let scope = crate::sim_world::WorldScope::read();
     let mut call = head(&scope, "");
@@ -198,7 +198,8 @@ fn mode_ends(form: crate::ui_runtime::world_form::FormKey, mode: MouseMode, shif
     let mut fake = crate::ui_host::game_cpp::Fake::default();
     fake.answer("view_contains", &[1])
         .answer("map_shift_value", &[shift.into()])
-        .answer("mouse_left_just_pressed", &[click.into()]);
+        .answer("mouse_left_just_pressed", &[click.into()])
+        .answer("mf_first_selected", &[1]);
     let h = &mut crate::hud::main_form_calls::Host { c: &mut fake, rec: &mut call };
     crate::input::mouse_modes::mouse(h, mode, [100.0, 80.0], &mut ee_sim::World::new());
     fake.calls().contains("mf_set_ui_state")
