@@ -2,18 +2,56 @@
 
 ## Retesting close decisions
 
+[The loss audit](CLASSIC_TOWER_LOSSES.md) found that six of
+eight maps lost more military resources to towers later in
+the half-income trial. Soldiers previously sent on ordinary
+land attacks accounted for 13,050 of 22,435 extra tower
+losses. Three selected replays also exposed naval losses
+and a group whose defense moves never got a receipt.
+
+[The replacement trial on eight fresh maps](CLASSIC_EMERGENCY_TRAINING.md)
+saved 66 citizens in the ten minutes after the first order.
+Every map with a payment by the shared cutoff improved in
+that interval. By the cutoff the towns had lost 115 more
+citizens and 502 more military units. Only 144 of 947
+orders through this rule came with fewer than eight
+soldiers. Test an army limit and a threat check separately.
+
+[Holding 16 soldiers for another raid](CLASSIC_RAID_RETURN.md)
+cut three delays of 14–53 minutes to 51 seconds. All three
+new raids fled with zero hits. The combination with crew
+targeting won one extra game when timeouts were extended,
+but orders changed on only one of the four maps. Keep
+the ordinary transfers to the main land force.
+
+[Eight fresh metal maps](CLASSIC_METAL_SUPPLY.md) changed
+the case for sending another scout. The ordinary player
+staffed three iron mines together in 23 of 24 games. On
+two maps selected for high citizen losses, the more pressing
+question was why the town stopped training defenders. A
+frigate stayed in production at one dock for forty minutes
+and counted as a busy military queue for emergency training.
+
+[Preferring enemy mining crews](CLASSIC_RAID_CONTACT.md)
+won one extra game on four selected maps. Enemy iron and
+gold deposits fell by 6,718. On one roll the main army took
+just two returning raiders to fill requests. The next raid
+left in 51 seconds. On three other runs it took eight or nine
+of the same party and the next raid waited 14 to 53 minutes.
+Check the targeting on fresh maps.
+
 [Training from surplus income](CLASSIC_REPLACEMENT_TRAINING.md)
 helped a town with long gaps in its army queue. With a
 half-income limit on the purchase, the land force grew from
 105 to 159 soldiers across four rolls at minute 150. Citizen
 deaths fell from 194 to 157. Raids fell too, military losses
 cost more and by minute 300 the town had fewer workers. Test
-both spending limits on other maps with ordinary docks.
+the narrower rules against the same ordinary docks.
 
 On [five selected maps](CLASSIC_METAL_JOBS.md) a local survey
 with a check for open jobs lifted iron deliveries 31% across
 twenty games. Almost all the benefit came from surveying.
-Use fresh maps to check early gold and military losses.
+On fresh maps the same rule changed just one decision.
 
 On [128 new openings](CLASSIC_DOCK_CLEARANCE.md) a
 three-minute wait identified three blocked docks. Every

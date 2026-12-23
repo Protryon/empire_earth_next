@@ -1,0 +1,37 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1586,4 +1586,12 @@
+             g.deadline = view.time + REQUEST_MS
+             g.slots = part.slots
++            if not g.sea and not g.air and g.mission == 2 then
++                local choices = {}
++                for _, slot in ipairs(g.slots) do choices[#choices+1] = slot.c end
++                for k = 1, #choices, 5 do
++                    print(string.format("classic_lua party.need id=%d slots=%d k=%d classes=%s",
++                        g.id, #choices, k, table.concat(choices, ",", k, math.min(k+4, #choices))))
++                end
++            end
+             if #part.ids > 0 then
+                 G.add(mem, g, part.ids)
+@@ -1658,4 +1666,10 @@
+                 g.slots = keep
+                 if #ids > 0 then
++                    if not g.sea and not g.air then
++                        for k = 1, #ids, 20 do
++                            print(string.format("classic_lua party.filled id=%d mission=%d slots=%d n=%d k=%d ids=%s",
++                                g.id, g.mission, #keep, #ids, k, table.concat(ids, ",", k, math.min(k+19, #ids))))
++                        end
++                    end
+                     G.add(mem, g, ids)
+                 end
+@@ -4170,4 +4184,10 @@
+     end
+     a.raid_t = view.time
++    if view.era >= ERA.copper then
++        local home = G.role(a, "pool")
++        print(string.format("classic_lua party.pool id=%d available=%d min=%d next=%d threat=%d push=%d",
++            home and home.id or 0, home and #home.units or 0, o.min, a.next_raid or 0,
++            view.threat_strength, a.push_hold and 1 or 0))
++    end
+     local g = G.role(a, "raid")
+     if g ~= nil then
