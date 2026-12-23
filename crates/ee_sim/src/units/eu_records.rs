@@ -29,9 +29,9 @@ impl UnitEdit {
     pub(in crate::units) fn apply_in(self, w: &mut crate::World, unit: impl Into<rec::UnitRef>) {
         // Stage the new owner before assigning the slot, even during a reload.
         let owner = if let Self::Player(Some(handle)) = self {
-            w.player_id_of_addr(handle.raw()).or_else(|| {
+            w.player_id_of_addr(handle).or_else(|| {
                 let id = w.player_by_handle(handle)?.player_id()?;
-                w.stage_player(id, handle.raw());
+                w.stage_player(id, handle);
                 Some(id)
             })
         } else {

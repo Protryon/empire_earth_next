@@ -77,7 +77,7 @@ impl StatusHost for UnitStep<'_> {
         let (world, key, id, capture) = (&*self.world, self.key, self.id, self.capture);
         let unit = key.and_then(|k| world.units().get(k)).expect("a live unit");
         // A player can be staged during load. Resolve through the staged handle.
-        let owner = world.player_handle(unit.rts.mPlayer.expect("a unit's player"));
+        let owner = world.player_key(unit.rts.mPlayer.expect("a unit's player"));
         let no_vital = world.player_by_handle(owner).expect("a unit player").saved.mNumVitalBuildings < 1;
         let unit_type =
             unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| u64::from(c.fields.mUnitType));

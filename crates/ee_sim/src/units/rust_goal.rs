@@ -641,7 +641,7 @@ fn transport_kind(class: Option<&crate::world::view::ClassView>) -> i64 {
 
 /// `inUnit->mPlayer->IsHuman()` (a virtual: the unit utilities' host)
 pub(super) fn player_human_in(world: &crate::World, u: &crate::world::UnitView) -> bool {
-    u.player_in(world).is_some_and(|p| world.player_by_handle(p.handle()).is_some_and(crate::world::Player::is_human))
+    u.player_in(world).is_some_and(|p| world.player_by_handle(p.key()).is_some_and(crate::world::Player::is_human))
 }
 
 /// The squared 2D distance of the complex unit's location to a point, x first (`DistanceSquared2D`)
@@ -763,7 +763,7 @@ pub(super) fn build_unit_in(world: &crate::World, u: &crate::world::UnitView, ba
         f.is_tree = c.tree();
     }
     if let Some(p) = player {
-        f.human = world.player_by_handle(p.handle()).is_some_and(crate::world::Player::is_human);
+        f.human = world.player_by_handle(p.key()).is_some_and(crate::world::Player::is_human);
         f.instant_build = p.player().fields.mInstantBuild;
         f.computer = p.has_computer_player();
     }
@@ -989,7 +989,7 @@ pub(super) fn replacement_for(
         .units()
         .get_by_handle(unit)
         .and_then(|u| u.rts.mPlayer)
-        .and_then(|id| world.player_by_handle(world.player_handle(id)))
+        .and_then(|id| world.player_by_handle(world.player_key(id)))
         .map_or(0, |p| i64::from(p.rts.mPlayerID));
     Some(super::uu_body::Replacement { unit: Some(unit), class: Some(class), player })
 }
@@ -1038,7 +1038,10 @@ impl StorageRequest {
 impl StorageAction {
     fn after_release(world: &crate::World, u: &crate::world::UnitView, command: u32) -> Self {
         if matches!(command, ACTION_FIND_STORAGE | ACTION_FIND_NEW_STORAGE) && !player_human_in(world, u) {
-            if let Some(cp) = u.player_in(world).and_then(|p| world.player_by_handle(p.computer_player_handle())) {
+            if let Some(cp) = u
+                .player_in(world)
+                .and_then(|p| world.player_by_handle(PlayerHandle::from_u64(p.computer_player_handle())))
+            {
                 if let Some(group) =
                     cp.objects.mActiveGroup.filter(|&id| world.groups().get(id).is_some_and(|g| !g.units.is_empty()))
                 {

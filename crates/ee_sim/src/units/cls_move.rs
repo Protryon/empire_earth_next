@@ -1212,7 +1212,7 @@ impl crate::units::step::UnitStep<'_> {
             set_first_contact(&mut unit.complex, location);
             unit.rts.mPlayer
         });
-        let player = crate::units::rec::player_handle_in(self.world, owner);
+        let player = crate::units::rec::player_key_in(self.world, owner);
         let record = self.world.goals_mut().get_mut(goal);
         let b1d = record.as_ref().is_some_and(|g| g.b1d);
         let location_order = record.filter(|g| i32::from(g.kind) == MV_GOAL_LOCATION);
@@ -1230,7 +1230,7 @@ impl crate::units::step::UnitStep<'_> {
             .player_by_handle(player)
             .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Computer)
         {
-            PathOrigin::CheckAvoidance(crate::ids::PlayerHandle::from_u64(player))
+            PathOrigin::CheckAvoidance(player)
         } else {
             PathOrigin::Ready(self.finish_path_request(goal))
         };

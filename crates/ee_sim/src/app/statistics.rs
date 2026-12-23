@@ -7,6 +7,7 @@
 //! floats are the C++'s `float` and `double` steps in order; `UMFloatToLong` is `lrintf`. The random draws
 //! (`gPhysics->GetRandom`) are made in the C++'s order and count.
 
+use crate::ids::PlayerHandle;
 use crate::units::player_stats::{
     EeUnitsPlayerStats, EeUnitsStatsHistoryTail, EeUnitsStatsRecordTail, RecordContext, STATS_RECORD_CLEAR,
 };
@@ -105,7 +106,7 @@ pub struct PlayerScore {
 impl ScoreSheet {
     /// Slots follow the published RTS order, which can differ from the
     /// installed arena slots as an old world is being torn down.
-    pub fn capture(world: &crate::World, roster: &[u64], settings: ScoreSettings<'_>) -> Self {
+    pub fn capture(world: &crate::World, roster: &[PlayerHandle], settings: ScoreSettings<'_>) -> Self {
         let time = world.saved_physics().mGameTime as u32;
         let (players, slots) = roster
             .iter()
@@ -158,7 +159,7 @@ impl ScoreSheet {
 impl FinalScores {
     /// Resolve the roster again after the draws. Publish all slots before
     /// taking the archive copies. Generated play times belong only to those copies.
-    pub fn publish(self, world: &mut crate::World, roster: &[u64], archive: ArchiveSettings) -> ScoreHistory {
+    pub fn publish(self, world: &mut crate::World, roster: &[PlayerHandle], archive: ArchiveSettings) -> ScoreHistory {
         assert!(std::sync::Arc::ptr_eq(&self.session, &world.shared), "score session changed");
         assert_eq!(self.slots.len(), roster.len(), "score roster size changed");
         for (&handle, data) in roster.iter().zip(self.slots) {

@@ -622,7 +622,7 @@ impl Query {
                 return selected(other)
                     .and_then(|cls| {
                         let slot = usize::try_from(i64::from(cls.fields.mAirTrafficType) - 1).ok()?;
-                        let owner = world.player_by_handle(rec::player_handle_in(world, source()?.rts.mPlayer))?;
+                        let owner = world.player_by_handle(rec::player_key_in(world, source()?.rts.mPlayer))?;
                         let control = owner.objects.mAirTraffic.get(slot).copied().flatten()?;
                         let atc = world.atcs().get(control)?;
                         Some(i64::from(atc.max_cargo.wrapping_sub(atc.used_cargo)))
@@ -644,9 +644,9 @@ impl Query {
         let stats = || world.upgrade(crate::ids::StatsHandle::opt_u64(x.unit.mStats)).map(|s| &s.fields);
         let owner = || x.rts.mPlayer.and_then(|id| world.player(id));
         let other_owner = |handle| world.player(rec::unit_in(world, handle)?.rts.mPlayer?);
-        let explicit = |handle: Option<PlayerHandle>| world.player(world.player_id_of_addr(handle?.raw())?);
+        let explicit = |handle: Option<PlayerHandle>| world.player(world.player_id_of_addr(handle?)?);
         // Object/list queries also accept players staged during a load.
-        let registered = || owner().or_else(|| world.player_by_handle(world.player_handle(x.rts.mPlayer?)));
+        let registered = || owner().or_else(|| world.player_by_handle(world.player_key(x.rts.mPlayer?)));
         #[cfg(test)]
         let lists = || registered()?.lists.as_deref();
         let classes = |other| {

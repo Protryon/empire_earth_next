@@ -129,8 +129,7 @@ pub fn current_lead_unit_id(world: &crate::World) -> i64 {
     let Some(player) = usize::try_from(view.current_player_index())
         .ok()
         .and_then(|index| view.rts().get().mPlayers.get(index).copied())
-        .map(|handle| handle as u64)
-        .filter(|&handle| handle != 0)
+        .and_then(PlayerHandle::from_raw)
     else {
         return -1;
     };

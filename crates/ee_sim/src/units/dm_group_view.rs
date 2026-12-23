@@ -117,7 +117,7 @@ impl Records for crate::World {
             .is_some_and(|d| d.mKind == 4)
     }
     fn viewer(&self, player: u64) -> Viewer {
-        let p = self.player_id_of_addr(player as usize).and_then(|id| self.player(id));
+        let p = self.player_id_of_addr(crate::ids::PlayerHandle::from_u64(player)).and_then(|id| self.player(id));
         Viewer {
             id: p.map_or(0, |p| i64::from(p.raw_id())),
             saves: p.is_some_and(|p| p.rts.mSaveVisMap),

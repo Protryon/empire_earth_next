@@ -473,7 +473,7 @@ impl super::player::PlayerQuery for GateResearch {
         {
             return None;
         }
-        let owner = world.player_id_of_addr(PlayerHandle::opt_raw(player)).and_then(|id| world.player(id));
+        let owner = world.player_id_of_addr(player).and_then(|id| world.player(id));
         let tree = owner.and_then(|pl| pl.objects.mTechnologies);
         Some(tree.and_then(|t| world.tech().tree_get(t, T::kTechGateSpace as i32)))
     }
@@ -494,7 +494,7 @@ const UCA_FIGHTERS: [i32; 3] =
 
 /// Select a carrier fighter only if the player's technology is both available and allowed.
 pub(super) fn carrier_fighter(world: &crate::World, player: i32) -> Option<usize> {
-    let player = Roster::Slot(player as usize).resolve(world);
+    let player = Roster::Slot(player as usize).resolve_key(world);
     let tree = crate::tech::nodes::active_tree(world, player)?;
     let tech = world.tech();
     UCA_FIGHTERS.into_iter().find_map(|technology| {

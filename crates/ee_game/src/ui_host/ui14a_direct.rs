@@ -863,7 +863,7 @@ pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::Wo
     class.map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.fields.mClassEnum) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: crate::hud::resource::Resource, buy: bool, sim_world: &ee_sim::World) -> i64 {
-    let player = es_direct::current_player(sim_world);
+    let player = ee_sim::ids::PlayerHandle::from_raw(es_direct::current_player(sim_world));
     i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(sim_world, player, resource as i32, buy))
 }
 

@@ -32,7 +32,7 @@ impl super::NativePlayerState {
 /// keeps its own formation.
 fn copy_selection(world: &mut World, seat: PlayerId) -> Result<(), &'static str> {
     let player = world.player_key(seat).ok_or("missing native selection player")?;
-    let selected = world.selection_pair(player.raw_u64()).selected;
+    let selected = world.selection_pair(player).selected;
     if selected.and_then(|id| world.groups().get(id)).is_none_or(|g| !g.units.is_empty()) {
         return Err("expected empty native local selection");
     }

@@ -12,8 +12,7 @@ fn player_at(w: &World, index: u32) -> Option<&crate::world::Player> {
     let Some(header) = crate::world::WorldView::from_world(w) else {
         return w.player(crate::ids::PlayerId::from_index(index as usize)?);
     };
-    let handle = header.player(index as usize)?.handle();
-    w.player_by_handle(handle)
+    w.player_by_handle(header.player(index as usize)?.key())
 }
 
 /// Copy only IDs so the driver releases its borrow before writing the file.

@@ -210,7 +210,7 @@ fn projectile_input(
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return (GeTransformation::IDENTITY, None) };
     let transform = u.physical_model.location;
     let Some(launcher) = u.complex.mLauncherClass.and_then(|id| world.class(id)) else { return (transform, None) };
-    let player = crate::units::rec::player_handle_in(world, u.rts.mPlayer);
+    let player = crate::units::rec::player_key_in(world, u.rts.mPlayer);
     let stats = world
         .player_by_handle(player)
         .and_then(|p| p.objects.upgrades.get(launcher.fields.mUnitType as usize))

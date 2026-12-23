@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::{UnitKey, UnitRef};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
@@ -141,7 +141,13 @@ pub(crate) fn with_unit_class_in<R>(
 /// Resolves an `Option<PlayerId>` to its transitional `u64` handle (`0` when `None` or absent) in `w`.
 #[inline]
 pub(crate) fn player_handle_in(w: &crate::World, id: Option<crate::ids::PlayerId>) -> u64 {
-    id.map_or(0, |pid| w.player_handle(pid))
+    PlayerHandle::opt_u64(player_key_in(w, id))
+}
+
+/// The handle of the player in slot `id`, a staged one included; none for a unit without an owner.
+#[inline]
+pub(crate) fn player_key_in(w: &crate::World, id: Option<crate::ids::PlayerId>) -> Option<PlayerHandle> {
+    w.player_key(id?)
 }
 
 /// The handle of the class of the unit `handle`; none for a missing unit or one without a class.

@@ -147,7 +147,7 @@ pub(super) fn change_sphere(world: &mut crate::World, unit: UnitHandle, mode: i3
     };
     if let Some(roster) = crate::world::WorldView::from_world(world) {
         for i in 1..roster.num_players() {
-            if let Some(owner) = roster.player(i as usize).and_then(|player| world.player_by_handle(player.handle())) {
+            if let Some(owner) = roster.player(i as usize).and_then(|player| world.player_by_handle(player.key())) {
                 collect(owner);
             }
         }

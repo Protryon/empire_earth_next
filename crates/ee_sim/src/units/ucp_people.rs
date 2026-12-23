@@ -576,7 +576,7 @@ impl ConversionStep {
             && priest
                 .rts
                 .mPlayer
-                .and_then(|id| world.player_by_handle(world.player_handle(id)))
+                .and_then(|id| world.player_by_handle(world.player_key(id)))
                 .is_some_and(|p| has_adaptation(world, p));
         let input = EeCombatConversionIn {
             work_timer: priest.complex.mWorkTimer,

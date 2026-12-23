@@ -473,8 +473,7 @@ impl UnitHandle {
     }
 }
 
-/// What a player lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
-/// passes on. The integer forms go with the last `player: u64`.
+/// What a player lookup takes: a handle, or a handle that may be missing.
 pub trait PlayerKey: Copy {
     fn key(self) -> Option<PlayerHandle>;
 }
@@ -490,20 +489,6 @@ impl PlayerKey for Option<PlayerHandle> {
     #[inline]
     fn key(self) -> Option<PlayerHandle> {
         self
-    }
-}
-
-impl PlayerKey for u64 {
-    #[inline]
-    fn key(self) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(self)
-    }
-}
-
-impl PlayerKey for usize {
-    #[inline]
-    fn key(self) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self)
     }
 }
 

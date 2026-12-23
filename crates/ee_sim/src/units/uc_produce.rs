@@ -929,8 +929,7 @@ pub(crate) mod game {
             use crate::units::eu_more::UnitRecords;
             self.records.records(
                 |world| {
-                    let player =
-                        rec::player_handle_in(world, producer.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+                    let player = rec::player_key_in(world, producer.resolve(world).unit().and_then(|u| u.rts.mPlayer));
                     // Production records any computer cap recount before population.
                     // The original grants one extra slot for every product.
                     let limit = crate::cp::player_game::production_limit(world, player).wrapping_add(1);
