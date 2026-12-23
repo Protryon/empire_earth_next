@@ -647,6 +647,17 @@ fn texture_layers_are_a_trait_s_a_tag_s_or_every_player_s() {
 }
 
 #[test]
+fn a_trait_s_units_have_another_texture_with_layers_on_it() {
+    let lua = r##"ee.trait("Red", { tags = { "japan" },
+        retexture = { "Inf04 - Phalanx", "textures/red_phalanx", from = ee.epochs.bronze },
+        texture_layers = { "skin", color = "#8d5524", units = { "Inf04 - Phalanx" } } })"##;
+    let loaded = run_one("both", lua);
+    let [red] = &loaded.civilizations.traits[..] else { panic!("{:?}", loaded.log) };
+    let ([painted], [skin]) = (&red.retextures[..], &red.layers[..]) else { panic!("{red:?}") };
+    assert!(skin.units.contains(&painted.unit) && skin.epochs.len() > painted.epochs.len(), "{red:?}");
+}
+
+#[test]
 fn what_a_failed_or_a_cosmetic_mod_declares_is_not_there() {
     let trait_of = "ee.trait('A', { tags = { 'japan' }, replace_unit = { 'Inf04 - Phalanx', 'x04 Chinese Pikeman' } })";
     let mods = [

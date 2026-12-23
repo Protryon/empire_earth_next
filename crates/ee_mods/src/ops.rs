@@ -6,13 +6,13 @@
 use crate::civilizations::layer_name;
 use crate::database::UNITS;
 use crate::game::{Change, PlayerNumber, Resource};
-use crate::handlers::{CommandHandler, Handler};
+use crate::handlers::{CommandHandler, Event, Handler};
 use crate::kinds::{KindId, KINDS};
-use crate::script::{answer, answer_job, give, like, Args, GameCall, Handle, Job, Out, Session};
+use crate::script::{answer, answer_job, give, like, Args, Cause, GameCall, Handle, Job, Out, Session};
 use crate::table::Value;
 use crate::things::{Arg, Done, Key};
 use ee_data::mod_commands;
-use ee_data::mod_events::{Property, PropertyOf, ScriptValue, SimEvent};
+use ee_data::mod_events::{Property, PropertyOf, ScriptValue, ViewEvent};
 use ee_data::traits::LayerChoice;
 use ee_lua::{
     Callback, Context, Function, LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TNIL, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE,
@@ -29,13 +29,9 @@ pub const PROPERTIES_SET: Function = Function::new::<SetProperty>();
 pub const PROPERTY_GET: Function = Function::new::<InGame<PropertyGet>>();
 pub const PROPERTY_SET: Function = Function::new::<SetProperty>();
 
-/// The events of OpenEE64's that this game does not have: the interface's, the scenario editor's, the lobby's.
+/// The events of OpenEE64's that this game does not have: most are the scenario editor's.
 const NOT_YET: &[&str] = &[
-    "camera_follow_ends",
-    "camera_pitch",
     "can_buy_civ_attribute",
-    "can_gather",
-    "command_buttons",
     "editor_action",
     "editor_can_place",
     "editor_create_map",
@@ -56,13 +52,7 @@ const NOT_YET: &[&str] = &[
     "editor_units_closed",
     "editor_units_made",
     "editor_units_update",
-    "frame_shown",
-    "lobby_key_needed",
-    "production_number",
-    "selection_card",
-    "selection_card_number",
     "unit_limit_step",
-    "unit_opacity",
 ];
 
 /// `ee.on("unit_placed", function(unit) ... end)`
@@ -76,18 +66,20 @@ impl Callback for On {
             if !is_function {
                 return Err(format!("ee.on(\"{name}\"): the handler is a function"));
             }
-            if let Some(event) = SimEvent::find(&name) {
-                if event.is_question() && s.running().cosmetic {
+            if let Some(event) = Event::find(&name) {
+                if matches!(event, Event::Game(e) if e.is_question()) && s.running().cosmetic {
                     return Err(format!(
                         "ee.on(\"{name}\"): a cosmetic mod answers no question of the game's (Kind = simulation in its \
                          mod.ini for a mod that does)"
                     ));
                 }
-                s.say(&format!("listens for {name}"));
-                return Ok(Out::Whole(event as i64));
+                let never = event == Event::View(ViewEvent::LobbyKeyNeeded);
+                let never = if never { ", which this game never needs" } else { "" };
+                s.say(&format!("listens for {name}{never}"));
+                return Ok(Out::Whole(Event::all().position(|e| e == event).unwrap_or_default() as i64));
             }
             if !NOT_YET.contains(&name.as_str()) {
-                let known: Vec<_> = SimEvent::ALL.iter().map(|e| e.name()).collect();
+                let known: Vec<_> = Event::all().map(Event::name).collect();
                 return Err(format!("there is no event \"{name}\" (the events: {})", known.join(", ")));
             }
             if !s.skip_unsupported {
@@ -100,7 +92,7 @@ impl Callback for On {
         if l.type_of(-1) == LUA_TNIL {
             return 0;
         }
-        let event = SimEvent::ALL[l.to_integer(-1) as usize];
+        let Some(event) = Event::all().nth(l.to_integer(-1) as usize) else { return 0 };
         l.push_value(2);
         let function = l.ref_registry();
         let kept = answer(l, |s| {
@@ -187,8 +179,11 @@ macro_rules! game_ops {
 
 impl<'a> Job<'a> {
     fn in_game(&self, what: &str) -> Done<GameCall<'a>> {
-        self.game.ok_or_else(|| {
-            format!("{what} while the mod's scripts first run: it is a running game's, for the handler of an event")
+        self.game.ok_or_else(|| match self.session.borrow().cause {
+            None => {
+                format!("{what} while the mod's scripts first run: it is a running game's, for the handler of an event")
+            }
+            Some(cause) => format!("{what} in the handler of {}: no game runs", cause.name()),
         })
     }
 
@@ -208,9 +203,12 @@ impl<'a> Job<'a> {
         if game.changes {
             return Ok(());
         }
+        let why = match game.cause {
+            Cause::Event(Event::View(_)) => "that is of what this machine shows",
+            _ => "the interface asks that question too",
+        };
         Err(format!(
-            "{what} in the handler of {}: the interface asks that question too, so its handlers change nothing (the \
-             players' games would differ)",
+            "{what} in the handler of {}: {why}, so its handlers change nothing (the players' games would differ)",
             game.cause.name()
         ))
     }
