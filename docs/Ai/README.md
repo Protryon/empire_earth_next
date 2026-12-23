@@ -16,6 +16,7 @@ to its own [result tables](results/).
 * [Follow the Canine Scout from army duty to exploration](CLASSIC_SCOUT_HANDOFF.md).
 * [Check whether scouting close to home finds more metal](CLASSIC_SCOUT_ROUTE.md).
 * [Check for jobs at known mines before sending an explorer](CLASSIC_METAL_JOBS.md).
+* [Follow eight new maps from mine discovery through loss of production](CLASSIC_METAL_SUPPLY.md).
 * [Choose enemy mining crews and follow the raiders into their next group](CLASSIC_RAID_CONTACT.md).
 * [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).
 * [Compare 90 seconds with three minutes before clearing the launch](CLASSIC_DOCK_TIMING.md).

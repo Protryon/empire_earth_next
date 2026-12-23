@@ -1239,3 +1239,45 @@ Check whether faster dispatch simply repeats a retreat,
 whether the AI still protects its own workers and advances
 and whether the opponent actually loses metal or workers.
 A higher number of dispatches does not justify adoption.
+
+## Does the dock count as a land defender?
+
+On 1595 P2 offset five, a frigate appeared at the same dock
+in every production report from minute 109.76 to 150,
+with one accepted order. This counts as a busy military
+queue even if no soldiers are in training. When the town
+could not buy its requested unit, it also often had a free
+archery building and enough to pay for a different class.
+
+Run two separate pilots on 1593 P1 and 1595 P2, offsets
+zero, five and ten, using the frozen controls from the
+[metal study](CLASSIC_METAL_SUPPLY.md). Start in Prehistoric,
+follow through minute 150 and extend one-sided timeouts.
+Keep both players on ordinary rules through Copper. Check
+Bronze, where 49 of 52 observations with an idle land
+force, a stronger threat and an affordable unrequested
+alternative occurred.
+
+* In `landguard` apply the existing emergency budget only
+  when no land soldier is in production or waiting. Keep
+  every other check including the income protection, soldier
+  threshold and pending request. Ignore a warship or other
+  non-soldier for this decision only.
+* In `standin` retain normal emergency purchases. After all
+  regular orders, when outmatched with fewer than four in
+  the army, no land soldier in production or waiting and
+  pending requests for land troops that the available
+  buildings and budget cannot fill, allow a different regular
+  soldier from an idle producer. Use the ordinary budget,
+  reserve food for two citizens and choose the lowest total
+  price, then class name. Leave the original request alone.
+  Allow at most one at a time and respect population limits.
+
+Check the order that actually changed and whether the
+waiting force, class and price fit the rule. Count threats,
+land strength, empty iron sites, citizen and military losses,
+the adjusted deposit lead and the timing of the next age.
+Separate the first ten minutes of exposure from the later
+outcome. A queued unit can still be blocked from emerging.
+If a rule fires and produces real improvements for the
+defenders, check it on fresh maps before adoption.

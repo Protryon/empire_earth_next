@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4788,5 +4788,5 @@
+         local now = ai.techs{id=t.id}[1]
+         local cost = U.cost(name)
+-        local budget = U.can_afford(view, memory, cost, 1, name)
++        local budget = U.can_afford(view, memory, cost, 1, name, false, true)
+         local free = 0
+         local prod = U.producers(view, name, true)

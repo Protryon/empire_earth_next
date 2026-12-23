@@ -2,6 +2,14 @@
 
 ## Retesting close decisions
 
+[Eight fresh metal maps](CLASSIC_METAL_SUPPLY.md) changed
+the case for sending another scout. The ordinary player
+staffed three iron mines together in 23 of 24 games. On
+two maps selected for high citizen losses, the more pressing
+question was why the town stopped training defenders. A
+frigate stayed in production at one dock for forty minutes
+and counted as a busy military queue for emergency training.
+
 [Preferring enemy mining crews](CLASSIC_RAID_CONTACT.md)
 won one extra game on four selected maps. Enemy iron and
 gold deposits fell by 6,718. On one roll the main army took
@@ -21,7 +29,7 @@ both spending limits on other maps with ordinary docks.
 On [five selected maps](CLASSIC_METAL_JOBS.md) a local survey
 with a check for open jobs lifted iron deliveries 31% across
 twenty games. Almost all the benefit came from surveying.
-Use fresh maps to check early gold and military losses.
+On fresh maps the same rule changed just one decision.
 
 On [128 new openings](CLASSIC_DOCK_CLEARANCE.md) a
 three-minute wait identified three blocked docks. Every
