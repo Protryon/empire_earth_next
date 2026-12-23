@@ -48,6 +48,8 @@ pub mod status_button;
 pub(crate) mod status_button_calls;
 #[cfg(not(test))]
 mod status_button_ffi;
+pub mod unit_hack;
+pub(crate) mod unit_hack_calls;
 pub mod upgrade;
 pub(crate) mod upgrade_calls;
 #[cfg(not(test))]

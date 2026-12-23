@@ -82,7 +82,7 @@ impl Members<'_> {
                 Some(unit)
             }
             Self::Stance(id) => {
-                let unit = rec::complex_handle_in(world, member(world, id));
+                let unit = rec::complex_handle_in(world, crate::ids::UnitHandle::opt_u64(member(world, id)));
                 let player = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer).and_then(|id| world.player_key(id));
                 if index == 0 {
                     state.mGroup = Some(group_obj::new_active_group(world, player));
@@ -154,11 +154,15 @@ impl PatrolPhase {
                 let first = group_obj::unit_at(world, state.task_group(), 0);
                 let start = world.units().get_by_handle(first).map(|u| [u.rts.mTileX, u.rts.mTileY]);
                 let tile = patrol_start(start, require_on_map)?;
-                Some((patrol::group_in(world, state.mGroupGoal), tile.map(|v| v as f32), Self::Destination))
+                let route = patrol::group_in(world, state.mGroupGoal)?.to_raw();
+                Some((route, tile.map(|v| v as f32), Self::Destination))
             }
-            Self::Destination => Some((patrol::group_in(world, state.mGroupGoal), destination, Self::Register)),
+            Self::Destination => {
+                let route = patrol::group_in(world, state.mGroupGoal)?.to_raw();
+                Some((route, destination, Self::Register))
+            }
             Self::Register => {
-                let route = patrol::group_in(world, state.mGroupGoal);
+                let route = patrol::group_in(world, state.mGroupGoal)?.to_raw();
                 let leader = group_obj::unit_at(world, state.task_group(), 0);
                 patrol_group::register_route(world, UnitHandle::opt_u64(leader), route);
                 None
@@ -476,13 +480,16 @@ impl GroupTask {
         };
         let (seed, action) = match self {
             Self::Gather(id) => {
-                (Some(GoalSeed::Gather { resource: resolve(world, id), storage: 0 }), Action::kActionGatherResource)
+                (Some(GoalSeed::Gather { resource: resolve(world, id), storage: None }), Action::kActionGatherResource)
             }
             Self::Dropoff(id) => {
                 let storage = super::world_views::ScenarioUnit::PlayerBucket(id)
                     .complex_in(world)
                     .map_or(0, |(handle, _)| handle);
-                (Some(GoalSeed::Gather { resource: 0, storage }), Action::kActionDropoffResource)
+                (
+                    Some(GoalSeed::Gather { resource: None, storage: UnitHandle::from_u64(storage) }),
+                    Action::kActionDropoffResource,
+                )
             }
             Self::Explore => (Some(GoalSeed::Explore), Action::kActionFindUnexploredArea),
             Self::Move { point, forced } => (Some(location(point, forced)), Action::kActionPrepareToMove),
@@ -491,16 +498,13 @@ impl GroupTask {
             Self::Attack(id) => {
                 let first = group_obj::unit_at(world, state.task_group(), 0);
                 let target = resolve(world, id);
-                return Some(GoalPlan::attack(true, UnitHandle::opt_u64(first), target, false).stage(world));
+                return Some(GoalPlan::attack(true, first, target, false).stage(world));
             }
             Self::PatrolPoint(id) => {
                 let (unit, route) = super::world_views::ScenarioUnit::PlayerBucket(id)
                     .complex_in(world)
                     .and_then(|(handle, key)| {
-                        Some((
-                            handle,
-                            world.units().get(key)?.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw),
-                        ))
+                        Some((UnitHandle::from_u64(handle), world.units().get(key)?.complex.mPatrolGroup))
                     })
                     .unwrap_or_default();
                 return Some(GoalPlan::patrol_route(true, route, unit).stage(world));
@@ -791,7 +795,7 @@ mod tests {
         let mut state = EeScenarioRunState::default();
         state.mGroup = Some(group);
         assert!(GroupTask::Gather(saved).install(&mut world, &mut state, true).is_none());
-        assert_eq!(crate::units::gather::gather_units_in(&world, state.mGroupGoal), (unit, 0));
+        assert_eq!(crate::units::gather::gather_units_in(&world, state.mGroupGoal), (UnitHandle::from_u64(unit), None));
         world.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(unit).unwrap());
         let (goal, _) = GroupTask::Attack(saved).install(&mut world, &mut state, true).unwrap();
         assert_eq!(
@@ -852,9 +856,9 @@ mod tests {
             state.mGroupGoal
         };
         let gather = install(GroupTask::Gather(saved), Action::kActionGatherResource, &mut world);
-        assert_eq!(crate::units::gather::gather_units_in(&world, gather), (unit, 0));
+        assert_eq!(crate::units::gather::gather_units_in(&world, gather), (UnitHandle::from_u64(unit), None));
         let dropoff = install(GroupTask::Dropoff(saved), Action::kActionDropoffResource, &mut world);
-        assert_eq!(crate::units::gather::gather_units_in(&world, dropoff), (0, unit));
+        assert_eq!(crate::units::gather::gather_units_in(&world, dropoff), (None, UnitHandle::from_u64(unit)));
         assert_eq!(world.units().holders(id), Some(before + 2));
         let moved =
             install(GroupTask::Move { point: [3., 5.], forced: false }, Action::kActionPrepareToMove, &mut world);
@@ -887,7 +891,7 @@ mod tests {
         let holders = world.units().holders(id).unwrap();
         let (patrol, deferred) = GroupTask::PatrolPoint(saved).install(&mut world, &mut state, false).unwrap();
         assert!(deferred.is_none());
-        assert_eq!(crate::units::patrol::group_in(&world, patrol), route.to_raw());
+        assert_eq!(crate::units::patrol::group_in(&world, patrol), Some(route));
         assert_eq!(world.units().holders(id), Some(holders + 1));
         assert_eq!(world.groups().get(task).unwrap().goal, existing);
         assert_eq!(state.mGroupGoal, existing);
@@ -969,7 +973,7 @@ mod tests {
             let leader = GroupSlot::read(world, state.task_group(), 0);
             assert_eq!((leader.count, leader.id), (2, Some(18)));
             let other = goal_calls::empty_patrol_in(world, true);
-            let replacement = patrol::group_in(world, other);
+            let replacement = patrol::group_in(world, other).unwrap().to_raw();
             let body = world.goals_mut().take_kind_state(other).unwrap();
             let previous = world.goals_mut().replace_kind_state(state.mGroupGoal, Some(body)).unwrap();
             world.goals_mut().set_kind_state(other, previous);

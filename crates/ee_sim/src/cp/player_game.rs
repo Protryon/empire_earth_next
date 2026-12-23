@@ -1169,7 +1169,10 @@ impl GoalCallback {
                         owner,
                         g,
                         crate::units::rust_goal::GoalAction::Evaluate,
-                        (unit, ops::TRIGGER_AT_RENDEZVOUS as u32 as u64),
+                        crate::units::rust_goal::GoalArgs::Event(
+                            crate::ids::UnitHandle::from_u64(unit),
+                            ops::TRIGGER_AT_RENDEZVOUS as u32 as i64,
+                        ),
                         sim_world,
                     ) != 0
                     {
@@ -1178,7 +1181,7 @@ impl GoalCallback {
                             owner,
                             g,
                             crate::units::rust_goal::GoalAction::LoadFields,
-                            (0, 0),
+                            crate::units::rust_goal::GoalArgs::None,
                             &mut data,
                             sim_world,
                         );
@@ -1202,7 +1205,7 @@ impl GoalCallback {
                     owner,
                     g,
                     crate::units::rust_goal::GoalAction::UnloadFields,
-                    (0, 0),
+                    crate::units::rust_goal::GoalArgs::None,
                     &mut gio,
                     sim_world,
                 );
@@ -1217,7 +1220,7 @@ impl GoalCallback {
                     owner,
                     new,
                     crate::units::rust_goal::GoalAction::UnloadCanUnload,
-                    (0, 0),
+                    crate::units::rust_goal::GoalArgs::None,
                     sim_world,
                 ) != 0
                 {
@@ -1264,7 +1267,7 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
     });
     // The berth and its placement must refer to the same roster. Only
     // assigning the goal owner can call back into unit logic.
-    let berth = (Some(class.handle()), sorted[0].handle);
+    let berth = (Some(class.handle()), crate::ids::UnitHandle::from_u64(sorted[0].handle));
     let mut m = [[0.0f32; 4]; 4];
     for (i, row) in m.iter_mut().enumerate() {
         row[i] = 1.0;

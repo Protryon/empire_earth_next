@@ -360,6 +360,11 @@ fn quick_save_sets_the_destination_for_named_and_toolbar_actions() {
             fields.data.name = name.as_bytes().to_vec();
             fields.mIsLoad = load;
             let mut h = editor_script();
+            let quick_load = QuickLoad::of(&fields);
+            assert_eq!(quick_load.is_some(), load);
+            if let Some(quick_load) = quick_load {
+                quick_load.run(&mut h, &mut crate::sim_world::ReleasedWorld::new(crate::sim_world::cell()));
+            }
             Ga::new(&mut fields, &mut h).run(world);
             assert_eq!(h.names, [expected.as_bytes()]);
         }
@@ -474,19 +479,6 @@ fn the_load_text_the_paint_and_the_whole_action_run_their_parts() {
     Ga::new(&mut r, &mut h).free(sim_world);
     assert_eq!(h.calls, vec![EditorCall::WholeRun(action.clone()), EditorCall::WholeFree(action)]);
     assert!(r.mAction.is_none() && h.log.is_empty());
-}
-
-#[test]
-fn the_editor_undo_and_redo_run_the_lists_and_free_nothing() {
-    let sim_world = &mut ee_sim::World::new();
-    for (kind, undo) in [(ActionKind::EditorUndo, true), (ActionKind::EditorRedo, false)] {
-        let mut r = EeScreensGaFields::zeroed(kind);
-        let mut h = editor_script();
-        Ga::new(&mut r, &mut h).run(sim_world);
-        Ga::new(&mut r, &mut h).free(sim_world);
-        assert_eq!(h.calls, vec![if undo { EditorCall::Undo } else { EditorCall::Redo }]);
-        assert!(h.log.is_empty());
-    }
 }
 
 #[test]

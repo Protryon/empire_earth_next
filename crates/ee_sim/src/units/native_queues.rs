@@ -27,7 +27,7 @@ impl NativeOrder {
             Self::Location(_) | Self::Explore(_) => Ok(()),
             Self::Attack(a) if [a.target, a.attacker] == [None; 2] && a.saved.is_some() && a.convert <= 1 => Ok(()),
             Self::Build(b)
-                if matches!(b.target, Held::Saved(_)) && b.player == 0 && b.class.is_none() && b.node == 0 =>
+                if matches!(b.target, Held::Saved(_)) && b.player.is_none() && b.class.is_none() && b.node == 0 =>
             {
                 Ok(())
             }
@@ -164,7 +164,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
                     continue;
                 }
                 let handle = super::native_target(world, SavedUnitId::new(id), complex)?;
-                target.link(handle).apply_in(world.goals_mut(), goal);
+                target.link(UnitHandle::from_u64(handle)).apply_in(world.goals_mut(), goal);
                 crate::units::step::UnitStep::for_tick(world, handle)
                     .retain()
                     .ok_or("unresolved native gather target")?;
@@ -274,7 +274,7 @@ mod tests {
         let (owner, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let mut saved = orders();
         let NativeOrder::Gather(g) = &mut saved.queues[2].goals[1].1 else { panic!() };
-        g.resource = Held::Object(handle);
+        g.resource = Held::Object(UnitHandle::from_u64(handle).unwrap());
         assert_eq!(saved.stage_queues(&mut world, owner), Err("invalid saved goal links"));
         assert!(world.goals().is_empty());
         assert_eq!(world.units().get(owner).unwrap().goal_queue_count(), 0);
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!((attack.saved, attack.tile), (None, [8, 3]));
         let order = worker.owned_goal_queue(2).unwrap().goals[0];
         let GoalKind::Gather(gather) = world.goals().kind_state(order).unwrap() else { panic!() };
-        assert_eq!(gather.handles(), (attacker, victim));
+        assert_eq!(gather.handles(), (UnitHandle::from_u64(attacker), UnitHandle::from_u64(victim)));
         assert_eq!(world.units().holders(owner), Some(2));
         assert_eq!(world.units().holders(target), Some(3));
     }

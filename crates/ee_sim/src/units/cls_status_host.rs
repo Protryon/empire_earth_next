@@ -69,7 +69,11 @@ impl StatusHost for UnitStep<'_> {
     fn detected(&mut self, source: st::CloakSource, radius: f32) -> bool {
         let mut view = super::uu_cases::View(self.world);
         let peers = super::cls_building::BuildingHost::units_near(&mut view, source.position, radius);
-        peers.into_iter().any(|other| source.detector(view.0, other).is_some_and(|id| view.hostile(source.player, id)))
+        peers.into_iter().any(|other| {
+            source
+                .detector(view.0, other)
+                .is_some_and(|id| view.hostile(crate::ids::PlayerHandle::from_u64(source.player), id))
+        })
     }
     fn camouflage_start(&mut self) -> st::CamouflageStart {
         let (world, key, id, capture) = (&*self.world, self.key, self.id, self.capture);
@@ -175,7 +179,7 @@ impl StatusTick {
                         owner,
                         super::rust_goal::GoalAction::Location,
                         goal,
-                        0,
+                        None,
                         &mut target,
                         true,
                         sim_world,

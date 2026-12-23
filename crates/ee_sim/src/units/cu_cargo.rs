@@ -50,14 +50,14 @@ impl Placement {
     ) -> bool {
         let request = crate::units::uc_produce::FindPlacement {
             point: [0.; 3],
-            unit: UnitHandle::opt_u64(self.unit),
+            unit: self.unit,
             class: None,
             x: self.x,
             y: self.y,
             size: self.size,
             rings: self.rings,
             flags: [self.corners, self.include_center, self.face_point, self.linked],
-            target: 0,
+            target: None,
         };
         crate::units::uu_ffi::find_placement_of_in(owner, &request, matrix, sim_world)
     }
@@ -2165,7 +2165,7 @@ impl super::cu_records::RecordQuery for UnloadWalk {
         if let Some(cargo) = self.arrival {
             if Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_TELEPORTER {
                 #[cfg(not(test))]
-                let cargo = super::uu_cases::Attachment::capture(world, UnitHandle::opt_u64(cargo));
+                let cargo = super::uu_cases::Attachment::capture(world, cargo);
                 return UnloadAction::Arrival(cargo);
             }
         }
@@ -2635,7 +2635,7 @@ impl crate::units::cu_records::RecordQuery for BuildTarget {
             return None;
         }
         Some(match &goal.state {
-            crate::world::GoalKind::Build(b) => UnitHandle::from_u64(b.target()),
+            crate::world::GoalKind::Build(b) => b.target(),
             _ => None,
         })
     }

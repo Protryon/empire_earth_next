@@ -1,0 +1,54 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -895,5 +895,5 @@
+
+ -- one group's step
+-local function group_step(g, view, mem)
++local function group_step(g, view, mem, full_post)
+     local recs, cx, cy, str = members(g)
+     if #g.units == 0 then
+@@ -950,5 +950,12 @@
+         end
+     end
+-    local cands = candidates(g, cx, cy, g.task == "defend" and 6 or M.ENGAGE)
++    local radius = g.task == "defend" and 6 or M.ENGAGE
++    -- At its exact post a guard uses one search for both circles.
++    -- Include the whole assigned area even when it exceeds six tiles.
++    if full_post and g.task == "defend" and (g.role == "army" or g.role == "pool") and not g.sea
++        and cx == g.x and cy == g.y and g.radius > radius then
++        radius = g.radius
++    end
++    local cands = candidates(g, cx, cy, radius)
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then
+@@ -1098,5 +1105,6 @@
+ -- Exclude this call's one-off setup from the soft group cutoff. The Lua
+ -- host still charges every instruction against the hard limit.
+-function M.step(view, mem, setup)
++-- full_post opts into the full defence radius when a group is on its post.
++function M.step(view, mem, setup, full_post)
+     M.init(mem)
+     M.note_spots(mem)
+@@ -1105,5 +1113,5 @@
+     if (max == nil or #all <= max) and mem.step_used_k == nil then
+         for _, g in ipairs(all) do
+-            group_step(g, view, mem)
++            group_step(g, view, mem, full_post)
+         end
+     elseif #all > 0 then
+@@ -1117,5 +1125,5 @@
+                 break
+             end
+-            group_step(all[(first + k) % #all + 1], view, mem)
++            group_step(all[(first + k) % #all + 1], view, mem, full_post)
+             done = done + 1
+         end
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4762,5 +4762,5 @@
+     a.step_max = GROUPS_A_STEP
+     a.step_used_k = GROUPS_USED_K
+-    G.step(view, a, U.tree_work(view))
++    G.step(view, a, U.tree_work(view), view.era >= ERA.copper and not memory.t.deathmatch)
+     if tactics then
+         local all = G.all(a)

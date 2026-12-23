@@ -1,0 +1,8 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -966,4 +966,5 @@
+             if outside and not towers then
+                 towers = defences_near(tx, ty, M.LEASH_SCAN, 1)
++                if defended(towers, cx, cy) then towers = {} end
+             end
+             if outside and defended(towers, c.u.x, c.u.y) then

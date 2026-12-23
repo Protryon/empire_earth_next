@@ -520,9 +520,12 @@ impl PatrolRestore {
                     return Some(PatrolAction::Filter(group));
                 }
                 PatrolPhase::Goal { group, target } => {
-                    let goal = super::goal_obj::GoalSeed::PatrolRoute { group: target.patrol, target: target.point }
-                        .insert_in(world, true)
-                        .expect("a patrol accepts absent targets");
+                    let goal = super::goal_obj::GoalSeed::PatrolRoute {
+                        group: crate::ids::PatrolGroupId::from_raw(target.patrol),
+                        target: UnitHandle::from_u64(target.point),
+                    }
+                    .insert_in(world, true)
+                    .expect("a patrol accepts absent targets");
                     self.phase = PatrolPhase::Install { group, goal: Some(goal) };
                     // Filtering may have installed a goal. Its destructor
                     // must still see the old link and the new goal's holders.
@@ -1159,8 +1162,8 @@ impl PulseTargets {
                 let amount = world.tech().civ.power(super::player_units::POWER_EXPLORATION).map_or(0., |p| p.mAmount);
                 let id = super::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID);
                 let handle = super::uu_cases::world_unit_in(world, id);
-                if handle != 0 {
-                    units.push(handle);
+                if handle.is_some() {
+                    units.push(crate::ids::UnitHandle::opt_u64(handle));
                 }
                 amount
             }
@@ -1260,12 +1263,9 @@ impl MapRules for crate::World {
         if forbidden {
             if let Some(tree) = self.player_by_handle(player).and_then(|p| p.objects.mTechnologies) {
                 for tech in dock.technologies() {
-                    // An installed scenario may supply a partial tree. A missing
-                    // dock cannot be produced and needs no new technology node.
+                    // A scenario may supply a partial tree, and a mod may leave the space docks out.
                     if let Some(node) = self.tech().tree_get(tree, tech as i32) {
                         self.tech_mut().fields_mut(node).mIsAllowed = false;
-                    } else {
-                        assert!(self.standalone_match(), "the tree's tech node");
                     }
                 }
             }
@@ -2761,7 +2761,7 @@ fn restored_patrol_retains_its_point_before_replacing_a_goal_installed_by_filter
     );
     let goal = go::goal_of(&world, group);
     assert_ne!(goal, Some(old));
-    assert_eq!(super::patrol::group_in(&world, goal), route.to_raw());
+    assert_eq!(super::patrol::group_in(&world, goal), Some(route));
     let fields = go::active_group_fields(&world, group);
     assert_eq!(fields.mAction, ACTION_MOVE_TO_NEXT_PATROL_POINT);
     assert!(!fields.mIsQueued);

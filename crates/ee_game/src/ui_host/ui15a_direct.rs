@@ -786,6 +786,12 @@ pub(super) fn select_visible_type(
     crate::commands::game_actions_ffi::select_units(owner, lasso, &rect, mode as i32, unit_type, unit_id, sim_world);
 }
 
+/// The unit or tile (water too) under the screen point: its map point, `None` on a miss.
+pub(crate) fn uh_point(x: f32, y: f32, sim_world: &ee_sim::World) -> Option<Ge2DPoint> {
+    let pick = crate::gamecpp::utilities::point_unit_or_tile(Ge2DPoint { x, y }, true, sim_world);
+    pick.hit.then_some(Ge2DPoint { x: pick.position.x, y: pick.position.y })
+}
+
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 
 fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>, sim_world: &ee_sim::World) -> bool {
@@ -1592,14 +1598,13 @@ pub(crate) fn ug_physics_post(message: u64, owner: &crate::sim_world::WorldCell)
 // The original fixed-capacity append had no space for an extension.
 const DEFAULT_SCENARIO: &[u8] = b"ScenDefault";
 
-/// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\Scenarios\\"))`.
+/// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), UString("data\\Scenarios\\"))`.
 pub(crate) fn ug_save_scenario(sim_world: &mut ee_sim::World) -> i64 {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     persist_save::save_game(
         owner,
         DEFAULT_SCENARIO,
         ee_base::time::current_time() as u32,
-        true,
         b"data\\Scenarios\\",
         sim_world,
     ) as i64
@@ -1623,11 +1628,10 @@ pub(crate) fn ug_sim_run() -> bool {
 
 /// `EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\Scenarios\\"), 0)`.
 pub(crate) fn ug_load_scendefault(
-    sim_world: &mut ee_sim::World,
-    world_cell: &'static crate::sim_world::WorldCell,
+    world: &mut crate::sim_world::ReleasedWorld<'_>,
+    owner: &'static crate::sim_world::WorldCell,
 ) -> i64 {
-    persist_save::load_from_directory(DEFAULT_SCENARIO, true, true, b"data\\Scenarios\\", false, sim_world, world_cell)
-        as i64
+    persist_save::reload_from_directory(DEFAULT_SCENARIO, true, b"data\\Scenarios\\", world, owner) as i64
 }
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)

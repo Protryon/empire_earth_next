@@ -63,11 +63,6 @@ pub(crate) fn ui_swap_to_main_game(sim_world: &mut ee_sim::World) {
     crate::iced_ui::swap_toolkit_form(crate::ui_runtime::ui_objects::main_game_form(), sim_world);
 }
 
-/// `gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash))` (the splash form, 23).
-pub(crate) fn ui_swap_to_splash(sim_world: &mut ee_sim::World) {
-    crate::iced_ui::navigate(crate::iced_ui::FORM_SPLASH, true, sim_world);
-}
-
 /// `gUIManager->SwapForm(gUIManager->GetScenarioEditorForm())`.
 pub(crate) fn ui_swap_to_scenario_editor(sim_world: &mut ee_sim::World) {
     crate::iced_ui::swap_toolkit_form(crate::ui_runtime::ui_objects::editor_form(), sim_world);
@@ -131,20 +126,6 @@ pub(crate) fn system_mouse_refresh() {
 /// `&gWorld.mLobbyOptions.mPlayers[i]`.
 pub(crate) fn lobby_slot(i: i64, sim_world: &ee_sim::World) -> P {
     super::global_objects::opt_slot(records::lobby_options_ptr(&sim_world.shared), i as u32)
-}
-
-fn lobby_lock(sim_world: &ee_sim::World) -> P {
-    super::global_objects::options_lock(records::lobby_options_ptr(&sim_world.shared))
-}
-
-/// `gWorld.mLobbyOptions.mLock->ReadLock()`.
-pub(crate) fn lobby_read_lock(sim_world: &ee_sim::World) {
-    super::ts_lock(lobby_lock(sim_world)).read_lock();
-}
-
-/// `gWorld.mLobbyOptions.mLock->ReadUnlock()`.
-pub(crate) fn lobby_read_unlock(sim_world: &ee_sim::World) {
-    super::ts_lock(lobby_lock(sim_world)).read_unlock();
 }
 
 /// Hold the current server or client's selection lock until the selection sequence releases it.

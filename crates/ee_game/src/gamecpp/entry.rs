@@ -369,14 +369,14 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
         }
     };
     if opened == ENTRY_OK {
-        super::entry_options_write_lock(true, &sim_world.shared);
+        owner.lobby_lock.write_lock();
         super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr(&sim_world.shared), sim_world);
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mLoadType = 2);
         let map_type = super::records::world_handle(&sim_world.shared)
             + core::mem::offset_of!(gobj::WorldM, mLobbyOptions)
             + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &file_bytes);
-        super::entry_options_write_lock(false, &sim_world.shared);
+        owner.lobby_lock.write_unlock();
         crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = false);
         super::entry_new_server(owner);
         if let Some(s) = super::net::global().server {
@@ -405,28 +405,32 @@ pub fn ee_gamecpp_entry_parse_command_line(
     owner: &'static crate::sim_world::WorldCell,
     line: &[u8],
     session: &ee_sim::world::game_hooks::SharedWorld,
-    sim_world: &mut ee_sim::World,
+    world: &mut crate::sim_world::ReleasedWorld<'_>,
 ) -> bool {
     let commands = entry_commands(line);
     let mut result = true;
     for command in &commands {
         match command {
-            EntryCommand::Host(player, game) => host_or_join(ENTRY_HOST, player, game, None, sim_world, owner),
-            EntryCommand::JoinByIp(player, address, tries) => {
-                host_or_join(ENTRY_JOIN_BY_IP, player, address, Some(*tries), sim_world, owner)
+            EntryCommand::Host(player, game) => {
+                world.command(|sim_world| host_or_join(ENTRY_HOST, player, game, None, sim_world, owner));
             }
+            EntryCommand::JoinByIp(player, address, tries) => world.command(|sim_world| {
+                host_or_join(ENTRY_JOIN_BY_IP, player, address, Some(*tries), sim_world, owner);
+            }),
             EntryCommand::UpdateSavedGames => {
-                super::saved_games::ee_gamecpp_update_saved_games(owner, session, sim_world);
+                super::saved_games::ee_gamecpp_update_saved_games(owner, session, world);
                 result = false;
             }
-            EntryCommand::LoadGame(name) => load_game(owner, name, sim_world),
+            EntryCommand::LoadGame(name) => world.command(|sim_world| load_game(owner, name, sim_world)),
             EntryCommand::Balancer => {}
         }
     }
     if commands.is_empty() {
-        super::comm_delete(false);
-        start_client(None, owner);
-        push_main_menu(sim_world);
+        world.command(|sim_world| {
+            super::comm_delete(false);
+            start_client(None, owner);
+            push_main_menu(sim_world);
+        });
     }
     result
 }
@@ -572,9 +576,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                 if sim {
                     crate::sim_driver::ffi::ee_sim_driver_start(world); // TEST ONLY: the simulation driver's thread
                 }
-                if world.command(|sim_world| {
-                    ee_gamecpp_entry_parse_command_line(world, command_line.as_bytes(), &shared, sim_world)
-                }) {
+                let released = &mut crate::sim_world::ReleasedWorld::new(world);
+                if ee_gamecpp_entry_parse_command_line(world, command_line.as_bytes(), &shared, released) {
                     #[cfg(not(test))]
                     {
                         initialized = crate::ui_runtime::ui_game_ffi::ee_screens_ui_run() as i64 == ENTRY_OK;
@@ -583,7 +586,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                     {
                         initialized = false;
                     }
-                    world.command(|sim_world| super::startup::clear_game(world, sim_world));
+                    super::startup::clear_game(world, &mut crate::sim_world::ReleasedWorld::new(world));
                     shared.begin_shutdown();
                     ee_base::util::system::shutdown(initialized);
                     super::startup::release_data_path();

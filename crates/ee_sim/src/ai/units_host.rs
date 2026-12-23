@@ -36,7 +36,7 @@ pub(super) fn can_place(
     y: i32,
     sim_world: &crate::World,
 ) -> bool {
-    crate::units::uu_ffi::can_build_at(owner, me.0.raw_u64(), ty, [x, y], true, sim_world)
+    crate::units::uu_ffi::can_build_at(owner, Some(me.0), ty, [x, y], true, sim_world)
 }
 
 /// Map dimensions come from the continent manager. Its previous dimensions
@@ -86,7 +86,7 @@ pub(super) fn facts(
     if g.is_some() {
         f.has_goal = true;
         let mut place = [0.0f32; 3];
-        crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, g, 0, &mut place, true, sim_world);
+        crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, g, None, &mut place, true, sim_world);
         f.tx = ee_base::math::um::floor(place[0]) as i32;
         f.ty = ee_base::math::um::floor(place[1]) as i32;
     }
@@ -109,8 +109,7 @@ pub(super) fn facts(
             }
             f.held = own_id.is_some_and(|id| st.held.contains(&id));
             f.inside = u.complex_fields().mContainer.and_then(|id| units.get(id)).map(|v| v.rts.mUnitID as i32);
-            let target_u =
-                (target != 0).then(|| crate::ai::unit_id_in(w, target).and_then(|id| units.get(id))).flatten();
+            let target_u = target.and_then(|t| crate::ai::unit_id_in(w, t.raw_u64())).and_then(|id| units.get(id));
             let unbuilt = goal.is_build()
                 && u.command_type() == k::ACTION_WAIT_FOR_SITE
                 && target_u

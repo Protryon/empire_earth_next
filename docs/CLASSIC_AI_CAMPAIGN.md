@@ -1,5 +1,61 @@
 # Classic AI campaign
 
+## Guarding the full post
+
+From Copper, Classic's land guards now search their whole
+assigned radius when standing on the post. They could
+previously lose sight of a target on the last step home.
+In [32 paired starts](CLASSIC_GUARD_RANGE.md), citizen
+combat deaths fell from 1,612 to 1,335. Classic finished
+with 50 more workers, 160 more soldiers and 58,292 more
+deposits overall. The second set lost 59 workers from
+the final count despite fewer combat deaths. Outcomes
+were unchanged. Town attacks cost more troops and killed
+more enemy citizens. Limiting pursuits into [enemy tower
+range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
+map but cost 33 more citizen deaths across six starts.
+The pursuit limits remain experimental.
+
+## Simulator timing
+
+On [four late saves](CLASSIC_REPLAY_TIMING.md), `855379d01a`
+improved simulation throughput 1.63% over `340e483175`.
+Speed rose from 28.01× to 28.47× real time and average
+peak memory fell from 189 to 165 MiB. The last step from
+`41d8679e1e` alone cost 0.85% in simulation throughput.
+Earlier simulator changes helped 31.7% on two longer games
+from minute 45. All 372,208 communication checks matched
+across the six comparisons.
+
+## Attacking a working mine
+
+The [raid records](CLASSIC_MINE_RAIDS.md) found only two open
+mines with visible crews in 56 departures. Classic was already
+heading there in both cases. Sending parties to remembered
+crews reduced kills of current and recent miners from 28 to
+19. Giving a nearby miner priority during a fight turned one
+stalemate into an 85-minute win. It also delayed two wins.
+On eight further maps it changed no simulation checks through
+minute 105. Keep the ordinary targets.
+
+## Training with spare resources
+
+In one [town with idle Barracks](CLASSIC_ALTERNATIVE_TROOPS.md),
+all 181 requests needed gold. Asking for a different unit
+while protecting the next advance saved 29 citizens. The
+same policy turned another capped game into a loss. Waiting
+for four eligible observations still cost 17 citizens across
+six trials. Check the local matchup before changing orders.
+
+## Defenders during an age advance
+
+In nine towns under attack, [paying for reinforcements](CLASSIC_DEFENSE_FUNDING.md)
+out of the next age's reserve halved the observations without
+land troops and prevented 168 citizen combat deaths in total.
+One town lost 92 workers relative to the control and missed
+Bronze. A single purchase can fit recent income while a string
+of them exhausts the metal supply. Keep the reserve for now.
+
 ## Holding part of a raid at home
 
 When the army [sent 14 of 16 soldiers](CLASSIC_RAID_GUARD.md)
@@ -7,8 +63,12 @@ while fighting at home, the next party left five seconds after
 the first disbanded. Holding more soldiers delayed that town's
 defeat. In four other full replays, sending half after a recent
 hit on a nearby worker saved 40 citizens in combat. One map
-accounted for the gain. Waiting for every group to finish
-moving also let enemy workers escape.
+accounted for the gain. In a fresh 32-seat comparison from
+Prehistoric, sending half saved 66 by minute 150. On 908 P2,
+the opponent had 39 extra workers by then. By minute 210
+the town lost 211 extra citizens in combat. Holding back a
+quarter cost 339 extra lives on that map. Keep the ordinary
+launch sizes and test how far the guard chases.
 
 ## Two berry bushes at one drop site
 

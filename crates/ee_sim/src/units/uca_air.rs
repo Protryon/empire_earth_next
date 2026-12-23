@@ -62,7 +62,7 @@ impl FlightOrder {
         let state = world.goals().kind_state(goal);
         let target = match state {
             Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
-            Some(crate::world::GoalKind::Patrol(route)) => route.target_handle(),
+            Some(crate::world::GoalKind::Patrol(route)) => UnitHandle::opt_u64(route.target_handle()),
             _ => 0,
         };
         let destination = super::rec::unit_and_class_in(world, target);
@@ -1020,14 +1020,14 @@ pub(crate) mod game {
     /// Position and executable command come from the same live plane.
     pub(crate) fn depart(queries: crate::units::unit_queries::ActionQueries<'_>, sim_world: &mut crate::World) {
         if let Some(plan) = queries.inspect_link(|world, plane| DeparturePlan::read(world, plane?), sim_world) {
-            let plane = crate::units::uu_body::game::convert(
-                queries.owner,
-                UnitHandle::opt_u64(queries.unit),
-                0,
-                false,
+            let plane = crate::units::uu_body::game::convert(queries.owner, queries.unit, 0, false, sim_world);
+            fly_off_map(
+                &mut Game::for_owner(queries.owner),
+                queries.class,
+                UnitHandle::opt_u64(plane),
+                plan,
                 sim_world,
             );
-            fly_off_map(&mut Game::for_owner(queries.owner), queries.class, plane, plan, sim_world);
         }
     }
 }

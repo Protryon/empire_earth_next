@@ -215,8 +215,8 @@ These can hang, because the other thread may itself need the World:
 |---|---|---|
 | `ui_runtime/ui_game.rs` `stop_physics`, from `load_saved_game`, `restart_game`, `cancel_game` and `close_scenario_editor` | the physics thread to stop its timer | a tick that waits for the World never reaches the message. `dispatch_queued` stops physics outside the World for 0x410, 0x411 and 0x412 only. The lane `rust-ops3` is fixing the load |
 | `gamecpp/startup.rs` `clear_game`, at the end of the program | the same | the physics thread stops only here if the UI loop ended during a game |
-| `gamecpp/startup.rs` `clear_game`, `gamecpp/persist_save.rs` `reload_saved_game`, `ui_game.rs` `leave_map_to` and `finish_exit` | the preloader's queue | `ee_preload_wait_for_queue` lets go of the frame gate but not of the store's mutex, so a queued load that needs the World waits for this thread |
-| `gamecpp/persist_save.rs` `unmute` | one rendered frame (`wait_render_now`) | the frame needs the World's facts first. Known, and left alone on request |
+| `gamecpp/startup.rs` `clear_game`, `gamecpp/persist_save.rs` `reload_saved_game`, `ui_game.rs` `leave_map_to` and `finish_exit` | the preloader's queue | `ee_preload_wait_for_queue` lets go of the frame gate but not of the store's mutex, so a queued load that needs the World waits for this thread. **Fixed 2026-12-23:** the wait takes a `ReleasedWorld` |
+| `gamecpp/persist_save.rs` `unmute` | one rendered frame (`wait_render_now`) | the frame needs the World's facts first. **Fixed 2026-12-23:** waited for after the reload, with the World let go |
 
 These end by themselves, and hold up every other user of the World until then:
 

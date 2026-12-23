@@ -29,7 +29,13 @@ pub(super) fn step_goal_in(
     unit: u64,
     sim_world: &mut crate::World,
 ) {
-    goal_obj::invoke_in(owner, goal, crate::units::rust_goal::GoalAction::Step, (unit, 0), sim_world);
+    goal_obj::invoke_in(
+        owner,
+        goal,
+        crate::units::rust_goal::GoalAction::Step,
+        crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit)),
+        sim_world,
+    );
 }
 
 pub(super) fn goal_location_in(
@@ -38,7 +44,14 @@ pub(super) fn goal_location_in(
     sim_world: &mut crate::World,
 ) -> [f32; 3] {
     let mut io = EeUnitsGoalIo::default();
-    goal_obj::invoke_io_in(owner, goal, crate::units::rust_goal::GoalAction::Location, (0, 0), &mut io, sim_world);
+    goal_obj::invoke_io_in(
+        owner,
+        goal,
+        crate::units::rust_goal::GoalAction::Location,
+        crate::units::rust_goal::GoalArgs::None,
+        &mut io,
+        sim_world,
+    );
     [io.f[0], io.f[1], io.f[2]]
 }
 
@@ -55,7 +68,7 @@ pub(super) fn destination_in(
         owner,
         goal,
         crate::units::rust_goal::GoalAction::Destination,
-        (unit, 0),
+        crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit)),
         &mut io,
         sim_world,
     );
@@ -68,7 +81,13 @@ pub(super) fn set_attack_target_in(
     enemy: u64,
     sim_world: &mut crate::World,
 ) {
-    goal_obj::invoke_in(owner, goal, crate::units::rust_goal::GoalAction::SetTarget, (enemy, 0), sim_world);
+    goal_obj::invoke_in(
+        owner,
+        goal,
+        crate::units::rust_goal::GoalAction::SetTarget,
+        crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(enemy)),
+        sim_world,
+    );
 }
 
 pub(super) fn new_location_in(
@@ -105,7 +124,13 @@ pub(super) fn goal_action_in(
     goal: GoalId,
     sim_world: &mut crate::World,
 ) -> i32 {
-    goal_obj::invoke_in(owner, goal, crate::units::rust_goal::GoalAction::StartAction, (0, 0), sim_world) as i32
+    goal_obj::invoke_in(
+        owner,
+        goal,
+        crate::units::rust_goal::GoalAction::StartAction,
+        crate::units::rust_goal::GoalArgs::None,
+        sim_world,
+    ) as i32
 }
 
 pub(super) fn attack_ground_goal_in(
@@ -216,7 +241,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             },
             sim_world,
         )?;
-        Some((goal, search.map(|prepared| prepared.map_or(0, |s| s.run(self.records.owner, unit, sim_world)))))
+        Some((
+            goal,
+            (search.map(|prepared| {
+                prepared.and_then(|s| s.run(self.records.owner, crate::ids::UnitHandle::from_u64(unit), sim_world))
+            }))
+            .map(crate::ids::UnitHandle::opt_u64),
+        ))
     }
     fn set_attack_target(&mut self, goal: Option<GoalId>, enemy: u64, sim_world: &mut crate::World) {
         set_attack_target_in(self.records.owner, goal, enemy, sim_world);

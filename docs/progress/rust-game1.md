@@ -1,7 +1,7 @@
 # The locks and statics of ee_game (lane rust-game1)
 
-Goal: fewer process-wide locks in `ee_game`, because every lock is a chance of a deadlock. Read on `d4fec742cd`.
-Everything about hangs below was found by reading. None of them was reproduced.
+Goal: fewer process-wide locks in `ee_game`, because every lock is a chance of a deadlock. First read on `d4fec742cd`.
+The hangs in the table were found by reading, and none of them was reproduced. The one under "A hang this lane made" was.
 
 ## Counts
 
@@ -9,10 +9,11 @@ Everything about hangs below was found by reading. None of them was reproduced.
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 116 | 48 | 25 | 55 |
-| This lane's directories | 10 | 11 | 6 | 26 |
+| All of ee_game | 72 | 43 | 26 | 52 |
+| `gamecpp` | 25 | 4 | 5 | 4 |
+| The first seven directories below | 8 | 11 | 6 | 24 |
 
-This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
+The first seven directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
 ## The big locks
 
@@ -36,16 +37,28 @@ This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `l
 | 2 | UI thread, the World: `comm_delete` in `clear_game`, `delete_communications`, `delete_session`, `become_client`, `saved_games.rs`, `entry.rs`, and `session::abandon` in `lobby_launch.rs` | the network threads to end (`stop_threads`, no time limit) | their callbacks take the World: `handle_message`, `handle_connection_lost`, `handle_start_game`, `process_system_message`, `filter_player_input`. One message in work at that moment is enough |
 | 3 | **Fixed.** The physics thread, the World: `server_remove` of a player who left without being booted (`ee_sim` `netmsg/session.rs`) | the tick lock | the server's send thread, which holds the tick lock for a whole tick and takes the World to deliver the tick to the host itself (`send_communications_tick`, `mm().send`, `process_system_message`); also a disconnection notice. One player leaving a host's game while a tick is delivered was enough. The removal runs inside a physics tick, so it cannot take the tick lock first: it takes none now, and the message manager's own lock guards the slot |
 | 4 | UI thread, the World: `pause_graphics` (`ui_calls.rs`, `startup.rs`), `resume_graphics` (`server.rs`, `ui_objects_ffi.rs`), `load_main_screen` (`message.rs`), the queue barrier in `clear_game` and `EE_SCREENS_UG_OP_RELEASE_SCENE`; `editor_whole_ffi.rs` `pause` lets go of the gate but not of the store | the graphics thread to answer a message | it handles its queue in order, and 0x504 (release the scene, posted by the loader) and 0x505 (screenshot) take the World. If one is queued ahead, the answer never comes. `sim-no-locks.md` says these waits end by themselves: only without such a message |
-| 5 | Quit (`startup.rs` `stop_workers`), the World | the loader, the graphics thread and the music thread to end | the loader runs `owner.command`; the graphics thread as in 4; the music thread reads the epoch with `owner.inspect` when it starts a song |
+| 5 | **Fixed.** Quit (`startup.rs` `stop_workers`), the World | the loader, the graphics thread and the music thread to end | the loader runs `owner.command`; the graphics thread as in 4; the music thread reads the epoch with `owner.inspect` when it starts a song |
 | 6 | UI thread, the World: `stop_physics`, `clear_game` | the physics thread to stop its timer | in `sim-no-locks.md`; the branch `rust-load-hang` fixes the UI's part |
-| 7 | UI thread, the store: `ee_preload_wait_for_queue` | the loader's queue | in `sim-no-locks.md` |
-| 8 | `persist_save.rs` `unmute`, the World | one rendered frame | in `sim-no-locks.md` |
-| 9 | `ActionBorrow::take` (`game_actions_cpp_host.rs`), perhaps the World | another thread to give an action back | only if two threads run one action; no such case found |
+| 7 | **Fixed.** UI thread, the store: `ee_preload_wait_for_queue` | the loader's queue | in `sim-no-locks.md` |
+| 8 | **Fixed.** `persist_save.rs` `unmute`, the World | one rendered frame | in `sim-no-locks.md` |
+| 9 | **Fixed.** `ActionBorrow::take` (`game_actions_cpp_host.rs`), perhaps the World | another thread to give an action back | only if two threads ran one action; no such case found. It is refused at once now |
 | 10 | A scripted editor step (EE-SIM), the World: `drain_editor_queue` | the editor's loader | its jobs run `owner.command`. Test driver only |
 
 One cure fits most of these: the wait takes a `ReleasedWorld` (branch `rust-load-hang`), so that a wait inside an edit
 does not compile. For 1 there should be no wait at all: the graphics thread can finish and drop the request itself.
 For 6 there is a second cure on the physics side: a thread waiting for the gate that also sees its stop request.
+
+### A hang this lane made, and what it teaches
+
+411a9adb91 put the frame's render lists and its pools under one lock. The fill of a render unit has the pools, and from
+there it reports a selected unit and the unit under the mouse to the lists. The graphics thread waited for itself with
+the World in hand, and every other thread waited for the World. All windowed games stopped at their first frame; no
+unit test and no headless game fills a render unit, so all of them passed. It never left the lane's branch.
+
+- Before two locks become one, look for a call from inside the first to the second: through a host or callback trait too.
+- A lock that lends its data to a closure belongs in a `Record` (`gamecpp/record.rs`): a thread that comes back to it
+  panics with the record's name instead of waiting. The frame's lists use it now.
+- A slice that touches drawing needs a windowed game (`posix_game.py --exercise random-game`) before it is sent.
 
 ### Holds up others, but ends
 
@@ -57,7 +70,7 @@ For 6 there is a second cure on the physics side: a thread waiting for the gate 
 | `lobby_launch.rs` `pump`, `PHASE` | nothing now: the UI thread owns the launch, the `lobby-launch` thread answers by a channel |
 | `protocol_live.rs` and `lan_protocol_live.rs` `with` | nothing now: only the UI thread has the lobby services |
 | `lobby/shell.rs` `help_state`, `SHELL` | nothing now: the shell is the UI thread's |
-| the renderer, the graphics system | a frame, with the store (`frame_starting`), the lobby lock and `MAILBOX` taken inside. Nothing that holds the store or the lobby lock may ask for the graphics system |
+| the renderer, the graphics system | a frame, with the store (`frame_starting`) and `MAILBOX` taken inside. Nothing that holds the store may ask for the graphics system |
 
 ### Nested, in one order everywhere it was read
 
@@ -86,7 +99,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `RUNTIME` | `iced_ui/runtime.rs` | G (thread local) | - | stays |
 | `THEME`, `ONCE` | `iced_ui/theme.rs` | any | - | stay: set once |
 | `SENDER` | `rts/graphics.rs` | all | one post | stays until the renderer has an owner every caller can reach |
-| `RECORDS` | `rts/graphics.rs` | G, few reads by UI | nothing | next: the graphics thread owns its state, the UI's new surface comes by message. Waits for rust-dx1-land and rust-ops2's screenshot flag, which change the same functions |
+| (gone) `RECORDS` | `rts/graphics.rs` | - | - | done: the graphics thread owns its `GraphicsWorker`. The others post messages and share only its signals (pause, events). The frame lock mode is a field of the worker, no atomic |
 | `REDRAW` | `rts/graphics.rs` | main, G | - | stays: one flag |
 | `ON_GRAPHICS_THREAD` | `rts/graphics.rs` | thread local | - | stays: guards a wait of G for itself |
 | `GRID_MODE` | `rts/render_objects.rs` | UI, G | - | stays: one flag from the editor to the renderer |
@@ -94,11 +107,11 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `MIN_X`, `MIN_Y`, `TILE_SIZE` | `rts/mouse.rs`, `rts/map.rs` | - | - | done: fields of the mouse and of the map |
 | `REPORTED` | `rts/units.rs` | P | - | stays: one log line |
 | `AFTER_TICK` | `rts/physics.rs` | P | - | stays: set once by EE-SIM |
-| `ACTIONS` | `commands/runtime.rs` | all | one push or pop | the posted queue stays (a message queue). Its undo and redo lists, two locks inside it, are always empty: no action is undoable, and nothing posts `EditorUndo` or `EditorRedo`. Whether the editor gets an undo is the owner's decision; without one they can go, with their recorded test |
+| `ACTIONS` | `commands/runtime.rs` | all | one push or pop | the posted queue stays (a message queue): one lock, not three. Its undo and redo lists are gone (the owner's decision of 2026-12-22): they were always empty |
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | - | stay: two numbers, no lock |
 | `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | - | stay |
 | `SHELL` | `lobby/shell.rs` | thread local, UI | - | done: no lock. It has `WIDTH` and `HEIGHT` now |
-| `LOCK` | `lobby/shell.rs` | UI, G | the game's scene, or its showing | keeps the lobby from opening in the middle of a scene; G can read `SHOWN` once a frame instead. Goes with `RECORDS`: both are in `render()` |
+| (gone) `LOCK` | `lobby/shell.rs` | - | - | done: it kept the lobby from opening in the middle of a scene. The graphics thread reads `SHOWN` before it draws and before it shows the frame |
 | `LOBBY` | `lobby/lobby_form_ffi.rs` | thread local, UI | - | done: no lock |
 | `STRINGS` | `lobby/strings.rs` | any | - | stays: set once |
 | `DRIVER` | `sim_driver` | driver, UI, P | - | stays: set once. `FIRST` is a field of it now, and it has three locks fewer (`chosen`, `game_index`, `left_game`) |
@@ -130,18 +143,26 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 |---|---|---|---|
 | `GATE`, `LOCK_READY` | `sim_world.rs` | all | the gate stays until nobody but P reads the World; `COUNTS` with it |
 | `COPY` (frame), `REDRAW` | `frame.rs` | UI, G | goes when G draws only from snapshots |
-| the 9 `RecordLock`s and the records they guard, `WEATHER`, `NAMES`, `RECORDS` | `gamecpp/global_objects.rs` | UI, P, network | settings: a published `Arc`; world records and options: fields of the session. The largest single gain |
+| `SETTINGS`, `STATE`, `STATE_CHECKSUMS`, `ENVIRONMENTS`, `TEXTS`, `OPTIONS`, `CALAMITIES` | `gamecpp/global_objects.rs` | UI, P, network | done: one lock for a family of records, not a lock beside a guarded table; readers get copies |
+| `WORLD_RTS`, `WORLD_FIELDS` | same | UI, P, network | done (sim-no-locks): plain fields of the `World`, and `RecordLock` is gone |
+| `WEATHER`, `NAMES`, `RECORDS` | same | UI, P, network | fields of the session |
 | `CLASSES`, `FUNCTORS` | same | P, UI | rows of the session's calamity table |
-| `ACTIONS`, `AVAILABLE`, `RETIRED` | `gamecpp/game_actions_cpp_host.rs` | UI, P, ScenEdit | an action moved into its message, so no table and no wait (hang 9) |
+| `REGISTRY` | `gamecpp/game_actions_cpp_host.rs` | UI, P, ScenEdit | done: one lock for the table, no condition variable. An action that another thread uses is refused, not waited for (hang 9) |
 | `CAPTURES` | `gamecpp/render_to.rs` | UI, G | the request carried by its message (hang 1) |
-| `SESSIONS`, `CHUNKS`, `mrecord::RECORDS`, `netrecord::RECORDS` | `gamecpp`, `lle` | UI, P, network | sessions stay for now; messages owned by their queues |
+| `SESSIONS`, `mrecord::RECORDS`, `netrecord::RECORDS` | `gamecpp`, `lle` | UI, P, network | sessions stay for now; messages owned by their queues |
 | `MANAGER` | `gamecpp/music_io.rs` | UI, P, music | commands by a channel; the epoch sent with the song (hang 5) |
 | `STATE` | `preload.rs` | UI, loader | stays: the loader's queue |
 | `MEDIA_LOCK`, `MEDIA_CATALOGS`, `TABLE`, `MUSIC` | `preload_media.rs` | UI, P, loader | the catalogs belong to the session; the lock stays with the loader |
-| `TABLES_LOCK`, `TERRAINS`, `TERRAIN_AMBIENT`, `TERRAIN_COLORS`, `CLIFFS` | `gamecpp/db_media.rs` | UI, G, loader | tables published once loaded |
-| `LISTS`, `POOLS`, `SNAPSHOT`, `LINKS`, `MANAGERS`, `GAME_VIEWPORT`, `CURRENT`, `DISPLAY` | `gamecpp` render objects, `rast.rs` | G, few by UI | owned by the render objects; the viewport published |
-| `PICKER`, `SECTION` | `gamecpp/picker.rs` | UI, G | the pick from the frame's published lists |
-| `HEIGHTS`, `DATA_PATH`, `GAME_WINDOW`, `LOCKS`, `LISTS` (`state.rs`), `MISSING`, `UPDATE_EVENTS`, `START_EVENTS` | `gamecpp` | mostly UI | owned state |
+| `TABLES`, `MEDIA_STEP` | `gamecpp/db_media.rs` | UI, G, loader | done: the four tables under one lock; the other orders the loading of their media |
+| `FRAME` | `gamecpp/ro_lists.rs` | G, few by UI | done: the frame's lists and pools in one `Record` |
+| `SNAPSHOT`, `RU_UNIT_PANEL_ACTIVE` | `gamecpp/ro_views.rs`, `ro_units.rs` | G | done: a field of the graphics thread's `GraphicsWorker`, handed to each pass. The frame's camera is part of the renderer's `SceneState`, so the raster table asks no callback for it |
+| `LINKS`, `MANAGERS`, `GAME_VIEWPORT`, `CURRENT`, `DISPLAY` | `gamecpp` render objects, `rast.rs` | G, few by UI | owned by the render objects; the viewport published |
+| `PICKER` | `gamecpp/picker.rs` | UI, G | one lock now; later the pick from the frame's published lists |
+| (gone) `LOCKS` | `gamecpp/session_objs.rs` | - | done: the lobby's options have one lock, a field of the `WorldCell`. The World comes first; under the options lock nothing asks for it. The staged game needs none: both its users have the World to write |
+| (gone) `CHUNKS`, `TYPES` | `gamecpp/persistent.rs` | - | done: a save's chunks are plain values, owned by the load that reads them. The calamity helper a load leaves behind is `World::calamity_helpers` |
+| (gone) `LISTS` | `gamecpp/state.rs` | - | done: `World::staged_roster` |
+| (gone) `UPDATE_EVENTS`, `START_EVENTS` | `gamecpp/calamity_capture.rs` | - | done: a field of the session's `OrderCapture` |
+| `HEIGHTS`, `DATA_PATH`, `GAME_WINDOW` | `gamecpp` | mostly UI | stay for now: held for one copy each |
 | `FORMS`, `STATE`, `EVENTS`, `MANAGER`, `UI`, `SCREENS_UI_EVENT_STATE` | `ui_runtime` | UI; P and others post events | the forms are UI state; an event is owned by its message |
 | `LIVE`, `HOT_KEYS`, `STATE` (`cu_direct.rs`), `GRABS`, `EDITOR_TOOLS` | `input` | UI | UI state |
 | the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
@@ -159,6 +180,6 @@ The first counts, on `d4fec742cd`: 143, 59, 25, 46 for all of ee_game, and 37, 2
 
 1. Done: `lobby_launch.rs`, no lock across network calls, the launch owned by the UI.
 2. Done: `protocol_live.rs`, `lan_protocol_live.rs`, `shell.rs`, no file read or second lock under theirs. `LAUNCHER` is gone.
-3. `rts/graphics.rs` `RECORDS`, after rust-ops2's change to the graphics thread is in. The mouse's two and `TILE_SIZE` are done.
+3. Done: `rts/graphics.rs` `RECORDS`, the mouse's two, `TILE_SIZE`.
 4. The UI-only ones: `ui_host/scratch`, `ui15a_direct.rs`, the scroll velocity.
 5. In `gamecpp`, once it is free: the record locks, the actions' table.

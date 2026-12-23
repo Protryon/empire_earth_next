@@ -1,18 +1,16 @@
 use super::*;
-use crate::units::rust_goal::GoalAction;
+use crate::ids::{PatrolGroupId, PlayerHandle, UnitHandle};
+use crate::units::rust_goal::{GoalAction, GoalArgs};
 
 // units by id: 7 -> 0x700, 8 -> 0x800; a complex unit 0x1700 and a player 0x2700 for each
-fn unit(id: u32) -> u64 {
-    match id {
-        7 | 8 => u64::from(id) << 8,
-        _ => 0,
-    }
+fn unit(id: u32) -> Option<UnitHandle> {
+    matches!(id, 7 | 8).then(|| UnitHandle::fixture((id as usize) << 8))
 }
-fn complex_of(u: u64) -> u64 {
-    u + 0x1000
+fn complex_of(u: UnitHandle) -> Option<UnitHandle> {
+    UnitHandle::from_raw(u.raw() + 0x1000)
 }
-fn player_of(u: u64) -> u64 {
-    u + 0x2000
+fn player_of(u: UnitHandle) -> Option<PlayerHandle> {
+    PlayerHandle::from_raw(u.raw() + 0x2000)
 }
 fn plan_of(spec: &EeGoalSpec) -> Option<GoalPlan> {
     plan(spec, &unit, &complex_of, &player_of)
@@ -21,12 +19,14 @@ fn plan_of(spec: &EeGoalSpec) -> Option<GoalPlan> {
 #[test]
 fn explore_patrol_and_ground() {
     let s = EeGoalSpec::Explore { b1c: true };
-    assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_EXPLORE, true, GoalAction::NewExplore, 0, 0)));
+    assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_EXPLORE, true, GoalAction::NewExplore, GoalArgs::None)));
     let s = EeGoalSpec::Patrol { b1c: false };
-    assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_PATROL, false, GoalAction::PatrolNewEmpty, 0, 0)));
-    let s = EeGoalSpec::PatrolRoute { route: crate::units::host::PatrolRef(0x5000), target: 8, b1c: false };
+    assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_PATROL, false, GoalAction::PatrolNewEmpty, GoalArgs::None)));
+    let route = PatrolGroupId::from_parts(5, 1);
+    let s = EeGoalSpec::PatrolRoute { route: crate::units::host::PatrolRef(route.to_raw()), target: 8, b1c: false };
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.kind, p.op, p.a, p.b), (GOAL_PATROL, GoalAction::NewPatrol, 0x5000, 0x800));
+    assert_eq!((p.kind, p.op), (GOAL_PATROL, GoalAction::NewPatrol));
+    assert_eq!(p.args, GoalArgs::Route { group: Some(route), point: unit(8) });
     let s = EeGoalSpec::AttackGround { point: [1.5, 2.5, 3.5], b1c: false };
     let p = plan_of(&s).unwrap();
     assert_eq!((p.kind, p.op, p.f), (GOAL_ATTACK_GROUND, GoalAction::NewGround, [1.5, 2.5, 3.5, 0.0]));
@@ -37,20 +37,23 @@ fn units_resolved_or_none() {
     let s = EeGoalSpec::AttackUnit { attacker: 7, target: 8, convert: true, b1c: true };
     let p = plan_of(&s).unwrap();
     assert_eq!(
-        (p.kind, p.arg, p.op, p.a, p.b, p.i[0]),
-        (GOAL_ATTACK_UNIT, true, GoalAction::NewAttack { convert: true }, 0x700, 0x800, 0)
+        (p.kind, p.arg, p.op, p.args, p.i[0]),
+        (GOAL_ATTACK_UNIT, true, GoalAction::NewAttack { convert: true }, GoalArgs::Units(unit(7), unit(8)), 0)
     );
     let s = EeGoalSpec::AttackUnit { attacker: 7, target: 9, b1c: true, convert: true }; // gone
     assert_eq!(plan_of(&s), None);
     let s = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: 7, b1c: false }; // no resource: the C++ made the goal anyway
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.op, p.a, p.b), (GoalAction::NewGather, 0, 0x700));
+    assert_eq!((p.op, p.args), (GoalAction::NewGather, GoalArgs::Units(None, unit(7))));
     let s = EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: false };
     assert_eq!(plan_of(&s), None);
     let s = EeGoalSpec::Heal { target: 7, b1c: false };
-    assert_eq!(plan_of(&s).map(|p| (p.kind, p.a)), Some((GOAL_HEAL_UNIT, 0x700)));
+    assert_eq!(plan_of(&s).map(|p| (p.kind, p.args)), Some((GOAL_HEAL_UNIT, GoalArgs::Unit(unit(7)))));
     let s = EeGoalSpec::Build { target: 8, b1c: false };
-    assert_eq!(plan_of(&s).map(|p| (p.kind, p.a, p.b)), Some((GOAL_BUILD_REPAIR, 0x2800, 0x800)));
+    assert_eq!(
+        plan_of(&s).map(|p| (p.kind, p.args)),
+        Some((GOAL_BUILD_REPAIR, GoalArgs::Site { player: player_of(unit(8).unwrap()), building: unit(8) }))
+    );
 }
 
 #[test]
@@ -77,10 +80,13 @@ fn locations() {
 fn unload_and_cast_take_longs() {
     let s = EeGoalSpec::Unload { first: 7, tile: [12.9, -3.7], b1c: false };
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.kind, p.a, p.i[0], p.i[1]), (GOAL_UNLOAD_TRANSPORT, 0x1700, 12, -3));
+    assert_eq!(
+        (p.kind, p.args, p.i[0], p.i[1]),
+        (GOAL_UNLOAD_TRANSPORT, GoalArgs::Unit(complex_of(unit(7).unwrap())), 12, -3)
+    );
     let s = EeGoalSpec::Cast { caster: 7, target: EE_UNIT_ID_NONE, tile: [5, 6], technology: -1, b1c: false };
     let p = plan_of(&s).unwrap();
-    assert_eq!((p.kind, p.a, p.b, &p.i[..3]), (GOAL_CAST_CALAMITY, 0x700, 0, &[5, 6, -1][..]));
+    assert_eq!((p.kind, p.args, &p.i[..3]), (GOAL_CAST_CALAMITY, GoalArgs::Units(unit(7), None), &[5, 6, -1][..]));
 }
 
 #[test]
@@ -92,9 +98,15 @@ fn gather_resolves_both_ids_in_the_borrowed_world() {
         world.unit_ids.register(id, handle as usize);
         handle
     });
-    assert_eq!(plan_in(&world, &spec), Some(GoalPlan { a: resource, b: dropoff, ..plan_of(&spec).unwrap() }));
+    assert_eq!(
+        plan_in(&world, &spec),
+        Some(GoalPlan {
+            args: GoalArgs::Units(UnitHandle::from_u64(resource), UnitHandle::from_u64(dropoff)),
+            ..plan_of(&spec).unwrap()
+        })
+    );
     let absent = plan_in(&crate::World::new(), &spec).unwrap();
-    assert_eq!((absent.a, absent.b), (0, 0));
+    assert_eq!(absent.args, GoalArgs::Units(None, None));
 }
 
 #[test]
@@ -179,7 +191,7 @@ fn combat_and_gather_constructors_retain_the_resolved_target_before_the_borrow_e
                 assert_eq!(attack.location.map(f32::from_bits), [4.5, -1.5, 0.]);
             }
             (GoalKind::Heal(heal), 1) => assert_eq!(heal.target, crate::ids::UnitHandle::from_u64(target)),
-            (GoalKind::Gather(gather), 2) => assert_eq!(gather.handles(), (target, 0)),
+            (GoalKind::Gather(gather), 2) => assert_eq!(gather.handles(), (UnitHandle::from_u64(target), None)),
             _ => panic!("uninitialized goal"),
         }
         assert_eq!(world.units().holders(key).unwrap() - initial, (index + 1) as u32);
@@ -241,7 +253,7 @@ fn loaded_transport_holds_its_original_carrier_until_tile_search_publishes_the_b
     let owner: &dyn crate::world::game_hooks::GameWorld = &owner;
     owner.inspect(|world| {
         let GoalKind::Unload(u) = &world.goals().get(goal).unwrap().state else { panic!("completed unload order") };
-        assert_eq!((u.transport(), u.destination()), (handle, (8, 11)));
+        assert_eq!((u.transport(), u.destination()), (UnitHandle::from_u64(handle), (8, 11)));
         assert_eq!(world.units().holders(carrier), Some(holders + 1));
     });
 }
@@ -267,9 +279,9 @@ fn a_transport_uses_saved_cargo_but_assigns_the_live_complex_unit() {
     world.units_mut().get_mut(loaded).unwrap().complex.mCargo.push(Some(live));
     assert!(can_unload_in(&world, 42));
     assert!(!can_unload_in(&world, u32::MAX));
-    assert_eq!(transport_assignment(&world, None, 42).1, actor);
+    assert_eq!(transport_assignment(&world, None, 42).1, UnitHandle::from_u64(actor));
     world.units_mut().remove(live);
-    assert_eq!(transport_assignment(&world, None, 42).1, 0);
+    assert_eq!(transport_assignment(&world, None, 42).1, None);
 }
 
 #[test]

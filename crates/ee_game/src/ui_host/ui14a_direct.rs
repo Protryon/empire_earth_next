@@ -269,6 +269,14 @@ pub(crate) fn md_in_game_view(_rec: &FormCallHead, x: f32, y: f32) -> bool {
     crate::ui_host::obj_direct::view_contains(x, y) && !crate::iced_ui::hud_model::unit_info_contains(x, y)
 }
 
+// ---- the unit hack's (EEUIFMGUnitHack.cpp)
+
+pub(crate) fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) {
+    send(M::kMessageHackANewUnit, &[V::integer(unit_type as i64), point(x, y), V::integer(flag as u8 as i64)]);
+}
+pub(crate) fn uh_send_load(unit_type: i32) {
+    send(M::kMessageLoadUnitData, &[V::integer(unit_type as i64), V::integer(1)]);
+}
 // ---- the improvement button's (EEUIBUpgrade.cpp)
 
 /// `unit->mUnitClass->GetUnitType()` (a `long`).
@@ -588,6 +596,43 @@ pub(crate) fn sb_text_class_name(call: &mut BoxCallHead, sim_world: &ee_sim::Wor
     if let Some(s) = crate::hud::hud_direct::resource_string(id) {
         call.text.assign_bytes(s);
     }
+}
+
+// ---- the unit hack (`EEUIFMGUnitHack`: the form's [`UnitHack`], Rust-made since UI round 14)
+
+use crate::hud::main_form_fields::with_unit_hack_slot;
+use crate::hud::unit_hack::UnitHack;
+use crate::hud::unit_hack_calls::{with_hack, UnitHackState, UnitLists};
+use crate::ui_host::game_cpp::Ffi;
+
+pub(crate) fn mf_new_unit_hack(rec: &FormCallHead, sim_world: &ee_sim::World) {
+    let units = UnitHack::new(sim_world.unit_classes());
+    let state = Box::new(UnitHackState { units, lists: UnitLists::default() });
+    drop(with_unit_hack_slot(form(rec), |slot| slot.replace(state)));
+}
+
+pub(crate) fn mfb_unit_hack_delete(form: usize) {
+    drop(with_unit_hack_slot(form, Option::take));
+}
+
+pub(crate) fn hack_update(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) {
+    with_hack(form(rec), &mut Ffi, |hack, host| {
+        host.player =
+            crate::hud::hud_views::local_player_id(&crate::sim_world::WorldScope::borrowed(sim_world, rec.scope.owner));
+        hack.update(host, [x, y], sim_world)
+    })
+}
+/// (`EEUIFMGUnitHack::Fn157269`: an empty body)
+pub(crate) fn hack_point(_rec: &FormCallHead, _x: f32, _y: f32) {}
+pub(crate) fn hack_place(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) {
+    with_hack(form(rec), &mut Ffi, |hack, host| {
+        host.player =
+            crate::hud::hud_views::local_player_id(&crate::sim_world::WorldScope::borrowed(sim_world, rec.scope.owner));
+        hack.place_unit(host, [x, y], sim_world)
+    })
+}
+pub(crate) fn mf_fill_hack(rec: &FormCallHead) {
+    with_hack(form(rec), &mut Ffi, |hack, host| hack.fill_combo_box(host))
 }
 
 // ---- the session's and the local player's
@@ -998,7 +1043,7 @@ pub(crate) fn mg_remove_cloak(unit: usize, sim_world: &mut ee_sim::World) {
 }
 pub(crate) fn mg_add_cloak(unit: usize, sim_world: &mut ee_sim::World) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ee_sim::units::uu_cloak::add_cloak_effect(ui.owner, unit as u64, sim_world)
+        ee_sim::units::uu_cloak::add_cloak_effect(ui.owner, ee_sim::ids::UnitHandle::from_u64(unit as u64), sim_world)
     }
 }
 pub(crate) fn pt_researched(unit: usize, sim_world: &ee_sim::World) -> i64 {
@@ -1010,6 +1055,17 @@ pub(crate) fn pt_progress(unit: usize, sim_world: &ee_sim::World) -> f32 {
 
 // ---- the map's tiles
 
+/// `(long)f` as the x86 conversion makes it (the indefinite integer past a `long`).
+fn long_of(f: f32) -> i32 {
+    if (-2147483648.0..2147483648.0).contains(&f) {
+        f as i32
+    } else {
+        i32::MIN
+    }
+}
+pub(crate) fn uh_tile(x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
+    mm_tile_exists(i64::from(long_of(x)), i64::from(long_of(y)), sim_world)
+}
 pub(crate) fn mm_tile_exists(x: i64, y: i64, sim_world: &ee_sim::World) -> bool {
     crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), x, y, sim_world) != 0
 }

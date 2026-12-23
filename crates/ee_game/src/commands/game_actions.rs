@@ -23,6 +23,7 @@ use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitKindFlag, EEUnitTypeI
 use ee_sim::World;
 
 use crate::commands::game_actions_host::*;
+use crate::sim_world::ReleasedWorld;
 
 /// Commands dispatched on the UI thread. The discriminants are retained for
 /// replaying the reference action traces. New commands use the variants directly.
@@ -53,8 +54,6 @@ pub enum ActionKind {
     LoadText = 24,
     EditorPaint = 25,
     EditorWhole = 26,
-    EditorUndo = 27,
-    EditorRedo = 28,
 }
 
 /// An action's plain members (the C++ class's second base; the names are the original members').
@@ -418,7 +417,7 @@ impl<H: GaHost> Ga<'_, H> {
             ActionKind::ResetPlayers => self.reset_players(world),
             ActionKind::SaveGame => {
                 let r = &*self.r;
-                let save = GameSave { file: &r.data.file_name, description: &r.data.description, quiet: r.mFlag };
+                let save = GameSave { file: &r.data.file_name, description: &r.data.description };
                 if self.h.save_game(save, world) {
                     self.h.close_form();
                 } else {
@@ -429,7 +428,9 @@ impl<H: GaHost> Ga<'_, H> {
             ActionKind::Migration => self.migrate(world),
             ActionKind::Upgrade => self.upgrade(world),
             ActionKind::Pause => self.pause(world),
-            ActionKind::Quick | ActionKind::EditorQuick => self.quick(world),
+            // the load ran while the action was prepared (`quick_load`)
+            ActionKind::Quick | ActionKind::EditorQuick if self.r.mIsLoad => {}
+            ActionKind::Quick | ActionKind::EditorQuick => self.quick_save(world),
             kind @ (ActionKind::EditorClick
             | ActionKind::TriggerClick
             | ActionKind::EditorLasso
@@ -445,8 +446,6 @@ impl<H: GaHost> Ga<'_, H> {
                     self.h.run_whole(&action, world);
                 }
             }
-            ActionKind::EditorUndo => self.h.undo(world),
-            ActionKind::EditorRedo => self.h.redo(world),
         }
     }
 
@@ -1396,34 +1395,70 @@ impl<H: GaHost> Ga<'_, H> {
         self.h.update_manufacturing();
     }
 
-    /// `Virtual4`: the quick load or save with the sound muted and a hosted game paused (the editor's then resumes
+    /// `Virtual4` of a save: the quick save with the sound muted and a hosted game paused (the editor's then resumes
     /// its current tab).
-    fn quick(&mut self, world: &mut World) {
-        let paused = self.h.game_paused();
-        self.h.update_manufacturing();
-        let volumes = self.h.mute();
-        if !paused && self.h.is_server() {
-            self.h.pause_server(true);
-        }
+    fn quick_save(&mut self, world: &mut World) {
+        let held = HeldGame::hold(self.h);
         let file = crate::gamecpp::persist_text::quick_save_name(&self.r.data.name);
-        if self.r.mIsLoad {
-            self.h.quick_load(&file, world);
-        } else {
-            if let Some(old) = self.r.mFile.take() {
-                self.h.delete_file(old);
-            }
-            self.r.mFile = self.h.quick_save(&file, world);
-            if let Some(saved) = self.r.mFile.filter(|_| self.r.mWriteToFile) {
-                self.h.write_quick_save(saved, &file);
-            }
+        if let Some(old) = self.r.mFile.take() {
+            self.h.delete_file(old);
         }
-        if !paused && self.h.is_server() {
-            self.h.pause_server(false);
+        self.r.mFile = self.h.quick_save(&file, world);
+        if let Some(saved) = self.r.mFile.filter(|_| self.r.mWriteToFile) {
+            self.h.write_quick_save(saved, &file);
         }
-        self.h.unmute(volumes);
+        held.release(self.h);
         if self.r.mKind == ActionKind::EditorQuick {
             self.h.resume_tab(world);
         }
+    }
+}
+
+/// The quick load asked for by an action: the file's name as given, and whether the editor's tab is resumed after it.
+pub(crate) struct QuickLoad {
+    name: Vec<u8>,
+    in_editor: bool,
+}
+
+impl QuickLoad {
+    pub(crate) fn of(r: &EeScreensGaFields) -> Option<Self> {
+        let quick = matches!(r.mKind, ActionKind::Quick | ActionKind::EditorQuick);
+        (quick && r.mIsLoad).then(|| Self { name: r.data.name.clone(), in_editor: r.mKind == ActionKind::EditorQuick })
+    }
+
+    /// `Virtual4` of a load, as [`Ga::quick_save`]. The media loader takes the World while the load waits for it.
+    pub(crate) fn run<H: GaHost>(&self, h: &mut H, world: &mut ReleasedWorld<'_>) {
+        let held = HeldGame::hold(h);
+        h.quick_load(&crate::gamecpp::persist_text::quick_save_name(&self.name), world);
+        held.release(h);
+        if self.in_editor {
+            world.command(|world| h.resume_tab(world));
+        }
+    }
+}
+
+/// The sound muted and a hosted game paused around a quick save or load.
+struct HeldGame {
+    was_paused: bool,
+    volumes: Volumes,
+}
+
+impl HeldGame {
+    fn hold<H: GaHost>(h: &mut H) -> Self {
+        let was_paused = h.game_paused();
+        h.update_manufacturing();
+        let volumes = h.mute();
+        if !was_paused && h.is_server() {
+            h.pause_server(true);
+        }
+        Self { was_paused, volumes }
+    }
+
+    fn release<H: GaHost>(self, h: &mut H) {
+        if !self.was_paused && h.is_server() {
+            h.pause_server(false);
+        }
+        h.unmute(self.volumes);
     }
 }
 

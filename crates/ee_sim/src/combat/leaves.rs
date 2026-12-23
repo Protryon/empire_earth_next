@@ -131,12 +131,7 @@ fn finish_range<H: WorldHost>(
     // together with the line endpoints only after that call returns.
     #[cfg(not(test))]
     {
-        !crate::units::uu_line::game::range_blocked(
-            h.action_session(),
-            UnitHandle::opt_u64(unit),
-            UnitHandle::opt_u64(target),
-            sim_world,
-        )
+        !crate::units::uu_line::game::range_blocked(h.action_session(), unit, target, sim_world)
     }
     #[cfg(test)]
     {
@@ -196,8 +191,7 @@ pub fn in_contact_range<H: WorldHost>(
 
 /// Calamity goals already hold their world while testing the range.
 pub(crate) fn goal_contact(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
-    let distance =
-        crate::units::goal_split::contact_distance(world, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target));
+    let distance = crate::units::goal_split::contact_distance(world, unit, target);
     let input = contact_input(world, unit, target, distance, sphere(world, target));
     let out = can_reach(&input);
     super::captured::FormulaTrace::for_session(&world.shared).record(b"CBRC", &input, &out);
@@ -663,12 +657,8 @@ impl Sight {
             Sight::Visible(seen) => seen,
             Sight::Footprint(viewer) => {
                 let tiles = match capture {
-                    GeometryCapture::TopLevel => {
-                        crate::units::uu_direct::footprint_in(world, UnitHandle::opt_u64(unit))
-                    }
-                    GeometryCapture::Suppressed => {
-                        crate::units::uu_direct::footprint_unrecorded(world, UnitHandle::opt_u64(unit))
-                    }
+                    GeometryCapture::TopLevel => crate::units::uu_direct::footprint_in(world, unit),
+                    GeometryCapture::Suppressed => crate::units::uu_direct::footprint_unrecorded(world, unit),
                 };
                 footprint_seen(world, viewer, tiles, explored)
             }

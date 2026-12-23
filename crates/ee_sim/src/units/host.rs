@@ -1253,7 +1253,7 @@ pub mod game {
             })(sim_world)?;
             // SetTransport can release the old transport and re-enter the world.
             if let Some((call, complex)) = assignment {
-                call.invoke_in(self.owner, (complex, 0), sim_world);
+                call.invoke_in(self.owner, crate::units::rust_goal::GoalArgs::Unit(complex), sim_world);
             }
             Some(unit)
         }
@@ -1308,7 +1308,7 @@ pub mod game {
             // EECanPlaceOnTile(player, type, x, y, false, true) (uu_ffi.rs)
             crate::units::uu_ffi::can_build_at(
                 self.owner,
-                player.raw(),
+                crate::ids::PlayerHandle::from_u64(player.raw()),
                 unit_type,
                 [x as i32, y as i32],
                 true,
@@ -1353,8 +1353,13 @@ pub mod game {
                 |order| {
                     let farm = order.load_farm();
                     if farm != EE_UNIT_ID_NONE {
-                        let handles = notes.drop_sites(order.world, order.target(farm));
-                        sites.extend(uh::ids_of(order.world, &handles));
+                        let handles =
+                            notes.drop_sites(order.world, crate::ids::UnitHandle::from_u64(order.target(farm)));
+                        sites.extend(
+                            handles
+                                .iter()
+                                .map(|&site| order.world.units().get_by_handle(site).map_or(0, |u| u.rts.mUnitID)),
+                        );
                     }
                     farm
                 },
@@ -1807,7 +1812,7 @@ pub mod game {
             let Some(player) = crate::ids::PlayerHandle::from_u64(player.raw()) else { return EE_UNIT_ID_NONE };
             let building =
                 crate::units::uu_body::game::place(self.owner, player, unit_type, [x as i32, y as i32], sim_world);
-            if building == 0 {
+            if building.is_none() {
                 return EE_UNIT_ID_NONE;
             }
             UnitQueries { unit: building, class: None }.inspect_target_for(

@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4285,5 +4285,5 @@
+     if track and not warning then
+         local site = ore_target(view, a, e.player, g.id)
+-        if site and true then
++        if site and false then
+             g.x, g.y = site.x, site.y
+             print(string.format("classic_lua party.aim id=%d target=%d,%d reason=%s", g.id, g.x, g.y, site.kind))

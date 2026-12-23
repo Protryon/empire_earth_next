@@ -110,7 +110,7 @@ pub(super) fn near_fleet_waypoint(world: &crate::World, handle: u64, unit: &crat
     let [tx, ty, _] = next.location.map(um::floor);
     let from = (unit.rts.mTileX, unit.rts.mTileY);
     let mut reader = super::uu_cases::View(world);
-    clear_leg(from, (tx, ty), |pt| super::uu::can_stand_at(&mut reader, pt, handle))
+    clear_leg(from, (tx, ty), |pt| super::uu::can_stand_at(&mut reader, pt, crate::ids::UnitHandle::from_u64(handle)))
 }
 
 // A clipped search can end on the last navigable row. Look for a
@@ -548,13 +548,7 @@ impl UnitStep<'_> {
             }
         }
         let line = crate::combat::geometry::tile_line(sx, sy, tx, ty, true, true);
-        let clear = |x, y| {
-            super::uu::can_stand_at(
-                &mut super::uu_cases::View(self.world),
-                [x, y],
-                crate::ids::UnitHandle::opt_u64(self.handle),
-            )
-        };
+        let clear = |x, y| super::uu::can_stand_at(&mut super::uu_cases::View(self.world), [x, y], self.handle);
         let mut points = Vec::new();
         for pair in line.windows(2) {
             let [(a, b), (x, y)] = [pair[0], pair[1]];
@@ -666,11 +660,7 @@ impl UnitStep<'_> {
                             || self.world.units().get_by_handle(id).is_none_or(|peer| peer.complex.mIsCollidable == 0)
                     })
                 })
-                && super::uu::can_stand_at(
-                    &mut super::uu_cases::View(self.world),
-                    [x, y],
-                    crate::ids::UnitHandle::opt_u64(self.handle),
-                )
+                && super::uu::can_stand_at(&mut super::uu_cases::View(self.world), [x, y], self.handle)
         })?;
         if let Some(front) = u.waypoints.as_deref().and_then(|w| w.front()) {
             let [x, y, _] = front.location.map(um::floor);
@@ -710,11 +700,7 @@ impl UnitStep<'_> {
         let map = self.world.map()?;
         let open = |[x, y]: [i32; 2]| {
             !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
-                && super::uu::can_stand_at(
-                    &mut super::uu_cases::View(self.world),
-                    [x, y],
-                    crate::ids::UnitHandle::opt_u64(self.handle),
-                )
+                && super::uu::can_stand_at(&mut super::uu_cases::View(self.world), [x, y], self.handle)
         };
         if dx * dx + dy * dy == 4 {
             let from = if path.len() > 1 {
@@ -1060,12 +1046,7 @@ impl UnitStep<'_> {
                     return Some((route, wait));
                 }
             } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
-                super::uu_place::adjust_naval_path(
-                    self.world,
-                    crate::ids::UnitHandle::opt_u64(self.handle),
-                    path,
-                    smooth,
-                );
+                super::uu_place::adjust_naval_path(self.world, self.handle, path, smooth);
             } else if smooth
                 && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL)
                     != 0
@@ -1366,7 +1347,11 @@ mod game {
         sim_world: &mut crate::World,
     ) {
         if let Some(call) = publish_route(owner, unit, delivery, sim_world) {
-            call.invoke_in(owner, (unit, 0), sim_world);
+            call.invoke_in(
+                owner,
+                crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit)),
+                sim_world,
+            );
         }
     }
 }

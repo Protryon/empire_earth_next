@@ -34,7 +34,9 @@ fn the_default_scenario() {
     for (error, ok) in [(0, true), (4, false)] {
         let mut f = Fake::default();
         f.answer("ug_save_scenario", &[error]).answer("ug_load_scendefault", &[error]);
-        assert_eq!(asked(f, |h, w| (h.save_default_scenario(w), h.load_default_scenario(w))).0, (ok, ok));
+        let mut released = crate::sim_world::ReleasedWorld::new(crate::sim_world::cell());
+        let answers = asked(f, |h, w| (h.save_default_scenario(w), h.load_default_scenario(&mut released))).0;
+        assert_eq!(answers, (ok, ok));
     }
 }
 
@@ -69,7 +71,7 @@ fn the_physics_and_the_graphics() {
     assert_eq!(calls(|h, w| h.set_screen_active(false, w)), "ug_screen_active(false)");
     assert_eq!(calls(|h, w| h.resize_to_game(true, false, w)), "ug_resize_game(true, false)");
     assert_eq!(calls(|h, w| h.resize_to_menu(true, false, w)), "ug_resize_menu(true, false)");
-    assert_eq!(calls(|h, w| h.clear_actions(w)), "ug_actions_clear(0)\nug_actions_clear(1)\nug_actions_clear(2)");
+    assert_eq!(calls(|h, w| h.clear_actions(w)), "ug_actions_clear()");
 }
 
 /// The graphics are paused around the scene's release, unless they stand already.

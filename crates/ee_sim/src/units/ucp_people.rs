@@ -1054,7 +1054,7 @@ pub mod game {
                 self.records.owner,
                 goal,
                 crate::units::rust_goal::GoalAction::Work,
-                (unit, 0),
+                crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit)),
                 sim_world,
             );
         }
@@ -1320,13 +1320,13 @@ pub mod game {
                 // Resolve the same live or staged owner as creation and use the
                 // player's actual ID, which can differ from its staging slot.
                 let id = i64::from(h.unit_player_id(unit, sim_world));
-                crate::units::uu_body::convert_unit(
+                crate::ids::UnitHandle::opt_u64(crate::units::uu_body::convert_unit(
                     &mut crate::units::uu_body::game::Game::for_owner(owner),
-                    target,
+                    crate::ids::UnitHandle::from_u64(target),
                     id,
                     true,
                     sim_world,
-                )
+                ))
             },
             sim_world,
         );

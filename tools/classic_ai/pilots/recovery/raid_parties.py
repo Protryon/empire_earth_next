@@ -35,8 +35,33 @@ def final_hit(hits, player, event):
     return hit[0], key[1]
 
 
+class RecentWork:
+    """Use the victim's last positive delivery in the log, including time before launch."""
+    fields = ("delivered", "last_gold", "last_iron", "metal_moving", "metal_at_work_or_recent")
+
+    def __init__(self):
+        self.last = {}
+
+    def deposit(self, ms, player, d):
+        if int(d["amount"]) > 0:
+            self.last[player, d["unit"]] = ms, d["res"]
+
+    def count(self, ms, player, victim, counters):
+        active = victim.get("doing") in ("gold", "iron")
+        recent = self.last.get((player, victim.get("id")))
+        if recent and 0 <= ms - recent[0] <= 300000:
+            counters["delivered"] += 1
+            kind = worker_orders.MINERALS.get(recent[1])
+            if kind in ("gold", "iron"):
+                counters["last_" + kind] += 1
+                counters["metal_moving"] += victim.get("doing") == "move"
+                active = True
+        counters["metal_at_work_or_recent"] += active
+
+
 class Party:
-    def __init__(self, ms, fields, aim):
+    def __init__(self, ms, fields, aim, work=None):
+        self.work = work
         self.at = ms
         self.group = fields["id"]
         self.phase = int(fields["phase"])
@@ -73,7 +98,7 @@ class Party:
         if player == self.opponent and int(h["owner"]) == seat and h["victim"] in self.members:
             self.c["incoming"] += 1
 
-    def loss(self, seat, player, verb, fields, hits):
+    def loss(self, ms, seat, player, verb, fields, hits):
         own = player == seat
         if not own and player != self.opponent:
             return
@@ -95,6 +120,8 @@ class Party:
                 self.c["citizens"] += 1
                 if fields.get("doing") in ("iron", "gold"):
                     self.c[fields["doing"]] += 1
+                if self.work and not own:
+                    self.work.count(ms, player, fields, self.c)
         elif fields["unit"] != "pathpoint":
             name = fields["unit"]
             price = prices().get(name)
@@ -115,11 +142,13 @@ class Party:
                     gold=self.c["gold"], boats=self.c["boats"], buildings=self.c["buildings"],
                     foundations=self.c["foundations"], killed=self.c["killed"], lost=self.c["lost"],
                     killed_value=self.c["killed_value"], lost_value=self.c["lost_value"],
-                    by_tile=self.c["by_tile"])
+                    by_tile=self.c["by_tile"],
+                    **({k: self.c[k] for k in self.work.fields} if self.work else {}))
 
 
-def measure(lines, seat, end, *, pushes=False):
+def measure(lines, seat, end, *, pushes=False, recent_work=False):
     role, roster = ("army.push ", "push.") if pushes else ("army.raid ", "party.")
+    work = RecentWork() if recent_work else None
     active = aim = None
     hits = {}
     tick = last = None
@@ -131,7 +160,9 @@ def measure(lines, seat, end, *, pushes=False):
         if end is not None and ms > end:
             continue
         last = ms
-        if player == seat and verb == "next.print":
+        if work and verb == "deposit" and player != seat:
+            work.deposit(ms, player, game_log.kv(m[5]))
+        elif player == seat and verb == "next.print":
             msg = m[5].partition(" | ")[0].removeprefix("classic_lua ")
             if not msg.startswith((role, "group gone ", "group flee ", roster)):
                 continue
@@ -146,7 +177,7 @@ def measure(lines, seat, end, *, pushes=False):
                         tag = "edge" if aim and aim[0] == ms else "ordinary"
                     else:
                         tag = aim[2] if aim and aim[:2] == (ms, d["id"]) else ""
-                    active = Party(ms, d, tag)
+                    active = Party(ms, d, tag, work)
                 active.add(ms, d)
             elif active and msg.startswith(role + "sent="):
                 active.launch(ms, d)
@@ -176,7 +207,9 @@ def measure(lines, seat, end, *, pushes=False):
                 hits[int(h["owner"]), h["victim"]] = h["source"], (h["x"], h["y"])
                 active.hit(ms, seat, player, h)
             elif verb in ("next.death", "unit.death", "building.lost") and not game_log.off_map_citizen(m[5]):
-                active.loss(seat, player, verb, game_log.kv(m[5]), hits)
+                active.loss(ms, seat, player, verb, game_log.kv(m[5]), hits)
+    if work and not work.last:
+        raise ValueError("no positive opponent deposits, enable EE_AI_EXP=deposits for recent work")
     if active:
         yield active.finish(last if end is None else end, "cutoff")
 
@@ -218,7 +251,7 @@ def sites(lines, seat, end):
 
 
 def records(args):
-    report = sites if args.sites else partial(measure, pushes=args.pushes)
+    report = sites if args.sites else partial(measure, pushes=args.pushes, recent_work=args.recent_work)
     if args.trial:
         def read(folder, seat, end):
             return dict(parties=list(report(game_log.path_lines(folder / "game.log"), seat, end)))
@@ -247,7 +280,12 @@ if __name__ == "__main__":
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--sites", action="store_true", help="read partywatch target samples instead of launch records")
     mode.add_argument("--pushes", action="store_true", help="read town attack rosters")
-    rows = list(records(ap.parse_args()))
+    ap.add_argument("--recent-work", action="store_true",
+                    help="include the last resource delivered in the five minutes before each citizen death")
+    opts = ap.parse_args()
+    if opts.recent_work and opts.sites:
+        ap.error("--recent-work requires a raid or town attack roster")
+    rows = list(records(opts))
     if not rows:
         ap.error("no matching party observations")
     output = csv.DictWriter(sys.stdout, rows[0], lineterminator="\n")

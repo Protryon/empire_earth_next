@@ -56,11 +56,13 @@ fn text(loaded: &Loaded, name: &str) -> String {
 fn compiles(loaded: &Loaded) {
     let source = loaded.source(&game_data());
     let mut content = Content::new(Box::new(move |name| source(name)));
-    for name in loaded.texts.keys().filter(|n| **n != "epochs") {
+    for name in loaded.texts.keys().filter(|n| !["epochs", "civbuilder", "civpowers"].contains(n)) {
         if let Err(e) = content.compile(table(name)) {
             panic!("{name}: {}", String::from_utf8_lossy(&e.text));
         }
     }
+    let loads = ee_data::rules::Rules::default().load(&mut content);
+    assert!(loads.is_ok(), "{:?}", loads.err().map(|e| String::from_utf8_lossy(&e.text).into_owned()));
 }
 
 #[test]
@@ -168,6 +170,53 @@ fn an_epoch_goes_anywhere_in_the_order_and_everything_follows() {
 }
 
 #[test]
+fn an_epoch_can_be_left_out() {
+    let left = r#"
+        local E = ee.epochs
+        E.space:remove()
+        E.dark:remove()
+        assert(E.nano.next == nil and E.bronze.next:name() == "middle")
+        unit("s08 Imperial Battleship").epoch = E.dark
+        technology "Gas Lamp" { obsolete = E.space }
+        technology "Steam Engine Tech" { obsolete = E.nano }
+    "#;
+    let loaded = run_one("left_out", left);
+    compiles(&loaded);
+    let order = epochs(&loaded);
+    let gone = |id: &str| matches!(id, "space_age" | "dark_age");
+    let own: Vec<_> = ee_data::era::Era::ALL.iter().map(|e| e.1.to_string()).filter(|id| !gone(id)).collect();
+    assert_eq!(order, own);
+    let cell = |table: &str, id: &str, column: &str| {
+        let text = text(&loaded, table);
+        let mut lines = text.lines().skip_while(|l| l.starts_with('#')).map(|l| l.split(','));
+        let at = lines.next().unwrap().position(|h| h == column).unwrap();
+        lines.find(|l| l.clone().any(|c| c == id)).map(|mut l| l.nth(at).unwrap().to_string())
+    };
+    // no unit is of an epoch that is not there, and nothing ends with one; its technologies went with it
+    assert!(["", "none"].contains(&&cell("dbobjects", "s08_imperial_battleship", "mEpoch").unwrap()[..]));
+    assert_eq!(cell("dbtechtree", "gas_lamp", "mObsoleteEpoch").as_deref(), Some("never"));
+    assert_eq!(cell("dbtechtree", "steam_engine_tech", "mObsoleteEpoch").as_deref(), Some("nano_age"));
+    assert_eq!(cell("dbtechtree", "inf15_watchman", "id"), None);
+    assert!(!text(&loaded, "dbtechtree").lines().any(|l| l.starts_with("space_age,") || l.starts_with("dark_age,")));
+}
+
+/// The mod that comes with the game (mods/, made by tools/eedata/classic.py) still fits the tables in data/db.
+#[test]
+fn empire_earth_classic_runs_on_the_games_tables() {
+    let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods");
+    let off = run(mods.clone());
+    assert!(off.running.is_empty() && off.texts.is_empty() && off.found.len() == 1, "{:?}", off.log);
+    let on = Options { order: vec![("Empire Earth Classic".to_string(), true)], ..options(mods) };
+    let loaded = load(&game_data(), &on).unwrap();
+    assert!(loaded.running.len() == 1 && loaded.left_out.is_empty(), "{:?}", loaded.log);
+    compiles(&loaded);
+    assert_eq!(epochs(&loaded).len(), 14);
+    assert_eq!(epochs(&loaded).last().map(String::as_str), Some("nano_age"));
+    let civilizations = text(&loaded, "dbpremadecivs");
+    assert!(!civilizations.contains("Japan") && !civilizations.contains("Korea"));
+}
+
+#[test]
 fn a_run_gives_the_same_bytes_every_time() {
     let lua = r#"
         ee.epochs.add("tin", "Tin Age", { after = ee.epochs.bronze })
@@ -198,7 +247,7 @@ fn mistakes_are_told_and_undone() {
         ("epoch_number", r#"unit("s08 Imperial Battleship").epoch = 3"#, "an epoch is given as itself"),
         ("no_epoch", "ee.epochs.tin:remove()", "there is no epoch tin"),
         ("no_string", r#"technology("Gas Lamp").name_id = "no_such_key""#, "there is no string \"no_such_key\""),
-        ("removed_epoch", "ee.epochs.dark:remove()", "cannot leave an epoch out yet"),
+        ("lost_epoch", "ee.epochs.dark.next = ee.epochs.dark", "an epoch's place is set with epoch:after"),
         ("text", r#"unit("s08 Imperial Battleship").hit_points = "many""#, "hit_points"),
         ("event", "ee.on('tick', print)", "there is no event \"tick\" (the events: unit_placed"),
         ("no_member", "ee.txet('a', 'b')", "there is no ee.txet"),
@@ -227,7 +276,7 @@ fn mistakes_are_told_and_undone() {
         let why = why.unwrap_or_else(|| panic!("{name} ran"));
         assert!(why.contains(want), "{name}: {why}");
         // (the epochs' order is looked at when the scripts have run, and a stop has no line)
-        let no_line = ["removed_epoch", "endless", "endless_caught"].contains(&name);
+        let no_line = ["endless", "endless_caught"].contains(&name);
         assert!(no_line || why.contains(&format!("{name}/main.lua:2:")), "{name}: {why}");
     }
     let needs = &loaded.left_out.iter().find(|(m, _)| m.folder == "needs").unwrap().1;
@@ -441,6 +490,33 @@ fn an_added_civilization_is_a_premade_one() {
     assert_eq!(loaded.civilizations.tags_of("Napaj"), ["napaj", "far_east"]);
     let said = |part: &str| loaded.log.iter().any(|l| l.contains(part));
     assert!(said("No Such Category") && said("Japan is left out: the game has it"), "{:?}", loaded.log);
+}
+
+/// What names a row that a mod took out goes with it from the rules documents, and a table may be emptied and filled
+/// again.
+#[test]
+fn rules_and_civilizations_follow_the_rows_that_are_left_out() {
+    let lua = r#"
+        civ_power("Slavery"):remove()
+        technology("LongSword Upgrade (Crusaders)"):remove()
+        for c in premade_civ:rows() do c:remove() end
+        assert(not ee.has_civilization("Japan"))
+        ee.add_civilization("Babylon", {
+            name = "babylon", era = "prehistoric_to_dark_ages", upgrades = { { "Civ - Economy", "farming" } },
+        })
+        ee.leave_out_maps { "Mars", "Earth" }
+        assert(not pcall(ee.leave_out_maps, "Mars"))
+    "#;
+    let loaded = run_one("rules_follow", lua);
+    compiles(&loaded);
+    let (powers, builder) = (text(&loaded, "civpowers"), text(&loaded, "civbuilder"));
+    assert!(!powers.contains("slavery") && powers.contains("power: crusaders"));
+    assert!(!powers.contains("longsword_upgrade") && powers.contains("knight_upgrade_crusaders"));
+    assert!(!builder.contains("power: slavery") && builder.contains("power: crusaders"));
+    let civilizations = text(&loaded, "dbpremadecivs");
+    let rows: Vec<&str> = civilizations.lines().filter(|l| l.starts_with(|c: char| c.is_ascii_digit())).collect();
+    assert!(rows.len() == 1 && rows[0].contains("Babylon"), "{rows:?}");
+    assert_eq!(loaded.maps_left_out, ["Mars", "Earth"]);
 }
 
 #[test]

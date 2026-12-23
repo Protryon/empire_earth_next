@@ -521,7 +521,7 @@ impl Shot<'_> {
             self.owner,
             goal,
             GoalAction::SetTarget,
-            (UnitHandle::opt_u64(target), 0),
+            crate::units::rust_goal::GoalArgs::Unit(target),
             sim_world,
         );
     }
@@ -531,7 +531,7 @@ impl Shot<'_> {
             self.owner,
             GoalAction::Location,
             previous,
-            0,
+            None,
             &mut point,
             true,
             sim_world,
@@ -768,7 +768,7 @@ mod tests {
         });
         assert!(owner.inspect(|w| remains.placement(w)).is_none());
         let (request, transform) = owner.inspect(|w| ordinary.placement(w)).unwrap();
-        assert_eq!((request.target, transform.m[2][3]), (UnitHandle::opt_u64(ids.shot_handle), 17.));
+        assert_eq!((request.target, transform.m[2][3]), (ids.shot_handle, 17.));
         owner.update(|w| w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = true);
         assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 17.);
     }

@@ -20,6 +20,8 @@ pub(crate) struct RustMainGameForm {
     // The UI makes the edge scroll and sets its edges. CopyData updates it from the graphics thread.
     scroll: Mutex<crate::gamecpp::game_actions_cpp_host::GameAction>,
     shortcuts: Mutex<Option<Box<crate::input::hud_shortcuts::Groups>>>,
+    // The UI creates the developer tool. World activation fills its lists on another thread.
+    unit_hack: Mutex<Option<Box<crate::hud::unit_hack_calls::UnitHackState>>>,
     group: Mutex<Option<EEUIFMGMainGroup>>,
     pub(crate) group_key: AtomicUsize,
 }
@@ -39,6 +41,7 @@ impl RustMainGameForm {
             poll: Default::default(),
             scroll: Default::default(),
             shortcuts: Default::default(),
+            unit_hack: Default::default(),
             group: Default::default(),
             group_key: Default::default(),
         }
@@ -104,6 +107,16 @@ pub(crate) fn with_shortcuts<R>(
     let state = crate::ui_runtime::world_form::get_by_key(form)?;
     let mut shortcuts = state.hud.as_ref()?.shortcuts.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(&mut shortcuts))
+}
+
+/// Keep the lock only for the transfer. The tool's callbacks may reenter or replace the HUD.
+pub(crate) fn with_unit_hack_slot<R>(
+    form: usize,
+    f: impl FnOnce(&mut Option<Box<crate::hud::unit_hack_calls::UnitHackState>>) -> R,
+) -> Option<R> {
+    let state = crate::ui_runtime::world_form::get_by_key(form)?;
+    let mut slot = state.hud.as_ref()?.unit_hack.lock().unwrap_or_else(|e| e.into_inner());
+    Some(f(&mut slot))
 }
 
 /// The HUD's actions. Take or share an action first: its record is not used under this lock.

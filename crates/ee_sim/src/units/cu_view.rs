@@ -45,7 +45,14 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::uai_cond::NearbyTarget { unit, target }.commit_for(self.owner, sim_world)
     }
     fn new_attack(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> GoalId {
-        crate::units::goal_calls::attack_in(self.owner, false, unit, target, false, sim_world)
+        crate::units::goal_calls::attack_in(
+            self.owner,
+            false,
+            UnitHandle::from_u64(unit),
+            UnitHandle::from_u64(target),
+            false,
+            sim_world,
+        )
     }
     fn set_goal(&mut self, unit: u64, goal: GoalId, keep: bool, sim_world: &mut crate::World) {
         crate::units::goals::unit_set_goal_in(
@@ -77,7 +84,12 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         ))
     }
     fn new_build_repair(&mut self, unit: u64, site: u64, sim_world: &mut crate::World) -> GoalId {
-        crate::units::goal_calls::build_by_worker(self.owner, unit, site, sim_world)
+        crate::units::goal_calls::build_by_worker(
+            self.owner,
+            UnitHandle::from_u64(unit).expect("a builder"),
+            UnitHandle::from_u64(site).expect("a listed building site"),
+            sim_world,
+        )
     }
     fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World) {
         crate::units::cu_body::start_action(
@@ -230,7 +242,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn approach_attach(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) {
         crate::units::uu_fill::approach_attach_point(
             &mut crate::units::uu_line::game::Game::for_owner(self.world_owner()),
-            UnitHandle::opt_u64(unit),
+            unit,
             sim_world,
         );
     }

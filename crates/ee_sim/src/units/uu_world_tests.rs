@@ -3,7 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -106,8 +106,8 @@ impl SearchHost for World {
         self.terrain_reads += 1;
         read(self)
     }
-    fn position(&mut self, obj: u64) -> [f32; 3] {
-        self.u(obj).location
+    fn position(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
+        self.u(UnitHandle::opt_u64(obj)).location
     }
     fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32, _sim_world: &crate::World) -> bool {
         false
@@ -125,17 +125,17 @@ impl SearchTerrain for World {
         1
     }
 
-    fn surrounding_tiles(&mut self, _target: u64, _virtual_call: bool) -> Vec<Tile> {
+    fn surrounding_tiles(&mut self, _target: Option<UnitHandle>, _virtual_call: bool) -> Vec<Tile> {
         Vec::new()
     }
 
-    fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
+    fn container_continent(&mut self, _container: Option<UnitHandle>, _unit: Option<UnitHandle>) -> u64 {
         1
     }
     fn linked(&mut self, _a: u64, _b: u64) -> bool {
         false
     }
-    fn passable_flags(&mut self, _class: Option<UnitClassHandle>, _unit: u64) -> i32 {
+    fn passable_flags(&mut self, _class: Option<UnitClassHandle>, _unit: Option<UnitHandle>) -> i32 {
         1
     }
     fn build_continent(&mut self, _at: Tile) -> u16 {
@@ -144,10 +144,10 @@ impl SearchTerrain for World {
     fn build_region(&mut self, id: u16) -> u64 {
         u64::from(id)
     }
-    fn selected_region(&mut self, _player: u64) -> Option<(u64, u8)> {
+    fn selected_region(&mut self, _player: Option<PlayerHandle>) -> Option<(u64, u8)> {
         None
     }
-    fn citizen_flags(&mut self, _player: u64) -> i32 {
+    fn citizen_flags(&mut self, _player: Option<PlayerHandle>) -> i32 {
         1
     }
     fn surface(&mut self, tile: u64) -> i32 {
@@ -160,38 +160,44 @@ impl SearchTerrain for World {
     fn tile_continent(&mut self, _tile: Tile) -> u64 {
         1
     }
-    fn connected_for(&mut self, _unit: u64, [a, b]: [u64; 2]) -> bool {
+    fn connected_for(&mut self, _unit: Option<UnitHandle>, [a, b]: [u64; 2]) -> bool {
         a == b
     }
     fn connected(&mut self, [a, b]: [u64; 2], _flags: i32) -> bool {
         a == b
     }
-    fn drop_point(&mut self, target: u64) -> [f32; 3] {
-        let l = self.u(target).location;
+    fn drop_point(&mut self, target: Option<UnitHandle>) -> [f32; 3] {
+        let l = self.u(UnitHandle::opt_u64(target)).location;
         [l[0], l[1] + 1.0, l[2]]
     }
-    fn unit_point(&mut self, obj: u64) -> [f32; 3] {
+    fn unit_point(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         self.position(obj)
     }
     fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries) -> bool {
-        self.can_move_on_terrain(actor.class, UnitHandle::opt_u64(actor.unit), 0xe)
+        self.can_move_on_terrain(actor.class, actor.unit, 0xe)
     }
 }
 
 impl crate::units::uu::UnitEdits for World {
-    fn set_animation(&mut self, complex: u64, animation: i32, _sim_world: &mut crate::World) {
-        self.acts.push(format!("animation {} {animation}", h_of(complex)));
+    fn set_animation(&mut self, complex: Option<UnitHandle>, animation: i32, _sim_world: &mut crate::World) {
+        self.acts.push(format!("animation {} {animation}", h_of(UnitHandle::opt_u64(complex))));
     }
     fn set_transformation(
         &mut self,
-        complex: u64,
+        complex: Option<UnitHandle>,
         m: &GeTransformation,
         _sim_world: &mut crate::World,
     ) -> [[f32; 4]; 4] {
-        self.acts.push(format!("frame {}", h_of(complex)));
+        self.acts.push(format!("frame {}", h_of(UnitHandle::opt_u64(complex))));
         m.m
     }
-    fn center_offset(&mut self, _complex: u64, x: f32, y: f32, _sim_world: &mut crate::World) -> (f32, f32) {
+    fn center_offset(
+        &mut self,
+        _complex: Option<UnitHandle>,
+        x: f32,
+        y: f32,
+        _sim_world: &mut crate::World,
+    ) -> (f32, f32) {
         (x, y)
     }
 }
@@ -203,7 +209,7 @@ impl UuHost for World {
     }
     fn published_map(&mut self, _sim_world: &crate::World) -> PublishedMap {
         self.map_reads += 1;
-        PublishedMap { handle: 7, size: 16 }
+        PublishedMap { handle: UnitHandle::from_raw(7), size: 16 }
     }
     fn map_tile(&mut self, _map: u64, x: i32, y: i32, _sim_world: &crate::World) -> u64 {
         if self.tiles.contains_key(&(x, y)) {
@@ -233,23 +239,23 @@ impl UuHost for World {
     fn mesh_ground(&mut self, _x: f32, _y: f32) -> f32 {
         0.05
     }
-    fn unit(&mut self, obj: u64, _sim_world: &crate::World) -> EeUnitsUuUnit {
-        if obj == 0 {
+    fn unit(&mut self, obj: Option<UnitHandle>, _sim_world: &crate::World) -> EeUnitsUuUnit {
+        if obj.is_none() {
             return EeUnitsUuUnit::default();
         }
-        let u = self.u(obj);
+        let u = self.u(UnitHandle::opt_u64(obj));
         EeUnitsUuUnit {
             obj,
             rts: *u.rts,
             unit: *u.unit,
             cx: Some(crate::units::uu::UuComplexFields::from_fields(&u.cx)),
             class_fields: Some(*u.class),
-            class_obj: UnitClassHandle::from_u64(obj + 1),
+            class_obj: UnitClassHandle::from_u64(UnitHandle::opt_u64(obj) + 1),
             complex: obj,
-            player: u.player,
+            player: PlayerHandle::from_u64(u.player),
             tile: tile_handle(u.rts.mTileX as i32, u.rts.mTileY as i32),
             player_id: u.player as i32,
-            on_map: u8::from(self.off_map != Some(obj)),
+            on_map: u8::from(self.off_map != Some(UnitHandle::opt_u64(obj))),
             location: u.location,
             has_stats: 1,
             command: u.command,
@@ -273,12 +279,12 @@ impl UuHost for World {
             ..Default::default()
         }
     }
-    fn passable_by(&mut self, _obj: u64, _by: u64) -> bool {
+    fn passable_by(&mut self, _obj: Option<UnitHandle>, _by: Option<UnitHandle>) -> bool {
         false
     }
-    fn can_move_on_terrain(&mut self, _class: Option<UnitClassHandle>, unit: u64, terrain: i32) -> bool {
+    fn can_move_on_terrain(&mut self, _class: Option<UnitClassHandle>, unit: Option<UnitHandle>, terrain: i32) -> bool {
         // the even units move on terrain 1
-        terrain == 1 && h_of(unit).is_multiple_of(2)
+        terrain == 1 && h_of(UnitHandle::opt_u64(unit)).is_multiple_of(2)
     }
     fn continent_tile_flag(&mut self, _x: i32, _y: i32) -> i32 {
         0
@@ -305,24 +311,29 @@ impl UuHost for World {
     fn reserved(&mut self, _group: u64, _point: [f32; 3], _sim_world: &crate::World) -> bool {
         false
     }
-    fn enemy(&mut self, player: u64, other_id: i32, _sim_world: &crate::World) -> bool {
-        player != other_id as u64
+    fn enemy(&mut self, player: Option<PlayerHandle>, other_id: i32, _sim_world: &crate::World) -> bool {
+        player != PlayerHandle::from_u64(other_id as u64)
     }
-    fn is_human(&mut self, _player: u64, _sim_world: &crate::World) -> bool {
+    fn is_human(&mut self, _player: Option<PlayerHandle>, _sim_world: &crate::World) -> bool {
         false
     }
-    fn inspect_unit(&mut self, obj: u64, _overlap: Option<Overlap>, sim_world: &crate::World) -> (EeUnitsUuUnit, bool) {
+    fn inspect_unit(
+        &mut self,
+        obj: Option<UnitHandle>,
+        _overlap: Option<Overlap>,
+        sim_world: &crate::World,
+    ) -> (EeUnitsUuUnit, bool) {
         (self.unit(obj, sim_world), false)
     }
-    fn part(&mut self, _complex: u64, _next: bool) -> u64 {
-        0
+    fn part(&mut self, _complex: Option<UnitHandle>, _next: bool) -> Option<UnitHandle> {
+        None
     }
     fn facing_quarter(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
-    fn location(&mut self, complex: u64, _sim_world: &crate::World) -> GeTransformation {
+    fn location(&mut self, complex: Option<UnitHandle>, _sim_world: &crate::World) -> GeTransformation {
         let mut m = GeTransformation::IDENTITY;
-        let l = self.u(complex).location;
+        let l = self.u(UnitHandle::opt_u64(complex)).location;
         m.m[0][3] = l[0];
         m.m[1][3] = l[1];
         m.m[2][3] = l[2];
@@ -332,29 +343,29 @@ impl UuHost for World {
     fn is_tile_flat(&mut self, _x: i32, _y: i32) -> bool {
         true
     }
-    fn tile_visible_to(&mut self, tile: u64, _player: u64) -> bool {
+    fn tile_visible_to(&mut self, tile: u64, _player: Option<PlayerHandle>) -> bool {
         tile_of(tile).0 >= 3
     }
-    fn saves_visibility(&mut self, _player: u64) -> bool {
+    fn saves_visibility(&mut self, _player: Option<PlayerHandle>) -> bool {
         false
     }
     fn naval_occupied(&mut self, _x: i32, _y: i32) -> bool {
         false
     }
-    fn goal_kind(&mut self, unit: u64, _sim_world: &crate::World) -> i32 {
-        self.u(unit).goal
+    fn goal_kind(&mut self, unit: Option<UnitHandle>, _sim_world: &crate::World) -> i32 {
+        self.u(UnitHandle::opt_u64(unit)).goal
     }
-    fn stats_range(&mut self, _unit: u64) -> f32 {
+    fn stats_range(&mut self, _unit: Option<UnitHandle>) -> f32 {
         0.0
     }
 
-    fn part_left_out(&mut self, _piece: u64) -> bool {
+    fn part_left_out(&mut self, _piece: Option<UnitHandle>) -> bool {
         false
     }
     fn path_area_id(&mut self, _x: i32, _y: i32) -> u16 {
         0
     }
-    fn gate_ends(&mut self, _gate: u64) -> [[f32; 3]; 2] {
+    fn gate_ends(&mut self, _gate: Option<UnitHandle>) -> [[f32; 3]; 2] {
         [[0.0; 3]; 2]
     }
 }
@@ -363,7 +374,7 @@ impl WorldSearch for World {
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
         self.tiles.contains_key(&(x, y))
     }
-    fn placement_position(&mut self, unit: u64) -> [f32; 3] {
+    fn placement_position(&mut self, unit: Option<UnitHandle>) -> [f32; 3] {
         self.position(unit)
     }
     fn wall_crew(&mut self, group: u64, _: &[u64]) -> WallCrew {
@@ -373,19 +384,19 @@ impl WorldSearch for World {
             note: crate::units::uu_note::Note::begin(&crate::World::new(), 73).pause(),
         }
     }
-    fn record_assignment(&mut self, unit: u64, piece: u64) {
-        self.assignments.push((unit, piece));
+    fn record_assignment(&mut self, unit: Option<UnitHandle>, piece: Option<UnitHandle>) {
+        self.assignments.push((UnitHandle::opt_u64(unit), UnitHandle::opt_u64(piece)));
     }
-    fn group_unit(&mut self, _group: u64, i: i32) -> u64 {
-        self.group[i as usize]
+    fn group_unit(&mut self, _group: u64, i: i32) -> Option<UnitHandle> {
+        UnitHandle::from_u64(self.group[i as usize])
     }
-    fn line_of_sight(&mut self, _complex: u64) -> f32 {
+    fn line_of_sight(&mut self, _complex: Option<UnitHandle>) -> f32 {
         self.sight
     }
     fn units_near(&mut self, _center: [f32; 3], _radius: f32) -> Vec<u64> {
         self.near.clone()
     }
-    fn editor_transport_takes(&mut self, _player: u64, unit_type: i32) -> bool {
+    fn editor_transport_takes(&mut self, _player: Option<PlayerHandle>, unit_type: i32) -> bool {
         unit_type == 0x70
     }
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
@@ -400,15 +411,15 @@ impl WorldSearch for World {
 }
 
 impl DepositReader for World {
-    fn deposit_site(&mut self, container: u64, sim_world: &crate::World) -> DepositSite {
+    fn deposit_site(&mut self, container: Option<UnitHandle>, sim_world: &crate::World) -> DepositSite {
         DepositSite { factor: 1.5, unit: self.unit(container, sim_world) }
     }
     type Target = u64;
-    fn last_resource(&mut self, unit: u64) -> (u64, u64) {
+    fn last_resource(&mut self, unit: Option<UnitHandle>) -> (Option<UnitHandle>, u64) {
         // the unit's site: the unit after it
-        (unit + 0x100, unit)
+        (UnitHandle::from_u64(UnitHandle::opt_u64(unit) + 0x100), UnitHandle::opt_u64(unit))
     }
-    fn distance_squared_to_unit(&mut self, _complex: u64, _other: u64) -> f32 {
+    fn distance_squared_to_unit(&mut self, _complex: Option<UnitHandle>, _other: Option<UnitHandle>) -> f32 {
         4.0
     }
 }
@@ -419,21 +430,21 @@ impl UuWorld for World {
         read(self)
     }
 
-    fn add_build_target(&mut self, unit: u64, piece: u64, _sim_world: &mut crate::World) {
-        self.acts.push(format!("build {} {}", h_of(unit), h_of(piece)));
+    fn add_build_target(&mut self, unit: Option<UnitHandle>, piece: Option<UnitHandle>, _sim_world: &mut crate::World) {
+        self.acts.push(format!("build {} {}", h_of(UnitHandle::opt_u64(unit)), h_of(UnitHandle::opt_u64(piece))));
         if let Some(next) = self.replacement_builder.take() {
             self.group[1] = next;
         }
     }
-    fn restart_idle(&mut self, unit: u64, _sim_world: &mut crate::World) {
-        self.acts.push(format!("restart {}", h_of(unit)));
+    fn restart_idle(&mut self, unit: Option<UnitHandle>, _sim_world: &mut crate::World) {
+        self.acts.push(format!("restart {}", h_of(UnitHandle::opt_u64(unit))));
     }
-    fn wall_rise(&mut self, _wall: u64, _sim_world: &crate::World) -> f32 {
+    fn wall_rise(&mut self, _wall: Option<UnitHandle>, _sim_world: &crate::World) -> f32 {
         2.0
     }
     fn find_path(
         &mut self,
-        _unit: u64,
+        _unit: Option<UnitHandle>,
         from: Tile,
         to: Tile,
         search: SearchWindow,
@@ -449,29 +460,29 @@ impl UuWorld for World {
     fn make_wall_piece(
         &mut self,
         _class: Option<UnitClassHandle>,
-        player: u64,
+        player: Option<PlayerHandle>,
         x: i32,
         y: i32,
         corner: i32,
         placement: &mut WallPlacement<'_>,
         _sim_world: &mut crate::World,
-    ) -> u64 {
+    ) -> Option<UnitHandle> {
         assert!(matches!(placement, WallPlacement::Foundation));
         self.acts.push(format!("piece {x} {y} {corner}"));
-        self.add(x, y, 0x60, player, |c| c.mIsWall = true)
+        UnitHandle::from_u64(self.add(x, y, 0x60, PlayerHandle::opt_u64(player), |c| c.mIsWall = true))
     }
 
     type DepositTarget = u64;
     fn deposit_effect(&mut self, unit: u64) {
         self.acts.push(format!("effect {}", h_of(unit)));
     }
-    fn credit_deposit(&mut self, _container: u64, unit: u64, credit: DepositCredit) {
+    fn credit_deposit(&mut self, _container: Option<UnitHandle>, unit: Option<UnitHandle>, credit: DepositCredit) {
         let DepositCredit { amount, carried, near, bonus, series } = credit;
         self.acts.push(format!("resource {amount} {carried} {near} {bonus}"));
         if series != 0 {
             self.acts.push(format!("statistic {series} {amount}"));
         }
-        let u = &mut self.units[(unit / 0x100) as usize - 1];
+        let u = &mut self.units[(UnitHandle::opt_u64(unit) / 0x100) as usize - 1];
         if u.unit.mResourceAmount != 0 {
             u.unit.mResourceAmount = 0;
         }
@@ -485,15 +496,15 @@ fn a_submarine_dives_to_its_depth_above_the_seabed() {
     let sub = w.add(2, 3, 9, 1, |c| c.mCruiseAltitude = 1.5);
     // its disc of tiles (0.5 + 1 around (2.5, 3.5)); the highest mesh point under them
     let map = w.map(sim_world);
-    let ground = seabed_under(&mut w, sub, map, 2.5, 3.5, sim_world);
+    let ground = seabed_under(&mut w, UnitHandle::from_u64(sub), map, 2.5, 3.5, sim_world);
     assert!((ground - 0.9).abs() < 1e-6, "{ground}");
-    assert_eq!(seabed_depth(&mut w, sub, map, [2.5, 3.5, 0.5], sim_world), -0.4);
-    assert_eq!(seabed_depth(&mut w, sub, map, [2.5, 3.5, 1.0], sim_world), -1.5);
-    assert_eq!(adjust_dive_depth(&mut w, sub, map, [2.5, 3.5, 0.5], sim_world), -0.4);
-    assert_eq!(adjust_dive_depth(&mut w, sub, map, [2.5, 3.5, 1.0], sim_world), 0.995);
+    assert_eq!(seabed_depth(&mut w, UnitHandle::from_u64(sub), map, [2.5, 3.5, 0.5], sim_world), -0.4);
+    assert_eq!(seabed_depth(&mut w, UnitHandle::from_u64(sub), map, [2.5, 3.5, 1.0], sim_world), -1.5);
+    assert_eq!(adjust_dive_depth(&mut w, UnitHandle::from_u64(sub), map, [2.5, 3.5, 0.5], sim_world), -0.4);
+    assert_eq!(adjust_dive_depth(&mut w, UnitHandle::from_u64(sub), map, [2.5, 3.5, 1.0], sim_world), 0.995);
     // off the mesh: 0
     let edge = w.add(7, 7, 9, 1, |c| c.mCruiseAltitude = 1.0);
-    assert_eq!(seabed_under(&mut w, edge, map, 7.5, 7.5, sim_world), 0.0);
+    assert_eq!(seabed_under(&mut w, UnitHandle::from_u64(edge), map, 7.5, 7.5, sim_world), 0.0);
     assert_eq!(w.placement_reads, 0, "depth checks stay on the borrowed terrain");
 }
 
@@ -525,10 +536,10 @@ fn the_radius_and_the_angle_from_north_follow_the_facing() {
     let ahead = w.add(4, 6, 1, 1, |_| {});
     let side = w.add(6, 4, 1, 1, |_| {});
     // facing north: a unit straight north sees it end on (the full radius); one to the side a tenth
-    let actor = w.record(a);
+    let actor = w.record(UnitHandle::from_u64(a));
     let transform = w.transform(actor.0.complex);
-    assert_eq!(unit_radius(&actor, w.record(ahead).0.location, transform), 2.0);
-    assert_eq!(unit_radius(&actor, w.record(side).0.location, transform), 0.2);
+    assert_eq!(unit_radius(&actor, w.record(UnitHandle::from_u64(ahead)).0.location, transform), 2.0);
+    assert_eq!(unit_radius(&actor, w.record(UnitHandle::from_u64(side)).0.location, transform), 0.2);
     assert_eq!(angle_from_north([0.0, 5.0, 0.0], [0.0, 0.0, 0.0]), 0.0);
     let east = angle_from_north([5.0, 0.0, 0.0], [0.0, 0.0, 0.0]);
     assert!((east - std::f32::consts::FRAC_PI_2).abs() < 1e-3);
@@ -541,20 +552,44 @@ fn the_gather_reach_measures_to_the_targets_point() {
     let unit = w.add(2, 2, 1, 1, |_| {});
     let tree = w.add(2, 3, 2, 0, |_| {});
     // the target's point is a tile above its location (the mock's drop point): 2 tiles away, squared 4
-    assert_eq!(gather_distance_squared(&mut w, unit, tree, None, sim_world), 4.0);
-    assert_eq!(gather_distance_squared(&mut w, unit, tree, Some([2.5, 4.0, 0.0]), sim_world), 0.25);
+    assert_eq!(
+        gather_distance_squared(&mut w, UnitHandle::from_u64(unit), UnitHandle::from_u64(tree), None, sim_world),
+        4.0
+    );
+    assert_eq!(
+        gather_distance_squared(
+            &mut w,
+            UnitHandle::from_u64(unit),
+            UnitHandle::from_u64(tree),
+            Some([2.5, 4.0, 0.0]),
+            sim_world
+        ),
+        0.25
+    );
     // Unplaced targets use the tile centre, even if their model has moved.
     w.off_map = Some(tree);
     w.units[h_of(tree)].location = [5.0, 5.0, 0.0];
-    assert_eq!(gather_distance_squared(&mut w, unit, tree, None, sim_world), 1.0);
-    assert_eq!(gather_distance_squared(&mut w, unit, tree, Some([2.5, 3.5, 0.0]), sim_world), 0.0);
+    assert_eq!(
+        gather_distance_squared(&mut w, UnitHandle::from_u64(unit), UnitHandle::from_u64(tree), None, sim_world),
+        1.0
+    );
+    assert_eq!(
+        gather_distance_squared(
+            &mut w,
+            UnitHandle::from_u64(unit),
+            UnitHandle::from_u64(tree),
+            Some([2.5, 3.5, 0.0]),
+            sim_world
+        ),
+        0.0
+    );
     let map = w.map(sim_world);
-    let actor = UuView(w.unit(unit, sim_world));
-    assert!(!footprint_visible(&mut w, actor, map, 1));
+    let actor = UuView(w.unit(UnitHandle::from_u64(unit), sim_world));
+    assert!(!footprint_visible(&mut w, actor, map, PlayerHandle::from_raw(1)));
     let seen = w.add(3, 2, 1, 1, |_| {});
-    let visible = UuView(w.unit(seen, sim_world));
-    assert!(footprint_visible(&mut w, visible, map, 1));
-    assert!(!footprint_visible(&mut w, visible, 0, 1));
+    let visible = UuView(w.unit(UnitHandle::from_u64(seen), sim_world));
+    assert!(footprint_visible(&mut w, visible, map, PlayerHandle::from_raw(1)));
+    assert!(!footprint_visible(&mut w, visible, 0, PlayerHandle::from_raw(1)));
 }
 
 #[test]
@@ -562,22 +597,22 @@ fn the_escape_point_flees_the_widest_gap() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(16, 16);
     let unit = w.add(8, 8, 1, 1, |_| {});
-    let complex = w.unit(unit, sim_world).complex;
+    let complex = w.unit(UnitHandle::from_u64(unit), sim_world).complex;
     // no attacker: nothing written
     let mut out = [1.0, 2.0];
-    assert!(!escape_point(&mut w, unit, complex, &mut out, sim_world));
+    assert!(!escape_point(&mut w, UnitHandle::from_u64(unit), complex, &mut out, sim_world));
     assert_eq!(out, [1.0, 2.0]);
     // one attacker east: a step of half the sight (2 tiles) west
     let east = w.add(10, 8, 1, 2, |_| {});
     let friend = w.add(9, 8, 1, 1, |_| {});
     w.near = vec![friend, east];
-    assert_eq!(enemies_around(&mut w, unit, sim_world), vec![east]);
-    assert!(escape_point(&mut w, unit, complex, &mut out, sim_world));
+    assert_eq!(enemies_around(&mut w, UnitHandle::from_u64(unit), sim_world), vec![east]);
+    assert!(escape_point(&mut w, UnitHandle::from_u64(unit), complex, &mut out, sim_world));
     assert_eq!(out, [6.0, 8.0]);
     // two attackers, north and east: between them, pushed out to the reach
     let north = w.add(8, 10, 1, 2, |_| {});
     w.near = vec![east, north];
-    assert!(escape_point(&mut w, unit, complex, &mut out, sim_world));
+    assert!(escape_point(&mut w, UnitHandle::from_u64(unit), complex, &mut out, sim_world));
     assert!(out[0] > 8.0 && out[1] > 8.0, "{out:?}");
 }
 
@@ -611,7 +646,7 @@ fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release()
     assert_eq!(world.units_mut().release_holder(id), Some(4));
     let mut tiles = footprint_order([0, 0], 3);
     let pending = link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, false).unwrap();
-    assert_eq!(pending.unit, crate::ids::UnitHandle::from_u64(unit));
+    assert_eq!(pending.unit, UnitHandle::from_u64(unit));
     assert_eq!(world.units().holders(id), Some(1));
     assert_eq!(tiles.next(), Some([1, 2]));
     for [x, y] in footprint_order([0, 0], 2) {
@@ -663,17 +698,14 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
     unit.unit.mUnitClass = Some(building);
     unit.unit.mComplexUnit = Some(id);
-    let fort_view = UuView(unit_record(&world, fort));
+    let fort_view = UuView(unit_record(&world, UnitHandle::from_u64(fort)));
     let mut scan = BuildingClearance::begin(&mut world, fort_view, true).unwrap();
-    assert_eq!(
-        world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap(),
-        &[crate::ids::UnitHandle::from_u64(fort)]
-    );
-    assert_eq!(scan.next_removal(&mut world), Some(tree));
+    assert_eq!(world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap(), &[UnitHandle::from_u64(fort)]);
+    assert_eq!(scan.next_removal(&mut world), Some(UnitHandle::from_u64(tree)));
     assert_eq!(world.units().get(first).unwrap().unit.mResourceAmount, 0);
     let (_, same_tile) = plant(&mut world, 0, 0);
     let (_, later_tile) = plant(&mut world, 1, 1);
-    assert_eq!(scan.next_removal(&mut world), Some(later_tile));
+    assert_eq!(scan.next_removal(&mut world), Some(UnitHandle::from_u64(later_tile)));
     assert_eq!(scan.next_removal(&mut world), None);
     assert_eq!(world.units().get_by_handle(same_tile).unwrap().unit.mResourceAmount, 25);
     assert!(BuildingClearance::begin(&mut world, fort_view, false).is_none());
@@ -704,16 +736,33 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
     let (_, replacement) = world.units_mut().insert(new, false);
 
     assert_eq!(
-        ClearanceSite::Unpack { source, replacement, player: 73 }.resolve(&world),
-        SiteInputs { unit: replacement, class: Some(class), player: 73, at: [2, 3], force: true }
+        ClearanceSite::Unpack {
+            source: UnitHandle::from_u64(source),
+            replacement: UnitHandle::from_u64(replacement),
+            player: PlayerHandle::from_raw(73)
+        }
+        .resolve(&world),
+        SiteInputs {
+            unit: UnitHandle::from_u64(replacement),
+            class: Some(class),
+            player: PlayerHandle::from_raw(73),
+            at: [2, 3],
+            force: true
+        }
     );
     assert_eq!(
-        ClearanceSite::Current { unit: replacement }.resolve(&world),
-        SiteInputs { unit: replacement, class: Some(class), player: handle.raw_u64(), at: [6, 9], force: false }
+        ClearanceSite::Current { unit: UnitHandle::from_u64(replacement) }.resolve(&world),
+        SiteInputs {
+            unit: UnitHandle::from_u64(replacement),
+            class: Some(class),
+            player: Some(handle),
+            at: [6, 9],
+            force: false
+        }
     );
     assert_eq!(
-        ClearanceSite::Volcano { caster: replacement, kind: 4, at: [8, 7] }.resolve(&world),
-        SiteInputs { unit: 0, class: Some(class), player: handle.raw_u64(), at: [8, 7], force: true }
+        ClearanceSite::Volcano { caster: UnitHandle::from_u64(replacement), kind: 4, at: [8, 7] }.resolve(&world),
+        SiteInputs { unit: None, class: Some(class), player: Some(handle), at: [8, 7], force: true }
     );
 }
 
@@ -728,13 +777,23 @@ fn the_units_on_a_site_step_aside_unless_busy_or_hostile() {
     let flier = w.add(4, 4, 1, 1, |c| c.mCanFly = true);
     w.units[h_of(flier)].location[2] = 3.0;
     // the class's square around (4, 4): tiles 3..5
-    let mut site = SiteClearance::new(&mut w, 0, (UnitClassHandle::from_u64(class_unit + 1), 1, [4, 4]), false);
+    let mut site = SiteClearance::new(
+        &mut w,
+        None,
+        (UnitClassHandle::from_u64(class_unit + 1), PlayerHandle::from_raw(1), [4, 4]),
+        false,
+    );
     let mover = site.next_move(&mut w).unwrap();
-    assert_eq!((mover.complex, mover.at, mover.id), (idle, [3, 3], 20));
+    assert_eq!((mover.complex, mover.at, mover.id), (UnitHandle::from_u64(idle), [3, 3], 20));
     assert_eq!(site.next_move(&mut w), None);
-    let mut forced = SiteClearance::new(&mut w, 0, (UnitClassHandle::from_u64(class_unit + 1), 1, [4, 4]), true);
+    let mut forced = SiteClearance::new(
+        &mut w,
+        None,
+        (UnitClassHandle::from_u64(class_unit + 1), PlayerHandle::from_raw(1), [4, 4]),
+        true,
+    );
     let moved: Vec<_> = std::iter::from_fn(|| forced.next_move(&mut w)).map(|m| m.complex).collect();
-    assert_eq!(moved, [idle, enemy, busy]);
+    assert_eq!(moved, [idle, enemy, busy].map(UnitHandle::from_u64));
     assert_eq!(w.placement_reads, 0);
 }
 
@@ -744,12 +803,13 @@ fn movement_resumes_with_live_commands_but_the_original_tile_roster() {
     let class = w.add(0, 0, 0x60, 1, |c| c.mTileSize = 2) + 1;
     let first = w.add(3, 3, 1, 1, |_| {});
     let waiting = w.add(3, 3, 1, 1, |_| {});
-    let mut site = SiteClearance::new(&mut w, 0, (UnitClassHandle::from_u64(class), 1, [4, 4]), false);
-    assert_eq!(site.next_move(&mut w).unwrap().complex, first);
+    let mut site =
+        SiteClearance::new(&mut w, None, (UnitClassHandle::from_u64(class), PlayerHandle::from_raw(1), [4, 4]), false);
+    assert_eq!(site.next_move(&mut w).unwrap().complex, UnitHandle::from_u64(first));
     w.units[h_of(waiting)].command = 1;
     w.add(3, 3, 1, 1, |_| {});
     let later = w.add(3, 4, 1, 1, |_| {});
-    assert_eq!(site.next_move(&mut w).unwrap().complex, later);
+    assert_eq!(site.next_move(&mut w).unwrap().complex, UnitHandle::from_u64(later));
     assert_eq!(site.next_move(&mut w), None);
 }
 
@@ -783,7 +843,7 @@ fn wall_rechecks_the_next_builder_and_goal_after_each_assignment() {
 }
 
 fn build_foundation(w: &mut World, wall: WallClass, out: &mut Vec<u64>, sim_world: &mut crate::World) {
-    let mut plan = WallPlan::new(w, [1.2, 2.0], [4.9, 2.0], wall, 1, true, sim_world);
+    let mut plan = WallPlan::new(w, [1.2, 2.0], [4.9, 2.0], wall, PlayerHandle::from_raw(1), true, sim_world);
     let mut checks = 0;
     while let Some(action) = plan.next(w, true, sim_world) {
         match action {
@@ -808,7 +868,7 @@ fn wall_resumes_with_the_price_decision_and_live_terrain() {
         c.mTerrainTypes[0] = true;
     });
     let wall = WallClass::read(&mut w, UnitClassHandle::from_u64(class + 1));
-    let mut plan = WallPlan::new(&mut w, [1.2, 2.0], [4.9, 2.0], wall, 1, true, sim_world);
+    let mut plan = WallPlan::new(&mut w, [1.2, 2.0], [4.9, 2.0], wall, PlayerHandle::from_raw(1), true, sim_world);
     assert!(matches!(plan.next(&mut w, true, sim_world), Some(WallAction::CheckCost(_))));
     plan.priced(false);
     assert!(matches!(plan.next(&mut w, true, sim_world), Some(WallAction::CheckCost(_))));
@@ -848,18 +908,18 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
 fn a_wall_on_the_line_blocks_it() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new(8, 8);
-    assert_eq!(line_blocked(&mut w, 1, 1, 5, 1, sim_world), (false, Some(0), 4, 1));
-    let wall = w.add(3, 1, 0x60, 1, |c| c.mIsWall = true);
+    assert_eq!(line_blocked(&mut w, 1, 1, 5, 1, sim_world), (false, Some(None), 4, 1));
+    let wall = UnitHandle::from_u64(w.add(3, 1, 0x60, 1, |c| c.mIsWall = true));
     // bare: one tile up, above the start's height
     assert_eq!(tile_top_above(&mut w, 3, 1, 0.5, true, sim_world), (true, wall));
     assert_eq!(tile_top_above(&mut w, 3, 1, 0.5, false, sim_world), (true, wall));
-    assert_eq!(tile_top_above(&mut w, 2, 1, -1.0, true, sim_world), (false, 0));
-    assert_eq!(tile_top_above(&mut w, 2, 1, -1.0, false, sim_world), (true, 0));
+    assert_eq!(tile_top_above(&mut w, 2, 1, -1.0, true, sim_world), (false, None));
+    assert_eq!(tile_top_above(&mut w, 2, 1, -1.0, false, sim_world), (true, None));
     let reads = w.placement_reads;
     let (blocked, blocker, x, y) = line_blocked(&mut w, 1, 1, 5, 1, sim_world);
     assert_eq!((blocked, blocker, x, y), (true, Some(wall), 3, 1));
     assert_eq!(w.placement_reads - reads, 1, "endpoints, line capture and obstruction scan share one read");
-    assert_eq!(tile_top_above(&mut w, 20, 1, -1., false, sim_world), (false, 0));
+    assert_eq!(tile_top_above(&mut w, 20, 1, -1., false, sim_world), (false, None));
     assert_eq!(tile_top_above(&mut w, 3, 1, 1., true, sim_world), (false, wall));
     assert_eq!(tile_top_above(&mut w, 3, 1, 1., false, sim_world), (true, wall));
     assert_eq!(line_blocked(&mut w, 1, 1, 20, 1, sim_world), (false, None, 0, 0));
@@ -871,16 +931,19 @@ fn the_path_length_is_the_straight_distance_when_the_path_arrives() {
     let mut w = World::new(16, 16);
     let unit = w.add(2, 2, 1, 1, |_| {});
     let mut tile = [8, 10];
-    let record = w.record(unit);
+    let record = w.record(UnitHandle::from_u64(unit));
     let origin = [record.tile_x(), record.tile_y()];
     let map = w.published_map(sim_world);
     w.path = Some([8, 10]);
-    assert_eq!(path_length_to(&mut w, unit, map, origin, &mut tile, 100, false, sim_world), 10.0);
+    assert_eq!(path_length_to(&mut w, UnitHandle::from_u64(unit), map, origin, &mut tile, 100, false, sim_world), 10.0);
     assert_eq!(w.map_reads, 1);
     assert_eq!(tile, [8, 10]);
     assert_eq!(w.acts, vec!["path [2, 2] [8, 10] [0, 0, 12, 14] 50"]);
     w.path = Some([7, 10]);
-    assert_eq!(path_length_to(&mut w, unit, map, origin, &mut tile, 3, false, sim_world), 10000.0);
+    assert_eq!(
+        path_length_to(&mut w, UnitHandle::from_u64(unit), map, origin, &mut tile, 3, false, sim_world),
+        10000.0
+    );
     assert_eq!(tile, [-1, -1]);
 }
 
@@ -927,10 +990,13 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
     // These records can change between planning and applying the credit.
     world.units_mut().get_by_handle_mut(container).unwrap().rts.mPlayer = Some(player);
     world.units_mut().get_by_handle_mut(carrier).unwrap().unit.mResourceType = 2;
-    assert_eq!(credit.credit(&mut world, container, carrier), (handle.raw_u64(), 2));
+    assert_eq!(
+        credit.credit(&mut world, UnitHandle::from_u64(container), UnitHandle::from_u64(carrier)),
+        (Some(handle), 2)
+    );
     assert_eq!(world.player_by_handle(handle).unwrap().saved.mResourceCaps[2], 13);
     assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 9);
-    credit.finish(&mut world, container, carrier);
+    credit.finish(&mut world, UnitHandle::from_u64(container), UnitHandle::from_u64(carrier));
     assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 0);
 }
 
@@ -952,11 +1018,11 @@ fn a_deposit_near_a_garrisoned_town_gains_its_bonus() {
     w.units[h_of(miner)].unit.mResourceType = UU_RESOURCE_GOLD as _;
     w.units[h_of(miner)].unit.mResourceAmount = 10;
     w.add(3, 3, 3, 0, |_| {}); // the miner's site (the mock's last resource)
-    let load = UuView(w.unit(miner, sim_world));
-    let deposit = deposit_load(&mut w, miner, town, load, sim_world);
+    let load = UuView(w.unit(UnitHandle::from_u64(miner), sim_world));
+    let deposit = deposit_load(&mut w, UnitHandle::from_u64(miner), UnitHandle::from_u64(town), load, sim_world);
     assert!(w.acts.is_empty());
     assert_eq!(w.units[h_of(miner)].unit.mResourceAmount, 10);
-    apply_deposit(&mut w, miner, town, deposit, sim_world);
+    apply_deposit(&mut w, UnitHandle::from_u64(miner), UnitHandle::from_u64(town), deposit, sim_world);
     // 15 carried after the factor; levels 2 (settlement) and 2 (town centre): bonus 0.3, 15 * 1.3 = 19.5 -> 20
     assert_eq!(w.acts, vec!["effect 3", "resource 20 10 true 0.3", "statistic 9 20"]);
     assert_eq!(w.units[h_of(miner)].unit.mResourceAmount, 0);
@@ -974,7 +1040,7 @@ fn the_editor_places_away_from_the_edges_and_other_units() {
     let _ = flag;
     let can_place = |w: &mut World, ty, at, position| {
         let site = crate::units::uu_place::PlacementSite::read(w, ty, position);
-        editor_can_place(w, 1, at, site, sim_world)
+        editor_can_place(w, PlayerHandle::from_raw(1), at, site, sim_world)
     };
     // into a transport under the mouse: only the edges count
     w.add(0, 10, 0x70, 1, |_| {});
@@ -1060,8 +1126,8 @@ fn submarine_placement_resolves_the_part_while_motion_uses_the_supplied_unit() {
     let mut world = crate::World::new();
     let (key, parent) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (part, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    assert_eq!(Dive::Placement(parent).unit(&world), 0);
+    assert_eq!(Dive::Placement(UnitHandle::from_u64(parent)).unit(&world), None);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(part);
-    assert_eq!(Dive::Placement(parent).unit(&world), complex);
-    assert_eq!(Dive::Motion(complex).unit(&world), complex);
+    assert_eq!(Dive::Placement(UnitHandle::from_u64(parent)).unit(&world), UnitHandle::from_u64(complex));
+    assert_eq!(Dive::Motion(UnitHandle::from_u64(complex)).unit(&world), UnitHandle::from_u64(complex));
 }

@@ -213,6 +213,10 @@ pub(crate) trait MouseHost: FormHost {
     fn clear_camera_targets(&mut self, world: &mut World);
     /// The camera's `Follow(NULL, false, 1, 0, 0)`.
     fn stop_following(&mut self, world: &mut World);
+    /// The unit hack's update, `Fn157269(at)` and `PlaceUnit(at)`.
+    fn update_unit_hack(&mut self, at: [f32; 2], world: &mut World);
+    fn point_unit_hack(&mut self, at: [f32; 2]);
+    fn place_unit_hack(&mut self, at: [f32; 2], world: &mut World);
     /// `StartSelection` of the select-units control, `StartCommand` of the command-units one. They read the mouse
     /// themselves.
     fn start_selection(&mut self, world: &mut World);
@@ -468,15 +472,15 @@ pub(crate) fn mouse(h: &mut impl MouseHost, mode: MouseMode, at: [f32; 2], world
     }
 }
 
-/// `EEUIFMainGame::UpdateMouse` (0x2712b8): the form's controls, then the form's mode
+/// `EEUIFMainGame::UpdateMouse` (0x2712b8): the unit hack, the form's controls, then the form's mode
 /// (read after the controls ran: a button may change it); the last `UpdateMouse` result (the modes answer 0).
 pub(crate) fn update_mouse(h: &mut impl MouseHost, world: &mut World) -> i64 {
     h.set_b5f0(false);
     if h.ui_state() == MouseMode::Cinematic {
         return 0;
     }
-    #[cfg(test)]
-    h.retired(Retired::UpdateUnitHack);
+    let (at, _) = h.mouse_and_mode();
+    h.update_unit_hack(at, world);
     if h.mouse_captured() {
         return h.update_controls(world);
     }
@@ -869,7 +873,8 @@ impl Modes {
         self.leave(h, world);
     }
 
-    /// `EEModeNormal` (0x270d77): a left press starts the box selection, a right press starts the command drag; a press first brings back the main panel.
+    /// `EEModeNormal` (0x270d77): a left press starts the box selection (and the unit hack's pick), its release
+    /// places the hack's unit, a right press starts the command drag; a press first brings back the main panel.
     fn normal(&self, h: &mut impl MouseHost, world: &mut World) {
         let in_view = h.in_game_view(self.at);
         if h.mode_captured() {
@@ -880,15 +885,18 @@ impl Modes {
             self.main_panel(h, world);
             h.clear_camera_targets(world);
             if in_view {
-                #[cfg(test)]
-                h.retired(Retired::PointUnitHack(self.at));
+                let (found, [x, y, _]) = h.point(self.at, world);
+                if found {
+                    h.point_unit_hack([x, y]);
+                }
                 h.start_selection(world);
             }
-        } else if b.left.held || b.left.released {
+        } else if b.left.held {
             // the selection follows the mouse itself
-            #[cfg(test)]
-            if !b.left.held {
-                h.retired(Retired::PlaceUnitHack(self.at, in_view));
+        } else if b.left.released {
+            let (found, [x, y, _]) = h.point(self.at, world);
+            if in_view && found {
+                h.place_unit_hack([x, y], world);
             }
         } else if b.right.pressed {
             self.main_panel(h, world);
