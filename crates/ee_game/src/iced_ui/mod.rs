@@ -1027,6 +1027,12 @@ pub(crate) fn with_campaign_manager<R>(f: impl FnOnce(&mut crate::menu::form_man
     mailbox(|m| f(m.campaign_form.get_or_insert_with(crate::menu::form_managers::CampaignManager::new)))
 }
 
+/// Borrow the campaign editor's campaign, made on its first use. Make no file or host call inside.
+#[cfg(not(test))]
+pub(crate) fn with_editor_campaign<R>(f: impl FnOnce(&mut crate::campaign::Campaign) -> R) -> R {
+    mailbox(|m| f(m.editor_campaign.get_or_insert_with(crate::campaign::Campaign::new)))
+}
+
 /// Borrow the scenario's introduction, made on its first use. Make no file or host call inside.
 #[cfg(not(test))]
 pub(crate) fn with_scenario_intro<R>(f: impl FnOnce(&mut crate::menu::scenario_intro::ScenarioIntro) -> R) -> R {

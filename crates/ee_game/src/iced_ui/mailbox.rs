@@ -154,6 +154,9 @@ pub(super) struct Mailbox {
     /// from its first use until the UI manager goes, as the form that held it lived
     #[cfg(not(test))]
     pub(super) campaign_form: Option<crate::menu::form_managers::CampaignManager>,
+    /// the campaign editor's campaign, kept across screens and scenario saves
+    #[cfg(not(test))]
+    pub(super) editor_campaign: Option<crate::campaign::Campaign>,
     /// the scenario's introduction (`with_scenario_intro`), the same way
     #[cfg(not(test))]
     pub(super) intro_form: Option<crate::menu::scenario_intro::ScenarioIntro>,

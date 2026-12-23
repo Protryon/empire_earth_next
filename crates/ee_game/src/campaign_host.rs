@@ -5,7 +5,7 @@
 use ee_base::fs::FileHandle;
 use ee_base::ustring::startup_path;
 
-use crate::campaign::{path_find_file, CampaignKey, EeCampaignCpp as O};
+use crate::campaign::{path_find_file, EeCampaignCpp as O};
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::startup::{startup_strtoul, with_data_path};
 
@@ -17,12 +17,6 @@ const BUILT_IN_CHECKSUM_IDS: [u16; 5] = [0x32, 0x33, 0x34, 0x37, 0x36];
 fn built_in_checksum(index: usize) -> i32 {
     ee_base::util::strings::resource_string(BUILT_IN_CHECKSUM_IDS[index])
         .map_or(1, |text| startup_strtoul(text.as_bytes()) as i32)
-}
-
-/// The editor keeps one selection across screen transitions and scenario saves.
-pub(crate) fn editor_campaign() -> CampaignKey {
-    static EDITOR: std::sync::OnceLock<CampaignKey> = std::sync::OnceLock::new();
-    *EDITOR.get_or_init(crate::campaign::campaign_new)
 }
 
 /// Answers one [`crate::campaign::EeCampaignCpp`] operation.

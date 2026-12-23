@@ -9,7 +9,7 @@ The hangs in the table were found by reading, and none of them was reproduced. T
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 60 | 42 | 26 | 52 |
+| All of ee_game | 62 | 42 | 25 | 48 |
 | `gamecpp` | 20 | 4 | 5 | 4 |
 | The first seven directories below | 8 | 11 | 6 | 24 |
 
@@ -170,12 +170,17 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `BOUNDS`; `OBJECTS` | `hud` | UI, G; UI | published with the HUD; UI state |
 | `EDITORS`, `REGISTRY`, `GROUPS`, `ACTIONS`, `OUTPUT_NAMES`, `INFO`, `SAVED_MAIN_FORM` | `editor` | UI; `REGISTRY` ScenEdit too | fields of the open editor; its loader's sender too |
 | (gone) `CIV_BUILDER`, `STATE`, `EDITABLE`, `CHUNK`, `BYTES`, `PDCS_UPGRADES`, `CB_PLAYERS` | `civilization` | - | done: the builder's state is a field of its forms' model, the edited civilization of the screens' mailbox; the rest are arguments and results. The end of a campaign's scenario (the physics thread) saves the player's civilization from an edit of its own, no longer through the one the screen edits |
-| `CAMPAIGNS`, two `STATE`s of random numbers | `campaign.rs`, `native_runtime.rs` | UI; UI | the UI's campaign; stay |
+| (gone) `CAMPAIGNS`, `EDITOR` | `campaign.rs`, `campaign_host.rs` | - | done: a campaign is a value. The picker's and the editor's lie in the screens' mailbox; a file is read into a copy and saved from one, with the mailbox free |
+| two `STATE`s of random numbers | `native_runtime.rs` | UI | stay (one per platform) |
+| (gone) `RANDOM` | `preload_media.rs` | - | done: the song shuffle's generator is a field of the song catalog, no longer locked under its lock |
 | `LOAD` | `lobby/launch.rs` | UI, network | the network session |
 
 The verdicts here come from the types and the callers' names, not from every caller. Check the callers before a change.
 
 ## Order of work
+
+(Until 2026-12-23 the script counted a function's own static as thread local when its file had a thread local above it. The
+first counts are the old way; `rust` at `ffdea97a5c` has 74, 42, 26, 48 the new way.)
 
 The first counts, on `d4fec742cd`: 143, 59, 25, 46 for all of ee_game, and 37, 22, 6, 17 for this lane.
 

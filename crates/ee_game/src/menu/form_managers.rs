@@ -1,9 +1,9 @@
 //! The campaign selection, owned by the screens' mailbox.
 
 /// The campaign picker and the post-game summary share this mailbox-owned
-/// selection. The game holds the campaign itself by handle for archive I/O.
+/// selection. A file is read into a copy of the campaign, outside the mailbox.
 pub(crate) struct CampaignManager {
-    pub(crate) campaign: crate::gamecpp::OwnedPtr<crate::campaign::CampaignKey>,
+    pub(crate) campaign: crate::campaign::Campaign,
     pub(crate) description: Vec<u8>,
     pub(crate) campaign_name: Vec<u8>,
     pub(crate) scenario_name: Vec<u8>,
@@ -17,7 +17,7 @@ impl CampaignManager {
     #[cfg(not(test))]
     pub(crate) fn new() -> Self {
         Self {
-            campaign: crate::gamecpp::OwnedPtr::new(crate::gamecpp::campaign_new(), crate::gamecpp::campaign_delete),
+            campaign: crate::campaign::Campaign::new(),
             description: Vec::new(),
             campaign_name: Vec::new(),
             scenario_name: Vec::new(),
