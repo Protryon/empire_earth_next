@@ -1,5 +1,6 @@
 //! The files the screens find, held by value.
 
+use ee_base::fs::archive_obj::ArchiveFile;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{self, GameFile};
 
@@ -11,6 +12,12 @@ impl DataFile {
     pub(crate) fn find(name: &[u8]) -> fs::Result<Self> {
         let found = crate::gamecpp::startup::with_data_path(|path| path.find_owned(name));
         Ok(DataFile(found.unwrap_or(Err(fs::Error::NotFound))?.into_spec()))
+    }
+
+    /// The archive's files added to the data path, after what is there.
+    pub(crate) fn add_to_data_path(&self) {
+        let archive = ArchiveFile::new(Some(&self.0 .0));
+        crate::gamecpp::startup::change_data_path(|path| path.add_archive(&archive, true));
     }
 
     /// The file's name, without its folder.

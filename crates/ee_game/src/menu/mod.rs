@@ -24,7 +24,6 @@ pub mod diplomacy;
 #[cfg(not(test))]
 pub(crate) mod diplomacy_ffi;
 pub(crate) mod display_modes;
-pub(crate) mod file_archive;
 pub(crate) mod form_managers;
 pub mod main_game_options;
 #[cfg(not(test))]

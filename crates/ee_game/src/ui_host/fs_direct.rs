@@ -5,7 +5,6 @@
 //! `ArchiveFile`), so the member calls are ee_base's own functions on them. The archives the screens make and
 //! delete are Rust-made (their file spec made and finished as `FSFileSpec`'s constructor and destructor do).
 
-use crate::menu::file_archive;
 use ee_base::fs;
 use ee_base::fs::path_obj::FsPath;
 use ee_base::fs::spec::{FsFileMut, TempSpec};
@@ -119,11 +118,9 @@ pub(crate) fn data_find_file(file: EeScreensShimText) -> fs::Result<DataFile> {
     DataFile::find(file.bytes())
 }
 
-/// The archive `file` added to the data path, before what is there.
-pub(crate) fn data_add_archive(file: &DataFile, sim_world: &mut ee_sim::World) {
-    let archive = file_archive::create(Some(&file.0 .0));
-    crate::gamecpp::app_direct_ops::data_add_archive(archive, sim_world);
-    file_archive::delete(archive);
+/// The archive `file` added to the data path.
+pub(crate) fn data_add_archive(file: &DataFile) {
+    file.add_to_data_path();
 }
 
 // ---- the campaign editor's and the custom campaigns' folders

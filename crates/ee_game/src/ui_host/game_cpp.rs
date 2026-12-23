@@ -897,7 +897,7 @@ shims! {
     fn display_screen_name(rasterizer: u32, screen: u32, out: EeScreensShimOut) = es_direct::display_screen_name;
     fn rasterizer_count() -> u32 = es_direct::rasterizer_count;
     fn rasterizer_name(index: u32, out: EeScreensShimOut) = es_direct::rasterizer_name;
-    @sim_world: &mut ee_sim::World; fn data_add_archive(file: &DataFile) = fs_direct::data_add_archive;
+    fn data_add_archive(file: &DataFile) = fs_direct::data_add_archive;
     fn set_data_paths() = cpp_direct::set_data_paths;
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
     @sim_world: &ee_sim::World; fn header_new() -> SaveHeader = fs_direct::header_new;

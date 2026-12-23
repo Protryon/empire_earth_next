@@ -93,11 +93,8 @@ fn campaign_load(l: &Locals, err: P, sim_world: &mut ee_sim::World) -> bool {
 }
 
 /// The campaign's archive added to the data path.
-fn add_archive(file: &DataFile, sim_world: &mut ee_sim::World) {
-    #[cfg(not(test))]
-    crate::ui_host::fs_direct::data_add_archive(file, sim_world);
-    #[cfg(test)]
-    let _ = (file, sim_world);
+fn add_archive(file: &DataFile) {
+    file.add_to_data_path();
     super::startup::set_data_paths();
 }
 
@@ -266,7 +263,7 @@ fn create_loaded(
                 couldnt_open(err, l.campaign_file.0);
                 return None;
             };
-            add_archive(&archive, sim_world);
+            add_archive(&archive);
             DataFile::find(&map_type).ok().or_else(|| find_archived_scenario(&map_type))
         }),
         _ => in_folder(b"data\\Scenarios\\"),
@@ -292,7 +289,7 @@ fn create_loaded(
             campaign_file_name(l.campaign_file.0, mine);
             if campaign_load(l, err, sim_world) {
                 if let Ok(archive) = DataFile::find(&wstr::bytes(l.campaign_file.0)) {
-                    add_archive(&archive, sim_world);
+                    add_archive(&archive);
                 } else {
                     couldnt_open(err, l.campaign_file.0);
                     return None;

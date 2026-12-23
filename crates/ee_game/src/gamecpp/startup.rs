@@ -403,7 +403,7 @@ pub fn set_data_paths() {
 /// EEShowSinglePlayerScreen: the data search path (the game's Data folder, behind a Data\data.ssa when one is
 /// present). Construct it before publishing it to the resource managers.
 pub fn update_data_paths(sim_world: &mut ee_sim::World) {
-    use crate::menu::file_archive;
+    use ee_base::fs::archive_obj::ArchiveFile;
     use ee_base::fs::spec::TempSpec;
 
     let mut data = ee_base::fs::path_obj::FsPath::startup_directory_path(STARTUP_FOLDERS[0].to_bytes());
@@ -413,8 +413,7 @@ pub fn update_data_paths(sim_world: &mut ee_sim::World) {
         let ext = super::global_objects::gU530B88.to_vec();
         name.extend_from_slice(&ext);
         archive_file.0.file.assign_bytes(&name);
-        let archive = super::OwnedPtr::new(file_archive::create(Some(&archive_file.0)), file_archive::delete);
-        file_archive::with(archive.0, |a| data.add_archive(a, true));
+        data.add_archive(&ArchiveFile::new(Some(&archive_file.0)), true);
     }
     replace_data_path(Some(data.into_shared()));
     // the mods read the game's own tables through the path; then their media go in front of it, the last mod's first

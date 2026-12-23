@@ -94,7 +94,6 @@ mod imp {
         MessageShowError(P, P),
         WindowResize(u32, u32),
         GameSizeFromPreferences,
-        DataAddArchive(crate::menu::file_archive::ArchiveKey),
         DataArchivePresent,
 
         MouseSetWindowBounds,
@@ -134,12 +133,6 @@ mod imp {
                 gobj::with_settings_mut(|s| {
                     (s.mGameWindowWidth, s.mGameWindowHeight) =
                         modes::game_size(&display, s.mUIScale as u32, !s.mFullScreen);
-                });
-                0
-            }
-            AppCmd::DataAddArchive(archive) => {
-                crate::gamecpp::startup::change_data_path(|data| {
-                    crate::menu::file_archive::with(archive, |a| data.add_archive(a, true))
                 });
                 0
             }
@@ -224,9 +217,6 @@ mod imp {
     }
     pub(crate) fn game_size_from_preferences(sim_world: &mut ee_sim::World) {
         exec(AppCmd::GameSizeFromPreferences, sim_world);
-    }
-    pub(crate) fn data_add_archive(archive: crate::menu::file_archive::ArchiveKey, sim_world: &mut ee_sim::World) {
-        exec(AppCmd::DataAddArchive(archive), sim_world);
     }
     pub(crate) fn data_archive_present(sim_world: &mut ee_sim::World) -> bool {
         exec(AppCmd::DataArchivePresent, sim_world) != 0

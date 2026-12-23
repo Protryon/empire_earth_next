@@ -130,7 +130,7 @@ pub(crate) fn add_campaign_archive<C: Cpp + ?Sized>(
 ) -> bool {
     let Ok(file) = c.data_find_file(Text::of(name)) else { return false };
     if valid {
-        c.data_add_archive(&file, sim_world);
+        c.data_add_archive(&file);
         c.set_data_paths();
     }
     valid
