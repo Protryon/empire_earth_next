@@ -75,12 +75,12 @@ fn graphics_show_follows_the_settings() {
 
 #[test]
 fn nearest_line_takes_the_first_of_equals() {
-    let t = table(EE_SCREENS_TABLE_UI_SCALE).unwrap();
+    let t = ValueList::UiScale.values();
     assert_eq!(nearest_line(t, 0), 0);
     assert_eq!(nearest_line(t, 112), 1); // 100 and 125: 12 against 13
     assert_eq!(nearest_line(t, 225), 5); // 200 and 250 equally near: the first
     assert_eq!(nearest_line(t, 1000), 7);
-    let t = table(EE_SCREENS_TABLE_FRAME_RATE).unwrap();
+    let t = ValueList::FrameRate.values();
     assert_eq!(nearest_line(t, -5), 3); // -1, unlimited
     assert_eq!(nearest_line(t, 90), 1); // 60 and 120 equally near
 }
@@ -88,20 +88,16 @@ fn nearest_line_takes_the_first_of_equals() {
 #[test]
 fn nearest_line_wraps_as_the_cpp() {
     // labs(LONG_MIN) is LONG_MIN under -fwrapv: the most negative distance, so nearest
-    let t = table(EE_SCREENS_TABLE_WINDOW_MODE).unwrap();
+    let t = ValueList::WindowMode.values();
     assert_eq!(nearest_line(t, i32::MIN + 1), 1); // 1 - (MIN + 1) wraps to MIN
     assert_eq!(nearest_line(t, i32::MIN), 0); // 0 - MIN = MIN; 1 - MIN wraps to MIN + 1 (positive after abs)
 }
 
 #[test]
-fn line_values_and_unknown_tables() {
-    let t = table(EE_SCREENS_TABLE_BRIGHTNESS).unwrap();
+fn line_values() {
+    let t = ValueList::Brightness.values();
     assert_eq!(line_value(t, 0), Some(70));
     assert_eq!(line_value(t, 6), Some(130));
     assert_eq!(line_value(t, 7), None);
     assert_eq!(line_value(t, u32::MAX), None);
-    assert!(table(7).is_none());
-    for k in 0..7 {
-        assert!(!table(k).unwrap().is_empty());
-    }
 }

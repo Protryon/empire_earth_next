@@ -1,12 +1,12 @@
 //! Commands and reads used by the HUD's unit icon bar.
 
 use crate::hud::icon_bar::*;
-use crate::hud::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
 use crate::ui_host::game_cpp::Cpp;
+use ee_sim::game_ids::EESoundID;
 
 /// Keep both click samples resident while the game form is open.
 pub(crate) fn sounds(c: &mut impl Cpp, load: bool) {
-    for id in [EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2] {
+    for id in [EESoundID::kSoundButton1, EESoundID::kSoundButton2] {
         let sound = c.sound_object(id as u32);
         if !sound.is_null() {
             if load {
@@ -33,8 +33,8 @@ pub(crate) fn no_goals(c: &mut impl Cpp, unit: IconUnit, world: &ee_sim::World) 
 
 pub(crate) fn play(c: &mut impl Cpp, sound: Sound) {
     c.mf_play_sound(match sound {
-        Sound::Press => EE_SCREENS_MF_SOUND_BUTTON1,
-        Sound::Collect => EE_SCREENS_MF_SOUND_BUTTON2,
+        Sound::Press => EESoundID::kSoundButton1,
+        Sound::Collect => EESoundID::kSoundButton2,
     });
 }
 
@@ -53,7 +53,7 @@ mod tests {
         for sound in [Sound::Press, Sound::Collect] {
             play(&mut fake, sound);
         }
-        assert_eq!(fake.calls(), "mf_play_sound(519)\nmf_play_sound(520)");
+        assert_eq!(fake.calls(), "mf_play_sound(kSoundButton1)\nmf_play_sound(kSoundButton2)");
     }
 
     #[test]
@@ -71,7 +71,7 @@ mod tests {
         sounds(&mut fake, true);
         play(&mut fake, Sound::Collect);
         sounds(&mut fake, false);
-        assert_eq!(fake.calls(), "sound_object(519)\nsound_object(520)\nsound_load_media(SoundObjectHandle(7))\nmf_play_sound(520)\nsound_object(519)\nsound_object(520)\nsound_unload_media(SoundObjectHandle(7))");
+        assert_eq!(fake.calls(), "sound_object(519)\nsound_object(520)\nsound_load_media(SoundObjectHandle(7))\nmf_play_sound(kSoundButton2)\nsound_object(519)\nsound_object(520)\nsound_unload_media(SoundObjectHandle(7))");
     }
 
     #[test]

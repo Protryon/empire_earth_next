@@ -4,6 +4,7 @@ use super::*;
 use crate::input::camera::CameraEvent;
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::Fake;
+use ee_sim::game_ids::EESoundID;
 
 const AT: [f32; 2] = [1.0, 2.0];
 
@@ -156,15 +157,6 @@ fn the_pick_and_the_panel_groups() {
         f.calls(),
         "mf_current_group(form)\nmf_current_group(form)\nmf_current_group(form)\nrefresh_statistics()\nmf_current_group(form)\nselect_statistics()"
     );
-    for kind in 2..=5 {
-        let mut f = Fake::default();
-        f.answer("mf_current_group", &[kind, kind]);
-        run(&mut f, |h, world| {
-            h.refresh_group(world);
-            h.select_group(world);
-        });
-        assert_eq!(f.calls(), "mf_current_group(form)\nmf_current_group(form)");
-    }
 }
 
 #[test]
@@ -254,8 +246,8 @@ fn the_rest_of_the_form() {
         ("md_preview(form)", calls(|h, world| h.preview_ghosts(world))),
         ("md_calamity_check(form, 1.0, 2.0)", calls(|h, world| h.check_calamity(AT, world))),
         ("md_in_game_view(form, 1.0, 2.0)", calls(|h, _| h.in_game_view(AT))),
-        ("md_entity_enabled(form, 1)", calls(|h, _| h.entity_group_enabled(1))),
-        ("md_set_entity_group(form, 1)", calls(|h, world| h.select_entity_group(1, world))),
+        ("md_entity_enabled(form, Unit)", calls(|h, _| h.entity_group_enabled(ControlGroup::Unit))),
+        ("md_set_entity_group(form, Unit)", calls(|h, world| h.select_entity_group(ControlGroup::Unit, world))),
         ("md_gate_clear(form)", calls(|h, world| h.clear_gate_ghosts(world))),
         ("mf_poll(form)", calls(|h, _| h.poll())),
         ("mf_scroll(form)", calls(|h, world| h.scroll_at_edges(world))),
@@ -265,7 +257,7 @@ fn the_rest_of_the_form() {
             "mf_label_player_color(form, 14, 2)",
             calls(|h, world| h.color_label(HudControl::WonderCountdown(0), 2, world)),
         ),
-        ("mf_play_sound(1)", calls(|h, _| h.play_sound(1))),
+        ("mf_play_sound(kSoundButton1)", calls(|h, _| h.play_sound(EESoundID::kSoundButton1))),
         ("mf_media_get(form, 1)\nmf_has_media(form)", calls(|h, _| h.hold_media(1))),
         ("mf_media_old_load(form)\nmf_has_media_old(form)", calls(|h, _| h.hold_old_media())),
         ("mf_calamity_load(form, 1)\nmf_has_calamity(form)", calls(|h, world| h.hold_calamity(1, world))),

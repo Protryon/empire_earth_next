@@ -11,7 +11,7 @@ use crate::lobby::options::{
     EE_SCREENS_OPTION_RESOURCES, EE_SCREENS_OPTION_REVEAL_MAP, EE_SCREENS_OPTION_SPEED, EE_SCREENS_OPTION_UNIT_LIMIT,
     EE_SCREENS_OPTION_VARIANT, EE_SCREENS_OPTION_WONDERS,
 };
-use crate::menu::single_player::{EeScreensSinglePlayerSlot, EE_SCREENS_SP_CLOSED, EE_SCREENS_SP_HUMAN};
+use crate::menu::single_player::StartSlot;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText as Text};
 use ee_base::fs::FileHandle;
 
@@ -147,27 +147,25 @@ pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C, sim_world: &ee_sim::World)
 /// slot a new slot with its number), the options' write lock released (`ee_screenscpp_lobby_fill`).
 pub(crate) fn fill<C: Cpp + ?Sized>(
     c: &mut C,
-    slots: &[EeScreensSinglePlayerSlot; 16],
+    slots: &[StartSlot; 16],
     human: &[u8],
     computer: &[u8],
     sim_world: &ee_sim::World,
 ) {
     c.world_lobby_single(sim_world);
-    for (i, s) in slots.iter().enumerate() {
-        let i = i as u32;
+    for (i, &slot) in (0..).zip(slots) {
         c.lobby_player_reset(i, sim_world);
-        if s.source != EE_SCREENS_SP_CLOSED {
-            c.lobby_player_set_type(i, s.kind as u32, sim_world);
-            c.lobby_player_set_color(i, s.color as u32, sim_world);
-            c.lobby_player_set_local(i, s.local, sim_world);
-            c.lobby_player_set_ready(i, s.ready, sim_world);
-            c.lobby_player_set_name(
-                i,
-                Text::of(if s.source == EE_SCREENS_SP_HUMAN { human } else { computer }),
-                sim_world,
-            );
+        // (a closed slot has place 4, as in the original)
+        let place = if slot == StartSlot::Closed { 4 } else { i };
+        if slot != StartSlot::Closed {
+            let local = slot == StartSlot::Human;
+            c.lobby_player_set_type(i, local.into(), sim_world);
+            c.lobby_player_set_color(i, i, sim_world);
+            c.lobby_player_set_local(i, local, sim_world);
+            c.lobby_player_set_ready(i, true, sim_world);
+            c.lobby_player_set_name(i, Text::of(if local { human } else { computer }), sim_world);
         }
-        c.lobby_player_set_slot(i, s.slot as u32, sim_world);
+        c.lobby_player_set_slot(i, place, sim_world);
     }
     c.lobby_options_write_unlock(sim_world);
 }
@@ -376,9 +374,8 @@ mod tests {
     #[test]
     fn a_fill_resets_every_slot_and_names_the_open_ones() {
         let sim_world = &ee_sim::World::new();
-        let mut slots = [EeScreensSinglePlayerSlot { source: EE_SCREENS_SP_CLOSED, slot: 4, ..Default::default() }; 16];
-        slots[0] =
-            EeScreensSinglePlayerSlot { source: EE_SCREENS_SP_HUMAN, kind: 1, local: true, ..Default::default() };
+        let mut slots = [StartSlot::Closed; 16];
+        slots[0] = StartSlot::Human;
         let mut f = Fake::default();
         fill(&mut f, &slots, b"Me", b"CPU", sim_world);
         let calls = f.calls();

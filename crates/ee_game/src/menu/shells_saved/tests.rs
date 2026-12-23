@@ -43,7 +43,7 @@ fn double_click_recalls_with_camera_jump() {
         |_, _| panic!("recall must preserve the face"),
         sim_world,
     );
-    assert_eq!(f.calls(), "current_player()\nsend_saved_group_select(4, true)\nmf_play_sound(519)");
+    assert_eq!(f.calls(), "current_player()\nsend_saved_group_select(4, true)\nmf_play_sound(kSoundButton1)");
 }
 
 #[test]
@@ -75,10 +75,10 @@ fn hud_group_uses_its_slot_and_captured_shift_without_mouse_dispatch() {
     assert!(!occupied);
     assert_eq!(
         f.calls(),
-        "current_player()\nselected_first_unit()\nunit_stats_icon(UnitHandle(22))\nmf_play_sound(519)\nsend_saved_group_create(9)\n\
-         current_player()\nmf_play_sound(519)\nsend_saved_group_add_selection(9)\n\
-         current_player()\nmf_play_sound(519)\nsend_saved_group_select(9, false)\n\
-         send_saved_group_clear(9)\nmf_play_sound(520)\nmf_play_sound(520)"
+        "current_player()\nselected_first_unit()\nunit_stats_icon(UnitHandle(22))\nmf_play_sound(kSoundButton1)\nsend_saved_group_create(9)\n\
+         current_player()\nmf_play_sound(kSoundButton1)\nsend_saved_group_add_selection(9)\n\
+         current_player()\nmf_play_sound(kSoundButton1)\nsend_saved_group_select(9, false)\n\
+         send_saved_group_clear(9)\nmf_play_sound(kSoundButton2)\nmf_play_sound(kSoundButton2)"
     );
 }
 
@@ -94,6 +94,6 @@ fn hud_group_without_selected_units_stays_empty_and_no_player_cannot_save() {
     hud_saved_group_click(&mut f, 0, click, false, |_, _| panic!("missing player"), sim_world);
     assert_eq!(
         f.calls(),
-        "current_player()\nselected_first_unit()\nmf_play_sound(519)\nsend_saved_group_create(0)\ncurrent_player()"
+        "current_player()\nselected_first_unit()\nmf_play_sound(kSoundButton1)\nsend_saved_group_create(0)\ncurrent_player()"
     );
 }

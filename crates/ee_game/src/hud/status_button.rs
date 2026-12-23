@@ -4,44 +4,47 @@
 //! technology to research, a calamity). The decisions are here; [`ButtonHost`] reads the world and acts.
 
 use crate::rts::mouse::PointerShape;
+use ee_sim::game_ids::EESoundID;
 use ee_sim::World;
 
 use crate::hud::command_panel::{
     self, command_mode, ButtonIcon, ButtonTest, Command, EeScreensButtonFacts, EeScreensButtonUnit, TechName,
 };
+use crate::hud::main_form::UnitMenu;
+use crate::hud::resource::Resource;
 use crate::input::mouse_modes::MouseMode;
 
-/// A market trade: 100 of a resource (`mResourceCaps`' index) bought or sold for gold.
+/// A market trade: 100 of a resource bought or sold for gold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trade {
-    pub resource: i64,
+    pub resource: Resource,
     pub sell: bool,
 }
 
 /// The market's trades in the order of its buttons: food, wood, stone and gold bought, then sold.
 pub const TRADES: [Trade; 8] = {
-    const fn trade(resource: i64, sell: bool) -> Trade {
+    const fn trade(resource: Resource, sell: bool) -> Trade {
         Trade { resource, sell }
     }
     [
-        trade(2, false),
-        trade(3, false),
-        trade(4, false),
-        trade(6, false),
-        trade(2, true),
-        trade(3, true),
-        trade(4, true),
-        trade(6, true),
+        trade(Resource::Food, false),
+        trade(Resource::Wood, false),
+        trade(Resource::Stone, false),
+        trade(Resource::Iron, false),
+        trade(Resource::Food, true),
+        trade(Resource::Wood, true),
+        trade(Resource::Stone, true),
+        trade(Resource::Iron, true),
     ]
 };
 
 impl Trade {
     /// The resource and the amount it takes: 100 of the resource to sell, or a purchase's price in gold.
-    fn needs(self, price: i64) -> (i64, i64) {
+    fn needs(self, price: i64) -> (Resource, i64) {
         if self.sell {
             (self.resource, 100)
         } else {
-            (RESOURCE_GOLD, price)
+            (Resource::Gold, price)
         }
     }
 }
@@ -154,7 +157,7 @@ pub trait ButtonHost {
     fn can_produce(&mut self, count: i64, world: &mut World) -> bool;
     /// The same for one, without the reason.
     fn can_produce_quietly(&mut self, world: &mut World) -> bool;
-    fn resource(&mut self, resource: i64, world: &mut World) -> i64;
+    fn resource(&mut self, resource: Resource, world: &mut World) -> i64;
     fn trade_price(&mut self, trade: Trade, world: &World) -> i64;
     /// The trade a market button makes (a recorded host has its own).
     fn trade(&mut self, trade: Trade) -> Option<Trade> {
@@ -175,9 +178,9 @@ pub trait ButtonHost {
 
     // what a press does
     fn send(&mut self, message: ButtonMessage, world: &mut World);
-    fn play_sound(&mut self, sound: i64, world: &mut World);
+    fn play_sound(&mut self, sound: EESoundID, world: &mut World);
     /// A panel of the command group and its background.
-    fn show_panel(&mut self, group: i64, background: i64, shown: bool, world: &mut World);
+    fn show_menu(&mut self, menu: UnitMenu, shown: bool, world: &mut World);
     /// Refill the main panel's unit, its flag set or cleared.
     fn refill_main_group(&mut self, flag: bool);
     /// Rebuild the command panel at the next refresh.
@@ -217,17 +220,12 @@ pub trait ButtonHost {
 pub const EE_SCREENS_SB_TYPE_TELEPORTER: i64 = 0x313;
 /// `kUnitCategoryFortress`.
 pub const EE_SCREENS_SB_CATEGORY_FORTRESS: i64 = 0x1d;
-/// `kSoundButton1`, `kSoundButton2`.
-pub const EE_SCREENS_SB_SOUND_BUTTON1: i64 = 0x207;
-pub const EE_SCREENS_SB_SOUND_BUTTON2: i64 = 0x208;
 /// `kWorldDeathmatchJitManufacturingDelay`, `kWorldRefusalMessageInterval`.
 pub const EE_SCREENS_SB_WORLD_JIT_DELAY: i64 = 94;
 pub const EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL: i64 = 75;
 /// `IDS_JUST_IN_TIME_MANUFACTURING_IS_NOT`, `IDS_INSUFFICIENT_POWER`.
 pub const EE_SCREENS_SB_IDS_JIT_NOT_YET: i64 = 31892;
 pub const EE_SCREENS_SB_IDS_INSUFFICIENT_POWER: i64 = 10062;
-/// `kResourceGold` (`mResourceCaps`' index).
-const RESOURCE_GOLD: i64 = 5;
 
 /// The targeting mode's tail: the mode, the cancel button, the group panel refreshed.
 fn enter_mode<H: ButtonHost + ?Sized>(h: &mut H, mode: MouseMode, world: &mut World) {
@@ -238,7 +236,7 @@ fn enter_mode<H: ButtonHost + ?Sized>(h: &mut H, mode: MouseMode, world: &mut Wo
 
 /// A refusal: the second sound, and the reason in the chat once per refusal interval.
 fn refuse<H: ButtonHost + ?Sized>(h: &mut H, world: &mut World) {
-    h.play_sound(EE_SCREENS_SB_SOUND_BUTTON2, world);
+    h.play_sound(EESoundID::kSoundButton2, world);
     let delay = h.world_long(EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL) as u32;
     let now = h.time();
     if now.wrapping_sub(h.last_refusal()) > delay {
@@ -283,8 +281,8 @@ pub fn command_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers
         Command::Explore => h.send(ButtonMessage::Explore, world),
         Command::Lock => h.send(ButtonMessage::Lock(true), world),
         Command::Unlock => h.send(ButtonMessage::Lock(false), world),
-        Command::Behaviors => h.show_panel(9, 0x97, true, world),
-        Command::Formations => h.show_panel(8, 0x98, true, world),
+        Command::Behaviors => h.show_menu(UnitMenu::Behaviors, true, world),
+        Command::Formations => h.show_menu(UnitMenu::Formations, true, world),
         Command::Pack => h.send(ButtonMessage::Pack(true), world),
         Command::Unpack => h.send(ButtonMessage::Pack(false), world),
         Command::Fanaticism => h.send(ButtonMessage::GoFanatic, world),
@@ -308,7 +306,7 @@ pub fn command_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers
             }
         }
     }
-    h.play_sound(EE_SCREENS_SB_SOUND_BUTTON1, world);
+    h.play_sound(EESoundID::kSoundButton1, world);
 }
 
 /// An order at once: a mode that waited for the mouse ends.
@@ -416,8 +414,8 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
 /// A left press: a command, or a tech node (build, wall, gate, research with Shift's five, research, or a calamity a
 /// selected unit can pay).
 pub fn button_up_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World) {
-    h.show_panel(9, 0x97, false, world);
-    h.show_panel(8, 0x98, false, world);
+    h.show_menu(UnitMenu::Behaviors, false, world);
+    h.show_menu(UnitMenu::Formations, false, world);
     if h.is_command() {
         command_with_modifiers(h, modifiers, world);
     } else {
@@ -437,7 +435,7 @@ fn tech_up(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World
             }
         });
         if found {
-            h.play_sound(EE_SCREENS_SB_SOUND_BUTTON1, world);
+            h.play_sound(EESoundID::kSoundButton1, world);
             h.start_calamity(world);
         } else {
             h.set_reason(EE_SCREENS_SB_IDS_INSUFFICIENT_POWER, world);
@@ -457,14 +455,14 @@ fn tech_up(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World
         if shift_pressed(h, modifiers) {
             if h.can_produce(5, world) {
                 h.send(ButtonMessage::Research { five: true }, world);
-                h.play_sound(EE_SCREENS_SB_SOUND_BUTTON1, world);
+                h.play_sound(EESoundID::kSoundButton1, world);
             }
             return;
         }
     }
     if h.can_produce(1, world) {
         h.send(ButtonMessage::Research { five: false }, world);
-        h.play_sound(EE_SCREENS_SB_SOUND_BUTTON1, world);
+        h.play_sound(EESoundID::kSoundButton1, world);
     } else {
         refuse(h, world);
     }
@@ -590,7 +588,7 @@ fn trade_help(h: &mut impl ButtonHost, trade: Trade, world: &World) -> Vec<u8> {
     let mut out = string(h, if trade.sell { EE_SCREENS_SB_IDS_TRADE_SELL } else { EE_SCREENS_SB_IDS_TRADE_BUY }, world);
     let price = h.trade_price(trade, world) as i32;
     out.extend_from_slice(b" 100 ");
-    out.extend(string(h, trade.resource + EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE, world));
+    out.extend(string(h, trade.resource as i64 + EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE, world));
     out.push(b' ');
     out.extend(string(h, EE_SCREENS_SB_IDS_TRADE_FOR, world));
     out.extend_from_slice(format!(" {price} ").as_bytes());
