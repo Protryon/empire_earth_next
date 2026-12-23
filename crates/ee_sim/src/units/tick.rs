@@ -3,6 +3,7 @@
 //! resolved in reverse order after the preceding step returns.
 
 use super::rec::UnitRef;
+#[cfg(test)]
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::World;

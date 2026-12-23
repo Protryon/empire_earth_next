@@ -1472,7 +1472,7 @@ pub(super) fn find_free_farm<H: FarmScan + ?Sized>(
         while !found && !units.is_empty() && i < units.len() {
             let other = units[i];
             i += 1;
-            if let Some(farm) = h.farm_candidate(UnitHandle::from_u64(other), unit.0.player, free_only) {
+            if let Some(farm) = h.farm_candidate(Some(other), unit.0.player, free_only) {
                 found = true;
                 result = Some(farm);
             }
@@ -1559,17 +1559,17 @@ pub fn extend_wall_line<H: UuHost + ?Sized>(
         [unit.tile_x(), unit.tile_y()]
     };
     if units.len() == 2 {
-        let to = tile_of(h, UnitHandle::from_u64(units[0]));
+        let to = tile_of(h, Some(units[0]));
         extend_wall(h, tiles[0], to, player, unit_type, out, sim_world);
         out.push(to);
         out.push(tiles[0]);
-        let other = tile_of(h, UnitHandle::from_u64(units[1]));
+        let other = tile_of(h, Some(units[1]));
         out.push(other);
         let mut line = Vec::new();
         extend_wall(h, tiles[0], other, player, unit_type, &mut line, sim_world);
         out.extend(line.iter().rev());
     } else if units.len() == 1 {
-        let to = tile_of(h, UnitHandle::from_u64(units[0]));
+        let to = tile_of(h, Some(units[0]));
         extend_wall(h, tiles[0], to, player, unit_type, out, sim_world);
         out.push(to);
         out.push(tiles[0]);
@@ -2109,7 +2109,7 @@ pub(super) fn place_on_tile(
         while j < units.len() && found {
             let u = units[j];
             j += 1;
-            let other = h.record(UnitHandle::from_u64(u));
+            let other = h.record(Some(u));
             let oc = other.class();
             if oc.unit_type() == UU_TYPE_FARM || oc.unit_type() == UU_TYPE_ROBOTIC_FARM {
                 continue;
@@ -2117,10 +2117,10 @@ pub(super) fn place_on_tile(
             if other.hit_points() > 0
                 && !other.land_building()
                 && oc.inner() < 1.5
-                && obj != UnitHandle::from_u64(u)
+                && obj != Some(u)
                 && (oc.blocks_tile() || oc.is_collidable())
             {
-                let p = h.unit_point(UnitHandle::from_u64(u));
+                let p = h.unit_point(Some(u));
                 let mut other_size = oc.inner();
                 if oc.is_tree() {
                     let moves = (obj.is_some()
@@ -2136,8 +2136,8 @@ pub(super) fn place_on_tile(
                 found = !(reach * reach > 0.1 * own_size + distance);
             } else {
                 found = !oc.is_tree()
-                    && (obj == UnitHandle::from_u64(u)
-                        || (h.passable(UnitHandle::from_u64(u), obj)
+                    && (obj == Some(u)
+                        || (h.passable(Some(u), obj)
                             && (!other.on_map() || !other.0.foundation)
                             && oc.unit_type() != UU_TYPE_AIRPORT_RUNWAY));
             }

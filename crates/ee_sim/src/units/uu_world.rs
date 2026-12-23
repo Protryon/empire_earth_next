@@ -824,7 +824,7 @@ impl SiteClearance {
                 continue;
             }
             let c = reader.record(o.complex).0;
-            if !UuView(o).is_valid() || o.tile == 0 || c.has_stats == 0 || c.class_fields.is_none() {
+            if !UuView(o).is_valid() || o.tile.is_none() || c.has_stats == 0 || c.class_fields.is_none() {
                 continue;
             }
             let cc = UuView(c).class();
@@ -1159,9 +1159,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(
 ) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
     if unit_type as i32 != ee_data::known::unit::X_CAMERA_OBJECT {
-        if tile == 0 {
-            return false;
-        }
+        let Some(tile) = tile else { return false };
         if !reader.editor_transport_takes(player, unit_type) {
             let class = UuClassView(c.fields, c.obj);
             if !class.terrain(reader.surface(tile)) || (!class.builds_on_elevation() && !reader.flat_site([x, y])) {

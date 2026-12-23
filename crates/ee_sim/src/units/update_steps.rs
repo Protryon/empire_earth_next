@@ -1,6 +1,6 @@
 //! The simulation operations that run during each class update.
 #![cfg(not(test))]
-use crate::ids::{ClassId, UnitClassHandle, UnitHandle, UnitId};
+use crate::ids::{ClassId, UnitClassHandle, UnitId};
 use crate::units::uc_anim::*;
 
 use crate::units::uc_rest::*;

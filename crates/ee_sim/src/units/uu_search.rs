@@ -862,13 +862,8 @@ pub mod game {
             }
             let player = rec::player_handle_in(w, rec::unit_in(w, unit).and_then(|u| u.rts.mPlayer));
             let class = class.as_handle();
-            (crate::combat::leaves::seen_by_in(
-                w,
-                UnitHandle::from_u64(complex),
-                Some(crate::ids::PlayerHandle::from_u64(player)),
-                true,
-            ) && (mode == TargetMode::Region
-                || !uck_dispatch::part_left_out_in(w, Some(class), UnitHandle::from_u64(complex))))
+            (crate::combat::leaves::seen_by_in(w, complex, Some(crate::ids::PlayerHandle::from_u64(player)), true)
+                && (mode == TargetMode::Region || !uck_dispatch::part_left_out_in(w, Some(class), complex)))
             .then_some(class)
         }
         fn stats(&self, unit: Option<UnitHandle>) -> EeCombatSearchIn {

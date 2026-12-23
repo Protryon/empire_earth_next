@@ -9,7 +9,7 @@
 //! as it is (logged). The group command sweep (group_sweep.rs) writes the log as its USGC record, the gate
 //! of the bodies (tools/sim_capture.py), so every word below is the C++ dry host's, in its order.
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
 use crate::units::hack;
 use crate::units::host::{

@@ -31,7 +31,7 @@ struct World {
 
     calls: Vec<(Call, u64, i64, i64)>,
     refs: Vec<(char, u64)>,
-    rect_units: Vec<u64>,
+    rect_units: Vec<UnitHandle>,
     ring: Vec<[i32; 2]>,
 }
 
@@ -85,7 +85,7 @@ impl FootprintRecords for World {
     fn movable_complex(&mut self, u: Option<UnitHandle>, building: UnitHandle) -> Option<UnitHandle> {
         u.filter(|&u| u != building && u.raw() != 0x66)
     }
-    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
+    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<UnitHandle>) {
         self.refs.push(('r', bounds[2] as u64));
         units.extend_from_slice(&self.rect_units);
     }
@@ -380,7 +380,7 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
     // the building 0x40 at (3, 4), size 2: units 0x40 (itself), 0x66 (not movable), 0x70 (a waypoint outside), 0x71
     // (no path: every free tile but x 9)
     let mut w = World {
-        rect_units: vec![0x40, 0x66, 0x70, 0x71],
+        rect_units: [0x40, 0x66, 0x70, 0x71].map(UnitHandle::fixture).to_vec(),
         ring: vec![[9, 4], [5, 5], [5, 4]],
         waypoint_unit: Some(0x70),
         valid_mesh_x: Some(5),
@@ -410,7 +410,12 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
 
 #[test]
 fn clearance_rechecks_occupancy_after_each_move_without_restarting_the_ring() {
-    let mut w = World { rect_units: vec![0x71], ring: vec![[5, 5], [5, 4]], tiles_empty: true, ..Default::default() };
+    let mut w = World {
+        rect_units: vec![UnitHandle::fixture(0x71)],
+        ring: vec![[5, 5], [5, 4]],
+        tiles_empty: true,
+        ..Default::default()
+    };
     let mut scan = Clearance::begin(&mut w, UnitHandle::fixture(0x40)).unwrap();
     let (unit, target) = scan.next(&mut w).unwrap();
     assert_eq!(unit.raw(), 0x71);

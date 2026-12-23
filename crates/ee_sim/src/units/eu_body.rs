@@ -3,7 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, TileHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{TileHandle, UnitClassHandle, UnitHandle};
 
 /// the off-map tile
 pub(super) const OFF_MAP: i64 = -10000;

@@ -157,12 +157,12 @@ pub fn find_open_spot<H: SearchHost + ?Sized>(
                 if !free {
                     break;
                 }
-                let o = h.record(UnitHandle::from_u64(u));
+                let o = h.record(Some(u));
                 let oc = o.class();
                 if oc.is_tree() && o.tile_x() == floor(p[0]) && o.tile_y() == floor(p[1]) {
                     free = false;
                 } else if o.hit_points() > 0 && (oc.blocks_tile() || oc.is_collidable()) {
-                    let q = h.unit_point(UnitHandle::from_u64(u));
+                    let q = h.unit_point(Some(u));
                     let squared = Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(Ge2DPoint { x: q[0], y: q[1] });
                     let reach = (oc.inner() + radius) * 0.5;
                     free = !(squared + 0.1 * radius < reach * reach);

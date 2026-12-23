@@ -1064,7 +1064,7 @@ pub fn plan_wall_in(
                     };
                     let wall = uu_world::WallClass::read(&mut super::uu_cases::View(world), class);
                     let player_id = noted_player(world, Some(player));
-                    let prefix = noted_units(world, pieces);
+                    let prefix = noted_pieces(world, pieces);
                     let note = Note::begin(world, 74);
                     note.f(start_x)
                         .f(start_y)
@@ -1127,7 +1127,7 @@ pub fn plan_wall_in(
     }
     let (_, note) = active.expect("active wall");
     let note = note.resume(sim_world);
-    note.ids(noted_units(sim_world, pieces).into_iter());
+    note.ids(noted_pieces(sim_world, pieces).into_iter());
 }
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).

@@ -402,7 +402,7 @@ impl StorageSearch {
 
 /// `IsTileHeld`: a unit on the tile other than a farm, robotic farm, path point, ambient unit or foundation.
 fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: u64) -> bool {
-    for unit in h.tile_units(tile).into_iter().filter_map(UnitHandle::from_u64) {
+    for unit in h.tile_units(tile) {
         let x = h.unit(unit);
         let t = x.unit_type;
         if t != UNIT_TYPE_FARM
@@ -482,12 +482,7 @@ fn nearest_point(h: &mut impl CitizenRecords, s: &EeUnitsCzUnit, [x, y]: CzTile,
         if let Some(wall) = h.wall_type(s.goal_state) {
             tiles.retain(|t| {
                 let tile = h.tile(t[0], t[1]);
-                tile == 0
-                    || !h
-                        .tile_units(tile)
-                        .into_iter()
-                        .filter_map(UnitHandle::from_u64)
-                        .any(|unit| h.unit(unit).unit_type == wall)
+                tile == 0 || !h.tile_units(tile).into_iter().any(|unit| h.unit(unit).unit_type == wall)
             });
         }
     }
