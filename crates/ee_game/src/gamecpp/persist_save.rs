@@ -1190,19 +1190,20 @@ mod tests {
 
         let session = ee_sim::World::new().shared.clone();
         let env = &session.environment;
-        let live = weather::new_manager(env.clone());
+        let live = weather::new_manager(env.clone(), sim_world);
         let before = Arc::strong_count(env);
         let borrowed = ObjectKind::Environment.borrowed(crate::sim_world::cell(), live);
-        let owned = ObjectKind::Environment.owned(crate::sim_world::cell(), weather::new_manager(env.clone()));
         {
             let mut world = ee_sim::World::new();
+            let manager = weather::new_manager(env.clone(), &mut world);
+            let owned = ObjectKind::Environment.owned(crate::sim_world::cell(), manager);
             let chunks = SaveChunks(vec![SaveChunk::Seed(1), borrowed, owned], &mut world);
             let file = persistent::MemFile::new(32, 1);
             assert_eq!(file.handle().delete(), Ok(()));
             assert_ne!(write_chunks(&chunks.0, file.handle(), chunks.1), PF_OK);
         }
         assert_eq!(Arc::strong_count(env), before);
-        assert!(Arc::ptr_eq(&weather::owner(live).unwrap(), env));
+        assert!(Arc::ptr_eq(&weather::owner(live, sim_world).unwrap(), env));
         weather::delete_manager(crate::sim_world::cell(), live, sim_world);
     }
 

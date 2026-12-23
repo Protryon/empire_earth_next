@@ -350,7 +350,7 @@ pub fn prepare_save(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim:
             scope.token(),
             ee_sim::app::sight_capture::map_recording(Some(world.of(sim_world).in_arena(sim_world))).as_deref(),
             Sight::PrepareSave,
-            0,
+            None,
             sim_world,
             |sim_world| {
                 ee_sim::units::tile_sight_host::prepare_save_in(owner, scope.token(), sim_world);

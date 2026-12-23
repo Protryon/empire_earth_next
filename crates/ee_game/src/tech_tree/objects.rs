@@ -40,22 +40,6 @@ pub(crate) fn with_tree_mut<R>(
     f(sim_world.tech_mut().tree_fields_mut(id))
 }
 
-/// The node a UI or host handle names ([`TechNodeId::to_raw`]; None for 0).
-pub(crate) fn node_of_handle(handle: usize) -> Option<TechNodeId> {
-    TechNodeId::from_raw(handle as u64)
-}
-
-/// A node's UI or host handle (0: none).
-pub(crate) fn handle_of(node: Option<TechNodeId>) -> usize {
-    node.map_or(0, |n| n.to_raw() as usize)
-}
-
-/// The node a UI or host handle names (the callers pass a live one).
-#[cfg(not(test))]
-pub(crate) fn live(handle: usize) -> TechNodeId {
-    node_of_handle(handle).expect("a live tech node")
-}
-
 /// The node's record (a copy).
 #[track_caller]
 pub(crate) fn nf(node: TechNodeId, sim_world: &ee_sim::World) -> EeTechNodeFields {

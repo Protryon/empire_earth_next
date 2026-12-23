@@ -71,11 +71,11 @@ impl Collection {
         let mut unit = next_unit_in(world, player, 0).unwrap_or(0);
         while unit != 0 {
             let target = world.units().get_by_handle(unit).and_then(|u| world.units().get(u.unit.mComplexUnit?));
-            if let Some(target) = target.map(crate::world::Unit::as_handle) {
+            if let Some(target) = target.and_then(crate::world::Unit::key) {
                 let check = world.area_effects.coverage_in(world, effect, target, Some((self.player, self.point)));
                 if check.is_some_and(|check| check.covers_global(world)) {
                     let (records, units) = world.effects_and_units();
-                    scope.apply(records, units, effect, self.source, UnitHandle::from_u64(target));
+                    scope.apply(records, units, effect, self.source, Some(target));
                 }
             }
             unit = next_unit_in(world, player, unit).unwrap_or(0);
@@ -111,7 +111,7 @@ impl Cursor {
                         .units()
                         .get_by_handle(self.alive[index])
                         .and_then(|u| world.units().get(u.unit.mComplexUnit?))
-                        .map(crate::world::Unit::as_handle)
+                        .and_then(crate::world::Unit::key)
                     else {
                         continue;
                     };
@@ -123,10 +123,8 @@ impl Cursor {
                     );
                     if check.is_some_and(|check| check.covers_in(world)) {
                         let (records, units) = world.effects_and_units();
-                        if let Some(graphic) =
-                            scope.apply(records, units, *effect, self.area.source, UnitHandle::from_u64(target))
-                        {
-                            return Some((UnitHandle::from_u64(target), graphic));
+                        if let Some(graphic) = scope.apply(records, units, *effect, self.area.source, Some(target)) {
+                            return Some((Some(target), graphic));
                         }
                     }
                 }

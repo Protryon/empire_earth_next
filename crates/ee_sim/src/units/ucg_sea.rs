@@ -191,8 +191,8 @@ fn to_seabed<H: UcHost + SeabedHost + ?Sized>(
     );
     #[cfg(test)]
     let (complex, depth) = {
-        let complex = h.complex_handle(unit, sim_world);
-        (crate::ids::UnitHandle::from_u64(complex), h.seabed(complex, position))
+        let complex = h.complex_handle(crate::ids::UnitHandle::from_u64(unit), sim_world);
+        (complex, h.seabed(crate::ids::UnitHandle::opt_u64(complex), position))
     };
     position[2] = depth;
     h.place(crate::ids::UnitHandle::opt_u64(complex), position, sim_world);
@@ -252,11 +252,11 @@ pub fn submerged_add_to_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
     unit: u64,
     sim_world: &crate::World,
 ) {
-    let complex = h.complex_handle(unit, sim_world);
+    let complex = h.complex_handle(crate::ids::UnitHandle::from_u64(unit), sim_world);
     let ([x, y], _) = h.tile_status(unit);
     let tile = h.tile_at([x as i32, y as i32]);
     if tile != 0 {
-        h.tile_membership(tile, complex, true);
+        h.tile_membership(tile, crate::ids::UnitHandle::opt_u64(complex), true);
     }
 }
 
@@ -277,10 +277,11 @@ pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(
         return true;
     }
     let (count, position) = h.waypoints(unit);
-    if h.tile_coords(unit, sim_world) == [floor(position[0]) as i32, floor(position[1]) as i32]
+    if h.tile_coords(crate::ids::UnitHandle::from_u64(unit), sim_world)
+        == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
-            || (h.queued_goal_at(unit, (0, 1), sim_world).is_some() && {
-                let goal = h.current_goal(unit, sim_world);
+            || (h.queued_goal_at(crate::ids::UnitHandle::from_u64(unit), (0, 1), sim_world).is_some() && {
+                let goal = h.current_goal(crate::ids::UnitHandle::from_u64(unit), sim_world);
                 goal.is_some() && h.goal_type(goal, sim_world) == GOAL_LOCATION
             }))
     {
@@ -424,15 +425,15 @@ pub(crate) mod game {
             creator: u64,
             sim_world: &mut crate::World,
         ) -> u64 {
-            crate::units::uc_create::base_create_unit_at(
+            crate::ids::UnitHandle::opt_u64(crate::units::uc_create::base_create_unit_at(
                 self,
                 class,
                 t.m,
                 i64::from(player),
                 foundation,
-                creator,
+                crate::ids::UnitHandle::from_u64(creator),
                 sim_world,
-            )
+            ))
         }
     }
     impl UcgSeaRust for crate::units::uc_body::game::SessionGame<'_> {

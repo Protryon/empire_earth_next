@@ -1,4 +1,6 @@
 use super::*;
+use crate::civilization::CivSource;
+use crate::ui_runtime::game_event::{self, UiEvent};
 
 /// The numbers the replays were recorded with. The host is asked by name; only the records keep these.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +18,6 @@ pub(crate) enum Op {
     Push = 11,
     Pop = 12,
     PopTo = 13,
-    OnStack = 14,
     Visible = 15,
     Redraw = 16,
     StatusValue = 17,
@@ -38,9 +39,7 @@ pub(crate) enum Op {
     LoadFromEditor = 41,
     TestScenario = 42,
     RefreshGroup = 43,
-    ErrorHasCallback = 44,
     ErrorCallback = 45,
-    DeleteForm = 46,
     DeleteErrorData = 47,
     ShowChat = 48,
     ChatType = 49,
@@ -49,7 +48,6 @@ pub(crate) enum Op {
     ShowInformation = 59,
     DialogLog = 60,
     DeleteDialog = 61,
-    HostGone = 62,
     UpdateIconBar = 63,
     ChangeRasterizer = 64,
     Information = 65,
@@ -71,9 +69,6 @@ pub(crate) enum Op {
 /// A host that knows the calls by the records' numbers.
 pub(crate) trait RecordHost {
     fn record(&mut self, op: Op, args: [i64; 3]) -> i64;
-    fn chat(&mut self, _key: usize) -> Option<ChatLogEntry> {
-        None
-    }
     fn shown(&mut self, _line: &ChatLogEntry) {}
     fn logged(&mut self, _line: ChatLogEntry) {}
 
@@ -114,8 +109,8 @@ impl<R: RecordHost> MessageHost for R {
     fn sleep(&mut self) {
         self.ask(Op::Sleep, &[]);
     }
-    fn change_rasterizer(&mut self, rasterizer: i32, screen: i32, _: &mut World) {
-        self.ask(Op::ChangeRasterizer, &[rasterizer.into(), screen.into()]);
+    fn change_rasterizer(&mut self, _: &mut World) {
+        self.ask(Op::ChangeRasterizer, &[]);
     }
     fn has_manager(&mut self) -> bool {
         self.ask(Op::HasManager, &[]) != 0
@@ -158,12 +153,6 @@ impl<R: RecordHost> MessageHost for R {
     fn pop_to(&mut self, form: FormKey, _: &mut World) {
         self.ask(Op::PopTo, &[word(Some(form))]);
     }
-    fn on_stack(&mut self, form: Option<FormKey>) -> bool {
-        self.ask(Op::OnStack, &[word(form)]) != 0
-    }
-    fn delete_form(&mut self, form: FormKey, _: &mut World) {
-        self.ask(Op::DeleteForm, &[word(Some(form))]);
-    }
     fn redraw(&mut self) {
         self.ask(Op::Redraw, &[]);
     }
@@ -179,11 +168,11 @@ impl<R: RecordHost> MessageHost for R {
     fn set_bar(&mut self, id: u32, bar: u32, value: i32) {
         self.ask(Op::StatusValueId, &[id.into(), bar.into(), value.into()]);
     }
-    fn show_loading_text(&mut self, text: i64) {
-        self.ask(Op::LoadingText, &[text]);
+    fn show_loading_text(&mut self, text: i32) {
+        self.ask(Op::LoadingText, &[text.into()]);
     }
-    fn select_editor_tab(&mut self, tab: u8, page: i64, _: &mut World) {
-        self.ask(Op::SelectTab, &[tab.into(), page]);
+    fn select_editor_tab(&mut self, tab: u8, page: i32, _: &mut World) {
+        self.ask(Op::SelectTab, &[tab.into(), page.into()]);
     }
     fn show_epoch_name(&mut self, _: &mut World) {
         self.ask(Op::ShowEpochName, &[]);
@@ -206,26 +195,14 @@ impl<R: RecordHost> MessageHost for R {
     fn refresh_saved_group(&mut self, control: u32, _: &mut World) {
         self.ask(Op::SavedGroup, &[control.into()]);
     }
-    fn show_information(&mut self, key: usize, _: &mut World) {
+    fn show_information(&mut self, key: usize, _: &QueuedDialog, _: &mut World) {
         self.ask(Op::ShowInformation, &[key as i64]);
     }
-    fn log_dialog(&mut self, key: usize) {
-        self.ask(Op::DialogLog, &[key as i64]);
+    fn log_dialog(&mut self, _: &QueuedDialog) {
+        self.ask(Op::DialogLog, &[]);
     }
-    fn delete_dialog(&mut self, key: usize) {
-        self.ask(Op::DeleteDialog, &[key as i64]);
-    }
-    fn has_error_callback(&mut self, key: usize) -> bool {
-        self.ask(Op::ErrorHasCallback, &[key as i64]) != 0
-    }
-    fn call_error_callback(&mut self, key: usize, _: &mut World) {
-        self.ask(Op::ErrorCallback, &[key as i64]);
-    }
-    fn delete_error_data(&mut self, key: usize) {
-        self.ask(Op::DeleteErrorData, &[key as i64]);
-    }
-    fn take_chat(&mut self, key: usize) -> Option<ChatLogEntry> {
-        self.chat(key)
+    fn run_answer(&mut self, _: Answer, _: &mut World) {
+        self.ask(Op::ErrorCallback, &[]);
     }
     fn show_chat(&mut self, line: &ChatLogEntry) {
         self.shown(line);
@@ -233,11 +210,11 @@ impl<R: RecordHost> MessageHost for R {
     fn log_chat(&mut self, line: ChatLogEntry) {
         self.logged(line);
     }
-    fn process_event(&mut self, key: usize, _: &mut World) {
-        self.ask(Op::ProcessEvent, &[key as i64]);
+    fn process_event(&mut self, _: &UiEvent, _: &mut World) {
+        self.ask(Op::ProcessEvent, &[]);
     }
-    fn quick_load(&mut self, key: usize, _: &mut World) {
-        self.ask(Op::QuickLoad, &[key as i64]);
+    fn quick_load(&mut self, _: &mut World) {
+        self.ask(Op::QuickLoad, &[]);
     }
     fn quit(&mut self) {
         self.ask(Op::SetQuitting, &[]);
@@ -257,13 +234,11 @@ impl<R: RecordHost> MessageHost for R {
     fn load_from_editor(&mut self, _: &mut World) {
         self.ask(Op::LoadFromEditor, &[]);
     }
-    fn host_gone(&mut self, _: &mut World) {
-        self.ask(Op::HostGone, &[]);
-    }
     fn show_civilization_builder(&mut self, request: BuilderRequest, _: &mut World) {
         let args = match request {
             BuilderRequest::Player => [0, 0, 1],
-            BuilderRequest::Civilization { civ, editor } => [civ as i64, editor.into(), 0],
+            BuilderRequest::Create(CivSource::Editor(form)) => [form.get() as i64, 1, 0],
+            BuilderRequest::Create(_) => [0, 0, 0],
         };
         self.ask(Op::CivBuilder, &args);
     }
@@ -285,27 +260,37 @@ struct Replay {
     ops: Vec<[i64; 5]>,
     at: usize,
     line: usize,
-    chat_key: Option<i64>,
 }
 
-/// A recorded call's words as wide as the original read them, which its typed call is now. An event's entity was
-/// never read and is not carried.
+/// A recorded call's words as its typed call has them now: as wide as the poster of the signal gave them, and none
+/// for what the signal carries itself.
 fn typed([op, a, b, c]: [i64; 4]) -> [i64; 4] {
     let is = |of: Op| op == of as i64;
-    let [a, b, c] = if is(Op::ChangeRasterizer) {
-        [i64::from(a as i32), i64::from(b as i32), c]
+    let carried = [
+        Op::ChangeRasterizer,
+        Op::DialogLog,
+        Op::ErrorCallback,
+        Op::ProcessEvent,
+        Op::QuickLoad,
+        Op::ShowChat,
+        Op::LogChat,
+    ];
+    let [a, b, c] = if carried.into_iter().any(is) {
+        [0; 3]
     } else if is(Op::StatusValueId) {
         [a, i64::from(b as u32), i64::from(c as i32)]
+    } else if is(Op::LoadingText) {
+        [i64::from(a as i32), b, c]
     } else if is(Op::SelectTab) {
-        [i64::from(a as u8), b, c]
+        [i64::from(a as u8), i64::from(b as i32), c]
     } else if is(Op::SavedGroup) {
         [i64::from(a as u32), b, c]
     } else if is(Op::CivBuilder) {
-        [a, i64::from(b as u8 != 0), c]
+        // without the editor it was always the menu's own civilization
+        let editor = b as u8 != 0;
+        [if editor { a } else { 0 }, editor.into(), c]
     } else if is(Op::Lobby) && a == 0 {
         [a, i64::from(b as i32), i64::from(c as i32)]
-    } else if is(Op::ProcessEvent) {
-        [a, 0, c]
     } else {
         [a, b, c]
     };
@@ -321,26 +306,12 @@ impl RecordHost for Replay {
         answer
     }
 
-    fn chat(&mut self, key: usize) -> Option<ChatLogEntry> {
-        // Delivery now owns one line. Recover its type and verify the
-        // matching delete. Keep lock, display, unlock and log in order.
-        let key = key as i64;
-        assert!(self.chat_key.replace(key).is_none());
-        if self.at == self.ops.len() {
-            return None;
-        }
-        let [op, entry, b, c, kind] = self.ops.remove(self.at + 3);
-        assert_eq!([op, entry, b, c], [Op::ChatType as i64, key, 0, 0], "line {}", self.line);
-        assert_eq!(self.ops.pop(), Some([Op::DeleteChat as i64, key, 0, 0, 0]), "line {}", self.line);
-        Some(ChatLogEntry { kind: kind.try_into().unwrap(), ..Default::default() })
-    }
-
     fn shown(&mut self, _: &ChatLogEntry) {
-        self.ask(Op::ShowChat, &[self.chat_key.unwrap()]);
+        self.ask(Op::ShowChat, &[]);
     }
 
     fn logged(&mut self, _: ChatLogEntry) {
-        self.ask(Op::LogChat, &[self.chat_key.unwrap()]);
+        self.ask(Op::LogChat, &[]);
     }
 }
 
@@ -418,8 +389,101 @@ fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
     out
 }
 
-/// Messages the original answered and nothing posts: the updating flag, the message of the day, the server picker.
-const RETIRED: [u32; 3] = [0x402, 0x440, 0x441];
+/// The recorded message as the signal it is now. None: nothing posts it (the updating flag, the message of the day,
+/// the server picker, the movies, the lobby's transfer progress), or the loop takes it.
+fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSignal> {
+    let form = FormKey::from_word(p1 as usize);
+    let key = p1 as usize;
+    Some(match message {
+        0x12 | 0x401 => UiSignal::Quit,
+        0x403 => UiSignal::BackgroundMedia,
+        0x404 => UiSignal::ShowEpochName,
+        0x407 => UiSignal::StartLoading,
+        0x40a => UiSignal::LoadPercent(p1 as u32),
+        0x40b => UiSignal::LoadingText(p1 as i32),
+        0x40c => UiSignal::QuickLoad(Default::default()),
+        0x40d => UiSignal::OpenForm(form),
+        0x40e => UiSignal::Event(UiEvent::new(Nothing)),
+        0x40f => UiSignal::SaveAndTest,
+        0x413 => UiSignal::LoadFromEditor,
+        0x414 => UiSignal::PushForm(form),
+        0x415 => UiSignal::TestScenario,
+        0x416 => UiSignal::RefreshGroup,
+        0x417 => UiSignal::Answer(Answer::Handler(|_| {}, Vec::new())),
+        0x418 => {
+            let kind = recorded.iter().find(|op| op[0] == CHAT_KIND).map_or(0, |op| op[4]);
+            UiSignal::Chat(ChatLogEntry { kind: kind as u32, ..Default::default() })
+        }
+        0x419 => UiSignal::CloseForm(form),
+        0x41e => UiSignal::ChangeRasterizer,
+        0x41f => UiSignal::CivilizationBuilder(BuilderRequest::Player),
+        0x420 => UiSignal::CivilizationBuilder(BuilderRequest::Create(if p2 as u8 != 0 {
+            CivSource::Editor(form?)
+        } else {
+            CivSource::Menu
+        })),
+        0x421 => UiSignal::SelectTab { tab: p1 as u8, page: p2 as i32 },
+        0x422 => {
+            let message = std::sync::Arc::new(ee_sim::scenario::elements::EESMDialogMessage::new());
+            UiSignal::Dialog { key, dialog: QueuedDialog { message, worker: Default::default() } }
+        }
+        0x424 => UiSignal::IconBar,
+        0x426 => UiSignal::HostMigrated,
+        0x427 => UiSignal::PauseInformation(p1 as u32 != 0),
+        0x429 => UiSignal::DisplayChanged,
+        0x430 => UiSignal::LoadErrorDismissed,
+        0x431 => UiSignal::QueueDone,
+        0x432 => UiSignal::HideMessages,
+        0x435 => UiSignal::SavedGroup(p1),
+        0x436 => UiSignal::Lobby(LobbyUpdate::Player { slot: p1 as i32, flags: p2 as i32 }),
+        0x437 => UiSignal::Lobby(LobbyUpdate::Options),
+        0x438 => UiSignal::Lobby(LobbyUpdate::Form),
+        0x442 => UiSignal::LagStatus { lag: p1 as u16, active: p2 as u32 != 0 },
+        0x443 => UiSignal::PlayerLoadPercent { player: p1 as i32, percent: p2 as u32 },
+        _ => return None,
+    })
+}
+
+#[derive(Debug)]
+struct Nothing;
+
+impl game_event::Event for Nothing {
+    fn process(&self, _: usize, _: Option<crate::input::hotkeyobj::HotKey>, _: &mut World) -> i32 {
+        0
+    }
+}
+
+/// The recorded ops that read a chat line's kind and freed the line, a dialog and an answer: the signal has them.
+const CHAT_KIND: i64 = 49;
+const FREED: [i64; 4] = [CHAT_KIND, 51, 61, 47];
+/// The recorded ops of a message box's closing: whether it was still on the stack (then nothing else was done),
+/// whether it had an answer, and the form deleted. Its form is gone, and it posts only an answer it has.
+const BOX_ON_STACK: i64 = 14;
+const BOX_ANSWERED: i64 = 44;
+const BOX_DELETED: i64 = 46;
+/// The host that had gone (a 0x430 with a second word) was never told by any poster of the original either.
+const HOST_GONE: i64 = 62;
+
+/// Whether the recorded ops are of a message that is still posted.
+fn still_posted(message: u32, recorded: &[[i64; 5]]) -> bool {
+    match message {
+        0x417 => {
+            let answered = |op: i64, answer: bool| recorded.iter().any(|o| o[0] == op && (o[4] != 0) == answer);
+            answered(BOX_ON_STACK, false) && answered(BOX_ANSWERED, true)
+        }
+        0x430 => !recorded.iter().any(|o| o[0] == HOST_GONE),
+        _ => true,
+    }
+}
+
+/// The lag's bar as wide as the lag: its poster has 16 bits, and an on or off for the value.
+fn lag_as_posted(recorded: &mut [[i64; 5]]) {
+    for op in recorded.iter_mut().filter(|op| op[0] == Op::StatusValueId as i64) {
+        let splash = i64::from(SPLASH_PLAYER_STATUS);
+        op[2] = i64::from((op[2] - splash) as u16) + splash;
+        op[3] = i64::from(op[3] as u32 != 0);
+    }
+}
 
 /// The screen capture's recorded ops (35 the graphics values reset, 36 the capture itself, 37 the values posted again,
 /// 16 the redraw) as `take_capture` makes them now.
@@ -444,12 +508,12 @@ fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
 /// `build/sc22/ui/driver.cpp 1 3000 golden`: per message, the new host's ops and answers; the driver checked them
 /// against the original's calls. The play-movie (0x41c) and movie-done (0x41d) messages' ops were taken out when movies
 /// left the game (2026-11-17), and the lobby's transfer progress (0x439) with the engine's file transfer: nothing posts
-/// them, and the thread ignores them. The window events, the `E` lines, are
-/// `window_events/tests.rs`'.
+/// them. The window events, the `E` lines, are `window_events/tests.rs`'.
 #[test]
 fn golden_ui_thread() {
     let sim_world = &mut ee_sim::World::new();
     let mut messages = 0;
+    let mut handled = std::collections::BTreeSet::new();
     for (k, line) in GOLDEN.lines().enumerate().filter(|(_, line)| line.starts_with("M ")) {
         let mut parts = line.split('|');
         let head: Vec<&str> = parts.next().unwrap().split(' ').collect();
@@ -459,7 +523,8 @@ fn golden_ui_thread() {
             continue;
         }
         let message: u32 = head[1].parse().unwrap();
-        let mut recorded = if RETIRED.contains(&message) { Vec::new() } else { ops(&rest) };
+        let [p1, p2] = [2, 3].map(|at| head[at].parse::<i64>().unwrap());
+        let mut recorded = ops(&rest);
         if head[1] == "1031" {
             recorded = current_form_compares(recorded);
         }
@@ -467,34 +532,31 @@ fn golden_ui_thread() {
             recorded = splash_by_id(recorded);
         }
         if message == 0x41b {
-            capture_as_recorded(&recorded, head[2].parse().unwrap(), head[3].parse::<i64>().unwrap() > 0);
+            capture_as_recorded(&recorded, p1, p2 > 0);
             messages += 1;
             continue;
         }
-        let mut h = Replay { ops: recorded, at: 0, line: k + 1, chat_key: None };
-        handle_message(&mut h, message, head[2].parse().unwrap(), head[3].parse().unwrap(), sim_world);
-        if head[1] == "1048" {
-            assert_eq!(h.chat_key, Some(head[2].parse().unwrap()));
+        if !still_posted(message, &recorded) {
+            continue;
         }
+        let Some(signal) = signal(message, p1, p2, &recorded) else { continue };
+        recorded.retain(|op| !FREED.contains(&op[0]) && ![BOX_ON_STACK, BOX_ANSWERED, BOX_DELETED].contains(&op[0]));
+        if message == 0x442 {
+            lag_as_posted(&mut recorded);
+        }
+        let mut h = Replay { ops: recorded, at: 0, line: k + 1 };
+        handle_signal(&mut h, signal, sim_world);
+        handled.insert(message);
         assert_eq!(h.at, h.ops.len(), "line {}: ops missing", k + 1);
         messages += 1;
     }
-    assert!(messages >= 2000);
-}
-
-/// Every message the switch handles is in the golden with at least one op.
-#[test]
-fn golden_reaches_every_message() {
-    let mut seen = std::collections::BTreeSet::new();
-    for line in GOLDEN.lines().filter(|l| l.starts_with("M ") && l.contains('|')) {
-        seen.insert(line.split(' ').nth(1).unwrap().parse::<u32>().unwrap());
-    }
+    assert!(messages >= 1700, "{messages}");
     for m in [
         0x12, 0x401, 0x403, 0x404, 0x407, 0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x413, 0x414, 0x415, 0x416, 0x417,
-        0x418, 0x419, 0x41b, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x429, 0x430, 0x431, 0x432, 0x435,
-        0x436, 0x437, 0x438, 0x442, 0x443,
+        0x418, 0x419, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x429, 0x430, 0x431, 0x432, 0x435, 0x436,
+        0x437, 0x438, 0x442, 0x443,
     ] {
-        assert!(seen.contains(&m), "message {m:#x} never in the golden");
+        assert!(handled.contains(&m), "message {m:#x} never in the golden");
     }
 }
 
@@ -518,21 +580,19 @@ fn lag_status_falls_through_to_the_splash_bar_and_the_queue() {
     let sim_world = &mut ee_sim::World::new();
     // LAG, LOCK, VISIBLE_ID (1), STATUS_VALUE_ID, UNLOCK, QUEUE_DONE (the loading screen by its id)
     let mut h = Log(Vec::new(), vec![0, 0, 1]);
-    handle_message(&mut h, 0x442, 0x1_0003, 0x1_0000_0000, sim_world);
-    // (unsigned short) player, (unsigned long) lagging > 0: the high bits are dropped
+    handle_signal(&mut h, UiSignal::LagStatus { lag: 3, active: false }, sim_world);
     assert_eq!(h.0[0], (Op::Lag, 3, 0, 0));
     assert_eq!(h.0[2], (Op::VisibleId, 23, 0, 0));
-    assert_eq!(h.0[3], (Op::StatusValueId, 23, 0x1_0017, 0));
+    assert_eq!(h.0[3], (Op::StatusValueId, 23, 0x17, 0));
     assert_eq!(h.0.last().unwrap().0, Op::QueueDone);
 }
 
 #[test]
 fn a_model_backed_screens_request_runs_as_the_form_messages_did() {
     let sim_world = &mut ee_sim::World::new();
-    // as 0x414 and 0x40d: paused and under the UI's and the read locks; the message carries nothing (the request waits
-    // on the screen stack's queue)
+    // paused and under the UI's and the read locks, as a form's push and swap
     let mut h = Log::default();
-    handle_message(&mut h, EE_SCREENS_UI_MSG_SCREEN_REQUEST, 0, 0, sim_world);
+    handle_signal(&mut h, UiSignal::ScreenRequest, sim_world);
     let ops: Vec<(Op, i64)> = h.0.iter().map(|&(op, a, _, _)| (op, a)).collect();
     assert_eq!(
         ops,
@@ -548,12 +608,20 @@ fn a_model_backed_screens_request_runs_as_the_form_messages_did() {
     );
 }
 
+/// The loop takes these itself, with the World released.
 #[test]
-fn unknown_messages_do_nothing() {
+fn the_loops_own_signals_do_nothing_inside_the_world() {
     let sim_world = &mut ee_sim::World::new();
-    for m in [0, 0x400, 0x405, 0x423, 0x444] {
+    for signal in [
+        UiSignal::LoadSavedGame(Default::default()),
+        UiSignal::CloseEditor,
+        UiSignal::EnterEditor { already_open: true },
+        UiSignal::CancelGame,
+        UiSignal::Capture { request: 1, plain: true },
+        UiSignal::Restart,
+    ] {
         let mut h = Log::default();
-        handle_message(&mut h, m, 1, 2, sim_world);
-        assert!(h.0.is_empty(), "{m:#x}");
+        handle_signal(&mut h, signal, sim_world);
+        assert!(h.0.is_empty());
     }
 }

@@ -27,8 +27,10 @@ pub(crate) fn construct_editor(
 
     let points = crate::editor::es_direct::civ_builder_points() as u32;
     // The editor is new: the manager has not registered it yet.
-    if let Some(owner) = crate::ui_runtime::world_form::editor_owner(shell) {
-        let mut civ = owner.lock().unwrap();
+    if let Some(civ) =
+        crate::ui_runtime::world_form::FormKey::from_word(shell).and_then(crate::ui_runtime::world_form::editor_civ)
+    {
+        let mut civ = civ.lock().unwrap();
         civ.mMaxPoints = points;
         civ.mAvailablePoints = points;
     }

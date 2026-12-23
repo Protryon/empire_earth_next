@@ -13,7 +13,7 @@
 use super::file::{SaveFile, OK};
 use super::place_host::{PlaceHost, Tile};
 use super::resource_center as rc;
-use crate::ids::{CenterHandle, KeyIssuer};
+use crate::ids::{CenterHandle, KeyIssuer, UnitHandle};
 
 /// `EEUnitHandle`'s none.
 pub const EE_CP_LISTS_NONE: u32 = 0xffff_ffff;
@@ -97,8 +97,8 @@ impl Centers {
         self.keys = keys;
     }
 
-    fn index_of(&self, center: u64) -> Option<usize> {
-        self.keys.iter().position(|key| key.raw_u64() == center)
+    fn index_of(&self, center: CenterHandle) -> Option<usize> {
+        self.keys.iter().position(|&key| key == center)
     }
 }
 
@@ -178,7 +178,7 @@ pub struct EeCpLists {
 }
 
 /// Runs `f` on the live centre identified by handle `c` through the host's owned lists.
-fn with_center<H: PlaceHost + ?Sized, R>(h: &mut H, c: u64, f: impl FnOnce(&mut CpCenter) -> R) -> R {
+fn with_center<H: PlaceHost + ?Sized, R>(h: &mut H, c: CenterHandle, f: impl FnOnce(&mut CpCenter) -> R) -> R {
     let mut f = Some(f);
     let mut out = None;
     h.with_center_mut(c, &mut |cc| {
@@ -202,22 +202,22 @@ impl EeCpLists {
     }
 
     /// The centres' handles, in order.
-    pub fn handles(&self) -> impl Iterator<Item = u64> + '_ {
-        self.centers.keys.iter().map(|key| key.raw_u64())
+    pub fn handles(&self) -> impl Iterator<Item = CenterHandle> + '_ {
+        self.centers.keys.iter().copied()
     }
 
     /// Centre `i`'s handle.
-    pub fn handle_at(&self, i: usize) -> u64 {
-        self.centers.keys[i].raw_u64()
+    pub fn handle_at(&self, i: usize) -> CenterHandle {
+        self.centers.keys[i]
     }
 
     /// The owned centre with handle `c`.
-    pub fn center(&self, c: u64) -> Option<&CpCenter> {
+    pub fn center(&self, c: CenterHandle) -> Option<&CpCenter> {
         Some(&self.centers.records[self.centers.index_of(c)?])
     }
 
     /// The owned centre with handle `c`, to change it.
-    pub fn center_mut(&mut self, c: u64) -> Option<&mut CpCenter> {
+    pub fn center_mut(&mut self, c: CenterHandle) -> Option<&mut CpCenter> {
         self.centers.index_of(c).map(|i| &mut self.centers.records[i])
     }
 }
@@ -226,7 +226,7 @@ impl EeCpLists {
 
 struct Scope(u64);
 
-fn open<H: PlaceHost + ?Sized>(h: &mut H, method: u32, unit: Option<u64>) -> Scope {
+fn open<H: PlaceHost + ?Sized>(h: &mut H, method: u32, unit: Option<UnitHandle>) -> Scope {
     Scope(h.scope_open(method, unit))
 }
 
@@ -247,7 +247,7 @@ fn state_ref<H: PlaceHost + ?Sized>(h: &mut H, s: &Scope, cc: &CpCenter) {
     word(h, s, i64::from(main));
 }
 
-fn state<H: PlaceHost + ?Sized>(h: &mut H, s: &Scope, c: u64) {
+fn state<H: PlaceHost + ?Sized>(h: &mut H, s: &Scope, c: CenterHandle) {
     if !h.scope_on(s.0) {
         return;
     }
@@ -264,7 +264,7 @@ fn close<H: PlaceHost + ?Sized>(h: &mut H, s: Scope) {
 }
 
 /// `AddUnit`: the unit referenced and listed.
-pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
+pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) {
     let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT, Some(unit));
     h.unit_reference(unit);
     let handle = h.unit_handle(unit);
@@ -274,9 +274,9 @@ pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 }
 
 /// `EECPResourceCenter(player, unit)`: a new centre (not listed) holding the unit if any.
-pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> CpCenter {
+pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>) -> CpCenter {
     let mut c = new_center();
-    if unit != 0 {
+    if let Some(unit) = unit {
         let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT, Some(unit));
         h.unit_reference(unit);
         let handle = h.unit_handle(unit);
@@ -288,7 +288,7 @@ pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> CpCenter {
 }
 
 /// `Contains`.
-pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
+pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) -> bool {
     let s = open(h, EE_CP_PLCE_CENTER_CONTAINS, Some(unit));
     let r = rc::contains(h, c, unit);
     word(h, &s, i64::from(r));
@@ -298,7 +298,7 @@ pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
 
 /// `AdoptDropSite`: the drop site becomes the main building of a centre with none within the drop-off distance of
 /// one of its units.
-pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
+pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) {
     let s = open(h, EE_CP_PLCE_CENTER_ADOPT_DROP_SITE, Some(unit));
     state(h, &s, c);
     if rc::adopt_drop_site(h, c, unit) {
@@ -311,11 +311,11 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 }
 
 /// `GetCenter` (`tile` in and out).
-pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: u64, tile: &mut Tile) {
+pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, tile: &mut Tile) {
     let s = open(h, EE_CP_PLCE_CENTER_GET_CENTER, None);
     state(h, &s, c);
     let (has_units, main) = with_center(h, c, |cc| (!cc.units.is_empty(), cc.main));
-    let set = has_units || h.resolve(main) != 0;
+    let set = has_units || h.resolve(main).is_some();
     rc::get_center(h, c, tile);
     word(h, &s, if set { i64::from(tile[0]) } else { 0 });
     word(h, &s, if set { i64::from(tile[1]) } else { 0 });
@@ -323,7 +323,7 @@ pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: u64, tile: &mut Tile) {
 }
 
 /// `IsWithinRadius`.
-pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
+pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) -> bool {
     let s = open(h, EE_CP_PLCE_CENTER_IS_WITHIN_RADIUS, Some(unit));
     state(h, &s, c);
     let r = rc::is_within_radius(h, c, unit);
@@ -334,20 +334,18 @@ pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> 
 
 /// Regroup installs a capitol only on a freshly created centre. There
 /// is no previous main building to release at this point.
-pub fn set_initial_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
+pub fn set_initial_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) {
     let s = open(h, EE_CP_PLCE_CENTER_SET_UNIT, Some(unit));
     assert_eq!(with_center(h, c, |cc| cc.main), EE_CP_LISTS_NONE);
-    let handle = if unit != 0 { h.unit_handle(unit) } else { EE_CP_LISTS_NONE };
+    let handle = h.unit_handle(unit);
     with_center(h, c, |cc| cc.main = handle);
-    if unit != 0 {
-        h.unit_reference(unit);
-    }
+    h.unit_reference(unit);
     state(h, &s, c);
     close(h, s);
 }
 
 /// `SetActive`: activating a centre also works its centre out (the result unused).
-pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: i32) {
+pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, active: bool, arg: i32) {
     let s = open(h, EE_CP_PLCE_CENTER_SET_ACTIVE, None);
     word(h, &s, i64::from(active));
     word(h, &s, i64::from(arg));
@@ -381,7 +379,7 @@ pub(super) fn load(major: u32, minor: u32, f: &mut SaveFile, mut word: impl FnMu
 // list)
 
 /// `AdoptDropSite` by every centre (`UnitCompleted`, `UnitsSwapped`).
-pub fn adopt_by_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[u64], unit: u64) {
+pub fn adopt_by_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[CenterHandle], unit: UnitHandle) {
     for &c in centers {
         adopt_drop_site(h, c, unit);
     }

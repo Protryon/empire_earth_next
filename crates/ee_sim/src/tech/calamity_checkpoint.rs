@@ -3,9 +3,9 @@
 //! changes such as sight bonuses. No Start, payment or media is replayed.
 
 use super::{ActiveRecord, CalamityHead, EeCalamityFields, EeCalamityTile, INFECTIONS};
-use crate::ids::SavedUnitId;
 #[cfg(test)]
 use crate::ids::UnitId;
+use crate::ids::{SavedUnitId, UnitHandle};
 use crate::tech::{
     calamity_disease::ticking_helper,
     contagion_save::EeContagionHelperFields,
@@ -82,7 +82,7 @@ impl CalamityCheckpoint {
         let rows = world.calamity_classes.rows();
         let active = &world.active_casts.active;
         let ids = UnitsById::read(world);
-        let link = |handle: usize| (handle != 0).then(|| ids.saved(world, handle as u64)).transpose();
+        let link = |unit: Option<UnitHandle>| unit.map(|unit| ids.saved(world, unit.raw_u64())).transpose();
         let mut checkpoint = Self { next_helper_id: world.contagions.next_id, ..Self::default() };
         let mut slots = BTreeMap::new();
         for record in active.iter() {
@@ -91,12 +91,10 @@ impl CalamityCheckpoint {
             let index = rows
                 .iter()
                 .position(|row| {
-                    row.is_some_and(|row| {
-                        row.handle != 0 && row.handle == links.mClass as u64 && row.kind == record.kind
-                    })
+                    row.is_some_and(|row| row.handle.is_some() && row.handle == links.mClass && row.kind == record.kind)
                 })
                 .ok_or(Error::MissingClass)?;
-            slots.insert(record.handle as u64, checkpoint.orders.len() as u32);
+            slots.insert(record.handle, checkpoint.orders.len() as u32);
             // Legacy saves include camera position and attenuation. Neither
             // should carry one viewer's projection into another simulation.
             let mut fields = head.fields;
@@ -119,8 +117,9 @@ impl CalamityCheckpoint {
             if !helper.unit_ids.is_empty() {
                 return Err(Error::PendingRepair);
             }
-            let order = *slots.get(&helper.calamity).ok_or(Error::InvalidHelper(helper.fields.mHelperID))?;
-            let units = helper.units.iter().map(|&unit| ids.saved(world, unit)).collect::<Result<_, _>>()?;
+            let cast = helper.calamity.and_then(|cast| slots.get(&cast));
+            let order = *cast.ok_or(Error::InvalidHelper(helper.fields.mHelperID))?;
+            let units = helper.units.iter().map(|&unit| ids.saved(world, unit.raw_u64())).collect::<Result<_, _>>()?;
             checkpoint.helpers.push(SavedContagion { order, fields: helper.fields, units });
         }
         checkpoint.validate()?;
@@ -181,23 +180,23 @@ impl CalamityCheckpoint {
         let mut link = |id: SavedUnitId| {
             let key = ids.resolve(id)?;
             holders.push(key);
-            Ok::<_, Error>(world.units().handle_of(key).expect("resolved unit"))
+            Ok::<_, Error>(world.units().key_of(key).expect("resolved unit"))
         };
         let mut heads = Vec::with_capacity(self.orders.len());
         for order in &self.orders {
             let class = rows
                 .get(order.class_index as usize)
                 .and_then(Option::as_ref)
-                .filter(|row| row.handle != 0 && row.kind == order.kind && row.is_simulation_order())
+                .filter(|row| row.handle.is_some() && row.kind == order.kind && row.is_simulation_order())
                 .ok_or(Error::MissingClass)?;
             if INFECTIONS.contains(&order.kind) && class.functor.is_none() {
                 return Err(Error::MissingClass);
             }
             let mut head = Box::new(CalamityHead::empty());
             head.fields = order.fields;
-            head.links.mClass = class.handle as usize;
-            head.links.mTargetUnit = order.target.map(&mut link).transpose()?.unwrap_or(0) as usize;
-            head.links.mCasterUnit = order.caster.map(&mut link).transpose()?.unwrap_or(0) as usize;
+            head.links.mClass = class.handle;
+            head.links.mTargetUnit = order.target.map(&mut link).transpose()?;
+            head.links.mCasterUnit = order.caster.map(&mut link).transpose()?;
             head.links.mRectangle = order.rectangle;
             head.links.mTargetLocation = order.location;
             head.tail.mTilePlaceHolder1 = order.tile;
@@ -219,7 +218,7 @@ impl CalamityCheckpoint {
             let slot = helper.order as usize;
             let class = rows[self.orders[slot].class_index as usize].as_ref().expect("validated class");
             marks.extend(units.iter().map(|&unit| (unit, class.class_flags)));
-            manager.stage_helper(helper.fields, class, pending[slot].handle as u64, units);
+            manager.stage_helper(helper.fields, class, pending[slot].handle, units);
         }
         let mut counts = BTreeMap::new();
         for &key in &holders {

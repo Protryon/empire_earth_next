@@ -234,8 +234,8 @@ impl InfluenceChange {
 
     /// Snapshot the class and player before borrowing the destination table.
     /// Only completed region scans publish movement, after any nested releases.
-    pub(crate) fn apply_in(self, world: &mut crate::World, handle: u64) -> bool {
-        let Some(Some(movement)) = crate::cp::read_unit_in(world, handle, |world, unit| self.read(world, unit)) else {
+    pub(crate) fn apply_in(self, world: &mut crate::World, unit: impl crate::ids::UnitHandleKey) -> bool {
+        let Some(Some(movement)) = crate::cp::read_unit_in(world, unit, |world, unit| self.read(world, unit)) else {
             return false;
         };
         let table = if WorldView::from_world(world).is_some() {
