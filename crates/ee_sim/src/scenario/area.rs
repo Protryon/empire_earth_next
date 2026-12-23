@@ -1,6 +1,7 @@
 //! A scenario area's queries (`EESMArea::ContainsTile`, `ContainsUnit`, `GetCenterTile`): a rectangle, the anchor's
 //! continent or the towns whose hull holds the anchor, read from one borrowed world.
 
+use crate::scenario::area_fields::NO_TILE;
 use crate::scenario::ftol;
 type Point = (i32, i32);
 
@@ -308,9 +309,6 @@ impl<'a, 'view> AreaCache<'a, 'view> {
     }
 }
 
-/// The anchor's "no area" coordinate.
-const EE_SCENARIO_K_NO_AREA: i32 = -10000;
-
 /// An area's settings and its cached centre (`EESMArea`'s plain members).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScenarioAreaRecord {
@@ -329,7 +327,7 @@ pub struct EeScenarioAreaRecord {
 impl EeScenarioAreaRecord {
     /// `IsUnset`: an anchor coordinate is the no-area value.
     pub fn is_unset(&self) -> bool {
-        self.anchor_x == EE_SCENARIO_K_NO_AREA || self.anchor_y == EE_SCENARIO_K_NO_AREA
+        self.anchor_x == NO_TILE || self.anchor_y == NO_TILE
     }
 
     /// `IsOffMap`: a negative anchor coordinate (compared as floats, as the original).
@@ -394,7 +392,7 @@ pub(super) fn contains_unit<H: AreaMap>(
     previous: Option<Point>,
 ) -> bool {
     if a.is_unset() {
-        x == EE_SCENARIO_K_NO_AREA
+        x == NO_TILE
     } else if a.is_off_map() {
         previous.is_none_or(|p| p == (x, y))
     } else {
@@ -405,7 +403,7 @@ pub(super) fn contains_unit<H: AreaMap>(
 /// `EESMArea::GetCenterTile`: the cached centre, else the rectangle's centre, the continent's or the hull centre of
 /// the first town holding the anchor (else the anchor), cached into `a`.
 pub(super) fn center_tile<H: AreaMap>(host: &mut H, a: &mut EeScenarioAreaRecord) -> (i32, i32) {
-    if a.center_x != EE_SCENARIO_K_NO_AREA {
+    if a.center_x != NO_TILE {
         return (a.center_x, a.center_y);
     }
     if a.select_mode == 0 {

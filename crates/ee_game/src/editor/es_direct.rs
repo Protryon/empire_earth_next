@@ -253,10 +253,7 @@ pub fn physics_post(message: u32, owner: &crate::sim_world::WorldCell) {
 
 use crate::gamecpp::net;
 use ee_net::net::ffi_comms::EeNetCommsField;
-
-/// `kSlotNone`, `kSlotServer` (rust/net/msgid.h).
-const SLOT_NONE: u8 = 255;
-const SLOT_SERVER: u8 = 254;
+use ee_net::net::msgmgr::{SLOT_NONE, SLOT_SERVER};
 
 /// `gCommunications->IsServer()`.
 pub fn gv_is_server() -> bool {

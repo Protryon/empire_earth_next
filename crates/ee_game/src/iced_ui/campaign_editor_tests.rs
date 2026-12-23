@@ -485,15 +485,14 @@ fn the_description_box_shows_the_toolkits_lines_and_bar() {
         ui.simulate(ee_iced::events::click_at(at));
     }
     let msgs: Vec<Message> = ui.into_messages().collect();
-    let calls: Vec<Message> =
-        [-1, 1].map(|by| Message::DescriptionScroll(ListScrollCall::Step { control: CTL_DESCRIPTION_EDIT, by })).into();
+    let calls: Vec<Message> = [-1, 1].map(|by| Message::DescriptionScroll(ListScrollCall::Step { by })).into();
     assert_eq!(msgs, calls);
     // an arrow steps the bar a line within its range (on another screen: this one's picture is the golden's)
     let mut stepped = CampaignEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host, sim_world));
     assert_eq!(stepped.update(calls[1].clone()), vec![Action::DescriptionTop(5)]);
     assert_eq!(stepped.update(calls[0].clone()), vec![Action::DescriptionTop(4)]);
     // the wheel is not the box's
-    let wheel = Message::DescriptionScroll(ListScrollCall::Wheel { control: CTL_DESCRIPTION_EDIT, by: 1 });
+    let wheel = Message::DescriptionScroll(ListScrollCall::Wheel { by: 1 });
     assert_eq!(stepped.update(wheel), vec![]);
 
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
@@ -525,7 +524,7 @@ fn the_model_backed_description_box_wraps_and_scrolls_its_text_as_the_toolkits_b
     let thumb = es.scroll.thumb.expect("the bar");
     assert_eq!(es.scroll.track_top, Some(thumb[1]));
     // its arrows step the box's value, which the screen lays out again and hands to its model
-    let step = |by| Message::DescriptionScroll(ListScrollCall::Step { control: CTL_DESCRIPTION_EDIT, by });
+    let step = |by| Message::DescriptionScroll(ListScrollCall::Step { by });
     assert_eq!(screen.update(step(1)), vec![Action::DescriptionTop(1)]);
     let es = screen.snapshot().description_scroll.clone().unwrap();
     assert_eq!(es.scroll.top, 1);

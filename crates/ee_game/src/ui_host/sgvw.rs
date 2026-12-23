@@ -11,8 +11,7 @@
 //! - `C <name> <arg> -> <answer>`: a world query recorded by its controller;
 //! - `HK <aircraft> <records>`, `DP <index> <record>`, `PH <record>`, `PR <index> <record>`: the hot keys' unit
 //!   snapshot, the diplomacy form's player, the post-game summary's history and record (their record fills);
-//! - `E <op> <i> <f> -> <i> <f> <answer>`: an editor tab host op among [`EDITOR_WORLD_OPS`] (`ee_screenscpp_sepl`,
-//!   `ee_screenscpp_seun`): its integers and floats before and after, and its answer.
+//! - `E <op> <i> <f> -> <i> <f> <answer>`: what an editor tab asks of the world (`EditorOp`): its integers and floats before and after, and its answer.
 //!
 //! Each line ends `|L<r><w> t<n>`: the world lock's read and write holds by the reading thread when the read began
 //! (`sim_world::held_depths`), and the thread's number (1 for the first thread that read, and so on). A line equal to the
@@ -20,46 +19,96 @@
 
 use std::fmt::Write as _;
 
-use crate::editor::editor_players::*;
-use crate::editor::editor_unit::*;
-/// The editor tab hosts' ops that read (or read and write) the world, its players, units, classes and tech trees.
-pub(crate) const EDITOR_WORLD_OPS: [u32; 35] = [
-    EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES,
-    EE_SCREENS_SEPL_OP_NUM_PLAYERS,
-    EE_SCREENS_SEPL_OP_PLAYER_EXISTS,
-    EE_SCREENS_SEPL_OP_MAX_PLAYERS,
-    EE_SCREENS_SEPL_OP_IS_COMPUTER,
-    EE_SCREENS_SEPL_OP_TECH_TYPES,
-    EE_SCREENS_SEPL_OP_FILL_TECHS,
-    EE_SCREENS_SEPL_OP_PLAYER_GET,
-    EE_SCREENS_SEPL_OP_PLAYER_SET,
-    EE_SCREENS_SEPL_OP_CIV_SELECT,
-    EE_SCREENS_SEPL_OP_CIV_APPLY,
-    EE_SCREENS_SEPL_OP_NAME_TO_EDIT,
-    EE_SCREENS_SEPL_OP_NAME_FROM_EDIT,
-    EE_SCREENS_SEPL_OP_DIPLOMACY_NAME,
-    EE_SCREENS_SEPL_OP_EPOCH_RANGE,
-    EE_SCREENS_SEPL_OP_APPLY_COLOR,
-    EE_SCREENS_SEPL_OP_ENEMY,
-    EE_SCREENS_SEPL_OP_SET_STANCE,
-    EE_SCREENS_SEPL_OP_WORLD_GET,
-    EE_SCREENS_SEPL_OP_WORLD_SET,
-    EE_SCREENS_SEPL_OP_LOAD_THREAD,
-    EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS,
-    EE_SCREENS_SEUN_OP_SHOW_UNIT,
-    EE_SCREENS_SEUN_OP_PLACE_INFO,
-    EE_SCREENS_SEUN_OP_START_BUILD,
-    EE_SCREENS_SEUN_OP_POST_GHOST,
-    EE_SCREENS_SEUN_OP_SELECTED_COUNT,
-    EE_SCREENS_SEUN_OP_CARGO_COUNT,
-    EE_SCREENS_SEUN_OP_CARGO_ADD,
-    EE_SCREENS_SEUN_OP_LIST_ADD,
-    EE_SCREENS_SEUN_OP_CLASS_COUNT,
-    EE_SCREENS_SEUN_OP_CLASS,
-    EE_SCREENS_SEUN_OP_PICK,
-    EE_SCREENS_SEUN_OP_HOLD_GATE,
-    EE_SCREENS_SEUN_OP_DELETE_SELECTION,
-];
+#[cfg(not(test))]
+use crate::editor::editor_players::Rule;
+
+/// What the editor's Players and Units tabs ask of the world, by its number in the trace.
+#[cfg(not(test))]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum EditorOp {
+    /// The rules' unit limit.
+    UnitLimitRules = 30,
+    NumPlayers = 31,
+    PlayerExists = 32,
+    MaxPlayers = 33,
+    IsComputer = 35,
+    /// The tech types sorted from the tech tree, and the two lists filled for a filter and a player.
+    TechTypes = 36,
+    FillTechs = 37,
+    /// One of a player's values ([`TracedPlayer`]) read, or set and read back.
+    PlayerGet = 39,
+    PlayerSet = 40,
+    CivSelect = 42,
+    CivApply = 43,
+    NameToEdit = 45,
+    NameFromEdit = 46,
+    DiplomacyName = 47,
+    EpochRange = 48,
+    ApplyColor = 49,
+    Enemy = 50,
+    SetStance = 51,
+    /// One of the world's values ([`TracedWorld`]) read or set.
+    WorldGet = 52,
+    WorldSet = 53,
+    /// A tech tree's reload posted to the load thread.
+    LoadThread = 54,
+    GateHighlights = 314,
+    ShowUnit = 324,
+    PlaceInfo = 334,
+    StartBuild = 335,
+    PostGhost = 336,
+    SelectedCount = 338,
+    CargoCount = 339,
+    CargoAdd = 340,
+    ListAdd = 343,
+    ClassCount = 344,
+    Class = 345,
+    Pick = 348,
+    HoldGate = 349,
+    DeleteSelection = 355,
+}
+
+/// A player's values in the trace.
+#[cfg(not(test))]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TracedPlayer {
+    Cap = 1,
+    CurrentEpoch = 2,
+    EndEpoch = 3,
+    SharedLos = 5,
+    OptionsColor = 6,
+    OptionsCpu = 7,
+    Ai = 8,
+    Citizens = 9,
+    Id = 10,
+    OptionsEngine = 11,
+}
+
+/// The world's values in the trace, then the game options' copies.
+#[cfg(not(test))]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TracedWorld {
+    Population,
+    Wonders,
+    Rule(Rule),
+    OptionUnitLimit,
+    OptionWonders,
+    OptionRule(Rule),
+}
+
+#[cfg(not(test))]
+impl TracedWorld {
+    pub(crate) fn number(self) -> i32 {
+        match self {
+            Self::Population => 1,
+            Self::Wonders => 2,
+            Self::Rule(rule) => 3 + rule as i32,
+            Self::OptionUnitLimit => 8,
+            Self::OptionWonders => 9,
+            Self::OptionRule(rule) => 10 + rule as i32,
+        }
+    }
+}
 
 /// A text as the trace writes it: printable ASCII as is (but `\` and `"`), the rest as `\xNN`.
 pub(crate) fn quote(text: &[u8]) -> String {
@@ -222,19 +271,19 @@ mod game {
         }
     }
 
-    /// An editor tab host op through `call`, traced when it is one of the world ops.
+    /// What an editor tab asks of the world, through `call`.
     #[cfg(not(test))]
     pub(crate) fn editor(
-        op: u32,
+        op: super::EditorOp,
         i: &mut [i32; 4],
         f: &mut [f32; 4],
         call: impl FnOnce(&mut [i32; 4], &mut [f32; 4]) -> i32,
     ) -> i32 {
-        let begun = if super::EDITOR_WORLD_OPS.contains(&op) { begin() } else { None };
+        let begun = begin();
         let before = (*i, *f);
         let r = call(i, f);
         if let Some(b) = begun {
-            record(b, &super::editor_line(op, (&before.0, &before.1), (i, f), r));
+            record(b, &super::editor_line(op as u32, (&before.0, &before.1), (i, f), r));
         }
         r
     }
@@ -274,15 +323,5 @@ mod tests {
             editor_line(39, (&[1, 2, 0, 0], &[0.0, 1.0, 0.0, 0.0]), (&[1, 2, 7, 0], &[0.5, 1.0, 0.0, 0.0]), 7),
             "E 39 [1, 2, 0, 0] [0, 3f800000, 0, 0] -> [1, 2, 7, 0] [3f000000, 3f800000, 0, 0] 7"
         );
-    }
-
-    #[test]
-    fn op_lists_have_no_duplicates() {
-        let mut e = EDITOR_WORLD_OPS.to_vec();
-        e.sort_unstable();
-        e.dedup();
-        assert_eq!(e.len(), EDITOR_WORLD_OPS.len());
-        // the player tab's (below 300) and the unit tab's (300 and up) never share a number
-        assert!(EDITOR_WORLD_OPS.iter().all(|&op| !(100..300).contains(&op)));
     }
 }
