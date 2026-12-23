@@ -555,7 +555,7 @@ impl SessHost for session_objs::Frame {
     fn start_physics(&mut self, _: &mut ee_sim::World) {
         let owner = self.owner().expect("live session owner");
         let physics = owner.physics();
-        super::msg_direct::physics_post(owner, 0x404);
+        physics.post_timer(crate::physics::PhysicsTimer::Start);
         while !physics.worker().rts.timer_running() {
             ee_base::plat_core::time::sleep(1);
         }

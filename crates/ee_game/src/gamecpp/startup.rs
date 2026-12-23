@@ -233,10 +233,10 @@ pub(crate) fn pause_graphics() {
     crate::rts::graphics::wait_paused(true);
 }
 
-/// Stops the physics' timer (message 0x402) and waits for it.
+/// Stops the physics' timer and waits for it.
 fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
     let physics = owner.physics();
-    super::msg_direct::physics_post(owner, 0x402);
+    physics.post_timer(crate::physics::PhysicsTimer::Stop);
     while physics.worker().rts.timer_running() {
         ee_base::plat_core::time::sleep(1);
     }

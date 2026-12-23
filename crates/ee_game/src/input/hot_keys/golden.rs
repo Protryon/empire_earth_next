@@ -252,7 +252,7 @@ fn hud_idle_citizen_uses_captured_shift() {
         hp: 1,
         tile: true,
         category: EEUnitCategory::kUnitCategoryLandCitizen as u32,
-        command: ACTION_IDLE.into(),
+        command: EEUnitActionID::kActionIdle as i64,
         ..Unit::default()
     };
     for (shift, expected) in [(true, "  local 118 255 17"), (false, "  local 72 255 17")] {

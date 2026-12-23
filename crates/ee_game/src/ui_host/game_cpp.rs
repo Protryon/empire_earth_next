@@ -20,6 +20,7 @@ use ee_base::plat_winit::GameWindow;
 use crate::civilization::CivSource;
 use crate::input::hotkeyobj::HotKey;
 use crate::input::mouse_modes::MouseMode;
+use crate::physics::PhysicsTimer;
 use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::ManagerKey;
@@ -310,6 +311,7 @@ macro_rules! plain_args {
 plain_args!(
     IntroFlag,
     MouseMode,
+    PhysicsTimer,
     EditorKey,
     PlayerInformation,
     &HudMessage,
@@ -990,7 +992,7 @@ shims! {
     fn find_generator(options: usize, line: EeScreensShimULongOut) -> i32 = es_direct::find_generator;
     fn server_refuse_boot(player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
     fn lobby_keep_save(header: SaveHeader) = lobby_form_ffi::keep_save;
-    @world_cell: &crate::sim_world::WorldCell; fn physics_post(message: u32) = es_direct::physics_post;
+    @world_cell: &crate::sim_world::WorldCell; fn physics_timer(timer: PhysicsTimer) = es_direct::physics_timer;
     fn post_enter_scenario_editor() -> i32 = es_direct::post_enter_scenario_editor;
     fn post_user_pause() = ui15a_direct::post_user_pause;
     fn form_music(form: u32, out: EeScreensShimOut) = scr_direct::form_music;
@@ -1856,7 +1858,6 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_restart_units() = cpp_direct::ug_restart_units;
     @sim_world: &mut ee_sim::World; fn ug_resize_game(a: bool, b: bool) = ui14a_direct::ug_resize_game;
     @sim_world: &mut ee_sim::World; fn ug_resize_menu(a: bool, b: bool) = ui14a_direct::ug_resize_menu;
-    @world_cell: &crate::sim_world::WorldCell; fn ug_physics_post(message: u64) = ui15a_direct::ug_physics_post;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn ug_prepare_save() = cpp_direct::ug_prepare_save;
     fn ug_music() = uit_globals::ug_music;
     @sim_world: &mut ee_sim::World; fn ug_save_scenario() -> i64 = ui15a_direct::ug_save_scenario;

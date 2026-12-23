@@ -8,15 +8,12 @@ use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText a
 use crate::ui_host::ui_calls::{new_client, pause_graphics};
 use crate::ui_runtime::ui_game::{LoadType, StartHost};
 use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields};
+use crate::physics::PhysicsTimer;
 use crate::ui_runtime::world_stack;
 use ee_base::fs::FileHandle;
 use ee_base::string_ids;
 use ee_sim::ids::PlayerId;
 use ee_sim::World;
-
-/// The physics thread's start message and its stop of the timer.
-const PHYSICS_START: u64 = 0x404;
-const PHYSICS_STOP: u64 = 0x402;
 
 /// `screen` in the main game form's place, once the World is cleared: the pause and chat screens over the form
 /// go first, so that the swap removes the form itself without resuming play. A HUD left below would read players that
@@ -164,10 +161,10 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     }
 
     fn start_physics(&mut self) {
-        self.c.ug_physics_post(PHYSICS_START, self.ui.owner);
+        self.c.physics_timer(PhysicsTimer::Start, self.ui.owner);
     }
     fn stop_physics(&mut self) {
-        self.c.ug_physics_post(PHYSICS_STOP, self.ui.owner);
+        self.c.physics_timer(PhysicsTimer::Stop, self.ui.owner);
     }
     fn physics_running(&mut self) -> bool {
         self.c.ug_timer_running(self.ui.owner)

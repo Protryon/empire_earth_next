@@ -244,8 +244,8 @@ pub fn rc_resize_menu(sim_world: &mut ee_sim::World) {
 
 // ---- other Rust calls
 
-pub fn physics_post(message: u32, owner: &crate::sim_world::WorldCell) {
-    crate::gamecpp::msg_direct::physics_post(owner, message);
+pub(crate) fn physics_timer(timer: crate::physics::PhysicsTimer, owner: &crate::sim_world::WorldCell) {
+    owner.physics().post_timer(timer);
 }
 
 // ---- the communications (`gCommunications`: its members are ee_net's, NESynchronousCommunications.h)

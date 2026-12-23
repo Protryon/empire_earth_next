@@ -1,7 +1,7 @@
 //! Gameplay shortcuts: typed actions over a snapshot of the units.
 //! HUD idle buttons preserve Shift from the click.
 
-use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily};
+use ee_sim::unit_ids::{EEUnitActionID, EEUnitCategory, EEUnitFamily, EEUnitGoalKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupAction {
@@ -141,9 +141,6 @@ const TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
 const TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
 const TYPE_SPACE_FIGHTER: i32 = ee_data::known::unit::SP15_SPACE_FIGHTER;
 const TYPE_PLANETARY_FIGHTER: i32 = ee_data::known::unit::A_FIGHTER15_PLANETARY_FIGHTER;
-const ACTION_IDLE: u32 = 5000;
-const ACTION_WAIT_FOR_OPEN_POSITION: u32 = 4026;
-const GOAL_LOCATION: u32 = 1;
 
 /// The game's calls of the hot keys.
 pub trait HotKeyHost {
@@ -208,10 +205,11 @@ fn select_units<H: HotKeyHost + ?Sized>(
         let entry = (i, u.complex_id, u.selected);
         let citizen = u.category == EEUnitCategory::kUnitCategoryLandCitizen as u32
             || u.category == EEUnitCategory::kUnitCategoryNavalCitizen as u32;
-        if idle_workers && citizen && (u.command == ACTION_IDLE || u.command == ACTION_WAIT_FOR_OPEN_POSITION) {
+        let idle = u.command == EEUnitActionID::kActionIdle as u32;
+        if idle_workers && citizen && (idle || u.command == EEUnitActionID::kActionWaitForOpenPosition as u32) {
             units.push(entry);
         }
-        if idle_military && !citizen && u.command == ACTION_IDLE && u.max_velocity > 0.0 {
+        if idle_military && !citizen && idle && u.max_velocity > 0.0 {
             units.push(entry);
         }
         if special && (u.unit_type == TYPE_CAPITOL || u.unit_type == TYPE_TOWN_CENTER) {
@@ -283,7 +281,7 @@ fn selectable_aircraft(u: &EeScreensHotKeyUnit, kind: Aircraft) -> bool {
         && (u.c_on_tile || u.c_contained)
         && !u.c_disabled
         && !u.c_has_previous_part
-        && u.c_goal_kind.is_none_or(|goal| goal == GOAL_LOCATION);
+        && u.c_goal_kind.is_none_or(|goal| goal == EEUnitGoalKind::kGoalLocation as u32);
     if !free {
         return false;
     }

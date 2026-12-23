@@ -1,6 +1,6 @@
 //! The original lookup order used by the C++ golden and model parity tests.
 
-use super::{main_game_event_for, WON_STATS_OPEN};
+use super::main_game_event_for;
 use crate::civilization::civ_builder::CivBuilderEvent;
 use crate::menu::campaign_editor::CampaignEditorEvent;
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
@@ -81,7 +81,8 @@ pub fn form_event_for(id: u32) -> u32 {
         3 => ChatEvent::Open.number(),
         4 => ChatEvent::Close.number(),
         5 | 6 => ChatEvent::Cancel.number(),
-        WON_STATS_OPEN => EE_SCREENS_CPP_WNS_OPEN,
+        // the original statistics form's
+        8 => EE_SCREENS_CPP_WNS_OPEN,
         7 => IntroEvent::Open.number(),
         10 => IntroEvent::Close.number(),
         12 => SaveLoadEvent::Scenarios(PickerEvent::Open).number(),

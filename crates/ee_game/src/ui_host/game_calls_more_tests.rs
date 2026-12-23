@@ -57,7 +57,7 @@ fn the_main_game() {
     assert_eq!(
         f.calls(),
         "sc_mg_clear_ghosts(Some(FormKey(256)))\n\
-         world_move_player_to_editor()\nphysics_post(1026)\npost_enter_scenario_editor()\npost_pause_information(true)"
+         world_move_player_to_editor()\nphysics_timer(Stop)\npost_enter_scenario_editor()\npost_pause_information(true)"
     );
     let mut f = Fake::default();
     f.text("saved_game_extension", b".sav");

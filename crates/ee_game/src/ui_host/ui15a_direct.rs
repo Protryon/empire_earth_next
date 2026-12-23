@@ -1486,10 +1486,6 @@ pub(crate) fn ug_path_reset(sim_world: &mut ee_sim::World, world_cell: &crate::s
     crate::gamecpp::app_direct::path_manager_call(2, sim_world, world_cell);
 }
 
-pub(crate) fn ug_physics_post(message: u64, owner: &crate::sim_world::WorldCell) {
-    crate::gamecpp::msg_direct::physics_post(owner, message as u32);
-}
-
 // The original fixed-capacity append had no space for an extension.
 const DEFAULT_SCENARIO: &[u8] = b"ScenDefault";
 

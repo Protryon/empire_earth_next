@@ -844,9 +844,6 @@ pub(crate) fn show_information(h: &mut impl FormHost, world: &mut World) {
 
 // ---- the form's construction and modes: the panel group's select, the tests, the hot keys
 
-/// The volcano's tech (its calamity mode shows a volcano ghost).
-pub const EE_SCREENS_MF_TECH_VOLCANO: i64 = 0x3f9;
-
 // the unit types of the selection hot keys (EEUnitClassIDs.h)
 const T_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
 const T_BARRACKS: i32 = ee_data::known::unit::B_BARRACKS;
@@ -1167,7 +1164,8 @@ pub(crate) fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World
     }
     set_ui_state(h, MouseMode::Calamity, world);
     h.set_shown(HudControl::CancelMode, true);
-    if tech == EE_SCREENS_MF_TECH_VOLCANO {
+    // the volcano stays where it is cast: its ghost is shown
+    if tech == i64::from(ee_data::known::tech::ZZZVOLCANO) {
         h.ghost_of_calamity(world);
     }
     h.refresh_main_form();

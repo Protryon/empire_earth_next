@@ -306,7 +306,7 @@ pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, index: u32, sim_worl
 pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_world::WorldCell) {
     // back to the scenario editor from its single player test game: the simulation stopped, the editor
     // posted
-    c.physics_post(0x402, world_cell);
+    c.physics_timer(crate::physics::PhysicsTimer::Stop, world_cell);
     c.post_enter_scenario_editor();
     c.post_pause_information(true);
 }
@@ -381,7 +381,7 @@ pub(crate) fn mg_to_editor<C: Cpp + ?Sized>(
     // simulation stopped, the editor switch and the pause posted
     c.sc_mg_clear_ghosts(form, sim_world);
     c.world_move_player_to_editor(sim_world);
-    c.physics_post(0x402, world_cell);
+    c.physics_timer(crate::physics::PhysicsTimer::Stop, world_cell);
     let r = c.post_enter_scenario_editor();
     c.post_pause_information(true);
     r as u32
