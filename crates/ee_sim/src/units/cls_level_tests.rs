@@ -121,6 +121,43 @@ fn inactive_editor_mesh_does_not_change_tiles_on_either_map() {
     assert_eq!(editor.tile(16, 16).unwrap().height(), 1.);
 }
 
+#[test]
+fn a_runway_on_an_inactive_published_map_levels_its_terrain_to_zero_and_no_tile() {
+    let (_header, mut world, _, mesh) = fixture(0x42, 1);
+    world.map_mut().unwrap().tile_mut(16, 17).unwrap().set_height(0.75);
+    world.install_map(Box::new(Map::new(1.)));
+    level_runway(&mut world, [16, 17], 1, 1);
+    let published = world.map_by_handle(mesh).unwrap();
+    for (x, y) in [(16, 14), (17, 14), (16, 18), (17, 18)] {
+        assert_eq!(published.terrain.z(x, y), 0., "corner {x} {y}");
+    }
+    assert_eq!(published.terrain.z(18, 17), 1.);
+    assert_eq!(published.tile(16, 17).unwrap().height(), 0.75);
+    assert_eq!(published.tile(16, 14).unwrap().height(), 1.);
+}
+
+#[test]
+fn a_runway_on_a_slope_takes_the_height_of_its_first_tile_along_its_whole_length() {
+    let (_header, mut world, _, _) = fixture(0x42, 1);
+    for y in 14..19 {
+        for x in 14..19 {
+            let map = world.map_mut().unwrap();
+            map.terrain.set_z(x, y, y as f32 / 8.);
+            map.tile_mut(i64::from(x), i64::from(y)).unwrap().set_height(y as f32 / 8.);
+        }
+    }
+    level_runway(&mut world, [15, 14], 1, 0);
+    let map = world.map().unwrap();
+    for y in 14..18 {
+        assert_eq!(map.tile(15, y).unwrap().height(), 14. / 8., "tile {y}");
+        assert_eq!(map.tile(16, y).unwrap().height(), y as f32 / 8., "tile beside {y}");
+    }
+    for y in 14..19 {
+        assert_eq!([map.terrain.z(15, y), map.terrain.z(16, y)], [14. / 8.; 2], "corners {y}");
+        assert_eq!(map.terrain.z(17, y), y as f32 / 8., "corner beside {y}");
+    }
+}
+
 struct Construction<'a> {
     world: &'a World,
     runway: UnitClassHandle,
