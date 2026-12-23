@@ -154,7 +154,7 @@ pub(super) fn footprint_clear(
     unit_type: i32,
     sim_world: &crate::World,
 ) -> bool {
-    if unit_type == ee_data::known::unit::B_FARM || unit_type == ee_data::known::unit::B_ROBOTIC_FARM {
+    if sim_world.type_has_role(ee_data::unit_roles::Role::Farm, unit_type) {
         return true;
     }
     let linked = gate_parts(h, target, sim_world);

@@ -19,6 +19,7 @@ const TECH_NONE: i64 = 100000;
 const AI_KIND_HERO: i64 = 0x1b;
 const UNIT_TYPE_FORTRESS: i64 = ee_data::known::unit::B_FORTRESS as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+#[cfg(test)]
 pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
 const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = ee_data::known::unit::SP15_SPACE_FIGHTER as i64;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
@@ -2180,7 +2181,7 @@ impl super::cu_records::RecordQuery for UnloadWalk {
     type Value = UnloadAction;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         if let Some(cargo) = self.arrival {
-            if Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_TELEPORTER {
+            if Query::Class(ClassField::UnloadsAnywhere).get(world, unit) != 0 {
                 #[cfg(not(test))]
                 let cargo = super::uu_cases::Attachment::capture(world, cargo);
                 return UnloadAction::Arrival(cargo);

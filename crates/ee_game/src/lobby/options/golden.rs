@@ -156,6 +156,11 @@ fn long32(v: i64) -> i64 {
     v as i32 as i64
 }
 
+/// The unit limits from a least one on.
+fn limits((minimum, step): (u64, i64)) -> Vec<u32> {
+    (minimum as u32..).step_by(step as usize).take(1000).collect()
+}
+
 fn show(f: &mut Form, o: &Options, lobby: &Options, server: bool, ready: bool, rules: (u64, i64), selectable: &[bool]) {
     let checks = [214u32, 216, 215, 217, 218, 219];
     let view = EeScreensLobbyOptionsView {
@@ -170,9 +175,7 @@ fn show(f: &mut Form, o: &Options, lobby: &Options, server: bool, ready: bool, r
         map_found: o.map.starts_with('M'),
         map_line: if o.map.starts_with('M') { o.map[1..].parse().unwrap() } else { 77 },
         epoch_selected: f.sel[&183] != -1,
-        unit_limit: o.limit as i32,
-        unit_minimum: rules.0 as u32,
-        unit_step: rules.1 as i32,
+        unit_line: unit_limit_line(o.limit as u32, &limits(rules)),
         wonders: o.wonders as u32,
         flags: o.flags,
         checked: checks.map(|i| f.on[&i]),
@@ -363,8 +366,7 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
         // the options by number (EeScreensLobbyOptionState::current)
         let mut state = EeScreensLobbyOptionState {
             epoch_count: epochs as i32,
-            unit_minimum: minimum as u32,
-            unit_step: step as i32,
+            unit_limits: limits((minimum, step)),
             ..Default::default()
         };
         {

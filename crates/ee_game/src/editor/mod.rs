@@ -36,6 +36,7 @@ pub(crate) mod editor_instructions_ffi;
 pub mod editor_map;
 #[cfg(not(test))]
 pub(crate) mod editor_map_ffi;
+pub mod editor_mods;
 #[cfg(not(test))]
 pub(crate) mod editor_more_direct;
 pub mod editor_object;

@@ -3,6 +3,7 @@
 use crate::unit_ids::EEUnitCategory::*;
 use crate::unit_ids::EEUnitTypeID::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
+use ee_data::unit_roles::Role;
 
 impl EeUnitsUnitClassFields {
     pub fn is_drop_site(&self) -> bool {
@@ -16,13 +17,7 @@ impl EeUnitsUnitClassFields {
     }
 
     pub fn is_crusader(&self) -> bool {
-        [
-            kUnitTypeInf04ShortSwordCrusader as u32,
-            kUnitTypeInf06LongSwordCrusader as u32,
-            kUnitTypeCav04BronzeSpearCavalryCrusader as u32,
-            kUnitTypeCav06KnightCrusader as u32,
-        ]
-        .contains(&self.mUnitType)
+        self.has_role(Role::ConvertsByAttack)
     }
 
     pub fn is_transport(&self) -> bool {
@@ -43,13 +38,7 @@ impl EeUnitsUnitClassFields {
     }
 
     pub fn is_priest(&self) -> bool {
-        [
-            kUnitCategoryLandPriest as u32,
-            kUnitCategoryNavalPriest as u32,
-            kUnitCategoryHelicopterPriest as u32,
-            kUnitCategoryBuildingPriest as u32,
-        ]
-        .contains(&self.mCategory)
+        self.has_role(Role::Priest)
     }
 }
 

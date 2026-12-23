@@ -116,7 +116,8 @@ impl World {
 impl LocationHost for World {
     fn start_location(&mut self, u: UnitHandle, destination: EeUnitsLocationGoal, sim_world: &mut crate::World) {
         let t = self.transformation;
-        let position = (!airborne(self.category)).then(|| [t.x(), t.y(), t.z()]);
+        let position =
+            (![CATEGORY_AIRPLANE, CATEGORY_PLANET_SPACESHIP].contains(&self.category)).then(|| [t.x(), t.y(), t.z()]);
         let (action, reset) = destination.movement(position);
         if reset {
             self.log.push(format!("search timer {u:x} 0"));

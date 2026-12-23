@@ -16,6 +16,7 @@ use crate::units::save_prim::SaveIo;
 use crate::world::group::{Group, GroupKind, HotKeyLink};
 use crate::world::state::World;
 use crate::world::ui_posts::UiPost;
+use ee_data::unit_roles::{Role, Roles};
 use std::collections::BTreeMap;
 
 use crate::ids::{
@@ -208,6 +209,7 @@ pub struct GroupUnit {
     pub land_building: bool,
     pub domains: u8,
     pub melee: bool,
+    pub set_roles: Option<Roles>,
     pub stats: Option<crate::ids::StatsHandle>,
     pub max_hit_points: i64,
     pub range: f32,
@@ -827,8 +829,6 @@ const TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
 /// `kUnitCategoryBuilding`, `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
 const CATEGORY_BUILDING: i64 = 2;
-const CATEGORY_AIRPLANE: i64 = 3;
-const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
 /// `kMovementAir`
 const MOVEMENT_AIR: u8 = 1;
 /// `EESGUnitSorter`'s wounded share
@@ -2570,8 +2570,7 @@ fn keep_member(kind: GroupKind, player: Option<PlayerHandle>, u: &GroupUnit) -> 
         GroupKind::Selected => {
             u.valid
                 || u.has_tile
-                || ((u.category == CATEGORY_AIRPLANE || u.category == CATEGORY_PLANET_SPACESHIP)
-                    && u.container.is_some())
+                || (Role::Airplane.is_of(u.set_roles, u.unit_type as i32, u.category as u32) && u.container.is_some())
         }
         GroupKind::Active => u.valid && u.hit_points > 0,
     }

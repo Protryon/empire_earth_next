@@ -1087,7 +1087,7 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         units: &mut std::vec::IntoIter<u32>,
         building_type: i64,
         sim_world: &crate::World,
-    ) -> Option<(u32, i64)> {
+    ) -> Option<(u32, bool)> {
         self.game.next_rally_member(units, building_type, sim_world)
     }
     fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, _sim_world: &mut crate::World) {

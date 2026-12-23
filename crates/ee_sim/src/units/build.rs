@@ -8,6 +8,7 @@
 use crate::ids::{GoalId, PlayerHandle, TechNodeId, UnitClassHandle, UnitHandle};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use ee_base::math::types::Ge3DPoint;
+use ee_data::unit_roles::Role;
 
 use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::load::{um_ceil, um_floor};
@@ -47,6 +48,7 @@ const TRIGGER_REPAIR_IS_SPECIAL_UNIT: i64 = 4037;
 const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
 const UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
 const UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
+#[cfg(test)]
 const UNIT_TYPE_ROBOTIC_FARM: i32 = ee_data::known::unit::B_ROBOTIC_FARM;
 const CATEGORY_LAND_CITIZEN: i32 = 6;
 const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
@@ -255,8 +257,8 @@ impl WorkTick {
 }
 
 impl Build {
-    fn payment_due(&self, hit_points: i32, paid: bool) -> bool {
-        matches!(self.target_type, UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM) && hit_points == 1 && !paid
+    fn payment_due(&self, world: &crate::World, hit_points: i32, paid: bool) -> bool {
+        world.type_has_role(Role::Farm, self.target_type) && hit_points == 1 && !paid
     }
 
     /// Mark a new farm as paid before payment can reenter work.
@@ -268,9 +270,8 @@ impl Build {
     ) -> Option<PlayerHandle> {
         use super::cu_records::{Change, Field};
         let building = crate::world::UnitView::from_world_handle(world, outer?)?;
-        if !self
-            .payment_due(building.hit_points() as i32, building.is_complex() && building.complex_fields().mIsPaidFor)
-        {
+        let paid = building.is_complex() && building.complex_fields().mIsPaidFor;
+        if !self.payment_due(world, building.hit_points() as i32, paid) {
             return None;
         }
         let player =
@@ -560,8 +561,7 @@ fn at_build_site(b: &Build, worker: UnitHandle, records: &mut impl Construction)
         return false;
     }
     let target = records.fields(Some(part));
-    matches!(target.unit_type, UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM)
-        || records.beside(worker, (target.unit_class, part))
+    target.has_role(Role::Farm) || records.beside(worker, (target.unit_class, part))
 }
 
 /// `FinishBuilding`: at full hit points an unbuilt building is completed; when this is the unit's goal the other
@@ -1138,7 +1138,7 @@ impl BuildStep {
             }
         } else if worker.shift_queued_build {
             None
-        } else if matches!(site.unit_type, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY | UNIT_TYPE_ROBOTIC_FARM) {
+        } else if site.has_role(Role::FoodDropSite) {
             Some(BuildAction::Tend { target, deposit: true })
         } else if site.wall && !site.tower {
             Some(BuildAction::Wall)
@@ -1155,7 +1155,7 @@ impl BuildStep {
             Self::ClearSite(goal) => {
                 let target = records.build(goal).target.object();
                 let u = records.fields(target);
-                return (!matches!(u.unit_type, UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM) && u.tile && u.valid)
+                return (!u.has_role(Role::Farm) && u.tile && u.valid)
                     .then(|| target.map(BuildAction::Clear))
                     .flatten();
             }
@@ -1358,7 +1358,7 @@ impl SiteCheck {
             SiteCondition::Clear => {
                 let clear = records.footprint_clear(b);
                 if let Some(site) = t.filter(|_| !clear) {
-                    if !matches!(records.fields(t).unit_type, UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM) {
+                    if !records.fields(t).has_role(Role::Farm) {
                         return SiteAnswer::Clear(site);
                     }
                 }
@@ -2107,7 +2107,7 @@ pub(crate) mod tests {
                 }
                 let amount = build_amount(goal, worker, false, self.host, self.arena);
                 let state = get(goal, self.arena);
-                let payer = state.payment_due(o.hit_points, o.paid_for).then(|| {
+                let payer = state.payment_due(self.arena, o.hit_points, o.paid_for).then(|| {
                     self.host.unit(outer).paid_for = true;
                     self.host.log.push(format!("paid {:x}", outer.unwrap()));
                     self.host.build_unit(Some(worker), self.arena).player

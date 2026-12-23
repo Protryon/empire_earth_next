@@ -24,6 +24,7 @@ const CATEGORY_BOMB: i32 = 0xb;
 const CATEGORY_MISSILE: i32 = 0xc;
 const CATEGORY_TORPEDO: i32 = 0x14;
 const CATEGORY_GATE: u32 = 0x19;
+#[cfg(test)]
 const TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
 const TYPE_BALLOON_OBSERVATION: u32 = ee_data::known::unit::A_BALLOON10_OBSERVATION_BALLOON as u32;
 const TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
@@ -289,7 +290,7 @@ impl ReachKind {
     ) -> Self {
         use super::query_views::class_value;
         let source = super::store::unit_of_in(w, unit).unwrap_or_default();
-        let special = source.unit_type == Some(TYPE_ROMAN_LEGIONNAIRE)
+        let special = source.has_role(ee_data::unit_roles::Role::ActsAtHealRange)
             && class_value(w, unit, true, |u, _| u.complex_fields().mIsSpecialAttack).unwrap_or_default();
         let reach = if special {
             class_value(w, unit, false, |_, c| c.unit_class().fields.mHealRange).unwrap_or_default()

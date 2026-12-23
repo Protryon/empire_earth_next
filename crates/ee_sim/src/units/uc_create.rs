@@ -35,6 +35,7 @@ pub struct ClassProfile {
     pub special_attack: bool,
     pub physics: bool,
     pub unit_type: i64,
+    pub orbits_planet: bool,
     pub domains: u8,
     pub pitch: bool,
     pub roll: bool,
@@ -72,6 +73,7 @@ impl ClassProfile {
             special_attack: k.mHasSpecialAttack,
             physics: record.links.mPhysicsModel.is_some(),
             unit_type: i64::from(k.mUnitType),
+            orbits_planet: k.has_role(ee_data::unit_roles::Role::OrbitsPlanet),
             domains: k.mDomains,
             pitch: k.mPitchesWithTerrain,
             roll: k.mRollsWithTerrain,
@@ -86,7 +88,7 @@ impl ClassProfile {
     }
 
     pub(super) fn reaches_planet(self) -> bool {
-        reaches_planet(i64::from(self.domains), self.unit_type)
+        i64::from(self.domains) & MOVEMENT_AIR != 0 || self.orbits_planet
     }
 }
 
@@ -249,13 +251,11 @@ impl CreationEvent {
 }
 
 const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
-const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
-const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
 const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
 const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
 const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
+#[cfg(test)]
 const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 pub(super) const CATEGORY_BUILDING: i64 = 2;
@@ -367,13 +367,6 @@ fn is_building_category(category: i64) -> bool {
         || category == CATEGORY_MINING_BUILDING
         || category == CATEGORY_GATE
         || category == CATEGORY_FORTRESS
-}
-
-fn reaches_planet(domains: i64, unit_type: i64) -> bool {
-    domains & MOVEMENT_AIR != 0
-        || unit_type == UNIT_TYPE_SPACE_DOCK
-        || unit_type == UNIT_TYPE_SPACE_TURRET
-        || unit_type == UNIT_TYPE_ORBITAL_SPACE_STATION
 }
 
 /// `CreateUnitAtTile`'s and `CreateUnitAtPoint`'s body: a unit of `class` for `player` at `point` (tile `x`, `y`)
@@ -1574,7 +1567,7 @@ impl DeathMedia {
         if !after_effect {
             if super::rec::unit_and_class_in(world, unit)
                 .and_then(|(_, c)| c)
-                .is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_CP_ICBM)
+                .is_some_and(|c| c.fields.has_role(ee_data::unit_roles::Role::DiesWithoutEffects))
             {
                 return Self::Done;
             }

@@ -23,8 +23,6 @@ const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
 const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 /// the building categories of the dead-unit statistics (building, building 19, gate, mining building, fortress)
 const BUILDING_CATEGORIES: [i64; 5] = [2, 0x13, 0x19, 0x18, 0x1d];
-/// `kUnitCategoryPlanetSpaceship`
-const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
 /// `kMovementSpace`
 const MOVEMENT_SPACE: i64 = 8;
 /// `kTechNone`
@@ -3242,7 +3240,7 @@ struct Layer {
     flies: bool,
     air: bool,
     domains: i64,
-    category: i64,
+    interplanetary: bool,
 }
 impl Layer {
     fn read(world: &crate::World, unit: Option<UnitHandle>, selected: Option<UnitClassHandle>) -> Self {
@@ -3254,15 +3252,14 @@ impl Layer {
             flies: super::cls_dispatch::flies_over(category as usize, domains as u8),
             air: read(ClassField::AirCategory) != 0,
             domains,
-            category,
+            interplanetary: read(ClassField::TravelsBetweenPlanets) != 0,
         }
     }
     fn overlaps(&self, peer: Self) -> bool {
         self.flies == peer.flies
             && self.air == peer.air
             && (self.domains ^ peer.domains) & 0xc == 0
-            && !(self.domains & MOVEMENT_SPACE != 0
-                && (self.category == CATEGORY_PLANET_SPACESHIP || peer.category == CATEGORY_PLANET_SPACESHIP))
+            && !(self.domains & MOVEMENT_SPACE != 0 && (self.interplanetary || peer.interplanetary))
     }
 }
 

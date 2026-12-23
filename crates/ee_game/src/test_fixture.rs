@@ -82,7 +82,7 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h as u64, sim_world))
+            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h, sim_world))
         }
         Op::CanDelete => {
             if c.h == 0 {

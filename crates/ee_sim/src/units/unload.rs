@@ -23,8 +23,9 @@ const ACTION_IDLE: i64 = 5000;
 /// the triggers the goal answers
 const TRIGGER_GOAL_IS_UNLOAD_TRANSPORT: i64 = 12001;
 const TRIGGER_CONTAINER_IN_RANGE: i64 = 12002;
-/// `kUnitTypeTeleporter`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
+#[cfg(test)]
 pub(super) const UNIT_TYPE_TELEPORTER: i64 = ee_data::known::unit::B_TELEPORTER as i64;
+/// `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 /// a tile off the map

@@ -1411,7 +1411,7 @@ impl uu_reads::VolcanoSite {
         let unit = world.units().key_of(world.units().get_by_handle(part)?.unit.mComplexUnit?)?;
         let actor = UnitView::from_world_handle(world, unit)?;
         let class = actor.class_in(world).expect("a unit has a class");
-        if !uu_reads::is_unit_movable(actor.hit_points(), class.category(), class.unit_class().fields.mMaxVelocity) {
+        if !uu_reads::is_unit_movable(actor.hit_points(), &class.unit_class().fields) {
             return None;
         }
         let source = super::rec::unit_mut_in(world, unit)?;

@@ -121,7 +121,8 @@ pub struct EeScreensHotKeyUnit {
     pub c_contained: bool,
     pub c_disabled: bool,
     pub c_has_previous_part: bool,
-    pub c_category: u32,
+    /// The complex unit's class has the role `airplane`.
+    pub c_airplane: bool,
     pub c_hit_points: i32,
     pub c_goal_kind: Option<u32>,
     pub c_family: u32,
@@ -134,8 +135,6 @@ pub struct EeScreensHotKeyUnit {
 // the unit categories, types, families, actions and goals (ee/EEUnitClassIDs.h, ee/EEUnitGoal.h)
 const CATEGORY_LAND_CITIZEN: u32 = 6;
 const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
-const CATEGORY_AIRPLANE: u32 = 3;
-const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 const TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
 const TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
 const TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
@@ -278,7 +277,7 @@ fn select_units<H: HotKeyHost + ?Sized>(
 /// `IsSelectableAircraft`: a living, commandable, free aircraft of the kind (bombers, atomic bombers, two fighter
 /// groups, space or planetary fighters); one inside a container only at full hit points.
 fn selectable_aircraft(u: &EeScreensHotKeyUnit, kind: Aircraft) -> bool {
-    if !u.has_complex || (u.c_category != CATEGORY_AIRPLANE && u.c_category != CATEGORY_PLANET_SPACESHIP) {
+    if !u.has_complex || !u.c_airplane {
         return false;
     }
     let free = u.c_hit_points > 0

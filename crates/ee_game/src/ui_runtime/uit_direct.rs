@@ -377,13 +377,13 @@ pub(crate) fn ghost_tile_y(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::W
         })
         .map_or(0, |g| i64::from(g.fields.mTileY))
 }
-pub(crate) fn ghost_type(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> u32 {
+pub(crate) fn ghost_is_farm(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> bool {
     rec.owner
         .and_then(|_owner| {
             let world = &*sim_world;
             GhostKey::Index(ghost as usize).snapshot_in(world)
         })
-        .map_or(0, |g| g.class.kind as u32)
+        .is_some_and(|g| g.class.has_role(ee_data::unit_roles::Role::Farm))
 }
 
 // ---- gWorld's flags and counts, a unit's player and tile node, the form's mouse mode (the world's members the

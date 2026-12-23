@@ -28,6 +28,10 @@ use ee_iced::{
 use iced_core::{alignment, image, text as iced_text, Border, Color, Font, Length, Point, Rectangle, Size};
 use iced_widget::{container, text, Space};
 
+use ee_mods::ui::screens::Did;
+
+use super::hud_mods::{button_name, button_of};
+use super::mod_form_widgets::{Touch, Touched};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{ControlFont, FontCache, FontScale};
 use super::ui_db::UiDb;
@@ -199,7 +203,7 @@ pub fn probe_key_for_control(index: u32) -> &'static str {
         i if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&i) => {
             CONTROL_GROUP_KEYS[(i - CTL_CONTROL_GROUP_FIRST) as usize]
         }
-        _ => "",
+        i => button_name(i),
     }
 }
 
@@ -344,7 +348,7 @@ pub struct Form11Db {
     pub backgrounds: Vec<BgDef>,
     pub controls: Vec<ControlDef>,
     initial_labels: HashMap<u32, InitialLabel>,
-    blink_rates: HashMap<u32, u64>,
+    pub(super) blink_rates: HashMap<u32, u64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -425,7 +429,9 @@ impl Form11Db {
         let back_bytes =
             std::fs::read(&back_path).map_err(|e| format!("failed to read {}: {e}", back_path.display()))?;
         let ctl_bytes = std::fs::read(&ctl_path).map_err(|e| format!("failed to read {}: {e}", ctl_path.display()))?;
-        Self::parse_bytes(&back_bytes, &ctl_bytes)
+        let mut db = Self::parse_bytes(&back_bytes, &ctl_bytes)?;
+        db.add_buttons(&crate::mods::active().screens.line_buttons);
+        Ok(db)
     }
 
     pub fn parse_bytes(back_csv: &[u8], ctl_csv: &[u8]) -> Result<Self, String> {
@@ -1241,11 +1247,14 @@ pub trait HudHost {
 }
 
 /// Live state of one visible form 11 background.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiveBackground {
     pub id: u32,
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
     pub rect_frac: [f32; 4],
+    /// How many of its tiles lie side by side, in one row, in place of its definition's. (A second row, which the
+    /// plain stone's definition has begin, shows a stray line of its texture.)
+    pub across: Option<f32>,
 }
 
 /// Live state of one visible form 11 control.
@@ -1339,7 +1348,8 @@ impl Snapshot {
         for bg in &db.backgrounds {
             if let Some((vis, px)) = host.background_state(bg) {
                 if vis {
-                    backgrounds.push(LiveBackground { id: bg.id, rect_frac: normalize_rect(px, fw, fh, bg.rect_frac) });
+                    let rect_frac = normalize_rect(px, fw, fh, bg.rect_frac);
+                    backgrounds.push(LiveBackground { id: bg.id, rect_frac, across: None });
                 }
             }
         }
@@ -1654,13 +1664,14 @@ pub struct Assets {
 impl Assets {
     fn button_sprite(&self, index: u32, cut: &SpriteCut, rect: Rectangle, scale: f32) -> Option<image::Handle> {
         let source = self.sprites.get(cut)?;
-        if !matches!(index, CTL_LARGE_CIV_BUILDER_ALERT | CTL_LARGE_SCEN_BRIEFING_ALERT) {
+        let is_alert = matches!(index, CTL_LARGE_CIV_BUILDER_ALERT | CTL_LARGE_SCEN_BRIEFING_ALERT);
+        if !is_alert && button_of(index).is_none() {
             return Some(source.clone());
         }
         let image::Handle::Rgba { width, height, pixels, .. } = source else { return Some(source.clone()) };
         let (w, h) = (*width, *height);
         let [l, t, r, b] = cut.uv;
-        if w <= l.abs_diff(r) || h <= t.abs_diff(b) {
+        if is_alert && (w <= l.abs_diff(r) || h <= t.abs_diff(b)) {
             return Some(source.clone());
         }
         // Match SpriteButton's snapped physical bounds, including high-DPI backing buffers.
@@ -1848,6 +1859,8 @@ pub enum Message {
     UnitIconClicked(UnitIconClick),
     /// Finish selecting marked units when Shift is released.
     FinishIconSelection,
+    /// The pointer did something on a button of a mod's.
+    ModButton(usize, Touched),
 }
 
 /// Actions dispatched back to the game on the UI thread.
@@ -1873,6 +1886,8 @@ pub enum Action {
     UnitIconClick(UnitIconClick),
     /// Finish selecting marked units when Shift is released.
     FinishIconSelection,
+    /// The player did something to a button of a mod's.
+    ModButton(usize, Did),
 }
 
 /// The left-click action of a form 11 control, if bound.
@@ -1975,6 +1990,7 @@ pub(crate) fn model_button(slot: u32) -> bool {
         || slot == CTL_PORTRAIT
         || status_bar_slot(slot).is_some()
         || (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&slot)
+        || button_of(slot).is_some()
     {
         return true;
     }
@@ -2186,6 +2202,18 @@ impl HudScreen {
             }
             Message::UnitIconClicked(click) => Some(Action::UnitIconClick(click)),
             Message::FinishIconSelection => Some(Action::FinishIconSelection),
+            Message::ModButton(button, touched) => {
+                let did = match touched {
+                    Touched::Over => Did::Over,
+                    Touched::Out => Did::Out,
+                    Touched::Press => Did::Press,
+                    Touched::Click(at) => Did::Click((at.x, at.y)),
+                    Touched::RightClick => Did::RightClick,
+                    Touched::DoubleClick => Did::DoubleClick,
+                    Touched::Release | Touched::Wheel(_) => return None,
+                };
+                Some(Action::ModButton(button, did))
+            }
         }
     }
 
@@ -2234,7 +2262,7 @@ impl HudScreen {
         // 1. Visible backgrounds in exact `mDrawPriority` order.
         let unit_info_open = self.snapshot.backgrounds.iter().any(|b| b.id == BG_UNIT_INFO_TRANSLUCENT);
         for live_bg in &self.snapshot.backgrounds {
-            if unit_info_open && live_bg.id == BG_NO_UNIT_INFO {
+            if unit_info_open && live_bg.id == BG_NO_UNIT_INFO && live_bg.across.is_none() {
                 continue;
             }
             let Some(&def_i) = self.bg_by_id.get(&live_bg.id) else { continue };
@@ -2281,7 +2309,8 @@ impl HudScreen {
                 }
                 BgFillSpec::Tiled { cut, across, down } => {
                     if let Some(handle) = self.assets.sprites.get(cut) {
-                        items.push((rect, TiledSprite::tiled(handle.clone(), *across, *down).into()));
+                        let (across, down) = live_bg.across.map_or((*across, *down), |across| (across, 1.0));
+                        items.push((rect, TiledSprite::tiled(handle.clone(), across, down).into()));
                     }
                 }
             }
@@ -2397,7 +2426,16 @@ impl HudScreen {
                     if let Some(slot) = super::hud_model::command_slot(FORM_MAIN_GAME, ctl_index) {
                         command_keys.push((slot, items.len()));
                     }
+                    let mods = button_of(ctl_index);
+                    if mods.is_some() {
+                        command_keys.extend([(ctl_index, items.len()), (!ctl_index, items.len() + 1)]);
+                    }
                     items.push((rect, btn.into()));
+                    if let Some(button) = mods {
+                        // (the button under it takes the presses)
+                        let touch = Touch::new(false, move |touched| Message::ModButton(button, touched));
+                        items.push((rect, touch.into()));
+                    }
                 }
                 ControlRole::StatusBar => {
                     let track_color = def.backdrop.map(rgba_color).unwrap_or(Color::from_rgba8(28, 28, 28, 0.8));

@@ -645,16 +645,42 @@ enum SaveError {
     Corrupt,
 }
 
+fn tell_other_content(message: P, ids: &[String]) {
+    super::wstr::resource(message, PS_IDS_FILE_NEEDS_OTHER_CONTENT);
+    let text = String::from_utf8_lossy(&super::wstr::bytes(message)).replace("%s", &id_list(ids));
+    super::wstr::assign(message, text.as_bytes());
+    ee_base::error::debug_out(format!("EE load failure: {text}\n").as_bytes());
+}
+
+/// The mods the file was made with that do not run now.
+fn missing_mods(header: &super::persist_parts::Header, sim_world: &ee_sim::World) -> Vec<String> {
+    header.read(|f| f.mRows.missing_mods(sim_world.tech().rows()))
+}
+
+/// Why a file that [`validate`] found whole did not load: the mods it misses, one of which may have brought a computer
+/// player that is in the game. False when it misses none.
+pub(super) fn tell_missing_mods(file: FileHandle, message: P, sim_world: &ee_sim::World) -> bool {
+    Pf(file).close();
+    let header = super::persist_parts::Header::new(sim_world);
+    let mut memory = super::persistent::MemFile::new(1000, 1);
+    let read = Pf(file).open(PS_READ) == PF_OK
+        && memory.load(file) == PF_OK
+        && super::persist_parts::load_save_header(&header, &mut memory, sim_world) == PF_OK;
+    Pf(file).close();
+    let mods = if read { missing_mods(&header, sim_world) } else { Vec::new() };
+    if !mods.is_empty() {
+        tell_other_content(message, &mods);
+    }
+    !mods.is_empty()
+}
+
 /// Keep localization and the fallback for missing resources at the UI boundary.
 pub(crate) fn validate(file: FileHandle, message: P, sim_world: &ee_sim::World) -> bool {
     super::wstr::assign(message, b"");
     let Err(error) = validate_file(file, sim_world) else { return true };
     let resource = match &error {
         SaveError::OtherContent(ids) => {
-            super::wstr::resource(message, PS_IDS_FILE_NEEDS_OTHER_CONTENT);
-            let text = String::from_utf8_lossy(&super::wstr::bytes(message)).replace("%s", &id_list(ids));
-            super::wstr::assign(message, text.as_bytes());
-            ee_base::error::debug_out(format!("EE load failure: {text}\n").as_bytes());
+            tell_other_content(message, ids);
             return false;
         }
         SaveError::Open => PS_IDS_FILE_COULDNT_BE_OPENED,
@@ -707,9 +733,7 @@ fn validate_file(file: FileHandle, sim_world: &ee_sim::World) -> Result<(), Save
     }
     let misplaced = misplaced_rows(&header, sim_world);
     if !misplaced.is_empty() {
-        let running = &sim_world.tech().rows().mods;
-        let mods: Vec<String> =
-            header.read(|f| f.mRows.mods.iter().filter(|m| !running.contains(m)).cloned().collect());
+        let mods = missing_mods(&header, sim_world);
         return Err(SaveError::OtherContent(if mods.is_empty() { misplaced } else { mods }));
     }
     let tags = header.tags();
