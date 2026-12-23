@@ -746,7 +746,6 @@ mod tests {
     impl TabHost for DummyTabHost {
         fn group_call(&mut self, _: crate::editor::editor_groups::TabKey, _: GroupCall, _: &mut ee_sim::World) {}
         fn set_full_view(&mut self, _: bool) {}
-        fn redraw(&mut self) {}
         fn set_game_view(&mut self, _: [f32; 4]) {}
     }
 

@@ -1,0 +1,56 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -402,13 +402,16 @@
+ end
+
+--- Prefer a working miner to a different citizen at similar range.
+--- Candidate selection has already excluded workers under tower fire.
++-- A group at work identifies the patch. Treat walking workers at
++-- the same patch equally and preserve all existing pursuits.
+ local function mark_ore(g, cands, cx, cy)
+-    local workers = 0
++    local workers, busy = 0, 0
+     for _, c in ipairs(cands) do
+-        if c.kind == "citizen" then workers = workers + 1 end
+-    end
+-    if workers < 2 then return end
+-    local marked = 0
++        if c.kind == "citizen" then
++            workers = workers + 1
++            if c.u.action == "busy" then busy = busy + 1 end
++        end
++    end
++    if workers < 4 or busy < 3 then return end
++    local patch, marked = {}, 0
+     for _, kind in ipairs({"gold", "iron"}) do
+         local mines = ai.resources{kind=kind, near={cx, cy, M.ENGAGE + 2}}
+@@ -417,11 +420,19 @@
+             for i in ipairs(mines) do
+                 if m.x[i] and (m.amount[i] or 0) > 0 then
++                    local crew, working = {}, 0
+                     for _, c in ipairs(cands) do
+-                        if not c.ore and c.kind == "citizen" and c.u.action == "busy"
+-                            and near(m.x[i], m.y[i], c.u.x, c.u.y, 2) then
+-                            c.ore = kind
+-                            marked = marked + 1
++                        if c.kind == "citizen" and near(m.x[i], m.y[i], c.u.x, c.u.y, 2) then
++                            crew[#crew+1] = c
++                            if c.u.action == "busy" then working = working + 1 end
+                         end
+                     end
++                    if working >= 3 then
++                        for _, c in ipairs(crew) do
++                            if not patch[c] then
++                                patch[c] = true
++                                marked = marked + 1
++                            end
++                        end
++                    end
+                 end
+             end
+@@ -429,4 +440,5 @@
+     end
+     if marked > 0 and marked < workers then
++        for _, c in ipairs(cands) do c.ore = patch[c] end
+         print(string.format("classic_lua party.mixed id=%d miners=%d workers=%d", g.id, marked, workers))
+     end

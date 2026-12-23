@@ -131,12 +131,9 @@ pub fn ee_screens_ui_run() -> i64 {
     run(&mut GameHost { c: &mut Ffi, ui: &ui }, ui.owner)
 }
 
-/// Refresh the active game's waiting status under the UI frame lock.
+/// Refresh the active game's waiting status.
 pub fn ee_screens_ui_show_lag_status(player: u32, lagging: bool, sim_world: &mut ee_sim::World) {
-    let _frame = crate::frame::FrameGuard::hold();
-    let current = crate::ui_runtime::world_stack::current_key();
-    let main_game =
-        current.is_some() && current == crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME);
+    let main_game = crate::iced_ui::top_world_form() == Some(crate::iced_ui::FORM_MAIN_GAME);
     let lobby = !main_game && crate::iced_ui::nav_top() == Some(crate::iced_ui::ScreenId::RandomMap);
     let status = lag_status(main_game, lobby, player, lagging);
     let mut host = crate::menu::menus_ffi::Form::model();

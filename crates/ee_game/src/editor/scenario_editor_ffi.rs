@@ -70,11 +70,11 @@ impl SeHost for Editor {
     fn clear_selection(&mut self, sim_world: &mut ee_sim::World) {
         calls::run_form_command(FormCommand::ClearSelection, sim_world);
     }
-    fn selected_unit_count(&mut self) -> u32 {
-        calls::sefm_selected_count()
+    fn selected_unit_count(&mut self, sim_world: &ee_sim::World) -> u32 {
+        sim_world.editor.selected.len() as u32
     }
     fn center_on_unit(&mut self, index: u32, sim_world: &mut ee_sim::World) {
-        let id = crate::editor::editor_form_ffi::selected_unit_id(index);
+        let id = crate::editor::editor_form_ffi::selected_unit_id(index, sim_world);
         center_camera(|fields, sim_world| set_camera_unit(fields, id, sim_world), sim_world);
     }
 

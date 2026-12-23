@@ -30,6 +30,35 @@ use ee_sim::world::game_hooks::SharedWorld;
 
 pub(super) struct Host;
 
+fn live_unit(id: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id)
+}
+
+fn mark_unit(owner: &WorldCell, unit: UnitHandle, change: SelectionChange, sim_world: &mut ee_sim::World) {
+    crate::gamecpp::records::with_unit_mut_in(
+        unit,
+        |u| {
+            u.rts.mIsEditorSelected = change == SelectionChange::Select;
+        },
+        sim_world,
+    );
+    match change {
+        SelectionChange::Select => crate::gamecpp::unit_reference(owner, unit, sim_world),
+        SelectionChange::Unmark => {}
+        SelectionChange::Release => crate::gamecpp::unit_dereference(owner, unit, sim_world),
+    }
+}
+
+/// The World's part of [`FormCommand::ClearSelection`], for any thread.
+pub(crate) fn release_selection(owner: &WorldCell, sim_world: &mut ee_sim::World) {
+    while let Some(id) = sim_world.editor.selected.last().copied() {
+        if let Some(unit) = live_unit(id.raw(), sim_world) {
+            mark_unit(owner, unit, SelectionChange::Release, sim_world);
+        }
+        sim_world.editor.selected.pop();
+    }
+}
+
 /// The editor camera's mode and its offset turn (yaw, pitch: the C++'s 0.7853981852531433f, -0.6108652353286743f).
 const EDITOR_CAMERA_MODE: i32 = 2;
 const EDITOR_YAW: f32 = core::f32::consts::FRAC_PI_4;
@@ -50,9 +79,6 @@ impl TabHost for Host {
         } else {
             crate::gamecpp::render_object::post_render_objects(true);
         }
-    }
-    fn redraw(&mut self) {
-        crate::frame::request_redraw();
     }
     fn set_game_view(&mut self, [left, top, right, bottom]: [f32; 4]) {
         crate::ui_host::cpp_direct::set_game_view(left, top, right, bottom);
@@ -177,18 +203,7 @@ impl EditorFormHost for Host {
     }
 
     fn mark(&mut self, form: &EditorForm, unit: UnitHandle, change: SelectionChange, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::records::with_unit_mut_in(
-            unit,
-            |u| {
-                u.rts.mIsEditorSelected = change == SelectionChange::Select;
-            },
-            sim_world,
-        );
-        match change {
-            SelectionChange::Select => crate::gamecpp::unit_reference(form.owner, unit, sim_world),
-            SelectionChange::Unmark => {}
-            SelectionChange::Release => crate::gamecpp::unit_dereference(form.owner, unit, sim_world),
-        }
+        mark_unit(form.owner, unit, change, sim_world);
     }
 
     fn new_scroll(&mut self) -> GameAction {
@@ -219,7 +234,7 @@ impl EditorFormHost for Host {
     }
     fn unit(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
         editor_owner(None)?;
-        ee_sim::units::ffi::UnitLookup::Live.resolve_in(sim_world, id)
+        live_unit(id, sim_world)
     }
 
     /// Preserve platform text-mode output for the trigger report.

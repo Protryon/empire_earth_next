@@ -4,7 +4,7 @@
 
 use crate::ids::{PlayerHandle, UnitHandle};
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{mpsc, OnceLock};
 
 /// What the game's writer receives, in the order the session produced it.
@@ -101,6 +101,10 @@ pub struct GameLog {
     diagnostics: OnceLock<Diagnostics>,
     records: OnceLock<mpsc::Sender<LogRecord>>,
     open: AtomicBool,
+    /// The last tick's game time, for a line from a thread that has no World.
+    time: AtomicU64,
+    /// The message types that already have their line.
+    refused: [AtomicBool; 256],
     totals: [Counters; MAX_PLAYERS],
 }
 
@@ -119,6 +123,8 @@ impl Default for GameLog {
             diagnostics: OnceLock::new(),
             records: OnceLock::new(),
             open: AtomicBool::new(false),
+            time: AtomicU64::new(0),
+            refused: std::array::from_fn(|_| AtomicBool::new(false)),
             totals: std::array::from_fn(|_| Counters::default()),
         }
     }
@@ -162,6 +168,23 @@ impl GameLog {
         self.open.store(true, Ordering::SeqCst);
         for totals in &self.totals {
             totals.take();
+        }
+        for refused in &self.refused {
+            refused.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// The game time of the tick that is being logged.
+    pub fn set_time(&self, time: u64) {
+        self.time.store(time, Ordering::SeqCst);
+    }
+
+    /// The connection `slot` sent a message that the host does not take. A game has one line for each type: a player
+    /// who sends many of them must not fill the file.
+    pub fn refused(&self, slot: u8, message_type: u8) {
+        if self.is_open() && !self.refused[usize::from(message_type)].swap(true, Ordering::SeqCst) {
+            let time = self.time.load(Ordering::SeqCst);
+            self.write(format!("EE-GAME {time} p0 refused type={message_type:#04x} slot={slot}\n"));
         }
     }
 
@@ -320,6 +343,24 @@ mod tests {
         crate::ai::manifest::write_engine_log(&log, b"second", |_| {});
         assert_eq!(received(&records), "EE-AI engine first\u{fffd}\n|");
         assert_eq!(mirror.0.lock().unwrap().as_slice(), b"SIM EE-AI engine first\xff\nSIM EE-AI engine second\n");
+    }
+
+    #[test]
+    fn a_game_has_one_line_for_each_refused_type() {
+        let log = GameLog::default();
+        let records = log.connect().unwrap();
+        log.refused(1, 0x64);
+        log.start();
+        log.set_time(4500);
+        for slot in [1, 1, 2] {
+            log.refused(slot, 0x64);
+            log.refused(slot, 0x05);
+        }
+        let game = "EE-GAME 4500 p0 refused type=0x64 slot=1\nEE-GAME 4500 p0 refused type=0x05 slot=1\n";
+        log.start();
+        log.refused(2, 0x64);
+        log.close();
+        assert_eq!(received(&records), format!("{game}EE-GAME 4500 p0 refused type=0x64 slot=2\n|"));
     }
 
     #[test]

@@ -128,8 +128,8 @@ fn every_role_has_its_place_and_its_value() {
         let Some(area) = role_area(role) else { continue };
         assert!(area.left >= 0.0 && area.left + area.width <= 1024.0 && area.top + area.height <= 768.0, "{role}");
     }
-    let model = EditorModel::default();
-    let shown = |role| own_value(&model, role);
+    let values = EditorValues::of(&EditorModel::default());
+    let shown = |role| values.own_value(role);
     assert_eq!(shown("map.width"), Some(ControlValue::Whole(0)));
     assert_eq!(shown("map.seed"), Some(ControlValue::Text("0".to_string())));
     assert_eq!(shown("map.create_map_button"), None);

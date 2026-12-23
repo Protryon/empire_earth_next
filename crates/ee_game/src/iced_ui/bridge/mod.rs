@@ -40,12 +40,11 @@ pub(super) fn dispatch_actions<K: PartialEq + Copy>(
                 m.sound_cache.play_button_click_sound();
             });
         }
-        // the lobby's actions may run its modal loops (a confirmation, the join's wait): not under the UI's lock
+        // the lobby's actions may run its modal loops (a confirmation, the join's wait): not under the world's lock
         let action = match action {
             ScreenAction::Lobby(act) => return run_lobby_action(act, sim_world),
             other => other,
         };
-        let _frame = crate::frame::FrameGuard::hold();
         let _world = crate::gamecpp::WorldReadGuard::acquire();
         run_action(action, sim_world);
     });
@@ -57,7 +56,7 @@ pub(super) fn dispatch_actions<K: PartialEq + Copy>(
     }
 }
 
-/// Execute one action under the frame and world locks.
+/// Execute one action under the world's lock.
 #[cfg(not(test))]
 pub(super) fn run_action(action: ScreenAction, sim_world: &mut ee_sim::World) {
     match action {
@@ -81,7 +80,7 @@ pub(super) fn run_action(action: ScreenAction, sim_world: &mut ee_sim::World) {
             m.sound_cache.play_ui_sound(path);
         }),
         // dispatched before the UI's lock (dispatch_actions): the lobby's actions may run its modal loops
-        ScreenAction::Lobby(_) => unreachable!("the lobby's actions are dispatched outside the UI lock"),
+        ScreenAction::Lobby(_) => unreachable!("the lobby's actions are dispatched without the world's lock"),
     }
 }
 

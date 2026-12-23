@@ -125,7 +125,7 @@ def comparison(root, control, seed, choices, offsets, *, stalled=False, price=Fa
                                              got_bronze_ms=game.game[3][game.seat].get(3))
 
 
-def unfinished(rows, stalled, reference="home"):
+def unfinished(rows, stalled, reference="home", *, all_caps=False):
     """Match an unfinished game to a decision on the same map and nominal draw count."""
     ordinary = {(r["seed"], r["offset"]): r for r in rows if r["policy"] == reference}
     needed = set()
@@ -133,15 +133,15 @@ def unfinished(rows, stalled, reference="home"):
         if r["policy"] == reference:
             continue
         base = ordinary[(r["seed"], 0 if stalled else r["offset"])]
-        if base["result"] != r["result"]:
+        if all_caps or base["result"] != r["result"]:
             for item in (base, r):
                 if item["result"] == "cap":
                     needed.add((item["seed"], item["seat"], item["offset"], item["policy"]))
     return sorted(needed)
 
 
-def output(rows, folders, *, stalled=False, reference="home", plan=False, longer=None):
-    pending = unfinished(rows, stalled, reference)
+def output(rows, folders, *, stalled=False, reference="home", plan=False, longer=None, all_caps=False):
+    pending = unfinished(rows, stalled, reference, all_caps=all_caps)
     if plan:
         for case in pending:
             print(*case)

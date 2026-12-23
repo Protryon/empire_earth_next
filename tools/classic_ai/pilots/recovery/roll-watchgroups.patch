@@ -1,0 +1,65 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -23,4 +23,16 @@
+ local M = {}
+
++-- Observer only. Record caller, current group and ordered ids without
++-- querying the simulation or changing group bookkeeping.
++function M.log_order(g, source, ids, aim)
++    g = g or {}
++    for i = 1, #ids, 8 do
++        print(string.format("classic_lua company.sent source=%s id=%d role=%s task=%s state=%s mission=%d at=%d,%d size=%d aim=%s start=%d n=%d ids=%s",
++            source, g.id or 0, g.role or "-", g.task or "-", g.state or "-", g.mission or 0,
++            g.x or -1, g.y or -1, #(g.units or {}), aim or "-", i, #ids,
++            table.concat(ids, ",", i, math.min(i + 7, #ids))))
++    end
++end
++
+ M.ENGAGE = 12          -- attack, raid: the seen enemies this near the group's centre
+ M.RAID_SOLDIER = 6     -- a raid fights soldiers only this near
+@@ -225,4 +237,5 @@
+                 if g.sea and g.phase == "wait" then g.x, g.y = best.x, best.y end
+                 g.way_x, g.way_y = best.x, best.y
++                M.log_order(g, "form", g.units)
+                 ai.move(g.units, best.x, best.y, {forced = true})
+             end
+@@ -623,4 +636,9 @@
+     end
+     for _, tid in ipairs(ai.keys(by_target)) do
++        local aim
++        for _, c in ipairs(cands) do
++            if c.u.id == tid then aim = c.kind break end
++        end
++        M.log_order(g, "fight", by_target[tid], aim)
+         ai.attack(by_target[tid], tid)
+     end
+@@ -736,4 +754,5 @@
+     end
+     if #idle > 0 then
++        M.log_order(g, "leg", idle)
+         ai.move(idle, lx, ly, {forced = forced and true or false})
+     end
+@@ -759,4 +778,5 @@
+         if g.way_t == 0 then   -- the first place the order named: on its way there
+             g.way_t = now
++            M.log_order(g, "survey", g.units)
+             ai.move(g.units, g.x, g.y, {forced = true})
+         end
+@@ -772,4 +792,5 @@
+     if nx == nil then
+         g.x, g.y = tx, ty
++        M.log_order(g, "return", g.units)
+         ai.move(g.units, tx, ty, {forced = true})
+         set_state(g, "done")
+@@ -779,4 +800,5 @@
+     g.state_t = now
+     g.state = "moving"
++    M.log_order(g, "explore", g.units)
+     ai.move(g.units, nx, ny, {forced = true})
+ end
+@@ -1030,4 +1052,5 @@
+             end
+             if #strays > 0 then
++                M.log_order(g, "stray", strays)
+                 ai.move(strays, g.x, g.y, {forced = false})
+             end

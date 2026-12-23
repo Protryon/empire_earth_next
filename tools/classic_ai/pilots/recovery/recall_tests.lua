@@ -50,6 +50,43 @@ local function moving()
     end
 end
 
+if arg[2] == "course" or arg[2] == "holdcourse" then
+    local function change(x)
+        local m = fresh()
+        hit(m, 0, "1,2@30,1")
+        moving()
+        m.town_x = x
+        hit(m, 4000, "1,2@" .. x .. ",1")
+        moving()
+        m.town_x = 30
+        return m
+    end
+    -- The victim still retreats. A worker heading to a safe place
+    -- keeps going if told to return to the previous, distant goal.
+    local m = change(60)
+    hit(m, 8000, "1@30,1")
+    assert(m.militia.retreat[2] == 4000)
+    hit(change(42), 8000, "1,2@30,1")
+    hit(change(60), 16000, "1,2@30,1")
+    m = change(60)
+    units[2].action = "gather"
+    hit(m, 8000, "1,2@30,1")
+    m = change(60)
+    m.town_x = 84
+    hit(m, 8000, "1,2@84,1")
+    m = change(60)
+    local zones = R.state(m).danger
+    zones[#zones+1] = {x=60, y=1, time=5000}
+    hit(m, 8000, "1,2@30,1")
+    m = change(60)
+    m.town_x = 60
+    hit(m, 8000, arg[2] == "course" and "1,2@60,1" or "")
+    m.town_x = 30
+    hit(m, 12000, "1@30,1")
+    print("Verified victim, return, danger, repeated goals, alternative goals and expiry")
+    return
+end
+
 -- The individual formation tiles differ from the group destination.
 local m = fresh()
 hit(m, 0, "1,2@30,1")

@@ -38,7 +38,21 @@ Then:
 ```
 python -I tools/build_game.py                  # -> build/game/EE-AOC.exe, EE-SIM.exe
 python -I tools/build_game.py --test-profile   # -> build/game-test/EE-AOC.exe (harness image)
+python -I tools/build_game.py --pgo            # record a new profile, then build with it (Windows, about 27 minutes)
+python -I tools/build_game.py --no-pgo         # without a profile
 ```
+
+**Profile-guided builds (Windows).** `--pgo` builds a simulator that counts what runs, plays eight seeded games with it
+(`tools/pgo.py`, `TRAINING`) and lets the compiler use the counts. The recording stays in the main checkout's
+`build/pgo`, shared by its worktrees, and every later release or `--test-profile` build uses the last one; the build
+prints which. Without a recording, or without an LLVM of rustc's major version, it prints the reason and builds plainly.
+
+- An old recording is safe: a function changed since then is built as without a profile, so the gain shrinks slowly.
+  Record again after large changes to the simulation.
+- To compare the speed of two versions of the code, build both with `--no-pgo`: the changed functions of the newer one
+  would have no counts, and it would look slower than it is.
+- The Windows release package (`.github/workflows/release.yml`) records its own profile. The Linux and macOS packages
+  and the rolling `windows-exe` build are plain.
 
 The game reads its data as one loose `Data` folder in its own directory: the contents of both retail `data.ssa`
 archives (*Art of Conquest* and the original *Empire Earth*) and the original game's loose data, merged in the game's
@@ -265,6 +279,12 @@ the base; every one plays the same games):
 | `target-cpu` x86-64-v2, x86-64-v3 | about -0.5%, -1%: within the noise | no: a separate build of every crate |
 | `opt-level = 2` | about 1% slower | no |
 | Lua's C compiled by clang-cl with the jump table, not by MSVC | -0.5%: within the noise | no |
+| A recorded profile, Rust code only (2026-12-23) | -17% to -19% | no: the next row |
+| A recorded profile, Rust, Lua's C and mimalloc (2026-12-23) | -21% to -23% | yes: "Profile-guided builds" above |
+
+The training games draw nothing. With the whole profile a drawn frame took 7.5% more processor time (4.63 against
+4.31 ms); without the functions that never ran in training (nine in ten) it takes no more than in a plain build
+(4.39 against 4.52 ms), and the simulator keeps its gain.
 
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
