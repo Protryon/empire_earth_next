@@ -1,5 +1,13 @@
 # Classic AI campaign
 
+## Simulator timing
+
+On [two longer replays](CLASSIC_REPLAY_TIMING.md) from
+minute 45 the earlier simulator changes improved throughput
+by 31.7%. Four late saves comparing `340e483175` with
+`6b139ebb8a` showed a 0.17% difference. All 93,808
+communication checks matched across both studies.
+
 ## Attacking a working mine
 
 The [raid records](CLASSIC_MINE_RAIDS.md) found only two open
