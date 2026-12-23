@@ -395,7 +395,7 @@ mod tests {
         w.install_map(map);
         let id = NewImage::Saved(true).apply(&mut w, None).id;
         w.restorables.push(Restorable::Effects(3));
-        queue_loaded_image(&mut w, id, TileHandle::from_u64(tile).unwrap());
+        queue_loaded_image(&mut w, id, tile.unwrap());
         assert_eq!(w.doppelganger(id).unwrap().base.mTile, Some(index));
         assert_eq!(w.restorables.at(0), Some(Restorable::Effects(3)));
         assert_eq!(w.restorables.at(1), Some(Restorable::Doppelganger(id)));

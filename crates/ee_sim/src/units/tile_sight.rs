@@ -26,7 +26,7 @@ impl crate::units::player::PlayerQuery for VisibleTile {
         let Some(player) = world.player_by_handle(player) else {
             return false;
         };
-        crate::world::view::TileView::from_world_handle(world, TileHandle::opt_u64(self.0))
+        crate::world::view::TileView::from_world_handle(world, self.0)
             .is_some_and(|tile| above(tile.as_tile(), player, 0))
     }
 }

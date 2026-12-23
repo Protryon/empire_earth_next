@@ -339,7 +339,7 @@ mod tests {
         world.name_map(&mut map);
         map.reserve_tiles(1);
         let (index, tile) = map.take_next_tile(0.0).unwrap();
-        let (tile, other) = (TileHandle::from_u64(tile).unwrap(), TileHandle::from_u64(tile + 1).unwrap());
+        let (tile, other) = (tile.unwrap(), TileHandle::from_u64(tile.unwrap().raw_u64() + 1).unwrap());
         world.install_map(map);
         let id = world.register_doppelganger(DoppelgangerObj::default());
         let mut unit = Box::new(crate::world::Unit::new(true));

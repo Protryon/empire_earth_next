@@ -183,14 +183,14 @@ fn a_simple_image_retains_its_source_on_its_tile() {
     let (_, tile) = map.take_next_tile(0.0).unwrap();
     world.install_map(map);
     let mut allocated = NewImage::Saved(false).apply(&mut world, None);
-    allocated.tile = crate::ids::TileHandle::from_u64(tile);
+    allocated.tile = tile;
     let target = allocated.id;
     let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let before = world.units().holders(id).unwrap();
     allocated.initialize(&mut world, unit, Some(PlayerHandle::fixture(0x300)));
     let image = world.image(target);
     assert_eq!((image.player, image.unit), (Some(PlayerHandle::fixture(0x300)), Some(unit)));
-    assert_eq!(image.tile, crate::ids::TileHandle::from_u64(tile));
+    assert_eq!(image.tile, tile);
     assert_eq!(world.units().holders(id), Some(before + 1));
 }
 

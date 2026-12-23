@@ -144,7 +144,7 @@ impl SightHost for OwnedGame<'_> {
     fn tile(&mut self, x: i32, y: i32, world: &crate::World) -> Option<TileHandle> {
         // `gWorld.mMap->GetTile(x, y)`
         let map = self.token.view_in(world)?.in_arena(world).map()?;
-        TileHandle::from_u64(map.tile(i64::from(x), i64::from(y))?.handle())
+        map.tile(i64::from(x), i64::from(y))?.key()
     }
     fn tile_sight(&mut self, on: bool, tile: Option<TileHandle>, player: PlayerHandle, sim_world: &mut crate::World) {
         // tile's `AddSight(player)` / `RemoveSight(player)` (kSightTileAdd, kSightTileRemove)

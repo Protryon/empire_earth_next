@@ -220,7 +220,7 @@ pub fn fixture_direct(
         Op::FxPointUnitOrTile => {
             let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
             let pick = gc::utilities::point_unit_or_tile(screen, true, sim_world);
-            c.h2 = pick.tile.map_or(0, |tile| tile.as_handle());
+            c.h2 = TileHandle::opt_u64(pick.tile.and_then(|tile| tile.key()));
             c.f[2] = pick.position.x;
             c.f[3] = pick.position.y;
             c.f[4] = pick.position.z;

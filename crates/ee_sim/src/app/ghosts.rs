@@ -297,7 +297,7 @@ mod tests {
         let slots = [id];
         let list = Window { world: &world, count: 1, slots: &slots };
         assert!(list.mining_site().1);
-        assert_eq!(list.blocking_inputs([0, 0]), Some((None, crate::ids::TileHandle::from_u64(tile), 1)));
+        assert_eq!(list.blocking_inputs([0, 0]), Some((None, tile, 1)));
         assert_eq!(list.blocking_inputs([0, 1]), Some((None, None, 1)));
         let unit = UnitHandle::from_u64(handle).unwrap();
         assert!(world.map_mut().unwrap().tile_mut(0, 0).unwrap().remove_unit_raw(unit));

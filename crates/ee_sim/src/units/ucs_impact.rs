@@ -331,7 +331,7 @@ impl<'a> ImpactSite<'a> {
     fn same_tile(&self, x: i32, y: i32) -> bool {
         let Some(map) = &self.map else { return false };
         // Two null tile pointers also compared equal in the off-map case.
-        self.unit.tile().map(|t| t.handle()) == map.tile(x.into(), y.into()).map(|t| t.handle())
+        self.unit.tile().map(|t| t.key()) == map.tile(x.into(), y.into()).map(|t| t.key())
     }
 }
 

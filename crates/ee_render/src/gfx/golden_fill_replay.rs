@@ -931,7 +931,7 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                 }
                 // the drawn facts of a unit on its tile
                 let raw_tile = sw.units().get(w.unit_ids[i]).unwrap().rts.mTile;
-                let tile_handle = raw_tile.and_then(|pos| sw.map()?.tile_at_pos(pos)).map(|t| t.as_handle());
+                let tile_handle = raw_tile.and_then(|pos| sw.map()?.tile_at_pos(pos)).and_then(|t| t.key());
                 let words =
                     sw.map().unwrap().tile(k.tile.0 as i64, k.tile.1 as i64).unwrap().visibility_word(0).unwrap_or(0);
                 let Some(tile_handle) = tile_handle else {

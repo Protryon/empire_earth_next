@@ -97,13 +97,7 @@ pub(super) fn restore_sight(
         if display && !map.terrain.is_valid_tile(x as u32, y as u32) {
             return Err("missing native alert terrain");
         }
-        let mut change = tile_sight::Change::player(
-            true,
-            true,
-            Some(player),
-            Some(crate::ids::TileHandle::from_u64(tile.as_handle())),
-            at,
-        );
+        let mut change = tile_sight::Change::player(true, true, Some(player), Some(tile.key()), at);
         while let Some((handle, recipient)) = change.restore_next(world) {
             if let Some(images) = ShownTile::prepare(world, handle, recipient, (x.into(), y.into())) {
                 images.retire_native(world)?;

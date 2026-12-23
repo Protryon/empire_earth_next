@@ -63,10 +63,10 @@ pub trait CitizenRecords {
     /// A unit without a record reads as the default.
     fn unit(&mut self, u: UnitHandle) -> EeUnitsCzUnit;
     fn map_size(&mut self) -> (u32, u32);
-    fn tile(&mut self, x: i32, y: i32) -> u64;
-    fn tile_units(&mut self, tile: u64) -> Vec<UnitHandle>;
-    fn tile_terrain(&mut self, tile: u64) -> i32;
-    fn tile_height(&mut self, tile: u64) -> f32;
+    fn tile(&mut self, x: i32, y: i32) -> Option<crate::ids::TileHandle>;
+    fn tile_units(&mut self, tile: crate::ids::TileHandle) -> Vec<UnitHandle>;
+    fn tile_terrain(&mut self, tile: crate::ids::TileHandle) -> i32;
+    fn tile_height(&mut self, tile: crate::ids::TileHandle) -> f32;
     fn distance_2d(&mut self, u: UnitHandle, x: f32, y: f32) -> f32;
     fn tile_distance(&mut self, u: UnitHandle, center: UnitHandle) -> f32;
     fn path_area(&mut self, x: i32, y: i32) -> u16;
@@ -240,8 +240,7 @@ impl<'a> ResourceSearch<'a> {
             }
             let &[x, y] = self.tiles.get(self.next_tile)?;
             self.next_tile += 1;
-            let tile = r.tile(x, y);
-            if tile != 0 {
+            if let Some(tile) = r.tile(x, y) {
                 self.occupants = r.tile_units(tile).into_iter();
             }
         }
@@ -401,7 +400,7 @@ impl StorageSearch {
 }
 
 /// `IsTileHeld`: a unit on the tile other than a farm, robotic farm, path point, ambient unit or foundation.
-fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: u64) -> bool {
+fn is_tile_held<H: CitizenRecords + ?Sized>(h: &mut H, tile: crate::ids::TileHandle) -> bool {
     for unit in h.tile_units(tile) {
         let x = h.unit(unit);
         let t = x.unit_type;
@@ -454,7 +453,7 @@ pub fn find_gather_point(
     let origin = [x as i32, y as i32];
     filter_tiles(r, &mut tiles, false);
     let center = r.tile(origin[0], origin[1]);
-    let water = center != 0 && is_water(r.tile_terrain(center));
+    let water = center.is_some_and(|center| is_water(r.tile_terrain(center)));
     // A fishing boat still has an Explore goal while checking a newly
     // revealed school. The shore-building fallback would reject every water tile.
     let scouting_boat = s.category == super::world::CATEGORY_NAVAL_CITIZEN as u32
@@ -468,10 +467,9 @@ pub fn find_gather_point(
 
 fn filter_tiles(r: &mut impl CitizenRecords, tiles: &mut Vec<CzTile>, avoid_water: bool) {
     tiles.retain(|t| {
-        let tile = r.tile(t[0], t[1]);
-        if tile == 0 || is_tile_held(r, tile) {
+        let Some(tile) = r.tile(t[0], t[1]).filter(|&tile| !is_tile_held(r, tile)) else {
             return false;
-        }
+        };
         let terrain = r.tile_terrain(tile);
         terrain != TERRAIN_CLIFF && !(avoid_water && is_water(terrain))
     });

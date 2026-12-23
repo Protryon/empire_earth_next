@@ -128,7 +128,7 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
         let t = map.tile_by_array_index_mut(idx as usize).unwrap();
         t.set_terrain_type(i as i32 + 1);
         t.set_ai_value(-3 + i as i8);
-        tile_addrs[i] = handle as usize;
+        tile_addrs[i] = crate::ids::TileHandle::opt_u64(handle) as usize;
     }
     let t0 = map.tile_by_array_index_mut(0).unwrap();
     t0.set_visibility_word(0, 0x0002_0102);

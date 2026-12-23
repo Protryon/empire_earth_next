@@ -609,7 +609,7 @@ mod tests {
         }
         world.install_map(map);
 
-        let tile = TileHandle::from_u64(key).unwrap();
+        let tile = key.unwrap();
         assert_eq!(remembered(tile, &world).len(), 2);
         for (slot, viewer) in [(0, 11), (1, 22)] {
             assert_eq!(remembered_by(tile, slot, &world), PlayerHandle::from_raw(viewer));

@@ -227,12 +227,8 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
     let target = world.register_doppelganger(Default::default());
-    Links {
-        unit: Some(ImageLink::Saved(0x0100_0001)),
-        player: Some(ImageLink::Saved(1)),
-        tile: Some(crate::ids::TileHandle::from_u64(tile)),
-    }
-    .apply(&mut world, target);
+    Links { unit: Some(ImageLink::Saved(0x0100_0001)), player: Some(ImageLink::Saved(1)), tile: Some(tile) }
+        .apply(&mut world, target);
     let count = world.units().holders(key).unwrap();
     world.restorables.push(Restorable::Doppelganger(target));
     let mut repairs = RepairWalk::default();

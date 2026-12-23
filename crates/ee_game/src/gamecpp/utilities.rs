@@ -344,12 +344,10 @@ mod tests {
         let (_, key) = map.take_next_tile(3.0).unwrap();
         world.install_map(map);
         world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
-        let pick = resolve_ground_pick(&world, (ee_sim::ids::TileHandle::from_u64(key), Some([2, 4])), || {
-            panic!("unexpected fallback")
-        });
+        let pick = resolve_ground_pick(&world, (key, Some([2, 4])), || panic!("unexpected fallback"));
         assert!(pick.hit);
         assert_eq!(pick.position, [2, 4]);
-        assert_eq!(pick.tile.unwrap().as_handle(), key);
+        assert_eq!(pick.tile.unwrap().key(), key);
     }
 
     #[test]
@@ -360,8 +358,7 @@ mod tests {
         map.reserve_tiles(1);
         let (_, key) = map.take_next_tile(3.0).unwrap();
         world.install_map(map);
-        let pick =
-            resolve_ground_pick(&world, (None, Some([-1, 0])), || (ee_sim::ids::TileHandle::from_u64(key), [0, 0]));
+        let pick = resolve_ground_pick(&world, (None, Some([-1, 0])), || (key, [0, 0]));
         assert!(!pick.hit);
         assert_eq!(pick.position, [0, 0]);
         assert_eq!(pick.tile.unwrap().height(), 3.0);

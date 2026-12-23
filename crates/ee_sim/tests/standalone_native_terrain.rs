@@ -99,10 +99,10 @@ fn sees_outside_alerts(setup: &world_save::NativeSetup) -> bool {
         .flat_map(|(state, _)| &state.events)
         .filter(|event| event.active)
         .filter_map(|event| map.tile(event.x.into(), event.y.into()))
-        .map(|tile| tile.as_handle())
+        .map(|tile| tile.key())
         .collect();
     (0..map.grid_len()).filter_map(|i| map.tile_by_grid_index(i)).any(|tile| {
-        !alerts.contains(&tile.as_handle()) && (1..setup.pending().seats.count).any(|seat| tile.visibility(seat) > 1)
+        !alerts.contains(&tile.key()) && (1..setup.pending().seats.count).any(|seat| tile.visibility(seat) > 1)
     })
 }
 

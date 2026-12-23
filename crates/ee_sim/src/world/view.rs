@@ -1700,8 +1700,8 @@ impl<'t> TileView<'t> {
     pub fn as_tile(&self) -> &'t crate::world::map::Tile {
         self.tile
     }
-    pub fn handle(&self) -> u64 {
-        self.tile.as_handle()
+    pub fn key(&self) -> Option<TileHandle> {
+        self.tile.key()
     }
     /// `mTerrainType`
     pub fn terrain_type(&self) -> i64 {
