@@ -159,7 +159,7 @@ pub struct EeGfxListLine {
     pub width: f32,
 }
 
-/// One filled frame: its keys and the render lists borrowed from the pools (gamecpp ro_lists.rs `with_view`). An
+/// One filled frame: its keys and the render lists borrowed from the pools (gamecpp ro_lists.rs `FrameLists::view`). An
 /// entry of the maps and selections is named by its slot in its pool.
 /// cbindgen:ignore
 #[derive(Clone, Default)]

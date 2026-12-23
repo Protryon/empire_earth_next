@@ -231,6 +231,8 @@ pub struct WorldCell {
     #[cfg(not(test))]
     pub(crate) llm: crate::ai_host::LlmInbox,
     pub(crate) terrain_views: crate::gamecpp::rast::TerrainViews,
+    /// What the graphics thread draws of the simulation. Taken after the World, never before it.
+    pub(crate) frame_lists: parking_lot::Mutex<crate::gamecpp::ro_lists::FrameLists>,
     // Map only the current UI queue entry to the session's logical dialog.
     // The physics thread publishes this after the camera callbacks finish.
     dialog: Mutex<Option<(usize, ee_sim::scenario::round::DialogId)>>,
@@ -380,6 +382,7 @@ impl WorldCell {
             #[cfg(not(test))]
             alerts: Default::default(),
             terrain_views: Default::default(),
+            frame_lists: Default::default(),
             session: OnceLock::new(),
             #[cfg(not(test))]
             shared,
@@ -418,6 +421,7 @@ impl WorldCell {
             order_capture: Default::default(),
             lobby_lock: ee_base::ts::ReadWriteLock::new(),
             terrain_views: Default::default(),
+            frame_lists: Default::default(),
             session: OnceLock::new(),
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
