@@ -882,6 +882,10 @@ fn completion_pays_existing_parts_together_and_reloads_the_link_after_a_part_pub
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = UNIT_TYPE_GRANARY as u32;
     world.unit_classes_mut().insert(granary, class);
+    let seat = crate::ids::PlayerId::new(1).unwrap();
+    let mut owner = Box::new(crate::world::Player::new());
+    let player = Some(world.name_player(&mut owner));
+    world.set_player(seat, owner);
     let (first, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (second, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (third, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
@@ -892,10 +896,12 @@ fn completion_pays_existing_parts_together_and_reloads_the_link_after_a_part_pub
         part.mIsPaidFor = false;
     }
     let fresh = world.units_mut().get_mut(third).unwrap();
+    fresh.rts.mPlayer = Some(seat);
     fresh.unit.mUnitClass = Some(granary);
     fresh.complex.mIsBuilt = false;
     fresh.complex.mIsPaidFor = false;
     let mut walk = Completion { part: UnitHandle::from_u64(unit), phase: PartPhase::Inspect, update_sight: false };
+    assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
     assert_eq!(walk.resume(&mut world), PartAction::Publish);
     assert_eq!(walk.part, UnitHandle::from_u64(last));
     assert!(world.units().get(first).unwrap().complex.mIsPaidFor);
@@ -905,9 +911,11 @@ fn completion_pays_existing_parts_together_and_reloads_the_link_after_a_part_pub
 
     let (extra, extra_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let unbuilt = world.units_mut().get_mut(extra).unwrap();
+    unbuilt.rts.mPlayer = Some(seat);
     unbuilt.unit.mUnitClass = Some(granary);
     unbuilt.complex.mIsBuilt = false;
     world.units_mut().get_mut(third).unwrap().complex.mNextPart = Some(extra);
+    assert_eq!(walk.resume(&mut world), PartAction::Notify { player });
     assert_eq!(walk.resume(&mut world), PartAction::Publish);
     assert_eq!(walk.part, UnitHandle::from_u64(extra_handle));
     assert!(world.units().get(third).unwrap().complex.mIsPaidFor);

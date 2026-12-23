@@ -3150,9 +3150,16 @@ fn install_test_graphics<const N: usize>(world: &mut World, names: [&[u8]; N]) {
 fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
     use ee_sim::{ids::ClassId, world::unit_class_fields::GraphicObjectHandle};
     const FOUNDATION_1: usize = 0x136;
-    let (store, player, _) = citizen_session(10, true);
+    let (store, player, worker) = citizen_session(10, true);
     let me = PlayerId::new(1).unwrap();
     let [(_, foundation), (_, wall)] = store.update(|world| {
+        // Half the wall's 100 points for each second of work.
+        let stats = world.player(me).unwrap().objects.upgrades.clone();
+        world.upgrade_mut(stats[17]).unwrap().fields.mWorkRate = 100;
+        world.upgrade_mut(stats[32]).unwrap().fields.mBuildTimeScale = 1.;
+        let tree = world.player(me).unwrap().objects.mTechnologies.unwrap();
+        let node = world.tech().tree_get(tree, 1130).unwrap();
+        world.tech_mut().node_data_mut(node).unwrap().fields.mBuildTime = 2000;
         let graphics = [0, 1].map(|index| {
             let graphic = world.data().media_handle(index) as u64;
             (graphic, world.graphics().model(graphic, 0).expect("a model"))
@@ -3179,6 +3186,20 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
     assert_eq!(piece(), Some((1, Some(foundation))));
     let worked = (2..200).find_map(|tick| {
         play(&store, tick, &mut replies);
+        if tick < 6 || tick % 40 == 0 {
+            store.inspect(|world| {
+                let u = world.units().get_by_handle(worker).unwrap();
+                eprintln!("DIAG {tick} at {:?} act {}", (u.rts.mTileX, u.rts.mTileY), u.complex.mCurrentPhysicsAction);
+                for q in 0..2 {
+                    if let Some(q) = u.owned_goal_queue(q) {
+                        eprintln!("  queue {:?}", q.timer);
+                        for g in &q.goals {
+                            eprintln!("  goal {:?}", g.and_then(|g| world.goals().get(g)));
+                        }
+                    }
+                }
+            });
+        }
         piece().filter(|&(points, _)| points > 1)
     });
     assert_eq!(worked.expect("work on the foundation").1, Some(wall));

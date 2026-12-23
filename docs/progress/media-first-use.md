@@ -62,6 +62,9 @@ the other work merged since.
 - A game with each of the eight calamities had no tick that waited for a renderer table, and no graphic of a unit or an
   effect was loaded at its first drawing. In the editor's scenes four trees were, in 5 to 20 ms: the editor places
   objects that no list can name before.
+- Two fields placed in the editor, seen in its Test game (`0fa7f94cd1`): ground and crops have their textures, and the
+  crops sway. About 40,000 pixels differ from one to the next of five pictures some seconds apart; in the two compared
+  by eye the rows' upper edges had moved by a pixel or two.
 - Rain and snow were not seen in a live game: only their unit tests ran. The first drawing of either reads the
   texture of the drop or the flake from disk.
 
