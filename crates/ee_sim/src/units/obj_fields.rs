@@ -302,8 +302,7 @@ mod tests {
 
     #[test]
     fn the_records_have_the_c_layout_of_their_members() {
-        let ptr = size_of::<usize>();
-        assert_eq!(offset_of!(EeUnitsComplexDopFields, mAnimation), ptr);
+        assert_eq!(offset_of!(EeUnitsComplexDopFields, mAnimation), size_of::<ImageLink<GraphicObjectHandle>>());
         assert!(offset_of!(EeUnitsComplexDopFields, mIsFoundation) > offset_of!(EeUnitsComplexDopFields, mFrame));
     }
 

@@ -781,13 +781,13 @@ mod tests {
 
     #[test]
     fn the_tail_is_the_classes_order() {
-        // +0x4c0..+0x502 of the 32-bit original; the pointers' and longs' widths are the platform's
-        let p = std::mem::size_of::<usize>();
+        // the original's order from +0x4c0 to +0x502; the links stand before it
         let l = std::mem::size_of::<i32>();
-        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mZoom), 5 * p);
-        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mLocalPlayer), 5 * p + 12);
-        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mHerdIDCounter), 5 * p + 12 + 6 * l);
-        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mRevealMap), 5 * p + 12 + 6 * l + 10);
+        let first = offset_of!(ee_sim::records::EeGameStateFields, mZoom);
+        assert!(offset_of!(ee_sim::records::EeGameStateFields, mScenarioManager) < first);
+        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mLocalPlayer), first + 12);
+        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mHerdIDCounter), first + 12 + 6 * l);
+        assert_eq!(offset_of!(ee_sim::records::EeGameStateFields, mRevealMap), first + 12 + 6 * l + 10);
     }
 
     #[test]
