@@ -29,19 +29,24 @@ fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.mB5D6), *point, radius)
 }
 
-// Creation and queue construction run outside the admitted update. Read
-// the manager's own session here, including while loading a staged game.
-fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>) -> EeGfxEffectTick {
-    scope.session.clock.effect_tick().map(|timing| with_display(timing, scope.world)).unwrap_or_default()
+// Creation and queue construction run outside the admitted update. The manager reads the clock of its own session's
+// World, including while a staged game loads. One that outlives its session has no time left.
+fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>, world: &ee_sim::World) -> EeGfxEffectTick {
+    let own = std::ptr::eq(&**world.shared.effect_resources(), scope.session);
+    if own {
+        with_display(world.effect_tick(), world)
+    } else {
+        Default::default()
+    }
 }
 
-pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::world::WorldRead<'_>) -> EeGfxEffectTick {
+pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
     let (w, viewer) = {
-        let fields = *world.view().expect("effect world").fields().get();
+        let fields = world.world_record;
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
-    let world_speed = world.view().expect("effect world").rts().get().mGameSpeed;
+    let world_speed = world.rts_record.mGameSpeed;
     effect_frame(timing, viewer, wind, world_speed)
 }
 
@@ -95,7 +100,7 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P, sim_world: &m
 }
 /// The game's manager (`gWorld.mEffectManager`'s; none between games).
 pub(crate) fn current(sim_world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    manager_in(super::records::world_fields(&sim_world.shared).mEffectManager as P)
+    manager_in(sim_world.world_record.mEffectManager as P)
 }
 fn memory_file() -> EeGfxEffectFile {
     file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::MemoryBuffer::new(1000, true, 1)))
@@ -110,7 +115,7 @@ fn memory_file_free(file: FileHandle) {
 fn manager_world() -> EeGfxManagerWorld {
     EeGfxManagerWorld {
         damaged_tick: effect_host::damaged_tick,
-        current: |world| manager_in(world.view()?.fields().get().mEffectManager as P),
+        current,
         goals: &effect_host::Markers,
         memory_file,
         memory_file_data: |file| super::with_mem_bytes(file, <[u8]>::to_vec),
@@ -347,10 +352,9 @@ mod tests {
             mTickSeconds: 0.125,
             ..Default::default()
         });
-        let resources = world.shared.effect_resources().clone();
-        assert_eq!(resources.clock.effect_tick().unwrap().speed, 1.);
+        assert_eq!(world.effect_tick().speed, 1.);
         world.shared.clock.set_timer_seconds(1.5);
-        let admitted = resources.clock.effect_tick().unwrap();
+        let admitted = world.effect_tick();
         world.shared.clock.set_timer_seconds(2.);
         world.install_legacy_physics(EeUnitsPhysicsSaved {
             mGameTime: 201,
@@ -360,7 +364,7 @@ mod tests {
         });
         let wind = Ge3DPoint::new(1., 2., 3.);
         let frame = effect_frame(admitted, 2, wind, 1.25);
-        let created = effect_frame(resources.clock.effect_tick().unwrap(), 3, Ge3DPoint::default(), 1.);
+        let created = effect_frame(world.effect_tick(), 3, Ge3DPoint::default(), 1.);
         assert_eq!((created.speed, created.world_speed), (2., 1.));
         assert_eq!((frame.game_time, frame.game_time_bits, frame.game_clock), (-1, u32::MAX, 50.25));
         assert_eq!(

@@ -196,7 +196,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn player(&mut self, slot: u32) -> usize {
-        self.owner.command(|world| crate::gamecpp::records::player_at(&world.shared, slot as usize) as usize)
+        self.owner.command(|world| crate::gamecpp::records::player_at(world, slot as usize) as usize)
     }
 
     fn class(&mut self, index: u32) -> Option<PlacementClass> {
@@ -217,13 +217,13 @@ impl LoadHost for Worker<'_> {
     }
 
     fn has_map(&mut self) -> bool {
-        self.owner.command(|world| crate::gamecpp::records::world_rts(&world.shared).mMap != 0)
+        self.owner.command(|world| world.rts_record.mMap != 0)
     }
 
     fn terrain_mesh(&mut self, terrain: usize, load: bool) {
         use crate::gamecpp::db_media::{terrain_mesh, TerrainIndex};
         self.owner.command(|world| {
-            let map = crate::gamecpp::records::world_rts(&world.shared).mMap;
+            let map = world.rts_record.mMap;
             terrain_mesh(TerrainIndex::from_handle(terrain), &mut self.owner.terrain_views.write(map), load);
         });
     }

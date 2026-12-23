@@ -2,13 +2,6 @@
 //! and Help tabs' state, a game's options as the screens index them, the Internet screens' friends, players and
 //! prompts, and the Create Game form.
 
-/// The server's banner (a downloaded image and its link).
-#[derive(Clone, Debug)]
-pub struct Promotion {
-    pub image: std::path::PathBuf,
-    pub link: String,
-}
-
 /// A LAN game's key: its address's six wire bytes (the IP address and the game's port).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct GameKey(pub [u8; 6]);

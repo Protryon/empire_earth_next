@@ -240,6 +240,7 @@ impl Gobj {
 }
 
 pub use ee_sim::world::graphic_effects::GraphicEffectId;
+use ee_sim::world::graphic_effects::GraphicEffectRecord;
 
 /// The handle of an optional graphic effect (0: none), as the table and the saved files take it.
 pub fn graphic_handle(g: Option<GraphicEffectId>) -> usize {
@@ -255,11 +256,19 @@ pub struct GraphicEffect<'a>(
 );
 
 impl GraphicEffect<'_> {
+    /// Read the record in place.
+    pub(crate) fn read<T>(self, mut f: impl FnMut(&GraphicEffectRecord) -> T) -> T {
+        self.1.read(graphic_handle(self.0), &mut f).unwrap_or_else(|| f(&GraphicEffectRecord::default()))
+    }
     pub fn fields(self) -> EeDataGraphicEffectFields {
-        self.1.read(graphic_handle(self.0), |record| record.fields).unwrap_or_default()
+        self.read(|record| record.fields)
     }
     pub fn object(self) -> Option<Gobj> {
-        Gobj::of(self.2, self.1.read(graphic_handle(self.0), |record| record.object)?)
+        self.object_at(self.read(|record| record.object))
+    }
+    /// The graphic object under a record's `object`.
+    pub(crate) fn object_at(self, handle: usize) -> Option<Gobj> {
+        Gobj::of(self.2, handle)
     }
     /// The graphics sweep temporarily borrows an effect from another kind.
     pub fn lend_kind(self, kind: Option<ee_sim::world::graphic_effects::GraphicKind>) {

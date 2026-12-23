@@ -288,7 +288,7 @@ pub struct EeGfxEffectWorld {
     /// the frustum test of a sphere (`ee_gfx_effect_in_view` over `gViewport`, `gOrthographicView`)
     pub in_view: fn(point: &Ge3DPoint, radius: f32) -> bool,
     /// Fresh sample for creation or a new queue pass. Updates already have an admitted tick.
-    pub tick: fn(EffectScope<'_>) -> EeGfxEffectTick,
+    pub tick: fn(EffectScope<'_>, &ee_sim::World) -> EeGfxEffectTick,
     /// `gScreenIndex` (false) or the preferences' screen (true)
     pub screen: fn(preferences: bool) -> u32,
     pub terrain: fn(&ee_sim::World) -> &ee_sim::terrain::TerrainField,
@@ -732,7 +732,7 @@ impl EeGfxEffectRecord {
         sim_world: &ee_sim::World,
     ) -> i32 {
         let w = world();
-        if self.local_only && self.player != ask.tick.unwrap_or_else(|| (w.tick)(token)).viewer {
+        if self.local_only && self.player != ask.tick.unwrap_or_else(|| (w.tick)(token, sim_world)).viewer {
             return 10;
         }
         if !in_view {
@@ -1413,45 +1413,48 @@ fn facts_at(
     }
     if g.is_some() {
         let ge = token.graphic(g);
-        let r = ge.fields();
-        // Detail filters only a visible projection. It must never suppress
-        // retirement or change which unit owns the saved counter.
-        if f.icon == ee_sim::world::effect_store::IconFrame::Visible
-            && r.mDetailLevel as u32 > token.session.graphic_effects.detail()
-        {
-            f.icon = ee_sim::world::effect_store::IconFrame::Hidden;
-        }
-        let object = ge.object();
-        f.size = r.mSize;
-        f.start_size = r.mStartSize;
-        f.param1 = r.mParam1;
-        f.param2 = r.mParam2;
-        f.param3 = r.mParam3;
-        f.param4 = r.mParam4;
-        f.param5 = r.mParam5;
-        f.param6 = r.mParam6;
-        f.flag1 = r.mFlag1;
-        f.flag2 = r.mFlag2;
-        f.param7 = r.mParam7;
-        f.param8 = r.mParam8;
-        f.duration = r.mDuration as u32;
+        let object = ge.read(|row| {
+            let r = &row.fields;
+            // Detail filters only a visible projection. It must never suppress
+            // retirement or change which unit owns the saved counter.
+            if f.icon == ee_sim::world::effect_store::IconFrame::Visible
+                && r.mDetailLevel as u32 > token.session.graphic_effects.detail()
+            {
+                f.icon = ee_sim::world::effect_store::IconFrame::Hidden;
+            }
+            f.size = r.mSize;
+            f.start_size = r.mStartSize;
+            f.param1 = r.mParam1;
+            f.param2 = r.mParam2;
+            f.param3 = r.mParam3;
+            f.param4 = r.mParam4;
+            f.param5 = r.mParam5;
+            f.param6 = r.mParam6;
+            f.flag1 = r.mFlag1;
+            f.flag2 = r.mFlag2;
+            f.param7 = r.mParam7;
+            f.param8 = r.mParam8;
+            f.duration = r.mDuration as u32;
+            f.int_param1 = r.mIntParam1 as i32;
+            f.int_param2 = r.mIntParam2 as i32;
+            f.int_param3 = r.mIntParam3 as i32;
+            f.has_linked1 = row.linked[0] != 0;
+            f.has_linked3 = row.linked[2] != 0;
+            f.alpha = r.mAlpha;
+            f.param9 = r.mParam9;
+            f.param10 = r.mParam10;
+            f.param11 = r.mParam11;
+            f.has_effect = true;
+            f.time1 = r.mTime1 as u32;
+            f.time2 = r.mTime2 as i32;
+            f.ends_with_unit = r.mEndsWithUnitOrDuration;
+            f.emit_spread = r.mEmitPositionSpread;
+            f.emit_flat = r.mIsEmitFlat;
+            row.object
+        });
+        let object = ge.object_at(object);
         f.has_object = object.is_some();
         f.alpha_ref = object.map_or(0.0, |o| o.alpha_reference());
-        f.int_param1 = r.mIntParam1 as i32;
-        f.int_param2 = r.mIntParam2 as i32;
-        f.int_param3 = r.mIntParam3 as i32;
-        f.has_linked1 = ge.linked(0).is_some();
-        f.has_linked3 = ge.linked(2).is_some();
-        f.alpha = r.mAlpha;
-        f.param9 = r.mParam9;
-        f.param10 = r.mParam10;
-        f.param11 = r.mParam11;
-        f.has_effect = true;
-        f.time1 = r.mTime1 as u32;
-        f.time2 = r.mTime2 as i32;
-        f.ends_with_unit = r.mEndsWithUnitOrDuration;
-        f.emit_spread = r.mEmitPositionSpread;
-        f.emit_flat = r.mIsEmitFlat;
     }
     f
 }
@@ -1690,7 +1693,7 @@ pub(crate) fn decal_host(token: EffectScope<'_>) -> crate::gfx::effect_placement
 }
 
 /// The game's manager's effect after the one under store key `key` (0: its first), 0 past its last.
-pub(crate) fn current_next(key: usize, world: &ee_sim::world::WorldRead<'_>) -> usize {
+pub(crate) fn current_next(key: usize, world: &ee_sim::World) -> usize {
     let Some(m) = crate::gfx::manager_obj::current(world) else { return 0 };
     let next = match EffectId::from_key(key) {
         None => m.first(),
@@ -1709,8 +1712,9 @@ pub(super) fn particle_tick(
     token: EffectScope<'_>,
     ask: &EeGfxEffectAsk,
     position: Ge3DPoint,
+    sim_world: &ee_sim::World,
 ) -> effect_state::EeGfxParticleTick {
-    let tick = ask.tick.unwrap_or_else(|| (world().tick)(token));
+    let tick = ask.tick.unwrap_or_else(|| (world().tick)(token, sim_world));
     let g = ask.head().graphic_effect;
     let f = token.graphic(g).fields();
     effect_state::EeGfxParticleTick {
@@ -1727,8 +1731,8 @@ pub(super) fn particle_tick(
         flag2: f.mFlag2,
     }
 }
-pub(super) fn a_wind(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> Ge3DPoint {
-    ask.tick.unwrap_or_else(|| (world().tick)(token)).wind
+pub(super) fn a_wind(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> Ge3DPoint {
+    ask.tick.unwrap_or_else(|| (world().tick)(token, sim_world)).wind
 }
 
 /// the emitter on a unit (`EEE3DParticleEmitter`'s unit constructor): at its complex unit's location unless it follows
@@ -1833,7 +1837,7 @@ pub fn call_op(
     arg: EffectArg,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    call_at(token, e, op, arg, (world().tick)(token), None, sim_world).0
+    call_at(token, e, op, arg, (world().tick)(token, sim_world), None, sim_world).0
 }
 
 pub(super) fn step_at(
@@ -2194,7 +2198,7 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
     }
     // All visibility decisions, timing facts and queued draw copies in
     // this pass observe the same viewer and clock, including after reentry.
-    let frame = (world().tick)(token);
+    let frame = (world().tick)(token, sim_world);
     for (&key, &(first, last)) in &keyed {
         for x in first..=last {
             let Some(effects) = with_regions(table, |t| t.region(x, key).map(|l| l.clone())).flatten() else {

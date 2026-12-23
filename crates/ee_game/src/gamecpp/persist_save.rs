@@ -83,7 +83,7 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
     list.push(super::persistent::new_camera(
         super::camera_io::CameraIoHost::new(sim_world, ui.owner, &ui.owner.camera).location(),
     ));
-    let fields = crate::gamecpp::records::world_fields(&sim_world.shared);
+    let fields = sim_world.world_record;
     list.push(ObjectKind::Scenario.borrowed(ui.owner, fields.mScenarioManager as P));
     list.push(ObjectKind::Effects.borrowed(ui.owner, fields.mEffectManager as P));
     list.push(ObjectKind::Environment.borrowed(ui.owner, fields.mEnvironmentManager as P));
@@ -109,10 +109,9 @@ fn player_names_text(names: &[Vec<u8>]) -> Vec<u8> {
 fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], sim_world: &ee_sim::World) {
     let players = super::message::num_players(sim_world);
     #[cfg(not(test))]
-    let scenario = crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as P;
-    let names: Vec<Vec<u8>> = (1..players)
-        .map(|i| super::player_name(super::records::player_at(&sim_world.shared, i as usize), sim_world))
-        .collect();
+    let scenario = sim_world.world_record.mScenarioManager as P;
+    let names: Vec<Vec<u8>> =
+        (1..players).map(|i| super::player_name(super::records::player_at(sim_world, i as usize), sim_world)).collect();
     let date = super::persist_text::date_text();
     header.edit(|f| {
         f.mName.assign_bytes(name);
@@ -145,7 +144,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], s
         super::records::world_options_ptr(super::records::world_handle(&sim_world.shared)),
         sim_world,
     );
-    let max_players = crate::gamecpp::records::world_fields(&sim_world.shared).mMaxPlayers as u32;
+    let max_players = sim_world.world_record.mMaxPlayers as u32;
     header.edit(|f| f.mNumPlayers = max_players);
 }
 
@@ -491,7 +490,7 @@ fn load_into_game(
     sim_world: &mut ee_sim::World,
     world_cell: &'static crate::sim_world::WorldCell,
 ) -> i64 {
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = true);
+    sim_world.world_record.mLoadingSavedGame = true;
     let r = if !reload {
         load_game_state(state, file, sim_world, world_cell)
     } else {
@@ -504,7 +503,7 @@ fn load_into_game(
             c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK",
         );
     }
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = false);
+    sim_world.world_record.mLoadingSavedGame = false;
     r
 }
 

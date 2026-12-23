@@ -22,13 +22,14 @@ use crate::ai::Session;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::ai::lua_host::{self, Config, LuaHost};
+use crate::ai::lua_host::{self, Config, Input, LuaHost};
 use crate::ai::lua_value::{self, OwnedKey, Value};
 use crate::ai::names;
 use crate::ai::next_save;
 use crate::ai::next_state::*;
 use crate::ai::next_value::ViewEvent;
-use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View};
+use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, StepView, Threat, View};
+use crate::world::view::WorldPublication;
 use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
@@ -559,13 +560,24 @@ pub(super) struct Assignments(BTreeMap<u64, i32>);
 
 impl Assignments {
     pub(super) fn collect(world: &crate::World, me: PlayerView<'_>) -> Self {
+        Self::collect_for(world, me, |_| true)
+    }
+
+    /// What [`Self::count`] and [`Self::has_room`] of this one resource need: a forage bush shares its patch's room.
+    pub(super) fn for_resource(world: &crate::World, me: PlayerView<'_>, resource: u64) -> Self {
+        let class = UnitView::from_world_handle(world, resource).and_then(|u| u.class_in(world));
+        let bush = class.is_some_and(|k| k.unit_type() == TYPE_FORAGE_BUSH);
+        Self::collect_for(world, me, |target| bush || target == resource)
+    }
+
+    fn collect_for(world: &crate::World, me: PlayerView<'_>, wanted: impl Fn(u64) -> bool) -> Self {
         let mut counts = Self::default();
         for (u, c) in living(world, me) {
             if u.class_in(world).is_some_and(|k| k.category() == CAT_LAND_CITIZEN)
                 && c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
             {
                 let resource = crate::units::gather::resource_of_in(world, c.active_goal_id());
-                if world.units().get_by_handle(resource).is_some() {
+                if wanted(resource) && world.units().get_by_handle(resource).is_some() {
                     counts.add(resource);
                 }
             }
@@ -1322,26 +1334,25 @@ impl ViewInputs {
         v.wood_y = -1;
         if let (Some(_), Some(gaia)) = (town, g.player_in(world, 0)) {
             let reach = next_value::CLAIM_RANGE.max(HUNT_RANGE);
-            for a in gaia.units_in(world) {
-                if v.hunt >= HUNT_MAX {
-                    break;
-                }
-                if !a.class_in(world).is_some_and(|c| c.family() == FAMILY_ANIMAL)
-                    || a.resource_type() as i32 != RESOURCE_FOOD
-                    || a.resource_amount() <= 0
-                    || hp(&a) <= 0
-                    || attack(&a).unwrap_or(0.0) != 0.0
-                    || !a.tile_in(world).is_some_and(|t| g.visible(&t))
-                {
-                    continue;
-                }
-                let (x, y) = xy(&a);
-                if d2(x, y, town_x, town_y) <= (reach as i64) * (reach as i64)
-                    && site_blocked(world, g, s, &a).0 <= BLOCKED_UNEXPLORED
-                {
-                    v.hunt += 1;
-                }
-            }
+            // the units on the tiles around the town: an animal stands on one tile, so in one region
+            let regions = g.map_in(world).and_then(|map| map.unit_regions_ref());
+            let near = regions
+                .into_iter()
+                .flat_map(|r| r.under([town_x - reach, town_y - reach, town_x + reach, town_y + reach]));
+            let game = near.filter_map(|unit| UnitView::from_world_handle(world, unit)).filter(|a| {
+                // the unit's own fields first, then its class and tile
+                let (x, y) = xy(a);
+                a.resource_type() as i32 == RESOURCE_FOOD
+                    && a.resource_amount() > 0
+                    && hp(a) > 0
+                    && a.player_in(world).is_some_and(|p| p.handle() == gaia.handle())
+                    && d2(x, y, town_x, town_y) <= (reach as i64) * (reach as i64)
+                    && a.class_in(world).is_some_and(|c| c.family() == FAMILY_ANIMAL)
+                    && attack(a).unwrap_or(0.0) == 0.0
+                    && a.tile_in(world).is_some_and(|t| g.visible(&t))
+                    && site_blocked(world, g, s, a).0 <= BLOCKED_UNEXPLORED
+            });
+            v.hunt = game.take(HUNT_MAX as usize).count() as i32;
         }
         if let (Some(town), Some(map)) = (town, g.map_in(world)) {
             let first = forest_target(world, map, g.game_time_in(world), town, s);
@@ -1565,7 +1576,7 @@ impl<'t> Strategy<'t> {
         let Self { me, id, view, inputs, progress, .. } = self;
         let ViewProgress::Ready(turn) = progress else { unreachable!("unprepared strategy") };
         let saved = inputs.expect("completed strategy").saved;
-        strategy_step(session, me, id, &view, scripts, turn, host);
+        strategy_step(session, me, id, view, scripts, turn, host);
         saved
     }
 }
@@ -2044,8 +2055,14 @@ fn engine_log(session: &Session, text: &str) {
     crate::ai::manifest::write_engine_log(&session.log, text.as_bytes(), ee_base::error::debug_out);
 }
 
-fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<ScriptInputs<'_>>) -> LuaHost {
+fn new_host(
+    session: &Arc<Session>,
+    seed: u64,
+    me: CpHandle,
+    scripts: Option<(ScriptInputs<'_>, WorldPublication)>,
+) -> LuaHost {
     let source = session.clone();
+    let (scripts, publication) = scripts.unzip();
     let config = Config {
         session: session.clone(),
         seed,
@@ -2058,7 +2075,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<Scr
             }) as lua_host::WriteFn
         }),
         check_memory: true,
-        world: scripts.map(|s| s.world.publication()),
+        world: publication,
         open: scripts.map(|_| (crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn, me)),
     };
     LuaHost::new(config, scripts.map(|s| s.source.binding()).as_ref())
@@ -2080,7 +2097,8 @@ fn open(
     script: &[u8],
     host: &dyn TickHost,
 ) -> bool {
-    let mut lua = new_host(session, seed, me, Some(scripts));
+    let publication = host.edit(|world| WorldPublication::of_token(scripts.world, world));
+    let mut lua = new_host(session, seed, me, Some((scripts, publication)));
     let owner = &scripts.source.binding();
     lua.set_installed_time(scripts.installed_time);
     let module = cstr(script);
@@ -2174,11 +2192,11 @@ fn value_text(v: &Value) -> Vec<u8> {
 }
 
 /// TEST ONLY (EE_AI_BINDING_TRACE): the step's view and orders
-fn trace_step(session: &Session, id: u32, what: &str, view: &Value, orders: &Value) {
+fn trace_step(session: &Session, id: u32, what: &str, step: &StepView, orders: &Value) {
     if !crate::ai::binding_trace::ee_ai_binding_trace_on(session) {
         return;
     }
-    let (v, o) = (value_text(view), value_text(orders));
+    let (v, o) = (value_text(&step.to_value()), value_text(orders));
     crate::ai::binding_trace::trace_step(session, id as i64, what, &v, &o);
 }
 
@@ -2239,7 +2257,7 @@ fn strategy_step(
     session: &Arc<Session>,
     me: CpHandle,
     id: u32,
-    view: &View,
+    view: View,
     scripts: ScriptInputs<'_>,
     turn: ScriptTurn,
     host: &dyn TickHost,
@@ -2264,22 +2282,20 @@ fn strategy_step(
     };
     let owner = &scripts.source.binding();
     lua.set_installed_time(scripts.installed_time);
-    let value = {
-        let source = lua.session();
-        Rc::new(next_value::to_value(view, &results, &mut |t| class_name(&source, t)))
-    };
+    let step = Rc::new(StepView { view, results, session: lua.session() });
+    let input = Input::View(step.clone());
     let mut orders = Value::Nil;
     let mut found = false;
     if !started {
-        if !lua.entry(Some(owner), c"init", true, &value, 0, &mut orders, &mut found) {
+        if !lua.entry(Some(owner), c"init", true, &input, 0, &mut orders, &mut found) {
             let (st, e) = last_error(&lua);
             script_error(session, host, me, "init", st, &e);
         } else {
-            trace_step(session, id, "init", &value, &orders);
+            trace_step(session, id, "init", &step, &orders);
             run_orders(host, session, me, &orders, "init");
         }
     }
-    let ok = lua.entry(Some(owner), c"step", false, &value, 0, &mut orders, &mut found);
+    let ok = lua.entry(Some(owner), c"step", false, &input, 0, &mut orders, &mut found);
     if !ok {
         let (st, e) = last_error(&lua);
         end_turn(session, host, me, lua);
@@ -2288,15 +2304,15 @@ fn strategy_step(
     }
     end_turn(session, host, me, lua);
     let has_shadow = edit_state(host, me, |s| s.shadow.is_some());
-    trace_step(session, id, "step", &value, &orders);
+    trace_step(session, id, "step", &step, &orders);
     if has_shadow {
-        shadow_step(me, &value, &orders, host);
+        shadow_step(me, &input, &orders, host);
     }
     run_orders(host, session, me, &orders, "step");
 }
 
 /// TEST ONLY: the shadow's step on the live step's view: the orders and the memory after it must equal the live ones
-fn shadow_step(me: CpHandle, view: &Rc<Value>, orders: &Value, host: &dyn TickHost) {
+fn shadow_step(me: CpHandle, view: &Input, orders: &Value, host: &dyn TickHost) {
     // Take the shadow and the units' state in one read. Close the shadow only
     // after it, since even dropping an interpreter can run Lua.
     let Some((mut shadow, used)) = host.edit(|world| {
@@ -2604,7 +2620,7 @@ fn micro_script(
     cp: CpHandle,
     mut lua: LuaHost,
 ) -> (LuaHost, Result<Option<MicroDeadline>, MicroError>) {
-    let arg = Rc::new(Value::Map(vec![(OwnedKey::Name("time"), Value::Int(time as i64))]));
+    let arg = Input::Value(Rc::new(Value::Map(vec![(OwnedKey::Name("time"), Value::Int(time as i64))])));
     let mut result = Value::Nil;
     let mut found = false;
     let ok = lua.entry(Some(owner), c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
@@ -2653,7 +2669,7 @@ pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [
     let admitted = match roster {
         crate::ai::MatchRoster::Published(_) => {
             let player = PlayerView::from_world_handle(world, me.0);
-            crate::world::view::WorldPublication::for_player(player).view_in(world).is_some()
+            WorldPublication::for_player(player).view_in(world).is_some()
         }
         crate::ai::MatchRoster::Installed(_) => {
             roster.player(slot as usize).is_some_and(|p| p.handle() == me.0.raw_u64())
@@ -2719,7 +2735,7 @@ impl crate::units::player::PlayerMutation for NearbyEnemy<'_> {
         let remembered = state.apply(|s| {
             (!s.capabilities.is_some_and(|c| c.sees_all)).then(|| site_threat(shared, s, x, y, false).0 != 0)
         });
-        remembered.unwrap_or_else(|| crate::ai::units_bind::world_ops::enemy_near_all(world, actor, x, y) > 0)
+        remembered.unwrap_or_else(|| crate::ai::units_bind::world_ops::enemy_near_all(world, actor, x, y))
     }
 }
 

@@ -628,9 +628,9 @@ mod tests {
     use crate::tech::civ::{EeTechCivCategory, EeTechCivLevel};
     use crate::world::game_hooks::TestOwner;
     use crate::world::view_tests::FakeWorld;
-    use crate::world::{unit::Unit, unit_class::UnitClass, view::WorldRecords, WorldView};
+    use crate::world::{unit::Unit, unit_class::UnitClass, WorldView};
 
-    fn install(owner: &dyn GameWorld, header: &mut FakeWorld) -> (PlayerHandle, WorldRecords) {
+    fn install(owner: &dyn GameWorld, header: &mut FakeWorld) -> PlayerHandle {
         let handle = owner.update(|world| {
             let id = PlayerId::new(2).unwrap();
             let mut player = Box::new(Player::new());
@@ -644,9 +644,8 @@ mod tests {
             world.player_key(id).unwrap()
         });
         let publication = WorldView::fixture(header).fixture_records();
-        let records = publication.records.clone();
         owner.update(|world| crate::world::game_hooks::GameSession::publish(world, publication));
-        (handle, records)
+        handle
     }
 
     #[test]
@@ -655,7 +654,7 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let mut header = FakeWorld::default();
         header.lobby.mAllowCustomCivs = true;
-        let (player, records) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         owner.update(|world| {
             let tables = world.tech_mut().civ_mut();
             tables.categories.push(EeTechCivCategory { mCost: 25, ..Default::default() });
@@ -680,7 +679,7 @@ mod tests {
         assert!(owner
             .update(|w| {
                 header.lobby.mAllowCustomCivs = false;
-                records.replace_standalone_lobby_options(header.lobby);
+                w.set_published_lobby_options(header.lobby);
                 CivilizationEdit::new(w, player.into()).purchase(1, None, Charge::Accepted { fallback_custom: true })
             })
             .is_some());
@@ -724,7 +723,7 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let mut header = FakeWorld::default();
         header.lobby.mAllowCustomCivs = true;
-        let (player, _) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         let slot = PlayerId::new(2).unwrap();
         owner.update(|world| {
             let tables = world.tech_mut().civ_mut();
@@ -762,7 +761,7 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let mut header = FakeWorld::default();
         header.lobby.mAllowCustomCivs = true;
-        let (player, records) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         let slot = PlayerId::new(2).unwrap();
         owner.update(|world| {
             let tables = world.tech_mut().civ_mut();
@@ -791,7 +790,7 @@ mod tests {
             assert_eq!(civ.mAvailablePoints, 0);
             civ.mUnchanged = true;
             header.lobby.mAllowCustomCivs = false;
-            records.replace_standalone_lobby_options(header.lobby);
+            world.set_published_lobby_options(header.lobby);
         });
         owner.update(|sim_world| accepted.advance(ChoiceStep::AfterEffects(first.buyer), sim_world)).unwrap();
         let second = accepted.pending.take().unwrap();
@@ -844,7 +843,7 @@ mod tests {
         let mut header = FakeWorld::default();
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
-        let (player, _) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         owner.update(|w| {
             let tables = w.tech_mut().civ_mut();
             tables.categories.push(EeTechCivCategory { mCost: 4, ..Default::default() });
@@ -882,7 +881,7 @@ mod tests {
         header.lobby.mAllowCustomCivs = true;
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
-        let (player, _) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         owner.update(|w| {
             let tables = w.tech_mut().civ_mut();
             tables.categories.push(EeTechCivCategory { mCost: 4, ..Default::default() });
@@ -1065,7 +1064,7 @@ mod tests {
         let mut header = FakeWorld::default();
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
-        let (player, _) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         let expected = owner.update(|w| {
             let class_id = ClassId::new(1);
             let mut class = UnitClass::new();

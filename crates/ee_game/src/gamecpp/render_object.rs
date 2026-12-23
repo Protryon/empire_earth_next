@@ -162,7 +162,7 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 
 /// The camera's yaw: the world's forward (0, 1, 0) through the camera transformation.
 fn camera_direction(sim_world: &ee_sim::World) -> GeVector {
-    let t = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation;
+    let t = sim_world.rts_record.mTransformation;
     t.apply_vector(GeVector::new(0.0, 1.0, 0.0))
 }
 
@@ -302,7 +302,7 @@ pub fn frame_clocks_and_camera(
     camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) {
-    let time_of_day = crate::gamecpp::records::world_fields(&sim_world.shared).mTimeOfDay;
+    let time_of_day = sim_world.world_record.mTimeOfDay;
     let frame_scene = scene_of(g);
     let last = frame_scene.clocks(|c| *c.scene_last.get_or_insert_with(now));
     if camera.scene_current() {
@@ -311,7 +311,7 @@ pub fn frame_clocks_and_camera(
     let now = now();
     let elapsed = now.wrapping_sub(last) as f32;
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
-    let manager = crate::gamecpp::records::world_fields(&sim_world.shared).mEnvironmentManager as P;
+    let manager = sim_world.world_record.mEnvironmentManager as P;
     let wind = crate::gamecpp::records::with_environment(manager, |e| e.mWind);
     let (grid, zoom) = frame_scene.clocks(|c| {
         c.scene_last = Some(now);
@@ -354,7 +354,7 @@ pub fn frame_clocks_and_camera(
         }
     }
     frame_scene.clocks(|c| c.letterbox_zoom = step.zoom);
-    let transformation = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation;
+    let transformation = sim_world.rts_record.mTransformation;
     let game = super::rast::update_game_viewport(|game| {
         game.set_camera(&transformation);
         *game
@@ -363,7 +363,7 @@ pub fn frame_clocks_and_camera(
     super::rast::scene_viewport(g, &game);
     camera.frame.publish(game);
     let direction = camera_direction(sim_world);
-    let wind = crate::gamecpp::records::world_fields(&sim_world.shared).mWindDirection;
+    let wind = sim_world.world_record.mWindDirection;
     let wind_direction = [wind.x, wind.y, wind.z];
     let changed = frame_scene.environment(|e| {
         e.env.camera_yaw = um::um_arctan2(-direction.x, direction.y);
@@ -375,8 +375,8 @@ pub fn frame_clocks_and_camera(
     if changed {
         let (ambient, sun, moon) = (
             frame_scene.environment(|e| e.ambient),
-            crate::gamecpp::records::world_fields(&sim_world.shared).mSunDirection,
-            crate::gamecpp::records::world_fields(&sim_world.shared).mMoonDirection,
+            sim_world.world_record.mSunDirection,
+            sim_world.world_record.mMoonDirection,
         );
         // the blend of the 17 key frames, the lit direction and the prelit colour: ee_gfx scene.rs
         let mut tables = scene::initial_tables();
@@ -795,9 +795,9 @@ fn fill_frame(
         free_camera: camera.free(),
         sway_clock: scene.clocks(|c| c.sway.clock),
         player: crate::gamecpp::map::local_player(sim_world) as u64,
-        map: crate::gamecpp::records::world_rts(&sim_world.shared).mMap as u64,
+        map: sim_world.rts_record.mMap as u64,
         picked,
-        world_player: crate::gamecpp::records::player_at(&sim_world.shared, 0) as u64,
+        world_player: crate::gamecpp::records::player_at(sim_world, 0) as u64,
         pointed: info.picked_unit as u64,
         music_follows_battle: music_follows_battle(),
         // the original's debug display of every unit's collision sphere: nothing ever turns it on

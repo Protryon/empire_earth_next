@@ -82,7 +82,7 @@ fn doppelganger(_: [i64; 2], _: Silhouette, _: &ee_sim::World) -> bool {
 fn in_view(_: &Ge3DPoint, radius: f32) -> bool {
     radius < 100.0
 }
-fn tick(_: EffectScope<'_>) -> EeGfxEffectTick {
+fn tick(_: EffectScope<'_>, _: &ee_sim::World) -> EeGfxEffectTick {
     EeGfxEffectTick::default()
 }
 fn screen(_: bool) -> u32 {
@@ -188,7 +188,7 @@ fn base_queue(token: EffectScope<'_>, e: EffectId, in_view: bool, sim_world: &ee
 
 /// The effect's facts for an operation.
 fn facts(token: EffectScope<'_>, e: EffectId, op: EeGfxEffect3DOp, sim_world: &ee_sim::World) -> EeGfxGraphicFacts {
-    let tick = (world().tick)(token);
+    let tick = (world().tick)(token, sim_world);
     fx(e, |o| facts_at(token, o.head.graphic_effect, attached_unit(token, &o.head), o.record.kind, op, tick, sim_world))
 }
 

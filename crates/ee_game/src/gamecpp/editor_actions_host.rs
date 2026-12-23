@@ -2,7 +2,6 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
-use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::P;
 
 use crate::editor::editor_whole::SewKind;
@@ -51,17 +50,17 @@ pub(crate) fn pick_at_mouse(
 /// Give the world a new scenario manager and a new environment manager.
 #[cfg(not(test))]
 pub(crate) fn renew_managers(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let old = rec::world_fields(&sim_world.shared).mScenarioManager as P;
+    let old = sim_world.world_record.mScenarioManager as P;
     let manager = crate::gamecpp::new_scenario_manager(owner, sim_world);
-    rec::with_world_fields_mut(&sim_world.shared, |f| f.mScenarioManager = manager);
+    sim_world.world_record.mScenarioManager = manager;
     if old != 0 {
         crate::gamecpp::app_direct_ops::st_delete_scenario(old, sim_world);
     }
     let Some(effects) = super::fx_world::current(sim_world) else { return };
     let environment = effects.environment();
-    let old = rec::world_fields(&sim_world.shared).mEnvironmentManager as P;
+    let old = sim_world.world_record.mEnvironmentManager as P;
     let manager = super::weather::new_manager(environment);
-    rec::with_world_fields_mut(&sim_world.shared, |f| f.mEnvironmentManager = manager);
+    sim_world.world_record.mEnvironmentManager = manager;
     super::weather::install_manager(owner, manager as P, sim_world);
     if old != 0 {
         crate::gamecpp::delete_environment(owner, old, sim_world);

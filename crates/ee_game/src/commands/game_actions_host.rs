@@ -229,7 +229,7 @@ pub trait SessionHost {
     /// Whether the physics has processed a command turn.
     fn turns_processed(&mut self) -> bool;
     fn user_paused(&mut self, world: &World) -> bool;
-    fn set_user_paused(&mut self, paused: bool, world: &World);
+    fn set_user_paused(&mut self, paused: bool, world: &mut World);
 
     fn valid_name(&mut self, name: SessionName, text: &[u8]) -> bool;
     fn has_session(&mut self) -> bool;
@@ -269,7 +269,7 @@ pub trait SessionHost {
     /// Whether the client is connected to the new host.
     fn reconnect(&mut self, old_host: &[u8], host: &NewHost) -> bool;
     fn request_reconnection(&mut self, world: &World);
-    fn clear_lag(&mut self, world: &World);
+    fn clear_lag(&mut self, world: &mut World);
 }
 
 /// Whose name a join checks.

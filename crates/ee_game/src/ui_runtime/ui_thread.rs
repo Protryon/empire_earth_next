@@ -364,7 +364,7 @@ pub(crate) fn handle_message(h: &mut impl MessageHost, message: u32, p1: i64, p2
             };
             locked(h, &[UiLock::Frame], |h| h.update_lobby(update, world));
         }
-        // 0x442 falls into 0x443
+        // 0x442 falls into 0x443, which falls into 0x431
         0x442 => {
             h.show_lag_status(u32::from(p1 as u16), p2 as u32 != 0, world);
             splash_status(h, p1, p2);
@@ -374,6 +374,8 @@ pub(crate) fn handle_message(h: &mut impl MessageHost, message: u32, p1: i64, p2
             splash_status(h, p1, p2);
             h.queue_done();
         }
+        // `UiSignal::QueueDone`: EE-SIM's driver waits for it
+        0x431 => h.queue_done(),
         _ => {}
     }
 }

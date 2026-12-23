@@ -177,7 +177,7 @@ mod tests {
         for (time, expected) in [(0, Ge3DPoint::new(1.5, 0., 0.)), (1, Ge3DPoint::new(2., 2., 3.))] {
             world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
                 mGameTime: time,
-                ..world.shared.clock.saved()
+                ..world.saved_physics()
             });
             let (_, view) = launch.resolve(&world, request).unwrap();
             assert_eq!(view, ProjectileView::Beam { tag: 0, point: expected });

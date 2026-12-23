@@ -46,7 +46,7 @@ pub const EE_SCREENS_SE_LOAD_THREAD_START_SCENARIO_TEST2: i32 = 0x405;
 pub const EE_SCREENS_SE_LOAD_THREAD_LOAD_TERRAIN: i32 = 0x408;
 /// `kLoadThreadUnloadTerrain`: Handle408(terrain, true): EETerrainTable::Unload + unit class media unload (provisional name)
 pub const EE_SCREENS_SE_LOAD_THREAD_UNLOAD_TERRAIN: i32 = 0x409;
-/// `kLoadThreadMessageQueueDone`: handler sets mMessageQueueDone (no poster found in the tree) (provisional name)
+/// `kLoadThreadMessageQueueDone`: handler sets mMessageQueueDone (provisional name)
 pub const EE_SCREENS_SE_LOAD_THREAD_MESSAGE_QUEUE_DONE: i32 = 0x40a;
 /// `kLoadThreadPostEvent`: handler gUserInterface->PostEvent(param, 0) and dereferences it; EEUIFScenarioEditor::PostLoadEvent (provisional name)
 pub const EE_SCREENS_SE_LOAD_THREAD_POST_EVENT: i32 = 0x40b;

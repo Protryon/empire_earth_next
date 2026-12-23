@@ -4,7 +4,7 @@ use crate::editor::editor_players::*;
 use crate::editor::editor_seplx::CivHost;
 use crate::editor::editor_tech as records;
 use crate::editor::editor_world::{traced, EditorWorld};
-use crate::gamecpp::global_objects::{with_world_fields_mut, with_world_options, world_fields, world_rts};
+use crate::gamecpp::global_objects::with_world_options;
 use crate::gamecpp::records::player_at;
 use ee_sim::ids::PlayerHandle;
 use ee_sim::records::EeWorldFields;
@@ -28,23 +28,22 @@ impl CivHost for Host {
     }
 
     fn file(&self, player: u32, sim_world: &ee_sim::World) -> Vec<u8> {
-        crate::civilization::profile::Text::File.read(player_at(&sim_world.shared, player as usize) as u64, sim_world)
+        crate::civilization::profile::Text::File.read(player_at(sim_world, player as usize) as u64, sim_world)
     }
 
     fn set_file(&mut self, player: u32, file: &[u8], sim_world: &mut ee_sim::World) {
-        crate::civilization::profile::Change::File(file)
-            .apply(player_at(&sim_world.shared, player as usize) as u64, sim_world);
+        crate::civilization::profile::Change::File(file).apply(player_at(sim_world, player as usize) as u64, sim_world);
     }
 
     fn apply_file(&mut self, player: u32, sim_world: &mut ee_sim::World) {
-        let player = player_at(&sim_world.shared, player as usize);
+        let player = player_at(sim_world, player as usize);
         crate::civilization::civ_whole_ffi::apply_player_civilization(self.0, player, sim_world);
     }
 }
 
 /// The player's own name.
 fn name(player: u32, sim_world: &ee_sim::World) -> Vec<u8> {
-    crate::civilization::profile::Text::Name.read(player_at(&sim_world.shared, player as usize) as u64, sim_world)
+    crate::civilization::profile::Text::Name.read(player_at(sim_world, player as usize) as u64, sim_world)
 }
 
 /// The world's players, or the default while the editor is made without a live world.
@@ -78,7 +77,7 @@ fn computer(player: u32, sim_world: &ee_sim::World) -> Option<ee_sim::ai::CpHand
     sim_world.player(id).and_then(ee_sim::ai::CpHandle::for_player)
 }
 
-fn set_world(world: &ee_sim::World, what: i32, to: i32, run: impl FnOnce(&ee_sim::World)) {
+fn set_world(world: &mut ee_sim::World, what: i32, to: i32, run: impl FnOnce(&mut ee_sim::World)) {
     traced(world, EE_SCREENS_SEPL_OP_WORLD_SET, [what, to, 0, 0], run);
 }
 
@@ -134,7 +133,7 @@ impl PlayersHost for Host {
 
     fn set_player_name(&mut self, player: u32, name: &[u8], sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEPL_OP_NAME_FROM_EDIT, [player as i32, 0, 0, 0], |world| {
-            let player = player_at(&world.shared, player as usize);
+            let player = player_at(world, player as usize);
             crate::civilization::profile::Change::Name(name).apply(player as u64, world);
         });
     }
@@ -152,9 +151,7 @@ impl PlayersHost for Host {
     }
 
     fn max_players(&mut self, sim_world: &ee_sim::World) -> u32 {
-        traced(sim_world, EE_SCREENS_SEPL_OP_MAX_PLAYERS, [0; 4], |world| {
-            world_fields(&world.shared).mMaxPlayers as u32
-        })
+        traced(sim_world, EE_SCREENS_SEPL_OP_MAX_PLAYERS, [0; 4], |world| world.world_record.mMaxPlayers as u32)
     }
 
     fn player_exists(&mut self, player: u32, sim_world: &ee_sim::World) -> bool {
@@ -233,7 +230,7 @@ impl PlayersHost for Host {
 
     fn set_shared_los(&mut self, player: u32, shared: bool, sim_world: &mut ee_sim::World) {
         change(sim_world, player, (EE_SCREENS_SEPL_PV_SHARED_LOS, 0, i32::from(shared)), |world| {
-            let handle = player_at(&world.shared, player as usize) as u64;
+            let handle = player_at(world, player as usize) as u64;
             let owner = crate::editor::editor_form_ffi::editor_owner(0)
                 .or_else(|| crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner));
             let refs = owner
@@ -249,7 +246,7 @@ impl PlayersHost for Host {
     fn apply_color(&mut self, player: u32, color: u32, sim_world: &mut ee_sim::World) -> bool {
         traced(sim_world, EE_SCREENS_SEPL_OP_APPLY_COLOR, [player as i32, color as i32, 0, 0], |world| {
             let rgb = crate::gamecpp::database::data().player_color(color as usize, 0);
-            let player = player_at(&world.shared, player as usize);
+            let player = player_at(world, player as usize);
             if player == 0 {
                 return false;
             }
@@ -375,7 +372,7 @@ impl PlayersHost for Host {
 
     fn population_limit(&mut self, sim_world: &ee_sim::World) -> i32 {
         traced(sim_world, EE_SCREENS_SEPL_OP_WORLD_GET, [EE_SCREENS_SEPL_WORLD_POPULATION, 0, 0, 0], |world| {
-            world_rts(&world.shared).mPopulationLimit
+            world.rts_record.mPopulationLimit
         })
     }
 
@@ -385,26 +382,26 @@ impl PlayersHost for Host {
 
     fn wonders_to_win(&mut self, sim_world: &ee_sim::World) -> i32 {
         traced(sim_world, EE_SCREENS_SEPL_OP_WORLD_GET, [EE_SCREENS_SEPL_WORLD_WONDERS, 0, 0, 0], |world| {
-            world_fields(&world.shared).mNumberOfWondersToWin as i32
+            world.world_record.mNumberOfWondersToWin as i32
         })
     }
 
     fn set_wonders_to_win(&mut self, wonders: i32, sim_world: &mut ee_sim::World) {
         set_world(sim_world, EE_SCREENS_SEPL_WORLD_WONDERS, wonders, |world| {
-            with_world_fields_mut(&world.shared, |f| f.mNumberOfWondersToWin = wonders as u32);
+            world.world_record.mNumberOfWondersToWin = wonders as u32;
         });
     }
 
     fn rule(&mut self, rule: Rule, sim_world: &ee_sim::World) -> bool {
         let what = EE_SCREENS_SEPL_WORLD_VICTORY + rule as i32;
         traced(sim_world, EE_SCREENS_SEPL_OP_WORLD_GET, [what, 0, 0, 0], |world| {
-            *world_rule(&mut world_fields(&world.shared), rule)
+            *world_rule(&mut { world.world_record }, rule)
         })
     }
 
     fn set_rule(&mut self, rule: Rule, on: bool, sim_world: &mut ee_sim::World) {
         set_world(sim_world, EE_SCREENS_SEPL_WORLD_VICTORY + rule as i32, i32::from(on), |world| {
-            with_world_fields_mut(&world.shared, |f| *world_rule(f, rule) = on);
+            *world_rule(&mut world.world_record, rule) = on;
         });
     }
 

@@ -15,7 +15,7 @@ use crate::editor::editor_place::{parts, transport, unit_power, Boarding, Ghost,
 use crate::editor::editor_unit_ffi::UnitEvent;
 use crate::editor::editor_whole::SewKind;
 use crate::editor::editor_whole_ffi::Host;
-use crate::gamecpp::records::{player_at, uc_at_in, unit_handle_opt_in, with_unit_in, with_unit_mut_in, world_rts};
+use crate::gamecpp::records::{player_at, uc_at_in, unit_handle_opt_in, with_unit_in, with_unit_mut_in};
 use crate::sim_world::WorldCell;
 
 /// The handle a simulation call takes for the unit; 0 when it is gone.
@@ -49,12 +49,12 @@ fn create_camera(
     t: &GeTransformation,
     world: &mut World,
 ) -> u64 {
-    let at = world_rts(&world.shared).mTransformation.m;
+    let at = world.rts_record.mTransformation.m;
     let unit = create_at(owner, class, player, at, world);
     CloakChange::Cloakable(true).apply_to_complex(world, unit);
     CloakChange::Cloaked(true).apply_to_complex(world, unit);
     let point = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-    let map = world_rts(&world.shared).mMap as u64;
+    let map = world.rts_record.mMap as u64;
     ee_sim::units::player_units::place_editor_camera(world, unit, map, point);
     unit
 }
@@ -170,7 +170,7 @@ impl PlacementHost for Host<'_> {
         if let Some(container) = container {
             // Port: the new unit is inserted first (its id given, as the physics' flush gives it): the transport's
             // cargo holds units by id since R5a.4, and a unit without one resolved to nothing (the next save crashed)
-            let player = player_at(&world.shared, player.index());
+            let player = player_at(world, player.index());
             crate::gamecpp::app_direct_ops::pl_add_pending_units(owner, player, false, true, world);
             load(owner, unit, container, world);
         }
@@ -232,7 +232,7 @@ impl PlacementHost for Host<'_> {
             with_unit_in(airport, |unit| ([unit.rts.mTileX, unit.rts.mTileY], unit.complex.mNextPart), world);
         let facing = ee_sim::units::ucn_noted::facing_quarter_in(world, tile[0], tile[1]) as u32;
         turn(airport, facing, world);
-        let mesh = world_rts(&world.shared).mMap as u64;
+        let mesh = world.rts_record.mMap as u64;
         while let Some(part) = next {
             let part = unit_handle_opt_in(Some(part), world);
             if part == 0 {
@@ -246,7 +246,7 @@ impl PlacementHost for Host<'_> {
     }
 
     fn level_ground(&mut self, unit: SavedUnitId, tile: [i32; 2], mut z: f32, world: &mut World) -> f32 {
-        let mesh = world_rts(&world.shared).mMap as u64;
+        let mesh = world.rts_record.mMap as u64;
         LevelSite::Preview { id: unit.raw(), tile: tile.map(|v| v as u64) }.level(world, mesh, &mut z);
         z
     }

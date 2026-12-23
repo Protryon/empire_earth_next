@@ -101,9 +101,12 @@ end
 local function members(g)
     local recs, sx, sy, n, str = {}, 0, 0, 0, 0
     local keep = {}
+    local me = ai.me()
     for _, id in ipairs(g.units) do
         local u = ai.unit(id)
-        if u ~= nil then
+        -- A conversion forwards the old ID just like an upgrade. The
+        -- former member can still be in sight after it changes sides.
+        if u ~= nil and u.player == me then
             keep[#keep + 1] = id
             if u.inside == nil then
                 recs[#recs + 1] = u

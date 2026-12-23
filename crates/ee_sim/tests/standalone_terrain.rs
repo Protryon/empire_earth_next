@@ -32,7 +32,7 @@ fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     source.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mTicksToProcess: 10,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         })
     });
     let mut weather = Climate::install(&source, None).unwrap();
@@ -42,7 +42,7 @@ fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     let target = Rc::new(WorldStore::new(World::new()));
     target.update(|world| {
         world.set_standalone_rate(1, 1.);
-        world.install_legacy_physics(source.shared().clock.saved());
+        world.install_legacy_physics(source.inspect(|world| world.saved_physics()));
     });
     target.update(|world| world.restore_gameplay_seed(source.inspect(|world| world.gameplay_seed())));
     let archive = TerrainArchive::decode(&terrain).unwrap();

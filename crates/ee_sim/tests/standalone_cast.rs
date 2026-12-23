@@ -6,7 +6,7 @@ use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, Repaire
 use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use ee_sim::world::game_hooks::{GameSession, WorldStore};
-use ee_sim::world::view::{PublishedWorld, WorldRecords};
+use ee_sim::world::view::PublishedWorld;
 use ee_sim::world::{Player, Unit, UnitClass};
 use ee_sim::World;
 
@@ -228,10 +228,7 @@ impl Session {
         header.rts.mNumPlayers = 2;
         header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         if publish {
-            let publication = PublishedWorld::new(
-                WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
-                &world.shared,
-            );
+            let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
             GameSession::publish(&mut world, publication);
         } else {
             world.set_standalone_rate(20, 1.);

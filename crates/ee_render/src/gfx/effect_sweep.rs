@@ -193,7 +193,7 @@ impl PlayerUnitScan for SweepUnits {
 /// so the driver cannot pass a stale manager from a previous game.
 pub fn sweep(world: &ee_sim::world::WorldRead, sim_world: &mut ee_sim::World) {
     let w = mgr::mworld();
-    let Some(m) = (w.current)(world) else { return };
+    let Some(m) = (w.current)(sim_world) else { return };
     let session = m.session();
     let token = EffectScope { graphics: &m.graphics, world, session: &session };
     let tags = [EFSW, EFST, EFMU];
@@ -311,7 +311,7 @@ fn sweep_case(
     }
     token.graphic(g).lend_kind(None);
     for _ in 0..3 {
-        m.update(token.world, (obj::world().tick)(token), sim_world);
+        m.update(token.world, (obj::world().tick)(token, sim_world), sim_world);
     }
     let made = m.find(handle);
     let (mut load, mut repair) = (-1, -1);
@@ -347,12 +347,12 @@ fn sweep_case(
         (w.memory_file_free)(second.context);
     }
     for _ in 0..40 {
-        m.update(token.world, (obj::world().tick)(token), sim_world);
+        m.update(token.world, (obj::world().tick)(token, sim_world), sim_world);
     }
     if handle != 0 {
         m.destroy(handle);
     }
-    m.update(token.world, (obj::world().tick)(token), sim_world);
+    m.update(token.world, (obj::world().tick)(token, sim_world), sim_world);
     let mut words = vec![
         kind.0 as u32,
         row,

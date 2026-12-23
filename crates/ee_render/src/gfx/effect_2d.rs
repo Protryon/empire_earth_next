@@ -302,7 +302,7 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
         (self.tile_blocked)(self.world, x, y)
     }
     fn wind(&mut self) -> Ge3DPoint {
-        crate::gfx::effect_obj::a_wind(self.unit.token, self.call)
+        crate::gfx::effect_obj::a_wind(self.unit.token, self.call, self.world)
     }
     fn create_parts(&mut self, lift: f32) -> EeGfx2DPlace {
         crate::gfx::effect_obj::a_create_parts(self.unit.token, self.call, lift, self.world)
@@ -385,7 +385,7 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
         (self.glow_area)(self.call, self.world)
     }
     fn particle_tick(&mut self, at: Ge3DPoint) -> EeGfxParticleTick {
-        crate::gfx::effect_obj::particle_tick(self.unit.token, self.call, at)
+        crate::gfx::effect_obj::particle_tick(self.unit.token, self.call, at, self.world)
     }
     fn particle_ground(&mut self) -> EeGfxParticleGround<'_> {
         EeGfxParticleGround::Terrain(crate::gfx::effect_reads::terrain(self.world))

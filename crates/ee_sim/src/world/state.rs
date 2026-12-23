@@ -35,8 +35,12 @@ use crate::world::unit_class_upgrade::UnitClassUpgrade;
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Debug)]
 pub struct World {
-    /// Stable RTS record bound at game registration. Standalone worlds have no game record.
-    pub(super) published_rts: Option<super::view::PublishedWorld>,
+    /// The original's `RTSWorld` record.
+    pub rts_record: crate::records::EeRtsWorldFields,
+    /// The original's `EEWorld` record.
+    pub world_record: crate::records::EeWorldFields,
+    /// Set when a game publishes the two records above. Standalone worlds can run without them.
+    pub(super) publication: Option<super::view::Publication>,
     /// The live game's region totals. Standalone maps keep their lazy placement cache separately.
     pub(crate) live_influence: Option<crate::cp::influence::EeCpInfluence>,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
@@ -132,7 +136,6 @@ pub struct World {
     pub(crate) standalone_cinematic: Option<crate::ids::ScenarioManagerId>,
     /// Gameplay time is owned exclusively by this match.
     pub(crate) timing: crate::units::physics_save::ClockState,
-    pub(crate) clock_spare: Option<std::sync::Arc<crate::units::physics_save::ClockState>>,
     /// Results outlive player teardown. A game start resets this archive,
     /// while an open summary can retain its snapshot across a new match.
     pub stats_history: std::sync::Arc<crate::app::statistics::StatsHistory>,
@@ -346,10 +349,11 @@ impl World {
             native_restore: false,
             standalone_cinematic: None,
             timing: Default::default(),
-            clock_spare: None,
             stats_history: Default::default(),
             shared,
-            published_rts: None,
+            rts_record: Default::default(),
+            world_record: Default::default(),
+            publication: None,
             live_influence: None,
             ai_session,
             ai_traces: Default::default(),
@@ -621,7 +625,7 @@ impl World {
     /// Installs an owned [`Player`] into slot `id`, returning any previously stored player in that slot.
     pub fn set_player(&mut self, id: PlayerId, mut player: Box<Player>) -> Option<Box<Player>> {
         player.ai_session = Some(self.ai_session.clone());
-        player.published_rts = self.published_rts.clone();
+        player.publication = self.publication.clone();
         self.name_player(&mut player);
         self.staging_players[id.index()] = None;
         self.players[id.index()].replace(player)
@@ -637,7 +641,7 @@ impl World {
     /// handle.
     pub fn register_unplaced_player(&mut self, mut player: Box<Player>) -> PlayerHandle {
         player.ai_session = Some(self.ai_session.clone());
-        player.published_rts = self.published_rts.clone();
+        player.publication = self.publication.clone();
         let handle = self.name_player(&mut player);
         self.unplaced_players.push(player);
         handle

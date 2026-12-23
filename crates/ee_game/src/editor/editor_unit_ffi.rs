@@ -100,7 +100,7 @@ impl Host<'_> {
 
     fn choice<'w>(&self, player: i32, line: usize, world: &'w ee_sim::World) -> Choice<'w> {
         use crate::tech_tree::objects::{get, player_tree};
-        let player = player_at(&world.shared, player as u32 as usize) as usize;
+        let player = player_at(world, player as u32 as usize) as usize;
         let class = class_at(world, self.unit_type(line));
         let technology = class.map_or(TECH_NONE, |c| c.fields.mTechnology);
         Choice {
@@ -153,7 +153,7 @@ impl Host<'_> {
             return;
         };
         let gate = self.tools.gate.snapshot();
-        let player = player_at(&sim_world.shared, gate.player as u32 as usize);
+        let player = player_at(sim_world, gate.player as u32 as usize);
         ee_sim::units::ghost_make::create_gate(
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
@@ -324,7 +324,7 @@ impl UnitHost for Host<'_> {
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
-            let player = player_at(&world.shared, gate.player as u32 as usize) as u64;
+            let player = player_at(world, gate.player as u32 as usize) as u64;
             ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
         });
     }
