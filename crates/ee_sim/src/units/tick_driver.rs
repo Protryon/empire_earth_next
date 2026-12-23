@@ -236,14 +236,13 @@ impl<'a> TickDriver<'a> {
     /// Each preceding notice may retire the arena. A stale timer cannot
     /// fire on the replacement or consume an interval from its clock.
     fn timer<R: Default>(&self, check: impl FnOnce(&mut crate::World) -> R, sim_world: &mut crate::World) -> R {
-        {
-            let world = &mut *sim_world;
+        self.owner.update_in(sim_world, |world| {
             if std::ptr::eq(world.shared.clock.as_ref(), self.clock) {
                 check(world)
             } else {
                 R::default()
             }
-        }
+        })
     }
 
     /// Immediately after activation, decide whether to query the UI and
@@ -411,7 +410,14 @@ impl<'a> PathStep<'a> {
     pub fn after_weather_connected(self, host: &dyn TickHost) -> AreaCheck<'a> {
         use crate::tech::area_manager::AreaSweep;
         let tick = self.0;
-        host.edit(|world| Self::paths(tick.owner, world));
+        host.edit(|world| {
+            // The host delivers even on an empty path pass. Opening a missing
+            // manager would also deliver inside this edit, consuming notices
+            // queued by that callback before the area clock advances.
+            if world.path_manager.is_some() {
+                Self::paths(tick.owner, world);
+            }
+        });
         let area_due = host.edit(|world| tick.timer(crate::World::area_check_due, world));
         if area_due {
             let mut sweep = AreaSweep::default();
@@ -482,7 +488,7 @@ impl<'a> PlayerUpdate<'a> {
         let owner = self.tick.owner;
         let mut updates = super::player_tick::UnitUpdates::new(roster, self.tick.recording);
         while let Some(phase) = updates.run(owner, sim_world) {
-            phase.prepare(sim_world);
+            owner.update_in(sim_world, |world| phase.prepare(world));
         }
         // Only the capture footer needs the post-callback tick count.
         let result = if self.tick.recording.active() {

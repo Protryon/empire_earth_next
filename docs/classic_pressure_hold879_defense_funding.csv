@@ -1,0 +1,7 @@
+seed,seat,policy,from_ms,through_ms,views,no_land_copper_on,exposed,blocked_steps,blocked_empty,first_block,orders,copper,later,first_order,last_order,food,wood,stone,gold,iron,classes
+879,2,control,4350641,6600032,71,27,27,0,0,,0,0,0,,,0,0,0,0,0,
+879,2,paywatch,4350641,6600032,71,27,27,1311,830,4425083,0,0,0,,,0,0,0,0,0,
+879,2,payburst,4350641,6600032,71,0,0,23,0,4425083,23,23,0,4425083,5891237,900,120,0,690,300,arch03_simple_bowman=3/cav03_horseman=10/inf02_spearman=10
+879,2,paywave,4350641,6600032,71,29,29,1470,843,4425083,8,8,0,4425083,4556411,330,0,0,180,150,cav03_horseman=3/inf02_spearman=5
+879,2,paywage,4350641,6600032,71,1,1,1250,27,4425083,28,28,0,4425083,6111827,930,120,0,450,570,arch03_simple_bowman=3/cav03_horseman=6/inf02_spearman=17/inf03_maceman=2
+879,2,payready,4350641,6600032,71,0,0,26,0,4425083,18,18,0,4425083,4865237,780,0,0,480,300,cav03_horseman=8/inf02_spearman=10

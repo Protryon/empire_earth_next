@@ -601,3 +601,22 @@ fn shared_store_uses_ee_config() {
     test_set_env("EE_CONFIG", "");
     crate::plat_core::test_remove_dir(dir);
 }
+
+#[test]
+fn a_block_of_switches_keeps_its_order_and_any_name() {
+    let path = std::env::temp_dir().join(format!("ee_config_switches_{}.yaml", std::process::id()));
+    std::fs::write(&path, "a: 1\nmods:\n  Old: on\n  Second: off\n").unwrap();
+    let name = path.to_str().unwrap().as_bytes().to_vec();
+    let mut store = Store::load(name.clone());
+    let entry = |key: &str, value: &str| (key.as_bytes().to_vec(), value.as_bytes().to_vec());
+    assert_eq!(store.values(b"mods"), [entry("Old", "on"), entry("Second", "off")]);
+    assert!(store.values(b"none").is_empty());
+    let switches = [("Ages 1.2: more", true), ("Second", false), ("# Old", true)];
+    let switches: Vec<_> = switches.iter().map(|(key, on)| (key.as_bytes().to_vec(), *on)).collect();
+    assert!(store.replace_switches(b"mods", &switches));
+    let mut read = Store::load(name);
+    let expected = [entry("Ages 1.2: more", "true"), entry("Second", "false"), entry("# Old", "true")];
+    assert_eq!(read.values(b"mods"), expected);
+    assert_eq!(read.get(b"", b"a").unwrap(), b"1");
+    std::fs::remove_file(path).unwrap();
+}

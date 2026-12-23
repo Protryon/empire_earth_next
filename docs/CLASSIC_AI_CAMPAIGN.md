@@ -1,5 +1,34 @@
 # Classic AI campaign
 
+## Attacking a working mine
+
+The [raid records](CLASSIC_MINE_RAIDS.md) found only two open
+mines with visible crews in 56 departures. Classic was already
+heading there in both cases. Sending parties to remembered
+crews reduced kills of current and recent miners from 28 to
+19. Giving a nearby miner priority during a fight turned one
+stalemate into an 85-minute win. It also delayed two wins.
+Keep the ordinary targets while checking more maps.
+
+## Defenders during an age advance
+
+In nine towns under attack, [paying for reinforcements](CLASSIC_DEFENSE_FUNDING.md)
+out of the next age's reserve halved the observations without
+land troops and prevented 168 citizen combat deaths in total.
+One town lost 92 workers relative to the control and missed
+Bronze. A single purchase can fit recent income while a string
+of them exhausts the metal supply. Keep the reserve for now.
+
+## Holding part of a raid at home
+
+When the army [sent 14 of 16 soldiers](CLASSIC_RAID_GUARD.md)
+while fighting at home, the next party left five seconds after
+the first disbanded. Holding more soldiers delayed that town's
+defeat. In four other full replays, sending half after a recent
+hit on a nearby worker saved 40 citizens in combat. One map
+accounted for the gain. Waiting for every group to finish
+moving also let enemy workers escape.
+
 ## Two berry bushes at one drop site
 
 Classic [checks every bush in a resource group](CLASSIC_SHARED_FORAGE.md).

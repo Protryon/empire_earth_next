@@ -1917,8 +1917,7 @@ pub mod game {
         // utility note alive through all callbacks and drop it outside the borrow.
         let mut pending = None;
         loop {
-            let (update, movement) = {
-                let world = &mut *sim_world;
+            let next = owner.update_in(sim_world, |world| {
                 let mut step = UnitStep::for_tick(world, unit);
                 let (update, movement) = match pending.take() {
                     Some(update) => (update, TileMove::Snapped),
@@ -1931,9 +1930,13 @@ pub mod game {
                     }
                     let tile = update.tile;
                     update.capture_result(step.world, unit);
-                    return tile;
+                    return Err(tile);
                 }
-                (update, movement)
+                Ok((update, movement))
+            });
+            let (update, movement) = match next {
+                Ok(next) => next,
+                Err(tile) => return tile,
             };
             match movement {
                 TileMove::Transform => {

@@ -31,7 +31,7 @@ pub(super) trait UnitTransition {
     {
         use ControlFlow::{Break, Continue};
         loop {
-            let (last, finished) = match self.advance(sim_world) {
+            let (last, finished) = match owner.update_in(sim_world, |world| self.advance(world)) {
                 Break(result) => return result,
                 Continue(Pause::Release(last)) => (last, None),
                 Continue(Pause::ReleaseLast(last, out)) => (last, Some(out)),

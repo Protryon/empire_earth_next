@@ -3,5 +3,7 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    std::process::exit(ee_game::run_aoc(&args));
+    let code = ee_game::run_aoc(&args);
+    ee_game::restart::start_again();
+    std::process::exit(code);
 }

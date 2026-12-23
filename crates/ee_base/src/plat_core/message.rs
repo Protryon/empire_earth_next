@@ -183,8 +183,15 @@ mod imp {
         if file.try_lock().is_err() {
             return false;
         }
-        std::mem::forget(file); // kept open (and locked) for the process's lifetime
+        // kept open (and locked) until the game lets go of it
+        *INSTANCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(file);
         true
+    }
+
+    static INSTANCE: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
+
+    pub fn release_instance() {
+        INSTANCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
     }
 }
 
@@ -198,6 +205,12 @@ pub fn system_language_id() -> u16 {
 #[cfg(unix)]
 pub fn single_instance(name: &CStr) -> bool {
     imp::single_instance(name)
+}
+
+/// Lets go of the name [`single_instance`] claimed, for the copy of the game that starts next.
+#[cfg(unix)]
+pub fn release_instance() {
+    imp::release_instance();
 }
 
 /// A modal message to the user (the installed handler's box, stderr without one; never a box in EE-SIM).
@@ -350,6 +363,9 @@ mod tests {
         fn single_instance_locks_a_file() {
             let _guard = crate::plat_core::test_globals();
             let name = std::ffi::CString::new(format!("ee_plat_core_test_{}", std::process::id())).unwrap();
+            assert!(imp::single_instance(&name));
+            assert!(!imp::single_instance(&name));
+            imp::release_instance();
             assert!(imp::single_instance(&name));
         }
     }

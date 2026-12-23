@@ -1295,7 +1295,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64, sim_wor
     let mut stage = Stage::Begin;
     let mut note = None;
     loop {
-        let pause = (|world: &mut crate::World| {
+        let pause = owner.update_in(sim_world, |world| {
             let deposit = match stage {
                 Stage::Begin => {
                     let load = uu::UuView(uu::unit_record(world, unit));
@@ -1323,7 +1323,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64, sim_wor
             }
             credit.finish(world, container, unit);
             None
-        })(sim_world);
+        });
         stage = match pause {
             None => {
                 note.expect("a begun deposit").resume(sim_world);
