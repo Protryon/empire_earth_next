@@ -6,7 +6,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::hud::hud_direct::resource_string;
-use crate::hud::main_form::*;
 
 /// `kFormSplash`, its `kSplashLoadLabel` (ee/EEUIManager.h).
 const FORM_SPLASH: u32 = 23;
@@ -19,7 +18,7 @@ pub(crate) fn show_epoch_name(sim_world: &ee_sim::World) {
         Some(i64::from(sim_world.tech().tree_fields(tree).mEpochNameID))
     });
     if let Some(id) = id {
-        crate::iced_ui::hud_model::record_label(EE_SCREENS_MF_CTL_TITLE, resource_string(id).unwrap_or(b""));
+        crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_TITLE, resource_string(id).unwrap_or(b""));
     }
 }
 

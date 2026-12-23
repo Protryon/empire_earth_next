@@ -1,6 +1,7 @@
 //! Main game events from the HUD, hot keys and posted requests.
 //! Actions run on the originating form and borrow the world held for the event.
 
+use crate::hud::main_form::{ClockMode, HotKeyMode};
 use crate::hud::main_group::Behavior;
 use crate::input::mouse_modes::MouseMode;
 
@@ -207,7 +208,7 @@ pub trait MainGameHost {
     fn in_editor(&mut self) -> bool;
     fn has_player(&mut self, world: &ee_sim::World) -> bool;
     fn airport_selected(&mut self, world: &ee_sim::World) -> bool;
-    fn hot_key_mode(&mut self, world: &ee_sim::World) -> u32;
+    fn hot_key_mode(&mut self, world: &ee_sim::World) -> HotKeyMode;
     fn hidden_mode(&mut self, world: &ee_sim::World) -> u32;
     fn camera_mode(&mut self, world: &ee_sim::World) -> u32;
     fn speed_locked(&mut self, world: &ee_sim::World) -> bool;
@@ -228,8 +229,8 @@ pub trait MainGameHost {
     fn set_current_group(&mut self, group: u32);
     fn set_entity_group(&mut self, group: u32, world: &mut ee_sim::World);
 
-    fn clock_mode(&mut self) -> u32;
-    fn set_clock_mode(&mut self, mode: u32);
+    fn clock_mode(&mut self) -> ClockMode;
+    fn set_clock_mode(&mut self, mode: ClockMode);
     /// The nine command buttons' commands of the selected unit.
     fn selected_command(&mut self, index: u32, world: &mut ee_sim::World) -> u32;
     fn close_behaviors(&mut self);
@@ -404,7 +405,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         MainGameEvent::EnterEditor => {
             if hosts_game(h, sim_world)
                 && !h.is_multiplayer(sim_world)
-                && (h.in_editor() || h.hot_key_mode(sim_world) > 0)
+                && (h.in_editor() || h.hot_key_mode(sim_world) != HotKeyMode::First)
             {
                 result = h.enter_editor(sim_world);
             }
@@ -429,9 +430,9 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         }
         MainGameEvent::ToggleClock => {
             let next = match h.clock_mode() {
-                1 => 2,
-                2 => 0,
-                _ => 1,
+                ClockMode::GameTime => ClockMode::FrameRate,
+                ClockMode::FrameRate => ClockMode::Hidden,
+                ClockMode::Hidden => ClockMode::GameTime,
             };
             h.set_clock_mode(next);
         }

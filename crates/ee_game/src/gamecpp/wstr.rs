@@ -94,7 +94,7 @@ impl Drop for WStr {
 }
 impl WStr {
     fn of(obj: WideText) -> WStr {
-        WStr(super::global_objects::WIDE.insert(obj))
+        WStr(super::global_objects::new_wide(obj))
     }
     /// An empty text.
     pub(crate) fn new() -> WStr {
@@ -138,12 +138,12 @@ pub(crate) mod narrow {
     pub(crate) struct NStr(pub P);
     impl Drop for NStr {
         fn drop(&mut self) {
-            super::super::global_objects::NARROW.remove(self.0);
+            super::super::global_objects::delete_narrow(self.0);
         }
     }
     impl NStr {
         pub(crate) fn new() -> NStr {
-            NStr(super::super::global_objects::NARROW.insert(ByteText::new()))
+            NStr(super::super::global_objects::new_narrow())
         }
     }
 

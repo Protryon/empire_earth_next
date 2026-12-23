@@ -221,8 +221,8 @@ fn ambient_weather_retires_only_installed_storms_and_can_be_reenabled() {
     assert_eq!(
         s.owner.update(World::take_outputs).unwrap(),
         [
-            ScenarioWeather(WeatherProjection { manager: 1, enabled: false, removed: vec![33, 11] }),
-            ScenarioWeather(WeatherProjection { manager: 1, enabled: true, removed: vec![] }),
+            ScenarioWeather(WeatherProjection { manager: 1, enabled: false, removed: vec![33, 11], visuals: vec![] }),
+            ScenarioWeather(WeatherProjection { manager: 1, enabled: true, removed: vec![], visuals: vec![] }),
         ]
     );
     s.owner.inspect(|world| {

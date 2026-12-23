@@ -184,9 +184,9 @@ fn replays_the_cpp_golden() {
                         name,
                     );
                     s = match plan.name {
-                        1 => "Up".to_string(),
-                        0 => format!("S{}", 3000 + class),
-                        _ => format!("S{name}"),
+                        TechName::Upgrade => "Up".to_string(),
+                        TechName::Class => format!("S{}", 3000 + class),
+                        TechName::Node => format!("S{name}"),
                     };
                     s += ": ";
                     if plan.power {
@@ -211,7 +211,7 @@ fn replays_the_cpp_golden() {
                 if let Some(mode) = command_mode(Command::from_button(button)) {
                     if let Some(shape) = mode.pointer {
                         locked = true;
-                        pointer = shape;
+                        pointer = shape as i32;
                     }
                     out.push(format!("  uistate {}", crate::hud::main_form::golden::mode_state(mode.mode)));
                     out.push("  mode 244 1".into());

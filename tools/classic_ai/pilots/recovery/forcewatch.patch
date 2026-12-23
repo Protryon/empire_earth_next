@@ -1,0 +1,63 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4701,4 +4701,55 @@
+ end
+
++-- Sample the land production line after the ordinary orders.
++-- Include both requested classes and affordable alternatives.
++local function alternatives(view, memory)
++    if view.era < ERA.copper or not U.hire_for_jobs(memory) or view.army_count > 24
++        or view.time % 15000 >= 1000 or G.over_share(730) then return end
++    local um = U.state(memory)
++    local reserve, goal = U.reserve_share(view, memory)
++    local queued = U.military_in_production_now(view)
++    local cost_keys = {"food", "wood", "stone", "gold", "iron"}
++    local function fmt(t)
++        local row = {}
++        for i, name in ipairs(cost_keys) do row[i] = t and t[name] or 0 end
++        return table.concat(row, "/")
++    end
++    local picks = {}
++    local seen = {}
++    local function inspect(name)
++        if seen[name] then return end
++        seen[name] = true
++        local c = cls(name)
++        if c.domain ~= "land" or c.category ~= "soldier" or not favorite_land_ok(name) then return end
++        local t = U.class_tech(view, name)
++        if not t or t.obsolete then return end
++        local now = ai.techs{id=t.id}[1]
++        local cost = U.cost(name)
++        local budget = U.can_afford(view, memory, cost, 1, name)
++        local free = 0
++        local prod = U.producers(view, name, true)
++        for _, u in ipairs(prod) do
++            if u.queue == 0 then free = free + 1 end
++        end
++        local count = um.waiting[name] or 0
++        picks[#picks+1] = table.concat({name, count, #prod, free, now and now.producible and 1 or 0,
++            now and now.affordable and 1 or 0, budget and 1 or 0, fmt(cost)}, ":")
++    end
++    for _, kind in ipairs(ai.keys(um.waiting)) do
++        if um.waiting[kind] > 0 then inspect(kind) end
++    end
++    local choices = candidate_classes(view, 5)
++    for _, kind in ipairs(ai.keys(choices)) do
++        for _, name in ipairs(choices[kind]) do inspect(name) end
++    end
++    print(string.format("classic_lua forces.supply epoch=%d size=%d queued=%d threat=%d strength=%d share=%d"
++        .. " goal=%s stock=%s rate=%s options=%d", view.epoch, view.army_count, queued, view.threat_strength,
++        view.army_strength, reserve, fmt(goal), fmt(view.stock), fmt(view.income), #picks))
++    for i = 1, #picks, 3 do
++        print(string.format("classic_lua forces.options start=%d choices=%s", i,
++            table.concat(picks, ",", i, math.min(i + 2, #picks))))
++    end
++end
++
+ function M.step(view, memory)
+     local a = army(memory)
+@@ -4803,3 +4854,4 @@
+     end
+     guard_rest(view, memory, a)
++    alternatives(view, memory)
+ end

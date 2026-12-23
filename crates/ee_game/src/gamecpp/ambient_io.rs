@@ -178,12 +178,11 @@ impl AmbientHost for AmbientIoHost<'_> {
     }
 }
 
-fn with_game<R>(body: impl FnOnce(&mut EeAppAmbientFields, &mut EeAppAmbientCounts, &mut AmbientIoHost) -> R) -> R {
+fn with_game<R>(body: impl FnOnce(&mut EeAppAmbientFields, &mut AmbientIoHost) -> R) -> R {
     let mut h = manager();
-    let (mut mm, mut cc) = (h.fields, h.mAnalyzer);
-    let r = body(&mut mm, &mut cc, &mut AmbientIoHost(&mut h, None, 0.0));
-    h.fields = mm;
-    h.mAnalyzer = cc;
+    let mut fields = h.fields;
+    let r = body(&mut fields, &mut AmbientIoHost(&mut h, None, 0.0));
+    h.fields = fields;
     r
 }
 
@@ -236,7 +235,7 @@ pub fn is_attacker(goal_kind: Option<i64>, k: &EeUnitsUnitClassFields, era: Opti
 
 /// `EEAmbientWorldAnalyzer::CountUnit`: a visible unit counted (citizens, farms, goats, eagles, attackers), and an
 /// enemy bomber over one of the local player's towns (from the atomic epochs on) as an air raider.
-fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
+pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
     let k =
         crate::gamecpp::records::with_class(crate::gamecpp::records::unit_class(u, sim_world), |c| c.fields, sim_world);
     count_class(c, &k);
@@ -279,7 +278,7 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
 }
 
 /// `CountTree`: a visible wood resource counted as a tree.
-fn count_tree(_owner: &crate::sim_world::WorldCell, c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
+pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
     super::records::read_unit_in(
         super::records::UnitKey::Handle(u),
         |world, unit| {
@@ -305,19 +304,14 @@ fn count_tree(_owner: &crate::sim_world::WorldCell, c: &mut EeAppAmbientCounts, 
 #[allow(non_snake_case)]
 struct AmbientHead {
     fields: EeAppAmbientFields,
-    mAnalyzer: EeAppAmbientCounts,
     mRandom: LcgRandom,
     mSounds: Vec<SoundM>,
 }
 
 impl Default for AmbientHead {
     fn default() -> Self {
-        let mut counts = EeAppAmbientCounts::default();
-        ambient::clear(&mut counts);
-        counts.mForestType = 0;
         Self {
             fields: Default::default(),
-            mAnalyzer: counts,
             mRandom: LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 },
             mSounds: Vec::new(),
         }
@@ -332,15 +326,6 @@ pub(crate) fn init_game() {
     *manager() = AmbientHead::default();
 }
 
-/// The game's analyzer's count of a complex unit (its class's kind) and of a tree (FillRenderLists' ambient frame).
-pub fn game_count_unit(unit: P, sim_world: &ee_sim::World) {
-    count_unit(&mut manager().mAnalyzer, unit, sim_world);
-}
-
-pub fn game_count_tree(owner: &crate::sim_world::WorldCell, unit: P, sim_world: &ee_sim::World) {
-    count_tree(owner, &mut manager().mAnalyzer, unit, sim_world);
-}
-
 /// `gAmbientSoundManager.ClearSounds()`.
 pub fn game_clear_sounds() {
     manager().mSounds.clear();
@@ -348,7 +333,7 @@ pub fn game_clear_sounds() {
 
 /// `gAmbientSoundManager.SetEnabled(enabled)`.
 pub fn game_set_enabled(enabled: bool) {
-    with_game(|m, _c, h| ambient::set_enabled(m, h, enabled));
+    with_game(|m, h| ambient::set_enabled(m, h, enabled));
 }
 
 /// `gAmbientSoundManager.SetEnabled(gAmbientSoundEnabled)` (the preferences' check box).
@@ -358,12 +343,12 @@ pub fn game_set_enabled_by_preference() {
 
 /// `gAmbientSoundManager.StopSounds()`.
 pub fn game_stop_sounds() {
-    with_game(|_m, _c, h| ambient::stop_sounds(h));
+    with_game(|_, h| ambient::stop_sounds(h));
 }
 
 /// `gAmbientSoundManager.Pause()`: every sound stopped, the manager paused.
 pub fn game_pause() {
-    with_game(|m, _c, h| ambient::pause(m, h));
+    with_game(|m, h| ambient::pause(m, h));
 }
 
 /// The render objects' frame (`++mFrameCount`), then whether an update is due (`IsUpdateDue`: the frame reached,
@@ -374,10 +359,11 @@ pub fn game_count_frame() -> bool {
     f.mFrameCount >= f.mNextUpdateFrame && f.mIsEnabled && !f.mIsPaused
 }
 
-/// `gAmbientSoundManager.Update()`: one ambient update (the render objects' frame, when one is due).
-pub fn game_update(sim_world: &ee_sim::World) {
+/// `gAmbientSoundManager.Update()`: one ambient update from what the frame counted (the render objects' frame, when one
+/// is due).
+pub fn game_update(counts: &EeAppAmbientCounts, sim_world: &ee_sim::World) {
     let terrain = super::map::terrain_in(sim_world);
-    with_game(|m, counts, host| {
+    with_game(|m, host| {
         ambient::update(m, counts, &mut AmbientIoHost(host.0, Some(terrain), sim_world.world_record.mTimeOfDay))
     });
 }

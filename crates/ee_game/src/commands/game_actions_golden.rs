@@ -225,8 +225,6 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
         24 => ActionKind::LoadText,
         25 => ActionKind::EditorPaint,
         26 => ActionKind::EditorWhole,
-        27 => ActionKind::EditorUndo,
-        28 => ActionKind::EditorRedo,
         other => panic!("unknown reference action {other}"),
     };
     let mut r = EeScreensGaFields::zeroed(kind);

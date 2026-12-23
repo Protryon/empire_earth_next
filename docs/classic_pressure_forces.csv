@@ -1,0 +1,4 @@
+seed,seat,start_ms,end_ms,checks,no_training,threatened,requested_in_stock,requested_in_budget,alternative,all_gold,weak,first_ms,size,requests,stock,goal,choices,available
+914,1,5400638,9000017,151,98,46,97,0,1,0,0,,,,,,,
+922,1,5400638,9000017,214,128,97,118,0,5,2,5,8235134,4,73,8270/10175/1287/54/1,0/0/0/0/0,inf05_pilum/arch05_composite_bow,arch05_composite_bow=5/cav05_cataphract=1/cav05_persian_cavalry=1/inf05_pilum=5
+928,1,5400638,9000017,220,161,144,134,0,92,92,92,7065494,1,181,4126/4223/12/1200/1733,3168/0/0/1650/1650,inf04_short_sword/inf04_phalanx,inf04_phalanx=92/inf04_short_sword=92

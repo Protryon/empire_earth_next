@@ -9,21 +9,11 @@
 use crate::hud::command_panel::*;
 use crate::hud::main_group::*;
 use crate::hud::status_button::{CommandTarget, Research, TRADES};
+use crate::iced_ui::hud::{CTL_ACTION_FIRST, CTL_RALLY_ATOMIC, CTL_RALLY_BOMBER, CTL_RALLY_FIGHTER};
 use crate::iced_ui::hud_model::bind_command;
 use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, EeScreensShimULongOut};
 use crate::ui_runtime::cpp_events::ScreenEvent;
-use crate::ui_runtime::ui_ids::EEMainGameControl;
-
-/// `kMainGameActionButton1`: the stop button's control.
-pub(crate) const EE_SCREENS_MGC_ACTION_BUTTON1: u32 = EEMainGameControl::kMainGameActionButton1 as u32;
-/// The timed rally buttons (`kMainGameTimedFighterRally`, `kMainGameTimedBomberRally`,
-/// `kMainGameTimedAtomicBomberRally`).
-pub(crate) const EE_SCREENS_MGC_TIMED_RALLIES: [u32; 3] = [
-    EEMainGameControl::kMainGameTimedFighterRally as u32,
-    EEMainGameControl::kMainGameTimedBomberRally as u32,
-    EEMainGameControl::kMainGameTimedAtomicBomberRally as u32,
-];
 
 /// The unit's complex unit's behavior, asked in the order of the faces.
 pub(crate) fn behavior(c: &mut impl Cpp, unit: PanelUnit, world: &ee_sim::World) -> Option<Behavior> {
@@ -104,7 +94,7 @@ pub(crate) fn show_commands(
     for control in (0x6e..0xce).chain(0x4e..0x57) {
         c.mg_hide(group, control);
     }
-    for control in EE_SCREENS_MGC_TIMED_RALLIES {
+    for control in [CTL_RALLY_FIGHTER, CTL_RALLY_BOMBER, CTL_RALLY_ATOMIC] {
         c.mg_hide(group, control);
     }
     let local = c.mg_current_player(sim_world);
@@ -126,8 +116,8 @@ pub(crate) fn show_commands(
         return;
     }
     let mode = c.mg_mode(group);
-    view.mode = mode as _;
-    if mode == 1 || mode == 3 {
+    view.mode = mode;
+    if mode.commands() {
         let powers = c.mg_rally_powers(player, unit, sim_world);
         view.fanatic = powers.fanaticism;
         view.jit = powers.jit;
@@ -140,7 +130,7 @@ pub(crate) fn show_commands(
         let mut position = |o: usize| if o != 0 { c.mg_object_position(o) as _ } else { 0 };
         view.fanatic_position = position(objects[0]);
         view.jit_positions = [position(objects[1]), position(objects[2])];
-    } else if mode == 4 {
+    } else if mode == PanelMode::Market {
         for (position, trade) in view.trade_positions.iter_mut().zip(TRADES) {
             let object = c.mg_button_object(Command::Trade(trade).button());
             *position = c.mg_object_position(object) as _;
@@ -151,7 +141,7 @@ pub(crate) fn show_commands(
     }
     let mut research = Vec::new();
     let mut nodes = Vec::new();
-    if mode == 2 || mode == 3 {
+    if mode.research() {
         let count = c.mg_research_count(unit, sim_world);
         for m in 0..count {
             let technology = c.mg_research_tech(unit, m, sim_world);
@@ -180,8 +170,8 @@ pub(crate) fn show_commands(
                 continue;
             }
             PanelAction::Stop => {
-                bind_command(EE_SCREENS_MGC_ACTION_BUTTON1, CommandTarget::Command(Command::Stop));
-                c.mg_show(group, EE_SCREENS_MGC_ACTION_BUTTON1);
+                bind_command(CTL_ACTION_FIRST, CommandTarget::Command(Command::Stop));
+                c.mg_show(group, CTL_ACTION_FIRST);
                 continue;
             }
             PanelAction::Research(m) => m,

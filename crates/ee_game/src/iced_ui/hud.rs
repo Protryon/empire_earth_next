@@ -39,7 +39,7 @@ use crate::menu::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
 /// The main game form id (`dbuiforms.csv`, `scott_main_game_form`).
 pub const FORM_MAIN_GAME: u32 = 11;
 
-// Toolkit control indices (`dbuicontrols.csv` `mFormIndex` on form 11 / `EEMainGameControl`).
+// Toolkit control indices (`dbuicontrols.csv` `mFormIndex` on form 11 ).
 pub const CTL_DIPLOMACY: u32 = 0;
 pub const CTL_CHAT: u32 = 2;
 pub const CTL_OPTIONS: u32 = 3;
@@ -51,6 +51,8 @@ pub const CTL_GOLD: u32 = 9;
 pub const CTL_IRON: u32 = 10;
 pub const CTL_HELP_INFO: u32 = 12;
 pub const CTL_WIN_LOSE: u32 = 13;
+/// The five wonder countdowns.
+pub const CTL_WONDER_FIRST: u32 = 14;
 pub const CTL_POPULATION: u32 = 24;
 pub const CTL_TITLE: u32 = 25;
 pub const CTL_MINIMAP: u32 = 26;
@@ -73,20 +75,20 @@ pub const CTL_ACTION_COUNT: usize = 9;
 pub const CTL_CIV_NAME: u32 = 100;
 pub use super::hud_model::chat::Line as ChatLine;
 pub const CTL_CHAT_LINE_FIRST: u32 = 101;
-pub const CTL_CHAT_LINE_COUNT: usize = 7;
+pub const CTL_CHAT_LINE_COUNT: usize = crate::hud::main_form::CHAT_LINES;
 pub const CTL_GAME_CLOCK: u32 = 108;
 pub const CTL_BRIEFING: u32 = 109;
 pub const CTL_IDLE_CITIZEN: u32 = 206;
 pub const CTL_IDLE_MILITARY: u32 = 207;
-const CTL_RALLY_FIGHTER: u32 = 208;
-const CTL_RALLY_BOMBER: u32 = 209;
-const CTL_RALLY_ATOMIC: u32 = 210;
+pub const CTL_RALLY_FIGHTER: u32 = 208;
+pub const CTL_RALLY_BOMBER: u32 = 209;
+pub const CTL_RALLY_ATOMIC: u32 = 210;
 pub const CTL_CONTROL_GROUP_FIRST: u32 = 212;
 pub const CTL_CONTROL_GROUP_COUNT: usize = 10;
 pub const CTL_UNIT_ICON_BAR: u32 = 222;
-pub const CTL_DIALOG_MESSAGE: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE;
+pub const CTL_DIALOG_MESSAGE: u32 = 211;
 pub use super::hud_model::dialog::Frame as DialogFrame;
-pub const CTL_DIALOG_PORTRAIT: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT;
+pub const CTL_DIALOG_PORTRAIT: u32 = 223;
 pub const CTL_HIDDEN_UNITS: u32 = 225;
 pub const CTL_MINIMAP_FLARE: u32 = 227;
 const CTL_BEHAVIOR_STAND_GROUND: u32 = 228;
@@ -98,6 +100,8 @@ const CTL_FORMATION_LAST: u32 = 243;
 pub const CTL_LARGE_CIV_BUILDER_ALERT: u32 = 234;
 pub const CTL_LARGE_SCEN_BRIEFING_ALERT: u32 = 235;
 pub const CTL_CANCEL_UI_MODE: u32 = 244;
+/// The eight lag icons, player 8 first.
+pub const CTL_LAG_ICON_FIRST: u32 = 245;
 pub const CTL_PREV_MESSAGES: u32 = 253;
 
 // Background IDs (`dbuiback.csv` `mBackgroundID` on form 11).
@@ -1967,8 +1971,7 @@ pub(crate) fn model_button(slot: u32) -> bool {
 
 /// RefreshStatus visits player 1 through 8 in descending slot order.
 pub(crate) fn is_lag_icon(slot: u32) -> bool {
-    let first = crate::hud::main_form::EE_SCREENS_MF_CTL_LAG_LAST;
-    (first..first + 8).contains(&slot)
+    (CTL_LAG_ICON_FIRST..CTL_LAG_ICON_FIRST + 8).contains(&slot)
 }
 
 /// Form 11's help, countdowns, result and clock use the database's mFitRectToText.

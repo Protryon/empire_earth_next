@@ -210,9 +210,6 @@ pub struct EeGameStateFields {
     pub mRevealMap: bool,
     /// `Create`: the map's size * 0.5, z 0 (the loader's camera centre)
     pub mMapCenter: m::Ge3DPoint,
-    /// the state's read-write lock (TSLockable's until LLE/UI round 13): made by the first Init, freed by the
-    /// destructor (gamecpp state.rs); the loader writes under it, the world's setup reads
-    pub mLock: usize,
 }
 
 /// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
@@ -329,7 +326,6 @@ impl Default for EeGameStateFields {
             mB501: false,
             mRevealMap: false,
             mMapCenter: m::Ge3DPoint::default(),
-            mLock: 0,
         }
     }
 }
