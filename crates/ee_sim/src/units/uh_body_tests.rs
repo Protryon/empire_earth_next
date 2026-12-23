@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{GoalId, UnitHandle};
+use crate::ids::{CalamityClassHandle, GoalId, UnitHandle};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -89,7 +89,7 @@ impl UhHost for Mock {
         }
         self.rust.push("node_calamity");
         (node == 50).then_some(crate::tech::calamity_class::ClassSnapshot {
-            handle: 51,
+            handle: Some(CalamityClassHandle::fixture(51)),
             kind: 6,
             cast_by_all: true,
             ..Default::default()

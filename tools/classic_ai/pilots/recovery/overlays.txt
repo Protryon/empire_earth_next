@@ -624,3 +624,12 @@ capassign caproom +
 capmatch capassign +
 capready - civ@855379d01a +
 capshortcrew - civ@cede6555d2 +capready
+returnleg postcenter +
+returntown returnleg +
+returnfight postcenter +
+returnpack postcenter +
+returnwatch postcenter +
+legtrace returnleg +returnwatch
+towntrace returntown +returnwatch
+turncopper postcenter +
+capdirect capready +

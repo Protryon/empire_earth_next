@@ -593,7 +593,7 @@ fn reset_records(world: &mut crate::World, player: PlayerHandle) -> Option<super
     let limit = world.data.entry(WORLD_GATHERERS_MAX).mLongValue;
     let pl = world.player_by_handle_mut(player)?;
     super::player::reset_fields(&mut pl.fields, starting, limit);
-    pl.objects.mHealedUnitSet = super::player_objects::UnitSetHandle::NONE;
+    pl.objects.mHealedUnitSet = None;
     super::player_events::EventBatch::reset(pl)
 }
 
@@ -2169,10 +2169,11 @@ pub mod game {
     }
 
     pub(crate) use super::CreateTechTree;
+    use crate::ids::UnitSetHandle;
     struct CamouflageUnits;
     impl PlayerQuery for CamouflageUnits {
-        type Output = u64;
-        fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> u64 {
+        type Output = Option<UnitSetHandle>;
+        fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> Self::Output {
             // The power table also has entries for unloaded slots.
             let id = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
             let index = (id - crate::tech::civ::POWER_FIRST) as usize;
@@ -2180,12 +2181,12 @@ pub mod game {
                 .civ
                 .powers
                 .get(index)
-                .map_or(0, |power| crate::app::unit_sets::set_handle_in(w, power.mUnitSet as u32 as usize))
+                .and_then(|power| crate::app::unit_sets::set_handle_in(w, power.mUnitSet as u32 as usize))
         }
     }
     struct CamouflageMember {
         unit: u64,
-        set: u64,
+        set: Option<UnitSetHandle>,
         on: bool,
     }
     impl PlayerQuery for CamouflageMember {
@@ -2215,7 +2216,7 @@ pub mod game {
         type Output = ();
         fn apply_in(self, world: &mut crate::World) {
             let set = CamouflageUnits.read(world, Some(self.player));
-            if set == 0 {
+            if set.is_none() {
                 return;
             }
             let timer = self.on.then(|| world.data.entry(WORLD_CAMOUFLAGE_TIMING).mLongValue as u32);
@@ -2239,10 +2240,14 @@ pub mod game {
         ($($ty:tt)+) => {
             impl PlayerBodyHost for $($ty)+ {
                 fn delete_town(&mut self, town: u64, sim_world: &mut crate::World) {
-                    crate::cp::town_game::delete_town_in(self.world_owner(), town, sim_world);
+                    if let Some(town) = crate::ids::TownHandle::from_u64(town) {
+                        crate::cp::town_game::delete_town_in(self.world_owner(), town, sim_world);
+                    }
                 }
                 fn delete_herd(&mut self, herd: u64, sim_world: &mut crate::World) {
-                    crate::cp::herd_game::delete_herd_in(self.world_owner(), herd, sim_world);
+                    if let Some(herd) = crate::ids::HerdHandle::from_u64(herd) {
+                        crate::cp::herd_game::delete_herd_in(self.world_owner(), herd, sim_world);
+                    }
                 }
                 fn swap_player_lists(&mut self, swap: PlayerListSwap, sim_world: &mut crate::World) {
                     self.drain_lists([player_lists::ListEdit::Swap(swap)], sim_world);
@@ -2256,7 +2261,9 @@ pub mod game {
                     self.deliver_events(player_events::EventBatch::clear(player,owned), None, sim_world);
                 }
                 fn herd_repair(&mut self, herd: u64, version: (u32, u32), sim_world: &mut crate::World) {
-                    crate::cp::herd_game::repair_pointers_in(self.world_owner(), herd, version, sim_world);
+                    if let Some(herd) = crate::ids::HerdHandle::from_u64(herd) {
+                        crate::cp::herd_game::repair_pointers_in(self.world_owner(), herd, version, sim_world);
+                    }
                 }
                 fn register_herds(&mut self, player: PlayerHandle, sim_world: &mut crate::World) {
                     use crate::units::player_areas::{Areas,AreaKind};
@@ -2345,10 +2352,11 @@ pub mod game {
     pub(crate) fn ee_units_player_units_swapped(
         owner: &dyn crate::world::game_hooks::GameWorld,
         player: PlayerHandle,
-        swaps: &[(u64, u64)],
+        swaps: &[(UnitHandle, UnitHandle)],
         sim_world: &mut crate::World,
     ) {
-        units_swapped(&mut GameGroups::for_owner(owner), player, swaps, sim_world)
+        let swaps: Vec<_> = swaps.iter().map(|&(old, new)| (old.raw_u64(), new.raw_u64())).collect();
+        units_swapped(&mut GameGroups::for_owner(owner), player, &swaps, sim_world)
     }
 }
 

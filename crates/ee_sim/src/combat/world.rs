@@ -1069,24 +1069,9 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
     ) {
         let game = &mut crate::units::uc_body::game::Game::for_owner(self.action_session());
         if turret {
-            crate::units::uc_create::launch_from_turret(
-                game,
-                self.combat_class(),
-                UnitHandle::opt_u64(unit),
-                UnitHandle::opt_u64(target),
-                point,
-                sim_world,
-            );
+            crate::units::uc_create::launch_from_turret(game, self.combat_class(), unit, target, point, sim_world);
         } else {
-            crate::units::uc_create::launch_shot(
-                game,
-                self.combat_class(),
-                UnitHandle::opt_u64(unit),
-                UnitHandle::opt_u64(target),
-                point,
-                0,
-                sim_world,
-            );
+            crate::units::uc_create::launch_shot(game, self.combat_class(), unit, target, point, None, sim_world);
         }
     }
     fn idle(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {

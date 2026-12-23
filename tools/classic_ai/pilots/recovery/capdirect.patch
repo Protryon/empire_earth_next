@@ -1,0 +1,16 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -477,5 +477,5 @@
+             assigned = R.memo("garrison_crews", function() return {} end)
+             for _, cid in ipairs(ids) do
+-                if assigned[cid] then return end
++                if assigned[cid] and assigned[cid] ~= id then return end
+             end
+         end
+@@ -483,5 +483,5 @@
+         if assigned then
+             if status ~= "ok" or sent == 0 then return end
+-            for _, cid in ipairs(ids) do assigned[cid] = true end
++            for _, cid in ipairs(ids) do assigned[cid] = id end
+         end
+         local rm = R.state(memory)

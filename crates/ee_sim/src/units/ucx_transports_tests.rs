@@ -145,14 +145,15 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
     let mut h = Mock::default();
     h.transport.height = 6.0;
     let mut pose = GeTransformation::IDENTITY;
-    h.read_transform(2, &mut pose.m, sim_world);
+    h.read_transform(crate::ids::UnitHandle::from_raw(2), &mut pose.m, sim_world);
     Lift::HelicopterTransport.create(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
         2,
         pose,
         |host| {
-            host.transport.resource_at_lift = host.edited(2, UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1))));
+            host.transport.resource_at_lift = host
+                .edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1))));
             host.transport.height
         },
         sim_world,
@@ -162,23 +163,24 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
     assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(Some(UnitClassHandle::fixture(1)))));
     assert!(h.transport.resource_at_lift);
     assert_eq!(h.transform_writes[0].2, 6.0);
-    assert!(h.edited(2, UnitEdit::Height(6.0)));
+    assert!(h.edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::Height(6.0)));
     let mut h = Mock::default();
     let mut pose = GeTransformation::IDENTITY;
-    h.read_transform(2, &mut pose.m, sim_world);
+    h.read_transform(crate::ids::UnitHandle::from_raw(2), &mut pose.m, sim_world);
     Lift::SpaceTransport.create(
         &mut h,
         Some(UnitClassHandle::fixture(1)),
         2,
         pose,
         |host| {
-            host.transport.resource_at_lift = host.edited(2, UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1))));
+            host.transport.resource_at_lift = host
+                .edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1))));
             host.transport.height
         },
         sim_world,
     );
     assert!(!h.transport.resource_at_lift);
-    assert!(h.edited(2, UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
+    assert!(h.edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))));
     assert_eq!(h.transform_writes, [(h.edit_at(UnitEdit::ResourceFrom(Some(UnitClassHandle::fixture(1)))), 2, 0.0)]);
 }
 
@@ -197,7 +199,7 @@ fn the_helicopter_paths_to_its_landing_point() {
 #[test]
 fn a_space_transport_sits_on_its_own_tile() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().with_complex(8).with_tile(4);
+    let mut h = Mock::default().with_complex(crate::ids::UnitHandle::from_raw(8)).with_tile(4);
     space_tile(&mut h, Some(UnitClassHandle::fixture(1)), 2, true, sim_world);
     space_tile(&mut h, Some(UnitClassHandle::fixture(1)), 2, false, sim_world);
     assert_eq!(h.ground.tiles, [(4, 8, true), (4, 8, false)]);
@@ -209,7 +211,7 @@ fn a_fortress_clears_built_before_setting_its_timer() {
     let mut h = Mock::default();
     fortress_created(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.transport.cleared, Some((2, 0)));
-    assert!(h.edited(2, UnitEdit::RegenerationTimer(1000)));
+    assert!(h.edited(crate::ids::UnitHandle::from_raw(2), UnitEdit::RegenerationTimer(1000)));
 }
 
 #[test]

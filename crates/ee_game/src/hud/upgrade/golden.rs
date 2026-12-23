@@ -86,46 +86,46 @@ impl<T: Trace> UpgradeHost for T {
     }
     fn editor_unit(&mut self) -> Option<Unit> {
         let unit = self.read(EE_SCREENS_UP_OP_EDITOR_UNIT, 0);
-        (unit != 0).then_some(Unit(unit as usize))
+        UnitHandle::from_raw(unit as usize).map(Unit)
     }
     fn selection(&mut self) -> Option<Unit> {
         if self.read(EE_SCREENS_UP_OP_HAS_GROUP, 0) == 0 {
             return None;
         }
         let unit = self.read(EE_SCREENS_UP_OP_FIRST_UNIT, 0);
-        (unit != 0).then_some(Unit(unit as usize))
+        UnitHandle::from_raw(unit as usize).map(Unit)
     }
     fn has_selection(&mut self) -> bool {
         self.read(EE_SCREENS_UP_OP_GROUP_COUNT, 0) != 0
     }
-    fn help_unit(&mut self) -> Unit {
+    fn help_unit(&mut self) -> Option<Unit> {
         let op = if self.editor_mode() { EE_SCREENS_UP_OP_EDITOR_COMPLEX } else { EE_SCREENS_UP_OP_GROUP_UNIT };
-        Unit(self.read(op, 0) as usize)
+        UnitHandle::from_raw(self.read(op, 0) as usize).map(Unit)
     }
     fn allowed(&mut self) -> bool {
         self.read(EE_SCREENS_UP_OP_ALLOWED, 0) != 0
     }
     fn can_buy(&mut self, u: Unit) -> bool {
-        self.read(EE_SCREENS_UP_OP_CAN_BUY, u.0 as i64) != 0
+        self.read(EE_SCREENS_UP_OP_CAN_BUY, u.0.raw() as i64) != 0
     }
     fn maxed(&mut self, u: Unit) -> bool {
-        self.read(EE_SCREENS_UP_OP_MAXED, u.0 as i64) != 0
+        self.read(EE_SCREENS_UP_OP_MAXED, u.0.raw() as i64) != 0
     }
     fn can_raise(&mut self, u: Unit) -> bool {
-        self.read(EE_SCREENS_UP_OP_CAN_RAISE, u.0 as i64) != 0
+        self.read(EE_SCREENS_UP_OP_CAN_RAISE, u.0.raw() as i64) != 0
     }
     fn step(&mut self, u: Unit) -> f32 {
-        f32::from_bits(self.read(EE_SCREENS_UP_OP_STEP, u.0 as i64) as u32)
+        f32::from_bits(self.read(EE_SCREENS_UP_OP_STEP, u.0.raw() as i64) as u32)
     }
     fn level(&mut self, u: Unit) -> i32 {
-        self.read(EE_SCREENS_UP_OP_LEVEL, u.0 as i64) as i32
+        self.read(EE_SCREENS_UP_OP_LEVEL, u.0.raw() as i64) as i32
     }
     fn name(&mut self, u: Unit) {
-        self.read(EE_SCREENS_UP_OP_TEXT_NAME, u.0 as i64);
+        self.read(EE_SCREENS_UP_OP_TEXT_NAME, u.0.raw() as i64);
         self.read(if self.editor_mode() { EE_SCREENS_UP_OP_OUT_SET } else { EE_SCREENS_UP_OP_OUT_APPEND }, 0);
     }
     fn gain(&mut self, u: Unit, level: i32) {
-        self.op(EE_SCREENS_UP_OP_TEXT_GAIN, u.0 as i64, i64::from(level), 0);
+        self.op(EE_SCREENS_UP_OP_TEXT_GAIN, u.0.raw() as i64, i64::from(level), 0);
         if self.editor_mode() {
             self.append_help(" ");
         }
@@ -133,13 +133,13 @@ impl<T: Trace> UpgradeHost for T {
     }
     fn cost(&mut self, u: Unit, level: i32) {
         self.append_help(": ");
-        let node = self.read(EE_SCREENS_UP_OP_NODE, u.0 as i64);
+        let node = self.read(EE_SCREENS_UP_OP_NODE, u.0.raw() as i64);
         if node == 0 {
             self.append_help(NO_TECHNOLOGY_NODE);
             return;
         }
-        let scale = f32::from_bits(self.read(EE_SCREENS_UP_OP_COST_FACTOR, u.0 as i64) as u32) * level as f32;
-        self.op(EE_SCREENS_UP_OP_TEXT_COST, node, u.0 as i64, scale.to_bits() as i64);
+        let scale = f32::from_bits(self.read(EE_SCREENS_UP_OP_COST_FACTOR, u.0.raw() as i64) as u32) * level as f32;
+        self.op(EE_SCREENS_UP_OP_TEXT_COST, node, u.0.raw() as i64, scale.to_bits() as i64);
         self.read(EE_SCREENS_UP_OP_OUT_APPEND, 0);
     }
     fn at_maximum(&mut self) {
@@ -155,7 +155,7 @@ impl<T: Trace> UpgradeHost for T {
         self.read(EE_SCREENS_UP_OP_SOUND, if accepted { SOUND_PRESS } else { SOUND_REFUSAL });
     }
     fn apply(&mut self, u: Unit, change: Change) {
-        self.op(EE_SCREENS_UP_OP_UPGRADE, u.0 as i64, matches!(change, Change::Buy) as i64, 0);
+        self.op(EE_SCREENS_UP_OP_UPGRADE, u.0.raw() as i64, matches!(change, Change::Buy) as i64, 0);
     }
     fn has_reason(&mut self) -> bool {
         self.read(EE_SCREENS_UP_OP_OUT_LENGTH, 0) > 0

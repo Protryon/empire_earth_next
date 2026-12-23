@@ -236,6 +236,47 @@ exchange improved by 6,050. We [spent](classic_pressure_allcrew_spend.csv)
 amount on epochs. The rule does remove redundant orders, but the
 evidence for stronger play is mixed. It stays experimental.
 
+## Preserve the first destination
+
+The narrower rule allows a second order to the same building.
+If a new group includes even one worker who already accepted a
+different destination this step, the entire second group waits.
+The rule still skips a grant at a partly occupied Town Center
+and keeps workers on their gathering lists if the command fails.
+It applies to the land economy that hires for available jobs,
+from Bronze onward. It makes no attempt to reserve people who
+are still on the road in a later update.
+
+The [same 16 starts](classic_pressure_directfull.csv) include
+six used to select the rule. The [order log](classic_pressure_directfull_capitol.csv)
+shows no redirects. It still includes 213 repeats to the same
+building. The number of grants that failed fell to 197 and the
+number accepted fell by one. Both policies added 162 Town
+Centers and received 445 loads with the 50% bonus.
+
+| Map | Citizen deaths | Workers | Soldiers | Deposits | Enemy citizen deaths | Military exchange |
+|---|---:|---:|---:|---:|---:|---:|
+| 946 | −1 | +3 | +2 | +216 | −24 | +2,260 |
+| 948 | 0 | +2 | +62 | −2 | −21 | +2,375 |
+| 949 | −16 | +18 | +9 | +2,588 | +1 | −2,090 |
+| 953 | 0 | +1 | +45 | −581 | +14 | +525 |
+| All 16 | −17 | +24 | +118 | +2,221 | −30 | +3,070 |
+
+Values are differences from the control. The other 12 games
+had identical simulation checks, including all ten games
+outside the selection set. On 949 the first difference came
+when five citizens were sent to Town Center 33556073 at minute
+120. The control also requested a grant for five. There was
+no redirect on this map. Most of the improvement in citizen
+survival therefore cannot be attributed to avoiding redirects.
+
+Classic lost 18 fewer boats, six fewer soldiers and 35 more
+buildings. The opponent deposited 4,557 less. Classic
+[spent](classic_pressure_directfull_spend.csv) 6,640 more
+on soldiers and the same on epochs. Each side under test
+had one win, one loss and 14 games at the time limit. More
+games with actual changes are needed to judge the effect.
+
 ## Reproduction
 
 Follow the [first full-game checks](CLASSIC_GUARD_RANGE.md#reproduction)
@@ -375,4 +416,15 @@ python3 -I "$p/granary_pairs.py" --balances "${args[@]}" --positions "$out.csv"
 python3 -I "$p/matched_spending.py" "${args[@]}" >"${out}_spend.csv"
 python3 -I "$p/capitol_orders.py" --scores "$out.csv" \
     "$folder/selfplan" "$folder/capready" >"${out}_capitol.csv"
+lua "$p/capitol_dispatch_tests.lua" "$work/scripts/capdirect/classic_lua/civ.lua" direct
+out=$work/directfull
+args=(--label capdirect --module civ.lua --audit-garrisons)
+for n in {945..960}; do
+    play_pressure "$folder" capdirect "$n" "$((1+n%2))" 9000
+    args+=(--pair "$folder/selfplan/$n" "$folder/capdirect/$n")
+done
+python3 -I "$p/granary_pairs.py" --balances "${args[@]}" --positions "$out.csv"
+python3 -I "$p/matched_spending.py" "${args[@]}" >"${out}_spend.csv"
+python3 -I "$p/capitol_orders.py" --scores "$out.csv" \
+    "$folder/selfplan" "$folder/capdirect" >"${out}_capitol.csv"
 ```

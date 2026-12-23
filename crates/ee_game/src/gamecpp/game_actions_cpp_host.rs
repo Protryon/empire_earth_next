@@ -186,6 +186,12 @@ impl GameAction {
         Self(id)
     }
 
+    /// Another reference to the live action `id`.
+    pub(crate) fn held(id: usize) -> Self {
+        retain(id);
+        Self(id)
+    }
+
     /// Transfer this reference to an older caller that explicitly releases its ID.
     pub(crate) fn into_handle(mut self) -> usize {
         core::mem::take(&mut self.0)

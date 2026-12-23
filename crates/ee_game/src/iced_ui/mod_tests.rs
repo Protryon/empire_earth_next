@@ -2504,7 +2504,7 @@ fn every_dialog_over_the_hud_gives_it_the_place_of_its_form() {
         [left, top, right, bottom]
     };
     let mut dialogs = Vec::new();
-    for form in (0..64).filter(|&form| !nav::covers(form)) {
+    for form in (0..64).chain([FORM_MODAL_DIALOG]).filter(|&form| !nav::covers(form)) {
         let Some(screen) = ScreenId::from_form(form).filter(|screen| !screen.covers_frame()) else { continue };
         dialogs.push(screen);
         let areas = areas_over_hud(&[ScreenId::SinglePlayer, ScreenId::Hud, screen]);
