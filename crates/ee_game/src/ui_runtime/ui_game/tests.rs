@@ -818,7 +818,10 @@ struct RunningGame {
 impl RunningGame {
     fn worker(&self) -> std::thread::JoinHandle<()> {
         let owner = self.owner;
-        std::thread::spawn(move || owner.command(|_| ()))
+        std::thread::spawn(move || {
+            let _gate = crate::sim_world::ready_on_this_thread();
+            owner.command(|_| ());
+        })
     }
 
     /// The physics thread's last tick, then its timer stops.
@@ -872,6 +875,7 @@ fn a_message_that_stops_the_game_lets_the_other_threads_finish() {
     for message in [0x408, 0x410, 0x411, 0x412, 0x428] {
         let (done, finished) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            let _gate = crate::sim_world::ready_on_this_thread();
             let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
             let ticking = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
             let mut h = RunningGame { owner, ticking, joined: Vec::new() };
@@ -903,11 +907,13 @@ fn the_editors_reload_lets_the_loader_and_every_other_thread_have_the_world() {
     use std::sync::atomic::{AtomicBool, Ordering::*};
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let _gate = crate::sim_world::ready_on_this_thread();
         let owner: &'static crate::sim_world::WorldCell = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let busy = std::thread::spawn({
             let stop = stop.clone();
             move || {
+                let _gate = crate::sim_world::ready_on_this_thread();
                 while !stop.load(Acquire) {
                     owner.command(|_| ());
                 }
@@ -931,6 +937,7 @@ fn the_editors_reload_lets_the_loader_and_every_other_thread_have_the_world() {
 fn a_screen_capture_lets_the_graphics_thread_draw_the_world() {
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let _gate = crate::sim_world::ready_on_this_thread();
         let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
         let ticking = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut h = RunningGame { owner, ticking, joined: Vec::new() };
